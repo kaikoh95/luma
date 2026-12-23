@@ -532,14 +532,13 @@ test('a door\'s call with no connection is counted by the stamp and answers not_
     transact:(fn,options)=>{ lanes.push(options); return journal.transact(fn,options) }}}})
   const door=via=>({via,account:{id:account,standing:'owner'},workspace,machine})
   set('access.stamp',{ok:false,code:'not_connected'})
-  set('limits.admit',{ok:false,code:'limit_reached'})
   const answer=watched(door('paired'))
   assert.deepEqual([answer.ok,answer.code],[false,'not_connected'])
   assert.deepEqual(calls('limits.admit'),[['no-connection','paired']])
-  assert.deepEqual(calls('activity.refused').map(([,refusal])=>refusal),
-    [{code:'not_connected',connection:'none',door:'paired'}])
   assert.deepEqual(lanes,[{lane:'background'}])
   await tick()
+  assert.deepEqual(calls('activity.refused').map(([,refusal])=>refusal),
+    [{code:'not_connected',connection:'none',door:'paired'}])
   assert.deepEqual(ofType('activity').map(entry=>[entry.account,entry.workspace,entry.requester.id,entry.operation]),
     [[account,workspace,'none',null]])
 
@@ -547,8 +546,34 @@ test('a door\'s call with no connection is counted by the stamp and answers not_
   stamp(door('app'))
   set('access.stamp',{ok:true,requester:agent()})
   stamp(door('local'))
+  await tick()
   assert.equal(calls('limits.admit').length,1)
   assert.equal(calls('activity.refused').length,1)
+})
+
+test('a call with no connection adds no row once its bucket is full',async()=>{
+  const {all,set,calls,ofType}=world()
+  const stamp=createStamp({parts:all})
+  const door={via:'hosted',account:{id:account,standing:'owner'},workspace}
+  set('access.stamp',{ok:false,code:'not_connected'})
+  stamp(door)
+  set('limits.admit',{ok:false,code:'limit_reached'})
+  for(let n=0;n<3;n++) assert.equal(stamp(door).code,'not_connected')
+  await tick()
+  assert.equal(calls('limits.admit').length,4)
+  assert.equal(ofType('activity').length,1)
+})
+
+test('the row of a call with no connection takes the epoch that stands when it is appended',async()=>{
+  const {all,set,ofType,journal,seed}=world()
+  const made=await seed()
+  set('access.stamp',{ok:false,code:'not_connected'})
+  createStamp({parts:all})({via:'local',account:{id:account,standing:'owner'},workspace})
+  // Queued after the stamp's row and stored before it, because its lane goes first.
+  await journal.transact(()=>({entries:[{...made.at,epoch:2,type:'event',name:'progress',value:null}]}))
+  await tick()
+  assert.deepEqual(ofType('activity').map(entry=>entry.epoch),[2])
+  assert.equal(journal.view.epoch(),2)
 })
 
 test('over the bridge the gate is handed the run of the channel',async()=>{
