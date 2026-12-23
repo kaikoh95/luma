@@ -304,8 +304,8 @@ export function createTurns({context,routes,limits,models,catalogue,newId,clock}
           partial=false
         }
         if(answer.type==='cancelled'){
-          // The port gives no event after a stop. What the provider had reported by then was spent all the same.
-          unwritten=settled('cancelled',{usage:usage??spentBy(spec.call),partial})
+          // The port gives no event after a stop, so what it was told may be newer than what was read. It was all spent.
+          unwritten=settled('cancelled',{usage:spentBy(spec.call)??usage,partial})
           return cut()
         }
 

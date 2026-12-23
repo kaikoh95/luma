@@ -765,7 +765,21 @@ test('a stopped call is journalled cancelled with the usage that the model port 
   assert.deepEqual((await stopped({spent:()=>null})).used,unknown)
   assert.deepEqual((await stopped()).used,unknown)
   assert.deepEqual((await stopped({spent:()=>{ throw new Error('gone') }})).used,unknown)
-  // What the turn had read itself stands, and the port is not asked.
-  const read=await stopped({first:[usage],spent:()=>assert.fail('asked')})
-  assert.equal(read.used.input,usage.input)
+})
+
+test('a stopped call whose port was told a newer usage than the turn had read is journalled with the newer one, and with the one that was read where the port has none',async()=>{
+  const {type,...read}=usage
+  const newer={...read,input:25,output:9}
+  const used=async spent=>{
+    const h=harness({spent,script:[async function*(){
+      yield usage
+      yield {type:'delta',text:'I'}
+      h.stop()
+      await new Promise(()=>{})
+    }]})
+    assert.equal((await h.go()).state,'stopped')
+    return h.settled()[0].usage
+  }
+  assert.deepEqual(await used(()=>newer),newer)
+  for(const spent of [()=>null,undefined,()=>{ throw new Error('gone') }]) assert.deepEqual(await used(spent),read)
 })
