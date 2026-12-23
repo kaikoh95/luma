@@ -97,7 +97,16 @@ const LIMITS=[{name:'composed-address',limit:'Once a turn of the owner holds tex
   {name:'journal-grows',limit:'The journal keeps every entry of a run and step 2 drops none, so a run\'s record is many '+
     'times today\'s in bytes; pruning comes with step 5.'},
   {name:'flush-wait',limit:'The engine waits for each flush of its journal before it acts or answers and today flushes '+
-    'nothing, so each flushed write costs the time that flush.json records for this Mac; Windows is not measured.'}]
+    'nothing, so each flushed write costs the time that flush.json records for this Mac; Windows is not measured.'},
+  {name:'journal-gate',limit:'Luma-v1/05-Storage.md:24: the exit check takes the time of a flush from flush.json for its '+
+    'simulated store and judges neither the 50 ms allowance for a greeting\'s two flushed writes nor the choice of the journal\'s container, whose crash-point '+
+    'tests are in step 4; Windows is not measured.'},
+  {name:'capability-and-crash-gates',limit:'Luma-v1/03-Execution.md:88-90: the exit check passes no provider and host '+
+    'pair through the capability gate, and it does not read crash.json, the record of the crash gate.'},
+  {name:'expiry-gate-open',limit:'The expiry gate of Luma-v1/03-Execution.md:89 is open: step 2 shows the rule with a '+
+    'fake provider only, and no real provider has been shown to take an expired or failed prompt as a denial.'},
+  {name:'first-points',limit:'Luma-v1/03-Execution.md:150-154: the exit check does not test that each of the five points '+
+    'marked First has its answer or its owner in the plans.'}]
 // compare.js looks a series up by its whole name, 'luma-added-ms:<case>:<store>:<stat>'.
 for(const name of NAMES) for(const store of ['small','large']) for(const stat of ['p50','p95'])
   CAUSES[`luma-added-ms:${name}:${store}:${stat}`]=name.startsWith('machine-')?POLLED:TIMED
@@ -555,6 +564,13 @@ test(OWNER_FIRST,()=>{
 
 test('a title passed as a constant is found in the file that holds it',()=>{
   assert.ok(titlesIn('tests/engine-exit.test.js').has(OWNER_FIRST))
+})
+
+test('the limits say what the exit check does not prove of the plan, and that the expiry gate is open',()=>{
+  const {limits}=JSON.parse(readFileSync(EXITED,'utf8'))
+  for(const [name,line] of [['journal-gate','Luma-v1/05-Storage.md:24'],['capability-and-crash-gates','Luma-v1/03-Execution.md:88-90'],
+    ['first-points','Luma-v1/03-Execution.md:150-154'],['expiry-gate-open','Luma-v1/03-Execution.md:89']])
+    assert.ok(limits.find(one=>one.name===name)?.limit.includes(line),name)
 })
 
 test('a list that cannot be computed is refused',()=>{

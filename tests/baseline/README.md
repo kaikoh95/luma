@@ -18,7 +18,7 @@ Set up once with `npm ci`, `npm ci --prefix site` and `npm --prefix site run bui
 | `npm run baseline -- compare <passes>` | Puts passes of one build side by side with their spread. `-- <passes>` adds a second build |
 | `npm run test:baseline` | The three browser tests of the harness, one after another |
 
-`record.js` holds the record format and `check`. `tests/baseline-results.test.js` holds every committed record to it.
+`record.js` holds the record format and `check`. `tests/baseline-results.test.js` holds every committed record to it. A results folder may also hold the records that a step's exit keeps: `crash.json`, `exit.json`, `flush.json`, `proof.json` and `step.json`. These must be JSON and hold nothing private, and they are not passes.
 
 ## Recorded passes
 
