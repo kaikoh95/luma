@@ -329,7 +329,8 @@ export function createGate(parts){
     const list=catalogue.routes(null)
     if(pinned){
       const still=routes.changed(list,{id:pinned.id,revision:pinned.revision})
-      if(still.same) return still.route
+      // The level that chose this route may have set its effort, which the pin keeps.
+      if(still.same) return pinned.effort?{...still.route,effort:pinned.effort}:still.route
     }
     const local=input.local_only===true
     const purpose=row.id==='luma.ask'?'reasoning-only':'machine-run'
@@ -925,7 +926,10 @@ export function createGate(parts){
     // The card as it would be made now. The gate cannot make a provider's prompt or a person's step.
     let raise=null
     if(handoff.class!=='provider-prompt' && handoff.control!=='answer'){
-      const pinned=handoff.pinned.find(pin=>pin.kind==='route')??null
+      // The journal's route pin holds no effort, so it is read from the card that showed it. The mode of a card comes
+      // from its action and input, which stand.
+      const pin=handoff.pinned.find(pin=>pin.kind==='route')
+      const pinned=pin?{...pin,effort:JSON.parse(view.text(handoff.card).text).effort}:null
       if(draft) raise=draftRaise(view,draftId,rights)
       else if(handoff.control==='choose'){
         const candidates=precheck5(view,row,args,target,judged,null)
