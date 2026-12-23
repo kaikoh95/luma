@@ -22,21 +22,22 @@ const ofRun=['steer','continue','reconcile']
 const refused=(code,status)=>Object.assign(Error(code),{code,status})
 const isObject=value=>value!==null && typeof value==='object' && !Array.isArray(value)
 
-// The entries beside the ten. check() and the receipts stand behind two ways of writing alone.
+// The entries beside the ten. An entry that writes names its way: check() and the receipts stand behind contract and
+// submit, notes counts a repeat once in its own rows, and a setting is a choice of the owner that the door appends.
 function table(entries,taken,given,added){
   for(const name of Object.keys(given)) if(taken.includes(name) || Object.hasOwn(added,name)) throw new Error('kind_taken')
   const all={...given,...added}
   for(const {read,through} of Object.values(all))
-    if(read?through!==null:!['contract','submit'].includes(through)) throw refused('invalid_input',400)
+    if(read?through!==null:!['contract','submit','notes','setting'].includes(through)) throw refused('invalid_input',400)
   return Object.freeze(all)
 }
 
-export async function openEngine({dir,engine,log=()=>{}}){
+export async function openEngine({dir,engine,made,log=()=>{}}){
   if(!engine) return null
   const on=switches(engine.classes)
   if(Object.values(on).every(value=>value==='today')) return null
 
-  const {contractVersion,entries,refusal}=await import('./engine-contract.js')
+  const {actor,contractVersion,entries,refusal}=await import('./engine-contract.js')
   const {doorEntries}=await import('./references.js')
   const doors=table({},entries,engine.doors??{},doorEntries({more:engine.more}))
   const {startHost}=await import('./engine-host.js')
@@ -58,7 +59,7 @@ export async function openEngine({dir,engine,log=()=>{}}){
   }
 
   // A start that fails does not stop today's hub.
-  let host=null, press=null, fault=null
+  let host=null, press=null, attached=null, fault=null
   try{
     const folder=join(dir,'engine')
     await mkdir(folder,{recursive:true,mode:0o700})
@@ -68,11 +69,36 @@ export async function openEngine({dir,engine,log=()=>{}}){
       root:null,program,account,workspace,ports:{...engine.ports,presence}})
     press=createPressDoor({contract:host.contract,stamp:host.stamp,channel:channelOf(host,'app',null),presence,
       input:engine.press??new PassThrough()})
+    // For ports that need the host and what today's hub has made.
+    attached=await engine.attach?.({host,made})
   }catch(error){
+    press?.close()
     await host?.close()
-    host=null
+    host=press=null
     fault=error.message
     log(/^[a-z][a-z0-9_]{0,39}$/.test(fault)?fault:error.code??'host_failed')
+  }
+
+  // The way of today's clients for each class at v1. With a fault it is made too, with no host.
+  const today=Object.freeze(Object.fromEntries(Object.entries(engine.today??{}).filter(([name])=>on[name]==='v1')
+    .map(([name,make])=>[name,make({host})])))
+
+  // The way 'setting': the entry writes nothing itself, and its write is pure. What it gives is appended here, and only
+  // while the doors of the host stand open.
+  async function choose(channel,requester,{write}){
+    const head={epoch:host.epoch(),workspace,account,run:null,step:null,operation:null,requester:actor(requester)}
+    const done=await host.parts.journal.transact(view=>{
+      const open=host.stamp(channel)
+      if(!open.ok) return {value:open}
+      const found=write(view)
+      if(!found.ok) return {value:found}
+      const {entries:given=[],changes=[],value}=found
+      if(!given.every(entry=>entry.type==='setting') || !changes.every(change=>change.table==='texts'))
+        return {value:{ok:false,code:'invalid_input'}}
+      return {entries:given.map(entry=>({...entry,...head})),changes,value:{ok:true,value}}
+    },{flush:true,lane:'owner'})
+    if(!done.ok) throw refused(done.code,done.code==='invalid_input'?400:done.code==='coordinator_offline'?503:409)
+    return done.value
   }
 
   // Ends every held read at close.
@@ -98,15 +124,17 @@ export async function openEngine({dir,engine,log=()=>{}}){
       const {requester}=who
       const ends=signal?AbortSignal.any([signal,stop.signal]):stop.signal
       if(!own) return {result:await host.contract[entry]({channel,requester,input,signal:ends})}
-      return {value:await doors[entry].run({view:host.view,host,products:engine.ports.products,channel,requester,input,
-        signal:ends})}
+      const ran=await doors[entry].run({view:host.view,host,products:engine.ports.products,channel,requester,input,
+        signal:ends})
+      return {value:doors[entry].through==='setting'?await choose(channel,requester,ran):ran}
     },
     // They decide the relay's handling and nothing about rights. hub/cloud.js puts its self+':' before a lane.
     traits(body){
       const {entry,input}=body??{}
       if(Object.hasOwn(doors,entry)){
         const {read,lane,long}=doors[entry]
-        return {read,lane:read?null:lane(input)??null,long}
+        // hub/cloud.js may ask before handle has looked at the body: an entry's lane never reads a missing input.
+        return {read,lane:read || !isObject(input)?null:lane(input)??null,long}
       }
       if(!entries.includes(entry)) return {read:false,lane:null,long:false}
       const read=reads.includes(entry)
@@ -122,13 +150,14 @@ export async function openEngine({dir,engine,log=()=>{}}){
 
   let closing=null
   return {
-    fault,host,door,constellation,
+    fault,host,door,constellation,today,
     card:async handoff=>press?press.card(handoff):null,
     close(){
       closing??=(async()=>{
         press?.close()
         stop.abort()
-        await host?.close()
+        try{ await attached?.close() }
+        finally{ await host?.close() }
       })()
       return closing
     }
