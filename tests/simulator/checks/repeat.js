@@ -1379,15 +1379,23 @@ export const checks={}
   Object.assign(checks,{'owner-goes-first':ownerGoesFirst})
 }
 
-// A world that nobody closed keeps its test process alive (a card's timer runs for days), so each check closes every
-// world it made, also after a failure. The close is not awaited: a failed check may have left the store held.
+// Round every check. Each hands evidence.collect what it left: the server log (the console lines of its run) and the
+// activity rows of every world it made, never the store, which holds the seeded rows. A world that nobody closed
+// keeps its test process alive (a card's timer runs for days), so each is closed here, also after a failure. The
+// close is not awaited: a failed check may have left the store held.
 for(const [name,check] of Object.entries(checks)) checks[name]=async context=>{
-  const made=[]
+  const made=[], logs=[], kept=console.error
   const world=async options=>{
     const built=await context.world(options)
     made.push(built)
     return built
   }
+  console.error=(...line)=>{ logs.push(line.join(' ')); kept(...line) }
   try { await check({...context,world}) }
-  finally { for(const built of made) built.close().catch(()=>{}) }
+  finally {
+    console.error=kept
+    context.collect({check:name,logs,activity:made.flatMap(built=>built.parts.journal.view.activity()),
+      requests:made.flatMap(built=>built.models.seen())})
+    for(const built of made) built.close().catch(()=>{})
+  }
 }
