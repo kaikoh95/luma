@@ -646,7 +646,8 @@ function viewOf (now) {
     connections:()=>copy([...state().connections.values()]),
     setting:name=>copy(state().settings.get(name)),
     epoch:()=>state().epoch,
-    activity:()=>copy(state().activity)
+    activity:()=>copy(state().activity),
+    activitySeq:kind=>state().activity.findLast(entry=>entry.kind===kind)?.seq??0
   })
 }
 
