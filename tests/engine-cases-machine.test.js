@@ -9,6 +9,7 @@ import {compare} from './simulator/compare.js'
 import {problems} from './simulator/outcome.js'
 import {fixture} from './simulator/fixture.js'
 import {createStore} from './simulator/store.js'
+import {realClock} from './simulator/clock.js'
 
 const byName=name=>cases.find(one=>one.name===name)
 const SURFACES=['app','portal','agent']
@@ -86,6 +87,16 @@ test('on the real clock a run gives its times, and one that restarts says it is 
   const restarted=await side(byName('machine-run-restart'),{requester:'app',route:'engine',clock:'real'})
   assert.equal(restarted.ms,'not-timed')
   assert.ok(restarted.not.some(row=>row.what==='ms'))
+})
+
+test('with a flush of 200 ms the added time rises by about 200 for each flush that the caller waits on',async()=>{
+  const timed=flushMs=>side(byName('machine-run'),{requester:'app',route:'engine',clock:'real',
+    store:createStore({clock:realClock(),flushMs})})
+  const [plain,slow]=[await timed(0),await timed(200)]
+  assert.equal(slow.writes.flushes,plain.writes.flushes)
+  // five: the card, the press, the launch, the report and the end of the run
+  const rise=slow.ms.added-plain.ms.added
+  assert.ok(rise>900 && rise<1300,`added rose by ${rise} ms`)
 })
 
 test('the saved workflow runs on two machines with two providers',async t=>{

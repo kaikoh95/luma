@@ -4,7 +4,8 @@ import {answered,createWorld} from '../world.js'
 import {app,portal,agent} from '../surfaces.js'
 import {executorSha,fixtureSha,forEngine,scripts,scriptSha} from '../fixture-scripts.js'
 import {realClock} from '../clock.js'
-import {timesOf} from '../times.js'
+import {noting,timesOf} from '../times.js'
+import {createStore} from '../store.js'
 import {fixture} from '../fixture.js'
 import {limits} from '../../../hub/engine-contract.js'
 import {createCodec} from '../../../hub/connector-mcp.js'
@@ -171,7 +172,9 @@ export async function play(one,{requester='app',keeps=true,clock='scripted',stor
   const given=forEngine(one.name,requester)
   if(!keeps) for(const line of given.provider) line.keeps=false
   const timers=clock==='real'?endingClock():null
-  const world=await createWorld({fixture:given,store,...timers?{clock:timers.clock}:{}})
+  // A timed run notes when each entry was stored, on its own store or on the one that was handed in.
+  const world=await createWorld({fixture:given,
+    ...timers?{clock:timers.clock,store:noting(store??createStore({clock:timers.clock}),timers.clock)}:{store}})
   const close=world.close
   world.close=async()=>{
     try{ await close() }finally{ timers?.end() }
@@ -226,7 +229,8 @@ export async function side(value,{requester='app',route='engine',clock='scripted
     const {reads,probes,launches,cards,effects,duplicates,wrongTargets,writes,runBytes}=world.report()
     // A connection's commit goes on in a run of the owner's.
     const ms=clock!=='real' || untimed?'not-timed':timesOf({entries:entriesOf(world),
-      run:[run,...receipts.map(receipt=>receipt.run).filter(Boolean)],began,script:scripts[value.name]})
+      run:[run,...receipts.map(receipt=>receipt.run).filter(Boolean)],began,script:scripts[value.name],
+      stored:world.store.stored})
     const last=receipts.findLast(receipt=>receipt.evidence)
     // A blocked run can be taken up again. It is an end only where the case is meant to end so, with its problem.
     const completed=!OPEN.includes(result.state) &&
