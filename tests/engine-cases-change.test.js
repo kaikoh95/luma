@@ -61,6 +61,8 @@ test('a stale base keeps the draft and overwrites nothing',async()=>{
     assert.deepEqual(seen.after,seen.moved,requester+': as the second change left it')
     assert.equal(seen.after.revision,note.revision+1,requester)
     assert.deepEqual([outcome.effects,outcome.receipts.length,outcome.cards],[1,3,1],requester)
+    // The states are those of the run that staged the draft, not of the change that moved the note.
+    assert.deepEqual(outcome.states,requester==='agent'?['running','done']:['running','waiting'],requester)
   }
   // Today refuses the write with the old version too.
   const seen=[]

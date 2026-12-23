@@ -221,10 +221,11 @@ async function open(name,requester,clock){
 const linesOf=world=>world.store.bytes().toString().split('\n').filter(Boolean).map(line=>JSON.parse(line))
 const entriesOf=world=>linesOf(world).flatMap(append=>append.entries)
 
-// The states of the run that the request ended in: the run of the commit, else the first run.
-function statesOf(entries){
-  const saved=entries.find(entry=>entry.receipt?.action==='notes.save')
-  const run=saved?.run??entries.find(entry=>entry.type==='run.opened')?.run
+// The states of the run that the request ended in: the run of the commit, else the first run. In the stale case the
+// commit is that of the change that moved the note, so it is the first run there too.
+function statesOf(entries,name){
+  const saved=name!=='draft-edit-stale' && entries.find(entry=>entry.receipt?.action==='notes.save')
+  const run=saved?saved.run:entries.find(entry=>entry.type==='run.opened')?.run
   return entries.filter(entry=>entry.run===run && (entry.type==='run.opened' || entry.type==='state' && entry.of==='run'))
     .map(entry=>entry.to??'running')
 }
@@ -271,7 +272,7 @@ export async function play(made,{requester='app',route='engine',clock='scripted'
     const spent=total-waitedMs(entries)
     seen.unused=used(given.faults).map(row=>row.hop+' '+row.message)
     const outcome={side:'engine',case:name,requester,route,fixtureSha,scriptSha:scriptSha(name),
-      executorSha:executorSha(name),completed:true,endedBy:'itself',limitMs:null,states:statesOf(entries),receipts,
+      executorSha:executorSha(name),completed:true,endedBy:'itself',limitMs:null,states:statesOf(entries,name),receipts,
       effects:report.effects,wrongTargets:report.wrongTargets,duplicates:report.duplicates,
       modelCalls:{luma:report.modelCalls,provider:0,retry:0,background:0},reads:report.reads,probes:report.probes,
       launches:report.launches,cards:report.cards,input,writes:report.writes,runBytes:report.runBytes,
