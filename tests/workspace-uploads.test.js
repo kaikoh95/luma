@@ -284,3 +284,32 @@ test('attach refuses where nothing of the file was read', async t=>{
   assert.deepEqual(await finished, {ok:false, code:'invalid_input'})
   assert.deepEqual(view.rows('media'), [])
 })
+
+test('a stored piece that was cut to 0 or to 3 bytes counts as not there: status, begin, pieces and finish answer, and the same bytes write it anew', async t=>{
+  const {dir, uploads, send}=await setup(t)
+  await uploads.begin(channel, await request())
+  await send([0,1,2])
+  const names=await Promise.all([0,1,2].map(i=>raw(pieceOf(recording, i))))
+  const path=join(dir, 'chunks', 'file-1', '1')
+  for(const length of [0,3]){
+    await writeFile(path, readFileSync(path).subarray(0, length))
+    const left=[names[0], null, names[2]]
+    assert.deepEqual((await uploads.status(channel, {upload:'upload-1'})).got, left)
+    assert.deepEqual((await uploads.begin(channel, await request())).got, left)
+    assert.deepEqual((await uploads.pieces('file-1')).got, left)
+    assert.deepEqual(await uploads.finish(channel, {upload:'upload-1'}), {ok:false, code:'invalid_input'})
+    assert.deepEqual(await uploads.piece(channel, {upload:'upload-1', index:1, bytes:pieceOf(recording, 1)}), {ok:true, got:names})
+  }
+  assert.equal((await uploads.finish(channel, {upload:'upload-1'})).ok, true)
+})
+
+test('the answer of a piece names only the pieces that are intact', async t=>{
+  const {dir, uploads, send}=await setup(t)
+  await uploads.begin(channel, await request())
+  await send([0])
+  await writeFile(join(dir, 'chunks', 'file-1', '0'), Buffer.alloc(0))
+  const answered=[null, await raw(pieceOf(recording, 1)), null]
+  // A new piece, and the same one again.
+  for(let i=0; i<2; i++)
+    assert.deepEqual(await uploads.piece(channel, {upload:'upload-1', index:1, bytes:pieceOf(recording, 1)}), {ok:true, got:answered})
+})

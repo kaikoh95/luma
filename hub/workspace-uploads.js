@@ -114,6 +114,8 @@ export function createUploads ({journal, clock, workspace, account, folder, keys
 
   async function readPiece (file, index) {
     const stored=await readFile(join(chunks, file, String(index)))
+    // Shorter than the four bytes of its key version, it is no box.
+    if(stored.length<4) throw new Error('box_refused')
     const version=stored.readUInt32BE(0)
     return Buffer.from(await openBox(await keys.at(version), place(file, index, version), stored.subarray(4)))
   }
@@ -123,7 +125,7 @@ export function createUploads ({journal, clock, workspace, account, folder, keys
     let bytes
     try { bytes=await readPiece(file, index) }
     catch(error){
-      if(['ENOENT','ERR_OUT_OF_RANGE'].includes(error.code) || error.message==='box_refused') return null
+      if(error.code==='ENOENT' || error.message==='box_refused') return null
       throw error
     }
     return await raw(bytes)===digest ? bytes : null
@@ -235,17 +237,18 @@ export function createUploads ({journal, clock, workspace, account, folder, keys
         if(row.got[index]!==null){
           if(row.got[index]!==digest) return refused('key_reused')
           if(!await intact(row.file, index, digest)) await writePiece(row.file, index, copy)
-          return {ok:true, got:row.got}
+          return {ok:true, got:await named(row)}
         }
         if(row.state!=='open') return refused('invalid_input')
         await writePiece(row.file, index, copy)
-        return write(()=>{
+        const answered=await write(()=>{
           const now=find(channel, upload)
           if(now.code) return {value:now}
           if(now.row.state!=='open') return {value:refused('invalid_input')}
           const got=now.row.got.with(index, digest)
           return {changes:[change(now.row, {got})], value:{ok:true, got}}
         })
+        return answered.ok ? {ok:true, got:await named({...row, got:answered.got})} : answered
       })
     },
 
