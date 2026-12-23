@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {bootCoordinator} from './baseline/coordinator.js'
-import {cases,sized,parts,measure,evidence,findingOf,splitBody} from './baseline/turn.js'
+import {cases,sized,parts,measure,evidence,findingOf,splitBody,seriesFor,diagramNotes,limits} from './baseline/turn.js'
 import {madeUpUsage} from './baseline/scripted-agent.js'
 import {workerResult} from '../hub/agent-workers.js'
 
@@ -160,12 +160,13 @@ test('the learning call does not add to the chat\'s row',()=>{
   assert.ok(learned.filter(row=>row.category==='Chat').every(row=>row.calls===1))
 })
 
-test('greeting-tool-rounds is four calls behind one run figure, their sum',()=>{
+test('greeting-tool-rounds is five calls behind one run figure, their sum, and reaches 12,500',()=>{
   const {row,calls}=measured('greeting-tool-rounds')
-  assert.equal(value('greeting-tool-rounds','calls'),4)
-  assert.equal(value('greeting-tool-rounds','tool-steps'),3)
+  assert.equal(value('greeting-tool-rounds','calls'),5)
+  assert.equal(value('greeting-tool-rounds','tool-steps'),4)
   const each=calls.map((call,i)=>(calls[i+1]?.inputBefore??row.input)-call.inputBefore)
-  assert.equal(each.length,4)
+  assert.equal(each.length,5)
+  assert.ok(row.input>=12500)
   assert.ok(each.every(input=>input>0))
   assert.equal(each.reduce((a,b)=>a+b,0),value('greeting-tool-rounds','meter-fallback-input'))
 })
@@ -253,3 +254,52 @@ test('the other cases are what their names say',()=>{
   assert.equal(value('scheduled-greeting','calls'),1)
   assert.ok(value('recording-accepted','assembled-bytes',{part:'media'})>0)
 })
+
+test('turn-ms ends at the save that finishes the turn',()=>{
+  for(const [name,attempt] of [['greeting-busy-slot','first'],['greeting-rate-limited','retry'],['greeting-tool-rounds','first']]){
+    const time=measureName=>value(name,measureName,{attempt})
+    assert.ok(time('turn-ms')>=time('queue-ms')+time('model-ms')+time('retry-wait-ms'),name)
+  }
+})
+
+test('the two diagram notes lie on either side of 10,000 characters, and the long one is read by revision',()=>{
+  assert.ok(diagramNotes.short.length<10000)
+  assert.ok(diagramNotes.long.length>10000)
+  assert.equal(value('diagram-reference-short','optional-reads'),0)
+  assert.equal(value('diagram-reference-long','optional-reads'),1)
+})
+
+test('a planner that ran as a program has a model time',()=>{
+  for(const name of ['greeting-worker','greeting-agent-report','machine-task']) assert.ok(value(name,'model-ms')>0,name)
+  for(const name of ['diagram-picker','recording-refused']) assert.equal(value(name,'model-ms'),0,name)
+})
+
+test('a failed or over-limit attempt is counted, and a series takes its outcome from all its attempts',()=>{
+  const made=(state,calls,observedCalls=calls)=>({figures:{calls},measured:{state,observedCalls,row:{input:calls*100}}})
+  const series=(name,...results)=>seriesFor(name,'warm',{results,state:{},sizes:{stateBytesStart:1,stateBytesEnd:2}})
+  const calls=(name,...results)=>{
+    const row=series(name,...results).find(row=>row.measure==='calls')
+    assert.equal(row.attempts,row.samples.length+row.overLimit+row.harnessDrops+row.refused)
+    return [row.outcome,row.samples,row.overLimit,row.attempts]
+  }
+  const done=made('complete',1),failed=made('failed',3),over={over:true}
+  assert.deepEqual(calls('greeting-native',done,failed,done),['complete',[1,1],1,3])
+  assert.deepEqual(calls('greeting-native',failed,done),['complete',[1],1,2])
+  assert.deepEqual(calls('greeting-native',done,over),['complete',[1],1,2])
+  assert.deepEqual(calls('greeting-native',failed,failed),['failed',[3,3],0,2])
+  assert.deepEqual(calls('greeting-native',over,over),['failed',[],2,2])
+  assert.deepEqual(series('greeting-native',done,failed).find(row=>row.measure==='meter-fallback-input').samples,[100])
+  assert.deepEqual(calls('recording-refused',made('failed',0)),['refused',[0],0,1])
+  assert.deepEqual(calls('recording-refused',made('complete',1)),['complete',[1],0,1])
+})
+
+test('a turn past the limit is counted as over it and the measure goes on',async()=>{
+  const limit=limits.turnMs
+  limits.turnMs=300
+  try{
+    const run=await measure({attempts:{turns:1,cold:0,few:1},only:['greeting-rate-limited','greeting-native']})
+    const calls=name=>run.series.find(row=>row.case===name && row.measure==='calls')
+    assert.deepEqual([calls('greeting-rate-limited').samples,calls('greeting-rate-limited').overLimit],[[],1])
+    assert.deepEqual(calls('greeting-native').samples,[1])
+  }finally{limits.turnMs=limit}
+},{timeout:60000})

@@ -23,6 +23,9 @@ export const sized=['greeting-universe-always','greeting-tool-rounds']
 export const parts=['guidance','owner-instructions','tool-schemas','history','references','knowledge','output-schema','media',
   'wrapper','other','unsplit','provider-context']
 const warmups=3
+// A turn still running after this long is over the limit. It is counted and the measure goes on.
+export const limits={turnMs:60000}
+class OverLimit extends Error{}
 const bytes=value=>Buffer.byteLength(value)
 const sum=list=>list.reduce((total,n)=>total+n,0)
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms))
@@ -158,7 +161,7 @@ function diagram(boxes){
   lines.push('```')
   return lines.join('\n')
 }
-export const diagramNotes={short:'# Plan\n\n'+diagram(12),long:'# Plan\n\n'+diagram(180)}
+export const diagramNotes={short:'# Plan\n\n'+diagram(12),long:'# Plan\n\n'+diagram(240)}
 
 const connectorName='Baseline'
 function connectorFetcher(){
@@ -207,8 +210,10 @@ async function session(name,attempts){
   const tool=(id,input)=>({kind:'json',value:{tool:id,input:JSON.stringify(input),answer:''}})
   if(name==='greeting-rate-limited') each([{kind:'limited',retryAfter:1},{}])
   if(name==='greeting-invalid-decision') each([{kind:'invalid'},{}])
+  // Five calls reach 12,500. Four do not: no browser is detected here, so a call's interactive entries are
+  // 457 characters and not the 1,916 of the plan's static count.
   if(name==='greeting-tool-rounds') for(let i=0;i<turns;i++)
-    script.push(...[0,1,2].map(j=>tool('math.calculate',{expression:(i+1)+'+'+(j+1)})),{})
+    script.push(...[0,1,2,3].map(j=>tool('math.calculate',{expression:(i+1)+'+'+(j+1)})),{})
   if(name==='delegated-chat') each([tool('agents.delegate',{tasks:[{machine:'mac',prompt:'Say hello.'}]}),{}])
   const times=name==='greeting-busy-slot'?[1000,0]:[0]
 
@@ -239,6 +244,8 @@ async function session(name,attempts){
       observe:({kind,input})=>{
         state.processes++
         observeBody(input,{native:kind==='task'})
+        const entry=state.observed.at(-1),started=performance.now()
+        return ()=>{entry.ms=performance.now()-started}
       }})
     worker=nativeWorkers({find:agent.find,start:agent.start})
     agentOptions={scanWorkers:worker.discoverWorkers,worker:worker.workerComplete,
@@ -294,7 +301,10 @@ async function session(name,attempts){
       const started=performance.now()
       try{return save.apply(this,args)}
       finally{
-        state.saves.push({row,site,at:performance.now(),ms:performance.now()-started,review:state.reviews.some(review=>!review.done),
+        const terminal=row && row.state!=='running' && row.state!=='queued'
+        const previews=hub.data.notePreviews
+        const written=previews?.length && !previews.some(item=>item.state==='running')
+        state.saves.push({row,site,terminal,written,at:performance.now(),ms:performance.now()-started,review:state.reviews.some(review=>!review.done),
           bytes:statSync(hub.file).size})
       }
     }
@@ -423,9 +433,9 @@ function turnRunner(name,{c,hub,api,portal,state}){
   const row=turnId=>hub.data.chatRuns.find(turn=>turn.turnId===turnId)
   const busy=turn=>!turn || turn.state==='running' || turn.state==='queued'
   async function settle(turnId){
-    const end=performance.now()+60000
+    const end=performance.now()+limits.turnMs
     while(busy(row(turnId))){
-      if(performance.now()>end) throw new Error('The turn of '+name+' did not finish.')
+      if(performance.now()>end) throw new OverLimit()
       await delay(5)
     }
     for(let i=0;i<state.reviews.length;i++) await state.reviews[i].promise
@@ -467,12 +477,13 @@ function turnRunner(name,{c,hub,api,portal,state}){
     const started=performance.now()
     await api('/v1/organizer',{op:'previewStart',id:note.id,version,requestId,provider:writer.provider,
       revision:writer.revision,consent:true,mode:'brief',text:note.text})
-    const end=performance.now()+60000
+    const end=performance.now()+limits.turnMs
     let preview
     do{
       await delay(5)
       preview=hub.data.notePreviews.find(item=>item.requestId===requestId)
     }while(preview.state==='running' && performance.now()<end)
+    if(preview.state==='running') throw new OverLimit()
     // The last save follows the state change in the same task.
     await delay(5)
     return {preview,started,note}
@@ -489,9 +500,11 @@ async function attempt(name,{c,hub,state,runner},index){
   state.row=undefined
   let turn,holder,started,dispose,preview
   const turnId=randomUUID()
+  try{
   if(name==='greeting-busy-slot'){
     const begun=new Promise(resolve=>{state.begun=resolve})
     holder=runner.send({chat:randomUUID()})
+    holder.catch(()=>{})
     await begun
     state.begun=undefined
     // What the holder did so far is not the greeting's.
@@ -508,6 +521,10 @@ async function attempt(name,{c,hub,state,runner},index){
     turn=await runner.send({turnId})
   }
   await holder
+  }catch(error){
+    if(!(error instanceof OverLimit)) throw error
+    return {over:true}
+  }
   const after=await c.counts()
   const marks=await c.marks()
   const id=turn?.turnId
@@ -528,7 +545,8 @@ async function attempt(name,{c,hub,state,runner},index){
   const childSave=save=>childIds.has(save.row?.turnId)
   const saves=state.saves.filter(own)
   const calls=state.observed.filter(call=>!call.child && !call.review)
-  const finished=turn && saves.find(save=>save.row===turn && turn.state!=='running' && turn.state!=='queued')
+  // The row is live and changes under a save, so its state was noted when each save happened.
+  const finished=saves.find(save=>turn?save.row===turn && save.terminal:save.written)
   const usage=turn?(await c.usage(id)):lastUsage(hub)
 
   // Marks come in pairs. One model slot, so an end belongs to the start before it.
@@ -537,7 +555,8 @@ async function attempt(name,{c,hub,state,runner},index){
   for(const mark of marks) if(mark.kind==='model-start') open=mark.at
   else if(mark.kind==='model-end' && open!==undefined){windows.push({start:open,end:mark.at});open=undefined}
   const ownWindows=windows.filter((_,i)=>state.observed[i] && !state.observed[i].child && !state.observed[i].review)
-  const model=sum(ownWindows.map(w=>w.end-w.start))
+  // A worker call makes no model mark. Its time is the made-up program's, from start to close.
+  const model=sum(ownWindows.map(w=>w.end-w.start))+sum(calls.map(call=>call.ms??0))
   let retryWait=0
   if(name==='greeting-rate-limited' && windows.length>1) retryWait=windows[1].start-windows[0].end
 
@@ -585,12 +604,20 @@ const lastUsage=hub=>{
 
 // Attempts, warm in one process or cold in a new one.
 async function warm(name,count){
-  const s=await session(name,count)
+  let s=await session(name,count)
   const results=[]
   try{
     for(let i=0;i<warmups;i++) await attempt(name,s,i)
     const startBytes=statSync(s.hub.file).size
-    for(let i=0;i<count;i++) results.push(await attempt(name,s,warmups+i))
+    for(let i=0;i<count;i++){
+      results.push(await attempt(name,s,warmups+i))
+      // A turn past the limit is still running in this coordinator, so what follows gets a new one.
+      if(results.at(-1).over && i+1<count){
+        await s.close()
+        s=await session(name,count)
+        for(let j=0;j<warmups;j++) await attempt(name,s,j)
+      }
+    }
     return {results,sizes:{stateBytesStart:startBytes,stateBytesEnd:statSync(s.hub.file).size},state:s.state}
   }finally{await s.close()}
 }
@@ -633,23 +660,40 @@ function fixtureFor(name,sizes,state){
   return {name:fixture,store:'small',sizes:{...extra,...sizes}}
 }
 
-function outcomeOf(name,state){
-  if(name==='recording-refused') return 'refused'
-  return state==='failed'?'failed':'complete'
+// How one attempt ended, from what the product did. A refused recording is turned away before any model call.
+function outcomeOf(name,{over,measured}){
+  if(over) return 'over'
+  if(measured.state!=='failed') return 'complete'
+  return name==='recording-refused' && !measured.observedCalls?'refused':'failed'
 }
 
-function seriesFor(name,state,run){
+// A series takes its outcome from all its attempts. Where they ended alike they are all samples of it. Where
+// they did not, the ones that finished well are the samples and the failed ones are counted over the limit.
+function split(name,results){
+  const ended=results.map(result=>outcomeOf(name,result))
+  const finished=ended.filter(outcome=>outcome!=='over')
+  const outcome=finished.includes('complete')?'complete':finished[0]??'failed'
+  return {outcome,kept:results.filter((_,i)=>ended[i]===outcome),overLimit:ended.filter(item=>item!==outcome).length}
+}
+
+const measureNames=['calls','tool-steps','provider-processes','provider-tool-events','optional-reads','probes',
+  'state-writes','key-opens','transport-bytes','assembled-bytes','output-bytes','state-bytes','estimated-input',
+  'estimated-output','turn-ms','model-ms','queue-ms','retry-wait-ms','state-write-ms']
+
+export function seriesFor(name,state,run){
   const retry=name==='greeting-rate-limited' || name==='greeting-invalid-decision'
   const base={surface:'coordinator',route:route[name]??'portal-agent',profile:'none',state,overlap:'none',case:name,
     fixture:fixtureFor(name,run.sizes,run.state),model:'scripted-0'}
   const rows=[]
+  const {outcome,kept,overLimit}=split(name,run.results)
   const add=(measure,attempt,samples,extra={})=>rows.push({measure,unit:unit(measure),...base,attempt,
-    outcome:outcomeOf(name,run.results[0].measured.state),discarded:state==='warm'?warmups:0,attempts:samples.length,
-    samples,overLimit:0,harnessDrops:0,refused:0,...extra})
-  const unknown=(measure,attempt,extra={})=>add(measure,attempt,[],{discarded:0,attempts:0,unknown:true,...extra})
+    outcome,discarded:state==='warm'?warmups:0,attempts:samples.length+(extra.overLimit??overLimit),
+    samples,overLimit,harnessDrops:0,refused:0,...extra})
+  const unknown=(measure,attempt,extra={})=>add(measure,attempt,[],{discarded:0,attempts:0,overLimit:0,unknown:true,...extra})
   const primary=retry?'retry':'first'
-  const figures=run.results.map(result=>result.figures)
-  for(const measure of Object.keys(figures[0])){
+  const figures=kept.map(result=>result.figures)
+  // With no attempt left to read, the series still stand, empty.
+  for(const measure of figures.length?Object.keys(figures[0]):measureNames){
     if(measure==='assembled-bytes'){
       for(const part of parts){
         if(part==='provider-context' || part==='unsplit' && name!=='machine-task') unknown(measure,primary,{part})
@@ -659,14 +703,14 @@ function seriesFor(name,state,run){
   }
   // A case with a made-up usage report has no meter-fallback-input series.
   if(name!=='greeting-agent-report'){
-    const inputs=run.results.map(result=>result.measured.row.input).filter(input=>input>0)
-    if(inputs.length) add('meter-fallback-input',primary,inputs,{attempts:inputs.length})
+    const inputs=kept.map(result=>result.measured.row.input).filter(input=>input>0)
+    if(inputs.length || !kept.length) add('meter-fallback-input',primary,inputs)
     else unknown('meter-fallback-input',primary)
   }
   for(const [attempt,key] of [['background','background'],['child','child']]){
-    const extra=run.results.map(result=>result[key]).filter(Boolean)
+    const extra=kept.map(result=>result[key]).filter(Boolean)
     if(!extra.some(row=>row.calls)) continue
-    for(const measure of Object.keys(extra[0])) add(measure,attempt,extra.map(row=>row[measure]))
+    for(const measure of Object.keys(extra[0])) add(measure,attempt,extra.map(row=>row[measure]),{overLimit:0})
   }
   return rows
 }
@@ -678,10 +722,12 @@ export async function measure({attempts={turns:50,cold:10,few:5},only}={}){
     if(only && !only.includes(name)) continue
     const reference=references.includes(name)
     const warmRun=await warm(name,reference?attempts.turns:attempts.few)
+    const ran=warmRun.results.filter(result=>!result.over)
+    const every=ran.length===warmRun.results.length && ran.every(({measured})=>measured.state!=='failed')
     // A paired desktop's actions that never reach the input cannot be offered without a real device: the case is cut.
-    if(name==='greeting-actions' && !warmRun.results.some(({measured})=>measured.desktopActions)){
+    if(name==='greeting-actions' && !ran.some(({measured})=>measured.desktopActions)){
       missing.push({phrase:'first-turn-cost',part:'tool-schemas',need:'harness-limit',case:name})
-      evidence.set(name,{results:warmRun.results.map(result=>({...result.measured,figures:result.figures})),state:warmRun.state})
+      evidence.set(name,{results:ran.map(result=>({...result.measured,figures:result.figures})),state:warmRun.state})
       continue
     }
     series.push(...seriesFor(name,'warm',warmRun))
@@ -696,9 +742,9 @@ export async function measure({attempts={turns:50,cold:10,few:5},only}={}){
     run.push(name)
     // The report passed through as the adapter reads it: input plus cache read plus cache write, every call measured.
     const expected=madeUpUsage.input_tokens+madeUpUsage.cache_read_input_tokens+madeUpUsage.cache_creation_input_tokens
-    if(name==='greeting-agent-report' && warmRun.results.every(({measured:{row}})=>row.input===expected*row.calls &&
+    if(name==='greeting-agent-report' && every && ran.every(({measured:{row}})=>row.input===expected*row.calls &&
       row.measured===row.calls)) paths.push(name)
-    evidence.set(name,{results:warmRun.results.map(result=>result.measured),state:warmRun.state,coldArgs})
+    evidence.set(name,{results:ran.map(result=>result.measured),state:warmRun.state,coldArgs})
   }
   return {series,missing,findings:run.some(name=>name.startsWith('greeting-'))?[findingOf(run,series,paths)]:[],stages:[]}
 }

@@ -38,7 +38,11 @@ export function scriptedAgent({home,observe,planner=()=>finishDecision,usage}={}
       child.stdin.write=function(data,...rest){keep(data);return write.call(this,data,...rest)}
       child.stdin.end=function(data,...rest){
         keep(data)
-        try{observe?.({kind,input:Buffer.concat(chunks).toString()})}
+        // observe may return a function, called when the program has closed.
+        try{
+          const closed=observe?.({kind,input:Buffer.concat(chunks).toString()})
+          if(closed) child.once('close',closed)
+        }
         finally{chunks.length=0}
         return end.call(this,data,...rest)
       }
