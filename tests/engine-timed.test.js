@@ -44,6 +44,21 @@ test('a timed run uses the real clock and names the flush it added',async()=>{
   assert.ok(result.load.refused>0,'calls beyond a limit')
   // a refused loop waits for the next second, so it does not spin
   assert.ok(result.load.refused<=32*(result.load.seconds+2),JSON.stringify(result.load))
+  assert.equal(result.largeStore,null,'the large store was not asked for')
+})
+
+test('the load runs on both stores, with reads that end as done beside the owner on each',async()=>{
+  const result=await timed({mode:'smoke',attempts:one,measures:['load'],stores:['small','large']})
+  const runs={small:result,large:result.largeStore}
+  for(const [store,{ownerUnderLoad,load}] of Object.entries(runs)){
+    assert.equal(ownerUnderLoad.attempts,40,store)
+    assert.ok(ownerUnderLoad.unloadedP95>0 && ownerUnderLoad.loadedP95>0,store)
+    assert.ok(load.done>0,store+': no read ended as done beside the owner')
+    // 39 pauses of at least 20 ms stand between the owner's greetings
+    assert.ok(load.seconds>=0.78,store+' '+load.seconds)
+  }
+  assert.ok(runs.small.load.stateBytes<1e6,String(runs.small.load.stateBytes))
+  assert.ok(runs.large.load.stateBytes>4e6,String(runs.large.load.stateBytes))
 })
 
 test('a load from which no read ends as done fails the job',async()=>{
