@@ -485,7 +485,7 @@ const named={
     const restore=cut(w)
     await a.title('Plan A'); await a.remove(); await a.sync()
     await restore()
-    await a.sync(); await a.undo()
+    await a.feed(); await a.undo()
     await end(w)
     kept(w, 'Plan A')
   },

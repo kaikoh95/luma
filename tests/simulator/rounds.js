@@ -239,10 +239,13 @@ export async function round(seed, {restores=false, behind=false, trace=null}={})
 
   let t=0, restore=world.backup()
   const typed=new Map()   // token -> the device that typed it
-  const given=new Map()   // token -> who gave it up: device names, or '!' for good
+  // token -> who gave it up: a device's name for what it typed over or deleted, the name with '?' for what it gave up
+  // by a choice, or '!' for good. A restore of the note takes back a deletion and no choice.
+  const given=new Map()
   const fresh=(letter, device)=>{ const token=letter+(++t)+'#'; typed.set(token, device.name); return token }
   const giveUp=(token, who)=>given.set(token, (given.get(token)??new Set()).add(who))
   const takeBack=(token, who)=>given.get(token)?.delete(who)
+  const retype=(token, who)=>{ takeBack(token, who); takeBack(token, who+'?') }
   // What a text showed and no longer shows.
   const waive=(before, after, who)=>{ for(const token of tokens(before)) if(!tokens(after).includes(token)) giveUp(token, who) }
   const sessions=new Map()      // device -> a text that was read some steps earlier
@@ -276,11 +279,13 @@ export async function round(seed, {restores=false, behind=false, trace=null}={})
       const choice=pick(deletes && !Object.keys(change.fields??{}).length ? ['restore','discard'] : ['restore','new','discard'])
       const now=device.row(item)?.row
       const its=[change.fields?.text, change.fields?.title].join(' ')
+      // The choice "restore" gives up what the row shows. A held delete shows the text that it carries, and applying
+      // it drops that too.
       if(choice==='restore'){
-        if(deletes) waive([now?.body.text, now?.title].join(' '), '', who)
+        if(deletes) waive([now?.body.text, now?.title, its].join(' '), '', who+'?')
         else if(now){
-          if(change.fields.text!==undefined) waive(now.body.text, its, who)
-          if(change.fields.title!==undefined) waive(now.title, its, who)
+          if(change.fields.text!==undefined) waive(now.body.text, its, who+'?')
+          if(change.fields.title!==undefined) waive(now.title, its, who+'?')
         }
       }
       // A discard is final. Dropping a held restore leaves the note deleted, until this device brings it back.
@@ -331,7 +336,8 @@ export async function round(seed, {restores=false, behind=false, trace=null}={})
         if(back!==text){
           sessions.delete(who)
           waive(text, back, who)
-          for(const token of tokens(back)) takeBack(token, who)
+          // Only a line that this puts back: one that stands in the text already is not typed by it.
+          for(const token of tokens(back)) if(!tokens(text).includes(token)) retype(token, who)
           say(who, 'text back', id, back)
           await device.type(back, undefined, id)
           return
