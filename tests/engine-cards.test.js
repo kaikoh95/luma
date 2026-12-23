@@ -175,6 +175,36 @@ test('a field that only shares the target ID still stands on the card', () => {
   assert.deepEqual(card.fields, [{ name:'name', value:'m-1' }])
 })
 
+test('two links that differ only in their path give two content parts and two digests', () => {
+  const ask = text => made(emptyView, { class:'start', action:'luma.ask', target:nothing, launch, input:{ text } })
+  const one = ask('[p](https://h.test/aa)'), two = ask('[p](https://h.test/bb)')
+  assert.equal(one.card.text, two.card.text)
+  assert.deepEqual(one.card.addresses, ['https://h.test/aa'])
+  assert.deepEqual(two.shown.addresses, ['https://h.test/bb'])
+  assert.notEqual(one.digest, two.digest)
+})
+
+test('every address that a link hides stands whole, once, in the order of the text', () => {
+  const link = path => `[p](https://h.test/${path})`
+  const { card } = made(emptyView, { class:'provider-prompt', action:'tasks.run', target:machineTarget, launch,
+    prompt:{ id:'p1', text:`${link('b?q=1')} ${link('a')} ${link('b?q=1')}`, choices:[{ id:'y', label:link('c') }] } })
+  assert.deepEqual(card.addresses, ['b?q=1', 'a', 'c'].map(path => `https://h.test/${path}`))
+  const drafted = made(emptyView, { input:{ ...change(link('d')), content:link('e') } }).card
+  assert.deepEqual(drafted.addresses, ['e', 'd'].map(path => `https://h.test/${path}`))
+})
+
+test('a stored title is never refused, and each hidden character in it is visible', () => {
+  const titled = { ...rows.notes['note-1'], title:'a\u202Eb\u{e0041}c\u0007' }
+  const { card } = made({ ...emptyView, row:() => titled }, { input:change('x') })
+  assert.equal(card.target.name.value, 'a\\u202Eb\\u{E0041}c\\u0007')
+})
+
+test("a provider's choice ID is checked like its label", () => {
+  const answer = cards.card(emptyView, spec({ class:'provider-prompt', action:'tasks.run', target:machineTarget, launch,
+    prompt:{ id:'p1', text:'ok', choices:[{ id:'a\u202eb', label:'Yes' }] } }))
+  assert.equal(answer.code, 'text_not_displayable')
+})
+
 test('the real part has the shape of its stand-in (sameShape)', () => {
   assert.deepEqual(sameShape(cards, 'cards'), [])
 })
