@@ -7,20 +7,21 @@ export const modules={
   'turn.js':{
     cases:['greeting-native','greeting-in-text','greeting-desktop','greeting-direct','greeting-worker',
       'greeting-long-history','greeting-few-tools','greeting-all-tools','greeting-actions','greeting-universe-empty',
-      'greeting-universe-guided','greeting-learning','greeting-busy-slot','greeting-rate-limited',
+      'greeting-universe-guided','greeting-universe-always','greeting-connector-tools','greeting-feature-routes',
+      'greeting-tool-rounds','greeting-agent-report','greeting-learning','greeting-busy-slot','greeting-rate-limited',
       'greeting-invalid-decision','diagram-reference-short','diagram-reference-long','diagram-picker','recording-accepted',
       'recording-refused','machine-task','delegated-chat','notes-writing','scheduled-greeting'],
     measures:byUnit({
       count:['calls','tool-steps','provider-processes','provider-tool-events','optional-reads','probes','state-writes',
-        'key-opens','estimated-input','estimated-output'],
+        'key-opens','estimated-input','meter-fallback-input','estimated-output'],
       bytes:['assembled-bytes','transport-bytes','output-bytes','state-bytes'],
       ms:['turn-ms','model-ms','queue-ms','retry-wait-ms','state-write-ms']}),
-    fixtures:['greeting','history-long','diagram-short','diagram-long','recording']},
+    fixtures:['greeting','history-long','universe-always','diagram-short','diagram-long','recording']},
   'first-output.js':{
     cases:['first-message'],
     measures:byUnit({
       ms:['progress-ms','first-output-ms','luma-added-ms'],
-      count:['calls','estimated-input','transcript-writes','sign-in-reads','requests-after-end']}),
+      count:['calls','meter-fallback-input','transcript-writes','sign-in-reads','requests-after-end']}),
     fixtures:[]},
   'notes.js':{
     cases:['typing-start','typing-middle','typing-end','enter-middle','backspace-middle','typing-in-save','save-auto',
@@ -35,6 +36,9 @@ export const parts=['guidance','owner-instructions','tool-schemas','history','re
   'wrapper','other','unsplit','provider-context']
 
 export const fixtures=Object.values(modules).flatMap(module=>module.fixtures)
+
+// Greeting cases made to reach the 13k figure, so they never count towards the result of the finding.
+export const sizedCases=['greeting-universe-always','greeting-tool-rounds']
 
 // The eight clauses of step 1 in Luma-v1/01-System.md, in its order and its words.
 export const phrases={
@@ -68,6 +72,7 @@ export const fixedMissing=[
 const moduleNames=Object.keys(modules)
 const moduleOf=name=>moduleNames.find(module=>modules[module].cases.includes(name))
 const allCases=moduleNames.flatMap(module=>modules[module].cases)
+const turnCases=modules['turn.js'].cases
 const allMeasures=[...new Set(moduleNames.flatMap(module=>Object.keys(modules[module].measures)))]
 const phraseNames=Object.keys(phrases)
 const profileNames=['none','constrained','slow-mobile']
@@ -194,8 +199,12 @@ const missingRow=closed(
     need:oneOf([...fixedMissing.map(row=>row.need),...cutNeeds])},
   {case:oneOf(allCases),surface:oneOf(surfaces),profile:oneOf(profileNames),store:oneOf(stores)})
 
-const finding=closed({key:oneOf(['greeting-13k']),result:oneOf(['named','not-reproduced']),
-  cases:list(oneOf(modules['turn.js'].cases))})
+// The cases that count towards the result. 12,500 is the smallest input that rounds to 13 thousand.
+const countedCases=turnCases.filter(name=>name.startsWith('greeting-')&&!sizedCases.includes(name)),leastReached=12500
+const inputOf=(names,least=0)=>closed({case:oneOf(names),input:wholeFrom(least)})
+const finding=closed({key:oneOf(['greeting-13k']),result:oneOf(['named','not-reproduced']),cases:list(oneOf(turnCases)),
+  largest:orNull(inputOf(countedCases)),reached:list(inputOf(countedCases,leastReached)),sized:list(inputOf(sizedCases)),
+  paths:list(oneOf(turnCases))})
 
 const browser=closed({name:oneOf(['chromium','chromium-headless-shell']),version:browserVersion,headless:flag})
 const link=closed({expected:amount,before:orNull(amount),after:orNull(amount)})
@@ -287,6 +296,10 @@ const findingList=list(finding,(entries,out)=>{
     keys.add(found.key)
     if(!found.cases.length) out.push(place+'.cases is empty')
     if(new Set(found.cases).size!==found.cases.length) out.push(place+'.cases holds a case twice')
+    if((found.result==='named')!==found.reached.length>0) out.push(place+'.result does not fit reached')
+    if(found.reached.some(({input})=>found.largest===null||found.largest.input<input)){
+      out.push(place+'.largest is null or below an input in reached')
+    }
   }
 })
 
@@ -480,7 +493,34 @@ function namedByRow(row){
 
 // The sizes a series must carry for its fixture.
 const carried=[[modules['notes.js'].fixtures,['characters','lines']],[['history-long'],['turns']],
-  [['diagram-short','diagram-long'],['characters']],[['recording'],['mediaBytes']]]
+  [['universe-always','diagram-short','diagram-long'],['characters']],[['recording'],['mediaBytes']]]
+
+// The input of each case that has one: its largest sample of a whole first attempt.
+function inputsFrom(series){
+  const inputs=new Map()
+  for(const s of series) if(s.measure==='meter-fallback-input'&&s.attempt==='first'&&s.call===undefined){
+    for(const sample of s.samples) inputs.set(s.case,Math.max(inputs.get(s.case)??0,sample))
+  }
+  return inputs
+}
+// What Contract A gives for these three fields, in the order of the turn cases and with the first case of a tie.
+function findingFrom(inputs,cases){
+  const pick=names=>names.filter(name=>cases.includes(name)&&inputs.has(name)).map(name=>({case:name,input:inputs.get(name)}))
+  const counted=pick(countedCases)
+  return {largest:counted.reduce((top,entry)=>top===null||entry.input>top.input?entry:top,null),
+    reached:counted.filter(entry=>entry.input>=leastReached),sized:pick(sizedCases)}
+}
+// What check refuses in a finding that validate accepts.
+function findingGaps(finding,series){
+  const {cases,largest,reached,sized,paths}=finding,inputs=inputsFrom(series),given=findingFrom(inputs,cases)
+  const namedCases=[...(largest?[largest]:[]),...reached,...sized].map(entry=>entry.case).concat(paths)
+  return [...namedCases.filter(name=>!cases.includes(name)).map(name=>'names a case outside its cases: '+name),
+    ...[...countedCases,...sizedCases].filter(name=>inputs.has(name)&&!cases.includes(name))
+      .map(name=>'leaves out a case that has an input: '+name),
+    ...(largest===null?['has no largest case']:[]),
+    ...Object.keys(given).filter(key=>textOf(finding[key])!==textOf(given[key]))
+      .map(key=>'differs from the series of the record in '+key)]
+}
 
 export function check(record){
   validate(record)
@@ -541,8 +581,11 @@ export function check(record){
   if(gave.has('turn.js')){
     const finding=findings.find(entry=>entry.key==='greeting-13k')
     if(!finding) say('first-turn-cost','no greeting-13k finding')
-    else for(const name of finding.cases){
-      if(!named.has('the case '+name)) say('first-turn-cost','the greeting-13k finding names a case with no series: '+name)
+    else{
+      for(const name of finding.cases){
+        if(!named.has('the case '+name)) say('first-turn-cost','the greeting-13k finding names a case with no series: '+name)
+      }
+      for(const gap of findingGaps(finding,series)) say('first-turn-cost','the greeting-13k finding '+gap)
     }
   }
 

@@ -16,12 +16,12 @@ const parts=['guidance','owner-instructions','tool-schemas','history','reference
 const measures={
   'turn.js':{
     count:['calls','tool-steps','provider-processes','provider-tool-events','optional-reads','probes','state-writes','key-opens',
-      'estimated-input','estimated-output'],
+      'estimated-input','meter-fallback-input','estimated-output'],
     bytes:['assembled-bytes','transport-bytes','output-bytes','state-bytes'],
     ms:['turn-ms','model-ms','queue-ms','retry-wait-ms','state-write-ms']},
   'first-output.js':{
     ms:['progress-ms','first-output-ms','luma-added-ms'],
-    count:['calls','estimated-input','transcript-writes','sign-in-reads','requests-after-end']},
+    count:['calls','meter-fallback-input','transcript-writes','sign-in-reads','requests-after-end']},
   'notes.js':{
     ms:['key-to-paint-ms','key-handler-ms','save-wait-ms','save-round-trip-ms','save-total-ms','state-write-ms'],
     bytes:['save-payload-bytes','save-up-bytes','save-down-bytes','state-bytes'],
@@ -29,12 +29,16 @@ const measures={
 const cases={
   'turn.js':['greeting-native','greeting-in-text','greeting-desktop','greeting-direct','greeting-worker','greeting-long-history',
     'greeting-few-tools','greeting-all-tools','greeting-actions','greeting-universe-empty','greeting-universe-guided',
-    'greeting-learning','greeting-busy-slot','greeting-rate-limited','greeting-invalid-decision','diagram-reference-short',
-    'diagram-reference-long','diagram-picker','recording-accepted','recording-refused','machine-task','delegated-chat',
-    'notes-writing','scheduled-greeting'],
+    'greeting-universe-always','greeting-connector-tools','greeting-feature-routes','greeting-tool-rounds',
+    'greeting-agent-report','greeting-learning','greeting-busy-slot','greeting-rate-limited','greeting-invalid-decision',
+    'diagram-reference-short','diagram-reference-long','diagram-picker','recording-accepted','recording-refused','machine-task',
+    'delegated-chat','notes-writing','scheduled-greeting'],
   'first-output.js':['first-message'],
   'notes.js':['typing-start','typing-middle','typing-end','enter-middle','backspace-middle','typing-in-save','save-auto',
     'save-shortcut']}
+const fixtures=['greeting','history-long','universe-always','diagram-short','diagram-long','recording','note-1k','note-133k',
+  'note-266k','paragraph-100k','note-mixed']
+const sizedCases=['greeting-universe-always','greeting-tool-rounds']
 const phraseNames=['first-turn-cost','time-to-first-output','tool-calls','editor-input-latency','save-latency','named-conditions',
   'slow-networks','retries-and-background']
 const fixedRows=[
@@ -155,8 +159,9 @@ const same=(n,value)=>Array.from({length:n},()=>value)
 // n values from base upward that are not in rising order, so that ranking has something to sort.
 const steps=(n,base,step)=>Array.from({length:n},(_,i)=>base+(i*7%10)*step)
 
-const fixtureSizes={greeting:{},'history-long':{turns:40},'diagram-short':{characters:9000},'diagram-long':{characters:12000},
-  recording:{mediaBytes:480000},'note-1k':{characters:1000,lines:20},'note-133k':{characters:132911,lines:2659},
+const fixtureSizes={greeting:{},'history-long':{turns:40},'universe-always':{characters:36000},
+  'diagram-short':{characters:9000},'diagram-long':{characters:12000},recording:{mediaBytes:480000},
+  'note-1k':{characters:1000,lines:20},'note-133k':{characters:132911,lines:2659},
   'note-266k':{characters:265822,lines:5317},'paragraph-100k':{characters:100000,lines:1},
   'note-mixed':{characters:6200,lines:140,mediaBytes:48000}}
 const stateBytes={small:{stateBytesStart:18000,stateBytesEnd:26000},large:{stateBytesStart:4200000,stateBytesEnd:4208000}}
@@ -172,10 +177,18 @@ const unknownOf=(group,measure,extra)=>seriesOf(group,measure,[],{...extra,disca
 
 const turnCounts={calls:1,'tool-steps':0,'provider-processes':0,'provider-tool-events':0,'optional-reads':2,probes:4,
   'state-writes':3,'key-opens':1,'estimated-input':3341,'estimated-output':12}
+// The meter-fallback-input of each case that has one. greeting-agent-report scripts a usage report, so it has none, and a
+// retry has a series of its own. The two sized cases and machine-task stand above 12,500 and are not in the result.
+const fallbackInputs={'greeting-native':3402,'greeting-in-text':3390,'greeting-desktop':3415,'greeting-direct':3398,
+  'greeting-worker':3398,'greeting-long-history':9870,'greeting-few-tools':4105,'greeting-all-tools':11240,
+  'greeting-actions':3620,'greeting-universe-empty':3431,'greeting-universe-guided':5260,'greeting-universe-always':14310,
+  'greeting-connector-tools':8120,'greeting-feature-routes':3975,'greeting-tool-rounds':13480,'greeting-learning':3402,
+  'greeting-busy-slot':3402,'machine-task':15100}
 const turnGroup=(name,changes={})=>({case:name,surface:'coordinator',route:'portal-agent',profile:'none',state:'warm',
   attempt:'first',outcome:'complete',fixture:'greeting',store:'small',model:'scripted-0',discarded:3,...changes})
 const turnSetups={'greeting-desktop':{route:'desktop-agent'},'greeting-direct':{route:'portal-direct'},
   'greeting-worker':{route:'portal-worker'},'greeting-long-history':{fixture:'history-long'},
+  'greeting-universe-always':{fixture:'universe-always'},
   'diagram-reference-short':{fixture:'diagram-short'},'diagram-reference-long':{fixture:'diagram-long'},
   'diagram-picker':{fixture:'diagram-long',outcome:'failed'},'recording-accepted':{fixture:'recording'},
   'recording-refused':{fixture:'recording',outcome:'refused'},'notes-writing':{route:'notes-writing'}}
@@ -183,8 +196,9 @@ const partSeries=(group,n,extra={})=>parts.map((part,i)=>part==='provider-contex
   ?unknownOf(group,'assembled-bytes',{...extra,part}):seriesOf(group,'assembled-bytes',steps(n,900+100*i,3),{...extra,part}))
 // The series of the whole attempt. A case that fails or is refused makes no call, so its counts are 0.
 function turnSeries(group,n){
-  const done=group.outcome==='complete'
+  const done=group.outcome==='complete',input=fallbackInputs[group.case]
   return [...Object.entries(turnCounts).map(([measure,value])=>seriesOf(group,measure,same(n,done?value:0))),
+    ...(input?[seriesOf(group,'meter-fallback-input',same(n,input))]:[]),
     seriesOf(group,'transport-bytes',steps(n,14000,10)),seriesOf(group,'output-bytes',steps(n,300,1)),
     seriesOf(group,'state-bytes',steps(n,26000,8)),seriesOf(group,'turn-ms',steps(n,40,2)),
     seriesOf(group,'model-ms',steps(n,6,1)),seriesOf(group,'state-write-ms',steps(n,9,1)),...partSeries(group,n)]
@@ -207,12 +221,16 @@ function turnOutput(plan){
   for(const [name,attempt] of laterAttempts){
     const group=turnGroup(name,{attempt,discarded:0})
     series.push(seriesOf(group,'calls',same(plan.few,1)),seriesOf(group,'model-ms',steps(plan.few,6,1)))
-    if(attempt==='retry') series.push(seriesOf(group,'retry-wait-ms',steps(plan.few,1000,5)))
+    if(attempt==='retry') series.push(seriesOf(group,'retry-wait-ms',steps(plan.few,1000,5)),
+      seriesOf(group,'meter-fallback-input',same(plan.few,13900)))
   }
   return {series,
     missing:[{phrase:'first-turn-cost',part:'calls',need:'not-run',case:'scheduled-greeting'},
       {phrase:'first-turn-cost',part:'queue-ms',need:'harness-limit'}],
-    findings:[{key:'greeting-13k',result:'not-reproduced',cases:['greeting-native','greeting-in-text','greeting-all-tools']}],
+    findings:[{key:'greeting-13k',result:'not-reproduced',cases:cases['turn.js'].filter(name=>name.startsWith('greeting-')),
+      largest:{case:'greeting-all-tools',input:11240},reached:[],
+      sized:[{case:'greeting-universe-always',input:14310},{case:'greeting-tool-rounds',input:13480}],
+      paths:['greeting-agent-report']}],
     stages:[]}
 }
 
@@ -237,7 +255,7 @@ function firstOutputSeries(group,n){
   const timed=(measure,samples)=>seriesOf(group,measure,samples,{delays})
   return [timed('first-output-ms',added.map((value,i)=>value+delays[i])),timed('luma-added-ms',added),
     ...(scripted0?[]:[timed('progress-ms',steps(n,60,4))]),
-    seriesOf(group,'calls',same(n,1)),seriesOf(group,'estimated-input',same(n,3341)),
+    seriesOf(group,'calls',same(n,1)),seriesOf(group,'meter-fallback-input',same(n,3402)),
     seriesOf(group,'transcript-writes',same(n,2)),seriesOf(group,'sign-in-reads',same(n,portal?1:0)),
     seriesOf(group,'requests-after-end',same(n,portal?3:0))]
 }
@@ -331,7 +349,7 @@ const moduleCuts=Object.values(passOutputs).flatMap(output=>output.missing)
 
 // The small record of the planting tests: one series of each shape, one missing row of each kind, a finding and a
 // stage note for each surface.
-const [plainAt,partAt,callAt,delaysAt,unknownAt,noteAt]=[0,1,2,3,4,5]
+const [plainAt,partAt,callAt,delaysAt,unknownAt,noteAt,inputAt]=[0,1,2,3,4,5,6]
 const smallSeries=[
   seriesOf(turnGroup('greeting-long-history',{fixture:'history-long'}),'calls',same(5,1)),
   seriesOf(turnGroup('greeting-native'),'assembled-bytes',steps(5,1000,3),{part:'guidance'}),
@@ -340,12 +358,16 @@ const smallSeries=[
     {delays:steps(5,400,290),attempts:8,overLimit:1,harnessDrops:1,refused:1}),
   unknownOf(turnGroup('greeting-native'),'assembled-bytes',{part:'provider-context'}),
   seriesOf(noteGroup('typing-middle','desktop-web','none','note-mixed',{store:'large'}),'key-to-paint-ms',steps(5,14,1),
-    {overlap:'any'})]
+    {overlap:'any'}),
+  seriesOf(turnGroup('greeting-all-tools'),'meter-fallback-input',[12700,12900,12700,12700,12700]),
+  seriesOf(turnGroup('greeting-universe-always',{fixture:'universe-always'}),'meter-fallback-input',same(5,14310))]
 const fixedRow={phrase:'first-turn-cost',part:'price',need:'paid-call'}
 const narrowCut={phrase:'slow-networks',part:'key-to-paint-ms',need:'harness-limit',case:'typing-end',surface:'portal-web',
   profile:'constrained',store:'large'}
 const smallOutput={series:smallSeries,missing:[{phrase:'tool-calls',part:'tool-steps',need:'not-run'},narrowCut],
-  findings:[{key:'greeting-13k',result:'named',cases:['greeting-native','greeting-all-tools']}],
+  findings:[{key:'greeting-13k',result:'named',cases:['greeting-native','greeting-all-tools','greeting-universe-always'],
+    largest:{case:'greeting-all-tools',input:12900},reached:[{case:'greeting-all-tools',input:12900}],
+    sized:[{case:'greeting-universe-always',input:14310}],paths:['greeting-native']}],
   stages:[stageNote('desktop-web','none'),stageNote('portal-web','none'),stageNote('portal-web','slow-mobile')]}
 const [desktopNote,plainPortalNote,limitedPortalNote]=[0,1,2]
 const small=recordOf({...smallOutput,missing:[fixedRow,...smallOutput.missing]},plans.pass,1)
@@ -428,8 +450,8 @@ describe('the made-up data',()=>{
     assert.equal(new Set(requiredCells.map(cellName)).size,226)
     assert.deepEqual(count('phrase'),Object.fromEntries(Object.entries(cellsByPhrase).filter(([,n])=>n)))
     assert.deepEqual(count('module'),cellsByModule)
-    assert.deepEqual(Object.values(cases).map(list=>list.length),[24,1,8])
-    assert.deepEqual(Object.values(measures).map(units=>Object.values(units).flat().length),[19,8,13])
+    assert.deepEqual(Object.values(cases).map(list=>list.length),[29,1,8])
+    assert.deepEqual(Object.values(measures).map(units=>Object.values(units).flat().length),[20,8,13])
     assert.equal(parts.length,12)
     assert.equal(fixedRows.length,14)
   })
@@ -465,6 +487,19 @@ describe('the made-up data',()=>{
     assert.equal(open.cpu.asked,null)
     assert.equal(typeof small.stages[limitedPortalNote].control.cpu.asked,'number')
     // runtime.browser and profiles may be null only without stage notes, so a test of validate holds those two.
+  })
+})
+
+describe('the lists',()=>{
+  test('are those of Contract A, with the turn cases in its order',()=>{
+    assert.deepEqual(Object.fromEntries(Object.entries(record.modules).map(([module,list])=>[module,list.cases])),cases)
+    assert.deepEqual(record.fixtures,fixtures)
+    assert.deepEqual(record.sizedCases,sizedCases)
+  })
+
+  for(const module of Object.keys(measures)) test('hold the measures of '+module+' with their units',()=>{
+    const listed=Object.entries(measures[module]).flatMap(([unit,names])=>names.map(name=>[name,unit]))
+    assert.deepEqual(record.modules[module].measures,Object.fromEntries(listed))
   })
 })
 
@@ -626,6 +661,7 @@ describe('validateSeries',()=>{
 
 // Changes that both a module's output and a record are refused for. Each takes {series, missing, findings, stages}.
 const again=(target,index,edit=()=>{})=>target.series.push(edited(target.series[index],edit))
+const onFinding=edit=>o=>edit(o.findings[0])
 const sharedRefusals={
   'a series that breaks a series rule':[['one attempt too many',o=>{o.series[plainAt].attempts=6},'series[0]']],
   'one cell twice, whatever its outcome (rule 8)':[
@@ -663,6 +699,40 @@ const sharedRefusals={
     ['no cases',o=>{o.findings[0].cases=[]},'findings[0].cases'],
     ['a case of notes.js',o=>{o.findings[0].cases=['typing-start']},'findings[0].cases'],
     ['a case twice',o=>{o.findings[0].cases=['greeting-native','greeting-native']},'findings[0].cases']],
+  'a finding in the shape it had before it named inputs':[
+    ['key, result and cases alone',o=>{
+      const {key,result,cases}=o.findings[0]
+      o.findings[0]={key,result,cases}
+    },'findings[0]']],
+  'a finding with a field, a case or an input the format does not take':[
+    ['a field beside a largest input',onFinding(f=>{f.largest.surface='coordinator'}),'findings[0].largest'],
+    ['a field beside a reached input',onFinding(f=>{f.reached[0].surface='coordinator'}),'findings[0].reached[0]'],
+    ['a field beside a sized input',onFinding(f=>{f.sized[0].surface='coordinator'}),'findings[0].sized[0]'],
+    ['a path that is a case of notes.js',onFinding(f=>{f.paths=['typing-start']}),'findings[0].paths[0]',['typing-start']],
+    ['a largest input that is not whole',onFinding(f=>{f.largest.input=12900.5}),'findings[0].largest.input',['12900.5']],
+    ['a reached input that is not whole',onFinding(f=>{f.reached[0].input=12900.5}),'findings[0].reached[0].input',['12900.5']],
+    ['a sized input that is not whole',onFinding(f=>{f.sized[0].input=14310.5}),'findings[0].sized[0].input',['14310.5']]],
+  'a finding whose result does not fit reached':[
+    ['named with an empty reached',onFinding(f=>{f.reached=[]}),'findings[0].result',['named']],
+    ['not-reproduced with a case in reached',onFinding(f=>{f.result='not-reproduced'}),'findings[0].result',['not-reproduced']]],
+  'a reached input below 12,500':[
+    ['12,499',onFinding(f=>{f.reached[0].input=12499}),'findings[0].reached[0].input',['12499']]],
+  'a largest that does not fit reached':[
+    ['null while reached holds a case',onFinding(f=>{f.largest=null}),'findings[0].largest'],
+    ['an input below a reached one',onFinding(f=>{f.largest.input=12899}),'findings[0].largest',['12899','12900']],
+    ['an input below the second reached one',onFinding(f=>f.reached.push({case:'greeting-learning',input:12950})),
+      'findings[0].largest',['12900','12950']]],
+  'a sized case in largest or reached, and a case in sized that is not a sized case':[
+    ['a sized case in largest',onFinding(f=>{f.largest.case='greeting-tool-rounds'}),'findings[0].largest.case',
+      ['greeting-tool-rounds']],
+    ['a sized case in reached',onFinding(f=>{f.reached[0].case='greeting-tool-rounds'}),'findings[0].reached[0].case',
+      ['greeting-tool-rounds']],
+    ['another greeting case in sized',onFinding(f=>{f.sized[0].case='greeting-native'}),'findings[0].sized[0].case',
+      ['greeting-native']]],
+  'a case in largest, reached or sized whose name does not begin greeting-':[
+    ['in largest',onFinding(f=>{f.largest.case='scheduled-greeting'}),'findings[0].largest.case',['scheduled-greeting']],
+    ['in reached',onFinding(f=>{f.reached[0].case='machine-task'}),'findings[0].reached[0].case',['machine-task']],
+    ['in sized',onFinding(f=>{f.sized[0].case='machine-task'}),'findings[0].sized[0].case',['machine-task']]],
   'a stage note that does not fit its surface (rule 12)':[
     ['a desktop note with a profile',o=>{o.stages[desktopNote].profile='constrained'},'stages[0]'],
     ['a desktop note with a stand-in',o=>{o.stages[desktopNote].standIn='google-sign-in'},'stages[0]'],
@@ -690,6 +760,11 @@ const sharedAccepted=[
   ['a cut whose part is a fixture',o=>o.missing.push({phrase:'named-conditions',part:'recording',need:'not-run'})],
   ['a cut whose part is a part of assembled-bytes',
     o=>o.missing.push({phrase:'first-turn-cost',part:'media',need:'harness-limit'})],
+  ['a reached input of exactly 12,500',onFinding(f=>{f.largest.input=f.reached[0].input=12500})],
+  ['a sized input above 12,500 beside not-reproduced',
+    onFinding(f=>Object.assign(f,{result:'not-reproduced',largest:{case:'greeting-native',input:12499},reached:[]}))],
+  ['a finding with no input at all',
+    onFinding(f=>Object.assign(f,{result:'not-reproduced',largest:null,reached:[],sized:[],paths:[]}))],
   ['a cpu of 1 with an asked rate of exactly 1',o=>{o.stages[plainPortalNote].control.cpu.asked=1}],
   ['a cpu above 1 with an asked rate of exactly 1',o=>{o.stages[limitedPortalNote].control.cpu.asked=1}],
   ...Object.entries({phrase:'editor-input-latency',need:'not-run',surface:'desktop-web',profile:'slow-mobile',store:'small'})
@@ -708,7 +783,7 @@ const sharedAccepted=[
   })]]
 // The fixture greeting is used by turn.js and by first-output.js. Here the two give it different characters.
 function greetingSizedByModule(target){
-  for(const index of [partAt,callAt,unknownAt]) target.series[index].fixture.sizes.characters=100
+  for(const index of [partAt,callAt,unknownAt,inputAt]) target.series[index].fixture.sizes.characters=100
   target.series[delaysAt].fixture.sizes.characters=200
 }
 
@@ -723,7 +798,7 @@ describe('validateOutput',()=>{
     test('refuses '+behaviour,()=>assertAllRefused(rows.map(([what,edit,place,hidden])=>[what,onOutput(edit),place,hidden])))
   }
 
-  test('accepts what rules 4, 9, 10 and 12 allow',()=>assertAllAccepted(sharedAccepted.map(([what,edit])=>[what,onOutput(edit)])))
+  test('accepts what rules 4 and 9 to 12 allow',()=>assertAllAccepted(sharedAccepted.map(([what,edit])=>[what,onOutput(edit)])))
 
   test('refuses a fixed row, which only run.js writes',()=>{
     assert.equal(notRefused(onOutput(o=>o.missing.push({...fixedRow})),'missing[2]'),null)
@@ -836,7 +911,7 @@ describe('validate',()=>{
     test('refuses '+behaviour,()=>assertAllRefused(rows.map(([what,edit,place,hidden])=>[what,onRecord(edit),place,hidden])))
   }
 
-  test('accepts what rules 4, 9, 10 and 12 allow',()=>assertAllAccepted(sharedAccepted.map(([what,edit])=>[what,onRecord(edit)])))
+  test('accepts what rules 4 and 9 to 12 allow',()=>assertAllAccepted(sharedAccepted.map(([what,edit])=>[what,onRecord(edit)])))
 
   test('refuses a ranked figure that is not what rank gives (rule 7)',()=>assertAllRefused([
     ['a p50 changed by hand',asIs(r=>{r.series[plainAt].p50=2}),'series[0]'],
@@ -1252,6 +1327,15 @@ describe('check',()=>{
     assert.deepEqual(shortOf(noTurn,'time-to-first-output'),[])
   })
 
+  const finding=(edit,base=passRecord)=>({...base,findings:[edited(base.findings[0],edit)]})
+  const leaveOut=name=>f=>{f.cases=f.cases.filter(other=>other!==name)}
+  const firstInput=name=>s=>s.case===name&&s.measure==='meter-fallback-input'&&s.attempt==='first'
+  const assertPasses=given=>{
+    const result=record.check(given)
+    assert.deepEqual(result.phrases.flatMap(entry=>entry.short),[])
+    assert.equal(result.passed,true)
+  }
+
   test('refuses a record with no greeting-13k finding',()=>{
     const result=record.check({...passRecord,findings:[]})
     assert.ok(shortOf(result,'first-turn-cost').includes('no greeting-13k finding'))
@@ -1259,11 +1343,123 @@ describe('check',()=>{
   })
 
   test('refuses a greeting-13k finding that names a case with no series',()=>{
-    const finding={...passRecord.findings[0],cases:['greeting-native','scheduled-greeting']}
-    const result=record.check({...passRecord,findings:[finding]})
-    assert.ok(shortOf(result,'first-turn-cost')
-      .includes('the greeting-13k finding names a case with no series: scheduled-greeting'))
+    const result=record.check(finding(f=>f.cases.push('scheduled-greeting')))
+    assert.deepEqual(shortOf(result,'first-turn-cost'),
+      ['the greeting-13k finding names a case with no series: scheduled-greeting'])
     assert.equal(result.passed,false)
+  })
+
+  const outside=[
+    ['largest','greeting-all-tools',()=>{}],
+    ['reached','greeting-learning',f=>Object.assign(f,{result:'named',largest:{case:'greeting-all-tools',input:13000},
+      reached:[{case:'greeting-learning',input:13000}]})],
+    ['sized','greeting-tool-rounds',()=>{}],
+    ['paths','greeting-agent-report',()=>{}]]
+  for(const [field,name,change] of outside) test('refuses a finding that names a case outside its own cases in '+field,()=>{
+    const result=record.check(finding(f=>{
+      change(f)
+      leaveOut(name)(f)
+    }))
+    assert.ok(shortOf(result,'first-turn-cost').includes('the greeting-13k finding names a case outside its cases: '+name),
+      shortOf(result,'first-turn-cost').join('\n'))
+    assert.equal(result.passed,false)
+  })
+
+  const untried=[['a greeting case','greeting-native',()=>{}],['a sized case','greeting-tool-rounds',f=>f.sized.pop()]]
+  for(const [what,name,change] of untried) test('refuses a finding whose cases leaves out '+what+' that has an input',()=>{
+    const result=record.check(finding(f=>{
+      change(f)
+      leaveOut(name)(f)
+    }))
+    assert.deepEqual(shortOf(result,'first-turn-cost'),['the greeting-13k finding leaves out a case that has an input: '+name])
+    assert.equal(result.passed,false)
+  })
+
+  test('lets a finding leave out a greeting case that has no input, and name a case that is no greeting case',()=>{
+    assertPasses(finding(f=>{
+      leaveOut('greeting-rate-limited')(f)
+      f.cases.push('machine-task')
+    }))
+  })
+
+  const differs=field=>'the greeting-13k finding differs from the series of the record in '+field
+  const inputsOf=(base,name,samples)=>replacing(base,firstInput(name),s=>{s.samples=samples})
+  const reachedTwice=inputsOf(inputsOf(passRecord,'greeting-all-tools',same(5,12900)),'greeting-few-tools',same(5,12500))
+  const twoReached=[{case:'greeting-few-tools',input:12500},{case:'greeting-all-tools',input:12900}]
+  const nameTwo=f=>Object.assign(f,{result:'named',largest:{case:'greeting-all-tools',input:12900},reached:twoReached})
+  const unlikeSeries=[
+    ['a largest input of another figure','largest',finding(f=>{f.largest.input=11241})],
+    ['another case as the largest','largest',finding(f=>{f.largest.case='greeting-long-history'})],
+    ['an empty reached beside a case that reached 12,500','reached',
+      finding(f=>Object.assign(f,{result:'not-reproduced',reached:[]}),finding(nameTwo,reachedTwice))],
+    ['one of two reached cases','reached',finding(f=>f.reached.shift(),finding(nameTwo,reachedTwice))],
+    ['its reached cases in another order','reached',finding(f=>f.reached.reverse(),finding(nameTwo,reachedTwice))],
+    ['a sized input of another figure','sized',finding(f=>{f.sized[0].input=14311})],
+    ['a sized case left out','sized',finding(f=>f.sized.pop())],
+    ['its sized cases in another order','sized',finding(f=>f.sized.reverse())]]
+  for(const [what,field,changed] of unlikeSeries) test('refuses a finding with '+what,()=>{
+    const result=record.check(changed)
+    assert.deepEqual(shortOf(result,'first-turn-cost'),[differs(field)])
+    assert.equal(result.passed,false)
+  })
+
+  test('takes a finding that names every case from 12,500 upward in the order of the turn cases',()=>{
+    assertPasses(finding(nameTwo,reachedTwice))
+  })
+
+  test('takes a finding for the series it names, whatever the order of its cases and of the fields of an input',()=>{
+    assertPasses(finding(f=>{
+      f.cases.reverse()
+      f.largest={input:11240,case:'greeting-all-tools'}
+    }))
+  })
+
+  test('takes 12,499 for a case that did not reach the figure',()=>{
+    assertPasses(finding(f=>{f.largest.input=12499},inputsOf(passRecord,'greeting-all-tools',same(5,12499))))
+  })
+
+  test('refuses a record in which largest is null, also when no case that counts has an input',()=>{
+    const noLargest='the greeting-13k finding has no largest case',setNull=finding(f=>{f.largest=null})
+    assert.deepEqual(shortOf(record.check(setNull),'first-turn-cost'),[noLargest,differs('largest')])
+    const bare=without(setNull,s=>firstInput(s.case)(s)&&s.case.startsWith('greeting-')&&!sizedCases.includes(s.case))
+    const result=record.check(bare)
+    assert.deepEqual(shortOf(result,'first-turn-cost'),[noLargest])
+    assert.equal(result.passed,false)
+  })
+
+  test('names the case that comes first on the list of turn cases when two share the largest input',()=>{
+    const tied=inputsOf(passRecord,'greeting-few-tools',same(5,11240))
+    assertPasses(finding(f=>{f.largest.case='greeting-few-tools'},tied))
+    assert.deepEqual(shortOf(record.check(tied),'first-turn-cost'),[differs('largest')])
+  })
+
+  test('never lets a sized case change the result or be the largest, whatever its input',()=>{
+    assertPasses(finding(f=>{f.sized[0].input=90000},inputsOf(passRecord,'greeting-universe-always',same(5,90000))))
+  })
+
+  const fewTools=passRecord.series.find(firstInput('greeting-few-tools'))
+  const anywhere={
+    'another surface and profile':{surface:'portal-web',profile:'slow-mobile'},'another state':{state:'cold'},
+    'another model':{model:'scripted-spread'},'another fixture':{fixture:fixtureOf('history-long','large')},
+    'another outcome':{route:'portal-direct',outcome:'failed'}}
+  for(const [what,change] of Object.entries(anywhere)) test('takes the largest sample of a case from a series of '+what,()=>{
+    const more=withSeries(passRecord,fewTools,s=>Object.assign(s,change,{samples:[4105,11900,4105,4105,4105]}))
+    assertPasses(finding(f=>{f.largest={case:'greeting-few-tools',input:11900}},more))
+  })
+
+  const elsewhere={'a retry':{attempt:'retry'},'a background attempt':{attempt:'background'},'a child':{attempt:'child'},
+    'one model call':{call:1},'the measure estimated-input':{measure:'estimated-input',route:'portal-direct'}}
+  for(const [what,change] of Object.entries(elsewhere)) test('takes no input from '+what,()=>{
+    assertPasses(withSeries(passRecord,fewTools,s=>Object.assign(s,change,{samples:same(5,13900)})))
+  })
+
+  test('takes no input from a series with no sample',()=>{
+    assertPasses(finding(leaveOut('greeting-learning'),replacing(passRecord,firstInput('greeting-learning'),madeUnknown)))
+  })
+
+  test('takes the finding of the small record, which is named, for the series it holds',()=>{
+    const lines=shortOf(record.check(small),'first-turn-cost')
+    assert.deepEqual(lines.filter(line=>line.includes('greeting-13k')),[])
   })
 
   // Each row: what nothing names any more, the series to remove, the phrase and the line.
@@ -1335,14 +1531,14 @@ describe('check',()=>{
   })
 
   test('passes a case with no series that a cut row names, and lists the case in whole',()=>{
-    const row={phrase:'first-turn-cost',part:'calls',need:'not-run',case:'greeting-desktop'}
-    const result=record.check(withRow(without(passRecord,s=>s.case==='greeting-desktop'),row))
+    const row={phrase:'first-turn-cost',part:'calls',need:'not-run',case:'notes-writing'}
+    const result=record.check(withRow(without(passRecord,s=>s.case==='notes-writing'),row))
     assert.equal(result.passed,true)
-    assert.ok(wholeKeys(result.whole).includes('case | greeting-desktop | '))
+    assert.ok(wholeKeys(result.whole).includes('case | notes-writing | '))
   })
 
-  const sizeGaps=[['note-1k','characters'],['note-mixed','lines'],['history-long','turns'],['diagram-short','characters'],
-    ['diagram-long','characters'],['recording','mediaBytes']]
+  const sizeGaps=[['note-1k','characters'],['note-mixed','lines'],['history-long','turns'],['universe-always','characters'],
+    ['diagram-short','characters'],['diagram-long','characters'],['recording','mediaBytes']]
   for(const [fixture,size] of sizeGaps) test('refuses a series of '+fixture+' whose fixture has no '+size,()=>{
     const result=record.check(replacing(passRecord,s=>s.fixture.name===fixture,s=>{delete s.fixture.sizes[size]}))
     assert.ok(shortOf(result,'named-conditions').includes(fixture+' has no '+size),shortOf(result,'named-conditions').join('\n'))
@@ -1909,8 +2105,8 @@ const fixedByNeed=Object.entries(Object.groupBy(fixedRows,row=>row.need))
 const madePace={turnMs:5000,saveMs:1500,keyMs:100}
 const costs={opening:2500,unreported:35,groups:[
   [pageGroup('portal-web','none',{state:'cold',discarded:0}),'cold','first-output-ms',900,0,['calls',1]],
-  [pageGroup('portal-web','none'),'turns','first-output-ms',700,5000,['estimated-input',3341]],
-  [pageGroup('desktop-web','none'),'turns','first-output-ms',300,0,['estimated-input',3341]],
+  [pageGroup('portal-web','none'),'turns','first-output-ms',700,5000,['meter-fallback-input',3402]],
+  [pageGroup('desktop-web','none'),'turns','first-output-ms',300,0,['meter-fallback-input',3402]],
   [noteGroup('typing-middle','desktop-web','none','note-1k'),'keys','key-to-paint-ms',14,100,['mounted-rows',60]],
   [noteGroup('save-shortcut','portal-web','none','note-1k',{discarded:2}),'saves','save-total-ms',180,1500,
     ['save-up-bytes',2600]],
@@ -2600,7 +2796,7 @@ describe('the check command',()=>{
     assert.ok(made<passRecord.series.reduce((sum,s)=>sum+s.discarded,0))
     assert.equal(trimmed[2],'Left out: 0 dropped, 0 refused, 0 over-limit, in 0 of '+count+' series. '
       +made.toLocaleString('en-US')+' warm-up attempts')
-    assert.ok(trimmed.includes('greeting-13k: not-reproduced, 3 cases'))
+    assert.ok(trimmed.includes('greeting-13k: not-reproduced, 20 cases'))
   })
 
   test('prints a line for each surface and profile that was opened, with what the link was measured to be',async()=>{
@@ -2655,8 +2851,8 @@ describe('the check command',()=>{
   test('counts what was left out and the warm-up attempts',async()=>{
     const {code,trimmed}=await checking('small')
     assert.equal(code,1)
-    assert.ok(trimmed.includes('Left out: 1 dropped, 1 refused, 1 over-limit, in 1 of 6 series. 32 warm-up attempts'))
-    assert.ok(trimmed.includes('greeting-13k: named, 2 cases'))
+    assert.ok(trimmed.includes('Left out: 1 dropped, 1 refused, 1 over-limit, in 1 of 8 series. 38 warm-up attempts'))
+    assert.ok(trimmed.includes('greeting-13k: named, 3 cases'))
   })
 
   test('reads a smoke record as a smoke run, which is short',async()=>{
@@ -2825,7 +3021,7 @@ describe('estimate',()=>{
   // 3 warm turns after 3 warm-ups, 300 ms each, in a run of 10,000 ms: 6 attempts explain 1,800 ms and 8,200 are left.
   // A full pass makes 50, so 47 more: 10,000 + 47 x 300. At most 53 x 300 + 8,200 x 53/6.
   const desktopTurns=[timed(pageGroup('desktop-web','none'),'first-output-ms',3,300),
-    timed(pageGroup('desktop-web','none'),'estimated-input',3,3341)]
+    timed(pageGroup('desktop-web','none'),'meter-fallback-input',3,3402)]
   test('grows the attempts by the plan of their kind, takes each from the ms series alone and spreads the rest',()=>{
     assert.ok(nearBoth(estimated(desktopTurns,10000,madePace),[24100,15900+8200*53/6]))
   })
