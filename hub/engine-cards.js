@@ -6,15 +6,15 @@ import {canonical,patchDigest,sha} from './engine-identity.js'
 // bidirectional character. The tag block is named because part of it is unassigned or format.
 const HIDDEN=/(?![\n\t])[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}\u2028\u2029\u{e0000}-\u{e007f}]/u
 // A markdown link or image: its label, then its address with one level of brackets, then an optional title.
-const LINK=/!?\[((?:[^[\]]|\[[^[\]]*\])*)\]\(\s*<?((?:[^\s()<>]|\([^\s()]*\))+)>?(?:\s+"[^"]*")?\s*\)/g
+const LINK=/!?\[((?:[^[\]]|\[[^[\]]*\])*)\]\(\s*<?((?:[^\s()<>]|\([^\s()]*\))+)>?(?:\s+"([^"]*)")?\s*\)/g
 
 // A link with no host, such as a script address, stays as it is written, so that the owner reads it whole.
 // hides hears each whole address that the shown form leaves out.
-const inert=(text,hides)=>text.replace(LINK,(written,label,address)=>{
+const inert=(text,hides)=>text.replace(LINK,(written,label,address,title)=>{
   const host=URL.canParse(address)?new URL(address).host:''
   if(!host) return written
   hides?.(address)
-  return `${label} (${host})`
+  return `${label}${title===undefined?'':` "${title}"`} (${host})`
 })
 
 // The table that holds the row of a target. A machine, a provider and an address have none.
@@ -106,19 +106,23 @@ export function createCards({registry,limits}){
     // A provider's choice ID goes back to it as it is, so it is checked and never rewritten.
     if(prompt?.choices.some(({id})=>hidden(id))) refused=true
     const offered=prompt?.choices.length?prompt.choices.map(({id,label})=>({id,label})):
-      candidates.map(item=>({id:item.source.id,label:choiceLabel(item)}))
+      // Stored titles and labels are never refused (Contract H), unlike what a provider offers.
+      candidates.map(item=>({id:item.source.id,label:escaped(choiceLabel(item))}))
     const choices=offered.map(({id,label})=>({id,label:quote(label,`choices.${id}`)}))
 
     const connection=requester.origin==='none'?null:view.connection(requester.origin.connection)
     // The agent's name is not part of the content, so it stands as written and hides no address.
     const reported=connection && !hidden(connection.reportedName)?connection.reportedName.normalize('NFC'):null
 
+    const addresses=[...new Set([...(address===null?[]:[address]),...hiddenAddresses])]
+    addresses.forEach((held,index)=>named(held,`addresses.${index}`))
+
     const shown={
       patch,
       text,
       fields,
       files,
-      addresses:[...new Set([...(address===null?[]:[address]),...hiddenAddresses])],
+      addresses,
       references,
       machine,
       ...route,

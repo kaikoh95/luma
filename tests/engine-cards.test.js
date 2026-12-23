@@ -66,7 +66,7 @@ test('the content part holds no label, connection, chat or key', () => {
 
 test('a link shows its label and its host, and an address stands whole', () => {
   assert.equal(cards.show('Read [the plan](https://docs.example.test/a/b?c=1) now').quote, 'Read the plan (docs.example.test) now')
-  assert.equal(cards.show('![chart](https://img.example.test/x.png "t")').quote, 'chart (img.example.test)')
+  assert.equal(cards.show('![chart](https://img.example.test/x.png "t")').quote, 'chart "t" (img.example.test)')
   assert.equal(cards.show('[wiki](https://example.test/a_(b))').quote, 'wiki (example.test)')
   assert.equal(cards.show('see https://example.test/whole/path?q=1').quote, 'see https://example.test/whole/path?q=1')
   assert.equal(cards.show('[run](javascript:alert(1))').quote, '[run](javascript:alert(1))')
@@ -203,6 +203,31 @@ test("a provider's choice ID is checked like its label", () => {
   const answer = cards.card(emptyView, spec({ class:'provider-prompt', action:'tasks.run', target:machineTarget, launch,
     prompt:{ id:'p1', text:'ok', choices:[{ id:'a\u202eb', label:'Yes' }] } }))
   assert.equal(answer.code, 'text_not_displayable')
+})
+
+test('the quoted title of a link shows behind its label', () => {
+  assert.equal(cards.show('[p](https://h.test/a "one")').quote, 'p "one" (h.test)')
+  const ask = title => made(emptyView, { class:'start', action:'luma.ask', target:nothing, launch,
+    input:{ text:`[p](https://h.test/a "${title}")` } })
+  assert.notEqual(ask('one').digest, ask('two').digest)
+})
+
+test('an address longer than the inline limit is a named file too', () => {
+  const address = `https://h.test/${'a'.repeat(contract.limits.inline)}`
+  const { card, shown } = made(emptyView, { class:'start', action:'luma.ask', target:nothing, launch,
+    input:{ text:`[p](${address})` } })
+  assert.equal(card.text, 'p (h.test)')
+  assert.deepEqual(card.addresses, [address])
+  assert.deepEqual(card.files, [{ name:'addresses.0.txt', bytes:address.length, sha:identity.sha(Buffer.from(address)) }])
+  assert.deepEqual(shown.files, card.files)
+})
+
+test("a candidate's stored title or label is escaped and never refuses the card", () => {
+  const items = [{ kind:'note', source:{ id:'n1' }, value:{ title:'a\u202Eb' } },
+    { kind:'edge', source:{ id:'e1' }, value:{ diagram:{ title:'d\u200d' }, from:{ label:'f' }, label:'', to:{ label:'t\u0007' } } }]
+  const { card } = made(emptyView, { class:'ambiguity', action:'diagrams.query', target:{ kind:'note', id:'note-1', revision:4 },
+    input:{ note:'note-1', query:'path' }, candidates:items })
+  assert.deepEqual(card.choices, [{ id:'n1', label:'a\\u202Eb' }, { id:'e1', label:'d\\u200D · f · t\\u0007' }])
 })
 
 test('the real part has the shape of its stand-in (sameShape)', () => {
