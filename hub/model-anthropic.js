@@ -135,12 +135,19 @@ async function request({route, parts, schema}, tools, {key, signal}, outputOf) {
       messages: [
         {
           role: 'user',
-          // A picked picture stands behind the part that names it.
+          // A picked picture or PDF stands behind the part that names it.
           content: parts
             .filter(part => part.trusted !== true)
             .flatMap(({text, file, data}) => [
               {type: 'text', text},
-              ...(data ? [{type: 'image', source: {type: 'base64', media_type: file.type, data}}] : [])
+              ...(data
+                ? [
+                    {
+                      type: file.type === 'application/pdf' ? 'document' : 'image',
+                      source: {type: 'base64', media_type: file.type, data}
+                    }
+                  ]
+                : [])
             ])
         }
       ],

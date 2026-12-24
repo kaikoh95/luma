@@ -32,7 +32,6 @@ export function nameTool(id, label) {
 
 const PAIRED_AGE = 35_000
 const LONGEST_WAIT = 6 * 3_600_000
-const ROWS = 400
 const CONTEXT = {api: 32_768, cli: 32_768, local: 4_096, paired: 125_000}
 const HOLDS = ['reasoning-only', 'machine-run']
 const STATES = ['yes', 'no', 'unknown']
@@ -116,7 +115,7 @@ const pictures = source =>
   source?.imageInput !== false &&
   (source?.inputModalities === undefined ||
     (Array.isArray(source.inputModalities) && source.inputModalities.includes('image')))
-// audio stands for sound, video and PDF, which Gemini alone takes. A program takes text, and a screen picture by its scan.
+// audio stands for sound and video, which Gemini alone takes (PDF: takesPdf of hub/engine-routes.js). A program takes text, and a screen picture by its scan.
 const takesOf = (type, source, provider) =>
   type === 'api'
     ? {images: pictures(source), audio: provider === 'gemini', tools: true, schema: true}
@@ -766,7 +765,6 @@ export function createCatalogue({clock, scan, today, period = 900_000}) {
       id,
       one.advertised
         ? inventory.routes
-            .slice(0, ROWS)
             .map(row => advertised(id, row, name))
             .filter(Boolean)
             .sort((a, b) => order().indexOf(a.route.provider) - order().indexOf(b.route.provider))
