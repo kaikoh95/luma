@@ -10,7 +10,12 @@ const FORMS = {
     ['capability', 'served']
   ],
   list: [['served']],
-  call: [['tool', 'input']],
+  call: [
+    ['tool', 'input'],
+    ['tool', 'input', 'asks']
+  ],
+  // decision null waits for the question to be answered elsewhere.
+  answer: [['handoff', 'digest', 'decision', 'choice']],
   cancel_wait: [['wait']]
 }
 const isText = value => typeof value === 'string' && value.length > 0
@@ -22,7 +27,12 @@ const VALID = {
   served: isDigest,
   tool: isText,
   input: isObject,
-  wait: Number.isInteger
+  wait: Number.isInteger,
+  asks: value => value === true,
+  handoff: isText,
+  digest: isText,
+  decision: value => value === null || isText(value),
+  choice: value => value === null || isText(value)
 }
 
 const parse = line => {
@@ -51,7 +61,11 @@ const hubOf = contract => {
 // carry(tag) -> CARRY|null is asked at the hello of a name with the tag of another Constellation (Contract 5.24).
 // With a CARRY each message is handed on and nothing is stamped here.
 // borrowed(capability, peer) -> CARRY|null is asked at the hello of a capability that a coordinator gave this computer.
-export function serve({contract, stamp, toolCall, carry = null, borrowed = null}, {channel, stream, clock}) {
+// asked is that of hub/connector-asked.js: the questions that the program may show itself. null: it shows none.
+export function serve(
+  {contract, stamp, toolCall, carry = null, borrowed = null, asked = null},
+  {channel, stream, clock}
+) {
   const hub = hubOf(contract)
   const self = {connection: null, refused: false}
   const inside = channel.insideRun ?? null
@@ -59,6 +73,8 @@ export function serve({contract, stamp, toolCall, carry = null, borrowed = null}
   let far = null,
     greeting = false
   const waits = new Map()
+  // What this channel was asked, by handoff. No other question can be answered over it.
+  const questions = new Map()
   const greeted = new AbortController()
   let held = null,
     session = null,
@@ -205,7 +221,33 @@ export function serve({contract, stamp, toolCall, carry = null, borrowed = null}
       signal: wait.signal
     })
     waits.delete(message.id)
-    reply(message, {result})
+    const ask = message.asks ? await questionOf(who, result, result.ids.operation) : null
+    reply(message, {result, ...(ask && {ask})})
+  }
+
+  // A fault here leaves the question to the card in Luma.
+  async function questionOf(who, result, operation) {
+    const made = await asked?.question({channel: held, requester: who.requester}, result).catch(() => null)
+    if (!made) return null
+    questions.set(made.handoff, {asked: made, operation})
+    const {handoff, digest, message, options} = made
+    return {handoff, digest, message, options}
+  }
+
+  async function answer(message) {
+    if (session === null || far) return reply(message, {result: refusal('not_connected')})
+    const who = stamped()
+    if (!who.ok) return reply(message, {result: refusal(who.code)})
+    const known = questions.get(message.handoff)
+    if (!known || known.asked.digest !== message.digest) return reply(message, {result: refusal('not_found')})
+    const wait = new AbortController()
+    waits.set(message.id, wait)
+    const {decision, choice} = message
+    const by = {channel: held, requester: who.requester}
+    const result = await asked.answer(by, {...known, decision, choice}, wait.signal)
+    waits.delete(message.id)
+    const ask = await questionOf(who, result, known.operation)
+    reply(message, {result, ...(ask && {ask})})
   }
 
   function receive(line) {
@@ -215,6 +257,7 @@ export function serve({contract, stamp, toolCall, carry = null, borrowed = null}
     if (message.type === 'hello') return session === null && !greeting ? greet(message) : end()
     if (message.type === 'list') return list(message)
     if (message.type === 'call') return call(message)
+    if (message.type === 'answer') return answer(message)
     waits.get(message.wait)?.abort()
     reply(message, {ok: true})
   }
@@ -287,13 +330,19 @@ export function connect({stream, clock}) {
     drop()
   })().catch(drop)
 
+  const held = limits.waitMs.most + limits.helloMs
+  // ask is what the program may show, where the hub says that there is such a question.
+  const resultOf = (answer, onAsk) => {
+    if (answer.ask) onAsk?.(answer.ask)
+    return answer.result ?? answer
+  }
+
   return {
     hello: fields => ask('hello', fields, limits.helloMs),
     list: served => ask('list', {served}, limits.helloMs),
-    call: async (tool, input, signal) => {
-      const answer = await ask('call', {tool, input}, limits.waitMs.most + limits.helloMs, signal)
-      return answer.result ?? answer
-    },
+    call: async (tool, input, signal, onAsk) =>
+      resultOf(await ask('call', {tool, input, ...(onAsk && {asks: true})}, held, signal), onAsk),
+    answer: async (fields, signal, onAsk) => resultOf(await ask('answer', fields, held, signal), onAsk),
     lost: () => lost,
     close() {
       stream.close()
