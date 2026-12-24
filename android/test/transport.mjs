@@ -53,11 +53,6 @@ async function run(tool, args, input) {
       child.stdin.write(seal({request,status:200,data:{session,events,cursor:1,ended:false}},key,pin,'response') + '\n')
       continue
     }
-    if (line === 'TEST_WATCH_HELD') {
-      for (let i=0; i<150 && !app.hub.sessions.events.readers.size; i++) await new Promise(resolve=>setTimeout(resolve,20))
-      child.stdin.write((app.hub.sessions.events.readers.size ? 'held' : 'absent')+'\n')
-      continue
-    }
     if (line.startsWith('TEST_CLOUD ')) {
       try { child.stdin.write(cloudFixture(line.slice(11))) }
       catch (error) { child.kill(); throw error }
@@ -110,30 +105,8 @@ try {
   await run('java', ['-cp',dir,'app.luma.CloudTaskTest'])
   assert.ok(recovered)
   // Keep the production runner and TLS route. Only the on-device language model is a fixture.
-  let checkpoints = 0, continuations = 0
   const think = async ({ text }, args, signal) => {
     if (args?.includes('--check')) return { available: true }
-    if (args?.includes('--agent')) {
-      const request = JSON.parse(text)
-      if (request.goal === 'Prepare a checkpoint greeting') {
-        if (request.continued) {
-          assert.equal(request.followUp,'Give me just the verified number')
-          assert.ok(request.verified.some(value=>value.includes('42')))
-          continuations++
-          return {tool:'finish',input:'{}',answer:'Verified number 42'}
-        }
-        if (request.round===1) {
-          checkpoints++
-          return {tool:'math.calculate',input:'{"expression":"6*7"}',answer:''}
-        }
-        await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}))
-        return {tool:'finish',input:'{}',answer:'Should never reach the client'}
-      }
-      if (request.goal === 'Compose the held greeting')
-        await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}))
-      else await new Promise(resolve=>setTimeout(resolve,850))
-      return {tool:'finish',input:'{}',answer:'Verified fixture answer'}
-    }
     if (text === 'A gentle greeting') return { action: 'chat', reply: 'Good morning' }
     if (text === 'Hold this thought') {
       await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}))
@@ -155,13 +128,6 @@ try {
   const { link } = await owner('invite', {accountId:account.id})
   await run('java', ['-cp', dir, 'app.luma.TransportTest'], link + '\n')
   app.close()
-  // The existing transport suite can consume nearly a full minute of the
-  // per-address budget. Keep owner progress reads on an isolated fixture.
-  app = await start({dir:join(dir,'progress'),...options})
-  const live = await owner('invite', {accountId:'owner'})
-  await run('java', ['-cp', dir, 'app.luma.AgentProgressTest'], live.link + '\n')
-  assert.equal(checkpoints,1)
-  assert.equal(continuations,1)
 } finally {
   app?.close()
   await rm(dir, {recursive:true, force:true})

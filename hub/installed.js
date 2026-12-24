@@ -35,13 +35,12 @@ export function discover(items) {
   return [...seen.values()].sort((a, b) => a.id.localeCompare(b.id))
 }
 
-// The one place that still reaches the old runtime. Its queue is the one that the paired machines poll, and its
-// scanInstalled is the word of this start on whether the home folder is looked at, which a test start does not.
-// s6-old-chats moves the queue and s6-old-agent the word of the start, and then this function goes.
+// The one place that still reaches the old runtime: its scanInstalled is the word of this start on whether the home
+// folder is looked at, which a test start does not. s6-old-agent moves it, and then this function goes.
 const old = hub => hub?.agent ?? null
 
 /** The queue of the paired machines of today's hub, or null. */
-export const paired = hub => old(hub)?.machines ?? null
+export const paired = hub => hub?.pairedMachines ?? null
 
 /**
  * @param {{hub: () => any, scan?: () => Promise<any[]>, fetcher?: typeof fetch}} ports

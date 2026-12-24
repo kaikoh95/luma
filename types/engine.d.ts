@@ -35,7 +35,6 @@ export type Code =
   | 'budget_reached'
   | 'unpriced_route'
   | 'unsupported'
-  | 'not_migrated'
   | 'update_needed'
   | 'inside_a_run'
   | 'not_found'

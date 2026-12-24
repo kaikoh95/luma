@@ -1,6 +1,7 @@
 // Contract 6.3: the one place that puts the engine together. engineOf hands the host every kind, door, adapter, port
 // and attach of the products, in one fixed order, with the workspace and the account of the first start.
 // No ts-check: hub/engine-parts.js and hub/universe-learning.js, which this file imports, hold model instructions.
+import {existsSync} from 'node:fs'
 import {readFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {releaseTag} from '../web/release.js'
@@ -9,6 +10,7 @@ import {automationsToday} from './automations-today.js'
 import {attachAll, chatParts} from './chat-parts.js'
 import {clipsAttach, clipsOf} from './clip-store.js'
 import {clipDoors, clipsToday} from './clips-today.js'
+import {createBackups, openBackup} from './backup-doors.js'
 import {classes} from './cutover.js'
 import {createDiagramIndex, diagramDoors} from './diagram-index.js'
 import {realClock} from './engine-clock.js'
@@ -17,10 +19,13 @@ import {engineParts} from './engine-parts.js'
 import {createProducts} from './engine-products.js'
 import {helperAttach, helperCall} from './helper-calls.js'
 import {hostSecrets} from './host-secrets.js'
+import {abortMove, createMoveDoors, finishMove} from './engine-transfer.js'
 import {machinePorts} from './machine-ports.js'
 import {speechDoors} from './note-transcripts.js'
 import {createNotesDoors} from './notes-door.js'
 import {notesToday} from './notes-today.js'
+import {createPortal} from './portal-port.js'
+import {assertNotMoving, householdOf, incomingFolder, keepHere, matchDevice} from './portable.js'
 import {automationsKind} from './products-automations.js'
 import {diagramKind, noteDiagram} from './products-diagrams.js'
 import {notesKind} from './products-notes.js'
@@ -29,6 +34,7 @@ import {universesKind} from './products-universes.js'
 import {providerPorts} from './provider-ports.js'
 import {drawnStart} from './schedule-forms.js'
 import {createStorageCatalogue, storageDoors} from './storage-catalogue.js'
+import {createUniverseCarry} from './universe-carry.js'
 import {knowledgeToday, universeDoors, universeRows, universesAttach} from './universe-doors.js'
 import {learningAttach, lessonDoors} from './universe-learning.js'
 
@@ -76,6 +82,88 @@ export function beforeDoors(folder) {
       }
     })
   })
+}
+
+// The names of the doors of backup and move. They are made at the attach, over the host.
+const late = Object.freeze({
+  'backup.state': false,
+  'backup.choose': true,
+  'backup.now': false,
+  'backup.check': false,
+  'backup.key': true,
+  'backup.off': true,
+  'backup.open': false,
+  'move.offer': false,
+  'move.prepare': false,
+  'move.accept': false,
+  'move.retire': false,
+  'move.waiting': false,
+  'move.match': false
+})
+function lateDoors(made) {
+  return Object.fromEntries(
+    Object.entries(late).map(([name, setting]) => [
+      name,
+      Object.freeze({
+        read: !setting,
+        long: !setting,
+        through: setting ? 'setting' : null,
+        lane: () => (setting ? 'backup' : null),
+        run: async call => {
+          const doors = made()
+          if (!doors) throw Object.assign(Error('coordinator_offline'), {code: 'coordinator_offline', status: 503})
+          return doors[name].run(call)
+        }
+      })
+    ])
+  )
+}
+
+// The devices that a move or a backup brought by name (Contract 6.6, HOUSEHOLD). A device gets its rights back only
+// by the owner's match, over today's hub, which saves it.
+export function waitingDevices(hub) {
+  const named = ({id, name, accountId}) => ({id, name, accountId})
+  return {
+    list: () => ({
+      waiting: (hub.data.household?.devices ?? []).map(named),
+      devices: hub.data.household?.devices?.length ? (hub.data.devices ?? []).map(named) : []
+    }),
+    match(asked) {
+      if (!matchDevice(hub.data, asked)) return false
+      hub.save()
+      return true
+    }
+  }
+}
+
+// What the start page answers to 'Choose which computer stays' (Contract 6.6). answer is 'this' or 'other'. For the
+// mark of an old move 'this' removes it and 'other' changes nothing. For a move of v1 'this' calls it off and 'other'
+// retires this computer, once the record of the portal names the new one. accept says that the owner takes it that
+// what stays locked cannot be read on the new computer. send is that of openSend of hub/cloud.js, or null.
+export async function stays({dir, wrapKey = null, send, answer, accept = false}) {
+  if (answer !== 'this' && answer !== 'other') return {ok: false, code: 'invalid_input'}
+  try {
+    assertNotMoving(dir)
+  } catch (error) {
+    if (error.message !== 'moved') throw error
+    if (answer === 'this') keepHere(dir)
+    return {ok: true}
+  }
+  const at = join(dir, 'engine')
+  if (!existsSync(join(at, 'host.json'))) return {ok: false, code: 'not_found'}
+  const given = {
+    dir: at,
+    secrets: hostSecrets({dir: at, wrapKey: /** @type {any} */ (wrapKey)}),
+    portal: createPortal({send, clock: realClock()})
+  }
+  try {
+    if (answer === 'this') return await abortMove(given)
+    const said = await finishMove({...given, accepted: []})
+    if (said.ok || !accept) return said
+    return await finishMove({...given, accepted: said.locked})
+  } catch (error) {
+    return {ok: false, code: error.message}
+  }
 }
 
 /**
@@ -164,21 +252,47 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
     learning: learningAttach({models: providers.models, catalogue: machines.catalogue, clock, release: true})
   }
   const all = attachAll(order.map(name => steps[name]))
+  // Contract 6.6: the backups of this host and the doors of a move. The HOUSEHOLD of a bundle is read from the hub.
+  let kept = null
+  function transfer({host, made}) {
+    host.household = () => householdOf(made.hub.data)
+    const carry = createUniverseCarry({dir, keychain: made.keychain})
+    const backups = createBackups({host, clock, carry, keyIn: wrapKey ? 'keychain' : 'file'})
+    const incoming = join(dir, incomingFolder)
+    const moves = createMoveDoors({
+      host,
+      dir,
+      incoming,
+      secrets: folder => hostSecrets({dir: folder, wrapKey}),
+      // Without a portal account there is no authority for a move.
+      portal: () => (made.hub.data.cloud?.key ? host.inside.portal : null),
+      backups,
+      open: openBackup,
+      devices: waitingDevices(made.hub),
+      carry,
+      clock
+    })
+    kept = {...backups.doors, ...moves}
+    void backups.start().catch(() => {})
+    return backups
+  }
   async function attach(given) {
     at = given.host
     try {
       const made = await all(given)
+      const backups = transfer(given)
       return {
         async close() {
           try {
+            await backups.close()
             await made.close()
           } finally {
-            at = null
+            at = kept = null
           }
         }
       }
     } catch (error) {
-      at = null
+      at = kept = null
       throw error
     }
   }
@@ -222,7 +336,8 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
       storageDoors({catalogue: storage}),
       beforeDoors(start.folder ?? null),
       clipDoors(),
-      lessonDoors()
+      lessonDoors(),
+      lateDoors(() => kept)
     ]),
     more: machines.more,
     today: Object.freeze({

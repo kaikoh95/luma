@@ -1,4 +1,20 @@
 import {movePlan} from '/host-plan.js'
+import {openBackupForm} from './backup.js'
+
+const GUIDE='https://github.com/kaikoh95/luma/blob/main/docs/move-coordinator.md'
+const INTRO='Change which computer keeps your Constellation. Exactly one computer writes at every moment.'
+const FAILED='That did not work. Nothing was lost. Try again.'
+const SAYS={
+  blocked:'Finish or stop what is running first, then try again. A card that waits for a press counts.',
+  not_blank:'This Luma already holds data. Only a new, empty Luma takes a move or a backup.',
+  move_needs_portal:'Moving needs a portal account. Without one, use a backup.',
+  portal_offline:'The portal cannot be reached. Try again when this computer is online.',
+  not_chosen:'Switch backups on in Storage first.',
+  backup_failed:'The backup could not be made. Nothing was changed.',
+  folder_missing:'That folder is not there. Give its full path.',
+  invalid_input:'Check the code and the folder.',
+  no_move:'That folder holds no move.'
+}
 
 let instance=0
 function node(tag,cls,text){
@@ -20,21 +36,21 @@ function docs(value){
 // The two lines on agents stand only where an agent connection exists.
 export function reviewLines({agents=false}={}){
   return [
-    'Your Constellation is offline until the new computer starts.',
-    'Only one copy may ever run at a time.',
-    'Local Universes and their keys stay on the old computer.',
-    'Unsaved drafts and unattached recordings stay on their devices.',
-    'The old computer stops being the coordinator.',
-    'Paired machines sign in again where they must.',
+    'Luma is offline until the new computer starts.',
+    'Only one copy may ever run.',
+    'Notes, chats, recordings, workflows, Universes, people and settings move with it.',
+    'Unsaved drafts and unattached recordings stay on this device.',
+    'The old computer stops.',
+    'Each phone and computer pairs once more.',
     ...(agents?['Agent connections stay suspended until you grant them again.',
       'Hosted agent connections need a new sign-in.']:[]),
-    'What waits for a press has to be closed first.'
+    'Anything that waits for a press has to be closed first.'
   ]
 }
 
 // This view only prepares a plan. It never connects to the proposed machine. Change coordinator shows the review
 // first and the plan only after the red last step.
-export function hostMove(host,{kind='coordinator',current='',machines=[],portalOrigin='',close,local=false,status,agents=false}={}){
+export function hostMove(host,{kind='coordinator',current='',machines=[],portalOrigin='',close,local=false,call,recordings,agents=false}={}){
   const id='hm-'+(++instance)+'-'
   const root=node('div'),tabs=node('div','tabs'),panel=node('div','panel')
   root.className='host-move'
@@ -43,7 +59,7 @@ export function hostMove(host,{kind='coordinator',current='',machines=[],portalO
   panel.id=id+'plan'
   panel.setAttribute('role','tabpanel')
   const modes=['coordinator','portal']
-  let disposed=false,revision=0,reading=false,copying=false,stage='review'
+  let disposed=false,revision=0,busy=false,copying=false,stage='review'
   const currentPlan=n=>!disposed && n===revision && root.isConnected && host.contains(root)
   const buttons=modes.map((value,i)=>{
     const button=node('button','tab',i?'Move portal':'Change coordinator')
@@ -82,33 +98,119 @@ export function hostMove(host,{kind='coordinator',current='',machines=[],portalO
   custom.placeholder='A short display name'
   picker.append(label,machine,customLabel,custom)
 
-  const check=node('button','readiness','Check readiness'),readout=node('div','readout')
-  readout.setAttribute('role','status')
-  check.onclick=async()=>{
-    const n=revision
-    if(!currentPlan(n) || check.hidden || reading) return
-    reading=true
-    check.setAttribute('aria-disabled','true')
-    readout.textContent='Checking this computer…'
-    try{
-      const result=await status()
-      if(!currentPlan(n)) return
-      if(typeof result?.ready!=='boolean' || !Array.isArray(result.checks) ||
-        !result.checks.every(row=>typeof row?.ok==='boolean' && typeof row.label==='string')) throw Error()
-      const list=node('ul','checks')
-      for(const {ok,label} of result.checks){
-        const li=node('li')
-        li.append(node('span',ok?'ok':'attention',ok?'Ready':'Review'),node('span',null,label))
-        list.append(li)
+  const act=node('div','act'),elsewhere=node('div','elsewhere')
+  const bring=node('button','bring','Bring Luma to this computer'),reopen=node('button','reopen','Open a backup here')
+  elsewhere.append(bring,reopen)
+  bring.onclick=()=>{if(disposed) return;stage='bring';update()}
+  reopen.onclick=()=>{if(disposed) return;stage='open';update()}
+
+  // Each device that came by name, with the paired devices of the same account that it may be.
+  const again=node('div','again')
+  function drawWaiting(answer){
+    if(disposed) return
+    again.replaceChildren()
+    if(!answer?.waiting?.length) return
+    again.append(node('h3',null,'Devices to pair again'),node('p',null,'Pair each one, then say which it is. It gets its rights back.'))
+    for(const was of answer.waiting){
+      const paired=answer.devices.filter(d=>d.accountId===was.accountId)
+      const pick=node('select','pick'),title=node('label','label',was.name),told=node('p','told')
+      pick.id=title.htmlFor=id+'was-'+was.id
+      told.setAttribute('role','status')
+      for(const d of paired) pick.add(new Option(d.name,d.id))
+      const give=node('button','match','This is it')
+      give.disabled=!paired.length
+      give.onclick=async()=>{
+        try{ drawWaiting(await call('move.match',{device:pick.value,was:was.id})) }
+        catch{ if(!disposed) told.textContent=FAILED }
       }
-      readout.replaceChildren(node('b',null,result.ready?'Ready to proceed':'Review before moving'),list)
-    }catch{
-      if(currentPlan(n)) readout.textContent='Couldn’t check readiness. Try again on the current computer.'
-    }finally{
-      if(currentPlan(n)){
-        reading=false
-        check.removeAttribute('aria-disabled')
+      again.append(title,pick,give,told)
+    }
+  }
+  if(local && call) Promise.resolve(call('move.waiting',{})).then(drawWaiting,()=>{})
+
+  const field=(name,text)=>{
+    const input=node('input',name),title=node('label','label',text)
+    input.id=title.htmlFor=id+name
+    input.autocomplete='off'
+    input.spellcheck=false
+    return {input,all:[title,input]}
+  }
+  // One press at a time. What a door refuses is said in words, and nothing of it is shown as it came.
+  const press=(name,text,told,run)=>{
+    const button=node('button',name,text)
+    button.onclick=async()=>{
+      const n=revision
+      if(!currentPlan(n) || busy) return
+      busy=true
+      button.setAttribute('aria-disabled','true')
+      told.textContent='Working…'
+      try{
+        const said=await run()
+        if(!currentPlan(n)) return
+        told.textContent=said?.ok===false?SAYS[said.code]??FAILED:said?.text??''
+      }catch(error){
+        if(currentPlan(n)) told.textContent=SAYS[error?.code??error?.message]??FAILED
+      }finally{
+        busy=false
+        button.removeAttribute('aria-disabled')
       }
+    }
+    return button
+  }
+  const said=()=>{
+    const box=node('p','told')
+    box.setAttribute('role','status')
+    return box
+  }
+  const actions={
+    move(){
+      if(!local || !call){
+        act.append(node('p',null,'Open Luma on the computer that is the coordinator now and choose Change coordinator there.'))
+        return
+      }
+      const kept=node('ul','kept'),code=field('code','Code that the new computer shows'),
+        folder=field('folder','Folder that both computers can reach, as a full path'),told=said()
+      const n=revision
+      Promise.resolve(recordings?.()).then(takes=>{
+        if(!currentPlan(n) || !takes?.length) return
+        kept.append(...takes.map(take=>node('li',null,'Stays on this device: '+take.title)))
+      },()=>{})
+      act.append(
+        node('p',null,'On the new computer, open Luma, choose Change coordinator, then “Bring Luma to this computer”. Each phone and computer pairs once more.'),
+        kept,...code.all,...folder.all,
+        press('go','Move now',told,async()=>{
+          const answer=await call('move.prepare',{code:code.input.value.trim(),folder:folder.input.value.trim()})
+          return answer.ok?{text:'Everything is in “'+answer.name+'”. Finish on the new computer, then quit Luma here. To call the move off, quit Luma, open it again and choose “This computer stays”.'}:answer
+        }),
+        node('p',null,'Without a portal account: switch backups on, retire this computer, then open the backup on the new one.'),
+        press('retire','Back up and retire this computer',told,async()=>{
+          const answer=await call('move.retire',{})
+          return answer.ok?{text:'This computer no longer writes. Open the backup on the new computer, then quit Luma here.'}:answer
+        }),
+        told)
+    },
+    bring(){
+      const shown=node('pre','prompt'),folder=field('folder','Folder that the old computer wrote, as a full path'),told=said()
+      shown.tabIndex=0
+      shown.hidden=true
+      act.append(
+        press('offer','Show this computer’s code',told,async()=>{
+          const answer=await call('move.offer',{})
+          if(!answer.ok) return answer
+          shown.textContent=answer.code
+          shown.hidden=false
+          return {text:'Enter this code on the old computer, then give the folder it wrote.'}
+        }),
+        shown,...folder.all,
+        press('go','Bring it here',told,async()=>{
+          const answer=await call('move.accept',{folder:folder.input.value.trim()})
+          return answer.ok?{text:'It is here. Quit Luma and open it again. Then pair each phone and computer once more.'}:answer
+        }),
+        told)
+    },
+    open(){
+      act.append(openBackupForm({document,open:asked=>call('backup.open',asked)}),
+        node('p',null,'After the backup is open, quit Luma and open it again.'))
     }
   }
 
@@ -121,7 +223,7 @@ export function hostMove(host,{kind='coordinator',current='',machines=[],portalO
   cancel.onclick=done.onclick=()=>{if(!disposed) close?.()}
   // Cancel has the focus at the last step, never the red button.
   next.onclick=()=>{if(disposed) return;stage='confirm';update();cancel.focus()}
-  confirm.onclick=()=>{if(disposed) return;stage='plan';update();buttons[0].focus()}
+  confirm.onclick=()=>{if(disposed) return;stage='move';update();buttons[0].focus()}
   footer.append(guide,cancel,next,confirm,done)
   const announce=()=>{
     const box=node('div','feedback')
@@ -132,7 +234,7 @@ export function hostMove(host,{kind='coordinator',current='',machines=[],portalO
   const fallback=node('pre','prompt')
   fallback.tabIndex=0
   fallback.hidden=true
-  panel.append(intro,source,chosen,picker,review,question,warning,check,readout,tools,allFeedback,fallback,steps,footer)
+  panel.append(intro,source,chosen,picker,review,question,warning,act,elsewhere,again,tools,allFeedback,fallback,steps,footer)
   root.append(tabs,panel)
   host.replaceChildren(root)
 
@@ -168,27 +270,27 @@ export function hostMove(host,{kind='coordinator',current='',machines=[],portalO
   function update(){
     if(disposed) return
     revision++
-    copying=reading=false
+    copying=false
     all.removeAttribute('aria-disabled')
-    check.removeAttribute('aria-disabled')
-    const portal=kind==='portal',at=portal?'plan':stage,planned=at==='plan'
-    check.hidden=portal || !planned || !local || typeof status!=='function'
-    // The destination is chosen in the review, so the red button and the plan name the same one.
-    picker.hidden=at==='confirm' || !portal && planned
+    const portal=kind==='portal',at=portal?'plan':stage,acting=['move','bring','open'].includes(at)
+    // The destination is chosen in the review, so the red button names the same one.
+    picker.hidden=!portal && at!=='review'
     review.hidden=at!=='review'
     question.hidden=confirm.hidden=at!=='confirm'
     next.hidden=at!=='review'
-    cancel.hidden=planned
-    done.hidden=!planned
-    warning.hidden=tools.hidden=steps.hidden=readout.hidden=!planned
+    cancel.hidden=portal || acting
+    done.hidden=!portal && !acting
+    elsewhere.hidden=again.hidden=at!=='review' || !local || !call
+    act.hidden=!acting
+    warning.hidden=tools.hidden=steps.hidden=!portal
     custom.hidden=customLabel.hidden=!!machine.value
     const target=machine.value?machine.selectedOptions[0].text:custom.value.trim()||'Another computer'
-    const plan=movePlan({kind,current,target,portalOrigin})
+    const plan=portal?movePlan({target,portalOrigin}):{intro:INTRO,warning:'',guide:GUIDE,steps:[]}
     intro.textContent=plan.intro
     warning.textContent=plan.warning||''
     source.replaceChildren()
     chosen.replaceChildren()
-    if(!portal && at!=='review') chosen.append('New coordinator',node('bdi',null,target))
+    if(!portal && (at==='confirm' || at==='move')) chosen.append('New coordinator',node('bdi',null,target))
     const to='Change coordinator to '+(target==='Another computer'?'another computer':target)
     question.textContent=to+'?'
     confirm.textContent=to
@@ -202,8 +304,9 @@ export function hostMove(host,{kind='coordinator',current='',machines=[],portalO
     allFeedback.replaceChildren()
     fallback.hidden=true
     fallback.textContent=''
-    readout.replaceChildren()
     steps.replaceChildren()
+    act.replaceChildren()
+    if(acting) actions[at]()
     for(const [i,step] of plan.steps.entries()){
       const li=node('li'),head=node('div','step'),title=node('h4',null,step.title),body=node('div','body',step.body)
       const button=node('button','copy','Copy prompt'),feedback=announce(),preview=node('details','preview')

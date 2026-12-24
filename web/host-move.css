@@ -9,7 +9,7 @@
 }
 :root[data-theme=dark] .host-move{--hm-copy:#bacbc7;--hm-accent:#96e7cf;--hm-warn:#edc494;--hm-surface:var(--surface,#1b2526)}
 .host-move *{box-sizing:border-box}
-.host-move [hidden],.host-move :is(.hm-source,.hm-readout,.hm-warning,.hm-feedback):empty{display:none!important}
+.host-move [hidden],.host-move :is(.hm-source,.hm-warning,.hm-feedback):empty{display:none!important}
 .host-move :is(button,a,summary){
   cursor:pointer;font-size:13px;font-weight:570;line-height:1.35;color:var(--hm-accent)
 }
@@ -40,14 +40,6 @@
 #screen-dialog-content .host-move input.hm-custom{margin:0}
 .host-move .hm-custom::placeholder{color:var(--hm-copy);opacity:1}
 .host-move .hm-warning{font-size:13px;color:var(--hm-warn);padding:1px 0 1px 12px;border-inline-start:2px solid currentColor;margin:11px 0}
-.host-move button.hm-readiness{background:transparent;border-color:var(--hm-line)}
-.host-move button.hm-readiness:hover{border-color:currentColor}
-.host-move .hm-readout{font-size:13px;color:var(--hm-copy);margin:10px 0;border-radius:13px;background:var(--hm-paper);padding:11px 13px}
-.host-move .hm-checks{list-style:none;padding:0;margin:5px 0 0}
-.host-move .hm-checks li{display:grid;grid-template-columns:49px minmax(0,1fr);gap:7px;padding:3px 0}
-.host-move :is(.hm-ok,.hm-attention){font-size:12px;font-weight:610;padding-top:1px}
-.host-move .hm-ok{color:var(--hm-accent)}
-.host-move .hm-attention{color:var(--hm-warn)}
 .host-move .hm-tools{margin-top:18px;border-top:1px solid var(--hm-line);padding-top:16px}
 .host-move .hm-tools h3{font-size:17px;letter-spacing:-.03em;font-weight:620;line-height:1.35;margin:0}
 .host-move button.hm-all{background:#096e61;color:white}
@@ -82,10 +74,20 @@
 :root[data-theme=dark] .host-move button.hm-confirm{background:#ffb4a9;color:#561e18}
 .host-move .hm-footer .hm-cancel{margin-inline-start:auto}
 .host-move .hm-footer .hm-cancel+button,.host-move .hm-footer .hm-continue+button{margin-inline-start:0}
+.host-move :is(.hm-act input,.hm-act .backup input){
+  font:inherit;display:block;width:100%;padding:9px 11px;min-height:42px;border-radius:11px;
+  color:var(--ink);background:var(--hm-surface);border:1px solid var(--hm-line)
+}
+.host-move .hm-act button{margin:9px 9px 0 0}
+.host-move .hm-elsewhere{display:flex;flex-wrap:wrap;gap:7px;margin:11px 0}
+.host-move .hm-pick{font:inherit;min-height:42px;margin:0 9px 7px 0;max-width:100%}
+.host-move .hm-told{font-size:13px;color:var(--hm-copy)}
+.host-move .hm-told:empty{display:none}
 @container (max-width:380px){
   .host-move .hm-tabs .hm-tab{font-size:13px;padding:7px}
   .host-move .hm-target :is(.hm-machine,input.hm-custom){font-size:16px}
   .host-move button{min-height:44px}
+  .host-move .hm-act input{font-size:16px}
   .host-move .hm-steps li{padding-left:29px}
   .host-move .hm-steps li:before{top:20px}
   .host-move .hm-steps li:not(:last-child):after{top:50px}

@@ -248,6 +248,7 @@ export function createBackups({host, clock = realClock(), carry = null, keyIn = 
       return tick()
     },
     tick,
+    on: () => mine(host.view)?.on === true && recipient(host.view) !== null,
     // What a move asks for: a backup first, where backups are on.
     now: () => once(),
     async close() {

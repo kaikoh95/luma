@@ -52,7 +52,6 @@ export const REASONS = Object.freeze({
   budget_reached: 'What is left of the budget does not cover this.',
   unpriced_route: 'This provider has no known price, so it cannot run under a money limit.',
   unsupported: 'This cannot be done here.',
-  not_migrated: 'This part of Luma is not open to agents yet.',
   update_needed: 'Luma on the other machine is too old for this. Update it.',
   inside_a_run: 'This call came from inside a Luma run. Use the tools that the run was given.',
   not_found: 'No such item is available here.',

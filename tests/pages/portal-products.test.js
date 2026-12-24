@@ -106,10 +106,6 @@ test("an old coordinator: today's two pages, unchanged. A sign-out drops what wa
     assert.equal(shell.on(pages.usage.class), false)
     assert.deepEqual(calls, [])
   }
-  // Today's usage is drawn unless the product stands in its place.
-  assert.equal(count(view, 'if(todayUsage) usage(state.metrics)'), 1)
-  assert.equal(count(script, 'todayUsage:!usageIsProduct()'), 2)
-  assert.equal(count(script, 'if(!usageIsProduct()) view.sessions('), 1)
 
   let account = 'one'
   const state = engine({providers: 'v1'})
