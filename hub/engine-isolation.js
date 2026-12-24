@@ -6,6 +6,11 @@ import {sha} from './engine-identity.js'
 // The connection that a REF stands for, or null.
 const connectionOf=ref=>ref.origin!=='none'?ref.origin.connection:ref.kind==='connection'?ref.id:null
 
+// What may be reached through all of these: the machines that every restriction names. 'none', or no field, is no
+// restriction.
+export const restriction=rows=>rows.reduce((kept,{restrictedTo:only})=>
+  only===undefined || only==='none' ? kept : kept==='none' ? [...only] : kept.filter(machine=>only.includes(machine)),'none')
+
 // A row of a member or of another connection, or a chat that is a member's, a device's or a web link's. A connection
 // owns what it wrote, except a saved note, and what it asked for. The owner's own chats name no ownerOfChat. A REF does
 // not tell a phone from another paired device, nor a verified web workspace from an unverified link, so every chat that
