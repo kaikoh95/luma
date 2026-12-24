@@ -6,6 +6,8 @@ import {levels} from './engine-levels.js'
 
 const holds={enforced:'hard',bounded:'soft',metered:'none'}
 const offline=new Set(['machine_offline','coordinator_offline'])
+// How long a poll is held where nothing asks for a shorter beat.
+const holdMs=20000
 const end=(state,code=null,reply=null)=>({state,code,reply,entries:[],changes:[]})
 const refOf=({kind,id,account,machine,grant,origin})=>({kind,id,account:account.id,machine,grant,origin})
 const connectionOf=ref=>ref.origin==='none'?null:ref.origin.connection
@@ -132,8 +134,8 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
   }
 
   // No reply says nothing about what happened.
-  const send=async(machine,op,body)=>{
-    try{ return await link.send(machine,{id:newId('msg_'),op,body}) }catch{ return null }
+  const send=async(machine,op,body,signal)=>{
+    try{ return await link.send(machine,{id:newId('msg_'),op,body},signal) }catch{ return null }
   }
   // close() ends the signal and refuses every record as unavailable, as a new epoch does. So once the signal has
   // ended a driver asks with an empty record before each message. Refused so, it sends nothing more.
@@ -145,9 +147,9 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
       if(error.state==='unavailable' || !states.includes(error.state)) throw error
     }
   }
-  const sendOpen=async(RUN,machine,op,body)=>{
+  const sendOpen=async(RUN,machine,op,body,signal)=>{
     await open(RUN)
-    return send(machine,op,body)
+    return send(machine,op,body,signal)
   }
   // A closed engine's driver returns: whatever refused it, the journal and the provider stay for the next start.
   const closed=error=>{
@@ -161,7 +163,8 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
     return {RUN,LAUNCH,after,operation:record.operation,launchedSeq:record.seq,attempt:record.attempt,
       prompts:new Map(),report:null,stopped:false,usage:null,denied:null,held:null,stopping:false}
   }
-  const tell=(run,op,body={})=>sendOpen(run.RUN,run.LAUNCH.machine,op,{operation:run.LAUNCH.operation,...body})
+  const tell=(run,op,body={},signal)=>
+    sendOpen(run.RUN,run.LAUNCH.machine,op,{operation:run.LAUNCH.operation,...body},signal)
   const headOf=run=>({run:run.LAUNCH.run,step:run.LAUNCH.step,operation:run.operation})
   const stepState=(run,view)=>view.steps(run.LAUNCH.run).find(step=>step.index===run.LAUNCH.step)?.state
   const moved=(run,from,to)=>({type:'state',...headOf(run),of:run.LAUNCH.step,from,to,reason:null})
@@ -265,8 +268,9 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
         proof:reported?'reported_by_provider':'dispatched',revision:null,
         evidence:reported && report?{kind:'report',ref:report,sha:sha(Buffer.from(found.text))}:null,
         approver:LAUNCH.approver,requester:LAUNCH.requester,at:clock.now()}
-      const usage=found.usage && {input:found.usage.input,cacheRead:found.usage.cached,cacheWrite:'unknown',
-        output:found.usage.output,reasoning:'unknown',source:found.usage.source}
+      const usage=found.usage && {input:found.usage.input,cacheRead:found.usage.cached,
+        cacheWrite:found.usage.cacheWrite??'unknown',output:found.usage.output,reasoning:'unknown',
+        source:found.usage.source,...found.usage.cost && {cost:found.usage.cost}}
       const confirmed=stopAsked?[{type:'stop.confirmed',...headOf(run),by:'provider'}]:[]
       return {entries:[...confirmed,{type:'launch.settled',...headOf(run),receipt,report,files:found.files,usage}],
         changes,value:report}
@@ -321,7 +325,13 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
       const late=clock.now()>=LAUNCH.deadline
       run.stopping=stop || late || !!run.held || !!run.denied
       if(run.stopping) await tell(run,'stop')
-      const polled=await tell(run,'poll',{after:run.after})
+      // The poll is held by the machine until something happens. The signal breaks the wait here, so it goes along
+      // only while it has not ended. An open prompt and a stop keep the short beat.
+      const signal=RUN.signal?.aborted?undefined:RUN.signal
+      const beat=run.stopping || RUN.signal?.aborted || [...run.prompts.values()].some(prompt=>!prompt.sent)
+      const wait=Math.max(0,Math.min(beat?limits.pollMs:holdMs,LAUNCH.deadline-clock.now()))
+      const sentAt=clock.now()
+      const polled=await tell(run,'poll',{after:run.after,wait},signal)
       if(polled?.ok){
         for(const event of polled.events) take(run,event)
         if(polled.state==='ended'){
@@ -338,6 +348,11 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
       }else if(polled?.code==='not_found') return lookUp(run)
       if(late) return unknown(run)
       for(const prompt of run.prompts.values()) await relay(run,prompt,!!polled?.ok)
+      // The signal ended during this round: the next one starts at once and sends the stop.
+      if(signal?.aborted) continue
+      // A reply with an event, or one that was held for its whole wait, is asked again at once. One with neither came
+      // too soon, as from a machine that does not know wait, and is paced like a poll with no reply.
+      if(polled?.ok && (polled.events.length || wait>0 && clock.now()-sentAt>=wait)) continue
       // A signal that has ended would end every sleep at once, so a stop would be repeated without a pause.
       await clock.sleep(limits.pollMs,run.stopping || RUN.signal?.aborted?undefined:RUN.signal)
     }

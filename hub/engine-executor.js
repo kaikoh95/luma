@@ -19,6 +19,10 @@ const eventFields = {
   report: ['text', 'outcome', 'files'],
   stopped: []
 };
+// What a provider may leave out of an event. What it left out stands nowhere, not even as undefined.
+const optionalFields = { usage: ['cacheWrite', 'cost'] };
+// The longest a poll is held.
+const holdMostMs = 25000;
 
 const bound = (value, fields) => Boolean(value) && fields.every(field =>
   value[field] !== undefined && (value[field] !== null || nullable.has(field)));
@@ -28,6 +32,8 @@ const boundTarget = target => bound(target, ['kind', 'id']) && target.revision !
 const boundLaunch = launch => bound(launch, launchFields) && bound(launch.budget, budgetFields) && bound(launch.resultTo, ['chat', 'turn'])
   && boundTarget(launch.target) && Array.isArray(launch.inputs) && launch.inputs.every(input => bound(input, inputFields));
 const pick = (from, fields) => Object.fromEntries(fields.map(field => [field, structuredClone(from[field])]));
+const fieldsOf = (from, type) => pick(from, [...eventFields[type],
+  ...(optionalFields[type] ?? []).filter(field => from[field] !== undefined)]);
 const refusal = code => ({ ok: false, code });
 
 // The machine a command is for. A tab is no machine, so its input has to name the one that has it.
@@ -43,6 +49,20 @@ export function createExecutor({ machine, store, clock, limits, perform, provide
   const live = new Map();
   const unsent = new Set();
   const waiting = new Map();
+  // The held polls of an operation, woken at a new event and at a change of state.
+  const held = new Map();
+
+  function listen(operation) {
+    let wake;
+    const woken = new Promise(resolve => { wake = resolve; });
+    if (!held.has(operation)) held.set(operation, new Set());
+    held.get(operation).add(wake);
+    return { woken, forget: () => held.get(operation)?.delete(wake) };
+  }
+  function changed(operation) {
+    for (const wake of held.get(operation) ?? []) wake();
+    held.delete(operation);
+  }
 
   function apply({ id, value }) {
     const [kind, operation, seq] = JSON.parse(id);
@@ -109,13 +129,15 @@ export function createExecutor({ machine, store, clock, limits, perform, provide
     return code === null ? null : refusal(typeof code === 'string' ? code : 'unsupported');
   }
 
-  // The question of an effect before each input. The first no is the answer from then on.
-  function asker(command) {
+  // The question of an effect before each input. The first no is the answer from then on. A look gives no input, so it
+  // does not ask the coordinator.
+  function asker(command, { coordinator = true } = {}) {
     let refused = null;
     function ask() {
       try {
         if (late(command)) return no('blocked', 'expired');
         if (command.epoch < authority.epoch()) return no('unavailable', 'coordinator_offline');
+        if (!coordinator) return { ok: true };
         const said = authority.may(structuredClone(command));
         if (said?.ok === true) return { ok: true };
         if (said?.ok === false) return no(said.state, said.code);
@@ -157,6 +179,35 @@ export function createExecutor({ machine, store, clock, limits, perform, provide
     return run;
   }
 
+  // The receipt holds what the effect saw and nothing more.
+  const receiptOf = (command, seen) => ({
+    v: command.v, id: command.receiptId, operation: command.operation, action: command.action, version: command.version,
+    target: command.target, digest: command.digest, run: command.run, step: command.step, epoch: command.epoch,
+    executor: { kind: 'machine', machine }, attempt: command.attempt, outcome: seen.outcome, proof: seen.proof,
+    revision: seen.revision ?? null, evidence: seen.evidence ?? null, approver: command.approver,
+    requester: command.requester, at: clock.now()
+  });
+
+  // A read on this machine. Nothing is reserved and nothing is stored, so a repeat looks again.
+  async function look(command) {
+    if (!boundCommand(command)) return refusal('invalid_input');
+    const refused = await alone(() => {
+      if (records.get(command.operation)?.kind === 'withdrawn') return refusal('expired');
+      return refuse(command, addressed(command, machine)) ?? unready(command);
+    });
+    if (refused) return refused;
+    let seen;
+    try {
+      seen = await perform(structuredClone(command), { may: asker(command, { coordinator: false }) });
+    } catch {
+      return refusal('unknown_outcome');
+    }
+    if (typeof seen?.outcome !== 'string') return refusal('unknown_outcome');
+    if (seen.outcome !== 'done') return refusal(typeof seen.code === 'string' ? seen.code : 'not_found');
+    if (typeof seen.proof !== 'string') return refusal('unknown_outcome');
+    return { ok: true, receipt: structuredClone(receiptOf(command, seen)), data: structuredClone(seen.data ?? []) };
+  }
+
   async function run(command) {
     if (!boundCommand(command)) return refusal('invalid_input');
     const { operation, target } = command;
@@ -185,14 +236,7 @@ export function createExecutor({ machine, store, clock, limits, perform, provide
       // Only an effect that handed nothing over has no proof to give.
       const nothingSent = seen?.proof === null && (seen.outcome === 'stopped' || seen.outcome === 'failed');
       if (typeof seen?.outcome !== 'string' || (typeof seen.proof !== 'string' && !nothingSent)) return refusal('unknown_outcome');
-      // The receipt holds what the effect saw and nothing more.
-      const receipt = {
-        v: command.v, id: command.receiptId, operation, action: command.action, version: command.version, target,
-        digest: command.digest, run: command.run, step: command.step, epoch: command.epoch,
-        executor: { kind: 'machine', machine }, attempt: command.attempt, outcome: seen.outcome, proof: seen.proof,
-        revision: seen.revision ?? null, evidence: seen.evidence ?? null, approver: command.approver,
-        requester: command.requester, at: clock.now()
-      };
+      const receipt = receiptOf(command, seen);
       await alone(() => write([recordRow(operation, { ...records.get(operation), receipt })]));
       return { ok: true, receipt: structuredClone(receipt) };
     } finally {
@@ -203,6 +247,7 @@ export function createExecutor({ machine, store, clock, limits, perform, provide
   // Stores what the provider reported, oldest first. What cannot be stored stays for the next call.
   async function catchUp(operation) {
     const queue = waiting.get(operation) ?? [];
+    let news = false;
     while (queue.length) {
       const item = queue[0];
       const record = records.get(operation);
@@ -223,15 +268,18 @@ export function createExecutor({ machine, store, clock, limits, perform, provide
         try {
           await write(changes);
         } catch {
-          return;
+          break;
         }
       }
       queue.shift();
+      news = true;
       if (outcome) {
         live.get(operation)?.controller.abort();
         live.delete(operation);
       }
     }
+    // Woken once for all that came together. Each held poll reads again behind this call.
+    if (news) changed(operation);
   }
 
   // Runs alone, after what the provider reported earlier is stored.
@@ -246,7 +294,7 @@ export function createExecutor({ machine, store, clock, limits, perform, provide
     // A provider does not wait for its events, so none of this may throw or reject to it.
     try {
       if (!Object.hasOwn(eventFields, event.type)) return Promise.resolve();
-      item = { type: event.type, fields: pick(event, eventFields[event.type]), at: clock.now() };
+      item = { type: event.type, fields: fieldsOf(event, event.type), at: clock.now() };
     } catch {
       return Promise.resolve();
     }
@@ -266,8 +314,8 @@ export function createExecutor({ machine, store, clock, limits, perform, provide
       if (known) return known.kind === 'launch' ? { ok: true, state: 'known' } : refusal('key_reused');
       if (!provider.consented(order.provider)) return refusal('target_not_granted');
       if (!provider.installed(order.provider).ok) return refusal('unsupported');
-      if (provider.revision(order.provider) !== order.routeRevision) return refusal('stale_revision');
-      if (!provider.modes(order.provider).includes(order.mode)) return refusal('unsupported');
+      if (provider.revision(order.provider, order.model) !== order.routeRevision) return refusal('stale_revision');
+      if (!provider.modes(order.provider, order.model).includes(order.mode)) return refusal('unsupported');
       const started = await reserve(operation, {
         kind: 'launch', digest: order.digest, outcome: null, at: null, stopping: false, dropped: false, answers: []
       });
@@ -286,13 +334,29 @@ export function createExecutor({ machine, store, clock, limits, perform, provide
     });
   }
 
-  function poll({ operation, after }) {
-    return caughtUp(operation, () => {
-      const record = records.get(operation);
-      if (record?.kind !== 'launch') return refusal('not_found');
-      const state = record.outcome ? 'ended' : record.stopping ? 'stopping' : live.has(operation) ? 'running' : 'reserved';
-      return { ok: true, state, events: structuredClone((events.get(operation) ?? []).filter(one => one.seq > after)) };
-    });
+  // With wait, a poll that finds nothing new is held until there is an event, the state changes or wait is over. It
+  // waits outside the queue, so it holds up no other call.
+  async function poll({ operation, after, wait = 0 }) {
+    const until = clock.now() + Math.min(wait > 0 ? wait : 0, holdMostMs);
+    let first;
+    for (;;) {
+      let next;
+      const reply = await caughtUp(operation, () => {
+        const record = records.get(operation);
+        if (record?.kind !== 'launch') return refusal('not_found');
+        const state = record.outcome ? 'ended' : record.stopping ? 'stopping' : live.has(operation) ? 'running' : 'reserved';
+        const found = structuredClone((events.get(operation) ?? []).filter(one => one.seq > after));
+        first ??= state;
+        // Listened for here, so that nothing falls between this read and the wait.
+        if (!found.length && state === first && state !== 'ended' && clock.now() < until) next = listen(operation);
+        return { ok: true, state, events: found };
+      });
+      if (!next) return reply;
+      const timer = new AbortController();
+      await Promise.race([next.woken, clock.sleep(until - clock.now(), timer.signal).catch(() => {})]);
+      timer.abort();
+      next.forget();
+    }
   }
 
   function stop({ operation }) {
@@ -300,7 +364,10 @@ export function createExecutor({ machine, store, clock, limits, perform, provide
       const record = records.get(operation);
       if (record?.kind !== 'launch') return { ok: true, state: 'none' };
       if (record.outcome) return { ok: true, state: 'ended' };
-      if (!record.stopping) await write([recordRow(operation, { ...record, stopping: true })]);
+      if (!record.stopping) {
+        await write([recordRow(operation, { ...record, stopping: true })]);
+        changed(operation);
+      }
       const running = live.get(operation);
       if (running && !running.stopSent) {
         running.stopSent = true;
@@ -346,7 +413,7 @@ export function createExecutor({ machine, store, clock, limits, perform, provide
       const usage = kept.findLast(one => one.type === 'usage');
       return found('report', {
         text: report?.text ?? null, outcome: record.outcome, files: report?.files ?? [],
-        usage: usage ? pick(usage, eventFields.usage) : null, at: record.at
+        usage: usage ? fieldsOf(usage, 'usage') : null, at: record.at
       });
     });
   }
@@ -374,7 +441,7 @@ export function createExecutor({ machine, store, clock, limits, perform, provide
   }
 
   load();
-  const functions = { do: run, launch, poll, stop, answer, lookup, withdraw, acknowledge };
+  const functions = { do: run, look, launch, poll, stop, answer, lookup, withdraw, acknowledge };
   const receive = async ({ op, body }) => Object.hasOwn(functions, op) ? functions[op](body) : refusal('unsupported');
   return { ...functions, receive };
 }
