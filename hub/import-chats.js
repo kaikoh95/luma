@@ -25,6 +25,9 @@ const text = (value, limit = Infinity) =>
 
 const recordOf = (self, chat) => sha(self).slice(0, 32) + '-' + sha(JSON.stringify([self, chat]))
 
+// A chat ID as today's archive takes one.
+const CHAT_ID = /^[A-Za-z0-9_-]{1,128}$/
+
 const textRow = (rows, id, value) => {
   const stored = canonical(value)
   addRow(rows, 'texts', {
@@ -61,21 +64,28 @@ function turnOf(row, machine, delegates) {
 export async function read({dir, data, machine, take, account, workspace}) {
   const rows = [],
     left = unread()
+  // A key that has not the form that today gives it is named whole, and reads as if it were not there.
+  const formed = (key, fits, empty) => {
+    if (data[key] === undefined) return empty
+    if (fits(data[key])) return data[key]
+    left.nameRow('chats', null, 'luma.json/' + key, 'invalid_input', data[key])
+    return empty
+  }
 
   // The turns that come over, newest first as today keeps them, and the account of each chat.
   const taken = new Set(),
     accounts = new Map(),
     kept = []
-  for (const [i, row] of (data.chatRuns ?? []).entries()) {
+  for (const [i, row] of formed('chatRuns', Array.isArray, []).entries()) {
     const place = 'luma.json/chatRuns/' + i
     const refuse = code => left.nameRow('chats', row?.turnId, place, code, row)
     if (!isObject(row) || !isId(row.chatId) || !isId(row.turnId)) {
       refuse('invalid_input')
       continue
     }
-    const of = row.account === undefined || row.account === 'owner' ? account : row.account
+    const owner = row.account === undefined || row.account === 'owner' ? account : row.account
     // One chat is of one account, and one turn stands once.
-    if (taken.has(row.turnId) || (accounts.get(row.chatId) ?? of) !== of) {
+    if (taken.has(row.turnId) || (accounts.get(row.chatId) ?? owner) !== owner) {
       refuse('key_reused')
       continue
     }
@@ -85,7 +95,7 @@ export async function read({dir, data, machine, take, account, workspace}) {
       refuse('deleted')
       continue
     }
-    accounts.set(row.chatId, of)
+    accounts.set(row.chatId, owner)
     kept.push(row)
   }
 
@@ -107,11 +117,13 @@ export async function read({dir, data, machine, take, account, workspace}) {
 
   const files = new Map()
   for (const record of await names(path(dir, 'agent-workspaces'))) {
-    if (!/^[0-9a-f]{32}-[0-9a-f]{64}\.json$/.test(record)) continue
-    const bytes = await take(path('agent-workspaces', record))
-    if (!bytes) continue
     const place = 'agent-workspaces/' + record,
-      chat = records.get(record.slice(0, -5))
+      bytes = await take(path('agent-workspaces', record))
+    if (!bytes || !/^[0-9a-f]{32}-[0-9a-f]{64}\.json$/.test(record)) {
+      left.name('files', null, place, 'invalid_input', bytes ?? undefined)
+      continue
+    }
+    const chat = records.get(record.slice(0, -5))
     /** @type {any} */
     let list = null
     try {
@@ -185,22 +197,39 @@ export async function read({dir, data, machine, take, account, workspace}) {
   }
 
   // Archived where the app's dashboard or the web workspace has it, also with no turn here: a browser can bring some.
-  const archived = new Set(
-    Object.entries(data.chatArchives ?? {})
-      .filter(([self]) => own(self) || portal(self))
-      .flatMap(([, list]) => list)
-  )
+  // Another sender's archive counts where every turn of the chat is its own, as an archive by a device moves no other.
+  const archived = new Set()
+  for (const [self, list] of Object.entries(formed('chatArchives', isObject, {}))) {
+    const place = 'luma.json/chatArchives/' + self
+    if (!Array.isArray(list)) {
+      left.nameRow('chats', null, place, 'invalid_input', list)
+      continue
+    }
+    for (const [i, chat] of list.entries()) {
+      if (typeof chat !== 'string' || !CHAT_ID.test(chat))
+        left.nameRow('chats', null, place + '/' + i, 'invalid_input', chat)
+      else if (own(self) || portal(self) || chats.get(chat)?.every(row => row.self === self)) archived.add(chat)
+    }
+  }
   for (const chat of archived)
     textRow(rows, 'chatmark_' + chat, {v: 1, title: null, archived: true, deleted: null, gone: null})
 
   // Their pairs as they stood. A pair names no chat, so it belongs to no mark.
-  if (data.retiredTurns) textRow(rows, 'chatretired', {v: 1, pairs: data.retiredTurns})
+  const retired = formed('retiredTurns', Array.isArray, null)
+  if (retired) {
+    const pairs = retired.filter((pair, i) => {
+      const fits = Array.isArray(pair) && pair.length === 2 && typeof pair[0] === 'string' && Number.isFinite(pair[1])
+      if (!fits) left.nameRow('chats', null, 'luma.json/retiredTurns/' + i, 'invalid_input', pair)
+      return fits
+    })
+    textRow(rows, 'chatretired', {v: 1, pairs})
+  }
 
   for (const record of await names(path(dir, 'web-workspaces'))) {
     const bytes = await take(path('web-workspaces', record))
-    if (!bytes) continue
-    const box = /^[0-9a-f]{64}\.json$/.test(record)
-    left.name('chats', null, box ? record : 'web-workspaces/' + record, box ? 'needs_browser' : 'invalid_input', bytes)
+    const box = !!bytes && /^[0-9a-f]{64}\.json$/.test(record)
+    const place = box ? record : 'web-workspaces/' + record
+    left.name('chats', null, place, box ? 'needs_browser' : 'invalid_input', bytes ?? undefined)
     if (box) textRow(rows, 'chatbox_' + sha(record).slice(0, 32), {v: 1, box: record, state: 'waiting', counts: null})
   }
 

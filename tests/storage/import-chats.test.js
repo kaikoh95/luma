@@ -1,7 +1,7 @@
 // Contract 5.13, part 9: the chats of today come into the new store. The folder is made up and holds nothing of a person.
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
-import {mkdir, writeFile} from 'node:fs/promises'
+import {mkdir, symlink, writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import test from 'node:test'
 import * as chats from '../../hub/import-chats.js'
@@ -113,18 +113,73 @@ test('no turn of the import reads as running. The pairs of the retired list stan
   )
 })
 
-test('a chat that the dashboard or the web workspace archived is archived, and one of a phone alone is not', async t => {
+test('a chat is archived where the dashboard or the web workspace has it so, or a sender whose own every turn of it is', async t => {
   const got = await imported(t, {
-    chatRuns: [turn(1, 1), turn(2, 2), turn(3, 3, {self: PHONE}), turn(4, 4)],
-    chatArchives: {mac: [uuid(1)], [PORTAL]: [uuid(2), uuid(77)], [PHONE]: [uuid(3)]}
+    chatRuns: [turn(1, 1), turn(2, 2), turn(3, 3, {self: PHONE}), turn(4, 4), turn(5, 5), turn(6, 5, {self: PHONE})],
+    chatArchives: {mac: [uuid(1)], [PORTAL]: [uuid(2), uuid(77)], [PHONE]: [uuid(3), uuid(5), uuid(78)]}
   })
   const marks = values(got, 'texts').filter(row => row.id.startsWith('chatmark_'))
-  // An archived ID without a turn here keeps its mark: its turns can still come from a browser.
+  // An archived ID of an owner surface without a turn here keeps its mark: its turns can still come from a browser.
   assert.deepEqual(
     marks.map(row => row.id).sort(),
-    [1, 2, 77].map(chat => 'chatmark_' + uuid(chat))
+    [1, 2, 3, 77].map(chat => 'chatmark_' + uuid(chat))
   )
   assert.equal(marks[0].text, canonical({v: 1, title: null, archived: true, deleted: null, gone: null}))
+})
+
+test('a damaged value of luma.json is named at its place and the rest comes in', async t => {
+  const pair = [sha('a'), 4102444800000]
+  const got = await imported(t, {
+    chatRuns: [turn(1, 1)],
+    chatArchives: {mac: [uuid(1), 'no chat', 7], [PORTAL]: uuid(2)},
+    retiredTurns: [pair, [sha('b'), 'later'], 'pair']
+  })
+  assert.deepEqual(
+    got.unresolved.map(row => [row.place, row.code]),
+    [
+      ['luma.json/chatArchives/mac/1', 'invalid_input'],
+      ['luma.json/chatArchives/mac/2', 'invalid_input'],
+      ['luma.json/chatArchives/' + PORTAL, 'invalid_input'],
+      ['luma.json/retiredTurns/1', 'invalid_input'],
+      ['luma.json/retiredTurns/2', 'invalid_input']
+    ]
+  )
+  assert.equal(got.files.length, 5)
+  assert.equal(textOf(got, 'chatretired').text, canonical({v: 1, pairs: [pair]}))
+  assert.deepEqual(
+    values(got, 'texts').map(row => row.id),
+    ['chatmark_' + uuid(1), 'chatretired']
+  )
+})
+
+test('a key of chats that has another form than today gives it is named whole and stops nothing', async t => {
+  const got = await imported(t, {chatRuns: {}, chatArchives: [], retiredTurns: null})
+  assert.deepEqual(got.rows, [])
+  assert.deepEqual(
+    got.unresolved.map(row => [row.place, row.code]),
+    ['chatRuns', 'chatArchives', 'retiredTurns'].map(key => ['luma.json/' + key, 'invalid_input'])
+  )
+})
+
+test('every entry of the two folders that is not taken is named, with its bytes where there are some', async t => {
+  const dir = tempFolder(t),
+    box = sha('linked') + '.json'
+  await writeFile(join(dir, 'luma.json'), '{}')
+  for (const folder of ['agent-workspaces', 'web-workspaces']) {
+    await mkdir(join(dir, folder))
+    await mkdir(join(dir, folder, 'inner'))
+    await writeFile(join(dir, folder, 'left.tmp'), 'half')
+    await symlink(join(dir, 'luma.json'), join(dir, folder, box))
+  }
+  const got = await readToday({dir, importers: [chats]})
+  assert.deepEqual(got.rows, [])
+  assert.deepEqual(
+    got.unresolved.map(row => [row.place, row.code]).sort(),
+    ['agent-workspaces', 'web-workspaces']
+      .flatMap(folder => [box, 'inner', 'left.tmp'].map(name => [folder + '/' + name, 'invalid_input']))
+      .sort()
+  )
+  assert.equal(got.files.length, 2)
 })
 
 test('a turn that was cleared from the history comes into no chat and is named', async t => {
