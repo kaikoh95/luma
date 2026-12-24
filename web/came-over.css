@@ -1,0 +1,23 @@
+/* What came across: the entry of Storage, the notice of Home and the question of a browser (Contract 6.1). */
+.came-over,.came-over-notice,.came-over-question{min-width:0;padding:12px 14px;border:1px solid var(--line,#8884);border-radius:14px;background:var(--surface,transparent);color:var(--ink,inherit);overflow-wrap:anywhere}
+.came-over{display:grid;gap:8px}
+.came-over[hidden],.came-over-notice[hidden]{display:none}
+.came-over h2,.came-over h3,.came-over p,.came-over ul,.came-over-notice p,.came-over-question p{margin:0}
+.came-over h2{font-size:14px}
+.came-over h3{font-size:13px}
+.came-over p,.came-over li,.came-over-notice p,.came-over-question p{font-size:13px;line-height:1.5}
+.came-over ul{list-style:none;padding:0}
+.came-over-counts{display:flex;flex-wrap:wrap;gap:2px 16px;color:var(--dim,#6d746f);font-variant-numeric:tabular-nums}
+.came-over-left ul{display:grid;gap:6px;max-height:240px;overflow:auto;margin-top:6px}
+.came-over-left li{display:grid;gap:0 8px;grid-template-columns:minmax(0,auto) minmax(0,1fr)}
+.came-over-left li span:last-child{grid-column:1/-1}
+.came-over-place,.came-over-path{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:var(--dim,#6d746f)}
+.came-over-path{user-select:all}
+.came-over :is(div,ul):empty{display:none}
+.came-over-notice,.came-over-question{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
+.came-over-notice p,.came-over-question p{flex:1 1 260px;min-width:0}
+.came-over-notice button,.came-over-question button{min-height:36px;padding:6px 14px;border:1px solid var(--line,#8884);border-radius:10px;background:transparent;color:var(--teal,#087e71);font:inherit;font-size:13px;cursor:pointer}
+.came-over-notice .came-over-close{color:var(--dim,#6d746f)}
+.came-over-notice button:focus-visible,.came-over-question button:focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
+@media(pointer:coarse){.came-over-notice button,.came-over-question button{min-height:44px}}
+@media(forced-colors:active){.came-over-notice button:focus-visible,.came-over-question button:focus-visible{outline-color:Highlight}}
