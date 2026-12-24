@@ -1,5 +1,8 @@
+// @ts-check
 // The one serial writer of the engine (Contract J). Everything it must remember goes through transact.
 // It imports nothing: the store, the clock, the state table and the contract versions are passed in.
+/** @import {Clock, Entry, Store} from '../types/engine.js' */
+/** @typedef {{fn: (view: any) => any, flush: boolean, resolve: (value: any) => void, reject: (error: unknown) => void}} Job */
 
 export const tableNames = Object.freeze(['notes','drafts','media','universes','automations','chats','files','schedules','goals','texts','edits','replicas','uploads','held'])
 const itemKinds = ['note','draft','media','universe','universe-entry','automation','chat','file','schedule','goal']
@@ -256,7 +259,7 @@ function narrow (run, entry) {
 const bodyOf = entry => Object.fromEntries(Object.entries(entry).filter(([key])=>!stamped.includes(key) && !Object.hasOwn(headFields, key)))
 
 function emptyState () {
-  return { entries:[], tables:Object.fromEntries(tableNames.map(name=>[name,new Map()])), seq:0, epoch:null,
+  return { entries:/** @type {Entry[]} */ ([]), tables:Object.fromEntries(tableNames.map(name=>[name,new Map()])), seq:0, epoch:null,
     runs:new Map(), operations:new Map(), steps:new Map(), calls:new Map(), launches:new Map(), drafts:new Map(),
     handoffs:new Map(), reservations:new Map(), receipts:new Map(), runReceipts:new Map(),
     delivered:new Set(), declines:[], connections:new Map(), settings:new Map(), learned:new Set(),
@@ -564,6 +567,7 @@ function viewOf (now) {
       if(handoff.target.kind!=='address' || handoff.decision!=='approve') continue
       const text=state().tables.texts.get(handoff.card)?.text
       if(!text) continue
+      /** @type {{addresses?: string[]} | null} */
       let card=null
       try { card=JSON.parse(text) } catch {}
       for(const address of card?.addresses??[]) if(!addresses.includes(address)) addresses.push(address)
@@ -673,6 +677,7 @@ function viewOf (now) {
 }
 
 // ---------------------------------------------------------------- the writer
+/** @param {{store: Store, clock: Clock, moves: Record<string, readonly string[]>, versions: readonly number[]}} options */
 export function openJournal ({store, clock, moves, versions}) {
   const current=Math.max(...versions)
   const openState = () => {
@@ -681,9 +686,13 @@ export function openJournal ({store, clock, moves, versions}) {
   }
   let state=openState()
   const view=viewOf(()=>state)
+  /** @type {Record<string, Job[]>} */
   const queues=Object.fromEntries(lanes.map(lane=>[lane, []]))
   const watchers=new Set()
-  let busy=null, dead=null
+  /** @type {Promise<void> | null} */
+  let busy=null
+  /** @type {Error | null} */
+  let dead=null
 
   const wake = entries => {
     for(const watcher of [...watchers]) if(entries.some(entry=>entry.run===watcher.run)) watcher.done()
@@ -748,7 +757,7 @@ export function openJournal ({store, clock, moves, versions}) {
     if(busy || dead) return
     const lane=lanes.find(name=>queues[name].length)
     if(!lane) return
-    const job=queues[lane].shift()
+    const job=/** @type {Job} */ (queues[lane].shift())
     // One turn of the event loop between two jobs. An unflushed append comes back in a microtask, so a queue of
     // reads would otherwise run back to back, and what arrives meanwhile could not reach its lane.
     busy=run(job).then(job.resolve, job.reject).then(()=>new Promise(setImmediate)).then(()=>{ busy=null; pump() })
@@ -769,7 +778,7 @@ export function openJournal ({store, clock, moves, versions}) {
     changed (runId, signal) {
       if(dead) return Promise.reject(dead)
       if(signal?.aborted) return Promise.reject(signal.reason)
-      return new Promise((resolve, reject)=>{
+      return /** @type {Promise<void>} */ (new Promise((resolve, reject)=>{
         const watcher={run:runId}
         const leave = () => { watchers.delete(watcher); signal?.removeEventListener('abort', abort) }
         const abort = () => { leave(); reject(signal.reason) }
@@ -777,7 +786,7 @@ export function openJournal ({store, clock, moves, versions}) {
         watcher.fail = error => { leave(); reject(error) }
         signal?.addEventListener('abort', abort, {once:true})
         watchers.add(watcher)
-      })
+      }))
     },
     // The append in hand ends first. What waits behind it is refused.
     async close () {

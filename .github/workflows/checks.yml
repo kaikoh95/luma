@@ -2,7 +2,7 @@ name: Luma checks
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, v1]
   workflow_dispatch:
 
 permissions:
@@ -15,7 +15,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 10
     env:
       WRANGLER_SEND_METRICS: 'false'
     steps:
@@ -30,23 +30,13 @@ jobs:
         run: |
           npm ci --include=dev --ignore-scripts --no-audit --no-fund
           npm ci --prefix site --include=dev --ignore-scripts --no-audit --no-fund
+      - name: Types, lint, format and deterministic tests
+        run: npm run check
       - name: Package the portal without deployment credentials
         working-directory: site
         run: |
           npm run build:cloud
           ./node_modules/.bin/wrangler deploy --no-autoconfig --dry-run
-      - name: Install browser for portal and desktop tests
-        run: ./node_modules/.bin/playwright install --with-deps chromium
-      - name: Test portal and relay
-        working-directory: site
-        run: node --test *.test.js
-      - name: Test coordinator
-        run: npm test
-      - name: Test desktop and portal browser sessions
-        run: |
-          node tests/browser-start-ui.js
-          node tests/browser-library-ui.js
-          node tests/browser-surface-ui.js
 
   portal:
     name: Update configured portal

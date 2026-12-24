@@ -1,3 +1,4 @@
+// @ts-check
 // Contract L: what a connected agent may spend, wait for and ask for at once. The figures are passed in and stand in
 // Contract N. Counters that must outlive a restart are read from the journal's view. The rest is memory.
 

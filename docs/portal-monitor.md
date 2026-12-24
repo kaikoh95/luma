@@ -8,7 +8,7 @@ Run these commands as the portal’s logged-in Mac user, from the repository roo
 
 ~~~sh
 bash -n scripts/portal-monitor-macos.sh
-python3 -I -B tests/portal-monitor.test.py
+npm run check
 ./scripts/portal-monitor-macos.sh install
 ./scripts/portal-monitor-macos.sh status
 ~~~

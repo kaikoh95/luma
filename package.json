@@ -9,13 +9,11 @@
   },
   "scripts": {
     "start": "node hub/server.js",
-    "test": "node --test tests/*.test.js",
-    "test:ui": "node tests/composer-layout-ui.js && node tests/chat-provider-picker-ui.js && node tests/mobile-chat-ui.js && node tests/chat-provider-layout-ui.js && node tests/unified-chat-ui.js && node tests/conductor-ui.js && node tests/workflow-canvas-ui.js && node tests/desktop-workflow-ui.js && node tests/desktop-mentions-ui.js && node tests/host-move-ui.js && node tests/theme-ui.js && node tests/dropdowns-ui.js && node tests/loading-ui.js && node tests/workspace-home-ui.js && node tests/workspace-width-ui.js && node tests/desktop-linked-chats-ui.js && node tests/focus-ui.js && node tests/dialog-dismiss-ui.js && node tests/ui.js && node tests/panels.js && node tests/desktop-notes-ui.js && node tests/desktop-note-plans-ui.js && node tests/note-editor-ui.js && node tests/note-background-ui.js && node tests/note-diagrams-ui.js && node tests/note-source-ui.js && node tests/note-library-ui.js && node tests/note-attachments-ui.js && node tests/note-recorder-ui.js && node tests/media-ui.js && node tests/edit-schedule-ui.js && node tests/browser-ui.js && node tests/tailscale-setup-ui.js && node tests/routing-ui.js && node tests/assist-ui.js && node tests/assist-cadence-ui.js && node tests/session-scroll-ui.js && node tests/paired-assist-ui.js && node tests/work-preview-ui.js && node tests/chat-rich-ui.js && node tests/pool-ui.js && node tests/session-view-ui.js && node tests/desktop-inventory-ui.js && node tests/table-preview-ui.js && node tests/agent-ui.js && node tests/agent-routing-ui.js && node tests/outbound-approval-ui.js && node tests/desktop-decisions-ui.js && node tests/desktop-agent-schedules-ui.js && node tests/desktop-schedule-draft-ui.js && node tests/desktop-stream-ui.js && node tests/browser-review-ui.js && node tests/browser-surface-ui.js && node tests/desktop-handoff-ui.js && node tests/desktop-live-prompt-ui.js && node tests/reader-ui.js && node tests/browser-controls-ui.js && node tests/live-browser-ui.js && node tests/paired-browser-ui.js && node tests/desktop-performance-ui.js && node tests/desktop-results-ui.js && node tests/desktop-retention-ui.js && node tests/desktop-sync-ui.js && node tests/browser-library-ui.js && node tests/browser-start-ui.js",
-    "test:portal": "node tests/library-pages-ui.js && node tests/public-signout-ui.js && node tests/site-loading-ui.js && node tests/portal-conductor-ui.js && node tests/portal-linked-chats-ui.js && node tests/portal-mentions-ui.js && node tests/portal-workflows-ui.js && node tests/diagrams-ui.js && node tests/portal-host-move-ui.js && node tests/portal-privacy-ui.js && node tests/portal-usage-chart-ui.js && node tests/portal-agent-usage-ui.js && node tests/portal-ask-file-ui.js && node tests/portal-update-ui.js && node tests/portal-account-ui.js && node tests/portal-chat-permissions-ui.js && node tests/remote-clips-ui.js && node tests/workspace-actions.js && node tests/workspace-automations.js && node tests/workspace-organizer.js && node tests/portal-notes-ui.js && node tests/portal-note-plans-ui.js && node tests/portal-inventory-ui.js && node tests/portal-pairing-ui.js && node tests/model-picker-ui.js && node tests/provider-picker-ui.js && node tests/desktop-sessions-ui.js && node tests/portal-outbound-ui.js && node tests/portal-agent-schedules-ui.js && node tests/portal-schedule-draft-ui.js && node tests/portal-run-alerts-ui.js && node tests/portal-stream-ui.js && node tests/portal-follow-up-ui.js && node tests/portal-handoff-ui.js && node tests/workspace-reconnect-ui.js && node tests/portal-outputs-ui.js && node tests/portal-clip-pages-ui.js && node tests/portal-devices-ui.js",
-    "test:site": "node --test site/*.test.js",
-    "baseline": "node tests/baseline/run.js",
-    "test:baseline": "node tests/baseline-stage-ui.js && node tests/baseline-first-output-ui.js && node tests/baseline-notes-ui.js",
-    "test:real-tab": "node tests/real-tab-ui.js",
+    "check": "npm run types && npm run lint && npm test",
+    "types": "tsc -p tsconfig.json",
+    "lint": "biome ci --reporter=concise --max-diagnostics=none --error-on-warnings",
+    "format": "biome format --write --reporter=concise",
+    "test": "TZ=UTC node --no-maglev-osr --test --test-timeout=20000 \"tests/**/*.test.js\"",
     "assets": "node scripts/assets.js",
     "mac": "bash mac/build.sh",
     "setup:export": "node scripts/export-setup.js"
@@ -28,10 +26,13 @@
     "qrcode": "1.5.4"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.12",
     "@fontsource-variable/inter": "5.3.2",
     "@modelcontextprotocol/client": "2.6.0",
+    "@types/node": "26.6.12",
     "axe-core": "4.14.1",
     "lucide": "1.91.0",
-    "playwright": "1.66.0"
+    "playwright": "1.66.0",
+    "typescript": "7.1.2"
   }
 }

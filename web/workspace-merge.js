@@ -1,3 +1,4 @@
+// @ts-check
 // A conservative three-way merge of note text, by whole lines. Refusing is safe:
 // the caller keeps both versions.
 import {noteRows} from './note-lines.js'

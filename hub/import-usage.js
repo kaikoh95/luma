@@ -1,3 +1,4 @@
+// @ts-check
 // Contract 5.4, IMPORT of what the earlier version counted, and Contract 5.10, THE IMPORTED BLOCK and THE WAY BACK
 // OF WHAT V1 COUNTED. The key usage comes in whole as one row that nothing of the engine writes again.
 import { Metrics } from './metrics.js'

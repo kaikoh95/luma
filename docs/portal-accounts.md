@@ -124,7 +124,7 @@ Verify a fresh login, existing machine, access revocation and history before ret
 
 ## Verify and roll back
 
-1. Save the previous provider settings privately. Run the [installation checks](self-hosting.md#test-and-deploy), including `./scripts/check-portal-macos.sh` and `node tests/portal-account-ui.js`, then `./scripts/portal-macos.sh`. Repeat installation after configuration changes.
+1. Save the previous provider settings privately. Run the [installation checks](self-hosting.md#test-and-deploy), including `npm run check` and `./scripts/check-portal-macos.sh`, then `./scripts/portal-macos.sh`. Repeat installation after configuration changes.
 2. In a fresh browser profile, check which buttons appear and test each enabled method. Complete Google in the initiating tab. Open the newest confirmation or reset link in the same browser profile within 30 minutes. To test passkeys, choose **Add a passkey** immediately after signing in, then sign out and sign back in with it.
 3. Test a new account and a linked account in separate browser profiles. Luma verifies a fresh access token with the configured project and requires a matching confirmed email and user ID. Passwords go directly to Supabase. The browser must sign in again after enabling database access checks.
 4. Before changing authentication modes, revoke active coordinator grants. To roll back, restore the previous provider settings and keep database access checks enabled on ACL deployments. Rerun the installer and verify sign-in in a fresh browser. Keep the portal key, registry and transcripts together. Changing providers leaves the previous identity’s grants in place until revoked or expired. Issue new invitations for a new identity and revoke superseded grants on the coordinator.

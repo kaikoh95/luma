@@ -4,7 +4,7 @@ import {createDecipheriv,createHash,randomUUID} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 import {lstat,mkdir,open,readFile,readdir,rename,rm} from 'node:fs/promises'
 import {dirname,join,resolve} from 'node:path'
-import {canonical,newKey,open as openBox,raw,seal,unwrap,wrap} from '../web/workspace-crypto.js'
+import {canonical,open as openBox,raw,seal,unwrap,wrap} from '../web/workspace-crypto.js'
 
 const format='luma.bundle'
 const encoder=new TextEncoder()

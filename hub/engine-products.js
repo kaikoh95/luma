@@ -1,6 +1,6 @@
+// @ts-check
 // The one door to the files of the products (Contract 5.4). It hands each function of the product port of Contract M
 // to the file of its kind and holds no rule of a product.
-import {sha} from './engine-identity.js'
 
 const unsupported=Object.freeze({ok:false,code:'unsupported'})
 

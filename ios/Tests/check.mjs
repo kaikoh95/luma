@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { start } from '../../tests/apple-fixture.js'
+import { start } from './fixture.js'
 import { cloudFixture } from './cloudFixture.mjs'
 
 const cwd = fileURLToPath(new URL('../', import.meta.url))

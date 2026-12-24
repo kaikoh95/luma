@@ -20,4 +20,4 @@ The helper uses the [RemoteDesktop](https://flatpak.github.io/xdg-desktop-portal
 - Accessibility support must already be enabled. The helper checks focus and roles through AT-SPI without reading field values. A missing or ambiguous focus, password field, terminal, dialog, unresponsive app or overly complex accessibility tree can end the session. Screen lock, a monitor change, closing the sharing window or losing the connection also ends sharing. These checks depend on what the desktop and apps report. They cannot identify every private field or notification.
 - Restart the coordinator from the local graphical session after its dependencies become available. If the desktop cannot grant a session, keep screen sharing off. Luma has no fallback to unattended capture or privileged input.
 
-The automated checks in `tests/linux-screen.test.js` exercise mock pipes and synthetic session, focus and input records. They never open a real desktop session. Compatibility with a particular compositor and portal backend still needs local verification.
+Compatibility with a particular compositor and portal backend still needs local verification.

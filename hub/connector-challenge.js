@@ -1,3 +1,4 @@
+// @ts-check
 // Contract 5.6, part 1: the coordinator's side of the grant challenge of Contract 5.5. The verifier of a challenge stands
 // in the closure of its own open() alone, so that no answer, error or log can carry it. This file logs nothing.
 import {createHash} from 'node:crypto'

@@ -80,4 +80,4 @@ The builder clears its generated files on exit, retaining only its ownership mar
 
 If a previous process is still running, let it finish. If a temporary disk image is still mounted, confirm it belongs to the interrupted build and eject it before retrying. The builder refuses recovery for an invalid marker, unsafe permissions, linked workspace or unexpected top-level contents. Inspect the workspace manually in that case. Keep the lock and marker intact while any build is running. Older randomly named staging directories are outside automatic cleanup.
 
-Run the isolated packaging tests with `uv run --offline --python 3.12 tests/build-release.test.py`. They use synthetic inputs, simulate Apple commands and never submit builds.
+Run `npm run check`.
