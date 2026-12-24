@@ -712,9 +712,8 @@ test('offline, reconnecting and ended each once with a reason and what to do. Af
   assert.equal(page.part('link'), null)
 
   // Three reads in a row have no answer.
-  // Lost as 503: a read with no answer at all is question 327-2 to main (web/turn-stream.js ends the watch on it).
-  w.door.refuse('inspect', refusal('unreachable', 503))
-  w.door.refuse('chats.page', refusal('unreachable', 503))
+  w.door.refuse('inspect', new TypeError('Failed to fetch'))
+  w.door.refuse('chats.page', new TypeError('Failed to fetch'))
   // The read that is held ends first, and then three are lost.
   for (let i = 0; i < 80 && w.door.of('inspect').length < 4; i++) await step(500)
   assert.ok(w.door.of('inspect').length >= 4)
