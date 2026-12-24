@@ -288,8 +288,8 @@ test('children and bridge calls inherit account, origin and grant revision', () 
   })
 })
 
-test('each of the 32 codes has one sentence, one who and one retry', () => {
-  assert.equal(Object.keys(codes).length, 32)
+test('each of the 31 codes has one sentence, one who and one retry', () => {
+  assert.equal(Object.keys(codes).length, 31)
   const sentences = new Set()
   for (const [name, code] of Object.entries(codes)) {
     assert.deepEqual(Object.keys(code), ['check', 'sentence', 'who', 'retry'], name)
@@ -300,7 +300,7 @@ test('each of the 32 codes has one sentence, one who and one retry', () => {
       assert.ok(['{operation}', '{target}', '{expires}'].includes(slot), `${name} ${slot}`)
     sentences.add(code.sentence)
   }
-  assert.equal(sentences.size, 32)
+  assert.equal(sentences.size, 31)
   assert.deepEqual(codes.unknown_outcome, {
     check: 'executor, reconciler',
     sentence: 'It is not known whether this took effect. It was not sent again. Check {operation}.',
@@ -1126,7 +1126,7 @@ test('kinds, effects, scopes, states, proofs, classes, doors and entry points ar
   ])
 })
 
-// Code, where it is raised, sentence, who acts next, retry. Copied from Contract N, THE 32 CODES.
+// Code, where it is raised, sentence, who acts next, retry. Copied from Contract N, THE CODES.
 const CODE_TABLE = [
   ['not_connected', 'gate 1, 2', 'Luma does not know this connection. The owner can add it in Luma.', 'owner', 'no'],
   [
@@ -1245,7 +1245,6 @@ const CODE_TABLE = [
     'new-key'
   ],
   ['unsupported', 'gate 4, machine', 'This cannot be done here.', 'nobody', 'no'],
-  ['not_migrated', 'gate 4', 'This part of Luma is not open to agents yet.', 'nobody', 'no'],
   ['update_needed', 'carrying app', 'Luma on the other machine is too old for this. Update it.', 'owner', 'same-key'],
   [
     'inside_a_run',
@@ -1264,8 +1263,8 @@ const CODE_TABLE = [
   ]
 ]
 
-test("each of the 32 codes has the contract's own sentence, actor, retry and place where it is raised", () => {
-  assert.equal(CODE_TABLE.length, 32)
+test("each of the 31 codes has the contract's own sentence, actor, retry and place where it is raised", () => {
+  assert.equal(CODE_TABLE.length, 31)
   assert.deepEqual(
     codes,
     Object.fromEntries(CODE_TABLE.map(([name, check, sentence, who, retry]) => [name, {check, sentence, who, retry}]))

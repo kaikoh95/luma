@@ -595,11 +595,6 @@ test('a paired connection that names the coordinator as the machine of a task is
   passed(await w.check(elsewhere))
 })
 
-test("a product that has not moved to Luma's engine yet answers not_migrated", async () => {
-  const w = await gateWorld({registry: registryWith('files.write', () => ({migrated: false}))})
-  refused(await w.check(w.call()), 'not_migrated', '4')
-})
-
 test('a request that may only be answered stages, starts and commits nothing', async () => {
   const w = await gateWorld()
   await w.put('note', 'note_1')

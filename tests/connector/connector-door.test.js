@@ -107,8 +107,6 @@ async function world(t, {socket = sockets(), dir = tempFolder(t), signedIn = tru
     dir,
     log: code => logged.push(code),
     engine: {
-      // One class at v1 that has no tool, so that each product's row is unmoved.
-      classes: {references: 'v1'},
       account,
       workspace,
       program: 'test',
@@ -334,53 +332,53 @@ test('the names file has only names of the live list and is written again after 
   assert.deepEqual(w.socket.syncs.at(-1).names, {claude: []})
 })
 
-// Each shipped tool: the class whose product it needs, or null for the engine's own.
-const TOOLS = {
-  luma_status: null,
-  luma_check: null,
-  luma_stop: null,
-  luma_ask: null,
-  luma_steer: null,
-  luma_pause: null,
-  luma_continue: null,
-  chats_list: 'chat',
-  chats_read: 'chat',
-  files_list: 'chat',
-  files_read: 'chat',
-  files_search: 'chat',
-  files_write: 'chat',
-  files_edit: 'chat',
-  files_verify: 'chat',
-  math_calculate: null,
-  data_query: null,
-  machines_inspect: null,
-  apps_search: null,
-  shortcuts_list: null,
-  devices_run: null,
-  tasks_run: null,
-  notes_search: 'notes',
-  notes_read: 'notes',
-  diagrams_query: 'diagrams',
-  notes_draft: 'notes',
-  notes_save: 'notes',
-  media_read: 'media',
-  web_read: 'browser',
-  automations_list: 'workflows',
-  automations_read: 'workflows',
-  automations_draft: 'workflows',
-  automations_check: 'workflows',
-  automations_run: 'workflows',
-  universe_search: 'knowledge',
-  universe_read: 'knowledge'
-}
+// Every shipped tool.
+const TOOLS = [
+  'luma_status',
+  'luma_check',
+  'luma_stop',
+  'luma_ask',
+  'luma_steer',
+  'luma_pause',
+  'luma_continue',
+  'chats_list',
+  'chats_read',
+  'files_list',
+  'files_read',
+  'files_search',
+  'files_write',
+  'files_edit',
+  'files_verify',
+  'math_calculate',
+  'data_query',
+  'machines_inspect',
+  'apps_search',
+  'shortcuts_list',
+  'devices_run',
+  'tasks_run',
+  'notes_search',
+  'notes_read',
+  'diagrams_query',
+  'notes_draft',
+  'notes_save',
+  'media_read',
+  'web_read',
+  'automations_list',
+  'automations_read',
+  'automations_draft',
+  'automations_check',
+  'automations_run',
+  'universe_search',
+  'universe_read'
+]
 
-test("each of the 36 tools gives its class or the engine's own, from a written table: the product tools answer not_migrated and status, asking, machines and tasks work", async t => {
+test('the 36 tools are the shipped ones, and status, asking, machines and tasks work', async t => {
   const w = await world(t)
   assert.deepEqual(
-    Object.keys(TOOLS),
+    TOOLS,
     shipped.tools.map(tool => tool.name)
   )
-  assert.equal(Object.keys(TOOLS).length, 36)
+  assert.equal(TOOLS.length, 36)
   const named = scope =>
     ({
       'machines:read': {targets: [w.host.machine]},
@@ -398,15 +396,7 @@ test("each of the 36 tools gives its class or the engine's own, from a written t
     offers.map(({scope}) => grant(scope, named(scope)))
   )
   const client = await w.agent('claude')
-  const answers = {}
-  for (const tool of Object.keys(TOOLS)) {
-    answers[tool] = await client.call(tool, {key: 'key-' + tool.padEnd(20, '0')})
-    await w.time.advance(2000)
-  }
-  for (const [tool, kind] of Object.entries(TOOLS))
-    if (kind) assert.equal(answers[tool].problem, 'not_migrated', tool)
-    else assert.notEqual(answers[tool].problem, 'not_migrated', tool)
-  assert.equal(answers.luma_status.error, false)
+  assert.equal((await client.call('luma_status')).error, false)
   assert.equal((await client.call('machines_inspect')).error, false)
   const asked = await client.call('luma_ask', {text: 'Hello', key: 'a'.repeat(22)})
   assert.ok(asked.ids.operation, asked.problem)

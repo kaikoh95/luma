@@ -238,12 +238,7 @@ export async function startHost({
 
     const made = engineParts,
       parts = {journal: gated}
-    const full = made.registry(ports.registryRows ?? [...made.toolRows, ...made.todayRows])
-    // A row of a product that has not moved says so. The registry's revision, lists and shipped names stay.
-    const unmoved = row => (row && !ports.moved(row) ? Object.freeze({...row, migrated: false}) : row)
-    const registry = (parts.registry = ports.moved
-      ? Object.freeze({...full, action: id => unmoved(full.action(id))})
-      : full)
+    const registry = (parts.registry = made.registry(ports.registryRows ?? [...made.toolRows, ...made.todayRows]))
     parts.bridge = made.bridge({random, clock})
     const access = (parts.access = made.access({
       clock,
