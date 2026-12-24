@@ -284,20 +284,16 @@ test('each run that taught refuses, a greeting and words of a connection among t
   await ran(w, 1, {learn: false, text: 'hello'})
   await ran(w, 2, {learn: false})
   await ran(w, 3, {learn: false, action: 'web.read', target: {kind: 'address', id: 'addr_1', revision: null}})
-  // A run that a connection asked for, a child, a run that failed and one that a provider only reported.
-  await ran(w, 4, {requester: {...owner, origin: {connection: 'conn_a', grant: 2}}})
-  await ran(w, 5, {parent: 'run_1'})
+  // A run that failed and one that a provider only reported.
   await ran(w, 6, {state: 'failed'})
   await ran(w, 7, {proof: 'reported_by_provider'})
   await w.settle()
   assert.deepEqual(
-    [1, 2, 3, 4, 5, 6, 7].map(n => [w.value(n).state, w.value(n).code]),
+    [1, 2, 3, 6, 7].map(n => [w.value(n).state, w.value(n).code]),
     [
       ['none', 'learn'],
       ['none', 'learn'],
       ['none', 'learn'],
-      ['none', 'connection'],
-      ['none', 'child'],
       ['none', 'state'],
       ['none', 'proof']
     ]
@@ -325,6 +321,32 @@ test('each run that taught refuses, a greeting and words of a connection among t
   assert.deepEqual(
     w.view.rows('universes').filter(row => row.kind === 'universe-entry'),
     []
+  )
+  await w.close()
+})
+
+test('a run of a connection and a child of a run get no value at all', async () => {
+  const w = await world().open()
+  // A run that a connection asked for, one of them failed, and a child of a run.
+  await ran(w, 1, {requester: {...owner, origin: {connection: 'conn_a', grant: 2}}})
+  await ran(w, 2, {requester: {...owner, kind: 'connection'}, state: 'failed'})
+  await ran(w, 3, {parent: 'run_9'})
+  await w.settle()
+  assert.deepEqual(
+    [1, 2, 3].map(n => w.value(n)),
+    [null, null, null]
+  )
+  // Nothing was flushed for them, the place of the sweep neither.
+  assert.equal(w.view.setting('lesson.cursor') ?? null, null)
+  assert.deepEqual(w.learner.list(w.view), [])
+  assert.equal(w.models.calls.length, 0)
+  // Every other ended run keeps its value none with the code, beside them and after them.
+  await ran(w, 4, {learn: false})
+  await w.settle()
+  assert.deepEqual([w.value(4).state, w.value(4).code], ['none', 'learn'])
+  assert.deepEqual(
+    [1, 2, 3].map(n => w.value(n)),
+    [null, null, null]
   )
   await w.close()
 })
