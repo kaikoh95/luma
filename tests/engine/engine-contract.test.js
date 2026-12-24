@@ -1074,3 +1074,512 @@ test('a refusal can take its sentence and its actor from a name, with the retry 
   assert.equal(refusal('needs_person').next.who, 'owner')
   refuses(() => refusal('needs_person', {say: 'nothing'}), 'invalid_input', 'say')
 })
+
+test('kinds, effects, scopes, states, proofs, classes, doors and entry points are exactly the lists of the contract', () => {
+  assert.deepEqual(kinds, ['coordinator', 'web', 'device', 'schedule', 'run', 'connection'])
+  assert.deepEqual(effects, ['read', 'draft', 'commit', 'execute', 'publish'])
+  assert.deepEqual(scopes, [
+    'status',
+    'ask',
+    'machines:read',
+    'devices:propose',
+    'interactive:propose',
+    'tasks:run',
+    'notes:read',
+    'notes:draft',
+    'notes:write',
+    'media:read',
+    'web:read',
+    'owner_chats:read',
+    'automation:read',
+    'automation:draft',
+    'automation:run',
+    'universe:read',
+    'owner'
+  ])
+  assert.deepEqual(states, [
+    'done',
+    'running',
+    'waiting',
+    'reported',
+    'blocked',
+    'denied',
+    'unavailable',
+    'stopped',
+    'failed',
+    'unknown'
+  ])
+  assert.deepEqual(proofs, ['dispatched', 'accepted_by_os', 'confirmed_by_device', 'read_back', 'reported_by_provider'])
+  assert.deepEqual(classes, ['ambiguity', 'question', 'approval', 'save', 'start', 'private-step', 'provider-prompt'])
+  assert.deepEqual(doors, ['local', 'paired', 'hosted'])
+  assert.deepEqual(entries, [
+    'describe',
+    'start',
+    'inspect',
+    'steer',
+    'pause',
+    'continue',
+    'stop',
+    'withdraw',
+    'answer',
+    'reconcile'
+  ])
+})
+
+// Code, where it is raised, sentence, who acts next, retry. Copied from Contract N, THE 32 CODES.
+const CODE_TABLE = [
+  ['not_connected', 'gate 1, 2', 'Luma does not know this connection. The owner can add it in Luma.', 'owner', 'no'],
+  [
+    'luma_not_running',
+    'launcher',
+    'Luma is not open on this machine. Open Luma, then call again.',
+    'owner',
+    'same-key'
+  ],
+  ['signed_out', 'gate 2', 'The owner is signed out of Luma. Sign in again to go on.', 'owner', 'same-key'],
+  ['paused', 'gate 2', 'This connection is paused. The owner can resume it in Luma.', 'owner', 'same-key'],
+  ['ended', 'gate 2', 'This connection has ended. The owner can add a new one.', 'owner', 'no'],
+  ['restored', 'gate 2', 'This connection came back from a backup. The owner must confirm it.', 'owner', 'same-key'],
+  [
+    'scope_needed',
+    'gate 4',
+    'This connection was not given this action. The owner can change that in Luma.',
+    'owner',
+    'new-key'
+  ],
+  [
+    'target_not_granted',
+    'gate 4',
+    'This connection was not given this machine or provider. The owner can change that in Luma.',
+    'owner',
+    'new-key'
+  ],
+  [
+    'needs_person',
+    'gate 4, 5 and press, handoffs, machine, executor',
+    "Only the owner can do this, in the Luma app or the owner's portal.",
+    'owner',
+    'no'
+  ],
+  ['declined', 'gate 7', 'The owner declined this. Do not send it again today.', 'nobody', 'no'],
+  [
+    'expired',
+    'cards, gate 5, executor, machine',
+    'The time for this ran out. Check what stands, and send it again if it is still wanted.',
+    'agent',
+    'new-key'
+  ],
+  [
+    'key_required',
+    'gate, key lookup (no key, or a short one)',
+    'This needs a key: a UUID or at least 22 random characters. Make one and keep it for repeats.',
+    'agent',
+    'new-key'
+  ],
+  ['key_reused', 'gate, key lookup', 'This key was used for something else. Make a new key.', 'agent', 'new-key'],
+  [
+    'key_expired',
+    'gate, key lookup',
+    'This key is more than 30 days old. Make a new key if it is still wanted.',
+    'agent',
+    'new-key'
+  ],
+  [
+    'possible_repeat',
+    'gate 7',
+    'The same request is still open as {operation}. Check it, or name it in separate_from to run a second one.',
+    'agent',
+    'new-key'
+  ],
+  [
+    'stale_revision',
+    'gate 5 (after the key lookup), product command',
+    'The item changed since it was read. Read it again, then send the change.',
+    'agent',
+    'new-key'
+  ],
+  ['card_changed', 'cards', 'What was shown has changed. Look at the new card.', 'owner', 'no'],
+  [
+    'text_not_displayable',
+    'gate, after 4',
+    'The text holds characters that cannot be shown to the owner. Remove them.',
+    'agent',
+    'new-key'
+  ],
+  [
+    'ambiguous',
+    'gate 5 for a named target that more than one item fits, and as the reason of a handoff (Contract W, 5c)',
+    'More than one item fits. Choose one from the list.',
+    'agent',
+    'new-key'
+  ],
+  ['invalid_input', 'gate, after 4', 'The input does not fit this tool. Correct the named field.', 'agent', 'new-key'],
+  [
+    'coordinator_offline',
+    'gate 3, carrying app',
+    'The machine that runs Luma cannot be reached. Nothing was queued. Try later.',
+    'nobody',
+    'same-key'
+  ],
+  ['machine_offline', 'machine', 'The chosen machine cannot be reached. Nothing ran on it.', 'owner', 'same-key'],
+  [
+    'busy',
+    'engine (a fault of Luma, or its queue is full)',
+    'Luma could not take this now. Try again shortly.',
+    'agent',
+    'same-key'
+  ],
+  [
+    'limit_reached',
+    'gate 0, 6, and a press that finds both run places taken',
+    'The limit for this connection is reached. Try later.',
+    'nobody',
+    'same-key'
+  ],
+  ['budget_reached', 'gate 6', 'What is left of the budget does not cover this.', 'owner', 'same-key'],
+  [
+    'unpriced_route',
+    'gate 6',
+    'This provider has no known price, so it cannot run under a money limit.',
+    'owner',
+    'new-key'
+  ],
+  ['unsupported', 'gate 4, machine', 'This cannot be done here.', 'nobody', 'no'],
+  ['not_migrated', 'gate 4', 'This part of Luma is not open to agents yet.', 'nobody', 'no'],
+  ['update_needed', 'carrying app', 'Luma on the other machine is too old for this. Update it.', 'owner', 'same-key'],
+  [
+    'inside_a_run',
+    'gate 1',
+    'This call came from inside a Luma run. Use the tools that the run was given.',
+    'agent',
+    'no'
+  ],
+  ['not_found', 'gate 4, 5', 'No such item is available here.', 'agent', 'no'],
+  [
+    'unknown_outcome',
+    'executor, reconciler',
+    'It is not known whether this took effect. It was not sent again. Check {operation}.',
+    'luma',
+    'same-key'
+  ]
+]
+
+test("each of the 32 codes has the contract's own sentence, actor, retry and place where it is raised", () => {
+  assert.equal(CODE_TABLE.length, 32)
+  assert.deepEqual(
+    codes,
+    Object.fromEntries(CODE_TABLE.map(([name, check, sentence, who, retry]) => [name, {check, sentence, who, retry}]))
+  )
+})
+
+test('every limit has the value of the contract, and no other limit exists', () => {
+  assert.deepEqual(limits, {
+    connections: 10,
+    callsPerMinute: {local: 60, paired: 20, hosted: 20, allLocal: 120},
+    runs: {each: 2, all: 2},
+    held: {each: 2, all: 4},
+    openCards: {each: 3, all: 10},
+    raisesPerDay: 30,
+    asksPerDay: 50,
+    drafts: {open: 20, bytes: 2097152, days: 7},
+    web: {fetches: 200, bytes: 52428800, addresses: 30},
+    localOnly: {dayMs: 600000, askMs: 60000},
+    dispatch: {calls: 8, wallMs: 600000, outputBytes: 262144},
+    waitMs: {usual: 20000, most: 25000},
+    call: {bytes: 16384, large: 65536},
+    line: 262144,
+    channels: {all: 16, label: 4},
+    helloMs: 5000,
+    cardMs: 86400000,
+    deviceCardMs: 900000,
+    declineMs: 86400000,
+    declinesToPause: 3,
+    keyDays: 30,
+    activityDays: 90,
+    page: 20000,
+    inline: 2000,
+    reportBytes: 24000,
+    turnCalls: 6,
+    childDepth: 2,
+    childFanOut: 4,
+    clockSkewMs: 60000,
+    lostContactMs: 35000,
+    pollMs: 1000
+  })
+})
+
+const okParts = () => {
+  const {v, ...parts} = resultOf(simple(), OP, {})
+  return structuredClone(parts)
+}
+const refusalOf = fn => {
+  try {
+    fn()
+  } catch (error) {
+    return error
+  }
+  assert.fail('it was not refused')
+}
+
+test('a refused value is named by its field, and the value itself never stands in the refusal', () => {
+  const value = 'planted-private-value'
+  const cases = [
+    [() => requester(app({account: {id: value, standing: 'owner'}})), 'account.id'],
+    [() => requester(app({machine: value})), 'machine'],
+    [() => result({...okParts(), state: value}), 'state'],
+    [() => result({...okParts(), data: [value]}), 'data.0']
+  ]
+  for (const [fn, at] of cases) {
+    const error = refusalOf(fn)
+    assert.equal(error.at, at)
+    assert.ok(!JSON.stringify([error.message, error.at, error.code, error.check, error.stack]).includes(value), at)
+  }
+})
+
+test('a refusal of a wrong value says that its form was wrong', () => {
+  for (const fn of [
+    () => requester(app({machine: 'mac'})),
+    () => requester(app({kind: 'robot'})),
+    () => result({...okParts(), state: 'finished'}),
+    () => refusal('nothing'),
+    () => fromText('state')
+  ]) {
+    const error = refusalOf(fn)
+    assert.ok(error instanceof Refusal)
+    assert.equal(error.check, 'form')
+  }
+})
+
+const itemOf = (author, over = {}) => ({
+  kind: 'note',
+  author,
+  at: 3,
+  value: {title: 'x'},
+  source: null,
+  restrictedTo: 'none',
+  partial: false,
+  omitted: 0,
+  sources: [],
+  ...over
+})
+
+test('each item of a result names its author, and an author of an unknown kind is refused', () => {
+  const authors = ['owner', 'member', 'connection', 'provider', 'external', 'luma'].map(kind => ({
+    kind,
+    id: 'none',
+    label: 'none'
+  }))
+  const made = result({...okParts(), data: authors.map(author => itemOf(author))})
+  assert.deepEqual(
+    made.data.map(item => item.author),
+    authors
+  )
+  const {author, ...bare} = itemOf(owner)
+  refuses(() => result({...okParts(), data: [bare]}), 'invalid_input', 'data.0.author')
+  refuses(
+    () => result({...okParts(), data: [itemOf({...owner, kind: 'robot'})]}),
+    'invalid_input',
+    'data.0.author.kind'
+  )
+})
+
+test('a result with a missing, undefined or unknown field is refused, and a missing one is named by its place', () => {
+  const without = change => {
+    const parts = okParts()
+    change(parts)
+    return () => result(parts)
+  }
+  refuses(
+    without(p => delete p.proof),
+    'invalid_input',
+    'proof'
+  )
+  refuses(
+    without(p => delete p.ids.cursor),
+    'invalid_input',
+    'ids.cursor'
+  )
+  refuses(
+    without(p => delete p.steps[0].title),
+    'invalid_input',
+    'steps.0.title'
+  )
+  refuses(
+    without(p => (p.data = [(({sources, ...rest}) => rest)(itemOf(owner))])),
+    'invalid_input',
+    'data.0.sources'
+  )
+  refuses(
+    without(p => (p.proof = undefined)),
+    'invalid_input'
+  )
+  refuses(
+    without(p => (p.data = [itemOf(owner, {value: {title: undefined}})])),
+    'invalid_input'
+  )
+  refuses(
+    without(p => (p.extra = 1)),
+    'invalid_input'
+  )
+  refuses(
+    without(p => (p.ids.extra = 1)),
+    'invalid_input'
+  )
+})
+
+test('a result with a state, proof, problem, waiting class or next sentence outside the fixed lists is refused', () => {
+  const waiting = {for: 'approval', handoff: id('hand', 'a'), target: null, expires: 9, link: 'luma:/run/x'}
+  const next = {who: 'owner', say: nextSentences.waiting, retry: 'no', ids: []}
+  const good = {...okParts(), state: 'waiting', proof: null, waiting, next}
+  result(good)
+  for (const [change, at] of [
+    [{state: 'finished'}, 'state'],
+    [{proof: 'seen'}, 'proof'],
+    [{problem: 'broken'}, 'problem'],
+    [{waiting: {...waiting, for: 'review'}}, 'waiting.for'],
+    [{next: {...next, say: 'Do what you like.'}}, 'next.say']
+  ])
+    refuses(() => result({...good, ...change}), 'invalid_input', at)
+})
+
+test('a result that names a handoff without waiting is refused', () => {
+  const waiting = {for: 'approval', handoff: id('hand', 'a'), target: null, expires: 9, link: 'luma:/run/x'}
+  for (const state of states.filter(s => s !== 'waiting' && s !== 'failed'))
+    assert.equal(refusalOf(() => result({...okParts(), state, proof: null, waiting})).at, 'waiting', state)
+})
+
+test('a result is an error only when it failed, or when it has a problem and nothing ran', () => {
+  const made = (state, reason, ran) =>
+    resultOf(
+      simple({
+        r: {state, reason},
+        s: [{state, reason, receipt: ran ? receipt({outcome: state, proof: 'dispatched'}) : null}]
+      }),
+      OP,
+      {}
+    ).error
+  assert.equal(made('failed', null, false), true)
+  assert.equal(made('failed', null, true), true)
+  for (const state of ['denied', 'unavailable', 'stopped']) {
+    assert.equal(made(state, 'paused', false), true, state)
+    assert.equal(made(state, 'paused', true), false, state)
+    assert.equal(made(state, null, false), false, state)
+  }
+  for (const state of ['waiting', 'unknown', 'blocked', 'reported', 'running'])
+    assert.equal(made(state, 'paused', false), false, state)
+  refuses(() => result({...okParts(), error: true}), 'invalid_input', 'error')
+  refuses(() => result({...okParts(), state: 'failed', proof: null, error: false}), 'invalid_input', 'error')
+})
+
+test('the report of a machine run is one item of kind report with the provider as its author', () => {
+  const own = receipt({action: 'tasks.run', evidence: {kind: 'report', ref: id('text', 'r'), sha: 'sha256:r'}})
+  const view = simple({
+    op: {action: 'tasks.run'},
+    s: [{action: 'tasks.run', receipt: own}],
+    texts: Object.fromEntries([textRow(id('text', 'r'), 'the report', provider)])
+  })
+  const {data} = resultOf(view, OP, {})
+  assert.deepEqual(
+    data.map(item => [item.kind, item.value, item.author]),
+    [['report', 'the report', provider]]
+  )
+})
+
+test('every fixed next sentence that Luma has today is word for word that of the contract', () => {
+  assert.deepEqual(nextSentences, {
+    waiting: 'The owner decides this in Luma. Check {operation} later.',
+    save: 'The owner saves or discards this in Luma. Check {operation} later.',
+    question: 'The owner answers this in Luma. Check {operation} later.',
+    running: 'This is still running. Check {operation} later.',
+    reported: 'The provider reported this. Luma did not check it.',
+    paused: 'This run is paused. Continue {operation} to go on.',
+    draft: 'The draft is not saved. Save it with notes_save, or let the owner decide.',
+    noteDraft: 'Luma does not save device notes for an agent. Write the note with notes_draft.',
+    undo: 'This was saved. The owner can undo it in Luma.'
+  })
+})
+
+test('while one draft of a request is still open, its next step is the draft and not the undo', () => {
+  const own = receipt({action: 'luma.ask', proof: null})
+  const saved = receipt({id: id('rcpt', 'b'), operation: COMMIT, action: 'notes.save', step: 1})
+  const staged = (open, closed) => ({
+    [`draft_${DRAFTING.slice(3)}`]: draftBody({
+      draft: `draft_${DRAFTING.slice(3)}`,
+      operation: DRAFTING,
+      closed: closed ?? (open ? null : 'saved')
+    })
+  })
+  const shown = open =>
+    resultOf(
+      plainView({
+        operations: {
+          [OP]: operation({action: 'luma.ask'}),
+          [COMMIT]: operation({operation: COMMIT, action: 'notes.save', origin: 'commit', step: 1}),
+          [DRAFTING]: operation({operation: DRAFTING, origin: 'step', step: 2})
+        },
+        runs: {[RUN]: run({kind: 'turn', operations: [OP, COMMIT, DRAFTING]})},
+        steps: {[RUN]: [step({action: 'luma.ask', receipt: own})]},
+        receipts: {[RUN]: [own, saved]},
+        drafts: staged(open)
+      }),
+      OP,
+      {}
+    ).next
+  assert.deepEqual(shown(true), {who: 'agent', say: nextSentences.draft, retry: 'no', ids: [OP]})
+  assert.deepEqual(shown(false), {who: 'owner', say: nextSentences.undo, retry: 'no', ids: [COMMIT]})
+})
+
+test('a step or a bridge call that is no save never offers undo', () => {
+  const saved = receipt({id: id('rcpt', 'b'), operation: COMMIT, action: 'notes.save', step: 1})
+  for (const origin of ['step', 'bridge']) {
+    const own = receipt({operation: DRAFTING, action: 'device.open'})
+    const view = plainView({
+      operations: {
+        [DRAFTING]: operation({operation: DRAFTING, origin, action: 'device.open'}),
+        [COMMIT]: operation({operation: COMMIT, action: 'notes.save', origin: 'commit', step: 1})
+      },
+      runs: {[RUN]: run({operations: [DRAFTING, COMMIT]})},
+      steps: {
+        [RUN]: [
+          step({operation: DRAFTING, receipt: own}),
+          step({index: 1, action: 'notes.save', operation: COMMIT, receipt: saved})
+        ]
+      },
+      receipts: {[RUN]: [own, saved]}
+    })
+    assert.equal(resultOf(view, DRAFTING, {}).next, null, origin)
+  }
+})
+
+test('a run that waits on a review card or a start card names that card, although no step of it waits', () => {
+  for (const [cls, over] of [
+    ['approval', {step: 0}],
+    ['start', {step: null}]
+  ]) {
+    const card = handoff({class: cls, ...over})
+    const shown = resultOf(simple({r: {state: 'waiting'}, s: [{state: 'done'}], waiting: [card]}), OP, {})
+    assert.equal(shown.waiting.handoff, card.id, cls)
+    assert.equal(shown.waiting.for, cls)
+  }
+})
+
+test('a reason that is not one of the fixed codes is never shown as a problem', () => {
+  for (const reason of ['the disk is full', 'toString']) {
+    const shown = resultOf(
+      simple({r: {state: 'failed', reason}, s: [{state: 'failed', reason, receipt: null}]}),
+      OP,
+      {}
+    )
+    assert.equal(shown.problem, null)
+    assert.equal(shown.steps[0].problem, null)
+    assert.equal(shown.next, null)
+  }
+})
+
+test('a written result with a line missing, a line too many or broken JSON is refused when it is read', () => {
+  const text = asText(resultOf(simple(), OP, {}))
+  fromText(text)
+  const lines = text.split('\n')
+  for (const bad of [lines.slice(0, -1), [...lines, lines.at(-1)], [...lines, ''], lines.with(2, 'ids: {"operation":')])
+    refuses(() => fromText(bad.join('\n')), 'invalid_input')
+})
