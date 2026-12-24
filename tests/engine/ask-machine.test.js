@@ -2,6 +2,7 @@
 // stored input keeps it. Over the small world, on the owner's channel and on a schedule's.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
+import {Temporal} from '@js-temporal/polyfill'
 import {createWorkspace} from '../../hub/workspace.js'
 import {createWorld, ids} from '../support/world.js'
 
@@ -52,7 +53,9 @@ test('a luma.ask whose input names the machine mac runs on the coordinator, and 
     assert.equal(answer.ok, true, answer.code)
     return answer
   }
-  const firstAt = new Date(w.clock.now() + hour).toISOString()
+  const firstAt = Temporal.Instant.fromEpochMilliseconds(w.clock.now() + hour).toString({
+    smallestUnit: 'millisecond'
+  })
   const timing = {cadence: 'interval', firstAt, timeZone: 'UTC', minutes: 60}
   const template = {action: 'luma.ask', input}
   const {id} = await keep('schedules.change', {op: 'create', name: 'Plants', timing, template})
