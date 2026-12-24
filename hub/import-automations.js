@@ -1,3 +1,4 @@
+// @ts-check
 // Contract 5.4, IMPORT of today's schedules and goals. Workflows and the way back come with part 5f.
 import { addItem, isObject, renamed, titled, unread } from './workspace-import.js'
 

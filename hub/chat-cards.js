@@ -1,3 +1,4 @@
+// @ts-check
 // What stands under a turn, by value (Contract 5.15, part 5). Pure over the view: the same journal gives the same
 // values and the same IDs. A turn is a run ID, or an OLD turn that an import wrote.
 import {personTitle} from './engine-contract.js'

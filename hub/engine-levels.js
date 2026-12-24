@@ -1,3 +1,4 @@
+// @ts-check
 // The choice that each level holds for one call (Contract E). The gate, turns.first and the launch all ask this, so
 // that the card, the call and the launch name one route. Pure: it reads settings through the view and writes nothing.
 // Contract 5.8 owns who writes them.
