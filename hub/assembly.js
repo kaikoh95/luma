@@ -13,6 +13,7 @@ import {createDiagramIndex, diagramDoors} from './diagram-index.js'
 import {realClock} from './engine-clock.js'
 import {engineParts} from './engine-parts.js'
 import {createProducts} from './engine-products.js'
+import {helperAttach} from './helper-calls.js'
 import {hostSecrets} from './host-secrets.js'
 import {machinePorts} from './machine-ports.js'
 import {speechDoors} from './note-transcripts.js'
@@ -112,8 +113,19 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
       )
   })
 
+  // Contract 6.7: the small model calls outside a chat get the model port and the catalogue with the providers.
+  const helpers = helperAttach({models: providers.models, catalogue: machines.catalogue, clock})
   const steps = {
-    providers: providers.attach,
+    providers: async given => {
+      const made = await providers.attach(given)
+      const helper = await helpers(given)
+      return {
+        async close() {
+          helper.close()
+          await made.close()
+        }
+      }
+    },
     // Its service and its queue are made at the first call that asks for them.
     notes: async () => null,
     chats: chats.attach,
