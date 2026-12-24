@@ -42,13 +42,13 @@ function flushed(path, flags) {
   }
 }
 
-export function openStore({file, key, id, machine, program}) {
+export function openStore({file, key, id, machine, program, random = randomBytes}) {
   const mark = file + '-open'
   let db = null
 
   const bound = (kind, table, name) => Buffer.from(JSON.stringify(['luma.store.v1', id, kind, table, String(name)]))
   function seal(text, kind, table, name) {
-    const nonce = randomBytes(12),
+    const nonce = random(12),
       cipher = createCipheriv('aes-256-gcm', key, nonce, {authTagLength: 16})
     cipher.setAAD(bound(kind, table, name))
     return Buffer.concat([nonce, cipher.update(text, 'utf8'), cipher.final(), cipher.getAuthTag()])
@@ -219,7 +219,7 @@ export function openStore({file, key, id, machine, program}) {
     } finally {
       if (closed) close()
     }
-    return openStore({file: to, key, id, machine, program})
+    return openStore({file: to, key, id, machine, program, random})
   }
 
   function snapshot() {
