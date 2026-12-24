@@ -122,7 +122,8 @@ function world(rows, {scopes = [], earlier = null} = {}) {
     chat: id => (id === 'c' && earlier ? {runs: ['r1']} : null),
     run: () => ({id: 'r1', requester: person, account, operation: 'o1', restrictedTo: 'none', learn: true}),
     operation: () => ({action: 'luma.ask', input: 'asked'}),
-    receipts: () => [{action: 'luma.ask', evidence: {kind: 'reply', ref: 'answer'}}]
+    receipts: () => [{action: 'luma.ask', evidence: {kind: 'reply', ref: 'answer'}}],
+    steps: () => []
   }
   const time = clock({at: 1000})
   const access = createAccess({clock: time, registry, authority: {revocations: () => []}, bridge: null, machineId: A})
@@ -145,7 +146,10 @@ function world(rows, {scopes = [], earlier = null} = {}) {
       ...built,
       given: of('references').map(part => JSON.parse(part.text)),
       trusted: of('references').map(part => part.trusted),
-      history: of('history').map(part => JSON.parse(part.text).value),
+      // The turns alone. The part of what is open is no text (tests/engine/engine-continue.test.js).
+      history: of('history')
+        .map(part => JSON.parse(part.text).value)
+        .filter(value => typeof value === 'string'),
       bytes: of('references')
         .concat(of('history'))
         .reduce((sum, part) => sum + Buffer.byteLength(part.text), 0)
