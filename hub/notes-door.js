@@ -78,6 +78,8 @@ const filesOf = (view, channel, body) =>
     .filter(media => readable(channel, media) && media.status !== 'deleted')
 // What Contract 4G takes as its channel.
 const channelOf = (channel, device) => ({device, account: channel.account.id, workspace: channel.workspace})
+// An upload of a chat's file keeps no copy of notes, so it asks for no device.
+const chatUpload = ({view, input}) => Boolean(input.chat ?? view.row('uploads', input.upload)?.chat)
 
 // ---------------------------------------------------------------- heads
 // A note without a title of its own is named as today's card names it.
@@ -396,7 +398,7 @@ const laneOf = id => (isId(id) ? 'note:' + id : 'notes')
 
 // A member's writes and files go over a workspace and uploads of the member's own (Contract 4G).
 const notebooks = new WeakMap()
-function notebookOf(host, id) {
+export function notebookOf(host, id) {
   let held = notebooks.get(host)
   if (!held) notebooks.set(host, (held = new Map()))
   let own = held.get(id)
@@ -417,9 +419,9 @@ function notebookOf(host, id) {
 /**
  * @param {string} name
  * @param {{read?: boolean, long?: false | 'file', lane?: (input: any) => string, needsDevice?: boolean,
- *   run: (given: any) => unknown}} made
+ *   chats?: boolean, run: (given: any) => unknown}} made
  */
-function entry(name, {read = false, long = false, lane = () => 'notes', needsDevice = !read, run}) {
+function entry(name, {read = false, long = false, lane = () => 'notes', needsDevice = !read, chats = false, run}) {
   return Object.freeze({
     read,
     long,
@@ -432,7 +434,8 @@ function entry(name, {read = false, long = false, lane = () => 'notes', needsDev
       if (!isObject(input)) throw invalid()
       const size = long === 'file' ? {entry: name, input} : input
       if (Buffer.byteLength(JSON.stringify(size)) > (long === 'file' ? fileBody : usualBody)) throw tooLarge()
-      const device = deviceOf(channel, input)
+      let device = deviceOf(channel, input)
+      if (device === null && chats && chatUpload(given)) device = 'chat'
       if (needsDevice && device === null) throw invalid()
       // What runs gets the host with the workspace and the uploads of this account. parts keys on the host itself.
       const own = standing === 'member' ? notebookOf(given.host, channel.account.id) : given.host
@@ -444,6 +447,7 @@ function entry(name, {read = false, long = false, lane = () => 'notes', needsDev
 const uploading = (name, lane = (/** @type {any} */ _input) => 'notes') =>
   entry(name, {
     lane,
+    chats: true,
     run: ({store, channel, input, device}) => {
       const {device: _, ...request} = input
       return store.uploads[name.slice('notes.'.length)](channelOf(channel, device), request)
@@ -481,6 +485,7 @@ export function createNotesDoors({now = Date.now} = {}) {
     'notes.begin': uploading('notes.begin', input => laneOf(input.note)),
     'notes.piece': entry('notes.piece', {
       long: 'file',
+      chats: true,
       run: ({store, channel, input: {upload, index, data}, device}) => {
         const bytes = typeof data === 'string' ? Buffer.from(data, 'base64') : null
         // The decoder passes over what it does not know, so the text has to be the one form of its bytes.

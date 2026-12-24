@@ -125,18 +125,23 @@ export function createStorageCatalogue({index, universes = [], clips = null, iso
         title = row.title ?? body.name ?? ''
       add(fileKind(body.type, body.sound), row.id, {
         title,
-        from: from('note', body.note),
+        from: body.chat ? from('chat', body.chat) : from('note', body.note),
         size: body.size ?? null,
         physical: body.size ?? null,
         at: timeOf(body.createdAt),
-        open: body.note ? reference('note', row.workspace, body.note, row.id, title) : null
+        open: body.chat
+          ? reference('media', row.workspace, row.id, null, title)
+          : body.note
+            ? reference('note', row.workspace, body.note, row.id, title)
+            : null
       })
     }
 
     // An upload that was cut is its own item. It is judged by its note, and one whose note has no row counts as
     // withheld, because nothing says that it is not (Contract 4G).
     for (const row of table('uploads').values()) {
-      if (row.account !== account || (row.state !== 'open' && row.state !== 'paused')) continue
+      // A file of a chat that was cut goes on from the message box, and goes with its chat.
+      if (row.account !== account || row.chat || (row.state !== 'open' && row.state !== 'paused')) continue
       const note = table('notes').get(row.note)
       const judged = {
         kind: 'media',

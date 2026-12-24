@@ -1,4 +1,5 @@
-// Contract 4G, createUploads: a file of a note that arrives in sealed pieces and is joined to the note once.
+// Contract 4G, createUploads: a file of a note that arrives in sealed pieces and is joined to the note once. A file
+// of a chat comes the same way, names its chat in place of a note and becomes a row of media of that chat.
 // Each piece is flushed before its name stands in the journal, so a cut upload goes on where it stopped.
 import {createHash} from 'node:crypto'
 import {access, mkdir, open, readdir, readFile, rename, rm} from 'node:fs/promises'
@@ -6,6 +7,7 @@ import {join} from 'node:path'
 import {canonical, open as openBox, raw, seal} from '../web/workspace-crypto.js'
 import {moveNoteAnchor} from '../web/note-lines.js'
 import {sha} from './engine-identity.js'
+import {readMark} from './chat-marks.js'
 
 // Contract 4G: a piece has 384 KiB, the last one less. The free disk is the bound of a file.
 export const chunkSize = 384 * 1024
@@ -106,6 +108,7 @@ function given({
   upload,
   file,
   note,
+  chat,
   name,
   mime,
   size,
@@ -116,6 +119,12 @@ function given({
   duration = null,
   block = null
 } = {}) {
+  if (chat !== undefined) {
+    // A file of a chat stands in no note, has no place in a text and is never reserved before it is there.
+    if (note !== undefined || typeof chat !== 'string' || !chat || chat.length > 128 || size === null) return null
+    note = 'none'
+    anchor = sound = duration = block = null
+  }
   if (!plainId(upload) || !plainId(file) || typeof note !== 'string' || !note) return null
   if (!plainName(name) || typeof mime !== 'string' || mime.length > 256) return null
   // All three null reserve the place of a file that is still being made.
@@ -127,7 +136,8 @@ function given({
   if (sound !== null && typeof sound !== 'boolean') return null
   if (duration !== null && !(Number.isFinite(duration) && duration >= 0)) return null
   if (block !== null && !plainId(block)) return null
-  return {upload, file, note, name, mime, size, raw: digest, pieces, anchor, sound, duration, block}
+  const made = {upload, file, note, name, mime, size, raw: digest, pieces, anchor, sound, duration, block}
+  return chat === undefined ? made : {...made, chat}
 }
 
 // Whether a begin says again what its row holds.
@@ -137,6 +147,7 @@ function sameBegin(stored, want) {
   const recorded = (stored.sound ?? null) !== null || (stored.block ?? null) !== null
   return (
     ['file', 'note', 'name', 'mime', 'size', 'raw', 'pieces', 'block'].every(equal) &&
+    (stored.chat ?? null) === (want.chat ?? null) &&
     (recorded || stored.state === 'reserved' || equal('anchor')) &&
     ['sound', 'duration'].every(name => equal(name) || (recorded && want[name] === null))
   )
@@ -187,9 +198,10 @@ export function createUploads({journal, clock, workspace, account, folder, keys,
     )
 
   const ours = row => row?.account === account && row.workspace === workspace
-  function gate(channel) {
+  function gate(channel, chat) {
     // A client of today on this coordinator has no row of replicas. hub/notes-files.js alone makes such a channel.
-    if (channel.local === true) return ours(channel) ? {via: 'direct'} : refused('not_found')
+    // A chat keeps no copy on a device, so its files ask for no replica.
+    if (channel.local === true || chat) return ours(channel) ? {via: 'direct'} : refused('not_found')
     const replica = view.row('replicas', channel.device)
     if (replica?.state !== 'active') return refused('not_connected')
     if (!ours(channel) || !ours(replica)) return refused('not_found')
@@ -197,12 +209,20 @@ export function createUploads({journal, clock, workspace, account, folder, keys,
   }
   const readable = (note, via) => ours(note) && !(note.withheld && via === 'relay')
 
-  // The upload and its note, as this device may see them.
+  // A chat of this account that is still there, or one that nothing knows yet.
+  function mayChat(chat) {
+    if (readMark(view, chat).deleted) return false
+    const owner = view.row('chats', chat)?.account ?? view.run(view.chat(chat)?.runs[0])?.account
+    return !owner || owner === account
+  }
+
+  // The upload and its note or chat, as this device may see them.
   function find(channel, upload) {
-    const door = gate(channel)
-    if (door.code) return door
     const row = view.row('uploads', upload)
+    const door = gate(channel, row?.chat)
+    if (door.code) return door
     if (!ours(row)) return refused('not_found')
+    if (row.chat) return mayChat(row.chat) ? {row, note: null, via: door.via} : refused('not_found')
     const note = view.row('notes', row.note)
     if (!readable(note, door.via)) return refused('not_found')
     return {row, note, via: door.via}
@@ -364,13 +384,59 @@ export function createUploads({journal, clock, workspace, account, folder, keys,
       .filter(ours)
       .reduce((top, row) => Math.max(top, row.n), view.setting('restored')?.ancestry?.at(-1)?.until ?? 0) + 1
 
+  // The one append that makes a whole file a file of its chat. No note changes and no replica hears of it.
+  function hold(row, head) {
+    const heard = readableHead(row.mime, head, row.size)
+    const [kind, type] = heard ? fileType(row.mime, head.subarray(0, 24)) : ['file', 'application/octet-stream']
+    const media = {
+      kind: 'media',
+      id: row.file,
+      revision: 1,
+      title: row.name,
+      account,
+      workspace,
+      author: member ? {kind: 'member', id: account, label: 'none'} : author,
+      draftedBy: null,
+      withheld: false,
+      restrictedTo: 'none',
+      draftOf: 'none',
+      ownerOfChat: 'none',
+      universe: 'none',
+      status: 'known',
+      operation: null,
+      digest: null,
+      body: {
+        type,
+        transcript: null,
+        sha: row.raw,
+        name: row.name,
+        kind,
+        size: row.size,
+        raw: row.raw,
+        pieces: row.pieces,
+        chat: row.chat,
+        note: 'none',
+        anchor: null,
+        sound: null,
+        duration: null,
+        was: null
+      }
+    }
+    return {
+      value: {ok: true, file: row.file, workspace},
+      changes: [{table: 'media', id: row.file, value: media}, change(row, {state: 'done', reason: null})]
+    }
+  }
+
   // The one append that joins a whole file to its note.
   function attach(channel, upload, head, joins) {
     const found = find(channel, upload)
     if (found.code) return {value: found}
     const {row, note} = found
-    if (row.state === 'done') return {value: answer(view.row('edits', receiptId(upload)))}
+    if (row.state === 'done')
+      return {value: row.chat ? {ok: true, file: row.file, workspace} : answer(view.row('edits', receiptId(upload)))}
     if (row.state !== 'open') return {value: refused('invalid_input')}
+    if (row.chat) return head ? hold(row, head) : {value: refused('invalid_input')}
     if (note.status === 'deleted')
       return {changes: [change(row, {state: 'paused', reason: 'note_deleted'})], value: refused('invalid_input')}
     if (!head) return {value: refused('invalid_input')}
@@ -480,10 +546,26 @@ export function createUploads({journal, clock, workspace, account, folder, keys,
       if (!want) return refused('invalid_input')
       return alone(want.upload, async () => {
         const answered = await write(() => {
-          const door = gate(channel)
+          const door = gate(channel, want.chat)
           if (door.code) return {value: door}
           const stored = view.row('uploads', want.upload)
+          if (want.chat) {
+            if (!mayChat(want.chat)) return {value: refused('not_found')}
+            if (stored) {
+              const same = ours(stored) && sameBegin(stored, want)
+              return {value: same ? {ok: true, state: stored.state, got: stored.got} : refused('key_reused')}
+            }
+            if (taken(want.file)) return {value: refused('key_reused')}
+            const {upload, ...fields} = want
+            const got = Array(want.pieces).fill(null)
+            const row = {id: upload, workspace, account, device: channel.device, ...fields, got, state: 'open'}
+            return {
+              changes: [{table: 'uploads', id: upload, value: {...row, reason: null}}],
+              value: {ok: true, state: 'open', got}
+            }
+          }
           if (stored) {
+            if (stored.chat) return {value: refused('key_reused')}
             if (!ours(stored) || !readable(view.row('notes', stored.note), door.via))
               return {value: refused('not_found')}
             if (stored.state === 'reserved' && want.size !== null)
@@ -558,10 +640,11 @@ export function createUploads({journal, clock, workspace, account, folder, keys,
       return alone(upload, async () => {
         const {row, note, code} = find(channel, upload)
         if (code) return refused(code)
-        if (row.state === 'done') return answer(view.row('edits', receiptId(upload)))
+        if (row.state === 'done')
+          return row.chat ? {ok: true, file: row.file, workspace} : answer(view.row('edits', receiptId(upload)))
         let head = null
         // A deleted note needs no reading: the upload pauses.
-        if (row.state === 'open' && note.status !== 'deleted') {
+        if (row.state === 'open' && note?.status !== 'deleted') {
           head = await whole(row)
           if (!head) return refused('invalid_input')
         }
@@ -590,7 +673,7 @@ export function createUploads({journal, clock, workspace, account, folder, keys,
               changes: [change(row, {state: 'discarded', reason: null}), dropText(row)],
               value: {ok: true, state: 'discarded', file: row.file}
             }
-          if (row.state === 'discarded') return {value: refused('invalid_input')}
+          if (row.state === 'discarded' || row.chat) return {value: refused('invalid_input')}
           const id = choice === 'attach' ? target : row.note
           const note = typeof id === 'string' ? view.row('notes', id) : null
           if (!readable(note, found.via)) return {value: refused('not_found')}
@@ -612,6 +695,21 @@ export function createUploads({journal, clock, workspace, account, folder, keys,
         await rm(join(chunks, chosen.file), {recursive: true, force: true})
         return {ok: true, state: 'discarded'}
       })
+    },
+
+    // The pieces of the files of deleted chats go. Said again after a cut, it finishes what was left.
+    async forget() {
+      const gone = [
+        ...view
+          .rows('media')
+          .filter(row => ours(row) && row.body.chat && row.status === 'deleted')
+          .map(row => row.id),
+        ...view
+          .rows('uploads')
+          .filter(row => ours(row) && row.chat && row.state === 'discarded')
+          .map(row => row.file)
+      ]
+      for (const file of gone) await rm(join(chunks, file), {recursive: true, force: true})
     },
 
     onFinish(listener) {

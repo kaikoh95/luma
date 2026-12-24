@@ -318,6 +318,16 @@ export function workPreview({scope,list,read,verified=false,root=document.getEle
     stage.append(local,...(list?[shared]:[]),file)
     local.focus({preventScroll:true})
   }
+  // A file that the page holds already, without the chooser.
+  function show(file){
+    key=scope()
+    if(!key) return
+    root.hidden=false
+    opener.setAttribute('aria-expanded','true')
+    opener.querySelector('span').textContent='Close preview'
+    open(file)
+    back.hidden=true
+  }
   function toggle(){
     sync()
     if(key) return close(true)
@@ -336,5 +346,5 @@ export function workPreview({scope,list,read,verified=false,root=document.getEle
     modal.remove()
     window.removeEventListener('pagehide',leave)
   }
-  return {toggle,close,sync,dispose}
+  return {toggle,show,close,sync,dispose}
 }

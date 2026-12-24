@@ -62,6 +62,8 @@ const memberDoors = [
   'chats.head',
   'chats.queue',
   'chats.files',
+  'chats.attached',
+  'chats.file',
   'chats.rename',
   'chats.archive',
   'chats.remove',

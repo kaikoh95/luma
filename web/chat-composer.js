@@ -3,16 +3,18 @@
 // What a send does is the store's. The draft is kept on the device at every change, and a recovered message never
 // takes the place of other text without a question. Every text of a person is written with textContent alone.
 import {composerMenu} from './agent-files.js'
+import {chatFiles, fileSize, uploadFile} from './chat-files.js'
 import icons from './icons.js'
 import {chip as referenceChip, mentioned, picker as referencePicker} from './reference-card.js'
 import {scoped as routeChip} from './provider-settings.js'
 import {sizeText} from './request-card.js'
 
-// One file of a chat is what one request holds.
-const FILE_MOST = 500_000
 const NOT_APPROVED = 'Steering is not an approval. Nothing is approved until you answer the request.'
 const QUEUE_FULL = 'One follow-up waits already. Edit or discard it first.'
-const KINDS = /^[\p{L}\p{N}][\p{L}\p{N}\p{M} ._-]*\.(?:txt|md|csv|json)$/iu
+// A small file of these kinds is stored as text, which the tools of a chat read and change. Every other file goes in
+// pieces (web/chat-files.js).
+const TEXTS = /^[\p{L}\p{N}][\p{L}\p{N}\p{M} ._-]*\.(?:txt|md|csv|json)$/iu
+const TEXT_MOST = 500_000
 
 // One sentence for each reason of a held follow-up (Contract 5.13, 4, REASONS): its own, then the codes of Contract N.
 export const REASONS = Object.freeze({
@@ -109,7 +111,7 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
   const {picker = referencePicker, chip = referenceChip, scoped = routeChip} = parts
   // Both load at the first press alone.
   const {drawing = () => import('./diagram.js'), viewing = () => import('./work-preview.js')} = parts
-  const call = (entry, input) => shell.engine.call(entry, input)
+  const call = (entry, input, options) => shell.engine.call(entry, input, options)
   // What the shell alone can do for a chat. remotes(chat) holds {desktops, browsers, beams} that this account may open now.
   // screenStep(chat, draft) is null for a message to Luma, else a promise of whether the words are done with.
   const doors = shell.doors ?? {}
@@ -145,6 +147,9 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     // The key of a send that was taken back, whose outcome the turn tells later.
     undone = /** @type {string | null} */ (null)
   const manifests = new Map()
+  // The files that are on their way up: {id, name, size, part}. One that is taken out of this list ends.
+  let going = /** @type {any[]} */ ([])
+  const held = chatFiles({document, call, chat, ...(parts.viewing && {viewing: parts.viewing})})
 
   const root = node('div', 'composer')
   root.className = 'luma-composer'
@@ -167,7 +172,6 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
   field.placeholder = 'Ask Luma…'
   choose.type = 'file'
   choose.multiple = choose.hidden = true
-  choose.accept = '.txt,.md,.csv,.json'
   choose.tabIndex = -1
   machine.setAttribute('aria-label', 'Machine')
   // The menu's entries are drawn as those of Home's message box: an icon, then the words.
@@ -222,21 +226,25 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
   // The files of this chat: their names, and the text of the one that is pressed.
   async function showFiles() {
     const panel = node('div', 'chat-files'),
-      held = node('div', 'chat-files-list'),
+      names = node('div', 'chat-files-list'),
       text = node('pre', 'chat-files-text'),
       note = node('p', 'chat-files-note', 'Loading files…')
     text.hidden = true
-    panel.append(node('h2', null, 'Chat files'), note, held, text)
+    panel.append(node('h2', null, 'Chat files'), note, names, text)
     shell.modal(panel)
     const listed = await Promise.resolve(shell.engine?.call('files.list', {chat})).catch(() => null)
     const items = listed?.data ?? []
-    note.textContent = items.length
-      ? ''
-      : listed?.problem
-        ? 'Luma could not list the files.'
-        : 'No files in this chat yet.'
-    note.hidden = Boolean(items.length)
-    held.append(
+    const stored = await Promise.resolve(shell.engine?.call('chats.attached', {chat})).catch(() => null)
+    const others = stored?.items ?? []
+    if (others.length) panel.append(held.rows(others.map(one => ({kind: 'media', id: one.id, label: one.name}))))
+    note.textContent =
+      items.length || others.length
+        ? ''
+        : listed?.problem
+          ? 'Luma could not list the files.'
+          : 'No files in this chat yet.'
+    note.hidden = Boolean(items.length || others.length)
+    names.append(
       ...items.map(item =>
         button('open-file', `${item.value.name} · ${sizeText(item.value.bytes ?? 0)}`, async () => {
           const read = await Promise.resolve(shell.engine?.call('files.read', {chat, file: item.source.id})).catch(
@@ -435,9 +443,9 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
         box.addEventListener('change', () => tick(reference, item, box))
         label.append(box, node('span', null, `${name} · Send this file`))
         row.append(label)
-        if (item.kind === 'image' && takes?.images === false)
+        if (item.kind === 'image' && !takes?.whole && takes?.images === false)
           row.append(node('span', 'takes', 'This model takes no pictures'))
-        if ((item.kind === 'recording' || item.kind === 'video') && takes?.audio === false)
+        if ((item.kind === 'recording' || item.kind === 'video') && !takes?.whole && takes?.audio === false)
           row.append(node('span', 'takes', 'Only the transcript goes to this model'))
       }
       list.append(row)
@@ -453,14 +461,18 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
       const pin = listed.choices.find(choice => choice.name === 'route.chat.' + chat)?.pin
       takes = null
       pinned = ''
+      let whole = false
       if (pin) {
         const provider = machines
           .find(one => one.id === pin.machine)
           ?.providers.find(one => one.provider === pin.provider)
         pinned = [provider?.label ?? pin.provider, pin.model].filter(Boolean).join(' · ')
+        // A program on a computer takes every file as a file.
+        whole = provider?.type === 'cli'
         const input = {machine: pin.machine, provider: pin.provider, cursor: null, query: pin.model}
         const model = pin.model ?? 'undisclosed'
         takes = (await call('providers.models', input)).items.find(item => item.model === model)?.takes ?? null
+        if (takes) takes = {...takes, whole}
       }
     } catch {
       takes = null
@@ -468,28 +480,74 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     if (!disposed) paint()
   }
 
-  // Files, of today's kinds and limits
+  // Files: any one
 
-  async function addFiles(list) {
-    if (!list.length) return
-    const batch = [...draft.files.map(file => ({name: file.name, size: file.bytes.length})), ...list]
-    if (list.some(file => file.name.length > 96 || !KINDS.test(file.name)))
-      return say('Luma takes .txt, .md, .csv and .json files here.')
-    const big = list.find(file => file.size > FILE_MOST)
-    if (big) return say(`${big.name} is over 500 KB, the most one file of a chat holds. Attach it in parts.`)
-    if (new Set(batch.map(file => file.name.normalize('NFC').toLowerCase())).size !== batch.length)
-      return say('Choose distinct file names.')
-    const read = await Promise.all(
-      list.map(async file => ({
-        name: file.name,
-        mime: file.type || 'text/plain',
-        bytes: new Uint8Array(await file.arrayBuffer())
-      }))
-    )
+  // Whether the bytes are words that every model reads.
+  function worded(bytes) {
+    try {
+      return !new TextDecoder('utf-8', {fatal: true}).decode(bytes).includes('\0')
+    } catch {
+      return false
+    }
+  }
+  async function attach(file) {
+    const {name, size} = file
+    if (!size) return say(`${name} is empty.`)
+    const bytes = new Uint8Array(await file.arrayBuffer())
     if (disposed) return
-    draft.files = [...draft.files, ...read]
-    say(read.length === 1 ? `${read[0].name} is attached.` : `${read.length} files are attached.`)
-    changed()
+    const mime = file.type || 'application/octet-stream'
+    const plain = worded(bytes)
+    if (plain && size <= TEXT_MOST && name.length <= 96 && TEXTS.test(name)) {
+      draft.files = [...draft.files, {name, mime: file.type || 'text/plain', bytes}]
+      say(`${name} is attached.`)
+      return changed()
+    }
+    const one = {id: crypto.randomUUID(), name, size, part: 0}
+    going = [...going, one]
+    paint()
+    try {
+      const reference = await uploadFile(call, chat, {id: one.id, name, mime, bytes}, part => {
+        if (disposed || !going.includes(one)) throw new Error('taken_out')
+        one.part = part
+        paint()
+      })
+      if (disposed || !going.includes(one)) return
+      going = going.filter(other => other !== one)
+      draft.files = [...draft.files, {id: one.id, name, mime, size, plain, reference}]
+      say(`${name} is attached.`)
+      changed()
+    } catch {
+      if (disposed || !going.includes(one)) return
+      going = going.filter(other => other !== one)
+      say(`${name} could not be attached.`)
+      paint()
+    }
+  }
+  function addFiles(list) {
+    if (!list.length) return
+    readRoute()
+    for (const file of list) attach(file).catch(() => say(`${file.name} could not be read.`))
+  }
+  // The one sentence for a file that the chosen AI does not take, before anything of the message is sent.
+  function untaken() {
+    if (!takes || (takes.whole && !draft.answer_only && !draft.local_only)) return ''
+    for (const file of draft.files) {
+      if (!file.reference) continue
+      const image = /^image\/(?:png|jpeg|gif|webp)$/.test(file.mime)
+      const media = /^(?:application\/pdf|audio\/|video\/)/.test(file.mime)
+      if (image ? takes.images : media ? takes.audio : file.plain) continue
+      return `${pinned} cannot read ${file.name}.`
+    }
+    return ''
+  }
+  function chipOf(file, size, remove) {
+    const made = node('div', 'file')
+    made.append(
+      node('span', 'file-name', file.name),
+      node('small', 'file-size', fileSize(size)),
+      iconed(button('remove-file', '', remove), 'X', `Remove ${file.name}`)
+    )
+    return made
   }
 
   // A drawing and a look at a file
@@ -563,7 +621,7 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
   }
 
   async function send(mode) {
-    if (recovered || stepping || !filled(draft)) return
+    if (recovered || stepping || !filled(draft) || going.length || untaken()) return
     const step = doors.screenStep?.(chat, structuredClone(draft))
     if (step) return screenStep(step)
     const queued = running()
@@ -710,6 +768,15 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
       )
       top.push(row)
     }
+    const sentence = untaken()
+    if (sentence) {
+      const row = node('div', 'untaken')
+      row.append(
+        node('span', null, sentence),
+        button('other-ai', 'Choose another AI', () => shell.modal(route))
+      )
+      top.push(row)
+    }
     if (queue) {
       const row = queueRow(queue, waits)
       if (inQueue) row.append(button('undo', 'Undo', takeBack))
@@ -754,11 +821,23 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     )
     tray.replaceChildren(
       ...draft.files.map(file =>
-        button('remove-file', `Remove ${file.name}`, () => {
+        chipOf(file, file.reference ? file.size : file.bytes.length, () => {
           draft.files = draft.files.filter(one => one !== file)
           changed()
         })
-      )
+      ),
+      ...going.map(one => {
+        const made = chipOf(one, one.size, () => {
+          going = going.filter(other => other !== one)
+          paint()
+        })
+        const bar = node('progress', 'file-going')
+        bar.max = 1
+        bar.value = one.part
+        bar.setAttribute('aria-label', `Uploading ${one.name}`)
+        made.append(bar)
+        return made
+      })
     )
 
     // One machine: there is nothing to decide, so its name stands there.
@@ -802,7 +881,8 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     offer()
 
     // While an answer runs: Stop in the place of Send, Queue beside it once there is text, steering under More.
-    const blocked = Boolean(recovered) || !filled(draft) || (queued && Boolean(queue))
+    const blocked =
+      Boolean(recovered) || !filled(draft) || (queued && Boolean(queue)) || going.length > 0 || Boolean(sentence)
     field.placeholder = queued ? 'Queue a follow-up…' : 'Ask Luma…'
     const out = []
     const sendButton = button('send', queued ? 'Queue' : 'Send', () => send('next'))
@@ -860,6 +940,10 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     insert((before && !/\s$/.test(before) ? ' ' : '') + name)
   }
   field.addEventListener('blur', () => delete field.dataset.quietFocus)
+  // Another AI may have been chosen meanwhile.
+  field.addEventListener('focus', () => {
+    if (untaken()) readRoute()
+  })
   // A press into the box shows no ring, as on Home. The keyboard's way in does.
   field.addEventListener('pointerdown', () => (field.dataset.quietFocus = ''))
   field.addEventListener('compositionstart', () => {
@@ -922,6 +1006,7 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
   )
 
   return {
+    addFiles,
     focus() {
       field.dataset.quietFocus = ''
       field.focus()
@@ -953,6 +1038,7 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
       leaving.abort()
       menu.close()
       preview?.dispose()
+      held.dispose()
       off()
       references.close()
       mentions.close()

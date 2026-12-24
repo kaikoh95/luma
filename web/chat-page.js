@@ -12,6 +12,7 @@ import {choose, draw, saveToNote, viewer} from './chat-present.js'
 import {createChatStore} from './chat-store.js'
 import {createTranscript} from './chat-transcript.js'
 import {drawTurn} from './chat-turn.js'
+import {chatFiles} from './chat-files.js'
 import {pageClock} from './engine-client.js'
 import {loadingShell} from './loading-shell.js'
 import {phonePreview} from './phone-preview.js'
@@ -296,6 +297,16 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
   const dock = make('div', 'luma-chat-phone')
   foot.append(dock, writing, tools, own)
   root.append(head, link, body, bar, foot)
+  // A file that is dropped anywhere on the chat is attached.
+  const carries = event => written && [...(event.dataTransfer?.types ?? [])].includes('Files')
+  root.addEventListener('dragover', event => {
+    if (carries(event)) event.preventDefault()
+  })
+  root.addEventListener('drop', event => {
+    if (!carries(event)) return
+    event.preventDefault()
+    written.addFiles([...event.dataTransfer.files])
+  })
 
   // ------------------------------------------------------------ the call and dictation
   const callHere = () => (record.call?.chat === chat ? record.call.call : null)
@@ -480,6 +491,8 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
     () => {}
   )
 
+  // The files of this chat, as its sent messages show them.
+  const held = chatFiles({document, call: (entry, input) => shell.engine.call(entry, input), chat})
   const row = live => {
     const element = make('div', 'luma-chat-turn')
     const drawn = drawTurn(element, live, {
@@ -490,6 +503,7 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
       present,
       mention: offered,
       names,
+      files: held.rows,
       saveNote: () => (written ? saveNote : null)
     })
     return {element, update: drawn.update, dispose: drawn.dispose}
@@ -619,6 +633,7 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
       loading?.cancel()
       if (written) setComposer(false)
       transcript?.dispose()
+      held.dispose()
       root.remove()
     }
   }

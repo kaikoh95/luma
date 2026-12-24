@@ -167,3 +167,13 @@
 [data-part="chat-files-text"]{max-height:50vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .luma-composer [data-part="target"]{box-sizing:border-box;height:32px;align-self:center}
 .luma-composer [data-part="target-icon"],.luma-composer [data-part="target-arrow"]{align-items:center;line-height:0}
+
+/* The files of a message box and of a sent message (web/chat-files.js). */
+.luma-composer [data-part="files"] [data-part="file"]{display:flex;flex-wrap:wrap;align-items:center;gap:6px;max-width:100%;padding:3px 6px 3px 10px;border:1px solid var(--line,#dbe1dd);border-radius:14px}
+.luma-composer [data-part="file-name"]{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.luma-composer [data-part="file-size"]{color:var(--muted,#6b7a72)}
+.luma-composer progress[data-part="file-going"]{flex:1 0 100%;height:3px;accent-color:var(--teal,#087e71)}
+[data-part="sent-files"]{display:flex;flex-direction:column;align-items:flex-end;gap:6px;margin:4px 0 0;padding:0;list-style:none}
+[data-part="sent-file"]{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;max-width:100%;overflow-wrap:anywhere}
+[data-part="sent-picture"]{max-width:min(320px,100%);max-height:320px;border-radius:12px}
+[data-part="sent-file"] [data-part="preview"]{flex:1 0 100%;text-align:left}
