@@ -174,8 +174,15 @@ export function chatToday({host}) {
     const stored = view.text(view.operation(run.operation)?.input)?.text
     return stored ? JSON.parse(stored) : null
   }
+  // A run keeps the mark of a pause when it is stopped, or when the answer under way ends it. Both are over.
   /** @param {any} run */
-  const isCurrent = run => ['running', 'waiting'].includes(run.state) || run.paused
+  const isPaused = run =>
+    !!run.paused && !run.stop && ['running', 'waiting', 'blocked', 'unavailable'].includes(run.state)
+  /** @param {any} run */
+  const isCurrent = run => ['running', 'waiting'].includes(run.state) || isPaused(run)
+  // Paused and at rest: the sender may take it over with a new turn.
+  /** @param {any} run */
+  const resumable = run => isPaused(run) && !['running', 'waiting'].includes(run.state)
   /** @param {string | null | undefined} machine */
   const deviceOf = machine => (!machine || machine === host.machine ? baseId : machine)
 
@@ -288,7 +295,7 @@ export function chatToday({host}) {
       .map(id => view.run(id))
       .filter(child => child?.kind === 'child')
       .map(child => {
-        const state = child.paused ? 'stopped' : (WORDS[turnOfRun(view, child).state] ?? 'waiting')
+        const state = isPaused(child) ? 'stopped' : (WORDS[turnOfRun(view, child).state] ?? 'waiting')
         return {
           chatId: child.chat,
           turnId: todayTurn(view, child),
@@ -309,7 +316,8 @@ export function chatToday({host}) {
       {run} = turn
     const old = turn.old ?? turnOfRun(view, run)
     const card = run ? view.waiting({run: run.id}).find(open => answerable(who, run, open)) : null
-    const paused = !!run?.paused
+    const paused = !!run && isPaused(run)
+    const resume = !!run && resumable(run)
     // Today a turn that waits for its own person is at work, and says that it waits.
     const state = paused ? 'stopped' : old.state === 'waiting' ? (card ? 'running' : 'waiting') : WORDS[old.state]
     const detail = paused
@@ -348,7 +356,9 @@ export function chatToday({host}) {
         startedAt: iso(run.at),
         ...(paused ? {paused: true} : {}),
         ...(run.state === 'running' && !paused ? {canPause: true} : {}),
-        resume: false,
+        resume,
+        // Android and iOS continue only with the original task in hand, and take 2000 characters of it.
+        ...(resume && exact ? {goal: inputOf(run).text.slice(0, 2000).toWellFormed()} : {}),
         files: [],
         steps: compact ? steps.slice(-1) : steps
       }
@@ -533,18 +543,19 @@ export function chatToday({host}) {
     const pairs = JSON.parse(view.text('chatretired')?.text ?? '{"pairs":[]}').pairs
     const proofs = [self, who.pair].filter(Boolean).map(sender => retiredId(sender, turnId))
     if (pairs.some(([id]) => proofs.includes(id))) throw new Problem(409, said.retired)
-    // An engine turn never offers agent.resume.
-    if (resumeTurnId !== undefined) throw new Problem(409, said.resume)
-
     const chat = seen(who, chatId)
     if (!chat && (known(chatId) || heldBack(who, chatId))) throw notThere()
     const prior = chat && newest(chat)
     if (prior && !reaches(who, prior)) throw notThere()
     const current = !!prior?.run && isCurrent(prior.run)
+    const paused = !!prior?.run && resumable(prior.run)
+    // Continue of an app is a new turn that takes the place of the paused one.
+    if (resumeTurnId !== undefined && !(paused && resumeTurnId === prior.id)) throw new Problem(409, said.resume)
     if (steer === true) {
       if (!(prior && previousTurnId === prior.id && current)) throw new Problem(409, said.steer)
-      await stop(who, prior.run, signal)
-    } else if (current) throw new Problem(409, said.busy)
+    } else if (current && !paused) throw new Problem(409, said.busy)
+    // The apps show a paused task as stopped, so a plain new message ends it too.
+    if (current) await stop(who, prior.run, signal)
 
     if (self === baseId && who.local.signedOut()) who.local.add(chatId)
 
