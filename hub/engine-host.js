@@ -18,8 +18,11 @@ import {openTombstones} from './engine-tombstones.js'
 import {createUploads} from './workspace-uploads.js'
 import {createWorkspace} from './workspace.js'
 
-const beatMs = 5000,
-  holdMs = 5000
+// The beat with a portal: each minute, and every 5 s where the start waits for the portal or the hosted door is on.
+const beatMs = 60000,
+  fastMs = 5000,
+  holdMs = 5000,
+  firstReadMs = 2000
 const flushed = {flush: true, lane: 'owner'}
 const offline = () => ({ok: false, code: 'coordinator_offline'})
 // Thrown inside a transaction that found the host holding. Nothing is written, and it is asked again after the hold.
@@ -56,7 +59,18 @@ function watched(store, made, seen) {
   }
 }
 
-export async function startHost({dir, secrets, portal = null, fence, program, account, workspace, ports, onStep}) {
+export async function startHost({
+  dir,
+  secrets,
+  portal = null,
+  fence,
+  program,
+  account,
+  workspace,
+  ports,
+  onStep,
+  later = false
+}) {
   const clock = ports.clock ?? realClock(),
     random = ports.random ?? randomBytes
   const step = name => onStep?.('start.' + name)
@@ -75,7 +89,7 @@ export async function startHost({dir, secrets, portal = null, fence, program, ac
 
     // 2: a restart never raises the epoch. The same calls give the same answers after a crash.
     if (record.epoch === 0) {
-      if (portal) {
+      if (portal && !later) {
         const transfer = 'first_' + record.machine,
           destination = {machine: record.machine, key: record.hostKey}
         yes(await portal.open({workspace, transfer, kind: 'first', from: 0, destination}))
@@ -83,7 +97,7 @@ export async function startHost({dir, secrets, portal = null, fence, program, ac
         await step('2.promoted')
         record.update({epoch, statement, workspace, account})
       } else {
-        if (fence) throw new Error('fence_needs_portal')
+        if (fence && !portal) throw new Error('fence_needs_portal')
         record.update({epoch: 1, workspace, account})
       }
     }
@@ -167,7 +181,10 @@ export async function startHost({dir, secrets, portal = null, fence, program, ac
       }
     }
 
-    const authority = createAuthority({portal, record, tombstones, workspace})
+    const authority = createAuthority({portal, record, tombstones, workspace, clock})
+    // Whether the portal's record names this host. With later it is asked after the doors are open, and until then
+    // the host shows no statement and proves nothing.
+    let joined = !later || !portal
     // A link that is made here gets what only the host has. Its secrets are made once, one asker at a time.
     let port = ports.link
     if (typeof port === 'function') {
@@ -197,7 +214,7 @@ export async function startHost({dir, secrets, portal = null, fence, program, ac
     const link = fencedLink({
       link: port,
       epoch: () => record.epoch,
-      statement: () => record.statement,
+      statement: () => (joined ? record.statement : null),
       privateKey: record.secret('host'),
       fence
     })
@@ -241,7 +258,7 @@ export async function startHost({dir, secrets, portal = null, fence, program, ac
     parts.activity = made.activity({clock, secret: own.secret})
     const cards = (parts.cards = made.cards({registry, limits}))
     const routes = (parts.routes = made.routes({clock}))
-    parts.context = made.context({isolation, access, registry, products, clock})
+    parts.context = made.context({isolation, access, registry, products, clock, machineId: record.machine})
     const handoffs = (parts.handoffs = made.handoffs({
       clock,
       access,
@@ -299,8 +316,18 @@ export async function startHost({dir, secrets, portal = null, fence, program, ac
     parts.toolCall = made.toolCall({contract: parts.contract, parts})
     await step(4)
 
-    // 5: offline is no error.
-    const read = await authority.refresh()
+    // 5: offline is no error. With later the start gives the portal 2 s and goes on, and the read that is still
+    // under way ends before the first beat.
+    let running = Promise.resolve()
+    let read = authority.refresh()
+    if (later && portal) {
+      const first = read.catch(error => ({ok: false, code: error.message}))
+      const waited = new AbortController()
+      running = first.then(() => {})
+      read = Promise.race([first, clock.sleep(firstReadMs, waited.signal).then(() => ({ok: false}))])
+      read.then(() => waited.abort())
+    }
+    read = await read
     if (read.code === 'coordinator_offline') throw new Error('host_retired')
     let failed = !read.ok
     await step(5)
@@ -336,7 +363,8 @@ export async function startHost({dir, secrets, portal = null, fence, program, ac
         line: transfer.kind === 'restore' ? transfer.id : null
       })
     record.update({program, transfer: null})
-    await authority.confirm(journal.view)
+    // A host that has not joined yet clears nothing at the portal: the record may be another host's.
+    if (joined) await authority.confirm(journal.view)
     if (record.phase === 'retired') throw new Error('host_retired')
     await step(6)
 
@@ -354,9 +382,12 @@ export async function startHost({dir, secrets, portal = null, fence, program, ac
       retired = false,
       closing = null,
       away = false
-    let running = Promise.resolve(),
-      queued = 0,
-      unwritable = null
+    let queued = 0,
+      next = null,
+      unwritable = null,
+      wanted = null,
+      told = null,
+      telling = Promise.resolve()
     const shut = () => drained || retired || closing !== null
 
     const release = () => hold?.release()
@@ -390,12 +421,79 @@ export async function startHost({dir, secrets, portal = null, fence, program, ac
       unwritable = journal.close()
       release()
     }
+    // The portal's record, asked whether it names this host. Without a record this host makes it, at its own epoch.
+    async function joinRecord() {
+      if (!portal || joined) return {ok: true}
+      if (retired || closing) return offline()
+      const replaced = () => {
+        record.update({phase: 'retired'})
+        retire()
+        return offline()
+      }
+      const destination = {machine: record.machine, key: record.hostKey}
+      // A call that the portal does not answer is tried at the next beat.
+      const unreached = {ok: false, code: 'portal_offline'}
+      const ask = call => call.catch(() => unreached)
+      const there = await ask(portal.read({workspace}))
+      if (there.ok === false && there.code !== 'record_missing') return there
+      if (there.ok === false || there.epoch === 0) {
+        const transfer = 'first_' + record.machine
+        const opened = await ask(portal.open({workspace, transfer, kind: 'first', from: 0, destination}))
+        if (!opened.ok) return opened
+        const promoted = await ask(portal.promote({workspace, transfer, from: 0, to: record.epoch, destination}))
+        if (promoted.code === 'epoch_moved') return replaced()
+        if (!promoted.ok) return promoted
+        await step('join.promoted')
+        record.update({statement: promoted.statement})
+      } else if (
+        there.epoch !== record.epoch ||
+        there.host?.machine !== record.machine ||
+        there.host.key !== record.hostKey
+      )
+        // Another host is the coordinator.
+        return replaced()
+      // Its statement is taken, as after a crash between the promotion and the write.
+      else record.update({statement: there.statement})
+      joined = true
+      told = null
+      return {ok: true}
+    }
+    // The live handles and the hosted route, sent where they differ from what the portal was told last.
+    function tell() {
+      telling = telling.then(async () => {
+        if (!portal || !joined || !wanted || wanted === told || retired || closing) return
+        const {live, route} = (told = wanted)
+        let answer = null
+        try {
+          answer = await portal.tell({workspace, epoch: record.epoch, live, route})
+        } catch {}
+        // A failure is sent again at the next beat.
+        if (!answer?.ok && told === wanted) told = null
+        if (answer?.code === 'epoch_moved') {
+          record.update({phase: 'retired'})
+          retire()
+        }
+      })
+      return telling
+    }
     async function sync() {
       try {
+        if (!joined) {
+          const here = await joinRecord()
+          if (!here.ok) {
+            failed = true
+            return
+          }
+        }
         const read = await authority.refresh()
         if (!read.ok) {
           if (read.code === 'coordinator_offline') retire()
           else failed = true
+          return
+        }
+        // The record is gone: the own rows stay, and the next beat joins again.
+        if (read.missing) {
+          joined = false
           return
         }
         // The first good read after a failed one holds as online(true) does.
@@ -403,7 +501,8 @@ export async function startHost({dir, secrets, portal = null, fence, program, ac
         failed = false
         await apply()
         await authority.confirm(journal.view)
-        if (record.phase === 'retired') retire()
+        if (record.phase === 'retired') return retire()
+        await tell()
       } catch (error) {
         // The engine that close or a retirement shut while this beat was under way writes no more.
         if (error instanceof Halted && (closing || retired)) return
@@ -412,15 +511,30 @@ export async function startHost({dir, secrets, portal = null, fence, program, ac
         fault ??= error.message
       }
     }
-    // One at a time. A hold ends with the last one that was asked for.
+    // One at a time. One that has not begun serves everyone who asks meanwhile, and a hold ends with the last.
     function beat() {
+      if (next) return next
       queued++
-      running = running.then(sync).then(() => {
-        if (!--queued) release()
-      })
-      return running
+      const mine = (running = running
+        .then(() => {
+          next = null
+          return sync()
+        })
+        .then(() => {
+          if (!--queued) release()
+        }))
+      next = mine
+      return mine
     }
-    if (portal) stopBeat = clock.every(beatMs, () => (away || queued || retired ? running : beat()))
+    const tick = () => (away || queued || retired ? running : beat())
+    let period = 0
+    const arm = ms => {
+      if (ms === period) return
+      period = ms
+      stopBeat?.()
+      stopBeat = clock.every(ms, tick)
+    }
+    if (portal) arm(later ? beatMs : fastMs)
 
     const entry = name => async call => {
       if (shut()) return refusal('coordinator_offline')
@@ -469,13 +583,28 @@ export async function startHost({dir, secrets, portal = null, fence, program, ac
         return fault
       },
       prove: ({nonce, to}) =>
-        fence ? {proof: prove({nonce, to}, {privateKey: record.secret('host')}), statement: record.statement} : null,
+        fence && joined
+          ? {proof: prove({nonce, to}, {privateKey: record.secret('host')}), statement: record.statement}
+          : null,
       online(here) {
         if (closing || retired) return
         away = !here
         if (!here || !portal) return
         holding()
         return beat()
+      },
+      join: joinRecord,
+      // A refresh now, and one more where one runs.
+      async wake() {
+        if (portal && !away && !retired && !closing) await beat()
+      },
+      contact: () => (portal ? (record.portalRead ?? 0) : null),
+      tell(live, route = null) {
+        const same = JSON.stringify([wanted?.live, wanted?.route]) === JSON.stringify([live, route])
+        if (!same) wanted = {live, route}
+        // While the hosted door is on, an end at the portal counts within 5 s.
+        if (portal && later && !retired && !closing) arm(route === null ? beatMs : fastMs)
+        return tell()
       },
       async change(request) {
         return shut() ? offline() : engine.change(request)
@@ -532,6 +661,8 @@ export async function startHost({dir, secrets, portal = null, fence, program, ac
       inside: {dir, secrets, store, record, tombstones, portal, account, workspace, fence, program}
     }
     await step(8)
+    // The portal is asked for the first time after the doors are open, and nobody waits for it.
+    if (portal && later) beat()
     return host
   } catch (error) {
     stopBeat?.()
