@@ -729,11 +729,15 @@ export function createNoteStore({
     async heads({query = '', filter = {}, cursor = null, signal} = /** @type {any} */ ({})) {
       open_()
       const asked = signal ?? ending.signal
+      const input = {device, query, filter, cursor, limit: 60}
       try {
-        return await client.call('notes.heads', {device, query, filter, cursor, limit: 60}, {signal: asked})
+        return await client.call('notes.heads', input, {signal: asked, once: true})
       } catch (error) {
-        // A refusal of the coordinator is handed on. Only a call that got no answer is answered from the copy.
-        if (asked.aborted || (error.code && error.code !== 'unreachable')) throw error
+        // One try. No answer, an answer to slow down and a fault on the way count as not reached, and the list
+        // comes from the copy at once. Every other refusal of the coordinator is handed on.
+        const {code, status} = error
+        const reached = code && code !== 'unreachable' && status !== 0 && status !== 429 && !(status >= 500)
+        if (asked.aborted || reached) throw error
         open_()
         return headsOfCopy(query, filter)
       }

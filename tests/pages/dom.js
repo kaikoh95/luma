@@ -3,19 +3,112 @@ export const flush = async () => {
   for (let turn = 0; turn < 10; turn++) await new Promise(done => setImmediate(done))
 }
 
-// One simple selector: a tag, then classes, an ID and attributes with or without a value.
-const SIMPLE = /^([a-z][\w-]*)?((?:\.[\w-]+|#[\w-]+|\[[\w-]+(?:=(?:"[^"]*"|[^\]]*))?\])*)$/
+// What stands at the top of a selector: it is cut at `cut` outside brackets alone.
+function cutOutside(text, cut) {
+  const parts = ['']
+  let depth = 0
+  for (const sign of text) {
+    if (sign === '(' || sign === '[') depth++
+    if (sign === ')' || sign === ']') depth--
+    if (!depth && cut.includes(sign)) parts.push(...(sign === '>' ? ['>', ''] : ['']))
+    else parts[parts.length - 1] += sign
+  }
+  return parts
+}
 const camel = name => name.replace(/-(\w)/g, (_, letter) => letter.toUpperCase())
+const states = {hidden: 'hidden', disabled: 'disabled', checked: 'checked', inert: 'inert', open: 'open'}
+const fields = {...states, readonly: 'readOnly', value: 'value', type: 'type', name: 'name', id: 'id'}
+const entities = {amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0'}
+const decoded = text =>
+  text.replace(/&(#x?[0-9a-f]+|\w+);/gi, (all, name) =>
+    name[0] === '#'
+      ? String.fromCodePoint(name[1] === 'x' ? parseInt(name.slice(2), 16) : Number(name.slice(1)))
+      : (entities[name] ?? all)
+  )
+const closed = new Set(['input', 'br', 'hr', 'img', 'source'])
 
-// markup: innerHTML is read into nodes, and a class or a data attribute that is set shows in className and dataset.
+// With markup true a node parses what is set as its innerHTML, children are elements alone, a text field keeps a
+// selection, and a selector may have attributes, states, :is, :not and the two combinators of descent.
 export function fakeDocument({markup = false} = {}) {
   const watchers = new Set()
+
+  const attributeOf = (node, name) => {
+    if (name in fields) return node[fields[name]] || node.attributes[name]
+    if (name === 'class') return node.className
+    if (name.startsWith('data-')) return node.attributes[name] ?? node.dataset[camel(name.slice(5))]
+    return node.attributes[name]
+  }
+  function isOne(node, compound) {
+    if (node.nodeType !== 1) return false
+    const part =
+      /([\w-]+|\*)|#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:=["']?([^"'\]]*)["']?)?\]|:([\w-]+)(?:\(((?:[^()]|\([^()]*\))*)\))?/g
+    for (const [, tag, id, name, attribute, value, state, inner] of compound.matchAll(part)) {
+      if (tag && tag !== '*' && tag !== node.tag) return false
+      if (id && node.id !== id) return false
+      if (name && !node.className.split(' ').includes(name)) return false
+      if (attribute) {
+        const held = attributeOf(node, attribute)
+        if (value === undefined ? held === undefined || held === false : String(held) !== value) return false
+      }
+      if (state === 'is' && !isAny(node, inner)) return false
+      if (state === 'not' && isAny(node, inner)) return false
+      if (state === 'focus' && document.activeElement !== node) return false
+      if (state === 'checked' && !node.checked) return false
+      if (state && !['is', 'not', 'focus', 'checked'].includes(state)) return false
+    }
+    return true
+  }
+  function isAny(node, selector) {
+    return cutOutside(selector, ',').some(one => {
+      const steps = cutOutside(one.trim().replace(/\s*>\s*/g, '>'), ' >').filter(Boolean)
+      if (!steps.length) return false
+      const fits = (at, last) => {
+        if (!isOne(at, steps[last])) return false
+        if (!last) return true
+        if (steps[last - 1] === '>') return !!at.parentNode && fits(at.parentNode, last - 2)
+        for (let up = at.parentNode; up; up = up.parentNode) if (fits(up, last - 1)) return true
+        return false
+      }
+      return fits(node, steps.length - 1)
+    })
+  }
+  function parsed(parent, text) {
+    const open = [parent]
+    const piece =
+      /<!--[\s\S]*?-->|<\/([\w-]+)\s*>|<([\w-]+)((?:\s+[^\s=>/]+(?:=(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>|([^<]+)/g
+    for (const [, end, tag, given, slash, words] of text.matchAll(piece)) {
+      if (end) {
+        const at = open.findLastIndex(node => node.tag === end.toLowerCase())
+        if (at > 0) open.length = at
+      } else if (tag) {
+        const node = new Node(tag.toLowerCase())
+        for (const [, name, double, single, bare] of given.matchAll(
+          /([^\s=>/]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g
+        )) {
+          const value = decoded(double ?? single ?? bare ?? '')
+          node.attributes[name] = value
+          if (name === 'class') node.className = value
+          else if (name in states) node[states[name]] = true
+          else if (name.startsWith('data-')) node.dataset[camel(name.slice(5))] = value
+          else if (name === 'tabindex') node.tabIndex = Number(value)
+          else if (name === 'maxlength') node.maxLength = Number(value)
+          else if (!name.includes('-')) node[name === 'readonly' ? 'readOnly' : name] = name === 'readonly' || value
+        }
+        open.at(-1).append(node)
+        if (!slash && !closed.has(node.tag)) open.push(node)
+      } else if (words.trim()) open.at(-1).append(new Node('#text', decoded(words)))
+    }
+  }
 
   class Node {
     constructor(tag, text = '') {
       Object.assign(this, {tag, own: text, childNodes: [], parentNode: null, listeners: {}, attributes: {}})
       Object.assign(this, {className: '', disabled: false, hidden: false, style: {}, value: ''})
       Object.assign(this, {dataset: {}, checked: false})
+      if (markup) this.getBoundingClientRect = () => ({top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0})
+      if (markup && (tag === 'textarea' || tag === 'input')) {
+        Object.assign(this, {selectionStart: 0, selectionEnd: 0, selectionDirection: 'none'})
+      }
       this.style.setProperty = (name, value) => (this.style[name] = value)
       const names = () => this.className.split(' ').filter(Boolean)
       this.classList = {
@@ -30,6 +123,30 @@ export function fakeDocument({markup = false} = {}) {
           if (on) this.classList.add(name)
         }
       }
+    }
+    get innerHTML() {
+      return this.markup ?? ''
+    }
+    set innerHTML(text) {
+      this.markup = String(text)
+      if (!markup) return
+      this.replaceChildren()
+      parsed(this, this.markup)
+    }
+    // What a script sends: to the node's handler and listeners, and upwards where it bubbles.
+    dispatchEvent(event) {
+      this['on' + event.type]?.(event)
+      for (let node = this; node; node = event.bubbles ? node.parentNode : null) {
+        for (const run of node.listeners[event.type] ?? []) run(event)
+      }
+      return true
+    }
+    setSelectionRange(start, end, direction = 'none') {
+      Object.assign(this, {selectionStart: start, selectionEnd: end, selectionDirection: direction})
+    }
+    setRangeText(text, start = this.selectionStart, end = this.selectionEnd, mode = 'preserve') {
+      this.value = this.value.slice(0, start) + text + this.value.slice(end)
+      if (mode === 'end') this.setSelectionRange(start + text.length, start + text.length)
     }
     // An event of the person, to the node's own listeners alone.
     dispatch(type, event = {}) {
@@ -64,12 +181,16 @@ export function fakeDocument({markup = false} = {}) {
       for (const node of items) this.before(node)
       this.remove()
     }
-    before(node) {
+    before(node, ...more) {
+      if (markup) for (const next of more) this.before(next)
+      if (typeof node === 'string') node = new Node('#text', node)
       node.remove()
       node.parentNode = this.parentNode
       this.parentNode.childNodes.splice(this.parentNode.childNodes.indexOf(this), 0, node)
     }
-    after(node) {
+    after(node, ...more) {
+      if (markup) for (const next of more.reverse()) this.after(next)
+      if (typeof node === 'string') node = new Node('#text', node)
       node.remove()
       node.parentNode = this.parentNode
       this.parentNode.childNodes.splice(this.parentNode.childNodes.indexOf(this) + 1, 0, node)
@@ -136,30 +257,14 @@ export function fakeDocument({markup = false} = {}) {
     all() {
       return this.childNodes.flatMap(node => [node, ...node.all()])
     }
-    // What an attribute of a selector reads: the property where the node keeps it as one.
-    held(name) {
-      if (name === 'class') return this.className || undefined
-      if (name === 'hidden' || name === 'disabled') return this[name] ? '' : undefined
-      if (name.startsWith('data-')) return this.dataset[camel(name.slice(5))] ?? this.attributes[name]
-      return this.attributes[name]
-    }
-    // Class, tag and [data-name] selectors, a tag with classes and attributes such as button[data-x="y"], and a
-    // comma list of them.
+    // Class, tag and [data-name] selectors, and a comma list of them.
     matches(selector) {
+      if (markup) return isAny(this, selector)
       return selector.split(',').some(one => {
         if (one.startsWith('#')) return this.id === one.slice(1)
-        if (/^\.[^.[#]+$/.test(one)) return this.className.split(' ').includes(one.slice(1))
-        if (/^\[data-[^=\]]+\]$/.test(one) && this.dataset[one.slice(6, -1)] !== undefined) return true
-        const parts = SIMPLE.exec(one.trim())
-        if (!parts) return this.tag === one
-        if (parts[1] && this.tag !== parts[1]) return false
-        return (parts[2].match(/\.[\w-]+|#[\w-]+|\[[^\]]*\]/g) ?? []).every(part => {
-          if (part[0] === '.') return this.className.split(' ').includes(part.slice(1))
-          if (part[0] === '#') return this.id === part.slice(1)
-          const [name, value] = part.slice(1, -1).split(/=(.*)/s)
-          const has = this.held(name)
-          return has !== undefined && (value === undefined || String(has) === value.replace(/^"|"$/g, ''))
-        })
+        if (one.startsWith('.')) return this.className.split(' ').includes(one.slice(1))
+        if (one.startsWith('[data-')) return this.dataset[one.slice(6, -1)] !== undefined
+        return this.tag === one
       })
     }
     closest(selector) {
@@ -169,7 +274,7 @@ export function fakeDocument({markup = false} = {}) {
       return this.all().filter(node => node.matches(selector))
     }
     get children() {
-      return this.childNodes
+      return markup ? this.childNodes.filter(node => node.nodeType === 1) : this.childNodes
     }
     get firstChild() {
       return this.childNodes[0] ?? null
@@ -201,39 +306,15 @@ export function fakeDocument({markup = false} = {}) {
       this.onclick?.(event)
       for (const run of this.listeners.click ?? []) run(event)
     }
+    // With markup a class or a data attribute that is set shows in className and dataset, as in a browser.
     setAttribute(name, value) {
       this.attributes[name] = value
       if (!markup) return
       if (name === 'class') this.className = String(value)
-      else if (name === 'id') this.id = String(value)
-      else if (name === 'hidden' || name === 'disabled') this[name] = true
       else if (name.startsWith('data-')) this.dataset[camel(name.slice(5))] = String(value)
     }
     hasAttribute(name) {
       return name in this.attributes
-    }
-    get innerHTML() {
-      return this.html ?? ''
-    }
-    // Tags with their attributes, quoted or bare, and the text between them. Without markup it is kept as written.
-    set innerHTML(text) {
-      this.html = text
-      if (!markup) return
-      this.replaceChildren()
-      const open = [this]
-      for (const [token, closing, name, rest] of String(text).matchAll(MARKUP)) {
-        if (!name) open.at(-1).append(decoded(token))
-        else if (closing) {
-          const at = open.findLastIndex(node => node.tag === name.toLowerCase())
-          if (at > 0) open.length = at
-        } else {
-          const node = new Node(name.toLowerCase())
-          for (const [, key, two, one, bare] of rest.matchAll(/([\w-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g))
-            node.setAttribute(key, decoded(two ?? one ?? bare ?? ''))
-          open.at(-1).append(node)
-          if (!VOID.includes(node.tag) && !rest.endsWith('/')) open.push(node)
-        }
-      }
     }
     focus() {
       document.activeElement = this
@@ -285,10 +366,7 @@ export function fakeDocument({markup = false} = {}) {
 // A stand-in for the browser's DOMParser, for the markup that tests pass in: tags, attributes in double quotes,
 // comments, the raw text of script and style, and a few entities. A tag, comment or script that the text cuts off
 // is dropped, as a browser does.
-const ENTITIES = {amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: '\u00a0'}
-const decoded = text => text.replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, name) => ENTITIES[name])
 const VOID = ['br', 'img', 'hr', 'input', 'meta', 'link']
-const MARKUP = /<(\/?)([\w-]+)((?:"[^"]*"|'[^']*'|[^>"'])*)>|[^<]+|</g
 const TOKEN =
   /<!--[\s\S]*?(?:-->|$)|<(script|style)\b[^>]*>([\s\S]*?)(?:<\/\1>|$)|<(\/?)([\w-]+)((?:"[^"]*"|[^>"])*)>|<[^>]*$|[^<]+|</g
 
