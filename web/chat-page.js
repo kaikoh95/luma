@@ -14,6 +14,7 @@ import {createTranscript} from './chat-transcript.js'
 import {drawTurn} from './chat-turn.js'
 import {pageClock} from './engine-client.js'
 import {loadingShell} from './loading-shell.js'
+import {phonePreview} from './phone-preview.js'
 import {chip, openSource} from './source-preview.js'
 import {createReader, PACES, pageReaders} from './turn-stream.js'
 import {voiceSession} from './voice-session.js'
@@ -238,6 +239,7 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
     offStore = () => {},
     offCall = () => {},
     offDictate = () => {},
+    /** @type {any} */ phone = null,
     shownLink = '',
     /** @type {any} */ self = null
 
@@ -282,7 +284,8 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
   tools.append(speak, ring, dictated)
   const own = button('continue', 'Continue in my own chat', () => continueHere())
   own.hidden = true
-  foot.append(writing, tools, own)
+  const dock = make('div', 'luma-chat-phone')
+  foot.append(dock, writing, tools, own)
   root.append(head, link, body, bar, foot)
 
   // ------------------------------------------------------------ the call and dictation
@@ -423,6 +426,13 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
 
   function build() {
     built = true
+    // A task that this chat sent to a phone, followed through today's ops of the shell.
+    if (shell.today)
+      phone = phonePreview(
+        dock,
+        () => (shell.online?.() === false ? {} : {state: shell.state(), chatId: chat, scope: shell.scope()}),
+        (data, signal) => shell.today('sessions', data, signal)
+      )
     transcript = createTranscript(body, {row, older: () => store.older(chat), clock})
     offStore = store.on(id => {
       if (id === null || id === chat) paint()
@@ -527,6 +537,7 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
       if (built) for (const other of others()) other.moved(place)
       offStore()
       offCall()
+      phone?.dispose()
       loading?.cancel()
       if (written) setComposer(false)
       transcript?.dispose()

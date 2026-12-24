@@ -1,13 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { closeSync, fsyncSync, writeSync, constants, fstatSync, lstatSync, openSync, readSync, createReadStream, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
+import { closeSync, fsyncSync, writeSync, fstatSync, lstatSync, openSync, mkdirSync, rmSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { join } from 'node:path'
 import { requireThat, clipWay } from './core.js'
 
 export const maxFile=32*1024*1024
 export const maxAccount=256*1024*1024
-const knownBlob=/^[\da-f-]{36}(?:\.part)?$/
-const clipboardImage=/^Image (?:\d{10}\.(?:png|jpe?g|gif|webp)|\d{4}-\d{2}-\d{2} \d{6}\.png)$/
 const mediaTypes=new Set(['audio/mpeg','audio/mp4','audio/x-m4a','audio/ogg','audio/wav','audio/x-wav','audio/flac','audio/webm',
   'video/mp4','video/quicktime','video/webm','video/ogg','application/pdf','text/plain','text/csv','application/zip','image/heic','image/heif'])
 export function safeName(raw) {
@@ -28,43 +26,12 @@ export function fileType(header,sample) {
 }
 export const chunkSize=384*1024
 const unavailable='This attachment is no longer available.'
-export function readChunk(files,item,offset){
-  requireThat(files.saved.has(item.id),404,unavailable)
-  requireThat(Number.isSafeInteger(offset) && offset>=0 && offset<item.size,400,'Invalid attachment offset.')
-  const path=join(files.root,item.id)
-  let fd
-  try{
-    if(!lstatSync(files.root).isDirectory()) throw Error()
-    const stat=lstatSync(path)
-    if(!stat.isFile() || stat.nlink!==1 || stat.size!==item.size) throw Error()
-    fd=openSync(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK)
-    const opened=fstatSync(fd)
-    if(!opened.isFile() || opened.nlink!==1 || opened.size!==item.size ||
-       opened.dev!==stat.dev || opened.ino!==stat.ino) throw Error()
-    // Base64url here and again in the encrypted response. Keep the outer
-    // packet below 760,000 characters even for a full chunk.
-    const bytes=Buffer.alloc(Math.min(chunkSize,item.size-offset))
-    if(readSync(fd,bytes,0,bytes.length,offset)!==bytes.length) throw Error()
-    return {id:item.id,offset,bytes:bytes.toString('base64url')}
-  }catch{
-    requireThat(false,404,unavailable)
-  }finally{
-    if(fd!==undefined) closeSync(fd)
-  }
-}
 
 export class ClipStorage {
   constructor(dir) {
     this.root=join(dir,'attachments')
     mkdirSync(this.root,{recursive:true,mode:0o700})
-    this.saved=new Set(readdirSync(this.root).filter(id=>knownBlob.test(id)))
     this.active=0
-  }
-  // The deletion of a clip takes its file. Nothing goes because luma.json does not name it (Contract 6.3).
-  remove(ids) {
-    for(const id of ids) if(this.saved.has(id)){
-      try {rmSync(join(this.root,id),{force:true});this.saved.delete(id)} catch { /* the file stays */ }
-    }
   }
   access(hub,self) {
     const account=hub.identity(self)
@@ -103,32 +70,13 @@ export class ClipStorage {
     }
   }
   commit(hub,self,{accountId,id,name,type,sample,hash,size}){
-    const path=join(this.root,id)
     const [kind,mime]=fileType(type,sample)
     const fingerprint=hash.digest('hex')
-    // On the new rows the file is read from its part, which the caller takes away after.
-    const way=clipWay(hub)
-    if(way) return way.file(hub,self,{name,kind,mime,size,fingerprint,path:path+'.part'}).then(done=>{
+    // The file is read from its part, which the caller takes away after.
+    return clipWay(hub).file(hub,self,{name,kind,mime,size,fingerprint,path:join(this.root,id)+'.part'}).then(done=>{
       requireThat(done.ok,413,'Your account has 256 MiB of file space. Delete a clip first.')
       return {ok:true,clip:done.clip}
     })
-    const latest=hub.data.clips.find(c=>c.accountId===accountId)
-    // Native watchers may name the same bitmap with different timestamps.
-    // Keep deliberately named attachments and non-image uploads distinct.
-    if(latest?.fingerprint===fingerprint && latest.size===size && this.saved.has(latest.id) &&
-        (latest.from===self || kind==='image') && hub.clipEcho(self,latest) &&
-        (latest.name===name || (kind==='image' && clipboardImage.test(latest.name) && clipboardImage.test(name))))
-      return {ok:true,clip:latest}
-    const clip={id,name,text:name,from:self,accountId,kind,mime,size,fingerprint,createdAt:new Date().toISOString()}
-    const others=hub.data.clips.filter(c=>c.accountId===accountId)
-    requireThat(others.reduce((n,c)=>n+(c.size||0),size)<=maxAccount,413,'Your account has 256 MiB of file space. Delete a clip first.')
-    renameSync(path+'.part',path)
-    this.saved.add(id)
-    const previous=hub.data.clips
-    hub.data.clips=[clip,...previous]
-    hub.clipsChanged(accountId)
-    try {hub.save()} catch(e) {hub.data.clips=previous;this.remove([id]);throw e}
-    return {ok:true,clip}
   }
 
   // Native relay uploads use the same final validation, deduplication,
@@ -155,7 +103,7 @@ export class ClipStorage {
     requireThat(Number.isSafeInteger(size) && size>0 && size<=maxFile,413,'Files must be nonempty and at most 32 MiB.')
     const pending=[...this.#uploads.values()]
     requireThat(this.active+pending.length<4 && !pending.some(u=>u.self===self),429,'Finish the current upload first.')
-    const total=[...(way?[{accountId,size:way.begin(hub,self)}]:hub.data.clips),...pending].reduce((sum,c)=>sum+(c.accountId===accountId?c.size||0:0),size)
+    const total=[{accountId,size:way.begin(hub,self)},...pending].reduce((sum,c)=>sum+(c.accountId===accountId?c.size||0:0),size)
     requireThat(total<=maxAccount,413,'Your account has 256 MiB of file space. Delete a clip first.')
     requireThat(lstatSync(this.root).isDirectory(),404,unavailable)
     const id=randomUUID(),fd=openSync(join(this.root,id+'.part'),'wx',0o600)
@@ -191,18 +139,14 @@ export class ClipStorage {
         closeSync(item.fd)
         item.fd=undefined
         const done=this.commit(hub,self,item)
-        if(done instanceof Promise){
-          // The part stays until the new rows have read it, and no other call finds it.
-          this.#uploads.delete(id)
-          clearTimeout(item.timer)
-          this.active++
-          return done.then(({clip})=>({...reply,clip})).finally(()=>{
-            this.active--
-            rmSync(join(this.root,id+'.part'),{force:true})
-          })
-        }
-        reply.clip=done.clip
-        this.cancelUpload(id)
+        // The part stays until the new rows have read it, and no other call finds it.
+        this.#uploads.delete(id)
+        clearTimeout(item.timer)
+        this.active++
+        return done.then(({clip})=>({...reply,clip})).finally(()=>{
+          this.active--
+          rmSync(join(this.root,id+'.part'),{force:true})
+        })
       }
       return reply
     }catch(error){
@@ -211,20 +155,7 @@ export class ClipStorage {
     }
   }
   download(hub,self,id,res){
-    const accountId=this.access(hub,self)
-    const way=clipWay(hub)
-    if(way) return way.download(hub,self,id,res)
-    hub.maintain()
-    const clip=hub.data.clips.find(c=>c.id===id && c.accountId===accountId && c.size)
-    requireThat(clip && this.saved.has(id),404,'Attachment is unavailable.')
-    const path=join(this.root,id)
-    requireThat(statSync(path,{throwIfNoEntry:false})?.size===clip.size,404,'Attachment is unavailable.')
-    const safe=encodeURIComponent(clip.name).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16))
-    res.writeHead(200,{'Content-Type':clip.mime,'Content-Length':clip.size,
-      'Content-Disposition':"attachment; filename*=UTF-8''"+safe,'Content-Security-Policy':"default-src 'none'; sandbox"})
-    const stream=createReadStream(path)
-    res.on('close',()=>stream.destroy())
-    stream.on('error',()=>res.destroy())
-    stream.pipe(res)
+    this.access(hub,self)
+    return clipWay(hub).download(hub,self,id,res)
   }
 }

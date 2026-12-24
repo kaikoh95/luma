@@ -24,6 +24,8 @@ import {
 
 const says = text => ({text})
 const holds = {hold: true}
+// An answer that leaves more to do, so that a pause taken meanwhile holds the run.
+const looksUp = {hold: true, use: [{name: 'look_up', input: {kind: 'tool', id: 'web.read'}}]}
 const notThere = {status: 404, message: 'Chat turn unavailable.'}
 const offline = {status: 503, code: 'coordinator_offline'}
 const retiredId = (self, turn) =>
@@ -478,4 +480,41 @@ test('gone is true for a deleted chat and for one whose device was removed, and 
   const engine = await engineOf(t, {secrets: failing()})
   assert.equal(engine.opened.today.chat.gone(uuid(1)), false)
   assert.equal(MACHINE.length, 32)
+})
+
+test('Continue after a pause, or a plain message, starts a new turn in the chat and ends the paused run. A phone that may not steer it is refused', async t => {
+  const world = await todayWorld(t, {lines: [looksUp, says('Went on.'), looksUp, says('Something else.')]})
+  const {sessions, turn, op, pair, asked} = world
+  const phone = pair(),
+    stranger = pair()
+  const states = () => world.runsOf(uuid(1)).map(run => run.state)
+
+  const first = turn(uuid(1), 'Do this')
+  await asked(phone, first)
+  await op(phone, 'pause', first)
+  // The answer under way ends first: until then the run is at work and takes no Continue.
+  assert.equal((await op(phone, 'status', first)).session.agent.resume, false)
+  world.model.release()
+  await settle()
+  const {session} = await op(phone, 'status', first)
+  assert.deepEqual(
+    [session.state, session.agent.paused, session.agent.resume, session.agent.goal],
+    ['stopped', true, true, 'Do this']
+  )
+
+  const next = turn(uuid(1), 'Go on', {resumeTurnId: first.turnId})
+  await assert.rejects(sessions.ask(stranger, {...next, turnId: uuid(900)}), notThere)
+  assert.deepEqual(states(), ['blocked'])
+  const answer = await asked(phone, next)
+  assert.equal(answer.session.turnId, next.turnId)
+  assert.deepEqual(states(), ['stopped', 'done'])
+  assert.equal((await op(phone, 'status', first)).session.agent.resume, false)
+
+  const second = turn(uuid(1), 'And this')
+  await asked(phone, second)
+  await op(phone, 'pause', second)
+  world.model.release()
+  await settle()
+  await asked(phone, turn(uuid(1), 'Another thing'))
+  assert.deepEqual(states(), ['stopped', 'done', 'stopped', 'done'])
 })

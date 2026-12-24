@@ -9,7 +9,7 @@ Choose your setup first.
 | Portal without an always-on web server | [Deploy or migrate to a Cloudflare Worker](cloud-hosting.md) with Supabase sign-in. |
 | Portal on a Mac or Linux machine | [Configure your domain](#clone-and-set-the-exact-origin), [set up sign-in](#choose-portal-sign-in), [build](#test-and-deploy) and [verify pairing](#verify-a-fresh-installation). |
 
-This guide covers Cloudflare Tunnel on an always-on [Mac](#start-the-mac-portal-and-connect-dns) or [Linux machine](#run-the-portal-manually-on-linux). In either hosting setup the portal handles sign-in and encrypted delivery. Your coordinator runs tasks, checks permissions and stores workspace data.
+This guide covers Cloudflare Tunnel on an always-on [Mac](#start-the-mac-portal-and-connect-dns) or [Linux machine](#run-the-portal-manually-on-linux). In either hosting setup the portal handles sign-in and encrypted delivery. Your coordinator runs tasks, checks permissions and stores your data.
 
 ```text
 Browser → https://portal.example.org → Cloudflare Tunnel → private Unix socket → portal
@@ -159,11 +159,11 @@ In a second shell, use the [local health check](#check-the-move) before connecti
 
 New web pairings use a browser key by default. Existing links keep their settings. The browser keeps the extra key locally. A portal backup alone cannot unlock a protected link or restore a lost key. For standard links, the portal operator can decrypt access details and web chats.
 
-The coordinator keeps encrypted access details and web chats. The portal relays encrypted messages in memory. It sees network addresses, timing and message sizes, and keeps account, routing and access records plus operational keys. Older encrypted records stay on the portal until transfer is confirmed, the link expires or access is removed. Keep old state through migration.
+The coordinator keeps your chats, notes and encrypted access details. The portal relays encrypted messages in memory. It sees network addresses, timing and message sizes, and keeps account, routing and access records plus operational keys. Older encrypted records stay on the portal until transfer is confirmed, the link expires or access is removed. Keep old state through migration.
 
 **Trust still matters.** The portal supplies the code that opens messages in your browser. Protect that code and the deployment account. With your own domain, identity provider, relay and matching builds, pairing and workspace traffic go to your service. Your hosting, sign-in and AI providers may still process data.
 
-The coordinator enforces permissions. Requests to a user's own machines may run immediately. Other accounts' machines need explicit grants and review. A linked browser can read eligible shared clips and request supervised Mac assistance with separate consent. Review [Constellation access](portal-accounts.md) and [AI provider settings](ai.md) before inviting users.
+The coordinator enforces permissions. Requests to a user's own machines may run immediately. Other accounts' machines need explicit grants and review. A linked browser can read eligible shared clips and request supervised Mac assistance with separate consent. Review [Constellation access](portal-accounts.md), [AI provider settings](ai.md) and what a [connected program](connector.md) may do before inviting users.
 
 When using a tunnel, the portal host must stay awake and connected. The Mac LaunchAgents require a logged-in user. The optional [portal monitor](portal-monitor.md) checks stalled services. The [Mac login helper](mac-login.md) starts a separate desktop coordinator. A restart interrupts in-memory delivery queues and unused codes. Check History before retrying a timed-out request because an action may already have run.
 
@@ -178,8 +178,9 @@ When using a tunnel, the portal host must stay awake and connected. The Mac Laun
 
 ## Recovery and maintenance
 
+- **Approving while signed in.** With direct Google sign-in, an owner who is already signed in and approves a [program connection](connector.md) again must sign out, sign in and open the link from Luma once more. This is a known limit.
 - **Startup failures.** Inspect `web.log` and `tunnel.log` privately under the portal directory. The socket path must be shorter than 104 bytes. A failed install attempts rollback. Preserve any `build.pending` directory until you verify it contains no needed backup. If local checks pass but public access fails, check DNS, tunnel status, host headers and identity redirects.
-- **Backups.** Protect the portal's `state/cookie.key`, `state/tasks.json`, any remaining legacy `state/transcripts/` and provider settings in a consistent encrypted backup. Store the tunnel credential separately. Back up coordinator data independently, including the `web-workspaces/` directory next to its data file. Exclude sockets, logs and staged builds.
+- **Backups.** Protect the portal's `state/cookie.key`, `state/tasks.json`, any remaining legacy `state/transcripts/` and provider settings in a consistent encrypted backup. Store the tunnel credential separately. Back up coordinator data independently, with a backup from **Storage** in the app or a copy of the whole Luma folder while Luma is stopped. Exclude sockets, logs and staged builds.
 - **Moving to a different computer?** Follow [Move hosts](#move-hosts) to preserve your hostname, sign-in and linked workspaces.
 - **Revoke access.** The owner can revoke a workspace in **Constellation → People** on the coordinator. For a compromised portal key, retire the key and registry together, revoke registrations on coordinators and issue fresh invitations. Follow [account verification and rollback](portal-accounts.md#verify-and-roll-back) when changing sign-in methods.
 
@@ -195,7 +196,7 @@ launchctl bootout "$domain/io.kaikoh.luma.portal.web"
 
 To move `https://portal.example.org` from one computer to another, **keep the exact HTTPS hostname**. Schedule a short interruption. Existing clients can keep their origin, accounts and pairings when you preserve the portal’s keys, current registry and identity provider. Changing the hostname is a [separate migration](#clone-and-set-the-exact-origin).
 
-**Leave the coordinator running and paired**, even if it shares the original computer. Its models, schedules and `web-workspaces/` stay there. Moving the portal alone won’t move those workloads. Keep ports 9043, 9044 and 9443 private.
+**Leave the coordinator running and paired**, even if it shares the original computer. Its models, schedules and data stay there. Moving the portal alone won’t move those workloads. Keep ports 9043, 9044 and 9443 private.
 
 ### 1. Prepare the destination offline
 

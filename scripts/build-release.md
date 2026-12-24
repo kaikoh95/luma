@@ -50,6 +50,8 @@ xcrun notarytool store-credentials "Luma releases"
 
 When authorized to submit both Mac downloads to Apple, replace `TEAMID1234` with the 10-character team ID. Pass only the profile name. Keep passwords, private keys and certificates out of Git.
 
+A Developer ID build keeps the key of the Luma data in the Mac’s Keychain. That data opens on another computer only by a move, or by a backup and its recovery key. See [known limits](../docs/install.md#known-limits).
+
 ```sh
 uv run --python 3.12 scripts/build-release.py --developer-id TEAMID1234 --notary-profile "Luma releases"
 ```
@@ -78,6 +80,6 @@ Preview with `node scripts/release-retention.js`. If publication or cleanup was 
 
 The builder clears its generated files on exit, retaining only its ownership marker inside the fixed workspace and a separate `tmp/release.lock` file. Keep personal files out of this workspace. A forced shutdown can leave one partial build. Retry the same command to recover it. The builder takes the lock, verifies the marker against the checkout and directory, and checks for a surviving build process or mounted disk image before removing generated files.
 
-If a previous process is still running, let it finish. If a temporary disk image is still mounted, confirm it belongs to the interrupted build and eject it before retrying. The builder refuses recovery for an invalid marker, unsafe permissions, linked workspace or unexpected top-level contents. Inspect the workspace manually in that case. Keep the lock and marker intact while any build is running. Older randomly named staging directories are outside automatic cleanup.
+If a previous process is still running, let it finish. If a temporary disk image is still mounted, confirm it belongs to the interrupted build and eject it before retrying. The builder refuses recovery for an invalid marker, unsafe permissions, linked workspace or unexpected top-level contents. Inspect the workspace manually in that case. Keep the lock and marker intact while any build is running.
 
 Run `npm run check`.

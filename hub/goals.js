@@ -1,8 +1,7 @@
 import {manageAgentGoal,changeWorkflow} from './agent-goals.js'
 import {table,classicOffline} from './automations-classic.js'
 import {baseId} from './coordinator.js'
-import {markLocalGoal,markLocalNote} from './local-work.js'
-import {replaceNoteText} from './note-files.js'
+import {markLocalGoal} from './local-work.js'
 import {recordRun,activeRun} from './run-history.js'
 import { randomUUID } from 'node:crypto'
 import { requireThat,updateNeeded, Problem, notesRefused } from './core.js'
@@ -222,19 +221,9 @@ export class Goals {
         const output=goal.steps[2].detail
         requireThat(output,400,'No revised draft was available.')
         const own=(goal.owner||baseId)===baseId,adapter=hub.adapters?.notes
-        if(own && adapter!==undefined) {
+        if(own) {
           if(!adapter) throw notesRefused()
           await adapter.save(hub,{id:goal.id,text:output,source:baseId})
-          step.detail='Saved in Luma Notes.'
-        } else if(own) {
-          // Revisions replace the text. Keep any files and pin the owner
-          // added to the saved note while reviewing the previous draft.
-          const index=hub.data.notes.findIndex(note=>note.id===goal.id)
-          const now=new Date().toISOString()
-          const saved=index<0?{id:goal.id,createdAt:now}:{...hub.data.notes.splice(index,1)[0],updatedAt:now}
-          replaceNoteText(saved,output)
-          hub.data.notes.unshift(saved)
-          markLocalNote(hub,baseId,goal.id)
           step.detail='Saved in Luma Notes.'
         } else step.detail='Final draft saved in this goal.'
       } else {

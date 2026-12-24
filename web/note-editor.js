@@ -5,7 +5,6 @@ import {noteSource} from '/note-source.js'
 import {noteRecorder} from '/note-recorder.js'
 import {fitsNoteDocument,noteDocumentBytes,noteDocumentMessage,noteLines,noteRows,longNoteSource,moveNoteAnchor} from '/note-lines.js'
 import {mentionField,promptLimit} from '/workflows.js'
-import {writingOptions} from '/agent-routing.js'
 
 const editors=new WeakMap()
 let sequence=0
@@ -375,7 +374,9 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
           await new Promise(done=>setTimeout(done,2000))
           return (await ask({op:'draft'})).writing
         }
-        return (await ask(options)).writing
+        // Make default and Follow write what Models by feature holds for Notes.
+        await engine.call('providers.choose',{name:'route.feature.notes.draft',value:options.value})
+        return (await ask({op:'draft'})).writing
       },
       generate:options=>ask({...options,op:'insights'})})
     if(pointer) body.querySelector(':is(.ne-draft,.ne-rich):focus')?.toggleAttribute('data-quiet-focus',true)
@@ -514,7 +515,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
   const tools=find('write'),create=find('generate')
   const body=find('body'),review=find('confirm'),status=find('status'),submit=find('save')
   const {enabled,canCustomize:custom}=writing||{}
-  let {name,external,revision}=writing||{},provider,native,machine,overrides,optionError
+  let {name,external,revision}=writing||{},provider,machine,overrides
   const radioGroup='note-writing-'+(++sequence)
   sample.id=radioGroup+'-excerpt'
   drawingText.setAttribute('aria-controls',sample.id)
@@ -655,7 +656,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
       !passage.text.trim()?'Enter some text to send.':'')
     find('excerpt-error').hidden=!limit
     find('excerpt-error').textContent=limit||''
-    const ready=!!name && !!revision && !optionError && !historyView?.running() && !scanning && !generating && !reading && !limit
+    const ready=!!name && !!revision && !historyView?.running() && !scanning && !generating && !reading && !limit
     includes.disabled=!!reading || generating || !find('result').hidden
     sample.readOnly=!passage?.editable || includes.disabled
     find('excerpt-controls').hidden=sample.readOnly
@@ -788,7 +789,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
     const prior=passage
     passage=value
     const content=value?.original?'Selection':value?.transcript?'Transcript excerpt':value?'Selected content':'Full note text'
-    const destination=machine?name+' on '+machine.name:name
+    const destination=(machine?name+' on '+machine.name:name)+(overrides?.effort?' · '+overrides.effort+' effort':'')
     sample.setAttribute('aria-label',!value || value.transcript?'Selected transcript passage':
       value.original?'Selected note text':value.label)
     find('scope').textContent=name?content+' → '+destination+(external?'. Your provider’s rates and limits apply.':' · Local'):'Choose a provider.'
@@ -1072,36 +1073,57 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
   const remote=()=>!!machine && machine.id!=='mac'
   let scanning=false,mode='brief'
   const providers=()=>machine?machine.providers||[]:writing.providers||[]
+  const routeName=choice=>choice?.model?choice.name+' · '+choice.model:choice?.name
+  // Make default has nothing to do when the saved choice already is this route at this effort.
+  const pinned=choice=>{
+    find('pin').disabled=!provider || writing?.preferred===provider && (overrides?.effort??'')===(choice?.effort??'')
+  }
   function writer(keep){
     const choice=custom?providers().find(item=>item.id===picker.value):writing
-    ;({name,revision,external}=choice||{})
+    ;({revision,external}=choice||{})
+    name=routeName(choice)
     provider=choice?.id
-    native=choice?.kind==='worker'
     const label=name?name+(machine?' · '+machine.name:external?' · External':' · Local'):'Choose a provider'
     find('model').textContent=label
-    find('scan').hidden=find('pin').hidden=remote()
-    find('pin').disabled=!provider || writing?.preferred===provider
-    find('follow').hidden=remote() || !writing?.preferred || writing.preferred==='auto'
-    find('model-state').textContent=remote()?
-      'For this preview only. If '+machine.name+' disconnects, choose another machine.':
+    find('scan').hidden=remote()
+    find('follow').hidden=!writing?.preferred || writing.preferred==='auto'
+    effortChoice(choice,keep)
+    pinned(choice)
+    find('model-state').textContent=
       writing?.unavailable?
       'Saved model unavailable. Choose a model to continue.':
       !writing?.providers?.length?'Scan this computer to find compatible models.':
       writing.preferred && writing.preferred!=='auto'?'Default for Notes · '+(writing.preferredName||'Saved model'):
       'Following Agent when compatible.'
+    choosePassage(passage)
+  }
+  // The efforts that this route offers. With none picked the provider takes its own.
+  function effortChoice(choice,keep){
     const fields=find('options')
     fields.replaceChildren()
-    writingOptions(fields,machine && choice?.options,keep,(values,error)=>{
-      overrides=values
-      find('writer-error').textContent=optionError=error
+    overrides={}
+    if(!choice?.efforts?.length) return
+    const caption=document.createElement('label'),select=document.createElement('select')
+    caption.textContent='Reasoning effort'
+    select.add(new Option('Provider default',''))
+    for(const id of choice.efforts) select.add(new Option(id,id))
+    const value=keep?keep.effort??'':choice.effort
+    select.value=choice.efforts.includes(value)?value:''
+    const read=()=>{overrides=select.value?{effort:select.value}:{}}
+    read()
+    select.onchange=()=>{
+      read()
+      pinned(choice)
       choosePassage(passage)
-    })
+    }
+    caption.append(select)
+    fields.append(caption)
   }
   function loadMachine(keep){
     machine=writing.machines?.find(item=>item.id===target.value)
     const catalog=providers()
     picker.replaceChildren(new Option('Choose a provider',''))
-    for(const option of catalog) picker.add(new Option(option.name+(option.external?' · External':' · Local'),option.id))
+    for(const option of catalog) picker.add(new Option(routeName(option)+(option.external?' · External':' · Local'),option.id))
     const selected=keep || (machine?machine.provider:writing.provider)
     picker.value=catalog.some(item=>item.id===selected)?selected:''
     writer(keep && picker.value===keep?overrides:undefined)
@@ -1116,17 +1138,18 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
       option.disabled=offline
       target.add(option)
     }
-    target.value='mac'
+    target.value=next.machine??'mac'
     loadMachine(keep)
   }
   async function preference(action){
-    if(!custom || remote() || scanning || generating || blocked() || !find('result').hidden || !configure) return
+    if(!custom || action==='scan' && remote() || scanning || generating || blocked() || !find('result').hidden || !configure) return
     scanning=true
     find('providers').disabled=true
     paint()
     announce(action==='scan'?'Checking this coordinator…':'Saving your preference…')
     try{
-      const next=await configure(action==='scan'?{op:'scan'}:{op:'selectWriter',provider:action==='auto'?'auto':provider,revision})
+      const value=action==='pin'?{...providers().find(item=>item.id===provider).pin,effort:overrides.effort??null}:null
+      const next=await configure(action==='scan'?{op:'scan'}:{op:'choose',value})
       if(!current()) return
       options(next,action==='scan'?provider:null)
       announce(action==='scan'?'Scan complete. Review the model before sending.':'Notes preference saved on this coordinator.')
@@ -1204,7 +1227,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
     try{
       // Generate is the explicit one-time send action for the visible scope.
       const options={mode,text:source,revision,consent:true,
-        ...(custom?{provider,instructions:directions,...overrides,...(remote()?{target:machine.id}:{}),...(native?{workerConsent:true}:{})}:{})}
+        ...(custom?{provider,instructions:directions,...overrides,...(remote()?{target:machine.id}:{})}:{})}
       if(historyView){
         const captured=draft.value
         await saver.flush()

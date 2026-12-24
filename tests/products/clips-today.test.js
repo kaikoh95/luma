@@ -57,7 +57,6 @@ function newHub(t, adapters, now) {
   })
   hub.data.profile.clipSync = true
   writeFileSync(join(hub.files.root, oldFile.id), oldBytes, {mode: 0o600})
-  hub.files.saved.add(oldFile.id)
   hub.save()
   hub.adapters = adapters
   return hub

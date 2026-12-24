@@ -33,20 +33,6 @@ const startData = (hub, row, more = {}) => ({
   ...more
 })
 
-test("without an adapter: today's checks of local work, previews and references pass unchanged", async t => {
-  const row = note('n1', 'Plan the week')
-  const hub = fakeHub(tempFolder(t), {notes: [row]})
-  assert.deepEqual(visibleNotes(hub, baseId), [row])
-  assert.deepEqual(localInventory(hub).noteIds, ['n1'])
-  markWritten(hub)
-  assert.equal('notesFrom' in hub.data.cloud, false)
-  assert.deepEqual(handleNotePreviews(hub, baseId, {op: 'previewHistory', id: 'n1'}, metrics, project), {
-    previews: []
-  })
-  const [reference] = await readNoteReferences(hub, baseId, [versionOf(row)])
-  assert.equal(reference.text, 'Plan the week')
-})
-
 const sound = {id: 'sound', name: 'take.webm', kind: 'audio', mime: 'audio/webm', size: 4, transcript: {id: 'heard'}}
 const image = {id: 'image', name: 'view.png', kind: 'image', mime: 'image/png', size: 3}
 const file = {id: 'file', name: 'list.txt', kind: 'file', mime: 'text/plain', size: 5}
