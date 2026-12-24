@@ -10,7 +10,7 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {baseId} from './coordinator.js'
 import {browserSupport} from './agent-browser.js'
 import {noteWriter} from './note-writing.js'
-import {visibleNotes} from './local-work.js'
+import {plans,visibleNotes} from './local-work.js'
 import {FeatureRoutes} from './feature-routes.js'
 import {LiveTurn,afterReading,interactiveInstructions} from './agent-live.js'
 import {releaseTag} from '../web/release.js'
@@ -900,7 +900,7 @@ export class AgentRuntime{
     }
     if(tool==='schedules.list'){
       allowedKeys(input,['offset'])
-      return resultPage('schedules',hub.data.schedules.filter(s=>s.owner===self),input.offset,budget,
+      return resultPage('schedules',plans(hub,'schedules',self).filter(s=>s.owner===self),input.offset,budget,
         s=>({brief:safe(s.template.brief,150),next:s.nextAt,status:s.status}))
     }
     if(tool==='shortcuts.list'){
@@ -1095,13 +1095,13 @@ export class AgentRuntime{
     this.running.add(row)
     const engine={name:settings.name,type:'model'}
     const fail=reply=>({reply,failed:true,engine,job:null})
-    const saveWorkflow=(input,drawing)=>{
+    const saveWorkflow=async(input,drawing)=>{
       const {name,prompt,diagram,graph}=workflowInput(input,drawing?.diagrams,row.luma?accountMachines(hub,row):undefined)
       const step={tool:'workflows.create',title:'Save workflow',state:'running',detail:''}
       addStep(session,step)
       progress(step.title)
       try{
-        const {workflows}=changeWorkflow(hub,self,{op:'saveWorkflow',name,prompt,graph})
+        const {workflows}=await changeWorkflow(hub,self,{op:'saveWorkflow',name,prompt,graph})
         requireThat(workflows[0]?.name===name && workflows[0]?.prompt===prompt,409,'Could not verify the saved workflow.')
         step.state='done'
         step.detail='Saved · '+name

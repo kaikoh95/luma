@@ -647,3 +647,25 @@ test('after a choice through the door that names a route that is missing, the ma
   await h.tick.advance(100)
   assert.equal(scans, before + 1)
 })
+
+test("machine gives the account ID of the host for the own machine and for an owner's device, and the accountId of the row for a member's device", async t => {
+  const base = todayHub()
+  const row = (id, accountId, more = {}) => ({
+    id,
+    name: id,
+    platform: 'macos',
+    accountId,
+    shared: false,
+    online: true,
+    ...more
+  })
+  const hub = {
+    ...base,
+    devices: () => [...base.devices(), row('far', 'owner'), row('guest', 'account-of-a-member', {shared: true})]
+  }
+  const h = await host(t, {hub})
+  const account = id => h.ports.catalogue.machine(id).account
+  assert.equal(account(h.own), ACCOUNT)
+  assert.equal(account('far'), ACCOUNT)
+  assert.equal(account('guest'), 'account-of-a-member')
+})

@@ -16,7 +16,14 @@ const ownNotes=hub=>{
   const adapter=hub.adapters?.notes
   return adapter===undefined?hub.data.notes:adapter?adapter.notebook(hub,null):[]
 }
-const inApp=(hub,self)=>self===baseId || hub.data.devices?.some(d=>d.id===self && !d.cloudPin)
+export const inApp=(hub,self)=>self===baseId || hub.data.devices?.some(d=>d.id===self && !d.cloudPin)
+// Saved workflows, goals and schedules on the new rows (Contract 5.18, 8). No key `workflows` in hub.adapters means
+// today's lists. null, or an adapter with a fault: no row can be read, and no old one is read in its place.
+export const plansOffline=hub=>hub.adapters?.workflows===null || hub.adapters?.workflows?.offline===true
+export function plans(hub,kind,self=null){
+  const way=hub.adapters?.workflows
+  return way===undefined?hub.data[kind]||[]:plansOffline(hub)?[]:way.rows(hub,kind,self)
+}
 
 // Without a previous list, one that cannot be read must not pass for an empty
 // one: that would say that there is nothing to hold.
@@ -42,14 +49,16 @@ export function localInventory(hub,previous){
     }
     return [...ids]
   }
-  const {chatRuns,workflows,goals,schedules}=hub.data,chats=engineChats(hub)
+  const {chatRuns}=hub.data,chats=engineChats(hub)
+  // Rows that cannot be read keep the IDs as they stand.
+  const kept=(kind,key,include)=>plansOffline(hub)?[...previous?.[key]||[]]:collect(plans(hub,kind),key,include)
   return {
     chatIds:chats===undefined?collect(chatRuns,'chatIds',localChat,'chatId'):
       heldChats(hub,chats,previous),
     noteIds:notesOffline(hub)?[...previous?.noteIds||[]]:collect(ownNotes(hub),'noteIds'),
-    workflowIds:collect(workflows,'workflowIds'),
-    goalIds:collect(goals,'goalIds',g=>(g.owner||baseId)===baseId && !g.scheduleId),
-    scheduleIds:collect(schedules,'scheduleIds',s=>s.owner===baseId),
+    workflowIds:kept('workflows','workflowIds'),
+    goalIds:kept('goals','goalIds',g=>(g.owner||baseId)===baseId && !g.scheduleId),
+    scheduleIds:kept('schedules','scheduleIds',s=>s.owner===baseId),
     reviewed:previous?.reviewed===true
   }
 }
@@ -98,22 +107,29 @@ export function visibleNotes(hub,self){
   return hub.adapters?.notes && !inApp(hub,self)?rows.filter(row=>!row.withheld):rows
 }
 export function visibleWorkflows(hub,self){
-  return visible(hub,self,hub.data.workflows||[],'workflowIds')
+  return visible(hub,self,plans(hub,'workflows',self),'workflowIds')
 }
 
 // What the page by its door or a run by the engine writes while signed out is held back too: they know no sign-in.
-// save() calls this before it writes the file, so the save that signs in again holds those notes first.
+// save() calls this before it writes the file, so the save that signs in again holds those rows first. Notes are
+// named by the adapter of notes, saved workflows, goals and schedules by that of the workflows (Contract 5.18, 8).
 export function markWritten(hub){
-  const {cloud}=hub.data,adapter=hub.adapters?.notes
-  if(!adapter || !cloud || !cloud.signedOut && cloud.notesFrom===undefined) return
-  const found=adapter.written(cloud.notesFrom??null)
-  if(!found) return
-  if(cloud.notesFrom!==undefined && found.ids.length){
-    const work=localInventory(hub,cloud.localWork)
-    const added=found.ids.filter(id=>!work.noteIds.includes(id))
-    if(added.length) cloud.localWork={...work,noteIds:[...work.noteIds,...added],reviewed:false}
+  const {cloud}=hub.data,ways=[hub.adapters?.notes,hub.adapters?.workflows].filter(Boolean)
+  if(!ways.length || !cloud || !cloud.signedOut && cloud.notesFrom===undefined) return
+  const found=ways.map(way=>way.written(cloud.notesFrom??null))
+  if(found.some(one=>!one)) return
+  if(cloud.notesFrom!==undefined){
+    let work=null
+    for(const {ids:noteIds,workflowIds,goalIds,scheduleIds} of found)
+      for(const [key,ids] of Object.entries({noteIds,workflowIds,goalIds,scheduleIds})){
+        if(!ids?.length) continue
+        const now=work??localInventory(hub,cloud.localWork)
+        const added=ids.filter(id=>!now[key].includes(id))
+        if(added.length) work={...now,[key]:[...now[key],...added],reviewed:false}
+      }
+    if(work) cloud.localWork=work
   }
-  if(cloud.signedOut) cloud.notesFrom=found.n
+  if(cloud.signedOut) cloud.notesFrom=Math.max(...found.map(one=>one.n))
   else delete cloud.notesFrom
 }
 
@@ -150,11 +166,11 @@ export function localWorkStatus(hub,pool){
   for(const note of ownNotes(hub)||[]) if(heldNotes.has(note.id))
     digest.update(JSON.stringify([note.id,note.updatedAt,note.createdAt,noteVersion(note)]))
   const heldWorkflows=new Set(workflowIds),heldGoals=new Set(goalIds),heldSchedules=new Set(scheduleIds)
-  for(const w of hub.data.workflows||[]) if(heldWorkflows.has(w.id))
+  for(const w of plans(hub,'workflows')) if(heldWorkflows.has(w.id))
     digest.update(JSON.stringify([w.id,w.version]))
-  for(const g of hub.data.goals||[]) if(heldGoals.has(g.id))
+  for(const g of plans(hub,'goals')) if(heldGoals.has(g.id))
     digest.update(JSON.stringify([g.id,g.turnId,g.target,g.brief,g.state]))
-  for(const s of hub.data.schedules||[]) if(heldSchedules.has(s.id))
+  for(const s of plans(hub,'schedules')) if(heldSchedules.has(s.id))
     digest.update(JSON.stringify([s.id,s.name,s.firstAt,s.nextAt,s.cadence,s.minutes,s.timeZone,s.status,s.template?.target,s.template?.brief]))
   return {chats:chatIds.length,notes:noteIds.length,workflows:workflowIds.length,goals:goalIds.length,
     schedules:scheduleIds.length,reviewed,revision:digest.digest('base64url')}

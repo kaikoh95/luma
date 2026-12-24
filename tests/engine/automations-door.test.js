@@ -275,3 +275,38 @@ test('workflows.slots gives the next slots, and names the one that a change of t
   )
   await assert.rejects(slotsOf({timing: daily('2027-03-27T01:30:00.000Z'), count: 51}), refusedWith('invalid_input'))
 })
+
+test('workflows.schedules and workflows.goals give restored with the date of the backup after a restore, and null before one', async t => {
+  const w = await graphWorld(t)
+  const plants = await w.schedule()
+  const tidy = await w.goal()
+  for (const entry of ['workflows.schedules', 'workflows.goals'])
+    assert.equal((await w.inApp(entry, {})).restored, null, entry)
+
+  const backupAt = iso(w.clock.now() - hour)
+  await w.host.parts.journal.transact(
+    () => ({
+      entries: [
+        {
+          type: 'setting',
+          name: 'restored',
+          value: {backupAt, epoch: 1, line: 'restore_1', ancestry: []},
+          epoch: w.host.epoch(),
+          workspace: ids.workspace,
+          account: ids.account,
+          run: null,
+          step: null,
+          operation: null,
+          requester: {...w.row('schedules', plants).body.requester}
+        }
+      ]
+    }),
+    {lane: 'owner', flush: true}
+  )
+  const schedules = await w.inApp('workflows.schedules', {})
+  assert.deepEqual(schedules.restored, {backupAt})
+  assert.deepEqual([schedules.items[0].id, schedules.items[0].hold], [plants, 'restored'])
+  const goals = await w.inPortal('workflows.goals', {})
+  assert.deepEqual(goals.restored, {backupAt})
+  assert.deepEqual([goals.items[0].id, goals.items[0].hold], [tidy, 'restored'])
+})
