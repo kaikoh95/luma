@@ -1,6 +1,6 @@
 # Host Luma on Cloudflare
 
-[Luma’s portal](https://luma.kaikoh.io) keeps the same URL. A Worker serves the portal and a Durable Object stores routing records in SQLite. No running tunnel or local web server is required. Your coordinator must be online for workspace access and tasks. Review [what the portal can access](self-hosting.md#trust-data-and-availability).
+[Luma’s portal](https://luma.kaikoh.io) keeps the same URL. A Worker serves the portal and a Durable Object stores routing records in SQLite. No running tunnel or local web server is required. Your coordinator must run Luma 1.0.0 or later and be online for workspace access and tasks. Review [what the portal can access](self-hosting.md#trust-data-and-availability).
 
 ## Prepare your portal
 

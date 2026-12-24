@@ -479,7 +479,6 @@ export function mount(host, shell, seed, parts = {}) {
           ),
         portal,
         store,
-        blocks: true,
         player: made.createPlayer,
         workspace: opened.workspace,
         ...(take && {

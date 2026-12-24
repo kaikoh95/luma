@@ -6,24 +6,32 @@ import {limits} from './engine-contract.js'
 import {sha} from './engine-identity.js'
 
 const DEVICE = 'devices.run.'
-const rows = toolRows.filter(row => row.id.startsWith(DEVICE) && row.executors.includes('machine'))
+// A phone's own rows are work here too: today's hub of this computer hands them to the phone.
+const rows = toolRows.filter(
+  row => row.id.startsWith(DEVICE) && (row.executors.includes('machine') || row.executors.includes('phone'))
+)
 const timeouts = new Map(rows.map(row => [row.id, row.timeoutMs]))
 
-const answered = (outcome, proof) => ({outcome, proof, revision: null, evidence: null, data: []})
+// What act leaves of the time of a command for itself to end in, where it waits for another device.
+const ENDING_MS = 1000
+
+const answered = (outcome, proof, data = []) => ({outcome, proof, revision: null, evidence: null, data})
 
 /**
- * @param {{act: (request: object) => Promise<{state: string, say?: string}>,
+ * @param {{act: (request: object, wait: {until: number, stopped: () => boolean}) =>
+ *   Promise<{state: string, say?: string}>,
  *   clock: {now: () => number, sleep: (ms: number, signal?: AbortSignal) => Promise<void>}}} ports
  */
 export function createActions({act, clock}) {
   const ready = command => (timeouts.has(command.action) ? null : 'unsupported')
 
   // No answer inside the time of the command throws, so the executor says unknown and nothing is sent again.
-  async function inTime(request, ms) {
+  async function inTime(request, ms, may) {
+    const wait = {until: clock.now() + Math.max(0, ms - ENDING_MS), stopped: () => !may().ok}
     const over = new AbortController()
     try {
       return await Promise.race([
-        act(request),
+        act(request, wait),
         clock.sleep(ms, over.signal).then(() => {
           if (!over.signal.aborted) throw new Error('no_answer')
         })
@@ -39,11 +47,23 @@ export function createActions({act, clock}) {
     // The operation is the step's: a phone's job keeps it, so that its preview finds the turn.
     const request = {...command.input, action: command.action.slice(DEVICE.length), operation: command.operation}
     const ms = Math.min(timeouts.get(command.action), (command.deadline ?? Infinity) - clock.now())
-    const {state} = (await inTime(request, ms)) ?? {}
-    if (state === 'done') return answered('done', 'dispatched')
-    if (state === 'failed') return answered('failed', 'dispatched')
+    const {state, say} = (await inTime(request, ms, may)) ?? {}
+    // The device's words are text from outside: the answer of a phone's own AI, or why it did not do the step.
+    const words = say
+      ? [
+          item(
+            'device',
+            outside,
+            clock.now(),
+            {text: say},
+            {kind: 'machine', id: request.machine, revision: null, sha: null}
+          )
+        ]
+      : []
+    if (state === 'done') return answered('done', 'dispatched', request.action === 'ask_ai' ? words : [])
+    if (state === 'failed') return answered('failed', 'dispatched', words)
     // Nothing was begun, as with a browser that is not there.
-    if (state === 'refused') return answered('failed', null)
+    if (state === 'refused') return answered('failed', null, words)
     throw new Error('no_answer')
   }
 

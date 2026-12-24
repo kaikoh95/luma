@@ -5,9 +5,15 @@ import {canonical} from './engine-identity.js'
 const LEVELS = ['explicit', 'saved', 'feature', 'role', 'machineOverride']
 const priced = price => price !== null && price !== undefined && price !== 'unpriced' && price !== 'unknown'
 
-// The eight filters, in their order. The name is the reason of a refusal.
+// The filters, in their order. The name is the reason of a refusal.
 const FILTERS = [
   ['purpose', (route, {purpose}) => route.holds.includes(purpose)],
+  // A phone's own AI is never chosen by itself: only the choice of a chat that names it takes it, so no feature,
+  // schedule, workflow, helper call or default ever does.
+  [
+    'own-choice',
+    (route, {ofChat, saved}) => route.provider !== 'phone' || (ofChat === true && matches(route, saved ?? {}))
+  ],
   // For a machine run the run itself judges ready and available, with codes of its own (Contract M).
   [
     'policy',

@@ -50,8 +50,8 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{},
   let call='',turn=0,phase='idle',error='',disposed=false,paused=false,muted=!canSpeak
   let reader,utterance,draft='',listening=false,idleCount=0,quietUntil=0
   let retry,timeout,playback,settle,pending='',partial='',attempt=0,why='',soft=false,open=false
-  // Application holds are independent of the user's microphone pause.
-  // Never reopen input while waiting for a task or a private decision.
+  // What holds the microphone (the Mac app, a hidden page) is independent of the user's pause.
+  // Never reopen input while it holds or while an answer is awaited.
   const holds=new Set()
   let waiting=false,queued,playbackTail,started=false
   const state=()=>({active:!!call,phase,paused,muted,source,supported,canSpeak,error,code:why})
@@ -156,7 +156,7 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{},
     if(text && call) onTranscript(text)
   }
   function stop(){end()}
-  function start({wait=false}={}){
+  function start(){
     if(disposed || call) return false
     if(!supported){fail('unsupported');return false}
     if(env.document.hidden || holds.size) return false
@@ -167,8 +167,7 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{},
     attempt=0
     soft=false
     why=pending=''
-    if(wait){waiting=true;notify('waiting')}
-    else listen()
+    listen()
     return !!call
   }
   function accepted(id,t){return !!id && call===id && turn===t && listening}
@@ -291,22 +290,14 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{},
     if(muted && utterance) interrupt()
     else notify(phase)
   }
-  function wait(){
+  function speak(text){
     if(!call) return
     quiet()
     silence()
-    queued=undefined
-    waiting=true
-    notify(holds.size?'held':'waiting')
-  }
-  function speak(text,{wait=false}={}){
-    if(!call) return
-    quiet()
-    silence()
-    waiting=wait
+    waiting=false
     queued=undefined
     if(holds.size || env.document.hidden){
-      if(!muted) queued={text,wait}
+      if(!muted) queued=text
       return notify('held')
     }
     error=''
@@ -315,8 +306,7 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{},
     function playbackFailed(){
       silence()
       error=errors.playback
-      if(waiting) notify('waiting')
-      else listen()
+      listen()
     }
     function next(){
       env.clearTimeout(playback)
@@ -324,11 +314,10 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{},
       if(index>=chunks.length){
         if(utterance) quietUntil=env.performance.now()+300
         utterance=playbackTail=undefined
-        if(waiting) return notify('waiting')
         return listen()
       }
       try{
-        playbackTail={text:chunks.slice(index).join(' '),wait}
+        playbackTail=chunks.slice(index).join(' ')
         const part=utterance=new Utterance(chunks[index++])
         part.lang=lang
         part.onend=()=>{if(part===utterance) next()}
@@ -354,7 +343,7 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{},
     }
     const reply=queued
     queued=undefined
-    if(reply && !muted) speak(reply.text,{wait:reply.wait})
+    if(reply && !muted) speak(reply)
     else if(waiting) notify('waiting')
     else listen()
   }
@@ -369,5 +358,5 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{},
     env.document.removeEventListener('visibilitychange',hidden)
     if(native) env.removeEventListener('lumaVoice',received)
   }
-  return {state,start,stop,pause,mute,listen,wait,hold,speak,interrupt,resume,dispose}
+  return {state,start,stop,pause,mute,listen,speak,resume,dispose}
 }

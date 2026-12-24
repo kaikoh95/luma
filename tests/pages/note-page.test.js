@@ -448,7 +448,6 @@ test('a note opens by notes.open before the copy is there, and the first edit wa
   assert.deepEqual(page.asked('notes.open')[0][1], {device: 'app-1', note: one, revision: null, from: null, to: null})
   const [editor] = page.editors
   assert.equal(editor.options.note.text, text)
-  assert.equal(editor.options.blocks, true)
   assert.equal(editor.options.workspace, 'ws')
 
   const {store, note} = editor.options

@@ -17,7 +17,6 @@ const served = {
 }
 registerHooks({resolve: (specifier, context, next) => next(served[specifier] ?? specifier, context)})
 const {noteList} = await import('../../web/note-list.js')
-const {viewNoteButton} = await import('../../web/note-library.js')
 
 // HEAD of Contract 5.11, 3, as plain data. The newest note has the lowest number.
 const idOf = n => 'note-' + String(n).padStart(4, '0')
@@ -347,29 +346,4 @@ test('a pin reads the version of the note first, and a note that is gone at the 
   await page.press(page.row(1), 'Pin')
   assert.equal(page.requests.length, 1)
   assert.deepEqual(page.keys(), [2, 0].map(idOf))
-})
-
-test("without the option, today's preview loads with the words and the status that it had", async () => {
-  const document = fakeDocument()
-  globalThis.document = document
-  globalThis.window = {LumaModal: modal(document), getSelection: () => null}
-  const row = document.createElement('article')
-  document.body.append(row)
-  const texts = slow()
-  const view = viewNoteButton(
-    row,
-    {id: 'a', text: '', excerpt: true},
-    {edit() {}, copy() {}, blocked: () => false, load: texts.draft}
-  )
-  row.append(view)
-  view.click()
-  await flush()
-  const [dialog] = row.all().filter(node => node.tag === 'dialog')
-  const [body] = bodies(dialog)
-  assert.equal(body.textContent, 'Loading note…')
-  assert.equal(body.getAttribute('role'), 'status')
-  assert.equal(
-    body.all().some(node => node.className === 'luma-skeleton'),
-    false
-  )
 })

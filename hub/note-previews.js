@@ -64,13 +64,15 @@ function prepare(hub,self,data,metrics,project,note,sender){
     requireThat(project(note).version===version,409,changed)
     const selected=sourceSelection(note,options.text,selection)
     requireThat(!running,409,'This note already has a preview in progress.')
-    const target=options.target??baseId
+    // The machine of the route. It is known once the route is.
+    let target=options.target??baseId
     const guard=()=>requireThat(permitted(hub,self,sender) &&
       (target===baseId || !hub.device(target,self).shared) &&
       visibleNotes(hub,self).some(current=>current.id===id && current.createdAt===note.createdAt),
       403,'Open this note in its owner workspace.')
     const plan=prepareNotePreview(hub,self,{...options,op:'insights'},metrics,{guard})
-    const machine=hub.device(target,self).name
+    target=plan.choice.machine
+    const machine=plan.choice.machineName
     const request=lf(options.instructions||'').split('\n\nLuma references\n',1)[0].trim().slice(0,200).replace(/[\uD800-\uDBFF]$/,'')
     const row={id,version,requestId,digest,state:'running',createdAt:now(),mode:options.mode,
       provider:plan.choice.id,name:plan.choice.name,target,machine,

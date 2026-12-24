@@ -244,7 +244,7 @@ export function composerMenu(trigger,menu,choices,{anchor='form',returnToDraft}=
     const outside=e=>{if(!menu.contains(e.target) && !trigger.contains(e.target)) close()}
     for(const type of ['pointerdown','focusin']) document.addEventListener(type,outside,{capture:true,signal})
     const resize=new ResizeObserver(place)
-    resize.observe(trigger.form)
+    if(trigger.form) resize.observe(trigger.form)
     resize.observe(trigger)
     resize.observe(menu)
     signal.addEventListener('abort',()=>resize.disconnect(),{once:true})

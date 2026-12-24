@@ -324,16 +324,13 @@ export class DesktopTask {
     return this.#pending.map(({chatId})=>({chatId,stage:'queued',detail:'Waiting for desktop control'}))
   }
   stop(){
-    for(const task of this.#pending.slice()) task.cancel?.()
     this.#pending=[]
-    this.s.chatControl?.release()
     this.current?.stop()
   }
   #drain(){
-    if(!this.#pending.length || this.running || this.status()?.stage==='waiting' || this.s.chatControl ||
+    if(!this.#pending.length || this.running || this.status()?.stage==='waiting' ||
       this.service.session!==this.s) return
     const data=this.#pending.shift()
-    if(data.acquire) return data.acquire()
     const run=this.current=this.#run()
     try{run.handle(data,true)}
     catch{
@@ -342,72 +339,28 @@ export class DesktopTask {
     }
   }
   released(){queueMicrotask(()=>this.#drain())}
-  acquire(chatId,signal){
-    requireThat(!signal.aborted && this.#pending.length<16 && !this.#pending.some(task=>task.chatId===chatId),
-      409,'The desktop queue is unavailable.')
-    return new Promise((resolve,reject)=>{
-      const task={chatId,acquire:()=>{
-        if(signal.aborted) return task.cancel()
-        const lease={chatId,revision:0,release:()=>{
-          lease.resume?.resolve()
-          signal.removeEventListener('abort',abort)
-          if(this.s.chatControl===lease) this.s.chatControl=null
-          this.released()
-        }}
-        this.s.chatControl=lease
-        resolve(lease)
-      },cancel:()=>{
-        const at=this.#pending.indexOf(task)
-        if(at>=0) this.#pending.splice(at,1)
-        signal.removeEventListener('abort',abort)
-        reject(new Problem(409,'The desktop task was cancelled.'))
-      }}
-      const abort=()=>{
-        if(this.s.chatControl?.chatId===chatId) this.s.chatControl.release()
-        else task.cancel()
-      }
-      signal.addEventListener('abort',abort,{once:true})
-      this.#pending.push(task)
-      this.#drain()
-    })
-  }
   #run(){return new DesktopRun(this.service,this.s,this.#oneShots,()=>this.released())}
   handle(data){
     if(data.op==='goal'){
       const run=this.#run()
       run.validate(data)
-      const used=this.running || this.status()?.stage==='waiting' || this.s.chatControl || this.#pending.length
+      const used=this.running || this.status()?.stage==='waiting' || this.#pending.length
       if(!used){
         const result=run.handle(data)
         this.current=run
         return result
       }
-      requireThat(!this.s.nativeTask && this.status()?.chatId!==data.chatId && this.s.chatControl?.chatId!==data.chatId &&
+      requireThat(!this.s.nativeTask && this.status()?.chatId!==data.chatId &&
         !this.#pending.some(task=>task.chatId===data.chatId),409,'This task already has desktop control or a queue position.')
       requireThat(this.#pending.length<16,409,'The desktop queue is full.')
       this.#pending.push({op:'goal',chatId:data.chatId,text:data.text,vision:data.vision})
       return {ok:true,work:this.queue().at(-1),queue:this.queue()}
     }
-    const lease=this.s.chatControl
-    if(lease?.chatId===data.chatId && ['takeover','resumeGoal','stopGoal'].includes(data.op)){
-      if(data.op==='takeover'){
-        requireThat(!lease.paused,409,'This task is already paused.')
-        lease.paused=true
-        lease.revision++
-        lease.resume=Promise.withResolvers()
-      }else if(data.op==='resumeGoal'){
-        requireThat(lease.paused && !this.s.pendingAction && !this.s.controlling,409,'Wait for current desktop input to finish.')
-        lease.paused=false
-        lease.resume.resolve()
-      }else lease.release()
-      return {ok:true}
-    }
     if(data.op==='moveGoal' || data.op==='stopGoal' && this.status()?.chatId!==data.chatId){
       const at=this.#pending.findIndex(task=>task.chatId===data.chatId)
       requireThat(at>=0,409,'The desktop queue changed.')
       if(data.op==='stopGoal'){
-        if(this.#pending[at].cancel) this.#pending[at].cancel()
-        else this.#pending.splice(at,1)
+        this.#pending.splice(at,1)
       }
       else {
         const before=this.#pending.findIndex(task=>task.chatId===data.before)

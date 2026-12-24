@@ -103,7 +103,6 @@ test('a recording and a file by pointer, keys and touch events: selected, named,
     asks = []
   const speech = speaker()
   const view = drawn([take('t1'), fileRow('f1', {name: 'plan.txt', mime: 'text/plain'})], {
-    blocks: true,
     workspace: 'w1',
     player: true,
     speech,
@@ -271,19 +270,6 @@ test('delete asks once more and takes that recording alone', async () => {
   assert.deepEqual(view.asked, [{action: 'remove', fileId: 't1'}])
   assert.equal(view.row('t1'), undefined)
   assert.notEqual(view.row('t2'), undefined)
-})
-
-test('without the options today’s cases stand unchanged', async () => {
-  const view = drawn([take('t1')])
-  const row = view.row('t1')
-  assert.equal(row.tabIndex, undefined)
-  assert.deepEqual(row.attributes, {})
-  assert.equal(row.querySelector('.nf-remove').textContent, 'Remove')
-  assert.equal(row.querySelector('.nf-generate').textContent, 'Transcribe on Mac')
-  await load(row)
-  assert.equal(row.querySelector('.nf-preview').tag, 'audio')
-  assert.equal(view.players.length, 0)
-  assert.equal(await view.api.open({kind: 'media', id: 't1', sub: 't=1'}), false)
 })
 
 test('a media row whose block its note does not have, with anchor null, is drawn once with the note and plays. A row without the keys speech and block is a plain file', async () => {

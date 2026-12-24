@@ -22,9 +22,12 @@ export const askOn = (action, input, own) =>
 
 export function levels(view, {action, chat, automation, machine, purpose}) {
   const read = (level, name) => (isText(name) ? chosen(view.setting('route.' + level + '.' + name)) : null)
+  // A step of a workflow has its workflow's choice and never that of the chat.
+  const saved = isText(automation) ? read('automation', automation) : read('chat', chat)
   return {
-    // A step of a workflow has its workflow's choice and never that of the chat.
-    saved: isText(automation) ? read('automation', automation) : read('chat', chat),
+    saved,
+    // Present only where saved is what the chat itself chose.
+    ...(saved && !isText(automation) && {ofChat: true}),
     feature: read('feature', action),
     role: read('role', purpose),
     machineOverride: read('machine', machine)

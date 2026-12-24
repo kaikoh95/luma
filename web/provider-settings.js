@@ -316,6 +316,8 @@ function editor(document, shell, {clock}, draw, local = null) {
     if (reuse) options.push(['planner', "The planner's route"])
     for (const machine of machines())
       for (const p of machine.providers) {
+        // A phone's own AI is a choice of a chat alone.
+        if (p.provider === 'phone' && !name.startsWith('route.chat.')) continue
         const holds = purpose ? p.holds.includes(purpose) : p.holds.length > 0
         if (!holds && p.holds.length) continue
         const off = !holds || p.state.found !== 'yes' || p.state.ready === 'no' || p.state.available === 'no'
@@ -333,7 +335,9 @@ function editor(document, shell, {clock}, draw, local = null) {
       })
     )
     const p = pin && providerOf(pin.machine, pin.provider)
-    if (p) {
+    // A phone's own AI has one model and nothing to set.
+    if (p?.provider === 'phone') box.append(node('p', 'ls-hint', 'It answers each message on its own.'))
+    else if (p) {
       const entry = pages.get(key + '|' + value)
       if (!entry) loadModels(key, pin.machine, pin.provider)
       const set = change => choosePin(key, name, {...pin, ...change})

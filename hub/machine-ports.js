@@ -7,7 +7,7 @@ import {randomUUID} from 'node:crypto'
 import {homedir} from 'node:os'
 import {isDeepStrictEqual} from 'node:util'
 import {referencePrompt} from '../web/workflows.js'
-import {browserAddress} from './agent-public-page.js'
+import {browserArgs, browserSupport} from './agent-browser.js'
 import {connectWork} from './assist.js'
 import {flowOf, flowsOf, removeFlow, saveFlow} from './beam-flows.js'
 import {site} from './cloud.js'
@@ -28,7 +28,7 @@ import {createConnectorWork} from './machine-connectors.js'
 import {machineDoors} from './machine-doors.js'
 import {machineExecutor, machineLink, works} from './machine-link.js'
 import {findProgram, probeProgram} from './model-program.js'
-import {createPageReader} from './page-read.js'
+import {browserAddress, createPageReader} from './page-read.js'
 import {plan, routeCommand, validate} from './planner.js'
 import {filesKind} from './products-files.js'
 import {todayKind} from './products-today.js'
@@ -41,6 +41,8 @@ import {createSessions} from './run-session.js'
 
 const PROGRAMS = ['codex', 'claude', 'gemini-cli']
 const DEVICE = 'devices.run.'
+// How often a job on another device is looked at: today's hub tells of no change of one.
+const LOOK_MS = 250
 
 /**
  * find of Contract 5.19 over the checks of hub/model-program.js. Nothing is kept from one call to the next.
@@ -172,12 +174,36 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
 
   const refusedSay = say => ({state: 'refused', say})
 
-  /** @param {any} request */
-  async function act({action, machine, operation, ...fields}) {
+  // The receipt of another device, waited for until the time of the command is over or the run is stopped. A job
+  // that the device never took is cancelled, so that it cannot run later behind the person's back.
+  async function receiptOf(today, job, {until, stopped}) {
+    for (;;) {
+      if (job.status === 'done' || job.status === 'failed') return {state: job.status, say: job.result}
+      if (['declined', 'cancelled', 'expired'].includes(job.status)) return refusedSay(job.result)
+      const left = until - clock.now()
+      if (left <= 0 || stopped()) break
+      await clock.sleep(Math.min(LOOK_MS, left))
+    }
+    if (job.status === 'pending')
+      try {
+        await today.resolve(baseId, job.id, {status: 'cancelled'})
+        return refusedSay('The device did not answer.')
+      } catch {
+        // The device took the job in that moment: it may run.
+      }
+    throw new Error('no_answer')
+  }
+
+  /**
+   * @param {any} request
+   * @param {{until?: number, stopped?: () => boolean}} [wait] how long the receipt of another device is waited for
+   */
+  async function act({action, machine, operation, ...fields}, {until = clock.now(), stopped = () => false} = {}) {
     const today = hub()
     if (!today) return refusedSay('Luma is not ready on this machine.')
     /** @type {any} */
     let job = null
+    let far = false
     try {
       const device = today.device(todayId(machine), baseId)
       const found = proposed(action, fields, device)
@@ -188,6 +214,7 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
             : 'This action is not available on this machine.'
         )
       job = today.enqueue(baseId, device, found.summary, found).job
+      far = device.id !== baseId
       job.operation = operation
       await today.runAuthorized(baseId, device, job)
     } catch (error) {
@@ -197,6 +224,7 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
         return refusedSay(error instanceof Problem ? error.message : 'This action could not be begun.')
       throw error
     }
+    if (far) return receiptOf(today, job, {until, stopped})
     if (job.status === 'done' || job.status === 'failed') return {state: job.status, say: job.result}
     throw new Error('no_answer')
   }
@@ -390,9 +418,11 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
   // ------------------------------------------------------------------ the link, made by the host in its step 4
 
   /** @param {any} given */
-  async function link({machine, program, secret, epoch, made, may, other = null}) {
+  async function link({machine, program, secret, epoch, made, may, other = null, carries}) {
     const tabs = createTabs({
-      start: open.browser ?? (() => startChromium()),
+      start:
+        open.browser ??
+        (async () => startChromium({executablePath: await browserSupport.executable(), args: browserArgs()})),
       surfaces,
       newId,
       device: machine,
@@ -466,14 +496,15 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
         work,
         // The host tells the epoch that its record held at the start, which a restart never raises.
         epoch: () => at?.host.epoch() ?? epoch,
-        may
+        may,
+        carries
       })
     } catch (error) {
       await end()
       here = null
       throw error
     }
-    const port = machineLink({machine, receive: executor.receive, other})
+    const port = machineLink({machine, receive: executor.receive, carries, other})
     return {
       send: port.send,
       async close() {
@@ -637,6 +668,8 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
 
   return Object.freeze({
     link,
+    // How a job reaches a device. A phone's own AI as a model of a chat is asked through it.
+    act: open.act ?? act,
     web: createPageReader({clock, surfaces, resolve, ...(open.request && {request: open.request})}),
     catalogue: {...base.catalogue, allows, saysExactly, elsewhere},
     kinds: [

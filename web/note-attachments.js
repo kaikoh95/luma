@@ -52,21 +52,18 @@ async function pdfText(data,check){
   }finally{await loading.destroy().catch(()=>{})}
 }
 
-// Four options of v1, each off by default (Contract 5.11, THE EDITOR):
-//   blocks, with workspace and onSelect(id|null): a file is selected like text
-//   player: createPlayer of media-player.js
-//   speech: {state(id), request(id,{language,again}), cancel(id), accept(id,'theirs'|'mine'), edit(id,{base,text})}
+// With limits a file is added and removed. With onSelect(id|null) a file is selected like text, and Copy names the workspace.
+// player: createPlayer of media-player.js
+// speech: {state(id), request(id,{language,again}), cancel(id), accept(id,'theirs'|'mine'), edit(id,{base,text})}
 export function noteAttachments(host,{list,request,limits,checkpoint,lock,blocked,place,ask,onActivity,
-  blocks:selectable,workspace,onSelect,player,speech}){
+  workspace,onSelect,player,speech}){
   const blocks=new Map()
-  const fresh=!!(selectable || player || speech)
   let picked=null
   let active=true,busy=false,cancelled=false
   const live=()=>active && host.isConnected
   const check=()=>{if(!live() || cancelled) throw Error('Transfer cancelled.')}
   function release(id,state){
     state.removed=true
-    state.close?.()
     state.player?.dispose()
     if(picked===id) picked=null
     for(const url of state.urls) URL.revokeObjectURL(url)
@@ -197,99 +194,29 @@ export function noteAttachments(host,{list,request,limits,checkpoint,lock,blocke
     link.focus({preventScroll:true})
   }
   // Keep each player and its unsaved transcript alive while sibling blocks change.
-  function transcriptBlock(row,file,state){
+  function transcriptBlock(row,file){
     const panel=element('details','transcript'),title=element('summary','heading','Transcript')
     const message=element('span','feedback'),field=element('textarea','speech')
-    const actions=element('div','actions')
     message.setAttribute('role','status')
     field.rows=4
     field.dir='auto'
     field.ariaLabel='Transcript for '+file.name
-    field.placeholder='Type or paste a transcript'
-    field.readOnly=!limits
-    const valid=()=>live() && !state.removed
-    let loaded=false,loading=false,original='',job,working=false
-    function update(){
-      state.dirty=working || field.value!==original
-      field.disabled=!loaded || working
-      save.disabled=!loaded || working || field.value===original
-      generate.hidden=!limits?.speech || working || !loaded || !!field.value
-      stop.hidden=!working
-      onActivity?.()
-    }
-    const save=button('save','Save transcript',()=>transfer(true,async()=>{
-      const text=field.value
-      const result=await request({action:'saveTranscript',fileId:file.id,text})
-      if(!result.saved) throw Error(invalid)
-      original=text
-      message.textContent='Saved'
-      update()
-    }))
-    function cancelSpeech(){
-      working=false
-      if(job) request({action:'cancelSpeech',fileId:file.id,jobId:job}).catch(()=>{})
-      job=undefined
-    }
-    state.close=cancelSpeech
-    const stop=button('stop','Cancel transcription',()=>{cancelSpeech();message.textContent='Cancelled';update()})
-    let generation=0
-    const generate=button('generate','Transcribe on Mac',async()=>{
-      if(working) return
-      const run=++generation
-      working=true
-      message.textContent='Transcribing on the coordinator…'
-      update()
-      stop.disabled=true
-      try{
-        const {jobId}=await request({action:'transcribe',fileId:file.id,language:navigator.language||'en-US'})
-        job=jobId
-        if(!valid()) return cancelSpeech()
-        stop.disabled=false
-        let misses=0
-        for(let i=0;i<450;i++){
-          await new Promise(resolve=>setTimeout(resolve,i<3?800:2000))
-          if(!valid() || job!==jobId) return
-          let result
-          try{
-            result=await request({action:'speechStatus',fileId:file.id,jobId})
-            misses=0
-          }catch(error){
-            if(job!==jobId || !valid()) return
-            if(++misses>4 || error.status===404) throw error
-            message.textContent='Reconnecting to the Mac…'
-            continue
-          }
-          if(job!==jobId || !valid()) return
-          if(!result.done){message.textContent='Transcribing on the coordinator…';continue}
-          if(result.error) throw Error(result.error)
-          field.value=result.text
-          message.textContent='Review before saving.'
-          return
-        }
-        throw Error('Transcription timed out.')
-      }catch(error){if(run===generation && working) message.textContent=error.message}
-      finally{if(run===generation){cancelSpeech();if(valid()) update()}}
-    })
-    field.oninput=()=>{message.textContent='';update()}
+    field.readOnly=true
+    let loaded=false,loading=false
     panel.ontoggle=async()=>{
       if(!panel.open || loaded || loading) return
       loading=true
       try{
-        if(file.transcript){
-          message.textContent='Loading…'
-          const {text}=await request({action:'transcript',fileId:file.id,revision:file.transcript})
-          original=field.value=text
-        }
+        message.textContent='Loading…'
+        const {text}=await request({action:'transcript',fileId:file.id,revision:file.transcript})
+        field.value=text
         message.textContent=''
         loaded=true
       }catch(error){message.textContent=error.message}
-      finally{loading=false;update()}
+      finally{loading=false}
     }
-    if(limits) actions.append(generate,stop,save)
-    actions.append(message)
-    panel.append(title,field,actions)
+    panel.append(title,field,message)
     row.append(panel)
-    update()
   }
   function speechBlock(row,file,state){
     const id=file.id
@@ -420,7 +347,7 @@ export function noteAttachments(host,{list,request,limits,checkpoint,lock,blocke
     picked=blocks.has(id)?id:null
     paintPicked()
   }
-  const choose=id=>{select(id);onSelect?.(picked)}
+  const choose=id=>{select(id);onSelect(picked)}
   // Selecting never plays and loads nothing. Copy carries the file alone, in the form of note-clipboard.js.
   function selectBlock(row,file){
     const id=file.id
@@ -487,7 +414,7 @@ export function noteAttachments(host,{list,request,limits,checkpoint,lock,blocke
       }
       if(limits){
         // A recording is deleted by its own act: no edit of the text takes it away.
-        const own=fresh && recording
+        const own=recording
         const remove=button('remove',own?'Delete recording':'Remove',()=>{
           const confirm=button('confirm',own?'Delete recording?':'Remove file?',()=>transfer(true,async()=>{
             await request({action:'remove',fileId:file.id})
@@ -501,8 +428,8 @@ export function noteAttachments(host,{list,request,limits,checkpoint,lock,blocke
         row.append(remove)
       }
       if(speech){if(recording) speechBlock(row,file,state)}
-      else if(recording && file.sound!==false && (limits?.recordings || file.transcript)) transcriptBlock(row,file,state)
-      if(selectable) selectBlock(row,file)
+      else if(recording && file.sound!==false && file.transcript) transcriptBlock(row,file)
+      if(onSelect) selectBlock(row,file)
       rows.append(row)
       entries.push({file,row})
     }
@@ -510,49 +437,29 @@ export function noteAttachments(host,{list,request,limits,checkpoint,lock,blocke
     host.hidden=!entries.length && notice.hidden
     place?.(entries)
   }
-  async function upload(file,anchor,recording){
-    const {name,size,type:mime}=file
-    const {fileId=crypto.randomUUID(),resume:retry,...metadata}=recording||{}
-    let offset=0,retries=0
-    const resume=async()=>{
-      const result=await request({action:'uploadStatus',fileId})
-      if(result.fileId!==fileId || !Number.isSafeInteger(result.offset) || result.offset<0 ||
-          result.offset>size || (result.offset===size && !result.saved)) throw Error(invalid)
-      offset=result.offset
-    }
+  async function upload(file,anchor){
+    const {name,size,type:mime}=file,fileId=crypto.randomUUID()
+    let offset=0
     try{
-      if(retry) await resume()
       while(offset<size){
         check()
-        // Reserve envelope space for the first packet's optional transcript.
-        const end=Math.min(size,offset+(!offset && metadata.text?Math.min(limits.chunkSize,192*1024):limits.chunkSize))
+        const end=Math.min(size,offset+limits.chunkSize)
         progress(file,offset)
         const bytes=encode(await file.slice(offset,end).arrayBuffer())
         check()
         cancel.hidden=end===size
-        let reply
-        try{
-          reply=await request({action:'write',fileId,offset,bytes,...(offset?{}:{name,size,mime}),
-            ...(!offset && recording?{recording:metadata}:{}),
-            ...(!offset && limits.anchors && anchor!==undefined?{anchor}:{})})
-        }catch(error){
-          if(!recording || cancelled || retries>=3 || error.status>=400 && error.status<500 && error.status!==429) throw error
-          status.textContent='Checking recording progress…'
-          await new Promise(resolve=>setTimeout(resolve,500*2**retries++))
-          check()
-          await resume()
-          continue
-        }
+        const reply=await request({action:'write',fileId,offset,bytes,...(offset?{}:{name,size,mime}),
+          ...(!offset && limits.anchors && anchor!==undefined?{anchor}:{})})
         if(reply.fileId!==fileId || reply.offset!==end || (end===size && !reply.saved)) throw Error(invalid)
         offset=end
       }
       if(live()) render()
     }catch(error){
-      if(live() && (!recording || cancelled)) await request({action:'cancel',fileId}).catch(()=>{})
+      if(live()) await request({action:'cancel',fileId}).catch(()=>{})
       throw error
     }
   }
-  function add(files,anchor,recording){
+  function add(files,anchor){
     if(!files.length || !limits || busy || blocked()) return
     const error=list().length+files.length>limits.maxFiles?'Attach up to '+limits.maxFiles+' files per note.':
       files.some(f=>!f.size || f.size>limits.maxFile)?'Choose non-empty files up to '+size(limits.maxFile)+' each.':''
@@ -563,7 +470,7 @@ export function noteAttachments(host,{list,request,limits,checkpoint,lock,blocke
       status.textContent=error
       return
     }
-    return transfer(true,async()=>{for(const file of files) await upload(file,anchor,limits.recordings?recording:undefined);return true})
+    return transfer(true,async()=>{for(const file of files) await upload(file,anchor);return true})
   }
   render()
   return {add,excerpt,render,select,selected,open,get dirty(){return [...blocks.values()].some(state=>state.dirty)},get busy(){return busy},get failed(){return status.classList.contains('nf-error')},dispose(){active=false;for(const [id,state] of blocks) release(id,state)}}

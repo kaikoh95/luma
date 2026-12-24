@@ -2543,6 +2543,17 @@ export function createEngine({ports, parts}) {
       try {
         return await append(by, (at, w) => {
           w.add([{type: 'effect.settled', receipt: answer.receipt}], {run, step, operation})
+          // What a device said is kept with the step as a read's data is.
+          if (row.family === 'devices_run' && answer.data?.length) {
+            const data = pageData(answer.data).data
+            const kept = sealed(canonical(data), by.author)
+            w.changes.push(kept.change)
+            w.add([{type: 'read', receipt: answer.receipt, data: kept.id, ...restrictedBy(data)}], {
+              run,
+              step,
+              operation
+            })
+          }
           conclude(at, w, operation, answer.receipt.outcome)
         })
       } catch (error) {
@@ -2912,7 +2923,7 @@ export function createEngine({ports, parts}) {
                   ? chosen(operation)
                   : row.executors[0] === 'provider'
                     ? dispatch(operation)
-                    : row.executors[0] === 'machine'
+                    : row.executors[0] === 'machine' || row.executors[0] === 'phone'
                       ? sendCommand(operation)
                       : change(operation)
     // let_ says that a press or a continue asks. Only a turn's own tool step waits for the turn's driver then: the

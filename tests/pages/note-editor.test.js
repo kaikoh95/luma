@@ -513,7 +513,7 @@ test('switch, park and close flush first. Undo is not joined over another edit',
   assert.equal(view.draft.value, 'note')
 })
 
-test("composition, reflow, a narrow page, keys alone, and without the options today's cases unchanged", async t => {
+test('a composed text waits for its end, and keys alone select the pane of the recording', async t => {
   const store = scriptedStore([stored('word')])
   let view = await mounted(t, {note: stored('word'), store, blocks: true})
   // While a composition runs, a change from elsewhere waits, and the composed text is saved like a key.
@@ -537,32 +537,6 @@ test("composition, reflow, a narrow page, keys alone, and without the options to
   assert.equal(pane.getAttribute('aria-current'), 'true')
   pane.dispatch('keydown', {target: pane, key: 'Escape'})
   assert.equal(pane.getAttribute('aria-current'), null)
-
-  // Without the options: today's page, its Select buttons, its labels and its own requests.
-  const note = {id: noteId, text: 'word', version: 'v0', draft: true, attachments: [take]}
-  view = await mounted(t, {note, attachmentsV1: limits})
-  assert.equal(view.recorder.options.take, undefined)
-  assert.equal(view.root.querySelector('.note-recorder').dataset.take, undefined)
-  assert.equal(view.root.querySelector('.ne-choice'), null)
-  assert.equal(view.root.querySelector('.ne-byline'), null)
-  assert.equal(view.root.querySelector('.ne-reading'), null)
-  assert.equal(view.label(), 'Draft saved')
-  const select = view.root.querySelectorAll('.ne-select-media')
-  assert.deepEqual(
-    select.map(button => button.getAttribute('aria-label')),
-    ['Select recording', 'Select take.webm']
-  )
-  assert.equal(view.root.querySelector('.note-audio').getAttribute('role'), null)
-  view.caret(4)
-  view.type('s')
-  assert.equal(view.label(), 'Unsaved')
-  for (const run of windowListeners.pagehide ?? []) run({})
-  assert.deepEqual(view.today, [])
-  await view.saved()
-  assert.deepEqual(view.today, [
-    [{op: 'edit', id: noteId, version: 'v0', checkpoint: true, draft: true, kind: 'notes', text: 'words'}]
-  ])
-  assert.equal(view.label(), 'Draft saved')
 })
 
 test('a file without an anchor stands with the note at no place in its text, and a time link of another kind opens nothing', async t => {

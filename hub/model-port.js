@@ -71,13 +71,16 @@ export function createModels({adapters, own, clock, failed, files}) {
       if (Object.hasOwn(MARKS, code)) Promise.resolve(failed(route.id, MARKS[code])).catch(() => {})
     } catch {}
   }
-  // A route on another machine is the paired adapter's, and no route of this one is.
+  // A phone's own AI has an adapter of its own. Any other route on another machine is the paired adapter's, and
+  // no route of this one is.
   const adapterFor = route =>
-    route.host !== own()
-      ? adapters.paired
-      : route.provider !== 'paired' && Object.hasOwn(adapters, route.provider)
-        ? adapters[route.provider]
-        : undefined
+    route.provider === 'phone'
+      ? adapters.phone
+      : route.host !== own()
+        ? adapters.paired
+        : route.provider !== 'paired' && Object.hasOwn(adapters, route.provider)
+          ? adapters[route.provider]
+          : undefined
 
   // A PART WITH file: the copy of SPEC that the adapter gets, with a text file as quoted text and any other with
   // data, its base64. null where a file is not there, is not the one of its row, is no text, or is of a kind that

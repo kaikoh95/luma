@@ -2,7 +2,7 @@
 
 Each person needs their own membership. **My computer** grants owner access, including shared clipboard history. Keep those invitations for your own computers.
 
-If you want Sam to set timers on your Mac, [invite Sam as a member](#pair-then-grant-access), then grant just that action. Sam’s chats, notes and clipboard stay separate. Member notes live on the host computer. Removing the membership deletes that notebook.
+If you want Sam to set timers on your Mac, [invite Sam as a member](#pair-then-grant-access), then grant just that action. Sam’s chats, notes and clipboard stay separate. Member chats and notes live on the host computer. Removing the membership deletes their chats and the files in them, and that notebook.
 
 ## Connect to the coordinator
 
@@ -39,10 +39,12 @@ You can also open **Add a computer → More options → Someone else’s compute
 - **Installed app** — Sam [enters the pairing code or private link](install.md#open-the-receiving-app) on the new computer.
 - **Web portal** — Sam signs in with his own account, pastes the web link under **Pair your workspace** and chooses **Pair workspace**. If he already has a workspace, he opens **Settings → Link another Constellation** first. The first signed-in account to redeem the link claims it.
 
+A member’s requests go to a model that runs on your main computer. Installed AI programs and your other computers are never used for them. Without such a model, Luma says so.
+
 Members start without access to your computers. Under **People**, select **Manage access** on Sam’s row. Choose your Mac, select **Set a timer** and choose **Save access**. Review Sam’s requests on the receiving Mac. Access in the other direction requires Sam’s separate grant. [Screen and terminal permissions](control.md)
 
 ## Privacy and removal
 
 Trust the hub administrator. The Mac stores household data, including requests, drafts and shared clipboard text and attachments. Members can see the account directory. Each account’s linked portal can read synced clips from its own installed devices while those senders have sync enabled. Sharing a machine leaves this history private. A clipboard write from a different account needs approval. People using a receiving device may see its notes and activity.
 
-Under **People**, open the existing grant and choose **Revoke** to withdraw the actions and cancel affected pending requests. Work already running may finish. Removing a member disconnects their devices and removes their goals, schedules, grants and shared clipboard history. Copy needed drafts first. Revoke the Tailscale machine share separately to remove that network access.
+Under **People**, open the existing grant and choose **Revoke** to withdraw the actions and cancel affected pending requests. Work already running may finish. Removing a member disconnects their devices and removes their chats and the files in them, notes, goals, schedules, grants and shared clipboard history. Copy needed drafts first. Revoke the Tailscale machine share separately to remove that network access.

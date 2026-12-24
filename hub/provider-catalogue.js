@@ -11,6 +11,7 @@ export const providerNames = table([
   ['lmstudio', 'LM Studio', 'local'],
   ['llamacpp', 'llama.cpp', 'local'],
   ['apple', 'Apple Intelligence', 'local'],
+  ['phone', 'This phone’s AI', 'local'],
   ['openai', 'OpenAI', 'api'],
   ['anthropic', 'Anthropic', 'api'],
   ['gemini', 'Gemini', 'api'],
@@ -602,10 +603,10 @@ export function createCatalogue({clock, scan, today, period = 900_000}) {
     route.provider === pin.provider &&
     (pin.model === null || (route.model !== 'undisclosed' && route.model === pin.model))
 
-  function read(id, each, view) {
+  function read(id, each, view, route = current(id, each)) {
     const {own} = attached
-    const route = current(id, each)
-    const free = id === own && route.type === 'local'
+    // The owner's own phone is as much the owner's as the models of this computer.
+    const free = route.type === 'local' && (id === own || route.provider === 'phone')
     const given = free ? null : view.setting(`providers.consent.${id}.${route.provider}`)
     const allowed = free || given?.to === each.to
     let made = {
@@ -622,11 +623,34 @@ export function createCatalogue({clock, scan, today, period = 900_000}) {
   }
 
   const recordsOf = id => machines.get(id)?.records ?? []
+
+  // A phone's own AI, read at each use from what the phone last reported and never kept.
+  function phoneRoute(id) {
+    const found = id === attached.own ? null : device(id)
+    if (!found?.phoneAI) return null
+    const {route, to} = record(
+      id,
+      'phone',
+      {
+        model: 'undisclosed',
+        holds: ['reasoning-only'],
+        takes: NO_TAKES,
+        available: found.online ? 'yes' : 'no',
+        reason: found.online ? null : OFFLINE
+      },
+      {to: hex24(['phone', id])}
+    )
+    return {route: {...route, seenAt: clock.now(), expires: clock.now() + PAIRED_AGE}, to}
+  }
   // view is the one that consent and the switch are judged by: the live one, or one as a write will leave it.
   function routes(id, view = attached?.view) {
     const known = ids()
     const some = id === null ? known : known.filter(each => each === id)
-    return some.flatMap(machine => recordsOf(machine).map(each => read(machine, each, view)))
+    return some.flatMap(machine => {
+      const made = recordsOf(machine).map(each => read(machine, each, view))
+      const phone = phoneRoute(machine)
+      return phone ? [...made, read(machine, phone, view, phone.route)] : made
+    })
   }
 
   function machine(id) {

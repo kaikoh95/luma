@@ -2,6 +2,11 @@
 
 Extract the entire Windows x64 ZIP to a folder you trust, then open **Luma.exe**. The unsigned client includes its .NET runtime.
 
+## Update to 1.0.0
+
+The coordinator keeps running after you close the app. Restart the PC and do not start the old version again. Copy `%LOCALAPPDATA%\Luma` to another disk, extract the new ZIP into a new folder, then open `Luma.exe`. [Updating and the first start](../docs/install.md#update-to-luma-100) · [Backups](../docs/install.md#back-up-luma)
+
+
 ## Start a coordinator on this PC
 
 In the full Windows package, choose **Start coordinator** on the connection screen or under **Settings**. This requires a `coordinator` folder beside `Luma.exe`. The smaller client-only ZIP can join an existing coordinator. Keep them together. Starting uses the bundled Node runtime and opens the private dashboard in your browser. If a coordinator is already running, this button reopens its dashboard. Use **Open dashboard** to return to it.
@@ -107,17 +112,13 @@ Owner chats use the configured agent automatically. Check the destination and pr
 
 ## Stop, steer, pause and continue
 
-When a compatible coordinator is still working, **Companion** shows the current device and progress. Choose **Stop** or press **Esc** to interrupt this request and cancel pending work. If a dialog or picker is open, Escape leaves the task running. Actions already running on a machine may still finish. Review their receipts before sending another request.
+While the coordinator is working, **Companion** shows the current device and progress. Choose **Stop** or press **Esc** to interrupt this request and cancel pending work. If a dialog or picker is open, Escape leaves the task running. Actions already running on a machine may still finish. Review their receipts before sending another request.
 
 For a correction, select the destination and choose **Steer…**. Edit the instructions, check the device and AI provider, then choose **Steer and send**. The coordinator stops the earlier turn if it is still active and uses the recent conversation as context. **Back** keeps the earlier request running.
 
-**Pause** appears for the owner while Agent has verified work and can safely pause between steps. The checkpoint can close as another step starts. If that happens, check the latest progress. **Stop** ends the task without making a checkpoint.
+**Pause** appears for the owner while a task is running. A paused task cannot be resumed. Send a new message to go on. **Stop** ends the task.
 
-Choose **Continue…** on an eligible paused or interrupted turn. Check the chat, original task when available, original machine and current Agent provider. Edit the follow-up, then choose **Continue task**. This starts a new turn using verified work held by the coordinator. Your composer draft, mode and selected device stay unchanged. An external provider may receive the earlier task and results and charge for further work.
-
-The original machine must be online and available to your account. If permissions change or a response is lost, check the latest status. Windows never sends a follow-up again automatically.
-
-You can navigate away or reopen Luma. The coordinator keeps working and the client checks for the latest result without repeating your request. Keep Luma open to receive actions on this PC. **Chats** lists conversations the coordinator still retains for this pairing, with active work first. Opening a chat restores its latest result or progress. Older coordinators support ordinary requests.
+You can navigate away or reopen Luma. The coordinator keeps working and the client checks for the latest result without repeating your request. Keep Luma open to receive actions on this PC. **Chats** lists conversations the coordinator still retains for this pairing, with active work first. Opening a chat restores its latest result or progress.
 
 Press **Ctrl+Shift+H** to return to the **Companion** home screen. While the main Luma window is active, use **Ctrl+1** for Chats, **Ctrl+2** for Notes, **Ctrl+3** for Goals and **Ctrl+4** for Schedules. **Ctrl+5** through **Ctrl+9** open Clipboard, Companion, Usage, Account & sharing and Settings in sidebar order.
 
@@ -129,7 +130,7 @@ Luma is free. No extra subscription. Your provider’s rates and limits still ap
 
 **This chat** shows which machine and provider handled the work. When another machine supplies the AI, its name follows **via**. Settings marked **configured** reflect the selection made for that run. Recent delegated tasks are listed separately from this chat and included once in your account total.
 
-Choose **Details** on the Agent card to review the current turn. You can use Tab and Space to expand and collapse the breakdown. Model calls, time, tokens and costs update as the coordinator reports them. Cached tokens are already part of input. Missing prices appear as unknown or as a partial total. Older coordinators may omit this breakdown.
+Choose **Details** on the Agent card to review the current turn. You can use Tab and Space to expand and collapse the breakdown. Model calls, time, tokens and costs update as the coordinator reports them. Cached tokens are already part of input. Missing prices appear as unknown or as a partial total.
 
 Open **Usage** in the sidebar to see this chat, its latest Chat or Agent turn, account totals and up to 250 recent sessions. Requests count even when a command needs no AI. Usage shows measured counts when the provider reports them. The ≈ symbol marks estimates. Missing reports leave the token total partial or unavailable. Provider-reported costs are included in the totals. Other external calls use the coordinator’s configured rates in USD when available. Unknown pricing appears as **Unknown**, or **+ unknown** beside a known subtotal. Check the provider’s bill for actual charges.
 
@@ -153,11 +154,11 @@ Keep the coordinator running. Writing starts automatically. Keep Luma open on re
 
 ## Clipboard and storage
 
-New pairings start with **Sync clipboard with my account** checked. While Luma runs, new text goes to your account on the coordinator. Direct connections also share new images and eligible files. Uncheck this option before connecting to keep sharing off. Existing pairings keep their sync setting and start with automatic sharing off if they have no saved preferences.
+New pairings start with **Sync clipboard with my account** checked. While Luma runs, new text goes to your account on the coordinator. Direct connections also share new images and eligible files. Uncheck this option before connecting to keep sharing off.
 
-On an encrypted cloud connection, open **Clipboard** to fetch history. Text sharing, history settings and deleting items use the same encrypted connection. Downloads start only when you ask. Luma checks the file ID, order and length of each encrypted chunk and verifies the full SHA-256 digest before preview, copy or save. To upload media or other files from this PC, use a direct connection. Older coordinators without encrypted clipboard support leave clipboard sync unavailable until updated.
+On an encrypted cloud connection, open **Clipboard** to fetch history. Text sharing, history settings and deleting items use the same encrypted connection. Downloads start only when you ask. Luma checks the file ID, order and length of each encrypted chunk and verifies the full SHA-256 digest before preview, copy or save. To upload media or other files from this PC, use a direct connection.
 
-**Clipboard** shows the latest 50 items. Choose **Older** for the next page and **Latest** to return. On current coordinators, **Keep history for** applies to every device in the account. Choose 7, 30 or 90 days (the default), or **Unlimited** for no time limit. Shortening the period can delete older entries immediately, so Luma asks first. Deleting an entry removes it throughout your account. **Disable sync** stops automatic sharing on this PC and hides its history without deleting the coordinator’s copies. Re-enabling sync starts in manual mode.
+**Clipboard** shows the latest 50 items. Choose **Older** for the next page and **Latest** to return. **Keep history for** applies to every device in the account. Choose 7, 30 or 90 days (the default), or **Unlimited** for no time limit. Shortening the period can delete older entries immediately, so Luma asks first. Deleting an entry removes it throughout your account. **Disable sync** stops automatic sharing on this PC and hides its history without deleting the coordinator’s copies. Re-enabling sync starts in manual mode.
 
 On direct connections, choose **From clipboard…** to confirm a copied image, one file from Explorer or a text selection. **Choose file…** lets you pick a single local file directly. The coordinator keeps up to 256 MiB per account, with a maximum of 32 MiB per attachment.
 

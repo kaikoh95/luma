@@ -682,7 +682,8 @@ function takeRecorder(host,{take,announce,ask,onActivity,recordingKey}){
   return controls
 }
 
-export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onActivity,attachRecording,recordingLimit,saveSpeech}){
+// Without take this is the recorder of the Universe dialogs, the one way to record a voice note there.
+export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onActivity,attachRecording}){
   mounted.get(host)?.dispose()
   if(arguments[1].take) return takeRecorder(host,arguments[1])
   const root=document.createElement('section')
@@ -787,11 +788,6 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
   const find=selector=>root.querySelector(selector)
   const el=Object.fromEntries([...root.querySelectorAll('[data-nr]')].map(node=>[node.dataset.nr,node]))
   const clock=find('time'),meter=find('progress'),sound=find('audio'),video=find('video'),draft=find('textarea')
-  if(saveSpeech){
-    find('.nr-transcript p').textContent='Add to note saves this transcript with the recording. You can edit it later.'
-    find('.nr-setup p').textContent='Recording can continue when you switch tabs or apps. Stop and review it here before adding it to your private note.'
-    el.download.classList.remove('nr-primary')
-  }
   let player=sound
   const reviewBar=find('.nr-player .nr-review'),times=find('.nr-times'),seekHint=find('.nr-seek-hint')
   const support=find('.nr-support'),status=find('.nr-status'),confirmation=find('.nr-confirm')
@@ -814,8 +810,7 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
   let phase,disposed=false,take,probe,localReady=false,screen=false,selectedFile,picker
   draft.maxLength=maxText
   draft.placeholder='Type or paste a transcript to ask about this recording.'
-  const captureLimit=Math.min(recordingLimit||maxBytes,maxBytes)
-  const limitLabel=(captureLimit/1048576)+' MiB'
+  const limitLabel=(maxBytes/1048576)+' MiB'
   const useMic=()=>!screen || el.mic.checked
   const useVideo=()=>screen && el.video.checked
   const useShared=()=>screen && el.shared.checked
@@ -878,7 +873,7 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
         'Close this review and clear the draft transcript? The saved file and inserted text will stay.':
         'Remove this local recovery copy and clear the draft transcript? Downloads and inserted text will stay.'
     }
-    find('.nr-transcript').hidden=!(active && take.dictate || ready && (take.dictate || draft.value || ask || saveSpeech && take.hasAudio!==false))
+    find('.nr-transcript').hidden=!(active && take.dictate || ready && (take.dictate || draft.value || ask))
     el.insert.hidden=!ready || review
     el.ask.hidden=!ask || !ready || review
     draft.readOnly=!ready || review
@@ -1419,7 +1414,7 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
       finally{r.pending-=data.size}
     })
     // Leave headroom for the final dataavailable event when stopping.
-    if(buffered+data.size>=(r.file?maxBytes:captureLimit)-2*1024*1024)
+    if(buffered+data.size>=maxBytes-2*1024*1024)
       finish(r,r.file?'Saving fell behind. Recording stopped early.':'Recording stopped near the '+limitLabel+' memory limit.')
   }
   function preview(r){
@@ -1601,7 +1596,6 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
       }
       stage='mix'
       const track=connect(r)
-      r.hasAudio=!!track
       if(!r.video && !track) throw Error()
       const stream=screen?new MediaStream([...(r.video?[picture]:[]),...(track?[track]:[])]):source
       r.sources=[r.video?'Screen':'',r.shared?'Shared audio':'',r.track?'Microphone':'',!track?'No sound':''].filter(Boolean).join(' · ')
@@ -1616,7 +1610,7 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
         if(take!==r){unlock();return}
         r.local=local
         r.unlock=unlock
-        r.meta={id,bytes:0,count:0,video:r.video,fileId:crypto.randomUUID(),hasAudio:r.hasAudio}
+        r.meta={id,bytes:0,count:0,video:r.video}
         r.writes=local.append(r.meta)
         await r.writes
         if(take!==r) return
@@ -1741,11 +1735,7 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
     r.saving=root.inert=true
     say('Adding recording…')
     try{
-      const resume=!!(r.fileId || r.recovered)
-      r.fileId??=r.meta?.fileId || crypto.randomUUID()
-      const saved=await attachRecording(new File([r.blob],r.name,{type:r.blob.type}),{
-        fileId:r.fileId,resume,sound:r.hasAudio!==false,duration:Math.round(r.ms/1000),text:draft.value.trim()
-      })
+      const saved=await attachRecording(new File([r.blob],r.name,{type:r.blob.type}))
       if(take!==r || disposed) return
       if(!saved) return say('Recording still here. Check the file message and try again.')
       await savedCopy(r)
