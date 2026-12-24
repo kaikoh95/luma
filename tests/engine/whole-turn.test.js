@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {createHistory} from '../../hub/chat-history.js'
+import {createAsked} from '../../hub/connector-asked.js'
 import {createWorld, ids, machineList} from '../support/world.js'
 
 // Claude Code on the desk, first in the catalogue, for a call and for a run.
@@ -59,4 +60,40 @@ test('A message with Answer only stays thinking-only', async t => {
   assert.equal(got.state, 'done')
   assert.equal(w.models.calls.length, 1)
   assert.equal(w.machines.launches.length, 0)
+})
+
+test("An allowed program's message and task both run to their end, with the AI program's question in its window", async t => {
+  const w = await open(t)
+  const record = {...w.view.connection('conn_agent'), access: 'all'}
+  const hub = {
+    kind: 'coordinator',
+    id: ids.coordinator,
+    account: ids.account,
+    machine: ids.coordinator,
+    grant: 'none',
+    origin: 'none'
+  }
+  const head = {epoch: 1, workspace: ids.workspace, account: ids.account, run: null, step: null, operation: null}
+  await w.parts.journal.transact(
+    () => ({
+      entries: [{...head, requester: hub, type: 'connection', record}],
+      changes: []
+    }),
+    {flush: true, lane: 'owner'}
+  )
+  const prompt = {type: 'prompt', prompt: 'p1', text: 'May I?', choices: [], expiresIn: 60_000}
+  w.machines.script({events: [prompt, ...says('Asked.').events]}, says('Done.'))
+
+  const waiting = await w.ask('hi', {by: w.agent})
+  assert.equal(waiting.state, 'waiting', waiting.problem?.code)
+  const asked = createAsked({contract: w.parts.contract, view: w.view, clock: w.clock})
+  assert.ok(await asked.question(w.agent, waiting))
+  await w.done(w.answer(waiting))
+  await w.settle()
+  assert.equal(w.view.run(waiting.ids.run).state, 'done')
+
+  const task = {goal: 'List the folder', machine: ids.desk, provider: 'claude'}
+  const ran = await w.done(w.start('tasks.run', task, {by: w.agent}))
+  assert.equal(ran.state, 'reported', ran.problem?.code)
+  assert.equal(w.machines.launches.length, 2)
 })
