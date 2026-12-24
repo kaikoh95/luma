@@ -94,7 +94,7 @@ export function createPlayer({kind,label,source,duration=null,onTime}){
   function paint(){
     if(disposed) return
     const reach=spans(),whole=total()
-    const end=whole??reach.at(-1)?.[1]??0
+    const end=Math.max(whole??0,reach.at(-1)?.[1]??0)
     const at=Math.min(now(),end||0)
     paintToggle()
     toggle.disabled=!url || failed
