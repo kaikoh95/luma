@@ -99,7 +99,10 @@ async function surface(t, portal) {
     for (const run of listeners.keydown) run(event)
     return event
   }
-  return {buttons, press}
+  const menu = detail => {
+    for (const run of listeners.lumaSidebar) run({detail})
+  }
+  return {buttons, press, menu}
 }
 
 for (const portal of [false, true]) {
@@ -128,6 +131,20 @@ for (const portal of [false, true]) {
     }
     assert.equal(press('Digit0').prevented, false)
     assert.equal(buttons.usage.clicks, 0)
+  })
+
+  test(`the Mac menu opens Advanced and Usage by their names, and they get no badge, ${where}`, async t => {
+    const {buttons, menu} = await surface(t, portal)
+    menu('advanced')
+    menu('usage')
+    menu('account')
+    for (const [name, node] of Object.entries(buttons)) {
+      assert.equal(node.clicks, name === 'advanced' || name === 'usage' ? 1 : 0, name)
+    }
+    for (const key of ['advanced', 'usage']) {
+      assert.deepEqual(buttons[key].hints, [])
+      assert.equal(buttons[key].attributes['aria-keyshortcuts'], undefined)
+    }
   })
 
   test(`each badge equals its binding, and no binding names two places, ${where}`, async t => {

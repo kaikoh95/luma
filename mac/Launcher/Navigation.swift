@@ -29,9 +29,12 @@ final class DashboardNavigation {
     // Number the main destinations in sidebar order, just as the web dashboard does.
     struct SidebarShortcut {
         let page: Screen
+        // What the page is told to open: the key, or the page's name where there is none.
         let detail: String
-        var key: String { detail }
+        var key: String { detail == page.rawValue ? "" : detail }
         var modifiers: NSEvent.ModifierFlags { .command }
+        // Constellation's letter works without a second item in the menu.
+        var hidden: Bool { detail == "C" }
         var title: String {
             switch page {
             case .overview: return "Workspace Home"
@@ -42,14 +45,15 @@ final class DashboardNavigation {
         }
     }
 
-    static let sidebar = [
-        Screen.chats, .browsers, .notes, .goals, .schedules, .workflows, .clipboard, .advanced, .universes
-    ].enumerated().map { index, page in
-        SidebarShortcut(page: page, detail: String(index + 1))
-    } + [SidebarShortcut(page: .pool, detail: "C"),
-         SidebarShortcut(page: .usage, detail: "0"),
-         // Uppercase H adds Shift and leaves Command-H available for Hide.
-         SidebarShortcut(page: .overview, detail: "H")]
+    static let sidebar = [Screen.chats, .browsers, .notes, .goals, .schedules, .workflows, .clipboard]
+        .enumerated().map { index, page in SidebarShortcut(page: page, detail: String(index + 1)) }
+        + [SidebarShortcut(page: .advanced, detail: Screen.advanced.rawValue),
+           SidebarShortcut(page: .universes, detail: "8"),
+           SidebarShortcut(page: .pool, detail: "9"),
+           SidebarShortcut(page: .pool, detail: "C"),
+           SidebarShortcut(page: .usage, detail: Screen.usage.rawValue),
+           // Uppercase H adds Shift and leaves Command-H available for Hide.
+           SidebarShortcut(page: .overview, detail: "H")]
 
     // Keep Command-L local to the active Luma window, including Float.
     // Other apps use it for their address bar or their own commands.

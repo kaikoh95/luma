@@ -1,7 +1,9 @@
 // @ts-check
 // Contract 4C, AUTHORITY: what the portal's record says, kept so that it holds while the portal cannot be reached.
 // It is the port authority of the gate and of hub/connections.js.
-export function createAuthority({portal, record, tombstones, workspace}) {
+import {realClock} from './engine-clock.js'
+
+export function createAuthority({portal, record, tombstones, workspace, clock = realClock()}) {
   let read = !portal
 
   const buried = connection => ({id: 'tombstone.' + connection, connection, to: 'ended', reason: 'owner', at: null})
@@ -24,7 +26,7 @@ export function createAuthority({portal, record, tombstones, workspace}) {
     }
     // The tombstones first: a process that ends between the two writes still ends these at its next start.
     tombstones.add([...there.tombstones, ...there.pending.filter(row => row.to === 'ended').map(row => row.connection)])
-    record.update({pending: there.pending, portalRead: Date.now()})
+    record.update({pending: there.pending, portalRead: clock.now()})
     read = true
     const named = new Set(there.tombstones)
     for (const connection of tombstones.list().filter(connection => !named.has(connection))) {

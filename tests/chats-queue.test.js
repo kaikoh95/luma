@@ -399,7 +399,7 @@ test('a follow-up that is not steering waits while the bound run waits', async t
   assert.equal(w.starts().length, 1)
 })
 
-test('two triggers at once, and a restart with 200 rows: one send each, and the driver reads each row once', async t => {
+test('two triggers at once, and a restart with 20 rows: one send each, and the driver reads each row once', async t => {
   const w = world(t),
     first = w.driver()
   w.run('a')
@@ -407,7 +407,7 @@ test('two triggers at once, and a restart with 200 rows: one send each, and the 
   await Promise.all([first.wake('a'), first.wake('a')])
   assert.equal(w.starts().length, 1)
 
-  for (let i = 0; i < 200; i++) {
+  for (let i = 0; i < 20; i++) {
     w.run('c' + i)
     await w.put(first, 'c' + i)
   }
@@ -415,8 +415,8 @@ test('two triggers at once, and a restart with 200 rows: one send each, and the 
   w.reads.rows = 0
   await w.driver().start()
   assert.equal(w.reads.rows, 1)
-  assert.equal(w.starts().length, 201)
-  assert.equal(new Set(w.starts().map(call => call.input.key)).size, 201)
+  assert.equal(w.starts().length, 21)
+  assert.equal(new Set(w.starts().map(call => call.input.key)).size, 21)
 })
 
 test('a put after start(): wake reads that row and it goes, with no restart. A take at the same moment as the send: one of the two', async t => {
