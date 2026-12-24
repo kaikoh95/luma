@@ -44,6 +44,68 @@ const turns=new Map(),destinations=new Map(),recovering=new Set()
 const linkedFeed=linkedChatFeed()
 const head=id=>linkedSession(latest,chats?.linkedTurn(id))||turns.get(id)
 let popup
+// Where a product of v1 takes the place of a page of today (Contract 5.2): <page>:{class,load}.
+const pages={}
+let engineShell,engineLoading,enginePage
+const productHost=document.createElement('div')
+productHost.className='page'
+// The names by which a product asks for a page that the portal knows by another.
+const portalPages={home:'overview',notes:'organizer',clipboard:'clips',pool:'machines'}
+const sections=page=>document.querySelectorAll('.workspace [data-page="'+page+'"]')
+// Draws the product of this page in place of today's, or leaves the product that was there. True where one is drawn.
+function syncProduct(page=view.route()){
+  const product=latest?.engine && engineShell && {...pages,...window.lumaPages}[page]
+  const panels=sections(page)
+  const mounts=!!product && panels.length>0 && engineShell.on(product.class)
+  if(enginePage && (!mounts || enginePage!==page)){
+    // A product reads its place while its nodes still stand in the page, so it is parked before they leave.
+    engineShell.park(enginePage)
+    productHost.remove()
+    if(enginePage===page) for(const panel of panels) panel.hidden=false
+    enginePage=undefined
+  }
+  if(!mounts) return false
+  for(const panel of panels) panel.hidden=true
+  if(!productHost.isConnected) panels[0].before(productHost)
+  enginePage=page
+  void engineShell.mount(page,productHost,product.load,null)
+  return true
+}
+async function loadEngine(){
+  const version=generation
+  try{
+    const {createShell}=await import('./engine-shell.js')
+    if(version!==generation) return
+    engineShell=createShell({surface:'portal',
+      send:(entry,input,{signal,long}={})=>task('engine',{entry,input},undefined,signal,{long}),
+      today:(op,data,signal)=>task(op,data,undefined,signal),
+      state:()=>latest,
+      go:(route,id)=>{
+        if(route==='chat') return id?showChat(id):view.go('chat')
+        if(route==='new') return showChat()
+        view.go(portalPages[route]||route,true,id)
+      },
+      toast:(text,warn)=>status(text,warn),
+      modal:element=>{
+        modal('Luma','')
+        $('screen-dialog-content').append(element)
+        return ()=>{if(element.isConnected && dialog.open) closeDialog()}
+      },
+      scope:()=>JSON.stringify([generation,latest?.self,latest?.account?.id]),
+      online:()=>online})
+    // The page that stands is drawn again, so that today's code of it stops where a product takes its place.
+    if({...pages,...window.lumaPages}[view.route()]) view.go(view.route(),false)
+  }catch(error){
+    if(version===generation) engineLoading=undefined
+    console.error(error)
+  }
+}
+// Nothing of one account or computer is seen by the next, and no held answer of it is kept.
+function dropEngine(){
+  engineShell?.dispose()
+  engineShell=engineLoading=enginePage=undefined
+  productHost.remove()
+}
 const activeChat=()=>popup?.id||chatId
 const matchesPopup=row=>!popup || (row?.linked?
   row.chatId===popup.id && row.turnId===popup.turnId && linkedLuma(popup.id,popup.turnId):
@@ -776,6 +838,7 @@ function browserActions(visible,back){
 const beamSend=data=>task('beam',data)
 let beamPage,beamWorkflows
 function syncBeamWorkflows(page=view.route()){
+  if(page===enginePage) page=''
   if(page!=='workflows'){
     beamWorkflows?.stop();beamWorkflows=undefined
     return
@@ -972,6 +1035,8 @@ function updatePageLoading(){
 }
 document.querySelector('.workspace').addEventListener('workspacepage',({detail})=>{
   initialPage=detail
+  // A page that a product draws is no page of today's: none of its code runs below.
+  if(syncProduct(detail)) detail=''
   if(detail!=='settings') $('workspace-preferences').close()
   if(!peer && account && detail!=='universes'){
     $('desk').hidden=true
@@ -1386,6 +1451,7 @@ function reset(keepDrafts=false){
   if(progress) showProgress()
   outbound?.close()
   previews?.close()
+  dropEngine()
   generation++
   cancelRead()
   clearTimeout(grantTimer)
@@ -1599,11 +1665,11 @@ function invalidate(message){
   status(message,true)
   if(pools.length && !document.hidden) void selectPool(firstPool()).catch(()=>status(message,true))
 }
-async function task(op,data={},id,stop){
+async function task(op,data={},id,stop,options){
   const target=peer,version=generation
   if(!target) throw new Error(signInError)
   try{
-    const result=await exchange(target,op,data,id,sender(stop,op))
+    const result=await exchange(target,op,data,id,sender(stop,op),options)
     stop?.throwIfAborted()
     current(version)
     return result.data
@@ -2913,12 +2979,15 @@ function render(state){
     const d=devices.find(d=>d.id===id)
     return d?(d.shared?d.accountName+' · ':'')+d.name:'Unavailable'
   }
+  if(state.engine) engineLoading??=loadEngine()
+  engineShell?.update(state)
+  syncProduct()
   renderSettings(state,devices,name)
-  workflowPage.render(state.account?.role==='owner'?state.workflows:undefined,
+  if(enginePage!=='workflows') workflowPage.render(state.account?.role==='owner'?state.workflows:undefined,
     JSON.stringify([generation,state.self,state.account?.id]),state.agent?.enabled,state)
-  automation.render(state)
-  clipboard.render(state)
-  organize.render(state)
+  if(enginePage!=='goals' && enginePage!=='schedules') automation.render(state)
+  if(enginePage!=='clips') clipboard.render(state)
+  if(enginePage!=='organizer') organize.render(state)
   // A disappearing or offline destination must not silently select a
   // different machine for a draft the user has already started writing.
   const previous=selectedMachine || head(chatId)?.requestedTarget || head(chatId)?.target || $('target').value

@@ -216,7 +216,7 @@ function restore(target,base,data){
   if(snapshots.get(target)===base) snapshots.set(target,{account:state.account.id,tags,saved})
   return state
 }
-export async function exchange(target,op,data,id,send){
+export async function exchange(target,op,data,id,send,{long}={}){
   const sync=op==='state' && !!target.pool
   const base=sync?snapshots.get(target):undefined
   if(sync) data={...data,snapshotV1:base?.tags||{},linkedWorkV1:true,gzipV1:typeof DecompressionStream==='function'}
@@ -228,9 +228,17 @@ export async function exchange(target,op,data,id,send){
     ['insights','previewStart'].includes(data.op))
   const upload=op==='localUniverse' && data?.op==='chunk' || op==='organizer' && (noteWrite && box.length>32768 || data?.op==='attachment' && ['write','saveTranscript'].includes(data.action) && box.length>65536)
   const longChat=op==='ask' && box.length>32768
-  if(box.length>(upload?760000:longChat?96*1024:65536)) throw new Error('Shorten your request.')
+  // A request of the engine goes by its size and by what its caller says about it (Contract 5.2, THE RELAY).
+  const engine=op==='engine', file=long==='file'
+  let way=upload?'noteFile':longChat?'chatMessage':'send'
+  if(engine && box.length>32768){
+    way=file?'noteFile':'chatMessage'
+    if(!(file?box.length<=760000:long===true && box.length<=96*1024))
+      throw Object.assign(new Error('Shorten your request.'),{status:413,code:'too_large'})
+  }
+  if(!engine && box.length>(upload?760000:longChat?96*1024:65536)) throw new Error('Shorten your request.')
   let result
-  try{result=await send({op:upload?'noteFile':longChat?'chatMessage':'send',pin,box})}
+  try{result=await send({op:way,pin,box})}
   catch(error){
     if(error.status===401 || error.status===403) snapshots.delete(target)
     throw error
@@ -241,6 +249,8 @@ export async function exchange(target,op,data,id,send){
     const error=new Error(String(message.data?.error||'The coordinator declined this request.').slice(0,320))
     if(message.status===401 || message.status===403) snapshots.delete(target)
     error.status=message.status
+    const code=message.data?.code
+    if(typeof code==='string' && /^[a-z][a-z0-9_]{0,39}$/.test(code)) error.code=code
     throw error
   }
   if(sync){
