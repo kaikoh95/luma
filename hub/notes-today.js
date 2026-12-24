@@ -244,8 +244,12 @@ export function notesToday({host}) {
     await answered(() => notesOf(host).remove(ownerAccount, baseId, {kind: 'notes', id, version}))
   }
 
+  // The hub comes here when the owner removes a member, and at no removal of a device. Their chats go first.
   async function forget(hub, accountId) {
     use(hub)
+    const chat = hub.adapters?.chat
+    if (chat === null) throw notesRefused()
+    await answered(() => chat?.forgetMember(hub, accountId))
     await answered(() => host.workspace.forget(accountId))
     members.delete(accountId)
   }

@@ -56,7 +56,7 @@ export function createKeeper({host, clock, today = () => null, drawn = null, tic
     const channel = {
       via: 'schedule',
       handle: row.id,
-      account: {id: row.account, standing: 'owner'},
+      account: {id: row.account, standing: row.account === host.inside.account ? 'owner' : 'member'},
       constellation,
       workspace,
       machine: host.machine,

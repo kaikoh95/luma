@@ -59,12 +59,15 @@ export function createMachine({
     const {action, input, requester, rights, via} = request
     const named = rights.targets.get('machines:read')
     const granted = id =>
+      lent(id) ||
       named === 'all' ||
       (named
         ? named.has(id)
         : rights.providers === 'all' || [...rights.providers].some(pair => pair.startsWith(id + '/')))
     const no = code => ({ok: false, code, at: null, entries: []})
-    const owned = id => catalogue.machine(id)?.account === requester.account.id
+    // Contract 6.5: a device that the People grant lends for this action counts beside the requester's own.
+    const lent = id => rights.devices?.get(id)?.has(action) === true
+    const owned = id => lent(id) || catalogue.machine(id)?.account === requester.account.id
     if (input.machine !== undefined) {
       if (!owned(input.machine)) return no('not_found')
       if (!granted(input.machine)) return no('target_not_granted')

@@ -51,22 +51,28 @@ function fields(input, names) {
   return input
 }
 
-// The owner's two surfaces alone: the app as the coordinator, the portal as the web.
+// The owner's two surfaces alone: the app as the coordinator, the portal as the web. members: a member reads the
+// entry too, and sees the rows of the own account (Contract 6.5).
 /** @param {(call: any) => unknown} run */
-const owned = run => async call => {
-  const {kind, account} = call.requester ?? {}
-  if (!['coordinator', 'web'].includes(kind) || account?.standing !== 'owner') throw refused('not_owner', 403)
-  return run(call)
-}
+const owned =
+  (run, members = false) =>
+  async call => {
+    const {kind, account} = call.requester ?? {}
+    const may = account?.standing === 'owner' || (members && account?.standing === 'member')
+    if (!['coordinator', 'web'].includes(kind) || !may) throw refused('not_owner', 403)
+    return run(call)
+  }
 /** @param {(call: any) => unknown} run */
-const reading = run => Object.freeze({read: true, long: false, through: null, lane: () => null, run: owned(run)})
+const reading = (run, members = false) =>
+  Object.freeze({read: true, long: false, through: null, lane: () => null, run: owned(run, members)})
 /** @param {(input: any) => string} lane @param {(call: any) => unknown} run */
 const starting = (lane, run) => Object.freeze({read: false, long: false, through: 'contract', lane, run: owned(run)})
 
 // Whether this surface reads the row: the rule of notes for what is held back from the portal, then isolation, with
 // this machine as the one reader. A tombstone that is kept for a removed device is judged as the row that it was.
 function sees({view, host, channel, requester}, row) {
-  if (!row || row.author?.kind === 'member') return false
+  // Account first: isolation refuses a row of any other account, a member's to the owner and the other way round.
+  if (!row) return false
   if (channel.via === 'portal' && row.withheld !== false) return false
   const judged = row.status === 'deleted' ? {...row, status: 'known'} : row
   return host.parts.isolation.mayRead(view, requester, judged, [host.machine]) === true
@@ -326,7 +332,7 @@ export function createAutomationDoors({drawn = null, clock = realClock()} = {}) 
       }
     })
     return {...listed, restored: restoredOf(view)}
-  })
+  }, true)
 
   const goals = reading(call => {
     const {view} = call
@@ -336,7 +342,7 @@ export function createAutomationDoors({drawn = null, clock = realClock()} = {}) 
       return {...head(row, state.hold), body: row.body, state, kept: !live(row)}
     })
     return {...listed, restored: restoredOf(view)}
-  })
+  }, true)
 
   const slotsOf = reading(({input}) => {
     const {timing, count = 10, after = clock.now()} = fields(input, ['timing', 'count?', 'after?'])

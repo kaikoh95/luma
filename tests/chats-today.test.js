@@ -8,6 +8,7 @@ import {readMark} from '../hub/chat-marks.js'
 import {baseId} from '../hub/coordinator.js'
 import {canonical} from '../hub/engine-identity.js'
 import {
+  allowModels,
   account,
   chatRow,
   engineOf,
@@ -75,7 +76,9 @@ test('one turnId sent three times: one run. The session, status and the list bea
   assert.deepEqual(await op(baseId, 'forget', input), {ok: true})
   await assert.rejects(sessions.ask(baseId, turn(uuid(1))), retired)
   await assert.rejects(sessions.ask(baseId, input), retired)
-  // A pair whose time has passed holds nothing back.
+  // A pair whose time has passed refuses too (Contract 6.5, IMPORT).
+  await assert.rejects(sessions.ask(baseId, past), retired)
+  past.turnId = uuid(998)
   assert.equal((await world.asked(baseId, past)).session.turnId, past.turnId)
   assert.equal(view.chat(uuid(3)), null)
 
@@ -193,9 +196,9 @@ test("a phone stops, archives, deletes and answers its own. A second phone and t
   assert.equal((await op(web, 'status', ofPortal)).session.turnId, ofPortal.turnId)
 })
 
-test('luma.json gets no chat turn, archive or retired ID for the owner', async t => {
+test("luma.json gets no chat turn, archive or retired ID for the owner. A member's turn runs on the engine", async t => {
   const world = await todayWorld(t, {lines: [says('One'), says('Two')]})
-  const {hub, sessions, turn, op, pair, asked} = world
+  const {hub, sessions, view, turn, op, pair, asked} = world
   const phone = pair('ios')
   const mine = turn(uuid(1)),
     phones = turn(uuid(2))
@@ -208,6 +211,20 @@ test('luma.json gets no chat turn, archive or retired ID for the owner', async t
   assert.equal(file.chatRuns, undefined)
   assert.equal(file.chatArchives, undefined)
   assert.equal(file.retiredTurns, undefined)
+
+  const member = hub.manage({op: 'create', name: 'Sam'}).account.id
+  await allowModels(world)
+  const device = pair('ios', member)
+  const theirs = turn(uuid(3), 'Hello there', {target: device})
+  const answer = await asked(device, theirs)
+  assert.equal(answer.session.turnId, theirs.turnId)
+  assert.equal(view.run(view.chat(uuid(3)).runs[0]).account, member)
+  hub.save()
+  assert.equal(JSON.parse(stored(hub)).chatRuns, undefined)
+  assert.deepEqual(
+    sessions.list(device).map(session => session.chatId),
+    [uuid(3)]
+  )
 })
 
 test('attachments of an older client stand as files of the chat and as references of the run. A follow-up with steer stops the turn before it and runs once', async t => {

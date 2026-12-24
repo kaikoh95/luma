@@ -2,8 +2,12 @@
 // Contract 5.11, 3: the entries of notes at the door of Contract 5.1. They ask host.workspace, host.uploads and the
 // view alone. The door makes the channel and has stamped it: what is left here is whose device it is, what that
 // surface may see, and the two forms in which an edit crosses (SPAN and parts).
+import {randomBytes} from 'node:crypto'
+import {newId as identityId} from './engine-identity.js'
 import {sendsAs} from './engine-routes.js'
+import {createUploads} from './workspace-uploads.js'
 import {fromSpan, textAt} from './workspace-texts.js'
+import {createWorkspace} from './workspace.js'
 import {indexBlocks, open as openIndex, ranges} from '../web/note-blocks.js'
 import {noteRows, noteSearch, noteTags} from '../web/note-lines.js'
 import {noteName} from '../web/references.js'
@@ -45,8 +49,13 @@ function deviceOf(channel, input) {
   return named
 }
 const ours = (channel, row) => row?.account === channel.account.id && row.workspace === channel.workspace
+// Account first. The owner's notebook holds no row that a member wrote, and a member's holds those of the member alone.
+const authored = (channel, row) =>
+  channel.account.standing === 'member'
+    ? row.author?.kind === 'member' && row.author.id === channel.account.id
+    : row.author?.kind !== 'member'
 const readable = (channel, row) =>
-  !!row && ours(channel, row) && row.author?.kind !== 'member' && !(channel.via === 'portal' && row.withheld !== false)
+  !!row && ours(channel, row) && authored(channel, row) && !(channel.via === 'portal' && row.withheld !== false)
 const active = (view, channel, device) => {
   const replica = device === null ? null : view.row('replicas', device)
   return replica?.state === 'active' && ours(channel, replica)
@@ -266,12 +275,12 @@ function manifest({view, channel, input, device}) {
 }
 
 // A piece of a finished file of a note that this surface may read.
-async function file({view, host, channel, input, device}) {
+async function file({view, store, channel, input, device}) {
   mayRead(view, channel, device)
   const media = isId(input.file) ? view.row('media', input.file) : null
   if (!readable(channel, media) || media.status === 'deleted') throw missing()
   noteOf(view, channel, media.body.note)
-  const found = await host.uploads.pieces(input.file)
+  const found = await store.uploads.pieces(input.file)
   if (!found) throw missing()
   const {index} = input
   if (!isCount(index) || index >= found.pieces) throw invalid()
@@ -353,7 +362,7 @@ function wholeEdit(view, edit) {
 }
 
 function submitOf(parts) {
-  return async ({view, host, channel, input, device}) => {
+  return async ({view, host, store, channel, input, device}) => {
     if (!active(view, channel, device)) return {ok: false, code: 'not_connected'}
     let {edit} = input
     const count = input.parts ?? null
@@ -371,11 +380,11 @@ function submitOf(parts) {
       if (!isObject(edit) || edit.operation !== operation) throw invalid()
     }
     // A row that this surface may not read gives no sign of its texts.
-    const row = edit.kind === 'note' && isId(edit.id) ? view.row('notes', edit.id) : null
+    const row = isId(edit.id) ? view.row('notes', edit.id) : null
     if (row && !readable(channel, row)) return {ok: false, code: 'not_found'}
     const whole = wholeEdit(view, edit)
     if (!whole) return needText()
-    const answer = await host.workspace.submit(channelOf(channel, device), whole)
+    const answer = await store.workspace.submit(channelOf(channel, device), whole)
     if (count !== null) parts.drop(host, device, edit.operation)
     return answer
   }
@@ -384,7 +393,26 @@ function submitOf(parts) {
 // ---------------------------------------------------------------- the entries
 const laneOf = id => (isId(id) ? 'note:' + id : 'notes')
 
-// Owner only, as the whole door. An entry that needs a device is refused without one.
+// A member's writes and files go over a workspace and uploads of the member's own (Contract 4G).
+const notebooks = new WeakMap()
+function notebookOf(host, id) {
+  let held = notebooks.get(host)
+  if (!held) notebooks.set(host, (held = new Map()))
+  let own = held.get(id)
+  if (!own) {
+    const {dir, workspace, record} = host.inside
+    const clock = {now: Date.now}
+    const shared = {journal: host.parts.journal, clock, workspace, account: id, keys: record.keys, member: true}
+    own = {
+      workspace: createWorkspace({...shared, newId: prefix => identityId(prefix, randomBytes)}),
+      uploads: createUploads({...shared, folder: dir})
+    }
+    held.set(id, own)
+  }
+  return own
+}
+
+// The owner, and a member for the own notebook (Contract 6.5). An entry that needs a device is refused without one.
 /**
  * @param {string} name
  * @param {{read?: boolean, long?: false | 'file', lane?: (input: any) => string, needsDevice?: boolean,
@@ -398,13 +426,16 @@ function entry(name, {read = false, long = false, lane = () => 'notes', needsDev
     lane: read ? () => null : lane,
     run: async given => {
       const {channel, input} = given
-      if (channel?.account?.standing !== 'owner') throw refused('not_owner', 403)
+      const standing = channel?.account?.standing
+      if (standing !== 'owner' && standing !== 'member') throw refused('not_owner', 403)
       if (!isObject(input)) throw invalid()
       const size = long === 'file' ? {entry: name, input} : input
       if (Buffer.byteLength(JSON.stringify(size)) > (long === 'file' ? fileBody : usualBody)) throw tooLarge()
       const device = deviceOf(channel, input)
       if (needsDevice && device === null) throw invalid()
-      return run({...given, device})
+      // What runs gets the host with the workspace and the uploads of this account. parts keys on the host itself.
+      const own = standing === 'member' ? notebookOf(given.host, channel.account.id) : given.host
+      return run({...given, store: {workspace: own.workspace, uploads: own.uploads}, device})
     }
   })
 }
@@ -412,9 +443,9 @@ function entry(name, {read = false, long = false, lane = () => 'notes', needsDev
 const uploading = (name, lane = (/** @type {any} */ _input) => 'notes') =>
   entry(name, {
     lane,
-    run: ({host, channel, input, device}) => {
+    run: ({store, channel, input, device}) => {
       const {device: _, ...request} = input
-      return host.uploads[name.slice('notes.'.length)](channelOf(channel, device), request)
+      return store.uploads[name.slice('notes.'.length)](channelOf(channel, device), request)
     }
   })
 
@@ -423,20 +454,20 @@ export function createNotesDoors({now = Date.now} = {}) {
   const parts = partStore(now)
   const table = {
     'notes.enrol': entry('notes.enrol', {
-      run: async ({host, channel, input, device}) => {
+      run: async ({store, channel, input, device}) => {
         const via = channel.via === 'portal' ? 'relay' : 'direct'
-        const answer = await host.workspace.enrol({device, publicKey: input.publicKey, via})
+        const answer = await store.workspace.enrol({device, publicKey: input.publicKey, via})
         return answer.ok ? {...answer, account: channel.account.id, workspace: channel.workspace} : answer
       }
     }),
     'notes.feed': entry('notes.feed', {
       read: true,
       needsDevice: true,
-      run: ({host, channel, input: {cursor = 0, line = null, more = null}, device}) =>
-        host.workspace.feed(channelOf(channel, device), {cursor, line, more, bytes: feedBytes})
+      run: ({store, channel, input: {cursor = 0, line = null, more = null}, device}) =>
+        store.workspace.feed(channelOf(channel, device), {cursor, line, more, bytes: feedBytes})
     }),
     'notes.acknowledge': entry('notes.acknowledge', {
-      run: ({host, channel, input, device}) => host.workspace.acknowledge(channelOf(channel, device), input.cursor)
+      run: ({store, channel, input, device}) => store.workspace.acknowledge(channelOf(channel, device), input.cursor)
     }),
     'notes.submit': entry('notes.submit', {long: 'file', lane: input => laneOf(input.edit?.id), run: submitOf(parts)}),
     'notes.part': entry('notes.part', {
@@ -449,17 +480,17 @@ export function createNotesDoors({now = Date.now} = {}) {
     'notes.begin': uploading('notes.begin', input => laneOf(input.note)),
     'notes.piece': entry('notes.piece', {
       long: 'file',
-      run: ({host, channel, input: {upload, index, data}, device}) => {
+      run: ({store, channel, input: {upload, index, data}, device}) => {
         const bytes = typeof data === 'string' ? Buffer.from(data, 'base64') : null
         // The decoder passes over what it does not know, so the text has to be the one form of its bytes.
         if (bytes?.toString('base64') !== data) throw invalid()
-        return host.uploads.piece(channelOf(channel, device), {upload, index, bytes})
+        return store.uploads.piece(channelOf(channel, device), {upload, index, bytes})
       }
     }),
     'notes.status': entry('notes.status', {
       read: true,
       needsDevice: true,
-      run: ({host, channel, input, device}) => host.uploads.status(channelOf(channel, device), {upload: input.upload})
+      run: ({store, channel, input, device}) => store.uploads.status(channelOf(channel, device), {upload: input.upload})
     }),
     'notes.finish': uploading('notes.finish'),
     'notes.choose': uploading('notes.choose', input => laneOf(input.note)),
