@@ -4,7 +4,7 @@ import {baseId} from './coordinator.js'
 
 export function hostStatus(hub,assistance,linked){
   hub.maintain()
-  const screen=assistance.status(baseId),model=hub.agent?.state(baseId),peer=linked.info
+  const screen=assistance.status(baseId),model=hub.providerLink?.state(),peer=linked.info
   const now=Date.now(),reviews=new Map()
   let pending=(peer?.pending||0)+Number(screen.session?.active===false && screen.session?.hosting!==false && !screen.session.connecting && !screen.session.resumesAfterPermissions)
   for(const job of hub.data.jobs){
@@ -22,7 +22,7 @@ export function hostStatus(hub,assistance,linked){
       else working++
     }
   }
-  const agent=!model?.enabled?'off':typeof model.external!=='boolean'?'ready':model.external?'external':'local'
+  const agent=!model?.on?'off':model.external===null?'ready':model.external?'external':'local'
   return {pending,working,waiting,sharing:screen.session?.active===true && screen.session?.hosting!==false,linked:!!peer,agent,
     ...((screen.hostAvailable??screen.available)?{screenAccounts:screen.accounts.length+Number(!!screen.upstream?.enabled)}:{})}
 }

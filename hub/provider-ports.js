@@ -5,6 +5,7 @@ import {discoverCLI} from './agent-cli.js'
 import {discoverServers} from './agent-discovery.js'
 import {realClock} from './engine-clock.js'
 import {sha} from './engine-identity.js'
+import {createInstalled} from './installed.js'
 import {createAnthropic} from './model-anthropic.js'
 import {createApple} from './model-apple.js'
 import {createCompatible} from './model-compatible.js'
@@ -13,8 +14,8 @@ import {createOllama} from './model-ollama.js'
 import {createPaired} from './model-paired.js'
 import {createModels} from './model-port.js'
 import {createProgram, findProgram, probeProgram} from './model-program.js'
-import {createCatalogue} from './provider-catalogue.js'
-import {takeOver} from './provider-choices.js'
+import {createCatalogue, providerNames} from './provider-catalogue.js'
+import {choiceOf, takeOver} from './provider-choices.js'
 import {providerDoors} from './provider-doors.js'
 import {providerStore} from './provider-store.js'
 import {listModels} from './providers.js'
@@ -115,8 +116,9 @@ export function machineScan({states, fetcher, think, connections, clients = disc
 /**
  * today of Contract 5.8 over today's hub. The coordinator's row goes under the machine ID of the host.
  * @param {() => {hub: any, own: string}|null} at null before attach
+ * @param {(id: string) => any} [inventory] what a paired machine told, of hub/installed.js
  */
-export function todayOf(at) {
+export function todayOf(at, inventory = () => null) {
   const rows = () => {
     const now = at()
     if (!now) return []
@@ -134,10 +136,7 @@ export function todayOf(at) {
         online: !!online
       })),
     actions: device => [...(rows().find(each => each.id === device.id)?.row.capabilities ?? [])],
-    inventory(id) {
-      const view = at()?.hub.agent.machines.chatInventory(id)
-      return view ? {providers: view.providers, defaultProvider: view.defaultProvider} : null
-    }
+    inventory
   }
 }
 
@@ -172,20 +171,35 @@ export function guardedCodexReader({find = findProgram, start = spawn, probe = p
  * Every field that is left out is the real one. The caller of start() gives models and catalogue to ENGINE.ports,
  * doors to ENGINE.doors and attach to ENGINE.attach.
  * @param {{clock?: any, period?: number, fetcher?: typeof fetch, limits?: boolean, scan?: any, programs?: any,
- *   names?: {chat(id: string): string|null}}} [options]
+ *   names?: {chat(id: string): string|null}, look?: () => Promise<any[]>}} [options]
+ * look is the scan of hub/installed.js for skills and connectors, which a test hands in.
  */
-export function providerPorts({clock = realClock(), period, fetcher, limits = false, scan, programs, names} = {}) {
+export function providerPorts({
+  clock = realClock(),
+  period,
+  fetcher,
+  limits = false,
+  scan,
+  programs,
+  names,
+  look
+} = {}) {
   // What attach was handed. Nothing of the person's machine is read before.
   /** @type {{host: any, made: any}|null} */
   let at = null
-  // null until a look for installed skills and connectors has ended well.
-  let looked = false
   // What attach was handed, for the calls that only come after it.
   const attached = () => /** @type {{host: any, made: any}} */ (at)
   const own = () => at?.host.machine ?? null
   const send = (url, options) => (fetcher ?? at?.made.fetcher ?? fetch)(url, options)
   const rows = () => (at ? providerStore(at.made.dir, at.made.keychain, 'ai').all() : {})
-  const today = todayOf(() => (at ? {hub: at.made.hub, own: at.host.machine} : null))
+  // The installed skills and connectors, the approved tools and the paired machines. A test that hands in scan
+  // looks at no home folder unless it hands in its own look too.
+  const installed = createInstalled({
+    hub: () => at?.made.hub ?? null,
+    fetcher,
+    ...((look ?? scan) && {scan: look ?? (async () => [])})
+  })
+  const today = todayOf(() => (at ? {hub: at.made.hub, own: at.host.machine} : null), installed.inventory)
 
   // The key is read for this one call. A connection that changed since the yes opens no key.
   async function open(connection) {
@@ -235,7 +249,7 @@ export function providerPorts({clock = realClock(), period, fetcher, limits = fa
       apple: {ask: (spec, options) => createApple({helper: at?.made.think, signal: undefined}).ask(spec, options)},
       ...programAdapters,
       paired: createPaired({
-        think: (machine, input, signal) => attached().made.hub.agent.machines.think(machine, input, signal)
+        think: installed.think
       })
     },
     own,
@@ -246,17 +260,11 @@ export function providerPorts({clock = realClock(), period, fetcher, limits = fa
 
   const connections = () => connectionsOf(rows(), at?.made.hub.ai)
 
-  async function look() {
-    const {agent} = attached().made.hub
-    agent.featureRoutes.discover(await agent.scanInstalled())
-    looked = true
-  }
-
   async function scanned({asked = false} = {}) {
     const {made} = attached()
     const extra = []
     // It asks no provider and no connector, and a look that fails leaves the rows of before.
-    if (asked || !looked) extra.push(look().catch(() => {}))
+    if (asked || !installed.detected()) extra.push(installed.look().catch(() => {}))
     // The one time that an API connection is asked for its list of models.
     if (asked) extra.push(Promise.resolve(made.hub.ai?.scanSavedModels?.()).catch(() => {}))
     await Promise.all(extra)
@@ -290,12 +298,7 @@ export function providerPorts({clock = realClock(), period, fetcher, limits = fa
         .filter(([provider]) => API.includes(provider))
         .map(([provider, row]) => ({provider, model: row.model ?? null, hasKey: !!row.sealed})),
     // hub/provider-doors.js takes it with a default of null, which is all that its type says.
-    detected: /** @type {any} */ (
-      () =>
-        looked
-          ? attached().made.hub.agent.featureRoutes.detected.map(({id, kind, name, via}) => ({id, kind, name, via}))
-          : null
-    )
+    detected: /** @type {any} */ (installed.detected)
   })
 
   // The door's write is pure, so the scan that a choice asks for is begun here: for a choice that names a route which
@@ -391,19 +394,32 @@ export function providerPorts({clock = realClock(), period, fetcher, limits = fa
       return {v: 1, call: input.call, events}
     }
 
+    // Whether Luma intelligence is on, and the reasoning model that the owner pinned: its name, and whether it
+    // answers outside this computer. Both null where none is pinned.
+    function state() {
+      const {pin} = choiceOf(host.view, /** @type {any} */ ({purpose: 'reasoning-only'}))
+      const known = pin ? providerNames[pin.provider] : null
+      return {
+        on: host.view.setting('providers.on') !== false,
+        name: known ? known.label + (pin.model ? ' · ' + pin.model : '') : null,
+        external: known ? known.type !== 'local' : null
+      }
+    }
+    // The usage answer of the phone and Windows apps for the owner, whose device asks under today's ID.
+    const answer = self =>
+      usage.answer(host.view, {account, standing: 'owner', self, provider: state().name ?? 'On-device'})
+
     made.hub.providerLink = {
       rows: catalogue.rows,
       advert: catalogue.advert,
       seen: catalogue.seen,
-      think
+      think,
+      state,
+      usage: answer
     }
+    // Until hub/metrics.js goes, its view hands the owner's answer over to this one.
     /** @type {any} */ const meter = made.metrics
-    meter.also = (metrics, self) =>
-      usage.today(host.view, metrics, {
-        // Today's ID of the coordinator is 'mac'.
-        here: requester =>
-          requester.kind === 'coordinator' ? self === 'mac' : requester.kind === 'device' && requester.id === self
-      })
+    meter.also = (_counted, self) => answer(self)
 
     return {
       async close() {
@@ -415,5 +431,5 @@ export function providerPorts({clock = realClock(), period, fetcher, limits = fa
     }
   }
 
-  return Object.freeze({models, catalogue, doors: {...doors, 'providers.choose': choosing}, attach})
+  return Object.freeze({models, catalogue, doors: {...doors, 'providers.choose': choosing}, attach, installed})
 }

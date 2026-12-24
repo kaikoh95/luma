@@ -229,6 +229,19 @@ export function sessionFollowUp(message,prior){
   if(filter) return 'List '+filter[1]+' tmux sessions'
   if(/^(?:how many|how many are there|(?:(?:show|give) me )?just the counts?)$/.test(request)) return 'Count '+list
 }
+// What Luma may use now, for the owner alone: no provider, connector or machine is asked.
+function toolStatus(hub,self,device){
+  const state=hub.identity(self).id==='owner' && hub.providerLink?.state()
+  if(!state) return
+  if(!state.on) return 'Luma intelligence is off.'
+  const settings=hub.data.agentSettings,servers=new Set((hub.data.agentConnectors||[]).map(entry=>entry.id))
+  const tools=Object.entries(settings?.connectors||{}).filter(([id,server])=>id.startsWith('mcp.') &&
+    settings.tools?.includes(id) && servers.has(server)).length
+  const actions=device.capabilities?.length||0
+  return ['Luma intelligence · '+(state.name||'On-device'),
+    tools+' approved connector tool'+(tools===1?'':'s'),
+    String(device.name||'This device').replace(/[\p{C}]/gu,' ').slice(0,80)+' · '+(device.online?'Online':'Offline')+' · '+actions+' supported device action'+(actions===1?'':'s')].join('\n')
+}
 export function observe(hub,self,device,message,{timing,readTmux=tmuxSnapshot,inventorySession}={}){
   const {kind,filter,countOnly}=selection(message)||{}
   if(!timing){
@@ -240,7 +253,7 @@ export function observe(hub,self,device,message,{timing,readTmux=tmuxSnapshot,in
   if(kind==='unsupported') return reply('For a live session list, ask “List my tmux”. To attach and type, open Advanced and choose the machine. I don’t run terminal commands from chat.',true)
   if(timing) return reply('Ask for a live check in chat without a scheduled time.',true)
   if(kind==='tools'){
-    const status=hub.agent?.toolStatus?.(self,device)
+    const status=toolStatus(hub,self,device)
     return status?reply(status):reply('Only the owner can check Agent tools.',true)
   }
   if(kind==='model'){
