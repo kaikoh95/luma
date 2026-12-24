@@ -65,6 +65,15 @@ export function machineDoors({sessions,tabs}){
         actor:actor(given.requester)}))
       return {tab:opened.tab,revision:opened.revision,address:opened.address}
     }),
+    // Never close(), which ends the whole browser. A tab of another account answers like one that is gone, so a lost
+    // reply may be sent again.
+    'browser.close':live(()=>'open',async given=>{
+      const input=only(given.input,['tab'])
+      must(text(input.tab))
+      const found=open()
+      if(found.held(input.tab)?.actor.account!==given.requester.account.id) return {closed:false}
+      return {closed:await found.closeTab(input.tab)}
+    }),
     'browser.tabs':read(given=>{
       only(given.input,[])
       const found=open(), account=given.requester.account.id
