@@ -11,9 +11,9 @@ export const account = '11111111-1111-4111-8111-111111111111',
 
 /**
  * @param {import('node:test').TestContext} t
- * @param {{doors?: object}} [options]
+ * @param {{doors?: object, today?: object}} [options]
  */
-export async function notesWorld(t, {doors = {}} = {}) {
+export async function notesWorld(t, {doors = {}, today} = {}) {
   const dir = tempFolder(t),
     clock = scripted({at: 1_800_000_000_000})
   const opened = await openEngine({
@@ -25,7 +25,8 @@ export async function notesWorld(t, {doors = {}} = {}) {
       program: 'test',
       ports: {products: createProducts({kinds: []}), clock, random: random('notes-world')},
       secrets: hostSecrets({dir, wrapKey: random('wrap')(32)}),
-      doors
+      doors,
+      today
     }
   })
   t.after(() => opened.close())
@@ -75,7 +76,7 @@ export async function notesWorld(t, {doors = {}} = {}) {
     return file
   }
 
-  return {dir, clock, host, door: opened.door, newId, row, put, addNote, sendFile}
+  return {dir, clock, host, door: opened.door, today: opened.today, newId, row, put, addNote, sendFile}
 }
 
 /** Bytes that begin as a WAV file does. */

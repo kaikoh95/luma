@@ -1,7 +1,7 @@
 import {workflowsFor} from './agent-goals.js'
 import {proposedDraft} from './agent-drafts.js'
 import {baseId,platformFor,defaultName} from './coordinator.js'
-import {markLocalNote} from './local-work.js'
+import {markLocalNote,markWritten,notesOffline} from './local-work.js'
 import {linkedWork,forgetArchive,historyState} from './linked-history.js'
 import { randomBytes, randomUUID, createHash } from 'node:crypto'
 import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
@@ -23,6 +23,8 @@ export class Problem extends Error {
 export function requireThat(condition,status,message) {
   if (!condition) throw new Problem(status,message)
 }
+// Notes live on the new rows and these cannot be reached.
+export const notesRefused=()=>Object.assign(new Problem(503,'coordinator_offline'),{code:'coordinator_offline'})
 export const secret = () => randomBytes(32).toString('base64url')
 const digest = s => createHash('sha256').update(s).digest('hex')
 const active = job => ['pending','running'].includes(job.status)
@@ -109,6 +111,7 @@ export class Hub {
   // Always replace the file atomically. There is one writer per running hub.
   save() {
     pruneNotePreviews(this.data)
+    markWritten(this)
     const tmp=this.file+'.next'
     writeFileSync(tmp,JSON.stringify(this.data),{mode:0o600})
     renameSync(tmp,this.file)
@@ -116,6 +119,16 @@ export class Hub {
     this.noteFiles.prune(this.data.notes)
     this.agent?.receiptsChanged?.()
     this.sessions?.events?.saved()
+    // What the owner holds back, or lets go, reaches the rows of notes.
+    const adapter=this.adapters?.notes
+    const held=adapter && JSON.stringify(this.data.cloud?.localWork?.noteIds??[])
+    if(adapter && held!==this.heldNotes){
+      this.heldNotes=held
+      adapter.localWork(this).catch(error=>{
+        this.heldNotes=undefined
+        console.error('Notes: '+(error.code||'local_work_failed'))
+      })
+    }
   }
   maintain() {
     let dirty = false
@@ -169,6 +182,8 @@ export class Hub {
     if(op==='remove') {
       const member=this.account(accountId)
       requireThat(member.role==='member',403,'The coordinator needs an owner.')
+      const adapter=this.adapters?.notes
+      if(adapter!==undefined && (!adapter || adapter.offline)) throw notesRefused()
       if(this.invite?.accountId===accountId) this.invite=null
       for(const device of this.data.devices.filter(d=>d.accountId===accountId))
         this.unpair(device.id,false)
@@ -179,6 +194,7 @@ export class Hub {
       delete this.data.clipRetention?.[accountId]
       delete this.data.memberNotes?.[accountId]
       this.save()
+      if(adapter) return adapter.forget(this,accountId).then(()=>({ok:true}))
       return {ok:true}
     }
     requireThat(['create','rename'].includes(op),400,'Unknown account action.')
@@ -398,7 +414,8 @@ export class Hub {
       ...(self!==baseId && this.clipOwner(self).platform==='web'?{browserSession:{expiresAt:this.clipOwner(self).expiresAt}}:{}),
       ...(self===baseId?{
         // The last publication is retrieved only by the note's own editor.
-        notes:notes.map(({published,...note})=>note),
+        notes:(this.adapters?.notes===undefined?notes:this.adapters.notes?.notebook(this,null)??[]).map(({published,withheld,...note})=>note),
+        ...(notesOffline(this)?{notesOffline:true}:{}),
         timers,profile,appCatalog:this.catalog,windowsApps,macCatalogs:Object.fromEntries(this.data.devices.filter(d=>d.catalog && d.accountId===account.id).map(d=>[d.id,d.catalog])),
         managedDevices:this.data.devices.map(({id,accountId,name,platform,host,expiresAt,cloudPin})=>({id,accountId,name,platform,host,expiresAt,...(cloudPin?{cloud:true}:{})}))}: {})}
   }
@@ -828,8 +845,14 @@ export class Hub {
     const id=job.id
     try {
       if (job.action==='note') {
-        this.data.notes.unshift({id,text:job.value,createdAt:timestamp()})
-        markLocalNote(this,job.from||baseId,id)
+        const adapter=this.adapters?.notes
+        if(adapter===undefined){
+          this.data.notes.unshift({id,text:job.value,createdAt:timestamp()})
+          markLocalNote(this,job.from||baseId,id)
+        }else{
+          if(!adapter) throw notesRefused()
+          await adapter.save(this,{id,text:job.value,source:job.from||baseId})
+        }
         job.result='Saved in Luma Notes.'
       } else if (job.action==='timer') {
         this.data.timers.unshift({id,endsAt:Date.now()+Number(job.value)*1000,seconds:Number(job.value)})
@@ -852,6 +875,11 @@ export class Hub {
       if (name!==undefined) this.data.profile.name=name===''?'':plainName(name)
       if (typeof intelligence==='boolean') this.data.profile.intelligence=intelligence
     } else if (kind==='notes' || kind==='timers') {
+      const adapter=this.adapters?.notes
+      if(kind==='notes' && adapter!==undefined){
+        if(!adapter) throw notesRefused()
+        return adapter.remove(this,id).then(()=>{this.save();return {ok:true}})
+      }
       this.data[kind]=this.data[kind].filter(item=>item.id!==id)
     } else if (kind==='history') {
       this.sessions?.clearHistory(baseId)
