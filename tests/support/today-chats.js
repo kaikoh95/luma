@@ -77,10 +77,25 @@ export const chatRow = (id, turns, more = {}) => ({
 /**
  * The engine alone. dir opens a host again over the folder of one that was closed.
  * @param {import('node:test').TestContext} t
- * @param {{dir?: string, today?: object, lines?: any[], secrets?: any}} [options] secrets that fail give a start with a fault
+ * @param {{dir?: string, today?: object, lines?: any[], secrets?: any, clock?: any, kinds?: any[], doors?: object,
+ *   attach?: Function, made?: object, web?: object}} [options] secrets that fail give a start with a fault. clock,
+ *   kinds, doors, attach, made and web are for a test that puts parts of its own into the host
  */
-export async function engineOf(t, {dir = tempFolder(t), today = {chat: chatToday}, lines = [], secrets} = {}) {
-  const clock = scripted({at: 1_800_000_000_000})
+export async function engineOf(
+  t,
+  {
+    dir = tempFolder(t),
+    today = {chat: chatToday},
+    lines = [],
+    secrets,
+    clock = scripted({at: 1_800_000_000_000}),
+    kinds = [filesKind({clock})],
+    doors,
+    attach,
+    made,
+    web = {}
+  } = {}
+) {
   const model = models(lines, {clock})
   let host = null
   const opened = await openEngine({
@@ -91,12 +106,12 @@ export async function engineOf(t, {dir = tempFolder(t), today = {chat: chatToday
       workspace,
       program: 'test',
       ports: {
-        products: createProducts({kinds: [filesKind({clock})]}),
+        products: createProducts({kinds}),
         clock,
         random: random('today-chats'),
         link: {},
         models: model,
-        web: {},
+        web,
         catalogue: {
           routes: () => (host ? [route({host: host.machine, connection: 'none'})] : []),
           list: () => [],
@@ -105,8 +120,11 @@ export async function engineOf(t, {dir = tempFolder(t), today = {chat: chatToday
         }
       },
       secrets: secrets ?? hostSecrets({dir, wrapKey: random('wrap')(32)}),
-      today
-    }
+      today,
+      doors,
+      attach
+    },
+    made
   })
   let closed = null
   const close = () => (closed ??= opened.close())
