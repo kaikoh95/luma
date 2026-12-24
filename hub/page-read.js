@@ -11,9 +11,16 @@ export const linkReasons = Object.freeze({
   busy: {reason: 'timeout', say: 'The page took too long.'},
   not_found: {reason: 'unknown', say: 'The page could not be read.'}
 })
+// ONLY (Contract 5.25, A REDIRECT): the end of a read that a standing grant for one host let begin.
+export const linkElsewhere = Object.freeze({
+  code: 'target_not_granted',
+  reason: 'elsewhere',
+  say: 'It leads to another site than the one you allowed.'
+})
 const ends = Object.fromEntries(
   Object.entries(linkReasons).map(([code, {reason}]) => [reason, Object.freeze({ok: false, code, reason})])
 )
+ends.elsewhere = Object.freeze({ok: false, code: linkElsewhere.code, reason: linkElsewhere.reason})
 
 const steps = 5,
   wholeMs = 15_000,
@@ -128,7 +135,7 @@ export function createPageReader({request = pageRequest(), resolve = browserAddr
     }
   }
 
-  async function chain(address, signal) {
+  async function chain(address, signal, only) {
     const first = judged(address)
     if (!first) return ends.unknown
     let url = first
@@ -136,6 +143,8 @@ export function createPageReader({request = pageRequest(), resolve = browserAddr
       seen = new Set([url.href]),
       hops = [asked]
     for (let step = 0; ; step++) {
+      // With only, no request and no question for its address goes to another host, the first one included.
+      if (only !== null && url.hostname !== only) return ends.elsewhere
       let to
       try {
         // Resolved anew before each request, and the connection goes to this answer and to no other.
@@ -205,9 +214,10 @@ export function createPageReader({request = pageRequest(), resolve = browserAddr
 
   /**
    * @param {string} address
-   * @param {{signal?: AbortSignal | null, run?: string | null}} [options]
+   * @param {{signal?: AbortSignal | null, run?: string | null, only?: string | null}} [options] only is null or the
+   *   one host name that a standing grant names.
    */
-  async function fetch(address, {signal = null, run = null} = {}) {
+  async function fetch(address, {signal = null, run = null, only = null} = {}) {
     const now = clock.now()
     for (const [id, one] of runs) if (now - one.at >= keptMs) runs.delete(id)
     /** @type {{at: number, ended: Map<string, object>, slow: Set<string>} | null} */
@@ -226,12 +236,13 @@ export function createPageReader({request = pageRequest(), resolve = browserAddr
     signal?.addEventListener('abort', stop, {once: true})
     clock.sleep(wholeMs, whole.signal).then(stop)
     const late = new Promise(done => whole.signal.addEventListener('abort', () => done(ends.timeout), {once: true}))
-    const result = await Promise.race([chain(address, whole.signal).catch(() => ends.unknown), late])
+    const result = await Promise.race([chain(address, whole.signal, only).catch(() => ends.unknown), late])
     whole.abort()
     signal?.removeEventListener('abort', stop)
 
-    // A stop of the run is no try. A slow page is asked once more, so that a continue of the owner can help.
-    if (kept && !result.ok && !signal?.aborted) {
+    // A stop of the run is no try, and neither is the end at another host: a press may still allow that address. A
+    // slow page is asked once more, so that a continue of the owner can help.
+    if (kept && !result.ok && !signal?.aborted && result !== ends.elsewhere) {
       if (result !== ends.timeout || kept.slow.has(address)) kept.ended.set(address, result)
       else kept.slow.add(address)
     }

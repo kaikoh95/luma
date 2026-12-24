@@ -52,6 +52,42 @@ const copyable = connection => row =>
   (!connection ||
     (row.withheld === false && row.restrictedTo === 'none' && ['none', connection.id].includes(row.draftOf)))
 
+// The connection that an operation of the journal was reserved for, or null.
+const connectionOf = requester =>
+  requester?.kind === 'connection' ? requester.id : (requester?.origin?.connection ?? null)
+
+/**
+ * Contract 5.25, WHERE THE FACTS COME FROM: what the gate asks about a note before a standing grant for own_note_save
+ * counts. Pure, over the view. A fact that cannot be read gives null for the whole, and null is a no.
+ * @param {any} view
+ * @param {string} note
+ * @param {string} connection
+ * @returns {{author: object, share: boolean, ownerEditAt: number | null} | null}
+ */
+export function noteFacts(view, note, connection) {
+  try {
+    const row = view.row('notes', note)
+    if (!row || !listed(row)) return null
+    const marks = JSON.parse(view.text('shared_notes')?.text ?? '[]')
+    if (!Array.isArray(marks)) return null
+    // The public mark alone. Published is no share, and a publish by the owner ends the grant as an owner edit.
+    const share = marks.includes(row.id)
+    const edit = view
+      .rows('edits')
+      .filter(
+        one =>
+          one.kind === 'note' &&
+          one.item === row.id &&
+          ['applied', 'merged'].includes(one.outcome) &&
+          connectionOf(view.operation(one.id)?.requester) !== connection
+      )
+      .reduce((newest, one) => (newest && newest.n > one.n ? newest : one), null)
+    return {author: row.draftedBy ?? row.author, share, ownerEditAt: edit ? edit.at : null}
+  } catch {
+    return null
+  }
+}
+
 /** @param {{clock: any, diagram?: any}} options */
 export function notesKind({clock, diagram = null}) {
   const item = (view, {kind, id}) => (Object.hasOwn(tables, kind) ? (view.row(tables[kind], id) ?? null) : null)

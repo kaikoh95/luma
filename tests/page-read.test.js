@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {EventEmitter} from 'node:events'
 import {test} from 'node:test'
 import {createSurfaces} from '../hub/engine-surfaces.js'
-import {createPageReader, linkReasons, pageRequest} from '../hub/page-read.js'
+import {createPageReader, linkElsewhere, linkReasons, pageRequest} from '../hub/page-read.js'
 import {clock as scripted} from './support/clock.js'
 
 const AT = 1_796_083_200_000
@@ -246,4 +246,36 @@ test('a link inside a page stands in its text as a whole address', async () => {
   })
   const got = await w.read('https://end.example.com/page')
   assert.equal(got.text, 'See more (https://end.example.com/more) & far (https://far.example.com/b).')
+})
+
+test('with the real reader and two made-up hosts: only names the first, which redirects to the second. The answer is target_not_granted and the second has had no request. The first address on another host: none either. Without only the read follows as before, and a read that ended so is asked again', async () => {
+  const first = 'https://first.example.com/start',
+    second = 'https://second.example.com/page'
+  const w = world({[first]: to(second), [second]: html('<p>The other site.</p>')})
+  const elsewhere = no('target_not_granted', 'elsewhere')
+  const only = 'first.example.com'
+
+  assert.deepEqual(await w.read(first, {run: 'run_1', only}), elsewhere)
+  assert.deepEqual(asked(w), [first])
+  assert.deepEqual(w.resolved, ['first.example.com'])
+
+  // The first address itself is compared too, before anything is asked.
+  assert.deepEqual(await w.read(second, {run: 'run_1', only}), elsewhere)
+  assert.deepEqual(asked(w), [first])
+  assert.deepEqual(w.resolved, ['first.example.com'])
+
+  // That end is no try: the same run asks the same address again, with the grant and after a press.
+  assert.deepEqual(await w.read(first, {run: 'run_1', only}), elsewhere)
+  assert.deepEqual(asked(w), [first, first])
+  const got = await w.read(first, {run: 'run_1'})
+  assert.equal(got.ok, true)
+  assert.deepEqual(got.hops, ['https://first.example.com', 'https://second.example.com'])
+  assert.match(got.text, /The other site\./)
+  assert.deepEqual(asked(w), [first, first, first, second])
+
+  assert.deepEqual(linkElsewhere, {
+    code: 'target_not_granted',
+    reason: 'elsewhere',
+    say: 'It leads to another site than the one you allowed.'
+  })
 })
