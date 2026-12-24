@@ -605,7 +605,7 @@ export function mount(host, shell) {
   }
 
   async function start() {
-    const loading = loadingShell(host, {label: 'Loading Usage', rows: 5, document})
+    const loading = loadingShell(host, {label: 'Loading Usage', document})
     let first
     try {
       const [both, page] = await Promise.all([read(closing.signal), sessions({query: ''}, closing.signal)])

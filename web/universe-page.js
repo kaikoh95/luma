@@ -1,6 +1,7 @@
 import {universeName} from './universe-client.js'
 export {universeClient,universeHttp,universeRelay} from './universe-client.js'
 import {universeId} from './universe-crypto.js'
+import {loadingShell} from './loading-shell.js'
 import {addIcon,button,control,el,universeSettings} from './universe-settings.js'
 
 // The page of one graph. given is an OPENED of Contract 5.21, tools the map and the dialogs it is drawn with.
@@ -156,7 +157,7 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,onClose
     graph=undefined
     updateTitle()
     main.replaceChildren()
-    if(!client.unlocked()) main.append(el('div','',{class:'luma-skeleton page-load',role:'status','aria-label':'Loading Universe'}))
+    if(!client.unlocked()) loadingShell(main,{label:'Loading Universe'})
     if(!client.unlocked() && runtime?.unlock){
       try{await client.unlockWithDataKey(runtime.unlock)}catch(error){if(runtime.local) throw error}
       if(disposed || current!==revision) return

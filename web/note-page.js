@@ -4,18 +4,12 @@
 // store of the copy, and calls sync.
 import {pageClock} from './engine-client.js'
 import {loadingShell} from './loading-shell.js'
-import {indexBlocks} from './note-blocks.js'
 import {openNotes} from './note-link.js'
 import {noteList} from './note-list.js'
 import {createNoteStore} from './note-store.js'
 
 const SYNC_MS = 5000,
   SLOW_MS = 15000
-// The cards of the list and the blocks of a note that a skeleton draws at most.
-const CARDS = 6,
-  BLOCKS = 12,
-  CARD_PX = 96
-
 const NOTE = /^(?:new|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i
 
 // The editor and what it needs are loaded when a note opens. The addresses are cast, because those files are
@@ -231,35 +225,6 @@ export function mount(host, shell, seed, parts = {}) {
   }
 
   // ---------------------------------------------------------------- one loading state (Contract 5.2)
-  const bar = (name, height) => {
-    const node = make('div', 'loading-row ' + name)
-    Object.assign(node.style, {
-      minHeight: height,
-      margin: '0.5rem 0',
-      borderRadius: '0.5rem',
-      background: 'currentColor',
-      opacity: '0.08'
-    })
-    return node
-  }
-  // The skeleton has the form of what comes: the search field, the filters and cards, or the header and the blocks
-  // of that note. Its element and its box stay, so nothing around it moves.
-  function shape(box, kind, note) {
-    const skeleton = [...box.childNodes].find(node => node.className?.split(' ').includes('loading-shell'))
-    if (!skeleton) return
-    skeleton.className = 'loading-shell note-page-loading note-page-loading-' + kind
-    if (kind === 'list') {
-      const cards = Array.from({length: CARDS}, () => bar('np-card', CARD_PX + 'px'))
-      return skeleton.replaceChildren(bar('np-search', '2.5rem'), bar('np-filters', '2rem'), ...cards)
-    }
-    const blocks = note
-      ? indexBlocks(note.text.slice(0, 64000), {newId: () => '', revision: 0}).blocks.slice(0, BLOCKS)
-      : [{lines: 2}, {lines: 5}, {lines: 3}]
-    skeleton.replaceChildren(
-      bar('np-header', '3rem'),
-      ...blocks.map(block => bar('np-block', Math.min(Math.max(block.lines, 1), 12) * 1.5 + 'rem'))
-    )
-  }
   // The first load stands in the host, where the shell's own loading state is taken over, and a later one in its box.
   function begin(kind) {
     loading?.cancel()
@@ -267,11 +232,9 @@ export function mount(host, shell, seed, parts = {}) {
     if (box !== host) show(box)
     const now = loadingShell(box, {
       label: kind === 'list' ? 'Loading notes' : 'Loading note',
-      rows: 3,
       clock,
       document
     })
-    shape(box, kind, null)
     loading = now
     return {box, state: now}
   }
@@ -279,7 +242,7 @@ export function mount(host, shell, seed, parts = {}) {
     listBox.hidden = box !== listBox
     noteBox.hidden = box !== noteBox
   }
-  // The content takes the place of the skeleton in one step.
+  // The content takes the place of the loader in one step.
   function land(load, box) {
     load.state.cancel()
     if (loading === load.state) loading = null
@@ -341,7 +304,7 @@ export function mount(host, shell, seed, parts = {}) {
     try {
       await ready()
       if (turn !== turns) return
-      // The first page is read under the skeleton, so that the list stands with its rows at once.
+      // The first page is read under the loader, so that the list stands with its rows at once.
       let first = await store.heads({query: '', filter: {}, cursor: null, signal})
       if (turn !== turns) return
       land(load, listBox)
@@ -442,7 +405,7 @@ export function mount(host, shell, seed, parts = {}) {
       return
     }
     const load = begin('note')
-    // The module and the data are asked for together, under the one skeleton.
+    // The module and the data are asked for together, under the one loader.
     const module = editor()
     module.catch(() => {})
     try {
@@ -451,7 +414,6 @@ export function mount(host, shell, seed, parts = {}) {
       // By notes.open where the copy does not hold the note yet (the store): nothing waits for a sync.
       const note = id === 'new' ? null : await store.open(id, {signal})
       if (turn !== turns) return
-      if (note) shape(load.box, 'note', note)
       const [made, data] = await Promise.all([
         module,
         store.request({kind: 'notes', op: 'draft', ...(note && {id: note.id})})

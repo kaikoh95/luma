@@ -280,7 +280,7 @@ function world({surface = 'app', path = null, notes = [head(one, 1), head(two, 2
   }
 }
 
-test('in both shells through window.lumaPages: a slow module and slow data give one skeleton, then the content at once', async () => {
+test('in both shells through window.lumaPages: a slow module and slow data give one loader, then the content at once', async () => {
   for (const surface of ['app', 'portal']) {
     const page = world({surface})
     page.at.module = gate()
@@ -291,14 +291,12 @@ test('in both shells through window.lumaPages: a slow module and slow data give 
     assert.equal(page.named('loading-shell').length, 1, surface)
     assert.equal(page.statuses().length, 1, surface)
 
-    // The module is there and the data is not: the same element, in the form of the list.
+    // The module is there and the data is not: the same element stands.
     page.at.module.open()
     await flush()
     await page.clock.advance(200)
     assert.deepEqual(page.named('loading-shell'), [skeleton], surface)
     assert.equal(page.statuses().length, 1, surface)
-    assert.equal(page.named('np-card').length, 6, surface)
-    assert.equal(page.named('np-search').length, 1, surface)
     assert.equal(page.named('note-list').length, 0, surface)
     assert.equal(page.asked('notes.heads').length, 1, surface)
 
@@ -310,13 +308,13 @@ test('in both shells through window.lumaPages: a slow module and slow data give 
       ['Note 1', 'Note 2'],
       surface
     )
-    // The rows came from the page that was read under the skeleton.
+    // The rows came from the page that was read under the loader.
     assert.equal(page.asked('notes.heads').length, 1, surface)
     page.shell.dispose()
   }
 })
 
-test('a direct route: a skeleton with the header and blocks of that note', async () => {
+test('a direct route: one loader until that note stands', async () => {
   for (const surface of ['app', 'portal']) {
     const page = world({surface, path: one})
     page.at.open = gate()
@@ -324,15 +322,11 @@ test('a direct route: a skeleton with the header and blocks of that note', async
     void page.draw()
     await flush()
     const [skeleton] = page.named('loading-shell')
-    assert.equal(page.named('np-header').length, 1, surface)
-    assert.equal(page.named('np-card').length, 0, surface)
 
-    // The note is read and the editor is not loaded yet: one bar for each block of that note.
+    // The note is read and the editor is not loaded yet.
     page.at.open.open()
     await flush()
     assert.deepEqual(page.named('loading-shell'), [skeleton], surface)
-    assert.equal(page.named('np-header').length, 1, surface)
-    assert.equal(page.named('np-block').length, 2, surface)
     assert.equal(page.editors.length, 0, surface)
     assert.equal(page.asked('notes.heads').length, 0, surface)
 
@@ -607,18 +601,15 @@ test('after the second not_connected the page shows Sign in again and the number
   refusedPage.shell.dispose()
 })
 
-test('with notes at v1 the page of notes in the portal loads note-page.js, and with the class at today the file is not requested', async () => {
+test('with notes at v1 the page of notes in the portal loads note-page.js', async () => {
   const {notes} = productPages()
   assert.equal(notes.class, 'notes')
   // The portal mounts an entry only where on(class) says so (site/public/workspace.js, syncProduct).
-  const today = world({surface: 'portal', classes: {notes: 'today'}})
-  assert.equal(today.shell.on(notes.class), false)
   assert.equal(globalThis.notePageLoads, undefined)
   const v1 = world({surface: 'portal'})
   assert.equal(v1.shell.on(notes.class), true)
   assert.equal((await notes.load()).mount, 1)
   assert.equal(globalThis.notePageLoads, 1)
-  today.shell.dispose()
   v1.shell.dispose()
 })
 

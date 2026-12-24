@@ -368,7 +368,7 @@ export function mount(host, shell, seed, parts = {}) {
 
   // One loading state for the route: the first page and the takes of this device come under it.
   async function start() {
-    const loading = loadingShell(host, {label: 'Storage', rows: 6, clock, document})
+    const loading = loadingShell(host, {label: 'Storage', clock, document})
     let found, takes
     try {
       ;[found, takes] = await Promise.all([

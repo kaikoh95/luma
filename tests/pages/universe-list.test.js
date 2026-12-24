@@ -215,12 +215,11 @@ test('500 Universes: bounded rows, pages on demand, and no graph is read for a c
   assert.deepEqual(page.pages, [])
 })
 
-test('one shell in the form of the list, then one in the form of the canvas, and never two', async () => {
+test('one loader for the list, then one for the canvas, and never two', async () => {
   const page = await mounted({hold: true})
   // It opens on the list: one loading state like the list, and then the rows.
   assert.equal(page.beforeFirst.shells.length, 1)
   assert.equal(page.beforeFirst.shells[0].getAttribute('aria-label'), 'Loading Universes')
-  assert.equal(page.beforeFirst.shells[0].classList.contains('universe-list-canvas'), false)
   assert.equal(page.shells().length, 0)
   assert.equal(page.rows().length, 3)
   assert.deepEqual(page.pages, [])
@@ -228,7 +227,6 @@ test('one shell in the form of the list, then one in the form of the canvas, and
   await page.press(page.row(1), 'View')
   assert.equal(page.shells().length, 1)
   assert.equal(page.shells()[0].getAttribute('aria-label'), 'Loading Universe')
-  assert.ok(page.shells()[0].classList.contains('universe-list-canvas'))
   assert.equal(page.rows().length, 0)
   page.state.release()
   await flush()

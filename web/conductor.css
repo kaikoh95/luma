@@ -418,6 +418,13 @@ body>.la-splash:not([hidden])::after{top:calc(50% + 76px);width:min(36vw,148px);
   line-height:1;transform:rotate(12deg)
 }
 .la-sleeper::after{top:-20%;right:-15%;font-size:calc(8px * var(--la-scale));transform:rotate(-7deg)}
+/* The one loader of a page: the same Luma, in the middle of the page's room. Small in a dialog or a card. */
+.loading-shell:not([hidden]){
+  box-sizing:border-box;display:flex;flex:1 0 auto;flex-direction:column;align-items:center;justify-content:center;
+  gap:40px;width:100%;min-height:60vh;color:var(--ink);font-size:16px;font-weight:550;letter-spacing:-.024em
+}
+:is(dialog,#connected-agents) .loading-shell:not([hidden]){gap:14px;min-height:0;padding:16px 0}
+:is(dialog,#connected-agents) .loading-shell .la-sleeper{--la-scale:1}
 /* Even if the module graph fails to load, a normal link can retry the page. */
 .la-splash .la-reload{
   position:absolute;bottom:max(4%,env(safe-area-inset-bottom));display:grid;place-items:center;
