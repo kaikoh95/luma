@@ -530,3 +530,35 @@ test('a park and an update keep the open graph, and dispose ends it', async () =
   assert.deepEqual(page.pages[0].did, ['park', 'update', 'dispose'])
   assert.equal(page.host.childNodes.length, 0)
 })
+
+test('New Universe writes one with the chosen name and machines into the local graph, and opens it', async () => {
+  await import('../../web/universe-client.js')
+  const root = {universes: []}
+  const page = await mounted({
+    universes: [],
+    opened: {
+      local: {
+        client: {unlocked: () => true, change: async update => update(root)},
+        devices: () => [
+          {id: 'studio', name: 'Studio Mac'},
+          {id: 'laptop', name: 'Laptop'}
+        ]
+      }
+    }
+  })
+  await page.press(page.host, 'New Universe')
+  const sheet = page.sheet()
+  const [name, , laptop] = sheet.all().filter(node => node.tag === 'input')
+  name.value = 'Project X'
+  laptop.checked = false
+  sheet
+    .all()
+    .find(node => node.tag === 'form')
+    .dispatch('submit')
+  await page.sized()
+  assert.deepEqual(
+    root.universes.map(one => [one.name, one.members, one.entries]),
+    [['Project X', ['studio'], []]]
+  )
+  assert.equal(page.pages[0].given.universe, root.universes[0].id)
+})
