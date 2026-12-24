@@ -12,6 +12,7 @@ export function productPages() {
     },
     // No form for keys is handed in: a key is typed on the coordinator alone.
     'agent-setup': {class: 'providers', load: () => import('/provider-settings.js').then(page => page.load())},
+    notes: {class: 'notes', load: () => import('/note-page.js')},
     workflows: {class: 'workflows', load: () => import('/workflow-page.js').then(page => page.load())}
   }
 }

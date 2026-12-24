@@ -8,12 +8,14 @@ import {desktop} from '../support/desktop.js'
 
 const machine = 'machine_1'
 const by = {account: 'owner', viewer: 'web-1'}
+// The account ID of the host, as the engine puts it into a command.
+const HOST = '11111111-1111-4111-8111-111111111111'
 
-function world(options) {
+function world(options, account = () => HOST) {
   const made = desktop(Assistance, options)
   let ids = 0
   const sessions = createSessions({clock: made.time, newId: prefix => prefix + ++ids})
-  const work = connectWork({assist: made.assist, sessions, sleep: made.time.sleep})
+  const work = connectWork({assist: made.assist, sessions, account, sleep: made.time.sleep})
   let stopped = false
   let operations = 0
   // One operation, as the executor runs it.
@@ -188,7 +190,29 @@ test('a stop before anything was confirmed leaves no request on the Mac', async 
   assert.equal(made.assist.session, null)
 })
 
-const app = {kind: 'coordinator', id: machine, account: 'owner'}
+const app = {kind: 'coordinator', id: machine, account: HOST}
+
+test('a screens.control command of the app of this Mac, whose account is the account ID of the host, is granted where the owner has screen access, and one of another account is not', async () => {
+  const made = world()
+  const mine = made.run(app)
+  await mine.end
+  assert.deepEqual([mine.answer.outcome, mine.answer.proof], ['done', 'read_back'])
+
+  const other = made.run({...app, account: '22222222-2222-4222-8222-222222222222'})
+  const word = made.run({...app, account: 'owner'})
+  await made.time.advance(61_000)
+  for (const held of [other, word]) {
+    await held.end
+    assert.deepEqual([held.answer.outcome, held.answer.code], ['failed', 'target_not_granted'])
+  }
+
+  // Before the host is there no account is known, and nothing is granted.
+  const early = world({}, () => null)
+  const none = early.run({...app, account: null})
+  await early.time.advance(61_000)
+  await none.end
+  assert.equal(none.answer.code, 'target_not_granted')
+})
 
 test("this Mac from its own app: done after a fresh check of the helper, with no session and no picture. Without the owner's screen access it holds and ends done once that is set. Locked, or without a permission: unsupported with the code. From the portal the same request opens a session as for any Mac", async () => {
   const made = world({trusted: false})
@@ -203,7 +227,7 @@ test("this Mac from its own app: done after a fresh check of the helper, with no
   const held = without.run(app)
   await without.time.advance(2000)
   assert.equal(held.done, false)
-  assert.equal(without.view({account: 'owner', viewer: 'app'})[0].reason, 'person_step')
+  assert.equal(without.view({account: HOST, viewer: 'app'})[0].reason, 'person_step')
   without.hub.data.assistAccounts = ['owner']
   await without.time.advance(500)
   await held.end

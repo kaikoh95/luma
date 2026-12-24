@@ -2,6 +2,7 @@
 // It reads the view and the parts it is handed, and writes nothing.
 import {actorKey, fromConnection, limits} from './engine-contract.js'
 import {canonical, sha} from './engine-identity.js'
+import {turnReaders} from './engine-isolation.js'
 
 const deepFreeze = value => {
   if (value && typeof value === 'object') {
@@ -126,7 +127,7 @@ function quotedTranscript(row, room) {
 }
 const words = value => value.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []
 
-export function createContext({isolation, access, registry, products, clock}) {
+export function createContext({isolation, access, registry, products, clock, machineId = null}) {
   const quoted = new Map()
 
   // Every build judges the item first. The cache only saves writing out an item that passed again.
@@ -145,11 +146,15 @@ export function createContext({isolation, access, registry, products, clock}) {
     }
     return held
   }
-  const mayRead = (view, requester, route, item) => isolation.mayRead(view, requester, item, [route.host]) === true
+  // The machines that read this turn: the one rule of Contract 5.21. machineId is the coordinator's own.
+  const readersOf = (route, target) => turnReaders({host: route.host, target: target ?? null, coordinator: machineId})
+  const mayRead = (view, requester, readers, item) => isolation.mayRead(view, requester, item, readers) === true
+  const passes = (readers, only) =>
+    only === 'none' || (only.length > 0 && readers.every(machine => only.includes(machine)))
 
   // The owner's always-on Universe instructions: a stored projection, read from the view and not retrieved. A
   // Universe holds one text, under the restriction of its row, or one for each restriction.
-  function guidance(view, requester, route, request, left, manifest, restrict) {
+  function guidance(view, requester, readers, request, left, manifest, restrict) {
     if (fromConnection(requester) || requester.account.standing !== 'owner') return null
     const texts = new Set()
     const universes = (view.rows('universes') ?? [])
@@ -161,11 +166,17 @@ export function createContext({isolation, access, registry, products, clock}) {
         // One that the request does not name is left out without a mark.
         if (listed && held.scope?.length && !held.scope.some(word => stands(request, word))) continue
         const restrictedTo = listed ? held.restrictedTo : row.restrictedTo
-        const reason = !mayRead(view, requester, route, listed ? {...row, restrictedTo} : row)
-          ? 'not_found'
-          : authorOf(row).kind !== 'owner'
-            ? 'author'
-            : null
+        // One that stays out is named by what holds it back, and never with its text.
+        const reason =
+          row.status === 'locked'
+            ? 'locked'
+            : !passes(readers, restrictedTo)
+              ? 'restricted'
+              : !mayRead(view, requester, readers, listed ? {...row, restrictedTo} : row)
+                ? 'not_found'
+                : authorOf(row).kind !== 'owner'
+                  ? 'author'
+                  : null
         if (reason) {
           left.push({kind: 'guidance', reason})
           continue
@@ -213,15 +224,14 @@ export function createContext({isolation, access, registry, products, clock}) {
 
   // Why an earlier run stays out of what a later one is given, or null.
   function keptOut(view, call, run, input) {
-    const {requester, route, localOnly} = call
+    const {requester, readers, localOnly} = call
     if (run.account !== requester.account.id) return 'not_found'
     if (fromConnection(requester) && actorKey(run.requester) !== actorKey(requester)) return 'not_found'
     // Without its input nothing says where this run may go, so it stays out.
     if (!input) return 'not_found'
     if (input.local_only === true && !localOnly) return 'local_only'
     const restrictedTo = restrictionOfRun(view, run, input.references)
-    if (restrictedTo !== 'none' && (fromConnection(requester) || !restrictedTo.includes(route.host)))
-      return 'restricted'
+    if (restrictedTo !== 'none' && (fromConnection(requester) || !passes(readers, restrictedTo))) return 'restricted'
     return null
   }
 
@@ -290,7 +300,7 @@ export function createContext({isolation, access, registry, products, clock}) {
   }
 
   // The chat that this requester may continue, with its earlier runs oldest first. null: not there, or not theirs.
-  function continued(view, {requester, route}, chatId, current) {
+  function continued(view, {requester, readers}, chatId, current) {
     const chat = view.chat(chatId)
     const row = view.row('chats', chatId)
     if (!chat && !row) return null
@@ -305,14 +315,14 @@ export function createContext({isolation, access, registry, products, clock}) {
     if (runs.some(run => run.account !== requester.account.id)) return null
     // A chat that is held back says so in the item that the products make of it, where no row stands too.
     const item = products.item(view, {kind: 'chat', id: chatId})
-    if ([row, item].some(held => held && !mayRead(view, requester, route, held))) return null
+    if ([row, item].some(held => held && !mayRead(view, requester, readers, held))) return null
     return {chatId, row, runs, out: new Map()}
   }
 
   // What is open in a chat: the newest runs with a step that did not end well or has not ended, and what the newest
   // turns referred to. IDs, names of actions, states and codes, and no text of anybody.
   function openPart(view, call, {chatId, row, runs, out}, left, restrict) {
-    const {requester, route, reads} = call
+    const {requester, readers, reads} = call
     const gone = new Set(),
       restrictions = new Map()
 
@@ -330,7 +340,7 @@ export function createContext({isolation, access, registry, products, clock}) {
     const readable = references =>
       (references ?? []).flatMap(({kind, id, revision}) => {
         const item = products.item(view, {kind, id})
-        if (item && quotable(item) && mayRead(view, requester, route, item))
+        if (item && quotable(item) && mayRead(view, requester, readers, item))
           return [{kind, id, revision: revision ?? null}]
         gone.add(kind + ':' + id)
         return []
@@ -400,7 +410,9 @@ export function createContext({isolation, access, registry, products, clock}) {
   }
 
   // localOnly: this run was asked with local_only. Without it, what such a run said stays out.
-  function build(view, {run, requester, route, purpose, text: request, references, continues, localOnly}) {
+  // target: the machine that the input names, or null, and then the coordinator's own machine is the target.
+  function build(view, {run, requester, route, purpose, text: request, references, continues, localOnly, target}) {
+    const readers = readersOf(route, target)
     const left = [],
       manifest = [],
       parts = [{name: 'wrapper', text: instructions['reasoning-1'], trusted: true}]
@@ -418,10 +430,10 @@ export function createContext({isolation, access, registry, products, clock}) {
       return true
     }
 
-    const standing = guidance(view, requester, route, request, left, manifest, restrict)
+    const standing = guidance(view, requester, readers, request, left, manifest, restrict)
     if (standing) parts.push(standing)
 
-    const call = {requester, route, localOnly: localOnly === true, reads: new Map()}
+    const call = {requester, readers, localOnly: localOnly === true, reads: new Map()}
     const earlier = continues && !plain ? continued(view, call, continues, run) : null
     // What is open is counted first, so that no text cuts it away.
     const open = earlier ? openPart(view, call, earlier, left, restrict) : null
@@ -471,7 +483,7 @@ export function createContext({isolation, access, registry, products, clock}) {
       for (const {kind, id, revision} of references) {
         const item = products.item(view, {kind, id})
         let reason =
-          !item || !quotable(item) || !mayRead(view, requester, route, item)
+          !item || !quotable(item) || !mayRead(view, requester, readers, item)
             ? 'not_found'
             : revision !== undefined && revision !== null && revision !== item.revision
               ? 'stale_revision'
@@ -497,7 +509,7 @@ export function createContext({isolation, access, registry, products, clock}) {
       const heard = new Map(named)
       for (const row of notes.flatMap(note => recordings(view, note))) {
         if (!row || row.status === 'deleted' || !row.body.transcript || heard.has(row.id)) continue
-        const may = mayRead(view, requester, route, row)
+        const may = mayRead(view, requester, readers, row)
         heard.set(row.id, may ? row : null)
         if (!may && !fromConnection(requester)) left.push({kind: 'media', reason: 'not_found'})
       }
@@ -558,7 +570,7 @@ export function createContext({isolation, access, registry, products, clock}) {
       .map(found => found.summary)
   }
 
-  function lookUp(view, {requester, route, kind, query, id}) {
+  function lookUp(view, {requester, route, kind, query, id, target}) {
     const byQuery = query !== null && query !== undefined,
       byId = id !== null && id !== undefined
     if (byQuery === byId || !['tool', 'context'].includes(kind) || (kind === 'context' && byId))
@@ -570,9 +582,10 @@ export function createContext({isolation, access, registry, products, clock}) {
       return schema ? {ok: true, schema} : {ok: false, code: 'not_found'}
     }
     // A search judges each row here, so the hit of a row that was drafted gets its drafter without another read.
-    const drafted = new Map()
+    const drafted = new Map(),
+      readers = readersOf(route, target)
     const allowed = item => {
-      const may = quotable(item) && mayRead(view, requester, route, item)
+      const may = quotable(item) && mayRead(view, requester, readers, item)
       if (may && item.draftedBy) drafted.set(item.kind + ':' + item.id, item.draftedBy)
       return may
     }

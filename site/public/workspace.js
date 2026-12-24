@@ -48,7 +48,7 @@ const head=id=>linkedSession(latest,chats?.linkedTurn(id))||turns.get(id)
 let popup
 // Where a product of v1 takes the place of a page of today (Contract 5.2): <page>:{class,load}.
 const pages={}
-let engineShell,engineLoading,enginePage,products,newChats
+let engineShell,engineLoading,enginePage,seeds,products,newChats
 // The sentence of unsent edits stands beside the button of the sign-out (Contract 5.11, 6).
 const unsent=unsentNote($('signout'),{scope:$('logout-scope')})
 // The shell draws Luma intelligence in a dialog, so its host is no part of the page.
@@ -74,22 +74,25 @@ function syncProduct(page=view.route()){
   if(!mounts) return false
   for(const panel of panels) panel.hidden=true
   if(!productHost.isConnected) panels[0].before(productHost)
+  const seed=seeds.seed(page,enginePage!==page)
   enginePage=page
-  void engineShell.mount(page,productHost,product.load,newChats?.seed(page)??null)
+  void engineShell.mount(page,productHost,product.load,page==='notes'?{references,recordingKey}:newChats?.seed(page)??seed)
   return true
 }
 async function loadEngine(){
   const version=generation
   try{
-    const [{createShell},loaded,{pageClock}]=await Promise.all([import('./engine-shell.js'),import('./workspace-products.js'),import('./engine-client.js')])
+    const [{createShell,pageSeeds},loaded,{pageClock}]=await Promise.all([import('./engine-shell.js'),import('./workspace-products.js'),import('./engine-client.js')])
     if(version!==generation) return
     products=loaded
     Object.assign(pages,products.productPages(),chatPages())
+    seeds=pageSeeds()
     const made=createShell({surface:'portal',
       send:paced((entry,input,{signal,long}={})=>task('engine',{entry,input},undefined,signal,{long}),{clock:pageClock}),
       today:(op,data,signal)=>task(op,data,undefined,signal),
       state:()=>latest,
       go:(route,id)=>{
+        seeds.went(portalPages[route]||route,id)
         if(route==='chat') return id?showChat(id):view.go('chat')
         if(route==='new') return showChat()
         if(route==='agent-setup') return $('agent-setup').click()

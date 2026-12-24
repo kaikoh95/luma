@@ -1,6 +1,7 @@
 // @ts-check
-// Asks the macOS helper who is on the other end of an accepted unix socket.
-import {spawn} from 'node:child_process'
+// Asks the helper of this system who is on the other end of an accepted unix socket: mac/Peer/peer.c on the Mac,
+// linux/peer.c on Linux. Windows has none: there the line of Luma.exe stands in its place (hub/connector-pipe.js).
+import {spawn as start} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 
 const limit = 16 * 1024
@@ -26,11 +27,19 @@ function parse(text) {
   return null
 }
 
-export function observePeer({helper = fileURLToPath(new URL('../mac/bin/luma-peer', import.meta.url))} = {}) {
+const folders = {darwin: 'mac', linux: 'linux'}
+
+/**
+ * platform and spawn are handed in by the tests alone.
+ * @param {{helper?: string, platform?: string, spawn?: typeof start}} [options]
+ */
+export function observePeer({helper, platform = process.platform, spawn = start} = {}) {
+  const folder = folders[platform]
+  if (folder) helper ??= fileURLToPath(new URL(`../${folder}/bin/luma-peer`, import.meta.url))
   return socket =>
     new Promise(resolve => {
       const descriptor = socket?._handle?.fd
-      if (process.platform !== 'darwin' || socket?.destroyed || !(descriptor >= 0)) return resolve(null)
+      if (!folder || !helper || socket?.destroyed || !(descriptor >= 0)) return resolve(null)
       let child
       try {
         child = spawn(helper, [], {env: {}, stdio: ['ignore', 'pipe', 'ignore', socket]})

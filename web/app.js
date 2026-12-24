@@ -343,19 +343,20 @@ async function api(path,data,signal,headers,again) {
 }
 // Where a product of v1 takes the place of a page of today (Contract 5.2): <page>:{class,load}.
 const pages={}
-let engineShell,enginePage,products,machineWork,pageDoors,thisMac=null,openingMac=false
+let engineShell,enginePage,seeds,products,machineWork,pageDoors,chats,thisMac=null,openingMac=false
 // The shell draws Luma intelligence in a dialog, so its host is no part of the page.
 const setupHost=document.createElement('div')
 async function loadEngine(){
   try{
-    const {createShell}=await import('./engine-shell.js')
+    const {createShell,pageSeeds}=await import('./engine-shell.js')
+    seeds=pageSeeds()
     products=await import('./app-products.js')
     Object.assign(pages,products.appPages({icon,modelPicker}))
     engineShell=createShell({surface:'app',
       send:(entry,input,{signal}={})=>api('engine',{entry,input},signal),
       today:(op,data,signal)=>api(op,data,signal),
       state:()=>state,
-      go:(route,id)=>{if(route==='agent-setup') void openSetupEntry(); else if(route==='beams' && machineWork) machineWork.goBeams($('#use-beams'),navigate); else if(route==='chat' || route==='new' || ownerScreens.includes(route)) navigate(route,id)},
+      go:(route,id)=>{seeds.went(route,id);if(route==='agent-setup') void openSetupEntry(); else if(route==='beams' && machineWork) machineWork.goBeams($('#use-beams'),navigate); else if(route==='chat' || route==='new' || ownerScreens.includes(route)) navigate(route,id)},
       toast,
       modal:element=>{
         modal('Luma','')
@@ -364,6 +365,13 @@ async function loadEngine(){
       },
       scope:()=>scopeOf(state),
       online:()=>online})
+    // Chats (Contract 5.14, 9): nothing of them is loaded while the class chat stands at today.
+    const chatsOn=()=>engineShell.on('chat')
+    if(chatsOn()){
+      const made=await import('./app-chats.js')
+      Object.assign(pages,made.chatPages())
+      chats=made.appChats({shell:engineShell.shell,on:chatsOn,navigate,storage:localStorage,list:()=>JSON.parse(localChats())})
+    }
     // Work on a machine (Contract 5.20): nothing of it is loaded while the class browser stands at today.
     if(engineShell.on('browser')){
       const made=await import('./app-machines.js')
@@ -2482,10 +2490,13 @@ function pagePatch(){
   // A product reads its place while its nodes still stand in the page, so it is parked before anything draws.
   if(enginePage && (!mounts || enginePage!==view)){engineShell.park(enginePage);enginePage=undefined}
   if(mounts){
-    const name=enginePage=view
+    const seed=seeds.seed(view,enginePage!==view),name=enginePage=view
     sections.delete('page')
     if(mountedChat){clearResults();mountedChat=null;rows=new WeakMap()}
-    return ()=>{void engineShell.mount(name,content,product.load,null)}
+    // The pages of chats get their chat and the outbox, and the browser's list is handed over in the background
+    // once one of them stands.
+    const given=name==='notes'?{references,recordingKey:null}:chats?.seed(name)??seed
+    return ()=>{void engineShell.mount(name,content,product.load,given).then(made=>{if(made && (name==='chat' || name==='chats')) chats?.stood()})}
   }
   const names=state.devices.map(d=>[d.id,d.name,d.shared,d.accountName])
   if(view!=='chats') chatIndex=null
@@ -2792,7 +2803,7 @@ const phone=phonePreview((floating,shown)=>{
       floating && item.turnId!==shown.turnId) return
   return {state,scope:workflowScope(state),chatId:chat.id,turnId:item.turnId}
 },(data,signal)=>api('sessions',data,signal))
-const assistant=mountConductor({references,discover,settings:requestAgentSetup,screen:()=>assist.appTask(),submit:submitLuma,stop:stopLuma,open:openLuma,navigate:navigateLuma,
+const assistant=mountConductor({chatFrame:()=>chats,references,discover,settings:requestAgentSetup,screen:()=>assist.appTask(),submit:submitLuma,stop:stopLuma,open:openLuma,navigate:navigateLuma,
   readBrowser,phonePanel:phone.panel,popupChat,
   mountClipboard:(root,close)=>clipboardPanel({
     root,openPage:()=>{close();navigate('clipboard')},status:toast,
@@ -3168,16 +3179,16 @@ function render(scroll=false) {
   engineShell?.update(state)
   const patch=pagePatch()
   const old=patch?content.scrollTop:0
-  const follow=patch && view==='chat' && was==='chat' && content.scrollHeight-content.clientHeight-old<80
+  const follow=patch && current && view==='chat' && was==='chat' && content.scrollHeight-content.clientHeight-old<80
   if(was!==view){
     if(view!=='notes') leaveNote(true)
     main.dataset.page=view
-    main.dataset.view=['home','chat'].includes(view)?view:'list'
+    main.dataset.view=view==='home' || view==='chat' && !chats?.opened()?view:'list'
   }
   assist.status()
   placeScreen()
   if(changed('title',[view,current?.title])){
-    $('#page').textContent=view==='chat'?current?.title:titles[view]||'New chat'
+    $('#page').textContent=view==='chat'?current?.title??'Chat':titles[view]||'New chat'
     $('#page').className='cut'
   }
   renderConnection()
@@ -3209,7 +3220,7 @@ function render(scroll=false) {
   followRun()
   syncHandoff()
   if(scroll || follow || !sameActivity){
-    content.scrollTop=view==='chat'?content.scrollHeight:0
+    content.scrollTop=view==='chat' && current?content.scrollHeight:0
     const decision=view==='chat' && $('#agent-decision')
     if(decision && (scroll || lastDecision!==decision.dataset.job)){
       // A small screen can fit the choices without the text being approved.
@@ -3249,6 +3260,7 @@ async function restoreRoute(){
   }
   const chat=history.state?.chat
   if(dialog.open) close(false)
+  if(chat && chats?.on()) return navigate('chat',chats?.fromRoute(history.state),false)
   if(chat && historyList.some(c=>c.id===chat)) return navigate('chat',chat,false)
   const screen=route?.screen||'home'
   if(overlays.includes(screen)){
@@ -3358,7 +3370,10 @@ function navigate(next,id,push=true) {
     current=null
     position=restoreFirstDraft()
   }
-  if(next==='chat' && id && (view!=='chat' || current?.id!==id)){
+  // With the class chat at v1 the chat is the coordinator's, and the new page draws it.
+  const opened=next==='chat' && id===undefined?chats?.opened():chats?.open(next==='chat'?id:null)
+  if(opened){assist.changeChat();current=null}
+  if(!opened && next==='chat' && id && (view!=='chat' || current?.id!==id)){
     assist.changeChat()
     current=historyList.find(c=>c.id===id)
     const dst=current?.target||current?.items.at(-1)?.target||'mac'
@@ -3376,18 +3391,18 @@ function navigate(next,id,push=true) {
       toast('The previous machine is unavailable. Choose a destination before sending.')
     }
   }
-  if(next==='chat' && !current) next='home'
+  if(next==='chat' && !current && !opened) next='home'
   if(next==='advanced' && (view!=='advanced' || id)){
     const session=state.assistance?.session
     advancedMachine=id && desktopMachines().some(d=>d.id===id)?id:session?.active && session.hosting===false && session.target===target?target:'mac'
   }
   view=next
-  if(push) writeRoute(screenPath(next==='chat'?'home':next)+(next==='universes' && id?'/'+id:''),false,next==='chat'?{chat:current.id}:null)
+  if(push) writeRoute(screenPath(next==='chat'?'home':next)+(next==='universes' && id?'/'+id:''),false,next==='chat'?opened?chats.route():{chat:current.id}:null)
   if(next==='universes') universeView?.show(id)
   document.title=titles[next]?'Luma · '+titles[next]:'Luma'
   render(true)
   if(view==='advanced' && id && id===advancedMachine) $('#advanced-tmux').open=true
-  if(['home','chat'].includes(view)){adjust();focusComposer(position)}
+  if(view==='home' || view==='chat' && !opened){adjust();focusComposer(position)}
 }
 // Native field sizing follows wrapping and composition. On older WebKit,
 // measure only once the composer is visible and never collapse it during polling.
@@ -3797,6 +3812,10 @@ async function ask(message,resume=null){
   }
   const destination=resume?.target||target
   if((!resume && input.dataset.reviewTarget) || !targetDevice(destination)) return toast('Choose a destination before sending this draft.')
+  // Home at v1 (Contract 5.14, 9): a new chat with this draft, sent. A screen command keeps today's way.
+  if(!resume && !button && view==='home' && chats?.on()) return void chats.send({text:message.trim(),
+    machine:destination==='mac' || destination===state.self?null:destination,more:text!==message.trim() || !!uploads.pending},()=>startBlankChat(firstDraft()))
+    .then(made=>{if(!made.sent) toast('Add the references and files in this chat, then send.')},e=>toast(e.message))
   if(button && !share && !locked() && destination===state.self && window.webkit?.messageHandlers?.lumaAppTask){
     if(uploads.pending) return toast('Remove attachments before sending a screen command.')
     if(!assistant.reviewLocalClick(text)) return toast('Finish the current task or draft in Work on screen first.')
@@ -4002,7 +4021,7 @@ function close(sync=true){
   clearPicker()
   agent.releaseFiles()
   if(sync && overlays.includes(parsePage(location.pathname)?.screen))
-    writeRoute(screenPath(view==='chat'?'home':view),true,view==='chat'?{chat:current?.id}:null)
+    writeRoute(screenPath(view==='chat'?'home':view),true,view==='chat'?chats?.route()??{chat:current?.id}:null)
   if(invite){
     invite=null
     api('invite/cancel',{}).catch(()=>{})

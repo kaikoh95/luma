@@ -1,6 +1,7 @@
 // Contract 4G, createUploads: a file of a note that arrives in sealed pieces and is joined to the note once.
 // Each piece is flushed before its name stands in the journal, so a cut upload goes on where it stopped.
-import {mkdir, open, readFile, rename, rm} from 'node:fs/promises'
+import {createHash} from 'node:crypto'
+import {access, mkdir, open, readdir, readFile, rename, rm} from 'node:fs/promises'
 import {join} from 'node:path'
 import {canonical, open as openBox, raw, seal} from '../web/workspace-crypto.js'
 import {moveNoteAnchor} from '../web/note-lines.js'
@@ -97,6 +98,15 @@ const author = Object.freeze({kind: 'owner', id: 'none', label: 'none'})
 const beforeId = upload => 'upload_' + upload
 const receiptId = upload => 'upload.' + upload
 const lost = ['writer_held', 'closed', 'not_stored']
+// The empty file that marks the folder of a file of clips (Contract 4G, put).
+const mark = 'clip'
+// put and drop refuse by rejecting: the message and the code of the error are the code.
+const coded = code => Object.assign(new Error(code), {code})
+const there = path =>
+  access(path).then(
+    () => true,
+    () => false
+  )
 
 function given({
   upload,
@@ -272,6 +282,30 @@ export function createUploads({journal, clock, workspace, account, folder, keys,
       .rows('universes')
       .filter(ours)
       .flatMap(row => row.body.files ?? [])
+  // The clips of this workspace that have a file, of every account: the file has the ID of its clip.
+  const clipFiles = () =>
+    view.rows('clips').filter(row => row.form === 'clip' && row.workspace === workspace && row.file !== null)
+  // Whether a row of any table names that file. A file ID names one folder for good.
+  const taken = file => {
+    const folded = file.toLowerCase()
+    return [
+      ...view.rows('media').map(row => row.id),
+      ...view.rows('uploads').map(row => row.file),
+      ...sealedFiles().map(each => each.id),
+      ...clipFiles().map(row => row.id)
+    ].some(id => id.toLowerCase() === folded)
+  }
+  async function writeMark(file) {
+    const dir = join(chunks, file)
+    await mkdir(dir, {recursive: true, mode: 0o700})
+    const handle = await open(join(dir, mark), 'w', 0o600)
+    try {
+      await handle.sync()
+    } finally {
+      await handle.close()
+    }
+    for (const each of [dir, chunks, folder]) await flushFolder(each)
+  }
 
   const uploadsUnfinished = except =>
     view.rows('uploads').filter(row => ours(row) && row.id !== except && unfinished.includes(row.state))
@@ -478,13 +512,7 @@ export function createUploads({journal, clock, workspace, account, folder, keys,
           const note = view.row('notes', want.note)
           if (!readable(note, door.via)) return {value: refused('not_found')}
           // A file ID names one upload and one media row for good: its folder is its own.
-          const folded = want.file.toLowerCase()
-          const taken = [
-            ...view.rows('media').map(row => row.id),
-            ...view.rows('uploads').map(row => row.file),
-            ...sealedFiles().map(each => each.id)
-          ]
-          if (taken.some(id => id.toLowerCase() === folded)) return {value: refused('key_reused')}
+          if (taken(want.file)) return {value: refused('key_reused')}
           const {upload, ...fields} = want
           if (noRoomInNote(note, upload) || overAccount(want.size ?? 0, upload))
             return {value: refused('invalid_input')}
@@ -613,8 +641,81 @@ export function createUploads({journal, clock, workspace, account, folder, keys,
       }
     },
 
+    // The pieces of a file of a row of clips, sealed and flushed before the row is written. No row of uploads.
+    async put({file, name, size, read} = {}) {
+      if (!plainId(file) || !plainName(name) || !Number.isSafeInteger(size) || size < 1 || typeof read !== 'function')
+        throw coded('invalid_input')
+      if (size > maxFile) throw coded('too_large')
+      return alone(file, async () => {
+        const dir = join(chunks, file)
+        if (taken(file) || (await there(dir))) throw coded('key_reused')
+        try {
+          await writeMark(file)
+          const hash = createHash('sha256')
+          let rest = Buffer.alloc(0),
+            total = 0,
+            index = 0
+          for await (const bytes of read()) {
+            total += bytes.length
+            if (total > size) throw coded('invalid_input')
+            hash.update(bytes)
+            rest = Buffer.concat([rest, bytes])
+            for (; rest.length >= chunkSize; rest = rest.subarray(chunkSize))
+              await writePiece(file, index++, rest.subarray(0, chunkSize))
+          }
+          if (total !== size) throw coded('invalid_input')
+          if (rest.length) await writePiece(file, index++, rest)
+          return {id: file, name, size, raw: hash.digest('hex'), pieces: index}
+        } catch (error) {
+          await rm(dir, {recursive: true, force: true})
+          throw error
+        }
+      })
+    },
+
+    // The pieces of a file of clips go, the mark last, so that a cut leaves a folder that strays still names.
+    async drop(file) {
+      if (!plainId(file)) throw coded('invalid_input')
+      return alone(file, async () => {
+        if (taken(file)) throw coded('file_in_use')
+        const dir = join(chunks, file)
+        let inside
+        try {
+          inside = await readdir(dir)
+        } catch (error) {
+          if (error.code === 'ENOENT') return
+          throw error
+        }
+        for (const name of inside) if (name !== mark) await rm(join(dir, name), {force: true})
+        await rm(join(dir, mark), {force: true})
+        await rm(dir, {recursive: true, force: true})
+        await flushFolder(chunks)
+      })
+    },
+
+    // The folders of clips that no row of clips names. A folder without the mark is never named.
+    async strays() {
+      let folders
+      try {
+        folders = await readdir(chunks)
+      } catch (error) {
+        if (error.code === 'ENOENT') return []
+        throw error
+      }
+      const named = new Set(clipFiles().map(row => row.id))
+      const left = []
+      for (const file of folders) {
+        const marked = await there(join(chunks, file, mark))
+        // One that an import brought has its pieces and no mark yet.
+        if (named.has(file)) {
+          if (!marked) await writeMark(file)
+        } else if (marked) left.push(file)
+      }
+      return left
+    },
+
     // For a backup or a move, in the form of writeBundle: a file of an upload that may still go on, of a media row,
-    // or one that a universe lists.
+    // one that a universe lists, or the file of a clip.
     async pieces(file) {
       const sending = view
         .rows('uploads')
@@ -623,7 +724,9 @@ export function createUploads({journal, clock, workspace, account, folder, keys,
       if (sending)
         return {file, size: sending.size, raw: sending.raw, pieces: sending.pieces, got: await named(sending), read}
       const media = view.row('media', file)
-      const stored = ours(media) ? media.body : sealedFiles().find(each => each.id === file)
+      const stored = ours(media)
+        ? media.body
+        : (sealedFiles().find(each => each.id === file) ?? clipFiles().find(row => row.id === file)?.file)
       if (!stored) return null
       const {size, raw: digest, pieces} = stored
       const key = file + ':' + digest
