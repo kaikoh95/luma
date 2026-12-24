@@ -571,6 +571,7 @@ export async function startHost({
       toolCall,
       stamp: channel => (shut() ? offline() : parts.stamp(channel)),
       parts,
+      consented: given => (shut() ? Promise.resolve() : engine.consented(given)),
       view: journal.view,
       workspace: replicas,
       uploads: pieces,

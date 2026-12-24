@@ -1,6 +1,7 @@
 // @ts-check
 // Settings, Luma intelligence: the only editor of provider choices (Contract 5.10, THE PAGE). The same file runs in
 // the app and in the portal. Every text from a provider or a person is written with textContent alone.
+import {consentWhere} from './ai-choice.js'
 import {searchField} from './search-field.js'
 
 const PLANNER = 'route.role.reasoning-only',
@@ -203,10 +204,7 @@ function editor(document, shell, {clock}, draw, local = null) {
   function consentBox(said) {
     const {key, name, pin, provider} = asking
     const from = machineOf(pin.machine)?.name ?? pin.machine
-    const where =
-      provider.type === 'api'
-        ? `Text that Luma sends goes from ${from} to ${provider.label}.`
-        : `Text that Luma sends goes from ${from} to the provider of ${provider.label}, through that program under your own sign-in.`
+    const where = consentWhere(provider, from)
     const box = node('div', 'ls-consent')
     box.setAttribute('role', 'group')
     box.append(
