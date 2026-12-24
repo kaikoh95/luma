@@ -89,7 +89,7 @@ function touched({page, cdp}, {op, x, y, dy, text, key}) {
 // The second barrier: a proxy that every context uses, one for each browser. The guard never sees a speculative load
 // or a WebSocket. The gate sees their connections, and opens none to a host and port that surfaces refuses. It reads
 // no TLS. A name is looked up here, once, and the connection goes to the address that came back.
-function openGate(surfaces, resolve, connect) {
+function openGate(surfaces, resolve, connect, serve) {
   const sockets = new Set()
   const keep = socket => {
     sockets.add(socket)
@@ -97,7 +97,7 @@ function openGate(surfaces, resolve, connect) {
     socket.on('error', () => socket.destroy())
   }
   // A request without CONNECT is plain HTTP or a mistake, and gets no answer.
-  const server = http.createServer(request => request.socket.destroy())
+  const server = serve(request => request.socket.destroy())
   server.on('connection', keep)
   // Bytes that are no HTTP: Node would answer 400 by itself.
   server.on('clientError', (error, socket) => socket.destroy())
@@ -179,7 +179,8 @@ export function createTabs({
   newId,
   device,
   resolve = null,
-  connect = (port, host) => net.connect(port, host)
+  connect = (port, host) => net.connect(port, host),
+  serve = handler => http.createServer(handler)
 }) {
   const held = new Map(),
     ends = new Set(),
@@ -213,7 +214,7 @@ export function createTabs({
   function barred() {
     if (running) return running
     const starting = (async () => {
-      const gate = await openGate(surfaces, resolve, connect)
+      const gate = await openGate(surfaces, resolve, connect, serve)
       let browser
       try {
         browser = await start()
