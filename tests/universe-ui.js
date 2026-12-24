@@ -265,10 +265,11 @@ await portalFixture(async({page,local,hub,web,desk,cloud,settled})=>{
   await page.setViewportSize({width:360,height:720})
   await page.route(local.origin+'/**',route=>{
     const path=new URL(route.request().url()).pathname
+    if(path==='/v1/dashboard-key') return route.fulfill({json:{key:local.token}})
     if(path==='/v1/universe-spaces') return route.fulfill({json:{id:'local001',linkedId:'linked01',ready:true}})
     return path.startsWith('/v1/universe')?storage(route):route.continue()
   })
-  await page.goto(local.origin+deep.replace('/workspace','')+'#token='+local.token)
+  await page.goto(local.origin+deep.replace('/workspace','')+'#code=test')
   await page.getByRole('dialog',{name:title}).waitFor()
   assert.equal(await page.getByLabel('Recovery key',{exact:true}).count(),0)
   await button('Delete').click()

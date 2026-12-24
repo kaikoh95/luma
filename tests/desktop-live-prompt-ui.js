@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {chromium} from 'playwright'
 import {start} from './apple-fixture.js'
+import {withKey} from './dashboard-key.js'
 
 const dir=mkdtempSync(join(tmpdir(),'luma-live-prompt-'))
 const goal='Write a one-line invitation for our picnic.'
@@ -38,7 +39,6 @@ try{
   const page=await browser.newPage({serviceWorkers:'block',reducedMotion:'reduce'})
   page.setDefaultTimeout(8000)
   page.on('pageerror',()=>unexpected.push('Dashboard error'))
-  await page.addInitScript(value=>sessionStorage.setItem('luma',value),app.token)
   await page.route('**/*',route=>{
     const request=route.request(),url=new URL(request.url())
     if(url.origin!==origin){
@@ -53,6 +53,7 @@ try{
     }
     return route.continue()
   })
+  await withKey(page,app.token)
   await page.goto(origin)
   await page.waitForSelector('#composer .la-options:not([hidden])',{state:'attached'})
   assert.equal(await page.locator('#agent-toggle').count(),0)

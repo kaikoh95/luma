@@ -10,6 +10,7 @@ import {chromium} from 'playwright'
 import QRCode from 'qrcode'
 import {start} from '../hub/server.js'
 import {releasePrompt,phoneSetup,installOrigin} from '../web/release.js'
+import {withKey} from './dashboard-key.js'
 
 const root=mkdtempSync(join(tmpdir(),'luma-setup-ui-'))
 const releaseDir=join(root,'releases')
@@ -86,6 +87,7 @@ try {
     }
   })
   const page=await context.newPage()
+  await withKey(page,app.token)
   await page.addInitScript({path:fileURLToPath(import.meta.resolve('axe-core/axe.min.js'))})
   page.setDefaultTimeout(6500)
   page.on('pageerror',e=>errors.push(e.message))
@@ -212,8 +214,7 @@ try {
     enabled=connected
     await page.emulateMedia({colorScheme:connected?'dark':'light'})
     await page.setViewportSize({width:1160,height:800})
-    await page.goto('about:blank')
-    await page.goto(mac+'/#token='+app.token)
+    await page.goto(mac+'/')
     await page.locator('#target svg').first().waitFor()
     await page.click('#account-button')
     await action('settings').click()

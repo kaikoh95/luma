@@ -210,7 +210,8 @@ const cases={
       const {seen,track}=tracker(),planted='quokkaplanted'
       let stage
       try{
-        stage=await stageOf({surface,notes:[{text:'A note about '+planted}]},{track})
+        let bearer
+        stage=await stageOf({surface,notes:[{text:'A note about '+planted}]},{track,wrap:real=>(bearer=real?.token,real)})
         const {page}=stage,composer=surface==='desktop-web'?'#input':'#text'
         if(surface==='desktop-web'){
           assert.equal(stage.control,null)
@@ -227,8 +228,8 @@ const cases={
         await page.getByText(answerText).first().waitFor()
         await delay(2500)
         // The reference route: the desktop page's own turn carries the Luma flag.
-        if(surface==='desktop-web') assert.equal(await page.evaluate(async()=>(await (await fetch('/v1/state',
-          {headers:{Authorization:'Bearer '+sessionStorage.getItem('luma')}})).json()).chatSessions[0]?.luma),true)
+        if(surface==='desktop-web') assert.equal(await page.evaluate(async bearer=>(await (await fetch('/v1/state',
+          {headers:{Authorization:'Bearer '+bearer}})).json()).chatSessions[0]?.luma,bearer),true)
         const usage=await stage.usage()
         assert.ok(usage.calls>=1,JSON.stringify(usage))
         const marks=await stage.marks(),kinds=new Set(marks.map(mark=>mark.kind))

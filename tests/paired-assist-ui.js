@@ -6,6 +6,7 @@ import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
 import {portalFixture} from './portal-outbound-ui.js'
 import {site} from '../hub/cloud.js'
+import {withKey} from './dashboard-key.js'
 
 const origin='http://127.0.0.1:19392'
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
@@ -24,7 +25,6 @@ async function desktop(platform,manual=false,peerPlatform='windows'){
     return route.abort()
   })
   await page.addInitScript(({platform,manual,peerPlatform})=>{
-    sessionStorage.setItem('luma','fixture')
     const here={id:'mac',name:'Home',platform,accountId:'owner',online:true,capabilities:['note']}
     const remote={...here,id:'desk',name:'Desk & Studio',platform:peerPlatform}
     const target={...remote,canRequest:true,namedButtons:true,automation:true}
@@ -55,6 +55,7 @@ async function desktop(platform,manual=false,peerPlatform='windows'){
     f.incoming=()=>a.session={id:'offer',hosting:true,target:'mac',sender:'peer',name:'Viewer',account:'Alex',active:false,until:Date.now()+60000}
     f.approve=()=>Object.assign(a.session,{active:true,agent:true,automation:true})
     window.fetch=async(path,init)=>{
+      if(path==='/v1/dashboard-key') return Response.json({key:'fixture'})
       if(path==='/v1/state') return Response.json(state)
       const body=JSON.parse(init.body||'{}')
       if(path==='/v1/sessions' && body.op==='respond' && manual){
@@ -96,6 +97,7 @@ async function desktop(platform,manual=false,peerPlatform='windows'){
       return Response.json(a)
     }
   },{platform,manual,peerPlatform})
+  await withKey(page,'fixture')
   await page.goto(origin)
   await page.locator('#target:not(:empty)').waitFor()
   return page

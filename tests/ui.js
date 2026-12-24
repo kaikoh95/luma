@@ -6,6 +6,7 @@ import {join} from 'node:path'
 import assert from 'node:assert/strict'
 import {start} from './apple-fixture.js'
 import {checkMachineRail} from './sidebar-layout.js'
+import {withKey} from './dashboard-key.js'
 
 const dir=mkdtempSync(join(tmpdir(),'luma-ui-'))
 const app=await start({dir,agentOptions:{scanCLI:async()=>[]},sample:()=>({cores:8,cpuPercent:21,memoryTotalBytes:16*2**30,memoryAvailableBytes:8*2**30}),catalog,port:0,lanPort:0,hosts:()=>[{host:'127.0.0.1',name:'Test'}],
@@ -40,7 +41,8 @@ const prompt=async text=>{
   await page.press('#input','Enter')
 }
 try{
-  await page.goto('http://127.0.0.1:'+app.port+'/#token='+app.token)
+  await withKey(page,app.token)
+  await page.goto('http://127.0.0.1:'+app.port+'/')
   await page.waitForSelector('#target svg')
   await page.evaluate(()=>document.fonts.ready)
   await shot('welcome')

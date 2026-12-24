@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {existsSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
+import {withKey} from './dashboard-key.js'
 
 const origin='http://127.0.0.1:19387',errors=[]
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
@@ -37,13 +38,13 @@ async function open(local=false,luma=false){
     const data={self:'mac',account:{id:'owner',role:'owner'},profile:{},devices:[device,pc],managedDevices:[],accounts:[],
       jobs:[job],timers:[],clips:[],goals:[],schedules:[],notes:[],addresses:[],shares:[],agent,chatSessions:[turn],
       pool:{id:'pool',machines:[],offers:[],reserve:{}}}
-    sessionStorage.setItem('luma','offline')
     localStorage.chats=JSON.stringify([{id:'c',luma,title:'Review',target:target.id,agentMode:true,items:[
       {text:'Prepare a note',turnId:turn.turnId,phase:'running',target:target.id}]},
       {id:'other',title:'Other chat',items:[{text:'Hi',reply:'Hello'}]}])
     history.replaceState({chat:'c'},'',location.pathname)
     const f=window.fixture={data,agent,turn,target,job,posts:[]}
     window.fetch=async(path,options)=>{
+      if(path==='/v1/dashboard-key') return Response.json({key:'offline'})
       if(path==='/v1/state' && options.method==='GET'){
         if(f.hold) await new Promise(resolve=>{f.release=resolve})
         if(f.offline) throw Error('Offline')
@@ -70,6 +71,7 @@ async function open(local=false,luma=false){
       return Response.json({job})
     }
   },{local,id,exact,luma})
+  await withKey(page,'offline')
   await page.goto(origin)
   await page.locator('#decision-once').waitFor()
   return page

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {existsSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
+import {withKey} from './dashboard-key.js'
 
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
 const origin='http://127.0.0.1:19384',errors=[]
@@ -21,7 +22,6 @@ try{
     return route.fulfill({path:fileURLToPath(new URL('../web/'+name,import.meta.url))})
   })
   await page.addInitScript(()=>{
-    sessionStorage.setItem('luma','synthetic')
     const note={id:'n1',version:'v1',createdAt:'2026-08-31T12:00:00Z',
       text:['Private minutes #work','[ ] First task','- [X] Complete','~~~','[ ] Sample','~~~','* [ ] Meet Robin','Internal detail'].join('\r\n')}
     const machine={name:'This Mac',id:'mac',platform:'macos',online:true,accountId:'owner',shared:false,capabilities:['note']}
@@ -35,6 +35,7 @@ try{
     const unexpected=key=>{f.unexpected.push(key);throw Error('Unexpected operation')}
     Object.defineProperty(navigator,'clipboard',{value:{readText:()=>unexpected('read'),writeText:()=>unexpected('write')}})
     window.fetch=async(path,{method,signal,body})=>{
+      if(path==='/v1/dashboard-key') return Response.json({key:'synthetic'})
       if(path==='/v1/state' && method==='GET') return f.offline?Response.json({error:'Offline'},{status:503}):Response.json(state)
       const data=JSON.parse(body||'{}')
       if(path==='/v1/agent' && method==='POST' && data.op==='goalProviders'){
@@ -77,6 +78,7 @@ try{
   const modal=page.locator('#dialog')
   const check={op:'draft',id:'n1',version:'v1',checkLine:6}
   const edited='Note review <draft> & confirm'
+  await withKey(page,'synthetic')
   await page.goto(origin+'/notes')
   await open()
   assert.equal(await schedule.count(),0)

@@ -221,7 +221,9 @@ export async function openStage({surface,profile='none',notes=[],store='small',m
     const page=await context.newPage()
     page.setDefaultTimeout(PAGE_MS)
     if(desktop){
-      await page.goto(coordinator.url+'/#token='+coordinator.token)
+      const {code}=await (await fetch(coordinator.url+'/v1/dashboard-code',{method:'POST',body:'{}',signal:AbortSignal.timeout(ANSWER_MS),
+        headers:{Authorization:'Bearer '+coordinator.token,'Content-Type':'application/json'}})).json()
+      await page.goto(coordinator.url+'/#code='+code)
       await page.waitForSelector('#target svg')
     }else{
       // Sign in as the page would after Google's answer: the page's own challenge,

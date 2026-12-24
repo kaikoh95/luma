@@ -5,6 +5,7 @@ import {join} from 'node:path'
 import {site} from '../hub/cloud.js'
 import {reading} from './cloud-fixture.js'
 import {portalFixture} from './portal-outbound-ui.js'
+import {withKey} from './dashboard-key.js'
 
 // Check the visible content inside the page, including the overview cards.
 // Measuring only the outer scroll area would miss nested width constraints.
@@ -96,7 +97,8 @@ await portalFixture(async({page,local,hub,settled})=>{
     id:crypto.randomUUID(),target:'mac',title:'Sample',
     items:[{text:'A draft',reply:'Saved.',target:'mac',phase:'complete',turnId:crypto.randomUUID()}]
   }])))
-  await desktop.goto(local.origin+'/#token='+local.token)
+  await withKey(desktop,local.token)
+  await desktop.goto(local.origin+'/')
   await desktop.waitForSelector('#target svg')
   await page.goto(site+'/workspace')
   await settled()

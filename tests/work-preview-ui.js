@@ -8,6 +8,7 @@ import {chromium} from 'playwright'
 import {start} from '../hub/server.js'
 import {site} from '../hub/cloud.js'
 import {portalFixture} from './portal-outbound-ui.js'
+import {withKey} from './dashboard-key.js'
 
 const photo=readFileSync(new URL('../web/orb.png',import.meta.url))
 const name='Private fixture.png'
@@ -114,12 +115,13 @@ try{
   const upload=await fetch(url+'/v1/clips',{method:'POST',headers:{Authorization:'Bearer '+app.token,
     'Content-Type':'image/png','X-Luma-Filename':encodeURIComponent(name)},body:photo})
   assert.equal(upload.status,200)
-  await page.goto(url+'/#token='+app.token)
+  await withKey(page,app.token)
+  await page.goto(url+'/')
   await page.waitForSelector('#composer .la-more[aria-haspopup=menu]:visible')
   assert.equal(resources.includes('/pdf-core.js'),false)
   await preview(page,pdf)
   assert.ok(resources.includes('/pdf-worker.js'))
-  await page.goto('about:blank')
+  await page.close()
   assert.deepEqual(errors,[])
 }finally{
   await browser?.close()
