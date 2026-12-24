@@ -1,10 +1,10 @@
 // One record for each route to a model, with four states, a reason and an age (Contract 5.8). Reading it answers from
 // memory and starts nothing: only refresh and advert change what it holds.
 
+import tools from './ai-tools.json' with {type: 'json'}
 import {sha} from './engine-identity.js'
 
-const table = rows =>
-  Object.freeze(Object.fromEntries(rows.map(([name, label, type]) => [name, Object.freeze({label, type})])))
+const table = rows => Object.fromEntries(rows.map(([name, label, type]) => [name, Object.freeze({label, type})]))
 // In the order in which a machine lists its routes: local, api, programs.
 export const providerNames = table([
   ['ollama', 'Ollama', 'local'],
@@ -19,10 +19,16 @@ export const providerNames = table([
   ['ollama-custom', 'Ollama server', 'api'],
   ['codex', 'Codex CLI', 'cli'],
   ['claude', 'Claude Code', 'cli'],
-  ['gemini-cli', 'Gemini CLI', 'cli']
+  ['gemini-cli', 'Gemini CLI', 'cli'],
+  ...tools.map(tool => [tool.id, tool.name, 'cli'])
 ])
-const ORDER = Object.keys(providerNames)
-const ofType = type => ORDER.filter(name => providerNames[name].type === type)
+const order = () => Object.keys(providerNames)
+const ofType = type => order().filter(name => providerNames[name].type === type)
+
+/** A tool that the owner added, so that it has a name like the others. */
+export function nameTool(id, label) {
+  providerNames[id] = Object.freeze({label, type: 'cli'})
+}
 
 const PAIRED_AGE = 35_000
 const LONGEST_WAIT = 6 * 3_600_000
@@ -53,7 +59,7 @@ const NOTES = {
   changeable: 'Another account on this computer can change this program.',
   unsigned: 'This copy is not signed by its maker.'
 }
-const programTo = (provider, note) => hex24(['program', provider, ...(Object.hasOwn(NOTES, note) ? [note] : [])])
+export const programTo = (provider, note) => hex24(['program', provider, ...(Object.hasOwn(NOTES, note) ? [note] : [])])
 /** The sentence that a program's BOUND stands for, or null. */
 export const noteOf = (provider, to) =>
   Object.entries(NOTES).find(([note]) => programTo(provider, note) === to)?.[1] ?? null
@@ -452,7 +458,7 @@ function beforeRecords(machine, providers, name) {
       if (savedName(model)) add(rest[0], model)
     }
   }
-  return [...made.values()].sort((a, b) => ORDER.indexOf(a.route.provider) - ORDER.indexOf(b.route.provider))
+  return [...made.values()].sort((a, b) => order().indexOf(a.route.provider) - order().indexOf(b.route.provider))
 }
 
 // ---------------------------------------------------------------- the catalogue
@@ -740,7 +746,7 @@ export function createCatalogue({clock, scan, today, period = 900_000}) {
             .slice(0, ROWS)
             .map(row => advertised(id, row, name))
             .filter(Boolean)
-            .sort((a, b) => ORDER.indexOf(a.route.provider) - ORDER.indexOf(b.route.provider))
+            .sort((a, b) => order().indexOf(a.route.provider) - order().indexOf(b.route.provider))
         : beforeRecords(id, today.inventory(id)?.providers, name)
     )
     succeeded(one, clock.now())

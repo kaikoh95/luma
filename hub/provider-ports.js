@@ -2,6 +2,7 @@
 // Contract 5.10, PUT TOGETHER: the one place where the files of providers, models and usage become the ports of the
 // engine. Nothing here is loaded by a hub without the start option.
 import {discoverCLI} from './agent-cli.js'
+import {createTools} from './ai-tools.js'
 import {connectorSettings} from './agent-connectors.js'
 import {discoverServers} from './agent-discovery.js'
 import {realClock} from './engine-clock.js'
@@ -71,9 +72,9 @@ export function connectionsOf(rows, ai, {rates = true} = {}) {
 /**
  * scan of Contract 5.8 over what this machine has.
  * @param {{states: Record<string, {state(): Promise<any>}>, fetcher: typeof fetch, think: Function|null|undefined,
- *   connections: () => any[], clients?: () => Promise<any[]>}} parts
+ *   connections: () => any[], clients?: () => Promise<any[]>, tools?: any}} parts
  */
-export function machineScan({states, fetcher, think, connections, clients = discoverCLI}) {
+export function machineScan({states, fetcher, think, connections, clients = discoverCLI, tools = null}) {
   async function servers() {
     const found = await discoverServers(fetcher)
     if (!found.servers.some(server => server.id === 'ollama' && server.detected)) return found
@@ -101,14 +102,15 @@ export function machineScan({states, fetcher, think, connections, clients = disc
     return found?.available ? [{id: 'apple', name: 'Apple Intelligence', service: 'apple'}] : []
   }
   return async function scan() {
-    const [programs, seen, local, own] = await Promise.all([
+    const [programs, seen, local, own, found] = await Promise.all([
       Promise.all(PROGRAMS.map(async name => [name, await states[name].state()])),
       clients().catch(() => []),
       servers(),
-      apple()
+      apple(),
+      tools?.states().catch(() => ({})) ?? {}
     ])
     return {
-      programs: Object.fromEntries(programs),
+      programs: {...Object.fromEntries(programs), ...found},
       clients: seen,
       servers: local.servers,
       models: [...local.providers, ...own],
@@ -177,8 +179,10 @@ export function guardedCodexReader({find = findProgram, start = spawn, probe = p
  * Every field that is left out is the real one. The caller of start() gives models and catalogue to ENGINE.ports,
  * doors to ENGINE.doors and attach to ENGINE.attach.
  * @param {{clock?: any, period?: number, fetcher?: typeof fetch, limits?: boolean, scan?: any, programs?: any,
- *   names?: {chat(id: string): string|null}, look?: () => Promise<any[]>, phone?: Function}} [options]
- * look is the scan of hub/installed.js for skills and connectors, which a test hands in.
+ *   names?: {chat(id: string): string|null}, look?: () => Promise<any[]>, phone?: Function,
+ *   findFile?: ((name: string) => Promise<any>)|null, tools?: any}} [options]
+ * look is the scan of hub/installed.js for skills and connectors, which a test hands in. findFile is that of
+ * hub/program-places.js, by which the AI tools of hub/ai-tools.json are found.
  */
 export function providerPorts({
   clock = realClock(),
@@ -189,7 +193,9 @@ export function providerPorts({
   programs,
   names,
   look,
-  phone = async () => null
+  phone = async () => null,
+  findFile = null,
+  tools = createTools({findFile, clock})
 } = {}) {
   // What attach was handed. Nothing of the person's machine is read before.
   /** @type {{host: any, made: any}|null} */
@@ -278,7 +284,14 @@ export function providerPorts({
     if (asked) extra.push(Promise.resolve(made.hub.ai?.scanSavedModels?.()).catch(() => {}))
     await Promise.all(extra)
     const real =
-      scan ?? machineScan({states: programAdapters, fetcher: fetcher ?? made.fetcher, think: made.think, connections})
+      scan ??
+      machineScan({
+        states: programAdapters,
+        fetcher: fetcher ?? made.fetcher,
+        think: made.think,
+        connections,
+        tools
+      })
     return real({asked})
   }
 
@@ -308,7 +321,8 @@ export function providerPorts({
         .map(([provider, row]) => ({provider, model: row.model ?? null, hasKey: !!row.sealed})),
     // hub/provider-doors.js takes it with a default of null, which is all that its type says.
     detected: /** @type {any} */ (installed.detected),
-    servers: connectorSettings({hub: () => at?.made.hub ?? null, fetcher})
+    servers: connectorSettings({hub: () => at?.made.hub ?? null, fetcher}),
+    tools
   })
 
   // The door's write is pure, so the scan that a choice asks for is begun here: for a choice that names a route which
@@ -341,6 +355,7 @@ export function providerPorts({
 
   async function attach({host, made}) {
     at = {host, made}
+    await tools.load(made.dir)
     const {machine} = host
     const {account, workspace} = host.inside
     const head = () => ({
@@ -477,5 +492,12 @@ export function providerPorts({
     }
   }
 
-  return Object.freeze({models, catalogue, doors: {...doors, 'providers.choose': choosing}, attach, installed})
+  return Object.freeze({
+    models,
+    catalogue,
+    doors: {...doors, 'providers.choose': choosing},
+    attach,
+    installed,
+    tools
+  })
 }
