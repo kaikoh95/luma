@@ -136,3 +136,70 @@ test('inspect with a handoff beside an operation, a key or a run is invalid_inpu
   const alone=await t.app.read({handoff,wait:0});
   assert.equal(alone.data[0].kind,'card');
 });
+
+const HANDOFF='hand_'+'a'.repeat(32), DIGEST='sha256:'+'1'.repeat(64);
+
+// A card with every field that the press reads, and nothing in it.
+const bareCard={v:1,title:'Choose one',label:'atlas',agent:null,action:null,target:{kind:'machine',id:'m',name:null},
+  reads:'You and the connected agent',machine:null,provider:null,model:null,effort:null,mode:null,
+  ceiling:{calls:0,wallMs:0,outputBytes:0,hold:'none'},bytes:0,patch:null,text:null,fields:[],files:[],addresses:[],
+  choices:[{id:'one',label:'First'},{id:'two',label:'Second'}],references:[],chatRevision:0,expires:9};
+
+// Commits a job over a stand-in in which the other surface has recorded its own answer first.
+async function committed(control,sent,recorded){
+  const {createPresence,pressJob}=await import('../hub/engine-press.js');
+  const item={handoff:HANDOFF,state:'open',control,digest:DIGEST,card:{...bareCard,control}};
+  const contract={
+    inspect:async()=>({data:[{kind:'card',value:{...item}}]}),
+    answer:async()=>{ Object.assign(item,{state:'answered',decision:control,...recorded}); return {problem:null}; }
+  };
+  const make=pressJob({contract,stamp:()=>({ok:true,requester:{}}),presence:createPresence(),sentences:()=>[]});
+  const job=await make({channel:{via:'app'},input:{handoff:HANDOFF,digest:DIGEST,decision:control,choice:null,text:null,
+    shown:[],...sent},signal:new AbortController().signal});
+  return job.commit({proofClass:'os-prompt'});
+}
+
+test('a press job for choose or answer where another choice or text was recorded on the other surface is refused with card_changed, and one with the same choice or text is done',async()=>{
+  for(const [control,field,mine,theirs] of [['choose','choice','one','two'],['answer','text','Yes.','No.']]){
+    assert.deepEqual(await committed(control,{[field]:mine},{[field]:theirs}),{ok:false,code:'card_changed'},control);
+    const done=await committed(control,{[field]:mine},{[field]:mine});
+    assert.deepEqual([done.ok,done.value?.answered],[true,control],control);
+  }
+});
+
+test('the card ITEM of an answered handoff has the recorded choice or text for an owner surface, and null for both for every other requester and for an open card',async()=>{
+  const {forEngine}=await import('./simulator/fixture-scripts.js');
+  const {createWorld,answered}=await import('./simulator/world.js');
+  const faces=await import('./simulator/surfaces.js');
+  const fixture=forEngine('machine-run','agent');
+  const world=await createWorld({fixture});
+  try{
+    const {contract,stamp,toolCall,clock}=world, {journal}=world.parts;
+    const deps={contract,stamp,toolCall,clock};
+    const app=faces.app({channel:{},...deps});
+    // The agent's surface refuses a read by handoff, so this asks the contract over the agent's own channel.
+    let agentChannel;
+    const watched={...deps,toolCall:call=>{ agentChannel=call.channel; return toolCall(call); }};
+    const caller=faces.agent({...watched,label:'atlas',scopes:['ask']});
+    const {handoff}=(await answered(clock,caller.command(fixture.request))).waiting;
+    const read=async surface=>(await answered(clock,surface.read({handoff,wait:0}))).data[0].value;
+    const recorded=value=>[value.choice,value.text];
+
+    assert.deepEqual(recorded(await read(app)),[null,null],'open');
+    const {view}=journal, record=view.handoff(handoff);
+    const {account,workspace,requester}=view.operation(record.operation);
+    const words='The typed answer.';
+    await answered(clock,journal.transact(()=>({
+      entries:[{type:'handoff.answered',epoch:view.epoch(),account,workspace,requester,run:record.run,step:record.step,
+        operation:record.operation,handoff,decision:'answer',digest:record.digest,by:requester,surface:'app',
+        proofClass:'none',choice:'one',text:'text_recorded'}],
+      changes:[{table:'texts',id:'text_recorded',value:{id:'text_recorded',author:{kind:'luma',id:'none',label:'none'},
+        text:words,bytes:words.length,sha:'sha256:'+'0'.repeat(64)}}]
+    })));
+    assert.deepEqual(recorded(await read(app)),['one',words]);
+    const made=await answered(clock,contract.inspect({channel:agentChannel,requester:stamp(agentChannel).requester,
+      input:{handoff,wait:0},signal:new AbortController().signal}));
+    const other=made.data[0].value;
+    assert.deepEqual([other.state,...recorded(other)],['answered',null,null]);
+  }finally{ await world.close(); }
+});

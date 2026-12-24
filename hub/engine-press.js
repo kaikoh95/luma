@@ -146,7 +146,10 @@ export function pressJob({contract,stamp,presence,sentences}){
         // The job reports the press. A decline, and work that failed behind a recorded answer, have a problem too.
         const after=await inspected(contract,{channel,requester:now.requester,handoff,
           signal:new AbortController().signal}).catch(()=>null)
-        if(after?.state==='answered' && after.decision===decision)
+        // The word is the answer that stands: the other surface may have chosen or typed another one.
+        const stands=after?.state==='answered' && after.decision===decision &&
+          (decision!=='choose' || after.choice===choice) && (decision!=='answer' || after.text===text)
+        if(stands)
           return {ok:true,value:{answered:decision,result}}
         return {ok:false,code:result.problem??(after?'card_changed':'unknown_outcome')}
       }finally{ release() }
