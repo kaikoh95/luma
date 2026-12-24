@@ -91,13 +91,28 @@ test('go with an ID mounts the page of workflows with seed {id}', async () => {
   // A go without an ID, and a go to another page with one, give the page of workflows nothing.
   made.shell.go('workflows')
   await show('workflows')
-  made.shell.go('notes', 'note_1')
-  await show('notes')
-  assert.equal(seeds.seed('notes', false), null)
+  made.shell.go('goals', 'goal_1')
+  await show('goals')
+  assert.equal(seeds.seed('goals', false), null)
   await show('workflows')
   assert.equal(got.at(-1), null)
   // A go to the page that stands opens the next one there.
   made.shell.go('workflows', 'draft_2')
   await show('workflows')
   assert.deepEqual(got.at(-1), {id: 'draft_2'})
+})
+
+test('go with the ID of a note gives the page of notes that ID in its seed, and the page opens that note', () => {
+  const seeds = pageSeeds()
+  seeds.went('notes', 'note_1')
+  assert.deepEqual(seeds.seed('notes', true), {id: 'note_1'})
+  // Drawn again while the person stays: the same seed. Left and reached again without a go: none.
+  assert.deepEqual(seeds.seed('notes', false), {id: 'note_1'})
+  assert.equal(seeds.seed('workflows', true), null)
+  assert.equal(seeds.seed('notes', true), null)
+  // A go without an ID, and a go to another page with one, give the page of notes nothing.
+  seeds.went('notes')
+  assert.equal(seeds.seed('notes', true), null)
+  seeds.went('workflows', 'auto_7')
+  assert.equal(seeds.seed('notes', true), null)
 })

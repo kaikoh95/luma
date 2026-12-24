@@ -231,7 +231,7 @@ export function pageSeeds() {
     seed(page, arrived) {
       if (arrived && !fresh) wanted = null
       fresh = false
-      return page === 'workflows' && wanted?.page === page ? {id: wanted.id} : null
+      return (page === 'workflows' || page === 'notes') && wanted?.page === page ? {id: wanted.id} : null
     }
   }
 }

@@ -19,7 +19,7 @@ import {tmuxReceipt,tmuxCard,chatReply,loadSessionView} from './tmux-card.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute,notePathId,universeNodePathId} from './routes.js'
 import {destinations,machines} from './destinations.js'
 import {assistancePanel,screenFor,desktopGuide,desktopBlocked,refreshDisplaySettings} from './assist.js'
-import {remoteHeader,remoteDesktops,desktopControl,linkedAutomation,workspaceHome,chartView,chatLibrary,pendingReview,mountSidebar,stopChatOnEscape,inputQueue,bannerStack,manualStep,connectionStep,nativeHints,validNativeStep,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,libraryHeader,libraryBlank,openingNotePage} from './sidebar.js'
+import {remoteHeader,remoteDesktops,desktopControl,linkedAutomation,workspaceHome,chartView,chatLibrary,pendingReview,mountSidebar,sidebarStorage,stopChatOnEscape,inputQueue,bannerStack,manualStep,connectionStep,nativeHints,validNativeStep,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,libraryHeader,libraryBlank,openingNotePage} from './sidebar.js'
 import {currentUsage,conversationUsage,usageTotals,sessionPanel} from './metrics.js'
 import {actorTotals,delegatedUsage,renderUsageInfo} from './usage-report.js'
 import {usageChart} from './usage-chart.js'
@@ -153,6 +153,25 @@ function universeClients(universeClient,universeHttp){
   localUniverse??=universeClient(universeHttp('/v1/local-universe',headers))
   linkedUniverse??=universeClient(universeHttp('/v1/universe',headers))
 }
+// OPENED of Contract 5.21 for the page of Universes of v1: what universePage gets today, the clients of today
+// among them, so that a graph that is open for a mention is not unlocked twice.
+const graphs={async open(choice){
+  const [{universeClient,universeHttp},spaces]=await Promise.all([import('./universe-client.js'),api('universe-spaces',{recording:true})])
+  universeClients(universeClient,universeHttp)
+  const local=choice==='local'
+  return {client:local?localUniverse:linkedUniverse,runtime:local?localUniverseRuntime:universeRuntime,
+    identity:local?spaces.id:spaces.linkedId,recordingKey:spaces.recordingKey,
+    devices:()=>state.devices.filter(d=>d.platform!=='web' && !d.shared && d.accountId==='owner'),
+    deviceScope:()=>local?spaces.id:state.cloud?.machineId,
+    references:id=>(state.workflows||[]).filter(row=>universeReferences(JSON.stringify(row)).includes(id)).map(row=>row.name),
+    mentionReferences:references,discover,
+    classify:(id,draft)=>api('universe-classify',{id,draft,...(local?{scope:'local'}:{})}),
+    destination:spaces.linkedId?async()=>{
+      const other=local?linkedUniverse:localUniverse
+      if(!other.unlocked()) await other.unlockWithDataKey(local?universeRuntime.unlock:localUniverseRuntime.unlock)
+      return other
+    }:null}
+}}
 const references=referenceSource(()=>state,(query,signal)=>api('organizer',query,signal),async(query,signal)=>{
   const [spaces,{universeClient,universeHttp,searchUniverses}]=await Promise.all([
     api('universe-spaces',{},signal),import('./universe-client.js')
@@ -343,7 +362,7 @@ async function api(path,data,signal,headers,again) {
 }
 // Where a product of v1 takes the place of a page of today (Contract 5.2): <page>:{class,load}.
 const pages={}
-let engineShell,enginePage,seeds,products,machineWork,pageDoors,chats,thisMac=null,openingMac=false
+let engineShell,enginePage,seeds,products,entries,universeAsk=null,machineWork,pageDoors,chats,thisMac=null,openingMac=false
 // The shell draws Luma intelligence in a dialog, so its host is no part of the page.
 const setupHost=document.createElement('div')
 async function loadEngine(){
@@ -351,12 +370,15 @@ async function loadEngine(){
     const {createShell,pageSeeds}=await import('./engine-shell.js')
     seeds=pageSeeds()
     products=await import('./app-products.js')
+    // Universes, Clipboard and Storage of v1 (Contracts 5.21 and 5.22).
+    entries=await import('./page-entries.js')
     Object.assign(pages,products.appPages({icon,modelPicker}))
+    Object.assign(pages,entries.entryPages())
     engineShell=createShell({surface:'app',
       send:(entry,input,{signal}={})=>api('engine',{entry,input},signal),
       today:(op,data,signal)=>api(op,data,signal),
       state:()=>state,
-      go:(route,id)=>{seeds.went(route,id);if(route==='agent-setup') void openSetupEntry(); else if(route==='beams' && machineWork) machineWork.goBeams($('#use-beams'),navigate); else if(route==='chat' || route==='new' || ownerScreens.includes(route)) navigate(route,id)},
+      go:(route,id)=>{seeds.went(route,id);if(route==='universes'){universeAsk=id||null;id=universeNodePathId('/universes/'+id)};if(route==='agent-setup') void openSetupEntry(); else if(route==='beams' && machineWork) machineWork.goBeams($('#use-beams'),navigate); else if(route==='chat' || route==='new' || ownerScreens.includes(route)) navigate(route,id)},
       toast,
       modal:element=>{
         modal('Luma','')
@@ -601,6 +623,7 @@ async function renderAccountMethods(){
   }
 }
 function renderRail(waiting,attention){
+  sidebarStorage(!!engineShell?.on('storage'))
   // Only a stored name that changed replaces what stands in the field.
   if(changed('profile-name',state.profile?.name)) $('#profile-name').value=state.profile?.name||''
   const hasSync=!!state.cloud && ownerRow({})
@@ -2477,6 +2500,7 @@ function pagePatch(){
   if(view!=='desktops') updateDesktops=null
   if(view!=='browsers' && browserPage){browserPage.dispose();browserPage=null}
   if(view!=='universes' && universeView){universeView.dispose();universeView=undefined}
+  if(view!=='universes') universeAsk=null
   if(view!=='workflows' && workflowPage){workflowPage.reset();workflowPage=null}
   if(view!=='activity') mountedActivity=null
   if(view!=='usage' && sections.delete('usage-chart')){
@@ -2495,7 +2519,10 @@ function pagePatch(){
     if(mountedChat){clearResults();mountedChat=null;rows=new WeakMap()}
     // The pages of chats get their chat and the outbox, and the browser's list is handed over in the background
     // once one of them stands.
-    const given=name==='notes'?{references,recordingKey:null}:chats?.seed(name)??seed
+    // Universes get what a link or an opener asked for and the graphs, Storage the takes of this device.
+    const own=entries.entrySeed(name,{go:universeAsk??universeNodePathId(location.pathname),graphs,
+      takes:entries.deviceTakes({state:()=>state,scope:()=>scopeOf(state)})})
+    const given=name==='notes'?{references,recordingKey:null,id:seed?.id??null}:own!==undefined?own:chats?.seed(name)??seed
     return ()=>{void engineShell.mount(name,content,product.load,given).then(made=>{if(made && (name==='chat' || name==='chats')) chats?.stood()})}
   }
   const names=state.devices.map(d=>[d.id,d.name,d.shared,d.accountName])
@@ -2591,7 +2618,7 @@ function pagePatch(){
         }else board.replaceChildren(template.content)
       }
       chartView($('#pool-machines [data-constellation]'),state)
-      if(mount || accessChanged) $('#pool-members').innerHTML=people.render()
+      if(mount || accessChanged) $('#pool-members').innerHTML=people.render()+connections.moveEntry()
       if(mount) media.prune()
     }
   }
@@ -3979,10 +4006,11 @@ window.addEventListener('pagehide',()=>{
   clearHandoff()
   if(workspacePanel || invite || pairingSession || picker || validateResume || outboundReview || agent.hasFilesOpen() || $('#schedule-agent[data-chat]')) close(false)
 })
+// Who may change the coordinator: the owner, on the coordinator itself. The entry and the dialog ask the same.
+const movable=()=>online && state.self==='mac' && state.account?.id==='owner' && state.account.role==='owner'
 async function openHostMove(){
   const scope=scopeOf(state)
-  const valid=()=>view==='pool' && online && scope===scopeOf(state) && state.self==='mac' &&
-    state.account?.id==='owner' && state.account.role==='owner' && !dialog.open
+  const valid=()=>view==='pool' && scope===scopeOf(state) && movable() && !dialog.open
   if(!valid()) return
   const {hostMove}=await import('/host-move.js')
   if(!valid()) return
@@ -3990,8 +4018,9 @@ async function openHostMove(){
   const machines=own.filter(d=>d.id!==state.self).map(({id,name})=>({id,name}))
   modal('Move Luma','<div id="host-move"></div>')
   const panel=hostMove($('#host-move'),{current:own.find(d=>d.id===state.self)?.name,machines,
-    portalOrigin:new URL(workspaceURL).origin,local:true,close:()=>close(),status:()=>api('host/move')})
-  dialog.addEventListener('close',()=>panel.dispose(),{once:true})
+    portalOrigin:new URL(workspaceURL).origin,local:true,agents:!!state.engine?.agents,close:()=>close(),status:()=>api('host/move')})
+  // The focus goes back to the entry.
+  dialog.addEventListener('close',()=>{panel.dispose();$('#pool-members [data-do=link-move]')?.focus({preventScroll:true})},{once:true})
   $('#host-move [aria-selected=true]').focus({preventScroll:true})
 }
 function modal(title,html){
@@ -4472,7 +4501,6 @@ async function command(action,id='',checkpointId,pointer=false){
   }
   if(action==='cloud-off') return confirmModal('Disconnect sync?','This signs this computer out of Luma sync. All cloud-linked apps and browsers will be unpaired. Their pending requests, goals and schedules will be removed. Local pairings stay connected.','cloud-confirm','Disconnect')
   if(action==='cloud-confirm'){await post('cloud',{disable:true});return close()}
-  if(action==='pool-move') return openHostMove()
   if(action.startsWith('pool-')) return pool.command(action,id)
   if(action.startsWith('people-')) return people.command(action,id)
   if(action.startsWith('sched-')) return schedules.command(action,id)
@@ -4488,7 +4516,7 @@ async function command(action,id='',checkpointId,pointer=false){
     case 'stop-turn':await interruptTurn(id,'stop');break
     case 'advanced-screen':return openScreenControls(id)
     case 'share-screen':return shareScreen()
-    case 'workflows': case 'overview': case 'chats': case 'browsers': case 'desktops': case 'beams': case 'universes': case 'advanced': case 'pool': case 'usage': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'chat':
+    case 'workflows': case 'overview': case 'chats': case 'browsers': case 'desktops': case 'beams': case 'universes': case 'advanced': case 'pool': case 'usage': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'storage': case 'chat':
       if(action==='chat' && view==='activity' && !historyList.some(c=>c.id===id)){
         const row=state.chatSessions?.find(s=>s.chatId===id)
         if(scheduledRow(row)) return openScheduled(row.chatId,row.turnId,row.scheduleId)
@@ -4828,7 +4856,7 @@ function fileDraft(thread,name){
 }
 const agent=agentPanel({...ui,api,copy,fileDraft,chat:()=>view==='chat'?current:null,scope:()=>scopeOf(state),online:()=>online})
 const destinationCommand=destinations({...ui,api})
-const connections=connectionControls({...ui,api,copy,createInvite,
+const connections=connectionControls({...ui,api,copy,createInvite,canMove:movable,move:openHostMove,
   canJoin:()=>online && ownerRow({}) && pairingSession===pairingIdentity()})
 const people=accountsPanel({...ui,connections}),schedules=schedulesPanel({...ui,api,references,openScheduled,ownerRow,
   scope:()=>scopeOf(state),online:()=>online}),media=mediaPanel({...ui,api,token:key})
