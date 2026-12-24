@@ -23,7 +23,8 @@ import {
 import {canonical, keyed, operationId, sha} from './engine-identity.js'
 import {restriction} from './engine-isolation.js'
 import {askOn} from './engine-levels.js'
-import {choiceOf} from './provider-choices.js'
+import {choose as chooseSetting, choiceOf} from './provider-choices.js'
+import {aiNeeded} from './engine-ai.js'
 
 // Why a driver may write no more: a stop, a pause, a hold on its connection, a new epoch or a refusal of the gate.
 export class Halted extends Error {
@@ -2318,7 +2319,24 @@ export function createEngine({ports, parts}) {
             pinned: card ? {route: card.id, revision: card.revision} : null
           })
           if (!first.ok) {
-            refuse(at, w, operation, first.code)
+            const ai =
+              first.code === 'unsupported' &&
+              gate.aiCard(at, {
+                input: askOn('luma.ask', inputOf(stored), ports.machineId),
+                target: stored.target,
+                requester: by,
+                rights: checked.rights,
+                operation,
+                runId: run,
+                chat: at.run(run).chat
+              })
+            if (!ai) {
+              refuse(at, w, operation, first.code)
+              return null
+            }
+            raise(at, w, {run, step, operation}, ai)
+            w.move(run, step, 'waiting')
+            w.moveRun(run, 'waiting')
             return null
           }
           w.add(first.entries, {run, step, operation})
@@ -3311,7 +3329,20 @@ export function createEngine({ports, parts}) {
                 pinned: null
               })
             : null
-        if (first && !first.ok) return {answer: refusal(first.code)}
+        // Where only the owner's yes to an AI is missing, the message is kept and its card asks for it.
+        const ai =
+          first && !first.ok && first.code === 'unsupported'
+            ? gate.aiCard(at, {
+                input: askOn(action, input, ports.machineId),
+                target: checked.target,
+                requester: by,
+                rights: checked.rights,
+                operation,
+                runId: run,
+                chat: input.chat ?? null
+              })
+            : null
+        if (first && !first.ok && !ai) return {answer: refusal(first.code)}
         const definition = flow && sealed(canonical(flow.steps), by.author)
         if (definition) w.changes.push(definition.change)
         w.add(
@@ -3347,8 +3378,8 @@ export function createEngine({ports, parts}) {
         }
         // A press or a choice holds the run. A connection's notes_save waits on the card its draft already has.
         const saves = fromConnection(by) && checked.entries.some(e => e.type === 'operation.reserved' && e.commit)
-        if (checked.needs !== 'none' || (saves && !checked.standing)) {
-          if (checked.raise) raise(at, w, {run, step: first0, operation}, checked.raise)
+        if (ai || checked.needs !== 'none' || (saves && !checked.standing)) {
+          if (ai || checked.raise) raise(at, w, {run, step: first0, operation}, ai ?? checked.raise)
           w.move(run, 0, 'waiting')
           w.moveRun(run, 'waiting')
           return {operation, waits: true}
@@ -3559,7 +3590,9 @@ export function createEngine({ports, parts}) {
       w.changes.push(...made.changes)
       return {answer: refusal('card_changed', {ids: {operation: handoff.operation}})}
     }
-    if (!no && !prompt && !person && handoff.class !== 'save') {
+    // A card that asks for a yes to an AI shows no route, so a route that has appeared since makes it no older.
+    const ai = handoff.class === 'start' ? (JSON.parse(at.text(handoff.card).text).ai ?? null) : null
+    if (!no && !prompt && !person && !ai && handoff.class !== 'save') {
       const route = list => canonical((list ?? []).filter(p => p.kind === 'route'))
       if (handoffs.stale(at, handoff.id) || (checked.raise && route(checked.raise.pinned) !== route(handoff.pinned))) {
         const {card, digest: next, pinned, candidates, decline: remembered, expires} = checked.raise
@@ -3571,6 +3604,26 @@ export function createEngine({ports, parts}) {
     }
     const answered = handoffs.answer(at, {handoff: id, digest, decision, choice, text, shown, requester: by, channel})
     if (!answered.ok) return {answer: refusal(answered.code, {ids: {operation: handoff.operation}})}
+    // The yes is the one that Luma intelligence keeps, and only the owner gives it.
+    if (ai && !no) {
+      const picked = ai.found.find(row => row.id === choice)
+      // With no AI picked, one has to be able to answer by now.
+      if (picked ? !ownerSurface(by) : aiNeeded(ports.catalogue, ports.machineId))
+        return {answer: refusal(picked ? 'needs_person' : 'invalid_input', {ids: {operation: handoff.operation}})}
+      if (picked) {
+        const yes = chooseSetting(
+          at,
+          {
+            name: `providers.consent.${picked.machine}.${picked.provider}`,
+            value: {name: picked.label, to: picked.to}
+          },
+          {routes: ports.catalogue.routes(null), bound: ports.catalogue.bound, now: clock.now()}
+        )
+        if (!yes.ok) return {answer: refusal(yes.code, {ids: {operation: handoff.operation}})}
+        w.add(yes.entries, where)
+        w.changes.push(...yes.changes)
+      }
+    }
     w.add(answered.entries, where)
     w.changes.push(...answered.changes)
     if (handoff.class === 'save') {
@@ -3630,6 +3683,21 @@ export function createEngine({ports, parts}) {
         .catch(() => {})
     }
     return held(made.shows, by, undefined, signal, {point: 'held', entry: 'answer'})
+  }
+
+  // A yes that the owner gave in Luma intelligence answers what of the owner's own was waiting for it.
+  async function consented({channel, requester: by}) {
+    // Behind the write that gave the yes, so that it is read as written.
+    await append(by, () => null)
+    for (const waiting of view.waiting({})) {
+      if (waiting.class !== 'start' || fromConnection(view.operation(waiting.operation).requester)) continue
+      const card = JSON.parse(view.text(waiting.card).text)
+      if (!card.ai || aiNeeded(ports.catalogue, ports.machineId)) continue
+      const shown = card.files.map(file => file.sha)
+      const input = {handoff: waiting.id, digest: waiting.digest, decision: 'approve', shown}
+      // Not waited for: the answer is held until the reply has ended.
+      answer({channel, requester: by, input}).catch(() => {})
+    }
   }
 
   // ------------------------------------------------------------------ the other entries
@@ -4123,6 +4191,7 @@ export function createEngine({ports, parts}) {
     stop: given('stop', stop),
     withdraw: given('withdraw', withdraw),
     answer: given('answer', answer),
+    consented,
     reconcile,
     may,
     applying,

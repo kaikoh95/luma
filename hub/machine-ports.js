@@ -435,8 +435,10 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
     const programs = createPrograms({
       machine,
       catalogue: base.catalogue,
-      find,
-      adapters: {codex, claude, 'gemini-cli': gemini},
+      // A tool is started only as the yes named it.
+      find: async id => (base.tools?.has(id) ? base.tools.program(id, base.catalogue.bound(machine, id)) : find(id)),
+      // The tools' own object, so that one that is added later has its adapter.
+      adapters: Object.assign(base.tools?.adapters ?? {}, {codex, claude, 'gemini-cli': gemini}),
       clock,
       home: open.home ?? homedir(),
       spawn: open.spawn ?? nodeSpawn,
@@ -568,9 +570,12 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
 
   // asks is told for a program of the own machine, before any start (Contract 5.10).
   const lists = base.doors['providers.list']
+  // A yes changes no record of the catalogue, so the page's next read of the list is when a tool is first asked.
+  let learnNow = () => {}
   const listing = Object.freeze({
     ...lists,
     async run(call) {
+      learnNow()
       const answer = await lists.run(call)
       return {
         ...answer,
@@ -641,25 +646,31 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
     // What each consented program says of asking: now, and when the catalogue tells of a change. One look at a time
     // for a program, and nothing but the probe is started.
     const looking = new Map()
-    const learn = () => {
+    const learn = (ids = [...PROGRAMS, ...(base.tools?.ids() ?? [])]) => {
       const programs = here?.programs
       if (!programs) return
-      for (const id of PROGRAMS)
+      for (const id of ids)
         if (!looking.has(id) && programs.consented(id))
           looking.set(
             id,
-            programs
-              .learn(id)
+            Promise.resolve(
+              base.tools?.has(id)
+                ? base.tools.introduce(id, base.catalogue.bound(host.machine, id))
+                : programs.learn(id)
+            )
               .catch(() => {})
               .finally(() => looking.delete(id))
           )
     }
-    const unheard = base.catalogue.on(learn)
+    const unheard = base.catalogue.on(() => learn())
+    // A tool is asked once for one yes. The three programs are looked at on a change of the catalogue alone.
+    learnNow = () => learn(base.tools?.ids() ?? [])
     learn()
 
     return {
       async close() {
         unheard()
+        learnNow = () => {}
         await Promise.all(looking.values())
         made.hub.beamFlows = null
         try {

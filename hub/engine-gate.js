@@ -1,6 +1,7 @@
 // Contract W: the one gate. Every effect, launch, model call, held read and sent result passes check().
 // It reads the channel, performs no effect and never waits. It writes nothing: what must be kept comes back
 // as entries and changes, and the caller appends them.
+import {aiNeeded} from './engine-ai.js'
 import {
   limits,
   asks,
@@ -781,6 +782,10 @@ export function createGate(parts) {
     return review && run && run.restrictedTo !== 'none' ? [...run.restrictedTo] : null
   }
 
+  // What the owner can say yes to, where a turn of the owner's own has no AI only for want of that yes.
+  const aiFor = (row, input, rights) =>
+    row.id === 'luma.ask' && !rights.models && input.local_only !== true ? aiNeeded(catalogue, machineId) : null
+
   // The card of one press, choice or draft, as handoffs.raise takes it.
   function raiseFor(
     view,
@@ -804,6 +809,7 @@ export function createGate(parts) {
     const draft = row.effect === 'draft'
     const references = (input.references ?? []).map(ref => pinOf(view, ref)).filter(Boolean)
     const pinned = [...references]
+    let ai = null
     if (draft) {
       if (target.kind === 'note' && target.id !== 'new') pinned.push(pinOf(view, target))
       pinned.push({kind: 'draft', id: draftOf(operation), revision: 1, sha: patchDigest(input)})
@@ -828,17 +834,25 @@ export function createGate(parts) {
       } else {
         const opened = runId ? view.run(runId) : null
         const subject = about ?? (opened?.operation === operation ? opened.about : null)
-        const chosen = routeFor(view, row, input, rights, budget, route, {runId, chat, about: subject, requester})
-        launch = {
-          machine: chosen.host,
-          provider: chosen.provider,
-          model: chosen.model,
-          effort: input.effort ?? chosen.effort,
-          mode: row.id === 'luma.ask' ? 'reasoning-only' : (input.mode ?? 'default'),
-          routeRevision: chosen.revision,
-          budget: {...ceiling, hold: HOLD[chosen.cap] ?? 'none'}
+        let chosen = null
+        try {
+          chosen = routeFor(view, row, input, rights, budget, route, {runId, chat, about: subject, requester})
+        } catch (error) {
+          ai = error instanceof No && error.code === 'unsupported' ? aiFor(row, input, rights) : null
+          if (!ai) throw error
         }
-        pinned.push({kind: 'route', id: chosen.id, revision: chosen.revision, sha: null})
+        if (chosen) {
+          launch = {
+            machine: chosen.host,
+            provider: chosen.provider,
+            model: chosen.model,
+            effort: input.effort ?? chosen.effort,
+            mode: row.id === 'luma.ask' ? 'reasoning-only' : (input.mode ?? 'default'),
+            routeRevision: chosen.revision,
+            budget: {...ceiling, hold: HOLD[chosen.cap] ?? 'none'}
+          }
+          pinned.push({kind: 'route', id: chosen.id, revision: chosen.revision, sha: null})
+        }
       }
     }
     const kind = candidates.length
@@ -866,6 +880,7 @@ export function createGate(parts) {
       candidates,
       references,
       chat: stands,
+      ai,
       limited: limitedOf(view, row, input, requester, review, runId, operation),
       forChat: candidates.length ? null : chatApprovalOf(view, {action: row.id, requester, run: runId}),
       expires
@@ -1874,6 +1889,17 @@ export function createGate(parts) {
   }
 
   return Object.freeze({
+    // The start card of a turn that no AI can answer yet, or null where a yes would change nothing.
+    aiCard(view, {input, target, requester, rights, operation, runId, chat}) {
+      const row = registry.action('luma.ask')
+      if (!aiFor(row, input, rights)) return null
+      try {
+        return raiseFor(view, {row, input, target, requester, rights, operation, runId, chat})
+      } catch (error) {
+        if (!(error instanceof No)) throw error
+        return null
+      }
+    },
     check(view, call) {
       const ctx = {view, call, applied: []}
       try {

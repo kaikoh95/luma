@@ -21,6 +21,7 @@ import {helperAttach, helperCall} from './helper-calls.js'
 import {hostSecrets} from './host-secrets.js'
 import {abortMove, createMoveDoors, finishMove} from './engine-transfer.js'
 import {machinePorts} from './machine-ports.js'
+import {findFile} from './program-places.js'
 import {speechDoors} from './note-transcripts.js'
 import {createNotesDoors} from './notes-door.js'
 import {notesToday} from './notes-today.js'
@@ -193,6 +194,7 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
     fetcher: open.fetcher,
     scan: open.scan,
     programs: open.programs,
+    findFile: open.findFile ?? findFile,
     names: {chat: id => chats.names.chat(id)},
     phone: (request, wait) => machines.act(request, wait)
   })

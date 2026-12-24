@@ -1,6 +1,7 @@
 // @ts-check
 // Settings, Luma intelligence: the only editor of provider choices (Contract 5.10, THE PAGE). The same file runs in
 // the app and in the portal. Every text from a provider or a person is written with textContent alone.
+import {consentWhere} from './ai-choice.js'
 import {searchField} from './search-field.js'
 
 const PLANNER = 'route.role.reasoning-only',
@@ -35,6 +36,8 @@ export async function load({clock, keyForm = null} = {}) {
   }
   return {mount: (host, shell) => mount(host, shell, ports)}
 }
+
+const started = tool => [tool.file, ...tool.args].join(' ')
 
 function addStyle(document) {
   if (document.querySelector('link[href="/provider-settings.css"]')) return
@@ -203,14 +206,13 @@ function editor(document, shell, {clock}, draw, local = null) {
   function consentBox(said) {
     const {key, name, pin, provider} = asking
     const from = machineOf(pin.machine)?.name ?? pin.machine
-    const where =
-      provider.type === 'api'
-        ? `Text that Luma sends goes from ${from} to ${provider.label}.`
-        : `Text that Luma sends goes from ${from} to the provider of ${provider.label}, through that program under your own sign-in.`
+    const where = consentWhere(provider, from)
     const box = node('div', 'ls-consent')
     box.setAttribute('role', 'group')
     if (provider.note) box.append(node('p', 'ls-problem', provider.note))
+    const file = provider.tool ? [node('p', '', 'Luma will start ' + started(provider.tool))] : []
     box.append(
+      ...file,
       node('p', '', `${!said && changed(provider) ? CHANGED + ' ' : ''}Allow ${provider.label}? ${where}`),
       button('consent:yes', 'Allow', async () => {
         asking = null
@@ -597,6 +599,57 @@ function mount(host, shell, ports) {
     )
   }
 
+  // ------------------------------------------------------------ the AI tools of the coordinator
+  const added = {name: '', file: '', args: ''}
+
+  // The row names the file, so its Allow is the yes for that file.
+  function toolBox(machine, p) {
+    const {tool} = p
+    const box = node('div', 'ls-picker')
+    const signIn = tool.signIn?.length ? 'Sign in on that computer if it asks: ' + tool.signIn.join(', ') : null
+    box.append(node('h4', '', [p.label, tool.version].filter(Boolean).join(' ')), node('p', 'ls-hint', started(tool)))
+    for (const said of [p.note, signIn]) if (said) box.append(node('p', 'ls-hint', said))
+    if (p.state.allowed !== 'yes')
+      box.append(
+        button('tool:allow:' + p.provider, `Allow ${p.label}`, () =>
+          ui.choose(`providers.consent.${machine.id}.${p.provider}`, {name: p.label, to: p.to})
+        )
+      )
+    if (tool.own && shell.surface === 'app')
+      box.append(
+        button('tool:remove:' + p.provider, `Remove ${p.label}`, () =>
+          change('providers.tool.remove', {id: p.provider}, 'Removed.')
+        )
+      )
+    return box
+  }
+
+  function aiTools() {
+    const data = ui.data
+    const machine = data.machines.find(m => m.id === data.own)
+    const rows = (machine?.providers ?? []).filter(p => p.tool).map(p => toolBox(machine, p))
+    const form =
+      shell.surface === 'app'
+        ? [
+            field('tool:name', 'Tool name', added, 'name'),
+            field('tool:file', 'Program file', added, 'file'),
+            field('tool:args', 'Arguments that start its agent protocol', added, 'args'),
+            button('tool:add', 'Add an AI tool', async () => {
+              const input = {
+                name: added.name.trim(),
+                file: added.file.trim(),
+                args: added.args.split(/\s+/).filter(Boolean)
+              }
+              if (!input.name || !input.file) return ui.say('Give the tool a name and its program file.')
+              if (!(await change('providers.tool.add', input, 'Added.'))) return
+              Object.assign(added, {name: '', file: '', args: ''})
+              await scan()
+            })
+          ]
+        : [node('p', 'ls-hint', `Add one in Luma on ${machine?.name ?? 'the coordinator'}`)]
+    return section('AI tools', ...rows, ...form)
+  }
+
   // ------------------------------------------------------------ the sections
   async function scan() {
     ui.say('Looking again…')
@@ -763,6 +816,7 @@ function mount(host, shell, ports) {
         'Machine agents',
         ui.picker({key: 'agents', name: AGENTS, title: 'Machine agents', purpose: 'machine-run'})
       ),
+      aiTools(),
       section(
         'Models by feature',
         ...data.features.map(f =>
