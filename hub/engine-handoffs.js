@@ -153,9 +153,10 @@ export function createHandoffs({clock, access, presence, newId}) {
     if (forChat && !(allows && requester.account.standing === 'owner' && card?.forChat === allows))
       return refuse('invalid_input', 'choice')
 
-    // A connection's card takes the owner's presence. A connection's own choice does not.
+    // A connection's card takes the owner's presence. A connection's own choice does not, and neither does an answer
+    // in the program's own window: channel.answeredIn names that program, and only hub/connector-asked.js sets it.
     let proofClass = 'none'
-    if (requester.kind !== 'connection' && fromConnection(asked.requester)) {
+    if (requester.kind !== 'connection' && fromConnection(asked.requester) && !channel.answeredIn) {
       if (channel.proof !== surfaces[requester.kind].proof) return refuse('needs_person')
       // The port hears what is answered, so that a proof given for one card counts for no other.
       const present = presence.check(channel, {handoff, digest, decision})
@@ -188,7 +189,8 @@ export function createHandoffs({clock, access, presence, newId}) {
           surface: channel.via,
           proofClass,
           choice: decision === 'choose' || (card?.ai && choice !== 'chat') ? choice : null,
-          text: sealed?.id ?? null
+          text: sealed?.id ?? null,
+          ...(channel.answeredIn && {answeredIn: channel.answeredIn})
         },
         ...(approval ? [approval] : [])
       ],

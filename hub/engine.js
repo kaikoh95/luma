@@ -1168,7 +1168,8 @@ export function createEngine({ports, parts}) {
         proofClass: answered.proofClass,
         card: answered.id,
         digest: answered.digest,
-        at: answered.answeredAt
+        at: answered.answeredAt,
+        ...(answered.answeredIn && {answeredIn: answered.answeredIn})
       }
     )
   }
@@ -3645,7 +3646,8 @@ export function createEngine({ports, parts}) {
     if (no && !prompt) {
       if (ofBridge(at, handoff)) endCard(at, w, handoff, 'denied', 'declined')
       else endWaiting(at, w, handoff.run, 'denied', 'declined')
-      decline(at, w, handoff)
+      // A No in the program's own window is for this question alone: it is not remembered and pauses nothing.
+      if (!channel.answeredIn) decline(at, w, handoff)
       return {shows: handoff.operation}
     }
     w.add(checked.entries, where)
