@@ -20,7 +20,8 @@ export function appPages({icon, modelPicker}) {
       class: 'notes',
       // Another part adds this file, so the type check does not follow the address.
       load: () => import(/** @type {string} */ ('./note-page.js'))
-    }
+    },
+    workflows: {class: 'workflows', load: () => import('./workflow-page.js').then(page => page.load())}
   }
 }
 
