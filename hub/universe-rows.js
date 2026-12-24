@@ -193,7 +193,7 @@ export function projectGraph({graph, version, origin, scope, account, workspace,
         title: text(entry.title),
         universe,
         restrictedTo,
-        author: learning && !learning.edited ? {kind: 'model', id: 'learning', label: 'Luma'} : owner,
+        author: learning && !learning.edited ? {kind: 'luma', id: 'learning', label: 'Luma'} : owner,
         body: {
           text: written,
           sources: sourcesOf(entry.source),
