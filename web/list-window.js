@@ -322,11 +322,17 @@ export function createList(host,{label,page,key,row,height,overscan=8,empty,docu
     }
     return stays
   }
-  // The nearest row that stood below id and is in place. With one, an id that held lacks is gone: it would
-  // stand before that row.
+  // The nearest row that stood below id and is in place.
   function below(held,id){
     const stays=inPlace(held)
     return rows.keys.slice(rows.index(id)+1).find(other=>stays.has(other))
+  }
+  // Whether an id that held lacks is gone: it would stand before a row below it that is in place. Pages of new
+  // rows may hold nothing yet that shows a row has moved up, so they must also hold more rows of the list as it
+  // was than stood above id.
+  function gone(held,id){
+    if(below(held,id)===undefined) return false
+    return held.keys.filter(other=>rows.index(other)>=0).length>rows.index(id)
   }
   // Where the row of the place is gone: the row below it, else the one that now follows the nearest above.
   function heir(held,id){
@@ -347,15 +353,14 @@ export function createList(host,{label,page,key,row,height,overscan=8,empty,docu
       const {key:top,offset}=anchor
       if(rows.index(top)<0) return true
       if(held.index(top)>=0) return fills(held,top,offset)
-      const next=below(held,top)
-      return next!==undefined && fills(held,next,0)
+      return gone(held,top) && fills(held,below(held,top),0)
     }
     await load((held,pages)=>{
       if(asked!==shown || pages>=limit) return true
       if(!placed(held)) return false
       // The focused and the marked row, until each is there again or gone.
       const sought=[activeRow()?.dataset.key,rows.keys[selectedRow()]]
-      return sought.every(id=>id===undefined || held.index(id)>=0 || below(held,id)!==undefined)
+      return sought.every(id=>id===undefined || held.index(id)>=0 || gone(held,id))
     },(same,held)=>{
       if(!same) anchor={key:null,offset:0}
       else if(anchor.key!=null && held.index(anchor.key)<0) anchor={key:heir(held,anchor.key),offset:0}
