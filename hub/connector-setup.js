@@ -1,0 +1,616 @@
+// @ts-check
+// Contract 5.6, part 3: the commands of the owner's two surfaces for connections. A change that needs proofs becomes a
+// job of hub/connector-proof.js, which calls commit once every proof is there. A pause, a disconnect, a narrowing and
+// turning Connections off need nothing. It writes through the host alone and logs nothing.
+import {agentRows, grantLines, reportOf} from './connector-rows.js'
+import {createWatch} from './connector-watch.js'
+import {limits as usualLimits, scopes as allScopes} from './engine-contract.js'
+import {canonical, newId, sha} from './engine-identity.js'
+
+const day = 86400000,
+  // A commit that hangs would keep one of the eight places of the job store, so every wait in one has this end.
+  commitMs = 60000
+const SURFACES = {coordinator: 'app', web: 'portal'}
+const PRESS_SWITCHES = {
+  version: 1,
+  reasoning_start: 'press',
+  task_and_workflow_start: 'press',
+  device_action: 'press',
+  own_note_save: 'press',
+  web_address: 'press'
+}
+const GRANT_STEPS = ['idle', 'machine', 'account-link', 'backup']
+const PLAIN_HOLDS = ['owner', 'declines']
+const FIELDS = ['targets', 'providers', 'universes', 'automations']
+// Under these the targets of a grant may name single items.
+const NAMES_ITEMS = ['notes:read', 'notes:draft', 'notes:write', 'media:read', 'owner_chats:read']
+const STATUSES = {not_found: 404, invalid_input: 400, needs_person: 403}
+
+const yes = value => ({ok: true, value})
+const no = code => ({ok: false, code})
+/**
+ * @param {string} code
+ * @param {string|null} [at]
+ * @returns {never}
+ */
+function refuse(code, at = null) {
+  throw Object.assign(new Error(code), {code, at, status: STATUSES[code] ?? 409})
+}
+
+const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
+const isText = value => typeof value === 'string' && value !== ''
+const unique = list => [...new Map(list.map(item => [canonical(item), item])).values()]
+const identityKey = who => canonical([who.signedIn, who.account, who.registration])
+
+// Exactly these fields, no more and none missing.
+/** @param {any} input @param {string[]} names @param {string|null} [at] */
+function exactly(input, names, at = null) {
+  if (!isObject(input)) refuse('invalid_input', at)
+  const extra = Object.keys(input).find(name => !names.includes(name))
+  if (extra !== undefined) refuse('invalid_input', extra)
+  const missing = names.find(name => !Object.hasOwn(input, name))
+  if (missing !== undefined) refuse('invalid_input', missing)
+}
+
+// The caps of Contract N, by name: any part of them, each a number or a group of numbers.
+function limitsOf(given) {
+  if (given === null) return null
+  const within = (value, usual) =>
+    isObject(value) &&
+    Object.entries(value).every(([name, part]) =>
+      !Object.hasOwn(usual, name)
+        ? false
+        : typeof usual[name] === 'number'
+          ? Number.isFinite(part) && part >= 0
+          : within(part, usual[name])
+    )
+  if (!within(given, usualLimits)) refuse('invalid_input', 'limits')
+  return structuredClone(given)
+}
+
+// One field of a GRANT as it was sent. needed means that the person has to fill it.
+function fieldOf(grant, name, needed, allowed) {
+  const value = grant[name]
+  if (value === 'none' && !needed) return value
+  const item =
+    name === 'providers'
+      ? one => isObject(one) && Object.keys(one).length === 2 && isText(one.machine) && isText(one.provider)
+      : isText
+  if (!allowed || !Array.isArray(value) || !value.length || !value.every(item)) refuse('invalid_input', name)
+  return unique(value)
+}
+
+export function createSetup({host, proofs, identity, door, gates, press, machines, launcher, clock, random}) {
+  // Titles of workflows that were named here, so that a revision that is gone from the rows still has its own.
+  const named = new Map()
+  let closed = false,
+    tail = Promise.resolve()
+
+  async function bounded(work) {
+    const over = new AbortController()
+    try {
+      return await Promise.race([
+        work,
+        clock.sleep(commitMs, over.signal).then(() => {
+          if (!over.signal.aborted) throw new Error('timed_out')
+        })
+      ])
+    } finally {
+      over.abort()
+    }
+  }
+  // One change of a grant at a time, so that what a commit judged still stands when it writes.
+  function serial(work) {
+    const run = tail.then(() => bounded(work()))
+    tail = run.catch(() => {})
+    return run
+  }
+  // The record is written by then. A door that does not answer changes nothing of that.
+  const sync = () => bounded(door.sync()).catch(() => {})
+
+  function titles(view) {
+    const universes = {},
+      automations = Object.fromEntries(named)
+    for (const row of view.rows('universes')) universes[row.id] = row.title
+    for (const row of view.rows('automations')) automations[sha(row.body)] = row.title
+    // A title that two of them share carries the start of each one's own.
+    const told = map => {
+      const times = new Map()
+      for (const title of Object.values(map)) times.set(title, (times.get(title) ?? 0) + 1)
+      return Object.fromEntries(
+        Object.entries(map).map(([key, title]) => [
+          key,
+          times.get(title) > 1 ? `${title} (${key.replace('sha256:', '').slice(0, 8)})` : title
+        ])
+      )
+    }
+    return {universes: told(universes), automations: told(automations)}
+  }
+
+  // AGENTS of Contract 5.6, with what the door knows of each connection.
+  function agents(view) {
+    const served = {},
+      seen = {},
+      live = {}
+    for (const {id} of view.connections()) {
+      served[id] = door.served(id)
+      seen[id] = door.seen(id)
+      live[id] = door.live(id)
+    }
+    return agentRows({
+      view,
+      access: host.parts.access,
+      now: clock.now(),
+      machines: machines(),
+      served,
+      seen,
+      live,
+      launcher,
+      gates,
+      signedIn: identity().signedIn,
+      titles: titles(view)
+    })
+  }
+
+  // The lines of a job, with what the other active connections of this computer can do beside it.
+  function linesOf(view, record) {
+    const {access} = host.parts
+    const other = view
+      .connections()
+      .find(one => one.id !== record.id && one.door === record.door && access.stateOf(view, one.id).state === 'active')
+    const union = other ? access.union(view, other.id) : null
+    return grantLines(record, {machines: machines(), gates, union, titles: titles(view)})
+  }
+
+  // The digests that a grant names workflows by. An ID stands for the present body of its item.
+  function workflows(view, products, values, before) {
+    const kept = Array.isArray(before?.automations) ? before.automations : []
+    return unique(
+      values.map(value => {
+        if (kept.includes(value)) return value
+        const item = products?.item(view, {kind: 'automation', id: value})
+        if (!item) return refuse('invalid_input', 'automations')
+        const digest = sha(item.body)
+        named.set(digest, item.title)
+        return digest
+      })
+    )
+  }
+
+  // The recorded scopes of the GRANTs of an input. stored holds those of the connection that is changed.
+  function scopesOf(view, products, grants, stored) {
+    const {registry} = host.parts
+    const {offers} = agents(view)
+    if (!Array.isArray(grants)) refuse('invalid_input', 'scopes')
+    const under = scope =>
+      registry.actions.filter(row => row.scope === scope || row.second === scope).map(row => row.id)
+    const before = scope => stored.find(grant => grant.scope === scope)
+    const seen = new Set()
+    const taken = new Set()
+    const scopes = grants.map(grant => {
+      if (!isObject(grant)) refuse('invalid_input', 'scopes')
+      const {accept = false, ...rest} = grant
+      exactly(rest, ['scope', ...FIELDS], 'scopes')
+      const {scope} = rest
+      if (typeof accept !== 'boolean') refuse('invalid_input', 'accept')
+      if (!allScopes.includes(scope) || scope === 'owner' || seen.has(scope)) refuse('invalid_input', 'scopes')
+      seen.add(scope)
+      const needs = offers.find(offer => offer.scope === scope)?.needs ?? null
+      const field = (name, allowed) => fieldOf(rest, name, needs === name, needs === name || allowed)
+      const providers = field('providers', false)
+      // tasks:run asks for both, so the hub names the machines of its providers.
+      const targets =
+        scope === 'tasks:run' && providers !== 'none'
+          ? unique(providers.map(item => item.machine))
+          : field('targets', NAMES_ITEMS.includes(scope))
+      const universes = field('universes', false)
+      let automations = field('automations', scope === 'automation:draft')
+      if (automations !== 'none') automations = workflows(view, products, automations, before(scope))
+      const held = before(scope)
+      const actions = held ? held.actions.filter(id => registry.action(id)) : under(scope)
+      if (held && accept)
+        for (const id of under(scope))
+          if (!actions.includes(id)) {
+            actions.push(id)
+            taken.add(id)
+          }
+      return {scope, targets, providers, universes, automations, actions}
+    })
+    // Status is always held.
+    if (!seen.has('status')) {
+      const held = before('status')
+      scopes.push({
+        scope: 'status',
+        targets: 'none',
+        providers: 'none',
+        universes: 'none',
+        automations: 'none',
+        actions: held ? held.actions.filter(id => registry.action(id)) : under('status')
+      })
+    }
+    return {scopes, taken}
+  }
+
+  // One line for each new action that an accept takes in: the words of its scope and the title of its row.
+  function newLines(view, record, lines, taken) {
+    if (!taken.size) return []
+    const {rows, offers} = agents(view)
+    const access = lines.filter(line => line.label === 'Access')
+    return rows
+      .find(row => row.connection === record.id)
+      .newActions.filter(action => taken.has(action.id))
+      .map(({scope, words}) => {
+        // status is no offer, so its words are those of its own line.
+        const of =
+          offers.find(offer => offer.scope === scope)?.words ??
+          access[record.scopes.findIndex(grant => grant.scope === scope)].text
+        return {label: 'New', text: `${of}: ${words}`}
+      })
+  }
+
+  const needOf = (surface, grantSteps) =>
+    surface === 'portal' ? ['challenge'] : grantSteps ? ['os', 'challenge'] : ['os']
+  const open = (spec, surface) => proofs.open(spec, surface)
+  const confirmed = ({passport, owner}) => ({passport, owner})
+  const approvedBy = (requester, {surface}) => ({by: requester.account.id, at: clock.now(), surface})
+  const signedIn = () => (identity().signedIn ? identity() : refuse('signed_out'))
+  const standing = id => {
+    const record = host.view.connection(id)
+    return record ?? refuse('not_found')
+  }
+  const live = () => host.view.connections().filter(record => record.base !== 'ended')
+
+  // What one change did, seen from before it.
+  const beforeOf = (view, id) => ({
+    operations: view.recent('connection:' + id, null),
+    waiting: view.waiting({connection: id})
+  })
+  async function reported(id, change) {
+    const before = beforeOf(host.view, id)
+    const answer = await change()
+    if (answer && !answer.ok) refuse(answer.code, answer.at)
+    return reportOf({before, after: host.view, connection: id, answer})
+  }
+  const changeOf = (requester, change, setting) => host.change({requester, change, setting})
+  const pause = (requester, id) =>
+    reported(id, () => changeOf(requester, {op: 'pause', id, record: null, by: 'owner', confirmed: null}))
+
+  async function connect({view, products, requester, input}) {
+    exactly(input, ['machine', 'label', 'scopes', 'limits'])
+    const who = signedIn()
+    const here = machines().find(machine => machine.here && machine.id === input.machine)
+    if (!here) refuse('invalid_input', 'machine')
+    if (typeof input.label !== 'string') refuse('invalid_input', 'label')
+    const {scopes} = scopesOf(view, products, input.scopes, [])
+    const id = newId('conn_', random)
+    const record = {
+      v: 1,
+      id,
+      account: requester.account.id,
+      confirmedBy: who.account ?? 'registration:' + who.registration,
+      constellation: requester.constellation,
+      door: 'local',
+      device: 'none',
+      label: input.label,
+      reportedName: input.label,
+      scopes,
+      registryRevision: host.parts.registry.revision,
+      grantRevision: 1,
+      limits: limitsOf(input.limits) ?? structuredClone(usualLimits),
+      switches: {...PRESS_SWITCHES},
+      approved: null,
+      lastUse: null,
+      base: 'active',
+      holds: []
+    }
+    // A label or a number of connections that access refuses is told now, before anyone is asked to confirm.
+    const trial = host.parts.access.change(view, {
+      op: 'make',
+      id,
+      record,
+      confirmed: {passport: true, owner: true}
+    })
+    if (!trial.ok) refuse(trial.code, trial.at)
+    const {approved, lastUse, ...bound} = record
+    const surface = SURFACES[requester.kind]
+    return open(
+      {
+        kind: 'grant',
+        title: 'Connect an agent',
+        label: record.label,
+        yes: 'Allow',
+        lines: linesOf(view, record),
+        digest: sha({setting: true, record: bound}),
+        connection: id,
+        revision: 1,
+        need: needOf(surface, true),
+        commit: proved =>
+          serial(async () => {
+            if (closed) return no('busy')
+            const now = identity()
+            if (!now.signedIn) return no('signed_out')
+            if (identityKey(now) !== identityKey(who)) return no('card_changed')
+            const made = await changeOf(
+              requester,
+              {
+                op: 'make',
+                id,
+                record: {...record, approved: approvedBy(requester, proved)},
+                by: null,
+                confirmed: confirmed(proved)
+              },
+              true
+            )
+            if (!made.ok) return no(made.code)
+            // A pass of the watch that read the connections before this append did not see the new one.
+            if (identityKey(identity()) !== identityKey(now)) await createWatch({host, identity, clock}).watch()
+            await sync()
+            return yes(host.view.connection(id))
+          })
+      },
+      surface
+    )
+  }
+
+  async function change({view, products, requester, input}) {
+    exactly(input, ['connection', 'revision', 'scopes', 'limits'])
+    const {connection: id, revision} = input
+    const stored = standing(id)
+    if (stored.base === 'ended') refuse('ended')
+    if (revision !== stored.grantRevision) refuse('stale_revision')
+    const {scopes, taken} = scopesOf(view, products, input.scopes, stored.scopes)
+    const limits = limitsOf(input.limits) ?? stored.limits
+    const record = {...stored, scopes, limits}
+    const wider = host.parts.access.wider(view, {id, record}) || canonical(limits) !== canonical(stored.limits)
+    // The revision is looked at again where the change is written.
+    const moved = () => {
+      const now = host.view.connection(id)
+      return now.base === 'ended' ? 'ended' : now.grantRevision !== revision ? 'stale_revision' : null
+    }
+    const written = (op, extra, proved = null) =>
+      changeOf(requester, {
+        op,
+        id,
+        record: {...host.view.connection(id), scopes, limits, ...extra},
+        by: null,
+        confirmed: proved && confirmed(proved)
+      })
+    if (!wider) {
+      const report = await reported(id, () =>
+        serial(async () => {
+          const code = moved()
+          return code ? no(code) : written('narrow', {})
+        })
+      )
+      await sync()
+      return {report}
+    }
+    signedIn()
+    const lines = linesOf(view, record)
+    const surface = SURFACES[requester.kind]
+    return open(
+      {
+        kind: 'change',
+        title: 'Change access',
+        label: stored.label,
+        yes: 'Allow',
+        lines: [...lines, ...newLines(view, record, lines, taken)],
+        digest: sha({connection: id, revision, scopes, limits}),
+        connection: id,
+        revision,
+        need: needOf(surface, true),
+        commit: proved =>
+          serial(async () => {
+            const code = closed ? 'busy' : moved()
+            if (code) return no(code)
+            const done = await written('widen', {approved: approvedBy(requester, proved)}, proved)
+            if (!done.ok) return no(done.code)
+            await sync()
+            return yes(host.view.connection(id))
+          })
+      },
+      surface
+    )
+  }
+
+  async function resume({view, requester, input}) {
+    exactly(input, ['connection'])
+    const id = input.connection
+    const stored = standing(id)
+    if (stored.base === 'ended') refuse('ended')
+    if (stored.holds.some(hold => hold.by === 'sign-out')) refuse('signed_out')
+    signedIn()
+    const grantSteps = stored.holds.some(hold => GRANT_STEPS.includes(hold.by))
+    if (!grantSteps && !stored.holds.some(hold => PLAIN_HOLDS.includes(hold.by))) refuse('invalid_input', 'connection')
+    const boundTo = record =>
+      sha({
+        resume: true,
+        connection: id,
+        revision: record.grantRevision,
+        holds: record.holds,
+        scopes: record.scopes,
+        limits: record.limits
+      })
+    const digest = boundTo(stored)
+    const lines = linesOf(view, stored)
+    const backup = stored.holds.some(hold => hold.kind === 'restore') ? view.setting('restored')?.backupAt : null
+    if (backup) lines.push({label: 'Backup of', text: new Date(backup).toISOString()})
+    const surface = SURFACES[requester.kind]
+    return open(
+      {
+        kind: 'resume',
+        title: 'Resume a connection',
+        label: stored.label,
+        yes: 'Resume',
+        lines,
+        digest,
+        connection: id,
+        revision: stored.grantRevision,
+        need: needOf(surface, grantSteps),
+        commit: proved =>
+          serial(async () => {
+            if (closed) return no('busy')
+            const now = host.view.connection(id)
+            if (now.base === 'ended' || boundTo(now) !== digest) return no('card_changed')
+            const done = grantSteps
+              ? await host.regrant({
+                  id,
+                  record: {...now, approved: approvedBy(requester, proved)},
+                  confirmed: confirmed(proved)
+                })
+              : await changeOf(requester, {
+                  op: 'resume',
+                  id,
+                  record: null,
+                  by: 'owner',
+                  confirmed: confirmed(proved)
+                })
+            if (!done.ok) return no(done.code)
+            await sync()
+            return yes(host.view.connection(id))
+          })
+      },
+      surface
+    )
+  }
+
+  async function pauseEntry({requester, input}) {
+    exactly(input, ['connection'])
+    if (input.connection === 'all') {
+      const reports = []
+      for (const {id} of live()) reports.push(await pause(requester, id))
+      await sync()
+      return {reports}
+    }
+    const {id} = standing(input.connection)
+    const report = await pause(requester, id)
+    await sync()
+    return {report}
+  }
+
+  async function disconnect({input}) {
+    exactly(input, ['connection'])
+    const {id} = standing(input.connection)
+    const report = await reported(id, () => host.end(id))
+    await sync()
+    return {report}
+  }
+
+  async function setting({view, requester, input}) {
+    exactly(input, ['on'])
+    if (typeof input.on !== 'boolean') refuse('invalid_input', 'on')
+    if (!input.on) {
+      const before = live().map(({id}) => [id, beforeOf(host.view, id)])
+      const off = await changeOf(requester, null, false)
+      if (!off.ok) refuse(off.code)
+      await sync()
+      return {
+        reports: before.map(([id, was]) => reportOf({before: was, after: host.view, connection: id, answer: null}))
+      }
+    }
+    signedIn()
+    const connections = live()
+    if (!connections.length) refuse('invalid_input', 'on')
+    const surface = SURFACES[requester.kind]
+    return open(
+      {
+        kind: 'resume',
+        title: 'Turn Connections on',
+        label: 'Connections',
+        yes: 'Resume',
+        lines: connections.map(record => ({label: 'Connection', text: record.label})),
+        digest: sha({setting: true}),
+        connection: 'connections',
+        revision: 1,
+        need: needOf(surface, false),
+        commit: () =>
+          serial(async () => {
+            if (closed) return no('busy')
+            if (!live().length) return no('card_changed')
+            const done = await changeOf(requester, null, true)
+            if (!done.ok) return no(done.code)
+            await sync()
+            return yes({setting: true})
+          })
+      },
+      surface
+    )
+  }
+
+  async function answerCard({requester, channel, input, signal}) {
+    exactly(input, ['handoff', 'digest', 'decision', 'choice', 'text', 'shown'])
+    const {handoff, digest, decision, choice, text, shown} = input
+    const optional = value => value === null || typeof value === 'string'
+    const fits =
+      isText(handoff) &&
+      isText(digest) &&
+      isText(decision) &&
+      optional(choice) &&
+      optional(text) &&
+      Array.isArray(shown) &&
+      shown.every(isText)
+    if (!fits) refuse('invalid_input')
+    const job = await press({channel, input, signal})
+    // What the job reports is handed on as it is. Its commit has an end like the others.
+    return open({...job, commit: proved => bounded(job.commit(proved))}, SURFACES[requester.kind])
+  }
+
+  const found = state => state ?? refuse('not_found')
+  const oneInput = input => {
+    exactly(input, ['id'])
+    return input.id
+  }
+
+  // Only the owner, on a surface of the owner, with no connection behind the call.
+  function ownerOnly(requester) {
+    const ok =
+      Object.hasOwn(SURFACES, requester.kind) && requester.account.standing === 'owner' && requester.origin === 'none'
+    if (!ok) refuse('needs_person')
+  }
+  /** @param {(given: any) => any} run @param {{read?: boolean, lane?: string|null}} [how] */
+  const entry = (run, {read = false, lane = 'agents'} = {}) =>
+    Object.freeze({
+      read,
+      long: false,
+      through: read ? null : 'change',
+      lane: () => (read ? null : lane),
+      run: async given => {
+        ownerOnly(given.requester)
+        return run(given)
+      }
+    })
+
+  const entries = Object.freeze({
+    'agents.list': entry(({view, input}) => (exactly(input, []), agents(view)), {read: true}),
+    'agents.guard': entry(({input}) => (exactly(input, []), {sentences: gates.sentences()}), {read: true}),
+    'agents.state': entry(({input}) => found(proofs.state(oneInput(input))), {read: true}),
+    'agents.connect': entry(connect),
+    'agents.change': entry(change),
+    'agents.resume': entry(resume),
+    'agents.pause': entry(pauseEntry),
+    'agents.disconnect': entry(disconnect),
+    'agents.setting': entry(setting),
+    'agents.press': entry(answerCard, {lane: null}),
+    'agents.cancel': entry(({input}) => found(proofs.cancel(oneInput(input))), {lane: null})
+  })
+
+  // Read from the records at each call, so that a restart loses none.
+  function news() {
+    return live()
+      .filter(record => record.approved && clock.now() - record.approved.at < day)
+      .map(({id, label, grantRevision, approved}) => ({
+        connection: id,
+        label,
+        what: grantRevision === 1 ? 'new' : 'changed',
+        at: approved.at
+      }))
+  }
+
+  return Object.freeze({
+    entries,
+    news,
+    close() {
+      closed = true
+    }
+  })
+}
