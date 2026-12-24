@@ -2,6 +2,7 @@ import {instructionMentions} from '/workflows.js'
 import {constellationArt} from '/constellation.js'
 import {workflowTarget,workflowAnnotation as note,workflowStep as step,workflowShapeSize as shapeSize,workflowSize} from '/workflow-plan.js'
 import icons from '/icons.js'
+import {createGestures} from '/canvas-gestures.js'
 
 const kinds={human:'Human',luma:'Luma intelligence',machine:'Machine',phase:'Phase',result:'Result',
   text:'Text box',rectangle:'Rectangle',diamond:'Diamond',circle:'Circle',ellipse:'Ellipse'}
@@ -144,7 +145,7 @@ export function workflowCanvas(host,{graph,devices=[],configure,references,onCha
   const phases=()=>sequence(data).filter(n=>n.kind==='phase')
   let selected=(data.nodes.find(n=>n.kind==='machine' && !n.machineId)||phases()[0]||data.nodes[0])?.id
   let connecting,hovered,autoFocused
-  let automatic=!graph || arranged(graph),drag
+  let automatic=!graph || arranged(graph),gestures
   let scale=1,offsetX=0,offsetY=0,compact=false
   const items=new Map(),paths=new Map(),history=[],future=[]
   const read=()=>structuredClone(data)
@@ -239,6 +240,7 @@ export function workflowCanvas(host,{graph,devices=[],configure,references,onCha
   root.addEventListener('focusout',()=>{autoFocused=null})
   root.addEventListener('input',()=>{autoFocused=null})
   root.addEventListener('keydown',e=>{
+    tapped=undefined
     if(e.isComposing) return
     if(['Delete','Backspace'].includes(e.key) && !connecting && palette.hidden &&
       !e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey){
@@ -266,10 +268,15 @@ export function workflowCanvas(host,{graph,devices=[],configure,references,onCha
   })
 
   function snapshot(){return {data:read(),selected,automatic}}
-  function remember(){
+  function keep(state){
     if(history.length>=40) history.shift()
-    history.push(snapshot())
+    history.push(state)
     future.length=0
+  }
+  // A change from elsewhere first puts a running drag back.
+  function remember(){
+    gestures?.drop()
+    keep(snapshot())
   }
   function changed(){
     undo.disabled=!history.length
@@ -277,6 +284,7 @@ export function workflowCanvas(host,{graph,devices=[],configure,references,onCha
     onChange(read())
   }
   function restore(from,to){
+    gestures?.drop()
     if(!from.length) return
     to.push(snapshot())
     ;({data,selected,automatic}=from.pop())
@@ -582,8 +590,9 @@ export function workflowCanvas(host,{graph,devices=[],configure,references,onCha
   }
 
   function handle(kind,title){
-    const grip=button(title,null,()=>{
-      if(kind==='size') return
+    const grip=button(title,null,e=>{
+      // A pointer's tap comes through the gestures.
+      if(kind==='size' || e?.detail) return
       const link=edge(selected)
       if(link) startLink(link.kind==='line',link,kind)
     })
@@ -675,7 +684,7 @@ export function workflowCanvas(host,{graph,devices=[],configure,references,onCha
     const b=el('button',row.from?'label':'node')
     b.type='button'
     b.dataset.id=row.id
-    b.onfocus=()=>{if(b.matches(':focus-visible')) reveal(b)}
+    b.onfocus=()=>{if(!holding && b.matches(':focus-visible')) reveal(b)}
     b.onkeydown=e=>nudge(e,row)
     items.set(row.id,b)
     world.append(b)
@@ -778,16 +787,40 @@ export function workflowCanvas(host,{graph,devices=[],configure,references,onCha
     paintView()
   }
 
-  const pointers=new Map()
-  let dragged=false
-  const span=()=>{
-    const [a,b]=pointers.values()
-    return Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)||1
+  // The rule for a drag is web/canvas-gestures.js. Nothing is written before the release.
+  let tapped,holding=false
+  // A finger reaches 44 pixels at least: by nearness, without a larger drawing.
+  const off=(b,x,y)=>{
+    const r=b.getBoundingClientRect()
+    const dx=Math.abs(x-r.left-r.width/2),dy=Math.abs(y-r.top-r.height/2)
+    return {d:Math.hypot(dx,dy),inside:dx<=Math.max(r.width,44)/2 && dy<=Math.max(r.height,44)/2}
   }
-  function worldPoint(e){
+  function near(list,x,y){
+    let found,least=Infinity
+    for(const b of list){
+      if(b.hidden) continue
+      const {d,inside}=off(b,x,y)
+      if(inside && d<least){found=b;least=d}
+    }
+    return found
+  }
+  function hit(x,y,type){
+    const under=document.elementFromPoint(x,y)
+    if(!under || !board.contains(under)) return null
+    let grip=under.closest('[data-grip]'),item=under.closest('[data-id]')
+    if(!grip && type==='touch'){
+      if(!board.classList.contains('wc-linking')) grip=near([sizeGrip,fromGrip,toGrip],x,y)
+      // A node in reach goes before the wire under the finger.
+      if(!item || !find(item.dataset.id)) item=near(data.nodes.map(n=>items.get(n.id)),x,y)||item
+      if(grip && item && find(item.dataset.id) && off(item,x,y).d<off(grip,x,y).d) grip=null
+    }
+    if(grip) return {kind:'handle',id:selected,end:grip.dataset.grip}
+    const id=item?.dataset.id
+    return id?{kind:find(id)?'node':'edge',id,end:null}:null
+  }
+  const toClient=({x,y})=>{
     const rect=board.getBoundingClientRect()
-    return {x:(e.clientX-rect.left-board.clientLeft-offsetX)/scale,
-      y:(e.clientY-rect.top-board.clientTop-offsetY)/scale}
+    return {clientX:rect.left+board.clientLeft+offsetX+x*scale,clientY:rect.top+board.clientTop+offsetY+y*scale}
   }
   function destination(e){
     // During pointer capture e.target is the board even over another node.
@@ -805,88 +838,116 @@ export function workflowCanvas(host,{graph,devices=[],configure,references,onCha
       hovered=target
       hovered.classList.add('wc-destination')
     }
-    const end=hovered?find(hovered.dataset.id):worldPoint(e)
+    const end=hovered?find(hovered.dataset.id):gestures.to(e.clientX,e.clientY)
     const [a,b]=side==='from'?[end,origin]:[origin,end]
     preview.setAttribute('d',line(a,b,link||{kind:lineOnly?'line':undefined},compact).d)
   }
-  board.onpointerdown=e=>{
-    if(e.button!==0 || pointers.size>=2) return
-    dragged=pointers.size>0
-    pointers.set(e.pointerId,e)
-    if(pointers.size===2){
-      if(drag?.moving) changed()
-      if(drag?.endpoint) cancelArrow()
-      drag={span:span()}
+  const endpoint=grip=>grip==='from'||grip==='to'
+  const moved=['x','y','w','h','bend']
+  // Called at the press: it changes nothing that a person sees.
+  function begin({kind,id,end},from){
+    const row=find(id)||edge(id)
+    return row?{id,row,from,grip:kind==='handle'?end:null,started:false}:null
+  }
+  function start(session){
+    const {id,row,grip}=session
+    session.started=true
+    session.selected=selected
+    board.classList.add('wc-grab')
+    if(endpoint(grip)){
+      startLink(row.kind==='line',row,grip)
       return
     }
-    const grip=e.target.closest('[data-grip]')?.dataset.grip
-    const id=grip?selected:e.target.closest('[data-id]')?.dataset.id
-    const n=find(id),link=edge(id),endpoint=grip==='from'||grip==='to'
-    const [w,h]=n && note(n)?shapeSize(n):[]
-    drag={id,n,link,grip,endpoint,w,h,left:e.clientX,top:e.clientY,
-      x:n?n.x:offsetX,y:n?n.y:offsetY}
+    cancelArrow()
+    if(selected!==id) select(id)
+    holding=true
+    items.get(id).focus({preventScroll:true})
+    holding=false
+    session.before=snapshot()
+    session.was=Object.fromEntries(moved.map(key=>[key,row[key]]))
+    automatic=false
+    if(grip==='size'){
+      const [w,h]=shapeSize(row)
+      session.origin={x:row.x,y:row.y,w,h}
+    }else if(row.from){
+      const on=line(find(row.from),find(row.to),row,compact)
+      session.origin={x:on.left,y:row.bend?.y??(on.start.y+on.end.y)/2}
+    }else session.origin={x:row.x,y:row.y}
   }
-  board.onpointermove=e=>{
-    if(!pointers.has(e.pointerId)||!drag){updatePreview(e);return}
-    pointers.set(e.pointerId,e)
-    if(drag.span){
-      const d=span()
-      zoom(scale*d/drag.span)
-      drag.span=d
+  // The offset between the finger and the item at the press is kept.
+  function drag(session,at){
+    if(!session.started) start(session)
+    const {row,grip,from,origin}=session
+    if(endpoint(grip)){
+      if(!connecting) return
+      updatePreview(toClient(at))
+      place(grip==='from'?fromGrip:toGrip,at.x,at.y)
       return
     }
-    const dx=e.clientX-drag.left,dy=e.clientY-drag.top
-    if(!dragged){
-      if(Math.hypot(dx,dy)<5) return
-      board.setPointerCapture(e.pointerId)
-      board.classList.add('wc-grab')
-      dragged=true
-      if(drag.endpoint){
-        startLink(drag.link.kind==='line',drag.link,drag.grip)
-      }else if(drag.id){
-        cancelArrow()
-        if(selected!==drag.id) select(drag.id)
-        items.get(drag.id).focus({preventScroll:true})
-        remember()
-        automatic=false
-        drag.moving=true
-      }
-    }
-    if(drag.endpoint) updatePreview(e)
-    else if(drag.grip==='size') resizeShape(drag.n,drag,dx/scale,dy/scale)
-    else if(drag.n) move(drag.n,drag.x+dx/scale,drag.y+dy/scale)
-    else if(drag.link){
-      const {x,y}=worldPoint(e)
-      bendEdge(drag.link,x,y)
-    }else{
-      offsetX=drag.x+dx
-      offsetY=drag.y+dy
-      paintView()
-    }
+    const dx=at.x-from.x,dy=at.y-from.y
+    if(grip==='size') resizeShape(row,origin,dx,dy)
+    else if(row.from) bendEdge(row,origin.x+dx,origin.y+dy)
+    else move(row,origin.x+dx,origin.y+dy)
   }
-  function finish(e){
-    if(e.type==='pointerleave') clearPreview()
-    if(!pointers.delete(e.pointerId)) return
+  function commit(session,at){
+    drag(session,at)
     board.classList.remove('wc-grab')
-    if(dragged && drag?.endpoint && connecting){
-      const target=e.type==='pointerup' && destination(e)
+    const {row,grip,was,before}=session
+    if(endpoint(grip)){
+      if(!connecting) return
+      const target=destination(toClient(at))
       if(target) select(target.dataset.id)
       cancelArrow()
+      positionEdge(row)
       items.get(selected)?.focus({preventScroll:true})
-    }else if(drag?.moving){
-      if(drag.link) inspect()
-      changed()
+      return
     }
-    drag=null
+    if(moved.every(key=>JSON.stringify(row[key])===JSON.stringify(was[key]))){
+      automatic=before.automatic
+      return
+    }
+    keep(before)
+    if(row.from) inspect()
+    changed()
   }
-  board.onpointerup=board.onpointercancel=board.onpointerleave=finish
+  function cancel(session){
+    if(!session.started) return
+    board.classList.remove('wc-grab')
+    const {row,grip,was,before}=session
+    if(endpoint(grip)) cancelArrow()
+    else{
+      for(const key of moved){
+        if(was[key]===undefined) delete row[key]
+        else row[key]=was[key]
+      }
+      automatic=before.automatic
+    }
+    if(row.from) positionEdge(row)
+    else{
+      positionNode(row)
+      for(const e of data.edges) if(e.from===row.id || e.to===row.id) positionEdge(e)
+    }
+    if(session.selected!==selected) select(session.selected)
+    items.get(selected)?.focus({preventScroll:true})
+  }
+  function pick(id){
+    select(id)
+    if(id && !connecting) focusField()
+  }
+  board.onpointerdown=()=>{tapped=undefined}
+  board.onpointermove=e=>{if(gestures.active()==='none') updatePreview(e)}
+  board.onpointerup=board.onpointercancel=()=>{if(gestures.active()==='none') board.classList.remove('wc-grab')}
+  board.onpointerleave=()=>{if(gestures.active()!=='item') clearPreview()}
   // Wait for click so a touch-generated button activation cannot steal the
   // caret back after pointerup. Keyboard clicks have no pointer gesture.
   board.onclick=e=>{
-    if(e.detail && dragged || e.target.closest('[data-grip]')) return
-    const id=e.target.closest('[data-id]')?.dataset.id
-    select(id)
-    if(id && !connecting) focusField()
+    const tap=tapped
+    tapped=undefined
+    if(tap){
+      const {kind,id,end}=tap.target||{}
+      if(kind!=='handle') pick(id)
+      else if(endpoint(end) && edge(id)) startLink(edge(id).kind==='line',edge(id),end)
+    }else if(!e.detail && !e.target.closest('[data-grip]')) pick(e.target.closest('[data-id]')?.dataset.id)
   }
   board.onwheel=e=>{
     if(!e.ctrlKey && !e.metaKey) return
@@ -909,5 +970,15 @@ export function workflowCanvas(host,{graph,devices=[],configure,references,onCha
   })
   resize.observe(board)
   fit()
-  return {read,dispose(){mentions?.dispose();resize.disconnect();root.remove()}}
+  gestures=createGestures({element:board,hit,view:()=>({scale,x:offsetX,y:offsetY}),
+    begin,move:drag,commit,cancel,
+    pan({dx,dy}){
+      board.classList.add('wc-grab')
+      offsetX+=dx
+      offsetY+=dy
+      paintView()
+    },
+    zoom:({scale:next,at})=>zoom(next,at.x*scale+offsetX,at.y*scale+offsetY),
+    tap:target=>{tapped={target}}})
+  return {read,dispose(){gestures.dispose();mentions?.dispose();resize.disconnect();root.remove()}}
 }

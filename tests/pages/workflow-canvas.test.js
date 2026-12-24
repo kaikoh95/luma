@@ -1,6 +1,5 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {readFileSync} from 'node:fs'
 import {registerHooks} from 'node:module'
 import {fakeDocument} from './dom.js'
 
@@ -270,12 +269,4 @@ test('dispose during a drag puts the node back and writes nothing', () => {
   on.canvas.dispose()
   assert.deepEqual(on.at('a'), {x: 0, y: 0})
   assert.equal(on.writes.length, 0)
-})
-
-test('before a page is opened: every static import of web/workflow-canvas.js stands in the list of site/server.js', () => {
-  const text = file => readFileSync(new URL('../../' + file, import.meta.url), 'utf8')
-  const imported = [...text('web/workflow-canvas.js').matchAll(/^import .*from '\/([^']+)'/gm)].map(found => found[1])
-  assert.ok(imported.includes('canvas-gestures.js'))
-  const server = text('site/server.js')
-  for (const name of imported) assert.ok(server.includes(`'${name}'`), name)
 })

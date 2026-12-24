@@ -78,6 +78,9 @@ export function fakeDocument() {
     querySelectorAll(selector) {
       return this.all().filter(node => node.matches(selector))
     }
+    get children() {
+      return this.childNodes
+    }
     get firstChild() {
       return this.childNodes[0] ?? null
     }
