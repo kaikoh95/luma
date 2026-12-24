@@ -1665,6 +1665,33 @@ test('A bridge card that runs out ends its own step and the provider goes on', a
   assert.equal(launched.stops, 0)
 })
 
+test('A bridge card that ran out while the hub was off ends its own step, and the run ends by what its launch left', async t => {
+  const {w, asked, call} = await bridged(t)
+  const read = await call(...pageCall())
+  const card = pageCard(w)
+  const engine = await w.restart({recover: false})
+  await w.clock.advance(limits.cardMs + 1000)
+  await w.done(engine.recover())
+  await w.settle()
+
+  assert.equal(w.view.handoff(card.id).state, 'expired')
+  const step = bridgeStep(w, asked, 'web.read')
+  assert.deepEqual([step.state, step.reason], ['blocked', 'expired'])
+  const reserved = w.entries('limit.reserved').filter(entry => entry.operation === read.ids.operation)
+  assert.equal(reserved.length, 1)
+  const settled = w.entries('limit.settled').filter(entry => entry.reservation === reserved[0].reservation)
+  assert.equal(settled.length, 1)
+  // The card's end is blocked. The run has what the launch left instead: stopped, ten minutes being long over.
+  const left = w.entries('launch.settled')
+  assert.deepEqual(
+    left.map(entry => entry.receipt.outcome),
+    ['stopped']
+  )
+  assert.equal(run(w, asked).state, 'stopped')
+  assert.equal(w.entries('launch.intended').length, 1)
+  assert.equal(w.machines.launches.length, 1)
+})
+
 test('A withdrawal of a bridge call ends that step alone and the provider goes on', async t => {
   const {w, asked, launched, call} = await bridged(t)
   const read = await call(...pageCall())
