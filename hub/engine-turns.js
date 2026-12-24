@@ -3,6 +3,9 @@ import {asks, asText, codes, fromConnection, limits as numbers} from './engine-c
 import {canonical} from './engine-identity.js'
 import {levels} from './engine-levels.js'
 
+// What the person is told where the AI refused for a reason of its own.
+const WHY = {signed_out: 'model_signed_out', invalid_answer: 'answer_unreadable'}
+
 const PURPOSE = 'reasoning-only'
 const RETRIES = 2,
   LONGEST_WAIT = 120000
@@ -439,7 +442,10 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
             RUN.event('progress', {until: clock.now() + wait})
             return end('blocked', 'limit_reached')
           }
-          if (!Number.isFinite(wait) || usage) return end('failed', 'busy')
+          if (!Number.isFinite(wait) || usage) {
+            if (answer.code === 'limited') return end('blocked', 'limit_reached')
+            return end('failed', WHY[answer.code] ?? 'busy')
+          }
           if (attempt > RETRIES) return end('blocked', 'limit_reached')
           await clock.sleep(wait, stop.signal)
           attempt++

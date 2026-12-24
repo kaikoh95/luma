@@ -1,12 +1,13 @@
 // Isolated planners return JSON decisions to the coordinator. A separate
 // native task runs through the chosen CLI's normal headless interface.
 import {spawn} from 'node:child_process'
-import {access,constants,realpath,stat,writeFile} from 'node:fs/promises'
-import {dirname,join} from 'node:path'
+import {access,constants,readFile,realpath,stat,writeFile} from 'node:fs/promises'
+import {basename,dirname,join} from 'node:path'
 import {userInfo} from 'node:os'
 import {rootCertificates} from 'node:tls'
 import {cliFlags,cliOptions,discoveredModelOptions,nativePermissions} from './cli-preferences.js'
 import {locate,run,trustedFile} from './agent-cli.js'
+import {findFile,inspected,places} from './program-places.js'
 import {claudeCodeReport,desktopJPEG,ProviderError,reportedExecution,singleModel} from './providers.js'
 import {execution} from '../web/usage-report.js'
 import {codexLookup} from './codex-defaults.js'
@@ -102,45 +103,65 @@ export async function installation(id){
     return
   }
   if(id==='codex'){
-    const file=await realpath(join(home,'.local/bin/codex'))
-    const root=join(home,'.codex/packages/standalone/releases/')
-    const version=file.startsWith(root) && /^(\d+)\.(\d+)\.\d+-(?:aarch64|x86_64)-apple-darwin\/bin\/codex$/.exec(file.slice(root.length))
-    if(!version) return
+    const found=await findFile(id)
+    if(!found) return
+    // A package manager leaves a launcher script, and the signed program lies in the package beside it.
+    const {file,packaged}=found.file.endsWith('.js')?await codexOfPackage(found.file):{file:found.file}
+    if(!file) return
+    const about=file===found.file?found:await inspected(file)
+    if(!about) return
+    const {stamp,note}=about
     // 0.178 is the oldest command approval contract tested with Luma.
     // Choose the transport before sending any task to the provider.
-    const reviews=Number(version[1])>0 || Number(version[2])>=178
-    const stamp=await trustedFile(file,uid)
-    if(stamp) return {file,home,stamp,root:dirname(dirname(file)),signature:codexSignature,reviews}
-    return
+    const version=/(?:^|\/)(\d+)\.(\d+)\.\d+[^/]*(?=\/)/.exec(packaged??file)
+    const reviews=!!version && (Number(version[1])>0 || Number(version[2])>=178)
+    return {file,home,stamp,note,root:await packageRoot(file),signature:codexSignature,reviews}
   }
   if(id==='gemini'){
     const file=await realpath(process.execPath)
     const runtime=await trustedFile(file,uid,{bundledRuntime:true})
     if(!runtime) return
-    for(const root of ['/opt/homebrew','/usr/local']){
+    const found=await findFile(id)
+    const script=found?.file
+    // Node runs it. The folder of the packages holds what the maker's one loads.
+    if(!found || !script || !/\.[cm]?js$/.test(script)) return
+    const at=script.indexOf('/node_modules/')
+    const stamp=found.stamp
+    // Gemini maintains a registry of workspace paths. Give it a
+    // separate CLI profile so no other project's registry is touched.
+    const profile=join(home,'.luma-gemini')
+    const login=join(profile,'.gemini')
+    let ready=false
+    try{
+      const meta=await stat(profile)
+      ready=meta.isDirectory() && meta.uid===uid && !(meta.mode&0o077) &&
+        await realpath(login)===login && (await stat(join(login,'settings.json'))).isFile()
+    }catch{}
+    return {file,home:profile,taskHome:home,script,root:at<0?dirname(script):script.slice(0,at)+'/node_modules',stamp:runtime+':'+stamp,note:found.note,ready}
+  }
+}
+
+// The program that a package's launcher script starts, and the version that the package names.
+async function codexOfPackage(script){
+  const root=dirname(dirname(script)),arch=process.arch==='arm64'?'arm64':'x64'
+  const triple=(arch==='arm64'?'aarch64':'x86_64')+'-apple-darwin'
+  let version
+  try{version=JSON.parse(await readFile(join(root,'package.json'),'utf8')).version}catch{return {}}
+  for(const base of [join(root,'node_modules','@openai'),dirname(root)])
+    for(const folder of ['bin','codex']){
       try{
-        const script=await realpath(root+'/bin/gemini')
-        const base=root+'/Cellar/gemini-cli/'
-        const parts=script.slice(base.length).split('/')
-        if(!script.startsWith(base) || !/^\d+\.\d+\.\d+(?:_\d+)?$/.test(parts[0]) ||
-           parts.slice(1).join('/')!=='libexec/lib/node_modules/@google/gemini-cli/dist/index.js') continue
-        const stamp=await trustedFile(script,uid)
-        if(stamp){
-          // Gemini maintains a registry of workspace paths. Give it a
-          // separate CLI profile so no other project's registry is touched.
-          const profile=join(home,'.luma-gemini')
-          const login=join(profile,'.gemini')
-          let ready=false
-          try{
-            const meta=await stat(profile)
-            ready=meta.isDirectory() && meta.uid===uid && !(meta.mode&0o077) &&
-              await realpath(login)===login && (await stat(join(login,'settings.json'))).isFile()
-          }catch{}
-          return {file,home:profile,taskHome:home,script,root:base+parts[0],stamp:runtime+':'+stamp,ready}
-        }
+        const file=await realpath(join(base,'codex-darwin-'+arch,'vendor',triple,folder,'codex'))
+        return {file,packaged:'/'+version+'/'}
       }catch{}
     }
-  }
+  return {}
+}
+
+// What the sandbox may read besides the program: its own package, and never a folder that programs share.
+async function packageRoot(file){
+  const own=dirname(file),up=dirname(own)
+  if(basename(own)!=='bin') return file
+  return (await places()).some(place=>dirname(place)===up)?file:up
 }
 
 // Capture what this invocation passed, including planner defaults. Native
@@ -161,6 +182,7 @@ export async function nativeCommand(id,entry,work,format,choice,{lookup=false,de
   const probe=!format && !lookup
   const env={HOME:probe?work:home,TMPDIR:work,PATH:'/usr/bin:/bin',NO_COLOR:'1',CI:'1',DISABLE_AUTOUPDATER:'1'}
   const params={HOME:env.HOME,WORK:work,RUNNER:runner,BINARY:file,PACKAGE:root||work,POLICY:policy,SCHEMA:schema,ROOTS:join(work,'roots.pem')}
+  if(!probe) env.USER=userInfo().username
   let flags
   if(id==='codex'){
     const attachment=[]
@@ -442,10 +464,6 @@ export function nativeWorkers({find=installation,start=spawn}={}){
     if(!entry?.stamp) throw new ProviderError(off,503)
     const matches=prior=>prior?.file===entry.file && prior.stamp===entry.stamp && prior.script===entry.script && prior.home===entry.home
     if(!matches(verified.get(id))){
-      if(entry.signature){
-        const signed=await run(start,'/usr/bin/codesign',['--verify','--strict','-R',entry.signature,entry.file],{timeout:6000,signal})
-        if(signed.code!==0) throw new ProviderError(off,503)
-      }
       const probe=await run(start,runner,[],{signal,timeout:11000,prepare:work=>nativeCommand(id,entry,work)})
       if(probe.code!==0 || !checks[id].every(key=>probe.output.includes(key))) throw new ProviderError(off,503)
       verified.set(id,{...entry,help:probe.output})

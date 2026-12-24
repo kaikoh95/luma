@@ -50,6 +50,8 @@ export const REASONS = Object.freeze({
   coordinator_offline: 'The machine that runs Luma cannot be reached. Nothing was queued. Try later.',
   machine_offline: 'The chosen machine cannot be reached. Nothing ran on it.',
   busy: 'Luma could not take this now. Try again shortly.',
+  model_signed_out: 'The AI is signed out. Sign in to it on your computer.',
+  answer_unreadable: 'Luma could not read the answer of the AI.',
   limit_reached: 'The limit for this connection is reached. Try later.',
   budget_reached: 'What is left of the budget does not cover this.',
   unpriced_route: 'This provider has no known price, so it cannot run under a money limit.',

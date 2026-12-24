@@ -34,6 +34,8 @@ export type Code =
   | 'limit_reached'
   | 'budget_reached'
   | 'unpriced_route'
+  | 'model_signed_out'
+  | 'answer_unreadable'
   | 'unsupported'
   | 'update_needed'
   | 'inside_a_run'

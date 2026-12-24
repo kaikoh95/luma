@@ -209,6 +209,7 @@ function editor(document, shell, {clock}, draw, local = null) {
         : `Text that Luma sends goes from ${from} to the provider of ${provider.label}, through that program under your own sign-in.`
     const box = node('div', 'ls-consent')
     box.setAttribute('role', 'group')
+    if (provider.note) box.append(node('p', 'ls-problem', provider.note))
     box.append(
       node('p', '', `${!said && changed(provider) ? CHANGED + ' ' : ''}Allow ${provider.label}? ${where}`),
       button('consent:yes', 'Allow', async () => {
