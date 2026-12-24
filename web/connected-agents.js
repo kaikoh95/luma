@@ -109,7 +109,7 @@ export function mount(host,SHELL){
   const h=maker(document)
   style(document)
 
-  let data=null, providers=null, disposed=false, parked=false, loading=null, again=false, lastRead=0, timer=null
+  let data=null, disposed=false, parked=false, loading=null, again=false, lastRead=0, timer=null
   let form=null, job=null, lastFocus=null, ids=0
   const rows=new Map()   // connection -> {node, signature}
 
@@ -167,6 +167,7 @@ export function mount(host,SHELL){
           draw()
           skeleton?.ready(root)
           skeleton=null
+          if(root.parentNode!==host) host.replaceChildren(root)
         }catch(error){
           if(disposed) return
           if(skeleton){
@@ -337,19 +338,23 @@ export function mount(host,SHELL){
     job?.abort()
     const mine=job=new AbortController()
     const native=view.webkit?.messageHandlers?.lumaPress
+    let drawn=null
     const show=state=>{
       if(mine.signal.aborted || disposed || state.state!=='open') return
+      const signature=JSON.stringify([state.waits,state.approve])
+      if(signature===drawn) return
+      drawn=signature
       const parts=[]
       if(state.waits.includes('os')) parts.push(h('p',{text:'Confirm with macOS on this computer.'}))
       if(state.waits.includes('challenge') && state.approve){
         const {code,url}=state.approve
         const link=SHELL.surface==='app'
-          ?h('a',{href:'#',text:'Approve in your browser',onclick:async event=>{
+          ?h('a',{href:'#',text:'Approve in your browser','data-action':'approve',onclick:async event=>{
             event.preventDefault()
             const reply=await native?.postMessage({approve:state.id}).catch(()=>null)
             if(reply?.outcome!=='sent') say('The link could not be opened. Press Cancel and try again.')
           }})
-          :h('a',{href:url,target:'_blank',rel:'noopener',text:'Approve in your browser'})
+          :h('a',{href:url,target:'_blank',rel:'noopener',text:'Approve in your browser','data-action':'approve'})
         parts.push(h('p',{},'Code ',h('strong',{text:code}),'. Check that the page shows the same code.'),h('p',{},link))
       }
       parts.push(h('p',{text:'Waiting for your confirmation…'}),
@@ -409,7 +414,7 @@ export function mount(host,SHELL){
   const sources={
     targets:()=>Promise.resolve({items:data.machines.map(one=>({key:one.id,value:one.id,text:one.name})),more:null}),
     providers:async()=>{
-      providers??=await call('providers.list',{})
+      const providers=await call('providers.list',{})
       return {items:providers.machines.flatMap(machine=>machine.providers.map(one=>({
         key:`${machine.id}/${one.provider}`,value:{machine:machine.id,provider:one.provider},
         text:`${one.label} on ${machine.name}`}))),more:null}
@@ -463,7 +468,9 @@ export function mount(host,SHELL){
     })
 
     // What a new action widens: its words under the name of its scope. status has no offer of its own.
-    const newGroups=[...Map.groupBy(row?.newActions??[],item=>item.scope)].map(([scope,found])=>({scope,
+    const byScope=new Map()
+    for(const item of row?.newActions??[]) byScope.set(item.scope,[...byScope.get(item.scope)??[],item])
+    const newGroups=[...byScope].map(([scope,found])=>({scope,
       node:h('div',{},h('p',{},h('strong',{text:data.offers.find(offer=>offer.scope===scope)?.words??STATUS_WORDS})),
         h('ul',{},...found.map(item=>h('li',{text:item.words}))))}))
 
@@ -593,7 +600,7 @@ export function mount(host,SHELL){
         if(disposed) return
         formBusy(false)
         refusal(error)
-        if(error.code==='stale_revision'){
+        if(row && error.code==='stale_revision'){
           await refresh()
           const now=data.rows.find(one=>one.connection===row.connection)
           if(now && form?.node===node){ openForm(now); refusal(error) }
