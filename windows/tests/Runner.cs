@@ -137,6 +137,7 @@ await ClipboardChecks.Run();
 await ProgressChecks.Run();
 await RecoveryChecks.Run();
 await CloudChecks.Run();
+await ConnectorChecks.Run();
 Check(initial.ThisPC.Platform == "windows" && initial.ThisPC.Name == "Test PC", "Missing Windows device.");
 Check(initial.Target(null)==initial.ThisPC && initial.Target("")==null &&
     initial.Target("mac") is { Platform:"windows", Label:"Windows PC" } coordinator &&

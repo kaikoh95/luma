@@ -16,7 +16,7 @@ static class TaskRelay {
     public const string DirectUpload = "Sharing new files and images requires direct Wi-Fi or Tailscale.";
     const string Invalid = "Unable to verify the encrypted reply. Check History on the coordinator before submitting again.";
     static readonly JsonSerializerOptions Web = JsonSerializerOptions.Web;
-    static readonly string[] Operations = ["pair","state","resources","ask","sessions","placement","shares","unpair","destinations","goals","schedules"];
+    static readonly string[] Operations = ["pair","state","resources","ask","sessions","placement","shares","unpair","destinations","goals","schedules","connector"];
 
     static (string Op,string? Id) Operation(string route) {
         if (route == "/v1/clips") return ("clips",null);
@@ -76,7 +76,7 @@ static class TaskRelay {
             using var cipher=new AesGcm(key,16);
             string box = Seal(cipher,session.Pin,payload);
             using var message=new HttpRequestMessage(HttpMethod.Post,Origin+"/api/tasks") {
-                Content=JsonContent.Create(new { op="send",pin=session.Pin,box })
+                Content=JsonContent.Create(new { op=op=="connector" ? "connectorSend" : "send",pin=session.Pin,box })
             };
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
             timeout.CancelAfter(TimeSpan.FromSeconds(50));
