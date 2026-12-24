@@ -1,6 +1,6 @@
 import {key,go,lost,onLost} from './local-key.js'
 import {explicitButton} from '/desktop-button.js'
-import {chatBeams,chatRemotes} from '/chat-remotes.js'
+import {chatBeams,chatRemotes,browsersPage} from '/chat-remotes.js'
 import {composerFiles,composerMenu} from './agent-files.js'
 import {browserIndex} from '/browser-review.js'
 import {mountConductor,wakeLuma} from './conductor.js'
@@ -14,7 +14,7 @@ import {loadSessionView} from './tmux-card.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute,notePathId,universeNodePathId,pageOf,stoppedSentence} from './routes.js'
 import {destinations,machines} from './destinations.js'
 import {assistancePanel,screenFor,desktopGuide,desktopBlocked,refreshDisplaySettings} from './assist.js'
-import {remoteDesktops,desktopControl,workspaceHome,chartView,mountSidebar,sidebarStorage,inputQueue,bannerStack,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,libraryHeader} from './sidebar.js'
+import {remoteDesktops,desktopControl,workspaceHome,chartView,mountSidebar,sidebarStorage,inputQueue,bannerStack,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,libraryHeader,remoteHeader} from './sidebar.js'
 import {usageChart} from './usage-chart.js'
 import icons from './icons.js'
 import { accountsPanel } from './accounts.js'
@@ -184,7 +184,7 @@ async function api(path,data,signal,headers,again) {
 }
 // Where a product of v1 takes the place of a page of today (Contract 5.2): <page>:{class,load}.
 const pages={}
-let engineShell,enginePage,seeds,products,entries,universeAsk=null,machineWork,pageDoors,chats,thisMac=null,openingMac=false
+let engineShell,enginePage,seeds,products,entries,universeAsk=null,machineWork,pageDoors,chats,usageChat=null,thisMac=null,openingMac=false
 // The shell draws Luma intelligence in a dialog, so its host is no part of the page.
 const setupHost=document.createElement('div')
 async function loadEngine(){
@@ -203,7 +203,7 @@ async function loadEngine(){
       go:(route,id)=>{seeds.went(route,id);if(route==='universes'){universeAsk=id||null;id=universeNodePathId('/universes/'+id)};if(route==='agent-setup') void openSetupEntry(); else if(route==='beams' && machineWork) machineWork.goBeams($('#use-beams'),navigate); else if(route==='chat' || route==='new' || ownerScreens.includes(route)) navigate(route,id)},
       toast,
       modal:element=>{
-        modal('Luma','')
+        modal(element.classList?.contains('luma-settings')?element.getAttribute('aria-label'):'Luma','')
         $('#modal .modal-body').append(element)
         return ()=>{if(element.isConnected && dialog.open) close(false)}
       },
@@ -417,8 +417,6 @@ async function renderAccountMethods(){
 }
 function renderRail(waiting,attention){
   sidebarStorage(!!engineShell?.on('storage'))
-  // Only a stored name that changed replaces what stands in the field.
-  if(changed('profile-name',state.profile?.name)) $('#name-field').value=state.profile?.name||''
   const hasSync=!!state.cloud && ownerRow({})
   if(changed('workspace-link',[hasSync,state.cloud?.signedIn,state.cloud?.paired,state.cloud?.email,state.cloud?.machineId,state.cloud?.name,state.account?.name,state.profile?.name])){
     const entry=$('#workspace-link')
@@ -828,7 +826,7 @@ const needsInput=()=>waitingChats({state,history:[],online})
 function openWaiting({id}){
   navigate('chat',id)
 }
-let beamPage,updateDesktops,requestingDesktop
+let beamPage,updateDesktops,requestingDesktop,browserPage
 function browserActions(visible,back){
   const scope=scopeOf(state)
   const connected=()=>scope===scopeOf(state) && ownerRow({}) && online && visible()
@@ -951,6 +949,7 @@ async function readHomeChats(){
 function pagePatch(){
   if(view!=='beams' && beamPage){beamPage.stop();beamPage=null}
   if(view!=='desktops') updateDesktops=null
+  if(view!=='browsers' && browserPage){browserPage.dispose();browserPage=null}
   if(view!=='universes') universeAsk=null
   if(view!=='activity') mountedActivity=null
   if(view!=='overview') updateOverview=null
@@ -975,7 +974,7 @@ function pagePatch(){
     // Universes get what a link or an opener asked for and the graphs, Storage the takes of this device.
     const own=entries.entrySeed(name,{go:universeAsk??universeNodePathId(location.pathname),graphs,
       takes:entries.deviceTakes({state:()=>state,scope:()=>scopeOf(state)}),files:clipFiles})
-    const given=name==='notes'?{references,recordingKey:null,id:seed?.id??null}:own!==undefined?own:chats?.seed(name)??seed
+    const given=name==='notes'?{references,recordingKey:null,id:seed?.id??null}:name==='usage'?{chat:usageChat}:own!==undefined?own:chats?.seed(name)??seed
     return ()=>{
       const host=name==='clipboard'?clipPlace():content
       if(!host) return engineShell.park(name)
@@ -991,6 +990,7 @@ function pagePatch(){
   switch(view){
     case 'activity': data=scopeOf(state);break
     case 'overview':case 'desktops':case 'beams': data=scopeOf(state);break
+    case 'browsers': data=[scopeOf(state),!!pageDoors && owns()];break
     case 'advanced': data=advanced();break
     case 'pool': data=[state.pool,state.devices,state.assistance?.targets,!!state.assistance?.session,online,scopeOf(state)];break
   }
@@ -1016,7 +1016,7 @@ function pagePatch(){
       if(mount || replace){
         const board=$('#pool-machines')
         const template=document.createElement('template')
-        template.innerHTML=pool.render()
+        template.innerHTML=pool.render(connections.moveEntry())
         const current=board.querySelector('[data-constellation]')
         const next=template.content.querySelector('[data-constellation]')
         if(current && next){
@@ -1026,7 +1026,7 @@ function pagePatch(){
         }else board.replaceChildren(template.content)
       }
       chartView($('#pool-machines [data-constellation]'),state)
-      if(mount || accessChanged) $('#pool-members').innerHTML=people.render()+connections.moveEntry()
+      if(mount || accessChanged) $('#pool-members').innerHTML=people.render()
       if(mount) media.prune()
     }
   }
@@ -1042,6 +1042,14 @@ function pagePatch(){
           }
         })
       }).catch(()=>{if(host.isConnected) host.textContent='Could not open Beams. Reopen Remotes to try again.'})
+    }
+  }
+  if(view==='browsers'){
+    if(replace || !browserPage) return ()=>{
+      browserPage?.dispose()
+      media.prune()
+      content.innerHTML='<section id="browsers"></section>'
+      browserPage=browsersPage($('#browsers'),{doors:pageDoors && owns()?pageDoors:null,header:remoteHeader('browsers',null,navigate)})
     }
   }
   if(view==='desktops') return ()=>{
@@ -1364,8 +1372,6 @@ function restoreFirstDraft(){
   return position
 }
 function navigate(next,id,push=true) {
-  // The Remotes page of the isolated browser is gone: its address lands on the desktops.
-  if(next==='browsers') next='desktops'
   $('#app').classList.remove('nav-open')
   machinePicker.close()
   let position
@@ -1379,6 +1385,9 @@ function navigate(next,id,push=true) {
   // The chat is the coordinator's, and the page of v1 draws it.
   const opened=next==='chat' && id===undefined?chats?.opened():chats?.open(next==='chat'?id:null)
   if(opened) assist.changeChat()
+  // Usage shows the box of the chat that was looked at last, until Home.
+  if(opened) usageChat=opened.chat
+  else if(next==='home') usageChat=null
   if(next==='chat' && !opened) next='chats'
   if(next==='advanced' && (view!=='advanced' || id)){
     const session=state.assistance?.session
@@ -1500,7 +1509,7 @@ async function openHostMove(){
     call:async(entry,input)=>(await api('engine',{entry,input})).value,
     recordings:async()=>(await (await import('./page-entries.js')).deviceTakes({state:()=>state,scope:()=>scope})?.())||[]})
   // The focus goes back to the entry.
-  dialog.addEventListener('close',()=>{panel.dispose();$('#pool-members [data-do=link-move]')?.focus({preventScroll:true})},{once:true})
+  dialog.addEventListener('close',()=>{panel.dispose();$('#pool-machines [data-do=link-move]')?.focus({preventScroll:true})},{once:true})
   $('#host-move [aria-selected=true]').focus({preventScroll:true})
 }
 function modal(title,html){
@@ -1546,30 +1555,33 @@ function confirmModal(title,description,action,label,id){
   modal(title,`<p>${description}</p><div class="row">${button(action,label,'danger',id)}${button('close','Cancel')}</div>`)
 }
 function preferences(){
-  modal('Chat settings',`            <label class="toggle"><input type="checkbox" id="character" ${localStorage.getItem('plain')==='true'?'':'checked'}>Animated character</label>
-    <div class="row save-preferences">${button('save-settings','Save settings','primary')}</div>
+  const ai=withAI()?state.intelligence?.name||providerBadge(state.intelligence):'Set up Chat'
+  modal('Chat and profile',`<button data-do="agent-setup" class="agent-settings">${icon('Layers3')}<span>Luma intelligence<small>Models by feature · ${esc(ai)}</small></span>${icon('ChevronRight')}</button>
+    <section class="model-settings" aria-label="AI settings"></section>
+    <div class="profile-fields">
+    <label for="name">Your first name</label><input id="name" maxlength="80" autocomplete="name" value="${esc(state.profile?.name||'')}"></div>
+    <label class="toggle"><input type="checkbox" id="character" ${localStorage.getItem('plain')==='true'?'':'checked'}>Animated character</label>
+    <div class="row save-preferences">${button('save-settings','Save settings','primary')}${button('clip-settings','Clipboard sync')}</div>
     <details class="local-history"><summary>Local history</summary>
       <p class="meta">Clearing history removes this browser’s chats and the coordinator’s finished requests. Goals, notes, timers, shared clips and separate web workspace chats stay.</p>
       ${button('clear-history','Clear history','danger')}</details>`)
   $('#modal .modal-body').append($('#settings-help').content.cloneNode(true))
+  picker=modelPicker({root:$('#modal .model-settings'),api,dialog,icon,state:()=>state,refresh})
+  // Folded here, under the name it had: the keys are one part of this dialog.
+  const manual=$('#modal #model-manual')
+  manual.open=false
+  manual.querySelector('summary').textContent='Manual AI provider · '+providerBadge(state.intelligence)
 }
 async function saveSettings(){
-  localStorage.setItem('plain',String(!$('#character').checked))
+  const active=picker,name=$('#name').value.trim()
+  const plain=String(!$('#character').checked)
+  if(/[\p{C}]/u.test(name)) throw Error('Your name has a character that cannot be used.')
+  if(!await active?.save()) return
+  await api('edit',{kind:'profile',name})
+  localStorage.setItem('plain',plain)
   await refresh(true)
-  if(dialog.open) close()
+  if(active===picker && dialog.open) close()
 }
-// The name is edited in Account, by the button and by Enter.
-async function saveName(event){
-  event.preventDefault()
-  const name=$('#name-field').value.trim()
-  if(/[\p{C}]/u.test(name)) return toast('Use a name without control characters.')
-  try{
-    await api('edit',{kind:'profile',name})
-    await refresh(true)
-    toast('Saved.')
-  }catch(error){toast(error.message)}
-}
-$('#account-name').onsubmit=saveName
 // The one form that takes a key: under today's dialog of Luma intelligence, or alone where that one is refused.
 function connectionsForm(alone){
   if(alone) modal('Luma intelligence','')

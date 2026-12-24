@@ -1,34 +1,39 @@
-/* The Usage page of the new shell (Contract 5.10). The chart and the drill-down keep their own styles. */
-.usage-page{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0;color:var(--ink,inherit);overflow-wrap:anywhere}
+/* The Usage page (Contract 5.10). The chart and the drill-down keep their own styles. The rules of the figures, the
+   heading and the sessions are those of the earlier version: the app holds them in its own sheets, the portal in part. */
+.usage-page{min-width:0;color:var(--ink,inherit);overflow-wrap:anywhere}
 .usage-page [hidden]{display:none}
-.usage-page h1,.usage-page h2,.usage-page h3,.usage-page p{margin:0}
-.usage-page h2{font-size:17px}
-.usage-page h3{font-size:14px}
-.up-totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:8px}
-.up-stat{display:grid;gap:2px;padding:12px 14px;border:1px solid var(--line,#8884);border-radius:14px;background:var(--surface,transparent)}
-.up-stat strong{font-size:19px;font-variant-numeric:tabular-nums}
-.up-stat span,.up-sub{color:var(--dim,#6d746f);font-size:13px;line-height:1.5}
-.up-sessions,.up-machines,.up-panel,.up-reading,.up-counted{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0}
-.up-recent{height:0;min-width:0}
-.up-session{margin:0 0 6px;border:1px solid var(--line,#8884);border-radius:14px;background:var(--surface,transparent)}
-.up-session summary{display:grid;gap:2px;padding:10px 14px;cursor:pointer;line-height:1.45}
-.up-session summary strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.up-amount{font-size:13px;font-weight:550;font-variant-numeric:tabular-nums}
-.up-drill{display:grid;gap:4px;padding:0 14px 12px;color:var(--dim,#6d746f);font-size:13px}
-.up-session .usage-work{padding:0 10px}
-.usage-page button.up-more,.usage-page button.up-open,.up-drill button,.up-reading button{justify-self:start;min-height:36px;padding:6px 14px;border:1px solid var(--line,#8884);border-radius:10px;background:transparent;color:var(--teal,#087e71);font:inherit;font-size:13px;cursor:pointer}
-.up-tabs{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
-.up-tab{max-width:100%;min-height:36px;padding:6px 14px;border:1px solid var(--line,#8884);border-radius:18px;background:transparent;color:var(--dim,#6d746f);font:inherit;font-size:13px;overflow-wrap:anywhere;cursor:pointer}
-.up-tab[aria-selected=true]{border-color:var(--teal,#087e71);background:var(--mint,transparent);color:var(--teal,#087e71);font-weight:600}
-.up-state,.up-plan{font-size:14px}
+.usage-page>.library-head>h1{min-height:0}
+.usage-page .list-title{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0 22px}
+.usage-page .meta{font-size:12px;line-height:1.5;color:var(--dim)}
+.usage-page .usage-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 12px;justify-content:space-between}
+.usage-page .usage-heading h3{font:inherit;margin:0}
+.usage-page .usage-heading span{font-size:12px;font-weight:470;font-variant-numeric:tabular-nums;color:var(--dim)}
+.usage-page .usage-find>svg{width:18px;height:18px;flex:none}
+/* The field's own box and its own cross give way to the icon and the Clear of this page. */
+.usage-page .usage-find .luma-search{display:contents}
+.usage-page .usage-find .luma-search button{display:none}
+.usage-page .usage-find input{min-width:0;flex:1;border:0;background:none;padding:9px 0;color:var(--ink);font:inherit;font-size:14px;outline:0}
+.usage-page .usage-row summary>svg{width:15px;height:15px;flex:none}
+.usage-page .usage-row small{display:block}
+.usage-page .usage-detail .usage-open{display:flex}
+.usage-page .up-empty{padding:21px 10px;text-align:center;color:var(--dim)}
+.usage-page .up-more{margin-top:10px}
+.up-machines .up-tabs{display:flex;flex-wrap:wrap;gap:2px;width:fit-content;max-width:100%;margin-bottom:8px;padding:3px;border-radius:13px;background:var(--surface,#fff)}
+.up-tab{max-width:100%;min-height:34px;padding:5px 13px;border:0;border-radius:10px;background:none;color:var(--dim);font:inherit;font-size:13px;font-weight:520;overflow-wrap:anywhere;cursor:pointer}
+.up-tab[aria-selected=true]{background:var(--mint,#e8f5ee);color:var(--teal,#087e71);font-weight:620}
+.up-panel,.up-reading,.up-counted{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;min-width:0;font-size:13px}
+.up-panel{gap:12px;padding-bottom:8px}
+.up-panel p,.up-panel h3{margin:0}
+.up-panel h3{font-size:14px}
+.up-sub{color:var(--dim);line-height:1.5}
+.up-amount{font-weight:550;font-variant-numeric:tabular-nums}
 .up-windows{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:8px;margin:0;padding:0;list-style:none}
-.up-windows li{display:grid;gap:4px;align-content:start;min-width:0;padding:12px 14px;border:1px solid var(--line,#8884);border-radius:14px}
+.up-windows li{display:grid;gap:4px;align-content:start;min-width:0;padding:12px 14px;border-radius:12px;background:var(--surface,#fff)}
 .up-windows progress{width:100%;accent-color:var(--teal,#087e71)}
-.up-missing{font-size:13px}
-.up-view{justify-self:start;color:var(--teal,#087e71);font-size:13px}
-.usage-page button:focus-visible,.up-session summary:focus-visible,.up-view:focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
-@media(pointer:coarse){.usage-page button.up-more,.usage-page button.up-open,.up-drill button,.up-reading button,.up-tab{min-height:44px}}
+.up-view{justify-self:start;color:var(--teal,#087e71)}
+.usage-page .up-reading button{justify-self:start;min-height:36px;padding:0 11px;border:0;border-radius:9px;background:var(--mint);color:var(--teal);font:inherit;font-size:13px;cursor:pointer}
+.up-tab:focus-visible,.up-view:focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
+@media(pointer:coarse){.up-tab,.usage-page .usage-open,.usage-page .up-reading button{min-height:44px}}
 @media(forced-colors:active){
-  .up-tab[aria-selected=true]{border-color:Highlight}
-  .usage-page button:focus-visible,.up-session summary:focus-visible,.up-view:focus-visible{outline-color:Highlight}
+  .up-tab[aria-selected=true]{outline:1px solid Highlight}
 }

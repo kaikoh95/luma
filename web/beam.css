@@ -33,3 +33,10 @@
   .beam-enrollment{animation:beam-enrollment-enter 180ms ease-out both}
   @keyframes beam-enrollment-enter{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
 }
+/* The card of the tab Browsers of Remotes has one field, and the open pages below it. */
+@container browser-library (min-width:616px){#browsers .bl-fields{grid-template-columns:minmax(0,1fr) auto}}
+#browsers ul{display:grid;gap:8px;margin:0;padding:0}
+#browsers ul:empty{display:none}
+#browsers li{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+#browsers li span{flex:1;min-width:0;overflow-wrap:anywhere}
+#browsers li p{flex-basis:100%;margin:0}

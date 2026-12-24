@@ -10,6 +10,7 @@ const SKILLS =
   "This decides what Luma's own reasoning may name. A run on a machine uses everything the program has there."
 const CHANGED = 'This connection has changed. Agree again.'
 const SCAN_WAITS = [2000, 8000]
+const PLATFORMS = {macos: 'macOS', windows: 'Windows', linux: 'Linux'}
 
 // The labels of today (hub/cli-preferences.js:34-50), by provider and mode ID.
 const MODES = {
@@ -413,6 +414,16 @@ function mount(host, shell, ports) {
   let parked = false,
     shown = false,
     disposed = false
+  // The page in the form of the dialog it took the place of: the line of news and Close stand under it.
+  ui.root.className += ' ls-page'
+  const foot = node('footer', 'ls-foot')
+  const closing = node('button', 'ls-button', 'Close')
+  closing.type = 'button'
+  closing.addEventListener('click', () => shut())
+  foot.append(ui.root.childNodes[0], closing)
+  ui.root.append(foot)
+  // Which of the folded groups the person opened, kept over a new draw.
+  const opened = new Set()
   ui.root.setAttribute('role', 'group')
   ui.root.setAttribute('aria-label', 'Luma intelligence')
 
@@ -591,8 +602,10 @@ function mount(host, shell, ports) {
     const data = ui.data
     const own = shell.surface === 'app'
     const where = data.machines.find(m => m.id === data.own)?.name ?? 'the coordinator'
-    return section(
+    return group(
+      'servers',
       'MCP servers',
+      data.servers?.length ? String(data.servers.length) : '',
       node('p', 'ls-hint', `Servers on ${where}. Luma uses only the read-only tools that you allow.`),
       ...(data.servers ?? []).map(each => serverBox(own, each)),
       ...(own ? serverForm() : [node('p', 'ls-hint', `Add or remove servers in Luma on ${where}`)])
@@ -647,7 +660,7 @@ function mount(host, shell, ports) {
             })
           ]
         : [node('p', 'ls-hint', `Add one in Luma on ${machine?.name ?? 'the coordinator'}`)]
-    return section('AI tools', ...rows, ...form)
+    return group('computer', 'On this computer', rows.length + ' AI tools', node('h3', '', 'AI tools'), ...rows, ...form)
   }
 
   // ------------------------------------------------------------ the sections
@@ -670,9 +683,13 @@ function mount(host, shell, ports) {
     ui.say('Looked again.')
   }
 
-  function section(title, ...children) {
-    const made = node('section', 'ls-section')
-    made.append(node('h3', '', title), ...children.filter(Boolean))
+  function group(id, title, aside, ...children) {
+    const made = node('details', 'ls-group ls-' + id)
+    made.open = opened.has(id)
+    made.addEventListener('toggle', () => (made.open ? opened.add(id) : opened.delete(id)))
+    const head = ui.keyed(node('summary'), 'group:' + id)
+    head.append(node('strong', '', title), node('bdi', '', aside))
+    made.append(head, ...children.filter(Boolean))
     return made
   }
 
@@ -749,8 +766,11 @@ function mount(host, shell, ports) {
         })
       )
     }
-    return section(
-      'Installed skills and connectors',
+    return group(
+      'skills',
+      'Skills & connectors',
+      `${rows.filter(row => row.on).length} of ${rows.length} enabled`,
+      node('h3', '', 'Installed skills and connectors'),
       node('p', 'ls-hint', SKILLS),
       ui.data.detected === null && node('p', '', 'Luma has not looked yet.'),
       ui.data.detected === null && button('skills:scan', 'Scan again', scan),
@@ -801,24 +821,48 @@ function mount(host, shell, ports) {
     if (shell.surface !== 'app') form.push(node('p', 'ls-hint', `Add keys in Luma on ${own}`))
     else if (keys) form.push(keys.root, button('keys:save', 'Save', saveKeys))
     else if (data.canConnect && ports.keyForm) form.push(button('keys', 'Add or change keys', openKeys))
-    return section('Connections', list, ...form)
+    return group('connections', 'AI connections', String(data.connections.length || ''), list, ...form)
+  }
+
+  // Who answers now, in the words of the card that stood at the top.
+  function primary() {
+    const data = ui.data
+    const pin = data.choices.find(c => c.name === PLANNER)?.pin
+    const machine = data.machines.find(m => m.id === (pin?.machine ?? data.own))
+    const found = pin && machine?.providers.find(p => p.provider === pin.provider)
+    const named = pin ? [found?.label ?? pin.provider, pin.model].filter(Boolean).join(' · ') : 'Not set'
+    const card = node('section', 'ls-card')
+    const said = node('p', '')
+    said.append(
+      node('span', '', `Use your own AI on ${machine?.name ?? 'this computer'}. `),
+      node('strong', '', 'Luma is free. No extra subscription.'),
+      node('span', '', ' Your provider’s rates and limits still apply.')
+    )
+    card.append(node('b', '', 'Primary provider · ' + named), said)
+    return card
   }
 
   function draw() {
     const data = ui.data
-    const heading = node('header', 'ls-head')
-    heading.append(node('h2', '', 'Luma intelligence'), button('close', 'Close', shut))
+    const app = shell.surface === 'app'
+    const own = data.machines.find(m => m.id === data.own)
+    const line = node('div', 'ls-line')
+    line.append(node('b', '', 'AI provider'))
+    if (app) {
+      const again = button('scan', 'Scan this computer', scan)
+      again.className = 'ls-link ls-scan'
+      line.append(again)
+    }
     return [
-      heading,
+      primary(),
       checkbox('on', 'Luma intelligence is on', data.on, on => ui.choose('providers.on', on)),
-      section('Planner', ui.picker({key: 'planner', name: PLANNER, title: 'Planner', purpose: 'reasoning-only'})),
-      section(
-        'Machine agents',
-        ui.picker({key: 'agents', name: AGENTS, title: 'Machine agents', purpose: 'machine-run'})
-      ),
-      aiTools(),
-      section(
+      line,
+      ui.picker({key: 'planner', name: PLANNER, title: 'Planner', purpose: 'reasoning-only'}),
+      ui.picker({key: 'agents', name: AGENTS, title: 'Machine agents', purpose: 'machine-run'}),
+      group(
+        'routing',
         'Models by feature',
+        own ? [own.name, PLATFORMS[own.platform]].filter(Boolean).join(' · ') : '',
         ...data.features.map(f =>
           ui.picker({
             key: 'feature:' + f.action,
@@ -827,14 +871,8 @@ function mount(host, shell, ports) {
             purpose: null,
             empty: 'Follow the default'
           })
-        )
-      ),
-      section(
-        'Defaults of each program',
-        ...data.machines.flatMap(m => m.providers.filter(p => p.type === 'cli').map(p => programDefaults(m, p)))
-      ),
-      section(
-        'For each machine',
+        ),
+        node('h3', '', 'For each machine'),
         ...data.machines.map(m =>
           ui.picker({
             key: 'machine:' + m.id,
@@ -844,12 +882,15 @@ function mount(host, shell, ports) {
             empty: 'Follow Machine agents',
             planner: true
           })
-        )
+        ),
+        node('h3', '', 'Defaults of each program'),
+        ...data.machines.flatMap(m => m.providers.filter(p => p.type === 'cli').map(p => programDefaults(m, p))),
+        !app && button('scan', 'Scan coordinator', scan)
       ),
-      connections(),
       skills(),
-      servers(),
-      button('scan', 'Scan again', scan)
+      aiTools(),
+      connections(),
+      servers()
     ]
   }
 

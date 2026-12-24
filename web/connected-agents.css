@@ -1,16 +1,18 @@
 /* Connected agents (Contract 5.6). One column that fits 360 px and grows with the page. */
 .luma-agents,.luma-agents-band{box-sizing:border-box;min-width:0;max-width:100%;color:var(--ink,#222724);overflow-wrap:anywhere;font-size:13px;line-height:1.5}
-.luma-agents{margin:18px 0}
+.luma-agents{margin:12px 0 0}
+.luma-agents>h2{margin:0 0 14px}
+.luma-agents>.luma-agents-status{font-size:12px;color:var(--dim,#6d746f)}
+.luma-agents>.luma-agents-status:empty{display:none}
 .luma-agents :is(h2,h3,h4,p){margin:4px 0}
-.luma-agents h2{font-size:17px}
 .luma-agents h3{font-size:15px}
 .luma-agents h4{font-size:12px;color:var(--dim,#6d746f)}
 .luma-agents ul{margin:4px 0;padding-left:18px}
 .luma-agents .luma-agents-list,.luma-agents-form fieldset ul{list-style:none;padding:0}
-.luma-agents-row,.luma-agents-form,.luma-agents-job:not(:empty),.luma-agents-notice:not(:empty){background:var(--surface,#fff);border:1px solid var(--line,#e6e9e5);border-radius:17px;padding:12px 14px;margin:10px 0}
+.luma-agents-row,.luma-agents-form,.luma-agents-job:not(:empty),.luma-agents-notice:not(:empty){background:var(--surface,#fff);border:1px solid var(--line,#e6e9e5);border-radius:18px;padding:18px;margin:14px 0}
 .luma-agents-actions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
-.luma-agents button,.luma-agents-band button{min-height:36px;padding:6px 14px;border:1px solid var(--line,#e6e9e5);border-radius:24px;background:var(--paper,#f7f8f6);color:inherit;font:inherit;font-weight:570;cursor:pointer}
-.luma-agents button:disabled,.luma-agents-band button:disabled{opacity:.5;cursor:default}
+.luma-agents button,.luma-agents-band button{min-height:40px;white-space:normal;cursor:pointer}
+.luma-agents button:disabled,.luma-agents-band button:disabled{cursor:default}
 .luma-agents a{color:var(--teal,#087e71)}
 .luma-agents summary{cursor:pointer;min-height:28px}
 .luma-agents pre{white-space:pre-wrap;background:var(--paper,#f7f8f6);border:1px solid var(--line,#e6e9e5);border-radius:10px;padding:8px 10px;margin:6px 0}
@@ -35,6 +37,6 @@
 @media (forced-colors:active){
   .luma-agents :focus-visible,.luma-agents-band :focus-visible{outline-color:Highlight}
 }
-.luma-agents-hosted:not(:empty){background:var(--surface,#fff);border:1px solid var(--line,#e6e9e5);border-radius:17px;padding:12px 14px;margin:10px 0}
+.luma-agents-hosted:not(:empty){background:var(--surface,#fff);border:1px solid var(--line,#e6e9e5);border-radius:18px;padding:18px;margin:14px 0}
 .luma-agents :is(select,input[type=text],input[type=date]){max-width:100%;min-width:0;min-height:36px;font:inherit;color:inherit;background:var(--surface,#fff);border:1px solid var(--line,#e6e9e5);border-radius:10px;padding:0 8px}
 .luma-agents-form fieldset li{padding:6px 0}
