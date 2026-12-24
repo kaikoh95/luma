@@ -4,7 +4,7 @@
 // the way 'history' gives {write, after}: write is pure and the door appends what it answers.
 import {isDeepStrictEqual} from 'node:util'
 import {checkedAttachments} from './agent-tools.js'
-import {join} from './chat-join.js'
+import {join, todayTurn} from './chat-join.js'
 import * as marks from './chat-marks.js'
 import {inputReferences} from './chat-queue.js'
 import {baseId} from './coordinator.js'
@@ -352,12 +352,31 @@ export function chatDoors({history, sources, local, queue, now = Date.now}) {
       if (turn.self === null || turn.self === baseId) return 'none'
       return {kind: 'device', id: turn.self, account: account.id, machine, grant: 'none', origin: 'none'}
     }
+    // Each batch adds its numbers to those of its box, and the last one ends it.
+    const boxChange = (at, report) => {
+      const held = box === null ? null : rowsOf(at, 'chatbox_').find(found => JSON.parse(found.text).box === box)
+      if (!held) return []
+      const boxRow = JSON.parse(held.text)
+      const counts = Object.fromEntries(
+        ['added', 'joined', 'longer'].map(name => [name, (boxRow.counts?.[name] ?? 0) + report[name]])
+      )
+      return [textChange(held.id, {...boxRow, state: last ? 'done' : boxRow.state, counts})]
+    }
     return {
       write(at) {
+        // The end of a box with no row: no chat is looked at and none is made, whatever ID the batch carries.
+        if (!batch.turns.length && last) {
+          const report = {added: 0, joined: 0, longer: 0, refused: []}
+          return {ok: true, changes: boxChange(at, report), value: report}
+        }
         const row = at.row('chats', chat)
         if (row && row.account !== account.id) return {ok: false, code: 'not_found'}
         const runs = at.chat(chat)?.runs ?? []
         if (runs.some(run => at.waiting({run}).length)) return {ok: false, code: 'busy'}
+        // A turn that the engine ran stands as its run, and is not taken a second time as an earlier turn.
+        const ran = new Set(runs.map(run => todayTurn(at, at.run(run))))
+        const twice = batch.turns.filter(turn => ran.has(turn.turn)).map(({turn}) => ({turn, code: 'key_reused'}))
+        const fresh = {...batch, turns: batch.turns.filter(turn => !ran.has(turn.turn))}
         const of = {
           account: account.id,
           workspace: requester.workspace,
@@ -366,20 +385,13 @@ export function chatDoors({history, sources, local, queue, now = Date.now}) {
           refOf
         }
         const before = marks.readMark(at, chat)
-        const joined = join(row, before, batch, /** @type {any} */ (of))
+        const joined = join(row, before, fresh, /** @type {any} */ (of))
+        const report = {...joined.report, refused: [...joined.report.refused, ...twice]}
         const changes = []
         if (joined.row && joined.row !== row) changes.push({table: 'chats', id: chat, value: joined.row})
         if (joined.mark !== before) changes.push(textChange('chatmark_' + chat, joined.mark))
-        // Each batch adds its numbers to those of its box, and the last one ends it.
-        const held = box === null ? null : rowsOf(at, 'chatbox_').find(found => JSON.parse(found.text).box === box)
-        if (held) {
-          const boxRow = JSON.parse(held.text)
-          const counts = Object.fromEntries(
-            ['added', 'joined', 'longer'].map(name => [name, (boxRow.counts?.[name] ?? 0) + joined.report[name]])
-          )
-          changes.push(textChange(held.id, {...boxRow, state: last ? 'done' : boxRow.state, counts}))
-        }
-        return {ok: true, changes, value: joined.report}
+        changes.push(...boxChange(at, report))
+        return {ok: true, changes, value: report}
       }
     }
   }
