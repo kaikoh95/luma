@@ -69,6 +69,8 @@ function eventOf(view,entry){
   switch(entry.type){
     case 'run.opened': return {type:'accepted',value:{operation:entry.operation}}
     case 'state': return {type:'state',value:{of:entry.of,from:entry.from,to:entry.to,reason:entry.reason}}
+    // So that a page learns of a step that runs.
+    case 'step.opened': return {type:'state',value:{of:entry.index,from:null,to:'running',reason:null}}
     case 'handoff.raised': return {type:'handoff',value:{handoff:entry.handoff,class:entry.class}}
     case 'call.settled': return {type:'usage',value:entry.usage}
     case 'effect.settled': case 'read': return resultEvent(view,entry.receipt,null)
@@ -224,7 +226,8 @@ export function createContract({engine,parts,ports}){
 
   const eventsAfter=(view,run,seq,requester)=>journal.after(run,seq).flatMap(entry=>{
     const made=eventOf(view,entry)
-    if(!made || (fromConnection(requester) && OWNERS_ONLY.has(made.type))) return []
+    // A connection is not told of a step that opens, so its held read does not end by one.
+    if(!made || (fromConnection(requester) && (entry.type==='step.opened' || OWNERS_ONLY.has(made.type)))) return []
     return [{seq:entry.seq,at:entry.at,step:entry.step,...made}]
   })
   // The events are a page of their own. At least one is shown, and the cursor stops at the last one shown.

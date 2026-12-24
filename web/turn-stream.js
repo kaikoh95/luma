@@ -50,7 +50,7 @@ export function apply(live,input){
   for(const {value:event,partial,omitted} of input){
     if(event.seq<=seq) continue
     seq=event.seq
-    const {type,value,step}=event
+    const {type,value}=event
     // A delta or a result that arrives cut does not hold its whole text: the text so far stands, with a gap.
     // Nothing is added behind a gap. A turn that holds its answer has all of its text.
     // A cut result says how much it lost: the text that was added up may be the whole one.
@@ -65,8 +65,11 @@ export function apply(live,input){
     if(!turn || !value || seq<=known) continue
     if(type==='accepted' && !turn.operation) turn={...turn,operation:value.operation}
     if(type==='state' && value.of==='run') turn={...turn,state:value.to,reason:value.reason}
-    if(type==='state' && value.of==='step') turn={...turn,
-      steps:turn.steps.map(one=>one.index===step?{...one,state:value.to,reason:value.reason}:one)}
+    // The first step of that index is the turn's own: those of a command that it opened stand behind it.
+    if(type==='state' && typeof value.of==='number'){
+      const at=turn.steps.findIndex(one=>one.index===value.of)
+      if(at>=0) turn={...turn,steps:turn.steps.map((one,i)=>i===at?{...one,state:value.to,reason:value.reason}:one)}
+    }
     if(type==='handoff' && !turn.cards.includes(value.handoff)) turn={...turn,cards:[...turn.cards,value.handoff]}
     if(type==='usage') turn={...turn,activity:added(turn.activity,value,seq)}
   }
@@ -219,7 +222,6 @@ export function createReader({client,history,clock=pageClock,hidden=()=>globalTh
   }
   function lost(watch,code){
     watch.failures++
-    watch.lossy=true
     if(watch.live.link==='offline'){
       set(watch,{code})
       return OFFLINE_TRY_MS
@@ -236,8 +238,16 @@ export function createReader({client,history,clock=pageClock,hidden=()=>globalTh
     return lost(watch,error?.code??'unreachable')
   }
 
+  // One read. Without an answer after 35 s it is lost, and its signal ends it.
+  async function within(signal,read){
+    const control=under(signal)
+    clock.sleep(NO_ANSWER_MS,control.signal).then(()=>control.abort(Object.assign(new Error('unreachable'),{code:'unreachable'})))
+    try{ return await unless(control.signal,read(control.signal)) }
+    finally{ control.abort() }
+  }
+
   async function turnOf(watch,signal){
-    const page=await unless(signal,history.page({chat:watch.chat,around:watch.id},signal))
+    const page=await within(signal,signal=>history.page({chat:watch.chat,around:watch.id,limit:1},signal))
     return page.turns.find(turn=>turn.id===watch.id)??null
   }
   // The turn as chats.page has it, or undefined with the wait in watch.wait where it could not be had.
@@ -255,19 +265,21 @@ export function createReader({client,history,clock=pageClock,hidden=()=>globalTh
     }
   }
   // The rest of an answer that has ended, from where the whole text stops. The text is set once it is whole.
-  // null where it was read or the watch has ended, else the least wait before the next try.
-  async function readText(watch,signal){
+  // null where it was read or the watch has ended, else the least wait before the next try. Nothing is given to on
+  // once here() is false.
+  async function readText(watch,signal,here=()=>true){
     const {answer}=watch.live.turn
     let {text}=watch.live
     try{
       while(text.length<answer.length){
         const to=Math.min(answer.length,text.length+TEXT_STEP)
-        const piece=await unless(signal,history.text({id:answer.id,from:text.length,to},signal))
+        const piece=await within(signal,signal=>history.text({id:answer.id,from:text.length,to},signal))
+        if(!here()) return null
         if(!piece.text) throw new Error('unreachable')
         text+=piece.text
       }
     }catch(error){
-      if(signal.aborted) return null
+      if(signal.aborted || !here()) return null
       if(!gone(error)) return failed(watch,error)
       end(watch,'not_found')
       return null
@@ -299,26 +311,31 @@ export function createReader({client,history,clock=pageClock,hidden=()=>globalTh
     const turn=await reload(watch,signal)
     if(!turn) return watch.wait
     watch.unknown=true
-    watch.lossy=false
+    watch.stale=false
     watch.cursor='start'
-    // With an answer on the page, a longer start of it that was added up stays. Without one the replay adds anew.
-    put(watch,{...(turn.answer?{...apply(watch.live,turn),seq:0}:open(turn)),link:'live',code:null})
+    // With an answer on the page, a longer start of it that was added up stays. Without one the replay adds anew,
+    // and the text of a turn that runs stands until the first answer of the replay has come.
+    watch.replay=!turn.answer && running(turn)
+    const shown=watch.replay?{text:watch.live.text}:{}
+    put(watch,{...(turn.answer?{...apply(watch.live,turn),seq:0}:{...open(turn),...shown}),link:'live',code:null})
     if(running(turn) || partly(watch)) return 0
     done(watch)
     return null
   }
 
-  // The run is over. After a loss, or without a result, chats.page says how it ended.
+  // The run is over: chats.page says how it ended and what the events do not carry. A final text stands meanwhile.
   async function finish(watch,signal){
-    if(!watch.live.final || watch.live.gap || watch.lossy){
-      if(!watch.live.final) set(watch,{gap:true})
-      const turn=await reload(watch,signal)
-      if(!turn) return watch.wait
-      watch.lossy=false
-      // An answer came, so the link is live again.
-      put(watch,{...apply(watch.live,turn),link:'live',code:null})
-      if(partly(watch)) return 0
-    }
+    if(!watch.live.final) set(watch,{gap:true})
+    // Until the TURN has come it alone is asked, so that its failures add up as those of every read do.
+    watch.over=true
+    const turn=await reload(watch,signal)
+    if(!turn) return watch.wait
+    watch.over=false
+    watch.failures=0
+    alarm(watch)
+    // An answer came, so the link is live again.
+    put(watch,{...apply(watch.live,turn),link:'live',code:null})
+    if(partly(watch)) return 0
     done(watch)
     return null
   }
@@ -332,16 +349,26 @@ export function createReader({client,history,clock=pageClock,hidden=()=>globalTh
       done(watch)
       return null
     }
-    const read=under(signal)
-    clock.sleep(NO_ANSWER_MS,read.signal).then(()=>read.abort(Object.assign(new Error('unreachable'),{code:'unreachable'})))
+    if(watch.over) return finish(watch,signal)
+    // An event named a step that the TURN does not hold: the TURN is read in the place of a held read.
+    if(watch.stale){
+      const turn=await reload(watch,signal)
+      if(!turn) return watch.wait
+      if(signal.aborted) return null
+      watch.stale=false
+      watch.failures=0
+      alarm(watch)
+      put(watch,{...apply(watch.live,turn),link:'live',code:null})
+      return 0
+    }
     let result
     try{
       const input={operation:watch.operation,cursor:watch.cursor,wait:HELD_SECONDS}
-      result=await unless(read.signal,client.call('inspect',input,{signal:read.signal,once:true}))
+      result=await within(signal,signal=>client.call('inspect',input,{signal,once:true}))
     }catch(error){
       if(signal.aborted) return null
       return gone(error)?unknown(watch,signal):failed(watch,error)
-    }finally{ read.abort() }
+    }
     if(signal.aborted) return null
 
     // A refusal has no cursor: the read itself was not taken.
@@ -360,14 +387,20 @@ export function createReader({client,history,clock=pageClock,hidden=()=>globalTh
     watch.cursor=result.ids.cursor??watch.cursor
     const events=result.data.filter(item=>item.kind==='event')
     const whole=!watch.live.gap
-    put(watch,{...apply(watch.live,events),link:'live',code:null})
+    const before=watch.live.turn
+    const known=before.activity?.revision??0
+    if(events.some(({value:{seq,step}})=>seq>known && typeof step==='number' && !before.steps.some(one=>one.index===step)))
+      watch.stale=true
+    // The first answer of a replay: the text is what the replay gives, from its start.
+    const from=watch.replay?{...watch.live,text:'',final:false,gap:false}:watch.live
+    watch.replay=false
+    put(watch,{...apply(from,events),link:'live',code:null})
     // Something arrived cut: the text is read anew.
     if(whole && watch.live.gap){
-      watch.lossy=true
       const turn=await reload(watch,signal)
       if(!turn) return watch.wait
+      watch.stale=false
       put(watch,apply(watch.live,turn))
-      if(watch.live.turn.answer) watch.lossy=false
       if(partly(watch)) return 0
     }
     // A page of events has a limit, so a run that is over is read until a read brings nothing new.
@@ -382,7 +415,7 @@ export function createReader({client,history,clock=pageClock,hidden=()=>globalTh
       await clock.sleep(LIST_MS,signal)
       if(signal.aborted || hidden() || !parked.size) continue
       try{
-        const {items}=await unless(signal,history.list({filter:'running'},signal))
+        const {items}=await within(signal,signal=>history.list({filter:'running'},signal))
         const still=new Set(items.map(head=>head.id))
         for(const watch of [...parked.values()]){
           if(still.has(watch.chat)) continue
@@ -392,7 +425,9 @@ export function createReader({client,history,clock=pageClock,hidden=()=>globalTh
           if(!running(turn) || turn.state!==watch.live.turn.state)
             put(watch,{...apply(watch.live,turn),link:'live',code:null})
           // Where the text cannot be read now, the watch stays and the next turn of the poll tries again.
-          if(partly(watch) && await readText(watch,signal)!==null) continue
+          const parkedStill=()=>parked.get(watch.id)===watch
+          if(partly(watch) && await readText(watch,signal,parkedStill)!==null) continue
+          if(!parkedStill()) continue
           if(!running(turn)) parked.delete(watch.id)
         }
       }catch(error){
@@ -429,7 +464,7 @@ export function createReader({client,history,clock=pageClock,hidden=()=>globalTh
           return ()=>{}
         }
         watch={id:turn.id,chat,operation:turn.operation,live,cursor:'start',failures:0,
-          lossy:false,unknown:false,session:null,alarm:null,wait:null}
+          stale:false,replay:false,over:false,unknown:false,session:null,alarm:null,wait:null}
         if(!runs) alone.set(turn.id,watch)
       }
       watch.on=on
