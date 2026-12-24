@@ -58,7 +58,8 @@ function usageOf(result) {
 // own card, so the program asks nothing about them.
 const lumaTools = mcp => [
   '--mcp-config',
-  JSON.stringify({mcpServers: {[mcp.name]: {command: mcp.command, args: mcp.args, env: mcp.env}}}),
+  // Loaded from the start: a model that has to search for a tool may find one of the two steps and miss the other.
+  JSON.stringify({mcpServers: {[mcp.name]: {command: mcp.command, args: mcp.args, env: mcp.env, alwaysLoad: true}}}),
   '--allowedTools',
   'mcp__' + mcp.name
 ]
