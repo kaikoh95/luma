@@ -9,6 +9,7 @@ import {chromium} from 'playwright'
 import {start} from './apple-fixture.js'
 import {agentPanel} from '../web/agent.js'
 import {releaseTag} from '../web/release.js'
+import {withKey} from './dashboard-key.js'
 
 // No new calls are required to render historical turns. Older saved chats may
 // have steps but no counters. A run with no tool steps can still have usage.
@@ -199,7 +200,8 @@ try{
   const cursor=()=>page.locator('#input').evaluate(e=>[document.activeElement===e,e.selectionStart,e.selectionEnd,e.selectionDirection,e.scrollTop])
   const fits=()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth &&
     Array.from(document.querySelectorAll('dialog[open],#composer,.agent-trace')).every(e=>e.scrollWidth<=e.clientWidth+1))
-  await page.goto(origin+'/#token='+app.token)
+  await withKey(page,app.token)
+  await page.goto(origin+'/')
   await page.waitForSelector('#composer .la-options:not([hidden])',{state:'attached'})
   assert.ok(await page.isVisible('#composer .la-more[aria-haspopup=menu]'))
   assert.ok(await page.locator('#chat-files').evaluate(item=>item.hidden))

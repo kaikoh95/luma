@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {chromium} from 'playwright'
 import {start} from './apple-fixture.js'
+import {withKey} from './dashboard-key.js'
 
 const dir=mkdtempSync(join(tmpdir(),'luma-scheduled-ui-'))
 let app,browser,mode='hold',override,wrongStatus=false
@@ -61,7 +62,8 @@ try{
     return !el || el.scrollWidth<=el.clientWidth+1
   }))
   override=s=>{delete s.agent.canSchedule}
-  await page.goto(origin+'/schedules#token='+app.token)
+  await withKey(page,app.token)
+  await page.goto(origin+'/schedules')
   await board.waitFor({state:'attached'})
   assert(await launch.isDisabled(),'Legacy coordinators cannot schedule an Agent')
   override=s=>{

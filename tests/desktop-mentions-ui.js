@@ -5,6 +5,7 @@ import {existsSync} from 'node:fs'
 import {chromium} from 'playwright'
 import {fixture} from './cloud-fixture.js'
 import {mentions} from './portal-mentions-ui.js'
+import {withKey} from './dashboard-key.js'
 
 const source=await fixture()
 let browser
@@ -22,8 +23,9 @@ try{
       log(url.pathname.slice(4),request.postDataJSON())
     return route.continue()
   })
+  await withKey(page,token)
   await mentions({page,hub,owner:'mac',ready:()=>page.locator('#session-bar').waitFor({state:'hidden'}),
-    visit:async()=>{await page.goto(origin+'/#token='+token);await page.waitForSelector('#target svg')},
+    visit:async()=>{await page.goto(origin+'/');await page.waitForSelector('#target svg')},
     record:fn=>{log=fn}
   })
   assert.deepEqual(errors,[])

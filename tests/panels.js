@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import {fileURLToPath} from 'node:url'
 import { chromium } from 'playwright'
 import {start} from './apple-fixture.js'
+import {withKey} from './dashboard-key.js'
 
 const dir = mkdtempSync(join(tmpdir(), 'luma-panels-'))
 const actions = []
@@ -47,7 +48,8 @@ try {
     await page.screenshot({path:join(process.env.LUMA_SHOTS,name+'.png'),animations:'disabled'})
   }
 
-  await page.goto('http://127.0.0.1:' + app.port + '/#token=' + app.token)
+  await withKey(page,app.token)
+  await page.goto('http://127.0.0.1:' + app.port + '/')
   await page.locator('#target svg').first().waitFor()
   await page.evaluate(() => document.fonts.ready)
   await page.click('#account-button')

@@ -6,6 +6,7 @@ import {fixture} from './cloud-fixture.js'
 import {portalFixture} from './portal-outbound-ui.js'
 import {site} from '../hub/cloud.js'
 import {browserSupport} from '../hub/agent-browser.js'
+import {withKey} from './dashboard-key.js'
 
 const url='https://beam-fixture.test/'
 function browserFixture(hub){
@@ -56,13 +57,14 @@ try{
   browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
   const page=await browser.newPage({viewport:{width:380,height:780},reducedMotion:'reduce',colorScheme:'dark'})
   page.on('pageerror',error=>errors.push(error.message))
-  await page.goto(source.origin+'/remotes/beams#token='+source.token)
+  await withKey(page,source.token)
+  await page.goto(source.origin+'/remotes/beams')
   await exercise(page,'')
   assert.deepEqual(errors,[])
   await page.goto(source.origin+'/install')
   await page.getByRole('heading',{name:'Install Luma',exact:true}).waitFor()
   assert.equal(await page.getByRole('button',{name:'Open Beam setup'}).count(),0)
-  await page.goto(source.origin+'/settings/install#token='+source.token)
+  await page.goto(source.origin+'/settings/install')
   await page.getByRole('button',{name:'Open Beam setup'}).click()
   await page.getByRole('heading',{name:'Connect a browser profile'}).waitFor()
   await page.route('**/v1/beam',async route=>{

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import {existsSync} from 'node:fs'
 import {chromium} from 'playwright'
+import {withKey} from './dashboard-key.js'
 
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
 const errors=[],origin='https://focus.test'
@@ -51,7 +52,8 @@ async function open(surface,touch=false,fixture=state){
     errors.push('Unexpected request '+path)
     return r.abort()
   })
-  await page.goto(origin+({desktop:'/#token=fixture',workspace:'/workspace#chat',login:'/#signin'})[surface])
+  if(surface==='desktop') await withKey(page,'fixture')
+  await page.goto(origin+({desktop:'/',workspace:'/workspace#chat',login:'/#signin'})[surface])
   return page
 }
 async function ring(locator,visible){

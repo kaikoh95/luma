@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import {existsSync} from 'node:fs'
 import {chromium} from 'playwright'
+import {withKey} from './dashboard-key.js'
 
 const origin='http://127.0.0.1:19382'
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
@@ -67,6 +68,7 @@ async function open(native,library=false){
       lumaTimer:{postMessage:msg=>metrics.timers.push(msg)}
     }}
     window.fetch=async(path,init)=>{
+      if(path==='/v1/dashboard-key') return Response.json({key:'fixture'})
       if(path==='/v1/state'){
         metrics.peak=Math.max(metrics.peak,++metrics.inFlight)
         data.pool.machines[0].series=[++metrics.reads,42]
@@ -110,7 +112,8 @@ async function open(native,library=false){
       document.dispatchEvent(new Event('visibilitychange'))
     }
   },{native,library})
-  await page.goto(origin+'/#token=fixture')
+  await withKey(page,'fixture')
+  await page.goto(origin+'/')
   await page.locator('#target svg').first().waitFor({state:'attached'})
   return page
 }

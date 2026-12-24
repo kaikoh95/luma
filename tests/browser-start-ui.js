@@ -5,6 +5,7 @@ import {chromium} from 'playwright'
 import {site} from '../hub/cloud.js'
 import {fixture} from './cloud-fixture.js'
 import {portalFixture} from './portal-outbound-ui.js'
+import {withKey} from './dashboard-key.js'
 
 const url='https://example.org/garden?q=red+roses&page=1#result',task='Describe the current plant.'
 const answer='The open tab shows roses.',followAnswer='Roses.'
@@ -40,7 +41,8 @@ async function exercise({page,hub,origin,token}){
       return {text:JSON.stringify(step),usage:{input:4,output:3}}
     }})
   page.setDefaultTimeout(10000)
-  await page.goto(portal?site+'/workspace/browsers':origin+'/browsers#token='+token)
+  if(!portal) await withKey(page,token)
+  await page.goto(portal?site+'/workspace/browsers':origin+'/browsers')
   const library=page.locator('#browsers .browser-library')
   const panel=library.locator('.bl-tab')
   const mode=library.locator('select[id$="-mode"]')

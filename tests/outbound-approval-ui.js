@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {existsSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
+import {withKey} from './dashboard-key.js'
 
 const origin='http://127.0.0.1:19383'
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
@@ -43,6 +44,7 @@ try{
       {text:'Make a note',jobId:id,phase:'complete',received:true}
     ]}]))
     window.fetch=async(path,init)=>{
+      if(path==='/v1/dashboard-key') return Response.json({key:'fixture'})
       if(path==='/v1/state' && init.method==='GET'){
         if(f.holdRead) await new Promise(resolve=>f.releaseRead=resolve)
         if(f.failRead) throw Error('Offline fixture')
@@ -60,7 +62,8 @@ try{
       return Response.json({job})
     }
   },{value:exact,id})
-  await page.goto(origin+'/#token=fixture')
+  await withKey(page,'fixture')
+  await page.goto(origin+'/')
   const tick=()=>page.clock.runFor(2100)
   const card=page.locator('.job[data-job="'+id+'"]')
   const review=card.getByRole('button',{name:'Review on Studio & Lab'})

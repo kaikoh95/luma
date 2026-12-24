@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {chromium} from 'playwright'
 import {start} from '../hub/server.js'
+import {withKey} from './dashboard-key.js'
 
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
 async function exercise(apple){
@@ -70,7 +71,8 @@ async function exercise(apple){
       await page.getByText(reply,{exact:true}).last().waitFor()
     }
     const model=page.getByRole('combobox',{name:'Ollama model'})
-    await page.goto(origin+'/#token='+app.token)
+    await withKey(page,app.token)
+    await page.goto(origin+'/')
     await page.waitForSelector('#target svg')
     await open()
     assert.equal(await model.inputValue(),'')

@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {chromium} from 'playwright'
 import {start} from '../hub/server.js'
+import {withKey} from './dashboard-key.js'
 
 function chime() {
   const rate=16000, samples=rate*1.5, bytes=2*samples
@@ -142,7 +143,8 @@ try {
     assert.deepEqual(dimensions,[png.buffer.readUInt32BE(16),png.buffer.readUInt32BE(20),true])
   }
 
-  await page.goto('http://127.0.0.1:'+app.port+'/#token='+app.token)
+  await withKey(page,app.token)
+  await page.goto('http://127.0.0.1:'+app.port+'/')
   await page.waitForSelector('#target svg')
   await page.evaluate(()=>document.fonts.ready)
   await click('clipboard')

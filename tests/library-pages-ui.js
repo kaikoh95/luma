@@ -9,6 +9,7 @@ import {chromium} from 'playwright'
 import {start} from './apple-fixture.js'
 import {site} from '../hub/cloud.js'
 import {portalFixture} from './portal-outbound-ui.js'
+import {withKey} from './dashboard-key.js'
 
 const pages=[[1,'chats'],[3,'notes'],[4,'goals'],[5,'schedules'],[6,'workflows']]
 async function exercise(page,portal,settled){
@@ -113,7 +114,8 @@ try{
   page.on('pageerror',e=>errors.push(e.message))
   await page.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort())
   await page.addInitScript({path:fileURLToPath(import.meta.resolve('axe-core/axe.min.js'))})
-  await page.goto(base+'/#token='+app.token)
+  await withKey(page,app.token)
+  await page.goto(base+'/')
   await page.waitForSelector('#target svg')
   await exercise(page,false,async()=>{})
   assert.deepEqual(errors,[])
