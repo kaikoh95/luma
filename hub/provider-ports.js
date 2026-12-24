@@ -162,7 +162,9 @@ export function guardedCodexReader({find = findProgram, start = spawn, probe = p
     async find(name) {
       const entry = await find(name)
       if (!entry?.signature) return null
-      return (await probe(entry, {start, platform})).signed ? entry : null
+      // A program whose file gives a note is not started to read its limits.
+      if (entry.note) return null
+      return (await probe(entry, {start, platform, may: false})).signed ? entry : null
     },
     start: (file, args, options) =>
       start(
@@ -241,7 +243,10 @@ export function providerPorts({
     return whole ? bytes : null
   }
 
-  const programAdapters = Object.fromEntries(PROGRAMS.map(name => [name, createProgram(name, programs)]))
+  // The yes of the person lets a program with a note be started to learn what it can do.
+  const programAdapters = Object.fromEntries(
+    PROGRAMS.map(name => [name, createProgram(name, {allowed: () => catalogue.consented(own(), name), ...programs})])
+  )
   const http = {fetcher: send, open}
   const models = createModels({
     adapters: {
@@ -322,7 +327,8 @@ export function providerPorts({
       return {
         write(view) {
           const found = made.write(view)
-          const program = name.startsWith('providers.program.')
+          // After a yes a scan reads what the program can do.
+          const program = name.startsWith('providers.program.') || name.startsWith('providers.consent.')
           if (program ? found.ok : found.code === 'not_offered') {
             const machine = program ? name.split('.')[2] : value.machine
             queueMicrotask(() => catalogue.refresh(machine))

@@ -54,7 +54,16 @@ function usageOf(result) {
   })
 }
 
-function open({launch, help}) {
+// Luma's tools beside the person's own servers, never in place of them. Luma's gate judges each call and raises its
+// own card, so the program asks nothing about them.
+const lumaTools = mcp => [
+  '--mcp-config',
+  JSON.stringify({mcpServers: {[mcp.name]: {command: mcp.command, args: mcp.args, env: mcp.env}}}),
+  '--allowedTools',
+  'mcp__' + mcp.name
+]
+
+function open({launch, help, mcp = null}) {
   const asks = claude.asks(help)
   const waiting = prompts()
   const model = named(launch.model)
@@ -136,6 +145,7 @@ function open({launch, help}) {
       'stream-json',
       '--verbose',
       '--no-session-persistence',
+      ...(mcp && /--mcp-config(?![\w-])/.test(help) ? lumaTools(mcp) : []),
       ...(asks ? ['--permission-prompts', 'host', '--permission-prompt-tool', 'stdio'] : []),
       ...(model ? ['--model', model] : []),
       ...(launch.effort ? ['--effort', launch.effort] : []),

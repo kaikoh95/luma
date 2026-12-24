@@ -5,6 +5,7 @@
 import {spawn as nodeSpawn} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 import {homedir} from 'node:os'
+import {fileURLToPath} from 'node:url'
 import {isDeepStrictEqual} from 'node:util'
 import {referencePrompt} from '../web/workflows.js'
 import {browserArgs, browserSupport} from './agent-browser.js'
@@ -439,7 +440,12 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
       clock,
       home: open.home ?? homedir(),
       spawn: open.spawn ?? nodeSpawn,
-      sessions: /** @type {any} */ (sessions)
+      sessions: /** @type {any} */ (sessions),
+      launcher: open.launcher ?? {
+        node: process.execPath,
+        script: fileURLToPath(new URL('./luma-mcp.js', import.meta.url)),
+        data: dir
+      }
     })
     const work = works({
       parts: [

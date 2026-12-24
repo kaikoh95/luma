@@ -94,7 +94,7 @@ function words(call) {
   return [kind === 'command' ? 'command' : 'tool', call.title]
 }
 
-function agentProtocol(launch, acp, home) {
+function agentProtocol(launch, acp, home, mcp) {
   const waiting = prompts()
   let session = null
   let answer = ''
@@ -122,7 +122,8 @@ function agentProtocol(launch, acp, home) {
       // Nothing more is sent once a stop was asked: no session and no goal.
       done = true
     } else if (got.id === 1) {
-      write.push(request('session/new', {cwd: home, mcpServers: []}))
+      const mcpServers = mcp ? [{...mcp, env: Object.entries(mcp.env).map(([name, value]) => ({name, value}))}] : []
+      write.push(request('session/new', {cwd: home, mcpServers}))
     } else if (got.id === 2) {
       session = got.result?.sessionId
       const said = word(got.result?.modes?.currentModeId)
@@ -228,5 +229,6 @@ export const gemini = {
   id: 'gemini-cli',
   asking: ['auto_edit', 'plan'],
   asks: help => flag(help) !== null,
-  open: ({launch, help, home}) => (flag(help) ? agentProtocol(launch, flag(help), home) : oneWay(launch))
+  open: ({launch, help, home, mcp = null}) =>
+    flag(help) ? agentProtocol(launch, flag(help), home, mcp) : oneWay(launch)
 }

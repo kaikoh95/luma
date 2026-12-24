@@ -131,7 +131,9 @@ export function serve({contract, stamp, toolCall, carry = null}, {channel, strea
     const asked = {
       ...channel,
       label: (carried ? message.label : name?.label) ?? message.label ?? null,
-      capability: message.capability ?? null
+      capability: message.capability ?? null,
+      // A capability speaks for its run and for no connection (Contract M).
+      ...(message.capability && {via: 'bridge'})
     }
     held = asked
     // An unknown label is refused before the rest of its hello is read, so nothing is kept for it. A carried name

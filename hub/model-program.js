@@ -89,7 +89,9 @@ export async function findProgram(name) {
   }
 }
 
-export async function probeProgram(entry, {start = spawn, platform = process.platform} = {}) {
+// may is false before the person's yes: a program whose file or signature gives a note is then not started at all, and
+// held says that its help was not read.
+export async function probeProgram(entry, {start = spawn, platform = process.platform, may = true} = {}) {
   let signed = true
   if (platform === 'darwin' && entry.signature) {
     const check = await run(start, '/usr/bin/codesign', ['--verify', '--strict', '-R', entry.signature, entry.file], {
@@ -97,6 +99,7 @@ export async function probeProgram(entry, {start = spawn, platform = process.pla
     })
     signed = check.code === 0
   }
+  if (!may && (entry.note || !signed)) return {help: '', signed, held: true}
   const args = entry.script
     ? [entry.script, '--help']
     : basename(entry.file) === 'codex'
@@ -341,7 +344,7 @@ async function commandOf(name, entry, work, selection, schema, system, image) {
 
 export function createProgram(
   name,
-  {find = findProgram, start = spawn, platform = process.platform, probe = probeProgram} = {}
+  {find = findProgram, start = spawn, platform = process.platform, probe = probeProgram, allowed = () => false} = {}
 ) {
   let cache
   const none = extra => ({
@@ -354,6 +357,7 @@ export function createProgram(
     byModel: {},
     modes: [],
     images: false,
+    bridge: false,
     revision: '',
     server: {one: false, off: false},
     ...extra
@@ -363,10 +367,11 @@ export function createProgram(
     const entry = supported.includes(platform) ? await find(name) : null
     if (!entry) return {state: none()}
     const key = JSON.stringify([entry.file, entry.stamp, entry.script, entry.home])
-    if (cache?.key !== key) {
+    const may = allowed()
+    if (cache?.key !== key || (cache.held && may)) {
       let probed
       try {
-        probed = await probe(entry)
+        probed = await probe(entry, {may})
       } catch {
         return {state: none({found: true, reason: unreadable})}
       }
@@ -375,7 +380,7 @@ export function createProgram(
     const {help} = cache,
       listed = new Set(help.match(/--[a-zA-Z-]+/g))
     const holds = required[name].every(flag => listed.has(flag))
-    const options = await cliOptions(vendor[name], help, entry.home)
+    const options = cache.held ? null : await cliOptions(vendor[name], help, entry.home)
     const server =
       name === 'claude'
         ? {one: listed.has('--mcp-config'), off: listed.has('--strict-mcp-config')}
@@ -390,12 +395,19 @@ export function createProgram(
         found: true,
         ready: 'unknown',
         holds,
-        reason: holds ? null : cannotHold,
+        reason: holds || cache.held ? null : cannotHold,
         note: entry.note ?? (cache.signed === false ? 'unsigned' : null),
         models: options?.models ?? [],
         efforts: options?.efforts ?? [],
         byModel: options?.byModel ?? {},
         modes: (options?.permissionModes ?? []).map(({id, label}) => ({id, label})),
+        // Whether a run of it can be given Luma's tools: by its help, or for gemini by its protocol.
+        bridge:
+          name === 'claude'
+            ? listed.has('--mcp-config')
+            : name === 'codex'
+              ? listed.has('--config')
+              : listed.has('--acp') || listed.has('--experimental-acp'),
         images: workerSupportsImages('worker:' + vendor[name], {desktopImages: imageTransport(vendor[name], help)}),
         revision: createHash('sha256')
           .update(JSON.stringify([entry.stamp, help]))
