@@ -6,8 +6,7 @@ import {baseId} from './coordinator.js'
 import {windowsApps} from './planner.js'
 import {workspaceTerminal} from './workspace-terminal.js'
 import {sessionInventory} from './session-inventory.js'
-import {handleOrganizer} from './organizer.js'
-import {noteUpload} from './note-files.js'
+import {handleOrganizer,noteUpload} from './organizer.js'
 import {noteDocumentWrite,notePreviewRequest} from '../web/note-lines.js'
 import {outline} from './outline.js'
 import {handleClips,phoneClips,phoneClipboard} from './remote-clips.js'
@@ -192,15 +191,6 @@ export class CloudTasks {
   constructor(hub,services,send=service){
     this.hub=hub
     this.workspace=workspaceStore(hub)
-    // Migrate once. A linked owner already has access on upgrade. Without
-    // a verified workspace, earlier work needs a decision before pairing.
-    const {cloud}=hub.data
-    if(cloud?.machineId && !cloud.localWork){
-      const linked=this.signedIn && hub.data.devices.some(d=>d.accountId==='owner' && this.workspace.bound(d) &&
-        !cloud.removals?.includes(d.cloudPin) && !cloud.unverifiedChatLinks?.includes(d.id))
-      cloud.localWork=linked?{chatIds:[],noteIds:[],workflowIds:[],goalIds:[],scheduleIds:[],reviewed:true}:localInventory(hub)
-      try{hub.save()}catch(error){delete cloud.localWork;throw error}
-    }
     this.services=services
     this.send=send
     this.routes=new Map()
@@ -282,6 +272,18 @@ export class CloudTasks {
   }
   ownerPool(){
     for(const d of this.hub.data.devices) if(d.accountId==='owner' && this.workspace.bound(d)) return this.workspace.pool(d)
+  }
+  // Migrate once, when the rows can be read. A linked owner already has access on upgrade. Without
+  // a verified workspace, earlier work needs a decision before pairing.
+  holdEarlier(){
+    const {hub}=this
+    const {cloud}=hub.data
+    if(cloud?.machineId && !cloud.localWork){
+      const linked=this.signedIn && hub.data.devices.some(d=>d.accountId==='owner' && this.workspace.bound(d) &&
+        !cloud.removals?.includes(d.cloudPin) && !cloud.unverifiedChatLinks?.includes(d.id))
+      cloud.localWork=linked?{chatIds:[],noteIds:[],workflowIds:[],goalIds:[],scheduleIds:[],reviewed:true}:localInventory(hub)
+      try{hub.save()}catch(error){delete cloud.localWork;throw error}
+    }
   }
   async startSignIn(){
     requireThat(!this.enabling && !this.stopped && (!this.hub.data.cloud || this.active),409,'Check the current sync registration first.')

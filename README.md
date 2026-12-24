@@ -18,6 +18,8 @@ Choose a device below or open [Install Luma](https://luma.kaikoh.io/install). De
 
 **On your phone**, sign in to **Workspace** to use chats, Notes and Remotes. To receive tasks on the phone itself, [pair it with your main computer](docs/mobile.md#connect-and-try-a-task). For browser access alone, open the [web workspace](https://luma.kaikoh.io/workspace) without installing anything.
 
+**Updating to Luma 1.0.0?** Stop the old Luma and copy its folder first. [Updating and first start](docs/install.md#update-to-luma-100)
+
 [Installation guide](docs/install.md) · [AI setup prompt](docs/install.md#ask-an-ai-assistant-for-help) · [Self-hosting prompt](#your-machines-and-your-data)
 
 1. Choose your main computer (the coordinator). Keep it awake and online for remote work and schedules.
@@ -36,19 +38,19 @@ When you first connect, choose **Sync to my account** to include earlier local w
 
 ## Talk to Luma
 
-Start a **New chat**. Keep the defaults or choose a machine and open **More actions → Chat settings** to adjust the model, effort and permissions. Attach a text file, draw a diagram or type **@** to reference a note, workflow or machine. Each chat has its own progress and Stop control.
+Start a **New chat**. Below the message box, let Luma decide the machine or choose one, and pick the model for the chat. Use **Attach files** for text files and **Add reference** or **@** for a note, workflow or machine. Choose **Draw a diagram** to include one. While Luma works, send a follow-up to the queue, send it as steering or stop the task.
 
-Choose **Call Luma** in a chat or open the mascot on any page and choose **Start voice**. The panel shortcut is **⌘L** in the Mac app and **Alt+Shift+L** in a browser. Try *Make a note about today's launch* or *Ask the studio computer to open Calendar.*
+Choose **Call Luma** in a chat to talk, or **Dictate** to speak your message. The panel shortcut is **⌘L** in the Mac app and **Alt+Shift+L** in a browser. Try *Make a note about today's launch* or *Ask the studio computer to open Calendar.*
 
-The call stays with its original chat when you navigate. Luma can read a follow-up question aloud and take your answer by voice. For approvals and private steps, the mic pauses while you **Review in chat**. Switching away puts the call on hold. **End call** stops the microphone. Running tasks have separate Stop controls. For supervised app tasks, see [Work on screen](docs/control.md#work-on-screen).
+The call stays with its original chat when you navigate. Luma can read a follow-up question aloud and take your answer by voice. For approvals and private steps, the mic pauses until you answer in the chat. **End call** stops the microphone. Running tasks have separate Stop controls. For supervised app tasks, see [Work on screen](docs/control.md#work-on-screen).
 
-In **Chats**, choose **Archive chat** on a row to move it to **Archived**. You can open it there or choose **Restore chat**. Archiving leaves tasks running, and the banner still shows requests that need your input. Usual history retention applies.
+In **Chats**, choose **Archive** on a chat to move it to **Archived**. You can open it there or **Restore** it. Archiving leaves tasks running, and the banner still shows requests that need your input.
 
 ## Use a browser or desktop in chat
 
 Above the message box in the app or portal, choose **Use browsers** or **Use desktops**. Select a machine or reopen the active session. **Back to chat** closes the viewer and leaves the connection open. Choose **Hand to Luma** in an available chat to continue there.
 
-- [Open a public website](docs/agent.md#work-in-a-live-tab) in a temporary tab on an awake computer. Its monitor can be off. Luma prefers the default browser when supported. Use **Remotes → Browsers → New browser** to browse outside chat. Use your personal browser for private steps.
+- [Open a public website](docs/agent.md#work-in-a-live-tab) in a temporary tab on an awake computer. Its monitor can be off. Luma prefers the default browser when supported. Use your personal browser for private steps.
 - [Share an unlocked desktop](docs/control.md#work-together-on-screen) with **Connect** or **Request control**. Click, scroll or type, or open **Keyboard** for on-screen keys. [App tasks](docs/control.md#run-an-app-task) can share screenshots with a compatible provider only when you opt in for that task.
 - [Follow a phone task](docs/mobile.md#see-a-phone-task-in-chat) by choosing a phone under **Machines**. Screen sharing needs approval on the phone and provides a view-only preview.
 
@@ -62,7 +64,7 @@ Above the message box in the app or portal, choose **Use browsers** or **Use des
 
 The portal relays encrypted requests, keeps account and routing records, and sees network addresses, timing and message sizes. The portal’s records alone cannot unlock a protected link or its chats. For standard links, the portal operator can decrypt access details and web chats. Use a portal you trust because it supplies the code your browser runs. [Storage and retention](docs/self-hosting.md#trust-data-and-availability)
 
-Your coordinator stores notes, schedules, requests, receipts and recent web chats. Its administrator can read local data. External AI providers receive the content you send. Machine control across accounts requires the owner’s explicit permission. Keep the local dashboard URL private.
+Your coordinator stores notes, chats, workflows, schedules, requests and receipts. Switch on daily [backups](docs/install.md#back-up-luma) under **Storage**. Its administrator can read local data. External AI providers receive the content you send. Machine control across accounts requires the owner’s explicit permission. Keep the local dashboard URL private.
 
 ## Workflows
 
@@ -70,13 +72,11 @@ Use **Workflows** to connect people, Luma, machines and phases. Label arrows and
 
 Type `@` in a chat, goal, schedule or Notes writing prompt. Choose a reference and tap its **bold label** to review the copy. Use `@note` to search notes or `@machine` to choose where an Agent task runs. [See how references work](docs/agent.md#use-references).
 
-Open **View chat** to follow, steer or stop a goal. Every scheduled run has its own chat and usage receipt.
-
-**Upgrading from before 0.6.37** removes the coordinator owner’s old fixed plans and fixed schedules. Agent schedules, chats and notes remain.
+**Start**, **Stop** or **Resume** a goal in **Goals**. In **Schedules**, choose **Run now**, **Pause** or **Edit**. Every scheduled run has its own chat and usage receipt.
 
 ## Clipboard history
 
-Open Luma and choose the clipboard icon beside **Chats** for search, type filters and quick copy. With Luma active, use **Alt+Shift+V** in the portal or on Windows, or **Option+Shift+V** on Mac. On phones, use the history button or the same shortcut with a hardware keyboard while Luma is open. Choose **Open full Clipboard** for clipboard settings and the full history view.
+Open **Clipboard** for search, type filters and quick copy. With Luma active, use **Alt+Shift+V** in the portal or on Windows, or **Option+Shift+V** on Mac. On phones, use the history button or the same shortcut with a hardware keyboard while Luma is open.
 
 On [iPhone and Android](docs/mobile.md#sync-copied-items), open **Clipboard** in the native app and enable shared history. Turn on **Sync copied text** and **Sync copied images and files** independently. After copying in another app, return to Luma to sync the latest readable item. A file picker is available for apps that only copy a link.
 
@@ -91,6 +91,7 @@ New supported desktop pairings enable sync by default. Check **Clipboard → Man
 | Manage access | [Pairing and sharing](docs/sharing.md) · [Screen control](docs/control.md) · [tmux](docs/install.md#attach-to-an-existing-tmux-session) |
 | Run tasks | [Agent](docs/agent.md) · [Models](docs/ai.md) · [Schedules](docs/agent.md#schedule-agent-tasks) · [Usage](docs/agent.md#read-the-usage-for-one-run) |
 | Capture a meeting | [Notes, recordings and recovery](docs/notes.md) |
+| Keep your data safe | [Update](docs/install.md#update-to-luma-100) · [Back up and open a backup](docs/install.md#back-up-luma) · [Known limits](docs/install.md#known-limits) |
 | Host or move Luma | [Self-host](docs/self-hosting.md) · [Move the coordinator](docs/move-coordinator.md) · [Move the portal](docs/self-hosting.md#move-hosts) |
 
 ## Build and test

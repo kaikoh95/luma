@@ -282,6 +282,9 @@ test('a removed device: its goals and schedules are gone for every client, stand
   const [timed] = hub.state(theirs.id).schedules
   assert.equal(view.row('goals', own.id).account, member)
   assert.notEqual(view.text('timing_' + timed.id), null)
+  // A member who goes takes notes and clips too, so both stores have to be there.
+  const stores = {forget: async () => {}, notebook: () => [], localWork: async () => {}, written: () => null}
+  hub.adapters = {...hub.adapters, notes: stores, clipboard: {...stores, state: () => ({clips: [], days: 90})}}
   assert.deepEqual(await hub.manage({op: 'remove', accountId: member}), {ok: true})
   for (const table of ['goals', 'schedules'])
     assert.deepEqual(

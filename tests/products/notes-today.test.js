@@ -403,11 +403,11 @@ test('signed out with older notes there: make one note and edit another, by toda
   assert.equal(hub.data.cloud.localWork.reviewed, false)
 })
 
-test('a finish through the door with a made-up hub.noteFiles.transcribe gives one job and its transcript in state', async t => {
+test('a finish through the door with a made-up hub.transcribe gives one job and its transcript in state', async t => {
   const {world, hub, rows, create} = await setup(t)
   const heard = []
   // The server sets it before the first request.
-  hub.noteFiles.transcribe = async ({path, language}) => {
+  hub.transcribe = async ({path, language}) => {
     heard.push([readFileSync(path).length, language])
     return {text: ' what was said '}
   }

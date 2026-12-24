@@ -396,7 +396,7 @@ test('hub.adapters with knowledge null: strict is true, the review after a turn 
   assert.equal(w.sources.local.state(), 'open')
 })
 
-test('lesson-undo and lesson-choose go to the adapter for the owner alone, and without the class they are not found', async t => {
+test('lesson-undo and lesson-choose go to the adapter for the owner alone, and with no adapter they are refused', async t => {
   const asked = []
   const lesson = async (op, data) => (asked.push([op, data]), {ok: true, op})
   const w = world(t, {adapters: {knowledge: {changed() {}, lesson}}})
@@ -412,7 +412,7 @@ test('lesson-undo and lesson-choose go to the adapter for the owner alone, and w
   assert.equal(asked.length, 2)
 
   w.hub.adapters = null
-  await assert.rejects(w.runtime.enrollment('web', undo), refusal(404, 'not_found'))
+  await assert.rejects(w.runtime.enrollment('web', undo), refusal(503, 'coordinator_offline'))
 })
 
 // Made up, and put together from parts so that no scan takes one for a real secret.

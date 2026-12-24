@@ -27,7 +27,7 @@ A paired app or browser can send a direct command to a machine on the same Luma 
 
 An explicit clipboard write or supported reminder can run as a direct request. Routines containing either action need step-by-step approval. Every Apple Shortcut requires separate review. For eligible routines, check the steps, targets and **Run these steps without asking again** setting in the portal before starting or scheduling. Changing a schedule affects future runs.
 
-When Luma offers another machine, choose **Approve & run** to run a note or timer once on your own paired computer. **Send for review** asks at the destination. Other accounts always need that review.
+When you name no machine and have no saved destination for an action, and the machine that would run it is near its reserve, Luma asks once in the chat which machine to use. Answer there.
 
 If an automatic authorization expires or the coordinator restarts with an unclaimed request, the receiver can review it manually. A failure or lost receipt can leave the result uncertain. Check the machine before retrying.
 
@@ -35,9 +35,9 @@ If an automatic authorization expires or the coordinator restarts with an unclai
 
 **Machines** includes paired computers and phones. Choose a machine next to the message box, or say “On Studio Mac, open Safari” using a unique paired name. Each machine advertises its own actions. A [phone screen](mobile.md#see-a-phone-task-in-chat) provides a view-only preview. A linked browser can send requests and use clipboard history.
 
-To always send a particular kind of request to one machine, open **Constellation → Saved destinations** on the hub or **Settings → Saved destinations** in a direct browser or linked Mac. In the portal use **Settings → Action destinations**. Choose the action and destination. For example, route notes to one machine and timers to another. A rule belongs to the sending client. The local dashboard and native coordinator share one sender. Direct browser profiles have independent rules. Browsers signed in to the same linked Constellation share that link’s rules.
+To always send a particular kind of request to one machine, open **Constellation → Saved destinations** on the hub or **Settings → Saved destinations** in a direct browser or linked Mac. In the portal use **Settings → Chat settings → Action destinations**. Choose the action and destination. For example, route notes to one machine and timers to another. A rule belongs to the sending client. The local dashboard and native coordinator share one sender. Direct browser profiles have independent rules. Browsers signed in to the same linked Constellation share that link’s rules.
 
-If a pinned machine is offline, unpaired or no longer allowed, the request stops. Choose another machine or remove the rule. Naming a conflicting destination also stops the request. Existing reviewed plans and schedules keep their original targets and can be blocked by a new rule. Saving a destination cancels conflicting pending requests. The hub checks permissions again before execution.
+If a pinned machine is offline, unpaired or no longer allowed, the request stops, and in a chat Luma names the saved machine. Choose another machine or remove the rule. Naming a conflicting destination also stops the request. Existing reviewed plans and schedules keep their original targets and can be blocked by a new rule. Saving a destination cancels conflicting pending requests. The hub checks permissions again before execution.
 
 ## Work together on screen
 
@@ -66,7 +66,7 @@ When a display stops responding, restore the desktop locally, then choose **Requ
 
 To allow access without sharing a screen, select **Constellation → People → Linked account · tmux access → Allow tmux access** on the paired Mac or Linux desktop. This grants the Constellation owner access from the coordinator and its signed-in workspace. They can create and end sessions, read panes and type commands as your user. Turn it off here to disconnect Luma. This grant starts off and is specific to one pairing.
 
-For temporary access, an approved owner screen session on a linked Mac or Linux desktop lets the owner check session names. **Allow tmux attachment** also lets that person use **Advanced → Attach** to view and type in an existing session, including panes outside the shared display. Input can run commands as the desktop user. Avoid secrets. A guided manual handoff does not grant this access.
+For temporary access, an approved owner screen session on a linked Mac or Linux desktop lets the owner check session names. **Allow tmux attachment** also lets that person use **Advanced → Attach** to view and type in an existing session, including panes outside the shared display. Input can run commands as the desktop user. Avoid secrets.
 
 Agent screen actions are blocked while attached. **Detach** disconnects Luma’s terminal client and leaves screen sharing active. **Stop sharing** ends both. See [terminal controls and access](install.md#attach-to-an-existing-tmux-session).
 
@@ -90,13 +90,13 @@ Before choosing **Start task**, check the save option. Opening **Use desktops** 
 
 During a visual task, **Screenshots on** above the message box reopens the viewer. **Take over** pauses the task and stops new screenshots going to the provider. Finish the step yourself, then choose **Resume with screenshots** or **Hand back to Luma** in the same window. **End task** stops the task and leaves the desktop connected. Check the result before continuing.
 
-The host and viewer must remain present. A guided manual step inside an Agent conversation keeps Agent input off in that view. The host must approve any other session separately.
+The host and viewer must remain present. The host must approve any other session separately.
 
 ### Click a named button
 
 On your Mac, enter `Click “Next”` in Luma to open **Work on screen** with the command filled in. Choose **Review task** and follow the foreground app prompt. Luma looks for one matching ordinary button. If it cannot identify the button, it stops.
 
-While viewing an approved shared Mac with agent steps enabled, type `Click “Compose”` or `Click the Compose button` in chat. The older `Agent: click "Compose"` format also works. Luma keeps these screen commands out of chat history. Check the application, the marked position on the main display and any message or recipient. Choose **Run on Mac** once if you intend the action. A completed press confirms input only. Verify the result on screen before continuing.
+While viewing an approved shared Mac with agent steps enabled, type `Click “Compose”` or `Click the Compose button` in chat. Luma keeps these screen commands out of chat history. Check the application, the marked position on the main display and any message or recipient. Choose **Run on Mac** once if you intend the action. A completed press confirms input only. Verify the result on screen before continuing.
 
 Luma checks the foreground Mac app with macOS Accessibility. The button title goes directly to the Mac without a model call. The preview marker shows the proposed location. At confirmation the Mac looks up the button again and checks the display, app, window, focus and button identity before pressing it. Switching chats, sending another input, discarding a plan or stopping a session clears the review. Stop a session before changing machines.
 

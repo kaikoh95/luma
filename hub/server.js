@@ -1,7 +1,7 @@
 import {manageSession} from './session-manage.js'
 import {TerminalSessions,terminalOp} from './terminal.js'
 import {availableTerminal} from './tmux-client.js'
-import {assertNotMoving,certificate,defaultHome,openDashboard,readiness,recordingKey} from './portable.js'
+import {assertNotMoving,certificate,defaultHome,openDashboard,recordingKey} from './portable.js'
 import {CloudTasks,carriedLines,coded,doorProblem,errorCode,openSend,site} from './cloud.js'
 import {connectorPorts,inOrder,openEngine} from './cutover.js'
 import {engineOf,stays as stayed} from './assembly.js'
@@ -17,8 +17,7 @@ import http from 'node:http'
 import {chatRequestBytes,hasReferences,referenceBytes} from './reference-payload.js'
 import {ChatSessions} from './sessions.js'
 import {createPairedHost} from './model-paired.js'
-import {handleOrganizer} from './organizer.js'
-import {noteUpload} from './note-files.js'
+import {handleOrganizer,noteUpload} from './organizer.js'
 import {noteDocumentWrite,notePreviewRequest} from '../web/note-lines.js'
 import { Metrics } from './metrics.js'
 import { Assistance } from './assist.js'
@@ -172,7 +171,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     const installedCatalog=await installed()
     hub=new Hub(dir,{hostPlatform,execute,think,catalog:installedCatalog,name:/^[a-z]{1,20}$/i.test(name)?name[0].toUpperCase()+name.slice(1):''})
     pool=hub.pool=new MachinePool(hub,{sample})
-    if(process.platform==='darwin' && Number.parseInt(release())>=25) hub.noteFiles.transcribe=helper('transcribe')
+    if(process.platform==='darwin' && Number.parseInt(release())>=25) hub.transcribe=helper('transcribe')
     ai=hub.ai=localModels(hub,think,{keychain:providerKey,fetcher:providerFetch})
     hub.think=ai.engine()
     metrics=new Metrics(hub)
@@ -489,8 +488,6 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       catch(error){throw doorProblem(error)}
       finally{res.off('close',end)}
     }
-    if(local && get && path==='/v1/host/move') return readiness(hub.data,{
-      sharing:!!assistance.session,terminal:!!hub.terminal?.current,invite:hub.invite?.expires>Date.now(),hub})
     if(local && get && path==='/v1/host/status'){
       const native=nativeMac && req.headers['x-luma-host']===permissionsProof && !req.headers.origin
       if(native) assistance.observeDesktop(req.headers['x-luma-desktop-block'])
@@ -699,6 +696,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   // (7) the adapters, and the carried call and the work of a second machine (Contract 5.24, 6).
   function adapt(first) {
     hub.adapters=ENGINEHOST.today
+    // What was made before there was a sign-in record is held back, now that its rows can be read.
+    cloud.holdEarlier()
     cloud.engine={door:ENGINEHOST.door,state:()=>ENGINEHOST.door.info()}
     lines=ENGINEHOST.outward?carriedLines({hub,outward:ENGINEHOST.outward,account:first.account}):null
     cloud.carried=lines
@@ -733,7 +732,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   }
   // Everything that was made, whichever part the start reached.
   function shut() {
-    hub?.beams?.close();hub?.noteFiles.close();hub?.terminal?.close();assistance?.close();sessions?.close();cloud?.close();browsers?.close()
+    hub?.beams?.close();hub?.terminal?.close();assistance?.close();sessions?.close();cloud?.close();browsers?.close()
     for(const timer of timers) clearInterval(timer)
     for(const host of networks.keys()) closeLan(host)
     return ENGINEHOST?.close()

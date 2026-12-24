@@ -2,6 +2,9 @@
 // The file actions of today (op attachment) over the rows of notes and media and the uploads of Contract 4G. A file
 // that a client of today sends has no checksum up front, so its chunks are held here until the last one, and only
 // then does the note, or the file, change. A file that a note loses keeps its row and its pieces.
+import {randomUUID} from 'node:crypto'
+import {rm, writeFile} from 'node:fs/promises'
+import {join} from 'node:path'
 import {baseId} from './coordinator.js'
 import {sha} from './engine-identity.js'
 import {todayNote} from './import-notes.js'
@@ -15,6 +18,30 @@ const languagePattern = /^[a-zA-Z-]{2,35}$/
 const maxPending = 4
 const keptFor = 15 * 60 * 1000
 const MiB = 1024 * 1024
+
+export const noteFileLimits = Object.freeze({chunkSize, maxFile, maxFiles, anchors: true})
+
+// The one engine of speech: a helper that reads a file.
+export const speechEngine = (dir, transcribe) => ({
+  id: 'luma.native',
+  version: '1',
+  local: true,
+  available: () => true,
+  async run({file, language, signal}) {
+    const parts = []
+    for (let index = 0; index < file.pieces; index++) parts.push(await file.read(index))
+    const path = join(dir, 'speech-' + randomUUID())
+    await writeFile(path, Buffer.concat(parts), {mode: 0o600, flag: 'wx'})
+    try {
+      const heard = await transcribe({path, language}, [], signal)
+      if (typeof heard?.text !== 'string') throw Error('speech_failed')
+      const text = heard.text.trim()
+      return {segments: text ? [{from: 0, to: 0, text}] : [], none: !text}
+    } finally {
+      await rm(path, {force: true})
+    }
+  }
+})
 
 const fail = (status, message) => Object.assign(Error(message), {status})
 /** @type {(value: unknown, status: number, message: string) => asserts value} */

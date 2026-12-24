@@ -198,7 +198,7 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
    * @param {any} request
    * @param {{until?: number, stopped?: () => boolean}} [wait] how long the receipt of another device is waited for
    */
-  async function act({action, machine, ...fields}, {until = clock.now(), stopped = () => false} = {}) {
+  async function act({action, machine, operation, ...fields}, {until = clock.now(), stopped = () => false} = {}) {
     const today = hub()
     if (!today) return refusedSay('Luma is not ready on this machine.')
     /** @type {any} */
@@ -215,6 +215,7 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
         )
       job = today.enqueue(baseId, device, found.summary, found).job
       far = device.id !== baseId
+      job.operation = operation
       await today.runAuthorized(baseId, device, job)
     } catch (error) {
       // Nothing was begun: the request leaves the list again.

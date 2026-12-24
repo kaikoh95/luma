@@ -41,7 +41,8 @@ export function createActions({act, clock}) {
   async function perform(command, {may}) {
     if (ready(command)) return answered('failed', null)
     if (!may().ok) return answered('stopped', null)
-    const request = {...command.input, action: command.action.slice(DEVICE.length)}
+    // The operation is the step's: a phone's job keeps it, so that its preview finds the turn.
+    const request = {...command.input, action: command.action.slice(DEVICE.length), operation: command.operation}
     const ms = Math.min(timeouts.get(command.action), (command.deadline ?? Infinity) - clock.now())
     const {state} = (await inTime(request, ms, may)) ?? {}
     if (state === 'done') return answered('done', 'dispatched')
