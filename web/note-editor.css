@@ -102,6 +102,11 @@ dialog:has(.note-editor)>div{padding:22px}
 .note-editor .ne-status.ne-error,.note-editor .ne-accept{color:var(--ne-error);background:var(--ne-alert);border-color:transparent}
 .note-editor .ne-status.ne-error{padding:9px 11px;border-radius:10px}
 .note-editor .ne-foot{margin-top:16px;justify-content:flex-end}
+.note-editor .ne-plan{display:grid;gap:8px;margin-top:12px;min-width:0}
+.note-editor .ne-plan :is(select,textarea){box-sizing:border-box;width:100%;min-width:0;font:inherit;color:inherit;background:var(--ne-surface);border:1px solid var(--ne-line);border-radius:8px;padding:8px}
+.note-editor .ne-plan textarea{resize:vertical;max-height:50dvh}
+.note-editor .ne-plan :is(select,textarea):focus-visible{outline:2px solid var(--ne-focus);outline-offset:2px}
+@media(pointer:coarse){.note-editor .ne-plan :is(select,textarea){font-size:16px;min-height:44px}}
 .note-editor .ne-confirm{padding:15px 0 0;scroll-margin-block:18px}
 .note-editor .ne-confirm p{font-size:14px;margin:8px 0 15px}
 .note-editor .ne-confirm .ne-buttons{justify-content:flex-end}
