@@ -15,7 +15,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 10
     env:
       WRANGLER_SEND_METRICS: 'false'
     steps:
@@ -30,6 +30,8 @@ jobs:
         run: |
           npm ci --include=dev --ignore-scripts --no-audit --no-fund
           npm ci --prefix site --include=dev --ignore-scripts --no-audit --no-fund
+      - name: Types, lint, format and deterministic tests
+        run: npm run check
       - name: Package the portal without deployment credentials
         working-directory: site
         run: |

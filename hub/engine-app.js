@@ -1,3 +1,4 @@
+// @ts-check
 // The performer of a task in a desktop app (Contract 3D), a thin layer around the adapter of hub/assist.js. It imports
 // nothing: the adapter and the surfaces are handed in. The native helper stays the authority over windows.
 export function createAppTask({adapter,surfaces}){

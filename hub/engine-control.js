@@ -1,3 +1,4 @@
+// @ts-check
 // Contract O, THE OTHER ENTRIES and RECOVER: what steer, pause, continue and withdraw write, and what is open after a
 // restart. Every function is synchronous over a view with the functions of Contract J. It performs no effect and writes
 // no state entry and no limit.settled: the run owner adds them for the state that is answered here.

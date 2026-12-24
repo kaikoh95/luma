@@ -194,7 +194,6 @@ export function createContract({engine,parts,ports}){
     return CLIENTS.includes(kind)?operationId(ports.secret,['client',account.id,workspace,key]):null
   }
   function operationOf(view,call,input){
-    const {requester}=call
     const {operation,key,run,handoff}=input
     if(typeof operation==='string') return operation
     if(typeof key==='string') return operationByKey(view,call,key)
