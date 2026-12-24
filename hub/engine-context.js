@@ -410,6 +410,17 @@ export function createContext({isolation, access, registry, products, clock, mac
     return text
   }
 
+  // The chat's earlier words for a run that takes a message whole: what a call would get as its history, as one text.
+  function earlier(view, {run, requester, chat, machine}) {
+    const call = {requester, readers: readersOf({host: machine}, machine), localOnly: false, reads: new Map()}
+    const found = chat ? continued(view, call, chat, run) : null
+    if (!found) return null
+    let room = contextBytes
+    const fits = text => (room -= Buffer.byteLength(text)) >= 0
+    const {turns} = saidNewestBack(view, call, {...found, kind: 'history', fits})
+    return turns.length ? ['Earlier in this chat, oldest first:', ...turns.map(turn => turn.text)].join('\n') : null
+  }
+
   // localOnly: this run was asked with local_only. Without it, what such a run said stays out.
   // target: the machine that the input names, or null, and then the coordinator's own machine is the target.
   function build(view, {run, requester, route, purpose, text: request, references, continues, localOnly, target}) {
@@ -717,5 +728,5 @@ export function createContext({isolation, access, registry, products, clock, mac
     return made.sort((a, b) => a.at - b.at).map(entry => entry.trace)
   }
 
-  return Object.freeze({build, lookUp, trace})
+  return Object.freeze({build, earlier, lookUp, trace})
 }

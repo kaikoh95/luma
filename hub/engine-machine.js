@@ -16,6 +16,7 @@ const textOf = ({body}) => body.text ?? body.transcript ?? body.content ?? canon
 // What an event shows. Choices are left out: they carry labels, which no journal entry may hold.
 const shown = {
   progress: ({text}) => ({text}),
+  delta: ({text}) => text,
   prompt: ({prompt}) => ({prompt}),
   usage: ({input, output, cached, source}) => ({input, output, cached, source}),
   report: ({outcome}) => ({outcome}),
@@ -34,7 +35,8 @@ export function createMachine({
   catalogue,
   clock,
   newId,
-  limits
+  limits,
+  files = null
 }) {
   const seal = (changes, text, author) => {
     const id = newId('text_')
@@ -203,13 +205,18 @@ export function createMachine({
     if (!machine.online) return no('machine_offline')
 
     const changes = []
-    const inputs = items.map(item => ({
-      id: item.id,
-      revision: item.revision,
-      sha: sha(item.body),
-      name: item.title,
-      text: textOf(item)
-    }))
+    const inputs = items.map((item, n) => {
+      // A picture or another file that a person picked goes as the file. A recording with a transcript goes as that.
+      const file = references[n].kind === 'media' && !item.body.transcript
+      return {
+        id: item.id,
+        revision: item.revision,
+        sha: sha(item.body),
+        name: item.title,
+        text: file ? '' : textOf(item),
+        ...(file && {file: {type: item.body.type, size: item.body.size}})
+      }
+    })
     const launch = {
       v: contractVersion,
       operation: launchId,
@@ -603,7 +610,16 @@ export function createMachine({
             connection: connectionOf(LAUNCH.requester)
           }).capability
     const run = job(RUN, LAUNCH, 0)
-    const reply = await sendOpen(RUN, LAUNCH.machine, 'launch', {launch: LAUNCH, capability})
+    // The bytes of a file are read for this one message and stand in no journal.
+    const inputs = await Promise.all(
+      LAUNCH.inputs.map(async input => {
+        if (!input.file) return input
+        const bytes = await files?.(input.id, RUN.signal)
+        return bytes ? {...input, data: Buffer.from(bytes).toString('base64')} : null
+      })
+    )
+    if (inputs.includes(null)) return withdraw(run, 'blocked', 'not_found')
+    const reply = await sendOpen(RUN, LAUNCH.machine, 'launch', {launch: {...LAUNCH, inputs}, capability})
     if (reply?.ok) return drive(run)
     if (reply) return withdraw(run, offline.has(reply.code) ? 'unavailable' : 'blocked', reply.code)
     return lookUp(run)

@@ -4,6 +4,7 @@
 // files and no terminal of its own.
 import {
   chosen,
+  deltas,
   modeSaid,
   named,
   NOT_TAKEN,
@@ -77,6 +78,7 @@ function words(call) {
  */
 export function agentProtocol(launch, args, home, mcp = null, {flagged = false} = {}) {
   const waiting = prompts()
+  const pieces = deltas()
   // What the program told of each of its tool calls: a question for leave may name one by its ID alone.
   const calls = new Map()
   const sent = new Map() // request ID -> what it was for
@@ -158,14 +160,16 @@ export function agentProtocol(launch, args, home, mcp = null, {flagged = false} 
   function permission(got, events, write) {
     const options = got.params?.options
     const of = kind => (Array.isArray(options) ? options.filter(option => option.kind === kind) : [])
-    // Never an option that holds for more than this one thing.
-    const yes = of('allow_once')
+    const always = of('allow_always')
+    const yes = [...of('allow_once'), ...always]
     const no = of('reject_once')[0]?.optionId ?? null
     const call = got.params?.toolCall
     const said =
       got.method === 'session/request_permission' && yes.length && words({...calls.get(call?.toolCallId), ...call})
     if (said) {
-      const choices = yes.length > 1 ? yes.map(option => ({id: option.optionId, label: option.name})) : []
+      // A lasting yes is never given to a plain approval: the person picks it by its name.
+      const choices =
+        yes.length > 1 || always.length ? yes.map(option => ({id: option.optionId, label: option.name})) : []
       events.push(
         waiting.add(
           said[0],
@@ -188,10 +192,14 @@ export function agentProtocol(launch, args, home, mcp = null, {flagged = false} 
     if (change?.toolCallId) calls.set(change.toolCallId, {...calls.get(change.toolCallId), ...change})
     if (change?.sessionUpdate === 'agent_message_chunk') {
       const text = change.content?.text
-      if (typeof text === 'string' && !text.startsWith('[MODE_UPDATE]')) answer += text
+      if (typeof text === 'string' && !text.startsWith('[MODE_UPDATE]')) {
+        answer += text
+        events.push(...pieces.of(text))
+      }
     } else if (change?.sessionUpdate === 'tool_call') {
       // What it said before a tool is not the last answer.
       answer = ''
+      pieces.pause()
       events.push(progress(toolKinds[change.kind]))
     }
   }

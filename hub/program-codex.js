@@ -48,9 +48,31 @@ export const reportEvent = (text, failed) => ({
 export const named = value => (value && value !== 'undisclosed' ? value : null)
 export const chosen = launch => (launch.mode === 'default' ? null : launch.mode)
 
-// The goal and each input, once each.
-export const texts = launch => [launch.goal, ...launch.inputs.map(input => input.name + '\n' + input.text)]
+// The earlier words of the chat, then the goal and each input, once each. `saved` is where the runner wrote a file.
+export const texts = launch => [
+  ...(launch.continuity ? [launch.continuity] : []),
+  launch.goal,
+  ...launch.inputs.map(input => input.name + '\n' + (input.saved ? 'Attached file: ' + input.saved : input.text))
+]
 export const textLines = launch => texts(launch).join('\n').split('\n')
+
+// The words of an answer as they come. After a pause, the next ones begin a new paragraph.
+export function deltas() {
+  let spoke = false
+  let paused = false
+  return {
+    pause() {
+      paused = spoke
+    },
+    of(text) {
+      if (typeof text !== 'string' || !text) return []
+      const piece = (paused ? '\n\n' : '') + text
+      paused = false
+      spoke = true
+      return [{type: 'delta', text: piece}]
+    }
+  }
+}
 
 export function parsed(line) {
   const got = JSON.parse(line)
@@ -110,6 +132,21 @@ const sandboxSaid = {
   'workspace-write': 'workspaceWrite',
   automatic: 'workspaceWrite',
   'danger-full-access': 'dangerFullAccess'
+}
+
+// What codex says a command may be answered with, beyond once: id -> the label and the decision.
+function lasting(available) {
+  const offered = new Map([['accept', {label: 'Allow once', decision: 'accept'}]])
+  for (const decision of Array.isArray(available) ? available : []) {
+    if (decision === 'acceptForSession') offered.set(decision, {label: 'Allow for this run', decision})
+    const rule = decision?.acceptWithExecpolicyAmendment
+    if (rule) {
+      const start = rule.execpolicy_amendment
+      const label = Array.isArray(start) ? 'Always allow commands that start with ' + start.join(' ') : 'Always allow'
+      offered.set('acceptWithExecpolicyAmendment', {label, decision})
+    }
+  }
+  return offered.size > 1 ? offered : new Map()
 }
 
 // Luma's tools for this one run, as `-c` overrides of the configuration. Luma's gate judges each call, so the program
@@ -177,6 +214,8 @@ function oneWay(launch, mcp) {
 function appServer(launch, mcp) {
   const waiting = prompts()
   const changes = new Map() // item ID -> the files that it would change
+  const pieces = deltas()
+  let speaking = null // the ID of the message that the last piece belongs to
   let thread = null
   let turn = null
   let answer = ''
@@ -256,8 +295,11 @@ function appServer(launch, mcp) {
   function serverRequest(got, events, write) {
     const kind = Object.hasOwn(approvals, got.method) ? approvals[got.method] : null
     const said = kind && words(kind, got.params)
-    if (said) events.push(waiting.add(kind, said, got.id))
-    else {
+    if (said) {
+      const offered = kind === 'command' ? lasting(got.params.availableDecisions) : new Map()
+      const choices = [...offered].map(([id, {label}]) => ({id, label}))
+      events.push(waiting.add(kind, said, {id: got.id, offered}, choices))
+    } else {
       events.push(unknownRequest())
       write.push(
         kind
@@ -268,13 +310,17 @@ function appServer(launch, mcp) {
   }
 
   function notification({method, params: p}, events) {
-    if (method === 'serverRequest/resolved') return waiting.drop(held => held === p?.requestId)
+    if (method === 'serverRequest/resolved') return waiting.drop(held => held.id === p?.requestId)
     if (!thread || p?.threadId !== thread) return
     if (method === 'item/started') {
       const item = p.item
       if (item?.type === 'fileChange' && Array.isArray(item.changes))
         changes.set(item.id, item.changes.map(change => change.path).join('\n'))
       if (itemKinds[item?.type]) events.push(progress(itemKinds[item.type]))
+    } else if (method === 'item/agentMessage/delta') {
+      if (p.itemId !== speaking) pieces.pause()
+      speaking = p.itemId
+      events.push(...pieces.of(p.delta))
     } else if (method === 'item/completed') {
       const item = p.item
       if (item?.type === 'agentMessage' && (item.phase == null || item.phase === 'final_answer')) answer = item.text
@@ -313,10 +359,17 @@ function appServer(launch, mcp) {
       }
       return {events, write, done}
     },
-    answer({prompt, decision, expired}) {
+    answer({prompt, decision, choice, expired}) {
       const held = waiting.take(prompt)
-      if (held === undefined) return []
-      return [reply(held, {decision: decision === 'approve' && !expired ? 'accept' : 'decline'})]
+      if (!held) return []
+      const picked = expired
+        ? null
+        : decision === 'approve' && !held.offered.size
+          ? 'accept'
+          : decision === 'choose'
+            ? held.offered.get(choice)?.decision
+            : null
+      return [reply(held.id, {decision: picked ?? 'decline'})]
     },
     stop() {
       stopped = true
