@@ -908,6 +908,47 @@ test('agents.stand gives one grant in one job with both proofs. Gates not passed
   assert.ok((await bare.run('agents.list', {})).standings.every(one => !one.possible && one.why))
 })
 
+test('the lines of a standing grant name Without a press and Who can use it once', async t => {
+  const passed = createGates({system: 'macos', results: {macos: {'press-needs-presence': {result: 'passed'}}}})
+  const w = await world(t, {with: made => ({...made, gates: passed})})
+  const id = await w.connect('claude')
+  const stand = (revision, host) =>
+    w.run('agents.stand', {connection: id, revision, name: 'web_address', covers: {host}})
+  const every = 'Every program of this user that can use this label can use it too.'
+  const named = state => {
+    const lines = w.proofs.card(state.id).lines
+    return {
+      grants: lines.filter(line => line.label === 'Without a press').map(line => line.text),
+      who: lines.filter(line => line.text === every).length,
+      last: lines.at(-1)
+    }
+  }
+
+  const first = await stand(1, 'example.org')
+  assert.deepEqual(named(first), {
+    grants: ['Read addresses on example.org'],
+    who: 1,
+    last: {label: 'Who can use it', text: every}
+  })
+  const ended = await w.prove(first)
+  assert.equal(ended.state, 'done', ended.code)
+
+  // A second grant: the one that stands and the new one, each once, and the sentence once behind both.
+  const second = await stand(2, 'example.net')
+  assert.deepEqual(named(second), {
+    grants: ['Read addresses on example.org', 'Read addresses on example.net'],
+    who: 1,
+    last: {label: 'Who can use it', text: every}
+  })
+  // The digest of the job is over the record with this grant added: it ends with both grants stored.
+  const done = await w.prove(second)
+  assert.equal(done.state, 'done', done.code)
+  assert.deepEqual(
+    grantsOf(w.record(id), 'web_address').map(grant => grant.covers.host),
+    ['example.org', 'example.net']
+  )
+})
+
 test("away: 15 minutes, 1 hour and 24 hours. A shorter one is at once, a longer one and null are a job of kind change, any other number is invalid_input, and with contact() null it is unsupported. An agent's call, a bridge, a device and a member each get needs_person", async t => {
   const w = await world(t, {with: withPortal})
   const id = await w.connect('claude')

@@ -5,7 +5,7 @@
 // Contracts 5.25 and 5.26: a standing grant is given singly by the grant steps and taken back at once, a connection
 // may stop by itself after a time without the portal, and the hosted door is an argument that is null without it.
 import {agentRows, grantLines, reportOf} from './connector-rows.js'
-import {digestOf, read as readSwitches, wordsOf} from './connector-standing.js'
+import {digestOf, read as readSwitches} from './connector-standing.js'
 import {createWatch} from './connector-watch.js'
 import {limits as usualLimits, scopes as allScopes} from './engine-contract.js'
 import {canonical, newId, sha} from './engine-identity.js'
@@ -691,18 +691,14 @@ export function createSetup({
     // The closed form of what a grant may cover is judged in hub/connector-standing.js alone.
     const {approved, lastUse, ...bound} = {...stored, switches}
     if (!readSwitches(bound).ok) refuse('invalid_input', 'covers')
-    const words = wordsOf(name, covers, {machines: machines(), titles: titles(view)})
     return byGrantSteps({
       requester,
       stored,
       moved,
       extra: {switches},
       title: 'Allow without a press',
-      lines: [
-        ...linesOf(view, stored),
-        {label: 'Without a press', text: words},
-        {label: 'Who can use it', text: 'Every program of this user that can use this label can use it too.'}
-      ],
+      // grantLines alone names the grants, this one among them, each once.
+      lines: linesOf(view, {...stored, switches}),
       digest: sha({connection: id, revision, record: bound})
     })
   }
