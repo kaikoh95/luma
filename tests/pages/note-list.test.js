@@ -64,7 +64,7 @@ function modal(document) {
 }
 
 // The list in a document, over a store that answers heads as notes.heads does and records what it is asked.
-async function mounted({notes = many(30), texts = {}, draft} = {}) {
+async function mounted({notes = many(30), texts = {}, draft, whole = false} = {}) {
   const document = fakeDocument(),
     clock = scripted({at: 0}),
     asked = [],
@@ -102,12 +102,13 @@ async function mounted({notes = many(30), texts = {}, draft} = {}) {
       const note = notes.find(one => one.id === data.id)
       if (data.op === 'draft') return draft(data)
       if (data.op === 'restore') note.deleted = false
+      if (data.op === 'remove') notes.splice(notes.indexOf(note), 1)
       if (data.op === 'pin') note.pinned = data.pinned
       return {saved: {id: data.id}}
     },
     async open(id) {
       if (!notes.some(note => note.id === id)) throw Object.assign(Error('gone'), {status: 404})
-      return {id, version: 'r:1:0'}
+      return {id, version: 'r:1:0', ...(whole && {text: texts[id] ?? 'Words of ' + id})}
     },
     on(listener) {
       listeners.add(listener)
@@ -346,4 +347,18 @@ test('a pin reads the version of the note first, and a note that is gone at the 
   await page.press(page.row(1), 'Pin')
   assert.equal(page.requests.length, 1)
   assert.deepEqual(page.keys(), [2, 0].map(idOf))
+})
+
+test('Delete on a card asks first: Cancel removes nothing, Delete removes that note once', async () => {
+  const page = await mounted({notes: many(2), whole: true})
+  const removals = () => page.requests.filter(data => data.op === 'remove')
+  await page.press(page.row(1), 'Delete')
+  await page.press(page.dialogs()[0], 'Cancel')
+  assert.deepEqual(removals(), [])
+  assert.equal(page.dialogs().length, 0)
+
+  await page.press(page.row(1), 'Delete')
+  await page.press(page.dialogs()[0], 'Delete')
+  assert.deepEqual(removals(), [{kind: 'notes', op: 'remove', id: idOf(1), version: 'r:1:0'}])
+  assert.equal(page.row(1), undefined)
 })

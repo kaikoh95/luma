@@ -284,7 +284,7 @@ test('every field and action of today is there, for an entry: copy, attachments,
   for (const part of ['Machine · Desk', 'Themes', 'Flowers', 'Updated by Luma', 'Asked twice'])
     assert.ok(meta.includes(part), part)
   assert.ok(preview.querySelector('.universe-dialog-text').textContent.includes('Text of Roses'))
-  for (const name of ['Open source', 'Tulips', 'Download original', 'Copy to another Universe', 'Duplicate'])
+  for (const name of ['Open source', 'Tulips', 'Download original', 'Copy to another Universe'])
     assert.ok(named(preview, name), name)
 
   await press(preview, 'Download original')
@@ -295,11 +295,12 @@ test('every field and action of today is there, for an entry: copy, attachments,
   assert.equal((await saved()).entries[0].text, 'Old')
   assert.equal(named(preview, 'Restore previous text'), undefined)
 
-  const copy = await press(preview, 'Duplicate')
+  // Duplicate is asked from the map's menu of the entry.
+  const copy = await show('duplicate', E1)
   assert.equal(titleOf(copy), 'Add entry')
   assert.equal(labelled(copy, 'Title').value, 'Roses copy')
-  preview = await press(copy, 'Cancel')
-  assert.equal(titleOf(preview), 'Roses')
+  await press(copy, 'Cancel')
+  preview = await show('entry', E1)
 
   const editor = await press(preview, 'Edit')
   assert.equal(titleOf(editor), 'Edit Roses')
@@ -354,7 +355,7 @@ test('preview: Delete, Edit. Editor: Delete, Cancel, Save, in this order at ever
   assert.deepEqual(actions(await show('new-theme')), ['Cancel', 'Save'])
   assert.deepEqual(actions(await show('theme', T1)), ['Delete', 'Cancel', 'Save'])
   const line = await show('line', L1)
-  assert.deepEqual(actions(line), ['Delete', 'Cancel', 'Save'])
+  assert.deepEqual(actions(line), ['Remove connection', 'Cancel', 'Save'])
   // No width changes the order: the row never wraps, and no rule of the style moves an action.
   const css = readFileSync(new URL('../../web/universe-dialog.css', import.meta.url), 'utf8')
   assert.match(css, /\.universe-dialog-actions \{[^}]*flex-wrap: nowrap/)
@@ -627,12 +628,13 @@ test('one action row, one form of Delete, Cancel beside it', async () => {
   seen.push(theme, await press(theme, 'Delete'))
   await press(top(), 'Cancel')
   const line = await show('line', L1)
-  seen.push(line, await press(line, 'Delete'))
+  seen.push(line, await press(line, 'Remove connection'))
   assert.equal(seen.length, 7)
   for (const dialog of seen) {
     assert.equal(dialog.querySelectorAll('footer').length, 1)
-    assert.equal(dialog.querySelector('footer').children[0], named(dialog, 'Delete'))
-    assert.equal(named(dialog, 'Delete').className, 'luma-modal-action danger')
+    const word = dialog === line ? 'Remove connection' : 'Delete'
+    assert.equal(dialog.querySelector('footer').children[0], named(dialog, word))
+    assert.equal(named(dialog, word).className, 'luma-modal-action danger')
     if (dialog.getAttribute('data-kind') === 'confirm') assert.deepEqual(actions(dialog), ['Delete', 'Cancel'])
   }
 })

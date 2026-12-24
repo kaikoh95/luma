@@ -1,4 +1,4 @@
-// Contract 5.21, THE PAGE: Universes as a list. The list, the search field and the loading state are the real
+// Contract 5.21, THE PAGE: Universes opens on the map. The strip, the dialogs and the loading state are the real
 // files. The door, the shell, the graphs and the page of one graph are doubles that record what they are asked.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
@@ -38,12 +38,6 @@ const many = count => Array.from({length: count}, (_, n) => universe(n))
 const linkedOne = (n, more = {}) =>
   universe(n, {origin: 'linked', place: 'Synced', can: {...ALL, disconnect: true}, ...more})
 
-const ROW = 64,
-  VIEW = 640,
-  OVERSCAN = 8
-// Never more than in view + 2 * overscan + 2 (Contract 5.2).
-const BOUND = Math.ceil(VIEW / ROW) + 1 + 2 * OVERSCAN + 2
-
 function storageOf() {
   const kept = new Map()
   return {getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value)}
@@ -69,7 +63,6 @@ async function mounted({
     writes = [],
     toasts = [],
     state = {dirty: false, release: null}
-  document.box = node => (node.className === 'luma-row' ? {height: ROW} : {})
   const engine = {
     async call(entry, input) {
       calls.push([entry, input])
@@ -127,7 +120,7 @@ async function mounted({
     pages.push(page)
     const marker = document.createElement('div')
     marker.className = 'graph-page'
-    stage.append(marker)
+    stage.append(given.picker, marker, given.below)
     return {
       update: () => page.did.push('update'),
       park: () => page.did.push('park'),
@@ -141,23 +134,10 @@ async function mounted({
   const shown = mount(host, SHELL, seed, {clock, document, storage})
   const all = () => document.body.all()
   const one = name => all().find(node => node.className.split(' ').includes(name))
-  // The list gets its height once it stands in the page.
-  const sized = async () => {
-    await flush()
-    const scroller = one('luma-list')
-    if (scroller && !scroller.clientHeight) {
-      scroller.clientHeight = VIEW
-      scroller.scrollTop = 0
-      scroller.dispatch('scroll')
-      await flush()
-    }
-  }
-  const beforeFirst = {shells: all().filter(node => node.className.split(' ').includes('luma-skeleton'))}
-  await sized()
-  const rows = () => all().filter(node => node.className === 'luma-row')
-  const row = n => rows().find(node => node.dataset.key === idOf(n))
+  await flush()
   const buttons = within => within.all().filter(node => node.tag === 'button' && !node.hidden)
   const button = (within, text) => buttons(within).find(node => node.textContent === text)
+  const choices = () => all().filter(node => node.className === 'universe-list-choice')
   return {
     document,
     host,
@@ -171,160 +151,89 @@ async function mounted({
     state,
     shown,
     storage,
-    beforeFirst,
     one,
-    rows,
-    row,
     button,
-    sized,
     words: within => buttons(within).map(node => node.textContent),
+    names: () => choices().map(node => node.querySelector('strong').textContent),
     shells: () => all().filter(node => node.className.split(' ').includes('luma-skeleton')),
     lists: () => calls.filter(([entry]) => entry === 'knowledge.list').map(([, input]) => input),
     sheet: () => one('universe-list-sheet'),
     note: () => one('universe-list-note')?.textContent ?? '',
-    kept: () => JSON.parse(storage.getItem('luma.universes.account-1')),
-    async scroll(top) {
-      const scroller = one('luma-list')
-      scroller.scrollTop = top
-      scroller.dispatch('scroll')
+    async choose(n) {
+      choices()[n].click()
       await flush()
     },
     async press(within, text) {
       button(within, text).click()
-      await sized()
-    },
-    async back() {
-      pages.at(-1).given.onClose()
-      await sized()
+      await flush()
     }
   }
 }
 
-test('500 Universes: bounded rows, pages on demand, and no graph is read for a closed section', async () => {
-  const page = await mounted({universes: many(500)})
-  assert.deepEqual(page.lists(), [{query: null, cursor: null, limit: 50}])
-  assert.ok(page.rows().length > 0 && page.rows().length <= BOUND)
-  assert.equal(page.row(0).querySelector('.universe-list-name').textContent, 'Universe 0')
-  assert.equal(page.row(0).querySelector('.universe-list-short').textContent, '00000000')
+test('it opens on the map of the first Universe, and after that on the one that was used last', async () => {
+  const storage = storageOf()
+  const page = await mounted({universes: many(60), storage})
+  assert.deepEqual(page.lists(), [
+    {query: null, cursor: null, limit: 50},
+    {query: null, cursor: 'p1.50', limit: 50}
+  ])
+  assert.equal(page.names().length, 60)
+  assert.deepEqual(page.opens, ['local'])
+  const {given} = page.pages[0]
+  assert.deepEqual([given.universe, given.mode], [idOf(0), 'edit'])
+  assert.deepEqual([given.tools.map.name, given.tools.dialogs.name], ['createUniverseMap', 'createUniverseDialogs'])
 
-  await page.scroll(45 * ROW)
-  assert.deepEqual(page.lists()[1], {query: null, cursor: 'p1.50', limit: 50})
-  assert.equal(page.lists().length, 2)
-  assert.ok(page.rows().length <= BOUND)
-  assert.deepEqual(page.opens, [])
-  assert.deepEqual(page.pages, [])
+  await page.choose(3)
+  assert.deepEqual(page.pages[0].did, ['dispose'])
+  assert.equal(page.pages[1].given.universe, idOf(3))
+  page.shown.dispose()
+  const again = await mounted({universes: many(60), storage})
+  assert.equal(again.pages[0].given.universe, idOf(3))
 })
 
-test('one skeleton for the list, then one for the canvas, and never two', async () => {
-  const page = await mounted({hold: true})
-  // It opens on the list: one loading state like the list, and then the rows.
-  assert.equal(page.beforeFirst.shells.length, 1)
-  assert.equal(page.beforeFirst.shells[0].getAttribute('aria-label'), 'Loading Universes')
-  assert.equal(page.shells().length, 0)
-  assert.equal(page.rows().length, 3)
-  assert.deepEqual(page.pages, [])
-
-  await page.press(page.row(1), 'View')
-  assert.equal(page.shells().length, 1)
-  assert.equal(page.shells()[0].getAttribute('aria-label'), 'Loading Universe')
-  assert.equal(page.rows().length, 0)
-  page.state.release()
-  await flush()
-  assert.equal(page.shells().length, 0)
-  assert.ok(page.one('graph-page'))
-
-  // A link that opens a graph: the one shell that stands is taken over, and no second one is drawn.
-  const link = await mounted({hold: true, go: {universe: idOf(2), entry: null}})
-  assert.equal(link.shells().length, 1)
-  assert.equal(link.shells()[0], link.beforeFirst.shells[0])
-  assert.equal(link.shells()[0].getAttribute('aria-label'), 'Loading Universe')
-  link.state.release()
-  await flush()
-  assert.equal(link.shells().length, 0)
-  assert.ok(link.one('graph-page'))
-})
-
-test('owner, a surface without the right, and a locked one: only the actions that can say yes. View changes nothing by mouse, touch or key', async () => {
-  const page = await mounted({
-    universes: [
-      universe(0),
-      universe(1, {can: {view: true, edit: false, remove: false, disconnect: false}}),
-      linkedOne(2, {
-        state: 'locked',
-        name: null,
-        entries: null,
-        can: {view: false, edit: false, remove: false, disconnect: true}
-      })
-    ],
-    linked: {state: 'locked', until: null}
-  })
-  assert.deepEqual(page.words(page.row(0)), ['View', 'Edit', 'Delete'])
-  assert.deepEqual(page.words(page.row(1)), ['View'])
-  assert.deepEqual(page.words(page.row(2)), ['Unlock', 'Disconnect'])
-  assert.equal(page.row(2).querySelector('.universe-list-name').textContent, 'Linked Universe')
-  assert.equal(page.button(page.row(0), 'View').getAttribute('aria-label'), 'View · Universe 0 · 00000000')
-
-  // A touch or a press of the pointer on a row opens nothing.
-  page.row(1).dispatch('pointerdown')
-  page.row(1).dispatch('touchstart')
-  await flush()
-  assert.deepEqual(page.opens, [])
-
-  await page.press(page.row(1), 'View')
-  assert.equal(page.pages[0].given.mode, 'view')
-  assert.equal(page.pages[0].given.universe, idOf(1))
-  await page.back()
-
-  // Enter on a row is View, and on one that cannot be viewed it is nothing.
-  page.one('universe-list-rows').dispatch('keydown', {key: 'Enter', target: page.row(2)})
-  await flush()
-  assert.equal(page.pages.length, 1)
-  page.one('universe-list-rows').dispatch('keydown', {key: 'Enter', target: page.row(0)})
-  await flush()
-  assert.equal(page.pages[1].given.mode, 'view')
+test('a person with no Universe gets the map of the own one, and nothing is written', async () => {
+  const page = await mounted({universes: []})
+  assert.deepEqual([...new Set(page.opens)], ['local'])
+  assert.deepEqual([page.pages[0].given.universe, page.pages[0].given.mode], [null, 'edit'])
   assert.deepEqual(page.writes, [])
   assert.deepEqual(page.did, [])
 })
 
-test('Delete names the Universe and its short ID, Restore brings it back and says so where it comes back as a further one, and Disconnect is another action with other words', async () => {
-  const further = idOf(99)
+test('what cannot be written is shown and not changed, and an open editor with unsaved text stays', async () => {
+  const page = await mounted({
+    universes: [universe(0), linkedOne(1, {state: 'offline', can: {view: true, edit: false, remove: false}})]
+  })
+  await page.choose(1)
+  assert.equal(page.pages[1].given.mode, 'view')
+  assert.equal(page.pages[1].given.onDelete, null)
+  page.state.dirty = true
+  await page.choose(0)
+  page.shown.park()
+  assert.equal(page.pages.length, 2)
+  assert.deepEqual(page.pages[1].did, [])
+  assert.equal(page.toasts.length, 1)
+})
+
+test('Delete names the Universe and its short ID, Restore brings it back, and Disconnect is another action with other words', async () => {
   const page = await mounted({
     universes: [universe(0, {name: 'Garden'}), linkedOne(1, {name: 'Shared'})],
     linked: {state: 'open', until: null}
   })
-  await page.press(page.row(0), 'Delete')
+  page.pages[0].given.onDelete(null)
   assert.equal(page.sheet().querySelector('h2').textContent, 'Delete “Garden · 00000000”?')
   assert.deepEqual(page.writes, [])
   await page.press(page.sheet(), 'Delete')
   assert.deepEqual(page.writes, [['removeUniverse', idOf(0)]])
-  assert.deepEqual(page.opens, ['local'])
   assert.equal(page.sheet(), undefined)
   assert.match(page.note(), /^Deleted “Garden · 00000000”\./)
 
-  await page.press(page.one('universe-list-note'), 'Restore')
+  await page.press(page.one('universe-list-foot'), 'Deleted Universes')
+  await page.press(page.sheet(), 'Restore')
   assert.deepEqual(page.writes.at(-1), ['restoreUniverse', idOf(0), '2026-12-01'])
-  assert.equal(page.note(), 'Restored “Garden”.')
-
-  // Where the first Universe has entries of its own, it comes back as one more, and the page says so.
-  const second = await mounted({
-    universes: [universe(0, {name: 'Garden'})],
-    opened: {
-      local: {
-        client: {
-          unlocked: () => true,
-          removeUniverse: async () => {},
-          restoreUniverse: async () => ({id: further, further: true}),
-          removed: async () => [{id: idOf(0), name: 'Garden', at: '2026-12-02'}]
-        }
-      }
-    }
-  })
-  await second.press(second.one('universe-list-foot'), 'Deleted Universes')
-  await second.press(second.sheet(), 'Restore')
-  assert.match(second.note(), /^Restored “Garden” as a further Universe, 00000099/)
 
   // Disconnect asks in its own words and calls today's removal of the enrolment. Nothing is deleted.
-  await page.press(page.row(1), 'Disconnect')
+  await page.choose(1)
+  page.pages.at(-1).given.onDisconnect(null)
   assert.equal(page.sheet().querySelector('h2').textContent, 'Disconnect “Shared · 00000001”?')
   assert.match(page.sheet().textContent, /Nothing is deleted/)
   assert.equal(page.button(page.sheet(), 'Delete'), undefined)
@@ -334,56 +243,12 @@ test('Delete names the Universe and its short ID, Restore brings it back and say
   assert.match(page.note(), /^Disconnected\./)
 })
 
-test('reload and back: the same place and the same open section', async () => {
-  const storage = storageOf()
-  const page = await mounted({universes: many(200), storage})
-  await page.scroll(10 * ROW + 20)
-  await page.press(page.row(12), 'View')
-  assert.deepEqual(page.kept().open, {
-    id: idOf(12),
-    origin: 'local',
-    name: 'Universe 12',
-    short: '00000012',
-    mode: 'view',
-    entry: null
-  })
-  assert.deepEqual({key: page.kept().place.key, offset: page.kept().place.offset}, {key: idOf(10), offset: 20})
-
-  // Back: the same rows at the same place, and the row that was open carries the mark.
-  await page.back()
-  assert.deepEqual(page.pages[0].did, ['dispose'])
-  assert.equal(page.row(12).querySelector('.universe-list-row').getAttribute('aria-current'), 'true')
-  assert.equal(page.row(11).querySelector('.universe-list-row').getAttribute('aria-current'), null)
-  page.shown.park()
-  assert.deepEqual({key: page.kept().place.key, offset: page.kept().place.offset}, {key: idOf(10), offset: 20})
-  assert.equal(page.kept().open, null)
-
-  // A reload with a section open: that graph opens again, in its mode, and the list is not asked first.
-  await page.press(page.row(12), 'Edit')
-  const again = await mounted({universes: many(200), storage})
-  assert.equal(again.pages[0].given.universe, idOf(12))
-  assert.equal(again.pages[0].given.mode, 'edit')
-  assert.deepEqual(again.lists(), [])
-  await again.back()
-  again.shown.park()
-  assert.deepEqual({key: again.kept().place.key, offset: again.kept().place.offset}, {key: idOf(10), offset: 20})
-
-  // An editor with unsaved text keeps the page open, and a park leaves it as it stands.
-  const dirty = await mounted()
-  await dirty.press(dirty.row(0), 'Edit')
-  dirty.state.dirty = true
-  await dirty.back()
-  dirty.shown.park()
-  assert.deepEqual(dirty.pages[0].did, [])
-  assert.equal(dirty.toasts.length, 1)
-})
-
 test('a link with the full ID, one with a short one, and a short one that fits two, which asks which', async () => {
   const E = 'eeeeeeee-0000-4000-8000-000000000001'
   const full = await mounted({universes: many(5), go: {universe: idOf(3), entry: E}})
   assert.equal(full.pages[0].given.universe, idOf(3))
   assert.equal(full.pages[0].given.entry, E)
-  assert.equal(full.pages[0].given.mode, 'view')
+  assert.equal(full.pages[0].given.mode, 'edit')
 
   const short = await mounted({universes: many(5), go: {universe: '00000004', entry: null}})
   assert.equal(short.pages[0].given.universe, idOf(4))
@@ -393,21 +258,16 @@ test('a link with the full ID, one with a short one, and a short one that fits t
     universe(2, {id: 'abcd1234-2000-4000-8000-000000000000', short: 'abcd1234-2', name: 'Garden'})
   ]
   const two = await mounted({universes: twins, go: {universe: 'abcd1234', entry: E}})
-  assert.deepEqual(two.pages, [])
-  assert.deepEqual(two.opens, [])
-  // The choice names each Universe by the short ID that its row shows.
+  // The first Universe stands behind the question, and the choice names each by the short ID of the strip.
+  assert.equal(two.pages[0].given.universe, twins[0].id)
   assert.deepEqual(two.words(two.sheet()).slice(0, 2), [
     'Garden · abcd1234-1Local on Studio Mac',
     'Garden · abcd1234-2Local on Studio Mac'
   ])
-  assert.deepEqual(
-    two.rows().map(node => node.querySelector('.universe-list-short').textContent),
-    ['abcd1234-1', 'abcd1234-2']
-  )
   two.sheet().querySelectorAll('.universe-list-which')[1].click()
   await flush()
-  assert.equal(two.pages[0].given.universe, twins[1].id)
-  assert.equal(two.pages[0].given.entry, E)
+  assert.equal(two.pages[1].given.universe, twins[1].id)
+  assert.equal(two.pages[1].given.entry, E)
 
   // An entry alone: the resolver says which Universe holds it.
   const entry = await mounted({
@@ -418,25 +278,14 @@ test('a link with the full ID, one with a short one, and a short one that fits t
   assert.equal(entry.pages[0].given.universe, idOf(2))
 
   const gone = await mounted({universes: many(5), go: {universe: 'ffffffff', entry: null}})
-  assert.deepEqual(gone.pages, [])
+  assert.equal(gone.pages[0].given.universe, idOf(0))
   assert.equal(gone.note(), 'This Universe is not available here.')
-  assert.equal(gone.rows().length, 5)
 })
 
-test('no local and no linked graph: connect, unlock or recover, by what is the case. A lesson that waits for a destination shows its choice, its reason and Undo', async () => {
-  const none = await mounted({universes: [], linked: {state: 'none', until: null}})
-  assert.deepEqual(none.words(none.one('universe-list-none')), ['Connect'])
-  assert.deepEqual(none.opens, [])
-  await none.press(none.one('universe-list-none'), 'Connect')
-  assert.deepEqual(none.opens, ['linked'])
-  assert.equal(none.pages[0].given.mode, 'view')
-  const locked = await mounted({universes: [], linked: {state: 'locked', until: null}})
-  assert.deepEqual(locked.words(locked.one('universe-list-none')), ['Unlock'])
-  const expired = await mounted({universes: [], linked: {state: 'expired', until: null}})
-  assert.deepEqual(expired.words(expired.one('universe-list-none')), ['Recover'])
-
+test('a lesson that waits for a destination shows its choice, its reason and Undo', async () => {
   const value = {run: 'run-1', origin: null, universe: null, entry: null, previous: null, evidence: null, code: null}
   const page = await mounted({
+    universes: many(3),
     lessons: [
       {...value, event: 'les_1', state: 'pending', action: null, at: 1000, until: 2000, title: null, apply: null},
       {
@@ -470,12 +319,9 @@ test('no local and no linked graph: connect, unlock or recover, by what is the c
   // The one that waits: its reason and its choice. The learner undoes a filed one alone.
   assert.match(cards[0].textContent, /More than one Universe could keep it/)
   assert.deepEqual(page.words(cards[0]), ['Choose a Universe'])
-  assert.deepEqual(page.words(page.row(1)), ['View', 'Edit', 'Delete'])
   await page.press(cards[0], 'Choose a Universe')
-  assert.deepEqual(page.words(page.row(1)), ['Keep the lesson here', 'View', 'Edit', 'Delete'])
-  await page.press(page.row(1), 'Keep the lesson here')
+  await page.press(page.sheet(), 'Universe 1 · 00000001')
   assert.deepEqual(page.did, [['universe', {op: 'lesson-choose', event: 'les_1', universe: idOf(1)}]])
-  assert.deepEqual(page.opens, [])
 
   const filed = page.one('universe-list-lessons').querySelectorAll('.universe-list-lesson')
   assert.match(filed[1].textContent, /Added by Luma/)
@@ -486,50 +332,18 @@ test('no local and no linked graph: connect, unlock or recover, by what is the c
   assert.deepEqual(page.did.at(-1), ['universe', {op: 'lesson-undo', event: 'les_2'}])
 })
 
-test('graphs.open is asked for one graph at View or Edit and never for the list. What OPENED does not have has no button', async () => {
-  const page = await mounted({
-    universes: [universe(0), linkedOne(1), linkedOne(2)],
-    linked: {state: 'open', until: null},
-    opened: {linked: {runtime: {}}}
-  })
-  assert.deepEqual(page.opens, [])
-  assert.deepEqual(page.words(page.row(2)), ['View', 'Edit', 'Delete', 'Disconnect'])
-  await page.press(page.row(1), 'View')
-  assert.deepEqual(page.opens, ['linked'])
-  await page.back()
-  // The OPENED of the linked graph has no removal: its rows lose Disconnect, and the local one keeps what it has.
-  assert.deepEqual(page.words(page.row(1)), ['View', 'Edit', 'Delete'])
-  assert.deepEqual(page.words(page.row(2)), ['View', 'Edit', 'Delete'])
-  assert.deepEqual(page.words(page.row(0)), ['View', 'Edit', 'Delete'])
-  await page.press(page.row(0), 'Edit')
-  assert.deepEqual(page.opens, ['linked', 'local'])
-  assert.equal(page.pages[1].given.mode, 'edit')
-  assert.equal(page.pages[1].given.opened.client.unlocked(), true)
-})
-
-test('the list hands mountUniverse the new map and the new dialogs as tools', async () => {
-  const page = await mounted()
-  await page.press(page.row(0), 'Edit')
-  const {tools, SHELL, onClose} = page.pages[0].given
-  assert.deepEqual([tools.map.name, tools.dialogs.name], ['createUniverseMap', 'createUniverseDialogs'])
-  assert.equal(SHELL.surface, 'app')
-  assert.equal(typeof onClose, 'function')
-})
-
 test('a park and an update keep the open graph, and dispose ends it', async () => {
-  const page = await mounted({universes: many(120)})
-  await page.shown.update({}, page.seed)
-  assert.equal(page.lists().length, 1)
-  await page.press(page.row(3), 'View')
+  const page = await mounted()
   page.shown.park()
   page.shown.update({}, page.seed)
+  await flush()
   assert.deepEqual(page.pages[0].did, ['park', 'update'])
   page.shown.dispose()
   assert.deepEqual(page.pages[0].did, ['park', 'update', 'dispose'])
   assert.equal(page.host.childNodes.length, 0)
 })
 
-test('New Universe writes one with the chosen name and machines into the local graph, and opens it', async () => {
+test('Create Universe writes one with the chosen name and machines into the local graph, and opens it', async () => {
   await import('../../web/universe-client.js')
   const root = {universes: []}
   const page = await mounted({
@@ -544,7 +358,8 @@ test('New Universe writes one with the chosen name and machines into the local g
       }
     }
   })
-  await page.press(page.host, 'New Universe')
+  page.pages[0].given.onCreate(null)
+  await flush()
   const sheet = page.sheet()
   const [name, , laptop] = sheet.all().filter(node => node.tag === 'input')
   name.value = 'Project X'
@@ -553,10 +368,10 @@ test('New Universe writes one with the chosen name and machines into the local g
     .all()
     .find(node => node.tag === 'form')
     .dispatch('submit')
-  await page.sized()
+  await flush()
   assert.deepEqual(
     root.universes.map(one => [one.name, one.members, one.entries]),
     [['Project X', ['studio'], []]]
   )
-  assert.equal(page.pages[0].given.universe, root.universes[0].id)
+  assert.equal(page.pages.at(-1).given.universe, root.universes[0].id)
 })

@@ -1,12 +1,22 @@
-import {notePreview} from '/note-rich.js'
+import {notePreview,longNotePreview} from '/note-rich.js'
+import {noteLines,noteTags,noteTagSpans} from '/note-lines.js'
 
 const icons={
+  search:'M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0Zm-2 6 6 6',
   clear:'m6 6 12 12M6 18 18 6',
+  pin:'m15 3 6 6-4 1-4 5v4L5 11h4l5-4 1-4Zm-6 12-6 6',
   view:'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
+  clip:'m20 11-8.8 8.8a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 1 1-2.8-2.8l8.5-8.5',
   edit:'m16 4 4 4M4 20l5-1L21 7a1.5 1.5 0 0 0 0-2l-2-2a1.5 1.5 0 0 0-2 0L5 15l-1 5Z',
-  copy:'M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2Zm-5 5V5a2 2 0 0 1 2-2h10'
+  share:'M12 15V3m-4 4 4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7',
+  copy:'M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2Zm-5 5V5a2 2 0 0 1 2-2h10',
+  remove:'M4 6h16M9 6V3h6v3M6 6l1 14a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7',
+  tasks:'m3 6 2 2 4-5m3 3h9M3 16l2 2 4-5m3 3h9',
+  back:'m15 5-7 7 7 7',next:'m9 5 7 7-7 7'
 }
 const dates=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',year:'numeric'})
+const counts=new Intl.NumberFormat()
+let planNumber=0
 function make(tag,style,...children){
   const node=document.createElement(tag)
   if(style) node.className='nl-'+style
@@ -258,3 +268,275 @@ export function openNoteShare(host,{request,trigger,onClose}){
   void run('publicNoteStatus')
   return panel
 }
+
+export function noteExcerpt(body,text,options){
+  body.classList.add('nl-read')
+  notePreview(body,text.trim()?text:'Untitled',{card:true,...options})
+    .catch(()=>{body.textContent='Open the note to view its contents.'})
+}
+
+// A card of the list, as the notebook draws it: pin, dates, the text of the note, its files and its open tasks.
+// The list owns the data: mutate changes a note, remove asks before it deletes, findTag searches a tag.
+export function noteCards({root,load,edit,copy,remove,status,plan,canSchedule,mutate,findTag:searchFor,blocked,active}){
+  let planner,sharing
+  function openPlan(row,trigger,note,tasks){
+    if(planner?.row===row) return planner.close(true)
+    if(blocked()) return
+    planner?.close()
+    const group=make('div','planner'),pick=make('select','pick'),draft=make('textarea','proposal')
+    const size=make('span','length'),hint=make('div','next'),message=make('div','feedback')
+    const goal=button('Review goal','goal',()=>send('goal'))
+    const schedule=button('Schedule Agent task','schedule',()=>send('schedule'))
+    const cancel=button('Cancel','cancel',()=>close(true))
+    const drafts=new Map()
+    let pending,allowed,line=tasks[0].line
+    const live=()=>active() && planner?.row===row && row.contains(group)
+    const limit=1500
+    group.id='note-plan-'+(++planNumber)
+    group.setAttribute('role','group')
+    group.setAttribute('aria-label','Plan a task')
+    trigger.setAttribute('aria-controls',group.id)
+    trigger.setAttribute('aria-expanded','true')
+    for(const task of tasks){
+      pick.append(new Option('Line '+(task.line+1)+' · '+task.text,String(task.line)))
+    }
+    pick.autocomplete='off'
+    Object.assign(draft,{rows:3,maxLength:limit,autocomplete:'off',spellcheck:false,dir:'auto',value:tasks[0].text})
+    const title=make('label','field','Task text')
+    draft.id=title.htmlFor=group.id+'-text'
+    size.id=group.id+'-length'
+    hint.id=group.id+'-help'
+    draft.setAttribute('aria-describedby',size.id+' '+hint.id)
+    message.setAttribute('role','status')
+    message.setAttribute('aria-atomic','true')
+    group.append(make('label','field','Open task',pick),make('div','caption',title,size),draft,hint,
+      make('div','decide',goal,schedule,cancel),message)
+    function close(restore=false){
+      if(planner?.row!==row || !row.contains(group)) return
+      planner=undefined
+      pending?.controller.abort()
+      trigger.removeAttribute('aria-controls')
+      trigger.setAttribute('aria-expanded','false')
+      drafts.clear()
+      draft.value=''
+      group.remove()
+      if(restore && active()) trigger.focus()
+    }
+    function feedback(text,error=false){
+      message.classList.toggle('nl-problem',error)
+      message.textContent=text
+    }
+    function sync(){
+      if(!live()) return
+      const permitted=canSchedule?.()===true
+      if(!permitted && allowed){
+        if(document.activeElement===schedule) draft.focus()
+        if(pending?.kind==='schedule'){
+          pending.controller.abort()
+          pending=undefined
+          feedback('Scheduling is no longer available.',true)
+        }
+      }
+      if(allowed!==permitted){
+        allowed=permitted
+        schedule.hidden=!permitted
+        hint.textContent='Review the goal'+(permitted?' or schedule':'')+
+          ' on the next screen. This step leaves your checklist unchanged and sends nothing to AI.'
+      }
+      const invalid=!draft.value.trim() || draft.value.length>limit
+      pick.disabled=draft.readOnly=!!pending
+      size.textContent=counts.format(draft.value.length)+' / 1,500'
+      draft.setAttribute('aria-invalid',String(invalid))
+      for(const submit of [goal,schedule]) submit.setAttribute('aria-disabled',String(!!pending || blocked() || invalid))
+    }
+    function edited(){
+      feedback(draft.value.length>limit?'Shorten the text to 1,500 characters to continue.':'',true)
+      sync()
+    }
+    pick.onchange=()=>{
+      if(!live() || pending) return
+      const task=tasks.find(item=>String(item.line)===pick.value)
+      if(!task) return
+      drafts.set(line,draft.value)
+      line=task.line
+      draft.value=drafts.get(line)??task.text
+      edited()
+    }
+    draft.oninput=edited
+    function limitEdit(event,value){
+      if(value && draft.value.length-draft.selectionEnd+draft.selectionStart+value.replace(/\r\n?/g,'\n').length>limit){
+        event.preventDefault()
+        feedback('That text won’t fit. Keep the task within 1,500 characters.',true)
+      }
+    }
+    draft.onpaste=event=>limitEdit(event,event.clipboardData?.getData('text/plain'))
+    draft.onbeforeinput=event=>limitEdit(event,event.data)
+    group.onkeydown=event=>{
+      event.stopPropagation()
+      if(event.key==='Escape' && !event.isComposing){
+        event.preventDefault()
+        close(true)
+      }
+    }
+    async function send(kind){
+      if(!live() || blocked() || pending) return
+      sync()
+      if(kind==='schedule' && schedule.hidden) return feedback('Scheduling is no longer available.',true)
+      const text=draft.value.trim()
+      if(!text || draft.value.length>limit || String(line)!==pick.value) return
+      const controller=new AbortController()
+      pending={kind,controller}
+      sync()
+      if(controller.signal.aborted) return
+      feedback('Checking the note…')
+      try{
+        const opened=await plan({note,line,text,kind},controller.signal)
+        if(!live() || controller.signal.aborted) return
+        if(opened===true){
+          pending=undefined
+          close(group.contains(document.activeElement))
+          return
+        }
+        feedback('The review didn’t open. Check the task and try again.',true)
+      }catch(error){
+        if(live() && !controller.signal.aborted) feedback(error?.message||'Couldn’t review this task.',true)
+      }finally{
+        if(live() && pending?.controller===controller){
+          pending=undefined
+          sync()
+        }
+      }
+    }
+    row.append(group)
+    planner={row,close,sync}
+    edited()
+    ;(tasks.length>1?pick:draft).focus()
+  }
+
+  function card(note,expanded,publishV1,publicShareV1){
+    const pinned=!!note.pinned
+    const pin=button(pinned?'Unpin note':'Pin note','pin',()=>mutate(note,{op:'pin',pinned:!pinned}),'pin')
+    pin.setAttribute('aria-pressed',String(pinned))
+    const action=(title,name,handler)=>button(title,name,async event=>{
+      if(blocked()) return
+      try{await handler(note,event)}
+      catch(error){if(active()) status?.(error?.message||'Couldn’t complete this action.',true)}
+    },name)
+    const pencil=action('Edit','edit',edit)
+    pencil.dataset.do='edit-note'
+    pencil.dataset.id=note.id
+    pencil.append(make('span','','Edit'))
+    const node=make('article','card')
+    const view=viewNoteButton(node,note,{edit,copy,status,blocked,load,publishV1})
+    const head=make('div','head',pin,noteMeta(note,publishV1),view,pencil)
+    if(publicShareV1){
+      const share=button('Share note','share',()=>{
+        if(blocked() || sharing || document.querySelector('dialog[open]')) return
+        sharing=openNoteShare(root,{trigger:share,onClose:()=>{sharing=undefined},request:op=>
+          load({op,kind:'notes',id:note.id,version:note.version})})
+      },'share')
+      share.setAttribute('aria-haspopup','dialog')
+      head.append(share)
+    }
+    head.append(action('Delete','remove',remove))
+    const tasks=noteLines(note.text),tags=new Set(noteTags(note.text).slice(0,3))
+    node.append(head)
+    node.classList.add('note')
+    node.classList.toggle('nl-pinned',pinned)
+    node.tabIndex=-1
+    node.dataset.note=note.id
+    node.dataset.version=note.version
+    if(publishV1) node.dataset.state=note.draft===true?'draft':'published'
+    const body=make('div','body')
+    body.classList.add('org-note')
+    node.append(body)
+    const long=longNotePreview(note.text)
+    const more=button('Show full note','more',()=>{
+      if(note.excerpt) return view.click()
+      expanded=!expanded
+      drawBody()
+    })
+    function tagButton(tag){
+      const find=button(tag,'tag',()=>searchFor(tag))
+      find.title='Find '+tag
+      return find
+    }
+    function checkbox(line,task,formatted){
+      const input=make('input','check')
+      input.type='checkbox'
+      input.checked=task.checked
+      input.dataset.line=line
+      input.autocomplete='off'
+      // A checkbox changes only when the coordinator confirms this line.
+      input.onclick=event=>{
+        event.preventDefault()
+        event.stopPropagation()
+        if(input.isConnected) mutate(note,{op:'toggle',line,checked:!task.checked})
+      }
+      return make('label','task',input,make('bdi','',...formatted.childNodes))
+    }
+    function drawBody(){
+      const label=expanded?'Show less':'Show full note'
+      more.textContent=more.title=label
+      more.setAttribute('aria-label',label)
+      if(!note.excerpt) more.setAttribute('aria-expanded',String(expanded))
+      node.classList.toggle('nl-compact',long && !expanded)
+      noteExcerpt(body,note.text,{compact:long && !expanded,task:checkbox})
+    }
+    drawBody()
+    // Keep buttons out of code, checklist labels, links and clipped text.
+    // Tags not represented inline remain available in the footer.
+    if(!long && tags.size){
+      const walker=document.createTreeWalker(body,NodeFilter.SHOW_TEXT)
+      const matches=[]
+      for(let text=walker.nextNode();text;text=walker.nextNode()){
+        if(text.parentElement.closest('code,label,.ne-link,.ne-diagram')) continue
+        for(const {tag,offset} of noteTagSpans(text.data)){
+          if(tags.delete(tag)) matches.push({text,offset,tag})
+        }
+      }
+      for(const {text,offset,tag} of matches.reverse()){
+        const rest=text.splitText(offset)
+        rest.deleteData(0,tag.length)
+        rest.before(tagButton(tag))
+      }
+    }
+    if(note.attachments?.length){
+      const files=make('div','attachments')
+      for(const file of note.attachments.slice(0,3))
+        files.append(make('span','file',icon('clip'),make('bdi','',file.name)))
+      if(note.attachments.length>3) files.append(make('span','file','+'+(note.attachments.length-3)))
+      node.append(files)
+    }
+    if(long) node.append(more)
+    if(tags.size || tasks.length){
+      const foot=make('div','foot')
+      for(const tag of tags) foot.append(tagButton(tag))
+      if(tasks.length){
+        const open=tasks.filter(t=>!t.checked)
+        foot.append(make('span','tasks',icon('tasks'),open.length?open.length+' open':'All done'))
+        if(open.length && typeof plan==='function'){
+          const prepare=button('Plan a task','plan',()=>openPlan(node,prepare,note,open))
+          prepare.setAttribute('aria-expanded','false')
+          foot.append(prepare)
+        }
+      }
+      node.append(foot)
+    }
+    return node
+  }
+  return {card,close:()=>{planner?.close();sharing?.close()}}
+}
+
+// The words of an empty filter or search, with the way back to all notes.
+export function noteEmpty(empty,filter,query,showAll){
+  const [title,detail]=query?['No matching notes','Try a different phrase or #tag.']:
+        filter==='drafts'?['No drafts','Notes you’re still working on will appear here.']:
+        filter==='pinned'?['No pinned notes','Pin a note to keep it at the top.']:
+        filter==='tasks'?['No open tasks','Start a line with [ ] and a space to add a task.']:
+        ['No notes yet','Capture an idea or make a checklist.']
+  empty.replaceChildren(make('strong','',title),make('span','',detail))
+  if(filter!=='all' || query) empty.append(button('Show all notes','retry',showAll))
+}
+
+export const noteIcon=icon

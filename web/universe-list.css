@@ -1,51 +1,48 @@
-/* Universes as a list (Contract 5.21, THE PAGE). Every width is fluid down to 320 px, and the colours are those of
-   the theme, so light and dark follow it. */
-.universe-list{box-sizing:border-box;width:100%;min-width:0;color:var(--ink,#222724);font-size:14px;line-height:1.5}
-.universe-list [hidden]{display:none}
-.universe-list-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;min-width:0}
-.universe-list-head h1{flex:1 1 140px;min-width:0}
-.universe-list-head .luma-search{flex:1 1 200px;max-width:360px}
-.universe-list-note{margin:0;min-height:0;color:var(--dim,#6d746f);overflow-wrap:anywhere}
+/* The page of Universes around today's map (Contract 5.21, THE PAGE): messages, lessons, the button under the map
+   and the list's own dialogs. The page and the strip are drawn by universe.css. */
+:is(.universe-list-note,.universe-list-lessons){overflow-wrap:anywhere}
+.universe-list-note{margin:0;color:var(--dim,#6d746f)}
 .universe-list-note:empty{display:none}
-.universe-list-none{padding:24px 12px;color:var(--dim,#6d746f);text-align:center}
-.universe-list-none p{margin:0 0 12px}
-.universe-list-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;box-sizing:border-box;min-width:0;min-height:64px;padding:8px 4px;border-bottom:1px solid var(--line,#e6e9e5)}
-.universe-list-row[aria-current="true"]{background:var(--paper,#f7f8f6)}
-.universe-list-text{display:flex;flex:1 1 180px;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-width:0}
-.universe-list-name{min-width:0;font-weight:600;overflow-wrap:anywhere}
-.universe-list-short{color:var(--dim,#6d746f);font-size:12px}
-.universe-list-place{flex:1 0 100%;color:var(--dim,#6d746f);font-size:13px;overflow-wrap:anywhere}
-/* The actions stand at the right, and wrap under the name where the row is narrow. */
-.universe-list-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-inline-start:auto}
-.universe-list button,.universe-list-sheet button{min-height:36px;padding:6px 12px;border:1px solid var(--line,#e6e9e5);border-radius:18px;background:var(--surface,#fff);color:inherit;font:inherit;cursor:pointer}
-.universe-list button:disabled,.universe-list-sheet button:disabled{opacity:.55;cursor:default}
-.universe-list .luma-search button{min-height:0;border:0;border-radius:8px;padding:0;background:transparent}
-.universe-list-remove,.universe-list-disconnect,.universe-list-sheet .universe-list-confirm{color:var(--danger,#b3261e)}
-.universe-list-choose{border-color:var(--teal,#087e71);color:var(--teal,#087e71)}
-.universe-list :is(a,button,[tabindex]):focus-visible,.universe-list-sheet button:focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
-.universe-list-foot{display:flex;justify-content:flex-end;padding-top:8px}
-.universe-list-lessons{display:flex;flex-direction:column;gap:6px;padding:8px 0;max-height:40%;overflow:auto}
+.universe-list-note button{margin-inline-start:8px}
+:is(.universe-list-note,.universe-list-lessons,.universe-list-foot) button,.universe-list-sheet button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:42px;margin:0;padding:8px 13px;border:1px solid var(--line,#e6e9e5);border-radius:11px;background:var(--surface,#fff);color:inherit;font:inherit;font-weight:600;cursor:pointer}
+:is(.universe-list-note,.universe-list-lessons,.universe-list-foot) button:disabled,.universe-list-sheet button:disabled{opacity:.55;cursor:default}
+.universe-list [hidden],.universe-list-sheet [hidden]{display:none}
+.universe-list-sheet .universe-list-confirm{border-color:transparent;background:transparent;color:var(--red,#b93838)}
+:root[data-theme=dark] .universe-list-sheet .universe-list-confirm{color:#ffa99c}
+.universe-list-sheet .universe-list-primary{color:#fff;background:#087765;border-color:transparent}
+:root[data-theme=dark] .universe-list-sheet .universe-list-primary{color:#0d342e;background:#83dfc5}
+.universe-list-end{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;padding-top:14px;border-top:1px solid var(--line,#e6e9e5)}
+.universe-list-end .universe-list-confirm{margin-inline-end:auto}
+:is(.universe-list-note,.universe-list-lessons,.universe-list-foot) button:focus-visible,.universe-list-sheet button:focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
+/* One quiet button under the map. */
+.universe-list-foot{display:flex;justify-content:flex-end;padding-top:12px}
+:is(.universe-list-foot) button{border-color:transparent;background:transparent;color:var(--library-copy,#53635d)}
+.universe-list-lessons{display:flex;flex-direction:column;gap:6px;padding:8px 0;margin-top:12px}
 .universe-list-lessons h2{margin:0;font-size:14px;font-weight:600}
 .universe-list-lesson{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:8px 12px;border:1px solid var(--line,#e6e9e5);border-radius:12px;background:var(--paper,#f7f8f6)}
 .universe-list-lesson-title{min-width:0;overflow-wrap:anywhere}
 .universe-list-reason{flex:1 1 200px;margin:0;min-width:0;color:var(--dim,#6d746f);font-size:13px}
 .universe-list-sheet{display:flex;flex-direction:column;gap:10px;box-sizing:border-box;width:min(440px,100%);min-width:0;color:var(--ink,#222724);overflow-wrap:anywhere}
 .universe-list-sheet h2{margin:0;font-size:16px;font-weight:600}
+.universe-list-titled>h2{display:none}
+dialog:has(.universe-list-sheet) .luma-modal-head{padding-inline:0}
 .universe-list-sheet p{margin:0}
 .universe-list-sheet p:empty{display:none}
 .universe-list-form{display:flex;flex-direction:column;gap:10px;min-width:0}
 .universe-list-form label{display:flex;flex-direction:column;gap:4px}
-.universe-list-form fieldset{display:flex;flex-direction:column;gap:6px;margin:0;padding:8px 12px;border:1px solid var(--line,#e6e9e5);border-radius:12px;min-width:0}
-.universe-list-form fieldset label{flex-direction:row-reverse;justify-content:flex-end;align-items:center;gap:8px;min-height:36px}
+.universe-list-form fieldset{display:flex;flex-direction:column;gap:4px;margin:0;padding:12px;border:1px solid var(--line,#e6e9e5);border-radius:14px;min-width:0}
+.universe-list-form legend{padding-inline:6px;font-weight:600}
+.universe-list-form small{color:var(--dim,#6d746f);font-size:13px}
+.universe-list-form fieldset label{flex-direction:row;justify-content:space-between;align-items:center;gap:14px;min-height:28px}
+.universe-list-form fieldset input{width:18px;height:18px;margin:0;accent-color:var(--teal,#087e71)}
 .universe-list-form input:not([type="checkbox"]){box-sizing:border-box;width:100%;min-height:40px;padding:6px 10px;border:1px solid var(--line,#e6e9e5);border-radius:10px;background:var(--surface,#fff);color:inherit;font:inherit}
 .universe-list-form :is(input,button):focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
 .universe-list-which{display:flex;flex-direction:column;align-items:flex-start;border-radius:12px;text-align:start}
 .universe-list-which small{color:var(--dim,#6d746f)}
 .universe-list-gone p{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
-.universe-list-stage{display:contents}
 @media(pointer:coarse){
-  .universe-list button,.universe-list-sheet button{min-height:44px}
+  :is(.universe-list-note,.universe-list-lessons,.universe-list-foot) button,.universe-list-sheet button{min-height:44px}
 }
 @media(forced-colors:active){
-  .universe-list :is(a,button,[tabindex]):focus-visible,.universe-list-sheet button:focus-visible{outline-color:Highlight}
+  :is(.universe-list-note,.universe-list-lessons,.universe-list-foot) button:focus-visible,.universe-list-sheet button:focus-visible{outline-color:Highlight}
 }

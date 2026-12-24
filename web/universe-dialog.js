@@ -7,6 +7,7 @@ import {notePreview} from './note-rich.js'
 import {noteEditor} from './note-editor.js'
 import {planetDesigns, universeName, universeReferences} from './universe-client.js'
 import {universeId, universeOriginalLimit} from './universe-crypto.js'
+import {addIcon} from './universe-settings.js'
 
 /** @returns {any} */
 function el(tag, text = '', attrs = {}) {
@@ -266,8 +267,8 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
     )
 
   // Cancel and Save, and Delete for what exists. Save closes the editor and tells the page.
-  /** @param {any} it @param {{save: () => unknown, remove?: (() => unknown)|null, after?: () => unknown}} options */
-  function editing(it, {save, remove, after}) {
+  /** @param {any} it @param {{save: () => unknown, remove?: (() => unknown)|null, removeWord?: string, after?: () => unknown}} options */
+  function editing(it, {save, remove, removeWord = 'Delete', after}) {
     const submit = guarded(it, async () => {
       if ((await save()) === false) return
       it.dirty = false
@@ -283,7 +284,7 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
       it.frame.addEventListener(type, () => {
         it.dirty = true
       })
-    if (remove) it.actions.append(button('Delete', 'danger', guarded(it, remove)))
+    if (remove) it.actions.append(button(removeWord, 'danger', guarded(it, remove)))
     it.actions.append(
       button('Cancel', '', () => void leave(it)),
       el('button', 'Save', {type: 'submit', class: 'luma-modal-action primary'})
@@ -312,6 +313,18 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
       return ready(it)
     }
     const {meta, content} = it
+    if (entry.source) {
+      const [kind, sourceId] = entry.source.split('/')
+      // A note, a chat or a workflow opens on its own page. Nothing is started from here.
+      if (routes[kind] && universeId.test(sourceId) && SHELL?.go)
+        meta.append(
+          button('Open source', 'link', () => {
+            drop(stack[0])
+            SHELL.go(routes[kind], sourceId)
+          })
+        )
+      else meta.append(el('p', 'Source · ' + entry.source))
+    }
     const machine = graph.machines.find((/** @type {any} */ row) => row.id === entry.machine)
     if (machine) meta.append(el('p', 'Machine · ' + machine.name + (machine.former ? ' · Formerly paired' : '')))
     const themes = graph.themes.filter((/** @type {any} */ row) => entry.themes.includes(row.id))
@@ -322,18 +335,6 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
     }
     if (entry.use === 'instruction')
       meta.append(el('p', entry.scope ? 'Follow for ' + entry.scope : 'Standing instruction'))
-    if (entry.source) {
-      const [kind, sourceId] = entry.source.split('/')
-      // A note, a chat or a workflow opens on its own page. Nothing is started from here.
-      if (routes[kind] && universeId.test(sourceId) && SHELL?.go)
-        meta.append(
-          button('Open source', '', () => {
-            drop(stack[0])
-            SHELL.go(routes[kind], sourceId)
-          })
-        )
-      else meta.append(el('p', 'Source · ' + entry.source))
-    }
     if (entry.learning) {
       const info = el('details')
       info.append(
@@ -365,6 +366,8 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
       content.append(text)
       void notePreview(text, entry.text)
     }
+    // Read in today's order: what is written first, then where it comes from and what it belongs to.
+    content.append(meta)
     // What acts on the content stands with it: the related entries, each file, the copy and the duplicate.
     const beside = el('div', '', {class: 'universe-dialog-beside'})
     for (const related of graph.entries.filter((/** @type {any} */ row) => entry.related.includes(row.id)))
@@ -405,14 +408,15 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
             guarded(it, () => copy(entry))
           )
         )
-      beside.append(button('Duplicate', '', () => entryEditor(graph, {copy: entry})))
+      const modify = button('Edit', 'primary', () => entryEditor(graph, {entry}))
+      addIcon(modify, 'Pencil')
       it.actions.append(
         button(
           'Delete',
           'danger',
           guarded(it, () => removeEntry(entry))
         ),
-        button('Edit', 'primary', () => entryEditor(graph, {entry}))
+        modify
       )
     }
     if (beside.childNodes.length) content.append(beside)
@@ -535,6 +539,7 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
   function entryEditor(graph, {entry, copy: copied, learned, machine: onMachine} = {}) {
     const heads = entry ? 'Edit ' + entry.title : learned ? 'Review lesson' : 'Add entry'
     const it = sheet({kind: 'editor', title: heads, form: true})
+    it.dialog.setAttribute('data-entry', '')
     const initial = entry || learned || copied
     const title = el('input', '', {required: '', maxlength: '120', placeholder: 'Give this entry a name'})
     title.value = copied ? copied.title + ' copy' : initial?.title || ''
@@ -635,6 +640,7 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
         suggest.disabled = false
       }
     })
+    addIcon(suggest, 'Sparkles')
     if (opened.classify) heading.append(suggest)
     const follow = field('Use as a standing instruction', always)
     follow.className = 'universe-dialog-toggle'
@@ -830,6 +836,7 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
           if (!stored) throw Error('That line is no longer on the map.')
           stored.label = universeName(label.value, 80)
         }),
+      removeWord: 'Remove connection',
       remove: () =>
         removeWith({
           title: 'Delete this ' + (arrow ? 'arrow' : 'line') + '?',
@@ -868,6 +875,11 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
         return learned ? entryEditor(graph, {learned}) : say('That lesson is no longer waiting.')
       }
       if (kind === 'new-theme') return themeEditor(graph)
+      // Asked from the map's menu of an entry: a new entry filled from it.
+      if (kind === 'duplicate') {
+        const entry = graph.entries.find((/** @type {any} */ row) => row.id === id)
+        return entry && !reading ? entryEditor(graph, {copy: entry}) : undefined
+      }
       const item = (kind === 'theme' ? graph.themes : graph.edges || []).find((/** @type {any} */ row) => row.id === id)
       if (!item) return say('That ' + kind + ' is no longer on the map.')
       if (reading) return look(graph, kind, item)
@@ -879,7 +891,7 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
 
   return {
     // back is what the dialog was opened from. A dialog that is drawn anew keeps the one it had.
-    /** @param {'entry'|'theme'|'line'|'new-entry'|'new-theme'|'proposal'} kind @param {string} id @param {any} [back] */
+    /** @param {'entry'|'theme'|'line'|'new-entry'|'new-theme'|'proposal'|'duplicate'} kind @param {string} id @param {any} [back] */
     open(kind, id, back) {
       if (disposed || stack.some(it => it.dirty || it.busy)) return
       if ((kind === 'entry' && gone.has(id)) || (reading && (kind.startsWith('new-') || kind === 'proposal'))) return

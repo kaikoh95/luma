@@ -5,9 +5,9 @@
 import {backupPanel} from './backup.js'
 import {cameOverPanel} from './came-over.js'
 import {pageClock} from './engine-client.js'
+import icons from './icons.js'
 import {createList} from './list-window.js'
 import {loadingShell} from './loading-shell.js'
-import {sizeText} from './request-card.js'
 import {searchField} from './search-field.js'
 
 const FILTERS = [
@@ -42,6 +42,26 @@ const TAKES = {
   recoverable: 'Recoverable',
   failed: 'Failed'
 }
+// The tile of a row, as a row of Clipboard has it.
+const ICONS = {
+  recording: 'Mic',
+  attachment: 'Paperclip',
+  diagram: 'LayoutPanelLeft',
+  workflow: 'Layers3',
+  universe: 'Globe',
+  draft: 'Pencil',
+  clip: 'Clipboard',
+  'chat file': 'File'
+}
+// A size as the pages of files show it: B, KB, MB or GB.
+const sizeText = bytes =>
+  bytes < 1024
+    ? bytes + ' B'
+    : bytes < 1024 ** 2
+      ? Math.ceil(bytes / 1024) + ' KB'
+      : bytes < 1024 ** 3
+        ? (bytes / 1024 ** 2).toFixed(1) + ' MB'
+        : (bytes / 1024 ** 3).toFixed(1) + ' GB'
 const PAGE = 50,
   ROW_HEIGHT = 64
 
@@ -132,6 +152,17 @@ export function mount(host, shell, seed, parts = {}) {
     return node
   }
 
+  /** A node that holds one icon of icons.js. It says nothing to a screen reader. */
+  const icon = (name, label) => {
+    const node = make('span', name)
+    node.setAttribute('aria-hidden', 'true')
+    node.innerHTML =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' +
+      (icons[label] ?? '') +
+      '</svg>'
+    return node
+  }
+
   // The list fills what the page leaves it: set here, so that it holds before the style has loaded.
   const root = make('div', 'storage-page')
   Object.assign(root.style, {display: 'flex', flexDirection: 'column', height: '100%', minHeight: '0'})
@@ -177,10 +208,18 @@ export function mount(host, shell, seed, parts = {}) {
     const parts = [total + (total === 1 ? ' item' : ' items'), sizeText(sum.logical)]
     if (sum.unknown) parts.push(sum.unknown + ' of unknown size')
     if (sum.physical != null) parts.push(sizeText(sum.physical) + ' on this machine')
-    const clips = sum.quota?.clips
-    if (clips) parts.push('Clips: ' + clips.used.toLocaleString('en-US') + ' of ' + sizeText(clips.limit))
     usage.textContent = parts.join(' · ')
-    status.textContent = total ? '' : query || kind ? 'Nothing matches.' : 'Luma keeps nothing here yet.'
+    // With nothing kept at all the page is the empty page, with no search and no filter over nothing.
+    const bare = !total && !query && !kind
+    field.element.hidden = filters.hidden = box.hidden = bare
+    status.className = bare ? 'storage-status library-blank' : 'storage-status'
+    if (bare)
+      status.replaceChildren(
+        icon('storage-blank', 'Archive'),
+        make('h2', '', 'Luma keeps nothing here yet.'),
+        make('p', '', 'Recordings, attachments, drafts and clips show here.')
+      )
+    else status.textContent = total ? '' : 'Nothing matches.'
   }
 
   async function page({cursor, query, signal}) {
@@ -279,6 +318,7 @@ export function mount(host, shell, seed, parts = {}) {
     const node = make('div', 'storage-row')
     node.dataset.kind = item.kind
     node.dataset.state = item.state
+    node.append(icon('storage-type', ICONS[item.kind] ?? 'File'))
     const main = make('div', 'storage-main')
     main.append(make('strong', 'storage-title', item.title || 'Untitled'))
     // A size that is not known is said, and never shown as 0.
@@ -350,6 +390,7 @@ export function mount(host, shell, seed, parts = {}) {
       clock,
       document
     })
+    field.element.prepend(icon('storage-glass', 'Search'))
     for (const [key, label] of FILTERS) {
       const tab = button('', label, () => show(key))
       tab.dataset.kind = String(key)
