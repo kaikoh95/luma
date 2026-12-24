@@ -50,12 +50,13 @@ function codeFrom(record){
 
 // RIGHTS with nothing in them, and the union of several.
 const nothing=revision=>({scopes:new Set(),actions:new Set(),targets:new Map(),providers:new Set(),universes:new Set(),
-  automations:new Set(),revision})
+  automations:new Map(),revision})
 const join=(into,from)=>from==='all' || into==='all'?'all':new Set([...into,...from])
 function merge(rights,other){
   for(const name of RIGHTS_OF_A_RECORD){
-    if(name==='targets') for(const [scope,held] of other.targets)
-      rights.targets.set(scope,join(rights.targets.get(scope)??new Set(),held))
+    // targets and automations stand by scope, and join scope by scope.
+    if(name==='targets' || name==='automations') for(const [scope,held] of other[name])
+      rights[name].set(scope,join(rights[name].get(scope)??new Set(),held))
     else rights[name]=join(rights[name],other[name])
   }
   return rights
@@ -115,7 +116,7 @@ export function createAccess({clock,registry,authority,bridge,machineId=null}){
       rights.targets.set(scope,join(rights.targets.get(scope)??new Set(),named))
       if(providers!=='none') for(const {machine,provider} of providers) rights.providers.add(machine+'/'+provider)
       if(universes!=='none') for(const id of universes) rights.universes.add(id)
-      if(automations!=='none') for(const digest of automations) rights.automations.add(digest)
+      if(automations!=='none') rights.automations.set(scope,join(rights.automations.get(scope)??new Set(),automations))
     }
     return rights
   }
