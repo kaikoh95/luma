@@ -90,12 +90,17 @@ function draftOf(view, {account, input, at}) {
 function parsed(drawn) {
   if (drawn === null || drawn === undefined) return null
   require(typeof drawn !== 'string' || drawn.length <= 60000, 'drawn')
+  let graph
   try {
-    return workflowPlan(typeof drawn === 'string' ? JSON.parse(drawn) : drawn).graph
+    graph = typeof drawn === 'string' ? JSON.parse(drawn) : drawn
+    return workflowPlan(graph).graph
   } catch {
-    return refuse('invalid_input', 'drawn')
+    // Text that is no drawing names no node.
+    return refuse('invalid_input', graph === undefined ? 'drawn' : nodeOf(definitionOf({mode: 'drawn', drawn: graph})))
   }
 }
+// Where a drawing is refused: the first node that definitionOf names, and 'drawn' where it names none.
+const nodeOf = refused => refused.at?.[0] ?? 'drawn'
 
 function saveWorkflow(view, args) {
   const {account, input, base, newId} = args
@@ -134,7 +139,7 @@ function saveWorkflow(view, args) {
   const revision = (was?.revision ?? 0) + 1
   const mode = drawn ? 'drawn' : 'instructions'
   const definition = definitionOf({id, revision, name: title, mode, prompt: prompt.trim(), drawn})
-  require(definition.ok, 'drawn')
+  require(definition.ok, nodeOf(definition))
   const body = {...definition.body, was: was?.body.was ?? null}
   const draftedBy = draft ? (draft.draftedBy ?? draft.author) : null
   return {

@@ -492,7 +492,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
       try {
         plan = workflowPlan(canvas.read())
       } catch (error) {
-        // The sentence of the drawing. Which node it is, the dry run of a saved revision says.
+        // The sentence of the drawing. Which node it is, a save or the dry run of a saved revision says.
         return drawCheck({refused: /** @type {Error} */ (error).message, at: [], steps: [], missing: []})
       }
       if (!dirty && held.check) return drawCheck(held.check)
@@ -506,8 +506,12 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     }
 
     // ------------------------------------------------------------ save
-    function refusedSave(result) {
+    // sentence: what the drawing of the page was refused for, where it was.
+    function refusedSave(result, sentence = null) {
       const at = result.data?.find(item => item.kind === 'field')?.value
+      // A drawing that is refused comes back with its node, or with 'drawn' where no node is named.
+      if (result.problem === 'invalid_input' && typeof at === 'string' && (sentence || !FIELDS[at]))
+        return drawCheck({refused: sentence ?? FIELDS.drawn, at: at === 'drawn' ? [] : [at], steps: [], missing: []})
       if (result.problem === 'stale_revision')
         return warn(
           SAYS.stale_revision + ' ',
@@ -522,6 +526,8 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     async function save() {
       if (saveButton.disabled) return
       const input = {}
+      /** @type {string | null} */
+      let sentence = null
       const title = name.value.trim()
       if (held.id) input.automation = held.id
       if (title) input.name = title
@@ -535,8 +541,10 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
       if (drawnMode() && (!held.draft || redrawn)) {
         try {
           input.drawn = JSON.stringify(workflowPlan(canvas.read()).graph)
-        } catch {
-          return check()
+        } catch (error) {
+          // It is sent as it stands: nothing is saved, and the refusal of the start names the node.
+          sentence = /** @type {Error} */ (error).message
+          input.drawn = JSON.stringify(canvas.read())
         }
       } else if (!drawnMode() && !input.prompt) {
         warn('Write the instructions first.')
@@ -550,7 +558,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
         if (gone) return
         if (result.problem) {
           say('')
-          return refusedSave(result)
+          return refusedSave(result, sentence)
         }
         // A new row has an ID that the answer does not name. Its name is used once in an account.
         let id = held.id
