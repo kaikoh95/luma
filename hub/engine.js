@@ -1157,9 +1157,11 @@ export function createEngine({ports,parts}){
       evidence:text?{kind:'digest',ref:end.reply,sha:text.sha}:null,approver:null,requester:stored.requester,at:clock.now()}
   }
   // Contract O, the run handle: a driver never leaves its run at running. A step beside this one that stands at running
-  // with no intent has nobody left to drive it, and nothing of it ran: it fails with busy.
+  // with no intent and no driver in flight has nobody left to drive it, and nothing of it ran: it fails with busy. A
+  // step that was just pressed has a driver that waits for the turn's, and no intent yet.
   function strays(at,w,run,step){
-    for(const s of w.stepsOf(run).filter(s=>s.index!==step && s.state==='running' && at.operation(s.operation) && !at.intents(s.operation).length)){
+    for(const s of w.stepsOf(run).filter(s=>s.index!==step && s.state==='running' && at.operation(s.operation)
+      && !at.intents(s.operation).length && !inFlight.has(s.operation))){
       w.move(run,s.index,'failed','busy')
       w.add(activity.effect(activityRow(at,at.operation(s.operation),'failed')).entries,{run,step:s.index,operation:s.operation})
     }
