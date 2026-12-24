@@ -271,7 +271,9 @@ export const nextSentences = freeze({
   draft: 'The draft is not saved. Save it with notes_save, or let the owner decide.',
   cut: 'Luma lost this while it ran. Some of it may have happened. Look before you ask for it again.',
   undo: 'This was saved. The owner can undo it in Luma.',
-  noteDraft: 'Luma does not save device notes for an agent. Write the note with notes_draft.'
+  noteDraft: 'Luma does not save device notes for an agent. Write the note with notes_draft.',
+  savedMachine: 'Send this again with the machine named here, or tell the person if they named another one.',
+  whichMachine: 'Ask the person which of these machines to use, then send this again with that one.'
 })
 // Who acts on each of them.
 const SAYS = {
@@ -284,7 +286,9 @@ const SAYS = {
   cut: 'owner',
   draft: 'agent',
   undo: 'owner',
-  noteDraft: 'agent'
+  noteDraft: 'agent',
+  savedMachine: 'agent',
+  whichMachine: 'agent'
 }
 // The title of a step that waits for a person's answer, on its card and in a result. A workflow's own word stays in data.
 export const personTitle = 'Your answer is needed'
