@@ -55,7 +55,8 @@ export function createInput({
   sentMs = 5000,
   sessions = /** @type {any} */ (null)
 }) {
-  // The tabs that a person has hidden. Only a hand back that succeeds shows one again.
+  // The tabs that a person has hidden. A hand back that succeeds shows one again, and so does the next browser.act on it
+  // once its session has begun, because the owner has pressed its card. A read never does.
   const hidden = new WeakSet()
 
   // The answer of a promise, or a rejection after ms.
@@ -392,7 +393,10 @@ export function createInput({
     take(work)
     let outcome = /** @type {string | null} */ (null)
     try {
-      if (sessions) work.session = begin(command, work)
+      if (sessions) {
+        work.session = begin(command, work)
+        hidden.delete(held)
+      }
       for (const [index, one] of command.input.steps.entries()) {
         work.session?.at(index, one.name)
         outcome = await step(work, one, () => sent++)

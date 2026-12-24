@@ -131,7 +131,7 @@ function world({withSessions = true} = {}) {
   const control = op => sessions.control(view().id, {revision: view().revision, op}, by)
   const run = () => input.perform(command(), {may})
   const {page} = tabs
-  return {clock, tabs, page, log: page.state.log, sessions, input, said, may, view, control, run}
+  return {clock, tabs, page, log: page.state.log, sessions, input, said, command, may, view, control, run}
 }
 
 // Does something once, when the named input arrives at the page.
@@ -398,6 +398,27 @@ test('browser.read of a tab that the person hid answers needs_person, also after
   await done
   const answer = await w.input.perform(reading(w), {may: w.may})
   assert.deepEqual([answer.code, answer.data], ['needs_person', []])
+})
+
+test('a tab that the person hid is read again after the next browser.act on it has begun, and not before', async () => {
+  const w = world()
+  when(w, 'click One', () => w.control('take_over'))
+  const done = w.run()
+  await settle(w)
+  assert.equal((await w.control('private')).ok, true)
+  w.said.no = 'stopped'
+  await settle(w)
+  await done
+  assert.equal((await w.input.perform(reading(w), {may: w.may})).code, 'needs_person')
+  w.said.no = null
+  const {generation} = w.tabs.held('tab_1').lease.target()
+  const next = w.command()
+  next.operation = 'op_2'
+  next.target.revision = generation
+  const second = w.input.perform(next, {may: w.may})
+  await settle(w)
+  assert.equal((await second).outcome, 'done')
+  assert.equal((await w.input.perform(reading(w), {may: w.may})).outcome, 'done')
 })
 
 test('without sessions browser.read is unsupported', async () => {
