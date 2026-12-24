@@ -10,6 +10,8 @@ import {sha} from './engine-identity.js'
 // Contract 4G: a piece has 384 KiB, the last one less, and a file has at most 32 MiB.
 export const chunkSize = 384 * 1024,
   maxFile = 32 * 1024 * 1024
+// Row 18: a take may last two hours, about 55 MiB. An upload that names its sound or its block is a recording.
+export const takeBytes = 57_671_680
 // The kind and type of an attachment as fileType of hub/files.js says them. That file loads hub/core.js, which the
 // engine's host must not.
 export const mediaTypes = new Set([
@@ -126,7 +128,8 @@ function given({
   if (!plainName(name) || typeof mime !== 'string' || mime.length > 256) return null
   // All three null reserve the place of a file that is still being made.
   if (!(size === null && digest === null && pieces === null)) {
-    if (!Number.isSafeInteger(size) || size < 1 || size > maxFile || pieces !== Math.ceil(size / chunkSize)) return null
+    if (!Number.isSafeInteger(size) || size < 1 || pieces !== Math.ceil(size / chunkSize)) return null
+    if (size > (sound === null && block === null ? maxFile : takeBytes)) return null
     if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest)) return null
   }
   if (anchor !== null && !(Number.isSafeInteger(anchor) && anchor >= 0)) return null

@@ -23,6 +23,7 @@ import {diagramKind, noteDiagram} from './products-diagrams.js'
 import {notesKind} from './products-notes.js'
 import {universesKind} from './products-universes.js'
 import {providerPorts} from './provider-ports.js'
+import {drawnStart} from './schedule-forms.js'
 import {createStorageCatalogue, storageDoors} from './storage-catalogue.js'
 import {knowledgeToday, universeDoors, universeRows, universesAttach} from './universe-doors.js'
 import {learningAttach, lessonDoors} from './universe-learning.js'
@@ -92,8 +93,8 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
     kinds: [
       notesKind({clock, diagram: noteDiagram}),
       diagramKind({clock}),
-      // A drawn workflow is not started by a schedule or a goal until Kai says yes (Contract 5.18, 9).
-      automationsKind({clock, offered, drawn: null}),
+      // Row 25: a schedule or a goal may start a drawn workflow that asks no person, pinned to its revision.
+      automationsKind({clock, offered, drawn: drawnStart}),
       ...machines.kinds,
       universesKind({clock})
     ]
@@ -117,11 +118,12 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
     // Its service and its queue are made at the first call that asks for them.
     notes: async () => null,
     chats: chats.attach,
-    automations: given => automationsAttach({...given, clock}),
+    automations: given => automationsAttach({...given, clock, drawn: drawnStart}),
     machines: machines.attach,
     universes: given => universesAttach({...given, clock, sources: open.sources ?? null}),
     clips: given => clipsAttach({...given, clock}),
-    learning: learningAttach({models: providers.models, catalogue: machines.catalogue, clock})
+    // Row 27, open with Kai: learning goes on only where it ran before. The stored choice is not changed.
+    learning: learningAttach({models: providers.models, catalogue: machines.catalogue, clock, release: true})
   }
   const all = attachAll(order.map(name => steps[name]))
   async function attach(given) {
@@ -172,7 +174,7 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
       speechDoors,
       diagramDoors({more: [universeRows]}),
       chats.doors,
-      createAutomationDoors({clock}),
+      createAutomationDoors({clock, drawn: drawnStart}),
       universeDoors(),
       storageDoors({catalogue: storage}),
       clipDoors(),

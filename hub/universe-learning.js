@@ -197,20 +197,46 @@ export function createLearner({host, sources, models, clock, release = false}) {
     return value
   }
 
-  // The Universes that are open, each with whether it may learn. What ran and sameRoute are after the release is
-  // step 6's to say (decision 5h.1): until then nothing learns with release true.
-  const may = learning => mayLearn({universe: {learning}, ran: false, sameRoute: false, release})
+  // Row 27, the narrower answer: with release true, learning goes on only in a Universe where it ran before v1. Such a
+  // one has a reviewed turn or a lesson that Luma wrote in its document. A source is read once, because afterwards
+  // nothing but this learner adds one. No stored data names the route of a review of before, and the call below goes
+  // only on the route that the run itself used, so sameRoute is true.
+  const ranIn = new Map()
+  const ranThere = graph => graph.reviewed?.length > 0 || (graph.entries ?? []).some(entry => entry.learning)
+  async function ranBefore() {
+    if (!release) return
+    for (const origin of Object.keys(sources)) {
+      if (ranIn.has(origin) || sources[origin].state() !== 'open') continue
+      const {scope, graph} = await sources[origin].read()
+      const all = [{...graph, id: firstId(origin, scope)}, ...(graph.universes ?? [])]
+      ranIn.set(origin, new Set(all.filter(ranThere).map(one => one.id)))
+    }
+    if (view.setting('lesson.notice')) return
+    // The one notice: the Universes whose stored choice is on and where nothing learns now. The choice stays.
+    const universes = stored()
+      .filter(row => row.body.learning !== false && ranIn.has(row.body.origin) && !ran(row.body.origin, row.id))
+      .map(row => row.id)
+    await journal.transact(
+      now =>
+        now.setting('lesson.notice')
+          ? {entries: [], changes: []}
+          : {
+              entries: [{...head(), type: 'setting', name: 'lesson.notice', value: {at: clock.now(), universes}}],
+              changes: []
+            },
+      {flush: true, lane: 'background'}
+    )
+  }
+  const ran = (origin, universe) => ranIn.get(origin)?.has(universe) === true
+  // The Universes that are open, each with whether it may learn.
+  const may = (learning, origin, universe) =>
+    mayLearn({universe: {learning}, ran: ran(origin, universe), sameRoute: true, release})
+  const stored = () =>
+    view.rows('universes').filter(row => row.kind === 'universe' && row.account === account && row.status === 'known')
   const open = () =>
-    view
-      .rows('universes')
-      .filter(
-        row =>
-          row.kind === 'universe' &&
-          row.account === account &&
-          row.status === 'known' &&
-          sources[row.body.origin]?.state() === 'open'
-      )
-      .map(row => ({id: row.id, origin: row.body.origin, learning: may(row.body.learning)}))
+    stored()
+      .filter(row => sources[row.body.origin]?.state() === 'open')
+      .map(row => ({id: row.id, origin: row.body.origin, learning: may(row.body.learning, row.body.origin, row.id)}))
 
   // The Universe of each entry that the run read.
   const readBy = run =>
@@ -336,7 +362,7 @@ export function createLearner({host, sources, models, clock, release = false}) {
       if (!graph) return none('closed')
       const stands = graph.entries.find(entry => entry.learning?.event === event)
       if (!stands) {
-        if (!may(graph.settings?.learning)) return none('off')
+        if (!may(graph.settings?.learning, origin, universe)) return none('off')
         const row = view.run(run)
         const step = view.steps(run).find(one => one.receipt?.id === lesson.evidence)
         const machine = !step?.machine || step.machine === host.machine ? 'mac' : step.machine
@@ -429,6 +455,7 @@ export function createLearner({host, sources, models, clock, release = false}) {
     const from = view.setting('lesson.cursor') ?? 0
     const started = clock.now()
     let looked = false
+    await ranBefore()
     for (const run of runsSince(from)) {
       if (closing.signal.aborted) return
       const row = view.run(run)
@@ -474,6 +501,7 @@ export function createLearner({host, sources, models, clock, release = false}) {
       const value = valueOf(event)
       if (value?.state !== 'pending') return {ok: false, code: 'not_found'}
       const {run} = value
+      await ranBefore()
       const judged = value.until <= clock.now() ? {none: 'expired'} : judge(run, universe)
       if (judged.none) {
         await put(event, run, {state: 'none', code: judged.none})
@@ -570,13 +598,13 @@ const routed = (models, catalogue) => ({
   }
 })
 
-// ENGINE.attach, after universesAttach. No caller hands it in before the release.
+// ENGINE.attach, after universesAttach. release is that of mayLearn (Contract 5.23).
 export const learningAttach =
-  ({models, catalogue, clock = realClock()}) =>
+  ({models, catalogue, clock = realClock(), release = false}) =>
   async ({host}) => {
     const keeper = keeperOf(host)
     if (!keeper) throw new Error('invalid_input')
-    const learner = createLearner({host, sources: keeper.sources, models: routed(models, catalogue), clock})
+    const learner = createLearner({host, sources: keeper.sources, models: routed(models, catalogue), clock, release})
     learnerOf(host, learner)
     return {
       close() {

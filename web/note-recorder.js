@@ -148,7 +148,7 @@ const takeReasons={note_deleted:'The note was deleted.',not_found:'Luma cannot r
   full:'There is no room for it.',unreadable_media:'Luma cannot read this as a recording.'}
 const takeChoices={restore:'Restore the note',attach:'Attach to another note',keep:'Keep on this device',
   signin:'Sign in again',file:'Attach as a file'}
-const takeRoom=33554432/5
+const takeRoom=57671680/5
 
 // The link.drop of a take: only a note that holds nothing and that no other take names.
 export function dropTakeNote({store,journal,scope}){
