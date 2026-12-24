@@ -1,30 +1,26 @@
 // Contract Q: who may do what. Pure over the view it is given. What must be written comes back as entries.
 import {limits, requester, requesterOf, bridgeOf, scopes as allScopes} from './engine-contract.js'
+// What a press switch may hold is judged in connector-standing.js alone (Contract 5.25).
+import {covers, read} from './connector-standing.js'
 
-// The one value of each press switch in step 2. Standing grants are step 5's (plan 12, The press rule).
-const SWITCHES = {
-  version: 1,
-  reasoning_start: 'press',
-  task_and_workflow_start: 'press',
-  device_action: 'press',
-  own_note_save: 'press',
-  web_address: 'press'
-}
+// The times without the portal after which a connection may stop by itself.
+const AWAY = [900_000, 3_600_000, 86_400_000]
 // Status is always held. A later status row joins no grant by itself.
 const STATUS = ['luma.status', 'luma.check', 'luma.stop']
 // Under these, targets 'none' means that the grant names no single item and mayRead decides.
 const UNNAMED = new Set(['notes:read', 'notes:draft', 'notes:write', 'media:read', 'owner_chats:read'])
 const HOLD_BY = {
-  pause: ['owner', 'connection', 'declines', 'idle'],
+  pause: ['owner', 'connection', 'declines', 'idle', 'portal-away'],
   suspension: ['sign-out', 'machine', 'account-link'],
   restore: ['backup']
 }
 // What a pending revocation holds by when its reason names no holder of its kind.
 const REVOKED = {paused: {kind: 'pause', by: 'owner'}, suspended: {kind: 'suspension', by: 'account-link'}}
-// What each act of resume lifts. The owner's press lifts a plain pause and the one of three declines.
+// What each act of resume lifts. The owner's press lifts a plain pause, the one of three declines and the one of a
+// time without the portal.
 const LIFTS = {
   connection: ['connection'],
-  owner: ['owner', 'declines'],
+  owner: ['owner', 'declines', 'portal-away'],
   declines: ['declines'],
   'sign-out': ['sign-out']
 }
@@ -55,11 +51,21 @@ const yes = entries => ({ok: true, entries})
 const entry = record => ({type: 'connection', record})
 const marker = id => 'revocation.' + id
 
-const pressSwitches = switches =>
-  switches !== null &&
-  typeof switches === 'object' &&
-  Object.keys(switches).length === Object.keys(SWITCHES).length &&
-  Object.entries(SWITCHES).every(([name, value]) => switches[name] === value)
+// The standing grants of a record, each by its digest, which holds its name and everything that it covers.
+const grantsOf = record =>
+  Object.values(record.switches ?? {}).flatMap(value =>
+    Array.isArray(value?.grants) ? value.grants.map(grant => grant?.digest) : []
+  )
+const goodAway = away =>
+  away === null ||
+  (away !== undefined &&
+    typeof away === 'object' &&
+    Object.keys(away).length === 2 &&
+    AWAY.includes(away.after) &&
+    Number.isFinite(away.since))
+// Stopping later, or never, in place of a set time. The first time only takes away.
+const awayWider = (record, next) =>
+  (record.away ?? null) !== null && ((next.away ?? null) === null || next.away.after > record.away.after)
 
 // Labels that a person could take for one another fold to one word.
 const fold = label =>
@@ -140,10 +146,10 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
   function recordRights(record) {
     const rights = nothing(registry.revision)
     if (stateFrom(record) !== 'active') return rights
-    const pressed = pressSwitches(record.switches)
+    const pressed = read(record).ok
     const add = action => {
       const row = registry.action(action)
-      // With a switch that is not press, nothing that waits for a press is held.
+      // With switches that are not good, nothing that waits for a press is held.
       if (row && (pressed || row.review.connection !== 'press')) rights.actions.add(action)
     }
     rights.scopes.add('status')
@@ -344,10 +350,31 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
     return flat(next).some(item => !before.has(item) && !before.has(item.replace(/ target .*/, ' target *')))
   }
 
+  // A standing grant that is new or changed. One that is gone is not wider.
+  function standingWider(record, next) {
+    const before = new Set(grantsOf(record))
+    return grantsOf(next).some(digest => !before.has(digest))
+  }
+  const anyWider = (record, next) => grantWider(record, next) || standingWider(record, next) || awayWider(record, next)
+
   // Whether record holds a right that the stored grant of the connection does not.
   function wider(view, {id, record}) {
     const stored = view.connection(id)
-    return grantWider(stored ?? {scopes: []}, record)
+    return anyWider(stored ?? {scopes: []}, record)
+  }
+
+  // Contract 5.25, THE GATE: covers with the switches, the connection and the union of its machine filled in.
+  function standing(view, ask) {
+    const record = typeof ask.connection === 'string' ? current(view, ask.connection) : null
+    if (!record) return {ok: false, why: 'connection'}
+    const {id, door} = record
+    const machine = door === 'paired' ? record.device : door === 'local' ? machineId : null
+    return covers({
+      ...ask,
+      switches: record.switches,
+      connection: {id, door, state: stateFrom(record), machine},
+      union: [...union(view, id).scopes]
+    })
   }
 
   // 'owner' is never granted, and an action stands only under a scope that its row names.
@@ -364,33 +391,47 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
   const limitsChanged = (record, next) => JSON.stringify(record.limits) !== JSON.stringify(next.limits)
   const passed = confirmed => confirmed?.passport === true && confirmed?.owner === true
 
+  const sinceNow = away => (away ? {after: away.after, since: clock.now()} : null)
+
   function change(view, {op, id, record, by, confirmed}) {
     if (op === 'make') {
       if (!passed(confirmed)) return no('needs_person')
       if (record.id !== id || view.connection(id)) return no('invalid_input', 'id')
       if (!DOORS.includes(record.door)) return no('invalid_input', 'door')
-      if (!pressSwitches(record.switches)) return no('invalid_input', 'switches')
+      const held = read(record)
+      if (!held.ok) return no('invalid_input', 'switches')
+      const away = record.away ?? null
+      if (!goodAway(away)) return no('invalid_input', 'away')
       if (grantRefused(record)) return no('invalid_input', 'scopes')
       if (labelRefused(view, record)) return no('invalid_input', 'label')
       if (view.connections().filter(other => other.base !== 'ended').length >= limits.connections)
         return no('limit_reached')
-      return yes([entry({...record, base: record.base === 'pending' ? 'pending' : 'active', holds: []})])
+      const base = record.base === 'pending' ? 'pending' : 'active'
+      return yes([entry({...record, switches: held.switches, away: sinceNow(away), base, holds: []})])
     }
     const stored = view.connection(id)
     if (!stored) return no('not_connected')
     // A pending revocation goes into the same append, so that this record does not write over it.
     const {record: now, met} = revoked(view, stored)
     if (now.base === 'ended') return no('ended')
-    const write = next => yes([entry(next), ...marking(view)(met)])
+    // Good switches are written in the version of today. Others stay as they are, and the journal refuses them.
+    const write = next => {
+      const held = read(next)
+      return yes([entry(held.ok ? {...next, switches: held.switches} : next), ...marking(view)(met)])
+    }
 
     if (op === 'narrow' || op === 'widen' || op === 'regrant') {
       // The new grant keeps who the connection is and what holds it.
       const next = record
         ? {...record, id, account: now.account, door: now.door, device: now.device, base: now.base, holds: now.holds}
         : {...now}
-      const needs = op !== 'narrow' || grantWider(now, next) || limitsChanged(now, next)
+      next.away ??= null
+      if (!goodAway(next.away)) return no('invalid_input', 'away')
+      const needs = op !== 'narrow' || anyWider(now, next) || limitsChanged(now, next)
       if (needs && !passed(confirmed)) return no('needs_person')
-      if (!pressSwitches(next.switches)) return no('invalid_input', 'switches')
+      if (!read(next).ok) return no('invalid_input', 'switches')
+      // since is the time at which after was set: a time that stays keeps it.
+      next.away = next.away?.after === now.away?.after ? (now.away ?? null) : sinceNow(next.away)
       if (grantRefused(next)) return no('invalid_input', 'scopes')
       if (next.label !== now.label && labelRefused(view, next)) return no('invalid_input', 'label')
       next.grantRevision = now.grantRevision + 1
@@ -399,6 +440,8 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
         next.holds = next.holds.filter(hold => !GRANT_STEPS.includes(hold.by))
         // A local connection runs on the machine of this access, which a move may have changed.
         if (next.door === 'local' && machineId !== null) next.device = machineId
+        // After the grant steps a full time without the portal begins.
+        next.away = sinceNow(next.away)
       }
       return write(next)
     }
@@ -414,7 +457,9 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
       // The owner's press needs presence. Signing in again is itself a fresh Passport step.
       if (by === 'sign-out' ? confirmed?.passport !== true : by !== 'connection' && confirmed?.owner !== true)
         return no('needs_person')
-      return write({...now, holds: now.holds.filter(hold => !LIFTS[by].includes(hold.by))})
+      // After the owner's press a full time without the portal begins, with the portal away too.
+      const away = by === 'owner' || by === 'declines' ? sinceNow(now.away ?? null) : (now.away ?? null)
+      return write({...now, away, holds: now.holds.filter(hold => !LIFTS[by].includes(hold.by))})
     }
     return no('invalid_input', 'op')
   }
@@ -438,5 +483,5 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
     return surface && from.origin === 'none' && from.account.standing === 'owner'
   }
 
-  return Object.freeze({stamp, settings, find, rights, union, stateOf, applying, change, set, may, wider})
+  return Object.freeze({stamp, settings, find, rights, union, stateOf, applying, change, set, may, wider, standing})
 }

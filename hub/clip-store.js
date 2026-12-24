@@ -1,9 +1,8 @@
 // @ts-check
 // Contract 5.22, CLIPS and THE HOME OF THE STORE: the clips of every account of a host and their files, in the table
 // clips and in sealed pieces. One store keeps, finds, ends and deletes them.
-import {randomBytes} from 'node:crypto'
+import {randomUUID} from 'node:crypto'
 import {realClock} from './engine-clock.js'
-import {newId as identityId} from './engine-identity.js'
 import {chunkSize, maxAccount, maxFile} from './workspace-uploads.js'
 
 // The limits of today: hub/core.js for a text and a page, hub/files.js for a file and an account.
@@ -268,7 +267,7 @@ const stores = new WeakMap()
  * @param {{host: any, made?: any, clock?: any, newId?: (prefix: string) => string}} options
  * @returns {Promise<{close(): void}>}
  */
-export async function clipsAttach({host, clock = realClock(), newId = prefix => identityId(prefix, randomBytes)}) {
+export async function clipsAttach({host, clock = realClock(), newId = () => randomUUID()}) {
   if (!host) throw new Error('invalid_input')
   const store = createClipStore({
     journal: host.parts.journal,

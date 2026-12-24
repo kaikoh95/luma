@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, fsyncSync, writeSync, constants, fstatSync, lstatSync, openSync, readSync, createReadStream, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { join } from 'node:path'
-import { requireThat } from './core.js'
+import { requireThat, clipWay } from './core.js'
 
 export const maxFile=32*1024*1024
 export const maxAccount=256*1024*1024
@@ -75,6 +75,7 @@ export class ClipStorage {
   }
   async upload(hub,self,req){
     const accountId=this.access(hub,self)
+    clipWay(hub)
     const name=safeName(req.headers['x-luma-filename'])
     requireThat(this.active+this.#uploads.size<4,429,'Finish another upload first.')
     requireThat(Number(req.headers['content-length']||0)<=maxFile,413,'Files must be 32 MiB or smaller.')
@@ -97,7 +98,7 @@ export class ClipStorage {
       requireThat(size>0 && req.complete,400,'The attachment is empty or incomplete.')
       this.access(hub,self)
       hub.maintain()
-      return this.commit(hub,self,{accountId,id,name,type:req.headers['content-type'],sample,hash,size})
+      return await this.commit(hub,self,{accountId,id,name,type:req.headers['content-type'],sample,hash,size})
     } finally {
       this.active--
       rmSync(path+'.part',{force:true})
@@ -107,6 +108,12 @@ export class ClipStorage {
     const path=join(this.root,id)
     const [kind,mime]=fileType(type,sample)
     const fingerprint=hash.digest('hex')
+    // On the new rows the file is read from its part, which the caller takes away after.
+    const way=clipWay(hub)
+    if(way) return way.file(hub,self,{name,kind,mime,size,fingerprint,path:path+'.part'}).then(done=>{
+      requireThat(done.ok,413,'Your account has 256 MiB of file space. Delete a clip first.')
+      return {ok:true,clip:done.clip}
+    })
     const latest=hub.data.clips.find(c=>c.accountId===accountId)
     // Native watchers may name the same bitmap with different timestamps.
     // Keep deliberately named attachments and non-image uploads distinct.
@@ -143,13 +150,14 @@ export class ClipStorage {
   }
   beginUpload(hub,self,{name,mime,size}){
     const accountId=this.access(hub,self)
+    const way=clipWay(hub)
     requireThat(typeof name==='string' && name.isWellFormed() && name.length<=240 &&
       typeof mime==='string' && mime.length<=160,400,'Choose an attachment.')
     name=safeName(encodeURIComponent(name))
     requireThat(Number.isSafeInteger(size) && size>0 && size<=maxFile,413,'Files must be nonempty and at most 32 MiB.')
     const pending=[...this.#uploads.values()]
     requireThat(this.active+pending.length<4 && !pending.some(u=>u.self===self),429,'Finish the current upload first.')
-    const total=[...hub.data.clips,...pending].reduce((sum,c)=>sum+(c.accountId===accountId?c.size||0:0),size)
+    const total=[...(way?[{accountId,size:way.begin(hub,self)}]:hub.data.clips),...pending].reduce((sum,c)=>sum+(c.accountId===accountId?c.size||0:0),size)
     requireThat(total<=maxAccount,413,'Your account has 256 MiB of file space. Delete a clip first.')
     requireThat(lstatSync(this.root).isDirectory(),404,unavailable)
     const id=randomUUID(),fd=openSync(join(this.root,id+'.part'),'wx',0o600)
@@ -160,6 +168,7 @@ export class ClipStorage {
   }
   transfer(hub,self,{op,id,offset,bytes}){
     const accountId=this.access(hub,self),item=this.#uploads.get(id)
+    clipWay(hub)
     requireThat(item?.self===self && item.accountId===accountId,404,unavailable)
     if(op==='cancel'){
       this.cancelUpload(id)
@@ -183,8 +192,18 @@ export class ClipStorage {
           opened.dev===stat.dev && opened.ino===stat.ino,409,unavailable)
         closeSync(item.fd)
         item.fd=undefined
-        const {clip}=this.commit(hub,self,item)
-        reply.clip=clip
+        const done=this.commit(hub,self,item)
+        if(done instanceof Promise){
+          // The part stays until the new rows have read it, and no other call finds it.
+          this.#uploads.delete(id)
+          clearTimeout(item.timer)
+          this.active++
+          return done.then(({clip})=>({...reply,clip})).finally(()=>{
+            this.active--
+            rmSync(join(this.root,id+'.part'),{force:true})
+          })
+        }
+        reply.clip=done.clip
         this.cancelUpload(id)
       }
       return reply
@@ -195,6 +214,8 @@ export class ClipStorage {
   }
   download(hub,self,id,res){
     const accountId=this.access(hub,self)
+    const way=clipWay(hub)
+    if(way) return way.download(hub,self,id,res)
     hub.maintain()
     const clip=hub.data.clips.find(c=>c.id===id && c.accountId===accountId && c.size)
     requireThat(clip && this.saved.has(id),404,'Attachment is unavailable.')
