@@ -1,6 +1,8 @@
 // File bytes stay out of rich text, writing requests and the clipboard.
 // A user can review a local text excerpt before sending it to Writing tools.
 // Keep only one transfer in memory per notebook view.
+import {toClipboard} from './note-clipboard.js'
+
 const element=(tag,name,text)=>Object.assign(document.createElement(tag),{className:'nf-'+name,textContent:text||''})
 const button=(name,text,onclick)=>Object.assign(element('button',name,text),{type:'button',onclick})
 const size=n=>n<1024?n+' B':n<1048576?Math.ceil(n/1024)+' KB':(n/1048576).toFixed(1)+' MB'
@@ -14,6 +16,12 @@ const decode=data=>Uint8Array.from(atob(data.replaceAll('-','+').replaceAll('_',
 const media=mime=>/^(image\/(png|gif|jpeg|webp)|audio\/(wav|x-wav|mpeg|mp4|x-m4a|ogg|webm|flac)|video\/(mp4|webm|quicktime|ogg))$/.test(mime)
 const invalid='Couldn’t verify the attachment. Reopen the note and try again.'
 const maxExcerpt=64000
+const playable=mime=>media(mime) && /^(audio|video)\//.test(mime)
+// A press on one of these is for the control, and selects nothing.
+const controls='button,a,input,select,textarea,summary,audio,video,.nf-transcript,.luma-player'
+// The words for the state of a transcript (Contract 5.12). A text that is there needs none.
+const heard={queued:'Waiting to transcribe',running:'Transcribing…',none:'No speech was heard',
+  unsupported:'Transcription is not available',failed:'Transcription failed',cancelled:'Transcription cancelled'}
 const plain=file=>file.mime.startsWith('text/') ||
   /\.(txt|md|markdown|csv|tsv|log|jsonl?|xml|html?|css|jsx?|tsx?|py|sh|sql|ya?ml|toml|vtt|srt|tex|rst|ini|go|rs|swift|java|rb|c|cpp|h)$/i.test(file.name)
 const pdf=file=>file.mime==='application/pdf' || /\.pdf$/i.test(file.name)
@@ -44,14 +52,23 @@ async function pdfText(data,check){
   }finally{await loading.destroy().catch(()=>{})}
 }
 
-export function noteAttachments(host,{list,request,limits,checkpoint,lock,blocked,place,ask,onActivity}){
+// Four options of v1, each off by default (Contract 5.11, THE EDITOR):
+//   blocks, with workspace and onSelect(id|null): a file is selected like text
+//   player: createPlayer of media-player.js
+//   speech: {state(id), request(id,{language,again}), cancel(id), accept(id,'theirs'|'mine'), edit(id,{base,text})}
+export function noteAttachments(host,{list,request,limits,checkpoint,lock,blocked,place,ask,onActivity,
+  blocks:selectable,workspace,onSelect,player,speech}){
   const blocks=new Map()
+  const fresh=!!(selectable || player || speech)
+  let picked=null
   let active=true,busy=false,cancelled=false
   const live=()=>active && host.isConnected
   const check=()=>{if(!live() || cancelled) throw Error('Transfer cancelled.')}
   function release(id,state){
     state.removed=true
     state.close?.()
+    state.player?.dispose()
+    if(picked===id) picked=null
     for(const url of state.urls) URL.revokeObjectURL(url)
     state.row.remove()
     blocks.delete(id)
@@ -122,6 +139,11 @@ export function noteAttachments(host,{list,request,limits,checkpoint,lock,blocke
     const valid=()=>live() && list().some(item=>item.id===id && item.fingerprint===fingerprint && item.name===name && item.transcript===file.transcript)
     if(!valid()) throw Error(invalid)
     if(busy || blocked?.()) throw Error('Finish the current transfer before selecting another file.')
+    if(speech && /^(audio|video)$/.test(file.kind)){
+      const now=await speech.state(id)
+      if(!valid()) throw Error(invalid)
+      if(now?.transcript) return {text:now.transcript,label:'Recording transcript · '+name,valid}
+    }
     if(file.transcript) return transfer(false,async()=>{
       const {text}=await request({action:'transcript',fileId:id,revision:file.transcript})
       check()
@@ -158,7 +180,12 @@ export function noteAttachments(host,{list,request,limits,checkpoint,lock,blocke
     link.dataset.noteFile=file.id
     link.download=file.name
     load.replaceWith(link)
-    if(media(file.mime)){
+    if(player && playable(file.mime)){
+      const state=blocks.get(file.id)
+      state.player=player({kind:file.mime.startsWith('video/')?'video':'audio',label:file.name,
+        source:new Blob([data],{type:file.mime}),duration:file.duration??null})
+      row.append(state.player.element)
+    }else if(media(file.mime)){
       const tag=file.mime.startsWith('image/')?'img':file.mime.split('/')[0]
       const preview=element(tag,'preview')
       if(tag==='img') preview.alt=file.name
@@ -264,16 +291,184 @@ export function noteAttachments(host,{list,request,limits,checkpoint,lock,blocke
     row.append(panel)
     update()
   }
+  function speechBlock(row,file,state){
+    const id=file.id
+    const panel=element('details','transcript'),title=element('summary','heading','Transcript')
+    const message=element('span','feedback'),field=element('textarea','speech')
+    const actions=element('div','actions'),proposal=element('div','proposal'),compared=element('div','compared')
+    message.setAttribute('role','status')
+    field.rows=4
+    field.dir='auto'
+    field.ariaLabel='Transcript for '+file.name
+    field.placeholder='Type or paste a transcript'
+    field.readOnly=!limits
+    proposal.hidden=compared.hidden=true
+    const valid=()=>live() && !state.removed
+    // original is the text that the field was filled with, and base its sha: an edit names the text it was made on.
+    let now,original='',base=null,loaded=false,working=false,turn=0,revision=file.revision,word=file.speech
+    const silent=file.sound===false
+    function paint(note){
+      const status=now?.state??word
+      title.textContent='Transcript'+(heard[status]?' · '+heard[status]:'')
+      message.textContent=note??(silent?'This recording has no sound.':heard[status]??'')
+      field.disabled=!loaded
+      save.disabled=!loaded || working || field.value===original
+      stop.hidden=!loaded || !['queued','running'].includes(status)
+      retry.hidden=!loaded || silent || !['unsupported','failed','cancelled'].includes(status)
+      again.hidden=!loaded || silent || !['ready','none'].includes(status)
+      proposal.hidden=!now?.proposal
+      if(!now?.proposal) compared.hidden=true
+      for(const item of [stop,retry,again,theirs,mine]) item.disabled=working
+      state.dirty=field.value!==original
+      onActivity?.()
+    }
+    async function refresh(note){
+      const run=++turn
+      try{
+        const next=await speech.state(id)
+        if(!valid() || run!==turn) return
+        if(!next?.ok) throw Error('unread')
+        now=next
+        loaded=true
+        const text=next.transcript??''
+        // Words that are being typed stay, whatever came in meanwhile.
+        if(field.value===original || field.value===text){original=field.value=text;base=next.sha??null}
+        mineText.textContent=field.value
+        theirText.textContent=next.proposal?.text??''
+        paint(note)
+      }catch{
+        if(valid() && run===turn) paint('The transcript could not be read.')
+      }
+    }
+    async function act(work){
+      if(working) return
+      working=true
+      paint()
+      let note,failed=false
+      try{
+        const answer=await work()
+        if(answer?.ok===false) failed=true
+        else note=answer?.note
+      }catch{failed=true}
+      working=false
+      if(!valid()) return
+      if(failed) return paint('That did not work. Try again.')
+      await refresh(note)
+    }
+    const language=()=>globalThis.navigator?.language||null
+    const stop=button('stop','Cancel transcription',()=>act(()=>speech.cancel(id)))
+    const retry=button('retry','Try again',()=>act(()=>speech.request(id,{language:language(),again:false})))
+    const again=button('again','Transcribe again',()=>act(()=>speech.request(id,{language:language(),again:true})))
+    const save=button('save','Save transcript',()=>act(async()=>{
+      const text=field.value
+      const answer=await speech.edit(id,{base,text})
+      if(answer?.ok===false) return answer
+      if(answer?.outcome==='held') return {note:'Another change came first. Your words are kept for you to choose.'}
+      original=text
+      return {note:'Saved'}
+    }))
+    const compare=button('compare','Compare',()=>{
+      mineText.textContent=field.value
+      compared.hidden=!compared.hidden
+    })
+    const theirs=button('theirs','Use the new one',()=>act(async()=>{
+      const answer=await speech.accept(id,'theirs')
+      // The person chose the new words over what stands in the field. A refusal leaves it as it was.
+      if(answer?.ok!==false) field.value=original
+      return answer
+    }))
+    const mine=button('mine','Keep mine',()=>act(()=>speech.accept(id,'mine')))
+    const side=label=>{
+      const box=element('div','side'),text=element('p','text')
+      text.dir='auto'
+      box.append(element('strong','label',label),text)
+      compared.append(box)
+      return text
+    }
+    const mineText=side('Yours'),theirText=side('New')
+    proposal.append(element('span','offer','A new transcript is ready.'),compare,theirs,mine,compared)
+    field.oninput=()=>paint('')
+    panel.ontoggle=()=>panel.open && !loaded?refresh():undefined
+    // The list says that the row moved on: an open panel reads it again.
+    state.sync=next=>{
+      if(next.revision===revision && next.speech===word) return
+      revision=next.revision
+      word=next.speech
+      if(loaded) return refresh()
+      paint()
+    }
+    if(limits) actions.append(stop,retry,again,save)
+    else for(const item of [stop,retry,again,save,proposal]) item.remove()
+    actions.append(message)
+    panel.append(title,field,actions)
+    if(limits) panel.append(proposal)
+    row.append(panel)
+    paint()
+  }
+  function paintPicked(){
+    for(const [id,{row}] of blocks){
+      if(id===picked){
+        row.setAttribute('data-note-selected','')
+        row.setAttribute('aria-current','true')
+      }else{
+        row.removeAttribute('data-note-selected')
+        row.removeAttribute('aria-current')
+      }
+    }
+  }
+  function select(id){
+    picked=blocks.has(id)?id:null
+    paintPicked()
+  }
+  const choose=id=>{select(id);onSelect?.(picked)}
+  // Selecting never plays and loads nothing. Copy carries the file alone, in the form of note-clipboard.js.
+  function selectBlock(row,file){
+    const id=file.id
+    row.tabIndex=0
+    row.setAttribute('role','group')
+    row.setAttribute('aria-label',(/^(audio|video)$/.test(file.kind)?'Recording ':'File ')+file.name)
+    row.addEventListener('click',event=>{if(!event.target.closest(controls)) choose(id)})
+    row.addEventListener('keydown',event=>{
+      if(event.target!==row) return
+      if(event.key==='Enter' || event.key===' '){event.preventDefault();choose(id)}
+      else if(event.key==='Escape' && picked===id){event.preventDefault();choose(null)}
+    })
+    row.addEventListener('copy',event=>{
+      if(event.target!==row || picked!==id) return
+      event.preventDefault()
+      const {html,luma}=toClipboard({text:'',from:0,to:0,workspace:workspace??null,
+        files:[{id,anchor:0,kind:file.kind??'file',name:file.name}]})
+      event.clipboardData.setData('text/plain',file.name)
+      event.clipboardData.setData('text/html',html)
+      event.clipboardData.setData('web application/x-luma-note',luma)
+    })
+  }
+  function selected(){
+    const file=list().find(item=>item.id===picked)
+    if(file) return {key:picked,read:()=>excerpt(file)}
+  }
+  // A time link of Contract 5.12: a REFERENCE of kind media with sub t=<milliseconds>. It seeks and never plays.
+  async function open(reference){
+    const at=/^t=(\d{1,12})$/.exec(reference?.sub??'')
+    const state=reference?.kind==='media' && blocks.get(reference.id)
+    if(!player || !at || !state) return false
+    if(!state.player) await state.load?.()
+    if(!state.player) return false
+    state.player.seek(Number(at[1])/1000)
+    state.row.scrollIntoView({block:'nearest'})
+    return true
+  }
   function render(){
     for(const [id,state] of blocks) if(!list().some(file=>file.id===id)) release(id,state)
     const entries=[]
     for(const file of list()){
       const previous=blocks.get(file.id)
-      if(previous){entries.push({file,row:previous.row});continue}
+      if(previous){previous.sync?.(file);entries.push({file,row:previous.row});continue}
       const row=element('div','row'),name=element('span','name',file.name)
       name.dir='auto'
-      const load=button('load',media(file.mime)?'Preview':'Load file',()=>transfer(false,()=>read(file,load,row)))
+      const load=button('load',media(file.mime)?'Preview':'Load file',()=>state.load())
       const state={row,urls:[]}
+      state.load=()=>transfer(false,()=>read(file,load,row))
       blocks.set(file.id,state)
       row.dataset.fileId=file.id
       const recording=['audio','video'].includes(file.kind)
@@ -291,8 +486,10 @@ export function noteAttachments(host,{list,request,limits,checkpoint,lock,blocke
         row.append(action)
       }
       if(limits){
-        const remove=button('remove','Remove',()=>{
-          const confirm=button('confirm','Remove file?',()=>transfer(true,async()=>{
+        // A recording is deleted by its own act: no edit of the text takes it away.
+        const own=fresh && recording
+        const remove=button('remove',own?'Delete recording':'Remove',()=>{
+          const confirm=button('confirm',own?'Delete recording?':'Remove file?',()=>transfer(true,async()=>{
             await request({action:'remove',fileId:file.id})
             if(live()) render()
           }))
@@ -300,13 +497,16 @@ export function noteAttachments(host,{list,request,limits,checkpoint,lock,blocke
           remove.replaceWith(confirm,keep)
           keep.focus()
         })
-        remove.ariaLabel='Remove '+file.name
+        remove.ariaLabel=(own?'Delete recording ':'Remove ')+file.name
         row.append(remove)
       }
-      if(recording && file.sound!==false && (limits?.recordings || file.transcript)) transcriptBlock(row,file,state)
+      if(speech){if(recording) speechBlock(row,file,state)}
+      else if(recording && file.sound!==false && (limits?.recordings || file.transcript)) transcriptBlock(row,file,state)
+      if(selectable) selectBlock(row,file)
       rows.append(row)
       entries.push({file,row})
     }
+    paintPicked()
     host.hidden=!entries.length && notice.hidden
     place?.(entries)
   }
@@ -366,5 +566,5 @@ export function noteAttachments(host,{list,request,limits,checkpoint,lock,blocke
     return transfer(true,async()=>{for(const file of files) await upload(file,anchor,limits.recordings?recording:undefined);return true})
   }
   render()
-  return {add,excerpt,get dirty(){return [...blocks.values()].some(state=>state.dirty)},get busy(){return busy},get failed(){return status.classList.contains('nf-error')},dispose(){active=false;for(const [id,state] of blocks) release(id,state)}}
+  return {add,excerpt,render,select,selected,open,get dirty(){return [...blocks.values()].some(state=>state.dirty)},get busy(){return busy},get failed(){return status.classList.contains('nf-error')},dispose(){active=false;for(const [id,state] of blocks) release(id,state)}}
 }
