@@ -11,6 +11,8 @@ async function mount(section,part){
   try{
     if(part.text.length>48_000) section.textContent=part.text
     else await notePreview(section,part.text)
+    // A diagram that shows labels only has no larger view and nothing to export.
+    if(part.labels) for(const open of section.querySelectorAll('.dg-expand')) open.remove()
     section.style.removeProperty('min-block-size')
   }finally{part.rendering=false}
 }
@@ -37,11 +39,11 @@ async function load(){
   try{
     const res=await fetch(location.pathname+'/part/'+(revision?revision+'/':'')+next,{cache:'no-store',credentials:'omit'})
     if(!res.ok) throw Error(res.status===404?'This shared note is unavailable.':res.status===409?'This note was updated. Reload to view the latest version.':'Couldn’t load the note. Try again.')
-    const {text,revision:loaded,next:remaining}=await res.json()
+    const {text,revision:loaded,next:remaining,labels}=await res.json()
     revision=loaded
     const section=document.createElement('section')
     section.className='nl-read'
-    const part={text}
+    const part={text,labels}
     parts.set(section,part)
     await mount(section,part)
     if(!next) content.replaceChildren()
