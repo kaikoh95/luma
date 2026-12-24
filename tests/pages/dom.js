@@ -3,7 +3,12 @@ export const flush = async () => {
   for (let turn = 0; turn < 10; turn++) await new Promise(done => setImmediate(done))
 }
 
-export function fakeDocument() {
+// One simple selector: a tag, then classes, an ID and attributes with or without a value.
+const SIMPLE = /^([a-z][\w-]*)?((?:\.[\w-]+|#[\w-]+|\[[\w-]+(?:=(?:"[^"]*"|[^\]]*))?\])*)$/
+const camel = name => name.replace(/-(\w)/g, (_, letter) => letter.toUpperCase())
+
+// markup: innerHTML is read into nodes, and a class or a data attribute that is set shows in className and dataset.
+export function fakeDocument({markup = false} = {}) {
   const watchers = new Set()
 
   class Node {
@@ -131,13 +136,30 @@ export function fakeDocument() {
     all() {
       return this.childNodes.flatMap(node => [node, ...node.all()])
     }
-    // Class, tag and [data-name] selectors, and a comma list of them.
+    // What an attribute of a selector reads: the property where the node keeps it as one.
+    held(name) {
+      if (name === 'class') return this.className || undefined
+      if (name === 'hidden' || name === 'disabled') return this[name] ? '' : undefined
+      if (name.startsWith('data-')) return this.dataset[camel(name.slice(5))] ?? this.attributes[name]
+      return this.attributes[name]
+    }
+    // Class, tag and [data-name] selectors, a tag with classes and attributes such as button[data-x="y"], and a
+    // comma list of them.
     matches(selector) {
       return selector.split(',').some(one => {
         if (one.startsWith('#')) return this.id === one.slice(1)
-        if (one.startsWith('.')) return this.className.split(' ').includes(one.slice(1))
-        if (one.startsWith('[data-')) return this.dataset[one.slice(6, -1)] !== undefined
-        return this.tag === one
+        if (/^\.[^.[#]+$/.test(one)) return this.className.split(' ').includes(one.slice(1))
+        if (/^\[data-[^=\]]+\]$/.test(one) && this.dataset[one.slice(6, -1)] !== undefined) return true
+        const parts = SIMPLE.exec(one.trim())
+        if (!parts) return this.tag === one
+        if (parts[1] && this.tag !== parts[1]) return false
+        return (parts[2].match(/\.[\w-]+|#[\w-]+|\[[^\]]*\]/g) ?? []).every(part => {
+          if (part[0] === '.') return this.className.split(' ').includes(part.slice(1))
+          if (part[0] === '#') return this.id === part.slice(1)
+          const [name, value] = part.slice(1, -1).split(/=(.*)/s)
+          const has = this.held(name)
+          return has !== undefined && (value === undefined || String(has) === value.replace(/^"|"$/g, ''))
+        })
       })
     }
     closest(selector) {
@@ -181,6 +203,37 @@ export function fakeDocument() {
     }
     setAttribute(name, value) {
       this.attributes[name] = value
+      if (!markup) return
+      if (name === 'class') this.className = String(value)
+      else if (name === 'id') this.id = String(value)
+      else if (name === 'hidden' || name === 'disabled') this[name] = true
+      else if (name.startsWith('data-')) this.dataset[camel(name.slice(5))] = String(value)
+    }
+    hasAttribute(name) {
+      return name in this.attributes
+    }
+    get innerHTML() {
+      return this.html ?? ''
+    }
+    // Tags with their attributes, quoted or bare, and the text between them. Without markup it is kept as written.
+    set innerHTML(text) {
+      this.html = text
+      if (!markup) return
+      this.replaceChildren()
+      const open = [this]
+      for (const [token, closing, name, rest] of String(text).matchAll(MARKUP)) {
+        if (!name) open.at(-1).append(decoded(token))
+        else if (closing) {
+          const at = open.findLastIndex(node => node.tag === name.toLowerCase())
+          if (at > 0) open.length = at
+        } else {
+          const node = new Node(name.toLowerCase())
+          for (const [, key, two, one, bare] of rest.matchAll(/([\w-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g))
+            node.setAttribute(key, decoded(two ?? one ?? bare ?? ''))
+          open.at(-1).append(node)
+          if (!VOID.includes(node.tag) && !rest.endsWith('/')) open.push(node)
+        }
+      }
     }
     focus() {
       document.activeElement = this
@@ -235,6 +288,7 @@ export function fakeDocument() {
 const ENTITIES = {amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: '\u00a0'}
 const decoded = text => text.replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, name) => ENTITIES[name])
 const VOID = ['br', 'img', 'hr', 'input', 'meta', 'link']
+const MARKUP = /<(\/?)([\w-]+)((?:"[^"]*"|'[^']*'|[^>"'])*)>|[^<]+|</g
 const TOKEN =
   /<!--[\s\S]*?(?:-->|$)|<(script|style)\b[^>]*>([\s\S]*?)(?:<\/\1>|$)|<(\/?)([\w-]+)((?:"[^"]*"|[^>"])*)>|<[^>]*$|[^<]+|</g
 
