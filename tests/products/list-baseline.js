@@ -24,6 +24,7 @@ const phases=['cold-open','warm-scroll','search','append']
 const measures=['mountedRows','fetchedItems','bytes','longTasks','longTaskMs','inputToPaintMs','loadingTransitions']
 // What is made for each size. The large store brings its own notes and chats on top of these.
 const fixtures={small:{notes:12,chats:3,clips:60},large:{notes:12,chats:80,clips:300}}
+const AGAIN_MS=61000
 const RUNS=40,SMOKE_RUNS=3,SCROLL_RUNS=5,SCROLL_STEPS=10,FRAMES=60,WAIT_MS=20000
 
 // ---- the record
@@ -240,6 +241,24 @@ export async function heldItems(api,page){
   return {notes:state.notes.length,chats:page.chats,clips,sessions:page.sessions}
 }
 
+// A 429 leaves a list short or slow. Its samples are thrown away and it is taken once more, whole, when the
+// portal's minute is over. A second one in the same list ends the run, so that no record mixes such samples in.
+// take measures the list from its first cold open, and refused gives the number of 429 answers so far.
+export async function takeList({list,take,refused,wait=delay,log=console.log}){
+  for(let again=false;;again=true){
+    const before=refused()
+    try{
+      const taken=await take()
+      if(refused()===before) return taken
+    }catch(error){
+      if(refused()===before) throw error
+    }
+    if(again) throw Error('the list '+list+' was refused with 429 twice')
+    log('429 while '+list+' was measured: its samples are dropped and it is taken again in '+AGAIN_MS/1000+' s')
+    await wait(AGAIN_MS)
+  }
+}
+
 export async function measureSurface({checkout,surface,size,runs}){
   const {openStage}=await import(pathToFileURL(join(resolve(checkout),'tests/baseline/stage.js')))
   let co
@@ -247,14 +266,19 @@ export async function measureSurface({checkout,surface,size,runs}){
   const stage=await openStage({surface,store:size,notes},{wrap:coordinator=>co=coordinator})
   try{
     const {page}=stage
+    // A refusal outside a list ends the run: none while seeding or on the idle page is taken again.
+    let refused=0,accounted=0
+    page.context().on('response',response=>{if(response.status()===429) refused++})
+    const outside=()=>{
+      if(refused>accounted) throw Error(refused-accounted+' requests were refused with 429 outside a list')
+    }
     await seed({stage,co,checkout:resolve(checkout),surface,size})
+    outside()
     const root=surface==='desktop-web'?co.url+'/':new URL('/workspace/',page.url()).href
     await page.addInitScript(probe)
     const cdp=await page.context().newCDPSession(page)
     await cdp.send('Network.enable')
-    let bytes=0,refused=0
-    // A refused request would leave a list short or slow, and no record is made of that.
-    page.context().on('response',response=>{if(response.status()===429) refused++})
+    let bytes=0
     const sizing=new Set
     page.context().on('requestfinished',request=>{
       const sized=request.sizes().then(size=>{bytes+=size.responseHeadersSize+size.responseBodySize},()=>{})
@@ -330,41 +354,50 @@ export async function measureSurface({checkout,surface,size,runs}){
 
     const result={},listed={chats:0,usage:0}
     for(const [list,place] of Object.entries(places(surface,size))){
-      const found=result[list]={'cold-open':[],'warm-scroll':[],search:[],append:place.append?[]:null}
       // The rows the probe waits for on the next load.
       const rowsScript=await page.addInitScript(rows=>window.listProbe.rows=rows,place.rows)
-      for(let i=0;i<runs;i++){
-        await cdp.send('Network.clearBrowserCache')
-        await page.goto('about:blank')
-        await Promise.all(sizing)
-        bytes=0
-        await page.goto(root+place.path)
-        await page.waitForFunction(()=>window.listProbe.firstRows>0)
-        const first=await page.evaluate(()=>window.listProbe.firstRows)
-        await quiet(place.rows)
-        found['cold-open'].push(await sample(list,place.rows,first))
-        if(Object.hasOwn(listed,list)) listed[list]=Math.max(listed[list],await page.locator(place.rows).count())
+      async function take(){
+        const found={'cold-open':[],'warm-scroll':[],search:[],append:place.append?[]:null}
+        let rowsListed=0
+        for(let i=0;i<runs;i++){
+          await cdp.send('Network.clearBrowserCache')
+          await page.goto('about:blank')
+          await Promise.all(sizing)
+          bytes=0
+          await page.goto(root+place.path)
+          await page.waitForFunction(()=>window.listProbe.firstRows>0)
+          const first=await page.evaluate(()=>window.listProbe.firstRows)
+          await quiet(place.rows)
+          found['cold-open'].push(await sample(list,place.rows,first))
+          rowsListed=Math.max(rowsListed,await page.locator(place.rows).count())
 
-        for(let step=0;i<SCROLL_RUNS && step<SCROLL_STEPS;step++){
-          const took=await measured(place.rows,'scroll',{selector:place.rows})
-          found['warm-scroll'].push(await sample(list,place.rows,took))
+          for(let step=0;i<SCROLL_RUNS && step<SCROLL_STEPS;step++){
+            const took=await measured(place.rows,'scroll',{selector:place.rows})
+            found['warm-scroll'].push(await sample(list,place.rows,took))
+          }
+
+          const searched=await measured(place.rows,'type',{selector:place.search,value:place.query})
+          await quiet(place.rows)
+          found.search.push(await sample(list,place.rows,searched))
+
+          if(!place.append) continue
+          await measured(place.rows,'type',{selector:place.search,value:''})
+          await quiet(place.rows)
+          const appended=await measured(place.rows,'click',{selector:place.append})
+          await quiet(place.rows)
+          found.append.push(await sample(list,place.rows,appended))
         }
-
-        const searched=await measured(place.rows,'type',{selector:place.search,value:place.query})
-        await quiet(place.rows)
-        found.search.push(await sample(list,place.rows,searched))
-
-        if(!place.append) continue
-        await measured(place.rows,'type',{selector:place.search,value:''})
-        await quiet(place.rows)
-        const appended=await measured(place.rows,'click',{selector:place.append})
-        await quiet(place.rows)
-        found.append.push(await sample(list,place.rows,appended))
+        return {found,rowsListed}
       }
+      outside()
+      const {found,rowsListed}=await takeList({list:surface+' '+list,take,refused:()=>refused})
+      accounted=refused
+      result[list]=found
+      if(Object.hasOwn(listed,list)) listed[list]=rowsListed
       await rowsScript?.dispose?.()
     }
     const fixture=await heldItems(client(co),{chats:listed.chats,sessions:listed.usage})
-    if(refused) throw Error(refused+' requests were refused with 429 during the run')
+    outside()
     return {browser:stage.browserInfo.version,lists:result,frames,fixture}
   }finally{await stage.close()}
 }

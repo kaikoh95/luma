@@ -6,7 +6,7 @@ import {existsSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
 import {homedir,tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {test} from 'node:test'
-import {check,heldItems,run} from './products/list-baseline.js'
+import {check,heldItems,run,takeList} from './products/list-baseline.js'
 
 const lists=['notes','chats','clipboard','usage'],surfaces=['portal-web','desktop-web']
 const phases=['cold-open','warm-scroll','search','append']
@@ -169,4 +169,45 @@ test('the record holds the time between two frames of the idle page for each sur
   const record=await run({checkout:dir,out,open:async options=>measured(options)})
   for(const size of ['small','large']) for(const surface of surfaces)
     assert.deepEqual(record.idleFrameMs[size][surface],{samples:40,p50:16,p95:50})
+})
+
+test('a list that met a 429 is thrown away and taken once more, whole, after 61 s. A second 429 in the same list ends the run with nothing written',async t=>{
+  // Each take says how many refusals come while it runs, and whether it then fails of its own.
+  function list(...takes){
+    const seen={taken:0,waited:[],lines:[],refused:0}
+    const options={list:'portal-web clipboard',refused:()=>seen.refused,
+      wait:async ms=>seen.waited.push(ms),log:line=>seen.lines.push(line),
+      take:async()=>{
+        const {refusals=0,fails}=takes[seen.taken++]
+        seen.refused+=refusals
+        if(fails) throw Error(fails)
+        return 'take '+seen.taken
+      }}
+    return {seen,options}
+  }
+  const clean=list({})
+  assert.equal(await takeList(clean.options),'take 1')
+  assert.deepEqual([clean.seen.waited,clean.seen.lines],[[],[]])
+
+  // A 429 throws the take away, also where the list then never came.
+  for(const first of [{refusals:1},{refusals:3,fails:'the rows did not change'}]){
+    const again=list(first,{})
+    assert.equal(await takeList(again.options),'take 2')
+    assert.deepEqual(again.seen.waited,[61000])
+    assert.equal(again.seen.lines.length,1)
+    assert.match(again.seen.lines[0],/portal-web clipboard/)
+  }
+  // A failure with no 429 is not taken again.
+  const broken=list({fails:'the rows did not change'})
+  await assert.rejects(takeList(broken.options),/rows did not change/)
+  assert.equal(broken.seen.taken,1)
+
+  for(const second of [{refusals:1},{refusals:1,fails:'the rows did not change'}]){
+    const twice=list({refusals:1},second)
+    const {dir,out}=checkout(t)
+    written(t,out)
+    await assert.rejects(run({checkout:dir,out,open:async()=>takeList(twice.options)}),/429/)
+    assert.equal(twice.seen.taken,2)
+    assert.equal(existsSync(out),false)
+  }
 })
