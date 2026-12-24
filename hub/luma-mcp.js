@@ -4,6 +4,7 @@ import {readFileSync,realpathSync,unlinkSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
 import {connect as connectHub} from './connector-channel.js'
 import {createCodec} from './connector-mcp.js'
+import {dataFolder,dial,readNames,readRoute} from './connector-route.js'
 import {limits,refusal,result} from './engine-contract.js'
 import {sha} from './engine-identity.js'
 import * as shipped from './connector-tools.js'
@@ -33,7 +34,11 @@ const noState=()=>result({state:'done',proof:null,ids:{operation:null,run:null,c
 // The launcher's side of the hub: the one session, what the hub said of it, and the list the client was served.
 function session({identity,inRun,connect,clock,tools}){
   const all=tools.tools.map(tool=>tool.name)
-  const shipped=tools.saved?all.filter(name=>tools.saved.includes(name)):all
+  // Read at each list, so that the list follows the names file while the hub is closed.
+  const cached=()=>{
+    const saved=tools.saved
+    return saved?all.filter(name=>saved.includes(name)):all
+  }
   let hub=null, opening=null, greeted=false, unknown=false, live=null, served=null, closed=false
 
   // A hub that does not take the connection in time counts as closed. One that comes later is closed at once.
@@ -83,11 +88,12 @@ function session({identity,inRun,connect,clock,tools}){
   }
 
   async function names(){
+    if(tools.off) return []
     // A label is answered before the hub is, but a run is only ever shown what its grants cover.
     if(inRun || unknown) await open()
     if(inRun && greeted && !live) await report()
     if(inRun) return greeted?live??[]:[]
-    return unknown?['luma_status']:live??shipped
+    return unknown?['luma_status']:live??cached()
   }
 
   return {
@@ -101,7 +107,7 @@ function session({identity,inRun,connect,clock,tools}){
       return listed
     },
     async call(tool,input,signal){
-      if(!identity) return refusal('not_connected')
+      if(!identity || tools.off) return refusal('not_connected')
       const code=await open()
       if(code==='not_connected' && !inRun && tool==='luma_status') return noState()
       if(code) return refusal(code)
@@ -159,15 +165,30 @@ export async function run({argv,env,stdin,stdout,readFile,readDescriptor,unlink,
   return 0
 }
 
-// The socket to the coordinator is step 5's. Until then the real file finds Luma closed.
-const noSocket=async()=>{ throw new Error('luma_not_running') }
 const realClock={sleep:(ms,signal)=>new Promise(resolve=>{
   const timer=setTimeout(resolve,ms)
   signal?.addEventListener('abort',()=>{ clearTimeout(timer); resolve() },{once:true})
 })}
 
+// The real ports. The hub's two files are read again at each use, so that a door that was opened, turned off or
+// opened anew is found without a restart of the agent.
+function realPorts(argv){
+  const folder=dataFolder(), label=asked(argv)?.label
+  return {
+    connect:async()=>{
+      const route=readRoute(folder)
+      if(route?.state!=='on') throw new Error('luma_not_running')
+      return dial(route.path)
+    },
+    tools:{...shipped,
+      get saved(){ return label?readNames(folder,label):null },
+      get off(){ return readRoute(folder)?.state==='off' }}
+  }
+}
+
 if(process.argv[1] && import.meta.url===pathToFileURL(realpathSync(process.argv[1])).href){
-  process.exitCode=await run({argv:process.argv.slice(2),env:process.env,stdin:process.stdin,stdout:process.stdout,
+  const argv=process.argv.slice(2)
+  process.exitCode=await run({argv,env:process.env,stdin:process.stdin,stdout:process.stdout,
     readFile:path=>readFileSync(path,'utf8'),readDescriptor:fd=>readFileSync(fd,'utf8'),unlink:unlinkSync,
-    connect:noSocket,clock:realClock,tools:shipped})
+    clock:realClock,...realPorts(argv)})
 }
