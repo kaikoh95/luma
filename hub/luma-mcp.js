@@ -219,22 +219,21 @@ const realClock = {
 
 // The real ports. The hub's two files are read again at each use, so that a door that was opened, turned off or
 // opened anew is found without a restart of the agent.
-function realPorts(argv) {
-  const folder = dataFolder(),
-    label = asked(argv)?.label
+export function realPorts(argv, folder = dataFolder(), {route = readRoute, names = readNames} = {}) {
+  const label = asked(argv)?.label
   return {
     connect: async () => {
-      const route = readRoute(folder)
-      if (route?.state !== 'on') throw new Error('luma_not_running')
-      return dial(route.path)
+      const found = route(folder)
+      if (found?.state !== 'on') throw new Error('luma_not_running')
+      return dial(found.path)
     },
     tools: {
       ...shipped,
       get saved() {
-        return label ? readNames(folder, label) : null
+        return label ? names(folder, label) : null
       },
       get off() {
-        return readRoute(folder)?.state === 'off'
+        return route(folder)?.state === 'off'
       }
     }
   }
