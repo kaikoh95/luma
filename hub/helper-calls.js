@@ -14,7 +14,8 @@ const FEATURE = Object.freeze({
   outline: 'automations.run',
   goal: 'automations.run',
   theme: null,
-  command: 'luma.ask'
+  command: 'luma.ask',
+  desktop: 'desktop.task'
 })
 export const purposes = Object.freeze(Object.keys(FEATURE))
 
@@ -24,6 +25,41 @@ const isText = value => typeof value === 'string' && value.length > 0
 const bytesOf = text => Buffer.byteLength(text)
 /** @param {string} code @returns {{ok: false, code: string}} */
 const no = code => ({ok: false, code})
+const JPEG = 'data:image/jpeg;base64,'
+
+/**
+ * The route of one call. A picture is no part of the choice: with one, the call goes to the same route or nowhere.
+ * @param {{models: any, catalogue: any}} at
+ * @param {{host: any, account: string, purpose: string, input: any, bytes: number}} call
+ */
+function choose(at, {host, account, purpose, input, bytes}) {
+  const owner = account === host.inside.account
+  const local = input.local_only === true
+  let known = at.catalogue.routes(null)
+  // A member gets a connected model of this computer, never an installed program and never a paired computer.
+  if (!owner) known = known.filter(route => route.type !== 'cli' && route.host === host.machine)
+  // No local route becomes a cloud route.
+  if (local) known = known.filter(route => route.type === 'local')
+  if (input.machine) known = known.filter(route => route.host === input.machine)
+  return host.parts.routes.choose({
+    purpose: PURPOSE,
+    // The choices are the owner's. A member's call takes the first route that the owner's rules leave.
+    ...(owner
+      ? levels(host.view, {
+          action: FEATURE[purpose],
+          chat: null,
+          automation: null,
+          machine: input.machine ?? null,
+          purpose: PURPOSE
+        })
+      : {}),
+    rights: {providers: 'all'},
+    dataClass: local ? 'local-only' : 'usual',
+    size: {bytes, images: 0, audio: 0},
+    budget: {money: null},
+    catalogue: known
+  })
+}
 
 /**
  * ENGINE.attach: the model port and the catalogue of this host, and hub.helper for the callers that have today's hub
@@ -36,15 +72,22 @@ export const helperAttach =
   async ({host, made}) => {
     ports.set(host, {models, catalogue, clock, newId})
     const hub = made?.hub
-    if (hub)
-      hub.helper = /** @param {any} asked */ ({self, ...call}) => {
+    if (hub) {
+      const accountOf = /** @param {string} self */ self => {
         const id = hub.identity(self).id
-        return helperCall({...call, host, account: id === 'owner' ? host.inside.account : id})
+        return id === 'owner' ? host.inside.account : id
       }
+      hub.helper = /** @param {any} asked */ ({self, ...call}) => helperCall({...call, host, account: accountOf(self)})
+      // Whether the model that a call of this purpose would reach takes a picture.
+      hub.helperTakesPictures = /** @param {{self: string, purpose: string}} asked */ ({self, purpose}) => {
+        const chosen = choose({models, catalogue}, {host, account: accountOf(self), purpose, input: {}, bytes: 0})
+        return chosen.ok && chosen.route.takes.images === true
+      }
+    }
     return {
       close() {
         ports.delete(host)
-        if (hub) hub.helper = null
+        if (hub) hub.helper = hub.helperTakesPictures = null
       }
     }
   }
@@ -55,7 +98,8 @@ export const hubHelper = (hub, call) => hub.helper?.(call) ?? Promise.resolve(no
 /**
  * input = {system, user, schema, local_only, machine}: system is the caller's instruction and goes in the instruction
  * channel, user is the person's text and goes as data. machine names the one machine whose routes may answer.
- * refs = [{text}], each quoted as data before the text.
+ * refs = [{text}], each quoted as data before the text. image is one picture of a screen as a JPEG data URL. It goes
+ * with the person's text, only to a model that takes pictures, and is stored nowhere.
  * @param {{host: any, account: string, purpose: string, input: any, refs?: {text: string}[], signal?: AbortSignal}} call
  * @returns {Promise<{ok: true, value: string, usage: any} | {ok: false, code: string}>}
  */
@@ -68,45 +112,24 @@ export async function helperCall({host, account, purpose, input, refs = [], sign
     !isText(input?.user) ||
     !(input.system == null || isText(input.system)) ||
     !(input.machine == null || isText(input.machine)) ||
+    !(input.image == null || (isText(input.image) && input.image.startsWith(JPEG))) ||
     !refs.every(ref => isText(ref?.text))
   )
     return no('invalid_input')
   if (signal?.aborted) return no('stopped')
-  const {view, machine} = host
-  const owner = account === host.inside.account
-  const local = input.local_only === true
+  const {machine} = host
+  const picture = input.image ? {file: {type: 'image/jpeg'}, data: input.image.slice(JPEG.length)} : {}
 
   const parts = [
     ...(input.system ? [{name: 'wrapper', text: input.system, trusted: true}] : []),
     ...refs.map(ref => ({name: 'references', text: ref.text, trusted: false})),
-    {name: 'other', text: input.user, trusted: false}
+    {name: 'other', text: input.user, trusted: false, ...picture}
   ]
-  let known = at.catalogue.routes(null)
-  // A member gets a connected model of this computer, never an installed program and never a paired computer.
-  if (!owner) known = known.filter(route => route.type !== 'cli' && route.host === machine)
-  // No local route becomes a cloud route.
-  if (local) known = known.filter(route => route.type === 'local')
-  if (input.machine) known = known.filter(route => route.host === input.machine)
-  const chosen = host.parts.routes.choose({
-    purpose: PURPOSE,
-    // The choices are the owner's. A member's call takes the first route that the owner's rules leave.
-    ...(owner
-      ? levels(view, {
-          action: FEATURE[purpose],
-          chat: null,
-          automation: null,
-          machine: input.machine ?? null,
-          purpose: PURPOSE
-        })
-      : {}),
-    rights: {providers: 'all'},
-    dataClass: local ? 'local-only' : 'usual',
-    size: {bytes: parts.reduce((sum, part) => sum + bytesOf(part.text), 0), images: 0, audio: 0},
-    budget: {money: null},
-    catalogue: known
-  })
+  const bytes = parts.reduce((sum, part) => sum + bytesOf(part.text), 0)
+  const chosen = choose(at, {host, account, purpose, input, bytes})
   if (!chosen.ok) return no(chosen.code)
   const {route} = chosen
+  if (input.image && route.takes.images !== true) return no('unsupported')
 
   const id = at.newId()
   const spec = {

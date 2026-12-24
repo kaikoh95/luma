@@ -140,3 +140,17 @@ test("a member's preview uses a connected model and never an installed program",
   assert.deepEqual(await w.ask('preview', {account: MEMBER}), {ok: false, code: 'unsupported'})
   assert.equal(w.models.calls.length, 2)
 })
+
+test('a picture goes only to the route of the call, and only where that route takes pictures', async () => {
+  const blind = {...api, takes: {images: false, audio: false}}
+  const w = await world([blind, {...api, id: 'route_other', connection: 'conn_other'}])
+  const input = {system: 'Synthetic rule.', user: 'Synthetic text.', image: 'data:image/jpeg;base64,AAAA'}
+  assert.equal(w.hub.helperTakesPictures({self: 'mac', purpose: 'desktop'}), false)
+  assert.deepEqual(await w.ask('desktop', {input}), {ok: false, code: 'unsupported'})
+  assert.equal(w.models.calls.length, 0)
+
+  w.routes = [api]
+  w.models.script({text: 'Made.'})
+  assert.equal((await w.ask('desktop', {input})).ok, true)
+  assert.equal(w.models.calls[0].parts.at(-1).data, 'AAAA')
+})

@@ -5,6 +5,7 @@ import {desktopJPEG} from './providers.js'
 import {sensitive} from './agent-handoffs.js'
 import {explicitButton} from '../web/desktop-button.js'
 import {linkedViewer} from './linked-history.js'
+import {hubHelper} from './helper-calls.js'
 
 const hash=v=>typeof v==='string' && /^[a-f0-9]{64}$/.test(v)
 const short=(v,n)=>typeof v==='string' && v.trim() && v.length<=n && v.isWellFormed() && !/[\p{C}\p{Zl}\p{Zp}]/u.test(v)
@@ -203,7 +204,7 @@ export async function prepareDesktopButton(service,row,button,signal){
     return !signal.aborted && service.session===s && s.sender===row.self && s.target===row.target &&
       row.account==='owner' && !row.parentChatId && !row.scheduleId && !row.agentGoalId &&
       !s.upstream && !s.nativeTask && !s.manual && s.active && s.automation && s.agent &&
-      s.providerRevision && service.hub.agent.state(row.self)?.runRevision===s.providerRevision &&
+      s.providerRevision && service.hub.agentState?.(row.self)?.runRevision===s.providerRevision &&
       !s.terminalBusy && !s.chatControl && !service.attached(s) && !s.inventory?.delivered && !s.task?.running &&
       s.task?.status()?.stage!=='waiting' && !s.plan && !service.locating &&
       s.frameAt && service.now()-s.frameAt<6000 && service.now()<until
@@ -292,9 +293,13 @@ class DesktopRun {
     const recent=(at,age)=>at && service.now()>=at && service.now()-at<age
     const observed=()=>s.nativeTask?s.preview && s.until>service.now():recent(s.frameAt,6000)
     requireThat(observed() || queued,409,'Wait for a fresh screen before starting an app task.')
-    const agent=service.hub.agent
-    const settings=agent.authorize(s.sender)
-    requireThat(s.providerRevision && settings.runRevision===s.providerRevision,403,expired)
+    const {hub}=service
+    // The task stays with the provider that the person was shown.
+    const pinned=()=>{
+      const state=hub.agentState?.(s.sender)
+      return !!state?.enabled && !!s.providerRevision && state.runRevision===s.providerRevision
+    }
+    requireThat(pinned(),403,expired)
     if(op==='resumeGoal') requireThat(!s.manual && !s.pendingAction && !s.controlling,409,
       'Check the current desktop input before handing back.')
     if(op==='goal'){
@@ -313,7 +318,7 @@ class DesktopRun {
       service.expire()
       requireThat(!signal.aborted && this.controller===controller && service.session===s && s.active &&
         s.agent && s.automation && !s.manual && !s.terminalBusy && !service.attached(s) && !s.inventory?.delivered &&
-        (!work.vision || s.vision===true) && agent.state(s.sender)?.runRevision===s.providerRevision,409,expired)
+        (!work.vision || s.vision===true) && pinned(),409,expired)
     }
     // Admission and handback still need an actual viewer frame. Only this
     // live run may keep observing while its viewer is collapsed. Never renew
@@ -352,24 +357,24 @@ class DesktopRun {
     }
     const read=async()=>(await inspect()).controls
     const choose=async(controls,choices)=>{
-      const prompt={system:work.vision?system+visual:system,format,user:JSON.stringify({goal:work.goal,
+      // The instruction is Luma's. What was read from the screen is data.
+      const input={system:work.vision?system+visual:system,schema:format,user:JSON.stringify({goal:work.goal,
         application:work.application,controls:choices,completed:work.prior.slice(-8),steps:work.steps})}
-      try{
-        if(work.vision){
-          work.detail='Checking the current screen'
-          prompt.desktopImage=await refresh(true)
-          const capturedAt=checkedAt
-          requireThat(sameView(controls,await read()) && recent(capturedAt,6000),409,expired)
-        }
-        guard()
-        work.detail='Choosing the next step'
-        if(work.vision) issue='Could not get a visual decision. Check image support or start a new task without screenshots.'
-        const answer=await agent.callModel(s.sender,settings,prompt,guard,signal)
-        guard()
-        const action=decision(answer.text)
-        issue=undefined
-        return action
-      }finally{delete prompt.desktopImage}
+      if(work.vision){
+        work.detail='Checking the current screen'
+        input.image=await refresh(true)
+        const capturedAt=checkedAt
+        requireThat(sameView(controls,await read()) && recent(capturedAt,6000),409,expired)
+      }
+      guard()
+      work.detail='Choosing the next step'
+      if(work.vision) issue='Could not get a visual decision. Check image support or start a new task without screenshots.'
+      const answer=await hubHelper(hub,{self:s.sender,purpose:'desktop',input,signal})
+      guard()
+      requireThat(answer.ok,409,expired)
+      const action=decision(answer.value)
+      issue=undefined
+      return action
     }
     const run=async()=>{
       let {state,controls}=await inspect()
@@ -433,7 +438,7 @@ class DesktopRun {
         controls=result.controls
       }
     }
-    agent.metrics.track(s.sender,chatId,'Chat',run,{desktop:s.target}).catch(()=>{
+    run().catch(()=>{
       if(this.controller===controller) this.stop('failed',issue||'Could not verify this step. Check the foreground app before trying again.')
     })
     return {ok:true,work:this.status()}
