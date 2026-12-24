@@ -333,11 +333,10 @@ export function createGate(parts) {
     }
   }
 
-  // 4e to 4g. row.migrated is a field that no shipped row has: a check puts it on its own copy.
+  // 4e to 4g
   function ceiling4(view, row, input, door, runId, asStep) {
     if (door && row.door[door] === 'no') no('unsupported', '4')
     if (row.id === 'tasks.run' && door === 'paired' && input.machine === machineId) no('unsupported', '4')
-    if (row.migrated === false) no('not_migrated', '4')
     if (asStep) within4j(view, runId, row, input)
     if (!asStep || row.effect === 'read') return
     const run = view.run(runId)

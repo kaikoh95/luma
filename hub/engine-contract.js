@@ -177,7 +177,6 @@ export const codes = freeze({
     'new-key'
   ),
   unsupported: code('gate 4, machine', 'This cannot be done here.', 'nobody', 'no'),
-  not_migrated: code('gate 4', 'This part of Luma is not open to agents yet.', 'nobody', 'no'),
   update_needed: code('carrying app', 'Luma on the other machine is too old for this. Update it.', 'owner', 'same-key'),
   inside_a_run: code(
     'gate 1',

@@ -1093,7 +1093,7 @@ export function mount(host, SHELL, seed) {
         try {
           got = await sources[field](cursor)
         } catch (error) {
-          if (error.code === 'not_found' || error.code === 'not_migrated') got = {items: [], more: null}
+          if (error.code === 'not_found') got = {items: [], more: null}
           else {
             note.replaceChildren(
               `This list did not load. ${wordsFor(error.code)} `,
