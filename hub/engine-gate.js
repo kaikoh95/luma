@@ -5,7 +5,7 @@ import {limits, asks, kinds, doors, actorKey, fromConnection, requesterOf} from 
 import {canonical, sha, patchDigest, checkKey} from './engine-identity.js'
 import {exactCall, holdOf, leftOf, withinCeiling} from './automation-holds.js'
 import {addressesIn} from './engine-turns.js'
-import {levels} from './engine-levels.js'
+import {askOn, levels} from './engine-levels.js'
 
 const DAY = 86400000
 const DEVICE = {local: 'hub', paired: 'desktop', hosted: 'worker'}
@@ -275,7 +275,7 @@ export function createGate(parts) {
 
   // 4d: a named machine or provider, then any other target.
   function target4(view, row, rights, requester, input, target) {
-    const {machine, provider, universe} = input
+    const {machine, provider, universe} = askOn(row.id, input, machineId)
     if (typeof machine === 'string') {
       const known = catalogue.machine(machine)
       if (!known || known.account !== requester.account.id) no('not_found', '4')
@@ -544,7 +544,8 @@ export function createGate(parts) {
     return item ? {kind, id, revision: revision ?? item.revision, sha: shaOf(item)} : null
   }
 
-  function routeFor(view, row, input, rights, budget, pinned, {runId, chat, about}) {
+  function routeFor(view, row, stored, rights, budget, pinned, {runId, chat, about}) {
+    const input = askOn(row.id, stored, machineId)
     const list = catalogue.routes(null)
     if (pinned) {
       const still = routes.changed(list, {id: pinned.id, revision: pinned.revision})

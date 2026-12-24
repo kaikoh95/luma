@@ -134,6 +134,8 @@ function childCard(document, {shell}) {
       const part = next.summary
       write(summary, part?.text ?? '')
       write(cut, part && part.text !== null && part.length > part.text.length ? 'Only the start is shown here.' : '')
+      // The transcript keeps a fold open by this mark when it draws the row anew (Contract 5.14, 5).
+      left.setAttribute('data-fold', keyOf(next))
       left.hidden = !next.left.length
       const items = JSON.stringify(next.left)
       if (items !== listed) list.replaceChildren(...next.left.map(one => element(document, 'li', '', one)))

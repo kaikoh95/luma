@@ -2,7 +2,8 @@
 // Contract 5.11, 6: what the page of notes asks and what it may claim. Today's requests are answered from the copy of
 // the device (Contract 4G) in today's form, so that the editor of today works offline, and a label says Saved only
 // when the coordinator has answered and nothing younger waits.
-import {noteRows} from './note-lines.js'
+import {noteRows, noteSearch, noteTags} from './note-lines.js'
+import {noteName} from './references.js'
 
 // The sentences of today's organizer for the same refusals.
 const say = {
@@ -254,6 +255,54 @@ export function createNoteStore({
     })
     open_()
     return give(id)
+  }
+
+  // ---------------------------------------------------------------- the list without the coordinator
+  // The HEADs of notes.heads (Contract 5.11, 3) from the copy, in its order and in one page. What the copy does not
+  // hold is null: the public shares, and what the text says where a deleted note came without it.
+  function headsOfCopy(query, filter) {
+    const now = copy()
+    const media = new Map(now.rows.filter(record => record.table === 'media').map(record => [record.id, record.row]))
+    const matches = noteSearch(query)
+    const tagged = filter.tag ? noteSearch('#' + filter.tag.replace(/^#/, '')) : null
+    const found = []
+    for (const {table, revision, row} of now.rows) {
+      if (table !== 'notes' || (row.status === 'deleted') !== (filter.deleted === true)) continue
+      const body = row.body ?? {}
+      const text = typeof body.text === 'string' ? body.text : null
+      const attached = (body.files ?? []).map(id => media.get(id)).filter(file => file && file.status !== 'deleted')
+      const recordings = attached.filter(file => (file.body.sound ?? null) !== null).length
+      if (filter.pinned && body.pinned !== true) continue
+      if (filter.drafts && body.draft !== true) continue
+      if (tagged && !tagged(text ?? '')) continue
+      if (filter.files && !attached.length) continue
+      if (filter.recordings && !recordings) continue
+      if (query && !matches((row.title ?? '') + '\n' + (text ?? ''))) continue
+      const tasks = {open: 0, done: 0}
+      for (const {task} of noteRows(text ?? '')) if (task) tasks[task.checked ? 'done' : 'open']++
+      found.push({
+        id: row.id,
+        revision,
+        title: row.title ?? null,
+        line: text === null ? null : noteName(text, attached[0]?.body.name),
+        tags: text === null ? null : noteTags(text),
+        pinned: body.pinned === true,
+        draft: body.draft === true,
+        published: body.draft !== true || !!body.published,
+        shared: null,
+        files: attached.length,
+        recordings,
+        tasks: text === null ? null : tasks,
+        createdAt: body.createdAt ?? null,
+        updatedAt: body.updatedAt ?? null,
+        author: row.author ?? null,
+        draftedBy: row.draftedBy ?? null,
+        deleted: row.status === 'deleted'
+      })
+    }
+    const at = head => String(head.updatedAt ?? '')
+    found.sort((a, b) => Number(b.pinned) - Number(a.pinned) || at(b).localeCompare(at(a)) || (a.id < b.id ? -1 : 1))
+    return {items: found, next: null, total: found.length}
   }
 
   // ---------------------------------------------------------------- writing
@@ -677,9 +726,17 @@ export function createNoteStore({
 
   return {
     request,
-    heads({query = '', filter = {}, cursor = null, signal} = /** @type {any} */ ({})) {
+    async heads({query = '', filter = {}, cursor = null, signal} = /** @type {any} */ ({})) {
       open_()
-      return client.call('notes.heads', {device, query, filter, cursor, limit: 60}, {signal: signal ?? ending.signal})
+      const asked = signal ?? ending.signal
+      try {
+        return await client.call('notes.heads', {device, query, filter, cursor, limit: 60}, {signal: asked})
+      } catch (error) {
+        // A refusal of the coordinator is handed on. Only a call that got no answer is answered from the copy.
+        if (asked.aborted || (error.code && error.code !== 'unreachable')) throw error
+        open_()
+        return headsOfCopy(query, filter)
+      }
     },
     open,
     on(listener) {
