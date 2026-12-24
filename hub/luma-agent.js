@@ -107,7 +107,7 @@ export async function runLuma(hub,row,tool,input,drawings){
     fields(input,['text'])
     const {text}=input
     requireThat(typeof text==='string' && !text.includes('\0'),400,'Provide the note text.')
-    const {saved}=handleOrganizer(hub,self,{kind:'notes',op:'create',checkpoint:true,draftId:randomUUID(),text})
+    const {saved}=await handleOrganizer(hub,self,{kind:'notes',op:'create',checkpoint:true,draftId:randomUUID(),text})
     requireThat(saved.text===text,409,'The note could not be verified. Check Notes before retrying.')
     return {reply:'Saved a new note in Luma.',lumaAction:{page:'organizer',noteId:saved.id}}
   }

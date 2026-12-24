@@ -4,7 +4,7 @@ import {markLocalGoal,markLocalNote} from './local-work.js'
 import {replaceNoteText} from './note-files.js'
 import {recordRun,activeRun} from './run-history.js'
 import { randomUUID } from 'node:crypto'
-import { requireThat, Problem } from './core.js'
+import { requireThat, Problem, notesRefused } from './core.js'
 import { replayCommand, canAutomate } from './requests.js'
 import { plan, delayStep } from './planner.js'
 import { checkLength } from './outline.js'
@@ -190,7 +190,12 @@ export class Goals {
       } else if(step.kind==='save') {
         const output=goal.steps[2].detail
         requireThat(output,400,'No revised draft was available.')
-        if((goal.owner||baseId)===baseId) {
+        const own=(goal.owner||baseId)===baseId,adapter=hub.adapters?.notes
+        if(own && adapter!==undefined) {
+          if(!adapter) throw notesRefused()
+          await adapter.save(hub,{id:goal.id,text:output,source:baseId})
+          step.detail='Saved in Luma Notes.'
+        } else if(own) {
           // Revisions replace the text. Keep any files and pin the owner
           // added to the saved note while reviewing the previous draft.
           const index=hub.data.notes.findIndex(note=>note.id===goal.id)
