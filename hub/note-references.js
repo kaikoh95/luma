@@ -1,13 +1,15 @@
 import {baseId} from './coordinator.js'
 import {requireThat} from './core.js'
-import {visibleNotes} from './local-work.js'
+import {notesOffline,visibleNotes} from './local-work.js'
 import {canAttach} from './note-files.js'
 import {item} from './note-item.js'
 
 // Resolve a selection against the same visible revision that the picker showed.
 // Neither a filename nor an attachment ID from prompt text authorizes a read.
-export function readNoteReferences(hub,self,revisions){
+export async function readNoteReferences(hub,self,revisions){
+  const adapter=hub.adapters?.notes
   requireThat(self===baseId || canAttach(hub,self),403,'Open the owner workspace to use this note.')
+  requireThat(!notesOffline(hub),503,'coordinator_offline')
   const wanted=new Set(revisions),found=new Map()
   for(const note of visibleNotes(hub,self)){
     const {version}=item('notes',note)
@@ -16,15 +18,18 @@ export function readNoteReferences(hub,self,revisions){
   }
   requireThat(found.size===wanted.size,409,'A referenced note changed or was removed. Select it again.')
   let size=0
-  return revisions.map(version=>{
+  const references=[]
+  for(const version of revisions){
     const note=found.get(version),parts=[note.text],media=[]
+    const fileRead=(fileId,data)=>adapter===undefined?hub.noteFiles.handle(hub,self,note,{fileId,...data}):
+      adapter.handle(hub,self,{op:'attachment',kind:'notes',id:note.id,fileId,...data})
     for(const file of note.attachments||[]){
       size+=file.size
       requireThat(size<=12*1024*1024,413,'Select notes with up to 12 MiB of attachments per request.')
-      requireThat(hub.noteFiles && canAttach(hub,self),403,'Open the owner workspace to read note attachments.')
+      requireThat((adapter||hub.noteFiles) && canAttach(hub,self),403,'Open the owner workspace to read note attachments.')
       const chunks=[]
       for(let offset=0;offset<file.size;){
-        const part=hub.noteFiles.handle(hub,self,note,{action:'read',fileId:file.id,offset})
+        const part=await fileRead(file.id,{action:'read',offset})
         const chunk=Buffer.from(part.bytes,'base64url')
         requireThat(chunk.length && offset+chunk.length<=file.size,409,'Incomplete note attachment.')
         chunks.push(chunk)
@@ -33,7 +38,7 @@ export function readNoteReferences(hub,self,revisions){
       const bytes=Buffer.concat(chunks)
       parts.push(file.name)
       if(file.transcript){
-        const {text}=hub.noteFiles.handle(hub,self,note,{action:'transcript',fileId:file.id,revision:file.transcript.id})
+        const {text}=await fileRead(file.id,{action:'transcript',revision:file.transcript.id})
         parts.push('Recording transcript\n'+text)
       }
       if(/^(image|audio|video)\/|^application\/pdf$/.test(file.mime)){
@@ -45,6 +50,7 @@ export function readNoteReferences(hub,self,revisions){
         parts.push(text)
       }
     }
-    return {id:note.id,noteRevision:version,title:'Referenced note',text:parts.join('\n\n'),instruction:false,...(media.length?{media}:{})}
-  })
+    references.push({id:note.id,noteRevision:version,title:'Referenced note',text:parts.join('\n\n'),instruction:false,...(media.length?{media}:{})})
+  }
+  return references
 }
