@@ -2521,7 +2521,7 @@ function pagePatch(){
     // once one of them stands.
     // Universes get what a link or an opener asked for and the graphs, Storage the takes of this device.
     const own=entries.entrySeed(name,{go:universeAsk??universeNodePathId(location.pathname),graphs,
-      takes:entries.deviceTakes({state:()=>state,scope:()=>scopeOf(state)})})
+      takes:entries.deviceTakes({state:()=>state,scope:()=>scopeOf(state)}),files:clipFiles})
     const given=name==='notes'?{references,recordingKey:null,id:seed?.id??null}:own!==undefined?own:chats?.seed(name)??seed
     return ()=>{void engineShell.mount(name,content,product.load,given).then(made=>{if(made && (name==='chat' || name==='chats')) chats?.stood()})}
   }
@@ -4860,6 +4860,19 @@ const connections=connectionControls({...ui,api,copy,createInvite,canMove:movabl
   canJoin:()=>online && ownerRow({}) && pairingSession===pairingIdentity()})
 const people=accountsPanel({...ui,connections}),schedules=schedulesPanel({...ui,api,references,openScheduled,ownerRow,
   scope:()=>scopeOf(state),online:()=>online}),media=mediaPanel({...ui,api,token:key})
+// What today's page does for Download, Copy image and Preview of a clip's file, for the page of v1 (Contract 5.22):
+// the native way where the app has it.
+const clipFiles=(native=>{
+  const send=(op,clip)=>native.postMessage({op,id:clip.id,name:clip.name,asFile:'false'})
+  return {
+    download:native?clip=>send('save',clip):async clip=>{
+      const {url}=await media.resource(clip),link=document.createElement('a')
+      link.href=url;link.download=clip.name;link.click()
+    },
+    copyImage:native?clip=>send('copy',clip):clip=>navigator.clipboard.write([new ClipboardItem({'image/png':media.png(clip)})]),
+    preview:clip=>media.resource(clip).then(({blob})=>blob)
+  }
+})(handlers?.lumaMedia)
 window.addEventListener('focus',()=>refresh())
 document.addEventListener('visibilitychange',()=>document.hidden?schedulePoll():refresh())
 await refresh(true)

@@ -362,5 +362,5 @@ export function mediaPanel({state,api,button,small,esc,icon,modal,toast,$,empty,
     if(e.dataTransfer.files.length) upload(Array.from(e.dataTransfer.files))
   })
   window.addEventListener('lumaMediaSkipped',()=>toast('Skipped an automatic file transfer. Use Add files to try again.'))
-  return {render,sync,search,prune,command,settings,changes,find}
+  return {render,sync,search,prune,command,settings,changes,find,resource,png}
 }

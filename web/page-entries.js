@@ -51,11 +51,12 @@ export function deviceTakes({
 /**
  * The seed of one of the three pages, and undefined for every other page.
  * @param {string} page
- * @param {{go: string | null | undefined, graphs: {open(choice: 'local' | 'linked'): Promise<any>}, takes: (() => Promise<any[]>) | null}} parts
+ * The clip page gets files, today's ways of the app to the bytes of a clip's file, and null in the portal, which has none.
+ * @param {{go: string | null | undefined, graphs: {open(choice: 'local' | 'linked'): Promise<any>}, takes: (() => Promise<any[]>) | null, files?: {download?(clip: any): Promise<any>, copyImage?(clip: any): Promise<any>, preview?(clip: any, signal: AbortSignal): Promise<Blob>}}} parts
  */
-export function entrySeed(page, {go, graphs, takes}) {
+export function entrySeed(page, {go, graphs, takes, files}) {
   if (page === 'universes') return {go: universeGo(go), graphs}
   if (page === 'storage') return {takes}
-  if (page === 'clipboard') return null
+  if (page === 'clipboard') return files ? {files} : null
   return undefined
 }
