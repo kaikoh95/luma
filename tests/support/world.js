@@ -100,27 +100,25 @@ const route = (host, name, type, holds, more = {}) => ({
   reason: null,
   ...more
 })
-const machineList = () => [
+// The three machines. A world over a real host names its own coordinator and account.
+export const machineList = (own = ids.coordinator, account = ids.account) => [
   {
-    id: ids.coordinator,
+    id: own,
     name: 'Hub',
-    account: ids.account,
-    providers: [
-      route(ids.coordinator, 'model', 'api', ['reasoning-only']),
-      route(ids.coordinator, 'local', 'local', ['reasoning-only'])
-    ]
+    account,
+    providers: [route(own, 'model', 'api', ['reasoning-only']), route(own, 'local', 'local', ['reasoning-only'])]
   },
   {
     id: ids.desk,
     name: 'Desk',
-    account: ids.account,
+    account,
     actions: ['timer', 'volume', 'open_url'],
     providers: [route(ids.desk, 'claude', 'cli', ['machine-run'], {bridge: true})]
   },
   {
     id: ids.laptop,
     name: 'Laptop',
-    account: ids.account,
+    account,
     providers: [route(ids.laptop, 'codex', 'cli', ['machine-run'])]
   }
 ]
