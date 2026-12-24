@@ -112,32 +112,6 @@ function rightsWords(rights, machines, titles) {
     )
 }
 
-function limitsText(record) {
-  const held = record.limits
-  const of = name => ({...usualLimits[name], ...held[name]})
-  const one = name => held[name] ?? usualLimits[name]
-  const calls = of('callsPerMinute'),
-    runs = of('runs'),
-    reads = of('held'),
-    cards = of('openCards'),
-    drafts = of('drafts')
-  const web = of('web'),
-    local = of('localOnly'),
-    dispatch = of('dispatch')
-  return [
-    `${record.door === 'local' ? calls.local : calls[record.door]} calls a minute`,
-    `${runs.each} runs at once`,
-    `${reads.each} held reads`,
-    `${cards.each} open cards`,
-    `${one('raisesPerDay')} cards raised a day`,
-    `${one('asksPerDay')} asks a day`,
-    `${drafts.open} open drafts of ${drafts.bytes} bytes in all`,
-    `${web.fetches} web pages, ${web.addresses} new addresses and ${web.bytes} bytes a day`,
-    `${local.dayMs / 60000} minutes of local work a day and ${local.askMs / 1000} seconds an ask`,
-    `${dispatch.calls} calls, ${dispatch.wallMs / 60000} minutes and ${dispatch.outputBytes} bytes of output in one run`
-  ].join('; ')
-}
-
 // Each standing grant of a record in words (Contract 5.25, SEEN). A record whose switches cannot be read has none.
 function standingOf(record, machines, titles, now) {
   const read = readSwitches(record)
@@ -168,7 +142,7 @@ export function grantLines(record, {machines, gates, union, titles}) {
     line('Machine', machineOf(record, machines).name),
     line('Door', DOORS[record.door]),
     ...accessOf(record, machines, titles).map(text => line('Access', text)),
-    line('Limits', limitsText(record))
+    line('Limits', 'It runs until it is done. You can stop it at any time.')
   ]
   if (union) {
     const own = accessOf(record, machines, titles)

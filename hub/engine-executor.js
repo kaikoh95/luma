@@ -49,16 +49,13 @@ const launchFields = [
   'mode',
   'permission',
   'routeRevision',
-  'budget',
   'epoch',
-  'deadline',
   'lostContactMs',
   'needsApprover',
   'approver',
   'bridge',
   'resultTo'
 ]
-const budgetFields = ['calls', 'wallMs', 'outputBytes', 'hold']
 const inputFields = ['id', 'revision', 'sha', 'name', 'text']
 const nullable = new Set(['base', 'continuity', 'effort', 'approver', 'turn'])
 const eventFields = {
@@ -81,7 +78,6 @@ const boundCommand = command => bound(command, commandFields) && (command.input 
 const boundTarget = target => bound(target, ['kind', 'id']) && target.revision !== undefined
 const boundLaunch = launch =>
   bound(launch, launchFields) &&
-  bound(launch.budget, budgetFields) &&
   bound(launch.resultTo, ['chat', 'turn']) &&
   boundTarget(launch.target) &&
   Array.isArray(launch.inputs) &&
@@ -239,7 +235,8 @@ export function createExecutor({
       if (known.kind === 'withdrawn') return refusal('expired')
       return known.digest === order.digest ? null : refusal('key_reused')
     }
-    if (late(order)) return refusal('expired')
+    // A launch has no deadline: it runs until it is done or is stopped.
+    if (order.deadline != null && late(order)) return refusal('expired')
     if (order.needsApprover && !order.approver) return refusal('needs_person')
     if (order.approver?.kind === 'standing' && !standingWhole(order)) return refusal('needs_person')
     return null
@@ -442,10 +439,6 @@ export function createExecutor({
         live.delete(operation)
         return refusal('unknown_outcome')
       }
-      clock
-        .sleep(order.deadline + limits.clockSkewMs + 1 - clock.now(), signal)
-        .then(() => stop({operation}))
-        .catch(() => {})
       return {ok: true, state: 'started'}
     })
   }

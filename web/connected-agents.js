@@ -857,10 +857,7 @@ export function mount(host, SHELL, seed) {
   function standingPart(row) {
     const all = data.standings ?? []
     if (!all.length || row.door === 'hosted') return null
-    if (all.every(one => !one.possible) && new Set(all.map(one => one.why)).size === 1)
-      return h('p', {text: `Nothing can be allowed without a press here. ${all[0].why}`})
     const problem = h('p', {className: 'luma-agents-problem', role: 'alert'})
-    const cap = all.find(one => one.name === 'reasoning_start' && !one.possible)?.why
     return h(
       'fieldset',
       {},
@@ -868,6 +865,7 @@ export function mount(host, SHELL, seed) {
       h('p', {
         text: 'Each of these is given singly. Every program of this user that can use this label can use it too.'
       }),
+      data.check && h('p', {text: data.check}),
       h(
         'ul',
         {},
@@ -890,7 +888,9 @@ export function mount(host, SHELL, seed) {
           )
         ),
         ...all.map(one => {
-          if (!one.possible) return h('li', {}, h('p', {text: `${one.words}: ${one.why}`}))
+          // Which AI and which model are known on a request: its card gives this one.
+          if (one.name === 'reasoning_start')
+            return h('li', {}, h('p', {text: `${one.words}: press Always allow on its request.`}))
           const fields = standingFields(one.name, problem)
           return h(
             'li',
@@ -911,7 +911,7 @@ export function mount(host, SHELL, seed) {
             })
           )
         }),
-        cap && h('li', {}, h('p', {text: `Run a task with a provider on one machine: ${cap}`}))
+        h('li', {}, h('p', {text: 'Run a task with a provider on one machine: press Always allow on its request.'}))
       ),
       problem
     )

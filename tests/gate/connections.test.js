@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import {registry} from '../../hub/action-registry.js'
 import {createAccess} from '../../hub/connections.js'
 import {digestOf} from '../../hub/connector-standing.js'
-import {bridgeOf, contractVersion, limits, moves, scopes as allScopes} from '../../hub/engine-contract.js'
+import {bridgeOf, contractVersion, moves, scopes as allScopes} from '../../hub/engine-contract.js'
 import {openJournal} from '../../hub/engine-journal.js'
 import * as make from '../support/journal-entries.js'
 import {createStore} from '../support/store.js'
@@ -536,15 +536,6 @@ test("a connection is made only with the owner's and Passport's confirmation", a
   }
   assert.equal((await w.change({op: 'make', id: 'conn_new', record: pending(), confirmed: yes})).ok, true)
   assert.equal(w.state('conn_new').state, 'active')
-})
-
-test('an eleventh connection is refused with limit_reached, and an ended one leaves its place', async () => {
-  const w = await world()
-  const ten = Array.from({length: limits.connections}, (_, i) => record({id: `conn_${i}`, label: `l${'x'.repeat(i)}`}))
-  await w.put(...ten)
-  assert.equal(makeOne(w, pending()).code, 'limit_reached')
-  await w.put({...ten[0], base: 'ended'})
-  assert.equal(makeOne(w, pending()).ok, true)
 })
 
 test('a grant of the scope that stays with the owner is refused', async () => {

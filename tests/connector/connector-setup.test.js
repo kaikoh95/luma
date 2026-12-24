@@ -33,7 +33,7 @@ const owner = (kind = 'coordinator', standing = 'owner') => ({
 
 // A real host over a folder of the test's own, with made-up ports, and a setup beside it.
 // with changes what the setup is made from.
-async function world(t, {products: items = {}, with: change = made => made} = {}) {
+async function world(t, {products: items = {}, with: change = made => made, web = {}} = {}) {
   const time = clock({at: 1767614400000}),
     bytes = random('setup')
   const stored = new Map()
@@ -75,7 +75,7 @@ async function world(t, {products: items = {}, with: change = made => made} = {}
     program: 'program_1',
     account,
     workspace,
-    ports: {clock: time, random: bytes, link: {}, models: {}, products, web: {}, catalogue, presence}
+    ports: {clock: time, random: bytes, link: {}, models: {}, products, web, catalogue, presence}
   })
   t.after(() => host.close())
   machine = host.machine
@@ -298,7 +298,7 @@ test('access-raised: a widening and a changed limit repeat both proofs, a narrow
   assert.ok(w.record(id).approved.at > first)
 
   await w.time.advance(1000)
-  const bigger = {...usual, raisesPerDay: usual.raisesPerDay + 1}
+  const bigger = {...usual, callsPerMinute: {...usual.callsPerMinute, local: usual.callsPerMinute.local + 1}}
   const limit = await w.run('agents.change', {
     connection: id,
     revision: 2,
@@ -488,7 +488,7 @@ test('with a new action in the registry: a narrowing needs no proof and does not
     connection: id,
     revision: revision(),
     scopes: [grant('notes:read')],
-    limits: {...usual, asksPerDay: 1}
+    limits: {...usual, callsPerMinute: {...usual.callsPerMinute, local: 1}}
   })
   await w.prove(limit)
   assert.ok(!held().includes(missing))
@@ -749,7 +749,6 @@ test("the lines of a press job for a card with an empty limited have 'Source lim
       model: null,
       effort: null,
       mode: null,
-      ceiling: {hold: 'none'},
       reads: null,
       bytes: null,
       references: [],
@@ -834,7 +833,7 @@ const grantsOf = (record, name) => record.switches[name].grants ?? []
 const withPortal = made => ({...made, host: Object.create(made.host, {contact: {value: () => 1767614400000}})})
 const other = '22222222-2222-4222-8222-222222222222'
 
-test('agents.stand gives one grant in one job with both proofs. Gates not passed or a hosted door: unsupported, and no job. The hub alone makes id, given and digest', async t => {
+test('agents.stand gives one grant in one job with both proofs. A hosted door: unsupported, and no job. The hub alone makes id, given and digest', async t => {
   const passed = createGates({system: 'macos', results: {macos: {'press-needs-presence': {result: 'passed'}}}})
   const w = await world(t, {with: made => ({...made, gates: passed})})
   const id = await w.connect('claude')
@@ -872,13 +871,7 @@ test('agents.stand gives one grant in one job with both proofs. Gates not passed
   )
   await assert.rejects(w.run('agents.stand', input), refused('stale_revision'))
 
-  // A dispatch: no route can hold a hard limit on cost.
   const jobs = w.asked.length
-  for (const [name, covers] of [
-    ['reasoning_start', {provider: 'codex', machine: w.host.machine, model: 'any'}],
-    ['task_and_workflow_start', {kind: 'task', provider: 'codex', machine: w.host.machine, mode: 'read'}]
-  ])
-    await assert.rejects(w.run('agents.stand', {...input, revision: 2, name, covers}), refused('unsupported'))
   const {id: _, ...copy} = now
   const hosted = 'conn_' + 'h'.repeat(22)
   const set = await w.set({
@@ -893,19 +886,18 @@ test('agents.stand gives one grant in one job with both proofs. Gates not passed
     refused('unsupported')
   )
   assert.equal(w.asked.length, jobs)
-  const standings = w.run('agents.list', {}).then(agents => agents.standings)
+  const listed = await w.run('agents.list', {})
   assert.deepEqual(
-    (await standings).map(one => [one.name, one.possible]),
-    STAND_NAMES.map(name => [name, name !== 'reasoning_start'])
+    listed.standings.map(one => one.name),
+    STAND_NAMES
   )
-  assert.equal((await standings)[0].why, 'No provider here can hold a hard limit on cost.')
+  assert.equal(listed.check, null)
 
-  // The gate press-needs-presence has not passed.
+  // The check press-needs-presence has not passed: it says so and closes nothing.
   const bare = await world(t)
   const plain = await bare.connect('claude')
-  await assert.rejects(bare.run('agents.stand', {...input, connection: plain}), refused('unsupported'))
-  assert.equal(bare.asked.length, 1)
-  assert.ok((await bare.run('agents.list', {})).standings.every(one => !one.possible && one.why))
+  assert.ok((await bare.run('agents.list', {})).check)
+  assert.deepEqual((await bare.run('agents.stand', {...input, connection: plain})).waits, ['os', 'challenge'])
 })
 
 test('the lines of a standing grant name Without a press and Who can use it once', async t => {
@@ -1182,4 +1174,31 @@ test('with hosted null the three hosted entries answer unsupported. With the dou
   assert.deepEqual(calls.at(-1), ['endAll'])
   assert.deepEqual(await w.run('agents.hosted', {on: false}), {reports: []})
   assert.equal(w.host.view.setting('hosted'), false)
+})
+
+test('Always allow on the card of a connected program lets its next call of the same kind through and not one of another kind', async t => {
+  const fetch = async () => ({ok: true, text: 'Page.', bytes: 5, sha: sha('Page.'), at: 1767614400000})
+  const w = await world(t, {web: {fetch}})
+  await w.connect('claude', [grant('web:read')])
+  let key = 0
+  const read = async address => {
+    const call = await startCall(w, 'a')
+    const input = {action: 'web.read', input: {address}, key: String(++key).padStart(22, 'k')}
+    return w.host.contract.start({...call, input})
+  }
+  assert.equal((await read('https://example.org/a')).state, 'waiting')
+  const {id, digest} = w.host.view.waiting({}).at(-1)
+  const press = {handoff: id, digest, decision: 'approve', choice: 'always', text: null, shown: []}
+  const asked = await w.run('agents.press', press)
+  assert.deepEqual(asked.waits, ['os', 'challenge'])
+  // The press and then the grant: the commit takes more turns than one change.
+  let ended = await w.prove(asked)
+  for (let turn = 0; turn < 50 && ended.state === 'open'; turn++) {
+    await w.time.advance(0)
+    ended = w.proofs.state(asked.id)
+  }
+  assert.equal(ended.state, 'done', ended.code ?? 'still open')
+
+  assert.equal((await read('https://example.org/b')).state, 'done')
+  assert.equal((await read('https://other.example.com/')).state, 'waiting')
 })

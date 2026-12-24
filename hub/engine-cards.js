@@ -172,13 +172,7 @@ export function createCards({registry, limits}) {
       machine,
       ...route,
       // The AI that the owner can say yes to, where that is what the request waits for.
-      ...(spec.ai && {ai: spec.ai}),
-      ceiling: {
-        calls: launch?.budget.calls ?? 0,
-        wallMs: launch?.budget.wallMs ?? 0,
-        outputBytes: launch?.budget.outputBytes ?? 0,
-        hold: launch?.budget.hold ?? 'none'
-      }
+      ...(spec.ai && {ai: spec.ai})
     }
     if (refused) return {...refusal}
     const face = {
@@ -206,7 +200,9 @@ export function createCards({registry, limits}) {
       // Only a note drafted out of something restricted has the field, so every other digest stays as it was.
       ...(limited ? {limited} : {}),
       // Only such a card has the field too.
-      ...(forChat ? {forChat} : {})
+      ...(forChat ? {forChat} : {}),
+      // And only the card of a connected program's call that a standing yes can cover.
+      ...(spec.always ? {always: spec.always} : {})
     }
     return {ok: true, card: {...face, expires}, digest: sha(face), shown}
   }

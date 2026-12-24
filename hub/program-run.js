@@ -7,7 +7,8 @@ import {dirname, join} from 'node:path'
 import {providerNames} from './provider-catalogue.js'
 
 const LINE_BYTES = 1_048_576
-const PROMPT_MS = 600_000
+// A question of a program waits until the person answers or the run is stopped. This is the end of the year 9999.
+const NEVER = 253402214400000
 // After a stop was asked: first the program's own way, then SIGTERM, then SIGKILL.
 const TERM_AFTER = 2000
 const KILL_AFTER = 5000
@@ -242,7 +243,7 @@ export function createPrograms({machine, catalogue, find, adapters, clock, home,
       for (const event of answered.events) {
         if (reported) return
         if (event.type === 'report') report(event)
-        else if (event.type === 'prompt') tell({...event, expires: Math.min(clock.now() + PROMPT_MS, launch.deadline)})
+        else if (event.type === 'prompt') tell({...event, expires: NEVER})
         else if (event.type === 'progress') tellProgress(event)
         else tell(event)
       }

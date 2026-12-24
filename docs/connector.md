@@ -54,18 +54,20 @@ Some calls wait for you, one by one: asking Luma, device actions, tasks, saving 
 
 ## Standing grants
 
-A standing grant lets one kind of call go without a card. It is off until you add it under **Without a press** on the connection, one at a time, confirmed like the connection itself. **Take back** removes it at once.
+A standing grant lets one kind of call go without a card. It is off until you give it. Press **Always allow** on a request to allow exactly what its card shows, or add one under **Without a press** on the connection. Each is given one at a time, confirmed like the connection itself. **Take back** removes it at once.
 
-Luma offers them only where the `press-needs-presence` check holds for your system. The card says why when one is not possible.
+Where the `press-needs-presence` check does not hold for your system, the page says so beside them. You can still give one.
 
 | Grant | What it covers |
 | --- | --- |
+| Asking a provider | One provider on one machine, given with **Always allow** on a request |
+| Machine task | Tasks with one provider on one machine in one mode, given with **Always allow** on a request |
 | Workflow or goal | One workflow or goal as it stands. An edit ends it. Never one that this program drafted |
 | Device actions | Timer, volume, window or opening named apps, on one machine, until a date at most a year away |
 | Saving notes | New notes that the program wrote, until you edit or publish one |
 | One web host | Reading addresses on one host. Not for a connection that can also read your private content, act in your browser or run tasks |
 
-Asking a provider and running a machine task need a hard limit on cost, which no provider offers in 1.0.0, so these cannot be given. A standing grant never applies to scheduled or delegated work. After a move or a restore you confirm the connection again, and the lines name each standing grant.
+A standing grant never applies to scheduled or delegated work. After a move or a restore you confirm the connection again, and the lines name each standing grant.
 
 ## Pause, change or disconnect
 
@@ -79,7 +81,7 @@ While your computer is off, sign in to the portal and disconnect a program from 
 
 Some protections depend on the operating system. Luma names each as a gate and says what it cannot prove, on the cards of a connection.
 
-- `press-needs-presence`: a press needs you. Standing grants depend on it.
+- `press-needs-presence`: a press needs you. Until it holds, Luma says so beside the standing grants.
 - `peer-observed`: a call from inside a run is told apart from other programs.
 - `local-bearer-not-readable`: other programs of your user cannot read the dashboard's key.
 - `socket-private`: other users of the computer cannot reach the door.

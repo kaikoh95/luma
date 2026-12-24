@@ -10,8 +10,7 @@
 //     reviews: {action: {connection, owner}} replaces the press rule of that registry row.
 //     kinds: clock => [KINDFILE] shipped product files beside the notes. The scripted kind leaves their kinds and
 //            actions to them.
-//     machines: the list of machines in place of machineList(). gates: what createGates of connector-gates.js
-//            answers, for the gate: without it no standing grant is honoured.
+//     machines: the list of machines in place of machineList().
 //   Machines: coordinator (model routes 'route-model' api and 'route-local' local), desk (claude, with bridge),
 //   laptop (codex, no bridge). Connections are on, with one local connection 'agent' granted all but the owner scope.
 //
@@ -326,8 +325,7 @@ export async function createWorld({
   parts: swaps = {},
   reviews = {},
   kinds = () => [],
-  machines: listed = machineList(),
-  gates = null
+  machines: listed = machineList()
 } = {}) {
   const clock = scripted({at}),
     random = stream('world'),
@@ -455,8 +453,7 @@ export async function createWorld({
       products,
       authority,
       clock: time,
-      machineId: ids.coordinator,
-      gates
+      machineId: ids.coordinator
     })
     parts.gate = swap('gate', parts.gate)
     parts.turns = swap(

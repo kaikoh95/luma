@@ -366,8 +366,7 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
       send && (engine.portal === true || link) ? (await import('./portal-port.js')).createPortal({send, clock}) : null
     const portal = engine.portal === true ? overSend : (engine.portal ?? null)
     const root = portal?.root ?? overSend?.root ?? null
-    // The door for agents, loaded before the host for its gates: a standing grant asks them. One that cannot be
-    // loaded leaves the rest as it is.
+    // The door for agents. One that cannot be loaded leaves the rest as it is.
     let door = null
     if (engine.connector)
       try {
@@ -409,8 +408,7 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
         ...engine.ports,
         link: linking,
         presence,
-        ...(engine.connector ? {moved} : {}),
-        ...(door ? {gates: door.gatesOf(engine.connector)} : {})
+        ...(engine.connector ? {moved} : {})
       }
     })
     // Contract 6.5, RIGHTS: the People grants of today's hub, read anew at each call. A capability is the last word

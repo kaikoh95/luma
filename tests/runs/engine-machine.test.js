@@ -215,39 +215,6 @@ test('A task is never moved to another machine or provider', async t => {
   assert.deepEqual([launch.machine, launch.provider], [ids.desk, 'claude'])
 })
 
-test('A launch ends no later than the deadline of its request', async t => {
-  const world = await setup(t)
-  const soon = world.clock.now() + 1000
-  const {launch} = await ready(world, {deadline: soon})
-  assert.equal(launch.deadline, soon)
-  const late = await ready(world, {deadline: world.clock.now() + limits.dispatch.wallMs * 3})
-  assert.equal(late.launch.deadline, world.clock.now() + limits.dispatch.wallMs)
-})
-
-test('The time of a launch counts from its hand-over and not from the request', async t => {
-  const world = await setup(t)
-  const run = await createRun(world)
-  const asked = world.clock.now()
-  await tick(world, 100000)
-  const launch = await run.prepare()
-  assert.equal(launch.deadline, asked + 100000 + limits.dispatch.wallMs)
-})
-
-test('A launch carries the budget with the hold of its route', async t => {
-  const world = await setup(t)
-  const {calls, wallMs, outputBytes} = limits.dispatch
-  for (const [cap, hold] of [
-    ['enforced', 'hard'],
-    ['bounded', 'soft'],
-    ['metered', 'none']
-  ]) {
-    claude(world).cap = cap
-    await world.machines.catalogue.refresh(ids.desk)
-    const {launch} = await ready(world)
-    assert.deepEqual(launch.budget, {calls, wallMs, outputBytes, hold})
-  }
-})
-
 test('A launch carries the text, revision and checksum of each reference', async t => {
   const world = await setup(t)
   const references = [ids.note, ids.other].map(id => ({kind: 'note', id}))
@@ -536,17 +503,6 @@ test('A report that comes after a declined prompt is stored and leaves the step 
   assert.equal(world.view.text(entry.report).text, 'I did it anyway.')
 })
 
-test('A declined prompt whose stop is never confirmed is unknown at the deadline', async t => {
-  const world = await setup(t)
-  const driven = await driving(world, {script: {events: [prompt()], silent: true}})
-  await tick(world, 2000)
-  await press(world, cardOf(world, driven.run).id, 'decline')
-  await tick(world, limits.dispatch.wallMs - 10000)
-  assert.equal(driven.end, null)
-  await tick(world, 20000)
-  assert.deepEqual([driven.end?.state, driven.end?.code], ['unknown', 'unknown_outcome'])
-})
-
 test('A prompt past its time stops the provider and blocks the step with expired', async t => {
   const world = await setup(t)
   const driven = await driving(world, {script: {events: [prompt({expiresIn: 5000})]}})
@@ -636,32 +592,34 @@ test('A provider of a paused connection is stopped before the step is blocked', 
   assert.deepEqual([end.state, end.code], ['blocked', 'paused'])
 })
 
-test('A machine that stays silent is told to stop at the deadline, and the run is unknown', async t => {
+test('A run waits for a machine that stays silent, and a Stop ends it as unknown', async t => {
   const world = await setup(t)
   const driven = await driving(world)
   world.machines.away(ids.desk)
-  await tick(world, limits.dispatch.wallMs - 5000)
-  assert.equal(world.machines.sent('stop').length, 0)
+  await tick(world, 3_600_000)
   assert.equal(driven.end, null)
-  await tick(world, 10000)
-  assert.ok(world.machines.sent('stop').length >= 1)
+  await driven.run.halt('stopped')
+  await tick(world, limits.lostContactMs)
   assert.deepEqual([driven.end?.state, driven.end?.code], ['unknown', 'unknown_outcome'])
+})
+
+test('A question of a program still takes the yes after an hour', async t => {
+  const world = await setup(t)
+  // The end of the year 9999: what hub/program-run.js sends.
+  const driven = await driving(world, {script: {events: [prompt({expiresIn: 253402214400000 - world.clock.now()})]}})
+  await tick(world, 3_600_000)
+  await press(world, cardOf(world, driven.run).id, 'approve')
+  await tick(world, 5000)
+  assert.equal(world.machines.sent('answer').length, 1)
 })
 
 test('A poll waits up to 20 seconds, and one second while a prompt is open', async t => {
   const world = await setup(t)
-  const {launch} = await driving(world)
+  await driving(world)
   assert.equal(world.machines.sent('poll')[0].body.wait, 20000)
   await world.machines.launches[0].emit(prompt())
   await tick(world, 100)
   assert.equal(world.machines.sent('poll').at(-1).body.wait, 1000)
-  assert.ok(launch.deadline - world.clock.now() > 20000)
-})
-
-test('A poll never waits past the deadline of its launch', async t => {
-  const world = await setup(t)
-  await driving(world, {deadline: world.clock.now() + 5000})
-  assert.equal(world.machines.sent('poll')[0].body.wait, 5000)
 })
 
 test('A machine that ignores the wait is asked once a second', async t => {

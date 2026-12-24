@@ -18,9 +18,6 @@ import {
 import {cliFlags, cliOptions} from './cli-preferences.js'
 import {claudeCodeReport, desktopJPEG} from './providers.js'
 
-const deadline = 120000,
-  maxInput = 128 * 1024,
-  maxOutput = 2 * 1024 * 1024
 const cannotHold = "This version can't keep its own tools off"
 const unreadable = 'This program could not be checked'
 const vendor = {codex: 'codex', claude: 'claude', 'gemini-cli': 'gemini'}
@@ -438,16 +435,8 @@ export function createProgram(
     }
     const schema = spec.tools.length ? closed : (spec.schema ?? null)
     const {system, input} = inputOf(name, spec, schema)
-    if (Buffer.byteLength(input) + Buffer.byteLength(system) > maxInput) {
-      yield refused('too_large')
-      return
-    }
-
-    const read = reader(name, schema),
-      over = new AbortController()
+    const read = reader(name, schema)
     let work,
-      timer,
-      late = false,
       own = false,
       garbled = false,
       heard = false,
@@ -469,8 +458,7 @@ export function createProgram(
             }) + '\n'
           : input
       const decoder = new TextDecoder('utf-8', {fatal: true})
-      let tail = '',
-        size = 0
+      let tail = ''
       const take = line => {
         if (!line.trim()) return
         let event
@@ -491,18 +479,9 @@ export function createProgram(
         cwd: work,
         env: environment(name, entry.home, work),
         start: stdin => {
-          timer = setTimeout(() => {
-            late = true
-            over.abort()
-          }, deadline)
           stdin.end(sent)
         },
         write: chunk => {
-          size += chunk.length
-          if (size > maxOutput) {
-            garbled = true
-            throw Error('invalid_answer')
-          }
           let decoded
           try {
             decoded = decoder.decode(chunk, {stream: true})
@@ -516,7 +495,7 @@ export function createProgram(
         }
       }
       await run(start, entry.file, args, {
-        signal: signal ? AbortSignal.any([signal, over.signal]) : over.signal,
+        signal,
         task,
         parseResult: result => {
           if (!result.stopped) {
@@ -531,15 +510,10 @@ export function createProgram(
     } catch {
       /* What the reader saw decides below. No word of an error leaves. */
     } finally {
-      clearTimeout(timer)
       if (work) await rm(work, {recursive: true, force: true, maxRetries: 2}).catch(() => {})
     }
     if (signal?.aborted) return
     const {usage, done, failure, text} = read.state
-    if (late) {
-      yield {type: 'lost'}
-      return
-    }
     const spent = usage ? [{type: 'usage', ...usage}] : []
     if (own || garbled || failure || !done || code !== 0) yield* spent
     if (own) {

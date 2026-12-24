@@ -5,7 +5,6 @@ import {canonical, sha} from './engine-identity.js'
 import {levels} from './engine-levels.js'
 import {restriction} from './engine-isolation.js'
 
-const holds = {enforced: 'hard', bounded: 'soft', metered: 'none'}
 const offline = new Set(['machine_offline', 'coordinator_offline'])
 // How long a poll is held where nothing asks for a shorter beat.
 const holdMs = 20000
@@ -208,7 +207,6 @@ export function createMachine({
       name: item.title,
       text: textOf(item)
     }))
-    const {calls, wallMs, outputBytes} = limits.dispatch
     const launch = {
       v: contractVersion,
       operation: launchId,
@@ -232,9 +230,7 @@ export function createMachine({
       mode,
       permission: mode,
       routeRevision: route.revision,
-      budget: {calls, wallMs, outputBytes, hold: holds[route.cap]},
       epoch: held.admission.epoch,
-      deadline: Math.min(clock.now() + wallMs, held.deadline ?? Infinity),
       lostContactMs: limits.lostContactMs,
       needsApprover,
       approver,
@@ -332,7 +328,7 @@ export function createMachine({
     return run.RUN.record(
       view => {
         const none = {entries: [], changes: [], value: null}
-        const {machine, provider, model, effort, mode, routeRevision, budget} = LAUNCH
+        const {machine, provider, model, effort, mode, routeRevision} = LAUNCH
         const prompt = {id: event.prompt, text: event.text, choices: event.choices}
         const card = cards.card(view, {
           class: 'provider-prompt',
@@ -340,7 +336,7 @@ export function createMachine({
           target: LAUNCH.target,
           input: null,
           requester: LAUNCH.requester,
-          launch: {machine, provider, model, effort, mode, routeRevision, budget},
+          launch: {machine, provider, model, effort, mode, routeRevision},
           prompt,
           candidates: [],
           references: [],
@@ -543,19 +539,19 @@ export function createMachine({
   async function drive(run) {
     const {LAUNCH, RUN} = run
     const connection = connectionOf(LAUNCH.requester)
+    let heard = clock.now()
     for (;;) {
       const view = RUN.view()
       const hold = connection && access.stateOf(view, connection)
       if (hold && hold.state !== 'active') run.held = {state: 'blocked', code: hold.code}
       const stop = !!journalOf(run).stop
-      const late = clock.now() >= LAUNCH.deadline
-      run.stopping = stop || late || !!run.held || !!run.denied
+      run.stopping = stop || !!run.held || !!run.denied
       if (run.stopping) await tell(run, 'stop')
       // The poll is held by the machine until something happens. The signal breaks the wait here, so it goes along
       // only while it has not ended. An open prompt and a stop keep the short beat.
       const signal = RUN.signal?.aborted ? undefined : RUN.signal
       const beat = run.stopping || RUN.signal?.aborted || [...run.prompts.values()].some(prompt => !prompt.sent)
-      const wait = Math.max(0, Math.min(beat ? limits.pollMs : holdMs, LAUNCH.deadline - clock.now()))
+      const wait = beat ? limits.pollMs : holdMs
       const sentAt = clock.now()
       const polled = await tell(run, 'poll', {after: run.after, wait}, signal)
       if (polled?.ok) {
@@ -577,7 +573,9 @@ export function createMachine({
           })
         }
       } else if (polled?.code === 'not_found') return lookUp(run)
-      if (late) return unknown(run)
+      // A run waits for a computer that is out of reach. One that is to end does not: its stop cannot be confirmed.
+      if (polled) heard = clock.now()
+      else if (run.stopping && clock.now() - heard >= LAUNCH.lostContactMs) return unknown(run)
       for (const prompt of run.prompts.values()) await relay(run, prompt, !!polled?.ok)
       // The signal ended during this round: the next one starts at once and sends the stop.
       if (signal?.aborted) continue

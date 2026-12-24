@@ -189,7 +189,7 @@ const pinned = list((value, at) =>
 )
 const launch = shape({
   ...words(
-    'v operation run step machine provider connection action version digest workspace model mode permission routeRevision epoch deadline lostContactMs needsApprover bridge'
+    'v operation run step machine provider connection action version digest workspace model mode permission routeRevision epoch lostContactMs needsApprover bridge'
   ),
   ...maybe('effort'),
   target,
@@ -198,7 +198,6 @@ const launch = shape({
   goal: id,
   continuity: nullable(id),
   inputs: list(shape({...words('id revision sha name'), text: id})),
-  budget: shape(words('calls wallMs outputBytes hold')),
   approver,
   resultTo: shape({...words('chat'), ...maybe('turn')})
 })
@@ -207,18 +206,12 @@ const count = (value, at) => (Number.isFinite(value) ? null : at)
 const counts = names => some(Object.fromEntries(names.split(' ').map(name => [name, count])))
 const caps = some({
   ...Object.fromEntries(
-    'connections raisesPerDay asksPerDay line helloMs cardMs deviceCardMs declineMs declinesToPause keyDays activityDays page inline reportBytes turnCalls childDepth childFanOut clockSkewMs lostContactMs pollMs'
+    'line helloMs cardMs deviceCardMs declineMs declinesToPause keyDays activityDays page inline reportBytes childDepth clockSkewMs lostContactMs pollMs'
       .split(' ')
       .map(name => [name, count])
   ),
   callsPerMinute: counts('local paired hosted allLocal'),
-  runs: counts('each all'),
-  held: counts('each all'),
-  openCards: counts('each all'),
-  drafts: counts('open bytes days'),
-  web: counts('fetches bytes addresses'),
-  localOnly: counts('dayMs askMs'),
-  dispatch: counts('calls wallMs outputBytes'),
+  drafts: counts('days'),
   waitMs: counts('usual most'),
   call: counts('bytes large'),
   channels: counts('all label')
@@ -292,7 +285,6 @@ const bodies = {
   'step.opened': {...words('index action title required'), ...maybe('machine provider inputRevision')},
   'call.intended': {
     ...words('call purpose transportBytes attempt'),
-    caps: shape(words('calls outputBytes wallMs')),
     restrictedTo: (value, at) => (value === 'none' ? null : list(id)(value, at)),
     route: shape({...words('connection provider type model host revision'), ...maybe('effort')}),
     parts: mapOf(val),
@@ -1020,7 +1012,6 @@ function viewOf(now) {
             parts: call.parts,
             transportBytes: call.transportBytes,
             restrictedTo: call.restrictedTo,
-            caps: call.caps,
             attempt: call.attempt
           }
         }))

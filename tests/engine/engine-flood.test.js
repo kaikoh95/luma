@@ -140,25 +140,6 @@ async function world(t) {
   return {host, time, agent, rows, limited, sum, beat, spend, hits}
 }
 
-test('10,000 calls of one connection over its rate in ten minutes of the made-up clock: at most one refused row in 60 s, the counts add up to the calls that were refused, and each call is still answered limit_reached', async t => {
-  const w = await world(t)
-  const agent = w.agent()
-  let refused = 0
-  for (let n = 0; n < 10_000; n++) {
-    const answer = await agent.describe()
-    if (answer.problem === 'limit_reached') refused++
-    else assert.equal(answer.problem, 'not_connected')
-    await w.time.advance(60)
-    if (n % 33 === 32) await w.beat()
-  }
-  assert.ok(refused > 9_000, String(refused))
-  const at = w.limited().map(entry => entry.at)
-  assert.ok(at.length <= 11, String(at.length))
-  for (let n = 1; n < at.length; n++) assert.ok(at[n] - at[n - 1] >= 60_000, String(at[n] - at[n - 1]))
-  await w.beat({all: true})
-  assert.equal(w.sum(), refused)
-})
-
 test('what was refused after the last row is written once by the next beat after its 60 s, and nothing is written where nothing is open', async t => {
   const w = await world(t)
   await w.spend()
@@ -178,20 +159,6 @@ test('what was refused after the last row is written once by the next beat after
   await w.beat()
   await w.beat({all: true})
   assert.equal(w.host.view.activity().length, before)
-})
-
-test('every other refusal, and one of another connection, has its row as before', async t => {
-  const w = await world(t)
-  await w.spend()
-  await w.agent().describe()
-  await w.agent().describe()
-  assert.equal(w.limited().length, 1)
-  await w.spend(2, w.agent('conn_2'))
-  assert.equal(w.rows('conn_2').length, 2)
-  await w.time.advance(60_000)
-  const before = w.rows().length
-  await w.spend(3)
-  assert.equal(w.rows().length, before + 3)
 })
 
 test('a start and a typed read over the rate add no row beyond that one either, and the hits of agentRows show the whole count', async t => {

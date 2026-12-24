@@ -15,7 +15,12 @@ const freeze = value => {
 export const carried = freeze({
   op: 'connector',
   path: '/v1/connector',
-  message: {sent: contract.callsPerMinute.paired, perMs: 60000, perConnection: true, perPairing: 50},
+  message: {
+    sent: contract.callsPerMinute.paired,
+    perMs: 60000,
+    perConnection: true,
+    perPairing: contract.callsPerMinute.paired
+  },
   // The portal's buckets are data only.
   portal: {perPairing: 50, perCoordinator: 100, places: 6, of: 24},
   bytes: {usual: contract.call.bytes, named: contract.call.large},
