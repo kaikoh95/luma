@@ -4,6 +4,7 @@
 // the way 'history' gives {write, after}: write is pure and the door appends what it answers.
 import {isDeepStrictEqual} from 'node:util'
 import {checkedAttachments} from './agent-tools.js'
+import {retiredProof} from './chat-history.js'
 import {join, todayTurn} from './chat-join.js'
 import * as marks from './chat-marks.js'
 import {inputReferences} from './chat-queue.js'
@@ -35,18 +36,28 @@ const need = (...checks) => {
   if (!checks.every(Boolean)) throw invalid()
 }
 
-// The owner's two surfaces alone: the app as the coordinator, the portal as the web.
-const owned = run => given => {
+// The owner's two surfaces: the app as the coordinator, the portal as the web. With member, the web workspace of a
+// member too (Contract 6.5, THE CLOSED LIST). Every row is then judged by its account, as for the owner.
+const owned = (run, member) => given => {
   const {kind, account} = given.requester
-  if (!['coordinator', 'web'].includes(kind) || account.standing !== 'owner') throw refused('not_owner', 403)
+  const owner = ['coordinator', 'web'].includes(kind) && account.standing === 'owner'
+  if (!owner && !(member && kind === 'web' && account.standing === 'member')) throw refused('not_owner', 403)
   return run(given)
 }
+const OWNER = false,
+  MEMBER = true
 
 const laneOfChat = chat => (chat ? 'chat:' + chat : 'engine')
-const reading = run =>
-  Object.freeze({read: true, long: false, through: null, lane: () => null, run: owned(async given => run(given))})
-const writing = (through, lane, run, long = false) =>
-  Object.freeze({read: false, long, through, lane, run: owned(async given => run(given))})
+const reading = (run, member = OWNER) =>
+  Object.freeze({
+    read: true,
+    long: false,
+    through: null,
+    lane: () => null,
+    run: owned(async given => run(given), member)
+  })
+const writing = (through, lane, run, {long = false, member = OWNER} = {}) =>
+  Object.freeze({read: false, long, through, lane, run: owned(async given => run(given), member)})
 
 // A chat that somebody knows: a row, a run or a mark.
 const known = (view, chat) =>
@@ -159,7 +170,8 @@ export function chatDoors({history, sources, local, queue, now = Date.now}) {
         fields(input, ['chat', ...names])
         need(isChat(input.chat))
         return {write: view => seeing(view, requester, input.chat) ?? apply(view, input)}
-      }
+      },
+      {member: MEMBER}
     )
 
   // A delete whose answer was lost is sent again, and gets the same good answer.
@@ -178,12 +190,14 @@ export function chatDoors({history, sources, local, queue, now = Date.now}) {
       return {box, state}
     })
   }
-  // Chats of a removed device are kept and counted, and nobody sees them.
-  function gone(view) {
+  // Chats of a removed device are kept and counted, and nobody sees them. The count is of the asker's account alone.
+  function gone(view, account) {
     const counts = new Map()
     for (const row of rowsOf(view, 'chatmark_')) {
       const {gone, deleted} = JSON.parse(row.text)
-      if (gone && !deleted) counts.set(gone.device, (counts.get(gone.device) ?? 0) + 1)
+      const chat = row.id.slice('chatmark_'.length)
+      const of = view.row('chats', chat)?.account ?? view.run(view.chat(chat)?.runs[0])?.account
+      if (gone && !deleted && of === account) counts.set(gone.device, (counts.get(gone.device) ?? 0) + 1)
     }
     return [...counts].map(([device, chats]) => ({device, chats}))
   }
@@ -376,7 +390,14 @@ export function chatDoors({history, sources, local, queue, now = Date.now}) {
         // A turn that the engine ran stands as its run, and is not taken a second time as an earlier turn.
         const ran = new Set(runs.map(run => todayTurn(at, at.run(run))))
         const twice = batch.turns.filter(turn => ran.has(turn.turn)).map(({turn}) => ({turn, code: 'key_reused'}))
-        const fresh = {...batch, turns: batch.turns.filter(turn => !ran.has(turn.turn))}
+        // A turn that today retired is refused for good, whoever of this surface hands it over.
+        const pairs = new Set((textOf(at, 'chatretired')?.pairs ?? []).map(pair => pair[0]))
+        const senders = turn => [turn.self, id, channel.handle, baseId].filter(isString)
+        const retired = turn => senders(turn).some(self => pairs.has(retiredProof(self, turn.turn)))
+        const dropped = batch.turns
+          .filter(turn => !ran.has(turn.turn) && retired(turn))
+          .map(({turn}) => ({turn, code: 'deleted'}))
+        const fresh = {...batch, turns: batch.turns.filter(turn => !ran.has(turn.turn) && !retired(turn))}
         const of = {
           account: account.id,
           workspace: requester.workspace,
@@ -386,7 +407,7 @@ export function chatDoors({history, sources, local, queue, now = Date.now}) {
         }
         const before = marks.readMark(at, chat)
         const joined = join(row, before, fresh, /** @type {any} */ (of))
-        const report = {...joined.report, refused: [...joined.report.refused, ...twice]}
+        const report = {...joined.report, refused: [...joined.report.refused, ...twice, ...dropped]}
         const changes = []
         if (joined.row && joined.row !== row) changes.push({table: 'chats', id: chat, value: joined.row})
         if (joined.mark !== before) changes.push(textChange('chatmark_' + chat, joined.mark))
@@ -402,31 +423,33 @@ export function chatDoors({history, sources, local, queue, now = Date.now}) {
     'chats.list': reading(({view, requester, input}) => {
       fields(input, ['?cursor', '?limit', '?query', '?filter'])
       const found = history.list(view, requester, input)
-      const first = input.cursor === undefined || input.cursor === null
-      return first ? {...found, boxes: boxes(view), gone: gone(view)} : found
-    }),
+      // The boxes and the chats of removed devices are told to the owner alone.
+      const first = (input.cursor === undefined || input.cursor === null) && requester.account.standing === 'owner'
+      return first ? {...found, boxes: boxes(view), gone: gone(view, requester.account.id)} : found
+    }, MEMBER),
     'chats.page': reading(({view, requester, input}) => {
       fields(input, ['chat', '?before', '?after', '?around', '?limit'])
       need(isChat(input.chat))
       return history.page(view, requester, input)
-    }),
-    'chats.text': reading(({view, requester, input}) =>
-      history.text(view, requester, fields(input, ['id', '?from', '?to']))
+    }, MEMBER),
+    'chats.text': reading(
+      ({view, requester, input}) => history.text(view, requester, fields(input, ['id', '?from', '?to'])),
+      MEMBER
     ),
     'chats.head': reading(({view, requester, input}) => {
       fields(input, ['chat'])
       need(isChat(input.chat))
       return history.head(view, requester, input.chat)
-    }),
+    }, MEMBER),
     'chats.source': reading(({view, host, requester, input}) =>
       sources.source(view, requester, sourceInput(input), [host.machine])
     ),
     'chats.artefact': reading(({view, host, requester, input}) =>
       sources.artefact(view, requester, sourceInput(input), [host.machine])
     ),
-    'chats.send': writing('contract', input => laneOfChat(input.chat), send, true),
+    'chats.send': writing('contract', input => laneOfChat(input.chat), send, {long: true}),
     'chats.steer': writing('history', input => laneOfChat(input.chat), steer),
-    'chats.files': writing('history', input => laneOfChat(input.chat), files, true),
+    'chats.files': writing('history', input => laneOfChat(input.chat), files, {long: true, member: MEMBER}),
     'chats.rename': mark(['title'], (view, input) => marks.rename(view, input)),
     'chats.archive': mark(['archived'], (view, input) => marks.archive(view, input)),
     'chats.remove': writing(
@@ -436,7 +459,8 @@ export function chatDoors({history, sources, local, queue, now = Date.now}) {
         fields(input, ['chat'])
         need(isChat(input.chat))
         return {write: view => removal(view, requester, input.chat)}
-      }
+      },
+      {member: MEMBER}
     ),
     'chats.queue': writing(
       'history',
@@ -445,9 +469,10 @@ export function chatDoors({history, sources, local, queue, now = Date.now}) {
         const {op} = given.input
         if (!Object.hasOwn(ops, op)) throw invalid()
         return ops[op](given)
-      }
+      },
+      {member: MEMBER}
     ),
-    'chats.handover': writing('history', input => laneOfChat(input.batch?.chat), handover, true)
+    'chats.handover': writing('history', input => laneOfChat(input.batch?.chat), handover, {long: true})
   })
 
   function sourceInput(input) {

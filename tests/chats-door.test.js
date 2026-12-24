@@ -212,17 +212,22 @@ test('each entry over the app and over the portal against a real host in a tempo
     await ask('chats.archive', {chat: 'chat_1', archived: false})
     assert.equal((await ask('chats.head', {chat: 'chat_1'})).title, title)
   }
-  const others = [
-    {kind: 'device', account: {id: account, standing: 'owner'}},
-    {kind: 'web', account: {id: account, standing: 'member'}}
-  ]
-  for (const [name, entry] of Object.entries(w.table))
-    for (const requester of others)
-      await assert.rejects(
-        async () => entry.run({view: w.host.view, host: w.host, requester, channel: {via: 'app'}, input: {}}),
-        {code: 'not_owner', status: 403},
-        name
-      )
+  const device = {kind: 'device', account: {id: account, standing: 'owner'}}
+  const member = {kind: 'web', account: {id: account, standing: 'member'}}
+  // A member is let through at the nine entries of the closed list (Contract 6.5) and refused at the other five.
+  const closed = ['chats.send', 'chats.steer', 'chats.source', 'chats.artefact', 'chats.handover']
+  const asked = async (entry, requester) => {
+    try {
+      await entry.run({view: w.host.view, host: w.host, requester, channel: {via: 'app'}, input: {}})
+      return null
+    } catch (error) {
+      return [error.code, error.status].join(' ')
+    }
+  }
+  for (const [name, entry] of Object.entries(w.table)) {
+    assert.equal(await asked(entry, device), 'not_owner 403', name)
+    assert.equal((await asked(entry, member)) === 'not_owner 403', closed.includes(name), name)
+  }
 })
 
 test('send: a lost answer sent again gives one run. A deleted chat, a local one from the portal and one of an agent start nothing. A new ID opens a chat. While signed out a new chat and an older one that goes on are given to local.add before the run, the file or the queue row, and a steer too', async t => {

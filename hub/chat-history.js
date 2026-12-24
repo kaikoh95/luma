@@ -1,5 +1,6 @@
 // The reader of a chat (Contract 5.13, part 2). Pure over the view. A chat is the turns of its row, which only an
 // import writes, then the runs of view.chat(id). Activity, results and sources are those of hub/chat-cards.js.
+import {createHash} from 'node:crypto'
 import {fromConnection, personTitle} from './engine-contract.js'
 import {hidden, readMark, turnIdOf} from './chat-marks.js'
 import {parse} from '../web/references.js'
@@ -13,6 +14,13 @@ const PART_LENGTH = 8000,
 const FILTERS = ['open', 'archived', 'waiting', 'running']
 const ATTENTION = ['blocked', 'unavailable', 'unknown', 'failed']
 const BY = {coordinator: 'app', web: 'portal', device: 'device', schedule: 'schedule'}
+
+// Today's proof of a turn that was retired, over the sender and the turn ID (hub/sessions.js). A pair of the row
+// chatretired holds it. What was retired is refused for good: its expiry is not asked (Contract 6.5, IMPORT).
+export const retiredProof = (self, turn) =>
+  createHash('sha256')
+    .update('luma.turn.v1:' + self + ':' + turn.toLowerCase())
+    .digest('base64url')
 
 const refusal = (code, status) => Object.assign(new Error(code), {code, status})
 const notFound = () => refusal('not_found', 404)
