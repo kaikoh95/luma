@@ -1,7 +1,7 @@
 // Contract 6.3, NO CLEAN-UP AT START, and the mark of a move (Contract 6.1, THE OLD APP, and 6.6, THE OLD MARK).
 // Every folder is made up and lies in a temporary folder of the test.
 import assert from 'node:assert/strict'
-import {existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync} from 'node:fs'
+import {mkdirSync, readFileSync, readdirSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import test from 'node:test'
 import {retireOwnerPlans} from '../../hub/agent-goals.js'
@@ -17,7 +17,6 @@ const CLIP = '11111111-1111-4111-8111-111111111111'
 const STRAY = '22222222-2222-4222-8222-222222222222'
 const FILE = '33333333-3333-4333-8333-333333333333'
 const OTHER = '44444444-4444-4444-8444-444444444444'
-const NOTE = '55555555-5555-4555-8555-555555555555'
 
 // Every file below a folder with its bytes, and every folder.
 function tree(root, at = '') {
@@ -50,13 +49,8 @@ function folder(t, data, files = {}) {
 
 function start(t, dir) {
   const hub = new Hub(dir)
-  t.after(() => hub.noteFiles.close())
   return hub
 }
-
-const attachment = (id, more = {}) => ({id, name: 'a.txt', kind: 'file', mime: 'text/plain', size: 4, ...more})
-// What hub/organizer.js hands in: the version of a note as its clients know it.
-const project = note => ({id: note.id, version: note.updatedAt})
 
 test('new Hub, then save(), then maintain(), over a luma.json without notes and clips: attachments/ and attachments/notes/ are byte for byte as they were', t => {
   const dir = folder(
@@ -97,49 +91,6 @@ test('the classic goals and schedules of the owner stand after a start', t => {
   assert.deepEqual(hub.data.schedules, schedules)
   assert.deepEqual(hub.data.jobs, jobs)
   assert.equal(readFileSync(join(dir, 'luma.json'), 'utf8'), before)
-})
-
-test('a file that a person deletes is still deleted, by the deletion itself', t => {
-  const clip = {id: CLIP, name: 'a.txt', text: 'a.txt', from: baseId, accountId: 'owner', kind: 'file', size: 4}
-  const note = {id: NOTE, text: '', createdAt: LATER, updatedAt: LATER, attachments: [attachment(FILE)]}
-  const dir = folder(
-    t,
-    {clips: [{...clip, mime: 'text/plain', createdAt: LATER}], notes: [note]},
-    {
-      ['attachments/' + CLIP]: 'clip',
-      ['attachments/' + STRAY]: 'kept',
-      ['attachments/notes/' + FILE]: 'file',
-      ['attachments/notes/' + OTHER]: 'kept'
-    }
-  )
-  const hub = start(t, dir)
-
-  assert.deepEqual(hub.clipboard(baseId, {delete: CLIP}), {ok: true})
-  assert.deepEqual(hub.data.clips, [])
-  assert.equal(existsSync(join(dir, 'attachments', CLIP)), false)
-
-  const row = hub.data.notes[0]
-  hub.noteFiles.handle(hub, baseId, row, {fileId: FILE, action: 'remove', version: LATER}, project)
-  assert.equal(hub.data.notes[0].attachments, undefined)
-  assert.equal(existsSync(join(dir, 'attachments', 'notes', FILE)), false)
-
-  // What no row named stays: only the two deletions took a file.
-  assert.deepEqual(tree(join(dir, 'attachments')), {
-    [STRAY]: Buffer.from('kept').toString('hex'),
-    'notes/': null,
-    ['notes/' + OTHER]: Buffer.from('kept').toString('hex')
-  })
-})
-
-test('a file that the published copy of a note still names stays when the draft lets it go', t => {
-  const published = {id: NOTE, text: '', createdAt: LATER, updatedAt: LATER, attachments: [attachment(FILE)]}
-  const note = {...published, draft: true, published}
-  const dir = folder(t, {notes: [note]}, {['attachments/notes/' + FILE]: 'file'})
-  const hub = start(t, dir)
-  const call = {fileId: FILE, action: 'remove', version: LATER, draft: true}
-  hub.noteFiles.handle(hub, baseId, hub.data.notes[0], call, project)
-  assert.equal(hub.data.notes[0].attachments, undefined)
-  assert.equal(readFileSync(join(dir, 'attachments', 'notes', FILE), 'utf8'), 'file')
 })
 
 test('coordinator-move.json with the content of v1 is passed over, and each other content and .move-source stop the start before anything is read', t => {

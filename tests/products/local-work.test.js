@@ -72,8 +72,36 @@ test('visibleNotes hides from a cloud device a note that the list names and one 
 })
 
 test('with notes offline the inventory keeps the noted IDs as they stand', t => {
-  const hub = fakeHub(tempFolder(t), {notes: [note('old', 'a')]})
-  hub.adapters = {notes: null}
+  const hub = fakeHub(tempFolder(t))
+  hub.adapters = {notes: null, chat: chats([])}
   assert.deepEqual(localInventory(hub, held({noteIds: ['n1']})).noteIds, ['n1'])
   assert.deepEqual(localInventory(hub).noteIds, [])
+})
+
+const chats = (ids, gone = []) => ({
+  localChats: () => ids.map(chatId => ({chatId, turns: []})),
+  gone: id => gone.includes(id)
+})
+
+test('the list of held work takes notes and chats from their adapters, an adapter that is offline leaves the list as it is, and the relay sees none of them', t => {
+  const hub = fakeHub(tempFolder(t))
+  hub.adapters = {notes: adapter([note('n1', 'Held')]), chat: chats(['c1'])}
+  const list = localInventory(hub)
+  assert.deepEqual([list.noteIds, list.chatIds], [['n1'], ['c1']])
+  hub.data.cloud.localWork = list
+  assert.deepEqual(visibleNotes(hub, 'phone'), [])
+
+  hub.adapters = {notes: {offline: true}, chat: {localChats: () => null}}
+  const kept = localInventory(hub, list)
+  assert.deepEqual([kept.noteIds, kept.chatIds], [['n1'], ['c1']])
+})
+
+test('an ID leaves the list only by the act of the owner or with its row', t => {
+  const hub = fakeHub(tempFolder(t))
+  hub.adapters = {notes: adapter([note('n1', 'a')]), chat: chats([])}
+  const before = held({noteIds: ['n1', 'deleted'], chatIds: ['unlisted', 'gone']})
+  hub.adapters.chat = chats([], ['gone'])
+  const list = localInventory(hub, before)
+  assert.deepEqual([list.noteIds, list.chatIds], [['n1'], ['unlisted']])
+  assert.deepEqual(localInventory(hub, held()).noteIds, [])
 })

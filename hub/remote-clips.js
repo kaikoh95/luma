@@ -1,17 +1,17 @@
 // Hosted workspaces can read the account's already shared clips. No browser
 // opt-in, local pasteboard access, arbitrary paths or write operations here.
-import {readChunk,maxFile} from './files.js'
+import {maxFile} from './files.js'
 import {requireThat,clipWay} from './core.js'
 
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
 const unavailable='This attachment is no longer available.'
 
-// Contract 5.22: where the adapter is there the clips and their files come from the new rows, in today's form.
-const clipsFor=(hub,self,way)=>way?way.page(hub,self,{whole:true}).clips:hub.data.clips
-const chunk=(hub,self,way,clip,offset)=>way?way.download(hub,self,clip.id,offset).then(part=>{
+// Contract 5.22: the clips and their files come from the rows, in today's form.
+const clipsFor=(hub,self,way)=>way.page(hub,self,{whole:true}).clips
+const chunk=(hub,self,way,clip,offset)=>way.download(hub,self,clip.id,offset).then(part=>{
   requireThat(part,404,unavailable)
   return part
-}):readChunk(hub.files,clip,offset)
+})
 
 function attachment({kind,size,fingerprint,name,mime}){
   return ['file','audio','video','image'].includes(kind) && Number.isSafeInteger(size) && size>0 &&
@@ -26,8 +26,8 @@ function exact(data,...keys){
 // Only a phone can change its own opt-in. Verify the original sender on
 // every read, including when sync changes in the middle of a download.
 export function phoneClipboard(hub,self,data){
-  hub.maintain()
   const way=clipWay(hub)
+  hub.maintain()
   const device=hub.clipOwner(self)
   requireThat(device?.cloudPin && ['ios','android'].includes(device.platform) &&
     hub.data.cloud?.expires>Date.now(),403,'Open Clipboard on your paired phone.')
@@ -54,7 +54,7 @@ export function phoneClipboard(hub,self,data){
 export function phoneClips(hub,self,state){
   const result={clipSyncV1:true,clipFilesV1:true,clips:[]}
   const way=hub.adapters?.clipboard
-  if(!state.clipSync || way===null || way?.offline) return result
+  if(!state.clipSync || !way || way.offline) return result
   const account=hub.identity(self).id
   const senders=hub.clipSenders(account)
   let remaining=128*1024
@@ -63,7 +63,7 @@ export function phoneClips(hub,self,state){
     if(accountId!==account || !senders.has(from) || !uuid.test(id)) continue
     const item={id,from,kind,createdAt}
     if(kind==='text' && typeof text==='string' && text.length<=1800) item.text=text
-    else if(attachment(clip) && (way || hub.files.saved.has(id))) Object.assign(item,{name,text:name,size,mime,fingerprint})
+    else if(attachment(clip)) Object.assign(item,{name,text:name,size,mime,fingerprint})
     else continue
     remaining-=Buffer.byteLength(JSON.stringify(item))
     if(remaining<0) break
@@ -74,8 +74,8 @@ export function phoneClips(hub,self,state){
 }
 
 export function handleClips(hub,self,data){
-  hub.maintain()
   const way=clipWay(hub)
+  hub.maintain()
   const account=hub.identity(self)
   const viewer=hub.clipOwner(self)
   const desktop=['macos','windows','linux'].includes(viewer?.platform)
@@ -111,7 +111,7 @@ export function handleClips(hub,self,data){
       if(list && typeof text==='string' && text.length<=1800) clips.push({id,from,kind,text,createdAt})
     }else if(attachment(clip)){
       if(!list && id===data.id) return chunk(hub,self,way,clip,data.offset)
-      if(list && (way || hub.files.saved.has(id))) clips.push({id,from,kind,name,mime,size,fingerprint,createdAt})
+      if(list) clips.push({id,from,kind,name,mime,size,fingerprint,createdAt})
     }
     if(clips.length>50) break
   }
@@ -119,6 +119,6 @@ export function handleClips(hub,self,data){
   requireThat(found,409,'Clipboard history changed. Return to the latest clips.')
   const more=clips.length>50
   if(more) clips.pop()
-  return {enabled:senders.size>0,clips,...(senders.size?{clipRetentionDays:way?way.state(hub,self).days:hub.data.clipRetention?.[account.id]??90}:{}),
+  return {enabled:senders.size>0,clips,...(senders.size?{clipRetentionDays:way.state(hub,self).days}:{}),
     ...(more?{clipCursor:clips.at(-1).id}:{})}
 }
