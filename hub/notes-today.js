@@ -338,7 +338,8 @@ export function notesToday({host}) {
 
     if (previewOps.includes(op)) return previewsOf(hub, self, data, metrics, project)
     if (shareOps.includes(op)) {
-      const shows = note => (api.shareShows === 'published' && note.draft ? (note.published?.text ?? '') : note.text)
+      // Row 15: Share shows the last published version, and nothing of a draft that was never published.
+      const shows = note => (note.draft ? (note.published?.text ?? '') : note.text)
       return shareNote(hub, self, data, {
         readable: () => visibleNotes(hub, self),
         project,
@@ -397,8 +398,6 @@ export function notesToday({host}) {
 
   const api = {
     offline: false,
-    // Which text a share shows. 'published' waits for Kai's word (decision 5d.13).
-    shareShows: 'draft',
     handle,
     handles: handlesNotes,
     notebook,

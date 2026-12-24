@@ -223,17 +223,15 @@ test('a member who is removed: the own notebook goes, as today, and nothing else
   assert.equal(rows().length, 1)
 })
 
-test('shareShows draft: today’s snapshot. published: the last published version', async t => {
-  const {adapter, ask, create, shared} = await setup(t)
+test('a draft that was never published is not what Share shows: it shows the last published version', async t => {
+  const {ask, create, shared} = await setup(t)
   const first = await create('Published words')
   const drafted = (await ask({op: 'edit', id: first.id, version: first.version, text: 'Draft words', draft: true}))
     .notes[0]
   await ask({op: 'sharePublicNote', id: first.id, version: drafted.version})
-  adapter.shareShows = 'published'
-  await ask({op: 'sharePublicNote', id: first.id, version: drafted.version})
   assert.deepEqual(
     shared.map(call => call[2]),
-    ['Draft words', 'Published words']
+    ['Published words']
   )
   const never = await create('Never published', {draft: true})
   await assert.rejects(ask({op: 'sharePublicNote', id: never.id, version: never.version}), {status: 409})
