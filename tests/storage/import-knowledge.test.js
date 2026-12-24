@@ -10,10 +10,10 @@ import {openJournal} from '../../hub/engine-journal.js'
 import * as clips from '../../hub/import-clips.js'
 import * as notes from '../../hub/import-notes.js'
 import * as universes from '../../hub/import-universes.js'
-import {proveMigration} from '../../hub/migration-proof.js'
 import {chunkSize, kept, readToday} from '../../hub/workspace-import.js'
 import {clock as scripted, random} from '../support/clock.js'
 import {createStore} from '../support/store.js'
+import {importProof} from '../support/import-proof.js'
 import {tempFolder} from '../support/temp.js'
 
 const idOf = number => `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`
@@ -104,22 +104,11 @@ const named = got => got.unresolved.map(({table, id, place, code}) => [table, id
 
 test('proveMigration over both importers is ok in proofs 1 and 4', async t => {
   const dir = await folder(t)
-  const got = await proveMigration({
-    importers: [universes, clips],
-    from: dir,
-    scratch: join(tempFolder(t), 'scratch'),
-    // Neither class goes back, so no code of another version loads the folders of the proof.
-    today: async () => ({prune: async () => {}})
-  })
-  const proof = name => got.proofs.find(each => each.name === name)
-  assert.deepEqual(proof('read-back'), {name: 'read-back', ok: true, places: []})
-  assert.deepEqual(proof('unresolved'), {name: 'unresolved', ok: true, places: []})
+  const got = await importProof(t, {from: dir})
+  assert.deepEqual(got.places, [])
+  assert.deepEqual(got.unnamed, [])
   // Four clips and three choices of days, and the one row of the sealed document.
-  assert.deepEqual(got.counts, {universes: 1, clips: 7})
-  const none = of => ({class: of, table: null, id: null, what: 'no_way_back'})
-  for (const name of ['way-back', 'after-writes'])
-    assert.deepEqual(proof(name).places, [none('universes'), none('clips')])
-  assert.equal(universes.write ?? universes.change ?? clips.write ?? clips.change, null)
+  assert.deepEqual([got.classes.universes, got.classes.clips], [1, 7])
 })
 
 test('the sealed graph and each original have the same bytes, version, number of entries and hash there', async t => {

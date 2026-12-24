@@ -1,20 +1,10 @@
-// Contract 5.4, IMPORT and the way back of the notes, the members' notes and their recordings and files (Contract 4F).
+// Contract 5.4, IMPORT of the notes, the members' notes and their recordings and files (Contract 4F), and the note in
+// the form that the phone and Windows apps read (todayNote, publishedCopy).
 import {randomBytes} from 'node:crypto'
 import {join} from 'node:path'
 import {item} from './note-item.js'
-import {
-  addItem,
-  addRow,
-  bundleFile,
-  chunkSize,
-  derived,
-  isId,
-  isObject,
-  sha,
-  textSha,
-  unread
-} from './workspace-import.js'
-import {diagrams, indexBlocks, open, reindex, stored} from '../web/note-blocks.js'
+import {addItem, addRow, bundleFile, derived, isId, isObject, sha, textSha, unread} from './workspace-import.js'
+import {diagrams, indexBlocks, stored} from '../web/note-blocks.js'
 
 export const name = 'notes'
 export const keys = ['notes', 'memberNotes', 'notePreviews', 'retiredNotePreviews', 'sharedNoteIds']
@@ -50,13 +40,10 @@ const previewsOf = 'previews_',
   shared = 'shared_notes'
 
 // The blocks and drawings that stand beside a text. An ID comes from the note and the place, so that a second
-// import gives the same one. before is the body that the text is a change of.
-function indexed(text, seed, before) {
+// import gives the same one.
+function indexed(text, id) {
   let place = 0
-  const make = {newId: () => derived('block', ...seed, place++), revision: seed[1] ?? 1}
-  const index = before
-    ? reindex(open(before.text, before.blocks) ?? indexBlocks(before.text, make), before.text, text, make)
-    : indexBlocks(text, make)
+  const index = indexBlocks(text, {newId: () => derived('block', id, place++), revision: 1})
   return {blocks: stored(index), diagrams: diagrams(text, index)}
 }
 
@@ -194,7 +181,7 @@ export async function read({dir, data, take, account, workspace}) {
       of,
       {
         text: row.text,
-        ...indexed(row.text, [row.id]),
+        ...indexed(row.text, row.id),
         published,
         files: own,
         pinned: row.pinned === true,
@@ -261,31 +248,20 @@ function descriptor({id, body}) {
 
 const byId = rows => new Map(Array.from(rows ?? [], row => [row.id, row]))
 
-// One row of notes in today's form, from the rows of media and texts by their IDs. needs hears of each file that
-// the note names, with its transcript, and cannot of what is not there.
-function noteOf(row, media, texts, needs = () => {}, cannot = () => {}) {
+// One row of notes in today's form, from the rows of media and texts by their IDs.
+function noteOf(row, media, texts) {
   const {body} = row
   const attachments = []
   for (const id of body.files ?? []) {
     const found = media.get(id)
-    if (!found) cannot('media', id, 'not_found')
-    else if (found.status !== 'deleted') {
-      const file = descriptor(found)
-      attachments.push(file)
-      needs(file, found.body.transcript)
-    }
+    if (found && found.status !== 'deleted') attachments.push(descriptor(found))
   }
   let published
   if (body.draft && body.published?.held) {
     const held = texts.get(body.published.held)
-    if (held?.text == null) cannot('texts', body.published.held, 'not_found')
-    else {
+    if (held?.text != null) {
       published = JSON.parse(held.text)
-      for (const file of published.attachments ?? []) {
-        if (!media.has(file.id)) cannot('media', file.id, 'not_found')
-        needs(file, file.transcript?.text ?? media.get(file.id)?.body.transcript)
-        delete file.transcript?.text
-      }
+      for (const file of published.attachments ?? []) delete file.transcript?.text
     }
   }
   return {
@@ -298,7 +274,7 @@ function noteOf(row, media, texts, needs = () => {}, cannot = () => {}) {
   }
 }
 
-// The note that a client of today sees, which is what a way back would write. null for a deleted one. medias and
+// The note that a client of today sees. null for a deleted one. medias and
 // texts are any rows of those tables that hold what the row names.
 export const todayNote = (row, medias, texts) =>
   row.status === 'deleted' ? null : noteOf(row, byId(medias), byId(texts))
@@ -312,150 +288,4 @@ export function publishedCopy(row, medias, texts) {
     if (file.transcript && heard != null) file.transcript = {...file.transcript, text: heard}
   }
   return JSON.stringify(copy)
-}
-
-// The notes of a store in today's form, and for write() every row of media and transcript that they name.
-function back(all) {
-  const tables = {notes: new Map(), media: new Map(), texts: new Map(), held: new Map()}
-  for (const {table, id, text} of all) tables[table]?.set(id, JSON.parse(text))
-  const rows = [],
-    unresolved = [],
-    media = new Map(),
-    transcripts = new Map()
-  const name = (table, id, place, code = 'unsupported') => unresolved.push({table, id, place, code})
-
-  for (const row of tables.notes.values()) {
-    if (row.status === 'deleted') continue
-    const body = row.body,
-      place = 'notes/' + row.id
-    // A file of today's form that this note names. heard is the transcript that goes with it.
-    const needs = (file, heard) => {
-      if (tables.media.has(file.id)) media.set(file.id, {row: tables.media.get(file.id), note: row.id})
-      if (file.transcript) transcripts.set(file.transcript.id, {text: heard, note: row.id})
-    }
-    const note = noteOf(row, tables.media, tables.texts, needs, (table, id, code) => name(table, id, place, code))
-    // Today's note has no title, so one that a note was given is named and left out. A drawing is made again from
-    // the text, so only what the text does not say is named.
-    if (row.title) name('notes', row.id, place + '/title')
-    if (body.diagrams?.some(drawn => drawn.title || drawn.nodes || drawn.edges || drawn.lines || drawn.layout))
-      name('notes', row.id, place + '/diagrams')
-    // Today a member's notes stand under the member's account.
-    rows.push({...note, ...(row.author?.kind === 'member' ? {account: row.account} : {})})
-  }
-  for (const row of tables.held.values()) if (!row.closed) name('held', row.id, 'notes/' + row.item)
-  return {rows, unresolved, media, transcripts, texts: tables.texts}
-}
-
-// What today's luma.json has beside the notes. A key with no row of texts goes.
-function beside(texts, unresolved) {
-  const read = id => {
-    const row = texts.get(id)
-    if (row && row.text == null) unresolved.push({table: 'texts', id, place: 'texts/' + id, code: 'not_found'})
-    return row?.text == null ? undefined : JSON.parse(row.text)
-  }
-  const found = [...texts.keys()].filter(id => id.startsWith(previewsOf) && id !== retired)
-  // Today's one list has the newest first. The sort keeps the order of the previews of one note.
-  const previews = found.length
-    ? found.flatMap(id => read(id) ?? []).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
-    : undefined
-  return {notePreviews: previews, retiredNotePreviews: read(retired), sharedNoteIds: read(shared)}
-}
-
-export function today({rows}) {
-  const {media, transcripts, texts, ...answer} = back(rows)
-  return answer
-}
-
-// One file of the folder that the way back writes. read(index) gives one piece.
-const transcriptFile = (path, bytes) => ({
-  path,
-  size: bytes.length,
-  pieces: Math.ceil(bytes.length / chunkSize),
-  read: async index => bytes.subarray(index * chunkSize, (index + 1) * chunkSize)
-})
-
-export function write({rows, files = []}) {
-  const {rows: notes, unresolved, media, transcripts, texts} = back(rows)
-  const given = new Map(files.map(file => [file.file, file]))
-  const out = []
-  for (const [id, {row, note}] of media) {
-    const file = given.get(id)
-    // A null in got is a piece that has not arrived: the file is not whole and counts as missing.
-    if (file && row.body.pieces && !file.got.includes(null))
-      out.push({path: 'attachments/notes/' + id, size: file.size, pieces: file.pieces, read: file.read})
-    else unresolved.push({table: 'media', id, place: 'notes/' + note, code: 'not_found'})
-  }
-  for (const [id, {text, note}] of transcripts) {
-    if (text == null) unresolved.push({table: 'media', id, place: 'notes/' + note, code: 'not_found'})
-    else out.push(transcriptFile('attachments/notes/' + id, Buffer.from(text)))
-  }
-
-  const own = [],
-    members = {}
-  for (const {account, ...note} of notes)
-    if (account === undefined) own.push(note)
-    else (members[account] ??= []).push(note)
-  // With no member's note left the key goes, so none that was deleted stays.
-  const data = {
-    notes: own,
-    memberNotes: Object.keys(members).length ? members : undefined,
-    ...beside(texts, unresolved)
-  }
-  return {data, files: out, unresolved}
-}
-
-// One edit, one new note and one deletion, in the form that the engine writes (Contract 4G).
-export function change({rows}) {
-  const notes = rows
-    .filter(row => row.table === 'notes')
-    .map(row => JSON.parse(row.text))
-    .filter(row => row.status !== 'deleted')
-  if (!notes.length) return {changes: [], edited: null, added: null, removed: null}
-  // A note of the owner with no file and no draft, where there is one: no other item hangs on it.
-  const plain = notes.filter(row => row.author?.kind !== 'member' && !row.body.files?.length && !row.body.draft)
-  const first = plain[0] ?? notes[0]
-  const last = [...plain].reverse().find(row => row !== first) ?? notes.find(row => row !== first)
-  const at = '2026-12-01T00:00:00.000Z'
-  const added = derived('change', ...notes.map(row => row.id))
-  const edited = first.body.text + '\nEdited after the import.',
-    made = 'Made after the import.'
-  const values = [
-    {
-      ...first,
-      revision: first.revision + 1,
-      body: {...first.body, text: edited, ...indexed(edited, [first.id, first.revision + 1], first.body), updatedAt: at}
-    },
-    {
-      ...first,
-      id: added,
-      revision: 1,
-      title: null,
-      body: {
-        text: made,
-        ...indexed(made, [added]),
-        published: null,
-        files: [],
-        pinned: false,
-        draft: false,
-        createdAt: at,
-        updatedAt: at
-      }
-    },
-    ...(last
-      ? [
-          {
-            ...last,
-            revision: last.revision + 1,
-            status: 'deleted',
-            body: {text: '', diagrams: [], published: null, files: []}
-          }
-        ]
-      : [])
-  ]
-  return {
-    changes: values.map(value => ({table: 'notes', id: value.id, value})),
-    edited: first.id,
-    added,
-    removed: last?.id ?? null
-  }
 }

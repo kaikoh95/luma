@@ -2,7 +2,7 @@ import {manageSession} from './session-manage.js'
 import {TerminalSessions,terminalOp} from './terminal.js'
 import {availableTerminal} from './tmux-client.js'
 import {certificate,defaultHome,openDashboard} from './portable.js'
-import {CloudTasks,coded,doorProblem,errorCode,site} from './cloud.js'
+import {CloudTasks,carriedLines,coded,doorProblem,errorCode,openSend,site} from './cloud.js'
 import {connectorPorts,openEngine} from './cutover.js'
 import {MachinePool} from './pool.js'
 import {systemSampler} from './resources.js'
@@ -465,6 +465,15 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     }
     if (local) requireThat(isOwner(auth),401,'Reopen the dashboard from Luma on this computer.')
     const self=local?baseId:pair?null:browser?browsers.authenticate(req):hub.authenticate(/^Bearer (.+)$/.exec(auth)?.[1]||'')
+    // Contract 5.24: the carried call, on the paired listener alone. Without outward the path is unknown, as today.
+    if(!get && path==='/v1/connector' && lines){
+      const gone=new AbortController()
+      const end=()=>gone.abort()
+      res.once('close',end)
+      if(res.destroyed) end()
+      try{return await lines.direct({self,local,browser,req,signal:gone.signal})}
+      finally{res.off('close',end)}
+    }
     if(!get && path==='/v1/engine'){
       if(!ENGINEHOST) throw coded(404,'engine_off')
       if(!local) throw coded(403,'not_owner')
@@ -614,12 +623,14 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if (!get && path==='/v1/ask') return sessions.ask(self,data)
     if (!get && (path==='/v1/sessions' || path==='/v1/agent')){
       const agent=path==='/v1/agent',handler=agent?hub.agent:sessions
-      if(data.op!==(agent?'machineWatch':'watch')) return handler.handle(self,data)
+      // engineWork of a second machine is a held read, as machineWatch is (Contract 5.24, 5).
+      const far=agent && data.op==='engineWork' && lines
+      if(!far && data.op!==(agent?'machineWatch':'watch')) return handler.handle(self,data)
       const controller=new AbortController()
       const cancel=()=>controller.abort()
       res.once('close',cancel)
       if(res.destroyed) cancel()
-      try{return await handler.handle(self,data,{signal:controller.signal})}
+      try{return await (far?lines.work(self,data,controller.signal):handler.handle(self,data,{signal:controller.signal}))}
       finally{res.off('close',cancel)}
     }
     if (!get && /^\/v1\/jobs\/[\w-]+\/resolve$/.test(path)) return hub.resolve(self,path.split('/')[3],data)
@@ -666,12 +677,18 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   }
   // Contract 5.1: the engine beside today's hub. No installed app sets the option, and without it nothing is opened.
   // The door for agents gets its way to the portal and the identity from today's hub. A caller's own field stands.
-  const connector=engine?.connector&&{...connectorPorts({cloud,data:()=>hub.data.cloud,site}),
+  const ports=connectorPorts({cloud,data:()=>hub.data.cloud,site})
+  // With open true the send puts no key in and needs none (Contract 5.27, recordRoot).
+  const connector=engine?.connector&&{...ports,send:openSend(cloud,ports.send),
     ...(engine.connector===true?{}:engine.connector)}
-  const ENGINEHOST=engine?await openEngine({dir,engine:connector?{...engine,connector}:engine,made:{dir,hub,metrics,think,keychain:providerKey,fetcher:providerFetch},
+  const ENGINEHOST=engine?await openEngine({dir,engine:connector?{...engine,connector}:engine,made:{dir,hub,metrics,think,keychain:providerKey,fetcher:providerFetch,link:linked.madeLink},
     log:code=>console.error('Engine: '+code)}):null
   hub.adapters=ENGINEHOST?.today??null
   if(ENGINEHOST) cloud.engine={door:ENGINEHOST.door,state:()=>ENGINEHOST.fault===null?ENGINEHOST.door.info():null}
+  // Contract 5.24, 6: the carried call and the work of a second machine. Without outward both are refused as today.
+  const lines=ENGINEHOST?.outward?carriedLines({hub,outward:ENGINEHOST.outward,account:engine.account}):null
+  cloud.carried=lines
+  linked.outward=ENGINEHOST?.outward??null
   const browsers=new BrowserAccess({hub,listener,listen,loopback:browserOrigin==='loopback',hosts,isTailscaleIPv4})
   const local=http.createServer(listener(true))
   try{

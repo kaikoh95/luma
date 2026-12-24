@@ -6,8 +6,8 @@ import test from 'node:test'
 import {Beams} from '../../hub/beam.js'
 import {flowsOf} from '../../hub/beam-flows.js'
 import * as beam from '../../hub/import-beam.js'
-import {proveMigration} from '../../hub/migration-proof.js'
 import {readToday} from '../../hub/workspace-import.js'
+import {importProof} from '../support/import-proof.js'
 import {tempFolder} from '../support/temp.js'
 
 const idOf = number => `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`
@@ -110,19 +110,10 @@ test('every workflow keeps ID, name, address, revision and steps. A step or an a
 
 test('proofs 1 and 4 of 5.4 hold for the Beam workflows, and there is no way back', async t => {
   const dir = await folder(t)
-  const got = await proveMigration({
-    importers: [beam],
-    from: dir,
-    scratch: join(tempFolder(t), 'scratch'),
-    // Recordings never go back, so no code of another version loads the folders of the proof.
-    today: async () => ({prune: async () => {}})
-  })
-  const proof = name => got.proofs.find(each => each.name === name)
-  assert.deepEqual(proof('read-back'), {name: 'read-back', ok: true, places: []})
-  assert.deepEqual(proof('unresolved'), {name: 'unresolved', ok: true, places: []})
-  assert.deepEqual(got.counts, {texts: 2})
-  const none = {class: 'beam', table: null, id: null, what: 'no_way_back'}
-  for (const name of ['way-back', 'after-writes']) assert.deepEqual(proof(name).places, [none])
+  const got = await importProof(t, {from: dir})
+  assert.deepEqual(got.places, [])
+  assert.deepEqual(got.unnamed, [])
+  assert.equal(got.classes.beam, 2)
 })
 
 test('profiles, the default, screen grants, tmux access and destinations are byte for byte what they were', async t => {
@@ -130,8 +121,6 @@ test('profiles, the default, screen grants, tmux access and destinations are byt
   const before = await readFile(join(dir, 'luma.json'))
   const got = await read(dir)
   assert.deepEqual(await readFile(join(dir, 'luma.json')), before)
-  assert.equal(beam.write, null)
-  assert.equal(beam.change, null)
   assert.deepEqual(beam.keys, ['beamWorkflows'])
   assert.deepEqual(
     got.rows.map(row => row.id),

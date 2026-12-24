@@ -25,6 +25,12 @@ export function requireThat(condition,status,message) {
 }
 // Notes live on the new rows and these cannot be reached.
 export const notesRefused=()=>Object.assign(new Problem(503,'coordinator_offline'),{code:'coordinator_offline'})
+// The clips on the new rows (Contract 5.22): undefined is today's store, and a host in fault is refused.
+export const clipWay=hub=>{
+  const way=hub.adapters?.clipboard
+  if(way===null || way?.offline) throw notesRefused()
+  return way
+}
 export const secret = () => randomBytes(32).toString('base64url')
 const digest = s => createHash('sha256').update(s).digest('hex')
 const active = job => ['pending','running'].includes(job.status)
@@ -157,13 +163,16 @@ export class Hub {
       this.unpair(d.id,false)
       dirty=true
     }
-    const now=Date.now(),cutoffs=new Map(this.data.accounts.map(a=>[a.id,clipDays(this.data.clipRetention?.[a.id])?now-clipDays(this.data.clipRetention?.[a.id])*86400000:-Infinity]))
-    const current = this.data.clips.filter(c=>Date.parse(c.createdAt)>cutoffs.get(c.accountId))
-    if (current.length!==this.data.clips.length) {
-      const expired=new Set(this.data.clips.filter(c=>!(Date.parse(c.createdAt)>cutoffs.get(c.accountId))).map(c=>c.accountId))
-      this.data.clips=current
-      for(const id of expired) if(cutoffs.has(id)) this.clipsChanged(id)
-      dirty=true
+    // The old clips are left alone where the adapter is there.
+    if(this.adapters?.clipboard===undefined){
+      const now=Date.now(),cutoffs=new Map(this.data.accounts.map(a=>[a.id,clipDays(this.data.clipRetention?.[a.id])?now-clipDays(this.data.clipRetention?.[a.id])*86400000:-Infinity]))
+      const current = this.data.clips.filter(c=>Date.parse(c.createdAt)>cutoffs.get(c.accountId))
+      if (current.length!==this.data.clips.length) {
+        const expired=new Set(this.data.clips.filter(c=>!(Date.parse(c.createdAt)>cutoffs.get(c.accountId))).map(c=>c.accountId))
+        this.data.clips=current
+        for(const id of expired) if(cutoffs.has(id)) this.clipsChanged(id)
+        dirty=true
+      }
     }
     for (const job of this.data.jobs) {
       if (job.status==='pending' && Date.now()-Date.parse(job.createdAt)>24*3600000) {
@@ -196,18 +205,21 @@ export class Hub {
       requireThat(member.role==='member',403,'The coordinator needs an owner.')
       const adapter=this.adapters?.notes
       if(adapter!==undefined && (!adapter || adapter.offline) || plansOffline(this)) throw notesRefused()
+      const clips=clipWay(this)
       if(this.invite?.accountId===accountId) this.invite=null
       for(const device of this.data.devices.filter(d=>d.accountId===accountId))
         this.unpair(device.id,false)
       this.data.accounts=accounts.filter(a=>a.id!==accountId)
       this.data.shares=this.data.shares.filter(s=>s.accountId!==accountId)
-      this.data.clips=this.data.clips.filter(c=>c.accountId!==accountId)
-      delete this.data.clipRevisions?.[accountId]
-      delete this.data.clipRetention?.[accountId]
+      if(clips===undefined){
+        this.data.clips=this.data.clips.filter(c=>c.accountId!==accountId)
+        delete this.data.clipRevisions?.[accountId]
+        delete this.data.clipRetention?.[accountId]
+      }
       delete this.data.memberNotes?.[accountId]
       this.save()
       // The rows of the member go, and a failure is told.
-      const ways=[adapter,this.adapters?.workflows].filter(Boolean)
+      const ways=[adapter,this.adapters?.workflows,clips].filter(Boolean)
       if(ways.length) return ways.reduce((before,way)=>before.then(()=>way.forget(this,accountId)),Promise.resolve()).then(()=>({ok:true}))
       return {ok:true}
     }
@@ -375,7 +387,7 @@ export class Hub {
     // survives, never a device token, account, name or request history.
     const device=this.clipOwner(id)
     // Encrypted desktop readers cache the visible history by account revision.
-    if(device.clipSync && device.platform!=='web') this.clipsChanged(device.accountId)
+    if(this.adapters?.clipboard===undefined && device.clipSync && device.platform!=='web') this.clipsChanged(device.accountId)
     const pin=device.cloudPin
     const cloud=this.data.cloud
     if(pin && cloud?.expires>Date.now())
@@ -418,6 +430,8 @@ export class Hub {
     // Session management remains in managedDevices on the host.
     const devices=this.devices(self).filter(d=>d.id===self || d.platform!=='web')
     const clipSync=!!this.clipOwner(self).clipSync
+    const way=this.adapters?.clipboard
+    const shared=way===undefined?null:way?.state(this,self)??{clips:[],revision:0,days:90}
     const work=linkedWork(this,self)
     const workflows=workflowsFor(this,self)
     const localWorkflowCount=self!==baseId && workflows?Math.max(0,plans(this,'workflows').length-workflows.length):0
@@ -429,8 +443,8 @@ export class Hub {
       ...(this.agent?{agent:this.agent.state(self)}:{}),
       unattended:[...unattended],canAutoRun:true,canSkipNext:true,
       shares:this.data.shares.filter(s=>devices.some(d=>d.id===s.deviceId && !d.shared)),
-      clipSync,clipRetentionDays:clipDays(this.data.clipRetention?.[account.id]),clipRevision:this.data.clipRevisions?.[account.id]||0,
-      ...(clipSync?this.clipPage(account.id):{clips:[]}),
+      clipSync,clipRetentionDays:shared?shared.days:clipDays(this.data.clipRetention?.[account.id]),clipRevision:shared?shared.revision:this.data.clipRevisions?.[account.id]||0,
+      ...(shared?{clips:shared.clips,...(shared.cursor?{clipCursor:shared.cursor}:{})}:clipSync?this.clipPage(account.id):{clips:[]}),
       workflows,...(localWorkflowCount?{localWorkflowCount}:{}),
       schedules:plans(this,'schedules',self).filter(s=>s.owner===self),
       goals:plans(this,'goals',self).filter(goal=>(goal.owner||baseId)===self),
@@ -464,7 +478,13 @@ export class Hub {
     const senders=this.clipSenders(latest.accountId)
     return senders.has(self) && senders.has(latest.from)
   }
-  clipPage(accountId,before){
+  clipPage(accountId,before,self){
+    const way=clipWay(this)
+    if(way){
+      const page=way.page(this,self,{before})
+      requireThat(page,409,'Clipboard history changed. Return to the latest clips.')
+      return page
+    }
     const clips=[]
     let found=before===undefined
     for(const clip of this.data.clips){
@@ -478,12 +498,14 @@ export class Hub {
   }
   clipboard(self,data) {
     this.maintain()
+    const way=clipWay(this)
+    let done
     const accountId=this.identity(self).id
     const owner=this.clipOwner(self)
     if(Object.hasOwn(data,'before')){
       requireThat(owner.clipSync && !owner.cloudPin,403,'Enable clipboard sync on this device first.')
       requireThat(Object.keys(data).length===1 && typeof data.before==='string',400,'Invalid clipboard page.')
-      return this.clipPage(accountId,data.before)
+      return this.clipPage(accountId,data.before,self)
     }
     if (Object.hasOwn(data,'enabled') || Object.hasOwn(data,'retentionDays')) {
       const account=this.account(accountId)
@@ -493,8 +515,11 @@ export class Hub {
       if(data.retentionDays!==undefined){
         requireThat(self===baseId || ['macos','linux','windows'].includes(owner.platform),403,'Choose retention on an installed desktop.')
         requireThat(retention.includes(data.retentionDays),400,'Choose a clipboard retention period.')
-        this.data.clipRetention??={}
-        this.data.clipRetention[account.id]=data.retentionDays
+        if(way) done=way.retention(this,self,data.retentionDays)
+        else{
+          this.data.clipRetention??={}
+          this.data.clipRetention[account.id]=data.retentionDays
+        }
       }
       if(data.enabled===false) this.files.cancelUploads(self)
       if(typeof data.enabled==='boolean') owner.clipSync=data.enabled
@@ -508,23 +533,28 @@ export class Hub {
       if(data.retentionDays!==undefined) this.maintain()
     } else {
       requireThat(owner.clipSync,403,'Enable clipboard sync on this device first.')
-      if (data.delete) this.data.clips=this.data.clips.filter(c=>c.id!==data.delete || c.accountId!==accountId)
+      if (data.delete && way) done=way.remove(this,self,data.delete)
+      else if (data.delete) this.data.clips=this.data.clips.filter(c=>c.id!==data.delete || c.accountId!==accountId)
+      else if (self===baseId && data.clear===true && way) done=way.clear(this,self)
       else if (self===baseId && data.clear===true) this.data.clips=this.data.clips.filter(c=>c.accountId!==accountId)
       else if (self===baseId && typeof data.autoMedia==='boolean') owner.autoMedia=data.autoMedia
       else if (self===baseId && typeof data.auto==='boolean') owner.autoClip=data.auto
       else {
         text(data.text,1800)
         requireThat(!privatePairing(data.text),400,'Keep pairing invitations out of clipboard history.')
-        const latest=this.data.clips.find(c=>c.accountId===accountId)
-        if (latest && !latest.size && latest.text===data.text &&
-            (latest.from===self || owner.platform==='web' || this.clipEcho(self,latest))) return {ok:true}
-        this.data.clips=this.data.clips.filter(c=>c.accountId!==accountId || c.size || c.text!==data.text)
-        this.data.clips.unshift({id:randomUUID(),from:self,accountId,kind:'text',text:data.text,createdAt:timestamp()})
+        if(way) done=way.send(this,self,data.text)
+        else{
+          const latest=this.data.clips.find(c=>c.accountId===accountId)
+          if (latest && !latest.size && latest.text===data.text &&
+              (latest.from===self || owner.platform==='web' || this.clipEcho(self,latest))) return {ok:true}
+          this.data.clips=this.data.clips.filter(c=>c.accountId!==accountId || c.size || c.text!==data.text)
+          this.data.clips.unshift({id:randomUUID(),from:self,accountId,kind:'text',text:data.text,createdAt:timestamp()})
+        }
       }
     }
-    this.clipsChanged(accountId)
+    if(way===undefined) this.clipsChanged(accountId)
     this.save()
-    return {ok:true}
+    return done?done.then(()=>({ok:true})):{ok:true}
   }
   async ask(self,input,universeContext) {
     try {return await this.planRequest(self,input,universeContext)}

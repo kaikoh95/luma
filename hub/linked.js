@@ -9,14 +9,16 @@ import {validate} from './planner.js'
 import {eligible} from './requests.js'
 
 export class LinkedMac {
-  constructor(dir,hub){
-    this.link=new MacLink(dir)
+  constructor(dir,hub,send){
+    this.link=new MacLink(dir,send)
     this.goals=new GoalHost(hub,()=>this.wake())
     this.hub=hub
     this.pending=0
     this.online=false
     this.claims=new Set()
     this.attempted=new Map(hub.data.linkAttempts||[])
+    this.outward=null
+    this.refused=false
   }
   get info() {
     return this.link.connected?{...this.link.info,pending:this.pending,online:this.online}:null
@@ -36,7 +38,7 @@ export class LinkedMac {
       job.summary=checked.summary||'Unsupported request. Decline it or check the installed apps.'
     }
     this.pending=state.jobs.filter(j=>j.target===state.self && j.status==='pending').length
-    this.online=true
+    this.online=true;this.refused=false
     // A linked Mac may offer repeat access only for the current owner
     // pairing. The machine name and account label are display data only.
     const machine=state.devices?.find(d=>d.id===state.self)
@@ -57,6 +59,35 @@ export class LinkedMac {
     // Older coordinators only mark approved placements with approvedUntil.
     if((job.accountRun!==true || job.capacityRun) && !['note','timer'].includes(job.action)) return false
     return eligible(this.hub.device(baseId),job,true)
+  }
+  // Contract 5.24, 6: the engine hears that the link was made, moved or lost. hub/server.js sets outward.
+  linkChanged(){
+    try{this.outward?.linkChanged()}catch{}
+  }
+  // A link that the coordinator refused counts once, until it answers again.
+  refusedBy(){
+    if(this.refused) return
+    this.refused=true
+    this.linkChanged()
+  }
+  // made.link of Contract 5.24, 6. It reads the link at each call. No page reaches it: handle() never takes the word.
+  get madeLink(){
+    const fail=status=>Object.assign(new Error('link_failed'),{status})
+    const call=async(path,data,signal)=>{
+      if(signal?.aborted) throw fail(0)
+      const {promise:gone,reject}=Promise.withResolvers()
+      const end=()=>reject(fail(0))
+      signal?.addEventListener('abort',end,{once:true})
+      try{return await Promise.race([this.link.call(path,data),gone])}
+      catch(error){
+        if(error?.message==='link_failed') throw error
+        if(error?.status===401) this.refusedBy()
+        // A status of the other end stays. No answer, and an answer that was none, is 0.
+        throw fail(error?.relayStatus ?? (Number.isInteger(error?.status) && ![502,503].includes(error.status)?error.status:0))
+      }finally{signal?.removeEventListener('abort',end)}
+    }
+    return {info:()=>this.link.pairing,connector:(message,{signal}={})=>call('connector',message,signal),
+      work:(workcall,{signal}={})=>call('agent',workcall,signal)}
   }
   wake(){
     if(this.polling) this.requested=true
@@ -95,6 +126,7 @@ export class LinkedMac {
           approval:ready.approvedUntil,account:current.account.id,from:ready.from,accountRun:ready.accountRun,capacityRun:ready.capacityRun})
       }
     }catch(error){
+      if(error?.status===401 || error?.status===403) this.refusedBy()
       if(error?.status===401 || error?.status===403) this.goals.disconnect()
       if(error?.status===401 || error?.status===403) this.ownerLink=undefined
       this.online=false
@@ -119,7 +151,7 @@ export class LinkedMac {
         this.link.setHostGoals(info.id,true)
         this.wake()
       }
-      this.pending=0;this.online=true
+      this.pending=0;this.online=true;this.refused=false;this.linkChanged()
       return this.link.info
     }
     if(path==='host-goals' && data){
@@ -139,10 +171,13 @@ export class LinkedMac {
       this.goals.disconnect()
       this.hub.assistance?.link?.disconnect()
     }
-    if(path==='agent') requireThat(!['machinePoll','machineWatch'].includes(data?.op),403,'Only the receiving desktop can host tasks.')
+    if(path==='agent') requireThat(!['machinePoll','machineWatch','engineWork'].includes(data?.op),403,'Only the receiving desktop can host tasks.')
     if(path==='assist') requireThat(data?.op!=='host',403,'Screen offers must come from this desktop.')
-    if(path==='unpair' && data) return this.link.unlink()
-    if(path==='forget' && data) return this.link.forget()
+    if((path==='unpair'||path==='forget') && data){
+      try{return await (path==='unpair'?this.link.unlink():this.link.forget())}
+      finally{this.linkChanged()}
+    }
+    
     if(/^jobs\/[a-f0-9-]{36}\/resolve$/.test(path)){
       const id=path.split('/')[1]
       requireThat(['running','declined','cancelled'].includes(data?.status),400,'Choose an action on the receiving machine.')

@@ -15,7 +15,7 @@ const pages=[
   ['clipboard','Clipboard','Clipboard','clips']
 ]
 const machineViews=[['universes','Universes','Globe'],['pool','Constellation','Sparkles','machines']]
-const screens=[...pages,...machineViews,['usage','Usage'],['settings','Settings'],['advanced','Advanced'],
+const screens=[...pages,...machineViews,['usage','Usage'],['storage','Storage'],['settings','Settings'],['advanced','Advanced'],
   ['desktops','Remotes'],['beams','Beams'],['overview','Workspace'],['account','Account'],['activity','History'],['install','Install Luma']]
 export const titles=Object.fromEntries(screens.map(([key,label])=>[key,label]))
 export const workspaceRoutes=Object.fromEntries(screens.map(([key,,,alias=key])=>[alias,key]))
@@ -582,6 +582,14 @@ export function stopChatOnEscape(event){
   stop.click()
 }
 
+// Storage stands in the menu after Clipboard, only where its class is at v1. Answers the row, null where none is made.
+let storageRow=null
+export function sidebarStorage(on){
+  if(!storageRow || on===storageRow.isConnected) return storageRow
+  if(on) rail.querySelector('[data-do=clipboard],[data-nav=clips]')?.after(storageRow)
+  else storageRow.remove()
+  return storageRow
+}
 export function mountSidebar(){
   const host=rail?.querySelector('[data-sidebar]')
   if(!host) return
@@ -607,6 +615,9 @@ export function mountSidebar(){
     </div>
     <div class="rail-bottom"></div>`
   host.replaceWith(layout.content)
+  // The row of Storage is kept beside the menu, with no numbered shortcut (sidebarStorage).
+  layout.innerHTML=item(['storage','Storage','Archive'])
+  storageRow=layout.content.firstElementChild
   bindShortcuts()
   bindComposerViewport(portal)
 }

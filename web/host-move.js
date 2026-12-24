@@ -16,8 +16,25 @@ function docs(value){
   }catch{}
 }
 
-// This view only prepares a plan. It never connects to the proposed machine.
-export function hostMove(host,{kind='coordinator',current='',machines=[],portalOrigin='',close,local=false,status}={}){
+// What the owner reads before anything starts (docs/move-coordinator.md): one line for each consequence.
+// The two lines on agents stand only where an agent connection exists.
+export function reviewLines({agents=false}={}){
+  return [
+    'Your Constellation is offline until the new computer starts.',
+    'Only one copy may ever run at a time.',
+    'Local Universes and their keys stay on the old computer.',
+    'Unsaved drafts and unattached recordings stay on their devices.',
+    'The old computer stops being the coordinator.',
+    'Paired machines sign in again where they must.',
+    ...(agents?['Agent connections stay suspended until you grant them again.',
+      'Hosted agent connections need a new sign-in.']:[]),
+    'What waits for a press has to be closed first.'
+  ]
+}
+
+// This view only prepares a plan. It never connects to the proposed machine. Change coordinator shows the review
+// first and the plan only after the red last step.
+export function hostMove(host,{kind='coordinator',current='',machines=[],portalOrigin='',close,local=false,status,agents=false}={}){
   const id='hm-'+(++instance)+'-'
   const root=node('div'),tabs=node('div','tabs'),panel=node('div','panel')
   root.className='host-move'
@@ -26,7 +43,7 @@ export function hostMove(host,{kind='coordinator',current='',machines=[],portalO
   panel.id=id+'plan'
   panel.setAttribute('role','tabpanel')
   const modes=['coordinator','portal']
-  let disposed=false,revision=0,reading=false,copying=false
+  let disposed=false,revision=0,reading=false,copying=false,stage='review'
   const currentPlan=n=>!disposed && n===revision && root.isConnected && host.contains(root)
   const buttons=modes.map((value,i)=>{
     const button=node('button','tab',i?'Move portal':'Change coordinator')
@@ -48,6 +65,9 @@ export function hostMove(host,{kind='coordinator',current='',machines=[],portalO
   }
 
   const intro=node('div','intro'),source=node('div','source'),warning=node('div','warning')
+  const chosen=node('div','source'),review=node('ul','review'),question=node('h3','question')
+  review.setAttribute('aria-label','Before you change coordinator')
+  review.append(...reviewLines({agents}).map(line=>node('li',null,line)))
   const picker=node('div','target'),label=node('label','label'),machine=node('select','machine')
   label.htmlFor=machine.id=id+'machine'
   machine.autocomplete='off'
@@ -97,8 +117,12 @@ export function hostMove(host,{kind='coordinator',current='',machines=[],portalO
   const footer=node('div','footer'),guide=node('a','guide','Read the guide ↗'),done=node('button','close','Done')
   guide.target='_blank'
   guide.rel='noopener noreferrer'
-  done.onclick=()=>{if(!disposed) close?.()}
-  footer.append(guide,done)
+  const cancel=node('button','cancel','Cancel'),next=node('button','continue','Continue'),confirm=node('button','confirm')
+  cancel.onclick=done.onclick=()=>{if(!disposed) close?.()}
+  // Cancel has the focus at the last step, never the red button.
+  next.onclick=()=>{if(disposed) return;stage='confirm';update();cancel.focus()}
+  confirm.onclick=()=>{if(disposed) return;stage='plan';update();buttons[0].focus()}
+  footer.append(guide,cancel,next,confirm,done)
   const announce=()=>{
     const box=node('div','feedback')
     box.setAttribute('role','status')
@@ -108,7 +132,7 @@ export function hostMove(host,{kind='coordinator',current='',machines=[],portalO
   const fallback=node('pre','prompt')
   fallback.tabIndex=0
   fallback.hidden=true
-  panel.append(intro,source,picker,warning,check,readout,tools,allFeedback,fallback,steps,footer)
+  panel.append(intro,source,chosen,picker,review,question,warning,check,readout,tools,allFeedback,fallback,steps,footer)
   root.append(tabs,panel)
   host.replaceChildren(root)
 
@@ -147,14 +171,27 @@ export function hostMove(host,{kind='coordinator',current='',machines=[],portalO
     copying=reading=false
     all.removeAttribute('aria-disabled')
     check.removeAttribute('aria-disabled')
-    check.hidden=kind!=='coordinator' || !local || typeof status!=='function'
+    const portal=kind==='portal',at=portal?'plan':stage,planned=at==='plan'
+    check.hidden=portal || !planned || !local || typeof status!=='function'
+    // The destination is chosen in the review, so the red button and the plan name the same one.
+    picker.hidden=at==='confirm' || !portal && planned
+    review.hidden=at!=='review'
+    question.hidden=confirm.hidden=at!=='confirm'
+    next.hidden=at!=='review'
+    cancel.hidden=planned
+    done.hidden=!planned
+    warning.hidden=tools.hidden=steps.hidden=readout.hidden=!planned
     custom.hidden=customLabel.hidden=!!machine.value
     const target=machine.value?machine.selectedOptions[0].text:custom.value.trim()||'Another computer'
     const plan=movePlan({kind,current,target,portalOrigin})
     intro.textContent=plan.intro
     warning.textContent=plan.warning||''
     source.replaceChildren()
-    const portal=kind==='portal'
+    chosen.replaceChildren()
+    if(!portal && at!=='review') chosen.append('New coordinator',node('bdi',null,target))
+    const to='Change coordinator to '+(target==='Another computer'?'another computer':target)
+    question.textContent=to+'?'
+    confirm.textContent=to
     if(!portal && current) source.append('Current coordinator',node('bdi',null,current))
     if(portal && portalOrigin) source.append('Keep this address',node('bdi',null,portalOrigin))
     label.textContent=portal?'New portal host':'New coordinator'

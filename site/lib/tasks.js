@@ -3,6 +3,7 @@ import {constants,mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writ
 import {join} from 'node:path'
 import {signedInSubject, workspaceSession, signInMethods, publicSupabase, handedOut} from './auth.js'
 import {createGrants, grantFields, validGrant, Refused} from './connector-grants.js'
+import {createRecords, signer} from './workspace-record.js'
 import {transcripts,storedTranscripts} from './history.js'
 import {supabaseAcl} from './acl.js'
 import {fitsNoteDocument} from '../../web/note-lines.js'
@@ -19,7 +20,7 @@ const token = () => randomBytes(32).toString('base64url')
 const digest = value => createHash('sha256').update(value).digest('hex')
 
 class Failure extends Error {
-  constructor(status) { super(); this.status = status }
+  constructor(status, code) { super(); this.status = status; if (code) this.code = code }
 }
 function requireThat(ok, status = 403) {
   if (!ok) throw new Failure(status)
@@ -33,10 +34,20 @@ const fields = {
   issue: [], register: ['ticket'], persist: ['key'], create: ['key', 'pin'], activate: ['key', 'pin'],
   remove: ['key', 'pin'], disable: ['key'], peek: ['key'], receive: ['key'],
   legacy: ['key','pin'], migrated: ['key','pin','id','baseHash'], stored: ['key','id','result'],
-  result: ['key', 'id', 'box'], send: ['pin', 'box'], chatMessage: ['pin','box'], screen: ['pin','box'], clipFile: ['pin','box'], noteFile: ['pin','box'],
+  result: ['key', 'id', 'box'], send: ['pin', 'box'], connectorSend: ['pin', 'box'], chatMessage: ['pin','box'], screen: ['pin','box'], clipFile: ['pin','box'], noteFile: ['pin','box'],
   pools: [], link: ['pin', 'receipt', 'box'], leave: ['id'],
   transcript: ['id'], saveTranscript: ['id', 'revision', 'box']
 }
+// The ops of the portal's own record (Contract 5.27). The record judges every value but the key.
+const recordFields = {
+  recordRead: ['key','workspace'], recordOpen: ['key','workspace','transfer','kind','from','destination'],
+  recordPromote: ['key','workspace','transfer','from','to','destination'], recordAbort: ['key','workspace','transfer'],
+  recordEnd: ['key','workspace','connection'], recordApplied: ['key','workspace','ids','epoch'],
+  recordTell: ['key','workspace','epoch','live','route'], recordState: ['workspace'],
+  recordDisconnect: ['workspace','connection'], recordRoot: []
+}
+const recordCalls = {recordRead:'read', recordOpen:'open', recordPromote:'promote', recordAbort:'abort',
+  recordEnd:'end', recordApplied:'applied', recordTell:'tell'}
 const accountOps = new Set(['pools', 'link', 'leave', 'transcript', 'saveTranscript'])
 const hash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 const identifier = value => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value)
@@ -57,6 +68,11 @@ function stored(r){
 }
 function valid(body) {
   if (typeof body?.op === 'string' && Object.hasOwn(grantFields, body.op)) return validGrant(body)
+  if (typeof body?.op === 'string' && Object.hasOwn(recordFields, body.op)) {
+    const names = recordFields[body.op]
+    return Object.keys(body).length === 1 + names.length && names.every(name => Object.hasOwn(body, name)) &&
+      (!names.includes('key') || typeof body.key === 'string' && /^[A-Za-z0-9_-]{43}$/.test(body.key))
+  }
   if (!body || !Object.hasOwn(body, 'op') || typeof body.op !== 'string' || !Object.hasOwn(fields, body.op)) return false
   const conditional = ['transcript','saveTranscript'].includes(body.op) && Object.hasOwn(body,'baseHash')
   const names = conditional ? ['id','revision','baseHash',...(body.op==='saveTranscript'?['box']:[])] : fields[body.op]
@@ -75,7 +91,7 @@ function valid(body) {
     if (name === 'id') return identifier(value)
     if (name === 'pin' || name === 'baseHash') return hash(value)
     if (name !== 'box') return /^[A-Za-z0-9_-]{43}$/.test(value)
-    return box(value, {send:65536, chatMessage:96*1024, screen:760000, clipFile:760000, noteFile:760000, result:maxResult, link:4096, saveTranscript:131072}[body.op])
+    return box(value, {send:65536, connectorSend:131072, chatMessage:96*1024, screen:760000, clipFile:760000, noteFile:760000, result:maxResult, link:4096, saveTranscript:131072}[body.op])
   })
 }
 
@@ -291,7 +307,7 @@ function registry(store, changed, removedKey) {
 
 // Single-process only. Every claim, revocation and reply is synchronous up to
 // the point where a specific HTTP request must wait for its counterpart.
-export function tasks({clientId, secret, supabase, origin, dir, store, publicNotes, receiveMs = 39000, sendMs = 38000}) {
+export function tasks({clientId, secret, supabase, origin, dir, store, publicNotes, record, receiveMs = 39000, sendMs = 38000}) {
   const host = new URL(origin).host
   const acl = supabase?.acl === true ? supabaseAcl(supabase) : null
   const root = Buffer.from(secret || '', 'base64url')
@@ -303,6 +319,34 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
   const history=persistence?.history
   const routes = history ? registry(persistence,changed,key=>{migrationUntil.delete(key); receivers.get(key)?.finish(null,403)}) : null
   if (routes) history.prune(new Set(routes.linked().filter(([,g])=>g.link.box).map(([,g]) => g.link.id)))
+  // Contract 5.27: the portal's own record of a workspace, over the storage that the caller opened.
+  const signed = record && root.length === 32 ? signer({secret}) : null
+  const records = signed && createRecords({storage:record, sign:signed, clock:{now:()=>Date.now()}, random:randomBytes})
+  // THE WAKE. A pending row was added: the receive of that record's computer ends, or its next one answers at once.
+  const woken = new Set()
+  function wake(computer) {
+    woken.add(computer)
+    receivers.get(computer)?.finish(true)
+  }
+  // AN ACCOUNT LINK THAT ENDS, where no other link of that account to that computer is left. It never fails the op
+  // of today that ended the link: a record that cannot be read gets no row, and its host suspends by itself.
+  async function unlinked(owner, computer, link, left = () => true) {
+    if (!records || routes.linked().some(([,g]) =>
+      g.key === computer && g.link.account === owner && g.link.id !== link && left(g.link.id))) return
+    try { if ((await records.unlink({owner, computer, link})).rows) wake(computer) } catch { /* Nothing is written. */ }
+  }
+  // A GRANT ROW THAT WAS REVOKED ELSEWHERE: a good membership answer lacks a link of this account. Once for a link,
+  // and one link for a computer, the first by its ID, so that two lacking links never take turns.
+  async function revoked(user, ids) {
+    const lost = routes.linked().map(([,g]) => g).filter(g => g.link.account === user.account && !ids.has(g.link.id))
+      .sort((a, b) => a.link.id < b.link.id ? -1 : 1)
+    const seen = new Set()
+    for (const g of lost) {
+      if (seen.has(g.key)) continue
+      seen.add(g.key)
+      await unlinked(user.account, g.key, g.link.id, id => ids.has(id))
+    }
+  }
   function changed(pin, before, after) {
     receipts.delete(before)
     const removed = !after || before.key !== after.key || before.expires <= Date.now()
@@ -378,6 +422,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
     if (op === 'pools') {
       limit('list:'+user.account,120)
       const ids = acl ? await membership(auth) : null
+      if (ids) await revoked(user, ids)
       const links=owned().filter(([,g]) => !ids || ids.has(g.link.id))
       const pools=await Promise.all(links.map(async([pin,g])=>{
         const {id,route}=g.link, expires=g.expires
@@ -448,6 +493,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
         requireThat(pins.get(pin) === grant)
         pins.delete(pin)
       })
+      await unlinked(user.account, grant.key, grant.link.id)
       return {ok:true}
     }
     if(grant.link.box){
@@ -515,7 +561,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
       const size=(item.storage?.box?.length||item.box?.length||0)+1024
       if(bytes+size>1024000) break
       bytes+=size
-      batch.push({pinHash:item.pinHash,id,...(item.storage?{storage:item.storage}:{box:item.box,...(item.chatMessage?{chatMessage:true}:{})})})
+      batch.push({pinHash:item.pinHash,id,...(item.storage?{storage:item.storage}:{box:item.box,...(item.chatMessage?{chatMessage:true}:{}),...(item.connector?{class:'connector'}:{})})})
       item.claimed = true
       item.box = undefined
       if(item.storage){item.operation=item.storage.op;item.storage=undefined}
@@ -547,6 +593,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
       const ids=acl?await membership(auth):null
       fresh(user)
       if(op==='myComputers'){
+        if(ids) await revoked(user,ids)
         limit('computers:'+user.account,60)
         const links=routes.linked().filter(([,g])=>g.link.account===user.account && (!ids||ids.has(g.link.id)))
         return {computers:routes.devices(user.account).map(([key,{label}])=>({
@@ -643,6 +690,27 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
     return {key:Buffer.from(wrapped).toString('base64url'),box:Buffer.concat([iv,Buffer.from(encrypted)]).toString('base64url')}
   }
 
+  // THE OPS of the record. The owner and the computer come from the key or the session that asked, never from
+  // the body, and the record makes every answer: a yes and a no are both 200.
+  async function recordOp(req, {op, key, ...values}) {
+    requireThat(records && record.ok, 503)
+    if (op === 'recordRoot') return {root:signed.root}
+    if (op === 'recordState' || op === 'recordDisconnect') {
+      const {user} = await account(req)
+      fresh(user)
+      if (op === 'recordState') return records.state({owner:user.account, ...values})
+      const answer = await records.disconnect({owner:user.account, ...values})
+      if (!answer.ok) return answer
+      wake(answer.computer)
+      return {ok:true, id:answer.id}
+    }
+    requireThat(!req.headers.origin)
+    routes.sweep()
+    const computer = proof('key', key), owner = routes.computer(computer)?.owner
+    requireThat(routes.key(computer) && owner)
+    return records[recordCalls[op]]({owner, computer, ...values})
+  }
+
   async function run(req, res) {
     const b = req.body, {op} = b
     if (op === 'issue') {
@@ -675,6 +743,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
     }
     if(op==='provisionUniverse' || op==='authorizeUniverse') return enrollUniverse(req,b)
     if(Object.hasOwn(grantFields,op)) return grants(req,b)
+    if(Object.hasOwn(recordFields,op)) return recordOp(req,b)
     if(['startDevice','verifyDevice','finishDevice','claimDevice','myComputers'].includes(op)){
       return signInDevice(req,b)
     }
@@ -682,11 +751,14 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
       return poolRequest(b,await account(req),res)
     }
     const nativeUpload = op === 'screen' || op === 'clipFile'
-    if (op === 'send' || op === 'chatMessage' || nativeUpload || op === 'noteFile') {
+    const connector = op === 'connectorSend'
+    if (op === 'send' || op === 'chatMessage' || nativeUpload || op === 'noteFile' || connector) {
       const pin = proof('pin', b.pin)
       // Legacy native clients send no cookie or binding. They retain access
       // only on unlinked routes. Always re-read the route after verifying a cookie.
       const bound = routes.pin(pin)?.personal || routes.pin(pin)?.link || req.headers['x-luma-binding'] !== undefined
+      // The class connector is for a native pairing alone: no web pin and no browser.
+      if (connector) requireThat(!bound && !req.headers.origin)
       const auth = bound ? await account(req) : null
       const user = auth?.user
       routes.sweep()
@@ -712,6 +784,21 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
         requireThat(grant.active && !bound && !grant.link && !req.headers.origin && !user)
         requireThat(![...pending.values()].some(item=>item.pin===pin && item.nativeUpload),429)
         limit(op+':'+pin,op==='clipFile'?100:90)
+      }
+      // THE CLASS AT THE PORTAL (Contract 5.24, 3): buckets and places of its own, apart from those of send.
+      if (connector) {
+        requireThat(grant.active)
+        try {
+          limit('connector:'+pin, 50)
+          limit('connectorInbox:'+key, 100)
+        } catch (error) { throw error.status === 429 ? new Failure(429, 'busy') : error }
+        let places = 0
+        for (const row of pending.values()) if (row.key === key && row.connector) places++
+        if (pending.size >= 256 || places >= 6) throw new Failure(429, 'busy')
+        const waiting = wait(res, pending, randomBytes(16).toString('hex'),
+          {key, pin, connector:true, pinHash:digest(b.pin), box:b.box, expires:Date.now()+sendMs}, sendMs)
+        receivers.get(key)?.finish(true)
+        return waiting
       }
       limit('send:'+pin, 150)
       limit('inbox:'+key, 300)
@@ -753,7 +840,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
     if (op === 'peek' || op === 'receive') {
       limit('poll:'+key, 300)
       if (op === 'peek') return {pending:read(key, true)}
-      if (read(key, true) || receivers.has(key)) return true
+      if (read(key, true) || receivers.has(key) || woken.has(key)) return true
       if(routes.linked().some(([,g])=>g.key===key && g.link.box) && !(migrationUntil.get(key)>Date.now())){
         migrationUntil.set(key,Date.now()+30000)
         return true
@@ -798,6 +885,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
     }
 
     if (op !== 'disable') limit('manage:'+key, 60)
+    let ended
     routes.commit((keys, pins) => {
       requireThat(keys.has(key))
       if (op === 'disable') {
@@ -816,14 +904,15 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
         if (op === 'activate') {
           if (!pins.get(pin).active) pins.set(pin, {...pins.get(pin),key, expires:keys.get(key), active:true})
         }
-        else if (op === 'remove') pins.delete(pin)
+        else if (op === 'remove') { ended = pins.get(pin).link; pins.delete(pin) }
         else throw new Failure(400)
       }
     })
+    if (ended) await unlinked(ended.account, key, ended.id)
     return {ok:true}
   }
 
-  return async function handler(req, res) {
+  async function handler(req, res) {
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     res.setHeader('Cache-Control', 'private, no-store')
     res.setHeader('Vary', 'Cookie, Origin')
@@ -837,6 +926,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
         requireThat(routes.key(key))
         data = {tasks:read(key)}
         if(routes.linked().some(([,g])=>g.key===key && g.link.box)) data.migrate=true
+        if(woken.delete(key)) data.record=true
       }
       res.statusCode = status
       res.end(JSON.stringify(data))
@@ -858,7 +948,18 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
       if (!valid(req.body)) return reply(400)
       return reply(200, await run(req, res))
     } catch (error) {
+      if (error instanceof Failure && error.code) return reply(error.status, {error:'Task unavailable.', code:error.code})
       return reply(error instanceof Failure || error instanceof Refused ? error.status : 503)
     }
   }
+  // The question of the hosted door (Contract 5.26, 3). It is no op: only the entrypoint HostedDoor of the Worker
+  // calls it. An error, another form and a record that cannot be read are a no.
+  handler.current = async question => {
+    try {
+      const {route, epoch, handle = null} = question
+      if (!records || !(handle === null || typeof handle === 'string')) return {ok:false}
+      return await records.current({route, epoch, handle})
+    } catch { return {ok:false} }
+  }
+  return handler
 }
