@@ -12,7 +12,8 @@ const hasMarkup=/(?:`|\*\*|__|\||\]\()|^ {0,3}(?:~{3}|#{1,6}[ \t]|(?:[-+*]|\d{1,
 const pathSpan=/(?<![!\\])\[([^\[\]\x00-\x1f]+)\]\(((?:\/|[A-Za-z]:[\\/])(?![\\/])(?:[^()\[\]\x00-\x1f]|\([^()\[\]\x00-\x1f]*\))*)\)/
 const spans=new RegExp(/(?<!`)`([^`\n]+)`(?!`)/.source+'|'+pathSpan.source,'g')
 const tokens=new RegExp(spans.source+'|'+/\*\*|__|\n/.source,'g')
-const MAX_TEXT=160000,MAX_BLOCK_LINES=5000,MAX_ELEMENTS=3600
+export const MAX_BLOCK_LINES=5000
+const MAX_TEXT=160000,MAX_ELEMENTS=3600
 
 // A pipe preceded by an unpaired backslash belongs to the cell.
 function columns(line){
@@ -69,12 +70,12 @@ function copyControl(button,status,code){
   })
 }
 
-function format(text){
+function format(text,part){
   const source=text.split(/(\r\n?|\n)/)
   if(source.length>MAX_BLOCK_LINES*2) return
   const lines=source.filter((_,i)=>i%2===0)
   const fragment=document.createDocumentFragment()
-  let elements=0,rich=false,depth=1
+  let elements=part?.elements||0,rich=false,depth=part?.depth||1
   function node(tag,parent,label){
     if(++elements>MAX_ELEMENTS) throw RangeError('Large document')
     const item=document.createElement(tag)
@@ -162,6 +163,7 @@ function format(text){
     status.className='chat-copy-status'
     copyControl(copy,status,code)
     rich=true
+    if(lang==='luma-view') return content
   }
   function table(header,layout,start){
     const wrap=node('div',fragment)
@@ -211,18 +213,28 @@ function format(text){
     rich=true
     return i
   }
-  let pending=[]
-  function flush(){
+  let pending=[],first=0,last=null
+  // What one block appended, for a caller that draws the text in parts.
+  function mark(kind,start,end,view){
+    if(!part) return
+    const nodes=[]
+    for(let n=last?last.nextSibling:fragment.firstChild;n;n=n.nextSibling) nodes.push(n)
+    last=nodes.at(-1)||last
+    part.blocks.push({kind,start,end,nodes,rich,depth,elements,view})
+    rich=false
+  }
+  function flush(end){
     if(!pending.length) return
     inline(node('p',fragment),pending.join('\n'))
     pending=[]
+    mark('p',first,end)
   }
   for(let i=0;i<lines.length;){
     const line=lines[i]
-    if(!line.trim()){flush();i++;continue}
+    if(!line.trim()){flush(i);i++;continue}
     const open=fence.exec(line)
     if(open){
-      flush()
+      flush(i)
       let end=i+1
       while(end<lines.length){
         const close=closing.exec(lines[end])?.[1]
@@ -231,18 +243,21 @@ function format(text){
       }
       if(end===lines.length){
         node('p',fragment,source.slice(i*2).join(''))
+        mark('open',i,end)
         break
       }
-      block(i+1,end,open[2])
+      const view=block(i+1,end,open[2])
+      mark('fence',i,end+1,view)
       i=end+1
       continue
     }
     const title=heading.exec(line)
     if(title){
-      flush()
+      flush(i)
       depth=Math.min(depth+1,6,Math.max(2,title[1].length))
       inline(node('h'+depth,fragment),title[2])
       rich=true
+      mark('heading',i,i+1)
       i++
       continue
     }
@@ -251,17 +266,27 @@ function format(text){
       if(layout?.every(value=>alignment.test(value))){
         const header=columns(line)
         if(header?.length===layout.length && header.every(Boolean)){
-          flush()
-          i=table(header,layout,i+2)
+          flush(i)
+          const end=table(header,layout,i+2)
+          mark('table',i,end)
+          i=end
           continue
         }
       }
     }
-    if(bullet.test(line)){flush();i=list(i);continue}
+    if(bullet.test(line)){
+      flush(i)
+      const end=list(i)
+      mark('list',i,end)
+      i=end
+      continue
+    }
+    if(!pending.length) first=i
     pending.push(line)
     i++
   }
-  flush()
+  flush(lines.length)
+  if(part) return Object.assign(part,{source,lines})
   if(rich) return fragment
 }
 
@@ -269,9 +294,22 @@ function format(text){
 // the caller, including for Copy answer, note creation and history sync.
 export const chatAvatar='<div class="luma-chat-avatar" aria-hidden="true"><img src="/orb.png" alt=""><div class="luma-chat-face"><span></span><em></em><span></span></div></div>'
 
+// For web/chat-text.js, which draws an answer while it arrives. richCandidate is the test of the whole text.
+// richBlocks gives the blocks of the text from one block start on, with the heading depth and the element count
+// that the blocks before it left, and nothing where the text is too large to format.
+export function richCandidate(text){
+  return text.length<=MAX_TEXT && hasMarkup.test(text)
+}
+
+export function richBlocks(text,{depth,elements}){
+  try{return format(text,{depth,elements,blocks:[]})}catch(error){
+    if(!(error instanceof RangeError)) throw error
+  }
+}
+
 export function renderRich(host,text){
   let formatted
-  if(typeof text==='string' && text.length<=MAX_TEXT && hasMarkup.test(text)){
+  if(typeof text==='string' && richCandidate(text)){
     try{formatted=format(text)}catch(error){
       if(!(error instanceof RangeError)) throw error
     }
