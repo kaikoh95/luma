@@ -1,3 +1,4 @@
+// @ts-check
 // Contract 4B: the secrets port of a host, in its file form. Each value is sealed under a wrapping key that lies
 // beside it with mode 0600.
 import { join } from 'node:path'
