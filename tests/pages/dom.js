@@ -377,8 +377,6 @@ export function fakeDocument({markup = false} = {}) {
 // A stand-in for the browser's DOMParser, for the markup that tests pass in: tags, attributes in double quotes,
 // comments, the raw text of script and style, and a few entities. A tag, comment or script that the text cuts off
 // is dropped, as a browser does.
-const ENTITIES = {amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: '\u00a0'}
-const decoded = text => text.replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, name) => ENTITIES[name])
 const VOID = ['br', 'img', 'hr', 'input', 'meta', 'link']
 const TOKEN =
   /<!--[\s\S]*?(?:-->|$)|<(script|style)\b[^>]*>([\s\S]*?)(?:<\/\1>|$)|<(\/?)([\w-]+)((?:"[^"]*"|[^>"])*)>|<[^>]*$|[^<]+|</g
