@@ -330,7 +330,24 @@ export function mount(host,SHELL){
       else toolbar.querySelector('button')?.focus()
       return
     }
-    await confirm(value,{done:entry==='agents.resume'?'Resumed.':'Connections is on.',row:row?.connection})
+    await confirm(value,{done:entry==='agents.resume'?fresh=>resumed(row.connection,fresh):'Connections is on.',
+      row:row?.connection})
+  }
+
+  // A resume leaves a hold that is not its own, such as the owner's pause beside a backup's. So the row is read.
+  function resumed(connection,fresh){
+    const now=data.rows.find(one=>one.connection===connection)
+    if(!fresh || !now) return 'Confirmed. The list shows where it stands.'
+    return now.state==='active'?'Resumed.':`Confirmed. It still says: ${stateWords(now,data.setting)[0]}.`
+  }
+
+  // Where the focus goes when a confirmation ends without success. With no row it goes to the open form's button, and
+  // only where the focus was on the confirmation or was already lost.
+  function refocus(row){
+    if(row) return focusRow(row)
+    const active=document.activeElement
+    if(active && active!==document.body && !jobBox.contains(active) && active.isConnected) return
+    ;(formBox.querySelector('button[type=submit]')??toolbar.querySelector('button'))?.focus()
   }
 
   // The proofs of one confirmation. A second one takes the place of the first.
@@ -361,10 +378,10 @@ export function mount(host,SHELL){
         h('button',{type:'button',text:'Cancel','data-action':'cancel',onclick:()=>{
           mine.abort()
           job=null
+          formBusy(false)
+          refocus(row)
           jobBox.replaceChildren()
           say(WORDS.cancelled)
-          formBusy(false)
-          if(row) focusRow(row)
         }}))
       swap(jobBox,parts)
     }
@@ -376,24 +393,32 @@ export function mount(host,SHELL){
     }catch(error){
       if(mine.signal.aborted || disposed) return
       job=null
-      jobBox.replaceChildren()
       formBusy(false)
+      if(!row) refocus(row)
+      jobBox.replaceChildren()
       refusal(error)
       return
     }
     if(mine.signal.aborted || disposed) return
     job=null
-    jobBox.replaceChildren()
     formBusy(false)
     if(last.state==='done'){
-      say(done)
+      jobBox.replaceChildren()
       onDone?.()
+      const asked=Date.now()
       await refresh()
+      if(disposed) return
+      say(typeof done==='function'?done(lastRead>=asked):done)
+      if(row) focusRow(row)
+      // A new connection's row is focused by the form. Turning Connections on has no row and no form.
+      else if(!onDone) toolbar.querySelector('button')?.focus()
     }else{
+      if(!row) refocus(row)
+      jobBox.replaceChildren()
       say(OUTCOMES[last.outcome]??wordsFor(last.code??last.state))
       await refresh()
+      if(row) focusRow(row)
     }
-    if(row) focusRow(row)
   }
 
   // ---------------------------------------------------------------- the form
