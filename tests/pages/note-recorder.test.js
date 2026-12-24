@@ -493,7 +493,7 @@ test('with the picture off a shared tab is recorded as sound alone, and without 
   devices.picked = ['video']
   const at = page()
   at.press('screen')
-  assert.match(at.text(), /about 5 minutes with the picture, about 2 hours with sound alone/)
+  assert.match(at.text(), /about 3 hours with the picture, about 75 hours with sound alone/)
   at.check('consent')
   at.check('picture', false)
   at.press('start')

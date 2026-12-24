@@ -257,7 +257,7 @@ export function mediaPanel({state,api,button,small,esc,icon,modal,toast,$,empty,
   }
   function status(text){
     progress=text
-    if($('#upload-state')) $('#upload-state').textContent=text || 'Up to 32 MiB per file'
+    if($('#upload-state')) $('#upload-state').textContent=text || ''
   }
   async function upload(files){
     if(transferring) return toast('Wait for the current transfer to finish.')
@@ -268,7 +268,7 @@ export function mediaPanel({state,api,button,small,esc,icon,modal,toast,$,empty,
       for(const file of files){
         status('Sharing '+(completed+failures.length+1)+' of '+files.length+'…')
         try {
-          if(!file.size || file.size>32*MiB) throw new Error('Choose a nonempty file up to 32 MiB.')
+          if(!file.size) throw new Error('This file is empty.')
           await response(await fetch(base+'clips',{method:'POST',body:file,headers:{...await auth(),
             'Content-Type':file.type||'application/octet-stream','X-Luma-Filename':encodeURIComponent(file.name)}}))
           completed++
@@ -284,7 +284,6 @@ export function mediaPanel({state,api,button,small,esc,icon,modal,toast,$,empty,
     const img=new Image()
     img.src=url
     await img.decode()
-    if(img.width*img.height>32000000) throw new Error('Image is too large to copy. Save the file instead.')
     const canvas=document.createElement('canvas')
     canvas.width=img.width;canvas.height=img.height
     canvas.getContext('2d').drawImage(img,0,0)

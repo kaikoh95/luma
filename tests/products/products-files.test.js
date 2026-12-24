@@ -313,17 +313,11 @@ test('files.write and files.edit store a text without what looks like a credenti
   assert.equal(change('files.write', {name: 'plain.txt', content: 'hi'}).data[0].value.filtered, false)
 })
 
-test('files.write and files.edit keep the limits of a chat', () => {
-  const many = Array.from({length: 16}, (_, n) => file('f_' + n, n + '.txt', 'x'))
-  assert.equal(setup(many).change('files.write', {name: 'more.txt', content: 'x'}).code, 'limit_reached')
-  const full = Array.from({length: 4}, (_, n) => file('f_' + n, n + '.txt', 'a'.repeat(64 * 1024 - 1)))
-  assert.equal(setup(full).change('files.write', {name: 'more.txt', content: 'abcde'}).code, 'limit_reached')
-  const near = setup([file('f_1', 'a.txt', 'b'.repeat(64 * 1024))])
-  const grow = near.change(
-    'files.edit',
-    edit({find: 'b'.repeat(64 * 1024), replace: 'c'.repeat(64 * 1024 + 1)}),
-    target
-  )
+test('a chat holds any number of files, and one file up to what one request holds', () => {
+  const many = Array.from({length: 40}, (_, n) => file('f_' + n, n + '.txt', 'a'.repeat(64 * 1024)))
+  assert.equal(setup(many).change('files.write', {name: 'more.txt', content: 'x'}).ok, true)
+  const near = setup([file('f_1', 'a.txt', 'b'.repeat(500_000))])
+  const grow = near.change('files.edit', edit({find: 'b'.repeat(500_000), replace: 'c'.repeat(500_001)}), target)
   assert.equal(grow.code, 'limit_reached')
 })
 

@@ -7,6 +7,7 @@ import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { unattended, eligible, matchesIntent } from './requests.js'
 import { ClipStorage } from './files.js'
+import { clipTextFits } from './clip-store.js'
 import { privatePairing } from './pairing-code.js'
 import { destinations, setDestination, checkTarget, routing } from './destinations.js'
 import { desktop, windowsActions, phoneActions, phoneAI, windowsApps } from './planner.js'
@@ -547,7 +548,8 @@ export class Hub {
       else if (self===baseId && typeof data.autoMedia==='boolean') owner.autoMedia=data.autoMedia
       else if (self===baseId && typeof data.auto==='boolean') owner.autoClip=data.auto
       else {
-        text(data.text,1800)
+        requireThat(typeof data.text==='string' && data.text.trim(),400,'Enter some text to share.')
+        requireThat(clipTextFits(data.text),413,'This text is over 500 KB, the most one clip carries. Share it as a file.')
         requireThat(!privatePairing(data.text),400,'Keep pairing invitations out of clipboard history.')
         done=way.send(this,self,data.text)
       }

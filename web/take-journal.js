@@ -18,6 +18,10 @@ export const takeActions = Object.freeze({
   offline: Object.freeze([])
 })
 
+// A take is read back whole and hashed in one go, here and by the coordinator, and neither can hash 2 GiB or more
+// at once. It is takeBytes of hub/workspace-uploads.js.
+export const maxTakeBytes = 2 ** 31 - 1
+
 // What the flow needs of a journal beyond the names of the contract.
 const inner = new WeakMap()
 
@@ -62,8 +66,7 @@ export function createTakeJournal({
   keys = globalThis.crypto,
   clock,
   newId,
-  // Row 18: two hours, about 55 MiB. It is takeBytes of hub/workspace-uploads.js.
-  limit = 57_671_680,
+  limit = maxTakeBytes,
   keep = week,
   locks = globalThis.navigator?.locks
 }) {

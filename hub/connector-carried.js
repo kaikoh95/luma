@@ -23,18 +23,7 @@ export const carried = freeze({
   },
   // The portal's buckets are data only.
   portal: {perPairing: 50, perCoordinator: 100, places: 6, of: 24},
-  bytes: {usual: contract.call.bytes, named: contract.call.large},
-  // A name that is no row of the registry yet is skipped. The class of a call comes from its row, never from the caller.
-  named: [
-    'luma.ask',
-    'files.write',
-    'files.edit',
-    'notes.draft.new',
-    'notes.draft.change',
-    'automations.draft',
-    'goals.change',
-    'tasks.run'
-  ],
+  bytes: contract.call.bytes,
   heldReadMs: contract.waitMs.most,
   offline: 'refused'
 })
@@ -83,14 +72,12 @@ export function createCarried({limits = contract} = {}) {
   let recent = []
 
   return {
-    take({id, connection, pairing, class: lane, bytes, at, action}) {
-      // Only the named actions may send a large message.
-      const most = carried.named.includes(action) ? limits.call.large : limits.call.bytes
+    take({id, connection, pairing, class: lane, bytes, at}) {
       if (
         ![id, connection, pairing].every(isText) ||
         !CLASSES.includes(lane) ||
         !isWhole(bytes) ||
-        bytes > most ||
+        bytes > limits.call.bytes ||
         !isWhole(at)
       )
         return refused('invalid_input')

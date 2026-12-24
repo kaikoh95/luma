@@ -79,16 +79,16 @@ test('an ended session, a stale list, an offline machine, a grant to view and an
   assert.equal(shown, oldTmux)
 })
 
-test('a key packet joins the text before it, and a full queue refuses more', () => {
+test('text joins the text before it, and long text goes in packets of at most 512 bytes', () => {
   const link = terminalLink()
   link.push('%1', [{text: 'ab'}])
   link.push('%1', [{text: 'c'}])
   assert.deepEqual(link.take(), {pane: '%1', text: 'abc'})
-  assert.equal(
-    link.push(
-      '%1',
-      Array.from({length: 33}, () => ({key: 'Up'}))
-    ),
-    'full'
-  )
+  const long = 'é'.repeat(20_000)
+  assert.equal(link.push('%1', [{text: long}, {key: 'Up'}]), true)
+  const sent = []
+  while (link.waiting) sent.push(link.take())
+  assert.deepEqual(sent.pop(), {pane: '%1', key: 'Up'})
+  assert.ok(sent.every(packet => Buffer.byteLength(packet.text) <= 512))
+  assert.equal(sent.map(packet => packet.text).join(''), long)
 })

@@ -6,7 +6,7 @@ import {join} from 'node:path'
 import test from 'node:test'
 import {clipsAttach, clipsOf, createClipStore} from '../../hub/clip-store.js'
 import {openJournal} from '../../hub/engine-journal.js'
-import {chunkSize, createUploads, maxAccount, maxFile} from '../../hub/workspace-uploads.js'
+import {chunkSize, createUploads} from '../../hub/workspace-uploads.js'
 import {clock as scripted, random} from '../support/clock.js'
 import {notesWorld} from '../support/notes-world.js'
 import {createStore} from '../support/store.js'
@@ -91,16 +91,10 @@ test('text and file, each limit of today. A second copy of the newest clip by ea
   const w = world(t)
   const appends = () => w.store.counts().appends
 
-  // The limits.
-  assert.equal((await w.text(ada, 'a'.repeat(1800))).ok, true)
-  assert.deepEqual(await w.text(ada, 'a'.repeat(1801)), {ok: false, code: 'too_large'})
-  const tooLarge = {...fileOf(Buffer.from('x'), 'big.bin', 'application/zip'), size: maxFile + 1}
-  assert.deepEqual(await w.clips.add(ada, {device: 'mac', echo: never, kind: 'file', file: tooLarge}), {
-    ok: false,
-    code: 'too_large'
-  })
-  await w.put(row('heavy', ben, w.time.now(), {kind: 'file', name: 'heavy.bin', size: maxAccount - 10}))
-  assert.deepEqual(await w.file(ben, Buffer.alloc(11, 1)), {ok: false, code: 'quota'})
+  // The one bound of a text is what one reply carries. An account has none.
+  assert.equal((await w.text(ada, 'a'.repeat(1801))).ok, true)
+  assert.deepEqual(await w.text(ada, 'a'.repeat(500_000)), {ok: false, code: 'too_large'})
+  await w.put(row('heavy', ben, w.time.now(), {kind: 'file', name: 'heavy.bin', size: 300 * 1024 * 1024}))
   assert.equal((await w.file(ben, Buffer.alloc(10, 1))).ok, true)
 
   // A text: the same device, a browser, an echo.

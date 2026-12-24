@@ -4,9 +4,10 @@
 import {sha} from './engine-identity.js'
 import {textSha} from './workspace-import.js'
 import {canonical} from '../web/workspace-crypto.js'
+import {noteDocumentBytes} from '../web/note-lines.js'
 
-// The limit of today on one transcript (hub/note-files.js).
-export const maxTranscript = 96_000
+// A transcript is a field of its row, so it holds what a note holds. workspace.js refuses more.
+export const maxTranscript = noteDocumentBytes
 const languagePattern = /^[a-zA-Z-]{2,35}$/
 const heardKinds = ['audio', 'video']
 
@@ -95,7 +96,7 @@ export function createTranscripts({workspace, view, uploads, engines = null}) {
     if (overtaken && speech.source !== 'person') return
     const segments = result ? [...before, ...(result.segments ?? [])] : before
     const text = result ? joined(segments) : ''
-    const state = !result || Buffer.byteLength(text) > maxTranscript ? 'failed' : text ? 'ready' : 'none'
+    const state = !result ? 'failed' : text ? 'ready' : 'none'
     if (state !== 'ready') {
       if (!overtaken) await write(row, state, {...about, segments})
       return
@@ -103,7 +104,7 @@ export function createTranscripts({workspace, view, uploads, engines = null}) {
     // The segments are kept before the text, so that a process that ends between the two asks for no sound again.
     if (!overtaken) await write(row, 'running', {...about, segments})
     const written = await write(found(file) ?? row, 'ready', {...about, segments, text})
-    if (!written.ok && written.code === 'invalid_input') await write(row, 'failed', {...about, segments})
+    if (!overtaken && !written.ok && written.code === 'invalid_input') await write(row, 'failed', {...about, segments})
   }
 
   async function drain() {
@@ -258,14 +259,12 @@ export function transcriptsOf(host) {
 
 // ---------------------------------------------------------------- the two entries of the door (Contract 5.11, 3)
 const fail = (code, status) => Object.assign(Error(code), {code, status})
-const usualBody = 32_768
 
 // The rule of the door of notes: the owner's own row, in the portal only for an enrolled pairing and never a withheld
 // one. A removed device reads and asks nothing.
 function fileFor({view, channel, input}) {
   if (channel?.account?.standing !== 'owner') throw fail('not_owner', 403)
   if (input === null || typeof input !== 'object' || Array.isArray(input)) throw fail('invalid_input', 400)
-  if (Buffer.byteLength(JSON.stringify(input)) > usualBody) throw fail('too_large', 413)
   const portal = channel.via === 'portal'
   if (input.device !== undefined) {
     if (typeof input.device !== 'string') throw fail('invalid_input', 400)

@@ -13,7 +13,8 @@ import {
   keyed,
   cursor,
   revision,
-  position
+  position,
+  written
 } from './action-row-forms.js'
 
 const node = object({id, label: chars(200), shape: chars(32)}, ['id', 'label', 'shape'])
@@ -83,14 +84,14 @@ export const rows = [
     ['note', 'query'],
     {...notes, target: 'note'}
   ),
-  draft('notes.draft.new', 'Draft a new note', {title: chars(200), content: bytes(61440)}, ['title'], {
+  draft('notes.draft.new', 'Draft a new note', {title: chars(200), content: written}, ['title'], {
     door: {...ALL, hosted: 'yes'},
     freeText: ['title', 'content']
   }),
   draft(
     'notes.draft.change',
     'Draft a change',
-    {note: id, base_revision: revision, content: bytes(61440), changes: list(change, 64)},
+    {note: id, base_revision: revision, content: written, changes: list(change, 64)},
     ['note', 'base_revision'],
     {version: 2, door: LOCAL, freeText: ['content', 'changes']}
   ),

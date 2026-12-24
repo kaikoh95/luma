@@ -12,7 +12,7 @@ const icon=d=>'<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+d+'"/></sv
 const special={Enter:'Enter',Tab:'Tab',Backspace:'BSpace',Escape:'Escape',ArrowUp:'Up',ArrowDown:'Down',
   ArrowLeft:'Left',ArrowRight:'Right',Home:'Home',End:'End',Delete:'Delete',Insert:'Insert',PageUp:'PageUp',PageDown:'PageDown'}
 const glyph={Backspace:'⌫',ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→'}
-const limit='Paste printable text without line breaks, up to 512 UTF-8 bytes.'
+const limit='Control characters cannot be typed here. Use the keys below.'
 
 function frameOK(f){
   return typeof f?.pane==='string' && /^%(?:0|[1-9]\d{0,9})$/.test(f.pane) &&
@@ -58,11 +58,16 @@ export function terminalLink(){
     get waiting(){return queue.length},
     push(pane,items){
       if(state!=='up') return false
-      if(queue.length+items.length>32) return 'full'
+      // One input carries 512 bytes. Longer text goes in as many as it takes, and no character is cut.
       for(const item of items){
-        const prior=queue.at(-1)
-        if(item.text && prior?.text && line(prior.text+item.text)) prior.text+=item.text
-        else queue.push({pane,...item})
+        if(!item.text){queue.push({pane,...item});continue}
+        let last=queue.at(-1),size=last?.text?bytes(last.text):0
+        for(const char of item.text){
+          const n=char.codePointAt(0),width=n<128?1:n<2048?2:n<65536?3:4
+          if(!last || last.key || size+width>512){queue.push(last={pane,text:''});size=0}
+          last.text+=char
+          size+=width
+        }
       }
       return true
     },
@@ -169,7 +174,7 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
   // Collapsed sessions keep their server client and scroll position only.
   let attachedRefs=[],multiple=false,folded=false,serial=0
   const positions=new Map(),sections=new Map()
-  const canAttach=()=>!attachedRefs.length || multiple && attachedRefs.length<8
+  const canAttach=()=>!attachedRefs.length || multiple
   const link=terminalLink(),before=new Set()
   let failedRead=false,unsupported=false,wait=0,seen='true/'
   const online=()=>{try{return terminal?.online?.()!==false}catch{return false}}
@@ -413,8 +418,7 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
     }))
     list.hidden=!found.length
     const info=rows.length&&!found.length?'No matching sessions.':rows.length>found.length?found.length+' of '+rows.length+' shown.':''
-    const full=multiple && attachedRefs.length>=8?'Detach one of the eight open terminals to attach another.':''
-    status.textContent=[info,notice,full].filter(Boolean).join(' ')
+    status.textContent=[info,notice].filter(Boolean).join(' ')
     controls()
   }
   function syncRef(expand){
@@ -696,10 +700,6 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
     const current=pane
     if(!current || !syncRef() || pane!==current || action || paused || blocked || loading) return
     const pushed=link.push(current,items)
-    if(pushed==='full'){
-      pauseTerminal('Input was too fast. Queued keys were cleared. Refresh and check the output.')
-      return
-    }
     if(!pushed) return
     feedback.textContent=''
     void pump()
@@ -917,21 +917,10 @@ function keyboard({panel,output,feedback,platform,enqueue,signal,holdViewport}){
     feedback.textContent=issue.textContent=''
     const error=message=>{(review.hidden?feedback:issue).textContent=message}
     if(typeof text!=='string' || !text) return error('Copy some text on this device first.')
-    if(text.length>16000 || bytes(text)>16000) return error('Paste up to 16,000 UTF-8 bytes at a time.')
     const clean=text.replace(/\r\n|[\n\r\t\u2028\u2029]/g,' ')
     if(!printable(clean)) return error('Paste plain text without terminal control characters.')
     if(!reviewed && clean!==text) return showPaste(clean)
-    // A four-byte character must reach the same 512-byte packet intact.
-    const packets=[]
-    let part='',size=0
-    for(const char of clean){
-      const n=char.codePointAt(0),width=n<128?1:n<2048?2:n<65536?3:4
-      if(size+width>512){packets.push({text:part});part='';size=0}
-      part+=char
-      size+=width
-    }
-    packets.push({text:part})
-    if(enqueue(...packets)){
+    if(enqueue({text:clean})){
       closePaste()
       if(reviewed) output.focus({preventScroll:true})
     }
@@ -1019,7 +1008,7 @@ function keyboard({panel,output,feedback,platform,enqueue,signal,holdViewport}){
   function literal(text){
     revision++
     exitTab=false
-    if(!line(text)){feedback.textContent=limit;return}
+    if(!text || !printable(text)){feedback.textContent=limit;return}
     if(armed.size && [...text].length===1) send(displayChar(text))
     else if(armed.size){armed.clear();update();feedback.textContent='Modifiers cleared. Paste again.'}
     else enqueue({text})
