@@ -3,52 +3,36 @@
 // owner added by their file. A scan starts no program. The first start is after the yes (introduce).
 import {spawn as nodeSpawn} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
-import {constants} from 'node:fs'
 import {access, readFile, realpath, rename, stat, writeFile} from 'node:fs/promises'
 import {userInfo} from 'node:os'
-import {dirname, isAbsolute, join} from 'node:path'
+import {isAbsolute, join} from 'node:path'
 import list from './ai-tools.json' with {type: 'json'}
 import {realClock} from './engine-clock.js'
-import {sha} from './engine-identity.js'
 import {acp, initialize} from './program-acp.js'
+import {inspected} from './program-places.js'
 import {environment} from './program-run.js'
-import {nameTool} from './provider-catalogue.js'
+import {nameTool, programTo} from './provider-catalogue.js'
 
 const KEPT = 'ai-tools-own.json'
 const ANSWER_MS = 10_000
 const ANSWER_BYTES = 1_048_576
 const files = {access, readFile, realpath, rename, stat, writeFile}
-// The groups of the system and of the administrators, whose members can change this computer anyway.
-const TRUSTED_GROUPS = [0, 80]
-
 const short = value => (typeof value === 'string' && /^[^\p{C}]{1,64}$/u.test(value) ? value : null)
 const refused = (code, message) => Object.assign(Error(message), {code, status: 400})
-
-/** Whether an account other than the owner, the system and an administrator can change the entry. */
-const changeable = (entry, uid) =>
-  (entry.uid !== uid && entry.uid !== 0) ||
-  ((entry.mode & 0o002) !== 0 && !(entry.isDirectory() && entry.mode & 0o1000)) ||
-  ((entry.mode & 0o020) !== 0 && !TRUSTED_GROUPS.includes(entry.gid))
 
 /**
  * The program file that a person chose, in the answer of findFile of hub/program-places.js, or null where it is no
  * program. What is found out about who can change it is a note, and never a refusal.
  * @param {string} chosen
- * @param {{uid?: number, home?: string, fs?: typeof files}} [system]
+ * @param {any} [system] what inspected takes, and realpath beside stat and access
  */
-export async function checkFile(chosen, {uid = userInfo().uid, home = userInfo().homedir, fs = files} = {}) {
+export async function checkFile(chosen, system = {}) {
+  const {home = userInfo().homedir, fs = files} = system
   if (!isAbsolute(chosen)) return null
   try {
     const file = await fs.realpath(chosen)
-    const found = await fs.stat(file)
-    if (!found.isFile()) return null
-    await fs.access(file, constants.X_OK)
-    let note = changeable(found, uid) ? 'changeable' : null
-    for (let folder = dirname(file); !note; folder = dirname(folder)) {
-      if (changeable(await fs.stat(folder), uid)) note = 'changeable'
-      if (folder === dirname(folder)) break
-    }
-    return {file, stamp: [found.dev, found.ino, found.size, found.mtimeMs].join(':'), home, note}
+    const about = await inspected(file, system)
+    return about ? {file, home, ...about} : null
   } catch {
     return null
   }
@@ -84,7 +68,7 @@ export function createTools({
     nameTool(tool.id, tool.name)
   }
 
-  // A look at one tool. The yes is for this command, these arguments and this note: an update asks nothing.
+  // A look at one tool. The yes is bound as that of the other programs: a changed note asks again, an update does not.
   async function look(id) {
     const tool = entryOf(id)
     /** @type {any} */
@@ -97,8 +81,7 @@ export function createTools({
       return null
     }
     const note = found.note ?? null
-    const to = sha([tool.file ?? tool.command, tool.args, note]).slice('sha256:'.length, 'sha256:'.length + 24)
-    const made = {file: found.file, note, to}
+    const made = {file: found.file, note, to: programTo(id, note)}
     seen.set(id, made)
     return made
   }
@@ -172,7 +155,7 @@ export function createTools({
         await Promise.all(
           this.ids().map(async id => {
             const found = await look(id)
-            return [id, found ? {found: true, ready: 'unknown', holds: true, to: found.to} : {found: false}]
+            return [id, found ? {found: true, ready: 'unknown', holds: true, note: found.note} : {found: false}]
           })
         )
       )
@@ -208,7 +191,6 @@ export function createTools({
       return {
         file: found.file.startsWith(home + '/') ? '~' + found.file.slice(home.length) : found.file,
         args: entryOf(id).args,
-        note: found.note,
         own: own.has(id),
         ...(to === found.to && said)
       }

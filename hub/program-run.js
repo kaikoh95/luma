@@ -81,7 +81,6 @@ export function createPrograms({machine, catalogue, find, adapters, clock, home,
     let found = null
     try {
       found = await find(id)
-      if (found?.signed === false) found = null
       if (found) known.set(id, adapter.asks(found.help) === true)
     } catch {
       found = null

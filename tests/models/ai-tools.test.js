@@ -65,9 +65,11 @@ test('what the tool asks leave for waits for the person, and a no is passed on',
 })
 
 test('a file that another account can change is found with its note', async () => {
-  const entry = (mode, file) => ({uid: 501, gid: 20, mode, isFile: () => file, isDirectory: () => !file})
+  const entry = (mode, file) => ({uid: 501, gid: 20, mode, isFile: () => file})
   const system = open => ({
+    platform: 'linux',
     uid: 501,
+    gid: 20,
     home: HOME,
     fs: {
       realpath: async path => path,

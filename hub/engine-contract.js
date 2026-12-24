@@ -176,6 +176,13 @@ export const codes = freeze({
     'owner',
     'new-key'
   ),
+  model_signed_out: code(
+    'model port',
+    'The AI that answers is signed out. Sign in to it on this computer, then ask again.',
+    'owner',
+    'new-key'
+  ),
+  answer_unreadable: code('model port', 'Luma could not read the answer of the AI. Ask again.', 'agent', 'new-key'),
   unsupported: code('gate 4, machine', 'This cannot be done here.', 'nobody', 'no'),
   update_needed: code('carrying app', 'Luma on the other machine is too old for this. Update it.', 'owner', 'same-key'),
   inside_a_run: code(
@@ -451,6 +458,13 @@ const RESULT = ['state', 'proof', 'ids', 'steps', 'waiting', 'problem', 'next', 
 const IDS = ['operation', 'run', 'chat', 'receipt', 'cursor', 'omitted']
 const STEP = ['index', 'action', 'title', 'state', 'proof', 'receipt', 'problem', 'required']
 const ITEM = ['kind', 'author', 'at', 'value', 'source', 'restrictedTo', 'partial', 'omitted', 'sources']
+// The words for a request that waits for a yes to an AI (engine-ai.js) name what was found, so they are not fixed.
+const isAiSentence = sentence =>
+  typeof sentence === 'string' &&
+  sentence.length <= 600 &&
+  /^Luma (?:found .+ on .+(?:needs the owner's yes to use one|cannot answer now)\.|has found no AI on .+\.) Ask the owner .+, then check again\.$/.test(
+    sentence
+  )
 const SENTENCES = new Set([...Object.values(codes).map(c => c.sentence), ...Object.values(nextSentences)])
 
 const oneOrNull = (value, list, at) => need(value === null || list.includes(value), at)
@@ -487,7 +501,7 @@ export function result(parts) {
   if (next !== null) {
     closed(next, ['who', 'say', 'retry', 'ids'], 'next')
     need(['agent', 'owner', 'luma', 'nobody'].includes(next.who), 'next.who')
-    need(SENTENCES.has(next.say), 'next.say')
+    need(SENTENCES.has(next.say) || isAiSentence(next.say), 'next.say')
     need(['same-key', 'new-key', 'no'].includes(next.retry), 'next.retry')
     need(Array.isArray(next.ids), 'next.ids')
   }
@@ -778,7 +792,10 @@ export function resultOf(view, operation, {includeText = true} = {}) {
   else if (problem) next = say(codes[problem].who, codes[problem].sentence, codes[problem].retry)
   else if (state === 'waiting') {
     if (open?.class === 'ambiguity') next = say(codes.ambiguous.who, codes.ambiguous.sentence)
-    else next = say('owner', nextSentences[WAITS[open?.class] ?? 'waiting'])
+    else {
+      const card = open?.class === 'start' ? parsed(view, open.card) : null
+      next = say('owner', card?.ai?.say ?? nextSentences[WAITS[open?.class] ?? 'waiting'])
+    }
   } else if (state === 'running') next = say('luma', nextSentences.running)
   else if (state === 'reported') next = say('nobody', nextSentences.reported)
   else if (state === 'blocked') next = say('owner', nextSentences.paused)

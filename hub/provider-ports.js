@@ -336,6 +336,12 @@ export function providerPorts({
       return {
         write(view) {
           const found = made.write(view)
+          // Asked after this write stands: what waited for this yes goes on.
+          if (found.ok && value !== null && name.startsWith('providers.consent.'))
+            queueMicrotask(() => {
+              // A host that is closing answers nothing, and the card stays for the next look.
+              at?.host.consented?.({channel: call.channel, requester: call.requester})?.catch(() => {})
+            })
           const program = name.startsWith('providers.program.')
           if (program ? found.ok : found.code === 'not_offered') {
             const machine = program ? name.split('.')[2] : value.machine

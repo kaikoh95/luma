@@ -51,8 +51,8 @@ const LOOK_MS = 250
 async function findReal(id) {
   const entry = await findProgram(id)
   if (!entry) return null
-  const {help, signed} = await probeProgram(entry)
-  return signed ? {file: entry.file, script: entry.script ?? null, help} : null
+  const {help} = await probeProgram(entry)
+  return {file: entry.file, script: entry.script ?? null, help}
 }
 
 // The value of today's proposal, from the fields of a row devices.run.<type>.

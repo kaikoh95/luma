@@ -3,7 +3,7 @@
 // program, so it is added and removed in the app on that computer alone.
 
 import {createHash} from 'node:crypto'
-import {providerNames} from './provider-catalogue.js'
+import {noteOf, providerNames} from './provider-catalogue.js'
 import {choiceOf, choose, explain, features} from './provider-choices.js'
 
 const PAGE = 25
@@ -104,7 +104,8 @@ export function providerDoors({catalogue, usage, limits, connections, detected =
       const {label, type} = providerNames[provider]
       const program = type === 'cli' ? view.setting(`providers.program.${id}.${provider}`) : null
       const given = view.setting(`providers.consent.${id}.${provider}`)
-      const to = catalogue.bound(id, provider)
+      const to = catalogue.bound(id, provider),
+        note = type === 'cli' ? noteOf(provider, to) : null
       return {
         provider,
         label,
@@ -118,6 +119,7 @@ export function providerDoors({catalogue, usage, limits, connections, detected =
         modes: unique(routes.flatMap(route => route.permissions)),
         efforts: unique(routes.flatMap(route => route.efforts ?? [])),
         to,
+        ...(note ? {note} : {}),
         // Whether a yes stands, was given for another address or key, or never was. Not what was stored.
         consent: given ? (given.to === to ? 'stands' : 'changed') : null,
         program: program ? pick(program, ['model', 'effort', 'modes']) : null,

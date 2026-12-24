@@ -171,6 +171,8 @@ export function createCards({registry, limits}) {
       references,
       machine,
       ...route,
+      // The AI that the owner can say yes to, where that is what the request waits for.
+      ...(spec.ai && {ai: spec.ai}),
       ceiling: {
         calls: launch?.budget.calls ?? 0,
         wallMs: launch?.budget.wallMs ?? 0,

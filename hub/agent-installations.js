@@ -1,8 +1,9 @@
 // These are installation hints, never paths that can be executed. No shell,
 // PATH lookup, registry commands, application launch or settings inspection.
-import {lstat,opendir} from 'node:fs/promises'
+import {lstat} from 'node:fs/promises'
 import {userInfo} from 'node:os'
 import {posix,win32} from 'node:path'
+import {places} from './program-places.js'
 
 const apps=[
   ['codex','Codex',['Codex'],['OpenAI.Codex','Codex']],
@@ -13,7 +14,7 @@ const apps=[
   ['lmstudio','LM Studio',['LM Studio'],['LM Studio','lm-studio']]
 ]
 
-export function installations({platform=process.platform,home=userInfo().homedir,inspect=lstat,directory=opendir}={}){
+export function installations({platform=process.platform,home=userInfo().homedir,inspect=lstat,fs}={}){
   const windows=platform==='win32',mac=platform==='darwin'
   const {join,parse}=windows?win32:posix
   const local=join(home,'AppData','Local'),programs=join(local,'Programs')
@@ -70,24 +71,7 @@ export function installations({platform=process.platform,home=userInfo().homedir
   }
   async function cliHints(){
     if(!validHome) return new Set()
-    const folders=windows?[windowsApps,join(local,'Microsoft','WinGet','Links'),join(local,'Volta','bin'),
-      join(home,'scoop','shims'),join(home,'.bun','bin'),join(systemPrograms,'nodejs')]:
-      [join(home,'.npm-global','bin'),join(home,'.npm-packages','bin'),join(home,'.volta','bin'),
-        join(home,'.bun','bin'),join(home,'.asdf','shims'),join(home,'.local','share','mise','shims'),
-        join(home,'.local','share','pnpm'),join(home,'Library','pnpm'),'/snap/bin']
-    // A GUI launch usually inherits no interactive version-manager PATH.
-    // Inspect bounded version directories only. Their shims are detect-only.
-    const nvm=windows?join(home,'AppData','Roaming','nvm'):join(home,'.nvm','versions','node')
-    try{
-      if((await inspect(nvm)).isDirectory()){
-        let count=0
-        for await(const entry of await directory(nvm)){
-          if(entry.isDirectory() && /^v?\d+\.\d+\.\d+$/.test(entry.name))
-            folders.push(windows?join(nvm,entry.name):join(nvm,entry.name,'bin'))
-          if(++count>=32) break
-        }
-      }
-    }catch{}
+    const folders=await places({platform,home,fs})
     const result=new Set()
     await Promise.all(['claude','codex','gemini'].map(async id=>{
       const names=windows?[id+'.cmd',id+'.exe']:[id]

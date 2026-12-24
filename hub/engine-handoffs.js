@@ -187,7 +187,7 @@ export function createHandoffs({clock, access, presence, newId}) {
           by,
           surface: channel.via,
           proofClass,
-          choice: decision === 'choose' ? choice : null,
+          choice: decision === 'choose' || (card?.ai && choice !== 'chat') ? choice : null,
           text: sealed?.id ?? null
         },
         ...(approval ? [approval] : [])

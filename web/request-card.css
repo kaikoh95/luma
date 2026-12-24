@@ -30,3 +30,7 @@
 .luma-reference-row{display:block;width:100%;text-align:left;border-radius:10px;margin:4px 0}
 .luma-reference-row span{display:block;font-weight:400;color:var(--dim,#6d746f)}
 @media (pointer:coarse){.luma-card-button,.luma-card-proof a{min-height:44px}}
+
+.luma-ai-row { margin: 0.75rem 0; }
+.luma-ai-row p { margin: 0.25rem 0 0.5rem; }
+.luma-ai-home > button { background: none; border: 0; padding: 0.25rem 0; opacity: 0.75; cursor: pointer; }
