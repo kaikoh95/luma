@@ -15,7 +15,7 @@ export function localTaskReady(service,revision){
   if(hub.hostPlatform!=='macos' || !service.adapter?.automation || !service.adapter.checkAccess ||
      hub.terminal?.current || hub.sessions.closed || hub.sessions.handoffs.desktopReserved(baseId)) return false
   if(service.session?.button && !service.session.button.current()) return false
-  const provider=hub.agent.state(baseId)
+  const provider=hub.agentState?.(baseId)
   return provider?.enabled && provider.canConfigure && provider.runRevision===revision
 }
 
