@@ -431,7 +431,10 @@ export function createLearner({host, sources, models, clock, release = false}) {
     let looked = false
     for (const run of runsSince(from)) {
       if (closing.signal.aborted) return
-      if (!ended.includes(view.run(run)?.state) || valueOf(eventFor(run))) continue
+      const row = view.run(run)
+      if (!ended.includes(row?.state) || valueOf(eventFor(run))) continue
+      // A run of a connection and a child of a run can never teach: no value at all, and no cursor for them alone.
+      if (row.requester.kind === 'connection' || row.requester.origin !== 'none' || row.parent) continue
       looked = true
       await one(run).catch(() => {})
     }
