@@ -312,11 +312,15 @@ function tool(rows) {
           }
         : held || schema
     }
-  const required = rows[0].input.required.filter(name => rows.every(row => row.input.required.includes(name)))
+  // Where a call comes with no key, the door makes one for it.
+  if (properties.key) properties.key = {...properties.key, description: 'Give one to repeat this call safely.'}
+  const required = rows[0].input.required.filter(
+    name => name !== 'key' && rows.every(row => row.input.required.includes(name))
+  )
   const sentences = [rows[0].line]
   if (rows.every(row => row.review.connection === 'press')) sentences.push('Waits for the owner to approve.')
   sentences.push(...new Set(rows.map(row => RULES[row.id]?.sentence).filter(Boolean)))
-  if (rows.every(row => row.retry === 'keyed')) sentences.push('Needs a new key for each new request.')
+  if (rows.every(row => row.retry === 'keyed')) sentences.push('A repeat with the same key is done once.')
   for (const [field, sentence] of Object.entries(MEANING)) if (field in properties) sentences.push(sentence)
   return {
     name: toolName(rows[0]),

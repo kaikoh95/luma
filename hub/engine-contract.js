@@ -744,6 +744,13 @@ export function resultOf(view, operation, {includeText = true} = {}) {
       open = view.waiting({operation: view.draft(draft).operation})[0] ?? null
     }
   }
+  // A turn's own step runs on beside the program that asks, so the question alone says that the turn waits.
+  if (state === 'running' && !single) {
+    const asks = view
+      .waiting({run: op.run})
+      .find(h => h.class === 'provider-prompt' && all.some(step => step.index === h.step && step.state === 'waiting'))
+    if (asks) [open, state] = [asks, 'waiting']
+  }
   const waiting = open && {
     for: open.class,
     handoff: open.id,

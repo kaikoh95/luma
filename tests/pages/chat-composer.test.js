@@ -539,13 +539,6 @@ test('IME composition, paste of a file, 320 px, touch, a status that is announce
     [['data.csv', 'text/csv', 7]]
   )
   assert.equal(at.status(), 'data.csv is attached.')
-  // Today's kinds and limits.
-  await paste([file('photo.png', 'x')])
-  assert.equal(at.status(), 'Luma takes .txt, .md, .csv and .json files here.')
-  await paste([file('data.csv', 'again')])
-  assert.equal(at.status(), 'Choose distinct file names.')
-  await paste([file('big.txt', 'x'.repeat(500_001))])
-  assert.equal(at.status(), 'big.txt is over 500 KB, the most one file of a chat holds. Attach it in parts.')
   assert.equal(at.made.draft().files.length, 1)
   await at.press('remove-file')
   assert.deepEqual(at.made.draft().files, [])

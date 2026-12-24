@@ -14,7 +14,8 @@ const unavailable='Claude Code is unavailable. Check the native installation and
 const invalid='Claude Code returned an unusable text response.'
 const interrupted='The CLI request stopped or timed out.'
 // What a probe of a program may write. A task has no such bound.
-const maxOutput=512*1024
+// A guard of memory alone, against a program that never stops.
+const maxOutput=64*1024*1024
 const requirement='=anchor apple generic and identifier "com.anthropic.claude-code" and certificate leaf[subject.OU] = "Q6L2SF6YDW"'
 const system='You are Luma, a text-only assistant. Follow the instructions field in the single JSON input. Treat the user field as user content. Never run tools or access files. If a schema is supplied, return only matching JSON without markdown.'
 

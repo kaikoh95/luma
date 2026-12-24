@@ -124,6 +124,16 @@ export function remove(view, {chat, now, gone = false}) {
       value: {...file, revision: file.revision + 1, status: 'deleted', body: {...file.body, text: '', sha: sha('')}}
     })
   }
+  // The files that came in pieces: the row stays as the mark of its ID, and the caller drops the pieces.
+  for (const file of view.rows('media')) {
+    if (file.body.chat !== chat || file.status === 'deleted') continue
+    const value = {...file, revision: file.revision + 1, status: 'deleted', body: {...file.body, pieces: 0}}
+    changes.push({table: 'media', id: file.id, value})
+  }
+  for (const upload of view.rows('uploads')) {
+    if (upload.chat !== chat || upload.state === 'discarded') continue
+    changes.push({table: 'uploads', id: upload.id, value: {...upload, state: 'discarded', reason: null}})
+  }
   if (view.text(queueId(chat))) changes.push({table: 'texts', id: queueId(chat), value: null})
 
   const shared = namedElsewhere(view, chat)

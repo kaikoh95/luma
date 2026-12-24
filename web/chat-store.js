@@ -273,6 +273,11 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
     // One call for each file, so that any number of them goes.
     const references = [...item.references]
     for (const file of files) {
+      // One that came in pieces is with the chat already.
+      if (file.reference) {
+        references.push(file.reference)
+        continue
+      }
       const items = [{id: file.id, name: file.name, text: new TextDecoder().decode(file.bytes)}]
       const given = await call('chats.files', {chat: item.chat, items}, {long: true, once: true})
       references.push(...given.references)

@@ -91,7 +91,9 @@ export function createIsolation({access}) {
     const bound = universe === 'none' ? [item] : [item, view.row('universes', universe)]
     if (!bound.every(row => row?.status === 'known')) return true
     // A chat and its files that are withheld stay off the portal too.
-    const kept = connected || (requester.kind === 'web' && (item.kind === 'chat' || item.kind === 'file'))
+    // A file of a chat that came in pieces is a row of media, and is read as every other file of a chat.
+    const chats = item.kind === 'media' && Boolean(item.body?.chat)
+    const kept = connected || (requester.kind === 'web' && (chats || item.kind === 'chat' || item.kind === 'file'))
     if (kept && bound.some(row => row.withheld !== false)) return true
     if (item.draftOf !== 'none' && connection !== item.draftOf) {
       const shownTheCard =
@@ -108,7 +110,8 @@ export function createIsolation({access}) {
     if (universe === 'none' && !connected) return false
     const rights = access.rights(view, requester)
     if (universe !== 'none' && rights.universes !== 'all' && !rights.universes.has(universe)) return true
-    return connected && !isOwn(item, connection) && !granted(rights, scope ?? READING[item.kind], item)
+    const reading = chats ? READING.file : READING[item.kind]
+    return connected && !isOwn(item, connection) && !granted(rights, scope ?? reading, item)
   }
   // scope is that of the call's row, for its target alone. It has a default so that the shape stays the stand-in's.
   return {
