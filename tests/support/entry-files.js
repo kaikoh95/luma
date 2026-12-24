@@ -10,6 +10,7 @@ export const entryFiles = Object.freeze([
   // The portal: its server, its Worker and the scripts that build and deploy it.
   'site/server.js',
   'site/cloud/worker.js',
+  'site/connector/worker.js',
   'site/cloud/build.js',
   'site/cloud/deploy.js',
   'site/build-auth.js',

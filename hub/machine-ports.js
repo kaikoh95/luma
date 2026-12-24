@@ -7,7 +7,7 @@ import {randomUUID} from 'node:crypto'
 import {homedir} from 'node:os'
 import {isDeepStrictEqual} from 'node:util'
 import {referencePrompt} from '../web/workflows.js'
-import {browserAddress} from './agent-public-page.js'
+import {browserArgs, browserSupport} from './agent-browser.js'
 import {connectWork} from './assist.js'
 import {flowOf, flowsOf, removeFlow, saveFlow} from './beam-flows.js'
 import {site} from './cloud.js'
@@ -28,7 +28,7 @@ import {createConnectorWork} from './machine-connectors.js'
 import {machineDoors} from './machine-doors.js'
 import {machineExecutor, machineLink, works} from './machine-link.js'
 import {findProgram, probeProgram} from './model-program.js'
-import {createPageReader} from './page-read.js'
+import {browserAddress, createPageReader} from './page-read.js'
 import {plan, routeCommand, validate} from './planner.js'
 import {filesKind} from './products-files.js'
 import {todayKind} from './products-today.js'
@@ -392,7 +392,9 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
   /** @param {any} given */
   async function link({machine, program, secret, epoch, made, may, other = null}) {
     const tabs = createTabs({
-      start: open.browser ?? (() => startChromium()),
+      start:
+        open.browser ??
+        (async () => startChromium({executablePath: await browserSupport.executable(), args: browserArgs()})),
       surfaces,
       newId,
       device: machine,
