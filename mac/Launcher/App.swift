@@ -687,7 +687,8 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         retrying = true
         show()
         spinner.startAnimation(nil)
-        let next = Hub(linkKey: { LinkKey.read(profile: Luma.profile) })
+        let next = Hub(linkKey: { LinkKey.read(profile: Luma.profile) },
+                       wrapKey: { LinkKey.read(profile: Luma.profile, service: LinkKey.host) })
         hub = next
         keys.hub = next
         NoteTake.shared.connect(folder: Luma.profile, request: { next.localRequest("engine") })
