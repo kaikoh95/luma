@@ -248,6 +248,26 @@ export function chatToday({host}) {
     return chat?.turns.length && chat.turns.every(turn => reaches(who, turn)) ? chat : null
   }
 
+  // The turn whose step made a job of a phone, and who asked for it. null where nobody may watch the phone for it:
+  // a turn of a member, a schedule or a connection, one that is stopped, and a chat that is gone or held back.
+  /** @param {any} hub @param {string} operation */
+  function phoneTurn(hub, operation) {
+    const run = view.run(view.operation(operation)?.run)
+    let root = run
+    while (root?.parent) root = view.run(root.parent)
+    if (!run || root?.kind !== 'turn' || !['turn', 'child'].includes(run.kind)) return null
+    if (run.account !== account || run.automation || run.paused || turnOfRun(view, run).state === 'stopped') return null
+    const self = senderOf(root)
+    if (!self) return null
+    try {
+      const who = caller(hub, self)
+      if (!seen(who, root.chat) || !seen(who, run.chat)) return null
+    } catch {
+      return null
+    }
+    return {self, chatId: run.chat, turnId: todayTurn(view, run), rootChatId: root.chat}
+  }
+
   // ---------------------------------------------------------------- writes
   // As the way 'history' appends (Contract 5.1): one flushed transact in lane owner.
   /** @param {Who} who @param {(view: any) => any} change */
@@ -798,5 +818,5 @@ export function chatToday({host}) {
     }
   }
 
-  return Object.freeze({handles, ask, handle, list, watch, clear, forget, forgetMember, localChats, gone})
+  return Object.freeze({handles, ask, handle, list, watch, clear, forget, forgetMember, localChats, gone, phoneTurn})
 }
