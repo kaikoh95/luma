@@ -704,7 +704,8 @@ function bindShortcuts(){
   document.addEventListener('visibilitychange',hide)
   document.addEventListener('focusin',e=>{if(e.target.closest?.('dialog,.session-view')) hide()})
   function jump(key){
-    const button=shortcuts.get(key)
+    // The Mac menu names the two pages that have no key.
+    const button=shortcuts.get(key) || (['advanced','usage'].includes(key)?find(key):null)
     if(!button || button.disabled || button.hidden || document.querySelector('dialog[open]') ||
        (portal?document.querySelector('#desk')?.hidden || !document.querySelector('#connect')?.hidden:
         rail.closest('[hidden]'))) return false

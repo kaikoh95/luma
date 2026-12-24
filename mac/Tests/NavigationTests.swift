@@ -502,6 +502,9 @@ struct NavigationTests {
                      "8 opens Universes and 9 Constellation, Advanced and Usage have an item and no key, and no key stands twice")
         precondition(shortcuts.contains { $0.page == .pool && $0.key == "C" } && !keys.contains("0"),
                      "the letter of Constellation stays, and a key equivalent 0 is nowhere in the list")
+        let visible = shortcuts.filter { !$0.hidden }.map(\.page)
+        precondition(visible.count == Set(visible).count && Set(visible) == Set(shortcuts.map(\.page)))
+        precondition(shortcuts.filter(\.hidden).map(\.page) == [.pool] && shortcuts.filter(\.hidden).map(\.key) == ["C"])
         // The page opens an item by its detail, so an item without a key names its page.
         precondition(shortcuts.map(\.detail) == ["1","2","3","4","5","6","7","advanced","8","9","C","usage","H"])
         precondition(shortcuts.allSatisfy { $0.modifiers == .command })

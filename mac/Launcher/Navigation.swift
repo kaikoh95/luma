@@ -33,6 +33,8 @@ final class DashboardNavigation {
         let detail: String
         var key: String { detail == page.rawValue ? "" : detail }
         var modifiers: NSEvent.ModifierFlags { .command }
+        // Constellation's letter works without a second item in the menu.
+        var hidden: Bool { detail == "C" }
         var title: String {
             switch page {
             case .overview: return "Workspace Home"

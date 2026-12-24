@@ -259,6 +259,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             item.keyEquivalentModifierMask = shortcut.modifiers
             item.target = self
             item.representedObject = page.rawValue
+            if shortcut.hidden { item.isHidden = true; item.allowsKeyEquivalentWhenHidden = true }
         }
         view.addItem(.separator())
         let history = view.addItem(withTitle: "Clipboard History", action: #selector(openHistory), keyEquivalent: "V")
