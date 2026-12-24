@@ -65,7 +65,11 @@ test('each account lists, searches, reads and changes its own chats, and another
   assert.deepEqual(await listed(owner, {query: 'plums'}), [OWNED])
   assert.deepEqual(await listed(member, {query: 'plums'}), [THEIRS])
   // The counts of the tabs hold no chat of another account.
-  for (const [who, all] of [[owner, 1], [member, 1], [other, 0]]) {
+  for (const [who, all] of [
+    [owner, 1],
+    [member, 1],
+    [other, 0]
+  ]) {
     const {counts} = await h.entry('chats.list', who, {})
     assert.deepEqual([counts.open, counts.total.open], [all, all])
   }
@@ -154,7 +158,10 @@ test("a removed device's chats leave every list while their texts stay, and the 
   assert.deepEqual(mine.gone, [{device: 'phone_1', chats: 1}])
   assert.deepEqual(mine.boxes, [{box: 'b.json', state: 'waiting'}])
   const theirs = await h.entry('chats.list', member, {})
-  assert.deepEqual([theirs.items, theirs.counts.total, theirs.gone, theirs.boxes], [[], {open: 0, archived: 0}, undefined, undefined])
+  assert.deepEqual(
+    [theirs.items, theirs.counts.total, theirs.gone, theirs.boxes],
+    [[], {open: 0, archived: 0}, undefined, undefined]
+  )
   await assert.rejects(async () => h.entry('chats.page', member, {chat: THEIRS}), {code: 'not_found'})
   assert.equal(h.view.row('chats', THEIRS).body.turns[0].ask.text, 'the member asks about plums')
 })

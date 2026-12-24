@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto'
 import {fromConnection, personTitle} from './engine-contract.js'
 import {hidden, readMark, turnIdOf} from './chat-marks.js'
 import {parse} from '../web/references.js'
+import {providers} from './usage-view.js'
 
 const PART_LENGTH = 8000,
   TEXT_LENGTH = 64000,
@@ -176,12 +177,32 @@ export function createHistory({local, machine, words = {}, cards}) {
       at: index?.at ?? old?.at ?? 0,
       state,
       last: last ?? null,
+      by: answeredBy(view, found),
       archived: found.mark.archived,
       local: Boolean(withheld(found.id, found.row)),
       label: found.opener ? (view.connection(found.opener)?.label ?? null) : null,
       machine: newest ? otherMachine(view.steps(newest.id)) : (old?.machine ?? null),
       turns: found.olds.length + found.runs.length
     }
+  }
+  // Which AI gave the newest answer of the chat, as "Ollama · model", or null where none has answered.
+  function answeredBy(view, found) {
+    const runs = new Set(found.runs)
+    for (let i = found.runs.length - 1; i >= 0; i--) {
+      const run = view.run(found.runs[i])
+      if (folded(run, runs) || !saidIn(view, run).answer) continue
+      const asked = run.calls.length ? view.call(run.calls.at(-1)).route : null
+      const launched = !asked && run.launches.length ? view.launch(run.launches.at(-1)).launch : null
+      const name = nameOf(asked ?? launched)
+      if (name) return name
+    }
+    const old = found.olds.findLast(turn => turn.answer && nameOf(turn.execution))
+    return old ? nameOf(old.execution) : null
+  }
+  const nameOf = used => {
+    if (!used?.provider || ['none', 'unknown', 'commands'].includes(used.provider)) return null
+    const model = used.model && used.model !== 'unknown' ? used.model : ''
+    return [providers[used.provider] ?? used.provider, model].filter(Boolean).join(' · ')
   }
   // The task that was put off: it waits for the person's Continue.
   const isPaused = run =>
@@ -439,7 +460,10 @@ export function createHistory({local, machine, words = {}, cards}) {
       if (['waiting', 'running'].includes(filter) && index?.state !== filter) continue
       const found = seen(view, requester, id)
       if (!found) continue
-      if (['waiting', 'running', 'paused'].includes(filter) && isPaused(newestRun(view, found)) !== (filter === 'paused'))
+      if (
+        ['waiting', 'running', 'paused'].includes(filter) &&
+        isPaused(newestRun(view, found)) !== (filter === 'paused')
+      )
         continue
       let line
       if (terms.length) {

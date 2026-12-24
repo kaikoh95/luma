@@ -248,7 +248,8 @@ export function chatList(host, {client, open, archive, remove, create, clock, do
     const info = make('span', 'chat-list-info')
     info.append(make('span', 'chat-list-title', head.title))
     const detail = make('span', 'chat-list-detail')
-    detail.append(make('span', head.label ? 'chat-list-label' : 'chat-list-kind', head.label || 'Chat'))
+    if (head.label) detail.append(make('span', 'chat-list-label', head.label), ' · ')
+    detail.append(make('span', 'chat-list-kind', head.by || 'Chat'))
     const at = new Date(head.at)
     if (Number.isFinite(+at)) {
       const time = /** @type {HTMLTimeElement} */ (make('time', 'chat-list-at'))
