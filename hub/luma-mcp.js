@@ -3,17 +3,17 @@
 import {readFileSync, realpathSync, unlinkSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
 import {connect as connectHub} from './connector-channel.js'
+import {splitName} from './connector-carried.js'
 import {createCodec} from './connector-mcp.js'
 import {dataFolder, dial, readNames, readRoute} from './connector-route.js'
 import {limits, refusal, result} from './engine-contract.js'
 import {sha} from './engine-identity.js'
 import * as shipped from './connector-tools.js'
 
-const LABEL = /^[a-z0-9][a-z0-9-]{0,31}$/
-
+// '--as <label>', or '--as <label>.<tag>' on a paired machine (Contract 5.24): the name goes to the hub as it stands.
 const asked = argv => {
   if (argv.length === 1 && argv[0] === '--run') return {run: true}
-  if (argv.length === 2 && argv[0] === '--as' && LABEL.test(argv[1])) return {label: argv[1]}
+  if (argv.length === 2 && argv[0] === '--as' && splitName(argv[1])) return {label: argv[1]}
   return null
 }
 
