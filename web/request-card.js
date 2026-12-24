@@ -28,7 +28,8 @@ const KNOWN = new Set([
   'chatRevision',
   'control',
   'expires',
-  'limited'
+  'limited',
+  'forChat'
 ])
 const WORDS = {
   press: [
@@ -42,6 +43,8 @@ const WORDS = {
   answer: [['answer', 'Send']],
   open: [['open', 'Open']]
 }
+// The decision that Approve for this chat sends with the choice 'chat'.
+const FOR_CHAT = {press: 'approve', 'save-discard': 'save'}
 // These give something up, so they wait for nothing.
 const REFUSALS = new Set(['decline', 'discard'])
 // Answers after which nothing is recorded, so the buttons come back.
@@ -84,7 +87,11 @@ export const controlButtons = card => {
   // The draft of a workflow is saved from its page, which Open leads to (Contract 5.2).
   const draftedFlow = card.control === 'save-discard' && card.target?.kind === 'automation'
   const words = draftedFlow ? [...WORDS.open, ['discard', 'Discard']] : (WORDS[card.control] ?? [])
-  return words.map(([decision, word]) => ({decision, word}))
+  const made = words.map(([decision, word]) => ({decision, word}))
+  // Contract 6.8: the same Save or Approve, and with it the further ones of this kind in the chat.
+  if (card.forChat && FOR_CHAT[card.control])
+    made.splice(1, 0, {decision: FOR_CHAT[card.control], word: 'Approve for this chat', choice: 'chat'})
+  return made
 }
 export async function press(value, decision, {client, open, choice = null, text = null, shown = []}) {
   if (decision === 'open') return open?.(value)
@@ -607,7 +614,8 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
         recorded(stood)
       } else if (!result.problem) {
         // A Save is through only where its commit is done.
-        finish(decision === 'save' && result.state !== 'done' ? 'Answered' : SENT[decision])
+        const sent = decision === 'save' && result.state !== 'done' ? 'Answered' : SENT[decision]
+        finish(choice === 'chat' ? `${sent}. Approved for the rest of this chat, until you press Stop.` : sent)
       } else {
         // A refusal records nothing and leaves the card open. The card itself says which of the two it was.
         let next
