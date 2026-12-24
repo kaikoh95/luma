@@ -16,7 +16,7 @@ npm ci --ignore-scripts
 npm ci --prefix site --include=dev --ignore-scripts
 (cd site && ./node_modules/.bin/wrangler login)
 (cd site && ./node_modules/.bin/wrangler whoami)
-npm --prefix site run test:cloud
+npm run check
 ```
 
 ## First deployment

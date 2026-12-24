@@ -210,7 +210,7 @@ export function createExecutor({ machine, store, clock, limits, perform, provide
 
   async function run(command) {
     if (!boundCommand(command)) return refusal('invalid_input');
-    const { operation, target } = command;
+    const { operation } = command;
     const early = await alone(async () => {
       const known = records.get(operation);
       const refused = refuse(command, addressed(command, machine), known);

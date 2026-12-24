@@ -1,5 +1,9 @@
+// @ts-check
 // Contract 4E: the real time behind the clock port, with the behaviour of realClock in tests/simulator/clock.js.
+/** @import {Clock} from '../types/engine.js' */
+/** @returns {Clock} */
 export function realClock(){
+  /** @type {Clock} */
   const port={
     now:()=>Date.now(),
     sleep(ms,signal){
@@ -19,4 +23,5 @@ export function realClock(){
   return port
 }
 
+/** @type {(base: Clock, offset: number) => Clock} */
 const skewed=(base,offset)=>({...base,now:()=>base.now()+offset,skew:more=>skewed(base,offset+more)})

@@ -1,3 +1,4 @@
+// @ts-check
 // Contract 5.9, THE PORT: the model port of Contract E over the adapters. Whatever an adapter does, a call ends with
 // exactly one terminal event, or with none once the caller's signal has ended it.
 const SILENCE=90000, DELTA_BYTES=512*1024, KEPT=64, KEPT_MS=600000

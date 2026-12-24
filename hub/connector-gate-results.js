@@ -1,3 +1,4 @@
+// @ts-check
 // The record of the per-OS proof gates. Only tests/gates/run.js writes this file.
 export const results = {
   macos: {

@@ -1,3 +1,4 @@
+// @ts-check
 // Contract 5.20: the doors of the class browser over the sessions and the tabs of this machine. The portal reaches
 // them over the relay as the app does over HTTP. None reads or writes a workflow.
 import {actor} from './engine-contract.js'

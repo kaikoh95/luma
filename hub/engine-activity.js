@@ -1,3 +1,4 @@
+// @ts-check
 // Contract L: the activity log. A row holds enumerated words, numbers and opaque IDs, never content.
 import {limits, refusal, states} from './engine-contract.js'
 
