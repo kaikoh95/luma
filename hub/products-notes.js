@@ -14,6 +14,13 @@ import {diagrams, indexBlocks, open, patchText, reindex, stored, units} from '..
 import {fitsNoteDocument} from '../web/note-lines.js'
 import {noteName} from '../web/references.js'
 
+// A note is its text, and the first line is its title. A title that came on its own goes there, once.
+const titled = (title, text) => {
+  const first = text.trimStart().split(/\r?\n/, 1)[0]
+  if (!title?.trim() || first.replace(/^#{1,6}\s+|\*\*/g, '').trim() === title.trim()) return text
+  return text.trim() ? title.trim() + '\n\n' + text : title.trim()
+}
+
 const tables = {note: 'notes', draft: 'drafts', media: 'media'}
 const day = 86400000
 // A tab and a line end are text. Every other control character is none that a note holds.
@@ -506,7 +513,8 @@ export function notesKind({clock, diagram = null}) {
         hex.slice(20, 32)
       ].join('-')
       const make = {newId, revision: 1}
-      const text = patched(null, {content, changes}, make)
+      const text = titled(title, patched(null, {content, changes}, make))
+      if (!fitsNoteDocument(text)) refuse('invalid_input', 'content')
       const index = indexBlocks(text, make)
       const {account, workspace, withheld, restrictedTo, ownerOfChat, universe, status} = draft
       return saved(
@@ -514,7 +522,7 @@ export function notesKind({clock, diagram = null}) {
           kind: 'note',
           id,
           revision: 1,
-          title,
+          title: null,
           account,
           workspace,
           withheld,

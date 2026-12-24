@@ -2,6 +2,7 @@
 // Contract H: what a card shows. Pure: it reads the view it is given and writes nothing.
 import {contractVersion, personTitle} from './engine-contract.js'
 import {canonical, patchDigest, sha} from './engine-identity.js'
+import {noteName} from '../web/references.js'
 
 // Control characters but line feed and tab, and every format, private-use, unassigned, lone surrogate and
 // bidirectional character. The tag block is named because part of it is unassigned or format.
@@ -49,7 +50,8 @@ const nameOf = (view, {kind, id}) => {
     kind,
     author: held.author,
     at: 0,
-    value: escaped(held.title),
+    // A note is named by its first line where it has no title of its own.
+    value: escaped(held.title ?? noteName(held.body.text)),
     source: {kind, id, revision: held.revision, sha: kind === 'draft' ? held.body.patchDigest : sha(held.body)},
     restrictedTo: held.restrictedTo,
     partial: false,

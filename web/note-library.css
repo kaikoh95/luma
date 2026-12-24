@@ -259,8 +259,6 @@ dialog.nl-share-dialog.luma-modal .luma-modal-head{margin:-20px -20px 16px}
   background:var(--nl-paper);color:var(--nl-dim);box-shadow:0 2px 5px #112d2105
 }
 .note-library .luma-search:focus-within{outline:2px solid var(--nl-accent);outline-offset:1px}
-.note-library .nl-search-icon{display:flex;flex:none}
-.note-library .nl-search-icon svg{width:18px;height:18px}
 .note-library .luma-search input{padding:6px 2px;font-size:15px;letter-spacing:-.016em;color:var(--nl-ink);caret-color:var(--nl-accent)}
 .note-library .luma-search input::placeholder{color:var(--nl-dim);opacity:1}
 .note-library .note-list-status:empty{display:none}

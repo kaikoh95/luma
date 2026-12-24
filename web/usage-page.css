@@ -8,7 +8,6 @@
 .usage-page .usage-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 12px;justify-content:space-between}
 .usage-page .usage-heading h3{font:inherit;margin:0}
 .usage-page .usage-heading span{font-size:12px;font-weight:470;font-variant-numeric:tabular-nums;color:var(--dim)}
-.usage-page .usage-find>svg{width:18px;height:18px;flex:none}
 /* The field's own box and its own cross give way to the icon and the Clear of this page. */
 .usage-page .usage-find .luma-search{display:contents}
 .usage-page .usage-find .luma-search button{display:none}
