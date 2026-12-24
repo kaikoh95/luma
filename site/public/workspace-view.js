@@ -84,16 +84,6 @@ function el(tag,content,cls){
 // Match only named screens across the web and desktop. No identifiers or grants.
 const nativePages={chat:'home',...workspaceRoutes}
 const pages=Object.fromEntries(Object.entries(nativePages).map(([key,screen])=>[key,titles[screen]||'Chat']))
-const nativeLink=$('open-desktop')
-const windows=/Windows NT/i.test(navigator.userAgent)
-const mac=/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints<2
-function appLink(page){
-  const supported=(mac || windows && !['overview','browsers','desktops','beams','universes','advanced','workflows','activity','install'].includes(page)) &&
-    !navigator.userAgentData?.mobile && !/\bMobile\b/i.test(navigator.userAgent)
-  nativeLink.hidden=!supported
-  if(supported) nativeLink.href='luma://open/'+nativePages[page]
-  else nativeLink.removeAttribute('href')
-}
 const panels=[...root.querySelectorAll('[data-page]')]
 let active='chat',selectedChat,usageKey='',deviceKey='',chatKey=''
 let library,libraryRows,openThread,archiveThread,overview,overviewState,overviewName
@@ -177,7 +167,6 @@ function go(page,update=true,noteId){
   if(update && !$('desk').hidden && location.pathname!==path)
     history.pushState(null,'',path)
   active=page
-  appLink(page)
   if(page==='install'){
     const host=$('install-page')
     if(!host.querySelector('.install-grid')){
@@ -632,7 +621,7 @@ function renderMessages(log,messages,activity){
 
 }
 
-function render(state,{name,chatId}={}){
+function render(state,{name,chatId,todayUsage=true}={}){
   const first=String(name||'').trim().split(/\s/)[0]
   const hour=new Date().getHours()
   const greeting=hour<12?'Good morning':hour<18?'Good afternoon':'Good evening'
@@ -641,7 +630,7 @@ function render(state,{name,chatId}={}){
   overviewName=name
   displayOverview()
   resources(state)
-  usage(state.metrics)
+  if(todayUsage) usage(state.metrics)
   if(selectedChat!==chatId){
     selectedChat=chatId
     const area=getComputedStyle($('chat-feed')).overflowY==='auto'?$('chat-feed'):$('chat')
