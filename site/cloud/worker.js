@@ -75,7 +75,7 @@ export default {
       const response=await env.ASSETS.fetch(assetPath===path?request:new Request(origin+assetPath,request))
       if(!response.headers.get('content-type')?.startsWith('text/html')) return response
       const headers=new Headers(response.headers)
-      portalHeaders({setHeader:(name,value)=>headers.set(name,value)},path==='/',publicSupabase(options(env).supabase),!!workspace || path==='/workspace',origin,path==='/privacy'||assetPath==='/install'||path==='/account')
+      portalHeaders({setHeader:(name,value)=>headers.set(name,value)},path==='/',publicSupabase(options(env).supabase),!!workspace || path==='/workspace' || path==='/approve',origin,path==='/privacy'||assetPath==='/install'||path==='/account')
       headers.set('Cache-Control','no-store, no-transform')
       return new Response(response.body,{status:response.status,headers})
     }catch{return error(503)}
