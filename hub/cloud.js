@@ -81,7 +81,7 @@ export const errorCode=e=>typeof e?.code==='string' && /^[a-z][a-z0-9_]{0,39}$/.
 export const coded=(status,code)=>Object.assign(new Problem(status,code),{code})
 // The door of the engine refuses with a plain error that has a status.
 export const doorProblem=e=>!(e instanceof Problem) && Number.isInteger(e?.status)?coded(e.status,e.code):e
-const typed=['state','pair','clipboard','ask','sessions','agent','resources','shares','placement','unpair','destinations','goals','schedules','resolve','assist']
+const typed=['state','pair','clipboard','ask','sessions','agent','resources','shares','placement','unpair','destinations','goals','schedules','resolve','assist','connector']
 export async function cloudExchange(peer,path,body,send=service){
   const job=/^jobs\/([0-9a-f-]{36})\/resolve$/.exec(path)
   const op=job?'resolve':path
@@ -92,9 +92,9 @@ export async function cloudExchange(peer,path,body,send=service){
   const screen=op==='assist' && data.op==='host' && !!data.reply?.result?.image && box.length>32768
   const clipFile=op==='clipboard' && data.op==='write'
   const longChat=op==='ask' && box.length>32768
-  requireThat(box.length<=(screen || clipFile?760000:longChat?chatEnvelopeBytes:hasReferences(op,data)?65536:32768),413,'Shorten your request.')
+  requireThat(box.length<=(op==='connector'?131072:screen || clipFile?760000:longChat?chatEnvelopeBytes:hasReferences(op,data)?65536:32768),413,'Shorten your request.')
   try{
-    const res=await send({op:clipFile?'clipFile':screen?'screen':longChat?'chatMessage':'send',pin,box})
+    const res=await send({op:op==='connector'?'connectorSend':clipFile?'clipFile':screen?'screen':longChat?'chatMessage':'send',pin,box})
     const message=unseal(res.box,key,pin,'response')
     requireThat(message.request===request && Number.isInteger(message.status) && message.data && typeof message.data==='object',502,'Unexpected response.')
     if(message.status!==200) throw Object.assign(new Problem(message.status,String(message.data.error||'Request rejected.').slice(0,360)),errorCode(message.data))
@@ -105,11 +105,69 @@ export async function cloudExchange(peer,path,body,send=service){
   }
 }
 
+// Contract 5.24: the switch lines of the carried call and of the work of a second machine, for the direct listener
+// and the relay alike. outward is ENGINEHOST.outward, account the owner's account as the engine names it.
+const desktops=['macos','windows','linux']
+// The one no, as createPaired gives it: before input is read, and with no other field.
+const carriedNo=message=>({v:1,re:typeof message?.id==='string' && uuid.test(message.id)?message.id:null,code:'not_connected'})
+export function carriedLines({hub,outward,account,now=()=>Date.now()}){
+  const buckets=new Map()
+  const deviceOf=self=>hub.data.devices.find(d=>d.id===self)
+  // The sender is made from the authenticated pairing and never from the message.
+  const call=({device,route,message,bytes,signal})=>{
+    if(!device) return carriedNo(message)
+    const native=desktops.includes(device.platform),owner=device.accountId==='owner'
+    const sender={id:device.id,native,deviceClass:native?'desktop':device.platform==='web'?'web':'phone',standing:owner?'owner':'member',
+      shares:(hub.data.shares||[]).filter(s=>s.deviceId===device.id).length,accountId:owner?account:device.accountId}
+    if(!native || !owner || sender.shares) return carriedNo(message)
+    return outward.paired({sender,route,message,bytes,signal})
+  }
+  return {
+    call,
+    // POST /v1/connector, on the paired listener alone. self is the device that signed in.
+    async direct({self,local,browser,req,signal}){
+      if(local || browser) throw new Problem(404,'Unknown endpoint.')
+      const at=now(),last=buckets.get(self)
+      if(buckets.size>1000) buckets.clear()
+      const counter=last && at<last.end?last:{n:0,end:at+60000}
+      buckets.set(self,counter)
+      requireThat(++counter.n<=50,429,'Please wait a minute.')
+      requireThat(/^application\/json\b/i.test(req.headers['content-type']||''),415,'Please send JSON.')
+      const parts=[]
+      let size=0
+      for await(const part of req){
+        const bytes=Buffer.from(part)
+        size+=bytes.length
+        requireThat(size<=90000,413,'Message too long.')
+        parts.push(bytes)
+      }
+      let message
+      try{message=JSON.parse(Buffer.concat(parts,size).toString('utf8'))}catch{throw new Problem(400,'Invalid JSON.')}
+      return call({device:deviceOf(self),route:'direct',message,bytes:size,signal})
+    },
+    // WORKCALL of a native pairing. The far side reads 400 and 404 as update_needed and every other status as offline.
+    async work(self,data,signal){
+      requireThat(desktops.includes(deviceOf(self)?.platform),403,'Device not allowed.')
+      try{return await outward.work(self,data,signal)}
+      catch(error){
+        const code=typeof error?.code==='string'?error.code:'coordinator_offline'
+        throw coded(code==='update_needed'?404:code==='invalid_input'?400:code==='not_found'?403:503,code)
+      }
+    },
+    wake:()=>outward.wake()
+  }
+}
+// Contract 5.1: the send of the door for agents. With open true it puts no key in and needs none.
+export const openSend=(cloud,send)=>async(body,options={})=>{
+  if(options.open!==true) return send(body,options)
+  try{return await cloud.send(body,{signal:options.signal,timeout:8000})}
+  catch(error){throw Object.assign(Error('send_failed'),{status:error.relayStatus??0})}
+}
 const untilRemoved=Date.UTC(9999,11,31)
 const batchSize=8,capacity=24
 const retryDelay=attempt=>Math.min(15000,300*2**Math.min(attempt,6))
 const shortRead=({op,data})=>(op==='workspaceTerminal' && data.op!=='sessionManage') || ['resources','state','catalog','inventory'].includes(op) ||
-  (op==='agent' && data.op==='machineWatch') ||
+  (op==='agent' && (data.op==='machineWatch' || data.op==='engineWork')) ||
   (op==='clips' && (data.op==='list'||data.op==='read')) || (op==='clipboard' && data.op==='read') ||
   (op==='localUniverse' && ['read','status','key'].includes(data.op)) ||
   (op==='organizer' && (['list','draft','published','previewHistory','previewRead'].includes(data.op)||(data.op==='attachment' && data.action==='read'))) ||
@@ -159,6 +217,8 @@ export class CloudTasks {
     this.polls=[]
     this.failures=0
     this.empty=0
+    // The lines of Contract 5.24, set by hub/server.js. null: the word connector is refused as an unknown operation.
+    this.carried=null
   }
   get busy(){return !!this.receiving}
   current(key){return !this.stopped && this.active && this.hub.data.cloud?.key===key}
@@ -504,6 +564,9 @@ export class CloudTasks {
       const screen=msg.op==='assist' && msg.data?.op==='host' && !!msg.data?.reply?.result?.image && peer && peer.platform!=='web'
       const webOwner=peer?.platform==='web' && peer.accountId==='owner'
       let traits
+      // Contract 5.24, 3: the class is the relay op. With the op of the box it is a carried call, and alone neither is.
+      const classed=!!this.carried && !!peer && (task.class==='connector' || msg.op==='connector')
+      const carriedCall=classed && task.class==='connector' && msg.op==='connector'
       if(msg.op==='engine' && peer){
         if(!this.engine) throw coded(404,'engine_off')
         if(!this.engineOwner(peer.id)) throw coded(403,'not_owner')
@@ -520,9 +583,9 @@ export class CloudTasks {
         webOwner && msg.op==='localUniverse' && msg.data?.op==='chunk' ||
         webOwner && msg.op==='organizer' && (noteDocumentWrite(msg.data) || notePreviewRequest(msg.data) || noteUpload(msg.data)) ||
         ['ios','android'].includes(peer?.platform) && msg.op==='clipboard' && msg.data?.op==='write'
-      requireThat(task.box.length<=32768 || chat || screen || upload || refs,413,'Shorten your request.')
+      requireThat(task.box.length<=32768 || chat || screen || upload || refs || carriedCall && task.box.length<=131072,413,'Shorten your request.')
       const frame=msg.op==='sessions' && (msg.data?.op==='phoneFrame' || msg.data?.op==='phoneScreen' && msg.data.action==='frame') && ['ios','android'].includes(peer?.platform)
-      const limit=screen || upload?550000:chat?chatRequestBytes:frame?22000:refs?referenceBytes:msg.op==='agent' && msg.data?.op==='import'?importBodyLimit:msg.op==='organizer' && ['insights','previewStart'].includes(msg.data?.op)?20480:16384
+      const limit=carriedCall?90000:screen || upload?550000:chat?chatRequestBytes:frame?22000:refs?referenceBytes:msg.op==='agent' && msg.data?.op==='import'?importBodyLimit:msg.op==='organizer' && ['insights','previewStart'].includes(msg.data?.op)?20480:16384
       requireThat(msg.data && typeof msg.data==='object' && !Array.isArray(msg.data) && Buffer.byteLength(JSON.stringify(msg.data))<=limit,400,'Invalid task data.')
       if(pending){
         requireThat(!i.browser || i.accountId!=='owner' || !this.signIn,409,'Finish signing in before pairing your workspace.')
@@ -550,27 +613,29 @@ export class CloudTasks {
         // Reject pre-start packets and duplicates without persisting a new
         // history row for every chunk. Only the final chunk commits an attachment.
         // A read of the engine keeps no mutation ID. A write of a file does, as every other write of the engine.
-        if(traits?!traits.read:!shortRead(msg) && !upload){
+        // Contract 5.24, 4: the class is judged before the row of a change ID and before the queue of the sender, and takes neither.
+        if(!classed && (traits?!traits.read:!shortRead(msg) && !upload)){
           peer.history=(peer.history||[]).filter(r=>r.until>Date.now())
           requireThat(peer.history.length<120 && !peer.history.some(r=>r.id===request),409,'Duplicate or too many requests. Check History.')
           peer.history.push({id:request,until:msg.at+61000})
           hub.save()
-        }else{
+        }else if(!classed){
           const readId=self+':'+request
           for(const [r,end] of this.readIds) if(end<Date.now()) this.readIds.delete(r)
           requireThat(this.readIds.size<1200 && !this.readIds.has(readId) && msg.at>this.started,409,'Refresh this request.')
           this.readIds.set(readId,msg.at+61000)
         }
-        data=await this.ordered(self,msg,()=>{
+        const perform=()=>{
           requireThat(live() && paired(),401,'Your device is no longer paired.')
           requireThat(Date.now()-msg.at<60000 && performance.now()-received<32000,409,'This request expired while waiting.')
-          const result=this.handle(self,msg,signal)
+          const result=classed?this.carry(peer,carriedCall,msg,signal):this.handle(self,msg,signal)
           if(msg.op==='unpair'){
             leaving=true
             this.leaving.add(pin)
           }
           return result
-        },traits)
+        }
+        data=await (classed?perform():this.ordered(self,msg,perform,traits))
       }
     }catch(e){
       status=e instanceof Problem?e.status:400
@@ -597,6 +662,11 @@ export class CloudTasks {
         this.maintain()
       }
     }
+  }
+  // Contract 5.24, 3: a task of the class with another op, and the op in a task of no class, do nothing.
+  carry(peer,whole,msg,signal){
+    if(!whole) return carriedNo(msg.data)
+    return this.carried.call({device:peer,route:'relay',message:msg.data,bytes:Buffer.byteLength(JSON.stringify(msg.data)),signal})
   }
   handle(self,{op,data,id},signal){
     const hub=this.hub,{metrics,goals,schedules,assistance}=this.services
@@ -633,7 +703,7 @@ export class CloudTasks {
       case 'engine': return this.engine.door.handle({surface:'portal',peer:{id:self},body:data,signal})
         .catch(error=>{throw doorProblem(error)})
       case 'ask': return hub.sessions.ask(self,data)
-      case 'agent': return hub.agent.handle(self,data,{signal})
+      case 'agent': return data.op==='engineWork' && this.carried?this.carried.work(self,data,signal):hub.agent.handle(self,data,{signal})
       case 'beam': return hub.beams?.handle(self,data)
       case 'localUniverse': return hub.universe.transferLocal(self,data)
       case 'universeClassify': return hub.universe.classify(self,data.id,data.scope==='local',data.draft)
@@ -754,10 +824,12 @@ export class CloudTasks {
     const controller=this.receiving=new AbortController()
     const signal=AbortSignal.any([controller.signal,this.controller.signal])
     try{
-      const {tasks,migrate}=await this.send({op:'receive',key},{signal,timeout:46000})
+      const {tasks,migrate,record}=await this.send({op:'receive',key},{signal,timeout:46000})
       if(signal.aborted || !this.current(key)) return
       requireThat(Array.isArray(tasks) && tasks.length<=batchSize,502,'Malformed task data.')
       this.last=Date.now()
+      // Contract 5.27, THE WAKE: the record of this computer has a new row.
+      if(record===true && this.carried) void Promise.try(()=>this.carried.wake()).catch(()=>{})
       if(migrate===true && !this.migrating && !(this.migrateAfter>this.last)){
         this.migrateAfter=this.last+30000
         this.migrating=this.migrate(key).catch(()=>{}).finally(()=>{this.migrating=null})
