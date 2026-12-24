@@ -30,7 +30,13 @@ export function localUniverse(dir,keychain){
     connection(){
       return pending??=(async()=>{
         let saved=vault.all().local
+        // Never a fresh graph where one may have been (Contract 5.21). A first use that was cut left its mark, and goes on
+        const mark=join(folder,'.new')
+        if(saved?!read(graphPath) && !read(mark):!!read(graphPath))
+          throw new Problem(503,'The local Universe cannot be opened on this machine.')
         if(!saved){
+          mkdirSync(folder,{recursive:true,mode:0o700})
+          if(!read(mark)) write(mark,'')
           const scope='luma-local:'+randomUUID()
           const dataKey=randomBytes(32).toString('base64url')
           const sealed=await vault.seal('local',scope,dataKey)
@@ -45,6 +51,7 @@ export function localUniverse(dir,keychain){
           const version=randomUUID(),key=await importUniverseKey(dataKey)
           write(graphPath,JSON.stringify({version,ciphertext:await sealUniverseGraph(key,version,newUniverse())}))
         }
+        if(read(mark)) unlinkSync(mark)
         const store={
           read:()=>({scope,row:graph()}),
           write(value){
