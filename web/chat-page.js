@@ -418,9 +418,11 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
       await store.older(chat)
   }
 
+  const offered = () => (written ? name => written?.mention(name) : null)
+
   const row = live => {
     const element = make('div', 'luma-chat-turn')
-    const drawn = drawTurn(element, live, {store, shell, frame, source, present})
+    const drawn = drawTurn(element, live, {store, shell, frame, source, present, mention: offered})
     return {element, update: drawn.update, dispose: drawn.dispose}
   }
 

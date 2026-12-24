@@ -7,7 +7,7 @@ import {loadSessionView} from '/tmux-card.js'
 import {view} from '/workspace-view.js'
 import {currentWorkspace} from '/workspace-routes.js'
 import * as poolAPI from '/workspace-pools.js'
-import {paced,sessionBlocks,terminalAccess} from '/workspace-machines.js'
+import {paced,pageDoors,sessionBlocks,terminalAccess} from '/workspace-machines.js'
 import {CANNOT_OPEN,MEMBER_HIDDEN,boxHandover,boxName,chatPages,clearDevice,computerNotice,portalChats,unsentNote} from '/workspace-chats.js'
 import {askHandover,cameOverNotice} from '/came-over.js'
 import {releaseTag,releasePage} from '/release.js'
@@ -320,7 +320,8 @@ const remotes=chatRemotes({
     return !!chat && JSON.stringify([workspaceScope(),chat])
   },
   desktopCards:()=>desktopCards('chat'),desktopTarget:screenDestination,screen:()=>screen,
-  go:page=>view.go(page==='pool'?'machines':page)
+  go:page=>view.go(page==='pool'?'machines':page),
+  ...pageDoors(()=>engineShell?.on('browser') && owns()?engineShell.shell:null)
 })
 function syncRemotes(){
   const viewer=$('live-assist')
@@ -344,7 +345,13 @@ const chatDoors={
       remoteFor={chat,route:view.route()}
       beamChat.sync()
       $('use-beams').click()
-    }
+    },
+    ...(engineShell?.on('browser')?{browsers:()=>{
+      remoteFor={chat,route:view.route()}
+      remotes.open('browsers')
+      if(!remotes.showing('browsers')) remoteFor=null
+      syncRemotes()
+    }}:{})
   }:{},
   // The same check as in the app. Without a viewed screen the words go to Luma as any message.
   screenStep(chat,draft){

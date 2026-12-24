@@ -159,10 +159,11 @@ export function chip(citation, {preview, number = null, document = globalThis.do
 
 /**
  * @param {any} source a CITATION or a RESULTCARD of kind artefact. Any other value opens nothing and asks nothing.
- * @param {{client: any, shell: any, chat: string, turn: string, returnTo?: any, parts?: any}} options
+ * @param {{client: any, shell: any, chat: string, turn: string, returnTo?: any, parts?: any, mention?: ((name: string) => unknown) | null}} options
+ * mention puts the name of a file into the message box. Without it a file card offers no Ask Luma.
  * @returns {() => void}
  */
-export function openSource(source, {client, shell, chat, turn, returnTo = null, parts = {}}) {
+export function openSource(source, {client, shell, chat, turn, returnTo = null, parts = {}, mention = null}) {
   const entry = entryOf(source)
   if (!entry) return () => {}
   const document = returnTo?.ownerDocument ?? globalThis.document
@@ -184,10 +185,16 @@ export function openSource(source, {client, shell, chat, turn, returnTo = null, 
   // A file card also gives its file: copied where it is a text, and saved whatever it is.
   const copy = button(document, 'Copy', () => give(copied))
   const download = button(document, 'Download', () => give(saved))
+  // No file card carries a reference, so its name stands for it. Nothing is sent.
+  const question = button(document, 'Ask Luma', () => {
+    const name = fileName(head.name ?? source.name)
+    close()
+    mention?.(name)
+  })
   const said = element(document, 'p', 'luma-source-said')
   said.setAttribute('role', 'status')
-  copy.hidden = download.hidden = true
-  root.append(heading, shut, copy, download, said, status, stage, more)
+  copy.hidden = download.hidden = question.hidden = true
+  root.append(heading, shut, copy, download, question, said, status, stage, more)
 
   const stop = new AbortController()
   const clean = []
@@ -244,6 +251,7 @@ export function openSource(source, {client, shell, chat, turn, returnTo = null, 
       root.setAttribute('aria-label', `Source: ${title}`)
       download.hidden = entry !== 'chats.artefact'
       copy.hidden = download.hidden || !COPIED.includes(type)
+      question.hidden = download.hidden || !mention
     }
     if (binary) {
       const bytes = bytesOf(answer.bytes)
@@ -274,7 +282,7 @@ export function openSource(source, {client, shell, chat, turn, returnTo = null, 
     for (const run of clean.splice(0)) run()
     viewer = null
     stage.replaceChildren()
-    more.hidden = copy.hidden = download.hidden = true
+    more.hidden = copy.hidden = download.hidden = question.hidden = true
     said.textContent = ''
     if (state === 'not_found') {
       // Nothing of an item that this account may not see, its title included.
@@ -614,7 +622,7 @@ export function openSource(source, {client, shell, chat, turn, returnTo = null, 
       // A read that failed is no blocker: what was read is dropped, and the person may try again.
       for (const run of clean.splice(0)) run()
       head = viewer = null
-      copy.hidden = download.hidden = true
+      copy.hidden = download.hidden = question.hidden = true
       text = ''
       chunks.length = to = from = length = 0
       status.textContent = ''

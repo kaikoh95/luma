@@ -823,13 +823,31 @@ test('a typed screen step goes to the shell and stays out of the chat', async t 
 
 test('Use desktops and Use Beams are offered to the owner and not to a member', async t => {
   const opened = []
-  const owner = {remotes: chat => ({desktops: () => opened.push(chat), beams: () => opened.push(chat)})}
+  const owner = {
+    remotes: chat => ({desktops: () => opened.push(chat), browsers: () => {}, beams: () => opened.push(chat)})
+  }
   for (const [doors, hidden] of [
     [owner, false],
     [{remotes: () => ({})}, true]
   ]) {
     const at = await page(t, {doors})
     assert.equal(at.act('desktops').hidden, hidden)
+    assert.equal(at.act('browsers').hidden, hidden)
     assert.equal(at.act('beams').hidden, hidden)
   }
+})
+
+test('a typed @ at the start of a word picks a reference and is taken out, and one inside a word is text', async t => {
+  const at = await page(t)
+  at.next = note
+  const typed = value => {
+    at.field.value = value
+    at.field.selectionStart = at.field.selectionEnd = value.length
+    at.field.dispatchEvent(Object.assign(new Event('input'), {data: '@'}))
+  }
+  typed('mail me@')
+  assert.equal(at.opened, 0)
+  typed('see @')
+  assert.equal(at.opened, 1)
+  assert.equal(at.field.value, 'see ')
 })

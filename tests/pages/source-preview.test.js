@@ -466,3 +466,17 @@ test('Download reads a file to its end and saves it under its name alone, and sa
     URL.createObjectURL = create
   }
 })
+
+test('Ask Luma on a file closes the viewer and hands over the name of the file alone', async () => {
+  const {open, layer} = world({
+    file_1: served('one,two', {name: '/tmp/reports/plan.csv', mime: 'text/csv'})
+  })
+  const names = []
+  await open({id: 'file_1', kind: 'artefact', state: 'ready', name: 'plan.csv'}, {mention: name => names.push(name)})
+  layer
+    .querySelectorAll('button')
+    .find(made => made.textContent === 'Ask Luma')
+    .click()
+  assert.deepEqual(names, ['plan.csv'])
+  assert.equal(layer.open, false)
+})
