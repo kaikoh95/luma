@@ -1368,6 +1368,8 @@ function navigate(next,id,push=true) {
     drafts.set(firstDraft(),{...selection(),target,review:input.dataset.reviewTarget})
   if(next==='new') {
     startBlankChat(firstDraft())
+    // A page may hand a text to the new chat: it stands in the message box, not sent, and in no address.
+    if(id?.text) input.value=id.text
     next='home'
   }else if(next==='home' && view!=='home') position=restoreFirstDraft()
   // The chat is the coordinator's, and the page of v1 draws it.

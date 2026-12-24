@@ -89,7 +89,7 @@ async function loadEngine(){
         seeds.went(route,id)
         if(route==='universes') universeAsk=id||null
         if(route==='chat') return id?showChat(id):view.go('chat')
-        if(route==='new') return showChat()
+        if(route==='new') return showChat(undefined,'chat',id?.text)
         if(route==='agent-setup') return $('agent-setup').click()
         view.go(portalPages[route]||route,true,id)
       },
@@ -233,11 +233,11 @@ function syncLuma(){
   assistant.sync({scope,agent:latest?.agent,devices:latest?.devices,available:!!scope,sessions:[],
     archivedChatIds:latest?.archivedChatIds})
 }
-function showChat(id,page='chat'){
+function showChat(id,page='chat',text){
   // Every way to a chat leads to the page of v1, and with no ID to a new chat.
   if(newChats?.on()){
     const was=newChats.open()?.chat
-    void newChats.show(id).then(shown=>{
+    void newChats.show(id,text).then(shown=>{
       if(!shown) return
       // A screen review belongs to the chat it was typed in.
       if(newChats.open()?.chat!==was) screen?.changeChat()
