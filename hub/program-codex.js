@@ -127,7 +127,12 @@ const threadMode = mode =>
     ? {sandbox: 'workspace-write', approvalPolicy: 'on-request', approvalsReviewer: 'auto_review'}
     : {sandbox: mode}
 // The sandbox that codex says it runs in, for each listed mode.
-const sandboxSaid = {'read-only': 'readOnly', 'workspace-write': 'workspaceWrite', automatic: 'workspaceWrite'}
+const sandboxSaid = {
+  'read-only': 'readOnly',
+  'workspace-write': 'workspaceWrite',
+  automatic: 'workspaceWrite',
+  'danger-full-access': 'dangerFullAccess'
+}
 
 // What codex says a command may be answered with, beyond once: id -> the label and the decision.
 function lasting(available) {
@@ -193,7 +198,7 @@ function oneWay(launch, mcp) {
           })
         )
         const failed = got.type === 'turn.failed'
-        if (!(stopped && failed)) events.push(reportEvent(answer, failed))
+        if (!(stopped && failed)) events.push(reportEvent(answer || got.error?.message, failed))
         done = true
       }
       return {events, write: [], done}
@@ -230,7 +235,8 @@ function appServer(launch, mcp) {
   function response(got, events, write) {
     if (got.id > 3) return
     if (got.error) {
-      if (!stopped) events.push(reportEvent(answer, true))
+      // The program's own words say what it did not take, such as a model that it does not know.
+      if (!stopped) events.push(reportEvent(answer || got.error.message, true))
       done = true
     } else if (stopped && got.id < 3) {
       // Nothing more is sent once a stop was asked: no thread and no goal.
@@ -251,7 +257,7 @@ function appServer(launch, mcp) {
       }
       // A chosen mode that the program does not run in stops the run before the goal.
       const mode = chosen(launch)
-      if (mode && got.result.sandbox?.type !== sandboxSaid[mode]) {
+      if (mode && sandboxSaid[mode] && got.result.sandbox?.type !== sandboxSaid[mode]) {
         events.push(reportEvent(NOT_TAKEN, true))
         done = true
         return
@@ -335,7 +341,7 @@ function appServer(launch, mcp) {
       if (!counts) events.push(usageEvent())
       // Where a stop was asked, only a finished turn gives a report: the runner says 'stopped'.
       const failed = p.turn?.status !== 'completed'
-      if (!(stopped && failed)) events.push(reportEvent(answer, failed))
+      if (!(stopped && failed)) events.push(reportEvent(answer || p.turn?.error?.message, failed))
     }
   }
 

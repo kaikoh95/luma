@@ -1,6 +1,7 @@
 // Which model a call may use (Contract E). Pure and synchronous: it reads what it is given and writes nothing.
 import {fromConnection} from './engine-contract.js'
 import {canonical} from './engine-identity.js'
+import {withNamed} from './provider-catalogue.js'
 
 const LEVELS = ['explicit', 'saved', 'feature', 'role', 'machineOverride']
 // A message of the owner's own goes to their own program whole, as when they use it themselves: not where they chose
@@ -80,7 +81,7 @@ export function createRoutes() {
     choose(request) {
       const level = LEVELS.find(name => request[name] != null) // left out counts as null
       const pin = level && request[level]
-      let left = pin ? request.catalogue.filter(route => matches(route, pin)) : request.catalogue
+      let left = pin ? withNamed(request.catalogue, pin).filter(route => matches(route, pin)) : request.catalogue
       // A card pins a revision: the same route under another one is not what was shown.
       if (pin?.route !== undefined && left.some(route => route.revision !== pin.revision))
         return refused(null, 'stale_revision')
@@ -130,7 +131,7 @@ export function createRoutes() {
     },
     // An open run keeps the route it holds. Only that route's own record says whether it moved, never a default.
     changed(catalogue, route) {
-      const now = catalogue.find(found => found.id === route.id) ?? null
+      const now = withNamed(catalogue, {route: route.id}).find(found => found.id === route.id) ?? null
       const same = now?.revision === route.revision
       return {same, route: now}
     }

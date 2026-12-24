@@ -128,8 +128,7 @@ export function notesKind({clock, diagram = null}) {
   }
 
   // ---- search
-  const wordsOf = wanted =>
-    [...new Set(wanted.toLowerCase().match(/[\p{L}\p{N}]+/gu))].filter(word => [...word].length >= 3)
+  const wordsOf = wanted => [...new Set(wanted.toLowerCase().match(/[\p{L}\p{N}]+/gu))]
 
   // At most 160 characters around the first match, from that one line alone, cut at word ends where the match allows.
   function excerpt(text, words, size = 160) {
