@@ -12,11 +12,6 @@
 <link rel="stylesheet" href="/workspace.css">
 <link rel="stylesheet" href="/auth.css">
 <link rel="stylesheet" href="/workspace-accounts.css">
-<link rel="stylesheet" href="/workspace-automations.css">
-<link rel="stylesheet" href="/workspace-clips.css">
-<link rel="stylesheet" href="/workspace-organizer.css">
-<link rel="stylesheet" href="/workspace-agent-settings.css">
-<link rel="stylesheet" href="/agent-routing.css">
 <link rel="stylesheet" href="/session-view.css">
 <link rel="stylesheet" href="/host-move.css">
   <link rel="stylesheet" href="/workflows.css">
@@ -184,6 +179,7 @@
     <p>Without a trusted browser or backup, you’ll need to pair again. A new link won’t reopen this link’s protected chat history.</p>
     <div class="row"><button id="backup-save">Save key file</button><button class="minor" id="backup-close">Later</button></div>
   </dialog>
+  <section id="computer-state" role="status" hidden><p></p><a class="primary" hidden>Download Luma</a></section>
   <main id="desk" hidden>
     <button class="veil" aria-label="Close sidebar" tabindex="-1"></button>
     <aside id="rail" aria-label="Workspace sidebar">
@@ -297,7 +293,7 @@
             <p id="screen-notice" role="status" hidden></p>
           </div>
         </div>
-        <div id="controls">
+        <div id="controls" hidden>
           <p id="agent-description" hidden></p>
           <p id="external-model" role="status" hidden></p>
           <div id="chat-session" hidden>
@@ -318,7 +314,7 @@
             <button type="button" data-chat-remote="browsers" aria-haspopup="dialog" aria-controls="chat-remote-dialog">Use browsers</button>
             <button type="button" id="use-beams" aria-haspopup="dialog" aria-controls="chat-remote-dialog">Use Beams</button>
           </div>
-          <form id="ask" class="la-composer">
+          <form id="ask" class="la-composer" hidden>
             <label for="text" class="sr-only">Message Luma</label>
             <textarea id="text" placeholder="Ask Luma…" required rows="1"></textarea>
             <div class="tools">
@@ -440,14 +436,14 @@
         <div class="library-head"><h1>Settings</h1></div>
         <div id="settings-links" class="settings-links">
           <button type="button" data-nav="account"><i data-icon="UsersRound"></i><span>Account<small>Profile and sign-in details</small></span><i data-icon="ChevronRight"></i></button>
-          <button data-nav="activity"><i data-icon="History"></i><span>History<small>Requests, approvals and results</small></span><span id="pending-count" class="badge"></span><i data-icon="ChevronRight"></i></button>
+          <button data-nav="activity" hidden><i data-icon="History"></i><span>History<small>Requests, approvals and results</small></span><span id="pending-count" class="badge"></span><i data-icon="ChevronRight"></i></button>
           <button data-nav="install"><i data-icon="Download"></i><span>Install Luma<small>Computer and phone setup</small></span><i data-icon="ChevronRight"></i></button>
         </div>
         <section id="settings-preferences">
           <h2>Preferences</h2>
           <div class="settings-links">
             <div id="agent-management" hidden><button id="agent-setup" type="button" aria-haspopup="dialog" aria-controls="agent-config"><i data-icon="Sparkles"></i><span>Luma intelligence<small id="agent-summary"></small></span><i data-icon="ChevronRight"></i></button></div>
-            <button type="button" id="workspace-chat-profile" aria-haspopup="dialog" aria-controls="workspace-preferences"><i data-icon="Settings"></i><span>Chat settings<small>Agent alerts, destinations and chat history</small></span><i data-icon="ChevronRight"></i></button>
+            <button type="button" id="workspace-chat-profile" hidden aria-haspopup="dialog" aria-controls="workspace-preferences"><i data-icon="Settings"></i><span>Chat settings<small>Agent alerts, destinations and chat history</small></span><i data-icon="ChevronRight"></i></button>
           </div>
         </section>
         <details id="workspace-connection" class="settings-section">

@@ -328,7 +328,7 @@ test('the box is opened with its key, handed over and left as it was. Without th
   assert.equal(storage.held.size, 0)
   assert.deepEqual((await page.client.call('chats.list', {})).boxes, [{box: BOX, state: 'waiting'}])
   // The shell says so in words, once the hand-over has answered.
-  assert.equal(count(script, 'if(version===generation && report.waiting) status(CANNOT_OPEN,true)'), 1)
+  assert.equal(count(script, 'if(version===generation && report?.waiting) status(CANNOT_OPEN,true)'), 1)
   assert.ok(CANNOT_OPEN.includes('cannot open'))
 
   const calls = page.calls.length

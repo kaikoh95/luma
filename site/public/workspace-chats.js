@@ -196,6 +196,40 @@ export function portalChats({engine, link, storage = tabStorage(), load = pageFi
   }
 }
 
+// ---------------------------------------------------------------- a computer without v1 (Contract 6.9)
+// The pages of the owner that a member's menu does not have (Contract 6.5).
+export const MEMBER_HIDDEN = Object.freeze([
+  'universes',
+  'storage',
+  'workflows',
+  'desktops',
+  'browsers',
+  'beams',
+  'advanced'
+])
+
+/**
+ * The one sentence of a computer that the portal cannot draw, or null where the pages of v1 are drawn.
+ * @param {object} given
+ * @param {any} given.state the last state of the computer, or null
+ * @param {any} [given.error] what a read of the computer failed with
+ * @param {string} given.release releaseTag of web/release.js
+ * @param {boolean} [given.kept] this browser holds chats that nothing else can read
+ * @returns {{text: string, download: boolean} | null}
+ */
+export function computerNotice({state, error, release, kept = false}) {
+  const said = (text, download = false) => ({
+    text: kept ? text + ' Chats that only this browser holds are kept.' : text,
+    download
+  })
+  if (error?.code === 'preparing') return said('Luma is getting ready on your computer.')
+  if (!state) return null
+  if (state.engine) return state.engine.fault ? said('Luma on your computer needs you. Open it there.') : null
+  return Number(release.replace(/^v/, '').split('.')[0]) >= 1
+    ? said('Update Luma on your computer', true)
+    : said('The new version for your computer is on its way. Your data is safe on your computer.')
+}
+
 // ---------------------------------------------------------------- the hand-over of the box (Contract 5.13, 9)
 async function hex(text) {
   const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
