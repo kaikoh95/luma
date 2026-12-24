@@ -12,13 +12,20 @@ import {clock as scripted, random} from '../support/clock.js'
 const secret = random('pipe')(32).toString('hex')
 const sid = 'S-1-5-21-1-2-3-1001'
 const agent = 'C:\\Tools\\agent.exe'
-const peerLine = chain => JSON.stringify({v: 1, peer: {pid: chain[0].pid, uid: sid, path: chain[0].path, chain}})
+const peerLine = (chain, whole = false) =>
+  JSON.stringify({v: 1, peer: {pid: chain[0].pid, uid: sid, path: chain[0].path, chain, whole}})
 const whole = [{pid: 4000, path: agent}]
 // A peer line of so many bytes, by a longer path.
 const sized = bytes =>
   JSON.stringify({
     v: 1,
-    peer: {pid: 4000, uid: sid, path: agent + 'a'.repeat(bytes - Buffer.byteLength(peerLine(whole))), chain: whole}
+    peer: {
+      pid: 4000,
+      uid: sid,
+      path: agent + 'a'.repeat(bytes - Buffer.byteLength(peerLine(whole))),
+      chain: whole,
+      whole: false
+    }
   })
 
 // A pipe that is on. listen is the test's own: it keeps accept, and dial hands it one end of a pair in memory, as
@@ -78,7 +85,15 @@ test('openPipe over a socket: the secret in constant time, a wrong one, none wit
   long.client.write(secret + '\n' + sized(16385) + '\n')
   assert.ok(await closed(long))
 
-  for (const bad of ['{}', 'null', JSON.stringify({v: 2, peer: JSON.parse(peerLine(whole)).peer}), 'not json']) {
+  const unsaid = JSON.parse(peerLine(whole))
+  delete unsaid.peer.whole
+  for (const bad of [
+    JSON.stringify(unsaid),
+    '{}',
+    'null',
+    JSON.stringify({v: 2, peer: JSON.parse(peerLine(whole)).peer}),
+    'not json'
+  ]) {
     const one = dial()
     one.client.write(secret + '\n' + bad + '\n')
     assert.ok(await closed(one))
@@ -131,4 +146,25 @@ test("a chain with the hub's PID gives insideRun true, one that reaches the firs
     served.map(given => given.channel.insideRun),
     [true, false, null]
   )
+})
+
+test('a chain of Windows that was followed to its end is not inside a run, and one that was not stays unplaced', async t => {
+  const {served, dial} = await world(t)
+  const shell = [
+    {pid: 4000, path: agent},
+    {pid: 4100, path: 'C:\\Windows\\explorer.exe'}
+  ]
+  const inside = [...shell, {pid: process.pid, path: 'C:\\Luma\\node.exe'}]
+  for (const [chain, whole] of [
+    [shell, true],
+    [shell, false],
+    [inside, true]
+  ])
+    dial().client.write(secret + '\n' + peerLine(chain, whole) + '\n')
+  assert.ok(await until(() => served.length === 3))
+  assert.deepEqual(
+    served.map(given => given.channel.insideRun),
+    [false, null, true]
+  )
+  assert.deepEqual(served[0].channel.peer, {pid: 4000, path: agent})
 })

@@ -16,7 +16,8 @@ const same = (one, other) => timingSafeEqual(digest(one), digest(other))
 
 const id = value => Number.isSafeInteger(value) && value > 0
 
-// The PEER of Contract X out of the line of Luma.exe, where uid is the SID of the user. null for any other line.
+// The PEER of Contract X out of the line of Luma.exe, where uid is the SID of the user and whole says that the chain
+// was followed to its end, which stands where PID 1 does on the other systems. null for any other line.
 function peerOf(line) {
   try {
     const found = JSON.parse(line.toString('utf8'))
@@ -27,6 +28,7 @@ function peerOf(line) {
       typeof peer.uid === 'string' &&
       peer.uid &&
       typeof peer.path === 'string' &&
+      typeof peer.whole === 'boolean' &&
       Array.isArray(peer.chain) &&
       peer.chain[0]?.pid === peer.pid &&
       peer.chain.every(one => id(one?.pid) && typeof one.path === 'string')
