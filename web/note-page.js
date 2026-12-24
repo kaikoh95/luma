@@ -546,9 +546,24 @@ export function mount(host, shell, seed, parts = {}) {
     else void openNote(want)
   }
 
-  settle()
+  // What a go asked for (seed.id): that note opens as a press on it in the list does, once for each seed that names
+  // another note. A note that is not there ends at the list, with the words of openNote.
+  let asked = /** @type {string|null} */ (null)
+  function follow(next) {
+    const id = typeof next?.id === 'string' && NOTE.test(next.id) ? next.id : null
+    if (id === asked) return false
+    asked = id
+    if (!id || signedOut) return false
+    void openNote(id)
+    return true
+  }
+
+  // With an ID in the seed the list is not loaded first: the route that stands counts as followed.
+  if (follow(seed)) last = route.read() || 'list'
+  else settle()
   return {
-    update() {
+    /** @param {any} [_state] @param {any} [next] */
+    update(_state, next) {
       if (disposed) return
       if (!shown) {
         shown = true
@@ -566,6 +581,7 @@ export function mount(host, shell, seed, parts = {}) {
         void tick()
       }
       settle()
+      follow(next)
     },
     park() {
       if (disposed || !shown) return

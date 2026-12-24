@@ -2521,7 +2521,7 @@ function pagePatch(){
     // Universes get what a link or an opener asked for and the graphs, Storage the takes of this device.
     const own=entries.entrySeed(name,{go:universeAsk??universeNodePathId(location.pathname),graphs,
       takes:entries.deviceTakes({state:()=>state,scope:()=>scopeOf(state)})})
-    const given=name==='notes'?{references,recordingKey:null}:own!==undefined?own:chats?.seed(name)??seed
+    const given=name==='notes'?{references,recordingKey:null,id:seed?.id??null}:own!==undefined?own:chats?.seed(name)??seed
     return ()=>{void engineShell.mount(name,content,product.load,given).then(made=>{if(made && (name==='chat' || name==='chats')) chats?.stood()})}
   }
   const names=state.devices.map(d=>[d.id,d.name,d.shared,d.accountName])

@@ -275,7 +275,7 @@ function world({surface = 'app', path = null, notes = [head(one, 1), head(two, 2
     named,
     statuses: () => all().filter(node => node.getAttribute('role') === 'status'),
     words: () => document.body.textContent,
-    draw: () => made.mount('notes', host, load, null),
+    draw: (seed = null) => made.mount('notes', host, load, seed),
     asked: entry => sent.filter(([name]) => name === entry)
   }
 }
@@ -621,4 +621,44 @@ test('with notes at v1 the page of notes in the portal loads note-page.js, and w
   assert.equal(globalThis.notePageLoads, 1)
   today.shell.dispose()
   v1.shell.dispose()
+})
+
+test('go with the ID of a note gives the page of notes that ID in its seed, and the page opens that note', async () => {
+  const page = world()
+  await page.draw({id: one})
+  await flush()
+  // The note opens at once, and the list is not loaded first.
+  assert.equal(page.asked('notes.open').length, 1)
+  assert.equal(page.asked('notes.open')[0][1].note, one)
+  assert.equal(page.asked('notes.heads').length, 0)
+  assert.equal(page.editors.length, 1)
+  assert.equal(page.editors[0].id, one)
+  // The same seed again opens nothing anew. A seed that names another note opens that one.
+  await page.draw({id: one})
+  await flush()
+  assert.equal(page.asked('notes.open').length, 1)
+  await page.draw({id: two})
+  await flush()
+  assert.equal(page.asked('notes.open').at(-1)[1].note, two)
+  page.shell.dispose()
+
+  // No ID: the list, as before.
+  const plain = world()
+  await plain.draw()
+  await flush()
+  assert.equal(plain.asked('notes.open').length, 0)
+  assert.equal(plain.asked('notes.heads').length, 1)
+  plain.shell.dispose()
+
+  // A note that is not there: the list, and the page's own words for it.
+  const gone = world()
+  gone.at.open = {
+    wait: Promise.reject(Object.assign(Error('That note is not there.'), {code: 'not_found', status: 404}))
+  }
+  await gone.draw({id: one})
+  await flush()
+  assert.deepEqual(gone.toasts, [['That note is not there.', true]])
+  assert.equal(gone.editors.length, 0)
+  assert.equal(gone.asked('notes.heads').length, 1)
+  gone.shell.dispose()
 })

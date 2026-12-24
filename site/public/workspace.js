@@ -85,7 +85,7 @@ function syncProduct(page=view.route()){
   // Universes get what a link or an opener asked for and the graphs, Storage the takes of this device.
   const own=entries.entrySeed(portalNames[page]||page,{go:universeAsk??currentWorkspace().id,graphs,
     takes:entries.deviceTakes({state:()=>latest,scope:()=>engineShell.shell.scope()})})
-  void engineShell.mount(page,productHost,product.load,page==='notes'?{references,recordingKey}:own!==undefined?own:newChats?.seed(page)??seed)
+  void engineShell.mount(page,productHost,product.load,page==='notes'?{references,recordingKey,id:seed?.id??null}:own!==undefined?own:newChats?.seed(page)??seed)
   return true
 }
 async function loadEngine(){
