@@ -132,8 +132,20 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
   // An action of the registry, with one key for one press.
   const start = (action, input, more = {}) => call('start', {action, input, key: uuid(), ...more})
   const devices = () => diagramDevices(shell.state())
+  // The devices of the shell do not hold every ID that a run names, so a run asks for the machines too.
+  const names = new Map()
+  let listed = false
+  async function nameMachines() {
+    const {machines} = await call('providers.list', {})
+    for (const machine of machines) names.set(machine.id, machine.name)
+    listed = true
+  }
   const machineName = id =>
-    id == null ? null : (devices().find(d => d.id === id)?.name ?? (id === 'mac' ? 'Luma' : id))
+    id == null
+      ? null
+      : (devices().find(d => d.id === id)?.name ??
+        names.get(id) ??
+        (id === 'mac' ? 'Luma' : listed ? 'a computer that was removed' : 'a computer'))
 
   const root = node('div', 'workflow-page')
   const offline = node('p', 'wp-offline', 'Luma is offline. Saving and running wait until it is back.')
@@ -374,7 +386,10 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
           shown.append(detail)
         }
         if (held.runs.length) shown.append(runList(held))
-        const run = button('Run workflow', () => openRun(held), 'wf-primary')
+        // Instructions have no steps to run: they go into the message box of a new chat, not sent.
+        const run = instructions
+          ? button('Use in chat', () => shell.go('new', {text: held.prompt}), 'wf-primary')
+          : button('Run workflow', () => openRun(held), 'wf-primary')
         run.dataset.online = ''
         run.disabled = !online()
         const later = text =>
@@ -1018,6 +1033,8 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     }
     async function drawRunSteps() {
       const {steps} = await call('workflows.run', {operation}, signal)
+      const unnamed = step => step.machine && !devices().some(d => d.id === step.machine)
+      if (!listed && steps.some(unnamed)) await nameMachines().catch(() => {})
       list.replaceChildren(
         ...steps.map(step => {
           const item = node('li', 'wf-node wf-phase')

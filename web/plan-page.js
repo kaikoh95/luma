@@ -39,7 +39,7 @@ const RUNS = {
   blocked: 'Needs help',
   stopped: 'Stopped'
 }
-const GOALS = {planned: 'Ready to start', stopped: 'Stopped', accepted: 'Complete', cancelled: 'Cancelled'}
+const GOALS = {planned: 'Draft', stopped: 'Stopped', accepted: 'Complete', cancelled: 'Cancelled'}
 const CADENCES = [
   ['once', 'Once'],
   ['interval', 'Every few minutes'],
@@ -376,8 +376,22 @@ function mount(host, shell, options, seed) {
   }
 
   // ------------------------------------------------------------ parts of a row
+  // A schedule that nobody has said yes to yet is held for consent too, but nothing has changed for it.
+  const neverStarted = item =>
+    item.hold === 'consent' &&
+    item.body.status === 'paused' &&
+    !item.body.consent &&
+    !item.marks.from &&
+    !item.marks.history.length
+  const notStarted = () => node('p', 'pp-line', 'Not started yet')
   function holdBox(item) {
     if (!item.hold) return null
+    if (!goals && neverStarted(item))
+      return group(
+        'pp-hold schedule-grant',
+        notStarted(),
+        button('activate:' + item.id, 'Activate', () => confirm(item, 'activate'), 'btn primary')
+      )
     const date = item.hold === 'restored' ? (restoredAt ?? backup()) : null
     const text =
       item.hold === 'restored'
@@ -697,13 +711,15 @@ function mount(host, shell, options, seed) {
     const {status, template, timing} = item.body
     const state = item.kept
       ? 'Kept'
-      : item.hold
-        ? 'On hold'
-        : status === 'active'
-          ? 'Active'
-          : status === 'done'
-            ? 'No further runs'
-            : 'Paused'
+      : neverStarted(item)
+        ? 'Draft'
+        : item.hold
+          ? 'On hold'
+          : status === 'active'
+            ? 'Active'
+            : status === 'done'
+              ? 'No further runs'
+              : 'Paused'
     const trash = !item.kept && button('remove:' + item.id, null, () => confirm(item, 'remove'), 'icon', 'Trash2')
     if (trash) {
       trash.setAttribute('aria-label', 'Remove schedule')
@@ -845,7 +861,7 @@ function mount(host, shell, options, seed) {
     if (brief && brief !== title) out.push(node('p', 'scheduled-prompt', brief))
     if (evidence) out.push(node('p', 'meta', 'Evidence asked for: ' + evidence))
     if (item.kept) out.push(keptLine(item.body))
-    else out.push(holdBox(item))
+    else out.push(holdBox(item) ?? (status === 'planned' ? notStarted() : null))
     const count = attempts.length
     out.push(
       disclosure(item, `Task and history · ${count} ${count === 1 ? 'attempt' : 'attempts'}`, () => goalParts(item))
