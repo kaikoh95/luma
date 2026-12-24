@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {helperAttach, helperCall} from '../../hub/helper-calls.js'
+import {noteWriter, previewNote} from '../../hub/note-writing.js'
 import {outline} from '../../hub/outline.js'
 import {account, gateWorld, machine, other, route, workspace} from '../support/gate.js'
 import {models as scripted} from '../support/models.js'
@@ -153,4 +154,47 @@ test('a picture goes only to the route of the call, and only where that route ta
   w.models.script({text: 'Made.'})
   assert.equal((await w.ask('desktop', {input})).ok, true)
   assert.equal(w.models.calls[0].parts.at(-1).data, 'AAAA')
+})
+
+// The writing tools of a note, from the list that a person picks in to the call.
+async function writing() {
+  const outside = {...api, revision: 'a1'}
+  const here = {...local, revision: 'l1'}
+  const w = await world([outside, here])
+  const sender = {platform: 'web'}
+  Object.assign(w.hub, {clipOwner: () => sender, devices: () => [{id: 'mac', name: 'This computer'}]})
+  await w.set('route.feature.notes.draft', pin(outside))
+  const shown = noteWriter(w.hub, 'mac').machines[0].providers.find(choice => choice.id === here.id)
+  w.send = () =>
+    previewNote(
+      w.hub,
+      'mac',
+      {provider: shown.id, revision: shown.revision, text: 'Synthetic note.', mode: 'brief', consent: true},
+      {}
+    )
+  return {w, outside, here}
+}
+
+test('the local model that a person picked writes, although the saved choice for Notes is outside', async () => {
+  const {w, here} = await writing()
+  w.models.script({text: 'Made.'})
+  assert.equal((await w.send()).text, 'Made.')
+  assert.deepEqual(
+    w.models.calls.map(call => call.route.id),
+    [here.id]
+  )
+})
+
+test('a picked route that changed or is gone is refused and nothing is sent', async () => {
+  const {w, outside, here} = await writing()
+  for (const routes of [[outside, {...here, revision: 'l2'}], [outside]]) {
+    w.routes = routes
+    await assert.rejects(async () => w.send(), {status: 409})
+    // The port itself refuses it too: it never takes the saved choice in its place.
+    const made = await w.ask('preview', {
+      input: {user: 'Synthetic text.', route: {route: here.id, revision: here.revision}}
+    })
+    assert.equal(made.ok, false)
+  }
+  assert.equal(w.models.calls.length, 0)
 })

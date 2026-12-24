@@ -1,7 +1,7 @@
 import {item} from './note-item.js'
 import {randomUUID} from 'node:crypto'
 import {handleNotePreviews} from './note-previews.js'
-import {previewNote,selectNoteWriter} from './note-writing.js'
+import {previewNote} from './note-writing.js'
 import {notesRefused,requireThat} from './core.js'
 
 
@@ -89,9 +89,8 @@ export function handleOrganizer(hub,self,data,metrics){
   if(!owner){
     requireThat(account.role==='member' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(account.id) &&
       !Object.hasOwn(data,'accountId') && (kind===undefined || kind==='notes') &&
-      !['selectWriter','insights'].includes(op),403,'Use your own notebook in this Constellation.')
+      op!=='insights',403,'Use your own notebook in this Constellation.')
   }
-  if(op==='selectWriter') return selectNoteWriter(hub,self,data)
   if(op==='insights') return previewNote(hub,self,data,metrics)
   const adapter=hub.adapters?.notes
   if(handlesNotes(data)){

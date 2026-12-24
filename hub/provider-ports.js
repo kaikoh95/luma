@@ -13,6 +13,8 @@ import {createCompatible} from './model-compatible.js'
 import {createGemini} from './model-gemini.js'
 import {createOllama} from './model-ollama.js'
 import {createPaired} from './model-paired.js'
+import {createPhone} from './model-phone.js'
+import {phoneAI} from './planner.js'
 import {createModels} from './model-port.js'
 import {createProgram, findProgram, probeProgram} from './model-program.js'
 import {createCatalogue, providerNames} from './provider-catalogue.js'
@@ -129,7 +131,9 @@ export function todayOf(at, inventory = () => null) {
   return {
     // Picked by name: a device row of the hub holds the digest of its token.
     devices: () =>
-      rows().map(({row: {name, platform, accountId, shared, online}, id}) => ({
+      rows().map(({row: {name, platform, accountId, shared, online, capabilities, mobileAI}, id}) => ({
+        // Only where the phone's own AI can be asked.
+        ...(phoneAI({platform, accountId, shared: !!shared, capabilities, mobileAI}) && {phoneAI: true}),
         id,
         name,
         platform,
@@ -173,7 +177,7 @@ export function guardedCodexReader({find = findProgram, start = spawn, probe = p
  * Every field that is left out is the real one. The caller of start() gives models and catalogue to ENGINE.ports,
  * doors to ENGINE.doors and attach to ENGINE.attach.
  * @param {{clock?: any, period?: number, fetcher?: typeof fetch, limits?: boolean, scan?: any, programs?: any,
- *   names?: {chat(id: string): string|null}, look?: () => Promise<any[]>}} [options]
+ *   names?: {chat(id: string): string|null}, look?: () => Promise<any[]>, phone?: Function}} [options]
  * look is the scan of hub/installed.js for skills and connectors, which a test hands in.
  */
 export function providerPorts({
@@ -184,7 +188,8 @@ export function providerPorts({
   scan,
   programs,
   names,
-  look
+  look,
+  phone = async () => null
 } = {}) {
   // What attach was handed. Nothing of the person's machine is read before.
   /** @type {{host: any, made: any}|null} */
@@ -252,7 +257,9 @@ export function providerPorts({
       ...programAdapters,
       paired: createPaired({
         think: installed.think
-      })
+      }),
+      // The sending is the machines' part, which is made after this one.
+      phone: createPhone({act: (request, wait) => phone(request, wait), clock})
     },
     own,
     clock,

@@ -173,7 +173,6 @@ export const actions = Object.freeze(
         'items.delete': ['remove'],
         'notes.publish': ['publish', 'sharePublicNote', 'revokePublicNote'],
         'notes.read': ['published', 'publicNoteStatus'],
-        'settings.change': ['selectWriter'],
         'notes.preview': ['insights', 'previewStart', 'previewHistory', 'previewRead', 'previewDelete']
       })
     ),

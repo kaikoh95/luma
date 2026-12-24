@@ -666,6 +666,8 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
 
   return Object.freeze({
     link,
+    // How a job reaches a device. A phone's own AI as a model of a chat is asked through it.
+    act: open.act ?? act,
     web: createPageReader({clock, surfaces, resolve, ...(open.request && {request: open.request})}),
     catalogue: {...base.catalogue, allows, saysExactly, elsewhere},
     kinds: [

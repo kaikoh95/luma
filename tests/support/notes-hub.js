@@ -12,6 +12,8 @@ export const note = (id, text, more = {}) => ({
 })
 
 const far = '2099-01-01T00:00:00.000Z'
+// The one route that the writer of this hub offers: a local model of the coordinator.
+const writing = {id: 'current', provider: 'ollama', model: 'small', type: 'local', host: baseId, revision: 'r1'}
 const phone = {id: 'phone', name: 'Phone', cloudPin: 'pin', accountId: 'owner', platform: 'web', expiresAt: far}
 
 export function fakeHub(folder, data = {}) {
@@ -33,8 +35,13 @@ export function fakeHub(folder, data = {}) {
     identity: () => ({id: 'owner'}),
     devices: () => [{id: baseId, name: 'This computer'}],
     device: () => ({name: 'This computer'}),
-    ai: {info: () => ({enabled: true, name: 'Test writer', provider: 'test', local: true})},
-    think: async () => ({reply: 'A summary'}),
+    helperRoutes: () => ({
+      own: baseId,
+      routes: [{route: writing, machine: 'This computer'}],
+      now: writing,
+      saved: null
+    }),
+    helper: async () => ({ok: true, value: 'A summary'}),
     withModel: run => run()
   }
 }
