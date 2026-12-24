@@ -350,7 +350,16 @@ export const todayRows = deepFreeze([
     'execute',
     'An agent gets typed commands only (plan 03, Device action).',
     'owner-turns',
-    {target: 'machine', executors: ['machine'], review: {connection: 'person', owner: 'today'}, timeoutMs: 60000}
+    // Contract 6.8: the words go to Luma's own model and never to a machine. The typed action that they become is a
+    // step of its own, and that step is what a machine gets.
+    {
+      version: 3,
+      input: object({machine: id, text: chars(500), ...keys}, ['machine', 'text', 'key']),
+      target: 'machine',
+      freeText: ['text'],
+      review: {connection: 'person', owner: 'today'},
+      timeoutMs: 60000
+    }
   ),
   later(
     'luma.navigate',

@@ -1898,7 +1898,15 @@ export function createEngine({ports, parts}) {
           },
           {flush: false}
         ).catch(() => {}),
-      step: use => runStep(operation, use),
+      // Contract 6.8: a command in words is no step. The one typed action that it becomes is.
+      step: use =>
+        use.action === 'machines.command'
+          ? ports
+              .command({input: use.input, requester: by, signal: signalOf(id).signal}, typed =>
+                runStep(operation, {...use, ...typed})
+              )
+              .then(made => (made.ok === false ? refusalOf(made) : made))
+          : runStep(operation, use),
       text: sealed
     })
   }

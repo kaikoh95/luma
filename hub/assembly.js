@@ -15,7 +15,7 @@ import {realClock} from './engine-clock.js'
 import {fromConnection} from './engine-contract.js'
 import {engineParts} from './engine-parts.js'
 import {createProducts} from './engine-products.js'
-import {helperAttach} from './helper-calls.js'
+import {helperAttach, helperCall} from './helper-calls.js'
 import {hostSecrets} from './host-secrets.js'
 import {machinePorts} from './machine-ports.js'
 import {speechDoors} from './note-transcripts.js'
@@ -24,6 +24,7 @@ import {notesToday} from './notes-today.js'
 import {automationsKind} from './products-automations.js'
 import {diagramKind, noteDiagram} from './products-diagrams.js'
 import {notesKind} from './products-notes.js'
+import {commandStep} from './products-today.js'
 import {universesKind} from './products-universes.js'
 import {providerPorts} from './provider-ports.js'
 import {drawnStart} from './schedule-forms.js'
@@ -194,6 +195,11 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
       products: createProducts({kinds: chats.kinds}),
       models: providers.models,
       catalogue: machines.catalogue,
+      // Contract 6.8: the command in words, with the small model call of this host and the planner's rules.
+      command: commandStep({
+        helper: call => helperCall({host: at, ...call}),
+        allows: machines.catalogue.allows
+      }),
       web: machines.web,
       link: machines.link,
       far: machines.far
