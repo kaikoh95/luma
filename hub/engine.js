@@ -264,6 +264,11 @@ export function createEngine({ports,parts}){
       }
     }
   }
+  // Contract O, 6: an unknown run holds no place, so the append that makes it unknown settles what it holds. A run
+  // that goes on beside its unknown step keeps it. A later reconcile still settles the step.
+  function unheld(at,w,run){
+    if(w.runOf(run).state==='unknown') settle(at,w,run,at.run(run).operations,true)
+  }
   // Contract L: the bytes of the replies and reports of an operation, those of this append with them, and whether a
   // call of it was cancelled or lost, so that no figure of it is known.
   function came(at,w,run,operation,from){
@@ -303,6 +308,22 @@ export function createEngine({ports,parts}){
     if(running.state!=='blocked') w.moveRun(run,'blocked')
     return true
   }
+  // The last model call of a turn is settled, or its answer opened a step and only its call.settled is missing: this
+  // append then holds it. False for a call that was lost or that opened nothing.
+  function callAnswered(at,w,run){
+    const running=at.run(run)
+    const call=running.calls.filter(id=>at.call(id).operation===running.operation).at(-1)
+    const settled=call && at.call(call).settled
+    if(settled?.outcome==='lost') return false
+    if(!call || settled) return true
+    const log=journal.after(run,0)
+    const asked=log.findLast(e=>e.type==='call.intended' && e.call===call).seq
+    if(!log.some(e=>e.seq>asked && (e.type==='step.opened' && e.index || e.type==='handoff.raised'))) return false
+    w.add([{type:'call.settled',call,outcome:'answered',kept:false,partial:false,reply:null,
+      usage:{input:'unknown',cacheRead:'unknown',cacheWrite:'unknown',output:'unknown',reasoning:'unknown',source:'unknown'}}],
+    {run,step:0,operation:running.operation})
+    return true
+  }
   // WHAT A RECONCILE DOES WITH A TURN (Contract O). Its own step has no effect: where it stands at unknown behind the
   // step that the turn ended on, the append that settles that step settles it too. A lost model call stays unknown,
   // since only a new request pays again. Answers whether it was that case.
@@ -311,17 +332,7 @@ export function createEngine({ports,parts}){
     if(!step || view.steps(run).find(s=>s.index===0)?.state!=='unknown') return false
     const steps=w.stepsOf(run), own=steps.find(s=>s.index===0)
     if(own.state!=='unknown' || steps.some(s=>s.index && ['unknown','running','waiting'].includes(s.state))) return false
-    const call=running.calls.filter(id=>at.call(id).operation===running.operation).at(-1)
-    const settled=call && at.call(call).settled
-    if(settled?.outcome==='lost') return false
-    if(call && !settled){
-      const log=journal.after(run,0)
-      const asked=log.findLast(e=>e.type==='call.intended' && e.call===call).seq
-      if(!log.some(e=>e.seq>asked && (e.type==='step.opened' && e.index || e.type==='handoff.raised'))) return false
-      w.add([{type:'call.settled',call,outcome:'answered',kept:false,partial:false,reply:null,
-        usage:{input:'unknown',cacheRead:'unknown',cacheWrite:'unknown',output:'unknown',reasoning:'unknown',source:'unknown'}}],
-      {run,step:0,operation:running.operation})
-    }
+    if(!callAnswered(at,w,run)) return false
     const last=steps.find(s=>s.index===step)
     // After a hand-over, a press or a choice the step is the turn's answer.
     if(last.action==='tasks.run' || last.approval || at.answered(operation,['ambiguity','question'])?.choice){
@@ -819,7 +830,7 @@ export function createEngine({ports,parts}){
       // A draft's last append is in hand and is written once more. A commit's reply is lost: read it back.
       if(registry.action(stored.action).effect==='draft') next=await last()
       else{
-        await append(by,(at,w)=>{ w.move(stored.run,stored.step,'unknown','unknown_outcome'); w.roll(stored.run,'unknown_outcome') })
+        await append(by,(at,w)=>{ w.move(stored.run,stored.step,'unknown','unknown_outcome'); w.roll(stored.run,'unknown_outcome'); unheld(at,w,stored.run) })
         next=await settleOpen(operation)
       }
     }
@@ -1194,6 +1205,16 @@ export function createEngine({ports,parts}){
       executor:{kind:'coordinator',machine:ports.machineId},attempt:1,outcome:'done',proof:null,revision:null,
       evidence:text?{kind:'digest',ref:end.reply,sha:text.sha}:null,approver:null,requester:stored.requester,at:clock.now()}
   }
+  // Contract O, the run handle: a driver never leaves its run at running. A step beside this one that stands at running
+  // with no intent and no driver in flight has nobody left to drive it, and nothing of it ran: it fails with busy. A
+  // step that was just pressed has a driver that waits for the turn's, and no intent yet.
+  function strays(at,w,run,step){
+    for(const s of w.stepsOf(run).filter(s=>s.index!==step && s.state==='running' && at.operation(s.operation)
+      && !at.intents(s.operation).length && !inFlight.has(s.operation))){
+      w.move(run,s.index,'failed','busy')
+      w.add(activity.effect(activityRow(at,at.operation(s.operation),'failed')).entries,{run,step:s.index,operation:s.operation})
+    }
+  }
   function ending(at,w,operation,end){
     const stored=at.operation(operation), {run,step}=stored
     const where={run,step,operation}
@@ -1211,6 +1232,7 @@ export function createEngine({ports,parts}){
       return
     }
     if(end.state==='done' && stored.action==='luma.ask') w.add([{type:'effect.settled',receipt:answerReceipt(at,operation,end)}],where)
+    if(operation===at.run(run).operation && ['unknown','failed'].includes(end.state)) strays(at,w,run,step)
     w.move(run,step,end.state,end.code)
     w.add(activity.effect(activityRow(at,stored,end.state,w.stepsOf(run).find(s=>s.index===step).receipt?.id)).entries,where)
     for(const row of usageRows(at,run,operation,end.entries)) w.add(activity.usage(row).entries,where)
@@ -1410,7 +1432,7 @@ export function createEngine({ports,parts}){
       conclude(at,w,operation,answer.receipt.outcome)
     }) }catch(error){ unstored(error) }
     // It is not known whether it took effect. Ask once. What the store does not take now, a reconcile finds later.
-    await append(by,(at,w)=>{ w.move(run,step,'unknown','unknown_outcome'); w.roll(run,'unknown_outcome') }).catch(unstored)
+    await append(by,(at,w)=>{ w.move(run,step,'unknown','unknown_outcome'); w.roll(run,'unknown_outcome'); unheld(at,w,run) }).catch(unstored)
     await settleOpen(operation).catch(unstored)
   }
 
@@ -1447,7 +1469,7 @@ export function createEngine({ports,parts}){
       if(!['running','waiting'].includes(at.run(run).state)) return
       // A step at unknown may still be running: the run stays there until a reconcile settles it.
       if(state==='stopped' && w.stepsOf(run).some(s=>s.state==='unknown')) w.moveRun(run,'unknown','unknown_outcome')
-      else w.moveRun(run,state,code)
+      else{ strays(at,w,run,null); w.moveRun(run,state,code) }
       settle(at,w,run,at.run(run).operations)
       w.ended.push(run)
     })
@@ -1556,7 +1578,23 @@ export function createEngine({ports,parts}){
     // A turn's last card may have been a bridge call's, declined or expired.
     if(steps.find(s=>s.index===0).state==='running'
       && steps.some(s=>s.index && (s.approval || view.operation(s.operation)?.origin==='bridge')))
-      await finish(running.operation,{state:'done',code:null,reply:null,entries:[],changes:[]})
+      return void await finish(running.operation,{state:'done',code:null,reply:null,entries:[],changes:[]})
+    // A machine run is the turn's answer: nothing is called about it, after a restart neither.
+    const last=steps.findLast(s=>s.index && s.required)
+    if(last?.action==='tasks.run' && steps.find(s=>s.index===0).state==='running'){
+      const done=['done','reported'].includes(last.state)
+      const written=await append(luma,(at,w)=>{
+        if(inFlight.has(running.operation) || w.stepsOf(run).find(s=>s.index===0).state!=='running' || !callAnswered(at,w,run)) return false
+        ending(at,w,running.operation,{state:done?'done':last.state,code:done?null:last.reason,reply:null,entries:[],changes:[]})
+        return true
+      })
+      if(written) return
+    }
+    // A stop that stands ends the run: a turn that nobody drives, with its own step still at running, ends as stopped.
+    if(running.stop && steps.find(s=>s.index===0).state==='running') await append(luma,(at,w)=>{
+      if(!at.run(run).stop || inFlight.has(running.operation) || w.stepsOf(run).find(s=>s.index===0).state!=='running') return
+      endWaiting(at,w,run,'stopped',null)
+    })
   }
 
   function drive(operation,let_=false){
@@ -1780,6 +1818,8 @@ export function createEngine({ports,parts}){
     w.add(checked.entries.map(entry=>entry.type==='operation.reserved' || entry.type==='limit.reserved'
       ?{...entry,run:place.run,step:place.step,operation:commit}:entry),{run:place.run,step:place.step,operation:commit},as)
     w.changes.push(...checked.changes)
+    // An unknown run has no move to running. A draft gets its card back and the card works, so it is blocked first.
+    if(w.runOf(place.run).state==='unknown') w.moveRun(place.run,'blocked')
     w.move(place.run,place.step,'running')
     // The steps that wait on another card go on waiting.
     if(w.stepsOf(place.run).some(s=>s.index && s.index!==place.step && s.state==='waiting')) w.moveRun(place.run,'running')
