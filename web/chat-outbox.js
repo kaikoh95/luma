@@ -1,13 +1,16 @@
 // Contract 5.14, part 1: what the person sent is on the device before it leaves, and is sent once however often it is
 // tried. Text, references and files are sealed with a key that cannot be exported and stands beside them.
 
+const DATABASE='luma-chat-outbox'
+// A browser that answers so has no database for this page.
+const SHUT=['InvalidStateError','SecurityError']
 const encoder=new TextEncoder(),decoder=new TextDecoder()
 
 // The adapter over IndexedDB: one object store by scope, and in it 'key', 'item:<key>' and 'draft:<chat>'.
 export function indexedStore(factory=globalThis.indexedDB){
   let opened
   const open=version=>new Promise((resolve,reject)=>{
-    const request=factory.open('luma-chat-outbox',version?.number)
+    const request=factory.open(DATABASE,version?.number)
     // A new database is made empty. A scope gets its store with a version of its own.
     request.onupgradeneeded=()=>{if(version) request.result.createObjectStore(version.scope)}
     request.onsuccess=()=>{
@@ -31,15 +34,44 @@ export function indexedStore(factory=globalThis.indexedDB){
       }
     }
   }
-  async function run(scope,mode,work,names=()=>scope){
+  async function run(scope,mode,work){
     const db=await database(scope)
     return new Promise((resolve,reject)=>{
-      const tx=db.transaction(names(db),mode,{durability:'strict'})
+      const tx=db.transaction(scope,mode,{durability:'strict'})
       const result=work(tx)
       tx.oncomplete=()=>resolve(result())
       tx.onabort=()=>reject(tx.error??Error('not_stored'))
     })
   }
+  // The database as it stands, or null where there is none. None is made for the asking.
+  const existing=()=>new Promise((resolve,reject)=>{
+    let none=!factory
+    const failed=error=>none || SHUT.includes(error?.name)?resolve(null):reject(error)
+    if(none) return resolve(null)
+    try{
+      const request=factory.open(DATABASE)
+      // Only a database that is not there asks to be made, and giving that up leaves none.
+      request.onupgradeneeded=()=>{none=true; request.transaction.abort()}
+      request.onsuccess=()=>resolve(request.result)
+      request.onerror=event=>{event.preventDefault?.(); failed(request.error)}
+    }catch(error){failed(error)}
+  })
+  // One transaction over the stores there are that which names. null where there are none.
+  async function stores(which,mode,work){
+    const db=await existing()
+    if(!db) return null
+    try{
+      const names=[...db.objectStoreNames].filter(which)
+      if(!names.length) return null
+      return await new Promise((resolve,reject)=>{
+        const tx=db.transaction(names,mode,{durability:'strict'})
+        const results=names.map(name=>work(tx.objectStore(name)))
+        tx.oncomplete=()=>resolve(results)
+        tx.onabort=()=>reject(tx.error??Error('not_stored'))
+      })
+    }finally{db.close()}
+  }
+  const only=scope=>name=>scope===null || name===scope
   return {
     read:scope=>run(scope,'readonly',tx=>{
       const table=tx.objectStore(scope),names=table.getAllKeys(),values=table.getAll()
@@ -56,14 +88,11 @@ export function indexedStore(factory=globalThis.indexedDB){
       }
       return ()=>next
     }),
-    clear:scope=>run(scope,'readwrite',tx=>{
-      tx.objectStore(scope).clear()
-      return ()=>{}
-    }),
-    keepOnly:scope=>run(scope,'readwrite',tx=>{
-      for(const name of tx.objectStoreNames) if(name!==scope) tx.objectStore(name).clear()
-      return ()=>{}
-    },db=>[...db.objectStoreNames])
+    // A scope, or with null all of them: how many records stand, and clearing them, the key with them.
+    count:async scope=>(await stores(only(scope),'readonly',table=>table.count()))
+      ?.reduce((sum,request)=>sum+request.result,0)??0,
+    clear:async scope=>{await stores(only(scope),'readwrite',table=>table.clear())},
+    keepOnly:async scopes=>{await stores(name=>!scopes.includes(name),'readwrite',table=>table.clear())}
   }
 }
 
@@ -92,38 +121,41 @@ function unpack(block){
 const fileId=crypto=>'file_'+btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(24))))
   .replaceAll('+','-').replaceAll('/','_')
 
-export function createOutbox({scope,store=indexedStore(),crypto=globalThis.crypto,clock={now:Date.now},
+// Clears one scope, or with null all, also where no outbox was made.
+export async function clearOutbox({scope=null,store=indexedStore()}={}){
+  try{await store.clear(scope)}
+  catch(error){
+    // A sign-out is told of records that stay, or may stay: what cannot be read may still be there.
+    if(await store.count(scope).catch(()=>1)) throw error
+  }
+}
+
+export function createOutbox({scope,scopes=null,store=indexedStore(),crypto=globalThis.crypto,clock={now:Date.now},
   uuid=()=>crypto.randomUUID()}){
   // What the device would not take lives here, as long as the page.
   const tab=new Map(),listeners=new Set()
-  let last=Promise.resolve(),others,answered=false
-  // Every call of the store goes through here, so that clear knows whether there ever was a database.
-  const disk=Object.fromEntries(['read','update','clear','keepOnly'].map(name=>[name,async(...args)=>{
-    const result=await store[name](...args)
-    answered=true
-    return result
-  }]))
+  let last=Promise.resolve(),others
   const inTurn=work=>{
     const next=last.then(work)
     last=next.catch(()=>{})
     return next
   }
   const emit=event=>{for(const listener of listeners) listener(event)}
-  // Another scope than the one before: what that one left is cleared, its key with it.
-  const ready=()=>others??=Promise.resolve().then(()=>disk.keepOnly(scope)).catch(()=>{})
+  // With a list of scopes, what every other one left is cleared. A failed clearing waits for the next createOutbox.
+  const ready=()=>others??=Promise.resolve().then(()=>scopes && store.keepOnly([...scopes,scope])).catch(()=>{})
   const data=(name,iv)=>({name:'AES-GCM',iv,additionalData:encoder.encode(JSON.stringify([scope,name]))})
 
   async function seal(name,content){
     const made=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt'])
     // Two tabs that make the first key at once both take the one that was written first.
-    const key=await disk.update(scope,'key',held=>held??made)
+    const key=await store.update(scope,'key',held=>held??made)
     const iv=crypto.getRandomValues(new Uint8Array(12))
     return {iv,box:await crypto.subtle.encrypt(data(name,iv),key,pack(content))}
   }
   // The records of the device whose name starts so, opened. One that does not open is as if it were not there.
   async function device(prefix){
     await ready()
-    const records=new Map(await disk.read(scope).catch(()=>[]))
+    const records=new Map(await store.read(scope).catch(()=>[]))
     const found=new Map()
     for(const [name,record] of records){
       if(!name.startsWith(prefix) || !records.has('key')) continue
@@ -156,7 +188,7 @@ export function createOutbox({scope,store=indexedStore(),crypto=globalThis.crypt
     try{
       const {key:_,text,references,draft,kept,...clear}=item
       const sealed=await seal(name,{text,references,files:draft.files})
-      await disk.update(scope,name,()=>({...clear,n,...sealed}))
+      await store.update(scope,name,()=>({...clear,n,...sealed}))
     }catch{
       item.kept='tab'
       tab.set(name,{n,item})
@@ -176,11 +208,11 @@ export function createOutbox({scope,store=indexedStore(),crypto=globalThis.crypt
       else tab.delete(name)
     }else{
       try{
-        await disk.update(scope,name,record=>patch && record?{...record,...patch}:undefined)
+        await store.update(scope,name,record=>patch && record?{...record,...patch}:undefined)
       }catch(error){
         if(!patch) throw error
         // The device still says sending and would send again after a reload. It goes, and the tab keeps the item.
-        await disk.update(scope,name,()=>undefined)
+        await store.update(scope,name,()=>undefined)
         tab.set(name,{n:found.n,item:{...item,...patch,kept:'tab'}})
       }
     }
@@ -191,18 +223,20 @@ export function createOutbox({scope,store=indexedStore(),crypto=globalThis.crypt
     const name='draft:'+chat
     await ready()
     tab.delete(name)
-    const remove=()=>disk.update(scope,name,()=>undefined).catch(()=>{})
+    const remove=()=>store.update(scope,name,()=>undefined).catch(()=>{})
     if(draft){
       const {text,references,files,...clear}=draft
       try{
         const sealed=await seal(name,{text,references,files})
-        await disk.update(scope,name,()=>({...clear,...sealed}))
+        await store.update(scope,name,()=>({...clear,...sealed}))
       }catch{
         await remove()
         tab.set(name,structuredClone(draft))
       }
     }else await remove()
     emit({type:'draft',chat})
+    // Where the draft now stands.
+    return draft?tab.has(name)?'tab':'device':null
   }
   async function draftOf(chat){
     const name='draft:'+chat
@@ -214,12 +248,7 @@ export function createOutbox({scope,store=indexedStore(),crypto=globalThis.crypt
   async function clear(){
     await ready()
     tab.clear()
-    try{await disk.clear(scope)}
-    catch(error){
-      // A sign-out is told of records that stay, or may stay. Where there is no database there is nothing to clear.
-      const left=await disk.read(scope).catch(()=>null)
-      if(left?left.length:answered) throw error
-    }
+    await clearOutbox({scope,store})
     emit({type:'cleared'})
   }
 
