@@ -57,13 +57,14 @@ const refused = (code, status) => Object.assign(Error(code), {code, status})
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 
 // The entries beside the ten. An entry that writes names its way: check() and the receipts stand behind contract and
-// submit, notes counts a repeat once in its own rows, and a setting is a choice of the owner that the door appends.
+// submit, notes counts a repeat once in its own rows, a setting is a choice of the owner that the door appends, and
+// history is what the owner says about chats, appended in the same way.
 function table(entries, taken, given, added) {
   for (const name of Object.keys(given))
     if (taken.includes(name) || Object.hasOwn(added, name)) throw new Error('kind_taken')
   const all = {...given, ...added}
   for (const {read, through} of Object.values(all))
-    if (read ? through !== null : !['contract', 'submit', 'notes', 'setting'].includes(through))
+    if (read ? through !== null : !['contract', 'submit', 'notes', 'setting', 'history'].includes(through))
       throw refused('invalid_input', 400)
   return Object.freeze(all)
 }
@@ -204,7 +205,11 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
       jobs: connector?.jobs ?? null
     })
     // For ports that need the host and what today's hub has made.
-    attached = await engine.attach?.({host, made})
+    attached = await engine.attach?.({
+      host,
+      made,
+      channelOf: ({via, handle}) => channelOf(host, via, via === 'portal' ? {id: handle} : null)
+    })
     adapters = ways.map(([name, make]) => [name, make({host})])
   } catch (error) {
     if (connector) await connector.close()
@@ -219,9 +224,27 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
     log(/^[a-z][a-z0-9_]{0,39}$/.test(fault) ? fault : (error?.code ?? 'host_failed'))
   }
 
-  // The way 'setting': the entry writes nothing itself, and its write is pure. What it gives is appended here, and only
-  // while the doors of the host stand open.
-  async function choose(channel, requester, {write}) {
+  // The ways 'setting' and 'history': the entry writes nothing itself, and its write is pure. What it gives is
+  // appended here, and only while the doors of the host stand open. Each way takes what is its own and no more.
+  const takes = {
+    setting: (view, entries, changes) =>
+      entries.every(entry => entry.type === 'setting') && changes.every(change => change.table === 'texts'),
+    // No run, no receipt and no text of another chat: of the texts that stand, only the rows of the chats feature
+    // are rewritten, and any other can only be dropped.
+    history: (view, entries, changes) =>
+      !entries.length &&
+      changes.every(
+        ({table, id, value}) =>
+          table === 'chats' ||
+          table === 'files' ||
+          (table === 'texts' && (/^chat(mark|queue|box)_/.test(id) || (value?.text === null && !!view.text(id))))
+      )
+  }
+  const statuses = {
+    setting: {invalid_input: 400, coordinator_offline: 503},
+    history: {invalid_input: 400, unsupported: 400, not_found: 404, coordinator_offline: 503}
+  }
+  async function append(way, channel, requester, {write, after}) {
     const head = {
       epoch: host.epoch(),
       workspace,
@@ -238,14 +261,16 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
         const found = write(view)
         if (!found.ok) return {value: found}
         const {entries: given = [], changes = [], value} = found
-        if (!given.every(entry => entry.type === 'setting') || !changes.every(change => change.table === 'texts'))
-          return {value: {ok: false, code: 'invalid_input'}}
+        if (!takes[way](view, given, changes)) return {value: {ok: false, code: 'invalid_input'}}
         return {entries: given.map(entry => ({...entry, ...head})), changes, value: {ok: true, value}}
       },
       {flush: true, lane: 'owner'}
     )
-    if (!done.ok)
-      throw refused(done.code, done.code === 'invalid_input' ? 400 : done.code === 'coordinator_offline' ? 503 : 409)
+    if (!done.ok) throw refused(done.code, statuses[way][done.code] ?? 409)
+    // The append is stored: what follows it is waited for, and an error of it does not change the answer.
+    try {
+      await after?.(done.value)
+    } catch {}
     return done.value
   }
 
@@ -303,7 +328,8 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
         input,
         signal: ends
       })
-      return {value: doors[entry].through === 'setting' ? await choose(channel, requester, ran) : ran}
+      const {through} = doors[entry]
+      return {value: Object.hasOwn(takes, through) ? await append(through, channel, requester, ran) : ran}
     },
     // They decide the relay's handling and nothing about rights. hub/cloud.js puts its self+':' before a lane.
     traits(body) {
