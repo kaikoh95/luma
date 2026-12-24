@@ -308,6 +308,22 @@ export function createEngine({ports,parts}){
     if(running.state!=='blocked') w.moveRun(run,'blocked')
     return true
   }
+  // The last model call of a turn is settled, or its answer opened a step and only its call.settled is missing: this
+  // append then holds it. False for a call that was lost or that opened nothing.
+  function callAnswered(at,w,run){
+    const running=at.run(run)
+    const call=running.calls.filter(id=>at.call(id).operation===running.operation).at(-1)
+    const settled=call && at.call(call).settled
+    if(settled?.outcome==='lost') return false
+    if(!call || settled) return true
+    const log=journal.after(run,0)
+    const asked=log.findLast(e=>e.type==='call.intended' && e.call===call).seq
+    if(!log.some(e=>e.seq>asked && (e.type==='step.opened' && e.index || e.type==='handoff.raised'))) return false
+    w.add([{type:'call.settled',call,outcome:'answered',kept:false,partial:false,reply:null,
+      usage:{input:'unknown',cacheRead:'unknown',cacheWrite:'unknown',output:'unknown',reasoning:'unknown',source:'unknown'}}],
+    {run,step:0,operation:running.operation})
+    return true
+  }
   // WHAT A RECONCILE DOES WITH A TURN (Contract O). Its own step has no effect: where it stands at unknown behind the
   // step that the turn ended on, the append that settles that step settles it too. A lost model call stays unknown,
   // since only a new request pays again. Answers whether it was that case.
@@ -316,17 +332,7 @@ export function createEngine({ports,parts}){
     if(!step || view.steps(run).find(s=>s.index===0)?.state!=='unknown') return false
     const steps=w.stepsOf(run), own=steps.find(s=>s.index===0)
     if(own.state!=='unknown' || steps.some(s=>s.index && ['unknown','running','waiting'].includes(s.state))) return false
-    const call=running.calls.filter(id=>at.call(id).operation===running.operation).at(-1)
-    const settled=call && at.call(call).settled
-    if(settled?.outcome==='lost') return false
-    if(call && !settled){
-      const log=journal.after(run,0)
-      const asked=log.findLast(e=>e.type==='call.intended' && e.call===call).seq
-      if(!log.some(e=>e.seq>asked && (e.type==='step.opened' && e.index || e.type==='handoff.raised'))) return false
-      w.add([{type:'call.settled',call,outcome:'answered',kept:false,partial:false,reply:null,
-        usage:{input:'unknown',cacheRead:'unknown',cacheWrite:'unknown',output:'unknown',reasoning:'unknown',source:'unknown'}}],
-      {run,step:0,operation:running.operation})
-    }
+    if(!callAnswered(at,w,run)) return false
     const last=steps.find(s=>s.index===step)
     // After a hand-over, a press or a choice the step is the turn's answer.
     if(last.action==='tasks.run' || last.approval || at.answered(operation,['ambiguity','question'])?.choice){
@@ -1515,6 +1521,17 @@ export function createEngine({ports,parts}){
     if(steps.find(s=>s.index===0).state==='running'
       && steps.some(s=>s.index && (s.approval || view.operation(s.operation)?.origin==='bridge')))
       return void await finish(running.operation,{state:'done',code:null,reply:null,entries:[],changes:[]})
+    // A machine run is the turn's answer: nothing is called about it, after a restart neither.
+    const last=steps.findLast(s=>s.index && s.required)
+    if(last?.action==='tasks.run' && steps.find(s=>s.index===0).state==='running'){
+      const done=['done','reported'].includes(last.state)
+      const written=await append(luma,(at,w)=>{
+        if(inFlight.has(running.operation) || w.stepsOf(run).find(s=>s.index===0).state!=='running' || !callAnswered(at,w,run)) return false
+        ending(at,w,running.operation,{state:done?'done':last.state,code:done?null:last.reason,reply:null,entries:[],changes:[]})
+        return true
+      })
+      if(written) return
+    }
     // A stop that stands ends the run: a turn that nobody drives, with its own step still at running, ends as stopped.
     if(running.stop && steps.find(s=>s.index===0).state==='running') await append(luma,(at,w)=>{
       if(!at.run(run).stop || inFlight.has(running.operation) || w.stepsOf(run).find(s=>s.index===0).state!=='running') return
