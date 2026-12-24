@@ -884,7 +884,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
     if(!block || got.text.slice(start-got.from,start-got.from+source.length)!==source) return null
     return {id:block.id,note,revision:got.head.revision,mark:got.body.diagrams?.find(d=>d.id===block.id)?.mark??0}
   }
-  const cardOf=async handoff=>(await engine.call('inspect',{handoff})).data?.find(item=>item.kind==='card')?.value
+  const cardOf=async handoff=>(await engine.call('inspect',{handoff,wait:0})).data?.find(item=>item.kind==='card')?.value
   const unfit='The note changed, so this change no longer fits. Nothing was saved. Discard it and ask again.'
   // Ask AI on a drawing asks in words with a review, as a chat does, and the change comes back as the card of a
   // draft: split-edge and set-label alone. Nothing is written before Replace.

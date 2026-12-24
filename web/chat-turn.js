@@ -172,7 +172,7 @@ export function drawTurn(host, live, {store, shell, frame = 'full', source = nul
   async function read(handoff) {
     sought.add(handoff)
     try {
-      const found = await client().call('inspect', {handoff})
+      const found = await client().call('inspect', {handoff, wait: 0})
       const value = found?.data?.find(item => item.kind === 'card')?.value
       if (value) values.set(handoff, value)
     } catch {
