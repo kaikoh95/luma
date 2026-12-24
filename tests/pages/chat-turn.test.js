@@ -321,7 +321,7 @@ test('a waiting run has one card in its turn. With no open card it says blocked 
   // The same state again draws no second card and asks nothing again.
   await d.update(STATES.waiting())
   assert.equal(d.cards().length, 1)
-  assert.deepEqual(d.calls, [['inspect', {handoff: 'hand_a'}]])
+  assert.deepEqual(d.calls, [['inspect', {handoff: 'hand_a', wait: 0}]])
 
   // No handoff at all, with the reason of the run: blocked.
   const blocked = await drawn(live({state: 'waiting', reason: 'machine_offline'}))

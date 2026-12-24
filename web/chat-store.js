@@ -281,7 +281,7 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
     let bound = marker?.bound ?? null
     if (marker && !bound) {
       // Queued behind a send that had no answer yet.
-      const found = await call('inspect', {key: marker.after})
+      const found = await call('inspect', {key: marker.after, wait: 0})
       bound = found.ids?.operation ?? null
       if (!bound && (await outbox.all(item.chat)).some(one => one.key === marker.after && one.state === 'sending'))
         throw Object.assign(new Error('unreachable'), {code: 'unreachable'})
@@ -456,7 +456,7 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
         emit(c)
         return discarded(c, key)
       }
-      const found = await call('inspect', {key})
+      const found = await call('inspect', {key, wait: 0})
       const operation = found.ids?.operation
       if (signal.aborted) return
       if (operation) {
@@ -522,7 +522,7 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
     const value = await call('chats.queue', {op: 'take', id})
     let operation = value.taken ? null : value.operation
     // Sent with no operation yet, or taken by a request whose answer was lost: the key tells which.
-    if (!value.taken && !operation) operation = (await call('inspect', {key: id})).ids?.operation ?? null
+    if (!value.taken && !operation) operation = (await call('inspect', {key: id, wait: 0})).ids?.operation ?? null
     if (c.queue?.id === id) c.queue = null
     emit(c)
     if (!operation) return {item: value.item ?? null}
