@@ -15,7 +15,7 @@ const owner = {kind: 'coordinator', origin: 'none', account: {id: 'a', standing:
 const origin = {connection: 'conn_a', grant: 1}
 const connection = {kind: 'connection', origin, account: {id: 'a', standing: 'owner'}}
 
-test('everything Luma can do today has a row, and every row stands in that list, but for undo', () => {
+test('everything Luma can do today has a row, and every row stands in that list, but for undo and the change of a goal', () => {
   const ids = new Set(rows.map(row => row.id))
   const listed = new Set(actions.map(action => action.registry))
   assert.deepEqual(
@@ -24,7 +24,7 @@ test('everything Luma can do today has a row, and every row stands in that list,
   )
   assert.deepEqual(
     [...ids].filter(id => !listed.has(id)),
-    ['notes.undo']
+    ['goals.change', 'notes.undo']
   )
 })
 
