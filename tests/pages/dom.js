@@ -11,6 +11,14 @@ export function fakeDocument() {
       Object.assign(this, {tag, own: text, childNodes: [], parentNode: null, listeners: {}, attributes: {}})
       Object.assign(this, {className: '', disabled: false, hidden: false, style: {}, value: ''})
       this.classList = {add: name => (this.className += ` ${name}`)}
+      Object.assign(this, {dataset: {}, checked: false})
+    }
+    closest(tag) {
+      return this.tag === tag ? this : (this.parentNode?.closest(tag) ?? null)
+    }
+    // An event of the person, to the node's own listeners alone.
+    dispatch(type, event = {}) {
+      for (const run of this.listeners[type] ?? []) run({preventDefault() {}, stopPropagation() {}, ...event})
     }
     get ownerDocument() {
       return document

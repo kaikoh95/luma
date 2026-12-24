@@ -1,0 +1,27 @@
+/* Settings, Luma intelligence (Contract 5.10). One column that fits 320 px, in the theme's own colors. */
+.luma-settings{box-sizing:border-box;min-width:0;max-width:100%;max-height:calc(100dvh - 48px);overflow:auto;background:var(--surface,#fff);color:var(--ink,#222724);overflow-wrap:anywhere;font-size:13px;line-height:1.5}
+.luma-settings :is(h2,h3,h4,p){margin:4px 0}
+.luma-settings h2{font-size:17px}
+.luma-settings h3{font-size:15px}
+.luma-settings h4{font-size:12px;color:var(--dim,#6d746f)}
+.ls-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.ls-section{border-top:1px solid var(--line,#e6e9e5);padding:10px 0}
+.ls-picker{display:flex;flex-direction:column;gap:6px;min-width:0;margin:8px 0}
+.ls-field{display:flex;flex-direction:column;gap:2px;min-width:0}
+.ls-check{display:flex;align-items:center;gap:8px;min-width:0;min-height:36px}
+.ls-check>span{min-width:0}
+.luma-settings select{box-sizing:border-box;width:100%;min-width:0;min-height:36px;font:inherit;color:inherit;background:var(--surface,#fff);border:1px solid var(--line,#e6e9e5);border-radius:10px;padding:0 8px}
+.ls-button{align-self:flex-start;min-height:36px;max-width:100%;padding:6px 14px;margin:4px 4px 4px 0;border:1px solid var(--line,#e6e9e5);border-radius:24px;background:var(--paper,#f7f8f6);color:inherit;font:inherit;font-weight:570;cursor:pointer}
+.ls-link{align-self:flex-start;min-height:36px;border:0;padding:0;background:transparent;color:var(--teal,#087e71);font:inherit;text-decoration:underline;cursor:pointer}
+.ls-consent{border:1px solid var(--line,#e6e9e5);border-radius:17px;padding:10px 14px;background:var(--paper,#f7f8f6)}
+.ls-list{margin:4px 0;padding:0;list-style:none}
+.ls-hint{color:var(--dim,#6d746f)}
+.ls-problem{font-weight:600}
+.ls-status:empty{display:none}
+.luma-settings :focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
+@media(pointer:coarse){
+  .luma-settings :is(select,.ls-button,.ls-link),.ls-check{min-height:44px}
+}
+@media(forced-colors:active){
+  .luma-settings :focus-visible{outline-color:Highlight}
+}
