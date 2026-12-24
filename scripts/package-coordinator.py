@@ -24,6 +24,8 @@ DIGESTS = {
     "linux-x64": "d28a96af6c38596f6d9d97c0ee531c13d238d757742387d1928de822d959e997",
     "linux-arm64": "406fe3fbde1c054adff8b297c16fdb5af6659db327c1ac8acd46b56ef1af9a92",
 }
+# Where hub/connector-peer.js looks for the helper on Linux.
+PEER = "coordinator/linux/bin/luma-peer"
 
 
 def digest(path):
@@ -158,7 +160,7 @@ case "$( { ./node --version; } 2>&1 )" in *libatomic.so.1*)
     echo "Luma needs the libatomic library. Install libatomic1 on Debian and Ubuntu or libatomic on Fedora and Red Hat, then start Luma again." >&2
     exit 1 ;;
 esac
-exec ./node --disable-sigusr1 hub/server.js --open
+exec ./node --no-maglev-osr --disable-sigusr1 hub/server.js --open
 """
 
 WINDOWS_GUIDE = r"""Luma for Windows x64
@@ -240,8 +242,26 @@ def package_windows(files, target):
             archive.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=6)
 
 
+def linux_peer(architecture):
+    """The helper that linux/build.sh made on a Linux machine of this architecture, or nothing.
+
+    Without it the package still builds, and that computer has no door for agents.
+    """
+    path = ROOT / "linux/bin" / ("luma-peer-" + architecture)
+    if not path.exists():
+        return None
+    data = source(path)
+    machine = 62 if architecture == "x64" else 183
+    if data[:6] != b"\x7fELF\x02\x01" or int.from_bytes(data[18:20], "little") != machine:
+        raise RuntimeError("Expected a Linux " + architecture + " build of luma-peer")
+    return data
+
+
 def package_linux(files, target, architecture):
     root = "Luma-Linux-" + architecture
+    peer = linux_peer(architecture)
+    if peer:
+        files[PEER] = peer
     files["Luma.sh"] = LINUX_LAUNCH
     files["Luma.png"] = source(ROOT / "site/public/icon-512.png")
     files["README.txt"] = (LINUX_GUIDE.format(architecture=architecture) + PAIRING).encode()
@@ -250,7 +270,7 @@ def package_linux(files, target, architecture):
             for name, data in sorted(files.items()):
                 info = tarfile.TarInfo(root + "/" + name)
                 info.size = len(data)
-                info.mode = 0o755 if name in {"Luma.sh", "coordinator/node"} else 0o644
+                info.mode = 0o755 if name in {"Luma.sh", "coordinator/node", PEER} else 0o644
                 archive.addfile(info, io.BytesIO(data))
 
 

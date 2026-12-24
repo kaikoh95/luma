@@ -63,7 +63,7 @@ if "$bundle"; then
         [[ -x "$candidate" ]] || continue
         deps="$(otool -L "$candidate" | tail -n +2)"
         if grep -Eqv '^[[:space:]]+/(usr/lib/|System/)' <<< "$deps"; then continue; fi
-        if "$candidate" -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>22 || (a===22 && b>=18) ? 0:1)'; then
+        if "$candidate" -e 'process.exit(Number(process.versions.node.split(".")[0])>=26 ? 0:1)'; then
             candidate="$("$candidate" -p 'process.execPath')"
             node_license="$(dirname "$candidate")/../LICENSE"
             if [[ -s "$node_license" ]] && grep -Fq 'Copyright Node.js contributors' "$node_license"; then
@@ -73,7 +73,7 @@ if "$bundle"; then
         fi
     done < <(printf '%s\n' "${LUMA_NODE:-}"; type -ap node)
     if [[ -z "$runtime" ]]; then
-        echo 'Set LUMA_NODE to bin/node in a standalone Node.js distribution with its LICENSE, version 22.18 or newer.' >&2
+        echo 'Set LUMA_NODE to bin/node in a standalone Node.js distribution with its LICENSE, version 26 or newer.' >&2
         exit 1
     fi
     node_binary="$runtime"
