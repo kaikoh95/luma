@@ -18,6 +18,7 @@ import {
 } from './engine-contract.js'
 import {canonical, keyed, operationId, sha} from './engine-identity.js'
 import {restriction} from './engine-isolation.js'
+import {askOn} from './engine-levels.js'
 import {choiceOf} from './provider-choices.js'
 
 // Why a driver may write no more: a stop, a pause, a hold on its connection, a new epoch or a refusal of the gate.
@@ -2255,7 +2256,7 @@ export function createEngine({ports, parts}) {
             run,
             requester: by,
             rights: checked.rights,
-            input: inputOf(stored),
+            input: askOn('luma.ask', inputOf(stored), ports.machineId),
             chat: at.run(run).chat,
             pinned: card ? {route: card.id, revision: card.revision} : null
           })
@@ -3221,7 +3222,14 @@ export function createEngine({ports, parts}) {
         // A request in words with no press gets its first call now. With no route nothing of the run is written.
         const first =
           words && checked.needs === 'none'
-            ? parts.turns.first(at, {run, requester: by, rights: checked.rights, input, chat, pinned: null})
+            ? parts.turns.first(at, {
+                run,
+                requester: by,
+                rights: checked.rights,
+                input: askOn(action, input, ports.machineId),
+                chat,
+                pinned: null
+              })
             : null
         if (first && !first.ok) return {answer: refusal(first.code)}
         const definition = flow && sealed(canonical(flow.steps), by.author)
@@ -3253,7 +3261,10 @@ export function createEngine({ports, parts}) {
         w.changes.push(...checked.changes)
         // A workflow's steps are opened as the scheduler gives them, and its start card belongs to none.
         const first0 = flow ? null : 0
-        if (!flow) w.add([stepOpened(0, row, checked.target, input)], {run, step: 0, operation})
+        if (!flow) {
+          const read = askOn(action, input, ports.machineId)
+          w.add([stepOpened(0, row, checked.target, read)], {run, step: 0, operation})
+        }
         // A press or a choice holds the run. A connection's notes_save waits on the card its draft already has.
         const saves = fromConnection(by) && checked.entries.some(e => e.type === 'operation.reserved' && e.commit)
         if (checked.needs !== 'none' || saves) {

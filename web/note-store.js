@@ -1,0 +1,762 @@
+// @ts-check
+// Contract 5.11, 6: what the page of notes asks and what it may claim. Today's requests are answered from the copy of
+// the device (Contract 4G) in today's form, so that the editor of today works offline, and a label says Saved only
+// when the coordinator has answered and nothing younger waits.
+import {noteRows, noteSearch, noteTags} from './note-lines.js'
+import {noteName} from './references.js'
+
+// The sentences of today's organizer for the same refusals.
+const say = {
+  missing: 'This note is no longer available.',
+  version: 'The note changed. Refresh and review the latest task.',
+  changed: 'This item changed on another device. Refresh and check it before continuing.',
+  saved: 'This item changed on another device. Check the saved copy before continuing.',
+  noTask: 'Choose a checklist item outside a code block.',
+  checked: 'This task is already in that state. Refresh your notes.',
+  pinned: 'This pin is already in that state. Refresh your notes.'
+}
+// Why an edit is refused for good (Contract 4G), in one sentence.
+const reasons = {
+  invalid_input: 'This change is too large or is not in a form that a note can hold, so it was not accepted.',
+  not_found: 'The note that this change was made on is no longer there, so it was not accepted.',
+  key_reused: 'Another change was already sent in place of this one, so it was not accepted.'
+}
+
+const fail = (status, message) => Object.assign(Error(message), {status})
+const defined = object => Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined))
+
+// The whole row, as the on of a delete and of a resolve holds it.
+function wholeOf(row) {
+  const {createdAt, updatedAt, was, ...body} = row.body ?? {}
+  return {status: row.status, title: row.title ?? null, ...body}
+}
+
+const isMedia = (copy, id) => copy.rows.some(record => record.table === 'media' && record.id === id)
+const noteOf = (copy, id) => copy.rows.find(record => record.table === 'notes' && record.id === id)
+// The note and its files: what is waiting or held for any of them concerns the note.
+function itemsOf(copy, id) {
+  const files = copy.rows.filter(record => record.table === 'media' && record.row.body?.note === id)
+  return new Set([id, ...files.map(record => record.id), ...(noteOf(copy, id)?.row.body?.files ?? [])])
+}
+
+// A file as a client of today sees it. The transcript is named by the revision of its row.
+function fileOf({row, revision}) {
+  const {body} = row
+  const file = body.was
+    ? {...body.was}
+    : defined({
+        id: row.id,
+        kind: body.kind,
+        mime: body.type,
+        size: body.size,
+        fingerprint: body.raw,
+        sound: body.sound ?? undefined,
+        duration: body.sound == null ? undefined : body.duration
+      })
+  file.name = body.name
+  if (body.anchor == null) delete file.anchor
+  else file.anchor = body.anchor
+  if (body.transcript == null) delete file.transcript
+  else file.transcript = 't:' + revision
+  return file
+}
+
+// The ID of the note that a refused change is saved as. The same refusal gives the same ID, so that a second try
+// after a crash makes no second note.
+async function noteIdOf(operation) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('luma.note.saved.' + operation))
+  const hex = Array.from(new Uint8Array(digest).subarray(0, 16), byte => byte.toString(16).padStart(2, '0'))
+  hex[6] = '4' + hex[6][1]
+  hex[8] = '8' + hex[8][1]
+  return hex.join('').replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-')
+}
+
+/**
+ * @param {{shell: any, scope: string, device: string, replica: any, client: any, clock: {now(): number},
+ *   locks?: any, channel?: ((name: string) => any) | null}} given
+ */
+export function createNoteStore({
+  shell,
+  scope,
+  device,
+  replica,
+  client,
+  clock,
+  locks = globalThis.navigator?.locks ?? null,
+  channel = globalThis.BroadcastChannel ? name => new BroadcastChannel(name) : null
+}) {
+  const ending = new AbortController()
+  const listeners = new Set()
+  // For each note: what its editor holds, the last of its writes, a text save that has not begun, and how many
+  // writes are not done.
+  const held = new Map(),
+    chains = new Map(),
+    joining = new Map(),
+    busy = new Map(),
+    unsaved = new Set()
+  // The rows that a choice was shown on, the files of a note that was opened before its media rows came, and the
+  // locks of this tab.
+  const shown = new Map(),
+    files = new Map(),
+    claims = new Map()
+  let disposed = false,
+    capabilities = /** @type {any} */ (null),
+    wire = /** @type {any} */ (null)
+
+  const copy = () => ({rows: replica.rows(), outbox: replica.outbox()})
+  const emit = event => {
+    for (const listener of listeners) listener(event)
+  }
+  // The page syncs by itself, and what a sync brings changes the labels.
+  const sync = replica.sync
+  const synced = async () => {
+    try {
+      return await sync()
+    } finally {
+      emit({})
+    }
+  }
+  replica.sync = synced
+  // No answer leaves everything where it was, and the next sync of the page takes it up.
+  const trySync = () => replica.sync().catch(() => {})
+
+  function dispose() {
+    if (disposed) return
+    disposed = true
+    ending.abort()
+    if (replica.sync === synced) replica.sync = sync
+    for (const claim of claims.values()) claim.release()
+    wire?.close()
+    for (const map of [held, chains, joining, busy, unsaved, shown, files, claims, listeners]) map.clear()
+    capabilities = null
+  }
+  // Nothing of one account is seen by the next.
+  function alive() {
+    if (!disposed && shell.scope() !== scope) dispose()
+    return !disposed
+  }
+  function open_() {
+    if (!alive()) throw Object.assign(Error('closed'), {code: 'closed'})
+  }
+
+  // One write at a time for a note, in the order of the calls.
+  function inTurn(id, work) {
+    busy.set(id, (busy.get(id) ?? 0) + 1)
+    const done = async () => {
+      try {
+        open_()
+        return await work()
+      } finally {
+        if (!disposed) {
+          busy.set(id, busy.get(id) - 1)
+          if (!busy.get(id)) busy.delete(id)
+          queueMicrotask(() => emit({id}))
+        }
+      }
+    }
+    const result = (chains.get(id) ?? Promise.resolve()).then(done)
+    chains.set(
+      id,
+      result.catch(() => {})
+    )
+    return result
+  }
+
+  // ---------------------------------------------------------------- the note in today's form
+  const versionOf = (record, outbox) => `r:${record.revision}:${outbox.filter(entry => entry.id === record.id).length}`
+
+  function todayOf(record, now) {
+    const {row} = record
+    const {body} = row
+    const rows = new Map(now.rows.filter(other => other.table === 'media').map(other => [other.id, other]))
+    const attachments = (body.files ?? []).flatMap(id => {
+      const media = rows.get(id)
+      if (!media) return files.get(row.id)?.filter(file => file.id === id) ?? []
+      return media.row.status === 'deleted' ? [] : [fileOf(media)]
+    })
+    const made = () => new Date(clock.now()).toISOString()
+    return {
+      id: row.id,
+      text: body.text,
+      createdAt: body.createdAt ?? made(),
+      updatedAt: body.updatedAt ?? body.createdAt ?? made(),
+      ...(body.draft ? {draft: true, hasPublished: !!body.published} : {}),
+      ...(body.pinned ? {pinned: true} : {}),
+      ...(attachments.length ? {attachments} : {}),
+      version: versionOf(record, now.outbox)
+    }
+  }
+  // What the editor holds from now on: the next change of this device is made on it.
+  function hand(note, record) {
+    held.set(note.id, {
+      version: note.version,
+      text: note.text,
+      draft: note.draft ?? null,
+      pinned: note.pinned ?? null,
+      whole: wholeOf(record.row)
+    })
+    return note
+  }
+  function give(id) {
+    const now = copy()
+    const record = noteOf(now, id)
+    if (!record || record.row.status === 'deleted') throw fail(404, say.missing)
+    return hand(todayOf(record, now), record)
+  }
+  // The record and what the editor holds of it, for a change.
+  function current(id) {
+    const now = copy()
+    const record = noteOf(now, id)
+    if (!record || record.row.status === 'deleted') throw fail(404, say.missing)
+    if (!held.has(id)) hand(todayOf(record, now), record)
+    return {record, base: held.get(id)}
+  }
+  function seen(id, version) {
+    const found = current(id)
+    if (version !== found.base.version) throw fail(409, say.changed)
+    return found
+  }
+
+  async function edit(id, change, on, kind = 'note') {
+    await replica.edit({kind, id, change, ...(on !== undefined && {on})})
+  }
+
+  async function open(id, {signal} = /** @type {{signal?: AbortSignal}} */ ({})) {
+    open_()
+    const record = noteOf(copy(), id)
+    if (record && !record.bare) return give(id)
+    let text = '',
+      from = null,
+      answer
+    do {
+      answer = await client.call(
+        'notes.open',
+        {device, note: id, revision: null, from, to: null},
+        {signal: signal ?? ending.signal}
+      )
+      open_()
+      text += answer.text
+      from = answer.to
+    } while (answer.to < answer.length)
+    const {head, body} = answer
+    files.set(
+      id,
+      answer.files.map(({type, revision, block, speech, ...file}) => defined({...file, mime: type}))
+    )
+    await replica.take({
+      kind: 'note',
+      id,
+      revision: head.revision,
+      status: head.deleted ? 'deleted' : 'known',
+      title: head.title,
+      author: head.author,
+      draftedBy: head.draftedBy,
+      body: {...body, text}
+    })
+    open_()
+    return give(id)
+  }
+
+  // ---------------------------------------------------------------- the list without the coordinator
+  // The HEADs of notes.heads (Contract 5.11, 3) from the copy, in its order and in one page. What the copy does not
+  // hold is null: the public shares, and what the text says where a deleted note came without it.
+  function headsOfCopy(query, filter) {
+    const now = copy()
+    const media = new Map(now.rows.filter(record => record.table === 'media').map(record => [record.id, record.row]))
+    const matches = noteSearch(query)
+    const tagged = filter.tag ? noteSearch('#' + filter.tag.replace(/^#/, '')) : null
+    const found = []
+    for (const {table, revision, row} of now.rows) {
+      if (table !== 'notes' || (row.status === 'deleted') !== (filter.deleted === true)) continue
+      const body = row.body ?? {}
+      const text = typeof body.text === 'string' ? body.text : null
+      const attached = (body.files ?? []).map(id => media.get(id)).filter(file => file && file.status !== 'deleted')
+      const recordings = attached.filter(file => (file.body.sound ?? null) !== null).length
+      if (filter.pinned && body.pinned !== true) continue
+      if (filter.drafts && body.draft !== true) continue
+      if (tagged && !tagged(text ?? '')) continue
+      if (filter.files && !attached.length) continue
+      if (filter.recordings && !recordings) continue
+      if (query && !matches((row.title ?? '') + '\n' + (text ?? ''))) continue
+      const tasks = {open: 0, done: 0}
+      for (const {task} of noteRows(text ?? '')) if (task) tasks[task.checked ? 'done' : 'open']++
+      found.push({
+        id: row.id,
+        revision,
+        title: row.title ?? null,
+        line: text === null ? null : noteName(text, attached[0]?.body.name),
+        tags: text === null ? null : noteTags(text),
+        pinned: body.pinned === true,
+        draft: body.draft === true,
+        published: body.draft !== true || !!body.published,
+        shared: null,
+        files: attached.length,
+        recordings,
+        tasks: text === null ? null : tasks,
+        createdAt: body.createdAt ?? null,
+        updatedAt: body.updatedAt ?? null,
+        author: row.author ?? null,
+        draftedBy: row.draftedBy ?? null,
+        deleted: row.status === 'deleted'
+      })
+    }
+    const at = head => String(head.updatedAt ?? '')
+    found.sort((a, b) => Number(b.pinned) - Number(a.pinned) || at(b).localeCompare(at(a)) || (a.id < b.id ? -1 : 1))
+    return {items: found, next: null, total: found.length}
+  }
+
+  // ---------------------------------------------------------------- writing
+  async function writeText(data) {
+    const id = data.id
+    // Without Web Locks another tab may have written since: the row is read again.
+    if (!locks) await replica.open()
+    const record = noteOf(copy(), id)
+    try {
+      if (!record) {
+        if (data.op !== 'create') throw fail(404, say.missing)
+        await edit(id, {op: 'create', fields: {text: data.text, ...(data.draft ? {draft: true} : {})}})
+      } else {
+        const {base} = current(id)
+        const drafts = data.draft === true && !record.row.body.draft
+        if (record.row.body.text !== data.text || drafts) {
+          await edit(
+            id,
+            {op: 'edit', fields: {text: data.text, ...(drafts ? {draft: true} : {})}},
+            {text: base.text, ...(drafts ? {draft: base.draft} : {})}
+          )
+        }
+      }
+    } catch (error) {
+      unsaved.add(id)
+      throw error
+    }
+    unsaved.delete(id)
+    open_()
+    return {saved: give(id)}
+  }
+  // A save that has not begun takes the newer text, so that a slow store is not asked for each key.
+  function save(data) {
+    const waiting = joining.get(data.id)
+    if (waiting) {
+      Object.assign(waiting.data, {text: data.text, draft: waiting.data.draft || data.draft})
+      return waiting.result
+    }
+    const next = {data: {...data}, result: null}
+    joining.set(data.id, next)
+    next.result = inTurn(data.id, () => {
+      joining.delete(data.id)
+      return writeText(next.data)
+    })
+    return next.result
+  }
+  // Every other write of a note goes behind the text that waits, and joins nothing that comes after it.
+  function after(id, work) {
+    joining.delete(id)
+    return inTurn(id, async () => {
+      if (!locks) await replica.open()
+      return work()
+    })
+  }
+
+  async function caps() {
+    if (!capabilities && shell.online()) {
+      try {
+        const {note, ...found} = await shell.today('organizer', {kind: 'notes', op: 'draft'})
+        open_()
+        capabilities = found
+      } catch {
+        open_()
+      }
+    }
+    return capabilities ?? {autosave: true, publishV1: true, writing: {enabled: false}}
+  }
+
+  // Today's coordinator knows today's version alone. It is given only where its note says what the editor holds.
+  async function todayVersion(id, version) {
+    const {base} = seen(id, version)
+    const {note} = await shell.today('organizer', {kind: 'notes', op: 'draft', id})
+    open_()
+    if (note?.text !== base.text) throw fail(409, say.changed)
+    return note.version
+  }
+  async function today(data) {
+    if (data.id !== undefined) await flushNote(data.id)
+    const sent = data.version === undefined ? data : {...data, version: await todayVersion(data.id, data.version)}
+    const answer = await shell.today('organizer', sent)
+    open_()
+    if (!answer?.saved) return answer
+    await trySync()
+    open_()
+    const now = copy()
+    const record = noteOf(now, answer.saved.id)
+    if (!record) return answer
+    const saved = {...answer.saved, version: versionOf(record, now.outbox)}
+    return {...answer, saved: hand(saved, record)}
+  }
+
+  async function attachment(data) {
+    const {action, id, fileId} = data
+    if (data.published === true || id === undefined) return today(data)
+    if (action === 'read') {
+      const media = copy().rows.find(record => record.table === 'media' && record.id === fileId)
+      const answer = await client.call(
+        'notes.file',
+        // A piece of the door has the size of a chunk of today.
+        {device, file: fileId, index: data.offset / (384 * 1024)},
+        {signal: ending.signal}
+      )
+      open_()
+      if (media && answer.raw !== media.row.body.size) throw fail(409, say.changed)
+      const bytes = answer.data.replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
+      return {id: fileId, offset: data.offset, bytes}
+    }
+    if (action === 'transcript') {
+      const media = copy().rows.find(record => record.table === 'media' && record.id === fileId)
+      if (media?.row.body.transcript == null || data.revision !== 't:' + media.revision) throw fail(409, say.changed)
+      return {text: media.row.body.transcript}
+    }
+    if (action === 'saveTranscript') {
+      return after(id, async () => {
+        seen(id, data.version)
+        const media = copy().rows.find(record => record.table === 'media' && record.id === fileId)
+        if (!media) throw fail(404, say.missing)
+        await edit(
+          fileId,
+          {op: 'edit', fields: {transcript: data.text}},
+          {transcript: media.row.body.transcript ?? null},
+          'media'
+        )
+        open_()
+        return {saved: give(id)}
+      })
+    }
+    return today(data)
+  }
+
+  const operations = {
+    async draft(data) {
+      const {id, version, checkLine} = data
+      if (checkLine !== undefined) {
+        const {base} = current(id)
+        if (version !== base.version) throw fail(409, say.version)
+        const task = [...noteRows(base.text)].find(record => record.line === checkLine)?.task
+        if (!task || task.checked) throw fail(task ? 409 : 400, task ? say.checked : say.noTask)
+        return {note: {id, version}, openLine: checkLine}
+      }
+      const note = id === undefined ? null : await open(id)
+      const found = await caps()
+      open_()
+      return {...found, ...(note ? {note} : {})}
+    },
+    create(data) {
+      const id = data.draftId ?? crypto.randomUUID()
+      const text = data.checkpoint ? data.text : data.text.trim()
+      return save({op: 'create', id, text, draft: data.draft})
+    },
+    edit(data) {
+      const text = data.checkpoint ? data.text : data.text.trim()
+      return save({op: 'edit', id: data.id, text, draft: data.draft})
+    },
+    // A shared note is taken back from the public by the coordinator, so only an account that cannot share removes a
+    // note on this device.
+    async remove(data) {
+      if ((await caps()).publicShareV1 !== false) return today(data)
+      return after(data.id, async () => {
+        const {base} = seen(data.id, data.version)
+        await edit(data.id, {op: 'delete'}, base.whole)
+        return {}
+      })
+    },
+    pin: data =>
+      after(data.id, async () => {
+        const {base} = seen(data.id, data.version)
+        if ((base.pinned === true) === data.pinned) throw fail(409, say.pinned)
+        await edit(data.id, {op: 'edit', fields: {pinned: data.pinned}}, {pinned: base.pinned})
+        open_()
+        return {saved: give(data.id)}
+      }),
+    toggle: data =>
+      after(data.id, async () => {
+        const {record, base} = seen(data.id, data.version)
+        const task = [...noteRows(base.text)].find(found => found.line === data.line)?.task
+        if (!task) throw fail(400, say.noTask)
+        if (task.checked === data.checked) throw fail(409, say.checked)
+        const text = base.text.slice(0, task.index) + (data.checked ? 'x' : ' ') + base.text.slice(task.index + 1)
+        const drafts = data.draft === true && !record.row.body.draft
+        await edit(
+          data.id,
+          {op: 'edit', fields: {text, ...(drafts ? {draft: true} : {})}},
+          {text: base.text, ...(drafts ? {draft: base.draft} : {})}
+        )
+        open_()
+        return {saved: give(data.id)}
+      }),
+    publish: data =>
+      after(data.id, async () => {
+        const {record, base} = seen(data.id, data.version)
+        if (record.row.body.draft) {
+          await edit(data.id, {op: 'publish', fields: {text: base.text, draft: false}}, {text: base.text, draft: true})
+          open_()
+        }
+        return {saved: give(data.id)}
+      }),
+    // The published copy of a draft is a text that no device has.
+    async published(data) {
+      const {record} = current(data.id)
+      if (!record.row.body.draft) return {note: todayOf(record, copy())}
+      return record.row.body.published ? today(data) : {note: null}
+    },
+    attachment
+  }
+
+  async function request(data) {
+    open_()
+    const run = data.kind === undefined || data.kind === 'notes' ? operations[data.op] : undefined
+    return run ? run(data) : today(data)
+  }
+
+  // ---------------------------------------------------------------- what waits, what is held, and what is refused
+  async function settled(id) {
+    let last
+    while (last !== chains.get(id)) {
+      last = chains.get(id)
+      await last
+    }
+  }
+  async function flushNote(id) {
+    await settled(id)
+    open_()
+    const now = copy()
+    const items = itemsOf(now, id)
+    if (shell.online() && now.outbox.some(entry => items.has(entry.id))) await trySync()
+    open_()
+  }
+
+  // The open held rows of the note first and then those of its files. A refused entry comes before them, because
+  // nothing behind it goes out.
+  /** @returns {any} */
+  function choiceOf(now, id) {
+    const items = itemsOf(now, id)
+    const note = noteOf(now, id)
+    const media = item => now.rows.find(record => record.table === 'media' && record.id === item)
+    const fileNamed = item => (isMedia(now, item) ? {id: item, name: media(item).row.body.name} : null)
+    const refused = now.outbox.find(entry => entry.refused && items.has(entry.id))
+    if (refused) {
+      const newest = now.outbox
+        .filter(entry => entry.id === refused.id)
+        .map(entry => entry.change.fields?.text ?? entry.change.fields?.transcript)
+        .findLast(text => text !== undefined)
+      return {
+        kind: 'refused',
+        id: refused.operation,
+        item: refused.id,
+        code: refused.refused,
+        reason: reasons[refused.refused],
+        mine: newest ?? null,
+        theirs: null,
+        base: null,
+        file: fileNamed(refused.id)
+      }
+    }
+    const answering = new Set(now.outbox.map(entry => entry.change.held))
+    const open = now.rows.filter(
+      record => record.table === 'held' && !record.row.closed && items.has(record.row.item) && !answering.has(record.id)
+    )
+    const found = open.find(record => record.row.item === id) ?? open[0]
+    if (!found) return null
+    const {item, change, on} = found.row
+    const fields = change.fields ?? {}
+    const file = item === id ? null : fileNamed(item)
+    const of = {id: found.id, item, file, early: found.early === true}
+    if (file) {
+      const name = 'name' in fields ? 'name' : 'transcript'
+      const theirs = media(item).row.body[name] ?? null
+      return {...of, kind: name, mine: fields[name] ?? null, theirs, base: on?.[name] ?? null}
+    }
+    const theirs = note?.row.body.text ?? null
+    if (change.op === 'delete') {
+      const mine = [fields.title, fields.text].filter(value => value != null).join('\n')
+      return {...of, kind: 'delete', mine: mine || null, theirs, base: on?.text ?? null}
+    }
+    const titled = fields.text === undefined && fields.title !== undefined
+    return {
+      ...of,
+      kind: 'edit',
+      mine: (titled ? fields.title : fields.text) ?? null,
+      theirs: titled ? (note?.row.title ?? null) : theirs,
+      base: (titled ? on?.title : on?.text) ?? null
+    }
+  }
+  function choice(id) {
+    if (!alive()) return null
+    const now = copy()
+    const found = choiceOf(now, id)
+    if (found && found.kind !== 'refused') {
+      const record = now.rows.find(row => row.id === found.item && row.table !== 'held')
+      if (record) shown.set(found.id, wholeOf(record.row))
+    }
+    return found
+  }
+
+  async function drop(id) {
+    open_()
+    await settled(id)
+    const now = copy()
+    const items = itemsOf(now, id)
+    const refused = now.outbox.find(entry => entry.refused && items.has(entry.id))
+    if (!refused) return {ok: false, code: 'not_found'}
+    const answer = await replica.drop(refused.operation, {following: true})
+    // The next feed brings the row as the coordinator has it, and the editor takes that.
+    held.delete(id)
+    await trySync()
+    emit({id})
+    return answer
+  }
+
+  // The newest text that waits becomes a note of its own. The refused change goes only when that is in the outbox.
+  async function saveAsNew(found) {
+    const noteId = await noteIdOf(found.id)
+    open_()
+    const record = noteOf(copy(), noteId)
+    if (!record) await edit(noteId, {op: 'create', fields: {text: found.mine}})
+    else if (record.row.body.text !== found.mine) await edit(noteId, {op: 'edit', fields: {text: found.mine}})
+    await replica.drop(found.id, {following: true})
+    return noteId
+  }
+
+  async function resolve(id, decision) {
+    open_()
+    await settled(id)
+    let found = choice(id)
+    if (!found) throw fail(404, say.missing)
+    if (found.kind === 'refused') {
+      if (decision === 'discard') return drop(id)
+      if (decision !== 'new' || found.mine === null) throw fail(400, say.saved)
+      const noteId = await saveAsNew(found)
+      held.delete(id)
+      await trySync()
+      emit({id})
+      return {ok: true, id: noteId}
+    }
+    const target = found.file ? found.file.id : id
+    // A held row made from a receipt may hold less than the coordinator's, and what waits can end the question.
+    if (found.early || copy().outbox.some(entry => entry.id === target && entry.change.op !== 'resolve')) {
+      await trySync()
+      open_()
+      found = choice(id)
+      if (!found) return {ok: true}
+    }
+    await edit(
+      target,
+      {op: 'resolve', held: found.id, choice: decision},
+      shown.get(found.id),
+      found.file ? 'media' : 'note'
+    )
+    shown.delete(found.id)
+    held.delete(id)
+    emit({id})
+    return {ok: true}
+  }
+
+  function state(id) {
+    if (!alive()) return null
+    const now = copy()
+    const items = itemsOf(now, id)
+    if (now.outbox.some(entry => entry.refused && items.has(entry.id))) return 'Not accepted'
+    if (busy.has(id) || unsaved.has(id)) return 'Saving'
+    if (choiceOf(now, id)) return 'Needs your choice'
+    if (now.outbox.some(entry => items.has(entry.id))) {
+      return shell.online() ? 'Saved on this device' : 'Offline. Saved on this device'
+    }
+    return noteOf(now, id) ? 'Saved' : null
+  }
+
+  // ---------------------------------------------------------------- one editor for one note
+  const lockName = id => `luma-note:${scope}:${id}`
+  // Resolves with release() once the lock is this tab's, or null where it is another's.
+  function grab(id, options, flush) {
+    return new Promise((resolve, reject) => {
+      locks
+        .request(lockName(id), options, lock => {
+          if (!lock) return resolve(null)
+          return new Promise(done => {
+            const release = () => {
+              claims.delete(id)
+              done(undefined)
+            }
+            claims.set(id, {release, flush})
+            resolve(release)
+          })
+        })
+        .catch(reject)
+    })
+  }
+  // Another tab asks for the note: what is typed here is saved first, and a save that fails keeps the note here.
+  async function asked(id) {
+    const claim = claims.get(id)
+    if (!claim) return
+    await claim.flush?.()
+    await settled(id)
+    claim.release()
+    emit({id, lost: true})
+  }
+  function connect() {
+    if (wire || !channel) return
+    wire = channel('luma-note:' + scope)
+    wire.onmessage = ({data}) => {
+      if (data?.take) asked(data.take).catch(() => console.error('note_release_failed'))
+    }
+  }
+  /** take asks the tab that holds the note to save and let go. flush saves what the editor of this tab has typed. */
+  async function claim(id, {take = false, flush} = /** @type {{take?: boolean, flush?: () => unknown}} */ ({})) {
+    open_()
+    // Without Web Locks every tab edits, and each save is made on what its editor began with.
+    if (!locks) return () => {}
+    connect()
+    if (claims.has(id)) return claims.get(id).release
+    const release = await grab(id, {ifAvailable: true}, flush)
+    if (release || !take) return release
+    const waiting = grab(id, {}, flush)
+    wire?.postMessage({take: id})
+    const taken = await waiting
+    await replica.open()
+    held.delete(id)
+    return taken
+  }
+
+  return {
+    request,
+    async heads({query = '', filter = {}, cursor = null, signal} = /** @type {any} */ ({})) {
+      open_()
+      const asked = signal ?? ending.signal
+      try {
+        return await client.call('notes.heads', {device, query, filter, cursor, limit: 60}, {signal: asked})
+      } catch (error) {
+        // A refusal of the coordinator is handed on. Only a call that got no answer is answered from the copy.
+        if (asked.aborted || (error.code && error.code !== 'unreachable')) throw error
+        open_()
+        return headsOfCopy(query, filter)
+      }
+    },
+    open,
+    on(listener) {
+      if (alive()) listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    state,
+    choice,
+    resolve,
+    async retry(id) {
+      open_()
+      await settled(id)
+      await trySync()
+    },
+    drop,
+    async flush(id) {
+      open_()
+      await flushNote(id)
+    },
+    claim,
+    dispose
+  }
+}
