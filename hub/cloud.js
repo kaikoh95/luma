@@ -705,7 +705,7 @@ export class CloudTasks {
         const phone=['ios','android'].includes(hub.clipOwner(self)?.platform)
         const clips=phone?phoneClips(hub,self,state):native?{clipSyncV1:true}:{clipSync:false,clipRevision:undefined,clipRetentionDays:undefined}
         // Contract 6.4, THE OPPOSITE ORDER: a computer linked through the portal reads here that this coordinator has v1.
-        return workspaceSnapshot({...state,v1:true,...this.engineState(self),intelligence:hub.ai?.info(self),clips:[],...clips,clipCursor:undefined,jobs,metrics:hub.providerLink?.usage(self),pool:hub.pool.state(self),assistance:assistance.status(self)},data)
+        return workspaceSnapshot({...state,v1:true,...this.engineState(self),intelligence:hub.intelligence(self),clips:[],...clips,clipCursor:undefined,jobs,metrics:hub.providerLink?.usage(self),pool:hub.pool.state(self),assistance:assistance.status(self)},data)
       }
       case 'assist': {
         const status=data.op!=='host' && assistance.status(self)

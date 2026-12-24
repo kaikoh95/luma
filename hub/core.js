@@ -112,15 +112,14 @@ export class Hub {
       return await call()
     }finally{this.thinking=false}
   }
-  constructor(dir,{hostPlatform=platformFor(),execute,think,name='',catalog={apps:[],browsers:[]}}={}) {
+  constructor(dir,{hostPlatform=platformFor(),execute,name='',catalog={apps:[],browsers:[]}}={}) {
     this.hostPlatform=hostPlatform
     this.file = join(dir,'luma.json')
     this.catalog=catalog
     this.execute = execute
-    this.think = think
     this.seen = new Map()
     this.data = existsSync(this.file) ? JSON.parse(readFileSync(this.file,'utf8')) :
-      { devices:[], jobs:[], timers:[], profile:{ name, intelligence:true }, network:null }
+      { devices:[], jobs:[], timers:[], profile:{ name }, network:null }
     this.data.accounts ??= [{id:'owner',role:'owner',name:this.data.profile.name||'Owner'}]
     this.data.shares ??= []
     this.data.destinations ??= []
@@ -253,7 +252,6 @@ export class Hub {
         this.unpair(device.id,false)
       this.data.accounts=accounts.filter(a=>a.id!==accountId)
       this.data.shares=this.data.shares.filter(s=>s.accountId!==accountId)
-      delete this.data.memberNotes?.[accountId]
       this.save()
       // The rows of the member go, and a failure is told.
       const ways=[adapter,this.adapters?.workflows,clips].filter(Boolean)
@@ -433,12 +431,8 @@ export class Hub {
     const told=[this.sessions?.remove(id)]
     this.pairedMachines?.remove?.(id)
     this.seen.delete(id)
-    if(way===undefined){
-      for (const goal of this.data.goals??[]) if(goal.owner===id) goal.state='cancelled'
-      if(this.data.goals) this.data.goals=this.data.goals.filter(goal=>goal.owner!==id)
-      if(this.data.schedules) this.data.schedules=this.data.schedules.filter(s=>s.owner!==id)
     // Contract 5.18, 8: its goals and schedules are kept as tombstones, and nothing starts them.
-    }else told.push(way.forget(this,id))
+    if(way) told.push(way.forget(this,id))
     for (const job of this.data.jobs) {
       if (involved(job,id) && job.status==='pending') Object.assign(job,{status:'cancelled',result:'Device unpaired.'})
     }
@@ -479,7 +473,7 @@ export class Hub {
       workflows,...(localWorkflowCount?{localWorkflowCount}:{}),
       schedules:plans(this,'schedules',self).filter(s=>s.owner===self),
       goals:plans(this,'goals',self).filter(goal=>(goal.owner||baseId)===self),
-      canThink:this.ai?(self===baseId?this.ai.ready(self):this.ai.enabled(self)):!!this.think && (self===baseId || profile.intelligence),
+      canThink:this.intelligence(self).enabled,
       jobs:self===baseId?this.reviewJobs(self,visible):visible,
       ...(self!==baseId && this.clipOwner(self).platform==='web'?{browserSession:{expiresAt:this.clipOwner(self).expiresAt}}:{}),
       ...(self===baseId?{
@@ -555,8 +549,15 @@ export class Hub {
     this.save()
     return done?done.then(()=>({ok:true})):{ok:true}
   }
+  // Whether Luma intelligence is on and which route luma.ask gets for the one who asks, as the pages and apps read it.
+  intelligence(self){
+    const link=this.providerLink
+    const route=link?.state().on===true?link.routed('luma.ask',this.identity(self).id!=='owner'):null
+    if(!route) return {enabled:false,provider:'commands',name:'No model selected',local:true}
+    return {enabled:true,provider:route.provider,...(route.model?{model:route.model}:{}),name:route.name,local:!route.external}
+  }
   hasAI(self){
-    return this.ai?this.ai.enabled(self):!!this.think && !!this.data.profile.intelligence
+    return this.intelligence(self).enabled
   }
   // Only freshly parsed requests and approved routine steps enter here.
   // Placement choices that request review continue to call enqueue directly.
@@ -711,10 +712,9 @@ export class Hub {
     this.save()
     return {job}
   }
-  edit({kind,id,name,intelligence}) {
+  edit({kind,id,name}) {
     if (kind==='profile') {
       if (name!==undefined) this.data.profile.name=name===''?'':plainName(name)
-      if (typeof intelligence==='boolean') this.data.profile.intelligence=intelligence
     } else if (kind==='notes' || kind==='timers') {
       const adapter=this.adapters?.notes
       if(kind==='notes'){

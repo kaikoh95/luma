@@ -5,7 +5,7 @@
 // it came from, and Cancel goes back there. A click outside comes in as cancel, like Escape (web/theme.js).
 import {notePreview} from './note-rich.js'
 import {noteEditor} from './note-editor.js'
-import {universeName, universeReferences} from './universe-client.js'
+import {planetDesigns, universeName, universeReferences} from './universe-client.js'
 import {universeId, universeOriginalLimit} from './universe-crypto.js'
 
 /** @returns {any} */
@@ -530,12 +530,14 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
     void client.clean().catch(() => {})
   }
 
-  /** @param {any} graph @param {{entry?: any, copy?: any}} options */
-  function entryEditor(graph, {entry, copy: copied} = {}) {
-    const it = sheet({kind: 'editor', title: entry ? 'Edit ' + entry.title : 'Add entry', form: true})
-    const initial = entry || copied
+  // learned: a proposal of learning, which becomes an entry only by Save. machine: the one a new entry starts on.
+  /** @param {any} graph @param {{entry?: any, copy?: any, learned?: any, machine?: string}} options */
+  function entryEditor(graph, {entry, copy: copied, learned, machine: onMachine} = {}) {
+    const heads = entry ? 'Edit ' + entry.title : learned ? 'Review lesson' : 'Add entry'
+    const it = sheet({kind: 'editor', title: heads, form: true})
+    const initial = entry || learned || copied
     const title = el('input', '', {required: '', maxlength: '120', placeholder: 'Give this entry a name'})
-    title.value = copied ? copied.title + ' copy' : entry?.title || ''
+    title.value = copied ? copied.title + ' copy' : initial?.title || ''
     const writeup = el('div', '', {class: 'universe-dialog-writeup'})
     const file = el('input', '', {type: 'file', multiple: '', 'aria-label': 'Attach a file or recording'})
     file.hidden = true
@@ -576,7 +578,7 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
     for (const item of graph.machines)
       if (!item.former && (!graph.members || graph.members.includes(item.id)))
         machine.append(new Option(item.name, item.id))
-    const scope = initial?.machine || ''
+    const scope = onMachine || initial?.machine || ''
     if (scope && ![...machine.options].some(option => option.value === scope))
       machine.append(new Option('Unavailable machine', scope))
     machine.value = scope
@@ -597,8 +599,9 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
     if (!graph.themes.length) topics.append(el('small', 'No themes yet.'))
     const hint = el('div', '', {class: 'universe-dialog-hint', role: 'status'})
     const themeName = el('input')
+    themeName.value = learned?.theme || ''
     const newGroup = field('New theme', themeName)
-    newGroup.hidden = true
+    newGroup.hidden = !learned
     const heading = el('div', '', {class: 'universe-dialog-heading'})
     heading.append(el('strong', 'Themes'))
     const suggest = button('Suggest theme', '', async () => {
@@ -646,7 +649,8 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
       el('small', 'Apply this instruction to matching tasks on the selected machines, even without an @ mention.')
     )
     const removeOriginal = el('input', '', {type: 'checkbox'})
-    it.content.append(field('Title', title), writeup, files)
+    it.content.append(field('Title', title), writeup)
+    if (!learned) it.content.append(files)
     if (entry?.original) {
       const remove = field('Remove attachments', removeOriginal)
       remove.className = 'universe-dialog-toggle'
@@ -687,6 +691,31 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
         }
         if (!data.title) throw Error('Enter a title.')
         if (themeName.value.trim()) data.newTheme = universeName(themeName.value)
+        if (learned)
+          return client.change((/** @type {any} */ current) => {
+            if (!current.proposals.some((/** @type {any} */ row) => row.id === learned.id))
+              throw Error('This proposal was already reviewed.')
+            delete data.newTheme
+            const name = themeName.value.trim()
+            if (name) {
+              let theme = current.themes.find(
+                (/** @type {any} */ row) => row.title.toLowerCase() === name.toLowerCase()
+              )
+              if (!theme) {
+                theme = {id: crypto.randomUUID(), title: universeName(name)}
+                current.themes.push(theme)
+              }
+              if (!data.themes.includes(theme.id)) data.themes.push(theme.id)
+            }
+            current.entries.push({
+              ...data,
+              id: crypto.randomUUID(),
+              design: planetDesigns[crypto.getRandomValues(new Uint32Array(1))[0] % planetDesigns.length],
+              createdAt: new Date().toISOString(),
+              source: learned.source || data.source
+            })
+            current.proposals = current.proposals.filter((/** @type {any} */ row) => row.id !== learned.id)
+          })
         if (!entry) return client.add(data, selectedFiles)
         if (entry.learning) data.learning = {...entry.learning, edited: true}
         // More machines could read it: they are named and the person is asked before anything is written.
@@ -833,7 +862,11 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
       if (mine !== turn || disposed) return
       if (stack[0]) end(stack[0])
       if (kind === 'entry') return entryPreview(graph, id)
-      if (kind === 'new-entry') return entryEditor(graph)
+      if (kind === 'new-entry') return entryEditor(graph, {machine: id})
+      if (kind === 'proposal') {
+        const learned = graph.proposals.find((/** @type {any} */ row) => row.id === id)
+        return learned ? entryEditor(graph, {learned}) : say('That lesson is no longer waiting.')
+      }
       if (kind === 'new-theme') return themeEditor(graph)
       const item = (kind === 'theme' ? graph.themes : graph.edges || []).find((/** @type {any} */ row) => row.id === id)
       if (!item) return say('That ' + kind + ' is no longer on the map.')
@@ -846,10 +879,10 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
 
   return {
     // back is what the dialog was opened from. A dialog that is drawn anew keeps the one it had.
-    /** @param {'entry'|'theme'|'line'|'new-entry'|'new-theme'} kind @param {string} id @param {any} [back] */
+    /** @param {'entry'|'theme'|'line'|'new-entry'|'new-theme'|'proposal'} kind @param {string} id @param {any} [back] */
     open(kind, id, back) {
       if (disposed || stack.some(it => it.dirty || it.busy)) return
-      if ((kind === 'entry' && gone.has(id)) || (reading && kind.startsWith('new-'))) return
+      if ((kind === 'entry' && gone.has(id)) || (reading && (kind.startsWith('new-') || kind === 'proposal'))) return
       if (!stack.length || (back && !stack.some(it => it.dialog.contains(back)))) origin = back || null
       void draw(kind, id)
     },

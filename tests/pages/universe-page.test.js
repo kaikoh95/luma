@@ -1,6 +1,5 @@
 // Contract 5.21, THE PAGE: the Universe page in parts. The page, its dialogs and its settings are the real files.
-// The map, the editor of a note, the client of a graph and the document are doubles: the map double hands back
-// what the page gave it, and that is where a drag by mouse or touch and a key of the real map end.
+// The map, the dialogs, the editor of a note, the client of a graph and the document are doubles.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
@@ -16,20 +15,6 @@ const served = {
     field.value = options.text
     host.append(field)
     return {busy: false, get value() { return field.value }, dispose() {}}
-  }`),
-  // A board with one grip and one node for each entry, tools, controls and one listener at the document.
-  'universe-map.js': double(`export function universeMap(options) {
-    const board = document.createElement('div')
-    const grip = document.createElement('button')
-    grip.setAttribute('class', 'universe-grip')
-    board.append(grip, ...options.graph.entries.map(entry => options.node(entry.title, entry.id, 'amber')))
-    const key = () => {}
-    document.addEventListener('keydown', key)
-    const map = {options, board, tools: document.createElement('div'), controls: document.createElement('div'),
-      view: () => ({zoom: 1}), restore() {}, dispose: () => document.removeEventListener('keydown', key)}
-    map.tools.setAttribute('class', 'universe-draw')
-    globalThis.maps.push(map)
-    return map
   }`),
   'universe-client.js': double(`export const newUniverse = () => ({schema: 1, entries: [], themes: [], machines: [],
     proposals: [], reviewed: [], garbage: [], settings: {learning: true, provider: '', model: '', effort: ''}})
@@ -60,7 +45,7 @@ globalThis.window = {
   LumaModal: {header: (element, title) => element.append(Object.assign(document.createElement('h2'), {own: title}))}
 }
 
-const {mountUniverse, universePage} = await import('../../web/universe-page.js')
+const {mountUniverse} = await import('../../web/universe-page.js')
 
 const E1 = '11111111-1111-4111-8111-111111111111'
 const E2 = '22222222-2222-4222-8222-222222222222'
@@ -149,120 +134,46 @@ const opened = (client, more = {}) => ({
   ...more
 })
 const SHELL = {surface: 'app'}
+// A map and dialogs that keep what the page handed them.
+const tools = (seen = []) => ({
+  map: options => {
+    globalThis.maps.push({options})
+    return {draw: graph => (options.graph = graph), dispose() {}}
+  },
+  dialogs: () => ({
+    open: (kind, id) => seen.push([kind, id]),
+    close: async () => true,
+    dirty: () => false,
+    dispose() {}
+  })
+})
 const named = (host, name) => host.querySelectorAll('button').find(button => button.textContent.trim() === name)
 const sheet = host => host.querySelector('dialog')
-const typed = (field, text) => {
-  field.value = text
-  field.dispatchEvent(new Event('input', {bubbles: true}))
-}
-const submit = host => host.querySelector('form').onsubmit({preventDefault() {}})
-const listening = () =>
-  (document.listeners.keydown ?? []).length +
-  [...Object.values(windowListeners)].reduce((sum, set) => sum + set.size, 0)
 
-test('mode view: no field, no handle and no action that writes, and no write reaches the client by mouse, touch or key', async () => {
+test('mode view: no action that writes, and a learning proposal can only be read', async () => {
   const host = start()
   const client = clientOf(
-    graphOf({
-      garbage: ['old-file'],
-      proposals: [{id: 'p1', title: 'A lesson', text: 'Water in the morning'}],
-      entries: [
-        entry(E1, 'Roses', {
-          themes: [T1],
-          learning: {
-            action: 'Updated',
-            date: '2027-01-05T00:00:00.000Z',
-            evidence: 'Asked twice',
-            previous: 'Old',
-            turn: 't1'
-          }
-        }),
-        entry(E2, 'Tulips')
-      ]
-    })
+    graphOf({garbage: ['old-file'], proposals: [{id: 'p1', title: 'A lesson', text: 'Water in the morning'}]})
   )
-  const other = clientOf(graphOf())
   mountUniverse(host, {
     opened: opened(client, {
       devices: () => [{id: 'mac', name: 'Mac', platform: 'mac'}],
-      deviceScope: () => 'scope',
-      destination: async () => other
+      deviceScope: () => 'scope'
     }),
     universe: null,
     mode: 'view',
     entry: null,
-    SHELL
+    SHELL,
+    tools: tools()
   })
   await flush()
-
-  assert.equal(globalThis.maps.length, 1)
+  assert.equal(globalThis.maps[0].options.mode, 'view')
   assert.equal(named(host, 'Add node'), undefined)
   assert.equal(named(host, 'Settings'), undefined)
-  assert.equal(host.querySelector('.universe-grip'), null)
-  assert.equal(host.querySelector('.universe-draw'), null)
-  assert.deepEqual(host.querySelectorAll('input,textarea,select'), [])
-
-  // What a drag, a resize, a double click, a context menu, a press on a theme or a line and an undo key call.
-  const {options} = globalThis.maps[0]
-  options.change(data => (data.layout[E1] = [40, 40]))
-  options.create()
-  options.duplicate(client.held.graph.entries[0])
-  options.editTheme(client.held.graph.themes[0])
-  options.editEdge(client.held.graph.edges[0])
-  options.history.go(-1)
-  await flush()
-  assert.equal(sheet(host), null)
-
-  // The entry opens to be read, and offers nothing that changes it.
-  host.querySelector('.universe-node').click()
-  await flush()
-  assert.equal(sheet(host).getAttribute('aria-label'), 'Roses')
-  for (const name of ['Edit', 'Delete', 'Copy to another Universe', 'Restore previous text']) {
-    assert.equal(named(host, name), undefined, name)
-  }
   named(host.querySelector('.universe-proposals'), 'A lesson').click()
   assert.equal(sheet(host).getAttribute('aria-label'), 'A lesson')
   assert.equal(named(host, 'Review and edit'), undefined)
   assert.equal(named(host, 'Dismiss'), undefined)
-  assert.deepEqual(host.querySelectorAll('input,textarea,select'), [])
-
-  assert.deepEqual(client.held.writes, [])
-  assert.deepEqual(other.held.writes, [])
-  assert.deepEqual(client.held.graph.layout, {})
-})
-
-test('park and a second mount keep the open entry, dispose leaves no listener, and dirty is true with an unsaved field', async () => {
-  const host = start()
-  const client = clientOf(graphOf())
-  const mount = mountUniverse(host, {
-    opened: opened(client, {runtime: {link: 'https://luma.test/workspace'}}),
-    universe: null,
-    mode: 'edit',
-    entry: E2,
-    SHELL
-  })
-  await flush()
-  assert.equal(sheet(host).getAttribute('aria-label'), 'Tulips')
-  assert.equal(listening(), 2)
-
-  mount.park()
-  assert.equal(sheet(host), null)
-  assert.equal(listening(), 0)
-  mount.update()
-  await flush()
-  assert.equal(sheet(host).getAttribute('aria-label'), 'Tulips')
-  assert.equal(listening(), 2)
-
-  named(host, 'Edit').click()
-  assert.equal(sheet(host).getAttribute('aria-label'), 'Edit Tulips')
-  assert.equal(mount.dirty(), false)
-  typed(sheet(host).querySelector('input'), 'Tulips in spring')
-  assert.equal(mount.dirty(), true)
-
-  mount.dispose()
-  assert.equal(listening(), 0)
-  assert.deepEqual(host.children, [])
-  assert.equal(mount.dirty(), false)
   assert.deepEqual(client.held.writes, [])
 })
 
@@ -291,7 +202,8 @@ test('the settings show until when a linked graph is open, Pause sync and Resume
     universe: null,
     mode: 'edit',
     entry: null,
-    SHELL
+    SHELL,
+    tools: tools()
   })
   await flush()
   named(host, 'Settings').click()
@@ -315,103 +227,24 @@ test('the settings show until when a linked graph is open, Pause sync and Resume
   assert.match(sync().textContent, /Linked access until \S/)
 })
 
-test('the settings of a page without a SHELL, and of a local graph, show no sync', async () => {
-  const runtime = {link: 'https://luma.test/workspace', status: async () => ({expires: 1}), pause: async () => {}}
-  const today = start()
-  universePage(today, {client: clientOf(graphOf()), runtime, link: id => '/universes/' + id, navigate() {}})
-  await flush()
-  named(today, 'Settings').click()
-  await flush()
-  assert.equal(sheet(today).getAttribute('aria-label'), 'Universe settings')
-  assert.equal(today.querySelector('.universe-sync'), null)
-
+test('the settings of a local graph show no sync', async () => {
+  const runtime = {local: true, status: async () => ({expires: 1}), pause: async () => {}}
   const local = start()
   mountUniverse(local, {
-    opened: opened(clientOf(graphOf()), {runtime: {local: true}}),
+    opened: opened(clientOf(graphOf()), {runtime}),
     universe: null,
     mode: 'edit',
     entry: null,
-    SHELL
+    tools: tools()
   })
   await flush()
   named(local, 'Settings').click()
   await flush()
+  assert.equal(sheet(local).getAttribute('aria-label'), 'Universe settings')
   assert.equal(local.querySelector('.universe-sync'), null)
 })
 
-test('Review learning opens the proposal that was picked', async () => {
-  const host = start()
-  const client = clientOf(
-    graphOf({
-      proposals: [
-        {id: 'p1', title: 'Water early', text: 'Water in the morning', theme: 'Care'},
-        {id: 'p2', title: 'Cut late', text: 'Cut after the frost', evidence: 'Said on two days', theme: 'Pruning'}
-      ]
-    })
-  )
-  universePage(host, {client, link: id => '/universes/' + id, navigate() {}})
-  await flush()
-  named(host.querySelector('.universe-proposals'), 'Cut late').click()
-  assert.equal(sheet(host).getAttribute('aria-label'), 'Cut late')
-  assert.ok(sheet(host).textContent.includes('Cut after the frost'))
-  assert.ok(sheet(host).textContent.includes('Said on two days'))
-
-  named(host, 'Review and edit').click()
-  assert.equal(sheet(host).getAttribute('aria-label'), 'Review lesson')
-  assert.equal(sheet(host).querySelector('input').value, 'Cut late')
-  assert.equal(sheet(host).querySelector('textarea').value, 'Cut after the frost')
-  assert.equal(sheet(host).querySelector('[aria-label="New theme"]').value, 'Pruning')
-
-  await submit(host)
-  await flush()
-  const {graph} = client.held
-  assert.deepEqual(
-    graph.proposals.map(row => row.id),
-    ['p1']
-  )
-  assert.equal(graph.entries.at(-1).title, 'Cut late')
-  assert.equal(graph.entries.at(-1).text, 'Cut after the frost')
-  assert.equal(graph.themes.at(-1).title, 'Pruning')
-  assert.equal(sheet(host), null)
-})
-
-test("today's create flow, its recovery words and the graph at the end stay", async () => {
-  const host = start()
-  const client = clientOf(graphOf())
-  universePage(host, {
-    client,
-    runtime: {local: true},
-    identity: 'abcd1234',
-    devices: () => [{id: 'mac', name: 'Mac', platform: 'mac'}],
-    link: id => '/universes/' + id,
-    navigate() {}
-  })
-  await flush()
-  named(host, 'Create Universe').click()
-  assert.equal(sheet(host).getAttribute('aria-label'), 'Create Universe')
-  const name = sheet(host).querySelector('[aria-label="Universe name"]')
-  assert.ok(name.hasAttribute('required'))
-  // The words on recovery stand in the flow. They are compared by their length alone.
-  assert.equal(sheet(host).querySelector('form > p').textContent.length, 78)
-
-  await submit(host)
-  assert.equal(sheet(host).querySelector('[role=alert]').textContent, 'Enter a Universe name.')
-  assert.deepEqual(client.held.writes, [])
-
-  name.value = 'Orchard'
-  await submit(host)
-  await flush()
-  const made = client.held.graph.universes[0]
-  assert.equal(made.name, 'Orchard')
-  assert.deepEqual(made.members, ['mac'])
-  assert.deepEqual(client.held.scoped, [made.id])
-  assert.equal(sheet(host), null)
-  assert.ok(host.querySelector('.universe-name').textContent.startsWith('Orchard · ' + made.id.slice(0, 8)))
-  assert.deepEqual(globalThis.maps.at(-1).options.graph.entries, [])
-  assert.ok(globalThis.maps.at(-1).board.isConnected)
-})
-
-test("today's offline page: a linked graph that cannot be reached names the linked workspace and loads again on focus", async () => {
+test('the offline page: a linked graph that cannot be reached names the linked workspace and loads again on focus', async () => {
   const host = start()
   let reach = false
   const client = clientOf(graphOf(), {
@@ -421,11 +254,13 @@ test("today's offline page: a linked graph that cannot be reached names the link
       return {exists: false}
     }
   })
-  universePage(host, {
-    client,
-    runtime: {link: 'https://luma.test/workspace'},
-    link: id => '/universes/' + id,
-    navigate() {}
+  mountUniverse(host, {
+    opened: opened(client, {runtime: {link: 'https://luma.test/workspace'}}),
+    universe: null,
+    mode: 'edit',
+    entry: null,
+    SHELL,
+    tools: tools()
   })
   await flush()
   const way = host.querySelector('[data-universe-portal]')
@@ -451,6 +286,7 @@ test('the Universe that was named is the one that opens, and Back asks onClose',
     mode: 'edit',
     entry: null,
     SHELL,
+    tools: tools(),
     onClose: () => closed++
   })
   await flush()
@@ -460,13 +296,11 @@ test('the Universe that was named is the one that opens, and Back asks onClose',
     ['Pears']
   )
   assert.equal(host.querySelector('.universe-name').textContent, 'Orchard · ' + U2.slice(0, 8))
-  assert.equal(named(host, 'Create Universe'), undefined)
-  assert.equal(host.querySelector('.universe-origins'), null)
   named(host, 'Back to Universes').click()
   assert.equal(closed, 1)
 })
 
-test("tools: a map and dialogs that were handed in stand in the place of today's", async () => {
+test('the page is drawn with the map and the dialogs that were handed in', async () => {
   const host = start()
   const client = clientOf(graphOf())
   const seen = {drawn: [], opened: [], closed: 0, disposed: []}
@@ -493,7 +327,6 @@ test("tools: a map and dialogs that were handed in stand in the place of today's
     }
   })
   await flush()
-  assert.equal(globalThis.maps.length, 0)
   assert.deepEqual(seen.drawn, ['Garden'])
   assert.deepEqual(Object.keys(seen.map).sort(), [
     'ask',
@@ -507,7 +340,15 @@ test("tools: a map and dialogs that were handed in stand in the place of today's
     'universe'
   ])
   assert.ok(seen.map.host.isConnected)
-  assert.deepEqual(Object.keys(seen.dialogs).sort(), ['SHELL', 'changed', 'mode', 'opened', 'say', 'universe'])
+  assert.deepEqual(Object.keys(seen.dialogs).sort(), [
+    'SHELL',
+    'changed',
+    'closed',
+    'mode',
+    'opened',
+    'say',
+    'universe'
+  ])
   assert.equal(seen.dialogs.opened, given)
   assert.deepEqual(seen.opened, [['entry', E1]])
 

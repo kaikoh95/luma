@@ -1,6 +1,5 @@
 import {calendar,occurrences,schedulePreview,wallTime} from './schedule-time.js'
 import {runReceipt} from './usage-report.js'
-import {goalProviderPicker} from './agent-routing.js'
 import {linkedAutomation,libraryHeader,libraryBlank} from './sidebar.js'
 
 import {workflowPicker,mentionField,markReferences,promptLimit,referencePrompt} from './workflows.js'
@@ -269,9 +268,6 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
     agentForm({existing,fields,setZones,description,brief,draft,suggestion})
   }
   let review
-  function agentGoal(brief='',originalTarget,provider){
-    agentForm({goal:true,brief,suggestion:{originalTarget,provider}})
-  }
   function agentForm({goal=false,existing,fields,setZones,description,brief='',draft,suggestion}){
     const allowed=goal?canGoal:canSchedule
     if(!allowed() || existing && !owner(existing)) throw new Error('Check Luma intelligence and reconnect as the coordinator owner.')
@@ -364,9 +360,7 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
       if(valid() && !sent && !busy) mentions?.refresh()
     }
     review=check
-    const providers=goal && goalProviderPicker({target,picker:$('#goal-provider'),terms:$('#goal-disclosure'),
-      preferred:suggestion.provider,coordinator:state().pool?.coordinatorId||'mac',changed:update,
-      discover:(data,signal)=>api('agent',data,AbortSignal.any([signal,AbortSignal.timeout(20000)]))})
+    const providers=null
     dialog.addEventListener('close',()=>{
       mentions?.dispose()
       if(goal) providers.dispose()
@@ -568,5 +562,5 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
       else node?.focus()
     }
   }
-  return {agenda,patch,command,canGoal,agentGoal,canSchedule,planAgent,validate:()=>review?.()}
+  return {agenda,patch,command,canGoal,canSchedule,planAgent,validate:()=>review?.()}
 }

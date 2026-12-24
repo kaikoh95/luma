@@ -415,13 +415,16 @@ export function providerPorts({
         external: known ? known.type !== 'local' : null
       }
     }
-    // The route that an action gets by the owner's choices, chosen as a turn and hub/helper-calls.js choose it.
-    // null where no route is left for it.
-    function routed(action) {
+    // The route that an action gets by the owner's choices, chosen as a turn chooses it. A member's has the rights of
+    // a member's turn (hub/connections.js). null where no route is left for it.
+    function routed(action, member = false) {
       const chosen = host.parts.routes.choose({
         purpose: 'reasoning-only',
         ...levels(host.view, {action, chat: null, automation: null, machine: null, purpose: 'reasoning-only'}),
-        rights: {providers: 'all'},
+        rights: {
+          providers: 'all',
+          ...(member && {models: {host: machine, connected: host.view.setting('providers.members') === true}})
+        },
         dataClass: 'usual',
         size: {bytes: 0, images: 0, audio: 0},
         budget: {money: null},
@@ -430,8 +433,11 @@ export function providerPorts({
       if (!chosen.ok) return null
       const {id, revision, effort = null, provider, model} = chosen.route
       const known = providerNames[provider]
+      const named = model && model !== 'undisclosed' ? model : null
       return {
-        name: known.label + (model && model !== 'undisclosed' ? ' · ' + model : ''),
+        name: known.label + (named ? ' · ' + named : ''),
+        provider,
+        model: named,
         external: known.type !== 'local',
         choice: [id, revision, effort]
       }

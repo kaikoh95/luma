@@ -234,9 +234,7 @@ function toolStatus(hub,self,device){
   const state=hub.identity(self).id==='owner' && hub.providerLink?.state()
   if(!state) return
   if(!state.on) return 'Luma intelligence is off.'
-  const settings=hub.data.agentSettings,servers=new Set((hub.data.agentConnectors||[]).map(entry=>entry.id))
-  const tools=Object.entries(settings?.connectors||{}).filter(([id,server])=>id.startsWith('mcp.') &&
-    settings.tools?.includes(id) && servers.has(server)).length
+  const tools=(hub.data.agentConnectors||[]).reduce((sum,entry)=>sum+(entry.tools?.length||0),0)
   const actions=device.capabilities?.length||0
   return ['Luma intelligence · '+(state.name||'On-device'),
     tools+' approved connector tool'+(tools===1?'':'s'),
@@ -257,8 +255,8 @@ export function observe(hub,self,device,message,{timing,readTmux=tmuxSnapshot,in
     return status?reply(status):reply('Only the owner can check Agent tools.',true)
   }
   if(kind==='model'){
-    const model=hub.ai?.info(self) ?? {name:hub.think?'On-device AI':'Built-in commands'}
-    return reply(hub.hasAI(self)?
+    const model=hub.intelligence(self)
+    return reply(model.enabled?
       'Chat and writing use '+model.name+(model.local===false
         ?' through a provider configured by the coordinator owner. Prompts and recent context may leave the machine. API charges may apply.'
         :' on the coordinator.')+' Luma handles exact commands and live machine checks directly.':

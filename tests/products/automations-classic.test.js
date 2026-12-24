@@ -53,9 +53,13 @@ function world(t, {lists, folder = tempFolder(t), adapters} = {}) {
     execute: async call => {
       ran.push(call)
       return {ok: true, result: 'Done.'}
-    },
-    think: async () => ({reply: 'Four words of text.'})
+    }
   })
+  // Luma intelligence is on, with a model of this computer.
+  hub.providerLink = {
+    state: () => ({on: true}),
+    routed: () => ({name: 'Made-up model', provider: 'ollama', model: null, external: false})
+  }
   // These hubs stand for a sender that makes classic goals and schedules.
   hub.canConfigure = () => false
   const way = standIn(lists)

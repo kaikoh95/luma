@@ -14,7 +14,6 @@ export const pageFiles = Object.freeze([
   'assist.js',
   'chat-progress.js',
   'agent-files.js',
-  'run-stream.js',
   'metrics.js',
   'usage-report.js',
   'tailscale-setup.js',

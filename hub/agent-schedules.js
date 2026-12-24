@@ -14,7 +14,6 @@ import {table,classicOffline} from './automations-classic.js'
 const review='Luma intelligence settings changed. Edit this schedule and confirm the current settings.'
 const targetChanged='Select an installed machine on your own account.'
 const destination='Use only the selected machine in this task.'
-const receipt={queued:'Queued',running:'Running',failed:'Needs attention',complete:'Complete',stopped:'Stopped'}
 
 export function pauseForReview(schedule){
   if(schedule.status==='active') schedule.status='paused'
@@ -53,44 +52,11 @@ export function checkAgentSchedule(hub,schedule){
   return checkDestination(hub,owner,template)
 }
 
-export function agentInFlight(hub,schedule){
-  return hub.data.chatRuns?.find(row=>row.self===schedule.owner && row.scheduleId===schedule.id &&
-    (row.state==='running'||row.state==='queued'))
-}
-
-export function recordAgentRun(hub,row){
-  if(classicOffline(hub)) return
-  const pick=s=>s.id===row.scheduleId && s.owner===row.self
-  const t=table(hub,'schedules',null,pick),schedule=t.rows.find(pick)
-  const item=schedule?.history.find(h=>h.id===row.turnId && h.chatId===row.chatId)
-  if(!item) return
-  item.result=row.agent?.paused?'Paused':row.state==='running' && row.agent?.pending?'Waiting for device':
-    receipt[row.state]||'Check chat'
-  if(schedule.lastGoalId===item.id) schedule.lastResult=item.result
-  // Keep only this turn's counters. A late provider receipt can still
-  // update the same numbers after Stop. Follow-up turns get their own tally.
-  if(row.state!=='running' && row.state!=='queued' && row.agent?.usage){
-    item.usage=row.agent.usage
-    if(Number.isSafeInteger(row.agent.elapsedMs)) item.elapsedMs=row.agent.elapsedMs
-    if(Number.isSafeInteger(row.agent.stepCount)) item.stepCount=row.agent.stepCount
-  }
-  if(t.way) return t.puts().catch(told)
-}
-
 export function scheduleTurn(hub,s,item){
   const {owner,template:{brief:text,target}}=s
   item.chatId=randomUUID()
   // ask stores the row before starting any work. The same save commits the
   // occurrence ID and the following due date. A restart won't replay it.
   hub.sessions.ask(owner,{agent:true,text,target,modelFirst:true,chatId:item.chatId,turnId:item.id},
-    {id:s.id,name:s.name,useDevicePolicy:s.template.useDevicePolicy===true,nativeSchedule:s.template.nativeSchedule}).catch(()=>{
-      // Validation or saturation before the chat was admitted. Fail closed
-      // without an automatic replay, or a link to a nonexistent chat.
-      if(hub.adapters?.workflows!==undefined || !hub.data.schedules.includes(s) || !s.history.includes(item) ||
-        hub.data.chatRuns.some(row=>row.self===owner && row.turnId===item.id)) return
-      delete item.chatId
-      item.result='Could not start. Check Agent and active chats.'
-      if(s.lastGoalId===item.id) s.lastResult=item.result
-      hub.save()
-    }).catch(()=>console.error('Could not record a scheduled Agent turn.'))
+    {id:s.id,name:s.name,useDevicePolicy:s.template.useDevicePolicy===true,nativeSchedule:s.template.nativeSchedule}).catch(()=>{})
 }

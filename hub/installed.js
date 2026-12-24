@@ -55,12 +55,8 @@ export function createInstalled({hub, scan = installedRoutes, fetcher}) {
     connectors() {
       const data = hub()?.data
       if (!data) return null
-      const servers = new Map((data.agentConnectors ?? []).map(entry => [entry.id, entry]))
-      const {tools = [], connectors = {}} = data.agentSettings ?? {}
       return Object.fromEntries(
-        Object.entries(connectors).flatMap(([tool, server]) =>
-          tool.startsWith('mcp.') && tools.includes(tool) && servers.has(server) ? [[tool, servers.get(server)]] : []
-        )
+        (data.agentConnectors ?? []).flatMap(entry => (entry.tools ?? []).map(tool => [tool, entry]))
       )
     },
     list: entry => listConnector(entry, {fetcher}),

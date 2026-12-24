@@ -200,7 +200,7 @@ export function mount(host, SHELL, seed, parts = {}) {
     newForm(opened, client, from)
   }
 
-  // The fields and the write of today's dialog (createSpace of web/universe-forms.js).
+  // The fields and the write of a new Universe.
   function newForm(opened, {newUniverse, universeName}, from) {
     const asked = ask('Create Universe', from)
     const form = make('form', 'universe-list-form')
@@ -343,7 +343,7 @@ export function mount(host, SHELL, seed, parts = {}) {
       })
   }
 
-  // No Universe: what is the case, and the one way on from it. Today's page of that graph holds the form.
+  // No Universe: what is the case, and the one way on from it. The page of that graph holds the rest.
   function drawNone(found, query) {
     none.hidden = found.items.length > 0
     if (found.items.length) return

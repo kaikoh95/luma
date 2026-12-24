@@ -3,13 +3,11 @@
 import {dirname} from 'node:path'
 import {isIP} from 'node:net'
 import {createHash,randomUUID} from 'node:crypto'
-import {webURL} from './navigation.js'
 import {baseId} from './coordinator.js'
 import {Problem,requireThat} from './core.js'
 import {plans} from './local-work.js'
-import {listModels,complete,ProviderError,supportsImageInput} from './providers.js'
+import {listModels,ProviderError} from './providers.js'
 import {providerStore} from './provider-store.js'
-import {completeFromServer,completeOllama,discoverServers,serverModel,serverSupportsImages} from './agent-discovery.js'
 
 const localEndpoint='http://127.0.0.1:11434/api/'
 const labels={openai:'OpenAI',anthropic:'Claude',gemini:'Gemini',xai:'Grok','ollama-custom':'Ollama endpoint'}
@@ -142,40 +140,14 @@ export function parseAnswer(text,format){
   return result
 }
 
-export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStore(dirname(hub.file),keychain)}={}){
-  const profile=hub.data.profile
-  // A positive --check only means Apple is available. Older profiles have
-  // intelligence:true even if the owner has never selected a provider.
-  const appleAvailable=typeof apple==='function'
-  const owner=self=>self===baseId || hub.data.devices.some(d=>d.id===self && d.accountId==='owner' &&
-    (d.platform!=='web' || Date.parse(d.expiresAt)>Date.now()))
-  const selected=self=>external(profile.aiProvider) ? (owner(self)?profile.aiProvider:'commands')
-    :profile.aiProvider==='apple' && appleAvailable?'apple':profile.ollama?'ollama':'commands'
-  const info=(self=baseId)=>baseInfo(self)
-  const ready=(self=baseId)=>selected(self)!=='commands'
-  const enabled=(self=baseId)=>ready(self) && !!profile.intelligence
-  function baseInfo(self=baseId){
-    const provider=selected(self),local=!external(provider)
-    const model=provider==='ollama'?profile.ollama:local?undefined:profile.aiModel
-    const name=!local?labels[provider]+' · '+model:provider==='ollama'?'Ollama · '+model:
-      provider==='apple'?'Apple Intelligence':'No model selected'
-    return {name,provider,model,enabled:provider!=='commands' && !!profile.intelligence,local,defaultProvider:'commands',appleAvailable}
-  }
-  function rates(self=baseId){
-    const provider=selected(self)
-    if(!external(provider)) return
-    try{
-      const saved=store.all()[provider]
-      return saved?.model===profile.aiModel?saved?.rates:undefined
-    }catch{return undefined}
-  }
+export function localModels(hub,{fetcher=fetch,keychain,store=providerStore(dirname(hub.file),keychain)}={}){
   function describe(){
     const configs={}
     for(const [id,item] of Object.entries(store.all())){
       if(!external(id)) continue
       configs[id]={model:item.model,endpoint:item.endpoint,hasKey:!!item.sealed,rates:item.rates}
     }
-    return {...baseInfo(),configs,storage:store.method}
+    return {...hub.intelligence(baseId),configs,storage:store.method}
   }
   const classic=model=>({provider:'ollama',model,endpoint:localEndpoint,local:true})
   async function connection(id,{model,endpoint,apiKey}){
@@ -274,66 +246,12 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
     const provider=id.slice(6)
     return variants(provider,store.all()[provider]).map(({id,name})=>({id,name}))
   }
-  async function generate(input,args=[],job,self=job?.owner||baseId){
-    if(!enabled(self)) return {available:false}
-    const provider=selected(self)
-    const signal=hub.sessions?.signal()||hub.sessions?.goals.get(job?.id)?.signal
-    if(provider==='apple') return apple(input,args,signal)
-    let usage,snapshot
-    try{
-      let config
-      if(provider==='ollama') config=classic(profile.ollama)
-      else{
-        const saved=store.all()[provider]
-        if(!saved || saved.model!==profile.aiModel) return {available:false,error:'Reconnect the selected provider in Settings.'}
-        config=await connection(provider,saved)
-        if(!owner(self) || selected(self)!==provider || !enabled(self)) return {available:false}
-      }
-      if(!modelName(config.model)) return {available:false}
-      const prompt=requestFor(input,args[0])
-      const result=await complete(config,prompt,fetcher,signal)
-      usage=result.usage
-      snapshot=result.execution
-      if(config.apiKey && result.text?.includes(config.apiKey)) throw Error()
-      return {...parseAnswer(result.text,prompt.format),usage,...(result.execution?{execution:result.execution}:{})}
-    }catch(error){
-      const safe=error instanceof ProviderError || error instanceof Problem
-      if(error instanceof ProviderError) snapshot=error.execution
-      return {error:safe?error.message:'The AI returned an unusable response. Try a supported chat model.',usage:usage||error?.usage,
-        ...(snapshot?{execution:snapshot}:{})}
-    }
-  }
-  // Agent sessions can select an already authorized model without changing
-  // ordinary chat or the model used by other accounts and schedules.
+  // A saved connection's other models, by the ID that today's code gave each (hub/provider-ports.js).
   function agentModel(id){
-    if(id==='current') return {...baseInfo(),rates:rates(baseId)}
-    if(id==='apple' && appleAvailable) return {provider:'apple',name:'Apple Intelligence',local:true,enabled:true}
-    if(typeof id!=='string') return
-    const compatible=serverModel(id)
-    if(compatible) return compatible
-    if(id.startsWith('local:') && modelName(id.slice(6))){
-      const model=id.slice(6)
-      return {provider:'ollama',local:true,enabled:true,model,name:'Ollama · '+model}
-    }
-    const match=/^saved:([a-z-]+)(?::([a-f0-9]{24}))?$/.exec(id)
+    const match=/^saved:([a-z-]+):[a-f0-9]{24}$/.exec(id)
     if(!match || !external(match[1])) return
-    const provider=match[1],config=store.all()[provider]
-    if(!config || !modelName(config.model)) return
-    if(match[2]){
-      const variant=variants(provider,config).find(item=>item.id===id)
-      if(!variant) return
-      return {provider,enabled:true,local:false,model:variant.model,name:variant.name}
-    }
-    return {provider,enabled:true,local:false,model:config.model,name:labels[provider]+' · '+config.model,rates:config.rates}
+    return variants(match[1],store.all()[match[1]]).find(item=>item.id===id)
   }
-  function imageInput(id,model){
-    if(!supportsImageInput(model)) return false
-    // Use the same machine, adapter and transport as a real completion.
-    // Query capabilities only on the chosen local service. No test prompts.
-    if(model.local || serverModel(id)) return serverSupportsImages(model,fetcher)
-    return true
-  }
-  function engine(){return ready()?generate:null}
   let saving=false
   function idle(){
     requireThat(!hub.thinking && !plans(hub,'goals').some(g=>g.mode==='write' && g.state==='active'),409,'Wait for the current AI task to finish.')
@@ -343,34 +261,20 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
     if(op==='describe') return describe()
     if(op==='list'){
       const models=provider==='ollama'?await catalog(classic()):await listConnection(provider,data)
-      return {models,...info()}
+      return {models,...hub.intelligence(baseId)}
     }
     requireThat(!saving,409,'Another change is being saved.')
     requireThat(op==='set' || (op==='remove' && external(provider)),400,'Choose a supported provider setting.')
-    requireThat(data.enabled===undefined || typeof data.enabled==='boolean',400,'Choose whether to use AI.')
     idle()
     saving=true
     try{
-      let next,active,local
+      let next
       if(op==='remove'){
         forgetList(provider)
         next={...store.all()}
         delete next[provider]
-        if(profile.aiProvider!==provider){
-          store.save(next)
-          hub.save()
-          return info()
-        }
-      }else if(provider==='apple' || provider==='commands'){
-        requireThat(!model && !data.apiKey && !data.endpoint,400,'This option does not use a model ID, key or endpoint.')
-        if(provider==='apple'){
-          requireThat(appleAvailable,409,'Apple Intelligence is unavailable on this computer.')
-          active=provider
-        }
-      }else if(provider==='ollama'){
-        requireThat(typeof model==='string' && (!model || (modelName(model) && (await catalog(classic())).includes(model))),400,'Choose an installed local model.')
-        local=model
       }else{
+        // Which model answers is chosen on the page of Luma intelligence. This form saves a connection.
         requireThat(external(provider) && consent===true,400,'Confirm how this provider handles requests and charges before saving.')
         requireThat(modelName(model),400,'Enter a valid model ID of up to 200 characters.')
         const rates=priceTable(data.rates)
@@ -385,25 +289,12 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
           item.discovery={scope:discovery?.scope||randomUUID(),models:preview.models}
         else if(discovery) item.discovery=discovery
         next={...store.all(),[provider]:item}
-        active=provider
       }
       idle()
-      if(next){
-        store.save(next)
-        forgetList(provider)
-      }
-      delete profile.ollama
-      delete profile.aiProvider
-      delete profile.aiModel
-      if(local) profile.ollama=local
-      if(active) profile.aiProvider=active
-      if(external(active)) profile.aiModel=model
-      profile.intelligence=selected(baseId)!=='commands' && (op==='remove'?profile.intelligence!==false:data.enabled!==false)
-      hub.save()
-      hub.think=engine()
-      return info()
+      store.save(next)
+      forgetList(provider)
+      return hub.intelligence(baseId)
     }finally{saving=false}
   }
-  return {info,settings,engine,enabled,ready,rates,setChat,agentModel,agentVariants,scanSavedModels,agentCompletion,imageInput,
-    discoverServers:()=>discoverServers(fetcher)}
+  return {settings,agentModel,agentVariants,scanSavedModels}
 }
