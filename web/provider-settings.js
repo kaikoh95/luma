@@ -510,6 +510,12 @@ function mount(host, shell, ports) {
         ...ui.data.features.map(f => mode(f.feature, 'Permission mode for ' + f.label))
       ].filter(Boolean)
     )
+    // Said before any run: a held step of this program cannot reach the person (Contract 5.10).
+    if (p.asks === false) {
+      const said = node('p', 'meta', 'This version cannot ask you')
+      said.dataset.key = key + ':asks'
+      box.append(said)
+    }
     return box
   }
 
