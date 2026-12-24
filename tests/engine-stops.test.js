@@ -588,3 +588,230 @@ test('continues that name a read over the bridge start the own dispatch once and
   assert.deepEqual([held(),world.machines.counts().launches],[0,before+1])
   await world.close()
 })
+
+// ------------------------------------------------------------------ the last review of step 2 (RUNS-10, RUNS-11)
+// The append that begins a step is not taken, and neither is the one that would block the step with busy.
+async function refusedTwice(built,begins,{review=false}={}){
+  const world=await createWorld({fixture:built}), owner=channelOf(built), signal=new AbortController().signal
+  const view=()=>world.parts.journal.view
+  const call=(name,input)=>answered(world.clock,world.contract[name]({channel:owner,requester:world.stamp(owner).requester,signal,input}))
+  const append=world.store.append.bind(world.store)
+  let lost=0
+  world.store.append=batch=>{
+    if(lost===1 || !lost && batch.entries.some(begins)){ lost++; world.store.fault({at:1,when:'before'}) }
+    return append(batch)
+  }
+  const later=async()=>{ for(let turn=0;turn<40;turn++){ await settle(); await world.clock.advance(250) } }
+  const {action,input}=built.request
+  const {ids}=await call('start',{action,input,key:'6b8f0d3c-1111-4222-8333-000000000001',separateFrom:null,wait:0,base:null,
+    deadline:null,minted:false,review,tell:'client'})
+  await later()
+  assert.equal(lost,2,'two appends were not taken')
+  const run=ids.run
+  const look=()=>({run:view().run(run).state,running:view().steps(run).filter(s=>s.state==='running').map(s=>s.action),
+    places:view().running(null).length,
+    reservations:view().run(run).operations.reduce((sum,operation)=>sum+view().reservations(operation).length,0)})
+  return {world,call,later,look,operation:ids.operation}
+}
+function handingOver(){
+  const built=structuredClone(forEngine('greeting','app'))
+  const [line]=built.model
+  built.model=[{...line,use:[{name:'hand_over',input:{machine:S2,provider:'claude',goal:'Run the release checks.'}}]},
+    {...line,for:{...line.for,nth:2}}]
+  built.provider=forEngine('machine-run','app').provider
+  return built
+}
+
+for(const [name,build,type,review] of [
+  ['draft',()=>forEngine('draft-edit-in-words','app'),'effect.intended',true],
+  ['hand-over',handingOver,'launch.intended',false],
+]) test(`two refused appends at a turn's ${name} end the run at unknown, and it holds nothing`,async()=>{
+  const {world,call,later,look,operation}=await refusedTwice(build(),entry=>entry.type===type,{review})
+  const left={run:'unknown',running:[],places:0,reservations:0}
+  assert.deepEqual(look(),left)
+  for(const entry of ['stop','reconcile','continue']){
+    await call(entry,{operation,wait:0})
+    await later()
+    assert.deepEqual(look(),left,entry)
+  }
+  await world.restart()
+  await later()
+  assert.deepEqual(look(),left,'restart')
+})
+
+test("two refused appends at a workflow's first step leave no step at running",async()=>{
+  const {world,later,look}=await refusedTwice(forEngine('machine-run-workflow','app'),entry=>entry.type==='launch.intended')
+  const left={run:'blocked',running:[],places:0,reservations:0}
+  assert.deepEqual(look(),left)
+  await world.restart()
+  await later()
+  assert.deepEqual(look(),left,'restart')
+})
+
+test('three refused appends at the end of a stopped hand-over, then a restart: the turn and its step are stopped, no place and no reservation is held, and no second Stop is needed',async()=>{
+  const built=handingOver()
+  const world=await createWorld({fixture:built}), owner=channelOf(built), signal=new AbortController().signal
+  const view=()=>world.parts.journal.view
+  const call=(name,input)=>answered(world.clock,world.contract[name]({channel:owner,requester:world.stamp(owner).requester,signal,input}))
+  // The append that would end the stopped step is not taken, nor the two that are tried after it.
+  const append=world.store.append.bind(world.store)
+  let lost=0
+  world.store.append=batch=>{
+    const ends=batch.entries.some(entry=>entry.type==='state' && entry.of===1 && entry.to==='stopped')
+    if(lost<3 && (lost || ends)){ lost++; world.store.fault({at:1,when:'before'}) }
+    return append(batch)
+  }
+  const later=async(turns=40)=>{ for(let turn=0;turn<turns;turn++){ await settle(); await world.clock.advance(250) } }
+  const {action,input}=built.request
+  const {ids}=await call('start',{action,input,key:'6b8f0d3c-1111-4222-8333-000000000001',separateFrom:null,wait:0,base:null,
+    deadline:null,minted:false,review:false,tell:'client'})
+  for(let turn=0;turn<100 && !world.machines.counts().launches;turn++) await later(1)
+  assert.equal(world.machines.counts().launches,1)
+  await call('stop',{operation:ids.operation,wait:0})
+  await later()
+  assert.equal(lost,3,'three appends were not taken')
+  await world.restart()
+  await later()
+  const run=ids.run
+  assert.deepEqual({run:view().run(run).state,steps:view().steps(run).map(s=>[s.action,s.state]),places:view().running(null).length,
+    reservations:view().run(run).operations.reduce((sum,operation)=>sum+view().reservations(operation).length,0)},
+    {run:'stopped',steps:[['luma.ask','stopped'],['tasks.run','stopped']],places:0,reservations:0})
+})
+
+// A hand-over that a provider works on. refuse says which appends the store does not take.
+async function atHandOver(refuse){
+  const built=handingOver()
+  const world=await createWorld({fixture:built}), owner=channelOf(built), signal=new AbortController().signal
+  const view=()=>world.parts.journal.view
+  const call=(name,input)=>answered(world.clock,world.contract[name]({channel:owner,requester:world.stamp(owner).requester,signal,input}))
+  const append=world.store.append.bind(world.store)
+  world.store.append=batch=>{
+    if(refuse(batch.entries)) world.store.fault({at:1,when:'before'})
+    return append(batch)
+  }
+  const later=async(turns=40)=>{ for(let turn=0;turn<turns;turn++){ await settle(); await world.clock.advance(250) } }
+  const {action,input}=built.request
+  const {ids}=await call('start',{action,input,key:'6b8f0d3c-1111-4222-8333-000000000001',separateFrom:null,wait:0,base:null,
+    deadline:null,minted:false,review:false,tell:'client'})
+  for(let turn=0;turn<100 && !world.machines.counts().launches;turn++) await later(1)
+  assert.equal(world.machines.counts().launches,1)
+  const run=ids.run
+  const look=()=>({run:view().run(run).state,steps:view().steps(run).map(s=>[s.action,s.state]),places:view().running(null).length,
+    reservations:view().run(run).operations.reduce((sum,operation)=>sum+view().reservations(operation).length,0),
+    calls:view().run(run).calls.length,launches:world.machines.counts().launches})
+  const count=type=>world.parts.journal.after(run,0).filter(entry=>entry.type===type).length
+  return {world,call,later,look,count,operation:ids.operation}
+}
+const onReport={run:'reported',steps:[['luma.ask','done'],['tasks.run','reported']],places:0,reservations:0,calls:1,launches:1}
+
+test('three refused appends at the end of a hand-over, then a restart: the turn ends at reported on what its dispatch reported, also after a pause and a continue, no place and no reservation is held, no model is called and nothing is launched again',async()=>{
+  for(const paused of [false,true]){
+    let lost=0
+    const {world,call,later,look,count,operation}=await atHandOver(entries=>{
+      const ends=entries.some(entry=>entry.type==='state' && entry.of===1 && entry.to==='reported')
+      return lost<3 && (lost>0 || ends) && ++lost>0
+    })
+    if(paused){
+      await call('pause',{operation,wait:0})
+      await call('continue',{operation,wait:0})
+    }
+    await later()
+    assert.equal(lost,3,'three appends were not taken')
+    await world.restart()
+    await later()
+    assert.deepEqual(look(),onReport,paused?'after a pause and a continue':'plain')
+    assert.equal(count('call.settled'),count('call.intended'))
+  }
+})
+
+test('a restart while a hand-over runs and the call.settled of the turn was refused: the launch is followed, its report ends the turn at once, and the journal has one call.settled for each call.intended',async()=>{
+  // The refused append is the recovery's own, which would take the turn to unknown: the call.settled stays unwritten
+  // and the turn's step stays at running while the launch is followed.
+  let lost=0
+  const {world,later,look,count}=await atHandOver(entries=>
+    !lost && entries.some(entry=>entry.type==='state' && entry.of===0 && entry.to==='unknown') && ++lost>0)
+  await assert.rejects(world.restart(),/not_stored/)
+  await later()
+  assert.equal(lost,1,'one append was not taken')
+  assert.deepEqual(look(),onReport)
+  assert.equal(count('call.intended'),1)
+  assert.equal(count('call.settled'),1)
+})
+
+// ------------------------------------------------------------------ a pressed step has a driver (verdict 0435)
+// The step that was pressed waits in line for the turn's driver, so it has no intent yet. It is no stray.
+async function reviewed(built,{modules,refuse=()=>false,review=false}={}){
+  const world=await createWorld({fixture:built,modules}), owner=channelOf(built), signal=new AbortController().signal
+  const view=()=>world.parts.journal.view
+  const send=(name,input)=>world.contract[name]({channel:owner,requester:world.stamp(owner).requester,signal,input})
+  const append=world.store.append.bind(world.store)
+  world.store.append=batch=>{
+    if(refuse(batch.entries)) world.store.fault({at:1,when:'before'})
+    return append(batch)
+  }
+  const later=async(turns=40)=>{ for(let turn=0;turn<turns;turn++){ await settle(); await world.clock.advance(250) } }
+  const {action,input}=built.request
+  const {ids}=await answered(world.clock,send('start',{action,input,key:'6b8f0d3c-1111-4222-8333-000000000001',separateFrom:null,
+    wait:0,base:null,deadline:null,minted:false,review,tell:'client'}))
+  const card=()=>view().waiting({run:ids.run})[0]
+  for(let turn=0;turn<100 && !card();turn++) await later(1)
+  assert.ok(card(),'a card waits')
+  // The answer is not awaited: it stands open while the turn's driver is still at work.
+  let reply=null
+  const press=decision=>{
+    const handoff=card()
+    const shown=(JSON.parse(view().text(handoff.card).text).files??[]).map(file=>file.sha)
+    send('answer',{handoff:handoff.id,digest:handoff.digest,decision,choice:null,text:null,shown}).then(result=>reply=result)
+  }
+  const run=ids.run
+  const steps=()=>view().steps(run).map(s=>[s.action,s.state])
+  const receipts=action=>view().receipts(run).filter(receipt=>receipt.action===action).length
+  return {world,view,run,later,press,steps,receipts,reply:()=>reply}
+}
+
+test("a Save that the owner presses while the turn still runs, where the turn's next model reply is lost: the Save answers done, the note is saved once and its receipt is written",async()=>{
+  const built=structuredClone(forEngine('draft-edit-in-words','app'))
+  built.faults=[{hop:'hub-model',message:'call',nth:3,what:'drop-reply',ms:0,for:'all',holds:null}]
+  // One refused append at the commit gives the draft its card back.
+  let lost=false
+  const {world,view,later,press,steps,receipts,reply}=await reviewed(built,
+    {refuse:entries=>!lost && entries.some(entry=>entry.type==='draft.closed') && (lost=true)})
+  const note=built.rows.notes[0].id, revision=()=>view().row('notes',note).revision, before=revision()
+  press('save')
+  await later(1200)
+  assert.equal(reply()?.state,'done',reply()?.problem)
+  assert.equal(revision(),before+1)
+  assert.equal(receipts('notes.save'),1)
+  assert.deepEqual(steps().at(-1),['notes.save','done'])
+  await world.restart()
+  await later()
+  assert.equal(revision(),before+1)
+  assert.equal(receipts('notes.save'),1)
+})
+
+test('an Approve of an action that the owner presses while the turn still runs, where the turn then ends at unknown: the action runs once and its step ends with its own outcome',async()=>{
+  // The real turns part, held after its step has raised the card. It then ends at unknown.
+  const real=await import('../hub/engine-turns.js')
+  let release
+  const held=new Promise(resolve=>release=resolve)
+  const modules={'hub/engine-turns.js':{createTurns:deps=>{
+    const made=real.createTurns(deps)
+    return {...made,run:async(...args)=>{
+      const end=await made.run(...args)
+      await held
+      return {...end,state:'unknown',code:'unknown_outcome'}
+    }}
+  }}}
+  const {world,view,run,later,press,steps,receipts,reply}=await reviewed(handingOver(),{modules,review:true})
+  press('approve')
+  await later(4)
+  assert.equal(world.machines.counts().launches,0,'the step waits for the turn')
+  release()
+  await later()
+  assert.equal(world.machines.counts().launches,1)
+  // The turn did end at unknown, with the pressed step still open. The report of that step then settles the turn.
+  assert.ok(world.parts.journal.after(run,0).some(entry=>entry.type==='state' && entry.of===0 && entry.to==='unknown'))
+  assert.deepEqual(steps(),[['luma.ask','done'],['tasks.run','reported']],String(reply()?.problem))
+  assert.equal(receipts('tasks.run'),1)
+  assert.equal(view().running(null).length,0)
+})
