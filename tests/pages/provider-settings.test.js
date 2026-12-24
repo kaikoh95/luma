@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {load, scoped} from '../../web/provider-settings.js'
+import {load, scoped, stepChoice} from '../../web/provider-settings.js'
 import {clock as scripted} from '../support/clock.js'
 import {fakeDocument, flush} from './dom.js'
 
@@ -525,4 +525,20 @@ test('a program with asks false: This version cannot ask you stands beside its d
     at.calls.map(call => call[0]),
     ['providers.list']
   )
+})
+
+test('the choice of a step goes back to the step and is kept as no setting', async () => {
+  const at = await page()
+  const given = stepChoice({
+    shell: at.shell,
+    document: at.document,
+    clock: at.clock,
+    target: 'm1',
+    choice: {id: 'claude', permission: 'plan'}
+  })
+  await flush()
+  await at.pick('step:effort', 'high')
+  await at.press('step:apply')
+  assert.deepEqual(await given, {choice: {id: 'claude', effort: 'high', permission: 'plan'}})
+  assert.deepEqual(at.sent(), [])
 })

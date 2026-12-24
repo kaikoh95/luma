@@ -365,7 +365,15 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
       }:undefined,
       configure:async options=>{
         if(options.op==='scan'){
-          await ask({op:'scan'},'agent')
+          // The coordinator looks again for its own providers. The scan goes on after its answer.
+          try{
+            const {own}=await engine.call('providers.list',{})
+            await engine.call('providers.refresh',{machine:own})
+          }catch(error){
+            if(error.code==='not_owner') throw Error('Only the owner can scan for models.')
+            throw error
+          }
+          await new Promise(done=>setTimeout(done,2000))
           return (await ask({op:'draft'})).writing
         }
         return (await ask(options)).writing

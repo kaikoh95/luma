@@ -45,7 +45,9 @@ function addStyle(document) {
 }
 
 // What the page and the small picker share: the list, the pickers, the one status line and the yes.
-function editor(document, shell, {clock}, draw) {
+// local is a choice that is kept by the caller and not as a setting.
+/** @param {{name: string, machine: string, pin: any} | null} [local] */
+function editor(document, shell, {clock}, draw, local = null) {
   addStyle(document)
   const root = document.createElement('div')
   root.className = 'luma-settings'
@@ -122,7 +124,14 @@ function editor(document, shell, {clock}, draw) {
   }
   const machineOf = id => data.machines.find(m => m.id === id)
   const providerOf = (machine, name) => machineOf(machine)?.providers.find(p => p.provider === name)
-  const choiceOf = name => data.choices.find(c => c.name === name)
+  const choiceOf = name =>
+    local && name === local.name ? {name, pin: local.pin} : data.choices.find(c => c.name === name)
+  // A choice of the caller's is offered the providers of its own machine alone.
+  const machines = () => {
+    if (!local) return data.machines
+    const at = machineOf(local.machine) ?? (local.machine === 'mac' ? machineOf(data.own) : null)
+    return at ? [at] : []
+  }
   const external = p => p?.type === 'api' || p?.type === 'cli'
   const changed = p => !!data.on && p.consent === 'changed'
 
@@ -158,6 +167,11 @@ function editor(document, shell, {clock}, draw) {
   // Choices go one at a time, in the order they were made. A refused one is drawn back to what stands.
   function choose(name, value) {
     const done = queue.then(async () => {
+      if (local && name === local.name) {
+        local.pin = value
+        render()
+        return true
+      }
       try {
         await call('providers.choose', {name, value})
         say('Saved.')
@@ -300,7 +314,7 @@ function editor(document, shell, {clock}, draw) {
     const options = [['', empty]]
     const reuse = planner && choiceOf(PLANNER)?.pin
     if (reuse) options.push(['planner', "The planner's route"])
-    for (const machine of data.machines)
+    for (const machine of machines())
       for (const p of machine.providers) {
         const holds = purpose ? p.holds.includes(purpose) : p.holds.length > 0
         if (!holds && p.holds.length) continue
@@ -362,6 +376,9 @@ function editor(document, shell, {clock}, draw) {
     refresh,
     get data() {
       return data
+    },
+    get asking() {
+      return asking
     },
     // What the models said is read again, after a scan or a new key.
     forget() {
@@ -654,4 +671,77 @@ export function scoped(host, {level, name, shell, clock}) {
   ui.render()
   ui.refresh()
   return {dispose: () => ui.dispose()}
+}
+
+// The picker of one workflow step (Contract 5.18). Nothing is kept as a setting: the answer goes back to the step, as
+// {choice} to set, {choice: null} to follow the default, or nothing where it was closed.
+/** @param {{shell: any, document: any, target: string, choice?: any, inherited?: any, signal?: AbortSignal, clock?: any}} step */
+export function stepChoice({shell, document, target, choice, inherited, signal, clock}) {
+  if (signal?.aborted) return Promise.resolve(undefined)
+  const name = 'step'
+  const pin = choice && {
+    machine: target,
+    provider: choice.id,
+    model: choice.model ?? null,
+    effort: choice.effort ?? null,
+    mode: choice.permission ?? null
+  }
+  const local = {name, machine: target, pin: pin ?? null}
+  const timed = clock ?? {now: Date.now, sleep: ms => new Promise(done => setTimeout(done, ms))}
+  return new Promise(resolve => {
+    let done = false
+    /** @type {any} */
+    let close = null
+    const finish = result => {
+      if (done) return
+      done = true
+      signal?.removeEventListener('abort', cancel)
+      ui.dispose()
+      close?.()
+      resolve(result)
+    }
+    const cancel = () => finish(undefined)
+    const answer = () => {
+      const made = local.pin
+      if (!made) return {choice: null}
+      // As it was: what the step holds is left as it is.
+      if (made === pin) return {choice}
+      const {provider: id, model, effort, mode: permission} = made
+      return {
+        choice: {id, ...(model && {model}), ...(effort && {effort}), ...(permission && {permission})}
+      }
+    }
+    const ui = editor(
+      document,
+      shell,
+      {clock: timed},
+      () => {
+        const apply = ui.button('step:apply', 'Apply', () => finish(answer()))
+        apply.disabled = !!ui.asking
+        return [
+          ui.picker({
+            key: name,
+            name,
+            title: 'Model for this step',
+            purpose: null,
+            empty: inherited ? 'Use machine settings' : 'Machine default'
+          }),
+          apply
+        ]
+      },
+      local
+    )
+    const back = ui.node('button', 'ls-button', 'Cancel')
+    back.type = 'button'
+    back.addEventListener('click', cancel)
+    ui.root.append(back)
+    ui.root.setAttribute('role', 'group')
+    ui.root.setAttribute('aria-label', 'AI settings')
+    close = shell.modal(ui.root)
+    const dialog = ui.root.closest?.('dialog')
+    dialog?.addEventListener('close', () => ui.root.parentNode === dialog && cancel(), {once: true})
+    signal?.addEventListener('abort', cancel, {once: true})
+    ui.render()
+    ui.refresh()
+  })
 }
