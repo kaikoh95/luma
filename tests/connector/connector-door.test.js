@@ -294,6 +294,23 @@ test('the setting goes on: the route and the socket are there. Off: the route sa
   assert.equal(client.lost(), true)
 })
 
+test('with Connections off the door is open while a run may come back, to no label, and shuts with its capability', async t => {
+  const w = await world(t)
+  await w.connectAgent('claude')
+  await w.ask('agents.setting', {on: false})
+  await w.settle()
+  assert.equal(w.socket.syncs.at(-1).on, false)
+
+  w.host.parts.bridge.open({run: 'run_1', launch: 'launch_1', epoch: 1, connection: null})
+  await w.settle()
+  assert.equal(w.socket.syncs.at(-1).on, true)
+  assert.equal((await w.agent('claude')).hello.code, 'not_connected')
+
+  w.host.parts.bridge.close({launch: 'launch_1'}, 'settled')
+  await w.settle()
+  assert.equal(w.socket.syncs.at(-1).on, false)
+})
+
 test('an unknown label: luma_status without any state, one admission bucket, no card', async t => {
   const w = await world(t)
   await w.connectAgent('claude')

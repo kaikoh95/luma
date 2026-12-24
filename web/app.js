@@ -954,7 +954,14 @@ function pagePatch(){
   if(view!=='universes') universeAsk=null
   if(view!=='activity') mountedActivity=null
   if(view!=='overview') updateOverview=null
-  if(aiLine) aiLine.element.hidden=view!=='overview'
+  // The line about the AI that was found stands above the message box, which Home has and the overview has not.
+  aiLine?.stand(view==='home')
+  if(engineShell && !aiLine && view==='home') void import('./ai-choice.js').then(({aiHomeLine})=>{
+    if(aiLine) return
+    aiLine=aiHomeLine(engineShell.shell)
+    aiLine.stand(view==='home')
+    $('#composer').before(aiLine.element)
+  })
   const page=pageOf(view,state.engine,engineShell?{...pages,...window.lumaPages}:{})
   const product=page==='stopped'?null:page
   const mounts=!!product && engineShell.on(product.class)
@@ -1055,12 +1062,6 @@ function pagePatch(){
       void readHomeChats()
     }
     updateOverview({state,chats:homeChats,devices:state.devices.filter(d=>d.platform!=='web'),name:state.profile?.name||state.account?.name})
-    if(engineShell && !aiLine) void import('./ai-choice.js').then(({aiHomeLine})=>{
-      if(aiLine) return
-      aiLine=aiHomeLine(engineShell.shell)
-      aiLine.element.hidden=view!=='overview'
-      $('#composer').before(aiLine.element)
-    })
     if(engineShell && !homeNotice) void import('./came-over.js').then(({cameOverNotice})=>{
       homeNotice??=cameOverNotice(engineShell.shell)
       if(view==='overview') content.prepend(homeNotice.element)

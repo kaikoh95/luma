@@ -144,8 +144,21 @@ function lasting(available) {
   return offered.size > 1 ? offered : new Map()
 }
 
+// Luma's tools for this one run, as `-c` overrides of the configuration. Luma's gate judges each call, so the program
+// asks nothing about them. A JSON string or list of strings is also TOML.
+function lumaTools(mcp) {
+  if (!mcp) return []
+  const at = 'mcp_servers.' + mcp.name + '.'
+  return [
+    ['command', mcp.command],
+    ['args', mcp.args],
+    ...Object.entries(mcp.env).map(([key, value]) => ['env.' + key, value]),
+    ['default_tools_approval_mode', 'approve']
+  ].flatMap(([key, value]) => ['-c', at + key + '=' + JSON.stringify(value)])
+}
+
 // `exec --json`: the goal on the input, which the runner then ends.
-function oneWay(launch) {
+function oneWay(launch, mcp) {
   const model = named(launch.model)
   const mode = chosen(launch)
   let answer = ''
@@ -156,6 +169,7 @@ function oneWay(launch) {
       '--json',
       '--ephemeral',
       '--skip-git-repo-check',
+      ...lumaTools(mcp),
       ...(mode === null ? [] : mode === 'automatic' ? ['--approve-for-me'] : ['--sandbox', mode]),
       ...(model ? ['--model', model] : []),
       ...(launch.effort ? ['-c', 'model_reasoning_effort=' + JSON.stringify(launch.effort)] : []),
@@ -192,7 +206,7 @@ function oneWay(launch) {
   }
 }
 
-function appServer(launch) {
+function appServer(launch, mcp) {
   const waiting = prompts()
   const changes = new Map() // item ID -> the files that it would change
   const pieces = deltas()
@@ -326,7 +340,7 @@ function appServer(launch) {
   }
 
   return {
-    args: ['app-server', '--listen', 'stdio://'],
+    args: ['app-server', ...lumaTools(mcp), '--listen', 'stdio://'],
     first: [initialize],
     line(text) {
       const got = parsed(text)
@@ -363,5 +377,5 @@ export const codex = {
   asking: ['read-only', 'workspace-write'],
   // The help is that of `exec`, which does not name app-server. This flag came with the versions that have it.
   asks: help => /--approve-for-me(?![\w-])/.test(help),
-  open: ({launch, help}) => (codex.asks(help) ? appServer(launch) : oneWay(launch))
+  open: ({launch, help, mcp = null}) => (codex.asks(help) ? appServer(launch, mcp) : oneWay(launch, mcp))
 }

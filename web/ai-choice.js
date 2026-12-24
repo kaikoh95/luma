@@ -4,6 +4,8 @@
 import {linkStyle} from './request-card.js'
 
 const SEEN = 'luma.aiFound'
+// The hub can still be looking for programs at the first draw: a list with none to allow is read again, a few times.
+const AGAIN_MS = [500, 1000, 2000, 4000, 8000]
 const listed = names => (names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0])
 
 // What providers.list says could answer after a yes: nothing where an AI can answer already.
@@ -30,16 +32,24 @@ export function toAllow({on, machines}) {
   return {...none, found}
 }
 
-// The one quiet line above the message box of Home. It is shown once, and it opens the same choice as the card.
+// The one quiet line above the message box of Home. It is shown once, counted when a person could see it, and it
+// opens the same choice as the card. stand(visible) says whether the message box is the page now.
 export function aiHomeLine(shell, {document = globalThis.document, store = globalThis.localStorage} = {}) {
   const element = document.createElement('div')
   element.className = 'luma-ai-home'
+  let drawn = false
+  const seen = () => {
+    if (drawn && !element.hidden) store.setItem(SEEN, '1')
+  }
 
-  async function load() {
+  /** @param {number[]} waits */
+  async function load([wait, ...later]) {
     if (store.getItem(SEEN)) return
     const needed = toAllow(await shell.engine.call('providers.list', {}))
-    if (!needed.found.length) return
-    store.setItem(SEEN, '1')
+    if (!needed.found.length) {
+      if (wait) setTimeout(() => load(later).catch(() => {}), wait)
+      return
+    }
     linkStyle(document)
     const names = listed([...new Set(needed.found.map(row => row.label))])
     const line = document.createElement('button')
@@ -60,9 +70,15 @@ export function aiHomeLine(shell, {document = globalThis.document, store = globa
       element.replaceChildren(node)
     })
     element.replaceChildren(line)
+    drawn = true
+    seen()
   }
-  load().catch(() => {})
-  return {element}
+  load(AGAIN_MS).catch(() => {})
+  const stand = visible => {
+    element.hidden = !visible
+    seen()
+  }
+  return {element, stand}
 }
 
 // Where the text goes once the owner says yes to this provider of the machine named from.

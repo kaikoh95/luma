@@ -136,3 +136,24 @@ test('a local hello keeps its served digest under its connection, and a carried 
   assert.equal(carried.handle.served(), null)
   assert.equal(local.handle.served(), 'sha256:a')
 })
+
+test('a hello with a capability is stamped for the bridge, and one with a label for the door it came in', async t => {
+  const stamped = []
+  const time = clock({at: 0})
+  const [near, far] = pair({peerA: null, peerB: null})
+  serve(
+    {
+      contract: {},
+      stamp: channel => {
+        stamped.push([channel.via, channel.capability])
+        return {ok: false, code: 'not_connected'}
+      },
+      toolCall: async () => refusal('not_found')
+    },
+    {channel: {via: 'local', constellation: HERE, insideRun: null}, stream: far, clock: time}
+  )
+  const launcher = connect({stream: near, clock: time})
+  t.after(() => launcher.close())
+  await launcher.hello({capability: 'made-up-capability', served: null})
+  assert.deepEqual(stamped, [['bridge', 'made-up-capability']])
+})
