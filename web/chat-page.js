@@ -5,7 +5,7 @@
 // the other files: this one puts them together and draws no turn of its own.
 import {reasonText} from './chat-activity.js'
 import {createCall, createDictate} from './chat-call.js'
-import {composer, iconed} from './chat-composer.js'
+import {composer, iconed, waved} from './chat-composer.js'
 import {chatList} from './chat-list.js'
 import {createOutbox} from './chat-outbox.js'
 import {choose, draw, saveToNote, viewer} from './chat-present.js'
@@ -177,6 +177,10 @@ export function chatSession(shell, outbox, parts = {}) {
       record.fresh.add(id)
       return id
     },
+    /** The view of this chat begins with a call. */
+    ring(id) {
+      record.ring = id
+    },
     retain() {
       uses++
       return session
@@ -277,9 +281,12 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
   const tools = make('div', 'luma-chat-voice')
   const speak = button('dictate', 'Dictate', () => (dictate.state().active ? dictate.stop() : dictate.start()))
   iconed(speak, 'Mic', 'Dictate')
+  speak.removeAttribute('data-icon')
+  speak.className = ''
   speak.setAttribute('aria-pressed', 'false')
   const ring = button('call-start', 'Call Luma', () => startCall())
-  iconed(ring, 'AudioLines', 'Call Luma')
+  waved(ring, 'Call Luma')
+  ring.className = 'la-voice'
   const dictated = make('p', '', 'dictate-status')
   dictated.setAttribute('role', 'status')
   dictated.hidden = true
@@ -365,7 +372,8 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
     if (on === Boolean(written)) return
     if (on) {
       written = composer(writing, {store, chat, shell, frame, parts: parts.composer})
-      written.voice.append(speak, ring)
+      written.voice.append(ring)
+      written.adopt(speak)
       dictate = createDictate({voice, insert: text => written.insert(text)})
       offDictate = dictate.on(drawDictate)
     } else {
@@ -397,12 +405,28 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
     if (disposed || !built) return
     const snap = store.chat(chat)
     const label = snap.head?.label ?? null
-    write(title, label ?? snap.head?.title ?? 'New chat')
+    // A chat without a title of its own is named by what was asked first.
+    const stored = snap.head?.title
+    const first = snap.turns.find(live => live.turn.ask?.text)?.turn.ask.text
+    const name = label ?? (stored && stored !== 'New chat' ? stored : (first?.slice(0, 60) ?? 'New chat'))
+    write(title, name)
+    // The page says the title in the top bar, where it has one. The popup has none.
+    if (frame === 'full' && shell.title) {
+      shell.title(name)
+      title.hidden = true
+    }
     write(agent, label == null ? '' : 'This agent can read this chat')
     setComposer(label == null)
     writing.hidden = tools.hidden = label != null
     own.hidden = label == null
     drawLink(snap)
+    feel(
+      snap.turns.some(live => live.turn.state === 'waiting')
+        ? 'waiting'
+        : snap.turns.some(live => live.turn.state === 'running' && !live.turn.paused)
+          ? 'working'
+          : 'idle'
+    )
     transcript.set(
       snap.turns.filter(live => DRAWN.includes(live.turn.kind ?? 'turn')),
       snap.before
@@ -424,9 +448,50 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
 
   const offered = () => (written ? name => written?.mention(name) : null)
 
+  // Save as note: the answer goes into an empty message box as a note to send, as before.
+  const saveNote = text => {
+    if (written.draft().text) return shell.toast('Send or clear the message first.', true)
+    written.insert('Note ' + text.slice(0, 1800))
+  }
+  // The names that Agent activity and the line under an answer say. Read once; the codes stand until then.
+  let machines = /** @type {any[]} */ ([])
+  const names = {
+    machine: id => machines.find(one => one.id === (id ?? record.own))?.name ?? null,
+    provider: (id, machine) =>
+      machines.find(one => one.id === (machine ?? record.own))?.providers?.find(one => one.provider === id)?.label ??
+      id,
+    program: (id, machine) =>
+      machines.find(one => one.id === (machine ?? record.own))?.providers?.find(one => one.provider === id)?.type ===
+      'cli'
+  }
+  let mood = 'idle'
+  const feel = next => {
+    if (frame !== 'full' || next === mood) return
+    mood = next
+    shell.mood?.(mood)
+  }
+  Promise.resolve(shell.engine?.call('providers.list', {})).then(
+    listed => {
+      if (disposed || !listed) return
+      machines = listed.machines ?? []
+      record.own = listed.own
+      paint()
+    },
+    () => {}
+  )
+
   const row = live => {
     const element = make('div', 'luma-chat-turn')
-    const drawn = drawTurn(element, live, {store, shell, frame, source, present, mention: offered})
+    const drawn = drawTurn(element, live, {
+      store,
+      shell,
+      frame,
+      source,
+      present,
+      mention: offered,
+      names,
+      saveNote: () => (written ? saveNote : null)
+    })
     return {element, update: drawn.update, dispose: drawn.dispose}
   }
 
@@ -446,6 +511,11 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
     bindCall()
     paint()
     drawCall()
+    // The voice button of Home began this chat: the call starts here.
+    if (record.ring === chat && written) {
+      record.ring = null
+      startCall()
+    }
     if (place) transcript.restore(place)
     if (wanted) transcript.reveal(wanted)
     wanted = null
@@ -537,6 +607,7 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
     dispose() {
       if (disposed) return
       save()
+      feel('idle')
       disposed = true
       if (!paused) record.live--
       view?.removeEventListener?.('pagehide', save)

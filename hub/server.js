@@ -502,6 +502,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       if(native) assistance.observeDesktop(req.headers['x-luma-desktop-block'])
       if(native) await assistance.refreshPendingPermissions().catch(()=>{})
       const status=hostStatus(hub,assistance,linked)
+      // The programs that ask to use Luma, so that the app steps forward for them.
+      if(native) status.asking=ENGINEHOST.door?.info()?.agents?.asking??[]
       if(native){
         const current=assistance.session
         const display=req.headers['x-luma-virtual-display']

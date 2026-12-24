@@ -835,7 +835,8 @@ test('Dictate puts what was heard into the composer, and nothing is sent', async
   const page = w.page()
   await page.open('chat', {chat: 'c1'})
   await page.type('Note: ')
-  const [dictate] = page.button('Dictate')
+  // It stands in the closed menu under More.
+  const dictate = page.nodes().find(node => node.tag === 'button' && node.textContent === 'Dictate')
   dictate.click()
   assert.equal(dictate.getAttribute('aria-pressed'), 'true')
   assert.equal(dictate.textContent, 'Stop dictating')

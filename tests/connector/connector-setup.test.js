@@ -445,7 +445,7 @@ test('a requester that is a member, a device, a run or a connection gets needs_p
     conn,
     {...owner(), origin: conn.origin}
   ]
-  assert.ok(Object.keys(w.setup.entries).length === 17)
+  assert.ok(Object.keys(w.setup.entries).length === 19)
   for (const name of Object.keys(w.setup.entries))
     for (const requester of others)
       await assert.rejects(

@@ -1,6 +1,6 @@
 # Connect another program to Luma
 
-[Connect](#connect-a-program) · [Grants](#what-each-grant-allows) · [Presses](#presses) · [Standing grants](#standing-grants) · [Stop or change](#pause-change-or-disconnect) · [Proof gates](#per-system-proof-gates)
+[Add](#add-luma-to-a-program) · [Ticks](#connect-with-your-own-ticks) · [Grants](#what-each-grant-allows) · [Presses](#presses) · [Standing grants](#standing-grants) · [Stop or change](#pause-change-or-disconnect) · [Proof gates](#per-system-proof-gates)
 
 An AI app or command-line agent such as Claude Code, Codex or Gemini CLI can use parts of your Luma. You choose what it may do. This is the other direction from [models and clients that Luma uses](agent-cli.md). Luma 1.0.0 offers no hosted connector: the program runs on your main computer or on another computer of yours.
 
@@ -12,7 +12,23 @@ An AI app or command-line agent such as Claude Code, Codex or Gemini CLI can use
 - On another computer of yours, pair the desktop app first. It must be your own computer and not shared with another account.
 - The door for programs on a Windows computer stays closed until its [proof gate](#per-system-proof-gates) holds.
 
-## Connect a program
+## Add Luma to a program
+
+On your Mac, this is all of it:
+
+1. Open **Constellation**, find **Connected agents** and open **Add Luma to…**. Copy the line for Claude Code, Codex, Gemini CLI or another program.
+2. Add it to the program and start the program.
+3. Luma comes to the front and asks **Allow Claude Code to use Luma?** Press **Allow** and confirm on the Mac, once. Where the Luma window is closed, macOS shows a notice: press it.
+
+The program's first call waits for your answer. A program that does not wait hears that Luma is asking, and you ask it again after you allow it.
+
+**Allow** means all that you can do in Luma, on all your computers, with what comes later too: no card for each call and no standing grant. What still asks you is an AI that Luma has not used before, and the questions of the AI program that runs for a request. The program stays one of its own: its name stands at everything it does, and **Pause**, **Disconnect** and **Stop** work as for any other.
+
+**Choose…** lets you tick what it may do instead. **No** is remembered: the program is not asked about again, and stands in Connected agents as **Not allowed**, with **Allow**. A connection that you ticked has **Allow everything**.
+
+## Connect with your own ticks
+
+Use this for a program on another computer of yours, or to choose what a program may do before you add it.
 
 1. Open **Constellation** and find **Connected agents**, in the app or in your portal. Choose **Connect an agent**.
 2. Choose the machine and give the program a short label. Use lowercase letters, digits and hyphens, up to 32. A label that looks like one already in use is refused.
@@ -28,7 +44,7 @@ On a self-hosted portal that uses direct Google sign-in, approving while you are
 
 ## What each grant allows
 
-A connection can always ask for its own status, check a run and stop it. Everything else needs a grant.
+A connection can always ask for its own status, check a run and stop it. Everything else needs a grant, or your **Allow** of all.
 
 | Grant | What the program can do | Tools |
 | --- | --- | --- |

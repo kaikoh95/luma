@@ -184,7 +184,7 @@ async function api(path,data,signal,headers,again) {
 }
 // Where a product of v1 takes the place of a page of today (Contract 5.2): <page>:{class,load}.
 const pages={}
-let engineShell,enginePage,seeds,products,entries,universeAsk=null,machineWork,pageDoors,chats,thisMac=null,openingMac=false
+let chatTitle='',engineShell,enginePage,seeds,products,entries,universeAsk=null,machineWork,pageDoors,chats,thisMac=null,openingMac=false
 // The shell draws Luma intelligence in a dialog, so its host is no part of the page.
 const setupHost=document.createElement('div')
 async function loadEngine(){
@@ -209,6 +209,8 @@ async function loadEngine(){
       },
       scope:()=>scopeOf(state),
       online:()=>online,
+      title:text=>{chatTitle=text;if(view==='chat') $('#page').textContent=text},
+      mood:value=>{chats?.stand(value);assistant.redraw()},
       doors:{remotes:chat=>chatDoors.remotes(chat),screenStep:(chat,draft)=>chatDoors.screenStep(chat,draft)}})
     // Chats (Contract 5.14, 9).
     const made=await import('./app-chats.js')
@@ -956,11 +958,12 @@ function pagePatch(){
   if(view!=='overview') updateOverview=null
   // The line about the AI that was found stands above the message box, which Home has and the overview has not.
   aiLine?.stand(view==='home')
+  $('#home-call').hidden=!chats?.on()
   if(engineShell && !aiLine && view==='home') void import('./ai-choice.js').then(({aiHomeLine})=>{
     if(aiLine) return
     aiLine=aiHomeLine(engineShell.shell)
     aiLine.stand(view==='home')
-    $('#composer').before(aiLine.element)
+    $('#chat-remote-tools').before(aiLine.element)
   })
   const page=pageOf(view,state.engine,engineShell?{...pages,...window.lumaPages}:{})
   const product=page==='stopped'?null:page
@@ -1238,7 +1241,7 @@ function render(scroll=false) {
   assist.status()
   placeScreen()
   if(changed('title',view)){
-    $('#page').textContent=view==='chat'?'Chat':titles[view]||'New chat'
+    $('#page').textContent=view==='chat'?chatTitle||'Chat':titles[view]||'New chat'
     $('#page').className='cut'
   }
   renderConnection()
@@ -2075,6 +2078,7 @@ document.addEventListener('change',e=>{
 })
 dialog.addEventListener('cancel',event=>{event.preventDefault();close()})
 $('#composer').onsubmit=e=>{e.preventDefault();ask(input.value)}
+$('#home-call').onclick=()=>void chats?.call().catch(e=>toast(e.message))
 document.addEventListener('keydown',e=>{
   if(e.defaultPrevented || e.isComposing || document.querySelector('dialog[open]')) return
   if(e.key==='Escape') {

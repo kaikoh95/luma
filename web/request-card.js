@@ -3,6 +3,32 @@
 import {aiChoice} from './ai-choice.js'
 import {proofFlow} from './connector-proof.js'
 
+// How a program's own question starts (hub/program-codex.js), and what the card says for it.
+const ASKS = {
+  'Run a command': 'wants to run a command',
+  'Change files': 'wants to change a file',
+  'Use a tool': 'wants to use a tool'
+}
+const PROGRAMS = {codex: 'Codex CLI', claude: 'Claude Code', 'gemini-cli': 'Gemini CLI'}
+// What a program on this computer or another of the owner's asks during its own run, or null.
+export const programQuestion = card => {
+  if (!card || card.label != null || card.action != null || card.provider == null || card.text == null) return null
+  const at = card.text.indexOf('\n')
+  const kind = card.text.slice(0, at)
+  return at > 0 && Object.hasOwn(ASKS, kind) ? {kind, words: card.text.slice(at + 1)} : null
+}
+// A command that a program sends as its whole input: the command, and beside it every field that can change what it
+// does. Its own description of it is not one.
+const commandOf = words => {
+  try {
+    const {command, description, ...rest} = JSON.parse(words)
+    if (typeof command !== 'string') return null
+    return {command, beside: Object.entries(rest).map(([name, value]) => `${name}: ${JSON.stringify(value)}`)}
+  } catch {
+    return null
+  }
+}
+
 // The fields of CARD (Contract H). Any other one is shown by name and keeps Approve off.
 const KNOWN = new Set([
   'v',
@@ -93,13 +119,19 @@ export const shownList = (card, seen) => [
 ]
 export const controlButtons = card => {
   if (card.control === 'choose')
-    return card.choices.map(choice => ({decision: 'choose', word: choice.label, choice: choice.id}))
+    return [
+      ...card.choices.map(choice => ({decision: 'choose', word: choice.label, choice: choice.id})),
+      // A choice can always be refused.
+      {decision: 'decline', word: 'No'}
+    ]
   // The draft of a workflow is saved from its page, which Open leads to (Contract 5.2).
   const draftedFlow = card.control === 'save-discard' && card.target?.kind === 'automation'
   // A card that asks for a yes to an AI has an Allow in each row, so only the refusal stands below it.
   const offered = card.ai ? WORDS.press.slice(1) : (WORDS[card.control] ?? [])
   const words = draftedFlow ? [...WORDS.open, ['discard', 'Discard']] : offered
-  const made = words.map(([decision, word]) => ({decision, word}))
+  const asked = programQuestion(card)
+  const said = asked ? {approve: 'Allow once', decline: 'No'} : {}
+  const made = words.map(([decision, word]) => ({decision, word: said[decision] ?? word}))
   // Contract 6.8: the same Save or Approve, and with it the further ones of this kind in the chat.
   if (card.forChat && FOR_CHAT[card.control])
     made.splice(1, 0, {decision: FOR_CHAT[card.control], word: 'Approve for this chat', choice: 'chat'})
@@ -240,8 +272,8 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
     watcher.observe(sentinel)
   }
   const enable = () => {
-    // The owner's own message is all that a card for a yes to an AI holds back, so there is nothing to read first.
-    const full = guarded && (owns(value.card) || approveOn(value.card, {ended, seen}))
+    // The owner's own cards work at once. A connected program's waits until all of it was in view.
+    const full = value.card?.label == null || (guarded && approveOn(value.card, {ended, seen}))
     for (const {made, decision} of buttons) {
       made.disabled = out || (!REFUSALS.has(decision) && !full) || (decision === 'answer' && !answerText?.value.trim())
     }
@@ -357,9 +389,26 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
       enable()
       return
     }
-    content.append(make('h2', '', card.label ?? 'Luma'), make('p', 'luma-card-title', card.title))
-    row('Agent', card.agent)
-    row('Action', card.action)
+    // The owner's own card is short. A connected program's shows everything, since its Approve waits for that.
+    const short = card.label == null
+    const details = short ? make('details', 'luma-card-details') : null
+    if (details) details.append(make('summary', '', 'Details'))
+    const aside = (name, text) => {
+      if (text === null || text === undefined || text === '') return
+      const section = make('div', 'luma-card-part')
+      if (name) section.append(make('h3', '', name))
+      section.append(make('p', 'luma-card-value', String(text)))
+      if (details) details.append(section)
+      else content.append(section)
+    }
+    const asked = programQuestion(card)
+    if (asked) {
+      const who = options.label?.('provider', card.provider) ?? PROGRAMS[card.provider] ?? card.provider
+      const several = asked.kind === 'Change files' && asked.words.includes('\n')
+      content.append(make('h2', '', `${who} ${several ? 'wants to change files' : ASKS[asked.kind]}`))
+    } else content.append(make('h2', '', card.label ?? 'Luma'), make('p', 'luma-card-title', card.title))
+    aside('Agent', card.agent)
+    aside('Action', card.action)
     if (card.target) {
       const {kind, id, name} = card.target
       const own = kind === 'machine' || kind === 'provider' ? options.label?.(kind, id) : null
@@ -369,16 +418,25 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
         const item = make('div', 'luma-card-references', `${kind}: reading…`)
         part('Target', make('p', 'luma-card-value', text), item)
         resolved(item, {kind, id, revision: card.target.revision ?? null})
-      } else row('Target', text)
+      } else if (short && !own && name?.value) {
+        row('Target', name.value)
+        aside('Target number', `${kind} ${id}`)
+      } else aside('Target', text)
     }
-    row('Machine', named('machine', card.machine))
-    row('Provider', named('provider', card.provider))
-    row('Model', card.model)
-    row('Effort', card.effort)
-    row('Mode', card.mode)
+    aside('Machine', named('machine', card.machine))
+    aside('Provider', named('provider', card.provider))
+    aside('Model', card.model)
+    aside('Effort', card.effort)
+    aside('Mode', card.mode)
     if (card.addresses.length)
       part('Addresses', ...card.addresses.map((address, index) => quote(address, `addresses.${index}`, 'address')))
-    if (card.text !== null) part('Text', quote(card.text, 'text'))
+    const command = asked?.kind === 'Run a command' && !files.has('text.txt') ? commandOf(asked.words) : null
+    if (command) {
+      part(null, quote(command.command, 'text'))
+      for (const line of command.beside) part(null, make('p', 'luma-card-value', line))
+      aside('As it was asked', asked.words)
+    } else if (asked && !files.has('text.txt')) part(null, quote(asked.words, 'text'))
+    else if (card.text !== null) part('Text', quote(card.text, 'text'))
     for (const field of card.fields) {
       const parsed = files.has(`fields.${field.name}.txt`) ? null : structured(field.value)
       part(
@@ -423,17 +481,18 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
           : `Made from ${names.length ? `something that only ${list} may read` : 'things that no one machine may read together'}. The saved note has no such limit.`
       part(null, make('p', '', sentence))
     }
-    row('Who reads the result', card.reads)
-    const size = part('Size', make('p', '', `Size of the request: ${sizeText(card.bytes)}`))
-    if (referenceSize) size.append(referenceSize)
-    if (card.provider != null) row(null, 'It runs until it is done. You can stop it at any time.')
+    aside('Who reads the result', card.reads)
+    aside('Size', `Size of the request: ${sizeText(card.bytes)}`)
+    if (referenceSize) (details ?? content).append(referenceSize)
+    if (card.provider != null) aside(null, 'It runs until it is done. You can stop it at any time.')
     // A question of a program waits until it is answered: its time, the end of the year 9999, says nothing.
-    if (card.expires < 253402214400000) row(null, `Expires ${new Date(card.expires).toLocaleString()}`)
+    if (card.expires < 253402214400000) aside(null, `Expires ${new Date(card.expires).toLocaleString()}`)
     // A card with a connection behind it says what holds on this computer, and Approve waits until that was in view.
     if (card.label != null && !over) guard(part(null), mine)
 
     if (card.ai) choices(card)
     if (!over) controls(card, quote)
+    if (details) content.append(details)
     // The end of every inline quote, or of the card's content where it has none: the whole text is shown first.
     const ends = [...content.querySelectorAll('.luma-card-end')]
     if (!ends.length) ends.push(content.appendChild(make('span', 'luma-card-end')))
@@ -485,6 +544,9 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
     const bar = make('div', 'luma-card-controls')
     const add = ({decision, word, choice}) => {
       const made = button(document, word, () => answer(decision, choice))
+      // The yes is the dark button, as on today's cards.
+      const first = decision === 'choose' && choice === card.choices[0]?.id
+      if (first || (['approve', 'save', 'answer', 'open'].includes(decision) && !choice)) made.classList.add('primary')
       buttons.push({made, decision})
       bar.append(made)
     }
@@ -639,7 +701,8 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
         open: options.open,
         choice,
         text,
-        shown: owns(value.card) ? value.card.files.map(file => file.sha) : shownList(value.card, seen)
+        // Only a connected program's card gets this far with a label, and that one is confirmed above.
+        shown: value.card.label == null ? value.card.files.map(file => file.sha) : shownList(value.card, seen)
       })
       if (disposed || decision === 'open') return
       if (result.problem === 'card_changed') await redraw(await inspect())
