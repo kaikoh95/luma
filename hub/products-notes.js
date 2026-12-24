@@ -304,10 +304,13 @@ export function notesKind({clock,diagram=null}){
     const edit=view.row('edits',operation)
     if(edit?.kind!=='note' || !['applied','merged'].includes(edit.outcome))
       return row?{kind:'note',id:row.id,revision:row.revision,sha:sha(row.body),digest:row.digest}:null
-    // The edit of recorded says which revision the operation made, also where the row has moved on. The finish of an
-    // upload keeps no earlier text: for the revision before it the sha is that of the present body.
-    const body=at(view,{kind:'note',id:edit.item,revision:edit.revision})?.body??row?.body
-    return body?{kind:'note',id:edit.item,revision:edit.revision,sha:sha(body),digest:edit.digest}:null
+    // The edit of recorded says which revision the operation made, also where the row has moved on. While that revision
+    // is the present one the stored body is read back. Past it the edit's own sha stands, so no earlier text is needed.
+    // An edit without one has the body of that revision or nothing: the present body is that of another revision.
+    const present=view.row('notes',edit.item)?.revision===edit.revision
+    const body=present || !edit.sha ? at(view,{kind:'note',id:edit.item,revision:edit.revision})?.body : null
+    const made=body?sha(body):edit.sha
+    return made?{kind:'note',id:edit.item,revision:edit.revision,sha:made,digest:edit.digest}:null
   }
   function readBack(view,{operation}){
     const found=standing(view,operation)
