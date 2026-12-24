@@ -206,7 +206,12 @@ export function createSetup({
       contact: host.contact(),
       tells
     }
-    return {...agentRows(facts), standings}
+    return {
+      ...agentRows(facts),
+      standings,
+      portal: host.contact() !== null,
+      hosted: hosted ? {on: view.setting('hosted') === true} : null
+    }
   }
 
   // The lines of a job, with what the other active connections of this computer can do beside it.
@@ -672,12 +677,22 @@ export function createSetup({
   }
 
   // Contract 5.25, GIVING: one grant, which the hub alone makes.
-  async function stand({view, requester, input}) {
+  async function stand({view, products, requester, input}) {
     exactly(input, ['connection', 'revision', 'name', 'covers'])
-    const {connection: id, revision, name, covers} = input
+    const {connection: id, revision, name} = input
+    let {covers} = input
     const {stored, moved} = atRevision(id, revision)
     if (!Object.hasOwn(STANDINGS, name)) refuse('invalid_input', 'name')
     if (!gates.standing() || stored.door === 'hosted' || isDispatch(name, covers)) refuse('unsupported')
+    // A workflow or a goal is named by its revision, and the hub fills in the digest of that one as it stands.
+    if (name === 'task_and_workflow_start' && isObject(covers)) {
+      const kind = covers.kind === 'goal' ? 'goal' : 'automation'
+      const item = products?.item(view, {kind, id: covers.id})
+      if (!item || item.revision !== covers.revision) refuse('stale_revision')
+      const definition = sha(item.body)
+      named.set(definition, item.title)
+      covers = {...covers, definition}
+    }
     const held = readSwitches(stored)
     if (!held.ok) refuse('scope_needed')
     const given = {by: requester.account.id, at: clock.now(), surface: SURFACES[requester.kind]}

@@ -141,8 +141,11 @@ const usageIsProduct=()=>!!(latest?.engine && engineShell?.on('providers'))
 function syncPeople(){
   if(!engineShell) return
   sessionBlocks(engineShell)
-  products.peopleAgents(engineShell,{engine:latest?.engine,element:$('connected-agents')})
+  products.peopleAgents(engineShell,{engine:latest?.engine,element:$('connected-agents'),record:agentRecord})
 }
+// The connections of the record at the portal (Contract 5.27), sent as the ops of computers are.
+const agentRecord={state:()=>sender()({op:'recordState',workspace:null}),
+  disconnect:(workspace,connection)=>sender()({op:'recordDisconnect',workspace,connection})}
 // The shell, where this page has the doors of Luma's browser and of a live session (Contract 5.20).
 const browserShell=()=>latest?.engine && engineShell?.on('browser')?engineShell.shell:null
 // Nothing of one account or computer is seen by the next, and no held answer of it is kept.

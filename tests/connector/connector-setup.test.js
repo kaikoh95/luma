@@ -949,6 +949,37 @@ test('the lines of a standing grant name Without a press and Who can use it once
   )
 })
 
+test('a grant for a workflow covers the definition of the revision that was named, and an older revision is refused', async t => {
+  const passed = createGates({system: 'macos', results: {macos: {'press-needs-presence': {result: 'passed'}}}})
+  const items = workflow('flow_1', 'Nightly build', 2)
+  const w = await world(t, {products: items, with: made => ({...made, gates: passed})})
+  const id = await w.connect('claude')
+  const stand = revision =>
+    w.run('agents.stand', {
+      connection: id,
+      revision: 1,
+      name: 'task_and_workflow_start',
+      covers: {kind: 'workflow', id: 'flow_1', revision, freeText: false}
+    })
+  await assert.rejects(stand(1), refused('stale_revision'))
+  await assert.rejects(stand(3), refused('stale_revision'))
+  assert.deepEqual(grantsOf(w.record(id), 'task_and_workflow_start'), [])
+  const ended = await w.prove(await stand(2))
+  assert.equal(ended.state, 'done', ended.code)
+  assert.deepEqual(
+    grantsOf(w.record(id), 'task_and_workflow_start').map(grant => grant.covers),
+    [
+      {
+        kind: 'workflow',
+        id: 'flow_1',
+        revision: 2,
+        freeText: false,
+        definition: sha(items['automation:flow_1'].body)
+      }
+    ]
+  )
+})
+
 test("away: 15 minutes, 1 hour and 24 hours. A shorter one is at once, a longer one and null are a job of kind change, any other number is invalid_input, and with contact() null it is unsupported. An agent's call, a bridge, a device and a member each get needs_person", async t => {
   const w = await world(t, {with: withPortal})
   const id = await w.connect('claude')
