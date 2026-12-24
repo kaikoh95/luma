@@ -60,7 +60,7 @@ export class Beams {
   // The one store of recordings. It is taken at each use, and Beams keeps none of its own.
   get flows(){
     if(this.hub.beamFlows) return this.hub.beamFlows
-    throw Object.assign(new Problem(409,'The workflows of Beam are not available yet.'),{code:'coordinator_offline'})
+    throw Object.assign(new Problem(503,'The workflows of Beam are not available yet.'),{code:'coordinator_offline'})
   }
   get profiles(){return this.hub.data.beams??={}}
   detected(){
@@ -125,7 +125,7 @@ export class Beams {
     this.chosen(browser)
     const present=this.enrollmentState()
     if(present?.state==='waiting')
-      throw Object.assign(new Problem(409,'The present code is still valid.'),{code:'code_valid',expires:present.expires})
+      throw Object.assign(new Problem(409,'The present code is still valid.'),{code:'code_valid'})
     return this.install(browser)
   }
   openBrowser(browser){
@@ -364,7 +364,9 @@ export class Beams {
     const {op,key,chat,beam}=data
     if(op==='list'){
       const {preferred}=this.platform==='darwin' && !chat?await browserSupport.refresh():{}
-      return {...this.inventory(self,chat,preferred),enrollment:this.enrollmentState()}
+      // An empty list alone would say that the recordings are gone.
+      return {...this.inventory(self,chat,preferred),enrollment:this.enrollmentState(),
+        ...(!this.hub.beamFlows && {workflowsOffline:true})}
     }
     if(['install','refresh','openBrowser'].includes(op)){
       requireThat(local && self===baseId,403,'Set up Beam from the Luma app on its Mac.')
