@@ -1,12 +1,13 @@
 // Local discovery never starts a chat. The coordinator must check the owner's
 // provider choice and consent before calling cliComplete.
 import {spawn} from 'node:child_process'
-import {access,constants,lstat,mkdtemp,open,realpath,rm,stat} from 'node:fs/promises'
+import {mkdtemp,open,realpath,rm,stat} from 'node:fs/promises'
 import {tmpdir,userInfo} from 'node:os'
-import {basename,dirname,join} from 'node:path'
+import {dirname,join} from 'node:path'
 import {claudeCodeReport,ProviderError} from './providers.js'
 import {cliFlags,cliOptions} from './cli-preferences.js'
 import {installations} from './agent-installations.js'
+import {findFile} from './program-places.js'
 import {execution} from '../web/usage-report.js'
 
 const names={codex:'Codex CLI',claude:'Claude Code',gemini:'Gemini CLI'}
@@ -74,36 +75,15 @@ export async function trustedFile(file,uid,{bundledRuntime=false}={}){
 }
 
 export async function locate(id){
-  const {homedir:home,uid}=userInfo()
+  const {homedir:home}=userInfo()
   const windows=process.platform==='win32'
   if(windows && !/^[a-z]:[\\/]/i.test(home)) return
-  const folders=[join(home,'.local','bin'),...(windows?[join(home,'AppData','Local','Programs','Claude'),
-    join(home,'AppData','Roaming','npm')]:['/usr/bin','/usr/local/bin','/opt/homebrew/bin','/opt/local/bin'])]
-  let detected
-  for(const folder of folders) for(const suffix of windows?['.exe','.cmd']:['']){
-    try{
-      const candidate=join(folder,id+suffix)
-      if(windows || id!=='claude'){
-        const hint=await lstat(candidate)
-        if(hint.isFile() || hint.isSymbolicLink()) return {home}
-        continue
-      }
-      const file=await realpath(candidate)
-      if(!(await stat(file)).isFile()) continue
-      await access(file,constants.X_OK)
-      detected={home}
-      // A launcher script, package-manager shim or unknown symlink target is
-      // useful for detection only. Never run a shell or resolve PATH/PATHEXT.
-      const version=/^\d+\.\d+\.\d+$/
-      const installed=version.test(basename(file)) && dirname(file)===join(home,'.local','share','claude','versions')
-      const cask=basename(file)==='claude' && version.test(basename(dirname(file))) &&
-        ['/opt/homebrew/Caskroom/claude-code','/usr/local/Caskroom/claude-code'].includes(dirname(dirname(file)))
-      if(file!==candidate && !installed && !cask) continue
-      const stamp=await trustedFile(file,uid)
-      if(stamp) return {file,stamp,home}
-    }catch{/* Do not disclose locations, permissions or host errors. */}
+  if(id==='claude' && !windows){
+    const found=await findFile(id)
+    if(found) return found
   }
-  return detected
+  // A file that cannot be trusted or called is useful for detection only.
+  return (await installations().cliHints()).has(id)?{home}:undefined
 }
 
 export async function run(start,file,args,{input,home,timeout,signal,prepare,parseResult,task,exchange}){
@@ -121,6 +101,8 @@ export async function run(start,file,args,{input,home,timeout,signal,prepare,par
       CLAUDE_CODE_SAFE_MODE:'1',CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:'1',
       CLAUDE_CODE_SKIP_PROMPT_HISTORY:'1',CLAUDE_CODE_DISABLE_AUTO_MEMORY:'1'}
     if(!task && !home) env.CLAUDE_CONFIG_DIR=cwd
+    // The account's name, by which a program looks up its own sign-in. A probe has no sign-in to find.
+    if(!task && home) env.USER=userInfo().username
     if(!task && prepare){
       const command=await prepare(await realpath(cwd))
       file=command.file
@@ -233,10 +215,6 @@ export function agentAdapters({find,start,platform,timeout=45000,hints=async()=>
     const {file,stamp}=entry
     if(!stamp || verified?.file!==file || verified?.stamp!==stamp){
       const probe={timeout:5000,signal}
-      if(platform==='darwin'){
-        const check=await run(start,'/usr/bin/codesign',['--verify','--strict','-R',requirement,file],probe)
-        if(check.code!==0) return {detail:'Detected only. Couldn’t verify the Claude Code signature.'}
-      }
       const help=await run(start,file,['--help'],probe)
       const options=new Set(help.output.match(/--[a-zA-Z-]+/g))
       if(help.code!==0 || !help.output.includes('Claude Code') || !required.every(arg=>options.has(arg)))

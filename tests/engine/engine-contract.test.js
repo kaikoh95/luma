@@ -288,8 +288,8 @@ test('children and bridge calls inherit account, origin and grant revision', () 
   })
 })
 
-test('each of the 31 codes has one sentence, one who and one retry', () => {
-  assert.equal(Object.keys(codes).length, 31)
+test('each of the 33 codes has one sentence, one who and one retry', () => {
+  assert.equal(Object.keys(codes).length, 33)
   const sentences = new Set()
   for (const [name, code] of Object.entries(codes)) {
     assert.deepEqual(Object.keys(code), ['check', 'sentence', 'who', 'retry'], name)
@@ -300,7 +300,7 @@ test('each of the 31 codes has one sentence, one who and one retry', () => {
       assert.ok(['{operation}', '{target}', '{expires}'].includes(slot), `${name} ${slot}`)
     sentences.add(code.sentence)
   }
-  assert.equal(sentences.size, 31)
+  assert.equal(sentences.size, 33)
   assert.deepEqual(codes.unknown_outcome, {
     check: 'executor, reconciler',
     sentence: 'It is not known whether this took effect. It was not sent again. Check {operation}.',
@@ -1244,6 +1244,14 @@ const CODE_TABLE = [
     'owner',
     'new-key'
   ],
+  [
+    'model_signed_out',
+    'model port',
+    'The AI that answers is signed out. Sign in to it on this computer, then ask again.',
+    'owner',
+    'new-key'
+  ],
+  ['answer_unreadable', 'model port', 'Luma could not read the answer of the AI. Ask again.', 'agent', 'new-key'],
   ['unsupported', 'gate 4, machine', 'This cannot be done here.', 'nobody', 'no'],
   ['update_needed', 'carrying app', 'Luma on the other machine is too old for this. Update it.', 'owner', 'same-key'],
   [
@@ -1263,8 +1271,8 @@ const CODE_TABLE = [
   ]
 ]
 
-test("each of the 31 codes has the contract's own sentence, actor, retry and place where it is raised", () => {
-  assert.equal(CODE_TABLE.length, 31)
+test("each of the 33 codes has the contract's own sentence, actor, retry and place where it is raised", () => {
+  assert.equal(CODE_TABLE.length, 33)
   assert.deepEqual(
     codes,
     Object.fromEntries(CODE_TABLE.map(([name, check, sentence, who, retry]) => [name, {check, sentence, who, retry}]))

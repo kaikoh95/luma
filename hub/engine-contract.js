@@ -176,6 +176,13 @@ export const codes = freeze({
     'owner',
     'new-key'
   ),
+  model_signed_out: code(
+    'model port',
+    'The AI that answers is signed out. Sign in to it on this computer, then ask again.',
+    'owner',
+    'new-key'
+  ),
+  answer_unreadable: code('model port', 'Luma could not read the answer of the AI. Ask again.', 'agent', 'new-key'),
   unsupported: code('gate 4, machine', 'This cannot be done here.', 'nobody', 'no'),
   update_needed: code('carrying app', 'Luma on the other machine is too old for this. Update it.', 'owner', 'same-key'),
   inside_a_run: code(

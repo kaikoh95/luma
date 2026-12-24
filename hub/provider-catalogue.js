@@ -46,6 +46,17 @@ const UPDATE = 'Update Luma on '
 const KNOWN = [NOT_SAFE, NO_MODEL, STOPPED, SIGNED_OUT, CANNOT_HOLD]
 
 const hex24 = value => sha(value).slice('sha256:'.length, 'sha256:'.length + 24)
+
+// What was found out about a program's file, as the sentence of the yes. It is part of what the yes is bound to, so a
+// yes is asked again when it changes, and an update by the maker asks nothing.
+const NOTES = {
+  changeable: 'Another account on this computer can change this program.',
+  unsigned: 'This copy is not signed by its maker.'
+}
+const programTo = (provider, note) => hex24(['program', provider, ...(Object.hasOwn(NOTES, note) ? [note] : [])])
+/** The sentence that a program's BOUND stands for, or null. */
+export const noteOf = (provider, to) =>
+  Object.entries(NOTES).find(([note]) => programTo(provider, note) === to)?.[1] ?? null
 const list = value => (Array.isArray(value) ? value : [])
 const unique = values => [...new Set(values)]
 const plain = value => typeof value === 'string' && value.length > 0 && value.length <= 256 && !/\p{C}/u.test(value)
@@ -271,7 +282,7 @@ function apiRecords(machine, connections, before, now, state) {
 function programRecords(machine, found) {
   return ofType('cli').flatMap(provider => {
     const state = found.programs?.[provider]
-    const to = hex24(['program', provider])
+    const to = programTo(provider, state?.note)
     const reason = plain(state?.reason) ? state.reason : null
     if (!state?.found) {
       const client = provider === 'gemini-cli' ? 'gemini' : provider

@@ -31,6 +31,8 @@ const REASONS = {
   machine_offline: 'The machine cannot be reached.',
   coordinator_offline: 'The machine that runs Luma cannot be reached.',
   busy: 'Luma could not take this.',
+  model_signed_out: 'The AI is signed out. Sign in to it on your computer.',
+  answer_unreadable: 'Luma could not read the answer of the AI.',
   limit_reached: 'A limit was reached.',
   budget_reached: 'The budget does not cover this.',
   unsupported: 'This cannot be done here.',

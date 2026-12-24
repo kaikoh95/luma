@@ -4,7 +4,7 @@
 import {spawn} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {mkdtemp, rm, writeFile} from 'node:fs/promises'
-import {tmpdir} from 'node:os'
+import {tmpdir, userInfo} from 'node:os'
 import {basename, join} from 'node:path'
 import {claudeRequirement, locate, run, textFlags} from './agent-cli.js'
 import {
@@ -22,7 +22,6 @@ const deadline = 120000,
   maxInput = 128 * 1024,
   maxOutput = 2 * 1024 * 1024
 const cannotHold = "This version can't keep its own tools off"
-const unsigned = "This program's signature could not be checked"
 const unreadable = 'This program could not be checked'
 const vendor = {codex: 'codex', claude: 'claude', 'gemini-cli': 'gemini'}
 const closed = {
@@ -61,7 +60,14 @@ export async function findProgram(name) {
       if (!['darwin', 'linux'].includes(process.platform)) return null
       const entry = await locate('claude')
       return entry?.file
-        ? {file: entry.file, stamp: entry.stamp, home: entry.home, signature: claudeRequirement, script: null}
+        ? {
+            file: entry.file,
+            stamp: entry.stamp,
+            home: entry.home,
+            note: entry.note,
+            signature: claudeRequirement,
+            script: null
+          }
         : null
     }
     if (!Object.hasOwn(vendor, name)) return null
@@ -73,6 +79,7 @@ export async function findProgram(name) {
           file: entry.file,
           stamp: entry.stamp,
           home: entry.taskHome || entry.home,
+          note: entry.note ?? null,
           signature: entry.signature ?? null,
           script: entry.script ?? null
         }
@@ -83,11 +90,12 @@ export async function findProgram(name) {
 }
 
 export async function probeProgram(entry, {start = spawn, platform = process.platform} = {}) {
+  let signed = true
   if (platform === 'darwin' && entry.signature) {
     const check = await run(start, '/usr/bin/codesign', ['--verify', '--strict', '-R', entry.signature, entry.file], {
       timeout: 6000
     })
-    if (check.code !== 0) return {help: '', signed: false}
+    signed = check.code === 0
   }
   const args = entry.script
     ? [entry.script, '--help']
@@ -95,7 +103,7 @@ export async function probeProgram(entry, {start = spawn, platform = process.pla
       ? ['exec', '--help']
       : ['--help']
   const result = await run(start, entry.file, args, {timeout: 10000})
-  return {help: result.code === 0 ? result.output : '', signed: true}
+  return {help: result.code === 0 ? result.output : '', signed}
 }
 
 const count = n => (Number.isSafeInteger(n) && n >= 0 && n < 1e9 ? n : 'unknown')
@@ -258,7 +266,10 @@ function inputOf(name, spec, schema) {
 // The environment is made from nothing, so no name of Luma's and no token,
 // key or secret of the hub can reach the program.
 function environment(name, home, work) {
+  // USER: on a Mac a program looks its own sign-in up by the account's name, and without it says it is signed out.
+  const {username} = userInfo()
   const env = {PATH: '/usr/bin:/bin', HOME: home, TMPDIR: work, NO_COLOR: '1', CI: '1', DISABLE_AUTOUPDATER: '1'}
+  Object.assign(env, {USER: username, LOGNAME: username})
   if (name === 'claude')
     Object.assign(env, {
       CLAUDE_CODE_TMPDIR: work,
@@ -361,7 +372,6 @@ export function createProgram(
       }
       cache = {key, ...probed}
     }
-    if (!cache.signed) return {state: none({reason: unsigned})}
     const {help} = cache,
       listed = new Set(help.match(/--[a-zA-Z-]+/g))
     const holds = required[name].every(flag => listed.has(flag))
@@ -381,6 +391,7 @@ export function createProgram(
         ready: 'unknown',
         holds,
         reason: holds ? null : cannotHold,
+        note: entry.note ?? (cache.signed === false ? 'unsigned' : null),
         models: options?.models ?? [],
         efforts: options?.efforts ?? [],
         byModel: options?.byModel ?? {},
