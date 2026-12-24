@@ -501,3 +501,23 @@ test('a parked watch that ends leaves the lock of the watch that holds the read'
   await clock.run(15000)
   assert.equal(released,1)
 })
+
+test('after a cursor that is not known, a page that holds only a part never replaces the longer text that was added up',async t=>{
+  for(const length of [30000,40000]){
+    const all=LONG.slice(0,length)
+    const clock=scripted()
+    const made=doubles(clock,(input,n)=>{
+      if(n===1) return reply('running',Array.from({length:30},(_,i)=>event(i+2,'delta',all.slice(i*1000,(i+1)*1000))),'c31')
+      if(n===2) return refused('not_found')
+      if(n===3) return reply('done',[{...event(40,'result',{receipt:'rcp_1',text:all.slice(0,19700)}),
+        partial:true,omitted:length-19700}],'c40')
+      return reply('done',[],'c40')
+    },{page:()=>({turns:[turnOf({state:'done',answer:textPart(all)})]}),text:textOf(all)})
+    const {seen,last}=watched(t,clock,made)
+    await clock.run(60000)
+    assert.deepEqual([last().text===all,last().final,last().gap],[true,true,false],`${length}`)
+    const from=seen.findIndex(live=>live.text.length===30000)
+    assert.ok(seen.slice(from).every(live=>live.text.length>=30000),`${length}: the text never shrinks`)
+    assert.deepEqual(made.texts.map(read=>read.from),length===30000?[]:[30000],`${length}`)
+  }
+})

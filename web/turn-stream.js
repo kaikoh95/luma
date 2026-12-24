@@ -301,7 +301,8 @@ export function createReader({client,history,clock=pageClock,hidden=()=>globalTh
     watch.unknown=true
     watch.lossy=false
     watch.cursor='start'
-    put(watch,{...open(turn),link:'live',code:null})
+    // With an answer on the page, a longer start of it that was added up stays. Without one the replay adds anew.
+    put(watch,{...(turn.answer?{...apply(watch.live,turn),seq:0}:open(turn)),link:'live',code:null})
     if(running(turn) || partly(watch)) return 0
     done(watch)
     return null
