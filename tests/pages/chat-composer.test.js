@@ -191,7 +191,7 @@ function storeDouble({holdUndo = false, where = 'device'} = {}) {
 // The composer in a document, over a client that records what it is asked. The picker hands over `next`.
 async function page(
   t,
-  {frame = 'full', store = storeDouble(), chat = 'c1', choices = [], models, coarse = false} = {}
+  {frame = 'full', store = storeDouble(), chat = 'c1', choices = [], models, coarse = false, parts = {}} = {}
 ) {
   const document = fakeDocument()
   document.defaultView.matchMedia = () => ({matches: coarse})
@@ -224,7 +224,7 @@ async function page(
     },
     close() {}
   })
-  const made = composer(document.body, {store, chat, shell, voice: null, frame, parts: {picker}})
+  const made = composer(document.body, {store, chat, shell, voice: null, frame, parts: {picker, ...parts}})
   await flush()
   const nodes = () => document.body.all()
   const act = name => nodes().find(node => node.dataset.act === name)
@@ -406,7 +406,7 @@ test('each reason of Contract 5.13 has its sentence, with Send, Edit and Discard
     'stale_card'
   ]
   const reasons = [...own, ...Object.keys(codes)]
-  assert.equal(reasons.length, 40)
+  assert.equal(reasons.length, 39)
   assert.deepEqual(Object.keys(REASONS), reasons)
   // The codes of Contract N say their fixed sentence, with 'this request' where an operation is named.
   for (const code of Object.keys(codes))
@@ -765,4 +765,35 @@ test("insert puts text at the caret as the person's own change: it stands in the
   assert.equal(at.made.draft().text, 'Send it now')
   assert.equal(at.field.selectionStart, 7)
   assert.equal(at.store.asked('send').length, 1)
+})
+
+test('Draw a diagram puts the block of the editor into the text, on lines of its own', async t => {
+  const block = '```luma-diagram\ncanvas 960 600\nbox a 1 1 100 60 "One"\n```'
+  const at = await page(t, {parts: {drawing: async () => ({editDiagram: async () => block})}})
+  await at.type('The plan:')
+  await at.press('draw')
+  assert.equal(at.field.value, `The plan:\n${block}\n`)
+  assert.equal(at.store.of('c1').draft.text, at.field.value)
+})
+
+test('Preview file shows a file of this device and neither sends nor keeps anything of it', async t => {
+  const at = await page(t)
+  const before = globalThis.window
+  Object.assign(globalThis, {window: {addEventListener() {}, removeEventListener() {}}})
+  t.after(() => (globalThis.window = before))
+  await at.type('Untouched')
+  const kept = structuredClone(at.store.of('c1').draft),
+    stored = at.store.calls.length,
+    asked = at.calls.length
+  await at.press('preview')
+  const chooser = at.nodes().find(node => node.id === 'work-preview-file')
+  chooser.files = [new File(['private words'], 'private.txt', {type: 'text/plain'})]
+  chooser.onchange()
+  await new Promise(done => setImmediate(done))
+  await flush()
+  assert.ok(at.nodes().some(node => node.tag === 'pre' && node.textContent === 'private words'))
+  assert.equal(at.field.value, 'Untouched')
+  assert.deepEqual(at.store.of('c1').draft, kept)
+  assert.equal(at.store.calls.length, stored)
+  assert.equal(at.calls.length, asked)
 })

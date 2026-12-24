@@ -2,12 +2,11 @@ import {baseId} from './coordinator.js'
 import {markLocalSchedule} from './local-work.js'
 import { randomUUID } from 'node:crypto'
 import { Temporal } from '@js-temporal/polyfill'
-import { requireThat } from './core.js'
+import { requireThat,updateNeeded } from './core.js'
 import {checkPlan} from './destinations.js'
 import {inFlight,activeRun,runDescription} from './run-history.js'
 import {canAutomate} from './requests.js'
-import {reviewedDraft} from './agent-drafts.js'
-import {agentTemplate,checkAgentSchedule,agentInFlight,scheduleTurn,pauseForReview,reconcileAgentSchedules} from './agent-schedules.js'
+import {checkAgentSchedule,agentInFlight,scheduleTurn,pauseForReview} from './agent-schedules.js'
 import {table,keepAll,classicRun,cleanStep} from './automations-classic.js'
 export {unattended} from './requests.js'
 
@@ -39,26 +38,24 @@ export function nextTime(s,after) {
   throw new Error('No next date')
 }
 export class Schedules {
-  constructor(hub,start=true){
+  constructor(hub){
     this.hub=hub
-    // At v1 nothing of today's start runs (Contract 5.18, 8).
-    if(start) reconcileAgentSchedules(hub)
   }
   handle(input,owner=baseId,now=Date.now()){
     const {op,id,goalId,firstAt,cadence,timeZone,minutes}=input
     this.hub.identity(owner)
     // The lists of luma.json, or copies of the new rows that are handed back whole at the end.
     const tg=table(this.hub,'goals',owner),ts=table(this.hub,'schedules',owner),goals=tg.rows,schedules=ts.rows
-    const draft=reviewedDraft(this.hub,owner,input)
     const creating=op==='create' || op==='createAgent'
     const s=creating?null:schedules.find(s=>s.id===id && s.owner===owner)
     if(!creating) requireThat(s,404,'No such schedule.')
     const agent=op==='createAgent'||s?.template.mode==='agent'
-    if(!agent) requireThat(!this.hub.agent?.canConfigure?.(owner),409,'Create an Agent schedule instead.')
+    // A new or reworded Agent schedule was made on a page that is gone.
+    if(op==='createAgent' || agent && op==='edit') throw updateNeeded()
+    if(!agent) requireThat(!this.hub.canConfigure?.(owner),409,'Create an Agent schedule instead.')
     if(creating || op==='edit'){
       // A schedule keeps a snapshot even if its original goal was later removed.
-      const goal=agent?agentTemplate(this.hub,owner,input,s?.template):
-        s?s.template:goals.find(g=>g.id===goalId && (g.owner||baseId)===owner)
+      const goal=s?s.template:goals.find(g=>g.id===goalId && (g.owner||baseId)===owner)
       requireThat(goal,404,'Goal not found.')
       if(!agent){
         requireThat(goal.mode!=='agent',400,'Schedule the Agent prompt directly.')
@@ -92,8 +89,6 @@ export class Schedules {
         const origin=agent?{}:{goalId,template:{...(goal.chatId?{chatId:goal.chatId}:{}),brief:goal.brief,
           mode:goal.mode,target:goal.target,steps:goal.steps.map(cleanStep)}}
         schedules.unshift({id:randomUUID(),owner,...origin,...settings,lastAt:'',lastResult:'',lastGoalId:'',history:[]})
-        // The draft and the new schedule commit together in the same save.
-        if(draft) delete draft.timing
       }
       markLocalSchedule(this.hub,owner,s?.id??schedules[0].id)
     } else {

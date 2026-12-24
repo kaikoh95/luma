@@ -9,10 +9,9 @@ import {createLocal} from './chat-local.js'
 import * as marks from './chat-marks.js'
 import {inputReferences} from './chat-queue.js'
 import {baseId} from './coordinator.js'
-import {Problem} from './core.js'
+import {linkedWork, Problem} from './core.js'
 import {codes, fromConnection, personTitle} from './engine-contract.js'
 import {canonical, sha} from './engine-identity.js'
-import {linkedWork} from './linked-history.js'
 
 const valid = value => typeof value === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
 const archiveId = id => typeof id === 'string' && /^[\w-]{1,128}$/.test(id)
@@ -547,6 +546,9 @@ export function chatToday({host}) {
       return answered(turn)
     }
 
+    // The app showed who would read the request. One shown under other settings is not sent (Contract 6.4).
+    if (input.agentRevision !== undefined && input.agentRevision !== hub.agentState(self)?.runRevision)
+      throw new Problem(409, 'The machine or provider changed. Review your selection and try again.')
     // A turn that today retired is not taken again, however old its pair is (Contract 6.5, IMPORT).
     const pairs = JSON.parse(view.text('chatretired')?.text ?? '{"pairs":[]}').pairs
     const proofs = [self, who.pair].filter(Boolean).map(sender => retiredId(sender, turnId))

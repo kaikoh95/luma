@@ -14,15 +14,12 @@ import {hostStatus} from './host-status.js'
 import {sessionInventory} from './session-inventory.js'
 import {localSnapshot} from './state-sync.js'
 import http from 'node:http'
-import {AgentRuntime} from './agent.js'
 import {chatRequestBytes,hasReferences,referenceBytes} from './reference-payload.js'
-import {importBodyLimit} from './agent-tools.js'
 import {ChatSessions} from './sessions.js'
 import {createPairedHost} from './model-paired.js'
 import {handleOrganizer} from './organizer.js'
 import {noteUpload} from './note-files.js'
 import {noteDocumentWrite,notePreviewRequest} from '../web/note-lines.js'
-import {installedRoutes} from './installed-routes.js'
 import { Metrics } from './metrics.js'
 import { Assistance } from './assist.js'
 import { localAppTask } from './local-app-task.js'
@@ -115,7 +112,7 @@ function listen(server,port,host) {
     server.listen(port,host,()=>{server.off('error',fail);resolve(server.address().port)})
   })
 }
-async function body(req,{allowImport=false,allowNote=false,chat=false,phone=false,referenceOp,approvalOnly=false,screen=false,door}={}) {
+async function body(req,{allowNote=false,chat=false,phone=false,referenceOp,approvalOnly=false,screen=false,door}={}) {
   const json=approvalOnly?/^application\/json(?:\s*;|$)/i:/^application\/json\b/i
   requireThat(json.test(req.headers['content-type']||''),415,'Please send JSON.')
   let raw='',size=0
@@ -123,7 +120,7 @@ async function body(req,{allowImport=false,allowNote=false,chat=false,phone=fals
   for await (const part of req) {
     size+=Buffer.byteLength(part)
     if(door && size>550000) throw coded(413,'too_large')
-    requireThat(size<=(door || screen || allowNote?550000:chat?chatRequestBytes:phone?22000:allowImport?importBodyLimit:referenceOp?referenceBytes:16384),413,'Message too long.')
+    requireThat(size<=(door || screen || allowNote?550000:chat?chatRequestBytes:phone?22000:referenceOp?referenceBytes:16384),413,'Message too long.')
     raw+=part
   }
   let value
@@ -137,7 +134,7 @@ async function body(req,{allowImport=false,allowNote=false,chat=false,phone=fals
   }
   requireThat(value && typeof value==='object' && !Array.isArray(value),400,'Expected an object.')
   if(approvalOnly) requireThat(size>0 && (!Object.keys(value).length || Object.keys(value).length===1 && value.scope==='chat'),400,'Review the original request without changes.')
-  requireThat(chat || size<=16384 || (phone && (value.op==='phoneFrame' || value.op==='phoneScreen' && value.action==='frame')) || (screen && value.op==='host' && value.reply?.result?.image) || (allowNote && (noteDocumentWrite(value) || noteUpload(value) || notePreviewRequest(value))) || (referenceOp && size<=referenceBytes && hasReferences(referenceOp,value)) || (allowImport && value.op==='import'),413,'Message too long.')
+  requireThat(chat || size<=16384 || (phone && (value.op==='phoneFrame' || value.op==='phoneScreen' && value.action==='frame')) || (screen && value.op==='host' && value.reply?.result?.image) || (allowNote && (noteDocumentWrite(value) || noteUpload(value) || notePreviewRequest(value))) || (referenceOp && size<=referenceBytes && hasReferences(referenceOp,value)),413,'Message too long.')
   return value
 }
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css',
@@ -150,7 +147,7 @@ const security={
 }
 
 export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatform=platformFor(),sample=systemSampler(dir),cloudSend,discoverOnLaunch=false,
-  providerKey=helper('credentials'),providerFetch=fetch,agentOptions,
+  providerKey=helper('credentials'),providerFetch=fetch,
   port=9043,lanPort=9044,browserOrigin,releaseDir,token=secret(),instance=null,permissionsProof,linkKey=null,open=openDashboard,
   hosts=interfaces,execute,assistAdapter,think=helper('intelligence'),catalog,wrapKey=null}={}) {
   const useInstalledAction=execute===undefined
@@ -221,11 +218,11 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     assistance.link.isOwnerLink=id=>linked.ownerLink===id
     goals=new Goals(hub,false)
     hub.goalRunner=goals
-    hub.agent=new AgentRuntime(hub,metrics,{...(discoverOnLaunch?{scanInstalled:installedRoutes}:{}),...agentOptions})
-    // Contract 5.9: what the paired machines poll. hub/agent.js answers their two ops with it until it goes.
-    hub.agent.machines=hub.pairedMachines=createPairedHost(hub)
+    // Whether this start looks into the home folder for installed programs (hub/installed.js).
+    hub.discoverOnLaunch=discoverOnLaunch
+    hub.pairedMachines=createPairedHost(hub)
     sessions=hub.sessions=new ChatSessions(hub,metrics)
-    schedules=new Schedules(hub,false)
+    schedules=new Schedules(hub)
     cloud=new CloudTasks(hub,{metrics,goals,schedules,assistance},cloudSend)
     hub.publicNotes=cloud
     hub.universe=universeRuntime(hub,cloud,{keychain:providerKey})
@@ -524,7 +521,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if(!get && path==='/v1/clips') return hub.files.upload(hub,self,req)
     if(get && /^\/v1\/clips\/[a-f0-9-]{36}$/.test(path)) return hub.files.download(hub,self,path.split('/')[3],res)
     const approval=local && !get && /^\/v1\/jobs\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/approve$/.exec(path)
-    const data=get?{}:await body(req,{phone:!local && !browser && path==='/v1/sessions',screen:!local && !browser && path==='/v1/assist',allowImport:local && path==='/v1/agent',allowNote:path==='/v1/organizer',chat:path==='/v1/ask',
+    const data=get?{}:await body(req,{phone:!local && !browser && path==='/v1/sessions',screen:!local && !browser && path==='/v1/assist',allowNote:path==='/v1/organizer',chat:path==='/v1/ask',
       referenceOp:local && /^\/v1\/(?:ask|goals|schedules|organizer)$/.test(path) && path.slice(4),approvalOnly:!!approval})
     if(approval) return hub.approveOwn(self,approval[1],{outboundOnly:true,scope:data.scope})
     if (pair) {
@@ -629,15 +626,17 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if (!get && path==='/v1/goals') return goals.handle(data,self)
     if (!get && path==='/v1/ask') return sessions.ask(self,data)
     if (!get && (path==='/v1/sessions' || path==='/v1/agent')){
-      const agent=path==='/v1/agent',handler=agent?hub.agent:sessions
+      const agent=path==='/v1/agent'
       // engineWork of a second machine is a held read, as machineWatch is (Contract 5.24, 5).
       const far=agent && data.op==='engineWork' && lines
-      if(!far && data.op!==(agent?'machineWatch':'watch')) return handler.handle(self,data)
+      const answer=signal=>far?lines.work(self,data,signal):
+        agent?hub.agentRequest(self,data,{signal}):sessions.handle(self,data,{signal})
+      if(!far && data.op!==(agent?'machineWatch':'watch')) return answer()
       const controller=new AbortController()
       const cancel=()=>controller.abort()
       res.once('close',cancel)
       if(res.destroyed) cancel()
-      try{return await (far?lines.work(self,data,controller.signal):handler.handle(self,data,{signal:controller.signal}))}
+      try{return await answer(controller.signal)}
       finally{res.off('close',cancel)}
     }
     if (!get && /^\/v1\/jobs\/[\w-]+\/resolve$/.test(path)) return hub.resolve(self,path.split('/')[3],data)
@@ -714,10 +713,6 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if(browserOrigin==='loopback') await browsers.open()
     linked.poll()
     cloud.start()
-    // Real application launches warm the local model catalogue in parallel
-    // with first paint. Neither a credential nor a prompt is required.
-    if(discoverOnLaunch) void hub.agent.browser.refresh?.()
-    if(discoverOnLaunch) void hub.agent.scan().catch(()=>{})
   }
   // (8) the clocks, last.
   function runClocks() {

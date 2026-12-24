@@ -1,17 +1,15 @@
 // A goal is a durable reference to a real, steerable chat. Its agent has
 // exactly the provider and authorization rules of an interactive turn.
 import {workflowPlan} from '../web/workflow-plan.js'
-import {promptLimit} from '../web/workflows.js'
 import {randomUUID} from 'node:crypto'
 import {baseId} from './coordinator.js'
 import {requireThat} from './core.js'
 import {markLocalWorkflow,visibleWorkflows} from './local-work.js'
 import {table,classicOffline} from './automations-classic.js'
 
-const uuid=value=>typeof value==='string' && /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(value)
 
 export function workflowsFor(hub,self){
-  if(hub.identity(self)?.id!=='owner' || !hub.agent?.canConfigure?.(self)) return
+  if(hub.identity(self)?.id!=='owner' || !hub.canConfigure?.(self)) return
   return visibleWorkflows(hub,self)
 }
 export function changeWorkflow(hub,self,{id,version,name,prompt,op,graph}){
@@ -53,56 +51,6 @@ export function changeWorkflow(hub,self,{id,version,name,prompt,op,graph}){
     markLocalWorkflow(hub,self,entry.id)
   }
   return t.keep(()=>({workflows:visibleWorkflows(hub,self)}))
-}
-
-export async function createAgentGoal(hub,self,{requestId,brief,target=baseId,revision,provider,providerRevision}){
-  const agent=hub.agent?.state(self)
-  requireThat(hub.identity(self)?.id==='owner' && agent?.canConfigure && agent.enabled && hub.sessions && !hub.sessions.closed,
-    403,'Choose a provider on the coordinator or in its owner workspace.')
-  requireThat(revision && agent.revision===revision,409,'Luma intelligence settings changed. Review the provider and try again.')
-  requireThat(uuid(requestId) && typeof brief==='string' && brief.trim() && brief.length<=promptLimit(brief) && !brief.includes('\0'),
-    400,'Give your goal up to 2,000 characters.')
-  const device=hub.device(target,self)
-  requireThat(device.platform!=='web' && device.online,409,'Choose an online machine.')
-  const goals=()=>table(hub,'goals',self).rows
-  const replay=()=>{
-    const existing=goals().find(g=>g.owner===self && g.requestId===requestId)
-    if(existing) requireThat(existing.target===target && existing.brief===brief.trim() && existing.provider===provider,
-      409,'This request already started another goal.')
-    return existing
-  }
-  let existing=replay(),selection
-  if(existing) return {goal:existing}
-  if(provider!==undefined || providerRevision!==undefined){
-    const view=await hub.agent.goalProviders(self,target)
-    const choice=view.providers.find(p=>p.id===(provider===undefined?view.defaultProvider:provider))
-    requireThat(choice && view.revision===providerRevision && revision===hub.agent.state(self)?.revision &&
-      hub.device(target,self).online,409,'The provider changed. Check the available providers and try again.')
-    selection=view.host?hub.agent.chatSelection(self,target,{id:choice.id,revision:providerRevision}):
-      {id:choice.id,name:choice.name,external:choice.external,revision,target,providerRevision}
-    existing=replay()
-    if(existing) return {goal:existing}
-  }
-  requireThat(goals().filter(g=>!g.scheduleId && g.owner===self).length<100,409,'Remove a finished goal first.')
-  const goal={id:randomUUID(),mode:'agent',requestId,owner:self,target,brief:brief.trim(),createdAt:new Date().toISOString(),
-    ...(provider!==undefined?{provider}:{}),chatId:randomUUID(),turnId:requestId,index:0,state:'active',
-    steps:[{kind:'agent',title:selection?.name||'Agent',state:'running',detail:'Starting…'}]}
-  // Admission saves the row and the goal in one snapshot before execution.
-  // A repeated request must never start a second chat.
-  try{
-    await hub.sessions.ask(self,{target,text:goal.brief,agent:true,background:true,modelFirst:true,chatId:goal.chatId,turnId:goal.turnId},
-      undefined,goal,undefined,selection)
-  }catch(error){
-    if(!hub.sessions.rows.some(r=>r.self===self && r.agentGoalId===goal.id)){
-      const t=table(hub,'goals',self),index=t.rows.findIndex(g=>g.id===goal.id)
-      if(index!==-1){
-        t.rows.splice(index,1)
-        if(t.way) await t.keep()
-      }
-    }
-    throw error
-  }
-  return {goal}
 }
 
 export function updateAgentGoal(hub,row){

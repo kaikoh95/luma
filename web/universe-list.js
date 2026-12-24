@@ -177,6 +177,100 @@ export function mount(host, SHELL, seed, parts = {}) {
     }
   }
 
+  // ---------------------------------------------------------------- a new Universe of the local graph
+  // Only an owner's list loads (Contract 5.21), so the button is drawn with the first page. It does not wait for
+  // a local row: a graph that was never used has none until it is unlocked.
+  const create = button('universe-list-new', 'New Universe', from => newOne(from))
+  create.hidden = true
+
+  async function newOne(from) {
+    const mine = turn
+    create.disabled = true
+    let opened, client
+    try {
+      ;[opened, client] = await Promise.all([graph('local'), import('./universe-client.js')])
+      if (!opened.client?.unlocked()) throw Error('locked')
+    } catch {
+      if (!disposed) say('The local Universe is not reachable.')
+      return
+    } finally {
+      create.disabled = false
+    }
+    if (disposed || parked || mine !== turn) return
+    newForm(opened, client, from)
+  }
+
+  // The fields and the write of today's dialog (createSpace of web/universe-forms.js).
+  function newForm(opened, {newUniverse, universeName}, from) {
+    const asked = ask('Create Universe', from)
+    const form = make('form', 'universe-list-form')
+    const field = (text, input) => {
+      const label = make('label')
+      input.setAttribute('aria-label', text)
+      label.append(make('span', '', text), input)
+      return label
+    }
+    const name = /** @type {HTMLInputElement} */ (make('input'))
+    name.required = true
+    name.maxLength = 120
+    name.placeholder = 'Project or team name'
+    const machines = make('fieldset')
+    machines.append(
+      make('legend', '', 'Machines'),
+      make('small', '', 'Luma uses this Universe for tasks and learning on the selected machines.')
+    )
+    const choices = opened.devices().map(device => {
+      const tick = /** @type {HTMLInputElement} */ (make('input'))
+      tick.type = 'checkbox'
+      tick.checked = true
+      machines.append(field(device.name, tick))
+      return {id: device.id, tick}
+    })
+    const issue = make('p')
+    issue.setAttribute('role', 'alert')
+    const submit = /** @type {HTMLButtonElement} */ (make('button', '', 'Create Universe'))
+    submit.type = 'submit'
+    form.append(
+      field('Universe name', name),
+      machines,
+      make('p', '', 'Selected machines share this knowledge. Your existing Universes stay separate.'),
+      issue,
+      submit,
+      button('', 'Cancel', () => asked.close())
+    )
+    form.addEventListener('submit', async event => {
+      event.preventDefault()
+      if (submit.disabled) return
+      const title = universeName(name.value)
+      const members = choices.filter(one => one.tick.checked).map(one => one.id)
+      issue.textContent = !title
+        ? 'Enter a Universe name.'
+        : members.length
+          ? ''
+          : 'Choose at least one paired machine.'
+      if (issue.textContent) return
+      submit.disabled = true
+      const id = crypto.randomUUID()
+      try {
+        await opened.client.change(root => {
+          root.universes ??= []
+          root.universes.push({...newUniverse(), id, name: title, members})
+        })
+      } catch (error) {
+        issue.textContent = error.message
+        submit.disabled = false
+        return
+      }
+      if (disposed) return
+      // Closed while it was written: the list shows it, and nothing is opened over what the person does now.
+      if (sheet !== asked) return void refresh().catch(nothing)
+      asked.close()
+      open({id, origin: 'local', name: title, short: id.slice(0, 8)}, 'edit')
+    })
+    asked.box.append(form)
+    name.focus()
+  }
+
   // ---------------------------------------------------------------- the list
   function showList() {
     at = 'list'
@@ -195,7 +289,7 @@ export function mount(host, SHELL, seed, parts = {}) {
       ...(clock && {clock}),
       document
     })
-    top.append(field.element)
+    top.append(field.element, create)
     foot.append(button('universe-list-deleted', 'Deleted Universes', deleted))
     list = createList(box, {
       label: 'Universes',
@@ -219,6 +313,7 @@ export function mount(host, SHELL, seed, parts = {}) {
     }
     if (!signal.aborted && !disposed) {
       if (cursor == null) {
+        create.hidden = false
         held.clear()
         linked = found.linked ?? linked
         drawNone(found, query)

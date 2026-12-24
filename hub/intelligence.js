@@ -151,18 +151,9 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
     (d.platform!=='web' || Date.parse(d.expiresAt)>Date.now()))
   const selected=self=>external(profile.aiProvider) ? (owner(self)?profile.aiProvider:'commands')
     :profile.aiProvider==='apple' && appleAvailable?'apple':profile.ollama?'ollama':'commands'
-  // The installed coordinator owns the preference. Never read a provider
-  // from a turn or from a device action. A changed connection stays offline
-  // until the owner explicitly selects it again.
-  const chatRoute=self=>owner(self)?hub.data.chatRoute:undefined
-  function info(self=baseId){
-    const route=chatRoute(self)
-    if(!route) return baseInfo(self)
-    return {provider:route.provider,name:route.name,model:route.model,local:route.local,
-      route:route.id,base:baseInfo(self),enabled:true,defaultProvider:'commands',appleAvailable}
-  }
-  const ready=(self=baseId)=>!!chatRoute(self) || selected(self)!=='commands'
-  const enabled=(self=baseId)=>!!chatRoute(self) || (ready(self) && !!profile.intelligence)
+  const info=(self=baseId)=>baseInfo(self)
+  const ready=(self=baseId)=>selected(self)!=='commands'
+  const enabled=(self=baseId)=>ready(self) && !!profile.intelligence
   function baseInfo(self=baseId){
     const provider=selected(self),local=!external(provider)
     const model=provider==='ollama'?profile.ollama:local?undefined:profile.aiModel
@@ -170,13 +161,12 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
       provider==='apple'?'Apple Intelligence':'No model selected'
     return {name,provider,model,enabled:provider!=='commands' && !!profile.intelligence,local,defaultProvider:'commands',appleAvailable}
   }
-  function rates(self=baseId,base=false){
-    const route=!base && chatRoute(self)
-    const provider=route?route.provider:selected(self)
-    if(!external(provider) || route && route.id!=='saved:'+provider) return
+  function rates(self=baseId){
+    const provider=selected(self)
+    if(!external(provider)) return
     try{
       const saved=store.all()[provider]
-      return saved?.model===(route?route.model:profile.aiModel)?saved?.rates:undefined
+      return saved?.model===profile.aiModel?saved?.rates:undefined
     }catch{return undefined}
   }
   function describe(){
@@ -284,65 +274,10 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
     const provider=id.slice(6)
     return variants(provider,store.all()[provider]).map(({id,name})=>({id,name}))
   }
-  function setChat(choice,metrics){
-    idle()
-    requireThat(!saving,409,'Wait for the current provider change.')
-    if(!choice) delete hub.data.chatRoute
-    else{
-      const model=hub.agent.model(choice.id)
-      requireThat(model?.enabled && model.name===choice.name && choice.id!=='current' &&
-        model.local===!choice.external,409,'Check the selected model and try again.')
-      hub.data.chatRoute={id:choice.id,provider:model.provider,kind:choice.kind,local:!!model.local,
-        ...(model.model?{model:model.model}:{}),name:model.name}
-    }
-    hub.save()
-    metrics.install(engine())
-  }
-  async function routed(route,input,mode,self,signal){
-    const mismatch='Your Chat model is unavailable. Scan the coordinator and choose a model in Luma intelligence.'
-    function check(){
-      const model=hub.agent.model(route.id)
-      requireThat(chatRoute(self)===route && model?.enabled && model.name===route.name &&
-        model.model===route.model && model.provider===route.provider && model.local===route.local,409,mismatch)
-    }
-    check()
-    const prompt=requestFor(input,mode)
-    let answer,wrapped=false
-    if(route.kind==='worker'){
-      // A regular chat is one completion. Do not interpret an Agent decision
-      // or give a worker a device catalogue, grant, or tool dispatch loop.
-      if(!prompt.format){
-        wrapped=true
-        prompt.format=object({reply:string})
-        prompt.system+=' Return only a JSON object with the reply string.'
-      }
-      answer=await hub.agent.worker(route.id,prompt,signal)
-    }else if(route.kind==='cli') answer=await hub.agent.cli(route.id,prompt,signal)
-    else answer=await agentCompletion(route.id,prompt,signal,self)
-    // Keep a completed provider report even if the route changed while it
-    // was running or the reply failed the Chat schema. Never read accounting
-    // fields from the reply itself.
-    const usage=answer?.usage,reportedCost=route.provider==='claude'?answer?.reportedCost:undefined
-    try{
-      check()
-      const result=parseAnswer(answer.text,prompt.format)
-      return {...result,...(wrapped?{action:'chat'}:{}),usage,reportedCost,...(answer.execution?{execution:answer.execution}:{})}
-    }catch{throw ProviderError.fromReport(mismatch,502,{usage,reportedCost,execution:answer?.execution})}
-  }
   async function generate(input,args=[],job,self=job?.owner||baseId){
     if(!enabled(self)) return {available:false}
     const provider=selected(self)
     const signal=hub.sessions?.signal()||hub.sessions?.goals.get(job?.id)?.signal
-    const route=chatRoute(self)
-    if(route){
-      try{return await routed(route,input,args[0],self,signal)}
-      catch(error){
-        const report=error instanceof ProviderError?error:{}
-        return {error:'The selected Chat model could not finish. Check Luma intelligence on this coordinator.',
-          usage:report.usage,reportedCost:route.provider==='claude'?report.reportedCost:undefined,
-          ...(report.execution?{execution:report.execution}:{})}
-      }
-    }
     if(provider==='apple') return apple(input,args,signal)
     let usage,snapshot
     try{
@@ -371,7 +306,7 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
   // Agent sessions can select an already authorized model without changing
   // ordinary chat or the model used by other accounts and schedules.
   function agentModel(id){
-    if(id==='current') return {...baseInfo(),rates:rates(baseId,true)}
+    if(id==='current') return {...baseInfo(),rates:rates(baseId)}
     if(id==='apple' && appleAvailable) return {provider:'apple',name:'Apple Intelligence',local:true,enabled:true}
     if(typeof id!=='string') return
     const compatible=serverModel(id)
@@ -398,43 +333,6 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
     if(model.local || serverModel(id)) return serverSupportsImages(model,fetcher)
     return true
   }
-  async function agentCompletion(id,prompt,signal,self){
-    requireThat(owner(self),403,'This agent connection is for the owner account.')
-    const selected=agentModel(id)
-    requireThat(selected?.enabled,409,'Choose an available provider in Luma intelligence.')
-    if(selected.provider==='apple'){
-      if(prompt.write===true){
-        // The native writing helper takes instructions and content in text.
-        // It never receives the Agent tool schema for a writing request.
-        const text=[prompt.system,prompt.user].filter(Boolean).join('\n\n')
-        const result=await apple({text,context:'',capabilities:[]},['--write'],signal)
-        requireThat(typeof result?.reply==='string' && result.reply.trim(),502,'Apple Intelligence could not finish this draft.')
-        return {text:result.reply,...(result.usage?{usage:result.usage}:{})}
-      }
-      if(prompt.navigate){
-        const result=await apple({text:prompt.user,context:'',capabilities:[]},['--navigate'],signal)
-        const url=webURL(result?.url)
-        requireThat(url && !result.question?.trim(),409,'Specify the full HTTPS destination and browser to continue.')
-        const command=prompt.browser?'Open '+prompt.browser+' and go to '+url:'Open '+url
-        return {text:JSON.stringify({tool:'machines.act',input:{command,machine:prompt.machine}})}
-      }
-      const result=await apple({text:prompt.user,context:prompt.system,capabilities:[],requiredFile:prompt.requiredFile,requiredMath:prompt.requiredMath},['--agent'],signal)
-      requireThat(result && typeof result.tool==='string',502,'Apple Intelligence could not plan this step. Try a shorter task.')
-      return {text:JSON.stringify(result)}
-    }
-    if(selected.local) return completeOllama(selected.model,prompt,signal,fetcher)
-    if(serverModel(id)) return completeFromServer(id,prompt,signal,fetcher)
-    const saved=store.all()[selected.provider]
-    requireThat(saved && (id!=='current' || saved.model===selected.model),409,'Choose an available provider in Luma intelligence.')
-    const config=await connection(selected.provider,{model:selected.model,endpoint:saved.endpoint})
-    const current=store.all()[selected.provider]
-    requireThat(owner(self) && current && current.sealed===saved.sealed && current.endpoint===saved.endpoint &&
-      agentModel(id)?.name===selected.name,403,'The agent connection changed.')
-    const response=await complete(config,prompt,fetcher,signal)
-    if(config.apiKey && response.text.includes(config.apiKey))
-      throw ProviderError.fromReport('The model returned an invalid response.',502,response)
-    return response
-  }
   function engine(){return ready()?generate:null}
   let saving=false
   function idle(){
@@ -460,7 +358,6 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
         delete next[provider]
         if(profile.aiProvider!==provider){
           store.save(next)
-          hub.agent?.providerChanged(provider,false)
           hub.save()
           return info()
         }
@@ -502,7 +399,6 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
       if(active) profile.aiProvider=active
       if(external(active)) profile.aiModel=model
       profile.intelligence=selected(baseId)!=='commands' && (op==='remove'?profile.intelligence!==false:data.enabled!==false)
-      hub.agent?.providerChanged(provider,true)
       hub.save()
       metrics.install(engine())
       return info()

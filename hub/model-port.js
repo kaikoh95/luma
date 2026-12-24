@@ -91,6 +91,12 @@ export function createModels({adapters, own, clock, failed, files}) {
         parts.push(part)
         continue
       }
+      // A picture that the caller brought itself, of a screen: it is in no store and is never put in one.
+      if (part.data !== undefined) {
+        if (spec.route.takes?.images !== true) return null
+        parts.push(part)
+        continue
+      }
       const bytes = await Promise.resolve(files?.(file.id, signal)).catch(() => null)
       if (!bytes || bytes.length !== file.size) return null
       if (AS_DATA.test(file.type)) {

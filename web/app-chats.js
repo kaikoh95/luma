@@ -67,21 +67,39 @@ export function appChats({
     if (shell.scope() === account) return
     account = shell.scope()
     opened = mine = null
+    closePopup()
   }
 
+  // A closed popup keeps hold of its chat while that chat runs or waits, so the launcher can say so.
   function closePopup() {
+    showing?.off?.()
     showing?.mount?.dispose()
     showing?.session?.release()
     showing = null
   }
 
-  async function drawPopup(record, want) {
+  /** A card that waits for the person, else a running turn, else nothing. */
+  function moodOf(turns) {
+    if (turns.some(live => live.turn.state === 'waiting')) return 'waiting'
+    return turns.some(live => STREAMS.includes(live.turn.state)) ? 'working' : 'idle'
+  }
+
+  async function drawPopup(record, want, changed) {
     const [{chatSession}, {chatPopup}] = await Promise.all([page(), popupOf()])
     if (showing !== record) return
     record.session = chatSession(shell, OUTBOX).retain()
     const chat = want ?? (mine = record.session.newChat())
     record.key = chat
     record.mount = chatPopup(record.frame, {store: record.session.store, shell, chat})
+    const read = () => {
+      const mood = moodOf(record.session.store.chat(chat).turns)
+      if (mood === record.mood) return
+      record.mood = mood
+      if (record.closed && mood === 'idle' && showing === record) closePopup()
+      changed()
+    }
+    record.off = record.session.store.on(read)
+    read()
   }
 
   async function handOver() {
@@ -164,9 +182,9 @@ export function appChats({
     /**
      * The popup of the mascot: the same chat as the page, from the same store, in frame. Every other part of the
      * panel but keep is hidden while the class stands at v1. It answers whether the frame took the panel.
-     * @param {{panel: any, frame: any, keep: any[], open: boolean}} given
+     * @param {{panel: any, frame: any, keep: any[], open: boolean, changed?: () => void}} given
      */
-    popup({panel, frame, keep, open}) {
+    popup({panel, frame, keep, open, changed = () => {}}) {
       if (!on()) {
         closePopup()
         if (frame) frame.hidden = true
@@ -180,17 +198,21 @@ export function appChats({
         }
       frame.hidden = !open
       if (!open) {
-        closePopup()
+        showing?.mount?.dispose()
+        if (showing) Object.assign(showing, {mount: null, closed: true})
+        if (showing?.mood === 'idle') closePopup()
         return true
       }
       const want = opened?.chat ?? mine
       const key = want ?? 'new'
-      if (showing?.key === key && showing.frame === frame) return true
+      if (showing?.key === key && showing.frame === frame && !showing.closed) return true
       closePopup()
-      const record = (showing = {key, frame, mount: null, session: null})
-      drawPopup(record, want).catch(error => console.error(error))
+      const record = (showing = {key, frame, mount: null, session: null, off: null, mood: 'idle'})
+      drawPopup(record, want, changed).catch(error => console.error(error))
       return true
     },
+    /** What the chat of the popup does: 'waiting' for the person, 'working' or 'idle'. */
+    mood: () => (on() && shell.scope() === account && showing?.mood) || 'idle',
     /** A page of chats stands: the list of today's store goes to the coordinator, once and in the background. */
     stood() {
       if (!on() || handed || handing || clock.now() < after) return

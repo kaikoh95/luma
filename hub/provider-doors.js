@@ -1,5 +1,6 @@
-// Contract 5.10, THE DOOR: the eight entries through which Settings and Usage reach the coordinator. They are the
-// owner's alone, take no key and give none: what is handed in is copied field by field.
+// Contract 5.10, THE DOOR: the entries through which Settings and Usage reach the coordinator. They are the owner's
+// alone, take no key and give none: what is handed in is copied field by field. A server of this computer is a
+// program, so it is added and removed in the app on that computer alone.
 
 import {createHash} from 'node:crypto'
 import {providerNames} from './provider-catalogue.js'
@@ -18,6 +19,7 @@ const text = value => typeof value === 'string' && value.length > 0 && value.len
 const orNone = test => value => value === undefined || value === null || test(value)
 const query = value => typeof value === 'string' && value.length <= 256
 const flag = value => typeof value === 'boolean'
+const toolIds = value => Array.isArray(value) && value.length <= 24 && value.every(text)
 // choose judges the value by its name. It only has to be there.
 const given = value => value !== undefined
 
@@ -68,7 +70,14 @@ function subjectOf(name) {
   return {machine: id}
 }
 
-export function providerDoors({catalogue, usage, limits, connections, detected = null}) {
+// The app on the coordinator itself: not the portal, a phone, a paired machine, a connection or a run.
+const inApp = run => call => {
+  if (call.requester.kind !== 'coordinator' || call.channel.via !== 'app') throw refused('not_owner')
+  return run(call)
+}
+
+/** @param {{catalogue: any, usage: any, limits: any, connections: () => any, detected?: any, servers?: any}} parts */
+export function providerDoors({catalogue, usage, limits, connections, detected = null, servers = null}) {
   const nameOf = id => catalogue.machine(id)?.name ?? null
 
   // view answers setting(name), and names are the settings that are set.
@@ -144,7 +153,8 @@ export function providerDoors({catalogue, usage, limits, connections, detected =
         model: model ?? null,
         hasKey: hasKey === true
       })),
-      canConnect: channel.via === 'app'
+      canConnect: channel.via === 'app',
+      servers: servers?.list() ?? []
     }
   }
 
@@ -173,7 +183,8 @@ export function providerDoors({catalogue, usage, limits, connections, detected =
         model: route.model,
         label: route.model === 'undisclosed' ? 'Agent default' : route.model,
         efforts: route.efforts ?? [],
-        takes: route.takes,
+        // What a chat can send: a program takes a screen picture, and no picture that a person picked.
+        takes: route.type === 'cli' ? {...route.takes, images: false} : route.takes,
         context: route.context,
         price: route.price,
         available: route.available,
@@ -236,7 +247,25 @@ export function providerDoors({catalogue, usage, limits, connections, detected =
     return found
   }
 
+  const writing = {read: false, through: 'live', lane: 'connectors'}
+
   return Object.freeze({
+    'providers.connector.tools': entry({id: text}, ({input}) => servers.tools(input.id)),
+    'providers.connector.add': entry(
+      {name: text, endpoint: text, consent: value => value === true},
+      inApp(({input}) => servers.add(input)),
+      writing
+    ),
+    'providers.connector.remove': entry(
+      {id: text},
+      inApp(({input}) => servers.remove(input.id)),
+      writing
+    ),
+    'providers.connector.allow': entry(
+      {id: text, tools: toolIds},
+      ({input}) => servers.allow(input.id, input.tools),
+      writing
+    ),
     'providers.list': entry({}, list),
     'providers.models': entry({machine: text, provider: text, cursor: orNone(text), query: orNone(query)}, models),
     'providers.choose': entry({name: text, value: given}, write, {read: false, through: 'setting', lane: 'choices'}),

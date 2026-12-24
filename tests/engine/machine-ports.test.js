@@ -14,6 +14,7 @@ import {desktop, mobile} from '../../hub/planner.js'
 import {eligible, matchesIntent} from '../../hub/requests.js'
 import {createSessions} from '../../hub/run-session.js'
 import {clock, random} from '../support/clock.js'
+import {createHarness} from '../support/gate.js'
 import {fakeTabs, shop} from '../support/tab.js'
 import {tempFolder} from '../support/temp.js'
 
@@ -571,4 +572,50 @@ test('open gives no tab of another workspace, none that the person has in hand a
   assert.equal(reply.ok, true)
   assert.equal((await view()).state, 'ended')
   assert.deepEqual(list(), [second.tab])
+})
+
+// ---------------------------------------------------------------- the machine of a turn's device action
+
+const timer = sender => ({
+  sender,
+  machine: OWN,
+  action: 'devices.run.timer',
+  input: {machine: OWN, seconds: 60},
+  chosen: false,
+  chat: 'chat_1',
+  may: () => true
+})
+const app = {kind: 'coordinator', id: OWN}
+const portal = {kind: 'web', id: 'device_portal'}
+
+test("a saved destination of the portal's sender holds for the portal and not for the app, and an offer comes once", async t => {
+  const hub = todayHub({
+    data: {destinations: [{sender: portal.id, action: 'timer', target: lent.id}]},
+    pool: {refresh: () => {}, recommend: () => lent}
+  })
+  const {ports} = await byHand(t, {hub})
+  const saved = ports.catalogue.elsewhere(timer(portal))
+  assert.equal(saved.code, 'ambiguous')
+  assert.deepEqual(saved.machines, [{id: lent.id, name: lent.name}])
+  assert.equal(ports.catalogue.elsewhere({...timer(portal), machine: lent.id}), null)
+
+  // The app has no rule: it is offered the other machine, once, and never where the person chose one.
+  assert.equal(ports.catalogue.elsewhere({...timer(app), chosen: true}), null)
+  assert.equal(ports.catalogue.elsewhere({...timer(app), may: () => false}), null)
+  const offer = ports.catalogue.elsewhere(timer(app))
+  assert.deepEqual(
+    offer.machines.map(one => one.name),
+    [mac.name, lent.name]
+  )
+  assert.equal(ports.catalogue.elsewhere(timer(app)), null)
+})
+
+test('the gate refuses a step of a turn with the machines named, and leaves a workflow on its machine', () => {
+  const elsewhere = () => ({code: 'ambiguous', say: 'whichMachine', machines: [{id: 'other', name: 'Other'}]})
+  const {step} = createHarness({catalogue: {elsewhere}})
+  const input = {machine: 'coordinator_1', action: 'timer', seconds: 60}
+  const refused = step('devices.run.timer', input)
+  assert.deepEqual([refused.ok, refused.code, refused.say], [false, 'ambiguous', 'whichMachine'])
+  assert.deepEqual(refused.candidates[0].value, {machine: 'other', name: 'Other'})
+  assert.equal(step('devices.run.timer', input, {fields: {kind: 'workflow'}}).ok, true)
 })

@@ -406,6 +406,18 @@ test('activate with on true without offered throws for a schedule that is not cl
   assert.equal(active.body.consent.grant, null)
 })
 
+test('an edit of a classic schedule changes its name, and its command cannot be changed', () => {
+  const w = world()
+  const row = w.create()
+  const command = {action: 'classic', today: {brief: 'Old'}}
+  const classic = {...row, body: {...row.body, template: command}}
+  w.put(classic)
+  const renamed = w.change(classic, {op: 'edit', name: 'Evening'}).row
+  assert.equal(renamed.title, 'Evening')
+  assert.deepEqual(renamed.body.template, command)
+  assert.equal(w.change(renamed, {op: 'edit', template}).ok, false)
+})
+
 test('a review of restored moves a slot that was under way into the history as missed', () => {
   const w = world()
   const row = w.activate(w.create(), true).row

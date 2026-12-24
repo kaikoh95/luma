@@ -91,16 +91,20 @@ import assert from 'node:assert/strict'
 import {start} from './hub/server.js'
 const app=await start({dir:process.argv[1],port:0,lanPort:0,catalog:{apps:[],browsers:[]},hosts:()=>[],
   sample:()=>({cores:2}),execute:null,think:null,providerKey:null,
-  providerFetch:async()=>Response.json({models:[],object:'list',data:[]}),
-  agentOptions:{scanApps:async()=>[],scanCLI:async()=>[]}})
+  providerFetch:async()=>Response.json({models:[],object:'list',data:[]})
+  })
 try{
   const base='http://127.0.0.1:'+app.port
-  for(const file of ['/health','/','/app.js','/local-snapshot.js','/note-recorder.js','/note-recorder.css','/note-editor.js','/note-previews.js','/note-editor.css','/note-library.js','/note-library.css','/note-lines.js','/note-source.js','/note-source.css','/note-passages.js','/session-view.js','/session-view.css','/setup','/install','/install-page.js','/install-page.css','/builds.js','/agent.js','/icons.js','/panels.css','/release.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/agent-files.js','/schedule-time.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css']){
+  for(const file of ['/health','/','/app.js','/conductor.js','/local-snapshot.js','/engine-shell.js','/engine-client.js',
+    '/app-products.js','/app-chats.js','/app-machines.js','/page-entries.js','/chat-page.js','/chat-popup.js','/note-page.js',
+    '/note-page.css','/workflow-page.js','/plan-page.js','/usage-page.js','/provider-settings.js','/universe-list.js',
+    '/clip-page.js','/storage.js','/came-over.js','/session-view.js','/session-view.css','/setup','/install',
+    '/install-page.js','/install-page.css','/builds.js','/icons.js','/panels.css','/release.js','/usage-chart.js',
+    '/usage-chart.css','/agent-files.js','/note-recorder.js','/note-recorder.css']){
     const reply=await fetch(base+file)
     assert.equal(reply.status,200,file)
     const text=await reply.text()
     assert.ok(text.length,file)
-    if(file==='/agent.js') assert.ok(text.includes('agent-discovery'))
   }
   const scan=await app.hub.agent.handle('mac',{op:'scan'})
   assert.deepEqual(scan.discovery.servers.map(s=>s.id).sort(),['llamacpp','lmstudio','ollama'])

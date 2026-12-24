@@ -454,7 +454,7 @@ export function automationsToday({host, clock = {now: Date.now}}) {
   async function handle(hub, self, data) {
     const {kind, ...input} = data
     if (kind === 'goals') return hub.goalRunner.handle(input, self)
-    if (kind === 'schedules') return new Schedules(hub, false).handle(input, self)
+    if (kind === 'schedules') return new Schedules(hub).handle(input, self)
     throw new Problem(400, 'Unknown request.')
   }
 

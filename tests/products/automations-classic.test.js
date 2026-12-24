@@ -57,6 +57,8 @@ function world(t, {lists, folder = tempFolder(t), adapters} = {}) {
     },
     think: async () => ({reply: 'Four words of text.'})
   })
+  // These hubs stand for a sender that makes classic goals and schedules.
+  hub.canConfigure = () => false
   const way = standIn(lists)
   // The start of v1: none of the three changes of today's start runs.
   const goals = new Goals(hub, false)
@@ -286,12 +288,12 @@ test('hub.adapters with workflows null: a write to a goal or a schedule is refus
     )
     await assert.rejects(async () => w.goals.handle({op: 'start', id: 'g-routine'}), refusedOffline)
     await assert.rejects(async () => w.goals.handle({op: 'saveWorkflow', prompt: 'Do it again'}), {status: 403})
-    w.hub.agent = {canConfigure: () => true}
+    w.hub.canConfigure = () => true
     await assert.rejects(
       async () => changeWorkflow(w.hub, baseId, {op: 'saveWorkflow', prompt: 'Do it again'}),
       refusedOffline
     )
-    delete w.hub.agent
+    w.hub.canConfigure = () => false
     await assert.rejects(async () => w.schedules.handle({op: 'pause', id: 's-classic'}, baseId, now), refusedOffline)
     await assert.rejects(
       launch(w.hub, {
@@ -314,7 +316,7 @@ test('hub.adapters with workflows null: a write to a goal or a schedule is refus
 
 test('a saved workflow is put as a whole row, and the answer goes out after put resolved', async t => {
   const w = world(t)
-  w.hub.agent = {canConfigure: () => true}
+  w.hub.canConfigure = () => true
   let resolved = false
   const put = w.way.put
   w.way.put = async function (...args) {

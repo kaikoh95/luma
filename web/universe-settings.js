@@ -7,7 +7,7 @@ import {button, control, el} from './universe-forms.js'
 
 /** @param {any} page @param {any} forms */
 export function universeSettings(page, forms) {
-  const {runtime, devices, discover, load} = page
+  const {runtime, devices, load} = page
   const {close, modal, action, withForm, membership, edit} = forms
   function settings() {
     const machines = runtime?.local && devices().length ? membership(page.graph.members) : null
@@ -22,23 +22,31 @@ export function universeSettings(page, forms) {
     provider.append(defaultProvider)
     if (current.provider) provider.append(new Option('Saved provider', current.provider))
     provider.value = current.provider
-    let choices = []
-    function models(selected = current.model) {
-      const picked = choices.find(row => row.id === provider.value)
-      const variants = picked?.kind === 'saved' ? choices.filter(row => row.service === picked.service) : []
-      model.replaceChildren(
-        new Option('Automatic', ''),
-        ...variants.map(row => {
-          const name = row.name.replace(row.serviceName + ' · ', '')
-          return new Option(name, name)
-        })
-      )
-      if (selected && !Array.from(model.options).some(option => option.value === selected))
-        model.append(new Option(selected, selected))
+    const engine = page.SHELL?.engine
+    // The coordinator's own machine and its providers that can learn, once providers.list has said them.
+    let own = null,
+      offered = []
+    function fill(names, selected) {
+      model.replaceChildren(new Option('Automatic', ''), ...names.map(name => new Option(name, name)))
+      if (selected && !names.includes(selected)) model.append(new Option(selected, selected))
       model.value = selected
     }
-    models()
-    provider.onchange = () => models('')
+    async function models(selected = current.model) {
+      const picked = provider.value
+      fill([], selected)
+      if (!offered.includes(picked)) return
+      const names = []
+      let cursor = null
+      do {
+        const got = await engine.call('providers.models', {machine: own, provider: picked, cursor, query: null})
+        if (provider.value !== picked) return
+        names.push(...got.items.map(item => item.model).filter(name => name !== 'undisclosed'))
+        cursor = got.next
+      } while (cursor)
+      fill(names, model.value)
+    }
+    void models()
+    provider.onchange = () => void models('').catch(() => {})
     effort.append(
       ...[
         ['Automatic', ''],
@@ -107,28 +115,23 @@ export function universeSettings(page, forms) {
       }
       void show().catch(() => {})
     }
-    if (discover) {
-      const controller = new AbortController()
-      sheet.addEventListener('close', () => controller.abort(), {once: true})
-      void discover({op: 'chatProviders', target: 'mac'}, controller.signal)
+    if (engine)
+      void engine
+        .call('providers.list', {})
         .then(result => {
-          if (page.dialog !== sheet || controller.signal.aborted) return
-          choices = (result.providers || []).filter(row => ['current', 'saved', 'model'].includes(row.kind))
-          const grouped = choices.filter(row => row.kind !== 'saved' || row.id === row.service)
-          const saved = provider.value
-          provider.replaceChildren(
-            defaultProvider,
-            ...grouped.map(row => new Option(row.serviceName || row.name, row.id))
+          if (page.dialog !== sheet) return
+          own = result.own
+          const rows = (result.machines.find(machine => machine.id === own)?.providers ?? []).filter(row =>
+            row.holds.includes('reasoning-only')
           )
-          if (saved && !grouped.some(row => row.id === saved)) {
-            const previous = choices.find(row => row.id === saved)
-            provider.append(new Option(previous?.name || 'Saved provider · unavailable', saved))
-          }
+          offered = rows.map(row => row.provider)
+          const saved = provider.value
+          provider.replaceChildren(defaultProvider, ...rows.map(row => new Option(row.label, row.provider)))
+          if (saved && !offered.includes(saved)) provider.append(new Option('Saved provider · unavailable', saved))
           provider.value = saved
-          models()
+          return models(model.value)
         })
         .catch(() => {})
-    }
   }
 
   function proposal(row) {

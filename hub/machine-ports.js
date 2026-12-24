@@ -14,6 +14,7 @@ import {site} from './cloud.js'
 import {baseId} from './coordinator.js'
 import {Problem} from './core.js'
 import {permittedLabel} from './desktop-task.js'
+import {checkTarget} from './destinations.js'
 import {createAppTask} from './engine-app.js'
 import {createBeamTask} from './engine-beam.js'
 import {createTabs, startChromium} from './engine-browser.js'
@@ -249,6 +250,63 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
       )
     } catch {
       return false
+    }
+  }
+
+  // ------------------------------------------------------------------ the machine of a turn's device action
+
+  // What was offered already, by sender, chat and action: an offer comes once.
+  const offered = new Set()
+
+  /**
+   * The saved destination of the one who asked, else one offer of a machine with room. Null where the step stands.
+   * Else a refusal that names machines. may says whether the asker may use another machine for this action.
+   * @param {{sender: {kind: string, id: string}, machine: string, action: string, input: object, chosen: boolean,
+   *   chat: string, may: (machine: string) => boolean}} step
+   */
+  function elsewhere({sender, machine, action, input, chosen, chat, may}) {
+    const today = hub()
+    if (!today || typeof machine !== 'string' || !action.startsWith(DEVICE)) return null
+    const type = action.slice(DEVICE.length)
+    // The rules are kept under the sender: the app is the coordinator itself, a portal or a phone its own ID.
+    const id = sender.kind === 'coordinator' && sender.id === own() ? baseId : sender.id
+    const target = todayId(machine)
+    const named = device => ({id: device.id === baseId ? own() : device.id, name: device.name ?? null})
+
+    const rule = today.data?.destinations?.find(one => one.sender === id && one.action === type)
+    if (rule) {
+      try {
+        checkTarget(today, id, target, type)
+        return null
+      } catch (error) {
+        if (!(error instanceof Problem)) throw error
+        const saved = today.devices(id).find(one => one.id === rule.target)
+        const usable = saved?.online && saved.platform !== 'web' && saved.capabilities.includes(type)
+        return {
+          code:
+            saved && !saved.online ? 'machine_offline' : usable && target !== rule.target ? 'ambiguous' : 'unsupported',
+          say: usable && target !== rule.target ? 'savedMachine' : undefined,
+          note: error.message,
+          machines: [named(saved ?? {id: rule.target})]
+        }
+      }
+    }
+
+    const key = JSON.stringify([id, chat, type])
+    if (chosen || !today.pool || offered.has(key)) return null
+    try {
+      today.pool.refresh()
+      const device = today.device(target, id)
+      const found = proposed(type, input, device)
+      const next = found && today.pool.recommend(id, device, found)
+      if (!next) return null
+      const other = named(today.devices(id).find(one => one.id === next.id))
+      if (!may(other.id)) return null
+      offered.add(key)
+      return {code: 'ambiguous', say: 'whichMachine', machines: [named(device), other]}
+    } catch {
+      // An offer is advice: without it the step goes on to the machine that was named.
+      return null
     }
   }
 
@@ -580,7 +638,7 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
   return Object.freeze({
     link,
     web: createPageReader({clock, surfaces, resolve, ...(open.request && {request: open.request})}),
-    catalogue: {...base.catalogue, allows, saysExactly},
+    catalogue: {...base.catalogue, allows, saysExactly, elsewhere},
     kinds: [
       filesKind({clock}),
       machineKind({clock, inventory, open: opened}),

@@ -18,14 +18,14 @@
 .la-header-actions:not(:has(>:not([hidden]))){display:none}
 :is(header,.topbar):has(>#luma-agent:not([hidden]))>.la-header-actions{grid-area:1/3}
 @media(max-width:550px){.la-header-actions{gap:4px}}
-#luma-agent button,#la-panel button:not(:where(.la-live *,.la-log *,.la-preview *,.la-remotes *,#la-clipboard *)),#chat-file-menu button,.tools .la-voice {
+#luma-agent button,#la-panel button:not(:where(.la-chat-frame *)),#chat-file-menu button,.tools .la-voice{
   display:inline-flex;align-items:center;justify-content:center;gap:8px;
   min-width:0;min-height:36px;flex-shrink:0;padding:8px 12px;
   background:var(--paper);border:1px solid transparent;border-radius:14px;
   font:inherit;font-size:13px;font-weight:560;color:var(--ink);line-height:1.25;cursor:pointer
 }
 #luma-agent [hidden],#la-panel [hidden],#la-panel[hidden],#luma-agent[hidden],.tools .la-voice[hidden]{display:none!important}
-#luma-agent svg,#la-panel svg,#chat-file-menu svg,.tools .la-more svg{stroke:currentColor;fill:none;stroke-width:1.9;stroke-linejoin:round;stroke-linecap:round;width:19px;height:19px}
+#luma-agent svg,#la-panel svg:not(:where(.la-chat-frame *)),#chat-file-menu svg,.tools .la-more svg{stroke:currentColor;fill:none;stroke-width:1.9;stroke-linejoin:round;stroke-linecap:round;width:19px;height:19px}
 #luma-agent .la-launch,.tools .la-voice{color:var(--teal);background:var(--mint);border-radius:999px}
 #luma-agent .la-launch{
   width:calc(44px * var(--la-scale));height:calc(44px * var(--la-scale));padding:0;position:relative;
@@ -107,19 +107,11 @@
   #luma-agent .la-launch{border-color:ButtonText}
   :is(#luma-agent .la-launch,#la-panel .la-orb)[data-mood=working]:before{border-block-color:Highlight}
 }
-#luma-agent .la-hangup{position:absolute;left:calc(100% + 10px);width:40px;height:40px;padding:0;border-radius:100px}
-@media(max-width:800px){
-  #luma-agent .la-hangup{width:44px;height:44px}
-}
+
 .tools .la-voice{width:38px;height:38px;padding:0}
 #luma-agent button:hover,#la-panel button:hover,.tools .la-voice:hover{border-color:var(--teal)}
 #luma-agent button:focus-visible,#la-panel button:focus-visible,#chat-file-menu button:focus-visible,.tools :is(.la-more,.la-voice):focus-visible{outline:2px solid var(--teal);outline-offset:2px}
-.la-wave{display:inline-flex;align-items:center;justify-content:center;gap:2px;flex:none;width:20px;height:20px}
-.la-wave i{display:block;width:2.2px;height:6px;border-radius:8px;background:currentColor}
-.la-wave i:nth-child(2){height:13px;animation-delay:-.3s}
-.la-wave i:nth-child(3){height:19px;animation-delay:-.55s}
-.la-wave i:nth-child(4){height:12px;animation-delay:-.15s}
-.la-wave i:nth-child(5){animation-delay:-.65s}
+
 #la-panel{
   --la-gap:12px;--la-default-width:392px;
   --la-right:max(var(--la-gap),env(safe-area-inset-right));
@@ -133,42 +125,26 @@
   border:1px solid var(--line);background:var(--la-card);box-shadow:var(--la-shadow);text-align:left;
   isolation:isolate
 }
+/* The v1 chat takes the panel under its header, without the frame of its own popup. */
+#la-panel .la-chat-frame{display:flex;flex-direction:column;flex:1;min-height:0}
+#la-panel .luma-chat-popup{flex:1;min-height:0;width:100%;height:auto;border:0;border-radius:0;background:transparent}
 #la-panel .la-bar{display:flex;flex:none;align-items:center;padding:8px 12px 4px 8px;gap:4px}
 #la-panel .la-bar strong{margin-right:auto;font-size:15px;font-weight:620}
 #la-panel .la-bar button{background:none;color:var(--dim);padding:6px 9px}
-#la-panel .la-bar :is(.la-view,.la-collapse){width:36px;padding:0}
+#la-panel .la-bar :is(.la-collapse){width:36px;padding:0}
 #la-panel .la-bar .la-resize{width:36px;padding:0;cursor:nwse-resize;touch-action:none;user-select:none}
 #la-panel .la-resize:hover,#la-panel .la-resize:focus-visible{color:var(--teal);background:var(--mint)}
 #la-panel.la-floating .la-resize{display:none}
 #la-panel.la-floating .la-bar{padding-left:20px}
-#la-panel #la-list{flex:1;min-height:0;padding:4px 12px 14px;overflow:auto;overscroll-behavior:contain;scroll-padding:8px}
-#la-panel :is(#la-list,#la-clipboard):not([hidden])~:is(.la-body,.la-foot){display:none}
-#la-panel .la-bar .la-menu-toggle{gap:2px}
-#la-panel .la-menu-toggle[aria-expanded=true] .la-menu-chevron{transform:rotate(180deg)}
-#la-panel .la-menu-toggle .la-menu-chevron{width:12px;height:12px}
-#la-panel .la-menu-toggle[aria-expanded=true]{background:var(--mint);color:var(--teal)}
+
 @media(max-width:370px){
-  #la-panel .la-menu-toggle .la-menu-chevron,#la-panel .la-bar strong{display:none}
+  #la-panel .la-bar strong{display:none}
   #la-panel .la-resize{margin-right:auto}
 }
-#la-panel #la-list strong{display:block;color:var(--dim);font-size:12px;font-weight:600;padding:12px 10px 5px}
-#la-panel #la-list button{
-  display:grid;justify-content:stretch;gap:3px;text-align:left;width:100%;min-height:48px;
-  padding:9px 11px;background:transparent;line-height:1.3;font-size:14px
-}
-#la-panel #la-list .la-new{
-  display:flex;align-items:center;justify-content:flex-start;gap:8px;
-  background:var(--mint);color:var(--ink);font-weight:600;min-height:44px
-}
-#la-panel #la-list .la-new svg{color:var(--teal)}
-#la-panel #la-list button:is([aria-current],:hover){background:var(--la-wash)}
-#la-panel #la-list button :is(small,bdi){overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-#la-panel #la-list small{color:var(--dim);font-weight:450;font-size:12px}
-#la-panel #la-list button:is([aria-current],:hover) small{color:var(--ink)}
-#la-panel :is(.la-preview,.la-log){display:flex;flex-direction:column;gap:15px;font-size:14px;color:var(--ink)}
+
 /* The popup hosts the same transcript, reviews and remote controls as
    the workspace. Give the narrow pane its own gutters and type scale. */
-#la-panel :is(.la-live,.la-preview,.la-log,.chat-turn,.message,.message>div){min-width:0}
+#la-panel :is(.chat-turn,.message,.message>div){min-width:0}
 #la-panel .message{gap:8px}
 #la-panel .chat-turn{gap:12px}
 #la-panel .chat-turn>.answer{gap:8px;margin-bottom:0}
@@ -179,8 +155,7 @@
 #la-panel #session-takeover{margin-top:8px}
 #la-panel #chat-remote-tools button{flex:1;min-height:38px;padding-inline:6px;gap:5px;white-space:normal}
 #la-panel #chat-remote-tools svg:last-child{display:none}
-#la-panel .la-body:has(:is(.progress-strip,#agent-handoff,.agent-decision):not([hidden])) .la-progress{display:none}
-#la-panel :is(.la-mine,.la-reply:not(.chat-rich),.la-heard){white-space:pre-wrap;overflow-wrap:anywhere;margin:0;line-height:1.55;font-size:14px}
+
 #la-panel .chat-rich .chat-table{font-size:13px}
 #la-panel .chat-rich .chat-table :is(th,td){min-width:3.5em;padding:8px 6px}
 #la-panel .chat-rich .chat-code-bar button{padding:6px 10px;background:transparent;color:inherit;font:inherit}
@@ -189,28 +164,18 @@
   #la-panel .la-bar button{padding-inline:5px}
 }
 #la-panel .la-body{flex:1;overflow:auto;overscroll-behavior:contain;min-height:64px;padding:4px 18px 12px;scroll-padding:12px}
-#la-panel .la-hero{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding:10px 0}
-#la-panel:not(.la-used) .la-hero{min-height:100%;justify-content:center}
+#la-panel .la-hero{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding:10px 0;min-height:100%;justify-content:center}
 #la-panel .la-hero h2{font-size:22px;font-weight:600;letter-spacing:-.04em;line-height:1.2;margin:0}
-#la-panel .la-intro{margin:0;max-width:290px;font-size:14px;line-height:1.55;color:var(--dim)}
+
 #la-panel .la-orb{
   --la-scale:2.2;display:flex;align-items:center;justify-content:center;position:relative;
   width:calc(44px * var(--la-scale));aspect-ratio:1;margin:8px 0 16px;
   border:1px solid transparent;border-radius:50%;background:var(--la-wash);box-shadow:0 7px 32px #1fcda625
 }
-#la-panel.la-used .la-hero{flex-direction:row;gap:10px;text-align:left;position:sticky;top:-4px;z-index:2;background:var(--la-card);margin:0 0 10px;padding:3px 0 7px;border-bottom:1px solid var(--line)}
-#la-panel.la-used .la-body{scroll-padding-top:64px}
-#la-panel.la-used .la-orb{--la-scale:1.3;flex:none;margin:0;box-shadow:none}
-#la-panel.la-used .la-hero h2{font-size:16px;letter-spacing:-.01em;min-width:0;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
-#la-panel .la-mine{align-self:flex-end;max-width:91%;padding:9px 13px;background:var(--mint);border-radius:18px 18px 4px 18px}
-#la-panel .la-heard{color:var(--dim);font-style:italic;margin-top:8px}
+
 #la-panel .la-warning{font-size:13px;color:var(--la-danger);line-height:1.5;margin:12px 0 0}
 #la-panel .la-foot{flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 14px 14px}
-#la-panel:not(.la-used):has(textarea:not(:placeholder-shown),.la-attachments:not([hidden])) .la-intro{display:none}
-#la-panel:not(.la-used):has(textarea:not(:placeholder-shown),.la-attachments:not([hidden])) .la-orb{--la-scale:1.46;margin:2px 0 8px}
-#la-panel .la-compose{display:flex;flex-direction:column;padding:7px;margin:0;border:1px solid var(--line);border-radius:20px;background:var(--paper)}
-#la-panel .la-compose:focus-within{border-color:var(--teal)}
-#la-panel .la-compose textarea{width:100%;min-width:0;min-height:38px;max-height:100px;field-sizing:content;border:0;background:transparent;box-shadow:none;resize:none;outline:none;color:inherit;padding:7px 8px;font:inherit;font-size:15px;line-height:1.5;margin:0}
+
 #la-panel .la-tools{display:flex;align-items:center;gap:6px;padding-top:4px}
 #la-panel .la-tools>button{width:40px;height:40px;padding:0;border-radius:50%;background:transparent}
 :is(#composer,#ask,#la-panel) .la-more{position:relative;color:var(--dim)}
@@ -237,22 +202,16 @@
 :is(#composer,#ask,#la-panel) .la-extras .lm-trigger:not(.lm-draw){font-size:18px}
 :is(#composer,#ask,#la-panel) .la-extras .lm-trigger span{font-size:14px}
 :is(#composer,#ask,#la-panel) .la-tools button:is(:hover,[aria-expanded=true],[data-custom]){background:var(--mint);color:var(--teal)}
-#la-panel .la-tools>button:is([type=submit],.la-stop,.la-start){margin-left:auto}
-#la-panel .la-tools>button:is([type=submit],.la-start):not([hidden])~button{margin-left:0}
-#la-panel .la-tools>button:is([type=submit]:not(.la-queue),.la-stop){
+#la-panel .la-tools>button:is([type=submit]){margin-left:auto}
+#la-panel .la-tools>button:is([type=submit]):not([hidden])~button{margin-left:0}
+#la-panel .la-tools>button:is([type=submit]){
   box-sizing:border-box;flex:0 0 40px;inline-size:40px;block-size:40px;min-height:40px;
   aspect-ratio:1;border:1px solid transparent;border-radius:50%;background:var(--teal);color:var(--accent-ink,#fff)
 }
-#la-panel .la-tools>button[type=submit]:not(.la-queue) svg{width:21px;height:21px;stroke-width:2.2}
-#la-panel .la-tools>button:is([type=submit]:not(.la-queue),.la-stop):enabled:hover{filter:brightness(.92)}
-#la-panel .la-tools>button[type=submit]:not(.la-queue):disabled{background:var(--mint);color:var(--dim)}
-#la-panel .la-tools>.la-stop svg{stroke:none;fill:currentColor;width:19px;height:19px}
-#la-panel .la-tools>.la-start{font-size:0;gap:0;background:var(--mint);color:var(--teal)}
-#la-panel .la-tools button.la-queue{width:auto;padding-inline:10px;border-radius:14px;background:var(--mint);color:var(--ink)}
-#la-panel .la-queue svg{display:none}
-#la-panel .la-queued{display:flex;align-items:center;gap:4px;margin:0 0 6px;padding:4px 6px 4px 10px;background:var(--mint);border-radius:14px;font-size:13px}
-#la-panel .la-queued span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
-#la-panel .la-queued button{background:transparent;padding-inline:6px}
+#la-panel .la-tools>button[type=submit] svg{width:21px;height:21px;stroke-width:2.2}
+#la-panel .la-tools>button:is([type=submit]):enabled:hover{filter:brightness(.92)}
+#la-panel .la-tools>button[type=submit]:disabled{background:var(--mint);color:var(--dim)}
+
 #la-panel .la-machine{position:relative;display:flex;align-items:center;min-width:0;max-width:calc(100% - 94px)}
 #la-panel .la-machine svg{position:absolute;pointer-events:none;width:16px;height:16px;left:11px}
 #la-panel .la-machine svg:last-child{width:14px;left:auto;right:10px;color:var(--dim)}
@@ -274,14 +233,9 @@
 #la-panel .lm-refs .lm-chip.lm-missing,#la-panel .lm-refs .lm-remove{color:var(--lm-error)}
 #la-panel .lm-refs .dg-surface{width:100%;height:auto}
 #la-panel button:disabled{cursor:default;opacity:.5}
-#la-panel .la-actions,#la-panel .la-call{display:flex;gap:6px;flex-wrap:wrap}
+#la-panel .la-actions{display:flex;gap:6px;flex-wrap:wrap}
 #la-panel .la-children,#la-panel .la-actions:has(button:not([hidden])){margin-top:12px}
-#la-panel .la-call{justify-content:center}
-#la-panel .la-call button{padding:7px 11px;margin-top:10px}
-#la-panel .la-start,#la-panel .la-reveal,#la-panel .la-steer[aria-pressed=true],#la-panel[data-phase=review] .la-view{background:var(--mint);color:var(--teal)}
-#la-panel .la-start {width:100%;border-radius:16px;min-height:42px}
-#la-panel .la-end,#luma-agent .la-hangup{color:var(--la-danger);background:color-mix(in srgb,var(--la-danger) 12%,var(--la-card))}
-#la-panel .la-privacy{display:block;margin:10px 6px 0;font-size:12px;line-height:1.45;text-align:center;color:var(--dim)}
+
 @media(prefers-reduced-motion:no-preference){
   #la-panel:not([hidden]){animation:la-in .16s ease-out}
   :is(#luma-agent .la-launch,#la-panel .la-orb)[data-mood=working]:before{animation:la-orbit 3.2s linear infinite}
@@ -290,7 +244,7 @@
   :is(#luma-agent,#la-panel) [data-mood=working]:not([data-call])>.run-luma:after{animation:la-type 1.6s ease-in-out infinite}
   :is(#luma-agent,#la-panel) [data-mood=working]>.run-luma:after{animation-delay:-.14s}
   .la-laptop:before{animation:la-key-glow 2.8s ease-in-out infinite}
-  :is(#la-panel,#luma-agent):is([data-phase=listening],[data-phase=speaking],[data-phase=working]) .la-wave i{animation-name:la-beat;animation-duration:.85s;animation-iteration-count:infinite}
+
   #la-panel[data-phase=listening] .la-orb{animation:la-glow 2s ease-in-out infinite alternate}
 }
 @keyframes la-orbit{to{transform:rotate(332deg)}}
@@ -322,10 +276,9 @@
 @keyframes la-key-glow{60%{transform:scale(.8)}80%{transform:scale(1.25) rotate(90deg)}100%{transform:rotate(90deg)}}
 @keyframes la-glow{to{box-shadow:0 0 0 8px #45ddc025,0 0 0 16px #45ddc010,0 9px 36px #2bd4be36}}
 @keyframes la-in{from{opacity:.3}}
-@keyframes la-beat{0%,100%{transform:scaleY(.55)}50%{transform:scaleY(1.1)}}
 @media(max-width:650px){
   #la-panel{--la-gap:8px;--la-default-width:100vw}
-  #la-panel .la-compose textarea{font-size:16px}
+
   #la-panel .la-target{font-size:16px}
   #la-panel .la-foot{padding-inline:9px}
   .tools .la-voice{width:40px;height:40px}
@@ -333,22 +286,19 @@
 @media(max-width:370px){
   #la-panel .la-tools{gap:4px}
   #la-panel .la-tools>.la-more{width:34px}
-  #la-panel .la-tools button.la-queue{padding-inline:6px}
-  #la-panel .la-tools:has(.la-queue:not([hidden])) .la-target{padding-inline:6px 17px;font-size:13px}
-  #la-panel .la-tools:has(.la-queue:not([hidden])) .la-machine svg:first-child{display:none}
-  #la-panel .la-tools:has(.la-queue:not([hidden])) .la-machine svg:last-child{right:4px;width:12px}
+
 }
 @media(max-height:440px){
   #la-panel{--la-gap:6px}
-  #la-panel .la-privacy{max-height:36px;overflow:auto}
+
   #la-panel .la-orb:not([data-call]){display:none}
   #la-panel .la-hero:has([data-call]){flex-direction:row;align-items:center;padding-block:2px}
   #la-panel .la-hero .la-orb[data-call]{--la-scale:.84;flex:none;margin:0}
-  #la-panel .la-hero:has([data-call]) .la-intro{display:none}
+
   #la-panel .la-bar{padding-block:0}
   #la-panel .la-body{min-height:38px}
   #la-panel .la-foot{padding-bottom:8px}
-  #la-panel .la-call button{margin-top:4px}
+
 }
 #la-panel[data-keyboard]{
   bottom:calc(var(--la-bottom) + 6px);max-height:calc(var(--la-height) - 12px)
@@ -356,11 +306,11 @@
 #la-panel[data-keyboard] .la-bar{padding-block:0}
 #la-panel[data-keyboard] .la-body{min-height:40px}
 #la-panel[data-keyboard] .la-foot{padding-bottom:8px}
-#la-panel[data-keyboard] .la-privacy{max-height:36px;overflow:auto}
+
 #la-panel[data-keyboard] .la-orb:not([data-call]){display:none}
 #la-panel[data-keyboard] .la-hero:has([data-call]){flex-direction:row;padding-block:2px}
 #la-panel[data-keyboard] .la-hero .la-orb[data-call]{--la-scale:.84;flex:none;margin:0}
-#la-panel[data-keyboard] .la-hero:has([data-call]) .la-intro{display:none}
+
 #la-panel.la-floating{inset:0;width:auto;max-width:none;height:100%;max-height:100%;border-radius:0;border:0}
 #la-panel.la-floating .la-pin{color:var(--teal);background:var(--mint)}
 #la-panel .la-context{display:block;width:100%;padding:5px 12px;min-height:34px;background:transparent;color:var(--dim);overflow-wrap:anywhere}
@@ -371,8 +321,7 @@
 #la-panel .la-desktop .la-permissions{background:transparent;color:var(--dim)}
 #la-panel .la-desktop p:not(:empty){margin:8px 0 0}
 #la-panel .la-desktop .la-cancel{color:var(--la-danger)}
-:root:not([data-theme=dark]) :is(#luma-agent .la-launch,#la-panel .la-start,#la-panel .la-reveal,#la-panel[data-phase=review] .la-view,#la-panel [data-luma-app-task],.tools .la-voice){color:#086c60}
-#la-panel .la-progress{font-size:13px;color:var(--dim);line-height:1.45;margin-top:9px;overflow-wrap:anywhere}
+:root:not([data-theme=dark]) :is(#luma-agent .la-launch,#la-panel [data-luma-app-task],.tools .la-voice){color:#086c60}
 
 :is(#composer,#ask) button.la-more{
   border:0;border-radius:50%;background:transparent;display:inline-flex;
@@ -526,27 +475,6 @@ body>.la-splash:not([hidden])::after{top:calc(50% + 76px);width:min(36vw,148px);
 
 /* Keep call controls near the message being spoken. On other pages they
    remain available without opening the conversation panel. */
-.la-chat-call{
-  display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;
-  padding:8px 10px;margin:0 0 8px;font-size:13px;color:var(--ink);
-  background:var(--surface);border:1px solid var(--line);border-radius:18px
-}
-.la-chat-call[hidden],.la-chat-call button[hidden]{display:none!important}
-.la-chat-call.la-docked{
-  position:fixed;z-index:81;bottom:max(10px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
-  width:min(590px,calc(100% - 24px));margin:0;box-sizing:border-box;box-shadow:0 10px 32px #06141133
-}
-.la-chat-call>div{flex:1 1 104px;min-width:0;line-height:1.45;overflow-wrap:anywhere}
-.la-chat-call strong{display:block;font-weight:600}
-.la-chat-call small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:var(--dim)}
-.la-chat-call button{
-  display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);padding:6px 10px;
-  border-radius:999px;background:var(--paper);color:var(--ink);font:inherit;min-height:36px;cursor:pointer
-}
-.la-chat-call button:hover{border-color:var(--teal)}
-.la-chat-call button[data-end]{color:var(--error,#ae4141);background:var(--surface)}
-.la-chat-call button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+
 .tools .la-voice[aria-pressed=true]{box-shadow:0 0 0 2px var(--teal)}
-@media(prefers-reduced-motion:no-preference){
-  .tools .la-voice[aria-pressed=true] .la-wave i{animation-name:la-beat;animation-duration:.85s;animation-iteration-count:infinite}
-}
+

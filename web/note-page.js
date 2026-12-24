@@ -35,7 +35,8 @@ const editorParts = async () => {
     createTakeFlow: takes.createTakeFlow,
     createPlayer: player.createPlayer,
     dropTakeNote: recorder.dropTakeNote,
-    referenceSource: references.referenceSource
+    referenceSource: references.referenceSource,
+    noteName: references.noteName
   }
 }
 
@@ -495,17 +496,37 @@ export function mount(host, shell, seed, parts = {}) {
         }),
         request: (options, endpoint = 'organizer') => shell.today(endpoint, options),
         refresh: () => void list?.refresh().catch(() => {}),
+        // The plan page of goals or of schedules opens its form with this text and the note as its reference.
+        plan(page, text) {
+          const reference = {
+            v: 1,
+            kind: 'note',
+            workspace: null,
+            id: mine.id,
+            universe: null,
+            revision: null,
+            sub: null,
+            label: Array.from(made.noteName(mine.text ?? ''))
+              .slice(0, 200)
+              .join('')
+          }
+          shell.go(page, {draft: {text, references: [reference]}})
+        },
         reopen() {
           returning = mine
           shell.go('notes')
           if (shown) settle()
         },
-        closed(next, saved, published) {
+        closed(next, saved, published, removed) {
           background.delete(mine)
           if (handle !== mine) return
           handle = null
           at = null
-          if (saved)
+          // The list is read again, so that a deleted note is not put back in its place.
+          if (removed) {
+            place = null
+            shell.toast('Note deleted. Restore is in the list under Deleted.')
+          } else if (saved)
             shell.toast(
               published ? 'Published in your notebook.' : published === false ? 'Draft saved.' : 'Note saved.'
             )

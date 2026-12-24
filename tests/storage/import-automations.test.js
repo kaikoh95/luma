@@ -4,8 +4,6 @@ import {mkdir, readFile, writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import test from 'node:test'
 import {Temporal} from '@js-temporal/polyfill'
-import {AgentRuntime} from '../../hub/agent.js'
-import {agentTools} from '../../hub/agent-tools.js'
 import {consentSha, grantOf, holdOf} from '../../hub/automation-holds.js'
 import {openStore} from '../../hub/engine-store.js'
 import * as automations from '../../hub/import-automations.js'
@@ -383,19 +381,6 @@ test('an Agent schedule comes over with its ceiling: each tool of today by the c
   assert.equal(row('schedules', 13).body.ceiling.device, null)
   assert.equal(row('schedules', 14).body.ceiling, null)
   assert.equal(row('schedules', 15).body.ceiling, null)
-})
-
-test("every built-in tool ID that today's agent offers stands in the list of the ceiling or in the test's own list of those that go into left", async t => {
-  const tools = agentTools(tempFolder(t))
-  const offered = AgentRuntime.prototype.catalog.call({tools, hub: {hostPlatform: 'macos'}}, []).map(tool => tool.id)
-  const {row} = await imported(t, d => {
-    d.schedules[1].template.agent.tools = offered
-    return d
-  })
-  const LEFT = ['schedules.list']
-  const {actions, left} = row('schedules', 11).body.ceiling
-  for (const id of offered) assert.ok(actions.includes(id) || id === 'machines.act' || LEFT.includes(id), id)
-  assert.deepEqual(left, LEFT)
 })
 
 test("there and back with a ceiling: today's form has the stored tools as they stood", async t => {

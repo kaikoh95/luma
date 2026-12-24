@@ -1,11 +1,11 @@
-import {createAgentGoal,manageAgentGoal,changeWorkflow} from './agent-goals.js'
+import {manageAgentGoal,changeWorkflow} from './agent-goals.js'
 import {table,classicOffline} from './automations-classic.js'
 import {baseId} from './coordinator.js'
 import {markLocalGoal,markLocalNote} from './local-work.js'
 import {replaceNoteText} from './note-files.js'
 import {recordRun,activeRun} from './run-history.js'
 import { randomUUID } from 'node:crypto'
-import { requireThat, Problem, notesRefused } from './core.js'
+import { requireThat,updateNeeded, Problem, notesRefused } from './core.js'
 import { replayCommand, canAutomate } from './requests.js'
 import { plan, delayStep } from './planner.js'
 import { checkLength } from './outline.js'
@@ -40,9 +40,9 @@ export class Goals {
     const hub=this.hub
     hub.identity(owner)
     if(op==='saveWorkflow' || op==='removeWorkflow') return changeWorkflow(hub,owner,input)
-    if(op==='createAgent') return createAgentGoal(hub,owner,input)
+    if(op==='createAgent') throw updateNeeded()
     const t=table(hub,'goals',owner),goals=t.rows
-    if(op==='fromJob' || op==='create') requireThat(!hub.agent?.canConfigure?.(owner),409,'Start a new Agent goal instead.')
+    if(op==='fromJob' || op==='create') requireThat(!hub.canConfigure?.(owner),409,'Start a new Agent goal instead.')
     if(op==='fromJob') {
       const job=hub.data.jobs.find(j=>j.id===id && j.from===owner && j.status==='done')
       requireThat(job,404,'No matching completed request.')

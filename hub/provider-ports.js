@@ -2,6 +2,7 @@
 // Contract 5.10, PUT TOGETHER: the one place where the files of providers, models and usage become the ports of the
 // engine. Nothing here is loaded by a hub without the start option.
 import {discoverCLI} from './agent-cli.js'
+import {connectorSettings} from './agent-connectors.js'
 import {discoverServers} from './agent-discovery.js'
 import {realClock} from './engine-clock.js'
 import {sha} from './engine-identity.js'
@@ -16,6 +17,7 @@ import {createModels} from './model-port.js'
 import {createProgram, findProgram, probeProgram} from './model-program.js'
 import {createCatalogue, providerNames} from './provider-catalogue.js'
 import {choiceOf, takeOver} from './provider-choices.js'
+import {levels} from './engine-levels.js'
 import {providerDoors} from './provider-doors.js'
 import {providerStore} from './provider-store.js'
 import {listModels} from './providers.js'
@@ -298,7 +300,8 @@ export function providerPorts({
         .filter(([provider]) => API.includes(provider))
         .map(([provider, row]) => ({provider, model: row.model ?? null, hasKey: !!row.sealed})),
     // hub/provider-doors.js takes it with a default of null, which is all that its type says.
-    detected: /** @type {any} */ (installed.detected)
+    detected: /** @type {any} */ (installed.detected),
+    servers: connectorSettings({hub: () => at?.made.hub ?? null, fetcher})
   })
 
   // The door's write is pure, so the scan that a choice asks for is begun here: for a choice that names a route which
@@ -405,6 +408,27 @@ export function providerPorts({
         external: known ? known.type !== 'local' : null
       }
     }
+    // The route that an action gets by the owner's choices, chosen as a turn and hub/helper-calls.js choose it.
+    // null where no route is left for it.
+    function routed(action) {
+      const chosen = host.parts.routes.choose({
+        purpose: 'reasoning-only',
+        ...levels(host.view, {action, chat: null, automation: null, machine: null, purpose: 'reasoning-only'}),
+        rights: {providers: 'all'},
+        dataClass: 'usual',
+        size: {bytes: 0, images: 0, audio: 0},
+        budget: {money: null},
+        catalogue: catalogue.routes(null)
+      })
+      if (!chosen.ok) return null
+      const {id, revision, effort = null, provider, model} = chosen.route
+      const known = providerNames[provider]
+      return {
+        name: known.label + (model && model !== 'undisclosed' ? ' · ' + model : ''),
+        external: known.type !== 'local',
+        choice: [id, revision, effort]
+      }
+    }
     // The usage answer of the phone and Windows apps for the owner, whose device asks under today's ID.
     const answer = self =>
       usage.answer(host.view, {account, standing: 'owner', self, provider: state().name ?? 'On-device'})
@@ -415,6 +439,7 @@ export function providerPorts({
       seen: catalogue.seen,
       think,
       state,
+      routed,
       usage: answer
     }
     // Until hub/metrics.js goes, its view hands the owner's answer over to this one.

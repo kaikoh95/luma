@@ -262,6 +262,7 @@ export function drawTurn(host, live, {store, shell, frame = 'full', source = nul
   }
   const named = () => current.turn.operation ?? current.turn.key ?? current.turn.id
   actions.append(note)
+  const hold = act('Pause', () => store.pause(current.turn.operation))
   const stop = act('Stop', () => store.stop(current.turn.operation))
   const go = act('Continue', () => store.resume(current.turn.operation))
   const resend = act('Send again', () => store.sendAgain(named()))
@@ -272,6 +273,7 @@ export function drawTurn(host, live, {store, shell, frame = 'full', source = nul
     const {turn} = current
     const offers = current.offers ?? []
     stop.hidden = !(turn.operation && (turn.state === 'running' || turn.state === 'waiting'))
+    hold.hidden = !(turn.operation && turn.state === 'running' && !turn.paused)
     go.hidden = !offers.includes('continue')
     resend.hidden = !offers.includes('send_again')
     elsewhere.hidden = !offers.includes('send_new_chat')
@@ -283,7 +285,7 @@ export function drawTurn(host, live, {store, shell, frame = 'full', source = nul
           ? 'This may have taken effect. Check before you send it again.'
           : ''
     )
-    actions.hidden = folded || [stop, go, resend, elsewhere, check].every(one => one.hidden)
+    actions.hidden = folded || [hold, stop, go, resend, elsewhere, check].every(one => one.hidden)
   }
 
   // ------------------------------------------------------------ the parts

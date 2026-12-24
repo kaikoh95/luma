@@ -78,6 +78,8 @@ const busy = turn => ['running', 'waiting', 'sending'].includes(turn.state) || t
 export function composer(host, {store, chat, shell, frame = 'full', parts = {}}) {
   const document = host.ownerDocument
   const {picker = referencePicker, chip = referenceChip, scoped = routeChip} = parts
+  // Both load at the first press alone.
+  const {drawing = () => import('./diagram.js'), viewing = () => import('./work-preview.js')} = parts
   const call = (entry, input) => shell.engine.call(entry, input)
 
   /** @returns {any} */
@@ -136,14 +138,23 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
   choose.tabIndex = -1
   machine.setAttribute('aria-label', 'Machine')
   const anchor = button('reference', 'Add reference', () => references.open(''))
+  // The look at a file of this device: its button and the section it fills. Nothing of it reaches the draft.
+  const viewer = node('section', 'preview'),
+    look = button('preview', null, previewFile)
+  viewer.hidden = true
+  viewer.setAttribute('aria-label', 'File preview')
+  look.setAttribute('aria-expanded', 'false')
+  look.append(node('span', null, 'Preview file'))
   tools.append(
     anchor,
     button('attach', 'Attach files', () => choose.click()),
+    look,
+    button('draw', 'Draw a diagram', draw),
     choose,
     machine,
     route
   )
-  root.append(status, rows, chips, tray, field, under, tools, actions)
+  root.append(status, rows, chips, tray, viewer, field, under, tools, actions)
   host.append(root)
 
   const say = text => {
@@ -303,6 +314,40 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     draft.files = [...draft.files, ...read]
     say(read.length === 1 ? `${read[0].name} is attached.` : `${read.length} files are attached.`)
     changed()
+  }
+
+  // A drawing and a look at a file
+
+  const leaving = new AbortController()
+  let sketching = false,
+    preview = /** @type {any} */ (null)
+  // The block of the editor goes in at the caret, on lines of its own.
+  async function draw() {
+    if (sketching) return
+    sketching = true
+    try {
+      const {editDiagram} = await drawing()
+      const block = disposed ? null : await editDiagram({signal: leaving.signal})
+      if (block && !disposed) {
+        const at = field.selectionStart ?? field.value.length
+        const before = field.value.slice(0, at),
+          after = field.value.slice(field.selectionEnd ?? at)
+        insert((before && !before.endsWith('\n') ? '\n' : '') + block + (after.startsWith('\n') ? '' : '\n'))
+      }
+    } catch {
+      say('The diagram editor did not open. Try again.')
+    }
+    sketching = false
+  }
+  async function previewFile() {
+    try {
+      const {workPreview} = await viewing()
+      if (disposed) return
+      preview ??= workPreview({root: viewer, opener: look, scope: () => (disposed ? null : chat)})
+      preview.toggle()
+    } catch {
+      say('The file preview did not open. Try again.')
+    }
   }
 
   // Sending, queueing and steering
@@ -639,6 +684,8 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
         Promise.resolve(store.draft(chat, merged)).catch(() => {})
       }
       disposed = true
+      leaving.abort()
+      preview?.dispose()
       off()
       references.close()
       chosen.dispose()

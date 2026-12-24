@@ -4,7 +4,6 @@ import assert from 'node:assert/strict'
 import {readdirSync, readFileSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {test} from 'node:test'
-import {AgentRuntime} from '../../hub/agent.js'
 import {changeWorkflow} from '../../hub/agent-goals.js'
 import {automationsToday} from '../../hub/automations-today.js'
 import {baseId} from '../../hub/coordinator.js'
@@ -41,6 +40,8 @@ const refusedOffline = {status: 503, code: 'coordinator_offline'}
 function newHub(t, {data = null, folder = tempFolder(t)} = {}) {
   if (data) writeFileSync(join(folder, 'luma.json'), JSON.stringify(data))
   const hub = new Hub(folder, {hostPlatform: 'macos', execute: async () => ({ok: true, result: 'Done.'})})
+  // These hubs stand for a sender that makes classic goals and schedules.
+  hub.canConfigure = () => false
   if (!data) {
     hub.data.devices = [windows, android, ios, theirs, portal].map(one => ({...one}))
     hub.data.accounts.push({id: member, role: 'member', name: 'Member'})
@@ -183,7 +184,7 @@ test('a list of every file in hub/ that names data.goals, data.schedules or data
   for (const name of found)
     assert.equal(asks.test(readFileSync(new URL(name, folder), 'utf8')) || Object.hasOwn(reasons, name), true, name)
   // Those that read the three kinds through a function of another file name none of the keys.
-  for (const name of ['agent.js', 'intelligence.js', 'local-work.js', 'schedules.js'])
+  for (const name of ['intelligence.js', 'local-work.js', 'schedules.js'])
     assert.equal(asks.test(readFileSync(new URL(name, folder), 'utf8')), true, name)
 })
 
@@ -227,21 +228,6 @@ test('the check before a move counts the active goals and schedules of the new r
   assert.deepEqual(checks[1], {ok: false, label: 'Pause active schedules (1).'})
   // Without the hub among its options it counts the lists of the file, which stand still.
   assert.equal(readiness(hub.data).ready, true)
-
-  const runtime = {hub, tools: {catalog: []}}
-  const listed = await AgentRuntime.prototype.perform.call(
-    runtime,
-    {self: baseId, chatId: 'c-1'},
-    {},
-    'schedules.list',
-    {},
-    () => {},
-    undefined,
-    {},
-    new Set(),
-    4000
-  )
-  assert.deepEqual(JSON.parse(listed.text).schedules, [{brief: 'Set a 5 minute timer', next: far, status: 'active'}])
 })
 
 test('a removed device: its goals and schedules are gone for every client, stand in the kept list with body and marks, and never start. Its chats stay. A removed member’s rows go', async t => {
@@ -311,7 +297,7 @@ test('a removed device: its goals and schedules are gone for every client, stand
 
 test('local work is hidden from the portal as before, also what the page wrote while signed out', async t => {
   const {world, hub, way} = await setup(t)
-  hub.agent = {canConfigure: () => true, state: () => ({})}
+  hub.canConfigure = () => true
   const names = self => visibleWorkflows(hub, self).map(row => row.name)
   await changeWorkflow(hub, baseId, {op: 'saveWorkflow', name: 'Shared', prompt: 'Do it'})
   assert.deepEqual(names(portal.id), ['Shared'])
@@ -405,7 +391,7 @@ test('hub.adapters with workflows null: every place of the list of files reads n
     const hub = newHub(t, {data: structuredClone(data)})
     const before = stored(hub)
     hub.adapters = {workflows}
-    hub.agent = {canConfigure: () => true, state: () => ({})}
+    hub.canConfigure = () => true
     hub.data.devices.find(one => one.id === portal.id).expiresAt = '2020-01-01T00:00:00.000Z'
 
     // hub/core.js and hub/local-work.js
@@ -427,23 +413,8 @@ test('hub.adapters with workflows null: every place of the list of files reads n
         .map(check => check.ok),
       [true, true]
     )
-    // hub/agent.js: Luma's own list.
-    const listed = await AgentRuntime.prototype.perform.call(
-      {hub, tools: {catalog: []}},
-      {self: baseId, chatId: 'c-1'},
-      {},
-      'schedules.list',
-      {},
-      () => {},
-      undefined,
-      {},
-      new Set(),
-      4000
-    )
-    assert.deepEqual(JSON.parse(listed.text).schedules, [])
-
     const goals = hub.goalRunner
-    delete hub.agent
+    hub.canConfigure = () => false
     await assert.rejects(
       async () => goals.handle({op: 'create', mode: 'routine', brief: 'Set a 5 minute timer'}),
       refusedOffline

@@ -137,3 +137,82 @@ export async function callConnector(entry,id,input,options){
     return {text:text.slice(0,4500)||'The connector returned no text.'}
   },options)
 }
+
+const refused=(code,status)=>Object.assign(Error(code),{code,status})
+
+/** The owner's servers and the tools allowed of them, in today's hub data. hub() is null before attach. The door
+ * says who may call. Nothing answered here holds an address, a secret or a header. */
+export function connectorSettings({hub,fetcher}){
+  const opened=()=>{
+    const found=hub()
+    if(!found) throw refused('coordinator_offline',503)
+    return found
+  }
+  const entries=()=>hub()?.data.agentConnectors??[]
+  const entryOf=id=>{
+    const found=entries().find(entry=>entry.id===id)
+    if(!found) throw refused('not_found',404)
+    return found
+  }
+  const settings=()=>opened().data.agentSettings??{}
+  const offered=async entry=>{
+    try{return await listConnector(entry,{fetcher})}catch{throw refused('unreachable',502)}
+  }
+  // The stored tools and their servers, without those of one server.
+  const without=id=>{
+    const {tools=[],connectors={}}=settings()
+    return {
+      tools:tools.filter(tool=>connectors[tool]!==id),
+      connectors:Object.fromEntries(Object.entries(connectors).filter(([,server])=>server!==id))
+    }
+  }
+  const store=(tools,connectors)=>{
+    const found=opened()
+    found.data.agentSettings={...found.data.agentSettings,tools,connectors}
+    found.save()
+  }
+  return Object.freeze({
+    list:()=>entries().map(({id,name})=>({id,name})),
+    async tools(id){
+      const catalog=await offered(entryOf(id))
+      const {tools=[],connectors={}}=settings()
+      return {tools:catalog.map(({id:tool,name,description})=>(
+        {id:tool,name,description,allowed:tools.includes(tool)&&connectors[tool]===id}))}
+    },
+    async add({name,endpoint}){
+      let url
+      try{url=localConnector(endpoint)}catch{throw refused('invalid_input',400)}
+      const check=()=>{
+        if(!name||clean(name,50)!==name||entries().length>=6||entries().some(e=>e.endpoint===url||e.name===name))
+          throw refused('invalid_input',400)
+      }
+      check()
+      const entry={name,endpoint:url,id:randomUUID()}
+      await offered(entry)
+      check()
+      const {data}=opened()
+      data.agentConnectors=[...entries(),entry]
+      opened().save()
+      return {id:entry.id}
+    },
+    remove(id){
+      entryOf(id)
+      const found=opened()
+      found.data.agentConnectors=entries().filter(entry=>entry.id!==id)
+      const {tools,connectors}=without(id)
+      store(tools,connectors)
+      return {removed:true}
+    },
+    // The whole choice of one server. An ID is made of the tool's description, so a changed tool is not among
+    // those that are offered and needs a new yes.
+    async allow(id,chosen){
+      const known=new Set((await offered(entryOf(id))).map(tool=>tool.id))
+      if(!chosen.every(tool=>known.has(tool))) throw refused('not_offered',409)
+      entryOf(id)
+      const {tools,connectors}=without(id)
+      const mine=[...new Set(chosen)]
+      store([...tools,...mine],{...connectors,...Object.fromEntries(mine.map(tool=>[tool,id]))})
+      return {allowed:mine.length}
+    }
+  })
+}

@@ -35,10 +35,6 @@ export function discover(items) {
   return [...seen.values()].sort((a, b) => a.id.localeCompare(b.id))
 }
 
-// The one place that still reaches the old runtime: its scanInstalled is the word of this start on whether the home
-// folder is looked at, which a test start does not. s6-old-agent moves it, and then this function goes.
-const old = hub => hub?.agent ?? null
-
 /** The queue of the paired machines of today's hub, or null. */
 export const paired = hub => hub?.pairedMachines ?? null
 
@@ -52,7 +48,7 @@ export function createInstalled({hub, scan = installedRoutes, fetcher}) {
   let found = null
   return Object.freeze({
     async look() {
-      found = discover(await (old(hub())?.scanInstalled ?? scan)())
+      found = discover(hub()?.discoverOnLaunch === false ? [] : await scan())
     },
     detected: () => found,
     /** The server of each tool that the owner has approved now, by the tool's ID. null without a hub. */

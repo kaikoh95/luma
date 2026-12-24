@@ -287,7 +287,7 @@ test('create leaves it paused, Activate shows what is allowed and then turns it 
         op: 'create',
         name: 'Morning',
         timing: {cadence: 'daily', firstAt: '2027-03-27T01:30:00.000Z', timeZone: ZONE},
-        template: {action: 'luma.ask', input: {text: 'Water the plants', references: [], machine: 'mac'}},
+        template: {action: 'luma.ask', input: {text: 'Water the plants', references: [], machine: 'm1'}},
         missed: 'latest'
       },
       key: 'key-1'
@@ -589,4 +589,36 @@ test('a schedule with exact says that it runs its command without asking, and th
   await at.press('save')
   assert.deepEqual(at.sent()[0].input.timing, {cadence: 'daily', firstAt: timing().firstAt, timeZone: ZONE})
   assert.deepEqual([at.sent()[0].input.op, at.sent()[0].base], ['edit', 3])
+})
+
+test('a seed opens the form, and its machine and references reach the input', async () => {
+  const note = {v: 1, kind: 'note', workspace: 'ws', id: 'n1', universe: null, revision: 2, sub: null, label: 'Plan'}
+  const chip = reference => Object.assign(fakeDocument().createElement('span'), {textContent: reference.label})
+  const at = await page({route: 'goals', chip})
+  at.mounted.update({}, {draft: {text: 'Call the plumber', references: [note]}})
+  await flush()
+  assert.equal(at.find('f:brief').value, 'Call the plumber')
+  assert.deepEqual(at.sent(), [])
+  await at.press('save')
+  const {input} = at.sent()[0]
+  assert.equal(input.brief, 'Call the plumber')
+  assert.equal(input.machine, 'm1')
+  assert.deepEqual(input.references, [{kind: 'note', id: 'n1', revision: 2}])
+})
+
+test('an edit of a simple schedule changes its name and time and leaves its command', async () => {
+  const today = {brief: 'Start a timer', target: 'm1', steps: []}
+  const at = await page({items: [schedule('s1', {template: {action: 'classic', today}})]})
+  await at.press('open:s1')
+  await at.press('edit:s1')
+  assert.match(at.text(), /Start a timer/)
+  assert.equal(at.find('f:text'), undefined)
+  await at.fill('f:name', 'Evening')
+  await at.press('save')
+  assert.deepEqual(at.sent()[0].input, {
+    schedule: 's1',
+    op: 'edit',
+    name: 'Evening',
+    timing: {cadence: 'daily', firstAt: timing().firstAt, timeZone: ZONE}
+  })
 })
