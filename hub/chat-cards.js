@@ -383,7 +383,15 @@ function artefactsOf(view, turn) {
           state: 'unverified',
           reason: 'no_receipt'
         },
-        from: {kind: 'artefact', run: null, launch: null, name, sha: digest, machine: turn.machine ?? null}
+        from: {
+          kind: 'artefact',
+          run: null,
+          launch: null,
+          file: null,
+          name,
+          sha: digest,
+          machine: turn.machine ?? null
+        }
       }
     })
   }
@@ -408,7 +416,15 @@ function artefactsOf(view, turn) {
             state: 'offline',
             reason: 'machine_offline'
           },
-          from: {kind: 'artefact', run: run.id, launch: key, name: file.name, sha: file.sha, machine: launch.machine}
+          from: {
+            kind: 'artefact',
+            run: run.id,
+            launch: key,
+            file: null,
+            name: file.name,
+            sha: file.sha,
+            machine: launch.machine
+          }
         })
       }
     }
@@ -439,7 +455,15 @@ function artefactsOf(view, turn) {
           state,
           reason: state === 'revoked' ? 'not_found' : state === 'changed' ? 'stale_revision' : null
         },
-        from: {kind: 'artefact', run: run.id, launch: null, name, sha: digest, machine}
+        from: {
+          kind: 'artefact',
+          run: run.id,
+          launch: null,
+          file: {id: key, revision: receipt.revision},
+          name,
+          sha: digest,
+          machine
+        }
       })
     }
   }
@@ -504,27 +528,31 @@ function leftCard(view, run, step, waiting) {
   }
 }
 
+const stepOf = (view, run, receipt) => view.steps(run.id).find(step => step.receipt?.id === receipt.id)
+
 // The items that a read kept. A read that kept none has no answer to show again.
-const keptItems = (view, run, receipt) =>
-  parsed(view, view.steps(run.id).find(step => step.receipt?.id === receipt.id)?.data) ?? []
+const keptItems = (view, run, receipt) => parsed(view, stepOf(view, run, receipt)?.data) ?? []
 
 function diagramBlock(view, run, receipt) {
   const items = keptItems(view, run, receipt).filter(item => item.kind === 'diagram')
   if (!items.length) return null
   const [{source, value}] = items
-  const note = view.row('notes', source.id)
+  const note = liveRow(view, 'notes', source.id)
+  // Nothing of a note that is gone is shown again.
+  const shown = note ? items : []
+  const label = note ? value.diagram.title : null
   return {
     kind: 'block',
     name: 'diagram',
     id: receipt.id,
-    title: value.diagram.title,
+    title: label ?? 'This item is not available',
     value: {
-      reference: reference('diagram', run.workspace, value.diagram.id, source.revision, value.diagram.title),
+      reference: reference('diagram', run.workspace, value.diagram.id, source.revision, label),
       revision: source.revision,
-      items: items.map(item => item.value),
-      partial: items.some(item => item.partial),
-      omitted: items.reduce((sum, item) => sum + item.omitted, 0),
-      moved: (note?.revision ?? 0) > source.revision
+      items: shown.map(item => item.value),
+      partial: shown.some(item => item.partial),
+      omitted: shown.reduce((sum, item) => sum + item.omitted, 0),
+      moved: note !== null && note.revision > source.revision
     }
   }
 }
@@ -576,11 +604,13 @@ export function resultsOf(view, turn) {
 }
 
 // ---------------------------------------------------------------- citations
-// Where a read went, from its stored input. A read that stored none has no place.
-function placeOf(view, operation) {
-  const input = parsed(view, view.operation(operation)?.input)
-  if (!input || (input.from === undefined && input.to === undefined)) return null
-  return {range: [input.from ?? 0, input.to ?? null]}
+// Where a read went: the range that its step kept, else its stored input. Numbers alone give a place, because `to`
+// of a diagrams.query is a node.
+function placeOf(view, run, receipt) {
+  const range = stepOf(view, run, receipt)?.range ?? parsed(view, view.operation(receipt.operation)?.input)
+  const from = Number.isFinite(range?.from) ? range.from : null
+  const to = Number.isFinite(range?.to) ? range.to : null
+  return from === null && to === null ? null : {range: [from ?? 0, to]}
 }
 
 // From the receipts of the reads alone, and from nothing in any text. An OLD turn kept no receipt.
@@ -603,7 +633,7 @@ function citationsOf(view, turn) {
         continue
       const {id: key} = receipt.target,
         revision = receipt.revision,
-        at = placeOf(view, receipt.operation)
+        at = placeOf(view, run, receipt)
       const kept = keptItems(view, run, receipt).find(item => item.source?.id === key)
       const title = kept?.value?.title ?? liveRow(view, TABLES[kind], key)?.title ?? null
       const id = idOf('cite_', [turnId, kind, key, revision, at])
