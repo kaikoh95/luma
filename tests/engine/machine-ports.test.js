@@ -619,3 +619,88 @@ test('the gate refuses a step of a turn with the machines named, and leaves a wo
   assert.deepEqual(refused.candidates[0].value, {machine: 'other', name: 'Other'})
   assert.equal(step('devices.run.timer', input, {fields: {kind: 'workflow'}}).ok, true)
 })
+
+// ---------------------------------------------------------------- a device action on another device
+
+// Today's jobs, as far as act reads them. What the device does with a job is the test's to say.
+function jobsHub() {
+  const jobs = []
+  const hub = todayHub({
+    enqueue(_self, device, _message, proposal) {
+      const job = {id: 'job_' + jobs.length, target: device.id, ...proposal, status: 'pending', result: ''}
+      jobs.push(job)
+      return {job}
+    },
+    async runAuthorized() {},
+    async resolve(_self, id, {status}) {
+      jobs.find(job => job.id === id).status = status
+    }
+  })
+  return {jobs, hub}
+}
+
+// A timer for the phone, sent through the link to the executor of this machine.
+const onPhoneTimer = link =>
+  link.send(OWN, {
+    id: 'msg_1',
+    op: 'do',
+    body: {
+      v: 1,
+      operation: 'op_1',
+      run: 'run_1',
+      step: 0,
+      action: 'devices.run.timer',
+      version: 1,
+      target: {kind: 'machine', id: OWN, revision: null},
+      digest: 'd1',
+      input: {machine: phone.id, action: 'timer', seconds: 60},
+      requester: owner,
+      actor: owner,
+      workspace: WORKSPACE,
+      base: null,
+      policy: {},
+      epoch: 1,
+      deadline: START + 600_000,
+      receiptId: 'rcpt_1',
+      attempt: 1,
+      needsApprover: false,
+      approver: null
+    }
+  })
+
+test('another device: a receipt after three seconds gives done', async t => {
+  const {jobs, hub} = jobsHub()
+  const {tick, link} = await byHand(t, {hub})
+  const sent = onPhoneTimer(link)
+  await tick.advance(3000)
+  Object.assign(jobs[0], {status: 'done', result: 'Timer started.'})
+  await tick.advance(1000)
+  assert.equal((await sent).receipt.outcome, 'done')
+})
+
+test('another device that never takes the job: refused, and no job stays pending', async t => {
+  const {jobs, hub} = jobsHub()
+  const {tick, link} = await byHand(t, {hub})
+  const sent = onPhoneTimer(link)
+  await tick.advance(60_000)
+  const {receipt} = await sent
+  assert.deepEqual([receipt.outcome, receipt.proof], ['failed', null])
+  assert.deepEqual(
+    jobs.map(job => job.status),
+    ['cancelled']
+  )
+})
+
+test('another device that took the job and never answers: unknown, and it is not sent again', async t => {
+  const {jobs, hub} = jobsHub()
+  const {tick, link} = await byHand(t, {hub})
+  const sent = onPhoneTimer(link)
+  await tick.advance(3000)
+  jobs[0].status = 'running'
+  await tick.advance(60_000)
+  assert.equal((await sent).code, 'unknown_outcome')
+  assert.deepEqual(
+    jobs.map(job => job.status),
+    ['running']
+  )
+})
