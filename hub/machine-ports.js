@@ -375,7 +375,7 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
         await programs.close()
         await tabs.close()
       })())
-    here = {tabs, input, programs, end}
+    here = {tabs, input, programs, end, work, secret, program}
     let executor
     try {
       executor = await machineExecutor({
@@ -409,6 +409,47 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
         }
       }
     }
+  }
+
+  // ------------------------------------------------------------------ the executor of a far coordinator
+
+  /**
+   * Contract 5.24, 6: the executor for the work that the coordinator of this machine's link sends, over far.db and
+   * with the provider and the works of this computer. machine is the device of the link, may and epoch are those of
+   * the far end, and open and closed are its two around each perform, so that the first input finds a word.
+   *
+   * @param {{machine: string, may: (command: any) => any, epoch: () => number,
+   *   open: (operation: string) => Promise<void>, closed: (operation: string) => void}} given
+   */
+  async function far({machine, may, epoch, open: opened, closed}) {
+    if (!here) throw new Error('no_link')
+    const {programs, work, secret, program} = here
+    return machineExecutor({
+      dir,
+      machine,
+      secret,
+      program,
+      // The file is new with this part, and this machine has no view of the coordinator's journal.
+      made: false,
+      view: () => null,
+      clock,
+      limits,
+      provider: programs,
+      work: {
+        ready: work.ready,
+        async perform(command, tools) {
+          await opened(command.operation)
+          try {
+            return await work.perform(command, tools)
+          } finally {
+            closed(command.operation)
+          }
+        }
+      },
+      epoch,
+      may: (_operation, command) => may(command),
+      file: 'far.db'
+    })
   }
 
   // ------------------------------------------------------------------ the doors, the kinds and the references
@@ -526,6 +567,7 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
     kinds: [filesKind({clock}), machineKind({clock, inventory, open: opened})],
     doors: {...base.doors, 'providers.list': listing, ...machineDoors({sessions, tabs: () => here?.tabs ?? null})},
     more,
-    attach
+    attach,
+    far
   })
 }

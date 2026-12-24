@@ -4,6 +4,7 @@ import {createConnection, createServer} from 'node:net'
 import {tmpdir} from 'node:os'
 import {basename, dirname, join, resolve} from 'node:path'
 import {randomBytes} from 'node:crypto'
+import {openPipe} from './connector-pipe.js'
 import {readRoute, streamOf} from './connector-route.js'
 import {limits} from './engine-contract.js'
 
@@ -150,5 +151,60 @@ export function openSocket({dir, serve, channelOf, peer, clock, root = tmpdir()}
         if (wrote) rmSync(routeFile, {force: true})
         wrote = false
       })
+  }
+}
+
+const DIAL_MS = 1000
+
+// Contract 5.28, the door on Windows. Luma.exe holds both pipes: the hub is the client of pipe.name, keeps one
+// connection waiting there and opens the next when Luma.exe takes one for an agent. openPipe writes no file, so the
+// route, with the name of the pipe for agents, and the names of each label are written here as openSocket does.
+// pipe = {name, secret, agents}, as the start line gave it. connect is what a test puts in place of the pipe.
+export function openPipeDoor({dir, pipe = null, serve, channelOf, clock, connect = createConnection}) {
+  const routeFile = join(dir, 'connector-route.json')
+  let wrote = false
+
+  function listen(accept) {
+    const ended = new AbortController()
+    let waiting = null
+    const dial = () => {
+      if (ended.signal.aborted) return
+      const stream = (waiting = connect(pipe.name))
+      let taken = false
+      stream.on('error', () => {})
+      // The first bytes are the secret of Luma.exe: an agent is there.
+      stream.once('readable', () => {
+        if (ended.signal.aborted || !stream.readableLength) return
+        taken = true
+        accept(stream)
+        dial()
+      })
+      stream.once('close', () => {
+        if (!taken) clock.sleep(DIAL_MS, ended.signal).then(dial, () => {})
+      })
+    }
+    dial()
+    return {
+      close() {
+        ended.abort()
+        waiting?.destroy()
+      }
+    }
+  }
+
+  const door = openPipe({listen, secret: pipe?.secret ?? '', serve, channelOf, clock})
+  return {
+    async sync(on, names = {}) {
+      if (on && !pipe) throw new Error('door_failed')
+      write(join(dir, 'connector-names.json'), {v: 1, labels: names})
+      wrote = true
+      await door.sync(on)
+      write(routeFile, on ? {v: 1, state: 'on', pipe: pipe.agents} : {v: 1, state: 'off', path: null})
+    },
+    async close() {
+      await door.close()
+      if (wrote) rmSync(routeFile, {force: true})
+      wrote = false
+    }
   }
 }

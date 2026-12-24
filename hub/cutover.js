@@ -109,6 +109,10 @@ export function connectorPorts({cloud, data, site}) {
   }
 }
 
+// The systems of a native desktop pairing, as today's hub names them.
+const desktops = ['macos', 'windows', 'linux']
+const codeOf = (error, other) => [error?.message, error?.code].find(one => /^[a-z][a-z0-9_]{0,39}$/.test(one)) ?? other
+
 export async function openEngine({dir, engine, made, log = () => {}}) {
   if (!engine) return null
   const on = switches(engine.classes)
@@ -167,12 +171,116 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
   const ways = Object.entries(engine.today ?? {}).filter(([name]) => on[name] === 'v1')
   let adapters = []
 
+  // Contract 5.6: the devices of today's hub with their share rows, read anew at each call. A device of the owner has
+  // the account as the engine names it, so that a paired connection is compared with its own account.
+  const devices = () => {
+    const data = made?.hub?.data
+    return (data?.devices ?? []).map(device => ({
+      id: device.id,
+      name: device.name,
+      accountId: device.accountId === 'owner' ? account : device.accountId,
+      platform: device.platform,
+      native: desktops.includes(device.platform),
+      shares: (data.shares ?? []).filter(share => share.deviceId === device.id).length
+    }))
+  }
+  // The machines that are linked here and may take work: native, the owner's and without a share row.
+  const linked = () =>
+    devices()
+      .filter(device => device.native && device.accountId === account && device.shares === 0)
+      .map(device => device.id)
+  const link = made?.link ?? null
+
   // A start that fails does not stop today's hub.
   let host = null,
     press = null,
     attached = null,
     connector = null,
-    fault = null
+    fault = null,
+    // Contract 5.24, 5: the coordinator's side of the work of a second machine, and this machine's far end.
+    far = null,
+    farEnd = null,
+    turning = Promise.resolve(),
+    ending = false,
+    clock = null
+  // Ends every held read at close, and the wait for a home that did not answer.
+  const stop = new AbortController()
+
+  // The far end: after the first HOME of the pairing, with the workspace, the root and the epoch that the carrying end
+  // keeps of it, and the device of the link as its machine.
+  async function startFarEnd() {
+    const info = link.info()
+    if (!info) return null
+    if (!(await connector.carrier.home())) {
+      // The coordinator did not answer. It is asked again as the carrying end asks.
+      clock.sleep(60000, stop.signal).then(
+        () => {
+          if (!farEnd) turn()
+        },
+        () => {}
+      )
+      return null
+    }
+    const kept = () => {
+      const held = connector.home.load()
+      return held?.pairing === info.pairing ? held : null
+    }
+    const first = kept()
+    if (!first) return null
+    const {guard} = await import('./engine-fence.js')
+    const {createFarEnd} = await import('./machine-far.js')
+    let end = null,
+      executor = null
+    const guarded = guard({
+      machine: info.device,
+      workspace: first.workspace,
+      // A coordinator that showed a statement is held to it.
+      fence: first.key !== null,
+      root: first.root,
+      load() {
+        const held = kept()
+        return held && {epoch: held.epoch, key: held.key}
+      },
+      save({epoch, key}) {
+        const held = kept()
+        if (held) connector.home.save({...held, epoch, key})
+      },
+      executor: {receive: message => executor.receive(message)}
+    })
+    executor = await engine.ports.far({
+      machine: info.device,
+      may: command => end.may(command),
+      epoch: guarded.epoch,
+      open: operation => end.open(operation),
+      closed: operation => end.closed(operation)
+    })
+    end = createFarEnd({
+      call: (workcall, signal) => link.work(workcall, {signal}),
+      receive: message => guarded.receive(message, {authenticated: true}),
+      epoch: guarded.epoch,
+      clock
+    })
+    end.start()
+    return {
+      async close() {
+        end.close()
+        await executor.close()
+      }
+    }
+  }
+  // One at a time: the far end of before is ended, and a new one is made where a link stands.
+  function turn() {
+    if (!engine.far || !link || !connector?.carrier || typeof engine.ports.far !== 'function') return turning
+    turning = turning
+      .then(async () => {
+        await farEnd?.close()
+        farEnd = null
+        if (!ending) farEnd = await startFarEnd()
+      })
+      .catch(error => log(codeOf(error, 'far_failed')))
+    return turning
+  }
+
   try {
     if (unloaded) throw unloaded
     const folder = join(dir, 'engine')
@@ -183,26 +291,70 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
       const kind = products[row.id.split('.')[0]]
       return !kind || on[kind] === 'v1'
     }
+    clock = engine.ports.clock ?? (await import('./engine-clock.js')).realClock()
+    // The portal's record: the port that was handed in, or with true the one over the send of the connector. The same
+    // send asks for the portal's public key, which the carrying end of a link needs.
+    const send = engine.connector?.send ?? null
+    const overSend =
+      send && (engine.portal === true || link) ? (await import('./portal-port.js')).createPortal({send, clock}) : null
+    const portal = engine.portal === true ? overSend : (engine.portal ?? null)
+    const root = portal?.root ?? overSend?.root ?? null
+    // The door for agents, loaded before the host for its gates: a standing grant asks them. One that cannot be
+    // loaded leaves the rest as it is.
+    let door = null
+    if (engine.connector)
+      try {
+        door = await import('./connector-door.js')
+      } catch (error) {
+        log(codeOf(error, 'door_failed'))
+      }
+    // The caller of start() cannot make the link to a second machine before there is a host, so it is made inside
+    // the link function, with the may that the host gives.
+    const own = engine.ports.link
+    const linking =
+      engine.far && typeof own === 'function'
+        ? async given => {
+            const {createFar} = await import('./machine-far.js')
+            far = createFar({clock, may: given.may, machines: linked})
+            return own({...given, other: far.link})
+          }
+        : own
     host = await startHost({
       dir: folder,
       secrets: engine.secrets ?? hostSecrets({dir: folder}),
-      portal: null,
-      fence: false,
+      portal,
+      fence: engine.fence ?? false,
       root: null,
+      // The start never waits for the portal, and a fault of the record shuts no door of this computer.
+      later: true,
       program,
       account,
       workspace,
-      ports: {...engine.ports, presence, ...(engine.connector ? {moved} : {})}
+      ports: {
+        ...engine.ports,
+        link: linking,
+        presence,
+        ...(engine.connector ? {moved} : {}),
+        ...(door ? {gates: door.gatesOf(engine.connector)} : {})
+      }
     })
     // A door for agents that cannot open leaves the rest as it is.
-    if (engine.connector)
+    if (door)
       try {
-        const {openConnector} = await import('./connector-door.js')
-        const opened = await openConnector({host, dir, engine: {...engine, constellation}, presence, log})
+        const opened = await door.openConnector({
+          host,
+          dir,
+          engine: {...engine, constellation},
+          presence,
+          log,
+          link,
+          devices,
+          portalRoot: root
+        })
         doors = Object.freeze({...doors, ...opened.doors})
         connector = opened
       } catch (error) {
-        log(/^[a-z][a-z0-9_]{0,39}$/.test(error?.message) ? error.message : (error?.code ?? 'door_failed'))
+        log(codeOf(error, 'door_failed'))
       }
     press = createPressDoor({
       contract: host.contract,
@@ -219,8 +371,16 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
       channelOf: ({via, handle}) => channelOf(host, via, via === 'portal' ? {id: handle} : null)
     })
     adapters = ways.map(([name, make]) => [name, make({host})])
+    // Nobody waits for the first HOME of the link.
+    turn()
   } catch (error) {
+    ending = true
+    stop.abort()
+    far?.close()
     if (connector) await connector.close()
+    await turning
+    await farEnd?.close().catch(() => {})
+    far = farEnd = null
     press?.close()
     // The error of the start is the one that is told.
     try {
@@ -297,9 +457,6 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
     Object.fromEntries(classes.filter(name => on[name] === 'v1').map(name => [name, found.get(name) ?? null]))
   )
 
-  // Ends every held read at close.
-  const stop = new AbortController()
-
   const parsed = body => {
     if (
       !isObject(body) ||
@@ -369,6 +526,19 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
     })
   })
 
+  // Contract 5.24, 6: the names between today's hub and the engine. null without the door for agents or with a fault.
+  const outward = connector
+    ? Object.freeze({
+        paired: connector.paired,
+        work: far ? far.work : () => Promise.reject(refused('update_needed', 404)),
+        wake: () => host.wake(),
+        linkChanged() {
+          connector.linkChanged()
+          return turn()
+        }
+      })
+    : null
+
   let closing = null
   return {
     fault,
@@ -376,12 +546,21 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
     door,
     constellation,
     today,
+    outward,
     card: async handoff => (press ? press.card(handoff) : null),
+    // The polls, the held calls, both doors, the far end and the host, in this order.
     close() {
       closing ??= (async () => {
-        if (connector) await connector.close()
+        ending = true
+        connector?.stop()
         press?.close()
         stop.abort()
+        far?.close()
+        if (connector) await connector.close()
+        await turning
+        try {
+          await farEnd?.close()
+        } catch {}
         try {
           await attached?.close()
         } finally {
