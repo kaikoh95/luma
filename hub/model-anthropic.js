@@ -1,9 +1,11 @@
 // Contract 5.9, THE ADAPTERS OVER HTTP, anthropic. hub/model-gemini.js takes adapter() and count() from here.
 // No word of an error that a provider sends leaves this file.
-import {post, events, names, use, prompt, maxOutput, mostFor} from './model-wire.js'
+import {post, events, names, use, prompt, patientFetch} from './model-wire.js'
 
 const refused = (code, retryAfter = null) => ({type: 'refused', code, retryAfter})
 const invalid = () => new Error('invalid_answer')
+// Where the provider does not say what a model can write: what every current model takes.
+const OUTPUT = 64000
 export const count = n => (Number.isSafeInteger(n) && n >= 0 && n < 1e9 ? n : 'unknown')
 export const effortOf = ({effort, efforts}) => (effort && efforts?.includes(effort) ? effort : null)
 
@@ -22,7 +24,7 @@ export function adapter({request, read}, {fetcher, open}) {
     }
     if (signal.aborted) return
     const tools = names(spec.tools)
-    const {url, headers, body} = request(spec, tools.out)
+    const {url, headers, body} = await request(spec, tools.out, {key: connection.key, signal})
     let answer
     try {
       answer = await post({
@@ -30,7 +32,6 @@ export function adapter({request, read}, {fetcher, open}) {
         body,
         signal,
         fetcher,
-        most: mostFor(spec.parts),
         headers: {accept: 'text/event-stream', ...headers(connection.key)}
       })
       if (!answer.ok) {
@@ -99,7 +100,29 @@ export function adapter({request, read}, {fetcher, open}) {
   return {ask}
 }
 
-function request({route, parts, schema}, tools) {
+// Anthropic takes no request without a bound of the answer, so the bound is the most that the model can write, as the
+// provider says it. It is asked once for each model.
+const outputs = fetcher => {
+  const known = new Map()
+  return async (model, key, signal) => {
+    if (known.has(model)) return known.get(model)
+    try {
+      const response = await fetcher('https://api.anthropic.com/v1/models/' + encodeURIComponent(model), {
+        headers: {'x-api-key': key, 'anthropic-version': '2023-06-01'},
+        redirect: 'error',
+        signal
+      })
+      const most = response.ok ? (await response.json()).max_tokens : null
+      if (!Number.isSafeInteger(most) || most < 1) return OUTPUT
+      known.set(model, most)
+      return most
+    } catch {
+      return OUTPUT
+    }
+  }
+}
+
+async function request({route, parts, schema}, tools, {key, signal}, outputOf) {
   const {system} = prompt(parts),
     effort = effortOf(route)
   const output = {...(effort ? {effort} : {}), ...(schema ? {format: {type: 'json_schema', schema}} : {})}
@@ -121,7 +144,7 @@ function request({route, parts, schema}, tools) {
             ])
         }
       ],
-      max_tokens: maxOutput,
+      max_tokens: await outputOf(route.model, key, signal),
       stream: true,
       ...(tools.length
         ? {tools: tools.map(({name, description, schema}) => ({name, description, input_schema: schema}))}
@@ -187,4 +210,7 @@ function read() {
   }
 }
 
-export const createAnthropic = options => adapter({request, read}, options)
+export function createAnthropic({fetcher = patientFetch, open}) {
+  const outputOf = outputs(fetcher)
+  return adapter({request: (spec, tools, at) => request(spec, tools, at, outputOf), read}, {fetcher, open})
+}

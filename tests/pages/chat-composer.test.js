@@ -544,8 +544,8 @@ test('IME composition, paste of a file, 320 px, touch, a status that is announce
   assert.equal(at.status(), 'Luma takes .txt, .md, .csv and .json files here.')
   await paste([file('data.csv', 'again')])
   assert.equal(at.status(), 'Choose distinct file names.')
-  await paste([file('big.txt', 'x'.repeat(32768))])
-  assert.equal(at.status(), 'The files of one message can hold 32 KB together.')
+  await paste([file('big.txt', 'x'.repeat(500_001))])
+  assert.equal(at.status(), 'big.txt is over 500 KB, the most one file of a chat holds. Attach it in parts.')
   assert.equal(at.made.draft().files.length, 1)
   await at.press('remove-file')
   assert.deepEqual(at.made.draft().files, [])
@@ -701,41 +701,14 @@ test('Send, Undo and a queued follow-up keep the ticks, and a seventeenth refere
   assert.equal(at.box('img1').checked, true)
   assert.equal(at.made.draft().text, 'With the map')
 
-  // Sixteen together, a file among them. The seventeenth is refused where it is asked for.
-  for (let n = 1; n <= 13; n++) await at.pick(reference('chat', 'c' + n))
+  // There is no count: fifty more go into the draft, a file among them.
+  for (let n = 1; n <= 50; n++) await at.pick(reference('chat', 'c' + n))
   at.field.dispatch('paste', {clipboardData: {files: [file('plan.md', '# Plan')]}, preventDefault() {}})
   await flush()
-  assert.equal(at.made.draft().references.length + at.made.draft().files.length, 16)
-  const limit = 'A message takes at most 16 references and files together.'
   await at.tick('rec1', true)
-  assert.equal(at.status(), limit)
-  assert.equal(at.box('rec1').checked, false)
-  await at.type('With the map.')
-  await at.pick(reference('chat', 'c99'))
-  assert.equal(at.status(), limit)
-  await at.type('With the map')
-  at.field.dispatch('paste', {clipboardData: {files: [file('more.md', 'x')]}, preventDefault() {}})
-  await flush()
-  assert.equal(at.status(), limit)
-  assert.equal(at.made.draft().references.length + at.made.draft().files.length, 16)
-
-  // A draft that came with more than sixteen is told before anything is sent.
-  const full = storeDouble()
-  const many = Array.from({length: 17}, (unused, n) => reference('chat', 'c' + n))
-  full.of('c1').draft = {
-    text: 'Too many',
-    references: many,
-    files: [],
-    machine: null,
-    answer_only: false,
-    local_only: false
-  }
-  const late = await page(t, {store: full})
-  assert.equal(late.field.value, 'Too many')
-  await late.press('send')
-  assert.equal(late.status(), limit)
-  assert.deepEqual(full.asked('send'), [])
-  assert.equal(late.field.value, 'Too many')
+  assert.equal(at.box('rec1').checked, true)
+  assert.equal(at.made.draft().references.length, 53)
+  assert.equal(at.made.draft().files.length, 1)
 })
 
 test("insert puts text at the caret as the person's own change: it stands in the draft, Cmd+Z takes it out, and nothing is sent", async t => {

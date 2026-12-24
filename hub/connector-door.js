@@ -6,7 +6,7 @@ import {randomBytes} from 'node:crypto'
 import {hostname} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {createCarried, homeTag} from './connector-carried.js'
+import {createCarried, createLent, homeTag} from './connector-carried.js'
 import {createCarrier, homeFile} from './connector-carrier.js'
 import {createChallenges} from './connector-challenge.js'
 import {serve as serveChannel} from './connector-channel.js'
@@ -27,12 +27,6 @@ const beatMs = 2000
 const systems = {darwin: 'macos', win32: 'windows', linux: 'linux'}
 const optionsOf = connector => (connector === true ? {} : connector)
 const mine = device => device.native === true && device.shares === 0
-
-// The gates of this system, for the door and for the host alike: a standing grant asks the same ones.
-export function gatesOf(connector) {
-  const {system = systems[process.platform], results} = optionsOf(connector)
-  return createGates({system, results})
-}
 
 // What the hosted side sends to its Worker, where the caller of start() hands in no post of its own.
 const postTo =
@@ -76,6 +70,8 @@ export async function openConnector({
     socket: makeSocket = system === 'windows' ? openPipeDoor : openSocket
   } = optionsOf(engine.connector)
   const random = engine.ports.random ?? randomBytes
+  // The runs of a coordinator on this computer, while each goes on.
+  const lent = createLent()
   const tells = engine.tells ?? true
   const {view} = host
   const {access, registry} = host.parts
@@ -146,8 +142,12 @@ export async function openConnector({
       if (who.ok) stamped = who.requester.id
       return who
     }
+    // A name goes on over the link only where the door is open for all.
+    const byName = theirs => (forAll() ? carry(theirs) : null)
+    const borrowed = (capability, seenPeer) =>
+      lent.has(capability) ? (carrier?.lend(capability, seenPeer) ?? null) : null
     handle = serveChannel(
-      {contract: host.contract, stamp, toolCall: host.toolCall, carry},
+      {contract: host.contract, stamp, toolCall: host.toolCall, carry: byName, borrowed},
       {channel, stream: watched, clock}
     )
     // With every place taken the channel is closed at once, and is not one to keep.
@@ -233,8 +233,8 @@ export async function openConnector({
   // THE ROUTE AND THE NAMES FILE. Written where they differ from what was last written, and at each change of setup.
   let written = null
   async function sync({force = true} = {}) {
-    // Also with Connections off while a run of Luma goes on that may come back to it.
-    const on = gates.door() && (forAll() || host.parts.bridge.any())
+    // Also with Connections off while a run of Luma goes on that may come back to it, this computer's or a lent one.
+    const on = gates.door() && (forAll() || host.parts.bridge.any() || lent.any())
     if (carrier?.open() !== true) carriedNames.clear()
     const names = Object.fromEntries([
       ...view
@@ -344,11 +344,14 @@ export async function openConnector({
   }
   const stopBeat = clock.every(beatMs, beat)
   // A run opens the door at once, and its end shuts it.
-  const unwatch = host.parts.bridge.watch(() => sync({force: false}).catch(report))
+  const resync = () => sync({force: false}).catch(report)
+  const unwatch = host.parts.bridge.watch(resync),
+    unlent = lent.watch(resync)
   // The polls: the beat and the questions of the carrying end.
   const stop = () => {
     stopBeat()
     unwatch()
+    unlent()
     carrier?.close()
   }
 
@@ -360,9 +363,11 @@ export async function openConnector({
     paired: paired.receive,
     carrier,
     home,
+    lent,
     // The link was made, moved or lost.
     linkChanged() {
       carriedNames.clear()
+      lent.clear()
       carrier?.changed()
     },
     stop,

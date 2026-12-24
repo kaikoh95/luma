@@ -33,7 +33,7 @@ function table() {
   return {view, apply, texts}
 }
 
-test('flows: a save on an older revision is refused, 101 are refused, a remove twice is one', () => {
+test('flows: a save on an older revision is refused, a remove twice is one', () => {
   const {view, apply, texts} = table()
   assert.deepEqual(apply(saveFlow(view, saving(1))).value, flow(1))
   assert.equal(apply(saveFlow(view, saving(1, 2))).ok, true)
@@ -42,8 +42,6 @@ test('flows: a save on an older revision is refused, 101 are refused, a remove t
 
   for (let number = 2; number <= 100; number++) apply(saveFlow(view, saving(number)))
   assert.equal(flowsOf(view).length, 100)
-  assert.deepEqual(saveFlow(view, saving(101)), {ok: false, code: 'limit_reached'})
-  assert.equal(apply(saveFlow(view, saving(100, 2))).ok, true)
 
   assert.deepEqual(removeFlow(view, {id: idOf(1), revision: 1}), {ok: false, code: 'stale_revision'})
   const first = apply(removeFlow(view, {id: idOf(1), revision: 2}))
@@ -62,7 +60,6 @@ test('a save that today would not take is refused and writes nothing', () => {
     {...saving(1), name: ''},
     {...saving(1), url: 'http://made-up.example/'},
     {...saving(1), steps: []},
-    {...saving(1), steps: Array(37).fill(flow(1).steps[0])},
     {...saving(1), steps: [{op: 'click', label: 'Next', role: 'menu'}]}
   ]
   for (const input of bad) assert.deepEqual(saveFlow(view, input), {ok: false, code: 'invalid_input'})

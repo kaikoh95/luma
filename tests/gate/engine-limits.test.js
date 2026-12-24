@@ -9,11 +9,8 @@ import * as make from '../support/journal-entries.js'
 import {createStore} from '../support/store.js'
 import {clock} from '../support/clock.js'
 
-const day = 86400000,
-  minute = 60000
+const minute = 60000
 const A = 'connection:conn_a',
-  B = 'connection:conn_b',
-  C = 'connection:conn_c',
   OWNER = 'coordinator:m-0'
 const nothing = make.amounts()
 const ask = x => make.amounts(x)
@@ -88,47 +85,12 @@ const times = (bound, key, door, n) => {
   return allowed
 }
 
-test('a connection makes at most 60 local calls a minute, or 20 at the paired or hosted door', () => {
-  for (const [door, most] of [
-    ['local', 60],
-    ['paired', 20],
-    ['hosted', 20]
-  ]) {
-    const {bound} = world()
-    assert.equal(times(bound, A, door, most), most, door)
-    assert.equal(bound.admit(A, door).code, 'limit_reached', door)
-  }
-})
-
-test('all local connections together make at most 120 calls a minute', () => {
-  const {bound} = world()
-  for (const key of [A, B]) assert.equal(times(bound, key, 'local', 60), 60)
-  assert.equal(bound.admit(C, 'local').code, 'limit_reached')
-})
-
-test('a call leaves the count one minute after it was made', async () => {
+test('the guard against a program that runs wild stops the 1201st call of a minute', async () => {
   const {bound, time} = world()
-  times(bound, A, 'local', 60)
-  await time.advance(minute - 1)
+  assert.equal(times(bound, A, 'local', limits.callsPerMinute.local), 1200)
   assert.equal(bound.admit(A, 'local').code, 'limit_reached')
-  await time.advance(1)
+  await time.advance(minute)
   assert.equal(bound.admit(A, 'local').ok, true)
-})
-
-test('callers without a connection share one count that takes nothing from the connections', () => {
-  const {bound} = world()
-  assert.equal(times(bound, 'no-connection', 'local', 61), 60)
-  for (const key of [A, B]) assert.equal(times(bound, key, 'local', 60), 60)
-})
-
-test("a tool call from a connection's run counts as a local call of that connection", () => {
-  const {bound} = world()
-  assert.equal(times(bound, A, 'bridge', 30), 30)
-  assert.equal(times(bound, A, 'local', 30), 30)
-  assert.equal(bound.admit(A, 'local').code, 'limit_reached')
-  assert.equal(bound.admit(A, 'bridge').code, 'limit_reached')
-  assert.equal(times(bound, B, 'local', 60), 60)
-  assert.equal(bound.admit(C, 'bridge').code, 'limit_reached')
 })
 
 test("calls of the owner's app, portal, device and schedule have no rate", () => {
@@ -136,151 +98,11 @@ test("calls of the owner's app, portal, device and schedule have no rate", () =>
   for (const door of ['app', 'portal', 'device', 'schedule']) assert.equal(times(bound, OWNER, door, 500), 500, door)
 })
 
-test('a connection and all connections together hold at most two run places', async () => {
-  const w = world()
-  await w.reserve(A, {runs: 1})
-  assert.equal(w.fits(A, {runs: 1}), 'ok')
-  await w.reserve(A, {runs: 1})
-  assert.equal(w.fits(A, {runs: 1}), 'limit_reached')
-  assert.equal(w.fits(B, {runs: 1}), 'limit_reached')
-})
-
 test('a run that waits for its first press holds no run place', async () => {
   const w = world()
   for (let i = 0; i < 3; i++) await w.reserve(A, {runs: 0, raises: 1})
   assert.deepEqual(w.view.running(A), [])
   assert.equal(w.fits(A, {runs: 1}), 'ok')
-})
-
-test('a run that waits for a press after it has started keeps its run place', async () => {
-  const w = world()
-  const common = {requester: make.actorRef, run: 'run_1', operation: 'op_1'}
-  await w.write([w.head(make.runOpened(), common)])
-  await w.reserve(A, {runs: 1}, {operation: 'op_1', run: 'run_1'})
-  await w.write([
-    w.head(make.raised(), {...common, step: 0}),
-    w.head(make.stateEntry('run', 'running', 'waiting'), common)
-  ])
-  assert.equal(w.view.run('run_1').state, 'waiting')
-  await w.reserve(A, {runs: 1})
-  assert.equal(w.fits(A, {runs: 1}), 'limit_reached')
-})
-
-test('a finished run gives its place back and counts what it used', async () => {
-  const w = world()
-  const first = await w.reserve(A, {runs: 1, calls: 6, outputBytes: 500})
-  await w.reserve(A, {runs: 1})
-  assert.equal(w.fits(A, {runs: 1}), 'limit_reached')
-  await w.settle(first.reservation, {calls: 2, outputBytes: 70})
-  assert.equal(w.fits(A, {runs: 1}), 'ok')
-  const {settled} = w.view.used(A, 0)
-  assert.deepEqual([settled.calls, settled.outputBytes], [2, 70])
-})
-
-test('a connection raises at most 30 cards a day', async () => {
-  const w = world()
-  await w.reserve(A, {raises: limits.raisesPerDay - 1})
-  assert.equal(w.fits(A, {raises: 1}), 'ok')
-  await w.reserve(A, {raises: 1})
-  assert.equal(w.fits(A, {raises: 1}), 'limit_reached')
-})
-
-test('a connection has at most 3 open cards and all connections 10, and the cards of drafts do not count', async () => {
-  const w = world()
-  for (let i = 0; i < 5; i++) await w.card(A, {class: 'save'})
-  for (let i = 0; i < limits.openCards.each - 1; i++) await w.card(A)
-  assert.equal(w.fits(A, {raises: 1}), 'ok')
-  await w.card(A)
-  assert.equal(w.fits(A, {raises: 1}), 'limit_reached')
-  assert.equal(w.fits(B, {raises: 1}), 'ok')
-  for (const key of [B, C]) for (let i = 0; i < 3; i++) await w.card(key)
-  assert.equal(w.fits('connection:conn_d', {raises: 1}), 'ok')
-  await w.card('connection:conn_d')
-  assert.equal(w.fits('connection:conn_e', {raises: 1}), 'limit_reached')
-})
-
-test('a connection makes at most 50 requests in words a day', async () => {
-  const w = world()
-  await w.reserve(A, {asks: limits.asksPerDay - 1})
-  assert.equal(w.fits(A, {asks: 1}), 'ok')
-  await w.reserve(A, {asks: 1})
-  assert.equal(w.fits(A, {asks: 1}), 'limit_reached')
-})
-
-const staged = (w, n, operation = 'op_draft' + n, bytes = 10) =>
-  w.write(
-    [
-      w.head(
-        {
-          type: 'draft.staged',
-          draft: 'draft_' + n,
-          patchDigest: 'p',
-          expires: day * 100,
-          base: 1,
-          target: make.target,
-          patch: 'text_' + n,
-          author: make.author
-        },
-        {requester: make.actorRef, operation, run: 'run_' + operation}
-      )
-    ],
-    [make.textRow('text_' + n, 'x', {bytes})]
-  )
-
-test('a connection has at most 20 open drafts, those reserved and not staged yet included', async () => {
-  const w = world()
-  for (let i = 0; i < 10; i++) await staged(w, i)
-  for (let i = 0; i < 9; i++) await w.reserve(A, {drafts: 1})
-  assert.equal(w.fits(A, {drafts: 1}), 'ok')
-  await w.reserve(A, {drafts: 1})
-  assert.equal(w.fits(A, {drafts: 1}), 'limit_reached')
-})
-
-test('a draft that is stored while its reservation is still open counts once', async () => {
-  const w = world()
-  for (let i = 0; i < 10; i++) {
-    await w.reserve(A, {drafts: 1, draftBytes: 10}, {operation: 'op_draft' + i, run: 'run_op_draft' + i})
-    await staged(w, i)
-  }
-  assert.equal(w.fits(A, {drafts: limits.drafts.open - 10}), 'ok')
-  assert.equal(w.fits(A, {drafts: limits.drafts.open - 9}), 'limit_reached')
-  assert.equal(w.fits(A, {draftBytes: limits.drafts.bytes - 100}), 'ok')
-  assert.equal(w.fits(A, {draftBytes: limits.drafts.bytes - 99}), 'budget_reached')
-})
-
-test('open drafts of more than 2 MiB together are refused with budget_reached', async () => {
-  const w = world()
-  await staged(w, 1, 'op_draft1', limits.drafts.bytes - 1)
-  assert.equal(w.fits(A, {draftBytes: 1}), 'ok')
-  assert.equal(w.fits(A, {draftBytes: 2}), 'budget_reached')
-})
-
-test('a connection asks for at most 30 web addresses and 200 fetches a day', async () => {
-  for (const [name, most] of [
-    ['addresses', 30],
-    ['fetches', 200]
-  ]) {
-    const w = world()
-    await w.reserve(A, {[name]: most - 1})
-    assert.equal(w.fits(A, {[name]: 1}), 'ok', name)
-    await w.reserve(A, {[name]: 1})
-    assert.equal(w.fits(A, {[name]: 1}), 'limit_reached', name)
-  }
-})
-
-test('web pages of more than 50 MiB a day are refused with budget_reached', async () => {
-  const w = world()
-  await w.reserve(A, {webBytes: limits.web.bytes - 1})
-  assert.equal(w.fits(A, {webBytes: 1}), 'ok')
-  assert.equal(w.fits(A, {webBytes: 2}), 'budget_reached')
-})
-
-test('a connection has ten minutes of local model time a day, and then hears limit_reached', async () => {
-  const w = world()
-  await w.reserve(A, {localMs: 10 * minute - 1})
-  assert.equal(w.fits(A, {localMs: 1}), 'ok')
-  await w.reserve(A, {localMs: 1})
-  assert.equal(w.fits(A, {localMs: 1}), 'limit_reached')
 })
 
 test('a call with a money limit is refused with unpriced_route, because no price is known here', () => {
@@ -296,88 +118,6 @@ test('launches, model calls, run time and output bytes are counted and refuse no
   assert.equal(w.fits(A, much), 'ok')
   const {open} = w.view.used(A, 0)
   assert.deepEqual({...nothing, ...much}, open)
-})
-
-const two = x => [
-  {id: 'conn_a', device: 'm-1', ...x},
-  {id: 'conn_b', device: 'm-1', label: 'two', ...x}
-]
-
-test('the connections of one machine share one daily figure, ended ones included', async () => {
-  const w = world()
-  const [a, b] = two()
-  await w.connect({...a, base: 'ended'}, b, {id: 'conn_c', door: 'paired', device: 'm-2', label: 'far'})
-  await w.reserve(A, {asks: limits.asksPerDay})
-  assert.equal(w.fits(B, {asks: 1}), 'limit_reached')
-  assert.equal(w.fits(C, {asks: 1}), 'ok')
-})
-
-test('a hosted connection is counted by itself, because it has no machine', async () => {
-  const w = world()
-  await w.connect(...two({door: 'hosted', device: 'none'}))
-  await w.reserve(A, {asks: limits.asksPerDay})
-  assert.equal(w.fits(A, {asks: 1}), 'limit_reached')
-  assert.equal(w.fits(B, {asks: 1}), 'ok')
-})
-
-test('a daily count falls away 24 hours after its use was settled', async () => {
-  const w = world()
-  const {reservation} = await w.reserve(A, {asks: limits.asksPerDay})
-  await w.time.advance(60 * minute)
-  await w.settle(reservation, {asks: limits.asksPerDay})
-  await w.time.advance(day)
-  assert.equal(w.fits(A, {asks: 1}), 'limit_reached')
-  await w.time.advance(1)
-  assert.equal(w.fits(A, {asks: 1}), 'ok')
-})
-
-test('the counts of a connection stand after the journal was closed and opened again', async () => {
-  const w = world()
-  await w.reserve(A, {asks: limits.asksPerDay})
-  await w.reopen()
-  // A new part too, so that nothing is left in memory.
-  const bound = createLimits({clock: w.time, limits, newId: () => 'resv_new'})
-  assert.equal(bound.fits(w.view, A, ask({asks: 1}), null).code, 'limit_reached')
-})
-
-test('an open reservation counts at its bound until the real use is known', async () => {
-  const w = world()
-  const {reservation} = await w.reserve(A, {webBytes: limits.web.bytes})
-  await w.time.advance(2 * day)
-  assert.equal(w.fits(A, {webBytes: 1}), 'budget_reached')
-  await w.settle(reservation, {webBytes: 10})
-  assert.equal(w.fits(A, {webBytes: 1}), 'ok')
-})
-
-test('use that is unknown counts at its bound until a later figure replaces it', async () => {
-  const w = world()
-  const {reservation} = await w.reserve(A, {webBytes: limits.web.bytes})
-  await w.settle(reservation, null)
-  assert.equal(w.fits(A, {webBytes: 1}), 'budget_reached')
-  await w.settle(reservation, {webBytes: 10})
-  assert.equal(w.fits(A, {webBytes: 1}), 'ok')
-})
-
-test('two calls at one moment cannot both take the last place', async () => {
-  const w = world()
-  await w.reserve(A, {runs: 1})
-  const call = n =>
-    w.journal.transact(view => {
-      const answer = w.bound.fits(view, A, ask({runs: 1}), null)
-      if (!answer.ok) return {value: answer.code}
-      const {entries} = w.bound.reserve(view, A, ask({runs: 1}), null)
-      return {entries: entries.map(e => w.head(e, {operation: 'op_at' + n, run: 'run_at' + n})), value: 'ok'}
-    })
-  assert.deepEqual(await Promise.all([call(1), call(2)]), ['ok', 'limit_reached'])
-})
-
-test('a second look at a call leaves out its own reservation, but not the card that it raised', async () => {
-  const w = world()
-  await w.reserve(A, {runs: 1})
-  await w.reserve(A, {runs: 1, raises: limits.raisesPerDay}, {operation: 'op_own'})
-  assert.equal(w.fits(A, {runs: 1}), 'limit_reached')
-  assert.equal(w.fits(A, {runs: 1}, 'op_own'), 'ok')
-  assert.equal(w.fits(A, {raises: 1}, 'op_own'), 'limit_reached')
 })
 
 test("a step of a workflow counts within its run's reservation, and its card counts beside it", async () => {
@@ -479,22 +219,4 @@ test('one chat takes one turn at a time, in the order in which they came', async
   releases.two()
   await given()
   assert.deepEqual(order, ['one', 'other', 'two', 'three'])
-})
-
-test('a connection holds at most two waiting reads and all connections four, and the owner has no limit', () => {
-  const {bound} = world()
-  for (const key of [A, A, B, B]) assert.equal(bound.hold(key).ok, true)
-  assert.equal(bound.hold(A).code, 'limit_reached')
-  assert.equal(bound.hold(C).code, 'limit_reached')
-  for (let i = 0; i < 10; i++) assert.equal(bound.hold(OWNER).ok, true)
-})
-
-test('a waiting read gives its place back once, also when it is released twice', () => {
-  const {bound} = world()
-  const first = bound.hold(A)
-  bound.hold(A)
-  first.release()
-  first.release()
-  assert.equal(bound.hold(A).ok, true)
-  assert.equal(bound.hold(A).code, 'limit_reached')
 })

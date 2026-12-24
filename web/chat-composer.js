@@ -8,10 +8,8 @@ import {chip as referenceChip, mentioned, picker as referencePicker} from './ref
 import {scoped as routeChip} from './provider-settings.js'
 import {sizeText} from './request-card.js'
 
-const MOST = 16,
-  FILE_BYTES = 64 * 1024,
-  FILES_BYTES = 32768
-const LIMIT = 'A message takes at most 16 references and files together.'
+// One file of a chat is what one request holds.
+const FILE_MOST = 500_000
 const NOT_APPROVED = 'Steering is not an approval. Nothing is approved until you answer the request.'
 const QUEUE_FULL = 'One follow-up waits already. Edit or discard it first.'
 const KINDS = /^[\p{L}\p{N}][\p{L}\p{N}\p{M} ._-]*\.(?:txt|md|csv|json)$/iu
@@ -101,7 +99,6 @@ export function waved(button, words) {
 /** @returns {any} */
 const empty = () => ({text: '', references: [], files: [], machine: null, answer_only: false, local_only: false})
 const filled = draft => Boolean(draft.text || draft.references.length || draft.files.length)
-const count = draft => draft.references.length + draft.files.length
 const same = (a, b) => a.kind === b.kind && a.id === b.id && a.sub === b.sub && a.revision === b.revision
 const noteKey = reference => reference.id + ':' + (reference.revision ?? '')
 const busy = turn => ['running', 'waiting', 'sending'].includes(turn.state) || turn.paused === true
@@ -318,7 +315,6 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
 
   function add(reference) {
     if (draft.references.some(one => same(one, reference))) return say('That reference is there already.')
-    if (count(draft) >= MOST) return say(LIMIT)
     draft.references = [...draft.references, reference]
     if (reference.kind === 'note') manifest(reference)
     changed()
@@ -366,10 +362,6 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
   function tick(reference, item, box) {
     const there = draft.references.find(one => one.kind === 'media' && one.id === item.id)
     if (box.checked && !there) {
-      if (count(draft) >= MOST) {
-        box.checked = false
-        return say(LIMIT)
-      }
       draft.references = [...draft.references, tickOf(reference, item)]
     } else if (!box.checked && there) draft.references = draft.references.filter(one => one !== there)
     changed()
@@ -430,11 +422,10 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
   async function addFiles(list) {
     if (!list.length) return
     const batch = [...draft.files.map(file => ({name: file.name, size: file.bytes.length})), ...list]
-    if (count(draft) + list.length > MOST) return say(LIMIT)
     if (list.some(file => file.name.length > 96 || !KINDS.test(file.name)))
       return say('Luma takes .txt, .md, .csv and .json files here.')
-    if (list.some(file => file.size > FILE_BYTES) || batch.reduce((sum, file) => sum + file.size, 0) > FILES_BYTES)
-      return say('The files of one message can hold 32 KB together.')
+    const big = list.find(file => file.size > FILE_MOST)
+    if (big) return say(`${big.name} is over 500 KB, the most one file of a chat holds. Attach it in parts.`)
     if (new Set(batch.map(file => file.name.normalize('NFC').toLowerCase())).size !== batch.length)
       return say('Choose distinct file names.')
     const read = await Promise.all(
@@ -524,7 +515,6 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     if (recovered || stepping || !filled(draft)) return
     const step = doors.screenStep?.(chat, structuredClone(draft))
     if (step) return screenStep(step)
-    if (count(draft) > MOST) return say(LIMIT)
     const queued = running()
     if (queued && snapshot().queue) return say(QUEUE_FULL)
     const message = structuredClone(draft)
@@ -594,7 +584,6 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
   function place(how) {
     const message = recovered
     if (how === 'behind') {
-      if (count(draft) + count(message) > MOST) return say(LIMIT)
       message.text = [draft.text, message.text].filter(Boolean).join('\n\n')
       message.references = [
         ...draft.references,

@@ -16,7 +16,8 @@ import {
   row,
   keyed,
   cursor,
-  wait
+  wait,
+  written
 } from './action-row-forms.js'
 
 const machines = {scope: 'machines:read', limit: 'cached'}
@@ -130,7 +131,7 @@ export const rows = [
     {
       machine: id,
       provider: id,
-      goal: bytes(61440),
+      goal: written,
       references,
       model: chars(120),
       effort: chars(32),

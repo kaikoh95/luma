@@ -33,7 +33,7 @@ const PLAYS = {
   video: /^video\/(mp4|quicktime|webm|ogg)$/
 }
 const plays = clip => Object.hasOwn(PLAYS, clip.kind) && PLAYS[clip.kind].test(clip.mime ?? '')
-const whole = clip => Number.isSafeInteger(clip.size) && clip.size > 0 && clip.size <= 32 * MiB
+const whole = clip => Number.isSafeInteger(clip.size) && clip.size > 0
 const size = n => (n < 1024 ? n + ' B' : n < MiB ? Math.ceil(n / 1024) + ' KiB' : (n / MiB).toFixed(1) + ' MiB')
 const nothing = () => {}
 
@@ -49,7 +49,6 @@ async function asPNG(blob) {
   if (blob.type === 'image/png') return blob
   const bitmap = await createImageBitmap(blob)
   try {
-    if (bitmap.width * bitmap.height > 32000000) throw Error('too_large')
     const canvas = document.createElement('canvas')
     canvas.width = bitmap.width
     canvas.height = bitmap.height
@@ -234,9 +233,10 @@ export function mount(host, shell, seed, parts = {}) {
 
   // Today's read of the portal, piece by piece.
   async function bytes(clip, signal) {
-    const file = new Uint8Array(clip.size)
+    // A Blob of many pieces may lie on the disk of the browser, so no one array holds the file.
+    const pieces = []
     let offset = 0
-    while (offset < file.length) {
+    while (offset < clip.size) {
       const got = await shell.today('clips', {op: 'read', id: clip.id, offset}, signal)
       signal.throwIfAborted()
       const data = atob(
@@ -244,12 +244,15 @@ export function mount(host, shell, seed, parts = {}) {
           .replaceAll('-', '+')
           .replaceAll('_', '/')
       )
-      if (got.id !== clip.id || got.offset !== offset || data.length !== Math.min(file.length - offset, PIECE))
+      if (got.id !== clip.id || got.offset !== offset || data.length !== Math.min(clip.size - offset, PIECE))
         throw Error('invalid')
-      for (let i = 0; i < data.length; i++) file[offset++] = data.charCodeAt(i)
+      const piece = new Uint8Array(data.length)
+      for (let i = 0; i < data.length; i++) piece[i] = data.charCodeAt(i)
+      pieces.push(new Blob([piece]))
+      offset += data.length
       say(size(offset) + ' of ' + size(clip.size))
     }
-    return new Blob([file], {type: plays(clip) ? clip.mime : 'application/octet-stream'})
+    return new Blob(pieces, {type: plays(clip) ? clip.mime : 'application/octet-stream'})
   }
   // The text of a clip. The portal copies only where sharing is still on, which today's list says.
   async function text(clip, signal) {

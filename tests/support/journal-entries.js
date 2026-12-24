@@ -220,7 +220,6 @@ export const callIntended = x =>
       parts: {request: 12},
       transportBytes: 120,
       restrictedTo: 'none',
-      caps: {calls: 1, outputBytes: 10, wallMs: 10},
       attempt: 1
     },
     {step: 0, ...x}
@@ -341,9 +340,7 @@ export const launch = x => ({
   mode: 'default',
   permission: 'ask',
   routeRevision: 1,
-  budget: {calls: 1, wallMs: 10, outputBytes: 10, hold: 'soft'},
   epoch: 1,
-  deadline: 99,
   lostContactMs: 35000,
   needsApprover: false,
   approver: null,

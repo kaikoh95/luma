@@ -1,7 +1,7 @@
 // Contract Q: who may do what. Pure over the view it is given. What must be written comes back as entries.
-import {limits, requester, requesterOf, bridgeOf, scopes as allScopes} from './engine-contract.js'
+import {requester, requesterOf, bridgeOf, scopes as allScopes} from './engine-contract.js'
 // What a press switch may hold is judged in connector-standing.js alone (Contract 5.25).
-import {covers, read} from './connector-standing.js'
+import {covers, digestOf, lasting, nameOf, read, shownBy} from './connector-standing.js'
 
 // The times without the portal after which a connection may stop by itself.
 const AWAY = [900_000, 3_600_000, 86_400_000]
@@ -43,6 +43,8 @@ const CHANNEL = new Set([
   'proof'
 ])
 const SETTINGS = ['connections', 'hosted']
+// CONFIRMED BY of a connection that a press alone confirmed, with nobody signed in: no sign-out touches it.
+export const NO_ACCOUNT = 'local'
 const LABEL = /^[a-z0-9][a-z0-9-]{0,31}$/
 const RIGHTS_OF_A_RECORD = ['scopes', 'actions', 'targets', 'providers', 'universes', 'automations']
 // Contract 6.5, RIGHTS: what a member holds beside the device actions of the People grant. Each row is judged by its
@@ -411,6 +413,41 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
     })
   }
 
+  // What Always allow on the card of this call would give, or null. The card offers only what covers() would then
+  // let through: the call itself is asked against a grant of exactly that.
+  function always(view, call) {
+    const record = current(view, call.connection)
+    const shown = record && shownBy(call)
+    const held = shown && read(record)
+    if (!held?.ok) return null
+    const [action, what] = shown
+    const row = registry.action(action)
+    const name = nameOf({row})
+    const given = {by: record.account, at: call.now, surface: 'app'}
+    const id = 'stand_' + '0'.repeat(22)
+    const bound = lasting(name, what, call.now)
+    const grant = {id, connection: record.id, covers: bound, given, digest: digestOf(id, record.id, name, bound, given)}
+    const host = call.launch?.machine,
+      provider = call.launch?.provider
+    const answer = standing(
+      {
+        ...view,
+        connection: () => ({...record, switches: {...held.switches, [name]: {value: 'standing', grants: [grant]}}})
+      },
+      {
+        ...call,
+        name,
+        row,
+        route: provider ? {provider, host, model: call.launch.model} : null,
+        consentedAt: provider ? (view.setting(`providers.consent.${host}.${provider}`)?.at ?? null) : null,
+        steered: null,
+        origin: null,
+        hop: null
+      }
+    )
+    return answer.ok ? {connection: record.id, name, covers: what} : null
+  }
+
   // 'owner' is never granted, and an action stands only under a scope that its row names.
   const grantRefused = record =>
     record.scopes.some(
@@ -423,13 +460,14 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
     )
 
   const limitsChanged = (record, next) => JSON.stringify(record.limits) !== JSON.stringify(next.limits)
-  const passed = confirmed => confirmed?.passport === true && confirmed?.owner === true
+  // At the local door the owner's press is the whole proof. Elsewhere a fresh sign-in goes with it.
+  const passed = (confirmed, door) => confirmed?.owner === true && (door === 'local' || confirmed.passport === true)
 
   const sinceNow = away => (away ? {after: away.after, since: clock.now()} : null)
 
   function change(view, {op, id, record, by, confirmed}) {
     if (op === 'make') {
-      if (!passed(confirmed)) return no('needs_person')
+      if (!passed(confirmed, record.door)) return no('needs_person')
       if (record.id !== id || view.connection(id)) return no('invalid_input', 'id')
       if (!DOORS.includes(record.door)) return no('invalid_input', 'door')
       const held = read(record)
@@ -438,8 +476,6 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
       if (!goodAway(away)) return no('invalid_input', 'away')
       if (grantRefused(record)) return no('invalid_input', 'scopes')
       if (labelRefused(view, record)) return no('invalid_input', 'label')
-      if (view.connections().filter(other => other.base !== 'ended').length >= limits.connections)
-        return no('limit_reached')
       const base = record.base === 'pending' ? 'pending' : 'active'
       return yes([entry({...record, switches: held.switches, away: sinceNow(away), base, holds: []})])
     }
@@ -462,7 +498,7 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
       next.away ??= null
       if (!goodAway(next.away)) return no('invalid_input', 'away')
       const needs = op !== 'narrow' || anyWider(now, next) || limitsChanged(now, next)
-      if (needs && !passed(confirmed)) return no('needs_person')
+      if (needs && !passed(confirmed, now.door)) return no('needs_person')
       if (!read(next).ok) return no('invalid_input', 'switches')
       // since is the time at which after was set: a time that stays keeps it.
       next.away = next.away?.after === now.away?.after ? (now.away ?? null) : sinceNow(next.away)
@@ -471,7 +507,12 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
       next.grantRevision = now.grantRevision + 1
       if (op === 'regrant') {
         next.base = 'active'
-        next.holds = next.holds.filter(hold => !GRANT_STEPS.includes(hold.by))
+        next.holds = next.holds.filter(
+          // A press that took the account off a local connection lifts the hold of its sign-out too.
+          hold =>
+            !GRANT_STEPS.includes(hold.by) &&
+            !(hold.by === 'sign-out' && next.door === 'local' && next.confirmedBy === NO_ACCOUNT)
+        )
         // A local connection runs on the machine of this access, which a move may have changed.
         if (next.door === 'local' && machineId !== null) next.device = machineId
         // After the grant steps a full time without the portal begins.
@@ -533,6 +574,7 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
     may,
     wider,
     standing,
+    always,
     people
   })
 }

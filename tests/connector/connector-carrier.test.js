@@ -317,27 +317,6 @@ test('with the fence: an old host, a wrong proof, another key at the same epoch,
   plain.carrier.close()
 })
 
-test('the 21st call of one connection and the 51st of the pairing in a minute leave nothing on the wire', async () => {
-  const far = coordinator()
-  const {carrier, time} = carrying(far)
-  for (let n = 0; n < 20; n++) assert.equal((await callOf(carrier, 'claude')).result.problem, 'not_found')
-  assert.equal(labelled(far.wire).length, 20)
-  assert.equal((await callOf(carrier, 'claude')).code, 'limit_reached')
-  assert.equal(labelled(far.wire).length, 20)
-
-  for (let n = 0; n < 20; n++) await callOf(carrier, 'codex')
-  for (let n = 0; n < 10; n++) await callOf(carrier, 'gemini')
-  assert.equal(labelled(far.wire).length, 50)
-  assert.equal((await callOf(carrier, 'cursor')).code, 'limit_reached')
-  assert.equal(labelled(far.wire).length, 50)
-
-  // The window slides: a minute later the calls leave again.
-  await time.advance(60_000)
-  assert.equal((await callOf(carrier, 'claude')).result.problem, 'not_found')
-  assert.equal(labelled(far.wire).length, 51)
-  carrier.close()
-})
-
 test('no link: coordinator_offline. An unknown op: update_needed. A reply that is lost: the same key gives the stored receipt', async () => {
   const far = coordinator()
   const none = carrying(far, {link: () => null})

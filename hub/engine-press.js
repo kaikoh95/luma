@@ -104,11 +104,6 @@ const LINES = [
   ['model', 'Model', one],
   ['effort', 'Effort', one],
   ['mode', 'Mode', one],
-  [
-    'ceiling',
-    'Limits',
-    value => (value.hold === 'none' && !value.calls && !value.wallMs && !value.outputBytes ? [] : [canonical(value)])
-  ],
   ['reads', 'Who reads the result', one],
   ['bytes', 'Size', one],
   ['references', 'Reference', list => list.map(canonical)],
@@ -118,7 +113,7 @@ const LINES = [
   ['control', 'Answer', () => ['Approve or decline']]
 ]
 // title and label have fields of their own. The other three are left out.
-const KNOWN = new Set(['title', 'label', 'v', 'expires', 'chatRevision', ...LINES.map(([field]) => field)])
+const KNOWN = new Set(['title', 'label', 'v', 'expires', 'chatRevision', 'always', ...LINES.map(([field]) => field)])
 
 // null for a card with a field that this file does not know, so that nothing under the digest is hidden from the
 // owner without a word.
@@ -127,6 +122,9 @@ function pressCard(handoff, digest, card) {
   const lines = LINES.flatMap(([field, label, texts]) =>
     texts(card[field]).map(text => (label === null ? text : {label, text}))
   )
+  // A card that starts an AI says how long it runs.
+  if (card.provider != null)
+    lines.push({label: 'Limits', text: 'It runs until it is done. You can stop it at any time.'})
   return {handoff, digest, title: card.title, label: card.label, lines, files: card.files.map(file => file.sha)}
 }
 
@@ -224,6 +222,8 @@ export function pressJob({contract, stamp, presence, sentences}) {
       yes: WORDS[decision],
       lines: [yourAnswer(value.card, input), ...lines, ...sentences().map(line => ({label: 'Note', text: line}))],
       need: [channel.via === 'app' ? 'os' : 'challenge'],
+      // What Always allow on this card gives (hub/connector-setup.js).
+      always: value.card.always ?? null,
       commit
     }
   }

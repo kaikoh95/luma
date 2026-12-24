@@ -2,10 +2,10 @@
 // A launch is never sent twice: what was lost is looked up, and only the owner starts another attempt.
 import {asks, contractVersion, fromConnection, actor, states} from './engine-contract.js'
 import {canonical, sha} from './engine-identity.js'
+import {withNamed} from './provider-catalogue.js'
 import {levels} from './engine-levels.js'
 import {restriction} from './engine-isolation.js'
 
-const holds = {enforced: 'hard', bounded: 'soft', metered: 'none'}
 const offline = new Set(['machine_offline', 'coordinator_offline'])
 // How long a poll is held where nothing asks for a shorter beat.
 const holdMs = 20000
@@ -16,6 +16,7 @@ const textOf = ({body}) => body.text ?? body.transcript ?? body.content ?? canon
 // What an event shows. Choices are left out: they carry labels, which no journal entry may hold.
 const shown = {
   progress: ({text}) => ({text}),
+  delta: ({text}) => text,
   prompt: ({prompt}) => ({prompt}),
   usage: ({input, output, cached, source}) => ({input, output, cached, source}),
   report: ({outcome}) => ({outcome}),
@@ -34,7 +35,8 @@ export function createMachine({
   catalogue,
   clock,
   newId,
-  limits
+  limits,
+  files = null
 }) {
   const seal = (changes, text, author) => {
     const id = newId('text_')
@@ -161,7 +163,9 @@ export function createMachine({
     if (!approver && !owned) return no('needs_person')
 
     const list = catalogue.routes(null)
-    const pinned = choice?.route ? list.find(route => route.id === choice.route) : null
+    const pinned = choice?.route
+      ? withNamed(list, {route: choice.route}).find(route => route.id === choice.route)
+      : null
     if (choice?.route && !pinned) return no('stale_revision')
     const host = pinned?.host ?? choice?.machine,
       provider = pinned?.provider ?? choice?.provider
@@ -201,14 +205,18 @@ export function createMachine({
     if (!machine.online) return no('machine_offline')
 
     const changes = []
-    const inputs = items.map(item => ({
-      id: item.id,
-      revision: item.revision,
-      sha: sha(item.body),
-      name: item.title,
-      text: textOf(item)
-    }))
-    const {calls, wallMs, outputBytes} = limits.dispatch
+    const inputs = items.map((item, n) => {
+      // A picture or another file that a person picked goes as the file. A recording with a transcript goes as that.
+      const file = references[n].kind === 'media' && !item.body.transcript
+      return {
+        id: item.id,
+        revision: item.revision,
+        sha: sha(item.body),
+        name: item.title,
+        text: file ? '' : textOf(item),
+        ...(file && {file: {type: item.body.type, size: item.body.size}})
+      }
+    })
     const launch = {
       v: contractVersion,
       operation: launchId,
@@ -232,9 +240,7 @@ export function createMachine({
       mode,
       permission: mode,
       routeRevision: route.revision,
-      budget: {calls, wallMs, outputBytes, hold: holds[route.cap]},
       epoch: held.admission.epoch,
-      deadline: Math.min(clock.now() + wallMs, held.deadline ?? Infinity),
       lostContactMs: limits.lostContactMs,
       needsApprover,
       approver,
@@ -332,7 +338,7 @@ export function createMachine({
     return run.RUN.record(
       view => {
         const none = {entries: [], changes: [], value: null}
-        const {machine, provider, model, effort, mode, routeRevision, budget} = LAUNCH
+        const {machine, provider, model, effort, mode, routeRevision} = LAUNCH
         const prompt = {id: event.prompt, text: event.text, choices: event.choices}
         const card = cards.card(view, {
           class: 'provider-prompt',
@@ -340,7 +346,7 @@ export function createMachine({
           target: LAUNCH.target,
           input: null,
           requester: LAUNCH.requester,
-          launch: {machine, provider, model, effort, mode, routeRevision, budget},
+          launch: {machine, provider, model, effort, mode, routeRevision},
           prompt,
           candidates: [],
           references: [],
@@ -543,19 +549,19 @@ export function createMachine({
   async function drive(run) {
     const {LAUNCH, RUN} = run
     const connection = connectionOf(LAUNCH.requester)
+    let heard = clock.now()
     for (;;) {
       const view = RUN.view()
       const hold = connection && access.stateOf(view, connection)
       if (hold && hold.state !== 'active') run.held = {state: 'blocked', code: hold.code}
       const stop = !!journalOf(run).stop
-      const late = clock.now() >= LAUNCH.deadline
-      run.stopping = stop || late || !!run.held || !!run.denied
+      run.stopping = stop || !!run.held || !!run.denied
       if (run.stopping) await tell(run, 'stop')
       // The poll is held by the machine until something happens. The signal breaks the wait here, so it goes along
       // only while it has not ended. An open prompt and a stop keep the short beat.
       const signal = RUN.signal?.aborted ? undefined : RUN.signal
       const beat = run.stopping || RUN.signal?.aborted || [...run.prompts.values()].some(prompt => !prompt.sent)
-      const wait = Math.max(0, Math.min(beat ? limits.pollMs : holdMs, LAUNCH.deadline - clock.now()))
+      const wait = beat ? limits.pollMs : holdMs
       const sentAt = clock.now()
       const polled = await tell(run, 'poll', {after: run.after, wait}, signal)
       if (polled?.ok) {
@@ -577,7 +583,9 @@ export function createMachine({
           })
         }
       } else if (polled?.code === 'not_found') return lookUp(run)
-      if (late) return unknown(run)
+      // A run waits for a computer that is out of reach. One that is to end does not: its stop cannot be confirmed.
+      if (polled) heard = clock.now()
+      else if (run.stopping && clock.now() - heard >= LAUNCH.lostContactMs) return unknown(run)
       for (const prompt of run.prompts.values()) await relay(run, prompt, !!polled?.ok)
       // The signal ended during this round: the next one starts at once and sends the stop.
       if (signal?.aborted) continue
@@ -599,10 +607,20 @@ export function createMachine({
             run: LAUNCH.run,
             launch: LAUNCH.operation,
             epoch: LAUNCH.epoch,
-            connection: connectionOf(LAUNCH.requester)
+            connection: connectionOf(LAUNCH.requester),
+            machine: LAUNCH.machine
           }).capability
     const run = job(RUN, LAUNCH, 0)
-    const reply = await sendOpen(RUN, LAUNCH.machine, 'launch', {launch: LAUNCH, capability})
+    // The bytes of a file are read for this one message and stand in no journal.
+    const inputs = await Promise.all(
+      LAUNCH.inputs.map(async input => {
+        if (!input.file) return input
+        const bytes = await files?.(input.id, RUN.signal)
+        return bytes ? {...input, data: Buffer.from(bytes).toString('base64')} : null
+      })
+    )
+    if (inputs.includes(null)) return withdraw(run, 'blocked', 'not_found')
+    const reply = await sendOpen(RUN, LAUNCH.machine, 'launch', {launch: {...LAUNCH, inputs}, capability})
     if (reply?.ok) return drive(run)
     if (reply) return withdraw(run, offline.has(reply.code) ? 'unavailable' : 'blocked', reply.code)
     return lookUp(run)

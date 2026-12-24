@@ -5,9 +5,8 @@ import {fromConnection} from './engine-contract.js'
 import {noteName} from '../web/references.js'
 
 const most = 50
-// Contract 4G: a piece has 384 KiB. Contract 5.22: 256 MiB of clips for an account.
-const pieceBytes = 384 * 1024,
-  clipLimit = 256 * 1024 * 1024
+// Contract 4G: a piece has 384 KiB.
+const pieceBytes = 384 * 1024
 
 export const kinds = Object.freeze([
   'recording',
@@ -300,7 +299,7 @@ export function createStorageCatalogue({index, universes = [], clips = null, iso
       unknown: 0,
       physical: owner ? 0 : null,
       byKind: {},
-      quota: {clips: {used: quota, limit: clipLimit}}
+      quota: {clips: {used: quota}}
     }
     for (const item of all) {
       const kind = (usage.byKind[item.kind] ??= {count: 0, logical: 0})

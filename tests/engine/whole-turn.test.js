@@ -1,0 +1,62 @@
+// A message to the owner's own AI program goes to it whole: a run on the computer, and no model call.
+import assert from 'node:assert/strict'
+import {test} from 'node:test'
+import {createHistory} from '../../hub/chat-history.js'
+import {createWorld, ids, machineList} from '../support/world.js'
+
+// Claude Code on the desk, first in the catalogue, for a call and for a run.
+async function open(t, options) {
+  const [hub, desk, laptop] = machineList()
+  const claude = {...desk.providers[0], holds: ['reasoning-only', 'machine-run']}
+  const w = await createWorld({machines: [{...desk, providers: [claude]}, hub, laptop], ...options})
+  t.after(() => w.close())
+  return w
+}
+const says = text => ({
+  events: [
+    {type: 'delta', text},
+    {type: 'report', text, outcome: 'reported', files: []}
+  ]
+})
+
+test("The owner's message makes one run and no model call, and the program's words are the reply", async t => {
+  const w = await open(t)
+  w.machines.script(says('Hello.'), says('Done.'))
+  const first = await w.ask('hi', {chat: ids.chat})
+  assert.equal(first.state, 'done')
+  await w.ask('write it down', {chat: ids.chat})
+
+  assert.equal(w.models.calls.length, 0)
+  assert.equal(w.machines.launches.length, 2)
+  const [one, two] = w.machines.launches.map(started => started.launch)
+  assert.equal(one.goal, 'hi')
+  assert.equal(one.continuity, null)
+  assert.match(two.continuity, /Hello\./)
+
+  const history = createHistory({machine: ids.coordinator})
+  const {turns} = history.page(w.view, w.owner.requester, {chat: ids.chat})
+  assert.deepEqual(
+    turns.map(turn => [turn.state, turn.answer.text, turn.steps.length]),
+    [
+      ['done', 'Hello.', 1],
+      ['done', 'Done.', 1]
+    ]
+  )
+})
+
+test("A connected program's message never starts a run this way", async t => {
+  const w = await open(t, {lines: [{text: 'Read only.'}]})
+  const asked = await w.ask('hi', {by: w.agent, wait: 0})
+  await w.done(w.answer(asked))
+  await w.settle()
+  assert.equal(w.machines.launches.length, 0)
+  assert.equal(w.models.calls.length, 1)
+})
+
+test('A message with Answer only stays thinking-only', async t => {
+  const w = await open(t, {lines: [{text: 'Just words.'}]})
+  const got = await w.ask('hi', {answer_only: true})
+  assert.equal(got.state, 'done')
+  assert.equal(w.models.calls.length, 1)
+  assert.equal(w.machines.launches.length, 0)
+})

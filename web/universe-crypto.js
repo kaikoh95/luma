@@ -1,4 +1,6 @@
 export const universeId=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+// What the store of a signed-in Universe takes for one file: the bucket of supabase/migrations. A Universe on this
+// computer has its disk as the bound.
 export const universeOriginalLimit=25*1024*1024
 export const universeGraphLimit=4*1024*1024
 const encode=new TextEncoder()

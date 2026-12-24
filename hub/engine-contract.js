@@ -201,20 +201,13 @@ export const codes = freeze({
 })
 
 export const limits = freeze({
-  connections: 10,
-  callsPerMinute: {local: 60, paired: 20, hosted: 20, allLocal: 120},
-  runs: {each: 2, all: 2},
-  held: {each: 2, all: 4},
-  openCards: {each: 3, all: 10},
-  raisesPerDay: 30,
-  asksPerDay: 50,
-  drafts: {open: 20, bytes: 2097152, days: 7},
-  web: {fetches: 200, bytes: 52428800, addresses: 30},
-  localOnly: {dayMs: 600000, askMs: 60000},
-  dispatch: {calls: 8, wallMs: 600000, outputBytes: 262144},
+  // A guard against a program that runs wild, and no other ceiling on what an owner or a program does.
+  callsPerMinute: {local: 1200, paired: 1200, hosted: 1200, allLocal: 1200},
+  drafts: {days: 7},
   waitMs: {usual: 20000, most: 25000},
-  call: {bytes: 16384, large: 65536},
-  line: 262144,
+  // One call is what one request between a page, the hub and the portal holds (hub/reference-payload.js).
+  call: {bytes: 550_000, large: 550_000},
+  line: 1_048_576,
   channels: {all: 16, label: 4},
   helloMs: 5000,
   cardMs: 86400000,
@@ -226,9 +219,8 @@ export const limits = freeze({
   page: 20000,
   inline: 2000,
   reportBytes: 24000,
-  turnCalls: 6,
-  childDepth: 2,
-  childFanOut: 4,
+  // A workflow that starts itself has to end somewhere.
+  childDepth: 20,
   clockSkewMs: 60000,
   lostContactMs: 35000,
   pollMs: 1000
@@ -254,15 +246,9 @@ const ask = fields => ({
   ...fields
 })
 export const asks = freeze({
-  words: ask({
-    runs: 1,
-    asks: 1,
-    calls: limits.turnCalls,
-    wallMs: limits.dispatch.wallMs,
-    outputBytes: limits.dispatch.outputBytes
-  }),
-  dispatch: ask({runs: 1, dispatches: 1, ...limits.dispatch}),
-  workflow: ask({runs: 1, dispatches: 1, ...limits.dispatch}),
+  words: ask({runs: 1, asks: 1}),
+  dispatch: ask({runs: 1, dispatches: 1}),
+  workflow: ask({runs: 1, dispatches: 1}),
   draft: ask({runs: 1, drafts: 1}),
   address: ask({runs: 1, addresses: 1, fetches: 1}),
   command: ask({runs: 1})
@@ -945,3 +931,7 @@ for (const fn of [
   fromText
 ])
   freeze(fn)
+
+// True for a turn that went whole to a program of the owner's: it called no model, and the run of its own step is its
+// answer. Said of a run of a luma.ask alone, which has a step of a machine run only this way or by a call's use.
+export const goneWhole = (view, run) => !run.calls.length && view.operation(run.operation)?.action === 'luma.ask'

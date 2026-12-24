@@ -328,10 +328,10 @@ test('two takes in one note. A take of another account is not listed', async () 
   assert.ok(w.door.calls.every(([, request]) => request?.upload !== other.upload))
 })
 
-test('full: the pieces before stand and make the whole prefix. The limit is one constant, 55 MiB', async () => {
+test('full: the pieces before stand and make the whole prefix. The limit is one constant', async () => {
   const w = world()
   const journal = createTakeJournal({database: w.database, clock: w.time, newId: () => 'one', locks: null})
-  assert.deepEqual(await journal.room(), {used: 0, left: 57_671_680})
+  assert.deepEqual(await journal.room(), {used: 0, left: 2 ** 31 - 1})
   const small = w.page({limit: 10})
   const take = await recorded(w, small, {sizes: [6, 4]})
   assert.deepEqual(await small.journal.room(), {used: 10, left: 0})

@@ -1,10 +1,15 @@
 import {randomUUID} from 'node:crypto'
 import {Problem,requireThat} from './core.js'
-import {universeGraphLimit,universeId,universeOriginalLimit} from '../web/universe-crypto.js'
+import {universeGraphLimit,universeId} from '../web/universe-crypto.js'
 
 const block=180_000
 const ttl=5*60_000
-const size=id=>id?universeOriginalLimit+28:universeGraphLimit+256
+// A file of a Universe on this computer has no number: it is staged in memory, and then lies on the disk.
+const size=id=>id?Number.MAX_SAFE_INTEGER:universeGraphLimit+256
+function room(length){
+  try{return Buffer.allocUnsafe(length)}
+  catch{throw new Problem(413,'This computer has no memory for a file this large. Split or shrink it.')}
+}
 
 // The relay sees only the pairing envelope. Stage at most two writes on the
 // coordinator, and commit the complete payload once under its graph version.
@@ -37,7 +42,7 @@ export function universeTransfer(local,allowed){
       requireThat(Number.isSafeInteger(data.length) && data.length>0 && data.length<=size(id),413,'This Universe update is too large.')
       requireThat(staged.size<2 && ![...staged.values()].some(entry=>entry.self===self),409,'A Universe upload is already in progress.')
       const key=randomUUID()
-      staged.set(key,{self,id,bytes:Buffer.allocUnsafe(data.length),received:0,until:Date.now()+ttl})
+      staged.set(key,{self,id,bytes:room(data.length),received:0,until:Date.now()+ttl})
       return {transfer:key}
     }
     const entry=staged.get(transfer)

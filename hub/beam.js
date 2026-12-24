@@ -211,7 +211,7 @@ export class Beams {
       return
     }
     const recording=this.recordings.get(tab.key)
-    if(event==='step' && tab.controller==='human' && !tab.private && recording && recording.steps.length<36){
+    if(event==='step' && tab.controller==='human' && !tab.private && recording){
       const step=workflowStep(value)
       if(step) recording.steps.push(step)
     }
@@ -334,7 +334,7 @@ export class Beams {
       delete tab.view
       delete tab.frame
       const recording=this.recordings.get(tab.key)
-      if(tab.private && !wasPrivate && recording?.steps.length<36)
+      if(tab.private && !wasPrivate && recording)
         recording.steps.push({op:'manual',label:'Private step'})
       return this.queue(tab.key,'human',()=>this.queue(tab.beam+':window:'+tab.window,tab.chat,
         ()=>this.send(tab.beam,'focus',{tab:tab.id,private:tab.private})))
@@ -438,10 +438,9 @@ export class Beams {
     const flows=this.flows
     const prior=id && flows.get(id)
     requireThat(!id || prior && revision===prior.revision,409,'Reload the current workflow before saving changes.')
-    requireThat(name && url && Array.isArray(steps) && steps.length>0 && steps.length<=36,400,'Name the workflow and include a starting URL and steps.')
+    requireThat(name && url && Array.isArray(steps) && steps.length>0,400,'Give the workflow a name, an address and at least one step.')
     const checked=steps.map(workflowStep)
     requireThat(checked.every(Boolean),400,'Check the workflow steps and remove private input.')
-    requireThat(prior || flows.list().length<100,409,'Remove an old Beam workflow before adding another.')
     const row={id:id||randomUUID(),name,url,steps:checked,revision:(prior?.revision||0)+1}
     await flows.save(row)
     return {workflow:row}

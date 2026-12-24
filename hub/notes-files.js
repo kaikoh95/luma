@@ -1,25 +1,25 @@
 // @ts-check
 // The file actions of today (op attachment) over the rows of notes and media and the uploads of Contract 4G. A file
-// that a client of today sends has no checksum up front, so its chunks are held here until the last one, and only
+// that a client of today sends has no checksum up front, so its chunks are held in a file until the last one, and only
 // then does the note, or the file, change. A file that a note loses keeps its row and its pieces.
-import {randomUUID} from 'node:crypto'
-import {rm, writeFile} from 'node:fs/promises'
+import {createHash, randomUUID} from 'node:crypto'
+import {appendFileSync, readdirSync, rmSync} from 'node:fs'
+import {appendFile, open, rm} from 'node:fs/promises'
 import {join} from 'node:path'
 import {baseId} from './coordinator.js'
 import {sha} from './engine-identity.js'
 import {todayNote} from './import-notes.js'
 import {item} from './note-item.js'
-import {maxTranscript} from './note-transcripts.js'
-import {chunkSize, fileType, maxAccount, maxFile, maxFiles, takeBytes} from './workspace-uploads.js'
+import {chunkSize, fileType} from './workspace-uploads.js'
+import {fitsNoteDocument} from '../web/note-lines.js'
 import {canonical} from '../web/workspace-crypto.js'
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const languagePattern = /^[a-zA-Z-]{2,35}$/
-const maxPending = 4
 const keptFor = 15 * 60 * 1000
-const MiB = 1024 * 1024
+const staged = 'note-upload-'
 
-export const noteFileLimits = Object.freeze({chunkSize, maxFile, maxFiles, anchors: true})
+export const noteFileLimits = Object.freeze({chunkSize, anchors: true})
 
 // The one engine of speech: a helper that reads a file.
 export const speechEngine = (dir, transcribe) => ({
@@ -28,11 +28,10 @@ export const speechEngine = (dir, transcribe) => ({
   local: true,
   available: () => true,
   async run({file, language, signal}) {
-    const parts = []
-    for (let index = 0; index < file.pieces; index++) parts.push(await file.read(index))
     const path = join(dir, 'speech-' + randomUUID())
-    await writeFile(path, Buffer.concat(parts), {mode: 0o600, flag: 'wx'})
     try {
+      for (let index = 0; index < file.pieces; index++)
+        await appendFile(path, await file.read(index), {mode: 0o600, flag: index ? 'a' : 'wx'})
       const heard = await transcribe({path, language}, [], signal)
       if (typeof heard?.text !== 'string') throw Error('speech_failed')
       const text = heard.text.trim()
@@ -52,9 +51,6 @@ function must(value, status, message) {
 const stale = () => fail(409, 'This note changed. Load it again, then repeat.')
 const unavailable = () => fail(404, 'This file is not available.')
 const noNote = () => fail(404, 'That note no longer exists.')
-const tooMany = () => fail(413, `A note holds up to ${maxFiles} files. Remove one first.`)
-const fileTooLarge = () => fail(413, `A file can be up to ${maxFile / MiB} MiB. Choose a smaller one.`)
-const noRoom = () => fail(413, `Note files are limited to ${maxAccount / MiB} MiB in all. Remove some first.`)
 
 // The answer of the coordinator or of the uploads, where it is no success.
 function refusedBy({code}) {
@@ -82,9 +78,11 @@ function safeName(raw) {
 
 /**
  * @param {{journal: any, workspace: any, uploads: any, view: any, clock: any, newId: (prefix?: string) => string,
- *   transcripts: any}} given
+ *   transcripts: any, folder: string}} given
  */
-export function createNotesFiles({journal, workspace, uploads, view, clock, newId, transcripts}) {
+export function createNotesFiles({journal, workspace, uploads, view, clock, newId, transcripts, folder}) {
+  // What an earlier run left of a file on its way: its client begins again.
+  for (const name of readdirSync(folder)) if (name.startsWith(staged)) rmSync(join(folder, name), {force: true})
   // The files that are on their way, by file ID, and the one job of speech that a client of today watches.
   const pending = new Map()
   /** @type {{id: string, self: string, fileId: string, before: any} | null} */
@@ -106,10 +104,16 @@ export function createNotesFiles({journal, workspace, uploads, view, clock, newI
     return readable ? row : null
   }
 
+  function discard(fileId) {
+    const upload = pending.get(fileId)
+    if (upload) rmSync(upload.path, {force: true})
+    pending.delete(fileId)
+  }
+
   function prune() {
     for (const [id, upload] of pending) {
       const gone = upload.noteId && view.row('notes', upload.noteId)?.status !== 'known'
-      if (gone || clock.now() - upload.at > keptFor) pending.delete(id)
+      if (gone || clock.now() - upload.at > keptFor) discard(id)
     }
   }
 
@@ -209,22 +213,8 @@ export function createNotesFiles({journal, workspace, uploads, view, clock, newI
     if (!done) throw stale()
   }
 
-  function space(account, size) {
-    const kept = view
-      .rows('media')
-      .filter(row => row.account === account)
-      .reduce((sum, {body}) => sum + (body.size ?? 0) + Buffer.byteLength(body.transcript ?? ''), 0)
-    const coming = view
-      .rows('uploads')
-      .filter(row => row.account === account && ['reserved', 'open', 'paused'].includes(row.state))
-      .reduce((sum, row) => sum + (row.size ?? 0), 0)
-    const held = [...pending.values()].reduce((sum, upload) => sum + upload.size, 0)
-    if (size + kept + coming + held > maxAccount) throw noRoom()
-  }
-
   function start(account, self, row, data) {
     const {fileId, draftId, draft, version, mime = '', size, anchor, recording} = data
-    must(pending.size < maxPending, 429, 'Too many files are being added. Wait for one to finish.')
     const taken = view.row('media', fileId) || view.rows('uploads').some(upload => upload.file === fileId)
     must(!taken, 409, 'Choose the file again.')
     must(
@@ -242,8 +232,7 @@ export function createNotesFiles({journal, workspace, uploads, view, clock, newI
       'That file name cannot be used.'
     )
     const name = safeName(data.name)
-    if (!(Number.isSafeInteger(size) && size > 0 && size <= (recording ? takeBytes : maxFile))) throw fileTooLarge()
-    space(account, size)
+    must(Number.isSafeInteger(size) && size > 0, 413, 'Choose a non-empty file.')
     const upload = {
       self,
       noteId: row?.id,
@@ -255,7 +244,7 @@ export function createNotesFiles({journal, workspace, uploads, view, clock, newI
       size,
       anchor,
       recording,
-      chunks: [],
+      path: join(folder, staged + randomUUID()),
       offset: 0,
       at: clock.now()
     }
@@ -264,9 +253,30 @@ export function createNotesFiles({journal, workspace, uploads, view, clock, newI
   }
 
   // The whole file is here: the note first, where one has to change, then the file through the uploads.
-  async function join(account, fileId, upload, withheld) {
-    const bytes = Buffer.concat(upload.chunks)
-    const [kind] = fileType(upload.mime, bytes.subarray(0, 24))
+  async function addToNote(account, fileId, upload, withheld) {
+    const handle = await open(upload.path, 'r')
+    try {
+      return await joined(account, fileId, upload, withheld, async index => {
+        const bytes = Buffer.alloc(Math.min(chunkSize, upload.size - index * chunkSize))
+        const {bytesRead} = await handle.read(bytes, 0, bytes.length, index * chunkSize)
+        must(bytesRead === bytes.length, 409, 'Choose the file again.')
+        return bytes
+      })
+    } finally {
+      await handle.close()
+    }
+  }
+
+  async function joined(account, fileId, upload, withheld, pieceAt) {
+    const pieces = Math.ceil(upload.size / chunkSize)
+    const hash = createHash('sha256')
+    let head = Buffer.alloc(0)
+    for (let index = 0; index < pieces; index++) {
+      const bytes = await pieceAt(index)
+      if (!index) head = bytes.subarray(0, 24)
+      hash.update(bytes)
+    }
+    const [kind] = fileType(upload.mime, head)
     /** @type {boolean | null} */
     let sound = null
     /** @type {number | null} */
@@ -309,18 +319,16 @@ export function createNotesFiles({journal, workspace, uploads, view, clock, newI
         note: row.id,
         name: upload.name,
         mime: upload.mime,
-        size: bytes.length,
-        raw: sha(bytes).replace(/^sha256:/, ''),
-        pieces: Math.ceil(bytes.length / chunkSize),
+        size: upload.size,
+        raw: hash.digest('hex'),
+        pieces,
         anchor: upload.anchor ?? null,
         sound,
         duration
       })
     )
-    for (let index = 0; index * chunkSize < bytes.length; index++) {
-      const piece = bytes.subarray(index * chunkSize, (index + 1) * chunkSize)
-      answered(await uploads.piece(channel, {...sent, index, bytes: piece}))
-    }
+    for (let index = 0; index < pieces; index++)
+      answered(await uploads.piece(channel, {...sent, index, bytes: await pieceAt(index)}))
     const finished = await uploads.finish(channel, sent)
     if (!finished.ok) {
       // Today takes a sound or video file whatever its head says, so it is kept as a plain file.
@@ -338,12 +346,9 @@ export function createNotesFiles({journal, workspace, uploads, view, clock, newI
 
   function checkWords(text) {
     must(
-      typeof text === 'string' &&
-        text.isWellFormed() &&
-        !text.includes('\0') &&
-        Buffer.byteLength(text) <= maxTranscript,
+      typeof text === 'string' && text.isWellFormed() && !text.includes('\0') && fitsNoteDocument(text),
       413,
-      'The transcript is too long to save.'
+      'This transcript is over 8 MB. Shorten it.'
     )
   }
 
@@ -370,7 +375,6 @@ export function createNotesFiles({journal, workspace, uploads, view, clock, newI
     if (upload && (upload.self !== self || upload.noteId !== row?.id || upload.draftId !== data.draftId))
       throw unavailable()
     if (note && version !== project(note).version) throw stale()
-    if ((note?.attachments?.length ?? 0) >= maxFiles) throw tooMany()
     const length = typeof bytes === 'string' ? bytes.length : 0
     must(length > 0 && length <= (chunkSize * 4) / 3, 400, 'That part of the file is not valid.')
     const chunk = Buffer.from(bytes, 'base64url')
@@ -384,15 +388,18 @@ export function createNotesFiles({journal, workspace, uploads, view, clock, newI
     try {
       if (upload.version !== version) throw stale()
       must(offset + chunk.length <= upload.size, 400, 'The file is longer than it was said to be.')
-      upload.chunks.push(chunk)
+      appendFileSync(upload.path, chunk, {mode: 0o600, flag: upload.offset ? 'a' : 'wx'})
       upload.offset += chunk.length
       upload.at = clock.now()
       if (upload.offset < upload.size) return {fileId, offset: upload.offset}
       pending.delete(fileId)
-      const id = await join(account, fileId, upload, withheld)
+      const id = await addToNote(account, fileId, upload, withheld)
+      rmSync(upload.path, {force: true})
       return {fileId, offset: upload.offset, saved: projected(id)}
     } catch (error) {
       pending.delete(fileId)
+      rmSync(upload.path, {force: true})
+      must(error.code !== 'ENOSPC', 507, 'The disk of this computer is full. Free some space and try again.')
       throw error
     }
   }
@@ -403,7 +410,7 @@ export function createNotesFiles({journal, workspace, uploads, view, clock, newI
     const upload = pending.get(fileId)
     if (upload && (upload.self !== self || upload.noteId !== row?.id || upload.draftId !== data.draftId))
       throw unavailable()
-    if (upload && upload.version !== data.version) pending.delete(fileId)
+    if (upload && upload.version !== data.version) discard(fileId)
     return {fileId, offset: pending.get(fileId)?.offset ?? 0}
   }
 
@@ -412,7 +419,7 @@ export function createNotesFiles({journal, workspace, uploads, view, clock, newI
     const upload = pending.get(fileId)
     if (upload && (upload.self !== self || upload.noteId !== row?.id || upload.draftId !== data.draftId))
       throw unavailable()
-    pending.delete(fileId)
+    discard(fileId)
     return {ok: true}
   }
 
@@ -477,7 +484,6 @@ export function createNotesFiles({journal, workspace, uploads, view, clock, newI
     if (!(data.draft === true && (data.version === project(note).version || data.version === before))) throw stale()
     checkWords(data.text)
     const text = data.text.trim() ? data.text : ''
-    space(account, Buffer.byteLength(text))
     if (!row.body.draft) row = await edit(account, self, row, 'edit', {draft: true}, withheld)
     if ((await say(account, self, view.row('media', file.id), text)) === 'held') throw stale()
     await hold(account, row.id, withheld)

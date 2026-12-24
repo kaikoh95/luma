@@ -4,8 +4,9 @@
 // turning Connections off need nothing. It writes through the host alone and logs nothing.
 // Contracts 5.25 and 5.26: a standing grant is given singly by the grant steps and taken back at once, a connection
 // may stop by itself after a time without the portal, and the hosted door is an argument that is null without it.
+import {NO_ACCOUNT} from './connections.js'
 import {agentRows, grantLines, reportOf} from './connector-rows.js'
-import {digestOf, read as readSwitches} from './connector-standing.js'
+import {digestOf, lasting, read as readSwitches, wordsOf} from './connector-standing.js'
 import {createWatch} from './connector-watch.js'
 import {limits as usualLimits, scopes as allScopes} from './engine-contract.js'
 import {canonical, newId, sha} from './engine-identity.js'
@@ -32,7 +33,6 @@ const STANDINGS = {
   own_note_save: 'Save notes that it drafted itself',
   web_address: 'Read addresses on one host'
 }
-const NO_CAP = 'No provider here can hold a hard limit on cost.'
 const NO_GATE = 'On this computer a press stops only an agent that stays inside its tools.'
 const AWAY = {900000: '15 minutes', 3600000: '1 hour', 86400000: '24 hours'}
 const HOSTED_LINES = [
@@ -44,9 +44,6 @@ const FIELDS = ['targets', 'providers', 'universes', 'automations']
 const NAMES_ITEMS = ['notes:read', 'notes:draft', 'notes:write', 'media:read', 'owner_chats:read']
 const STATUSES = {not_found: 404, invalid_input: 400, needs_person: 403}
 
-// A grant for asking a provider or for a machine task: it needs a route that holds a hard limit on cost.
-const isDispatch = (name, covers) =>
-  name === 'reasoning_start' || (name === 'task_and_workflow_start' && covers?.kind === 'task')
 // The switches without the grants that leave says to drop. The last one gone makes the value 'press'.
 function withoutGrants(switches, leave) {
   const next = {...switches}
@@ -183,12 +180,9 @@ export function createSetup({
       seen[id] = door.seen(id)
       live[id] = door.live(id)
     }
-    // No route of Contract 5.8 has the cap 'enforced', and nothing here reads routes: a dispatch cannot be given.
-    const passed = gates.standing()
-    const standings = Object.entries(STANDINGS).map(([name, words]) => {
-      const why = !passed ? NO_GATE : name === 'reasoning_start' ? NO_CAP : null
-      return {name, words, possible: why === null, why}
-    })
+    const standings = Object.entries(STANDINGS).map(([name, words]) => ({name, words}))
+    // The check of the system closes nothing: what it found stands as words beside the switches.
+    const check = gates.result('press-needs-presence') === 'passed' ? null : NO_GATE
     // contact and tells are for the rows of part 5i: the time without the portal, and whether the portal is told.
     /** @type {any} */
     const facts = {
@@ -209,6 +203,7 @@ export function createSetup({
     return {
       ...agentRows(facts),
       standings,
+      check,
       portal: host.contact() !== null,
       hosted: hosted ? {on: view.setting('hosted') === true} : null
     }
@@ -316,12 +311,18 @@ export function createSetup({
       })
   }
 
-  const needOf = (surface, grantSteps) =>
-    surface === 'portal' ? ['challenge'] : grantSteps ? ['os', 'challenge'] : ['os']
+  // For a program on this computer the owner's press in the app is the whole proof: no account, no internet and no
+  // portal. Everywhere else the fresh sign-in stays.
+  const pressAlone = (surface, door) => surface === 'app' && door === 'local'
+  const needOf = (surface, door, grantSteps) =>
+    surface === 'portal' ? ['challenge'] : grantSteps && door !== 'local' ? ['os', 'challenge'] : ['os']
   const open = (spec, surface) => proofs.open(spec, surface)
   const confirmed = ({passport, owner}) => ({passport, owner})
   const approvedBy = (requester, {surface}) => ({by: requester.account.id, at: clock.now(), surface})
   const signedIn = () => (identity().signedIn ? identity() : refuse('signed_out'))
+  const accountFor = (surface, door) => {
+    if (!pressAlone(surface, door)) signedIn()
+  }
   const standing = id => {
     const record = host.view.connection(id)
     return record ?? refuse('not_found')
@@ -345,9 +346,12 @@ export function createSetup({
 
   async function connect({view, products, requester, input}) {
     exactly(input, ['machine', 'label', 'scopes', 'limits'])
-    const who = signedIn()
     const machine = machines().find(one => one.id === input.machine)
     if (!machine) refuse('invalid_input', 'machine')
+    const surface = SURFACES[requester.kind]
+    const door = machine.here ? 'local' : 'paired'
+    accountFor(surface, door)
+    const who = identity()
     if (typeof input.label !== 'string') refuse('invalid_input', 'label')
     const {scopes} = scopesOf(view, products, input.scopes, [])
     const id = newId('conn_', random)
@@ -355,9 +359,9 @@ export function createSetup({
       v: 1,
       id,
       account: requester.account.id,
-      confirmedBy: who.account ?? 'registration:' + who.registration,
+      confirmedBy: who.signedIn ? (who.account ?? 'registration:' + who.registration) : NO_ACCOUNT,
       constellation: requester.constellation,
-      door: machine.here ? 'local' : 'paired',
+      door,
       device: machine.here ? 'none' : machine.id,
       label: input.label,
       reportedName: input.label,
@@ -381,7 +385,6 @@ export function createSetup({
     })
     if (!trial.ok) refuse(trial.code, trial.at)
     const {approved, lastUse, ...bound} = record
-    const surface = SURFACES[requester.kind]
     return open(
       {
         kind: 'grant',
@@ -392,12 +395,12 @@ export function createSetup({
         digest: sha({setting: true, record: bound}),
         connection: id,
         revision: 1,
-        need: needOf(surface, true),
+        need: needOf(surface, door, true),
         commit: proved =>
           serial(async () => {
             if (closed) return no('busy')
             const now = identity()
-            if (!now.signedIn) return no('signed_out')
+            if (!now.signedIn && !pressAlone(surface, door)) return no('signed_out')
             if (identityKey(now) !== identityKey(who)) return no('card_changed')
             const made = await changeOf(
               requester,
@@ -454,9 +457,9 @@ export function createSetup({
       await sync()
       return {report}
     }
-    signedIn()
-    const lines = linesOf(view, record)
     const surface = SURFACES[requester.kind]
+    accountFor(surface, stored.door)
+    const lines = linesOf(view, record)
     return open(
       {
         kind: 'change',
@@ -467,7 +470,7 @@ export function createSetup({
         digest: sha({connection: id, revision, scopes, limits}),
         connection: id,
         revision,
-        need: needOf(surface, true),
+        need: needOf(surface, stored.door, true),
         commit: proved =>
           serial(async () => {
             const code = closed ? 'busy' : moved()
@@ -487,9 +490,12 @@ export function createSetup({
     const id = input.connection
     const stored = standing(id)
     if (stored.base === 'ended') refuse('ended')
-    if (stored.holds.some(hold => hold.by === 'sign-out')) refuse('signed_out')
-    signedIn()
-    const grantSteps = stored.holds.some(hold => GRANT_STEPS.includes(hold.by))
+    const surface = SURFACES[requester.kind]
+    const signedOut = stored.holds.some(hold => hold.by === 'sign-out')
+    if (signedOut && !pressAlone(surface, stored.door)) refuse('signed_out')
+    accountFor(surface, stored.door)
+    // The press takes the account off: the connection then hangs on no sign-in.
+    const grantSteps = signedOut || stored.holds.some(hold => GRANT_STEPS.includes(hold.by))
     if (!grantSteps && !stored.holds.some(hold => PLAIN_HOLDS.includes(hold.by))) refuse('invalid_input', 'connection')
     const boundTo = record =>
       sha({
@@ -504,12 +510,12 @@ export function createSetup({
     // The grant steps leave out a grant that is past its date, so the lines name those that count again.
     const current = record => ({
       ...record,
+      ...(signedOut && {confirmedBy: NO_ACCOUNT}),
       switches: withoutGrants(record.switches, grant => grant.covers?.until <= clock.now())
     })
     const lines = linesOf(view, grantSteps ? current(stored) : stored)
     const backup = stored.holds.some(hold => hold.kind === 'restore') ? view.setting('restored')?.backupAt : null
     if (backup) lines.push({label: 'Backup of', text: new Date(backup).toISOString()})
-    const surface = SURFACES[requester.kind]
     return open(
       {
         kind: 'resume',
@@ -520,7 +526,7 @@ export function createSetup({
         digest,
         connection: id,
         revision: stored.grantRevision,
-        need: needOf(surface, grantSteps),
+        need: needOf(surface, stored.door, grantSteps),
         commit: proved =>
           serial(async () => {
             if (closed) return no('busy')
@@ -540,6 +546,11 @@ export function createSetup({
                   confirmed: confirmed(proved)
                 })
             if (!done.ok) return no(done.code)
+            // A restore turns Connections off. The first program that the owner resumes turns it on again.
+            if (stored.door === 'local' && stored.holds.some(hold => hold.kind === 'restore')) {
+              const on = await changeOf(requester, null, true)
+              if (!on.ok) return no(on.code)
+            }
             await sync()
             return yes(host.view.connection(id))
           })
@@ -582,10 +593,10 @@ export function createSetup({
         reports: before.map(([id, was]) => reportOf({before: was, after: host.view, connection: id, answer: null}))
       }
     }
-    signedIn()
+    const surface = SURFACES[requester.kind]
     const connections = live()
     if (!connections.length) refuse('invalid_input', 'on')
-    const surface = SURFACES[requester.kind]
+    if (surface !== 'app') signedIn()
     return open(
       {
         kind: 'resume',
@@ -596,7 +607,7 @@ export function createSetup({
         digest: sha({setting: true}),
         connection: 'connections',
         revision: 1,
-        need: needOf(surface, false),
+        need: needOf(surface, 'local', false),
         commit: () =>
           serial(async () => {
             if (closed) return no('busy')
@@ -642,8 +653,8 @@ export function createSetup({
   }
   // The same change where it gives: a job of kind change by the grant steps.
   function byGrantSteps({requester, stored, moved, extra, title, lines, digest}) {
-    signedIn()
     const surface = SURFACES[requester.kind]
+    accountFor(surface, stored.door)
     const {id} = stored
     return open(
       {
@@ -655,7 +666,7 @@ export function createSetup({
         digest,
         connection: id,
         revision: stored.grantRevision,
-        need: needOf(surface, true),
+        need: needOf(surface, stored.door, true),
         commit: proved =>
           serial(async () => {
             const code = closed ? 'busy' : moved()
@@ -676,23 +687,9 @@ export function createSetup({
     )
   }
 
-  // Contract 5.25, GIVING: one grant, which the hub alone makes.
-  async function stand({view, products, requester, input}) {
-    exactly(input, ['connection', 'revision', 'name', 'covers'])
-    const {connection: id, revision, name} = input
-    let {covers} = input
-    const {stored, moved} = atRevision(id, revision)
-    if (!Object.hasOwn(STANDINGS, name)) refuse('invalid_input', 'name')
-    if (!gates.standing() || stored.door === 'hosted' || isDispatch(name, covers)) refuse('unsupported')
-    // A workflow or a goal is named by its revision, and the hub fills in the digest of that one as it stands.
-    if (name === 'task_and_workflow_start' && isObject(covers)) {
-      const kind = covers.kind === 'goal' ? 'goal' : 'automation'
-      const item = products?.item(view, {kind, id: covers.id})
-      if (!item || item.revision !== covers.revision) refuse('stale_revision')
-      const definition = sha(item.body)
-      named.set(definition, item.title)
-      covers = {...covers, definition}
-    }
+  // The switches of a record with one more grant, which the hub alone makes.
+  function granted(requester, stored, name, covers) {
+    const {id} = stored
     const held = readSwitches(stored)
     if (!held.ok) refuse('scope_needed')
     const given = {by: requester.account.id, at: clock.now(), surface: SURFACES[requester.kind]}
@@ -706,6 +703,27 @@ export function createSetup({
     // The closed form of what a grant may cover is judged in hub/connector-standing.js alone.
     const {approved, lastUse, ...bound} = {...stored, switches}
     if (!readSwitches(bound).ok) refuse('invalid_input', 'covers')
+    return {switches, bound}
+  }
+
+  // Contract 5.25, GIVING: one grant.
+  async function stand({view, products, requester, input}) {
+    exactly(input, ['connection', 'revision', 'name', 'covers'])
+    const {connection: id, revision, name} = input
+    let {covers} = input
+    const {stored, moved} = atRevision(id, revision)
+    if (!Object.hasOwn(STANDINGS, name)) refuse('invalid_input', 'name')
+    if (stored.door === 'hosted') refuse('unsupported')
+    // A workflow or a goal is named by its revision, and the hub fills in the digest of that one as it stands.
+    if (name === 'task_and_workflow_start' && isObject(covers)) {
+      const kind = covers.kind === 'goal' ? 'goal' : 'automation'
+      const item = products?.item(view, {kind, id: covers.id})
+      if (!item || item.revision !== covers.revision) refuse('stale_revision')
+      const definition = sha(item.body)
+      named.set(definition, item.title)
+      covers = {...covers, definition}
+    }
+    const {switches, bound} = granted(requester, stored, name, covers)
     return byGrantSteps({
       requester,
       stored,
@@ -780,7 +798,7 @@ export function createSetup({
         digest: sha({hosted: true}),
         connection: 'hosted',
         revision: 1,
-        need: needOf(surface, true),
+        need: needOf(surface, 'hosted', true),
         commit: () =>
           serial(async () => {
             if (closed) return no('busy')
@@ -812,7 +830,7 @@ export function createSetup({
         digest: sha({hosted: 'open', label}),
         connection: 'hosted',
         revision: 1,
-        need: needOf(surface, false),
+        need: needOf(surface, 'hosted', false),
         commit: proved =>
           serial(async () => {
             if (closed) return no('busy')
@@ -836,7 +854,7 @@ export function createSetup({
     return {reports}
   }
 
-  async function answerCard({requester, channel, input, signal}) {
+  async function answerCard({view, requester, channel, input, signal}) {
     exactly(input, ['handoff', 'digest', 'decision', 'choice', 'text', 'shown'])
     const {handoff, digest, decision, choice, text, shown} = input
     const optional = value => value === null || typeof value === 'string'
@@ -849,9 +867,56 @@ export function createSetup({
       Array.isArray(shown) &&
       shown.every(isText)
     if (!fits) refuse('invalid_input')
-    const job = await press({channel, input, signal})
+    const surface = SURFACES[requester.kind]
+    const always = choice === 'always'
+    const job = await press({channel, input: always ? {...input, choice: null} : input, signal})
     // What the job reports is handed on as it is. Its commit has an end like the others.
-    return open({...job, commit: proved => bounded(job.commit(proved))}, SURFACES[requester.kind])
+    const pressed = proved => bounded(job.commit(proved))
+    if (!always) return open({...job, commit: pressed}, surface)
+    if (!job.always || !['approve', 'save'].includes(decision)) refuse('invalid_input', 'choice')
+    // Always allow: the same press, and with it the standing yes for what the card shows. It gives, so it takes
+    // the proofs of a grant: at the local door that is the one press.
+    const {connection: id, name} = job.always
+    const stored = standing(id)
+    if (stored.base === 'ended') refuse('ended')
+    const {moved} = atRevision(id, stored.grantRevision)
+    accountFor(surface, stored.door)
+    const covers = lasting(name, job.always.covers, clock.now())
+    return open(
+      {
+        ...job,
+        yes: 'Always allow',
+        lines: [
+          ...job.lines,
+          {label: 'Without a press', text: wordsOf(name, covers, {machines: machines(), titles: titles(view)})},
+          {label: 'Take it back', text: 'On the Connected agents page.'}
+        ],
+        need: needOf(surface, stored.door, true),
+        commit: async proved => {
+          const code = closed ? 'busy' : moved()
+          if (code) return no(code)
+          const answered = await pressed(proved)
+          if (!answered.ok) return answered
+          const given = await serial(async () => {
+            const changed = closed ? 'busy' : moved()
+            if (changed) return no(changed)
+            const {switches} = granted(requester, host.view.connection(id), name, covers)
+            const done = await changeOf(requester, {
+              op: 'widen',
+              id,
+              record: {...host.view.connection(id), switches, approved: approvedBy(requester, proved)},
+              by: null,
+              confirmed: confirmed(proved)
+            })
+            if (!done.ok) return no(done.code)
+            await sync()
+            return yes(null)
+          })
+          return given.ok ? answered : given
+        }
+      },
+      surface
+    )
   }
 
   const found = state => state ?? refuse('not_found')

@@ -49,7 +49,7 @@ const stands = (request, word) => {
 }
 
 // References and history together. Guidance and the request are not cut.
-export const contextBytes = limits.call.large
+export const contextBytes = 65536
 
 // The part of what is open in a chat: its bytes, the runs and turns it goes back, and what counts as open.
 const openBytes = 4096
@@ -410,6 +410,17 @@ export function createContext({isolation, access, registry, products, clock, mac
     return text
   }
 
+  // The chat's earlier words for a run that takes a message whole: what a call would get as its history, as one text.
+  function earlier(view, {run, requester, chat, machine}) {
+    const call = {requester, readers: readersOf({host: machine}, machine), localOnly: false, reads: new Map()}
+    const found = chat ? continued(view, call, chat, run) : null
+    if (!found) return null
+    let room = contextBytes
+    const fits = text => (room -= Buffer.byteLength(text)) >= 0
+    const {turns} = saidNewestBack(view, call, {...found, kind: 'history', fits})
+    return turns.length ? ['Earlier in this chat, oldest first:', ...turns.map(turn => turn.text)].join('\n') : null
+  }
+
   // localOnly: this run was asked with local_only. Without it, what such a run said stays out.
   // target: the machine that the input names, or null, and then the coordinator's own machine is the target.
   function build(view, {run, requester, route, purpose, text: request, references, continues, localOnly, target}) {
@@ -419,6 +430,8 @@ export function createContext({isolation, access, registry, products, clock, mac
       parts = [{name: 'wrapper', text: instructions['reasoning-1'], trusted: true}]
     const plain = !references?.length && isGreeting(request)
     let learn = !plain && !fromConnection(requester)
+    // The files that a person attached have room of their own, as much as one message holds.
+    let attached = limits.call.large
     let room = contextBytes,
       restrictedTo = 'none'
     const restrict = only => {
@@ -428,6 +441,12 @@ export function createContext({isolation, access, registry, products, clock, mac
       const size = Buffer.byteLength(quotedText)
       if (size > room) return false
       room -= size
+      return true
+    }
+    const holds = quotedText => {
+      const size = Buffer.byteLength(quotedText)
+      if (size > attached) return false
+      attached -= size
       return true
     }
 
@@ -513,7 +532,7 @@ export function createContext({isolation, access, registry, products, clock, mac
           continue
         }
         const given = reason ? null : quoteItem(requester, route, item)
-        if (!reason && !fits(given)) reason = 'budget'
+        if (!reason && !(kind === 'file' ? holds : fits)(given)) reason = 'budget'
         if (reason) {
           left.push({kind, reason})
           continue
@@ -717,5 +736,5 @@ export function createContext({isolation, access, registry, products, clock, mac
     return made.sort((a, b) => a.at - b.at).map(entry => entry.trace)
   }
 
-  return Object.freeze({build, lookUp, trace})
+  return Object.freeze({build, earlier, lookUp, trace})
 }

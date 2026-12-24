@@ -322,7 +322,8 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
       may: command => end.may(command),
       epoch: guarded.epoch,
       open: operation => end.open(operation),
-      closed: operation => end.closed(operation)
+      closed: operation => end.closed(operation),
+      lent: connector.lent
     })
     end = createFarEnd({
       call: (workcall, signal) => link.work(workcall, {signal}),
@@ -367,8 +368,7 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
       send && (engine.portal === true || link) ? (await import('./portal-port.js')).createPortal({send, clock}) : null
     const portal = engine.portal === true ? overSend : (engine.portal ?? null)
     const root = portal?.root ?? overSend?.root ?? null
-    // The door for agents, loaded before the host for its gates: a standing grant asks them. One that cannot be
-    // loaded leaves the rest as it is.
+    // The door for agents. One that cannot be loaded leaves the rest as it is.
     let door = null
     if (engine.connector)
       try {
@@ -391,7 +391,9 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
             }
             if (!engine.far) return own({...given, carries})
             const {createFar} = await import('./machine-far.js')
-            far = createFar({clock, may: given.may, machines: linked})
+            // A machine that is not there any more keeps no way back into its runs.
+            const lost = id => host?.parts.bridge.close({machine: id}, 'lost')
+            far = createFar({clock, may: given.may, machines: linked, lost})
             return own({...given, carries, other: far.link})
           }
         : own
@@ -410,8 +412,7 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
         ...engine.ports,
         link: linking,
         presence,
-        ...(engine.connector ? {moved} : {}),
-        ...(door ? {gates: door.gatesOf(engine.connector)} : {})
+        ...(engine.connector ? {moved} : {})
       }
     })
     // Contract 6.5, RIGHTS: the People grants of today's hub, read anew at each call. A capability is the last word
@@ -599,7 +600,7 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
             : chat
               ? 'chat:' + chat
               : 'engine'
-      return {read, lane, long: asked}
+      return {read, lane, long: asked || input?.action === 'workflows.save'}
     },
     info: () => ({
       contract: contractVersion,

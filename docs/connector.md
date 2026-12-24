@@ -6,7 +6,8 @@ An AI app or command-line agent such as Claude Code, Codex or Gemini CLI can use
 
 ## Before you start
 
-- Sign in to your [portal account](portal-accounts.md) on the main computer. Signing out suspends every connection until you sign in again with the same account. Signing in with a different account ends them.
+- A program on your main computer needs no account, no internet and no portal. You connect it in the Mac app with one press.
+- To connect from your portal, or a program on another computer, sign in to your [portal account](portal-accounts.md) on the main computer. Signing out suspends the connections made while signed in, until you sign in again with the same account or resume a program of the main computer in the app. Signing in with a different account ends them.
 - Keep Luma running. The program reaches it through a small launcher that comes with Luma.
 - On another computer of yours, pair the desktop app first. It must be your own computer and not shared with another account.
 - The door for programs on a Windows computer stays closed until its [proof gate](#per-system-proof-gates) holds.
@@ -16,8 +17,8 @@ An AI app or command-line agent such as Claude Code, Codex or Gemini CLI can use
 1. Open **Constellation** and find **Connected agents**, in the app or in your portal. Choose **Connect an agent**.
 2. Choose the machine and give the program a short label. Use lowercase letters, digits and hyphens, up to 32. A label that looks like one already in use is refused.
 3. Tick what it may do, and name the machines, providers, workflows or Universes where asked. Nothing is ticked for you.
-4. Confirm. In the Mac app, confirm on the computer and then approve in your browser. From the portal, approve in your browser. The approval page shows a code that matches the one in Luma and asks for a sign-in from the last five minutes. On Windows and Linux, connect from the portal.
-5. Open **Line to copy** and add it to the program. There are forms for Claude Code, Codex, Gemini CLI and others. The line holds a program, a file and `--as <label>`. It holds no password or key.
+4. Confirm. For a program on your main computer, confirm on the computer in the app: that is all. For a program on another computer, confirm on the computer and then approve in your browser. From the portal, approve in your browser. The approval page shows a code that matches the one in Luma and asks for a sign-in from the last five minutes. On Windows and Linux, connect from the portal.
+5. Luma says **Connected**. Open **Line to copy** and add it to the program. There are forms for Claude Code, Codex, Gemini CLI and others. The line holds a program, a file and `--as <label>`. It holds no password or key.
 
 For another of your computers, the line that Luma shows on that computer ends in `--as <label>.<tag>`. Luma there carries the calls to your main computer, directly or through the portal.
 
@@ -54,18 +55,20 @@ Some calls wait for you, one by one: asking Luma, device actions, tasks, saving 
 
 ## Standing grants
 
-A standing grant lets one kind of call go without a card. It is off until you add it under **Without a press** on the connection, one at a time, confirmed like the connection itself. **Take back** removes it at once.
+A standing grant lets one kind of call go without a card. It is off until you give it. Press **Always allow** on a request to allow exactly what its card shows, or add one under **Without a press** on the connection. Each is given one at a time, confirmed like the connection itself: for a program on your main computer, one press in the app. **Take back** removes it at once.
 
-Luma offers them only where the `press-needs-presence` check holds for your system. The card says why when one is not possible.
+Where the `press-needs-presence` check does not hold for your system, the page says so beside them. You can still give one.
 
 | Grant | What it covers |
 | --- | --- |
+| Asking a provider | One provider on one machine, given with **Always allow** on a request |
+| Machine task | Tasks with one provider on one machine in one mode, given with **Always allow** on a request |
 | Workflow or goal | One workflow or goal as it stands. An edit ends it. Never one that this program drafted |
 | Device actions | Timer, volume, window or opening named apps, on one machine, until a date at most a year away |
 | Saving notes | New notes that the program wrote, until you edit or publish one |
 | One web host | Reading addresses on one host. Not for a connection that can also read your private content, act in your browser or run tasks |
 
-Asking a provider and running a machine task need a hard limit on cost, which no provider offers in 1.0.0, so these cannot be given. A standing grant never applies to scheduled or delegated work. After a move or a restore you confirm the connection again, and the lines name each standing grant.
+A standing grant never applies to scheduled or delegated work. After a move or a restore you confirm the connection again, and the lines name each standing grant.
 
 ## Pause, change or disconnect
 
@@ -79,7 +82,7 @@ While your computer is off, sign in to the portal and disconnect a program from 
 
 Some protections depend on the operating system. Luma names each as a gate and says what it cannot prove, on the cards of a connection.
 
-- `press-needs-presence`: a press needs you. Standing grants depend on it.
+- `press-needs-presence`: a press needs you. Until it holds, Luma says so beside the standing grants.
 - `peer-observed`: a call from inside a run is told apart from other programs.
 - `local-bearer-not-readable`: other programs of your user cannot read the dashboard's key.
 - `socket-private`: other users of the computer cannot reach the door.

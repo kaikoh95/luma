@@ -194,7 +194,6 @@ const cardValue = (handoff, operation) => ({
     model: null,
     effort: null,
     mode: null,
-    ceiling: {calls: 0, wallMs: 0, outputBytes: 0, hold: 'none'},
     bytes: 5,
     patch: null,
     text: 'hello',

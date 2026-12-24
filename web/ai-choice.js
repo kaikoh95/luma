@@ -113,9 +113,10 @@ export function aiHomeLine(shell, {document = globalThis.document, store = globa
 
 // Where the text goes once the owner says yes to this provider of the machine named from.
 export function consentWhere(provider, from) {
-  return provider.type === 'api'
-    ? `Text that Luma sends goes from ${from} to ${provider.label}.`
-    : `Text that Luma sends goes from ${from} to the provider of ${provider.label}, through that program under your own sign-in.`
+  if (provider.type === 'api') return `Text that Luma sends goes from ${from} to ${provider.label}.`
+  const where = `Text that Luma sends goes from ${from} to the provider of ${provider.label}, through that program under your own sign-in.`
+  if (provider.type !== 'cli') return where
+  return `${where} It works with its own tools and settings, as when you use it yourself.`
 }
 
 // The rows of what Luma found on the machine that is drawn for: {machine, found, unable}, as a card's ai has them.

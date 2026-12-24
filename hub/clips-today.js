@@ -3,7 +3,7 @@
 // hub asks this ADAPTER as hub.adapters.clipboard. Each check of a device and each word of a refusal stays in
 // hub/core.js, hub/files.js and hub/remote-clips.js, which call it after them.
 import {createReadStream} from 'node:fs'
-import {clipsOf} from './clip-store.js'
+import {clipsOf, fitClips} from './clip-store.js'
 import {baseId} from './coordinator.js'
 import {notesRefused as offlineProblem, Problem} from './core.js'
 import {chunkSize} from './workspace-uploads.js'
@@ -103,11 +103,12 @@ export function clipsToday({host}) {
         account = inside(mine)
       const {revision, days} = store.page(view, account, {limit: 1})
       const all = hub.clipOwner(self)?.clipSync ? store.all(view, account) : []
+      const first = fitClips(all.slice(0, pageSize))
       return {
-        clips: all.slice(0, pageSize).map(shown),
+        clips: first.map(shown),
         revision: revisionOf(hub, mine, revision),
         days,
-        cursor: all.length > pageSize ? all[pageSize - 1].id : null
+        cursor: all.length > first.length ? first.at(-1).id : null
       }
     },
 
@@ -122,8 +123,8 @@ export function clipsToday({host}) {
       const all = store.all(view, account)
       const from = before === undefined ? 0 : all.findIndex(clip => clip.id === before) + 1
       if (before !== undefined && !from) return null
-      const clips = all.slice(from, from + pageSize).map(shown)
-      return from + pageSize < all.length ? {clips, clipCursor: clips.at(-1).id} : {clips}
+      const clips = fitClips(all.slice(from, from + pageSize)).map(shown)
+      return from + clips.length < all.length ? {clips, clipCursor: clips.at(-1)?.id} : {clips}
     },
 
     async send(hub, self, text) {
@@ -132,20 +133,13 @@ export function clipsToday({host}) {
       return settled(await store.add(account, {device: self, web, echo: echoOf(hub, self), kind: 'text', text}))
     },
 
-    // A file that is whole and lies at path. quota is answered, because the words for it are the caller's.
+    // A file that is whole and lies at path.
     async file(hub, self, {name, kind, mime, size, fingerprint, path}) {
       const {store, account} = sharing(hub, self)
       const file = {name, mime, size, fingerprint, read: () => createReadStream(path)}
       const answer = await store.add(account, {device: self, echo: echoOf(hub, self), kind, file})
       if (answer.ok) return {ok: true, clip: shown(answer.clip)}
-      if (answer.code === 'quota') return answer
       return settled(answer)
-    },
-
-    // The bytes that the account holds, for the limit of an upload that begins.
-    begin(hub, self) {
-      const {store, account} = sharing(hub, self)
-      return store.all(view, account).reduce((sum, clip) => sum + (clip.size ?? 0), 0)
     },
 
     // The file itself to res, or with a number the piece of today that begins there: null where there is none.

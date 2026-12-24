@@ -335,11 +335,8 @@ test('A child run gets no larger budget and no later deadline than its parent', 
   assert.deepEqual([small.ask.calls, small.ask.money, small.deadline], [2, 3, 100])
 })
 
-test('A child run too deep or past the number allowed is refused with limit_reached', () => {
+test('A child run too deep is refused with limit_reached', () => {
   const parents = count => Array.from({length: count}, () => ({}))
   assert.equal(childOfRun(family({above: parents(limits.childDepth - 1)})).ok, true)
   assert.equal(childOfRun(family({above: parents(limits.childDepth)})).code, 'limit_reached')
-  const others = count => Array.from({length: count}, (_, i) => 'child_' + i)
-  assert.equal(childOfRun(family({children: others(limits.childFanOut - 1)})).ok, true)
-  assert.equal(childOfRun(family({children: others(limits.childFanOut)})).code, 'limit_reached')
 })
