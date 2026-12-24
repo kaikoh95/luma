@@ -51,6 +51,36 @@ export function fakeDocument() {
         this.childNodes.push(node)
       }
     }
+    prepend(...items) {
+      const rest = [...this.childNodes]
+      this.append(...items, ...rest)
+    }
+    before(node) {
+      node.remove()
+      node.parentNode = this.parentNode
+      this.parentNode.childNodes.splice(this.parentNode.childNodes.indexOf(this), 0, node)
+    }
+    after(node) {
+      node.remove()
+      node.parentNode = this.parentNode
+      this.parentNode.childNodes.splice(this.parentNode.childNodes.indexOf(this) + 1, 0, node)
+    }
+    get previousSibling() {
+      return this.parentNode?.childNodes[this.parentNode.childNodes.indexOf(this) - 1] ?? null
+    }
+    get options() {
+      return this.childNodes.filter(node => node.tag === 'option')
+    }
+    // Markup is kept as written and not parsed.
+    insertAdjacentHTML() {}
+    // A dialog, as far as opening and closing it goes.
+    showModal() {
+      this.open = true
+    }
+    close() {
+      this.open = false
+      this.dispatch('close')
+    }
     appendChild(node) {
       this.append(node)
       return node
@@ -74,6 +104,7 @@ export function fakeDocument() {
     // Class, tag and [data-name] selectors, and a comma list of them.
     matches(selector) {
       return selector.split(',').some(one => {
+        if (one.startsWith('#')) return this.id === one.slice(1)
         if (one.startsWith('.')) return this.className.split(' ').includes(one.slice(1))
         if (one.startsWith('[data-')) return this.dataset[one.slice(6, -1)] !== undefined
         return this.tag === one
@@ -114,7 +145,9 @@ export function fakeDocument() {
     removeEventListener() {}
     click() {
       if (this.disabled) return
-      for (const run of this.listeners.click ?? []) run({preventDefault() {}})
+      const event = {preventDefault() {}, currentTarget: this}
+      this.onclick?.(event)
+      for (const run of this.listeners.click ?? []) run(event)
     }
     setAttribute(name, value) {
       this.attributes[name] = value
@@ -142,6 +175,8 @@ export function fakeDocument() {
     createElement: tag => new Node(tag),
     createElementNS: (space, tag) => new Node(tag),
     createTextNode: text => new Node('#text', text),
+    createComment: () => new Node('#comment'),
+    getElementById: id => document.body.querySelector(`#${id}`) ?? document.head.querySelector(`#${id}`),
     querySelector: () => null,
     addEventListener() {},
     removeEventListener() {},
