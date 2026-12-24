@@ -1,7 +1,12 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
 import {createOperations} from '../../hub/engine-operations.js'
 import {sha} from '../../hub/engine-identity.js'
+import {openJournal} from '../../hub/engine-journal.js'
+import {clock as scripted} from '../support/clock.js'
+import {createStore} from '../support/store.js'
+import {actorRef, admission, head, intended, raised, runOpened} from '../support/journal-entries.js'
 
 // Plain data copied from the contracts. No file of another piece is imported.
 const DAY = 86400000
@@ -594,4 +599,293 @@ test('each line of the repeat table has a test of its own', async t => {
     s.clock.time += 1
     assert.equal(s.call({key: 'n'.repeat(22), decline: 'digest', separateFrom: first.operation}).ok, true)
   })
+})
+
+const elsewhere = '7c1e2a90-8d3b-4f6a-b1c2-5a9e0d4f7b21'
+
+test('a request sent again from another surface of the same account is the same operation', () => {
+  const {rows, call} = setup()
+  const first = call({requester: owner('coordinator')}),
+    again = call({requester: owner('web')})
+  assert.equal(first.ok, true)
+  assert.equal(again.repeat, first.operation)
+  assert.equal(rows.operations.size, 1)
+})
+
+test('a reservation keeps whether Luma made its key', () => {
+  const {operations, view} = setup()
+  const reserve = minted =>
+    operations.reserve(view, {
+      operation: 'op_1',
+      action: change,
+      version: 1,
+      target: note,
+      digest: 'd',
+      input: {},
+      origin: 'client',
+      minted,
+      requester: owner(),
+      run: 'run_1'
+    }).entries[0].minted
+  assert.equal(reserve(true), true)
+  assert.equal(reserve(false), false)
+})
+
+test('a read that waits for a choice is stored with no key and with the origin none', () => {
+  const {operations, view} = setup()
+  const found = operations.identify({
+    requester: agent(),
+    action: read,
+    input: {},
+    target: note,
+    key: null,
+    fresh: 'op_fresh',
+    origin: ['connection', 'conn_1', null],
+    minted: false
+  })
+  // The gate names no origin for a read that is no step of a turn
+  const [entry] = operations.reserve(view, {
+    ...found,
+    action: read,
+    version: 1,
+    target: note,
+    input: {},
+    origin: null,
+    requester: agent(),
+    run: 'run_1'
+  }).entries
+  assert.equal(entry.keySha, null)
+  assert.equal(entry.origin, 'none')
+})
+
+test('a decline on one machine does not refuse the same request from another machine', () => {
+  const s = setup()
+  const digest = s.operations.declineDigest({action: change, target: note, shown: {text: 'T'}})
+  discard(s, s.call().operation, digest)
+  assert.deepEqual(s.call({requester: agent('conn_2'), key: other, decline: digest}), {ok: false, code: 'declined'})
+  const away = {...agent('conn_3'), machine: elsewhere}
+  assert.equal(s.call({requester: away, key: 'n'.repeat(22), decline: digest}).ok, true)
+})
+
+test('another target or another shown text is not covered by an earlier decline', () => {
+  const s = setup()
+  const {operations} = s
+  const made = over => operations.declineDigest({action: change, target: note, shown: {text: 'T'}, ...over})
+  discard(s, s.call().operation, made())
+  const answer = decline =>
+    operations.conflictOf(s.view, {
+      requester: agent(),
+      operation: 'op_n',
+      digest: 'other',
+      origin: 'connection',
+      separateFrom: null,
+      decline
+    })
+  assert.deepEqual(answer(made()), {ok: false, code: 'declined'})
+  for (const over of [{target: {...note, id: 'note_2'}}, {target: {...note, revision: 'r2'}}, {shown: {text: 'U'}}])
+    assert.deepEqual(answer(made(over)), {ok: true}, Object.keys(over)[0])
+})
+
+test('the third decline of calls from inside a run pauses the connection behind that run', () => {
+  const s = setup()
+  const inside = {...agent('conn_1'), kind: 'run', id: 'run_1'}
+  const paused = [1, 2, 3].map(n => {
+    const made = s.call({
+      requester: inside,
+      origin: ['bridge', 'run_1', 'op_launch', 'k'.repeat(21) + n],
+      key: 'k'.repeat(21) + n,
+      input: {n}
+    })
+    return discard(s, made.operation, 'digest_' + n, 'hand_' + n).pause
+  })
+  assert.deepEqual(paused, [null, null, 'conn_1'])
+})
+
+test('a save of another change or on another base revision has another digest', () => {
+  const {operations} = setup()
+  const save = over =>
+    operations.commitOf({draft: 'draft_a', patchDigest: patch, note: 'note_1', base: 'r1', version: 1, ...over}).digest
+  assert.notEqual(save({patchDigest: 'sha256:other'}), save())
+  assert.notEqual(save({base: 'r2'}), save())
+})
+
+// Operations over the real journal and the store of the tests. restart() is a crash: what was not flushed is gone,
+// and nothing that stood in memory comes back.
+function joined() {
+  const time = scripted({at: 1_000_000})
+  const store = createStore({clock: time})
+  const world = {time, store}
+  const restart = () => {
+    store.crash()
+    open()
+  }
+  const open = () => {
+    world.journal = openJournal({store, clock: time, moves: {}, versions: [1]})
+    world.operations = createOperations({clock: time, secret, limits})
+  }
+  open()
+  const requester = {...agent('conn_a'), machine: actorRef.machine}
+  const asked = (k = key) => ({
+    requester,
+    action: change,
+    input: {title: 'T'},
+    target: note,
+    key: k,
+    fresh: null,
+    origin: ['connection', 'conn_a', k],
+    minted: false
+  })
+  // One keyed call as the gate makes it, in one transaction
+  const send = (k = key, run = 'run_1') =>
+    world.journal.transact(view => {
+      const {operations} = world
+      const id = operations.identify(asked(k))
+      const repeat = operations.repeatOf(view, {...id, action: change, version: 1, chat: null})
+      if (!repeat.ok || repeat.repeat) return {value: repeat}
+      const conflict = operations.conflictOf(view, {requester, ...id, origin: 'connection', decline: null})
+      if (!conflict.ok) return {value: conflict}
+      const made = operations.reserve(view, {
+        ...id,
+        action: change,
+        version: 1,
+        target: note,
+        input: {title: 'T'},
+        origin: ['connection', 'conn_a', k],
+        minted: false,
+        admission: admission(),
+        requester,
+        run
+      })
+      return {
+        entries: [runOpened({run, operation: id.operation}), ...made.entries.map(entry => head(entry))],
+        changes: made.changes,
+        value: {ok: true, repeat: null, operation: id.operation, digest: id.digest}
+      }
+    })
+  const reservations = (...runs) =>
+    runs.flatMap(run => world.journal.after(run, 0)).filter(entry => entry.type === 'operation.reserved')
+  return Object.assign(world, {restart, requester, send, reservations})
+}
+
+test('two requests with one key at the same moment store one operation in the journal', async () => {
+  const w = joined()
+  const [first, second] = await Promise.all([w.send(key, 'run_1'), w.send(key, 'run_2')])
+  assert.equal(first.repeat, null)
+  assert.equal(second.repeat, first.operation)
+  assert.equal(w.reservations('run_1', 'run_2').length, 1)
+})
+
+test('a request sent again after a crash and a restart finds its first operation and opens no second', async () => {
+  const w = joined()
+  const first = await w.send()
+  const at = w.time.now()
+  w.restart()
+  await w.time.advance(1000)
+  assert.deepEqual(await w.send(key, 'run_2'), {ok: true, repeat: first.operation, at, settled: false})
+  assert.equal(w.reservations('run_1', 'run_2').length, 1)
+})
+
+test('a request whose append was never stored can be sent again with the same key and is stored once', async () => {
+  const w = joined()
+  w.store.fault({when: 'before'})
+  await assert.rejects(w.send(), {message: 'not_stored'})
+  assert.equal(w.reservations('run_1').length, 0)
+  const again = await w.send()
+  assert.equal(again.repeat, null)
+  w.restart()
+  assert.equal(w.reservations('run_1').length, 1)
+  assert.equal(w.journal.view.operation(again.operation).operation, again.operation)
+})
+
+test('a request that was stored just before a crash cut off its answer is found by its key after the restart', async () => {
+  const w = joined()
+  w.store.fault({when: 'after-flush'})
+  // The crash takes the answer with it, so nothing of it is used here
+  await w.send()
+  w.restart()
+  const again = await w.send(key, 'run_2')
+  assert.equal(again.repeat, w.reservations('run_1')[0].operation)
+  assert.equal(w.reservations('run_1', 'run_2').length, 1)
+})
+
+test('a second Save after a crash and a restart finds the first commit and intends no second effect', async () => {
+  const w = joined()
+  const press = () =>
+    w.journal.transact(view => {
+      const commit = w.operations.commitOf({
+        draft: 'draft_a',
+        patchDigest: patch,
+        note: 'note_1',
+        base: 'r1',
+        version: 1
+      })
+      const found = w.operations.repeatOf(view, {...commit, action: save, chat: null})
+      if (found.repeat) return {value: found}
+      const made = w.operations.reserve(view, {
+        ...commit,
+        action: save,
+        input: {draft: 'draft_a'},
+        origin: 'commit',
+        admission: admission(),
+        requester: w.requester,
+        run: 'run_save'
+      })
+      const named = {run: 'run_save', operation: commit.operation}
+      return {
+        entries: [
+          runOpened(named),
+          ...made.entries.map(entry => head(entry)),
+          intended({...named, draft: 'draft_a', target: commit.target})
+        ],
+        changes: made.changes,
+        value: found
+      }
+    })
+  assert.equal((await press()).repeat, null)
+  w.restart()
+  const second = await press()
+  const [reserved] = w.reservations('run_save')
+  assert.equal(second.repeat, reserved.operation)
+  assert.equal(w.journal.view.intents(reserved.operation).length, 1)
+})
+
+test('after a restart an equal request under a new key is still a possible repeat', async () => {
+  const w = joined()
+  const first = await w.send()
+  w.restart()
+  assert.deepEqual(await w.send(other, 'run_2'), {ok: false, code: 'possible_repeat', operation: first.operation})
+})
+
+test('after a restart a declined request is still refused within its 24 hours', async () => {
+  const w = joined()
+  const {operation} = await w.send()
+  const named = {run: 'run_1', operation}
+  await w.journal.transact(() => ({entries: [raised(named, {decline: 'decline_1'})]}))
+  await w.journal.transact(view => ({
+    entries: w.operations.declined(view, 'hand_1').entries.map(entry => head(entry, named))
+  }))
+  w.restart()
+  const answer = () =>
+    w.operations.conflictOf(w.journal.view, {
+      requester: w.requester,
+      operation: 'op_n',
+      digest: 'other',
+      origin: 'connection',
+      separateFrom: null,
+      decline: 'decline_1'
+    })
+  await w.time.advance(DAY - 1)
+  assert.deepEqual(answer(), {ok: false, code: 'declined'})
+  await w.time.advance(1)
+  assert.deepEqual(answer(), {ok: true})
+})
+
+test('the operations file uses the identity file and no other file of Luma', () => {
+  const source = readFileSync(new URL('../../hub/engine-operations.js', import.meta.url), 'utf8')
+  const imports = [
+    ...source.matchAll(
+      /(?:^|\n)\s*(?:import|export)[^;\n]*?from\s*['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]|require\(\s*['"]([^'"]+)['"]|(?:^|\n)\s*import\s*['"]([^'"]+)['"]/g
+    )
+  ].map(match => match.slice(1).find(Boolean))
+  assert.deepEqual(imports, ['./engine-identity.js'])
 })

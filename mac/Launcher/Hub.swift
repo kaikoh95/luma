@@ -30,6 +30,9 @@ struct PressCard: Decodable, Equatable {
     let label: String?
     let lines: [Line]
     let files: [String]
+    /// A job card alone: the word on the button and, from the app, the approval page.
+    var yes: String? = nil
+    var approve: String? = nil
 }
 
 @MainActor
@@ -89,8 +92,11 @@ final class Hub: PressHub {
     /// The plain address. The page asks for its key, and no address holds one.
     var dashboard: URL { LocalServer.origin }
 
-    private let linkKey: (() -> Data?)?
-    init(linkKey: (() -> Data?)? = nil) { self.linkKey = linkKey }
+    private let linkKey, wrapKey: (() -> Data?)?
+    init(linkKey: (() -> Data?)? = nil, wrapKey: (() -> Data?)? = nil) {
+        self.linkKey = linkKey
+        self.wrapKey = wrapKey
+    }
 
     /// The page's key, for the main frame of a dashboard page of the hub and for nothing else.
     func dashboardKey(mainFrame: Bool, url: URL?, dashboard: (URL?) -> Bool) -> [String: String]? {
@@ -107,7 +113,7 @@ final class Hub: PressHub {
     }
 
     func start(bundle: Bundle = .main) async throws {
-        let key = linkKey?()
+        let key = linkKey?(), wrapping = wrapKey?()
         guard let resources = bundle.resourceURL else {
             throw StartupError("Luma’s application resources are missing. Rebuild the app.")
         }
@@ -152,10 +158,11 @@ final class Hub: PressHub {
             }
         }
         try process.run()
-        // The one place the hub gets its secrets: the pipe that only the app holds. linkKey is written
-        // as null where there is none. A hub that has already gone is found by the health check.
+        // The one place the hub gets its secrets: the pipe that only the app holds. linkKey and wrapKey are
+        // written as null where there is none. A hub that has already gone is found by the health check.
         let line: [String: Any] = ["type": "start", "token": token, "proof": permissionsProof,
-                                   "instance": instance, "linkKey": key?.base64EncodedString() ?? NSNull()]
+                                   "instance": instance, "linkKey": key?.base64EncodedString() ?? NSNull(),
+                                   "wrapKey": wrapping?.base64EncodedString() ?? NSNull()]
         var start = try JSONSerialization.data(withJSONObject: line)
         start.append(0x0A)
         try? parentPipe.fileHandleForWriting.write(contentsOf: start)

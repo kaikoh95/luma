@@ -44,6 +44,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
 
     private let routes = DashboardNavigation()
     private let keys = DashboardKey(dashboard: DashboardNavigation.isDashboard)
+    private let presses = PressMessage(dashboard: DashboardNavigation.isDashboard)
     // The folder that the hub keeps its data in, by the same rule.
     private static let profile: URL = {
         if let home = ProcessInfo.processInfo.environment["LUMA_HOME"], home.hasPrefix("/") {
@@ -302,7 +303,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         window.center()
         window.setFrameAutosaveName("LumaDashboard")
         permissions.attach(to: window)
-        web = Dashboard.webView(frame: frame, timers: bridge, clipboard: clipboard, keys: keys)
+        web = Dashboard.webView(frame: frame, timers: bridge, clipboard: clipboard, keys: keys, presses: presses)
         web.navigationDelegate = self
         web.uiDelegate = self
         web.configuration.userContentController.addUserScript(WKUserScript(source: DashboardLink.gesture,
@@ -690,6 +691,9 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         let next = Hub(linkKey: { LinkKey.read(profile: Luma.profile) })
         hub = next
         keys.hub = next
+        let prompt = PressPrompt(hub: next, window: { [weak self] in self?.window })
+        presses.open = { "\(await prompt.open($0))" }
+        presses.card = { try await next.pressCard($0) }
         clipboard.media.hub = next
         sharing.hub = next
         appTask.hub = next

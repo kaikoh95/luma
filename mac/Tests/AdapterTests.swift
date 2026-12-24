@@ -131,7 +131,7 @@ struct AdapterTests {
                 .write(to: resources.appendingPathComponent("stub.json"))
         }
 
-        func check(_ hub: Hub, _ expected: String?) async throws {
+        func check(_ hub: Hub, _ expected: String?, wrap: String? = nil) async throws {
             try set("serve")
             defer { hub.stop() }
             do { try await hub.start(bundle: bundle) } catch { fatalError(title + ": no start") }
@@ -139,25 +139,33 @@ struct AdapterTests {
             let lines = text.components(separatedBy: "\n")
             precondition(lines.count == 2 && lines[1].isEmpty, title)
             let line = try JSONSerialization.jsonObject(with: Data(lines[0].utf8)) as! [String: Any]
-            precondition(Set(line.keys) == ["type", "token", "proof", "instance", "linkKey"], title)
+            precondition(Set(line.keys) == ["type", "token", "proof", "instance", "linkKey", "wrapKey"], title)
             precondition(line["type"] as? String == "start", title)
             let environment = try JSONDecoder().decode([String: String].self,
                 from: Data(contentsOf: resources.appendingPathComponent("env.json")))
             precondition(environment["LUMA_MAC"] == "1", title)
             precondition(environment["LUMA_MAC_TOKEN"] == nil && environment["LUMA_MAC_INSTANCE"] == nil
                 && environment["LUMA_MAC_PERMISSIONS_PROOF"] == nil, title)
-            for field in ["token", "proof", "instance", "linkKey"] {
+            for field in ["token", "proof", "instance", "linkKey", "wrapKey"] {
                 guard let value = line[field] as? String else { continue }
                 precondition(!environment.values.contains { $0.contains(value) }, title)
             }
             precondition(line["token"] is String && line["proof"] is String && line["instance"] is String, title)
             precondition(line["linkKey"] as? String == expected, title)
+            precondition(line["wrapKey"] as? String == wrap, title)
+            precondition(line["wrapKey"] != nil, title)
         }
         try await check(Hub(), nil)
         let written = try String(contentsOf: resources.appendingPathComponent("line"), encoding: .utf8)
         precondition(written.contains("\"linkKey\":null"), title)
         let bytes = Data((0..<32).map { UInt8($0) })
         try await check(Hub(linkKey: { bytes }), bytes.base64EncodedString())
+        precondition(written.contains("\"wrapKey\":null"), title)
+        let other = Data((32..<64).map { UInt8($0) })
+        print("test: AdapterTests: the start line has five fields, wrapKey null without a reader and the key with one")
+        try await check(Hub(wrapKey: { other }), nil, wrap: other.base64EncodedString())
+        try await check(Hub(linkKey: { bytes }, wrapKey: { other }), bytes.base64EncodedString(),
+                        wrap: other.base64EncodedString())
 
         // A stub that ends at once: the start fails and the test goes on.
         try set("gone")

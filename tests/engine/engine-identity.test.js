@@ -1,6 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash, createHmac} from 'node:crypto'
+import {readFileSync} from 'node:fs'
 import {
   canonical,
   sha,
@@ -105,4 +106,61 @@ test('a patch digest covers the change of a note, an automation or a file, and n
   const left = {chat: 'c', automation: 'au1', base_revision: 2, file: 'f1', revision: 4}
   for (const input of [automation, {name: 'a.txt', content: 'x'}, {find: 'a', replace: 'b'}])
     assert.equal(patchDigest({...input, ...left}), patchDigest(input))
+})
+
+const request = {action: 'notes.draft.change', version: 1, target, input: {title: 'T'}}
+
+test('another secret gives another operation ID and another digest for the same request', () => {
+  const other = Buffer.alloc(32, 8)
+  const origin = ['connection', 'conn_1', 'k'.repeat(22)]
+  assert.notEqual(operationId(other, origin), operationId(secret, origin))
+  assert.notEqual(operationDigest(other, request), operationDigest(secret, request))
+})
+
+test('a change of action, version, target or input changes the operation digest', () => {
+  const digests = [
+    request,
+    {...request, action: 'notes.save'},
+    {...request, version: 2},
+    {...request, target: {...target, kind: 'file'}},
+    {...request, target: {...target, id: 'note_2'}},
+    {...request, target: {...target, revision: 'r2'}},
+    {...request, input: {title: 'U'}}
+  ].map(parts => operationDigest(secret, parts))
+  assert.equal(new Set(digests).size, digests.length)
+})
+
+test('equal data under two labels gives two different values', () => {
+  const labels = ['operation-id', 'operation-digest', 'decline', 'cursor', 'address', 'key']
+  assert.equal(new Set(labels.map(label => keyed(secret, label, {a: 1}))).size, labels.length)
+})
+
+test('two equal uses in one reply have two operation IDs and one digest', () => {
+  const use = place => {
+    const digest = operationDigest(secret, request)
+    return {digest, id: operationId(secret, ['step', 'run_1', 0, 'none', place, digest])}
+  }
+  const first = use(0),
+    second = use(1)
+  assert.equal(first.digest, second.digest)
+  assert.notEqual(first.id, second.id)
+})
+
+test('a further field of a note change counts in its patch digest', () => {
+  const change = {title: 'T', content: 'Body'}
+  assert.notEqual(patchDigest({...change, pinned: true}), patchDigest(change))
+  assert.notEqual(patchDigest({...change, pinned: true}), patchDigest({...change, pinned: false}))
+})
+
+test('the identity file uses no other file of Luma', () => {
+  const source = readFileSync(new URL('../../hub/engine-identity.js', import.meta.url), 'utf8')
+  const imports = [
+    ...source.matchAll(
+      /(?:^|\n)\s*(?:import|export)[^;\n]*?from\s*['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]|require\(\s*['"]([^'"]+)['"]|(?:^|\n)\s*import\s*['"]([^'"]+)['"]/g
+    )
+  ].map(match => match.slice(1).find(Boolean))
+  assert.deepEqual(
+    imports.filter(name => !name.startsWith('node:')),
+    []
+  )
 })
