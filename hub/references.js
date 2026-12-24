@@ -204,7 +204,7 @@ export function createReferences({products, isolation, readers, more = {}}) {
     }
     // A name that today's marker made is cut already, and can end in the space of that cut.
     const cut = (title, made) => (made ? title : cutTitle(title))
-    // The cut can leave white space at the end of a name, which toToday trims and today's picker keeps.
+    // The cut can leave white space at the end of a name, which today's picker keeps.
     const same = name => name !== null && name.trimEnd() === label?.trimEnd()
     const named = list.filter(
       thing =>

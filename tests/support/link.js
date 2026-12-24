@@ -210,5 +210,5 @@ export function carrying(t, {to, as, portal = null, direct = false}) {
     save() {}
   }
   const linked = new LinkedMac(dir, hub, send)
-  return {linked, ops, peer: {...peer, pin: pin(n)}}
+  return {linked, ops, peer: {...peer, pin: pin(n)}, dir}
 }

@@ -1,0 +1,10 @@
+/* The map of a Universe under the one rule for a drag (web/universe-map.js, createUniverseMap). It adds to
+   universe.css: the two ends of the chosen line, the line that follows a finger, and what is out of view. */
+.universe-map-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.universe-culled{visibility:hidden}
+.universe-connections .universe-end{pointer-events:all;fill:var(--sky);stroke:var(--orbit);stroke-width:2;cursor:grab}
+.universe-connections .universe-end:is(:hover,:focus-visible){fill:var(--orbit);outline:none}
+.universe-connections .universe-end.moving{pointer-events:none;fill:var(--orbit)}
+.universe-connections>path.universe-end-preview{stroke:var(--orbit);stroke-width:2;stroke-dasharray:4 4;opacity:.9}
+.universe-connections>path.moving{opacity:.25}
+.universe-connections>path.universe-edge-hit:focus-visible{outline:none;stroke:var(--orbit);opacity:.3}

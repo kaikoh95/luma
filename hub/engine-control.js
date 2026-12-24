@@ -56,7 +56,12 @@ export function createControl({handoffs, limits}) {
     const newest = run.calls.length ? view.call(run.calls.at(-1)) : null
     // A turn whose newest call is settled has ended, unless a pause ended it: continue begins it again.
     if (newest?.settled && !run.paused) return 'held'
-    if (fromConnection(requester) && run.handoffs.some(id => view.handoff(id).class === 'start')) return 'held'
+    // Nothing rides a press or a standing grant: a connection's steer goes into a call of a local_only ask alone.
+    if (
+      fromConnection(requester) &&
+      JSON.parse(view.text(view.operation(run.operation).input).text).local_only !== true
+    )
+      return 'held'
     return 'next'
   }
 

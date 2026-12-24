@@ -155,7 +155,9 @@ export function createEngine({ports, parts}) {
   const view = journal.view
   const inFlight = new Map()
   // The first call of a turn that was admitted here, and the signal of each run that has a driver.
-  const firstCalls = new Map(),
+  // granted: the standing grant that let an ask through, for the receipt of its answer. Memory only.
+  const granted = new Map(),
+    firstCalls = new Map(),
     signals = new Map()
   // The one sleep until the next card runs out.
   let timer = null,
@@ -1154,7 +1156,19 @@ export function createEngine({ports, parts}) {
   const reply = (operation, by, options) => append(by, (at, w) => send(at, w, operation, by, options), {flush: false})
 
   // ------------------------------------------------------------------ one change: its effect, then its read-back
-  function approverOf(at, operation) {
+  // The person who pressed, or the standing grant that the gate's answer names in the place of a press
+  // (Contract 5.25).
+  function approverOf(at, operation, {standing = null} = {}) {
+    if (standing)
+      return {
+        kind: 'standing',
+        id: standing.id,
+        surface: 'none',
+        proofClass: 'none',
+        card: null,
+        digest: standing.digest,
+        at: standing.given.at
+      }
     const draft = operation.action === 'notes.save' ? at.draft(inputOf(operation).draft) : null
     const answered = at.answered(draft ? draft.operation : operation.operation, ['start', 'approval', 'save'])
     return (
@@ -1197,7 +1211,7 @@ export function createEngine({ports, parts}) {
       return false
     }
     const input = inputOf(stored),
-      approver = checked.needsApprover ? approverOf(at, stored) : null
+      approver = checked.needsApprover ? approverOf(at, stored, checked) : null
     const saved = stored.action === 'notes.save' ? input.draft : null
     // A draft of a workflow is saved by workflows.save alone, whose row the product writes from the owner's page.
     const flowDraft = stored.action === 'workflows.save' ? (input.draft ?? null) : null
@@ -1278,7 +1292,17 @@ export function createEngine({ports, parts}) {
       // The draft is staged, then its card is raised, and the card lasts as long as the draft.
       if (held.raise) raise(at, w, {run, step, operation}, {...held.raise, expires: written.body.expires})
     }
-    if (saved) w.add([{type: 'draft.closed', draft: saved, how: 'saved'}], {run, step, operation})
+    if (saved) {
+      w.add([{type: 'draft.closed', draft: saved, how: 'saved'}], {run, step, operation})
+      // Saved under a standing grant: the card that nobody pressed goes with the draft.
+      for (const card of at.waiting({operation: at.draft(saved).operation}))
+        if (card.class === 'save')
+          w.add([{type: 'handoff.closed', handoff: card.id, how: 'withdrawn'}], {
+            run: card.run,
+            step: card.step,
+            operation: card.operation
+          })
+    }
     if (flowDraft) closeFlowDraft(at, w, flowDraft, {run, step, operation})
     return true
   }
@@ -1424,9 +1448,43 @@ export function createEngine({ports, parts}) {
     return checked.operation
   }
 
+  // A connection's notes_save that waits on no card runs under a standing grant. Its commit is asked of the gate
+  // for the connection and takes the step of the notes_save, as after a press (S1). A grant that is gone leaves the
+  // step blocked and the draft's card open for the owner's Save.
+  function commitUnder(at, w, operation, by) {
+    const stored = at.operation(operation),
+      {run, step} = stored
+    const draft = at.draft(inputOf(stored).draft)
+    const checked = gate.check(
+      at,
+      callOf({
+        requester: by,
+        action: stored.action,
+        input: {draft: draft.draft},
+        fresh: newId('op_'),
+        run,
+        origin: ['commit', draft.draft, draft.patchDigest],
+        ask: {...asks.command, runs: 0}
+      })
+    )
+    if (!checked.ok || checked.repeat) {
+      w.add(checked.entries, {run})
+      refuse(at, w, operation, checked.code ?? 'busy')
+      return null
+    }
+    w.add(checked.entries, {run, step, operation: checked.operation})
+    w.changes.push(...checked.changes)
+    return checked.operation
+  }
+
   async function change(operation) {
     const stored = view.operation(operation),
       by = requesterFor(stored)
+    if (stored.action === 'notes.save' && stored.commit) {
+      const commit = await beforeSending(operation, () => append(by, (at, w) => commitUnder(at, w, operation, by)))
+      if (commit) await change(commit)
+      return
+    }
     let going
     const held = {raise: null}
     try {
@@ -2092,7 +2150,7 @@ export function createEngine({ports, parts}) {
       proof: null,
       revision: null,
       evidence: text ? {kind: 'digest', ref: end.reply, sha: text.sha} : null,
-      approver: null,
+      approver: granted.has(operation) ? approverOf(at, stored, {standing: granted.get(operation)}) : null,
       requester: stored.requester,
       at: clock.now()
     }
@@ -2251,6 +2309,7 @@ export function createEngine({ports, parts}) {
         append(by, (at, w) => {
           const checked = handover(at, w, operation)
           if (!checked) return null
+          if (checked.standing) granted.set(operation, checked.standing)
           const card = at.answered(operation, ['start'])?.pinned.find(p => p.kind === 'route')
           const first = parts.turns.first(at, {
             run,
@@ -2331,7 +2390,7 @@ export function createEngine({ports, parts}) {
           const checked = handover(at, w, operation)
           if (!checked) return null
           const attempt = 1 + at.run(run).launches.filter(id => at.launch(id).step === step).length
-          const approver = checked.needsApprover ? approverOf(at, stored) : null
+          const approver = checked.needsApprover ? approverOf(at, stored, checked) : null
           const {machine, provider, model = null, effort = null, mode = null} = input
           // After a press the launch is held to the route that the card showed.
           const card = at.answered(operation, ['start'])?.pinned.find(p => p.kind === 'route')
@@ -2447,7 +2506,7 @@ export function createEngine({ports, parts}) {
       append(by, (at, w) => {
         const checked = handover(at, w, operation)
         if (!checked) return null
-        const approver = checked.needsApprover ? approverOf(at, stored) : null
+        const approver = checked.needsApprover ? approverOf(at, stored, checked) : null
         const deadline = Math.min(clock.now() + row.timeoutMs, stored.deadline ?? Infinity)
         const receiptId = newId('rcpt_'),
           input = inputOf(stored)
@@ -2511,7 +2570,7 @@ export function createEngine({ports, parts}) {
     const machine = stored.target.kind === 'machine' ? stored.target.id : input.machine
     const checked = await beforeSending(operation, () => append(by, (at, w) => handover(at, w, operation)))
     if (!checked || closed) return
-    const approver = checked.needsApprover ? approverOf(view, stored) : null
+    const approver = checked.needsApprover ? approverOf(view, stored, checked) : null
     const command = commandOf(stored, row, input, approver, newId('rcpt_'))
     const got = await ports.link.send(machine, message('look', command)).catch(() => null)
     const last = () =>
@@ -2538,8 +2597,15 @@ export function createEngine({ports, parts}) {
       {run, step} = stored,
       by = requesterFor(stored),
       row = registry.action(stored.action)
-    if (!(await beforeSending(operation, () => append(by, (at, w) => handover(at, w, operation)))) || closed) return
-    const got = await ports.web.fetch(inputOf(stored).address, {signal: signalOf(run).signal, run})
+    const checked = await beforeSending(operation, () => append(by, (at, w) => handover(at, w, operation)))
+    if (!checked || closed) return
+    // Under a standing grant no request goes to another host than the one it names. A pressed read follows as before.
+    const {standing = null} = checked
+    const got = await ports.web.fetch(inputOf(stored).address, {
+      signal: signalOf(run).signal,
+      run,
+      only: standing ? standing.covers.host : null
+    })
     const last = () =>
       append(by, (at, w) => {
         if (!got.ok) return refuse(at, w, operation, got.code)
@@ -2574,7 +2640,7 @@ export function createEngine({ports, parts}) {
           proof: 'read_back',
           revision: null,
           evidence: {kind: 'revision', ref: stored.target.id, sha: got.sha},
-          approver: null,
+          approver: standing ? approverOf(at, stored, checked) : null,
           requester: stored.requester,
           at: clock.now()
         }
@@ -3267,20 +3333,21 @@ export function createEngine({ports, parts}) {
         }
         // A press or a choice holds the run. A connection's notes_save waits on the card its draft already has.
         const saves = fromConnection(by) && checked.entries.some(e => e.type === 'operation.reserved' && e.commit)
-        if (checked.needs !== 'none' || saves) {
+        if (checked.needs !== 'none' || (saves && !checked.standing)) {
           if (checked.raise) raise(at, w, {run, step: first0, operation}, checked.raise)
           w.move(run, 0, 'waiting')
           w.moveRun(run, 'waiting')
           return {operation, waits: true}
         }
         if (first) w.add(first.entries, {run, step: 0, operation})
-        return {operation, call: first?.call}
+        return {operation, call: first?.call, standing: words ? checked.standing : null}
       },
       {flush: false}
     )
     if (made.answer) return made.answer
     // A repeat sends no new work: it is read as inspect reads, so that the key keeps its receipt over an epoch change.
     if (made.repeat) return held(made.repeat, by, wait, signal, {repeatedAt: made.at, point: 'held', entry: 'inspect'})
+    if (made.standing) granted.set(made.operation, made.standing)
     if (made.call) firstCalls.set(made.operation, made.call)
     if (!made.waits) drive(made.operation)
     return held(made.operation, by, wait, signal)

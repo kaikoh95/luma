@@ -6,6 +6,9 @@ import {canonical, sha, patchDigest, checkKey} from './engine-identity.js'
 import {exactCall, holdOf, leftOf, withinCeiling} from './automation-holds.js'
 import {addressesIn} from './engine-turns.js'
 import {askOn, levels} from './engine-levels.js'
+import {turnReaders} from './engine-isolation.js'
+import {nameOf} from './connector-standing.js'
+import {noteFacts} from './products-notes.js'
 
 const DAY = 86400000
 const DEVICE = {local: 'hub', paired: 'desktop', hosted: 'worker'}
@@ -103,7 +106,8 @@ export function createGate(parts) {
     products,
     authority,
     clock,
-    machineId
+    machineId,
+    gates
   } = parts
 
   // ---------------------------------------------------------------- what the view says
@@ -426,7 +430,14 @@ export function createGate(parts) {
       const open = made.filter(launch => !launch.settled && !launch.withdrawn)
       return [...new Set((open.length ? open : made.slice(-1)).map(launch => launch.launch.machine))]
     }
-    return run.calls.length ? [view.call(run.calls.at(-1)).route.host] : []
+    if (!run.calls.length) return []
+    // A step of a turn: the host of its newest call and the machine that the request names (Contract 5.21).
+    const asked = view.operation(run.operation)
+    return turnReaders({
+      host: view.call(run.calls.at(-1)).route.host,
+      target: askOn(asked.action, inputOf(view, asked), machineId).machine ?? null,
+      coordinator: machineId
+    })
   }
 
   // operation: the one that is judged, null before it is known.
@@ -538,6 +549,73 @@ export function createGate(parts) {
   }
 
   const budgetOf = row => (row.id === 'luma.ask' ? asks.words : asks.dispatch)
+
+  // ---------------------------------------------------------------- a standing grant in place of the press
+  // Contract 5.25, THE GATE: the facts of one call, as covers of connector-standing.js is asked them. It decides,
+  // and this hands over what the view says. Answers the grant, or null where the press stays.
+  function standingOf(view, {row, input, target, requester, rights, origin, runId, chat, staged}) {
+    const connection = connectionOf(requester)
+    const name = nameOf({row, input, target})
+    let route = null,
+      note = null,
+      workflow = null
+    if (row.id === 'luma.ask' || row.id === 'tasks.run') {
+      // The route in use where the turn has called a model, else the one that would be chosen now.
+      const run = runId ? view.run(runId) : null
+      if (row.id === 'luma.ask' && run?.calls.length) {
+        // The journal keeps of a route what a call needs. The catalogue's record of that same route says the rest.
+        const used = view.call(run.calls.at(-1)).route
+        route =
+          catalogue
+            .routes(null)
+            .find(one =>
+              ['host', 'provider', 'connection', 'model', 'revision'].every(field => one[field] === used[field])
+            ) ?? null
+      } else {
+        try {
+          route = routeFor(view, row, input, rights, budgetOf(row), null, {runId, chat, about: null})
+        } catch (error) {
+          if (!(error instanceof No)) throw error
+        }
+      }
+    }
+    if (staged && !staged.closed) {
+      // A new note has no row yet: it is the draft's author who makes it.
+      note =
+        staged.target.id === 'new'
+          ? {author: staged.author, share: false, ownerEditAt: null}
+          : noteFacts(view, staged.target.id, connection)
+    }
+    if (row.id === 'automations.run') {
+      const item = products.item(view, target)
+      if (item)
+        workflow = {
+          id: item.id,
+          revision: item.revision,
+          definition: sha(item.body),
+          draftedBy: item.draftedBy ?? null,
+          freeText: row.freeText.some(field => input[field] !== undefined)
+        }
+    }
+    const consent = route ? view.setting(`providers.consent.${route.host}.${route.provider}`) : null
+    const answer = access.standing(view, {
+      name,
+      connection,
+      steered: null,
+      row,
+      input,
+      target,
+      origin,
+      route,
+      consentedAt: consent?.at ?? null,
+      note,
+      workflow,
+      hop: null,
+      gates: gates?.standing() === true,
+      now: clock.now()
+    })
+    return answer.ok ? answer.grant : null
+  }
 
   function pinOf(view, {kind, id, revision}) {
     const item = products.item(view, {kind, id})
@@ -972,13 +1050,33 @@ export function createGate(parts) {
           reviewed: origin ? runAdmission(view, call.run)?.review : admission.review,
           first: true
         }))
-    const needs = candidates
+    let needs = candidates
       ? 'choice'
       : !unpressed && pressNeeded(view, row, requester, input, admission.review, call.run, flagged)
         ? 'press'
         : 'none'
+    // NEEDS A PRESS: asked here, once, and nowhere else at this point.
+    const standing =
+      needs === 'press' && fromConnection(requester)
+        ? standingOf(view, {
+            row,
+            input,
+            target,
+            requester,
+            rights,
+            origin: named[0],
+            runId: call.run,
+            chat: call.chat,
+            staged
+          })
+        : null
+    if (standing) needs = 'none'
+    // A commit that Luma takes for a connection with no press behind it stands on a grant alone.
+    else if (commitStep && needs === 'press' && fromConnection(requester)) no('scope_needed', '7')
     const asker = needs === 'choice' && !origin
     let ask = call.ask
+    // A call that a grant let through counts as one card of the day. Its commit is the same call.
+    if (standing && ask && !commitStep) ask = {...ask, raises: 1}
     if (needs !== 'none') {
       const raises = saveWaits || asker ? 0 : 1
       // A read of a run that puts a card to the owner counts that card and nothing else.
@@ -1060,8 +1158,9 @@ export function createGate(parts) {
         entries.push(...headed(held.entries, {run: call.run, operation}))
       }
     }
-    const needsApprover = commitStep ? hadCard(view, staged.operation) : needs === 'press'
+    const needsApprover = !!standing || (commitStep ? hadCard(view, staged.operation) : needs === 'press')
     return yes(ctx, {
+      ...(standing && {standing}),
       admission,
       rights,
       operation,
@@ -1386,10 +1485,28 @@ export function createGate(parts) {
     const need = commitStep
       ? !!approvalOf && hadCard(view, approvalOf)
       : !unpressed && (pressNeeded(view, row, requester, input, admission.review, runId) || pressed)
-    let raise = null
+    let raise = null,
+      standing = null
     if (point === 'handover' || point === 'effect') {
       if (stored?.deadline && clock.now() > stored.deadline) no('expired', 'press')
-      if (need && !['approve', 'save', 'choose'].includes(approved?.decision)) no('needs_person', 'press')
+      if (need && !['approve', 'save', 'choose'].includes(approved?.decision)) {
+        // No press stands behind it. Where it never had a card to press, a standing grant let it through, and that
+        // is asked anew: one that was taken back hands nothing over.
+        const uncarded = !!stored && !approved && !pressed && fromConnection(requester)
+        if (!uncarded) no('needs_person', 'press')
+        standing = standingOf(view, {
+          row,
+          input,
+          target,
+          requester,
+          rights,
+          origin,
+          runId,
+          chat: stored.chat,
+          staged
+        })
+        if (!standing) no('scope_needed', 'press')
+      }
       for (const pin of approved?.pinned ?? []) {
         if (pin.kind === 'route' || (pin.kind === 'draft' && view.draft(pin.id)?.closed)) continue
         // A draft's card stays when its chat moves: only its note can make the Save stale.
@@ -1415,6 +1532,7 @@ export function createGate(parts) {
       } else if (commitStep && staged && !hadCard(view, staged.operation)) raise = draftRaise(view, input.draft, rights)
     }
     return yes(ctx, {
+      ...(standing && {standing}),
       readers: to,
       admission,
       rights,

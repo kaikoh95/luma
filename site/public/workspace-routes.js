@@ -3,7 +3,7 @@
 const paths=new Map([
   ['overview',''],['chat','chat'],['chats','chats'],['browsers','remotes/browsers'],['desktops','remotes/desktops'],['beams','remotes/beams'],
   ['organizer','notes'],['goals','goals'],
-  ['schedules','schedules'],['workflows','workflows'],['clips','clipboard'],['universes','universes'],['advanced','advanced'],
+  ['schedules','schedules'],['workflows','workflows'],['clips','clipboard'],['universes','universes'],['storage','storage'],['advanced','advanced'],
   ['usage','usage'],['settings','settings'],['account','account'],['machines','constellation'],['activity','history'],['install','install']
 ])
 const names=new Map([

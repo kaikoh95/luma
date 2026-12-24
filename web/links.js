@@ -4,7 +4,11 @@ import {platforms,valid} from './builds.js'
 // Accept typing and pasting. The hub validates and redeems the original input.
 export const validPairingCode=value=>typeof value==='string' && value.length<=1024 && /^[0-9A-HJKMNP-TV-Z]{24}$/i.test(value.replace(/[\s-]/g,''))
 // Installed machines and browser profiles have independent invitations.
-export function connectionControls({state,button,esc,icon,modal,confirmModal,close,post,api,toast,$,canJoin,copy,createInvite}) {
+export function connectionControls({state,button,esc,icon,modal,confirmModal,close,post,api,toast,$,canJoin,copy,createInvite,canMove,move}) {
+  // Change coordinator has this one entry, after everything else of Connections, and only the owner on the
+  // coordinator sees it.
+  const moveEntry=()=>canMove?.()?
+    '<div class="row"><button class="btn" data-do="link-move" aria-haspopup="dialog">Change coordinator</button></div>':''
   function render() {
     const {linkedMac:mac,webOrigin}=state()
     return `<section class="machines">
@@ -65,6 +69,7 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
   async function command(action,id){
     const {linkedMac:mac,webOrigin,accounts}=state()
     if(action==='link-guide') return guide()
+    if(action==='link-move') return move()
     if(action==='link-steps'||action==='link-prompt'){
       const prefs=options()
       await copy(action==='link-steps'?setupText(prefs):onboardingPrompt(prefs))
@@ -182,5 +187,5 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
       close();toast('Machine disconnected')
     }
   }
-  return {render,command}
+  return {render,moveEntry,command}
 }
