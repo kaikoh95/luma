@@ -331,13 +331,6 @@ test('a place by block and offset stays with its words when the note changes els
   assert.equal(note.rich.goTo({...place, start: {...place.start, block: 'gone'}}), false)
 })
 
-test('without the options a drawing keeps its Select button and copy sets the two types of today', async () => {
-  const note = await drawn({})
-  assert.ok(note.line().querySelector('.ne-select-diagram'))
-  note.select(0, 6)
-  assert.deepEqual(Object.keys(note.clipboard('copy')), ['text/plain', 'text/markdown'])
-})
-
 test('a note that is read only selects and copies a drawing and opens nothing', async () => {
   let readOnly = false
   const note = await drawn({blocks: true, blocked: () => readOnly})

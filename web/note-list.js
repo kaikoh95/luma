@@ -221,9 +221,7 @@ export function noteList(host, {store, open, preview = {}, clock, document = glo
           copy: preview.copy ?? (note => navigator.clipboard.writeText(note.text)),
           status: preview.status,
           blocked: () => disposed,
-          load: data => store.request(data),
-          publishV1: true,
-          skeleton: true
+          load: data => store.request(data)
         }
       )
       const edit = named(
