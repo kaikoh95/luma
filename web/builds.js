@@ -46,7 +46,7 @@ export const platforms = {
     destination: 'the current user’s ~/Applications/Luma.app on an Apple silicon Mac running macOS 14 or later',
     steps: [
       'Unzip the download and move Luma.app to the Applications folder in your home folder.',
-      'Open Luma from Applications and check for its Dock icon. This development build is ad hoc signed without Apple notarization. Stop if macOS blocks it.',
+      'Open Luma from Applications and check for its Dock icon. This development build is self-signed by the maintainer’s Mac and has no Apple notarization. Stop if macOS blocks it.',
       'Keep Luma running to host your devices. To join another coordinator, ask its owner for a one-use app invitation for your account.'
     ],
     verify: 'Verify the local app signature and confirm the desktop window, Dock icon and menu bar icon appear. Leave account setup and pairing to me.'

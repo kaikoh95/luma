@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 usage() {
-    echo "Usage: mac/build.sh [--bundle [--development FINGERPRINT | --local-update | --developer-id TEAM]]" >&2
+    echo "Usage: mac/build.sh [--bundle [--development FINGERPRINT | --self-signed | --local-update | --developer-id TEAM]]" >&2
     exit 2
 }
 bundle=false
@@ -11,7 +11,7 @@ if (( $# )); then
     "$bundle" || usage
     case "$1" in
         --development|--developer-id) [[ $# == 2 ]] || usage ;;
-        --local-update) [[ $# == 1 ]] || usage ;;
+        --self-signed|--local-update) [[ $# == 1 ]] || usage ;;
         *) usage ;;
     esac
     # Stop before compilation if the requested identity is unavailable.

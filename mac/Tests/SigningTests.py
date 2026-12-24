@@ -59,7 +59,7 @@ class SigningTests(unittest.TestCase):
                 self.assertIn(DIST, args)
                 self.assertNotIn('--deep', args)
                 self.assertEqual('--entitlements' in args, args[-1] == app)
-            check.assert_called_once_with(app, TEAM, DIST, None)
+            check.assert_called_once_with(app, TEAM, DIST, None, local=False)
 
     def test_helper_verification_can_block_outer_signature(self):
         with bundle() as app, patch.object(signing, 'codesign') as signer, patch.object(signing, 'verify') as verify:
@@ -177,6 +177,27 @@ class SigningTests(unittest.TestCase):
             (current / 'Contents/Resources/mac/bin/luma-peer').unlink()
             with self.assertRaisesRegex(ValueError, 'luma-peer'):
                 signing.continuity(previous, current)
+
+    def test_self_signed_demands_identifier_and_this_certificate(self):
+        with bundle() as app, patch.object(signing, 'codesign') as codesign, \
+                patch.object(signing, 'verify') as verify, patch.object(signing, 'leaf', return_value=DEV):
+            signing.sign(app, DEV, keychain=Path('/own.keychain-db'))
+            for call in codesign.call_args_list[:-1]:
+                self.assertIn('--keychain', call.args)
+                self.assertIn('--timestamp=none', call.args)
+            for call in verify.call_args_list:
+                self.assertNotIn('anchor', call.args[1])
+                self.assertIn(f'certificate leaf = H"{DEV}"', call.args[1])
+            verify.assert_any_call(app, f'identifier "{signing.APP_ID}" and certificate leaf = H"{DEV}"')
+
+    def test_half_made_signing_folder_stops_untouched(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(signing, 'quiet') as quiet:
+            folder = Path(directory) / 'signing'
+            folder.mkdir()
+            with self.assertRaisesRegex(ValueError, 'incomplete'):
+                signing.local_identity(folder)
+            quiet.assert_not_called()
+            self.assertEqual(list(folder.iterdir()), [])
 
 
 if __name__ == '__main__':
