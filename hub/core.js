@@ -247,14 +247,16 @@ export class Hub {
       Date.parse(peer.expiresAt)>Date.now() && this.ownerDevice(self))
   }
   // Agent mode as the phone, Windows and Mac apps read it. Every ask goes to the engine, so the apps show the words
-  // of its provider, and runRevision changes with them.
-  agentState(self){
+  // of the provider that the action gets, and runRevision changes with that choice. It has the form of a UUID because
+  // the Mac app and hub/local-app-task.js take nothing else.
+  agentState(self,action='luma.ask'){
     if(!this.canConfigure(self)) return null
-    const provider=this.providerLink?.state()
-    const enabled=provider?.on===true,name=provider?.name??null,external=provider?.external??null
+    const enabled=this.providerLink?.state().on===true
+    const route=this.providerLink?.routed?.(action)??null
+    const hex=sha([enabled,route?.name??null,route?.external??null,route?.choice??null]).slice(7,39)
     return {canConfigure:true,canSchedule:true,visualWorkflows:true,enabled,startInAgent:enabled,
-      ...(name===null?{}:{name}),...(external===null?{}:{external}),
-      runRevision:sha([enabled,name,external]).slice(7,23)}
+      ...(route?{name:route.name,external:route.external}:{}),
+      runRevision:hex.replace(/^(.{8})(.{4})(.{4})(.{4})/,'$1-$2-$3-$4-')}
   }
   // /v1/agent: a paired computer polls its work here. Every other operation is gone (Contract 6.4).
   agentRequest(self,data,{signal}={}){

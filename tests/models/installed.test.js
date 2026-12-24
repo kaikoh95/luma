@@ -94,8 +94,7 @@ test('without a queue of paired machines an inventory is null and a call there i
 })
 
 test('no file of the engine imports hub/agent.js, hub/sessions.js, hub/feature-routes.js or hub/metrics.js', () => {
-  // The files of the engine that this piece took off the old runtime. hub/import-chats.js and hub/linked-history.js
-  // still import hub/metrics.js: they go with s6-old-chats and s6-old-agent.
+  // The files of the engine that were taken off the old runtime.
   const files = [
     'hub/installed.js',
     'hub/skill-handback.js',
@@ -113,7 +112,7 @@ test('no file of the engine imports hub/agent.js, hub/sessions.js, hub/feature-r
     files.filter(file => old.test(readFileSync(join(root, file), 'utf8'))),
     []
   )
-  // And none of them names the old runtime on the hub, but the one function of hub/installed.js.
+  // And none of them names the old runtime on the hub.
   const named = files.filter(file => /\bhub\(?\)?\??\.agent\b/.test(readFileSync(join(root, file), 'utf8')))
-  assert.deepEqual(named, ['hub/installed.js'])
+  assert.deepEqual(named, [])
 })

@@ -432,7 +432,7 @@ test("attach gives hub.providerLink, its think calls the host's own model once, 
   const fake = server()
   const h = await openaiHost(t, {fetcher: fake.fetcher})
   const link = h.made.hub.providerLink
-  assert.deepEqual(Object.keys(link), ['rows', 'advert', 'seen', 'think', 'state', 'usage'])
+  assert.deepEqual(Object.keys(link), ['rows', 'advert', 'seen', 'think', 'state', 'routed', 'usage'])
   // The menu and the answer on tools read this: on, and the reasoning model that the owner pinned.
   assert.deepEqual(link.state(), {on: true, name: 'OpenAI · m-1', external: true})
   assert.equal(link.rows().routes[0].provider, 'openai')

@@ -75,7 +75,6 @@
       "!hub/remote-clips.js",
       "!hub/requests.js",
       "!hub/resources.js",
-      "!hub/run-events.js",
       "!hub/run-history.js",
       "!hub/schedules.js",
       "!hub/screen-interruption.js",

@@ -11,6 +11,9 @@ import {paced,sessionBlocks,terminalAccess} from '/workspace-machines.js'
 import {CANNOT_OPEN,MEMBER_HIDDEN,boxHandover,boxName,chatPages,clearDevice,computerNotice,portalChats,unsentNote} from '/workspace-chats.js'
 import {askHandover,cameOverNotice} from '/came-over.js'
 import {releaseTag,releasePage} from '/release.js'
+import {workspaceHistory} from '/workspace-history.js'
+import {agentAlerts} from '/workspace-alerts.js'
+import {destinations,labels as actionNames} from '/destinations.js'
 const {accountKey,openPools,exchange,linkPool,invitation,legacyAccess,removeLegacy}=poolAPI
 let startupRequest=poolAPI.takeComputerRequest?.(true)
 const $=id=>document.getElementById(id)
@@ -98,13 +101,14 @@ async function loadEngine(){
       scope:()=>JSON.stringify([generation,latest?.self,latest?.account?.id]),
       online:()=>online})
     // The outbox has a scope only once the list of links has come and one of them is open (Contract 5.14, 1).
-    const chatsNow=portalChats({engine:made,
+    const chatsNow=portalChats({engine:made,alerts,
       link:()=>peer && pools.some(p=>p.pool===peer.pool)?{pool:peer.pool,pools:pools.map(p=>p.pool)}:null})
     await chatsNow.restore().catch(console.error)
     if(version!==generation){chatsNow.dispose();made.dispose();return}
     engineShell=made
     newChats=chatsNow
     handOver()
+    alerts.sync(made.on('chat') && latest?.account?.role==='owner')
     // The page that stands is drawn again, so that today's code of it stops where a product takes its place.
     if({...pages,...window.lumaPages}[view.route()]) view.go(view.route(),false)
     syncPeople()
@@ -137,6 +141,7 @@ function handOver(){
   })().catch(error=>console.error(error?.code||'handover_failed'))
 }
 function dropEngine(){
+  alerts.reset()
   newChats?.dispose()
   newChats=undefined
   engineShell?.dispose()
@@ -323,9 +328,8 @@ function updatePageLoading(){
 document.querySelector('.workspace').addEventListener('workspacepage',({detail})=>{
   initialPage=detail
   if(detail==='account') void unsent.ask()
-  // The isolated browser and the history of before are gone, and a member has no page of the owner.
+  // The isolated browser of before is gone, and a member has no page of the owner.
   if(detail==='browsers') return void queueMicrotask(()=>view.go('desktops'))
-  if(detail==='activity') return void queueMicrotask(()=>view.go('settings'))
   if(latest?.engine?.role==='member' && MEMBER_HIDDEN.includes(detail)) return void queueMicrotask(()=>view.go('overview'))
   // A page that a product draws is no page of today's: none of its code runs below.
   if(syncProduct(detail)) detail=''
@@ -590,7 +594,8 @@ function reset(){
   $('backup-browser').close()
   $('save-pool-key').hidden=true
   $('link-private').checked=true
-  for(const id of ['machines','pool-picker']) $(id).replaceChildren()
+  for(const id of ['machines','pool-picker','destinations']) $(id).replaceChildren()
+  requestLog.reset()
   $('desk').hidden=true
   $('connect').hidden=!account || !available
   $('signin').hidden=!!account
@@ -1202,6 +1207,25 @@ function button(parent,label,action,minor=true){
   el.onclick=()=>run(action)
   parent.append(el)
 }
+const requestLog=workspaceHistory({host:$('jobs'),state:()=>latest,send:(op,data,id)=>task(op,data,id),run,say:status})
+const alerts=agentAlerts({card:$('run-alert-settings'),toggle:$('run-alert-toggle'),info:$('run-alert-state'),
+  open:id=>{$('workspace-preferences').close();showChat(id)}})
+// The saved destinations of this link, and the dialog of the app that changes them.
+const destinationCommand=destinations({state:()=>latest,api:(op,data)=>task(op,data),refresh:async()=>{},
+  button:screenButton,esc,icon:()=>'',modal,$:selector=>document.querySelector(selector),toast:status,close:closeDialog})
+function renderDestinations(state){
+  const name=id=>state.devices.find(d=>d.id===id)?.name||'Unavailable'
+  const rows=(state.destinations||[]).map(r=>node('p',(actionNames[r.action]||r.action)+' · '+name(r.target)))
+  const edit=node('button','Saved destinations')
+  edit.type='button'
+  edit.className='minor'
+  edit.onclick=()=>run(()=>destinationCommand('dest-edit',''),false)
+  $('destinations').replaceChildren(...rows,edit)
+}
+$('screen-dialog').addEventListener('click',event=>{
+  const el=event.target.closest('button[data-do^="dest-"]')
+  if(el) void run(()=>destinationCommand(el.dataset.do,el.dataset.id))
+})
 // Once granted, the viewer stays bound to its original machine. A new request names its own.
 function screenDestination(){
   if(initiatedScreen && (assistance?.session?.id===initiatedScreen || latest?.assistance?.session?.id===initiatedScreen))
@@ -1545,6 +1569,9 @@ function render(state){
   }
   if(!own.length) grants.push(node('p','You haven’t shared any device actions with other members.'))
   $('grants').replaceChildren(...grants)
+  requestLog.render(state)
+  renderDestinations(state)
+  alerts.sync(!!newChats?.on() && state.account.role==='owner')
   $('machines').replaceChildren(...(machineNodes.length?machineNodes:[node('p','Ask the Constellation owner to share a computer with you.')]))
   renderMacWarnings()
   banners.sync(workspaceScope())

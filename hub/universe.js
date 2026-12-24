@@ -19,7 +19,6 @@ import {hubHelper} from './helper-calls.js'
 
 const installed='Unlock Universe in the linked workspace to sync it to this coordinator.'
 const unavailable='Universe knowledge is unavailable on this coordinator.'
-const shortModel=/(?:^|[-_/])(?:mini|nano|haiku|flash|lite|small|[0-4]b)(?:$|[-_:.\/])/i
 const words=text=>String(text||'').normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]
 const phrase=(query,sample)=>sample.length && (' '+query.join(' ')+' ').includes(' '+sample.join(' ')+' ')
 const whole=(value,query)=>phrase(query,words(value))
@@ -174,7 +173,7 @@ export function universeRuntime(hub,cloud,{fetcher=fetch,keychain}={}){
   const vault=providerStore(dirname(hub.file),keychain,'universe')
   const own=localUniverse(dirname(hub.file),keychain,{strict:()=>hub.adapters?.knowledge!==undefined})
   const local={...own,connection:()=>own.connection().then(value=>({...value,store:noticed(value.store,()=>changed('local'))}))}
-  const tasks=new WeakMap(),reviewing=new Set(),requests=new Map()
+  const tasks=new WeakMap(),requests=new Map()
   let revision=0
   const owner=self=>cloud.signedIn && (self===baseId || cloud.pairingOwner(self))
   const allowed=self=>owner(self) && !!hub.data.cloud?.universeAccount
