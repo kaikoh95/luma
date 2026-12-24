@@ -588,3 +588,77 @@ test('an op that the copy cannot answer sends what waits first and then asks wit
   const again = await open(w, 'a')
   await assert.rejects(w.request({op: 'previewStart', id: 'a', version: again.version}), {status: 409})
 })
+
+test('offline, heads gives the notes of the copy that the filter and the query take, in one page, and with the coordinator in reach it asks notes.heads alone', async () => {
+  const asked = []
+  let refuse = false
+  const w = await world({
+    door: {
+      'notes.heads': input => {
+        asked.push(input)
+        if (refuse) throw Object.assign(new Error('not_connected'), {code: 'not_connected', status: 403})
+        return {items: [], next: 'h1.60', total: 61}
+      }
+    }
+  })
+  const at = day => `2026-12-0${day}T00:00:00.000Z`
+  await w.have('a', 'Old and pinned', {}, {pinned: true, updatedAt: at(1)})
+  await w.have('b', 'Shopping #home\n- [ ] milk\n- [x] bread', {}, {files: ['m1', 'm2'], updatedAt: at(3)})
+  await w.have('c', 'A draft about milk', {title: 'Plans', draftedBy: {kind: 'owner'}}, {draft: true, updatedAt: at(2)})
+  await w.have('e', 'Same day', {}, {updatedAt: at(2)})
+  const media = (id, body) =>
+    w.server.push('media', id, 1, {id, revision: 1, status: 'known', body: {note: 'b', ...body}})
+  await media('m1', {name: 'memo.m4a', kind: 'audio', type: 'audio/mp4', size: 3, sound: true, duration: 2})
+  await media('m2', {name: 'list.pdf', kind: 'file', type: 'application/pdf', size: 9})
+  const gone = {kind: 'note', id: 'd', revision: 3, account, workspace, status: 'deleted', title: 'Gone', body: {}}
+  await w.server.push('notes', 'd', 3, {...gone, author: {kind: 'owner'}})
+  await w.replica.sync()
+
+  // In reach: the answer of the coordinator and nothing of the copy.
+  assert.deepEqual(await w.notes.heads({query: 'milk'}), {items: [], next: 'h1.60', total: 61})
+  assert.deepEqual(asked, [{device: 'app-1', query: 'milk', filter: {}, cursor: null, limit: 60}])
+  // A refusal of the coordinator is handed on.
+  refuse = true
+  await assert.rejects(w.notes.heads(), {code: 'not_connected'})
+  refuse = false
+
+  w.state.online = false
+  const all = await w.notes.heads()
+  assert.deepEqual([all.items.map(head => head.id), all.next, all.total], [['a', 'b', 'c', 'e'], null, 4])
+  assert.deepEqual(all.items[1], {
+    id: 'b',
+    revision: 2,
+    title: null,
+    line: 'Shopping #home',
+    tags: ['#home'],
+    pinned: false,
+    draft: false,
+    published: true,
+    shared: null,
+    files: 2,
+    recordings: 1,
+    tasks: {open: 1, done: 1},
+    createdAt: at(1),
+    updatedAt: at(3),
+    author: {kind: 'owner'},
+    draftedBy: null,
+    deleted: false
+  })
+  const {title, draft, published, draftedBy} = all.items[2]
+  assert.deepEqual([title, draft, published, draftedBy], ['Plans', true, false, {kind: 'owner'}])
+
+  const ids = async asking => (await w.notes.heads(asking)).items.map(head => head.id)
+  assert.deepEqual(await ids({query: 'milk'}), ['b', 'c'])
+  assert.deepEqual(await ids({query: 'plans'}), ['c'])
+  assert.deepEqual(await ids({filter: {pinned: true}}), ['a'])
+  assert.deepEqual(await ids({filter: {drafts: true}}), ['c'])
+  assert.deepEqual(await ids({filter: {tag: '#home'}}), ['b'])
+  assert.deepEqual(await ids({filter: {files: true}}), ['b'])
+  assert.deepEqual(await ids({filter: {recordings: true}, query: 'bread'}), ['b'])
+  assert.deepEqual(await ids({filter: {recordings: true}, query: 'draft'}), [])
+  // A deleted note of which the copy holds no text.
+  const deleted = await w.notes.heads({filter: {deleted: true}})
+  assert.equal(deleted.total, 1)
+  const {id, line, tags, tasks, deleted: isDeleted} = deleted.items[0]
+  assert.deepEqual([id, line, tags, tasks, isDeleted], ['d', null, null, null, true])
+})
