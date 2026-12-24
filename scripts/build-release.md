@@ -18,7 +18,7 @@ The release includes macOS, Windows and Linux desktop builds. The default Mac bu
 
 ## First release of a fork
 
-Configure the fork’s domain and repository first. For an initial local build, use `uv run --python 3.12 scripts/build-release.py --initial` with no `releases/` directory. This builds and verifies all outputs without a prior installer. Never use it to replace a missing or damaged release history. For a manual Actions draft, see [fork automation](../docs/automation.md).
+Configure the fork’s domain and repository first. For an initial local build, use `uv run --python 3.12 scripts/build-release.py --initial` with no `releases/` directory. This builds and verifies all outputs without a prior installer. Never use it to replace a missing or damaged release history.
 
 ## Commands
 
@@ -72,9 +72,9 @@ For the optional private install page, `scripts/stage-installers.sh` verifies bo
 
 ## GitHub downloads
 
-Publishing a stable release starts **Keep only the latest desktop downloads**. It verifies all eight files against both manifests before removing uploads from older stable releases. Git tags, release notes, drafts and prereleases stay intact.
+After a stable release is published, the clean-up of older downloads verifies all eight files against both manifests before removing uploads from older stable releases. Git tags, release notes, drafts and prereleases stay intact.
 
-Preview with `node scripts/release-retention.js`. If publication or cleanup was interrupted, verify the latest release first, then rerun the workflow on `main`. Use the same workflow after publishing with a workflow token.
+Preview with `node scripts/release-retention.js`. The maintainer runs the clean-up after each release from a private workflow. If publication or cleanup was interrupted, verify the latest release first, then run it again.
 
 ## Recover an interrupted build
 

@@ -4,7 +4,7 @@ Luma uses Supabase Auth and its own `luma` schema for the optional database pair
 
 ## Check an installation locally
 
-Install Docker and the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started). From the repository root, run the same checks as the [database workflow](../.github/workflows/supabase.yml).
+Install Docker and the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started). From the repository root, run these checks.
 
 ```sh
 supabase start
@@ -12,7 +12,7 @@ docker exec -i supabase_db_luma-standalone psql -X -q -v ON_ERROR_STOP=1 -U post
 supabase stop
 ```
 
-The local configuration uses PostgreSQL 17 on port 57442 with Auth and Storage and no persistent account or pairing seeds. The checks verify policies, column privileges, constraints and triggers. These commands require no linked project. The public workflow runs on a fresh GitHub-hosted runner for changes under `supabase/` and can also be started manually. It does not deploy.
+The local configuration uses PostgreSQL 17 on port 57442 with Auth and Storage and no persistent account or pairing seeds. The checks verify policies, column privileges, constraints and triggers. These commands require no linked project. They do not deploy.
 
 ## Install on your own hosted project
 
