@@ -3,6 +3,7 @@
 // What a send does is the store's. The draft is kept on the device at every change, and a recovered message never
 // takes the place of other text without a question. Every text of a person is written with textContent alone.
 import {composerMenu} from './agent-files.js'
+import icons from './icons.js'
 import {chip as referenceChip, mentioned, picker as referencePicker} from './reference-card.js'
 import {scoped as routeChip} from './provider-settings.js'
 import {sizeText} from './request-card.js'
@@ -68,6 +69,17 @@ const OUTCOMES = {
 }
 
 let menus = 0
+
+/** A round button that shows an icon. Its words stay its accessible name and are its title. */
+export function iconed(button, name, words) {
+  button.textContent = button.title = words
+  button.dataset.icon = name
+  const mark = button.ownerDocument.createElement('span')
+  mark.setAttribute('aria-hidden', 'true')
+  mark.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icons[name]}</svg>`
+  button.prepend(mark)
+  return button
+}
 
 /** @returns {any} */
 const empty = () => ({text: '', references: [], files: [], machine: null, answer_only: false, local_only: false})
@@ -147,6 +159,7 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     at = -1
     references.open('')
   })
+  iconed(anchor, 'Link2', 'Add reference')
   // The look at a file of this device: its button and the section it fills. Nothing of it reaches the draft.
   const viewer = node('section', 'preview'),
     look = button('preview', null, previewFile)
@@ -163,7 +176,9 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     desktops = button('desktops', 'Use desktops', () => doors.remotes?.(chat).desktops?.()),
     browsers = button('browsers', 'Use browsers', () => doors.remotes?.(chat).browsers?.()),
     beams = button('beams', 'Use Beams', () => doors.remotes?.(chat).beams?.())
-  const entries = [look, button('draw', 'Draw a diagram', draw), desktops, browsers, beams]
+  const fallback = button('default-model', 'Change the default', () => shell.go('agent-setup'))
+  const entries = [look, button('draw', 'Draw a diagram', draw), desktops, browsers, beams, fallback]
+  iconed(more, 'Ellipsis', 'More')
   list.id = 'composer-more-' + ++menus
   list.setAttribute('role', 'menu')
   list.setAttribute('aria-label', 'More actions')
@@ -187,14 +202,22 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
   look.focus = options => more.focus(options)
   tools.append(
     anchor,
-    button('attach', 'Attach files', () => choose.click()),
+    iconed(
+      button('attach', 'Attach files', () => choose.click()),
+      'Paperclip',
+      'Attach files'
+    ),
     more,
     list,
     choose,
     machine,
     route
   )
-  root.append(status, rows, chips, tray, viewer, field, under, tools, actions)
+  // One row under the text. The page puts its voice buttons into their place in it.
+  const bar = node('div', 'composer-bar'),
+    voice = node('div', 'composer-voice')
+  bar.append(tools, voice, actions)
+  root.append(status, rows, chips, tray, viewer, field, under, bar)
   host.append(root)
 
   const say = text => {
@@ -614,7 +637,11 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
           const name = reference.label ?? reference.kind
           box.append(
             chip(reference, {client: shell.engine, go: undefined}),
-            button('remove-reference', `Remove ${name}`, () => takeOut(reference)),
+            iconed(
+              button('remove-reference', '', () => takeOut(reference)),
+              'X',
+              `Remove ${name}`
+            ),
             ...(reference.kind === 'note' ? manifestRows(reference) : [])
           )
           return box
@@ -647,6 +674,7 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
 
     const sendButton = button('send', queued ? 'Queue' : 'Send', () => send('next'))
     const blocked = Boolean(recovered) || !filled(draft) || (queued && Boolean(queue))
+    iconed(sendButton, 'ArrowUp', queued ? 'Queue' : 'Send')
     sendButton.disabled = blocked
     const out = [sendButton]
     if (queued) {
@@ -754,6 +782,7 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     draft: () => structuredClone(draft),
     insert,
     mention,
+    voice,
     dispose() {
       if (disposed) return
       // A recovered message that still waits for its place goes behind the draft: nothing is lost.

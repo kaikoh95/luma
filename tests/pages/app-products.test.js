@@ -55,7 +55,7 @@ function recorded() {
 test('Account has no Chat and profile card. The dialog Chat settings holds the character toggle and local history, with no model picker and no Intelligence card. The name is edited in Account', () => {
   assert.equal(count(html, 'Chat and profile'), 0)
   assert.equal(count(section('workspace-account'), 'data-do="preferences"'), 0)
-  assert.equal(count(section('workspace-account'), 'id="profile-name"'), 1)
+  assert.equal(count(section('workspace-account'), 'id="name-field"'), 1)
   const dialog = body('function preferences(){')
   assert.equal(count(dialog, "modal('Chat settings'"), 1)
   assert.equal(count(dialog, 'id="character"'), 1)

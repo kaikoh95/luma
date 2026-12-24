@@ -420,7 +420,7 @@ async function renderAccountMethods(){
 function renderRail(waiting,attention){
   sidebarStorage(!!engineShell?.on('storage'))
   // Only a stored name that changed replaces what stands in the field.
-  if(changed('profile-name',state.profile?.name)) $('#profile-name').value=state.profile?.name||''
+  if(changed('profile-name',state.profile?.name)) $('#name-field').value=state.profile?.name||''
   const hasSync=!!state.cloud && ownerRow({})
   if(changed('workspace-link',[hasSync,state.cloud?.signedIn,state.cloud?.paired,state.cloud?.email,state.cloud?.machineId,state.cloud?.name,state.account?.name,state.profile?.name])){
     const entry=$('#workspace-link')
@@ -1555,7 +1555,7 @@ async function saveSettings(){
 // The name is edited in Account, by the button and by Enter.
 async function saveName(event){
   event.preventDefault()
-  const name=$('#profile-name').value.trim()
+  const name=$('#name-field').value.trim()
   if(/[\p{C}]/u.test(name)) return toast('Use a name without control characters.')
   try{
     await api('edit',{kind:'profile',name})

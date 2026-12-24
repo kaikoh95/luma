@@ -81,7 +81,9 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
         sending: [],
         undo: null,
         lost: new Set(),
-        unqueued: new Map()
+        unqueued: new Map(),
+        // Made here and not taken by the coordinator yet: there is no history to ask for.
+        unmade: false
       }
       chats.set(id, c)
     }
@@ -167,6 +169,7 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
       return false
     }
     if (signal.aborted) return false
+    c.unmade = false
     const given = page.turns.map(turn => {
       const entry = byTurn(c, turn.id) ?? c.entries.find(one => one.live.turn.operation === turn.operation)
       if (entry?.key) keys.set(turn.id, entry.key)
@@ -239,6 +242,7 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
 
   // The turn of an accepted send takes its ID and keeps its key.
   function accept(c, item, result, turnId) {
+    c.unmade = false
     const operation = result.ids.operation
     keys.set(turnId, item.key)
     const found = byTurn(c, turnId)
@@ -684,6 +688,7 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
       await ready
       const c = chatOf(id)
       await sync(c)
+      if (c.unmade) return
       if (!(await refresh(c))) return
       // The last watch holds the read: the newest turn that runs.
       for (const entry of c.entries) rewatch(c, entry)
@@ -695,7 +700,9 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
     },
     newChat() {
       check()
-      return chatOf(uuid()).id
+      const c = chatOf(uuid())
+      c.unmade = true
+      return c.id
     },
     async send(id, draft, {keep = false} = {}) {
       check()

@@ -1,6 +1,7 @@
 // @ts-check
 // The list of chats (Contract 5.14, 9), over the bounded list and the search field of Contract 5.2 and the entry
 // chats.list of Contract 5.13. Every search and every filter asks the door: the loaded rows are never filtered.
+import {iconed} from './chat-composer.js'
 import {createList} from './list-window.js'
 import {searchField} from './search-field.js'
 
@@ -180,6 +181,9 @@ export function chatList(host, {client, open, archive, remove, create, clock, do
       button('chat-list-delete', 'Delete', () => ask(head, drop)),
       'Delete'
     )
+    iconed(retitle, 'Pencil', 'Rename')
+    iconed(keep, head.archived ? 'ArchiveRestore' : 'Archive', word)
+    iconed(drop, 'Trash2', 'Delete')
     item.append(main, retitle, keep, drop)
     return item
   }
