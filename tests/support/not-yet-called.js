@@ -1,9 +1,6 @@
 // Contract 6.3, THE LISTS: built files that wait for a caller, each with the piece that will call it. What such a
 // file imports waits with it. The piece that calls a file takes its line out.
-export const notYetCalled = Object.freeze({
-  // No task of step 6 names its caller: main says which piece it is.
-  'web/universe-names.js': 'main'
-})
+export const notYetCalled = Object.freeze({})
 
 // Imports of a file that its piece has not merged yet, each with that piece.
 export const notYetThere = Object.freeze({

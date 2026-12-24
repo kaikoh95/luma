@@ -2,7 +2,7 @@ import {manageAgentGoal,changeWorkflow} from './agent-goals.js'
 import {table,classicOffline} from './automations-classic.js'
 import {baseId} from './coordinator.js'
 import {markLocalGoal} from './local-work.js'
-import {recordRun,activeRun} from './run-history.js'
+import {activeRun} from './run-history.js'
 import { randomUUID } from 'node:crypto'
 import { requireThat,updateNeeded, Problem, notesRefused } from './core.js'
 import { replayCommand, canAutomate } from './requests.js'
@@ -27,12 +27,11 @@ const interrupted=goal=>{
 
 // Persist the next work item before any side effect. Never replay an indeterminate operation.
 export class Goals {
-  constructor(hub,start=true) {
+  constructor(hub) {
     this.hub=hub
     this.inFlight=new Set()
-    // At v1 nothing of today's start runs (Contract 5.18, 8): the first tick looks at the new rows.
-    this.looked=start
-    if(start) for(const goal of hub.data.goals) if(interrupted(goal)) this.block(goal,goal.steps[goal.index],interruptedText)
+    // The first tick looks at what a stop left.
+    this.looked=false
   }
   handle(input,owner=baseId,requestRoute,targets=[]) {
     let {op,id,brief,target=baseId,mode,index,autoRun}=input
@@ -137,13 +136,11 @@ export class Goals {
     } else if(op==='remove' && terminal(goal)) goals.splice(goals.indexOf(goal),1)
     else throw new Problem(409,'The goal has already changed. Check its latest status.')
     if(!goal.scheduleId && (op==='revise' || op==='retarget')) markLocalGoal(hub,owner,goal.id)
-    if(!t.way) recordRun(hub.data,goal)
     return t.keep(()=>({goal}))
   }
   block(goal,step,message,t=table(this.hub,'goals')) {
     goal.state='blocked'
     mark(step,'blocked',message)
-    if(!t.way) recordRun(this.hub.data,goal)
     return t.keep()
   }
   async tick() {
@@ -264,7 +261,6 @@ export class Goals {
       if(goal.state==='active' && !t.stale(goal)) {
         step.state='done'
         if(++goal.index>=goal.steps.length) goal.state='review'
-        if(!t.way) recordRun(hub.data,goal)
         await t.keep()
       }
     } catch(e) {

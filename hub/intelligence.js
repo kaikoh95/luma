@@ -338,7 +338,7 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
   function idle(){
     requireThat(!hub.thinking && !plans(hub,'goals').some(g=>g.mode==='write' && g.state==='active'),409,'Wait for the current AI task to finish.')
   }
-  async function settings(data,metrics){
+  async function settings(data){
     const {op,model,provider='ollama',consent}=data
     if(op==='describe') return describe()
     if(op==='list'){
@@ -400,7 +400,7 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
       if(external(active)) profile.aiModel=model
       profile.intelligence=selected(baseId)!=='commands' && (op==='remove'?profile.intelligence!==false:data.enabled!==false)
       hub.save()
-      metrics.install(engine())
+      hub.think=engine()
       return info()
     }finally{saving=false}
   }

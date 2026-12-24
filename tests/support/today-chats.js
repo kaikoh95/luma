@@ -10,7 +10,6 @@ import {openEngine} from '../../hub/cutover.js'
 import {sha} from '../../hub/engine-identity.js'
 import {createProducts} from '../../hub/engine-products.js'
 import {hostSecrets} from '../../hub/host-secrets.js'
-import {Metrics} from '../../hub/metrics.js'
 import {filesKind} from '../../hub/products-files.js'
 import {ChatSessions} from '../../hub/sessions.js'
 import {clock as scripted, random} from './clock.js'
@@ -144,7 +143,7 @@ export function hubOf(t, adapters, {dir = tempFolder(t)} = {}) {
     new Hub(dir, {hostPlatform: 'macos', think: async () => ({action: 'chat', reply: 'An answer of today'})})
   )
   hub.adapters = adapters
-  const sessions = (hub.sessions = new ChatSessions(hub, new Metrics(hub), {grace: 0}))
+  const sessions = (hub.sessions = new ChatSessions(hub))
   t.after(() => sessions.close())
   function pair(platform = 'ios', accountId = 'owner') {
     const invite = hub.createInvite(accountId)

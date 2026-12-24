@@ -2,6 +2,9 @@
 // Keep the review and recovery copy until the coordinator acknowledges the save.
 import {takeActions} from './take-journal.js'
 const maxBytes=64*1024*1024,maxTime=120*60*1000,maxText=12000
+// About how long this is, for the limits a person reads before recording.
+const roughly=seconds=>seconds<3600?Math.round(seconds/60)+' minutes':Math.round(seconds/3600)+' hours'
+const bitrate={audio:64000,video:1500000}
 const stamp=seconds=>[Math.floor(seconds/60),Math.floor(seconds%60)].map(n=>String(n).padStart(2,'0')).join(':')
 const extension=type=>({'audio/webm':'webm','audio/mp4':'m4a','audio/x-m4a':'m4a','audio/ogg':'ogg',
   'audio/mpeg':'mp3','audio/aac':'aac','audio/wav':'wav','audio/x-wav':'wav','audio/flac':'flac',
@@ -207,6 +210,10 @@ function takeRecorder(host,{take,announce,ask,onActivity,recordingKey}){
     return {row,box}
   }
   const consent=option('consent','Everyone who is recorded has agreed.',()=>paint())
+  const picture=option('picture','Record the picture',()=>paint())
+  const most=bits=>roughly(Math.min(maxTime/1000,journal.limit*8/bits))
+  const limits=make('p',{textContent:'A recording can run about '+most(bitrate.video+bitrate.audio)+
+    ' with the picture, about '+most(bitrate.audio)+' with sound alone.'},options)
   const own=option('own','Also record my microphone',()=>{
     if(!own.box.checked) live.box.checked=false
     paint()
@@ -262,6 +269,7 @@ function takeRecorder(host,{take,announce,ask,onActivity,recordingKey}){
     modeButtons.microphone.hidden=!microphone
     modeButtons.screen.hidden=!display
     options.hidden=compact || !before
+    picture.row.hidden=limits.hidden=mode!=='screen'
     own.row.hidden=mode!=='screen' || !microphone || !Mixer
     live.row.hidden=!speech || mode==='screen' && !own.box.checked
     speechNote.hidden=live.row.hidden || !speechNote.textContent
@@ -291,6 +299,7 @@ function takeRecorder(host,{take,announce,ask,onActivity,recordingKey}){
     if(disposed || phase!=='idle' || (next==='screen'?!display:!microphone)) return
     mode=next
     consent.box.checked=own.box.checked=live.box.checked=localReady=false
+    picture.box.checked=true
     speechNote.textContent=''
     say('')
     paint('setup')
@@ -375,7 +384,7 @@ function takeRecorder(host,{take,announce,ask,onActivity,recordingKey}){
   }
   async function start(){
     if(disposed || phase!=='setup' || !consent.box.checked) return
-    const screen=mode==='screen',voiced=!screen || own.box.checked
+    const screen=mode==='screen',voiced=!screen || own.box.checked,filmed=screen && picture.box.checked
     const r=capture={tracks:new Set(),writes:Promise.resolve(),ms:0,live:voiced && localReady && live.box.checked}
     draft.value=room.textContent=''
     try{
@@ -389,8 +398,9 @@ function takeRecorder(host,{take,announce,ask,onActivity,recordingKey}){
       paint('asking')
       const source=await requested
       if(!watch(r,source,screen?'Screen sharing ended.':'The microphone stopped.')) return
-      const picture=screen?source.getVideoTracks()[0]:undefined
-      if(screen && !picture) throw Error()
+      // A browser gives sound of a screen only with its picture. With the picture off it is not recorded.
+      const video=screen?source.getVideoTracks()[0]:undefined
+      if(screen && !video) throw Error()
       const shared=screen?source.getAudioTracks()[0]:undefined
       if(voiced){
         const voice=screen?await media.getUserMedia({audio:true,video:false}):source
@@ -410,16 +420,18 @@ function takeRecorder(host,{take,announce,ask,onActivity,recordingKey}){
         sound=destination.stream.getAudioTracks()[0]
         r.tracks.add(sound)
       }
-      r.sources=[screen && 'Screen',shared && 'Shared audio',r.voice && 'Microphone',!sound && 'No sound'].filter(Boolean).join(' · ')
-      const stream=screen?new MediaStream([picture,...(sound?[sound]:[])]):source
-      const preferred=screen?'video/mp4':'audio/mp4'
-      const type=MediaRecorder.isTypeSupported?.(preferred)?preferred:outputType(screen)
-      r.take=await flow.start({note:take.note(),anchor:take.anchor(),mode,scope,mime:type,
-        name:filename(screen,type||preferred),sound:{microphone:!!r.voice,shared:!!shared}})
+      if(screen && !filmed && !sound)
+        return abort(r,'Nothing would be recorded: there is no sound. Share the sound too, or record the picture.')
+      r.sources=[filmed && 'Screen',screen && !filmed && 'Sound only, no picture',shared && 'Shared audio',r.voice && 'Microphone',!sound && 'No sound'].filter(Boolean).join(' · ')
+      const stream=screen?new MediaStream([...(filmed?[video]:[]),...(sound?[sound]:[])]):source
+      const preferred=filmed?'video/mp4':'audio/mp4'
+      const type=MediaRecorder.isTypeSupported?.(preferred)?preferred:outputType(filmed)
+      r.take=await flow.start({note:take.note(),anchor:take.anchor(),mode:filmed?mode:'microphone',scope,mime:type,
+        name:filename(filmed,type||preferred),sound:{microphone:!!r.voice,shared:!!shared}})
       // Cancelled meanwhile: the block that was reserved for it goes again.
       if(capture!==r) return void await flow.choose(r.take,'delete')
-      const rec=r.rec=new MediaRecorder(stream,{audioBitsPerSecond:64000,
-        ...(screen?{videoBitsPerSecond:1500000}:{}),...(type?{mimeType:type}:{})})
+      const rec=r.rec=new MediaRecorder(stream,{audioBitsPerSecond:bitrate.audio,
+        ...(filmed?{videoBitsPerSecond:bitrate.video}:{}),...(type?{mimeType:type}:{})})
       rec.ondataavailable=({data})=>keep(r,data)
       rec.onstop=()=>void finished(r)
       rec.onerror=()=>end(r,'The browser stopped recording.')

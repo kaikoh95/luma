@@ -7,7 +7,7 @@ import {retiredProof} from './chat-history.js'
 import {join} from './chat-join.js'
 import {baseId} from './coordinator.js'
 import {canonical} from './engine-identity.js'
-import {runUsage} from './metrics.js'
+import {runUsage} from './sessions.js'
 import {addItem, addRow, derived, isId, isObject, names, renamed, sha, textSha, unread} from './workspace-import.js'
 
 export const name = 'chats'

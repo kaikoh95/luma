@@ -488,3 +488,31 @@ test('recordings from before that cannot be opened are named as locked', async (
   await until(() => /locked/.test(at.text()))
   assert.equal(at.cards().length, 0)
 })
+
+test('with the picture off a shared tab is recorded as sound alone, and without any sound nothing starts', async () => {
+  devices.picked = ['video']
+  const at = page()
+  at.press('screen')
+  assert.match(at.text(), /about 5 minutes with the picture, about 2 hours with sound alone/)
+  at.check('consent')
+  at.check('picture', false)
+  at.press('start')
+  await until(() => at.recorder.state === 'idle')
+  assert.equal(devices.recorders.length, 0)
+  assert.deepEqual(live(), [])
+  assert.match(at.said.at(-1), /Nothing would be recorded/)
+  devices.picked = ['video', 'audio']
+  at.press('screen')
+  at.check('consent')
+  at.check('picture', false)
+  at.press('start')
+  await until(() => devices.recorders.length === 1)
+  assert.deepEqual(
+    devices.recorders[0].stream.getTracks().map(one => one.kind),
+    ['audio']
+  )
+  assert.match(at.text(), /Sound only, no picture/)
+  const [take] = await at.journal.list('me/space')
+  assert.equal(take.mode, 'microphone')
+  assert.match(take.mime, /^audio\//)
+})

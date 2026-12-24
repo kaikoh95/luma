@@ -782,3 +782,25 @@ test('a send and a queue with keep true leave the stored draft of the chat and i
   assert.equal(await store.draft(third), null)
   assert.deepEqual([store.chat(third).undo.kind, store.chat(third).undo.key], ['queued', behind.key])
 })
+
+test('a program that reported offers its step on the newest turn alone, and the answer keeps the choices', async () => {
+  const {host, page, until} = world()
+  const {store} = page()
+  const chat = store.newChat()
+  const steps = [{index: 1, action: 'tasks.run', state: 'reported'}]
+  host.next = {state: 'reported', steps}
+  await store.send(chat, {...draft('set up the phone'), local_only: true})
+  await store.open(chat)
+  assert.deepEqual(rows(store, chat)[0].offers, ['step_done'])
+  await store.stepDone('op_1')
+  await until(() => host.turns.length === 2)
+  const sent = host.of('chats.send')[1].input
+  assert.equal(sent.chat, chat)
+  assert.equal(sent.local_only, true)
+  assert.equal(sent.machine, null)
+  await store.open(chat)
+  assert.deepEqual(rows(store, chat)[0].offers, [])
+  // Pressed for a turn that is no longer the newest one, it sends nothing.
+  await store.stepDone('op_1')
+  assert.equal(host.turns.length, 2)
+})

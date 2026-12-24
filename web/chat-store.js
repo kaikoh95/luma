@@ -30,6 +30,16 @@ function offers(entry) {
   return turn.state === 'blocked' || turn.paused ? ['continue'] : []
 }
 
+// The newest turn where a program on a machine ended with its report: the person may say their step is done. Not in a
+// chat of a connection, which takes no owner turn, and not while a queued message is about to go on by itself.
+function stepOf(c) {
+  if (c.queue || c.head?.label != null) return null
+  const entry = c.entries.findLast(one => one.live.turn.kind !== 'command')
+  const {state, steps = []} = entry?.live.turn ?? {}
+  const ran = steps.some(step => step.action === 'tasks.run' && step.state === 'reported')
+  return state === 'reported' && ran ? entry : null
+}
+
 /** @param {any} options */
 export function createChatStore({shell, outbox, reader, history, clock = pageClock, uuid = () => crypto.randomUUID()}) {
   const chats = new Map(),
@@ -623,12 +633,13 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
   })
 
   function snapshot(c) {
+    const step = stepOf(c)
     const turns = c.entries.map(entry => {
       const {live, key} = entry
       return {
         ...live,
         turn: key ? {...live.turn, key} : live.turn,
-        offers: offers(entry),
+        offers: entry === step ? [...offers(entry), 'step_done'] : offers(entry),
         undone: entry.undone ?? null
       }
     })
@@ -745,6 +756,16 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
       if (found.entry.live.turn.state === 'unknown') await call('reconcile', {operation})
       await refresh(found.c)
       rewatch(found.c, found.entry)
+    },
+    // The person's own next turn, with one fixed message. It approves and grants nothing. The choices of the turn
+    // before it stay, so that a chat that was kept local stays local.
+    async stepDone(operation) {
+      check()
+      const found = find(operation)
+      if (!found || stepOf(found.c) !== found.entry) return
+      const flags = await outbox.draft(FLAGS + found.entry.live.turn.id)
+      const choices = {machine: null, answer_only: false, local_only: false, ...(flags && flagsOf(flags))}
+      return post(found.c, {...choices, text: 'I’ve done this. Check again and continue.', references: [], files: []})
     },
     // A turn that did not run, with the same words and a new key.
     async sendAgain(named) {

@@ -67,9 +67,8 @@ function publishedStep(step,files){
 
 // A turn that an import kept as today's row. Nothing runs it any more, so it is never shown as running.
 export class ChatSessions {
-  constructor(hub,metrics){
+  constructor(hub){
     this.hub=hub
-    this.metrics=metrics
     this.closed=false
     // Empty for good: what is left of the old turns reads these until it is deleted.
     this.active=new Map()
@@ -94,7 +93,7 @@ export class ChatSessions {
   }
   goalRows(self){
     const way=this.hub.adapters?.workflows
-    return way===undefined?this.hub.data.goals:way?way.rows(this.hub,'goals',self):[]
+    return way===undefined?this.hub.data.goals??[]:way?way.rows(this.hub,'goals',self):[]
   }
   references(row){
     const job=row.jobId && this.hub.data.jobs.find(j=>j.id===row.jobId && j.from===row.self)

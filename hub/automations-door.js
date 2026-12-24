@@ -149,6 +149,14 @@ function runsOf(view, id) {
     }))
 }
 
+// The chat of the run of an operation, of the asker's own account alone: whoever shows a run takes its chat from it
+// (Contract 5.18).
+function chatOfRun(view, requester, operation) {
+  const op = operation ? view.operation(operation) : null
+  const run = op ? view.run(op.run) : null
+  return run?.requester.account === requester.account.id ? (run.chat ?? null) : null
+}
+
 // ---------------------------------------------------------------- the result of one run, step by step
 // Whole while it is within the bound of a report and the answer has room, else its beginning and where the rest is.
 function replyOf(run, text, room) {
@@ -317,7 +325,7 @@ export function createAutomationDoors({drawn = null, clock = realClock()} = {}) 
   }
 
   const schedules = reading(call => {
-    const {view, host} = call
+    const {view, host, requester} = call
     const {found, cursor, limit} = rowsOf(call, 'schedules')
     const offered = offeredOf(host)
     const listed = page(found, {cursor, limit}, row => {
@@ -327,7 +335,10 @@ export function createAutomationDoors({drawn = null, clock = realClock()} = {}) 
         ...head(row, holdOf(view, row, {offered}), nextOf(row, marks)),
         // What the schedule could use when the owner said yes is compared here, and is no part of the answer.
         body: {...row.body, consent: consent && {by: consent.by, at: consent.at}},
-        marks,
+        marks: {
+          ...marks,
+          history: marks.history.map(line => ({...line, chat: chatOfRun(view, requester, line.operation)}))
+        },
         kept: !live(row)
       }
     })
@@ -335,11 +346,12 @@ export function createAutomationDoors({drawn = null, clock = realClock()} = {}) 
   }, true)
 
   const goals = reading(call => {
-    const {view} = call
+    const {view, requester} = call
     const {found, cursor, limit} = rowsOf(call, 'goals')
     const listed = page(found, {cursor, limit}, row => {
       const state = stateOf(view, row)
-      return {...head(row, state.hold), body: row.body, state, kept: !live(row)}
+      const attempts = state.attempts.map(one => ({...one, chat: chatOfRun(view, requester, one.operation)}))
+      return {...head(row, state.hold), body: row.body, state: {...state, attempts}, kept: !live(row)}
     })
     return {...listed, restored: restoredOf(view)}
   }, true)
