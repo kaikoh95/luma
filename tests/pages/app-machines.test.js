@@ -292,7 +292,7 @@ test('the old commands and links of the page land where they did', () => {
     1
   )
   assert.equal(count(app, "updateDesktops=remoteDesktops($('#desktops'),navigate)"), 1)
-  assert.equal(count(app, 'screen:()=>assist,go:navigate,desktopCards,desktopTarget:reviewTarget,browserActions,'), 1)
+  assert.equal(count(app, 'screen:()=>assist,go:navigate,desktopCards,desktopTarget:reviewTarget,'), 1)
   // The shell's go keeps every route it had, and takes beams only where the class browser is at v1.
   const loader = body('async function loadEngine(){')
   assert.equal(count(loader, "if(route==='agent-setup') void openSetupEntry();"), 1)

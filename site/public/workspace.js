@@ -342,6 +342,7 @@ const remotes=chatRemotes({
   },
   desktopCards:()=>desktopCards('chat'),desktopTarget:screenDestination,screen:()=>screen,
   go:page=>view.go(page==='pool'?'machines':page),
+  messageBox:()=>remoteFor?.write,
   ...remoteDoors
 })
 function syncRemotes(){
@@ -367,8 +368,8 @@ const chatDoors={
       beamChat.sync()
       $('use-beams').click()
     },
-    ...(engineShell?.on('browser')?{browsers:()=>{
-      remoteFor={chat,route:view.route()}
+    ...(engineShell?.on('browser')?{browsers:write=>{
+      remoteFor={chat,route:view.route(),write}
       remotes.open('browsers')
       if(!remotes.showing('browsers')) remoteFor=null
       syncRemotes()

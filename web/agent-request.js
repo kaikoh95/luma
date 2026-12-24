@@ -76,12 +76,14 @@ export function agentRequests(shell, {document = globalThis.document, choose}) {
         {className: 'luma-agents luma-ask'},
         h('h2', {text: `Allow ${asked.name} to use Luma?`}),
         app ? h('p', {text: asked.words}) : h('p', {text: `Allow this in the Luma app on ${computer}`}),
-        app && asked.path && h('p', {className: 'luma-ask-file', text: asked.path}),
+        app &&
+          asked.path &&
+          h('details', {}, h('summary', {text: 'Details'}), h('p', {className: 'luma-ask-file', text: asked.path})),
         problem,
         h(
           'div',
           {className: 'luma-agents-actions'},
-          app && button('Allow', allow),
+          app && Object.assign(button('Allow', allow), {className: 'primary'}),
           app &&
             button('Choose…', () => {
               done()

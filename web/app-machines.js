@@ -75,15 +75,20 @@ const beside = action => ({...action, kind: action.kind === 'danger' ? 'danger' 
 /** The card of this Mac in its own app. With the owner's screen access and the permissions of the system it has
  * Open desktop first and its management beside it. Without one of them the card names it and offers no opening.
  * @param {{message: string, actions: any[]}} card
- * @param {{online: boolean, busy: boolean, system: boolean, grant: boolean, said: {ready: boolean, text: string}|null, pending: boolean, open: () => void, back: () => void}} facts */
-export function localCard(card, {online, busy, system, grant, said, pending, open, back}) {
+ * @param {{online: boolean, busy: boolean, system: boolean, grant: boolean, said: {ready: boolean, text: string}|null, pending: boolean, permissions?: () => void, open: () => void, back: () => void}} facts */
+export function localCard(card, {online, busy, system, grant, said, pending, permissions, open, back}) {
   if (!online || busy) return card
   if (!system) return {...card, message: words.system}
   if (!grant) return {...card, message: words.grant}
   const first = said?.ready
     ? {key: 'back-chat', text: 'Back to chat', kind: 'primary', run: back}
     : {key: 'open-desktop', text: 'Open desktop', kind: 'primary', disabled: pending, run: open}
-  return {...card, message: said?.text ?? card.message, actions: [first, ...card.actions.map(beside)]}
+  const rest = card.actions.map(beside)
+  // A press that met a permission of macOS has the button that helps beside it.
+  if (said?.text === words.system && permissions && !rest.some(action => action.key.startsWith('mac-permissions'))) {
+    rest.unshift({key: 'mac-permissions-', text: 'Mac permissions…', kind: 'soft', run: permissions})
+  }
+  return {...card, message: said?.text ?? card.message, actions: [first, ...rest]}
 }
 
 /** A card of another computer that a draft holds back says why, and keeps its own control.

@@ -48,11 +48,11 @@ export const REASONS = Object.freeze({
   coordinator_offline: 'The machine that runs Luma cannot be reached. Nothing was queued. Try later.',
   machine_offline: 'The chosen machine cannot be reached. Nothing ran on it.',
   busy: 'Luma could not take this now. Try again shortly.',
-  model_signed_out: 'The AI is signed out. Sign in to it on your computer.',
-  answer_unreadable: 'Luma could not read the answer of the AI.',
   limit_reached: 'The limit for this connection is reached. Try later.',
   budget_reached: 'What is left of the budget does not cover this.',
   unpriced_route: 'This provider has no known price, so it cannot run under a money limit.',
+  model_signed_out: 'The AI that answers is signed out. Sign in to it on this computer, then ask again.',
+  answer_unreadable: 'Luma could not read the answer of the AI. Ask again.',
   unsupported: 'This cannot be done here.',
   update_needed: 'Luma on the other machine is too old for this. Update it.',
   inside_a_run: 'This call came from inside a Luma run. Use the tools that the run was given.',
@@ -290,7 +290,7 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     ['browsers', 'Globe', 'Use browsers'],
     ['beams', 'Layers3', 'Use Beams']
   ].map(([name, icon, words]) => {
-    const made = button(name, null, () => doors.remotes?.(chat)[name]?.())
+    const made = button(name, null, () => doors.remotes?.(chat)[name]?.(mention))
     iconed(made, icon, words)
     made.removeAttribute('data-icon')
     iconed(made.appendChild(node('span', 'onward')), 'ChevronRight', '')

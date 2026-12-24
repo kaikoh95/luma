@@ -2,7 +2,6 @@ import {key,go,lost,onLost} from './local-key.js'
 import {explicitButton} from '/desktop-button.js'
 import {chatBeams,chatRemotes,browsersPage} from '/chat-remotes.js'
 import {composerFiles,composerMenu} from './agent-files.js'
-import {browserIndex} from '/browser-review.js'
 import {mountConductor,wakeLuma} from './conductor.js'
 import {bindReferenceNavigation,referenceSource,mentionField,universeReferences} from './workflows.js'
 import {modelPicker,providerBadge} from './model-settings.js'
@@ -657,7 +656,7 @@ function syncAdvancedSessions(){
   }
 }
 function hostShareScope(access){
-  if(view!=='desktops' && (view!=='advanced' || advancedMachine!=='mac')) return
+  if(view!=='desktops' && !remotes.showing('desktops') && (view!=='advanced' || advancedMachine!=='mac')) return
   const {own,reachable}=access??advancedAccess("mac"),{assistance:a,cloud}=state
   if(own && reachable && !a?.session && (a?.hostAvailable??a?.available) &&
     a?.accounts?.includes(state.account.id) && cloud?.enabled && cloud.paired)
@@ -829,21 +828,6 @@ function openWaiting({id}){
   navigate('chat',id)
 }
 let beamPage,updateDesktops,requestingDesktop,browserPage
-function browserActions(visible,back){
-  const scope=scopeOf(state)
-  const connected=()=>scope===scopeOf(state) && ownerRow({}) && online && visible()
-  return {discover,
-    call:(path,body,signal)=>{
-      if(!connected()) throw Error(lumaError)
-      return api(path,body,signal)
-    },
-    refresh:()=>void refresh(true),
-    settings:()=>navigate('settings'),
-    open:({chatId})=>{
-      back?.()
-      navigate('chat',chatId)
-    }}
-}
 async function desktopQueueAction(session,op,chatId,before){
   if(!online || state.assistance?.session?.id!==session.id) return
   try{await api('assist',{op,id:session.id,target:session.target,chatId,...(before?{before}:{})})}
@@ -860,6 +844,7 @@ function localDesktop(a,card){
   const said=thisMac && thisMac.view===view?thisMac:null
   return machineWork.localCard(card,{online:card.online,busy:!!(card.session || a?.session),system:!!(a?.hostAvailable??a?.available),
     grant:!!a?.accounts?.includes(state.account.id),said,pending:openingMac,
+    permissions:handlers?.lumaPermissions?()=>handlers.lumaPermissions.postMessage('open'):undefined,
     async open(){
       if(openingMac) return
       const at={view}
@@ -2217,6 +2202,13 @@ function placeScreen(){
 // The opened chat whose desktops or Beams stand, while the page it was opened from stands.
 let remoteFor=null
 const doorChat=()=>remoteFor && remoteFor.view===view && remoteFor.opened===chats?.opened()?.chat?remoteFor.chat:null
+// Words for the box of Home, as the person's own typing.
+function writeHome(words){
+  input.focus()
+  if(document.execCommand?.('insertText',false,words)) return
+  input.value+=words
+  input.dispatchEvent(new Event('input',{bubbles:true}))
+}
 const owns=()=>online && state.account?.id==='owner' && state.account.role==='owner' && state.engine?.role!=='member'
 function openDesktops(chat){
   remoteFor={chat,view,opened:chats?.opened()?.chat}
@@ -2230,14 +2222,14 @@ function openBeams(chat){
   beamChat.sync()
   $('#use-beams').click()
 }
-function openBrowsers(chat){
-  remoteFor={chat,view,opened:chats?.opened()?.chat}
+function openBrowsers(chat,write){
+  remoteFor={chat,view,opened:chats?.opened()?.chat,write}
   remotes.open('browsers')
   if(!remotes.showing('browsers')) remoteFor=null
 }
 const chatDoors={
   remotes:chat=>owns()?{desktops:()=>openDesktops(chat),beams:()=>openBeams(chat),
-    ...(pageDoors?{browsers:()=>openBrowsers(chat)}:{})}:{},
+    ...(pageDoors?{browsers:write=>openBrowsers(chat,write)}:{})}:{},
   screenStep(chat,draft){
     const text=draft.text.trim(),button=explicitButton(text),share=state.assistance?.session
     if(!screenWords(text,button,share)) return null
@@ -2256,9 +2248,9 @@ const remotes=chatRemotes({
     const chat=doorChat() || (view==='home'?screenChatID:null)
     return !!chat && !!state?.self && JSON.stringify([scopeOf(state),chat])
   },
-  screen:()=>assist,go:navigate,desktopCards,desktopTarget:reviewTarget,browserActions,
-  openPage:address=>pageDoors.openPage(address),openPages:async()=>pageDoors?pageDoors.openPages():[],closePage:tab=>pageDoors.closePage(tab),
-  browserData:()=>({...browserIndex(state,[],new Map(),online?'':'Reconnect to start a browser.')})
+  screen:()=>assist,go:navigate,desktopCards,desktopTarget:reviewTarget,
+  messageBox:()=>doorChat()?remoteFor.write:writeHome,
+  openPage:address=>pageDoors.openPage(address),openPages:async()=>pageDoors?pageDoors.openPages():[],closePage:tab=>pageDoors.closePage(tab)
 })
 // The field and the list of open pages stand in the dialog only where the class browser is at v1.
 const openPageForm=$('#chat-browsers .cr-open-page')
