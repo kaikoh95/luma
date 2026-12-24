@@ -367,3 +367,20 @@ test('the words of a grant say what it covers, with its machine by name and its 
   )
   assert.equal(words('web'), 'Read addresses on docs.example.com')
 })
+
+test('a steer or a choice without the facts of a reasoning run, and a task without the machine of its connection, are each a no', () => {
+  const base = {row: {id: 'luma.steer'}, target: {kind: 'run', id: 'run_1'}}
+  const inputs = [
+    {operation: 'op_1', text: 'go on'},
+    {operation: 'op_1', question: 'q_1', choice: 'c_1'}
+  ]
+  const run = {task: false, grant: 'reasoning_start'}
+  for (const input of inputs) {
+    yes(ask('ask', {...base, input, steered: run}))
+    for (const steered of [undefined, null, {...run, task: true}, {...run, grant: null}])
+      no(ask('ask', {...base, input, steered}), JSON.stringify(steered))
+  }
+  const connection = {id: CONNECTION, door: 'local', state: 'active'}
+  for (const machine of [undefined, null, ELSEWHERE])
+    no(ask('task', {connection: {...connection, machine}}), String(machine))
+})
