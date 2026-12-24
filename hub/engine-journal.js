@@ -232,6 +232,9 @@ const refusedRow = (value, at) => {
 }
 // The row of an activity entry has the form that its kind says.
 const rowOfKind = (value, at) => (value === null ? at : null)
+// The range that a read step read. A to of null is the end.
+const offset = (value, at) => (Number.isSafeInteger(value) && value >= 0 ? null : at)
+const range = shape({from: offset, to: nullable(offset)})
 const bodies = {
   'run.opened': {
     ...words('chat kind contract registry'),
@@ -295,7 +298,7 @@ const bodies = {
   state: {...words('of from to'), ...maybe('reason')},
   'limit.reserved': {...words('actor reservation'), ...maybe('parent'), ...askForm},
   'limit.settled': {...words('reservation bound'), used: nullable(shape(askForm))},
-  read: {receipt, data: nullable(id), restrictedTo: list(id)},
+  read: {receipt, data: nullable(id), restrictedTo: list(id), range},
   delivered: {},
   declined: words('decline machine until'),
   connection: {record: connection},
@@ -440,8 +443,8 @@ function checkEntry(entry, at) {
   if (!isObject(entry) || !Object.hasOwn(bodies, entry.type)) throw refuse('invalid_entry', at + '.type')
   for (const key of stamped) if (Object.hasOwn(entry, key)) throw refuse('invalid_entry', at + '.' + key)
   // A field of a later step may be left out, as in an entry from before it: a price then reads as unpriced, and
-  // about as null. So may restrictedTo of a read or a launch, which then narrows nothing. A call has to say it.
-  const later = ['price', 'about', ...(entry.type === 'call.intended' ? [] : ['restrictedTo'])]
+  // about and the range of a read as null. So may restrictedTo of a read or a launch, which then narrows nothing. A call has to say it.
+  const later = ['price', 'about', 'range', ...(entry.type === 'call.intended' ? [] : ['restrictedTo'])]
   const body = Object.fromEntries(
     Object.entries(bodies[entry.type]).filter(([name]) => !later.includes(name) || Object.hasOwn(entry, name))
   )
@@ -480,12 +483,14 @@ const zero = () => Object.fromEntries(askFields.map(name => [name, name === 'mon
 const add = (sum, row, only) => {
   for (const name of only ?? askFields) if (typeof row[name] === 'number') sum[name] = (sum[name] ?? 0) + row[name]
 }
-// Each call, read and launch narrows its run: what one of them may not reach, the run may not.
-function narrow(run, entry) {
+// Each call, read and launch narrows its run: what one of them may not reach, the run may not. The same holds for
+// the run that opened it, and for the one before that: what was read can travel back to them.
+function narrow(runs, run, entry) {
   const only = entry.restrictedTo
-  if (!run || only === undefined || only === 'none') return
-  run.restrictedTo =
-    run.restrictedTo === 'none' ? [...only] : run.restrictedTo.filter(machine => only.includes(machine))
+  if (only === undefined || only === 'none') return
+  for (let row = run; row; row = runs.get(row.parent))
+    row.restrictedTo =
+      row.restrictedTo === 'none' ? [...only] : row.restrictedTo.filter(machine => only.includes(machine))
 }
 const bodyOf = entry =>
   Object.fromEntries(Object.entries(entry).filter(([key]) => !stamped.includes(key) && !Object.hasOwn(headFields, key)))
@@ -561,7 +566,8 @@ const newStep = () => ({
   approval: null,
   attempt: 1,
   receipt: null,
-  data: null
+  data: null,
+  range: null
 })
 
 // `group` is the append that the entry came in, which decides how a read step starts.
@@ -616,7 +622,8 @@ function applyEntry(state, entry, group) {
         openedSeq: entry.seq,
         state: 'running',
         reason: null,
-        restrictedTo: 'none',
+        // A run that another one opened holds what that one has read, so it starts no wider.
+        restrictedTo: structuredClone(state.runs.get(entry.parent)?.restrictedTo ?? 'none'),
         paused: false,
         pausedBy: null,
         stop: null,
@@ -681,7 +688,7 @@ function applyEntry(state, entry, group) {
       })
       under(state.callsOf, op, () => new Set()).add(entry.call)
       run?.calls.push(entry.call)
-      narrow(run, entry)
+      narrow(state.runs, run, entry)
       const row = stepRow()
       if (row) row.attempt = entry.attempt
       break
@@ -795,7 +802,7 @@ function applyEntry(state, entry, group) {
       const intent = {type, at, seq: entry.seq, operation: op, body: bodyOf(entry), settled: false}
       under(state.effectsOf, op, () => []).push(intent)
       run?.launches.push(key)
-      narrow(run, entry)
+      narrow(state.runs, run, entry)
       const row = stepRow()
       if (row) row.attempt = entry.attempt
       break
@@ -876,10 +883,10 @@ function applyEntry(state, entry, group) {
       break
     }
     case 'read': {
-      narrow(run, entry)
+      narrow(state.runs, run, entry)
       keepReceipt(entry.receipt)
       const row = stepRow()
-      if (row) row.data = entry.data
+      if (row) Object.assign(row, {data: entry.data, range: entry.range ?? null})
       break
     }
     case 'delivered':
@@ -1043,6 +1050,7 @@ function viewOf(now) {
             attempt: step.attempt,
             receipt: state().receipts.get(step.receipt) ?? null,
             data: step.data,
+            range: step.range,
             at: step.at,
             seq: step.seq
           }))
