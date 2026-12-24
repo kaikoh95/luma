@@ -197,7 +197,6 @@ function desktopKeyboard(image,toggle,deck,send){
 const endedText=new Map([
   ['asleep','The display went to sleep. Wake it before reconnecting.'],
   ['locked','Locked desktop. Unlock the computer before connecting.'],
-  ['secure-input','Secure Input became active on the Mac. Finish or leave the secure entry, then reconnect.'],
   ['console','The shared login session became unavailable. Return to that session, then reconnect.'],
   ['display','The shared display changed. Check the connected display before reconnecting.'],
   ['capture','Screen frames stopped. Check display power and capture permissions before reconnecting.']
@@ -223,11 +222,13 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   function showInterruption(ended){
     host.classList.remove('expanded')
     host.replaceChildren()
-    if(!ended || dismissed===ended.id || !endedText.has(ended.reason)) return
+    const block=desktopBlocked(target()?.blocked)
+    const shown=!!ended && dismissed!==ended.id && endedText.has(ended.reason)
+    if(!shown && !block) return
     const row=document.createElement('div'),message=document.createElement('p'),done=document.createElement('button')
     row.className='share-ended'
     message.setAttribute('role','status')
-    message.textContent='Sharing stopped. '+endedText.get(ended.reason)+' Background browsers and independently authorized tmux can continue while the machine is awake.'
+    message.textContent=!shown?block:'Sharing stopped. '+endedText.get(ended.reason)+' Background browsers and independently authorized tmux can continue while the machine is awake.'
     done.textContent='Dismiss'
     done.type='button'
     done.onclick=()=>{dismissed=ended.id;row.remove()}
@@ -240,7 +241,15 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       retry.dataset.id=ended.id
       row.append(retry)
     }
-    row.append(done)
+    if(block){
+      // A genuine block: ask the host afresh. Nothing is requested by this press.
+      const again=document.createElement('button')
+      again.type='button'
+      again.textContent='Check again'
+      again.onclick=()=>void refresh(true)
+      row.append(again)
+    }
+    if(shown) row.append(done)
     host.append(row)
   }
   let work=null,workStamp='',workBusy=false,workVersion=0,hostActive=false,formChat='',formSource,taskContext,savedTask
@@ -374,7 +383,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     }
     if(plan && !currentReview()) clearPlan(true)
     const ended=!s && access()?.ended
-    const signatureNext=JSON.stringify(ended?[ended.id,ended.target,ended.reason,reconnectable(ended)]:s && [scope,s.id,s.target,s.active,s.agent,s.automation,s.name,s.account,local,!!visible,id,s.connecting,s.permissionRequired,s.resumesAfterPermissions])
+    const signatureNext=JSON.stringify(!s && (ended || target()?.blocked)?[ended?.id,ended?.target,ended?.reason,reconnectable(ended),target()?.blocked]:s && [scope,s.id,s.target,s.active,s.agent,s.automation,s.name,s.account,local,!!visible,id,s.connecting,s.permissionRequired,s.resumesAfterPermissions])
     if(signatureNext===signature){
       syncWork(s)
       if(syncSurface()) schedule()

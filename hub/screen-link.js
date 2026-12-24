@@ -1,4 +1,4 @@
-import {screenIssue} from './screen-interruption.js'
+import {screenIssue,inputOps,refusals} from './screen-interruption.js'
 import {PairedTerminal,directTerminal,checkDirect,pollDirect,trimInventory} from './paired-terminal.js'
 import {terminalOp,terminalRef,terminalState,terminalInput} from './terminal.js'
 // Screen links are outbound from the paired desktop over its existing
@@ -182,7 +182,8 @@ export class ScreenRelay {
         s.uncertainReply=undefined
       }else if(data.reply){
         const cmd=s.inventory?.key===data.reply.key?s.inventory:s.command
-        const softFailure=(terminalOp(cmd?.command?.op) || ['inspect','activate','inventory'].includes(cmd?.command?.op)) && data.reply.result?.ok===false
+        const softFailure=(terminalOp(cmd?.command?.op) || ['inspect','activate','inventory'].includes(cmd?.command?.op) ||
+          inputOps.has(cmd?.command?.op) && refusals.has(data.reply.result?.code)) && data.reply.result?.ok===false
         if(!cmd?.delivered || cmd.key!==data.reply.key || !(data.reply.result?.ok===true || softFailure)){
           service.stop()
           return {session:null}
