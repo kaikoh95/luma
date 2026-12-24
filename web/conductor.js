@@ -156,7 +156,7 @@ function chatVoice(trigger,{editor,context,fields,show,result},voice,submit,sess
 // The panel owns one foreground conversation. Replies reach it by exact turn,
 // never by title, arrival order, or the machine selected in another chat.
 export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,discover,references,settings,voiceRequest,readBrowser,phonePanel,mountClipboard,
-  currentChat=()=>undefined,readChat=()=>undefined,renderMessages,popupChat,followUps,mainVoice,chatDraft}){
+  currentChat=()=>undefined,readChat=()=>undefined,renderMessages,popupChat,followUps,mainVoice,chatDraft,chatFrame}){
   const root=document.getElementById('luma-agent')
   root.innerHTML=`<button type="button" class="la-launch" aria-label="Luma" aria-controls="la-panel" aria-haspopup="dialog" aria-expanded="false">${face}</button>
     <button type="button" class="la-hangup" hidden title="End call" aria-label="End call"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17c-1 0-2-3-1-5 4-6 16-6 20 0 1 2 0 5-1 5l-5-2v-3a15 15 0 0 0-8 0v3Z"/></svg></button>`
@@ -255,6 +255,20 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
   const button=root.firstElementChild,hangup=root.lastElementChild,box=$('textarea'),log=$('.la-log'),body=$('.la-body')
   const switcher=$('.la-chats'),list=$('#la-list'),preview=$('.la-preview')
   const clipRoot=$('#la-clipboard'),clipButton=$('.la-clipboard-toggle')
+  // Where the class chat stands at v1 the app draws the chat into this frame, and today's parts of the panel rest.
+  const chatHost=document.createElement('div')
+  chatHost.className='la-chat-frame'
+  chatHost.hidden=true
+  let panelHead=$('h2')
+  while(panelHead.parentNode!==panel) panelHead=panelHead.parentNode
+  panelHead.after(chatHost)
+  function frameChat(){
+    const frame=chatHost,made=!desktop && chatFrame?.()
+    const framed=!!made && made.popup({panel,frame,keep:[panelHead,clipRoot],open:!panel.hidden})
+    if(!framed) frame.hidden=true
+    else trigger.hidden=hangup.hidden=switcher.hidden=fresh.hidden=true
+    return framed
+  }
   const clipView=mountClipboard?.(clipRoot,()=>toggle(false))
   clipButton.hidden=!clipView
   if(clipView){
@@ -793,6 +807,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     if(!show && pinned) floating?.postMessage('restore')
     if(!show){syncBrowser();syncResults();phonePanel?.()}
     panel.hidden=!show
+    if(!show) frameChat()
     if(!show) popupChat?.({})
     inline.draw()
     hangup.hidden=show || !call.state().active || inline.bound()
@@ -875,6 +890,8 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     for(const el of fields) el.inert=busy
   }
   function draw(){
+    // What the frame hid comes back before today's parts are drawn, and is hidden again at the end.
+    chatFrame?.()?.release()
     const voice=call.state(),inCall=voice.active,pending=waiting() || busy
     const handoff=reading?attentionFor(selected()||{}):attention()
     const phase=inCall && voice.phase!=='waiting'?voice.phase:
@@ -1001,6 +1018,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     $('.la-warning').textContent=warning
     $('.la-warning').hidden=!warning
     controls()
+    frameChat()
   }
   async function visit(fn){
     const version=revision
