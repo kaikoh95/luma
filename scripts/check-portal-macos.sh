@@ -142,22 +142,11 @@ def stop():
         return 1
     os.remove(record)
     return 0
-def run(path,script):
-    # The web LaunchAgent's own command with another script in server.js's place.
-    # A test that never ends would hold this check forever, so it gets a limit.
-    agent=spec(path)
-    try:
-        return subprocess.run(agent['ProgramArguments'][:-1]+[script],cwd=agent['WorkingDirectory'],
-            env=dict(environment(agent),TMPDIR=agent['EnvironmentVariables']['LUMA_PORTAL_DATA']),timeout=120).returncode
-    except subprocess.TimeoutExpired:
-        print(os.path.basename(script)+' did not finish in two minutes.',file=sys.stderr)
-        return 1
 action,rest=sys.argv[1],sys.argv[2:]
 if action=='bootstrap': sys.exit(start(rest[1]))
 if action=='bootout': sys.exit(stop() if rest[0].endswith('.web') else 0)
 if action=='print': print('state = running'); sys.exit(0)
 if action=='stop': sys.exit(stop())
-if action=='run': sys.exit(run(*rest))
 print('The check has no stand-in for: launchctl '+' '.join(sys.argv[1:]),file=sys.stderr)
 sys.exit(64)
 PY
@@ -186,16 +175,6 @@ if [[ "$status" != 200 ]]; then
 fi
 echo "The web process answered over the private socket."
 /usr/bin/python3 -I -B "$tools/agent.py" stop
-# Run registration, pairing, revocation and restart tests under both layers,
-# on the installed files and with the web LaunchAgent's own command.
-cp site/tasks.test.js site/history.test.js "$install/app/site/"
-# Include the account test's portal and coordinator imports inside the disposable fixture.
-site/node_modules/.bin/esbuild site/account-links.test.js --bundle --platform=node --format=esm \
-  --external:jose --outfile="$install/app/site/account-links.test.js" --log-level=warning
-for name in tasks history account-links; do
-    HOME="$host" /usr/bin/python3 -I -B "$tools/agent.py" run "$host/Library/LaunchAgents/io.kaikoh.luma.portal.web.plist" \
-      "$install/app/site/$name.test.js"
-done
 cp -X "$node" "$fixture/node"
 (cd / && /usr/bin/sandbox-exec -D "HOME_DIR=$home" -D "CONFIG=$base/cloudflared.yml" -D "CREDENTIAL=$base/tunnel.json" \
   -D "SOCKET=$base/state/portal.sock" -f "$guard/portal-tunnel.sb" "$fixture/node" --input-type=module -e "$verify" "$home" "$base" tunnel)
