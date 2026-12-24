@@ -519,3 +519,16 @@ dialog:has(.note-editor)>div{padding:22px}
 
 .note-editor .ne-rich:not([data-empty])::before,.note-editor .ne-rich::after{content:'';display:block;height:var(--ne-before,0px);pointer-events:none}
 .note-editor .ne-rich::after{height:var(--ne-after,0px)}
+/* Contract 5.11, 6: what the options store and blocks add to the note. */
+.note-editor .ne-inline-media .nf-row[data-ne-loose]{position:static}
+.note-editor .note-audio[role=group]:focus-visible,.note-editor .nf-row[role=group]:focus-visible{outline:2px solid var(--ne-focus);outline-offset:-2px;border-radius:13px}
+.note-editor .ne-byline{font-size:12px;color:var(--ne-copy);overflow-wrap:anywhere}
+.note-editor .ne-reading,.note-editor .nc-card{display:grid;gap:10px;margin-block:0 12px;padding:12px 14px;border:1px solid var(--ne-line);border-radius:13px;background:var(--ne-soft);color:var(--ne-text);font-size:13.5px;line-height:1.45}
+.note-editor .ne-reading:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.note-editor .nc-card p{margin:0}
+.note-editor .nc-file{font-weight:590;overflow-wrap:anywhere}
+.note-editor .nc-actions{display:flex;flex-wrap:wrap;gap:8px}
+.note-editor .nc-button{min-height:44px;padding:6px 14px;border:1px solid var(--ne-line);border-radius:9px;background:var(--ne-tint);color:var(--ne-accent);font:inherit;font-weight:550;cursor:pointer}
+.note-editor .nc-button:is(:hover,:focus-visible){border-color:var(--ne-focus)}
+.note-editor :is(.nc-carried,.nc-lines){margin:0;max-height:240px;overflow:auto;font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+.note-editor .nc-label{display:block;margin-bottom:4px}

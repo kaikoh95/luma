@@ -1,0 +1,38 @@
+/* One turn, one grid (Contract 5.14, 6): the mascot in a fixed gutter and one column of at most 610 px. Every part
+   is a block of the whole column, so all of them share one leading edge and one width, in both frames and in every
+   state, down to 320 px. */
+.luma-turn{display:grid;grid-template-columns:36px minmax(0,610px);column-gap:12px;box-sizing:border-box;width:100%;min-width:0;padding:8px 12px;color:var(--ink,#222724);font-size:14px;line-height:1.5}
+.luma-turn-mascot{grid-column:1;width:36px;height:36px;align-self:start}
+.luma-turn-mascot img{display:block;width:36px;height:36px;border-radius:50%}
+.luma-turn-column{grid-column:2;display:flex;flex-direction:column;align-items:stretch;gap:10px;min-width:0}
+.luma-turn-column>*{box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:0;overflow-wrap:anywhere}
+.luma-turn [hidden]{display:none}
+.luma-turn-question{display:flex;flex-direction:column;align-items:flex-end}
+.luma-turn-ask{margin:0;max-width:100%;padding:8px 12px;border-radius:17px;background:var(--paper,#f7f8f6);white-space:pre-wrap}
+.luma-turn-steers{margin:4px 0 0;padding:0;list-style:none;color:var(--dim,#6d746f);font-size:13px;text-align:right}
+.luma-turn-status{font-weight:600;min-height:21px}
+.luma-turn-jump{color:var(--teal,#087e71);min-height:36px;display:inline-flex;align-items:center}
+.luma-turn-waiting:focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
+.luma-turn-waiting :is(.luma-card,.luma-card-stack),.luma-turn :is(.luma-results,.luma-result){box-sizing:border-box;width:100%;max-width:100%;min-width:0}
+.luma-turn-orphan,.luma-turn-rest,.luma-turn-note{margin:0 0 8px;color:var(--dim,#6d746f)}
+.luma-turn-answer{overflow-x:auto}
+.luma-turn-sources ol{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px}
+.luma-turn-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.luma-turn-actions .luma-turn-note{flex:1 0 100%;margin:0}
+.luma-turn-column>.luma-turn-fold{width:auto;align-self:flex-start}
+.luma-turn :is(a,button,summary):focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
+/* Agent activity: the same inset on every side, clear space between its parts, and no change of width while it
+   grows. Numbers keep their width, so a figure that changes moves nothing. */
+.luma-activity{box-sizing:border-box;width:100%;min-width:0;border:1px solid var(--line,#e6e9e5);border-radius:17px;background:var(--surface,#fff);padding:12px 14px;font-size:13px;line-height:1.5;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.luma-activity-summary{display:flex;flex-wrap:wrap;gap:4px 10px;min-height:24px;align-items:center;cursor:pointer}
+.luma-activity-name{font-weight:600}
+.luma-activity-headline{color:var(--dim,#6d746f);min-width:0}
+.luma-activity-body{display:flex;flex-direction:column;gap:12px;margin-top:12px}
+.luma-activity-body>*{margin:0;min-width:0}
+.luma-activity-body :is(ol,ul){padding-left:18px}
+.luma-activity-body dl{display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);gap:2px 12px}
+.luma-activity-body dt{color:var(--dim,#6d746f)}
+.luma-activity-body dd{margin:0}
+.luma-activity-account{color:var(--dim,#6d746f)}
+@media (max-width:420px){.luma-turn{grid-template-columns:28px minmax(0,610px);column-gap:8px;padding:8px}.luma-turn-mascot,.luma-turn-mascot img{width:28px;height:28px}}
+@media (pointer:coarse){.luma-turn-jump,.luma-activity-summary{min-height:44px}}
