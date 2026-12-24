@@ -607,7 +607,8 @@ export function createMachine({
             run: LAUNCH.run,
             launch: LAUNCH.operation,
             epoch: LAUNCH.epoch,
-            connection: connectionOf(LAUNCH.requester)
+            connection: connectionOf(LAUNCH.requester),
+            machine: LAUNCH.machine
           }).capability
     const run = job(RUN, LAUNCH, 0)
     // The bytes of a file are read for this one message and stand in no journal.

@@ -73,6 +73,39 @@ const refused = problem => {
   return {ok: false, code: problem}
 }
 
+// The capabilities of the runs that a coordinator started on this computer, each while its run goes on. The door here
+// hands such a capability on over the link, and no other.
+export function createLent() {
+  const held = new Set(),
+    watchers = new Set()
+  const tell = () => {
+    for (const watcher of watchers) watcher()
+  }
+  return {
+    /** Answers the way to end it. */
+    add(/** @type {string} */ capability) {
+      held.add(capability)
+      tell()
+      return () => {
+        if (held.delete(capability)) tell()
+      }
+    },
+    has: (/** @type {string} */ capability) => held.has(capability),
+    any: () => held.size > 0,
+    watch(/** @type {() => void} */ watcher) {
+      watchers.add(watcher)
+      return () => {
+        watchers.delete(watcher)
+      }
+    },
+    clear() {
+      if (!held.size) return
+      held.clear()
+      tell()
+    }
+  }
+}
+
 // The connector's waiting calls, counted apart from those of the device. A call gets a place now or is refused:
 // nothing is kept for later. One place is for control only, so a read or work never takes the last one.
 export function createCarried({limits = contract} = {}) {

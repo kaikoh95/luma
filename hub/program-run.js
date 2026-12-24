@@ -474,7 +474,7 @@ export function createPrograms({
         done()
       })
     }
-    return {stop, answer}
+    return {stop, answer, over: finished}
   }
 
   return {

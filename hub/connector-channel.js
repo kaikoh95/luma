@@ -50,7 +50,8 @@ const hubOf = contract => {
 
 // carry(tag) -> CARRY|null is asked at the hello of a name with the tag of another Constellation (Contract 5.24).
 // With a CARRY each message is handed on and nothing is stamped here.
-export function serve({contract, stamp, toolCall, carry = null}, {channel, stream, clock}) {
+// borrowed(capability, peer) -> CARRY|null is asked at the hello of a capability that a coordinator gave this computer.
+export function serve({contract, stamp, toolCall, carry = null, borrowed = null}, {channel, stream, clock}) {
   const hub = hubOf(contract)
   const self = {connection: null, refused: false}
   const inside = channel.insideRun ?? null
@@ -110,24 +111,26 @@ export function serve({contract, stamp, toolCall, carry = null}, {channel, strea
   }
   const codeOf = answer => (Object.hasOwn(codes, answer?.code) ? answer.code : 'coordinator_offline')
 
-  async function greetFar(message, name, way) {
+  async function greetFar(message, way, label, key) {
     greeting = true
-    const answer = await way.hello(name.label, message.served, inside)
+    const answer = await way.hello(label, message.served, inside)
     greeting = false
     if (over) return
     if (answer?.ok !== true) return refuse(message, codeOf(answer))
-    far = {way, label: name.label, served: message.served}
-    begin(message, JSON.stringify(['carried', name.tag, name.label]), true, answer.revision)
+    far = {way, label, served: message.served}
+    begin(message, JSON.stringify(key), true, answer.revision)
   }
 
   function greet(message) {
     greeted.abort()
+    const lent = message.capability ? (borrowed?.(message.capability, channel.peer ?? null) ?? null) : null
+    if (lent) return greetFar(message, lent, null, ['lent', message.capability])
     // A name without a tag, or with the tag of this hub's own Constellation, is a local one. Any other is carried.
     const name = typeof message.label === 'string' ? splitName(message.label) : null
     const own = typeof channel.constellation === 'string' ? homeTag(channel.constellation) : null
     const carried = !!name?.tag && name.tag !== own
     const way = carried ? (carry?.(name.tag) ?? null) : null
-    if (way) return greetFar(message, name, way)
+    if (way) return greetFar(message, way, name.label, ['carried', name.tag, name.label])
     const asked = {
       ...channel,
       label: (carried ? message.label : name?.label) ?? message.label ?? null,
