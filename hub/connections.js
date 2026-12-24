@@ -45,6 +45,15 @@ const CHANNEL = new Set([
 const SETTINGS = ['connections', 'hosted']
 const LABEL = /^[a-z0-9][a-z0-9-]{0,31}$/
 const RIGHTS_OF_A_RECORD = ['scopes', 'actions', 'targets', 'providers', 'universes', 'automations']
+// Contract 6.5, RIGHTS: what a member holds beside the device actions of the People grant. Each row is judged by its
+// account (Contract Q, DATA RULE 1), so no single item is named.
+const MEMBER = {
+  ask: ['luma.ask'],
+  'notes:read': ['notes.search', 'notes.read'],
+  'notes:draft': ['notes.draft.new', 'notes.draft.change'],
+  'notes:write': ['notes.save']
+}
+const LENT = 'devices:propose'
 
 const no = (code, at = null) => ({ok: false, code, at, entries: []})
 const yes = entries => ({ok: true, entries})
@@ -191,11 +200,32 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
     revision: registry.revision
   })
 
-  // The People grant has no source in step 2, so a member holds its scope and no action or device.
-  const memberRights = () => {
+  // The People grants of an account, as the hub holds them at this moment: [{device, actions:[actionId]}]. The door
+  // hands the source in (hub/cutover.js). Without one a member holds no device.
+  let grants = () => []
+  const people = source => {
+    grants = source
+  }
+
+  // Contract 6.5, RIGHTS. devices says which action is granted on which device, and models where a member's turn may
+  // go: a model on this machine that is no installed program, and a connected one only where the owner allows it.
+  const memberRights = (view, account) => {
     const rights = nothing(registry.revision)
-    rights.scopes.add('devices:propose')
-    rights.targets.set('devices:propose', new Set())
+    for (const [scope, actions] of Object.entries(MEMBER)) {
+      rights.scopes.add(scope)
+      rights.targets.set(scope, 'all')
+      for (const action of actions) if (registry.action(action)) rights.actions.add(action)
+    }
+    rights.scopes.add(LENT)
+    rights.devices = new Map()
+    for (const {device, actions} of grants(account)) {
+      const held = actions.filter(action => registry.action(action)?.scope === LENT)
+      if (!held.length) continue
+      rights.devices.set(device, new Set(held))
+      for (const action of held) rights.actions.add(action)
+    }
+    rights.targets.set(LENT, new Set(rights.devices.keys()))
+    rights.models = {host: machineId, connected: view.setting('providers.members') === true}
     return rights
   }
 
@@ -277,7 +307,11 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
       return stateFrom(record) === 'active' ? recordRights(record) : ownPauseRights(record)
     }
     const {standing} = from.account
-    return standing === 'owner' ? ownerRights() : standing === 'member' ? memberRights() : nothing(registry.revision)
+    if (standing === 'owner') return ownerRights()
+    // A run of a member hands its rights to nothing below it.
+    return standing === 'member' && from.kind !== 'run'
+      ? memberRights(view, from.account.id)
+      : nothing(registry.revision)
   }
 
   // The machine's union: every active connection of one OS user on one machine. A hosted one has no machine.
@@ -474,14 +508,31 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
     return yes([{type: 'setting', name, value}])
   }
 
-  // A member answers no card here: nothing in these arguments says whose card it is. A device of the owner answers,
-  // and hub/engine-handoffs.js says which cards.
+  // A device of the owner answers, and hub/engine-handoffs.js says which cards. A member answers a card of the own
+  // account: the gate keeps every other account out before it asks here.
   function may(from, right) {
     if (!['raise', 'answer', 'configure', 'hand-to-person'].includes(right)) return false
     if (right === 'raise') return true
+    if (from.origin !== 'none') return false
+    const {standing} = from.account
+    if (standing === 'member') return right === 'answer' && ['web', 'device'].includes(from.kind)
     const surface = ['coordinator', 'web'].includes(from.kind) || (from.kind === 'device' && right === 'answer')
-    return surface && from.origin === 'none' && from.account.standing === 'owner'
+    return surface && standing === 'owner'
   }
 
-  return Object.freeze({stamp, settings, find, rights, union, stateOf, applying, change, set, may, wider, standing})
+  return Object.freeze({
+    stamp,
+    settings,
+    find,
+    rights,
+    union,
+    stateOf,
+    applying,
+    change,
+    set,
+    may,
+    wider,
+    standing,
+    people
+  })
 }
