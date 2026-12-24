@@ -96,8 +96,8 @@
           </div>
           <h2>Preferences</h2>
           <div class="settings-links">
-            <button id="privacy" data-do="agent-setup"><i data-icon="Sparkles"></i><span>Luma intelligence<small id="privacy-status">Connecting…</small></span><i data-icon="ChevronRight"></i></button>
-            <button data-do="preferences"><i data-icon="Settings"></i><span>Chat settings<small>Character and local history</small></span><i data-icon="ChevronRight"></i></button>
+            <button data-do="agent-setup"><i data-icon="Sparkles"></i><span>Luma intelligence<small>Your AI providers, models and permissions</small></span><i data-icon="ChevronRight"></i></button>
+            <button data-do="preferences"><i data-icon="Settings"></i><span>Chat and profile<small>AI provider, name and local history</small></span><i data-icon="ChevronRight"></i></button>
             <button data-do="clip-settings"><i data-icon="Clipboard"></i><span>Clipboard sync<small>Capture and retention</small></span><i data-icon="ChevronRight"></i></button>
             <button id="settings-permissions" data-do="mac-permissions" hidden><i data-icon="ShieldCheck"></i><span>Mac permissions<small>Review system access</small></span><i data-icon="ChevronRight"></i></button>
           </div>
@@ -114,13 +114,9 @@
             <ul aria-live="polite" aria-busy="true"></ul>
             <div class="method-update"><span></span><button type="button" data-do="refresh-methods">Refresh status</button></div>
           </section>
-          <form id="account-name">
-              <label for="name-field">Name</label>
-              <input id="name-field" maxlength="80" autocomplete="name">
-              <button type="submit" class="btn">Save name</button>
-          </form>
           <div class="settings-links" id="account-actions">
             <button id="workspace-link" data-do="cloud-info" aria-haspopup="dialog" hidden><i data-icon="Link2"></i><span>Sign in or create account</span></button>
+            <button type="button" id="privacy" data-do="preferences" aria-haspopup="dialog"><i data-icon="ShieldCheck"></i><span>Chat and profile<small id="privacy-status">Connecting…</small></span></button>
           </div>
         </section>
         <button type="button" class="settings-back" data-do="settings" hidden><i data-icon="ChevronLeft"></i>Settings</button>

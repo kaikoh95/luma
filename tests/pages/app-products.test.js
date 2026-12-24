@@ -52,29 +52,18 @@ function recorded() {
   return {calls, page}
 }
 
-test('Account has no Chat and profile card. The dialog Chat settings holds the character toggle and local history, with no model picker and no Intelligence card. The name is edited in Account', () => {
-  assert.equal(count(html, 'Chat and profile'), 0)
-  assert.equal(count(section('workspace-account'), 'data-do="preferences"'), 0)
-  assert.equal(count(section('workspace-account'), 'id="name-field"'), 1)
+test('Chat and profile is reached from Account and from Settings, and holds the name, the form for keys and local history', () => {
+  assert.equal(count(section('workspace-account'), 'data-do="preferences"'), 1)
+  assert.equal(count(section('settings-index'), 'data-do="preferences"'), 1)
   const dialog = body('function preferences(){')
-  assert.equal(count(dialog, "modal('Chat settings'"), 1)
-  assert.equal(count(dialog, 'id="character"'), 1)
-  assert.equal(count(dialog, 'clear-history'), 1)
-  for (const gone of [
-    'model-settings',
-    'modelPicker',
-    'settingsEntry',
-    'id="name"',
-    'mac-permissions',
-    'clip-settings'
-  ])
-    assert.equal(count(dialog, gone), 0, gone)
+  for (const held of ["modal('Chat and profile'", 'id="name"', 'id="character"', 'clear-history', 'modelPicker({root:'])
+    assert.equal(count(dialog, held), 1, held)
 })
 
-test('the entry of Luma intelligence in Settings carries the status text, and no other place does', () => {
-  const entry = section('settings-index')
+test('the card of Chat and profile in Account carries the status text, and no other place does', () => {
+  const entry = section('workspace-account')
     .split('<button')
-    .find(part => part.includes('data-do="agent-setup"'))
+    .find(part => part.includes('data-do="preferences"'))
   assert.equal(count(entry ?? '', 'id="privacy"'), 1)
   assert.equal(count(entry ?? '', 'id="privacy-status"'), 1)
   assert.equal(count(html, 'id="privacy"'), 1)
@@ -110,8 +99,7 @@ test('every old command, route and luma://open link lands on the entry that owns
     assert.equal(parsePage(path)?.screen, screen)
     assert.ok(ownerScreens.includes(screen))
   }
-  // The old command of Chat and profile opens Chat settings, and from today's intelligence dialog its link
-  // goes to the form that moved there.
+  // The command of Chat and profile opens it, and its card of Luma intelligence leads to that page.
   assert.equal(count(app, "case 'preferences':"), 1)
   assert.equal(count(app, "if(action==='agent-setup') return openSetupEntry()"), 1)
   assert.equal(count(app, "agent.command('agent-setup').catch"), 0)
@@ -201,11 +189,8 @@ test("Add or change keys opens today's form in Luma intelligence, with the icons
   assert.deepEqual(given, [{root: 'root', icon}])
 })
 
-test('the name in Account is saved alone, by Enter as by its button', () => {
-  const account = section('workspace-account')
-  assert.equal(count(account, '<form id="account-name"'), 1)
-  assert.equal(count(account, 'type="submit"'), 1)
-  assert.equal(count(body('async function saveName(event){'), "api('edit',{kind:'profile',name})"), 1)
+test('the name in Chat and profile is saved with the settings', () => {
+  assert.equal(count(body('async function saveSettings(){'), "api('edit',{kind:'profile',name})"), 1)
 })
 
 // A disabled button loses the focus, and a dialog gives it back to what had it when it opened.

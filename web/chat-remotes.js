@@ -55,11 +55,27 @@ export function remotesShell(dialog=document.getElementById('chat-remote-dialog'
   return shell
 }
 
+// The tab Browsers of Remotes: what the dialog of Use browsers can do at v1, in the card of the old launcher.
+export function browsersPage(host,{doors,header}){
+  remoteStyles()
+  const root=document.createElement('section')
+  root.className='browser-library chat-library'
+  const form=doors && openPageForm(doors,true)
+  root.append(header)
+  if(form) root.append(form.element)
+  host.replaceChildren(root)
+  void form?.show()
+  return {dispose(){
+    form?.reset()
+    root.remove()
+  }}
+}
+
 // The owner opens a tab of the browser that Luma runs, and closes one. The
-// page says how. The open pages are asked for, never polled.
-function openPageForm({openPage,openPages,closePage}){
+// page says how. On a page of its own it takes the parts of the old launcher. The open pages are asked for, never polled.
+function openPageForm({openPage,openPages,closePage},onPage){
   const element=document.createElement('section'),form=document.createElement('form')
-  const heading=document.createElement('h3'),field=document.createElement('input')
+  const heading=document.createElement(onPage?'h2':'h3'),field=document.createElement('input')
   const send=document.createElement('button'),status=document.createElement('p')
   const list=document.createElement('ul')
   element.className='cr-open-page'
@@ -74,8 +90,23 @@ function openPageForm({openPage,openPages,closePage}){
   status.className='meta'
   status.setAttribute('role','status')
   list.setAttribute('aria-label','Open pages')
-  form.append(heading,field,send,status)
-  element.append(form,list)
+  if(onPage){
+    const fields=document.createElement('div'),label=document.createElement('label')
+    element.className='library-blank bl-launcher'
+    heading.textContent='Open a browser'
+    form.className='bl-start'
+    fields.className='bl-fields'
+    label.append('Website',field)
+    send.className='library-create'
+    send.textContent='Open browser'
+    status.className=''
+    fields.append(label,send)
+    form.append(fields,status)
+    element.append(heading,form,list)
+  }else{
+    form.append(heading,field,send,status)
+    element.append(form,list)
+  }
   // Why a close was refused, by tab.
   const reasons=new Map()
   let visit=0,asked=0,busy=false

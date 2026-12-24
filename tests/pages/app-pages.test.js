@@ -17,13 +17,14 @@ const flush = () => new Promise(resolve => setImmediate(resolve))
 const registry = {...appPages({icon: () => '', modelPicker: () => ({})}), ...entryPages(), ...chatPages()}
 
 test('every route, luma://open address and numbered shortcut of the design opens one v1 page that exists', () => {
-  // The screens that are no product of the engine. The page of the isolated browser lands on the desktops.
+  // The screens that are no product of the engine.
   const own = [
     'home',
     'overview',
     'pool',
     'activity',
     'advanced',
+    'browsers',
     'desktops',
     'beams',
     'account',
@@ -35,11 +36,9 @@ test('every route, luma://open address and numbered shortcut of the design opens
   assert.equal(numbered.length, 9)
   for (const screen of [...ownerScreens, ...numbered]) {
     if (overlays.includes(screen)) continue
-    const landed = screen === 'browsers' ? 'desktops' : screen
-    assert.equal(enginePages.includes(landed) !== own.includes(landed), true, screen)
-    if (enginePages.includes(landed)) assert.ok(registry[landed], screen)
+    assert.equal(enginePages.includes(screen) !== own.includes(screen), true, screen)
+    if (enginePages.includes(screen)) assert.ok(registry[screen], screen)
   }
-  assert.equal(count(app, "if(next==='browsers') next='desktops'"), 1)
   for (const name of enginePages) {
     const address = /import\([^']*'\.\/([a-z-]+\.js)'/.exec(String(registry[name].load))?.[1]
     if (address) assert.ok(existsSync(file('web/' + address)), name)

@@ -74,6 +74,7 @@ export function style(document) {
 function maker(document) {
   return (name, props = {}, ...children) => {
     const node = document.createElement(name)
+    if (name === 'button') node.className = 'btn' // the button of every page
     for (const [key, value] of Object.entries(props)) {
       if (value === undefined || value === null || value === false) continue
       if (key === 'text') node.textContent = value
