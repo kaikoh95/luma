@@ -1,0 +1,359 @@
+// @ts-check
+// Contract 5.14, part 6: one turn, the same in the app, in the portal and in the popup. One grid, the mascot in
+// its gutter and one column, and in that column in one order: the question, the status line, the waiting card, the
+// answer, the results, the sources, Agent activity and the actions. Every node is made once and written over.
+// The waiting card is requestCard for each open handoff of the turn, read with inspect alone. Nothing here starts
+// or answers anything by itself.
+import {drawActivity, reasonText, turnStyle} from './chat-activity.js'
+import {resultCards} from './chat-results.js'
+import {createText} from './chat-text.js'
+import {preview as previewReference} from './reference-card.js'
+import {button, cards as cardStack, element, requestCard} from './request-card.js'
+
+const WORDS = {
+  sending: 'Sending',
+  refused: 'This was not sent.',
+  running: 'Working',
+  failed: 'This did not work.',
+  denied: 'This was not allowed.',
+  unavailable: 'This is not available.',
+  blocked: 'This is blocked.',
+  unknown: 'It is not known how this ended.'
+}
+const LINKS = {
+  behind: 'Catching up',
+  reconnecting: 'Reconnecting',
+  offline: 'Offline. Luma cannot be reached.',
+  ended: 'Access to this chat has ended.'
+}
+const ENDED = ['done', 'reported', 'failed', 'denied', 'stopped', 'unavailable']
+const session = card => card.kind === 'block' && card.name === 'session'
+const sentence = (...parts) => parts.filter(Boolean).join(' ')
+
+function write(node, text) {
+  if (node.textContent !== text) node.textContent = text
+  node.hidden = !text
+}
+
+function statusOf(live) {
+  const {turn} = live
+  const why = reasonText(turn.reason)
+  if (turn.paused) return sentence('Paused.', why)
+  if (turn.state === 'running' && LINKS[live.link]) return sentence(LINKS[live.link], reasonText(live.code))
+  if (turn.state === 'running') return turn.steps?.findLast(step => step.state === 'running')?.title ?? WORDS.running
+  if (turn.state === 'stopped') {
+    // What is left to do: the asked steps that have not ended.
+    const left = (turn.results ?? []).filter(card => card.kind === 'left').map(card => card.title)
+    const steps = (turn.steps ?? []).filter(step => step.required && !ENDED.includes(step.state)).map(s => s.title)
+    const open = left.length ? left : steps
+    return open.length ? `Stopped. Left to do: ${open.join(', ')}` : 'Stopped'
+  }
+  if (turn.state === 'done' || turn.state === 'reported' || turn.state === 'waiting') return ''
+  return sentence(WORDS[turn.state] ?? `State: ${turn.state}`, why)
+}
+
+/**
+ * @param {any} host @param {any} live
+ * @param {{store:any, shell:any, frame?:'full'|'popup', source?:{chip:Function, openSource:Function}|null}} options
+ */
+export function drawTurn(host, live, {store, shell, frame = 'full', source = null}) {
+  const document = host.ownerDocument
+  turnStyle(document)
+  const make = (tag, name, part) => {
+    const made = element(document, tag, `luma-turn-${name}`)
+    if (part) made.dataset.part = part
+    return made
+  }
+  const root = element(document, 'article', 'luma-turn')
+  root.dataset.frame = frame
+  const mascot = make('div', 'mascot')
+  mascot.setAttribute('aria-hidden', 'true')
+  const orb = element(document, 'img')
+  orb.alt = ''
+  orb.src = '/orb.png'
+  mascot.append(orb)
+  const column = make('div', 'column')
+  const question = make('div', 'question', 'question')
+  const asked = make('p', 'ask')
+  const steers = make('ul', 'steers')
+  steers.setAttribute('aria-label', 'Added while it ran')
+  question.append(asked, steers)
+  const status = make('p', 'status', 'status')
+  status.setAttribute('role', 'status')
+  const jump = make('a', 'jump')
+  jump.href = '#'
+  jump.textContent = 'Go to the request'
+  const waiting = make('div', 'waiting', 'waiting')
+  waiting.tabIndex = -1
+  const orphan = make('p', 'orphan')
+  const again = button(document, 'Check again', () => recheck())
+  const requests = make('div', 'requests')
+  waiting.append(orphan, again, requests)
+  const before = make('div', 'before', 'session')
+  const answer = make('div', 'answer', 'answer')
+  const rest = make('p', 'rest')
+  const results = make('div', 'results', 'results')
+  const sources = make('div', 'sources', 'sources')
+  const sourceList = element(document, 'ol')
+  sourceList.setAttribute('aria-label', 'Sources')
+  sources.append(sourceList)
+  const activityHost = make('div', 'activity')
+  const actions = make('div', 'actions', 'actions')
+  const note = make('p', 'note')
+  const fold = button(document, 'Collapse', () => setFolded(!folded))
+  fold.classList.add('luma-turn-fold')
+  // What a folded turn hides. The question, the status line and the link to its request stay.
+  const body = [waiting, before, answer, rest, results, sources, activityHost, actions]
+  column.append(question, status, jump, ...body, fold)
+  root.append(mascot, column)
+  host.append(root)
+
+  let current = live,
+    folded = false,
+    disposed = false,
+    shownSources = ''
+  const client = () => shell.engine
+  const text = createText(answer)
+  const context = () => ({client: client(), shell, chat: current.turn.chat, turn: current.turn.id})
+
+  // Open file goes to the source preview, the three other cards to the preview of a reference (Contract 5.15, 2).
+  function preview(card) {
+    const returnTo = document.activeElement
+    if (card.kind === 'artefact') return source?.openSource(card, {...context(), returnTo})
+    const reference =
+      card.kind === 'item'
+        ? card.reference
+        : card.kind === 'left'
+          ? card.draft
+          : {...card.value.reference, revision: card.value.revision}
+    return reference && previewReference(reference, {client: client(), go: undefined, returnTo})
+  }
+  const firstCards = resultCards(before, [], {store, shell, preview})
+  const laterCards = resultCards(results, [], {store, shell, preview})
+  // Without the source preview a file card offers no Open: those cards then stand in a list that has no preview.
+  const fileCards = source ? null : resultCards(results, [], {store, shell})
+  const file = card => !source && card.kind === 'artefact'
+  const activity = drawActivity(activityHost, live.turn, {frame})
+
+  // ------------------------------------------------------------ the waiting card
+  // The value of each open handoff, read once. own: a card of the owner's own work, by handoff. stacks: the cards
+  // of one connection under its label, with one Decline all.
+  const values = new Map(),
+    sought = new Set(),
+    own = new Map(),
+    stacks = new Map()
+  let failed = false
+
+  async function read(handoff) {
+    sought.add(handoff)
+    try {
+      const found = await client().call('inspect', {handoff})
+      const value = found?.data?.find(item => item.kind === 'card')?.value
+      if (value) values.set(handoff, value)
+    } catch {
+      failed = true
+    }
+    if (!disposed) drawWaiting()
+  }
+
+  function drawWaiting() {
+    const {turn} = current
+    const ids = turn.cards ?? []
+    for (const handoff of ids) if (!sought.has(handoff)) read(handoff)
+    for (const handoff of [...sought]) if (!ids.includes(handoff)) sought.delete(handoff), values.delete(handoff)
+    const open = ids.map(id => values.get(id)).filter(value => value?.state === 'open')
+    const options = {client: client()}
+
+    const mine = open.filter(value => value.card?.label == null)
+    for (const [handoff, card] of own)
+      if (!mine.some(value => value.handoff === handoff)) card.dispose(), own.delete(handoff)
+    for (const value of mine) {
+      if (own.has(value.handoff)) own.get(value.handoff).update(value)
+      else own.set(value.handoff, requestCard(requests, value, options))
+    }
+    const labels = new Map()
+    for (const value of open.filter(one => one.card?.label != null))
+      labels.set(value.card.label, [...(labels.get(value.card.label) ?? []), value])
+    for (const [label, stack] of stacks) if (!labels.has(label)) stack.dispose(), stacks.delete(label)
+    for (const [label, list] of labels) {
+      if (stacks.has(label)) stacks.get(label).update(list)
+      else stacks.set(label, cardStack(requests, list, options))
+    }
+
+    // No open card while the run says waiting: what is blocked or out of date, with a safe recheck. Never a
+    // waiting state with nothing to act on.
+    const reading = ids.some(id => !values.has(id)) && !failed
+    const lone = turn.state === 'waiting' && !open.length && !reading
+    write(
+      orphan,
+      lone ? (turn.reason ? sentence('This is blocked.', reasonText(turn.reason)) : 'This may be out of date.') : ''
+    )
+    again.hidden = !lone
+    waiting.dataset.cards = String(open.length)
+    waiting.hidden = folded || (!open.length && !lone)
+    jump.hidden = !(folded && open.length)
+    write(
+      status,
+      turn.state === 'waiting'
+        ? open.length
+          ? 'Waiting for you'
+          : reading
+            ? 'Reading the request'
+            : ''
+        : statusOf(current)
+    )
+  }
+
+  // Check again reads, and calls no model.
+  async function recheck() {
+    again.disabled = true
+    failed = false
+    sought.clear()
+    values.clear()
+    try {
+      if (current.turn.operation) await store.recheck(current.turn.operation)
+    } catch {
+      shell.toast('Luma could not check this. Try again.', true)
+    }
+    again.disabled = false
+    if (!disposed) drawWaiting()
+  }
+
+  // The person's own press on the link of a folded turn opens the turn and goes to its request.
+  jump.addEventListener('click', event => {
+    event.preventDefault()
+    setFolded(false)
+    waiting.scrollIntoView({block: 'nearest'})
+    waiting.focus({preventScroll: true})
+  })
+
+  // ------------------------------------------------------------ the actions
+  const say = sentenceText => write(note, sentenceText)
+  const act = (word, run) => {
+    const made = button(document, word, async () => {
+      made.disabled = true
+      try {
+        await run()
+      } catch {
+        shell.toast('That did not work. Try again.', true)
+      }
+      made.disabled = false
+    })
+    made.hidden = true
+    actions.append(made)
+    return made
+  }
+  const named = () => current.turn.operation ?? current.turn.key ?? current.turn.id
+  actions.append(note)
+  const stop = act('Stop', () => store.stop(current.turn.operation))
+  const go = act('Continue', () => store.resume(current.turn.operation))
+  const resend = act('Send again', () => store.sendAgain(named()))
+  const elsewhere = act('Send in a new chat', () => store.sendAgain(named()))
+  const check = act('Check again', () => store.recheck(current.turn.operation))
+
+  function drawActions() {
+    const {turn} = current
+    const offers = current.offers ?? []
+    stop.hidden = !(turn.operation && (turn.state === 'running' || turn.state === 'waiting'))
+    go.hidden = !offers.includes('continue')
+    resend.hidden = !offers.includes('send_again')
+    elsewhere.hidden = !offers.includes('send_new_chat')
+    check.hidden = !offers.includes('check_again')
+    say(
+      !resend.hidden || !elsewhere.hidden
+        ? 'This did not run.'
+        : !check.hidden
+          ? 'This may have taken effect. Check before you send it again.'
+          : ''
+    )
+    actions.hidden = folded || [stop, go, resend, elsewhere, check].every(one => one.hidden)
+  }
+
+  // ------------------------------------------------------------ the parts
+  function drawSources(list) {
+    const key = JSON.stringify(list.map(one => one.id))
+    if (key !== shownSources) {
+      shownSources = key
+      sourceList.replaceChildren(
+        ...list.map((citation, index) => {
+          const row = element(document, 'li')
+          // One stable number for one source in a turn: its place in the sources of the turn plus one.
+          const number = index + 1
+          if (source)
+            row.append(
+              source.chip(citation, {
+                number,
+                preview: (cited, chip) => source.openSource(cited, {...context(), returnTo: chip})
+              })
+            )
+          else row.textContent = `${number}. ${citation.title ?? 'Source'}`
+          return row
+        })
+      )
+    }
+    sources.hidden = folded || !list.length
+  }
+
+  function setFolded(next) {
+    folded = next
+    update(current)
+  }
+
+  function update(next) {
+    const reconnected = current.link !== 'live' && next.link === 'live'
+    current = next
+    const {turn} = next
+    root.dataset.turn = turn.id
+    root.dataset.state = turn.state
+    root.dataset.folded = String(folded)
+    root.setAttribute('aria-busy', String(turn.state === 'running' || turn.state === 'sending'))
+
+    write(asked, turn.ask ? (turn.ask.text ?? 'Deleted') : '')
+    const added = (turn.steers ?? []).map(steer => steer.text?.text ?? 'Deleted')
+    if (steers.textContent !== added.join(' '))
+      steers.replaceChildren(...added.map(t => element(document, 'li', '', t)))
+    steers.hidden = !added.length
+    question.hidden = !turn.ask
+
+    // A card of a client that was away is read again: it says what stands now.
+    if (reconnected) sought.clear(), values.clear(), (failed = false)
+    drawWaiting()
+
+    const dropped = turn.answer && turn.answer.text === null
+    if (dropped) text.set('', true), (answer.textContent = 'Deleted')
+    else text.set(next.text, next.final && !next.gap)
+    answer.hidden = folded || (!next.text && !dropped)
+    // final with a gap: the answer has ended and its text is still being read. It never shows as whole.
+    write(rest, next.gap ? 'The rest of this answer is still being read.' : '')
+    if (folded) rest.hidden = true
+
+    const cards = turn.results ?? []
+    firstCards.update(cards.filter(session))
+    laterCards.update(cards.filter(card => !session(card) && !file(card)))
+    fileCards?.update(cards.filter(file))
+    before.hidden = folded || !cards.some(session)
+    results.hidden = folded || !cards.some(card => !session(card))
+    drawSources(turn.sources ?? [])
+    activity.update(turn)
+    activityHost.hidden = folded
+    drawActions()
+    write(fold, folded ? 'Expand' : 'Collapse')
+    fold.setAttribute('aria-expanded', String(!folded))
+  }
+  update(live)
+
+  return {
+    update,
+    dispose() {
+      disposed = true
+      text.dispose()
+      for (const card of own.values()) card.dispose()
+      for (const stack of stacks.values()) stack.dispose()
+      firstCards.dispose()
+      laterCards.dispose()
+      fileCards?.dispose()
+      activity.dispose()
+      root.remove()
+    }
+  }
+}
