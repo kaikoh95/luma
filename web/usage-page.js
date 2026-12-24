@@ -204,29 +204,40 @@ export function mount(host,shell){
       if(!disposed && mine===turn) ui.status.textContent='Load more did not work. Press it again.'
     }finally{ ui.more.removeAttribute('aria-disabled') }
   }
-  // New and changed sessions come in from the top, as far as the first row that stands unchanged.
+  // New and changed sessions come in from the top, as far as the first row that stands unchanged. The rows held are
+  // always one run from the newest down to cursor, with nothing left out.
   async function freshen(){
-    const mine=turn,asked=query,known=new Map(held.map(item=>[item.id,item]))
+    const mine=turn,asked=query,before=new Map(held.map(item=>[item.id,item.updatedAt]))
     const came=[]
-    let at=null,found
+    let at=null,found,met=false
     do{
       found=await sessions({query:asked,cursor:at},closing.signal)
       if(disposed || mine!==turn) return
       came.push(...found.items)
       at=found.next
-    }while(at && came.length<=held.length && !found.items.some(item=>known.get(item.id)?.updatedAt===item.updatedAt))
-    let changed=false
+      met=found.items.some(item=>before.get(item.id)===item.updatedAt)
+    }while(at && !met && came.length<=held.length)
+    // Read now, not before the requests: Load more may have added rows meanwhile, and a session may be gone. What
+    // came joins them where it reaches a row that stood. Else, and where it is the whole list, it takes their place.
+    const joins=met && at
+    const standing=new Map(held.map(item=>[item.id,item]))
+    const next=new Map(joins?standing:[])
     for(const item of came){
-      const before=known.get(item.id)
-      if(before && before.updatedAt===item.updatedAt) continue
-      known.set(item.id,item)
-      drills.delete(item.id)
-      changed=true
+      const old=standing.get(item.id)
+      const same=old && old.updatedAt===item.updatedAt && old.title===item.title
+      if(!same) drills.delete(item.id)
+      next.set(item.id,same?old:item)
     }
+    const rows=[...next.values()].sort(newestFirst)
+    const changed=rows.length!==held.length || rows.some((item,i)=>item!==held[i])
     total=found.total
-    if(!held.length) cursor=at
+    if(!joins){
+      // A Load more that is still out goes on from the old cursor, so its answer is dropped.
+      turn++
+      cursor=at
+    }
     if(changed){
-      held=[...known.values()].sort(newestFirst)
+      held=rows
       sizeList()
       await list.refresh()
     }
@@ -269,7 +280,7 @@ export function mount(host,shell){
   function providerTabs(id){
     const found=new Map()
     for(const p of providers.machines.find(m=>m.id===id)?.providers??[])
-      if(p.state.found) found.set(p.provider,p.label)
+      if(p.state.found==='yes') found.set(p.provider,p.label)
     for(const p of overview.machines.find(m=>m.id===id)?.providers??[])
       if(!found.has(p.provider)) found.set(p.provider,names.provider(p.provider))
     return [...found].map(([id,name])=>({id,name}))
