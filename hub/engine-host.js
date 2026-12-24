@@ -63,7 +63,6 @@ export async function startHost({
   dir,
   secrets,
   portal = null,
-  fence,
   program,
   account,
   workspace,
@@ -74,6 +73,8 @@ export async function startHost({
   const clock = ports.clock ?? realClock(),
     random = ports.random ?? randomBytes
   const step = name => onStep?.('start.' + name)
+  // Contract 6.3: the fence is on wherever there is a portal. Without one the host works alone and shows no statement.
+  const fence = Boolean(portal)
 
   // 1
   const record = await openRecord({dir, secrets, program})
@@ -97,7 +98,6 @@ export async function startHost({
         await step('2.promoted')
         record.update({epoch, statement, workspace, account})
       } else {
-        if (fence && !portal) throw new Error('fence_needs_portal')
         record.update({epoch: 1, workspace, account})
       }
     }
@@ -584,7 +584,7 @@ export async function startHost({
         return fault
       },
       prove: ({nonce, to}) =>
-        fence && joined
+        fence && joined && record.statement
           ? {proof: prove({nonce, to}, {privateKey: record.secret('host')}), statement: record.statement}
           : null,
       online(here) {
@@ -659,7 +659,7 @@ export async function startHost({
         })()
         return closing
       },
-      inside: {dir, secrets, store, record, tombstones, portal, account, workspace, fence, program}
+      inside: {dir, secrets, store, record, tombstones, portal, account, workspace, program}
     }
     await step(8)
     // The portal is asked for the first time after the doors are open, and nobody waits for it.

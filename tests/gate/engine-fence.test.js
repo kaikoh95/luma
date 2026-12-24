@@ -5,6 +5,7 @@ import {checkProof, fencedLink, guard, prove, sign, verify} from '../../hub/engi
 import {canonical, sha} from '../../hub/engine-identity.js'
 import {random} from '../support/clock.js'
 import {keyPair} from '../support/keys.js'
+import {portal} from '../support/portal.js'
 
 const bytes = random('fence')
 const authority = keyPair(bytes)
@@ -37,13 +38,13 @@ async function sent({
 }
 
 // A machine: what it saved and what reached its executor.
-function machine({fence = true, held = null} = {}) {
+function machine({fence = true, held = null, root: trusted = root} = {}) {
   const state = {held, received: [], saves: 0}
   const made = guard({
     machine: 'm-1',
     workspace: 'ws-1',
     fence,
-    root,
+    root: trusted,
     load: () => state.held,
     save: value => {
       state.held = value
@@ -139,7 +140,7 @@ test('a message without an epoch or below the highest accepted one is refused an
   }
 })
 
-test("without the fence, a higher epoch counts only from the coordinator's own link", async () => {
+test("with no portal record, a higher epoch counts only from the coordinator's own link", async () => {
   const at = machine({fence: false, held: {epoch: 2, key: null}})
   const message = await sent({fence: false, epoch: 3})
   assert.deepEqual(await at.guard.receive(message), refused)
@@ -216,4 +217,47 @@ test('the highest accepted epoch still holds after the machine was started again
   assert.equal(again.guard.epoch(), 3)
   assert.deepEqual(await again.guard.receive(await sent({epoch: 2})), refused)
   assert.deepEqual(again.received, [])
+})
+
+test('after a promotion every write of the old host is refused, at the relay and at a paired device', async () => {
+  const workspace = 'ws-1'
+  const record = portal({workspace, fence: true})
+  const before = {machine: 'm-0', key: host.publicKey},
+    after = {machine: 'm-9', key: other.publicKey}
+  await record.open({workspace, transfer: 'first_m-0', kind: 'first', from: 0, destination: before})
+  const first = await record.promote({workspace, transfer: 'first_m-0', from: 0, to: 1, destination: before})
+  const at = machine({root: record.root})
+  assert.deepEqual(await at.guard.receive(await sent({epoch: 1, statement: first.statement})), {ok: true})
+
+  await record.open({workspace, transfer: 'move_1', kind: 'move', from: 1, destination: after})
+  const second = await record.promote({workspace, transfer: 'move_1', from: 1, to: 2, destination: after})
+  assert.equal(second.ok, true)
+
+  // At the relay: the record takes nothing from the epoch that was replaced.
+  const moved = {ok: false, code: 'epoch_moved'}
+  assert.deepEqual(await record.applied({workspace, ids: [], epoch: 1}), moved)
+  assert.deepEqual(await record.tell({workspace, epoch: 1, live: [], route: null}), moved)
+  // The carrier of a paired connection, which has seen the new host.
+  const proves = (keys, statement) =>
+    checkProof({
+      nonce: 'n',
+      to: 'connector',
+      proof: prove({nonce: 'n', to: 'connector'}, keys),
+      statement,
+      root: record.root,
+      workspace,
+      atLeast: 2
+    })
+  assert.equal(proves(other, second.statement), true)
+  assert.equal(proves(host, first.statement), false)
+  assert.equal(proves(host, second.statement), false)
+
+  // At a paired device: once it has heard the new host, the old one reaches nothing, under either number.
+  assert.deepEqual(await at.guard.receive(await sent({epoch: 2, keys: other, statement: second.statement})), {ok: true})
+  const late = await sent({epoch: 1, statement: first.statement})
+  assert.deepEqual(await at.guard.receive(late), refused)
+  assert.deepEqual(await at.guard.receive(late, {authenticated: true}), refused)
+  assert.deepEqual(await at.guard.receive(await sent({epoch: 2, statement: first.statement})), refused)
+  assert.deepEqual(await at.guard.receive(await sent({epoch: 2, statement: second.statement})), refused)
+  assert.equal(at.received.length, 2)
 })
