@@ -52,7 +52,7 @@ const image = {id: 'image', name: 'view.png', kind: 'image', mime: 'image/png', 
 const file = {id: 'file', name: 'list.txt', kind: 'file', mime: 'text/plain', size: 5}
 const files = {sound: 'noise', heard: 'What was said', image: 'png', file: 'eggs!'}
 
-test("a message that names a long note with a transcript and a file gets text, transcript and file from retrieve of hub/universe.js, and a stale version is today's 409", async t => {
+test("a message that names a long note with a transcript and a file gets its text and transcript from retrieve of hub/universe.js and no file (row 14), and a stale version is today's 409", async t => {
   const long = 'A long note. '.repeat(4000)
   const row = note('n1', long, {attachments: [{...sound, size: 5}, image, file]})
   const hub = fakeHub(tempFolder(t))
@@ -62,11 +62,9 @@ test("a message that names a long note with a transcript and a file gets text, t
   const [found] = await universe.retrieve(baseId, `Read @Note[Long;v=${versionOf(row)}]`)
   assert.ok(found.text.includes(long))
   assert.ok(found.text.includes('What was said'))
-  assert.ok(found.text.includes('eggs!'))
-  assert.deepEqual(
-    found.media.map(part => part.mime),
-    ['audio/webm', 'image/png']
-  )
+  // A picture, a recording or a file goes only when it is ticked: none goes with the whole note.
+  assert.ok(!found.text.includes('eggs!'))
+  assert.equal(found.media, undefined)
 
   await assert.rejects(universe.retrieve(baseId, `@Note[Long;v=${'x'.repeat(43)}]`), {status: 409})
 })

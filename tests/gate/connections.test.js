@@ -443,14 +443,15 @@ test('a record with an unknown press switch keeps its reads and loses every acti
   for (const action of ['tasks.run', 'luma.ask']) assert.equal(rights.actions.has(action), false)
 })
 
-test('the owner holds every right, a member the scope for device proposals alone, and a guest none', async () => {
+test('the owner holds every right, a member the rights of Contract 6.5 with no device, and a guest none', async () => {
   const w = await world()
   const of = standing => w.rightsOf(channel('app', {account: {id: ACCOUNT, standing}}))
   const owner = of('owner')
   assert.deepEqual(names(owner.scopes), [...allScopes].sort())
   assert.equal(owner.actions.size, registry.actions.length)
   const member = of('member')
-  assert.deepEqual([names(member.scopes), member.actions.size], [['devices:propose'], 0])
+  assert.deepEqual(names(member.scopes), ['ask', 'devices:propose', 'notes:draft', 'notes:read', 'notes:write'])
+  assert.deepEqual([member.targets.get('devices:propose').size, member.actions.has('tasks.run')], [0, false])
   const guest = of('guest')
   assert.deepEqual([guest.scopes.size, guest.actions.size], [0, 0])
 })

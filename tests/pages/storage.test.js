@@ -137,6 +137,8 @@ async function mounted({items = many(30), surface = 'portal', self = 'device-1',
     surface,
     engine: {
       async call(entry, input) {
+        // A new computer: no entry 'From before the update' (web/came-over.js has its own test).
+        if (entry === 'storage.before') return null
         calls.push([entry, input])
         if (failing) throw Object.assign(Error(failing), {code: failing})
         if (entry === 'storage.list') return structuredClone(list(input))

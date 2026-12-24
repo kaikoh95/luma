@@ -62,7 +62,8 @@ export function createTakeJournal({
   keys = globalThis.crypto,
   clock,
   newId,
-  limit = 33_554_432,
+  // Row 18: two hours, about 55 MiB. It is takeBytes of hub/workspace-uploads.js.
+  limit = 57_671_680,
   keep = week,
   locks = globalThis.navigator?.locks
 }) {

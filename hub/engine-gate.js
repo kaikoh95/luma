@@ -295,7 +295,10 @@ export function createGate(parts) {
     const {machine, provider, universe} = askOn(row.id, input, machineId)
     if (typeof machine === 'string') {
       const known = catalogue.machine(machine)
-      if (!known || known.account !== requester.account.id) no('not_found', '4')
+      // Contract 6.5: a member acts on a device of another account only as the People grant says, action by action.
+      const lent = rights.devices?.get(machine)
+      if (!known || (known.account !== requester.account.id && !lent)) no('not_found', '4')
+      if (rights.devices && !lent?.has(row.id)) no(lent ? 'scope_needed' : 'not_found', '4')
       const named = rights.targets.get(row.scope)
       const granted =
         named === 'all' ||
@@ -586,7 +589,7 @@ export function createGate(parts) {
             ) ?? null
       } else {
         try {
-          route = routeFor(view, row, input, rights, budgetOf(row), null, {runId, chat, about: null})
+          route = routeFor(view, row, input, rights, budgetOf(row), null, {runId, chat, about: null, requester})
         } catch (error) {
           if (!(error instanceof No)) throw error
         }

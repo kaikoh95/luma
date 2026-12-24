@@ -3,6 +3,7 @@
 // the bounded list and the search field of Contract 5.2, opens an original through SHELL.go, and sends an act only
 // after one question with the words of that act. It asks for no preview of any row.
 import {backupPanel} from './backup.js'
+import {cameOverPanel} from './came-over.js'
 import {pageClock} from './engine-client.js'
 import {createList} from './list-window.js'
 import {loadingShell} from './loading-shell.js'
@@ -89,7 +90,7 @@ function style(document) {
 }
 
 /**
- * MOUNT of Contract 5.2. parts is for a test: the clock, the document and the opener.
+ * MOUNT of Contract 5.2. parts is for a test: the clock, the document, the opener and the store of the browser.
  * @param {HTMLElement} host
  * @param {any} shell
  * @param {{takes: (() => Promise<{id: string, title: string, size: number, at: number, state: string}[]>) | null} | null} [seed]
@@ -104,6 +105,8 @@ export function mount(host, shell, seed, parts = {}) {
   style(document)
   // Backups are the owner's, in the app alone (Contract 6.6).
   const backups = shell.surface === 'app' ? backupPanel(shell, {document}) : null
+  // What came across at the first start of v1 (Contract 6.1). Hidden on a new computer.
+  const before = cameOverPanel(shell, {document, store: parts.store})
 
   /** @returns {HTMLElement} */
   const make = (tag, name = '', text = '') => {
@@ -354,6 +357,7 @@ export function mount(host, shell, seed, parts = {}) {
     }
     root.append(make('h1', '', 'Storage'), usage)
     if (backups) root.append(backups.element)
+    root.append(before.element)
     if (drawTakes(takes)) root.append(local)
     root.append(field.element, filters, status, box)
   }
@@ -407,6 +411,7 @@ export function mount(host, shell, seed, parts = {}) {
       field?.dispose()
       list?.dispose()
       backups?.dispose()
+      before.dispose()
       root.remove()
     }
   }

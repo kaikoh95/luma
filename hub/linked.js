@@ -2,7 +2,7 @@ import {baseId} from './coordinator.js'
 // A desktop is both a self-contained hub and an independently revocable
 // client of a trusted coordinator. Never merge their accounts, jobs or data.
 import {randomUUID} from 'node:crypto'
-import {MacLink} from './mac-link.js'
+import {MacLink,mainOld} from './mac-link.js'
 import {GoalHost} from './paired-agents.js'
 import {Problem,requireThat} from './core.js'
 import {validate} from './planner.js'
@@ -29,6 +29,9 @@ export class LinkedMac {
       state=await this.link.call('state')
       const peer=this.link.info
       requireThat(peer && state?.self===peer.id && Array.isArray(state.jobs),502,'The linked hub sent an unexpected response.')
+      // Contract 6.4, THE OPPOSITE ORDER: a main computer without v1 is told. The link stays and no write leaves.
+      this.link.old=state.v1!==true
+      if(this.link.old) throw mainOld()
     }catch(error){this.link.stopCapture?.();throw error}
     // The other machine's engine is not this one's: the page goes on with today's paths.
     delete state.engine

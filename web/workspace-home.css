@@ -38,6 +38,7 @@
   gap:clamp(18px,3cqw,36px);align-items:start;margin-top:20px
 }
 .workspace-home section{min-width:0}
+.workspace-home .came-over-notice{margin-bottom:20px}
 .workspace-home .wh-title{justify-content:space-between;margin-bottom:8px}
 .workspace-home .wh-title h2{font-size:18px;letter-spacing:-.03em;font-weight:610;margin:0;color:var(--ink)}
 .workspace-home .wh-title button[data-home]{padding-inline:8px;color:var(--library-copy);font-size:13px}

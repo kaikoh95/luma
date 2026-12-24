@@ -1,0 +1,148 @@
+// Contract 6.5: a member at the one door. The closed list, the People grant and where a member's turn may go.
+// A real host in a temporary folder and the real gate over the real journal. All of it is made up.
+import assert from 'node:assert/strict'
+import {test} from 'node:test'
+import {openEngine} from '../../hub/cutover.js'
+import {hostSecrets} from '../../hub/host-secrets.js'
+import {clock, random} from '../support/clock.js'
+import {account, channel, gateWorld, machine, other, route} from '../support/gate.js'
+import {tempFolder} from '../support/temp.js'
+
+const MEMBER = 'a11ce000-0000-4000-8000-0000000000b1'
+const WEB = 'web_member'
+
+test('every door entry outside the closed list is refused to a member with not_owner, a new one too', async t => {
+  const dir = tempFolder(t)
+  const says = name => ({
+    read: true,
+    through: null,
+    long: false,
+    lane: () => null,
+    run: async ({requester}) => ({name, account: requester.account})
+  })
+  const shares = [{deviceId: machine, accountId: MEMBER, capabilities: ['timer']}]
+  const opened = await openEngine({
+    dir,
+    made: {hub: {data: {devices: [], shares}}},
+    engine: {
+      classes: {},
+      account,
+      workspace: 'ws_1',
+      program: 'test',
+      doors: {'chats.list': says('list'), 'made.up': says('new')},
+      ports: {products: {}, clock: clock({at: 1_800_000_000_000}), random: random('members')},
+      secrets: hostSecrets({dir, wrapKey: random('wrap')(32)})
+    }
+  })
+  t.after(() => opened.close())
+  assert.equal(opened.fault, null)
+  const as =
+    peer =>
+    (entry, input = {}, more = {}) =>
+      opened.door.handle({surface: 'portal', peer, body: {entry, input, ...more}})
+  const member = as({id: WEB, account: MEMBER}),
+    owner = as({id: 'web_owner'})
+
+  // The door names the member from its pairing, and an entry of the list runs under that account.
+  assert.deepEqual((await member('chats.list')).value.account, {id: MEMBER, standing: 'member'})
+  assert.equal((await owner('made.up')).value.account.standing, 'owner')
+  assert.equal('result' in (await member('describe')), true)
+
+  const no = {code: 'not_owner', status: 403}
+  await assert.rejects(member('made.up'), no)
+  await assert.rejects(member('reconcile', {operation: 'op_1'}), no)
+  await assert.rejects(member('start', {action: 'tasks.run', input: {}}), no)
+  await assert.rejects(member('start', {action: 'universe.read', input: {}}), no)
+  // A body that names an account, a machine or a surface is refused.
+  for (const name of ['account', 'machine', 'surface'])
+    await assert.rejects(member('describe', {}, {[name]: account}), {code: 'invalid_input'})
+  // The account of a peer is never the owner's.
+  await assert.rejects(as({id: WEB, account})('describe'), {code: 'invalid_input'})
+
+  // The People grants of today's hub reach the rights, read anew at each call.
+  const rights = () =>
+    opened.host.parts.access.rights(opened.host.view, {
+      kind: 'web',
+      account: {id: MEMBER, standing: 'member'},
+      origin: 'none'
+    })
+  assert.deepEqual([...rights().devices.get(machine)], ['devices.run.timer'])
+  shares.length = 0
+  assert.equal(rights().devices.size, 0)
+})
+
+async function memberWorld() {
+  const w = await gateWorld({connect: false})
+  const via = channel('portal', {
+    account: {id: MEMBER, standing: 'member'},
+    handle: WEB,
+    machine: 'none',
+    deviceClass: 'web'
+  })
+  const member = w.access.stamp(w.view, via).requester
+  w.grants = []
+  w.access.people(of => (of === MEMBER ? w.grants : []))
+  const check = over => w.check(w.call({requester: member, channel: via, ...over}))
+  return {w, member, check}
+}
+const timer = on => ({action: 'devices.run.timer', input: {machine: on, action: 'timer', seconds: 60}})
+
+test('a People grant allows exactly its actions on its device, and a revoked one refuses the action that waits', async () => {
+  const {w, member, check} = await memberWorld()
+  // A member without a grant starts with none.
+  assert.equal((await check(timer(machine))).code, 'scope_needed')
+  assert.equal(w.access.rights(w.view, member).devices.size, 0)
+
+  w.grants = [{device: machine, actions: ['devices.run.timer']}]
+  const answer = await check(timer(machine))
+  assert.equal(answer.ok, true, answer.code)
+  assert.equal(answer.needs, 'press')
+  // Another action on that device, and that action on a device that was not lent.
+  assert.equal(
+    (await check({action: 'devices.run.note', input: {machine, action: 'note', text: 'Milk.'}})).code,
+    'scope_needed'
+  )
+  assert.equal((await check(timer(other))).code, 'not_found')
+  // Two grants do not lend each other's actions.
+  w.grants = [
+    {device: machine, actions: ['devices.run.timer']},
+    {device: other, actions: ['devices.run.note']}
+  ]
+  assert.equal((await check(timer(other))).code, 'scope_needed')
+
+  w.grants = []
+  assert.equal((await check(timer(machine))).code, 'scope_needed')
+  // Nothing of the owner: no machine run, no Universe, no setting, and nothing below a run of the member.
+  const rights = w.access.rights(w.view, member)
+  for (const action of ['tasks.run', 'universe.read', 'files.write', 'web.read'])
+    assert.equal(rights.actions.has(action), false)
+  assert.equal(w.access.rights(w.view, {...member, kind: 'run', id: 'run_1'}).scopes.size, 0)
+  assert.equal(w.access.may(member, 'answer'), true)
+  assert.equal(w.access.may(member, 'configure'), false)
+})
+
+test("a member's turn goes to a connected model and never to an installed program or a paired computer", async () => {
+  const {w, member} = await memberWorld()
+  // The route of a turn is chosen with the rights that the gate answered for its requester.
+  const goes = (catalogue, requester = member) => {
+    const chosen = w.routing.choose({
+      purpose: 'reasoning-only',
+      rights: w.access.rights(w.view, requester),
+      dataClass: 'usual',
+      size: {bytes: 10, images: 0, audio: 0},
+      budget: {money: null},
+      catalogue
+    })
+    return chosen.ok ? chosen.route.id : chosen.reason
+  }
+  assert.equal(goes([route({type: 'local'})]), 'route_1')
+  assert.equal(goes([route({type: 'cli'})]), 'member')
+  assert.equal(goes([route({type: 'local', host: other})]), 'member')
+  // A connected model only where the owner allows it for members.
+  assert.equal(goes([route({type: 'api'})]), 'member')
+  await w.set('providers.members', true)
+  assert.equal(goes([route({type: 'api'})]), 'route_1')
+  assert.equal(goes([route({type: 'cli'}), route({id: 'route_2', type: 'api', host: other})]), 'member')
+  // The owner's own turn is as before.
+  assert.equal(goes([route({type: 'cli'})], w.owner), 'route_1')
+})

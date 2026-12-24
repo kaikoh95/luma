@@ -17,40 +17,20 @@ export async function readNoteReferences(hub,self,revisions){
     if(found.size===wanted.size) break
   }
   requireThat(found.size===wanted.size,409,'A referenced note changed or was removed. Select it again.')
-  let size=0
   const references=[]
   for(const version of revisions){
-    const note=found.get(version),parts=[note.text],media=[]
+    // Row 14: a mention of the whole note sends its text and its transcripts. A picture, a recording, a video or a
+    // file goes only when it is ticked, as a picked file of the turn, and never from here.
+    const note=found.get(version),parts=[note.text]
     const fileRead=(fileId,data)=>adapter===undefined?hub.noteFiles.handle(hub,self,note,{fileId,...data}):
       adapter.handle(hub,self,{op:'attachment',kind:'notes',id:note.id,fileId,...data})
     for(const file of note.attachments||[]){
-      size+=file.size
-      requireThat(size<=12*1024*1024,413,'Select notes with up to 12 MiB of attachments per request.')
+      if(!file.transcript) continue
       requireThat((adapter||hub.noteFiles) && canAttach(hub,self),403,'Open the owner workspace to read note attachments.')
-      const chunks=[]
-      for(let offset=0;offset<file.size;){
-        const part=await fileRead(file.id,{action:'read',offset})
-        const chunk=Buffer.from(part.bytes,'base64url')
-        requireThat(chunk.length && offset+chunk.length<=file.size,409,'Incomplete note attachment.')
-        chunks.push(chunk)
-        offset+=chunk.length
-      }
-      const bytes=Buffer.concat(chunks)
-      parts.push(file.name)
-      if(file.transcript){
-        const {text}=await fileRead(file.id,{action:'transcript',revision:file.transcript.id})
-        parts.push('Recording transcript\n'+text)
-      }
-      if(/^(image|audio|video)\/|^application\/pdf$/.test(file.mime)){
-        media.push({mime:file.mime.split(';')[0],data:bytes.toString('base64')})
-      }else{
-        let text
-        try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes)}catch{}
-        requireThat(text && !text.includes('\0'),415,'This attachment cannot be read as text. Choose a supported file.')
-        parts.push(text)
-      }
+      const {text}=await fileRead(file.id,{action:'transcript',revision:file.transcript.id})
+      parts.push(file.name,'Recording transcript\n'+text)
     }
-    references.push({id:note.id,noteRevision:version,title:'Referenced note',text:parts.join('\n\n'),instruction:false,...(media.length?{media}:{})})
+    references.push({id:note.id,noteRevision:version,title:'Referenced note',text:parts.join('\n\n'),instruction:false})
   }
   return references
 }

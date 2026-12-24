@@ -7,7 +7,7 @@ import {sha} from './engine-identity.js'
 import {todayNote} from './import-notes.js'
 import {item} from './note-item.js'
 import {maxTranscript} from './note-transcripts.js'
-import {chunkSize, fileType, maxAccount, maxFile, maxFiles} from './workspace-uploads.js'
+import {chunkSize, fileType, maxAccount, maxFile, maxFiles, takeBytes} from './workspace-uploads.js'
 import {canonical} from '../web/workspace-crypto.js'
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
@@ -215,7 +215,7 @@ export function createNotesFiles({journal, workspace, uploads, view, clock, newI
       'That file name cannot be used.'
     )
     const name = safeName(data.name)
-    if (!(Number.isSafeInteger(size) && size > 0 && size <= maxFile)) throw fileTooLarge()
+    if (!(Number.isSafeInteger(size) && size > 0 && size <= (recording ? takeBytes : maxFile))) throw fileTooLarge()
     space(account, size)
     const upload = {
       self,
