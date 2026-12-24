@@ -1,0 +1,709 @@
+// Connected agents (Contract 5.6, part 5): one screen, the same in the app and in the portal. Every text that an
+// agent or the hub brings is written with textContent alone.
+import {loadingShell} from './loading-shell.js'
+import {proofFlow} from './connector-proof.js'
+
+const LABEL=/^[a-z0-9][a-z0-9-]{0,31}$/
+const AGENT_NAMES=['claude','codex','gemini']
+const NEEDS_FIELD=['targets','providers','universes','automations']
+const EVERY_PROGRAM='Every program of this user on this computer can use this access.'
+const OWN_PROVIDER='What the agent reads goes on to its own provider.'
+const OWN_NETWORK='An agent with its own network access can send out whatever it was allowed to read.'
+const SHELL_WARNING='Running tasks is the same as a shell as this user, with Luma’s own data folder.'
+const NOTHING='There is nothing to choose yet.'
+const DOORS={local:'A program on that computer',paired:'A program on a paired computer',hosted:'A hosted agent'}
+const LINE_NAMES={claude:'Claude Code',codex:'Codex',gemini:'Gemini CLI',other:'Other agents'}
+// How often the list is read again while an agent has not been reached or has work running.
+const POLL_MS=3000, FRESH_MS=2000
+
+const WORDS={
+  signed_out:'Sign in to Luma first, then try again.',
+  invalid_input:'Something here is not allowed. Check it and try again.',
+  stale_revision:'The access changed somewhere else. Look at it again, then try once more.',
+  card_changed:'This changed while you were confirming. Look at it and press again.',
+  needs_person:'Approve in the Luma app or in the portal.',
+  limit_reached:'A limit is reached. Finish or cancel another request, then try again.',
+  coordinator_offline:'The coordinator could not be reached. Check that it is running, then try again.',
+  not_connected:'The confirmation could not be completed. Start again in Luma.',
+  unreachable:'Luma did not answer. Check the connection and try again.',
+  unsupported:'This version cannot do that. Update Luma and try again.',
+  not_found:'That is no longer there. Look at the list again.',
+  busy:'Luma is busy. Try again in a moment.',
+  restored:'This came back from a backup. Use Resume to confirm it.',
+  paused:'This connection is paused. Resume it first.',
+  ended:'This connection has ended. Connect the agent again.',
+  expired:'The time ran out. Press the button again.',
+  cancelled:'Cancelled. Press again when you are ready.',
+  closed:'This page is no longer signed in. Open People again.'
+}
+// What the app's native prompt said, where it did not send the answer (Contract 5.6, web/connector-proof.js).
+const OUTCOMES={
+  interrupted:'The Mac slept or was locked. Press again.',
+  busy:'Another request is open in Luma.',
+  unavailable:'This request is no longer open.'
+}
+const wordsFor=code=>WORDS[code]??`That did not work (${code??'unknown'}). Try again.`
+const HITS={limit_reached:'Limit reached',budget_reached:'Budget reached',unpriced_route:'No price for a money limit'}
+
+function style(document){
+  if(document.querySelector('link[href="/connected-agents.css"]')) return
+  const link=document.createElement('link')
+  link.rel='stylesheet'
+  link.href='/connected-agents.css'
+  document.head.append(link)
+}
+
+function maker(document){
+  return (name,props={},...children)=>{
+    const node=document.createElement(name)
+    for(const [key,value] of Object.entries(props)){
+      if(value===undefined || value===null || value===false) continue
+      if(key==='text') node.textContent=value
+      else if(key.startsWith('on')) node.addEventListener(key.slice(2),value)
+      else if(key in node) node[key]=value
+      else node.setAttribute(key,value===true?'':value)
+    }
+    node.append(...children.filter(child=>child!==null && child!==undefined && child!==false))
+    return node
+  }
+}
+
+const count=(number,one,many)=>`${number} ${number===1?one:many}`
+
+function reportText(report){
+  const {label,state,stopped,withdrawn,delivered,spent,drafts,goals,schedules}=report
+  const parts=[
+    `${label} is ${state}.`,
+    `Stopped ${count(stopped.length,'request','requests')}, withdrew ${count(withdrawn.length,'card','cards')}, `+
+      `${count(delivered.length,'request was','requests were')} already handed over.`,
+    `Spent ${count(spent.calls,'model call','model calls')} (${spent.input} tokens in, ${spent.output} out).`
+  ]
+  if(drafts.length) parts.push(`${count(drafts.length,'draft remains','drafts remain')}.`)
+  if(goals.length) parts.push(`${count(goals.length,'goal','goals')} paused.`)
+  if(schedules.length) parts.push(`${count(schedules.length,'schedule','schedules')} paused.`)
+  return parts.join(' ')
+}
+
+const holds=(row,kind,by)=>row.holds.some(hold=>hold.kind===kind && (by===undefined || hold.by===by))
+
+// The state in words and what to do next.
+function stateWords(row,setting){
+  if(row.state==='ended') return ['Ended','Connect an agent again to give it new access.']
+  if(row.state==='restored') return ['Restored from a backup','Resume to confirm it again.']
+  if(row.state==='suspended') return row.code==='signed_out'
+    ?['Suspended','You signed out. Sign in again to use it, or Disconnect.']
+    :['Suspended','Resume to confirm it again.']
+  if(row.state==='paused') return holds(row,'pause','idle')
+    ?['Paused after 90 days without use','Resume to confirm the access again.']
+    :holds(row,'pause','declines')?['Paused after three declines','Resume when you are ready.']
+    :['Paused','Resume when you are ready.']
+  if(row.state==='pending') return ['Waiting for approval','Finish the confirmation, or Disconnect.']
+  if(!setting) return ['Connections is off','Turn Connections on to let it work.']
+  return row.reached?['Reached','Nothing more to do.']
+    :['Waiting for the agent','Copy the line below into the agent and start it.']
+}
+
+export function mount(host,SHELL){
+  const document=host.ownerDocument, view=document.defaultView
+  const h=maker(document)
+  style(document)
+
+  let data=null, providers=null, disposed=false, parked=false, loading=null, again=false, lastRead=0, timer=null
+  let form=null, job=null, lastFocus=null, ids=0
+  const rows=new Map()   // connection -> {node, signature}
+
+  const status=h('p',{className:'luma-agents-status',role:'status'})
+  const toolbar=h('div',{className:'luma-agents-actions'})
+  const notice=h('div',{className:'luma-agents-notice',role:'status'})
+  const jobBox=h('div',{className:'luma-agents-job',role:'status'})
+  const formBox=h('div')
+  const list=h('ul',{className:'luma-agents-list'})
+  const root=h('section',{className:'luma-agents','aria-label':'Connected agents'},
+    h('h2',{text:'Connected agents'}),status,toolbar,notice,jobBox,formBox,list)
+
+  const call=(entry,input)=>{
+    const client=SHELL.engine
+    return client?client.call(entry,input):Promise.reject(Object.assign(Error('closed'),{code:'closed'}))
+  }
+
+  // The shell takes the nodes out and puts them back at each draw of the page. Focus comes back with them.
+  root.addEventListener('focusin',event=>{ lastFocus=event.target })
+  const outside=event=>{ if(!root.contains(event.target)) lastFocus=null }
+  document.addEventListener('pointerdown',outside,true)
+  function refocus(){
+    if(lastFocus && root.contains(lastFocus) && root.isConnected && document.activeElement===document.body)
+      lastFocus.focus({preventScroll:true})
+  }
+
+  function focusRow(connection){
+    const held=rows.get(connection)
+    if(held) held.node.focus()
+  }
+
+  const say=(...lines)=>{
+    notice.replaceChildren(...lines.map(text=>h('p',{text})))
+    if(lines.length) notice.append(h('button',{type:'button',text:'Dismiss',onclick:()=>notice.replaceChildren()}))
+  }
+  const refusal=error=>{
+    const field=error.field?` (${error.field})`:''
+    say(wordsFor(error.code)+field)
+  }
+
+  // ---------------------------------------------------------------- reading
+
+  // One read at a time. A call that comes while one is out asks for one more after it.
+  function refresh(){
+    if(disposed) return Promise.resolve()
+    if(loading){ again=true; return loading }
+    loading=(async()=>{
+      do{
+        again=false
+        try{
+          const next=await call('agents.list',{})
+          if(disposed) return
+          data=next
+          lastRead=Date.now()
+          draw()
+          skeleton?.ready(root)
+          skeleton=null
+        }catch(error){
+          if(disposed) return
+          if(skeleton){
+            skeleton.fail('Connected agents did not load. '+wordsFor(error.code),()=>{
+              skeleton=loadingShell(host,{label:'Loading connected agents',document})
+              refresh()
+            })
+          }else status.textContent='Could not refresh. This is as last loaded.'
+        }
+      }while(again)
+    })().finally(()=>{ loading=null; schedule() })
+    return loading
+  }
+
+  function schedule(){
+    view.clearTimeout(timer)
+    if(disposed || parked || !data) return
+    const moving=data.rows.some(row=>row.state!=='ended' && (!row.reached || row.running>0))
+    if(!moving) return
+    timer=view.setTimeout(()=>{
+      if(document.hidden || !root.isConnected) schedule()
+      else refresh()
+    },POLL_MS)
+  }
+
+  // ---------------------------------------------------------------- the list
+
+  const action=(name,text,run,label)=>h('button',{type:'button',text,'data-action':name,'aria-label':label,onclick:run})
+
+  function draw(){
+    const live=data.rows.filter(row=>row.state!=='ended')
+    status.textContent=!data.signedIn?'You are not signed in. Sign in to Luma to connect an agent.'
+      :!data.setting?(live.length?'Connections is off. No agent can use Luma until you turn it on.'
+        :'Connections is off. Connect an agent turns it on.')
+      :data.rows.length?'':'No agent is connected. Connect an agent to begin.'
+
+    const buttons=[]
+    if(data.signedIn) buttons.push(action('connect','Connect an agent',()=>openForm(null)))
+    if(live.some(row=>row.state==='active')) buttons.push(action('pause-all','Pause all',()=>
+      act(null,'agents.pause',{connection:'all'})))
+    if(data.setting) buttons.push(action('off','Turn Connections off',()=>act(null,'agents.setting',{on:false})))
+    else if(live.length) buttons.push(action('on','Turn Connections on',()=>act(null,'agents.setting',{on:true})))
+    swap(toolbar,buttons)
+
+    const seen=new Set()
+    let at=list.firstChild
+    for(const row of data.rows){
+      seen.add(row.connection)
+      const machine=data.machines.find(one=>one.id===row.machine.id)
+      const signature=JSON.stringify([row,machine?.union,data.sentences,data.setting])
+      let held=rows.get(row.connection)
+      if(!held) rows.set(row.connection,held={node:h('li',{className:'luma-agents-row',tabIndex:-1}),signature:null})
+      if(held.signature!==signature){
+        held.signature=signature
+        swap(held.node,rowContent(row,machine))
+      }
+      if(held.node===at) at=at.nextSibling
+      else list.insertBefore(held.node,at)
+    }
+    for(const [connection,held] of rows) if(!seen.has(connection)){
+      held.node.remove()
+      rows.delete(connection)
+    }
+  }
+
+  // New content in a box. The focused button and an opened part stay so.
+  function swap(box,children){
+    const active=box.contains(document.activeElement)?document.activeElement:null
+    const name=active?.getAttribute('data-action')
+    const open=new Map([...box.querySelectorAll('details[data-part]')].map(node=>[node.getAttribute('data-part'),node.open]))
+    box.replaceChildren(...children.filter(Boolean))
+    for(const node of box.querySelectorAll('details[data-part]'))
+      node.open=open.get(node.getAttribute('data-part'))??node.open
+    if(!active || active===box) return
+    const back=name && box.querySelector(`[data-action="${name}"]`)
+    if(back) back.focus({preventScroll:true})
+    else if(box.tabIndex===-1) box.focus({preventScroll:true})
+  }
+
+  function rowContent(row,machine){
+    const [state,next]=stateWords(row,data.setting)
+    const live=row.state!=='ended'
+    const line=text=>h('p',{text})
+    const facts=[
+      row.reported && line(`The agent calls itself ${row.reported}`),
+      line(`${row.machine.name} · ${DOORS[row.door]??row.door}`+
+        (row.route?` · last calls ${row.route==='relay'?'through the relay':'direct'}`:'')),
+      h('p',{className:'luma-agents-state'},h('strong',{text:state}),` · ${next}`),
+      h('ul',{className:'luma-agents-access'},...row.access.map(text=>h('li',{text}))),
+      machine?.union.length && line(`All connections of ${machine.name} together: ${machine.union.join('; ')}`),
+      line(row.lastUse?`Last used ${new Date(row.lastUse).toLocaleString()}`:'Not used yet'),
+      (row.waiting>0 || row.running>0) && line(`${row.running} running, ${row.waiting} waiting for you`),
+      row.hits.length && line('Limits hit: '+row.hits.map(hit=>
+        `${HITS[hit.code]??hit.code} ${hit.count}× at ${new Date(hit.hour).toLocaleString()}`).join('; ')),
+      live && row.tools!=='current' && line((row.tools==='old'?'The agent’s list of tools is old.'
+        :'The agent’s list of tools is not known.')+' Reconnect or restart the agent.'),
+      row.newActions.length && live && line('New actions are available and off. Change access to accept them.'),
+      ...(live?data.sentences.map(line):[])
+    ]
+    const about=`${row.label} on ${row.machine.name}`
+    const buttons=[]
+    if(live){
+      buttons.push(action('change','Change access',()=>openForm(row),`Change access of ${about}`))
+      if(!holds(row,'pause','owner') && row.state==='active')
+        buttons.push(action('pause','Pause',()=>act(row,'agents.pause',{connection:row.connection}),`Pause ${about}`))
+      if(['paused','suspended','restored'].includes(row.state) && row.code!=='signed_out')
+        buttons.push(action('resume','Resume',()=>act(row,'agents.resume',{connection:row.connection}),`Resume ${about}`))
+      buttons.push(action('disconnect','Disconnect',()=>act(row,'agents.disconnect',{connection:row.connection}),
+        `Disconnect ${about}`))
+    }
+    return [
+      h('h3',{text:row.label}),...facts,
+      row.lines && copyLines(row),
+      buttons.length && h('div',{className:'luma-agents-actions'},...buttons)
+    ]
+  }
+
+  function copyLines(row){
+    return h('details',{'data-part':'lines',open:!row.reached},
+      h('summary',{text:'Line to copy'}),
+      ...Object.entries(row.lines).map(([kind,text])=>{
+        const code=h('pre',{text,tabIndex:0})
+        const copy=action('copy-'+kind,`Copy for ${LINE_NAMES[kind]??kind}`,async()=>{
+          try{
+            await view.navigator.clipboard.writeText(text)
+            say('Copied. Paste it into the agent’s settings or terminal.')
+          }catch{
+            view.getSelection().selectAllChildren(code)
+            say('Copy did not work. The line is selected: copy it by hand.')
+          }
+        })
+        return h('div',{},code,copy)
+      }))
+  }
+
+  // ---------------------------------------------------------------- acting
+
+  function showReports(value){
+    const reports=value.reports??(value.report?[value.report]:[])
+    say(...(reports.length?reports.map(reportText):['Nothing was running.']))
+  }
+
+  // One action of a row or of the toolbar. It answers a report or the STATE of a confirmation.
+  async function act(row,entry,input){
+    say()
+    let value
+    try{ value=await call(entry,input) }
+    catch(error){
+      if(disposed) return
+      refusal(error)
+      await refresh()
+      if(row) focusRow(row.connection)
+      return
+    }
+    if(disposed) return
+    if(value.report || value.reports){
+      showReports(value)
+      await refresh()
+      if(row) focusRow(row.connection)
+      else toolbar.querySelector('button')?.focus()
+      return
+    }
+    await confirm(value,{done:entry==='agents.resume'?'Resumed.':'Connections is on.',row:row?.connection})
+  }
+
+  // The proofs of one confirmation. A second one takes the place of the first.
+  async function confirm(first,{done,row,onDone}){
+    job?.abort()
+    const mine=job=new AbortController()
+    const native=view.webkit?.messageHandlers?.lumaPress
+    const show=state=>{
+      if(mine.signal.aborted || disposed || state.state!=='open') return
+      const parts=[]
+      if(state.waits.includes('os')) parts.push(h('p',{text:'Confirm with macOS on this computer.'}))
+      if(state.waits.includes('challenge') && state.approve){
+        const {code,url}=state.approve
+        const link=SHELL.surface==='app'
+          ?h('a',{href:'#',text:'Approve in your browser',onclick:async event=>{
+            event.preventDefault()
+            const reply=await native?.postMessage({approve:state.id}).catch(()=>null)
+            if(reply?.outcome!=='sent') say('The link could not be opened. Press Cancel and try again.')
+          }})
+          :h('a',{href:url,target:'_blank',rel:'noopener',text:'Approve in your browser'})
+        parts.push(h('p',{},'Code ',h('strong',{text:code}),'. Check that the page shows the same code.'),h('p',{},link))
+      }
+      parts.push(h('p',{text:'Waiting for your confirmation…'}),
+        h('button',{type:'button',text:'Cancel','data-action':'cancel',onclick:()=>{
+          mine.abort()
+          job=null
+          jobBox.replaceChildren()
+          say(WORDS.cancelled)
+          formBusy(false)
+          if(row) focusRow(row)
+        }}))
+      swap(jobBox,parts)
+    }
+    formBusy(true)
+    show(first)
+    let last
+    try{
+      last=await proofFlow({client:SHELL.engine,surface:SHELL.surface}).run(first,{on:show,signal:mine.signal})
+    }catch(error){
+      if(mine.signal.aborted || disposed) return
+      job=null
+      jobBox.replaceChildren()
+      formBusy(false)
+      refusal(error)
+      return
+    }
+    if(mine.signal.aborted || disposed) return
+    job=null
+    jobBox.replaceChildren()
+    formBusy(false)
+    if(last.state==='done'){
+      say(done)
+      onDone?.()
+      await refresh()
+    }else{
+      say(OUTCOMES[last.outcome]??wordsFor(last.code??last.state))
+      await refresh()
+    }
+    if(row) focusRow(row)
+  }
+
+  // ---------------------------------------------------------------- the form
+
+  function formBusy(busy){
+    for(const button of formBox.querySelectorAll('button[type=submit]')) button.disabled=busy
+  }
+
+  function closeForm(){
+    const row=form?.connection
+    form=null
+    formBox.replaceChildren()
+    if(row) focusRow(row)
+    else toolbar.querySelector('[data-action=connect]')?.focus()
+  }
+
+  // The things that one kind of need can name, as [{key, value, text}].
+  const sources={
+    targets:()=>Promise.resolve({items:data.machines.map(one=>({key:one.id,value:one.id,text:one.name})),more:null}),
+    providers:async()=>{
+      providers??=await call('providers.list',{})
+      return {items:providers.machines.flatMap(machine=>machine.providers.map(one=>({
+        key:`${machine.id}/${one.provider}`,value:{machine:machine.id,provider:one.provider},
+        text:`${one.label} on ${machine.name}`}))),more:null}
+    },
+    universes:cursor=>search('universe',cursor),
+    automations:cursor=>search('automation',cursor)
+  }
+  async function search(kind,cursor){
+    const got=await call('references.search',{query:'',kinds:[kind],cursor})
+    return {items:got.items.map(hit=>({key:hit.reference.id,value:hit.reference.id,text:hit.title??hit.reference.id})),
+      more:got.cursor??null}
+  }
+
+  // What the stored grant names, so that it stays ticked also where the list does not hold it.
+  function storedItems(field,grant){
+    const named=grant?.[field]
+    if(!Array.isArray(named)) return []
+    return named.map(value=>{
+      if(field==='providers'){
+        const machine=data.machines.find(one=>one.id===value.machine)?.name??value.machine
+        return {key:`${value.machine}/${value.provider}`,value,text:`${value.provider} on ${machine}`}
+      }
+      const text=field==='targets'?data.machines.find(one=>one.id===value)?.name??value
+        :field==='automations'?`Workflow as granted (${value.replace('sha256:','').slice(0,8)})`:value
+      return {key:value,value,text}
+    })
+  }
+
+  function openForm(row){
+    say()
+    const prefix=`luma-agents-${++ids}`
+    const machineBox=h('select',{id:`${prefix}-machine`},...data.machines.map(one=>
+      h('option',{value:one.id,text:one.name,selected:one.here})))
+    const labelBox=h('input',{id:`${prefix}-label`,type:'text',maxLength:32,autocomplete:'off',
+      autocapitalize:'none',required:true})
+    labelBox.spellcheck=false
+    labelBox.setAttribute('list',`${prefix}-agents`)
+    const card=h('dl',{className:'luma-agents-card'})
+    const problem=h('p',{className:'luma-agents-problem',role:'alert'})
+    const accept=row?.newActions.length?h('input',{type:'checkbox'}):null
+
+    const scopes=data.offers.map(offer=>{
+      const grant=row?.scopes.find(one=>one.scope===offer.scope)
+      const box=h('input',{type:'checkbox',checked:Boolean(grant)})
+      const entry={offer,grant,box,chosen:new Map(),node:null}
+      const field=NEEDS_FIELD.includes(offer.needs)?offer.needs:null
+      const items=h('div',{className:'luma-agents-items'})
+      entry.node=h('li',{},h('label',{},box,h('span',{text:offer.words+(offer.recommended?' (recommended)':'')})),items)
+      if(field) fill(entry,field,items)
+      return entry
+    })
+
+    // The list of one scope with a need. It cannot be ticked while there is nothing to choose.
+    function fill(entry,field,items){
+      const note=h('p',{text:'Loading…'})
+      const choices=h('div')
+      const shown=new Set()
+      const add=item=>{
+        if(shown.has(item.key)) return
+        shown.add(item.key)
+        const stored=storedItems(field,entry.grant).some(one=>one.key===item.key)
+        const tick=h('input',{type:'checkbox',checked:stored,onchange:()=>{
+          if(tick.checked){ entry.chosen.set(item.key,item.value); entry.box.checked=true }
+          else entry.chosen.delete(item.key)
+          preview()
+        }})
+        const label=h('label',{},tick,h('span',{text:item.text}))
+        label.itemText=item.text
+        label.itemKey=item.key
+        choices.append(label)
+        if(stored) entry.chosen.set(item.key,item.value)
+      }
+      const load=async cursor=>{
+        note.replaceChildren('Loading…')
+        let got
+        try{ got=await sources[field](cursor) }
+        catch(error){
+          if(error.code==='not_found' || error.code==='not_migrated') got={items:[],more:null}
+          else{
+            note.replaceChildren(`This list did not load. ${wordsFor(error.code)} `,
+              h('button',{type:'button',text:'Try again',onclick:()=>load(cursor)}))
+            return
+          }
+        }
+        got.items.forEach(add)
+        // Only once all is read can a stored item be told from one of a later page.
+        if(!got.more) storedItems(field,entry.grant).forEach(add)
+        note.replaceChildren()
+        if(got.more) note.append(h('button',{type:'button',text:'Show more',onclick:()=>load(got.more)}))
+        else if(!shown.size){
+          note.textContent=NOTHING
+          entry.box.checked=false
+          entry.box.disabled=true
+        }
+        preview()
+      }
+      // What is stored counts at once, so that a save before the list is in takes nothing away.
+      for(const item of storedItems(field,entry.grant)) entry.chosen.set(item.key,item.value)
+      items.append(choices,note)
+      load(null)
+    }
+
+    const ticked=()=>scopes.filter(entry=>entry.box.checked)
+    function namesOf(entry){
+      if(!entry.chosen.size) return []
+      const texts=new Map(storedItems(entry.offer.needs,entry.grant).map(item=>[item.key,item.text]))
+      for(const label of entry.node.querySelectorAll('.luma-agents-items label')) texts.set(label.itemKey,label.itemText)
+      return [...entry.chosen.keys()].map(key=>texts.get(key)??key)
+    }
+
+    // What the person is about to confirm, with every fixed sentence of the card.
+    function preview(){
+      const machineId=row?row.machine.id:machineBox.value
+      const machine=data.machines.find(one=>one.id===machineId)
+      const access=ticked().map(entry=>{
+        const names=namesOf(entry)
+        return names.length?`${entry.offer.words}: ${names.join(', ')}`:entry.offer.words
+      })
+      const others=data.rows.filter(other=>other.connection!==row?.connection && other.machine.id===machineId &&
+        other.state==='active')
+      const lines=[
+        ['Label',row?row.label:labelBox.value.trim()||'Not named yet'],
+        ['Machine',row?row.machine.name:machine?.name??''],
+        ['Door',DOORS[row?.door??'local']],
+        ...(access.length?access:['Only checking and stopping its own requests']).map(text=>['Access',text]),
+        ['Limits','Luma’s limits for a connection. The confirmation lists each one.'],
+        others.length && ['Together',`Other connections of this computer can already: ${
+          [...new Set(others.flatMap(other=>other.access))].join('; ')}`],
+        ['Who can use it',EVERY_PROGRAM],
+        ['What it reads',OWN_PROVIDER],
+        ['Without Luma',OWN_NETWORK],
+        ticked().some(entry=>entry.offer.scope==='tasks:run') && ['Shell',SHELL_WARNING],
+        ...data.sentences.map(text=>['Note',text])
+      ].filter(Boolean)
+      card.replaceChildren(...lines.flatMap(([name,text])=>[h('dt',{text:name}),h('dd',{text})]))
+    }
+
+    function grants(){
+      const none={targets:'none',providers:'none',universes:'none',automations:'none'}
+      const taken=accept?.checked
+      const found=ticked().map(entry=>{
+        const field=NEEDS_FIELD.includes(entry.offer.needs)?entry.offer.needs:null
+        return {scope:entry.offer.scope,...none,...field?{[field]:[...entry.chosen.values()]}:{},
+          ...taken && entry.grant?{accept:true}:{}}
+      })
+      // status is held always and has no tick of its own, so an accepted new action of it goes with this one.
+      if(taken) found.push({scope:'status',...none,accept:true})
+      return found
+    }
+
+    async function submit(event){
+      event.preventDefault()
+      problem.textContent=''
+      const label=row?row.label:labelBox.value.trim()
+      if(!LABEL.test(label)){
+        problem.textContent='Name the agent with lower-case letters, digits and hyphens, at most 32, not starting with a hyphen.'
+        labelBox.focus()
+        return
+      }
+      const empty=ticked().find(entry=>NEEDS_FIELD.includes(entry.offer.needs) && !entry.chosen.size)
+      if(empty){
+        problem.textContent=`Choose at least one item for “${empty.offer.words}”, or untick it.`
+        empty.box.focus()
+        return
+      }
+      say()
+      formBusy(true)
+      const input=row
+        ?{connection:row.connection,revision:row.revision,scopes:grants(),limits:row.limits}
+        :{machine:machineBox.value,label,scopes:grants(),limits:null}
+      let value
+      try{ value=await call(row?'agents.change':'agents.connect',input) }
+      catch(error){
+        if(disposed) return
+        formBusy(false)
+        refusal(error)
+        if(error.code==='stale_revision'){
+          await refresh()
+          const now=data.rows.find(one=>one.connection===row.connection)
+          if(now && form?.node===node){ openForm(now); refusal(error) }
+        }
+        return
+      }
+      if(disposed) return
+      if(value.report){
+        formBusy(false)
+        closeForm()
+        showReports(value)
+        await refresh()
+        if(row) focusRow(row.connection)
+        return
+      }
+      const before=new Set(data.rows.map(one=>one.connection))
+      await confirm(value,{done:row?'Access changed.':'Connected. Now copy the line into the agent.',
+        row:row?.connection,onDone:()=>{ if(form?.node===node){ form=null; formBox.replaceChildren() } }})
+      if(!row && !disposed){
+        const added=data.rows.find(one=>!before.has(one.connection))
+        if(added) focusRow(added.connection)
+      }
+    }
+
+    const node=h('form',{className:'luma-agents-form',noValidate:true,onsubmit:submit,
+      onkeydown:event=>{ if(event.key==='Escape' && !job){ event.preventDefault(); closeForm() } }},
+      h('h3',{text:row?`Change access of ${row.label}`:'Connect an agent'}),
+      row?null:h('label',{},h('span',{text:'Machine'}),machineBox),
+      row?null:h('label',{},h('span',{text:'Agent'}),labelBox,
+        h('datalist',{id:`${prefix}-agents`},...AGENT_NAMES.map(value=>h('option',{value})))),
+      h('fieldset',{},h('legend',{text:'Access'}),
+        h('p',{text:'Ask and look is recommended: '+data.offers.filter(offer=>offer.recommended)
+          .map(offer=>offer.words).join('; ')+'.'}),
+        h('ul',{},...scopes.map(entry=>entry.node))),
+      accept && h('fieldset',{},h('legend',{text:'New actions'}),
+        h('label',{},accept,h('span',{text:`Accept the new actions: ${row.newActions.join(', ')}`}))),
+      h('h4',{text:'What you are confirming'}),card,problem,
+      h('div',{className:'luma-agents-actions'},
+        h('button',{type:'submit',text:row?'Save access':'Connect'}),
+        h('button',{type:'button',text:'Close',onclick:closeForm})))
+    node.addEventListener('input',preview)
+    node.addEventListener('change',preview)
+    form={node,connection:row?.connection??null}
+    formBox.replaceChildren(node)
+    preview()
+    if(row) node.querySelector('input').focus()
+    else labelBox.focus()
+  }
+
+  let skeleton=loadingShell(host,{label:'Loading connected agents',document})
+  refresh()
+
+  return {
+    update(){
+      parked=false
+      refocus()
+      if(Date.now()-lastRead>FRESH_MS) refresh()
+      else schedule()
+    },
+    park(){
+      parked=true
+      view.clearTimeout(timer)
+    },
+    dispose(){
+      disposed=true
+      job?.abort()
+      view.clearTimeout(timer)
+      document.removeEventListener('pointerdown',outside,true)
+      skeleton?.cancel()
+      root.remove()
+    }
+  }
+}
+
+// ---------------------------------------------------------------- the band
+
+const bands=new WeakMap()
+
+// One band for every new or changed connection that the shell hands over (Contract 5.6).
+export function news(SHELL,items){
+  const document=globalThis.document
+  const h=maker(document)
+  style(document)
+  let band=bands.get(document)
+  if(!band?.isConnected){
+    band=h('aside',{className:'luma-agents-band','aria-label':'Connected agents news'})
+    bands.set(document,band)
+    document.body.append(band)
+  }
+  const scope=SHELL.scope()
+  const lines=items.map(({connection,label,what})=>{
+    const text=h('span',{role:'status',text:`${what==='new'?'New connection':'Access changed'}: ${label}`})
+    const close=()=>{
+      line.remove()
+      if(!band.childNodes.length) band.remove()
+    }
+    const keep=h('button',{type:'button',text:'Keep',onclick:close})
+    const disconnect=h('button',{type:'button',text:'Disconnect','aria-label':`Disconnect ${label}`,onclick:async()=>{
+      // Another account is signed in by now: nothing of the one before is shown or touched.
+      if(SHELL.scope()!==scope || !SHELL.engine) return close()
+      disconnect.disabled=true
+      try{
+        const {report}=await SHELL.engine.call('agents.disconnect',{connection})
+        text.textContent=reportText(report)
+        disconnect.remove()
+        keep.textContent='Close'
+        keep.focus()
+      }catch(error){
+        disconnect.disabled=false
+        text.textContent=`${label} is still connected. ${wordsFor(error.code)}`
+      }
+    }})
+    const line=h('div',{},text,disconnect,keep)
+    band.append(line)
+    return line
+  })
+  return ()=>{
+    lines.forEach(line=>line.remove())
+    if(!band.childNodes.length) band.remove()
+  }
+}
