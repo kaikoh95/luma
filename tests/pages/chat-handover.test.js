@@ -105,3 +105,28 @@ test('a chat with an open card is left for the next run, and last goes with the 
   ])
   assert.deepEqual([store.mark.sent, store.mark.done, store.mark.at], [[1, 0], true, 5])
 })
+
+test('a box with no row ends with one batch that has no turns and last true: the box is done and no chat is made', async t => {
+  const profile = await profileFolder(t),
+    w = await chatsHost(t)
+  await w.fill((await imported(profile.dir)).rows)
+  const chats = w.view.rows('chats'),
+    page = w.page('portal'),
+    store = {mark: null}
+  const report = await handover({
+    client: page.client,
+    surface: 'portal',
+    read: async () => ({box: BOX, rows: [], mark: store.mark}),
+    write: mark => void (store.mark = mark),
+    clock: w.clock
+  }).run()
+  assert.deepEqual(report, {added: 0, joined: 0, longer: 0, refused: [], busy: [], waiting: false, done: true})
+  assert.deepEqual(
+    page.calls.map(({input}) => [input.box, input.batch.turns, input.last]),
+    [[BOX, [], true]]
+  )
+  assert.equal(store.mark.done, true)
+  assert.deepEqual((await page.client.call('chats.list', {})).boxes, [{box: BOX, state: 'done'}])
+  assert.deepEqual(w.view.rows('chats'), chats)
+  assert.equal(w.view.text('chatmark_none'), null)
+})

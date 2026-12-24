@@ -120,6 +120,9 @@ export function handover({client, surface, read, write, clock}) {
         turns: turns.slice(at * BATCH, (at + 1) * BATCH)
       }))
     )
+    // A box with no row has nothing to bring. One batch with no turns ends it at the coordinator, and makes no chat.
+    if (!batches.length && box !== null)
+      batches.push({source: surface, chat: 'none', title: null, archived: null, turns: []})
     const sent = new Set(known ? mark.sent : [])
     const keep = () => write({v: 1, sha, sent: [...sent], done: sent.size === batches.length, at: clock.now()})
     for (const [at, batch] of batches.entries()) {
