@@ -167,13 +167,14 @@ test('a list of every file in hub/ that names data.goals, data.schedules or data
   const reasons = {
     // recordRun is called only where there is no adapter (hub/goals.js). With one, the result of a run is made from
     // its goal when the schedule is read.
-    'run-history.js': 'never called with the adapter'
+    'run-history.js': 'never called with the adapter',
+    // readiness, which asks the adapter, stands in hub/portable.js. What is left reads the file of a closed hub.
+    'move-coordinator.js': 'resetHost works on the file of a closed hub'
   }
   const found = readdirSync(folder)
     .filter(name => name.endsWith('.js'))
     .filter(name => names.test(readFileSync(new URL(name, folder), 'utf8')))
   assert.deepEqual(found.sort(), [
-    'agent-goals.js',
     'agent-schedules.js',
     'core.js',
     'goals.js',

@@ -129,20 +129,6 @@ export function manageAgentGoal(hub,goal,op,t=table(hub,'goals',goal.owner)){
   return {goal}
 }
 
-// Only the owner surfaces that have switched to agent prompts are migrated.
-// Do not delete another pool member's work or turn an older plan into a
-// live prompt. Keep saved output, history, receipts and all Agent schedules.
-export function retireOwnerPlans(hub){
-  const data=hub.data
-  const senders=new Set([baseId,...data.devices.filter(d=>d.accountId==='owner' && d.platform==='web' && d.cloudPin).map(d=>d.id)])
-  const old=data.goals.filter(g=>senders.has(g.owner||baseId) && ['write','routine'].includes(g.mode))
-  const schedules=data.schedules.filter(s=>senders.has(s.owner||baseId) && ['write','routine'].includes(s.template?.mode))
-  if(!old.length && !schedules.length) return
-  const pending=new Set(old.flatMap(g=>g.steps.map(s=>s.jobId).filter(Boolean)))
-  for(const job of data.jobs) if(pending.has(job.id) && job.status==='pending')
-    Object.assign(job,{status:'cancelled',result:'Fixed plan retired.'})
-  const retired=new Set(old),removed=new Set(schedules)
-  data.goals=data.goals.filter(g=>!retired.has(g))
-  data.schedules=data.schedules.filter(s=>!removed.has(s))
-  hub.save()
-}
+// Nothing of a start changes a goal or a schedule (Contract 6.3). hub/server.js still calls this, until s6-switch
+// takes the call out.
+export function retireOwnerPlans(){}
