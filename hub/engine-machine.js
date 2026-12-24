@@ -3,6 +3,7 @@
 import {asks,contractVersion,fromConnection,actor,states} from './engine-contract.js'
 import {canonical,sha} from './engine-identity.js'
 import {levels} from './engine-levels.js'
+import {restriction} from './engine-isolation.js'
 
 const holds={enforced:'hard',bounded:'soft',metered:'none'}
 const offline=new Set(['machine_offline','coordinator_offline'])
@@ -129,8 +130,11 @@ export function createMachine({access,isolation,products,handoffs,cards,routes,b
       inputs:inputs.map((input,n)=>({...input,text:seal(changes,input.text,items[n].author)}))}
     const connection=connectionOf(launch.requester)
     const label=connection?view.connection(connection)?.label??null:null
+    // These are rows and no ITEMs, so each counts with the row of its Universe.
+    const only=restriction(items.flatMap(item=>item.universe==='none'?[item]:[item,view.row('universes',item.universe)]))
     return {ok:true,launch,changes,
-      entries:[{type:'launch.intended',run,step,operation,launch:journalled,attempt,label,price:route.price??'unpriced'}]}
+      entries:[{type:'launch.intended',run,step,operation,launch:journalled,attempt,label,price:route.price??'unpriced',
+        ...(only==='none'?{}:{restrictedTo:only})}]}
   }
 
   // No reply says nothing about what happened.

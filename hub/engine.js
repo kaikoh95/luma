@@ -2,6 +2,7 @@
 // and its identities. Everything it must remember goes through the journal, so a restart reads it back.
 import {asks, actorKey, contractVersion, fromConnection, limits, nextSentences, personTitle, refusal, requesterOf, result, resultOf, whole} from './engine-contract.js'
 import {canonical, keyed, operationId, sha} from './engine-identity.js'
+import {restriction} from './engine-isolation.js'
 
 // Why a driver may write no more: a stop, a pause, a hold on its connection, a new epoch or a refusal of the gate.
 export class Halted extends Error{
@@ -1048,7 +1049,7 @@ export function createEngine({ports,parts}){
         attempt:1,outcome:'done',proof:'read_back',revision:source && source.id===stored.target.id?source.revision:null,
         evidence:read.evidence,approver:null,requester:stored.requester,at:clock.now()}
       w.changes.push({table:'texts',id:textId,value:{id:textId,author:by.author,text:body,bytes:bytes.length,sha:sha(bytes)}})
-      w.add([{type:'read',receipt,data:textId}],{run,step,operation})
+      w.add([{type:'read',receipt,data:textId,...restrictedBy(read.data)}],{run,step,operation})
       w.move(run,step,'done')
       w.add(activity.read(activityRow(at,stored,'done',receipt.id)).entries,{run,step,operation})
       close(at,w,run)
@@ -1670,6 +1671,11 @@ export function createEngine({ports,parts}){
       waiting:null,problem:null,next:null,repeated:null,error:false,data:read.data})
   }
 
+  // The field of a read entry: what the run may still reach after these ITEMs. Left out where they narrow nothing.
+  function restrictedBy(data){
+    const only=restriction(data)
+    return only==='none'?{}:{restrictedTo:only}
+  }
   // A read step: one unflushed append with its receipt. It is not required and takes no reservation.
   function readStep(at,w,checked,row,input,by,run,index){
     const read=readItems(at,checked,row,input,by)
@@ -1681,7 +1687,8 @@ export function createEngine({ports,parts}){
       revision:source && source.id===checked.target.id?source.revision:null,evidence:read.evidence,approver:null,
       requester:refOf(by),at:clock.now()}
     const where={run,step:index,operation:checked.operation}
-    w.add([stepOpened(index,row,checked.target,input,false),{type:'read',receipt,data:null}],where)
+    w.add([stepOpened(index,row,checked.target,input,false),
+      {type:'read',receipt,data:null,...restrictedBy(read.data)}],where)
     return result({state:'done',proof:'read_back',ids:{operation:null,run,chat:null,receipt:receipt.id,cursor:read.cursor,omitted:read.omitted},
       steps:[{index,action:row.id,title:row.title,state:'done',proof:'read_back',receipt:receipt.id,problem:null,required:false}],
       waiting:null,problem:null,next:null,repeated:null,error:false,data:read.data})

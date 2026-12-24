@@ -144,7 +144,7 @@ const bodies = {
   'handoff.closed':words('handoff how'),
   'effect.intended':{...words('receiptId digest deadline'), ...maybe('draft'), target, executor, approver},
   'effect.settled':{receipt},
-  'launch.intended':{launch, ...words('attempt'), ...maybe('label'), price},
+  'launch.intended':{launch, ...words('attempt'), ...maybe('label'), price, restrictedTo:list(id)},
   'launch.settled':{receipt, report:nullable(id), files:list(shape(words('name bytes sha'))), usage:nullable(settledUsage)},
   withdrawn:{...maybe('launch'), ...words('reason')},
   'stop.asked':{by:ref},
@@ -155,7 +155,7 @@ const bodies = {
   state:{...words('of from to'), ...maybe('reason')},
   'limit.reserved':{...words('actor reservation'), ...maybe('parent'), ...askForm},
   'limit.settled':{...words('reservation bound'), used:nullable(shape(askForm))},
-  read:{receipt, data:nullable(id)},
+  read:{receipt, data:nullable(id), restrictedTo:list(id)},
   delivered:{},
   declined:words('decline machine until'),
   connection:{record:connection},
@@ -219,9 +219,10 @@ function checkEntry (entry, at) {
   if(!isObject(entry) || !Object.hasOwn(bodies, entry.type)) throw refuse('invalid_entry', at+'.type')
   for(const key of stamped) if(Object.hasOwn(entry, key)) throw refuse('invalid_entry', at+'.'+key)
   // A field of a later step may be left out, as in an entry from before it: a price then reads as unpriced, and
-  // about as null.
+  // about as null. So may restrictedTo of a read or a launch, which then narrows nothing. A call has to say it.
+  const later=['price','about',...(entry.type==='call.intended' ? [] : ['restrictedTo'])]
   const body=Object.fromEntries(Object.entries(bodies[entry.type])
-    .filter(([name])=>!['price','about'].includes(name) || Object.hasOwn(entry, name)))
+    .filter(([name])=>!later.includes(name) || Object.hasOwn(entry, name)))
   const bad=within({...headFields, ...body}, entry, at)
     ?? (entry.type==='activity' ? (entry.kind==='usage' ? usageRow : entry.kind==='refused' ? refusedRow : activityRow)(entry.row, at+'.row') : null)
   if(bad) throw refuse('invalid_entry', bad)
@@ -245,6 +246,12 @@ const actorKey = requester => requester.kind==='connection' || requester.origin!
 const zero = () => Object.fromEntries(askFields.map(name=>[name, name==='money' ? null : 0]))
 const add = (sum, row, only) => {
   for(const name of only??askFields) if(typeof row[name]==='number') sum[name]=(sum[name]??0)+row[name]
+}
+// Each call, read and launch narrows its run: what one of them may not reach, the run may not.
+function narrow (run, entry) {
+  const only=entry.restrictedTo
+  if(!run || only===undefined || only==='none') return
+  run.restrictedTo=run.restrictedTo==='none' ? [...only] : run.restrictedTo.filter(machine=>only.includes(machine))
 }
 const bodyOf = entry => Object.fromEntries(Object.entries(entry).filter(([key])=>!stamped.includes(key) && !Object.hasOwn(headFields, key)))
 
@@ -348,12 +355,8 @@ function applyEntry (state, entry, group) {
     case 'call.intended': {
       state.calls.set(entry.call, {price:'unpriced', ...bodyOf(entry), run:runId, step, operation:op, at, seq:entry.seq, settled:null})
       under(state.callsOf, op, ()=>new Set()).add(entry.call)
-      if(run){
-        run.calls.push(entry.call)
-        // Each call narrows it: what one of them may not reach, the run may not.
-        if(entry.restrictedTo!=='none') run.restrictedTo=run.restrictedTo==='none' ? [...entry.restrictedTo]
-          : run.restrictedTo.filter(machine=>entry.restrictedTo.includes(machine))
-      }
+      run?.calls.push(entry.call)
+      narrow(run, entry)
       const row=stepRow()
       if(row) row.attempt=entry.attempt
       break
@@ -413,6 +416,7 @@ function applyEntry (state, entry, group) {
       const intent={type, at, seq:entry.seq, operation:op, body:bodyOf(entry), settled:false}
       under(state.effectsOf, op, ()=>[]).push(intent)
       run?.launches.push(key)
+      narrow(run, entry)
       const row=stepRow()
       if(row) row.attempt=entry.attempt
       break
@@ -470,6 +474,7 @@ function applyEntry (state, entry, group) {
       break
     }
     case 'read': {
+      narrow(run, entry)
       keepReceipt(entry.receipt)
       const row=stepRow()
       if(row) row.data=entry.data
