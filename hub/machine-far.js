@@ -2,7 +2,8 @@
 // Contract 5.24, 5: work on a second machine. The coordinator cannot call a paired machine, so the machine keeps
 // one call waiting there. createFar is the coordinator's side and createFarEnd the machine's. A message of
 // Contract U and its reply travel as parts, one in each call or answer, and the coordinator's word on an open
-// operation comes back with every answer.
+// operation comes back with every answer. A part goes again with every call or answer until the other side names
+// it in got, so a call that fails loses none.
 import {canonical, sha} from './engine-identity.js'
 
 const pieceBytes = 11000
@@ -25,6 +26,9 @@ const whole = value => Number.isSafeInteger(value) && value >= 0
 const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 
 const partFields = ['data', 'id', 'n', 'of', 'sha']
+// got: the part that its sender took last from the other side, or null.
+const isGot = got => got === null || (isObject(got) && typeof got.id === 'string' && whole(got.n))
+const names = (got, part) => Boolean(got && part) && got.id === part.id && got.n === part.n
 // The longest base64 text of one piece.
 const dataMost = Math.ceil(pieceBytes / 3) * 4
 
@@ -122,7 +126,8 @@ const isCall = call =>
   call.replies.length <= 1 &&
   Array.isArray(call.asks) &&
   call.asks.every(operation => typeof operation === 'string') &&
-  typeof call.more === 'boolean'
+  typeof call.more === 'boolean' &&
+  isGot(call.got)
 
 const isAnswer = answer =>
   isObject(answer) &&
@@ -130,7 +135,8 @@ const isAnswer = answer =>
   Array.isArray(answer.messages) &&
   answer.messages.length <= 1 &&
   isObject(answer.words) &&
-  typeof answer.more === 'boolean'
+  typeof answer.more === 'boolean' &&
+  isGot(answer.got)
 
 /**
  * The coordinator's side. link is the LINK PORT of Contract U for the machines that are linked here, and work
@@ -187,7 +193,10 @@ export function createFar({clock, may, machines}) {
   }
 
   function arrived(state, part) {
-    const waiting = isPart(part) ? state.pending.get(part.id) : null
+    // The part that was taken last came again, since its answer was lost: it counts once.
+    if (!isPart(part) || names(state.got, part)) return
+    state.got = {id: part.id, n: part.n}
+    const waiting = state.pending.get(part.id)
     if (!waiting) return
     if (!waiting.timed && part.of > 1) {
       waiting.timed = true
@@ -259,6 +268,8 @@ export function createFar({clock, may, machines}) {
         replies: sets(clock),
         // The words that the last answer gave, as text, to tell a changed one.
         told: new Map(),
+        // The part of this machine that was taken last.
+        got: null,
         held: null,
         lapse: null
       })
@@ -268,6 +279,8 @@ export function createFar({clock, may, machines}) {
     // A second call of one machine ends the first.
     state.held?.end()
     state.held = null
+    // The part at the head went with the last answer. It stays there until the machine names it.
+    if (names(call.got, state.queue[0])) state.queue.shift()
     for (const part of call.replies) arrived(state, part)
     for (const operation of state.told.keys()) if (!call.asks.includes(operation)) state.told.delete(operation)
 
@@ -275,7 +288,8 @@ export function createFar({clock, may, machines}) {
     const changed = () =>
       call.asks.some(operation => JSON.stringify(word(state, operation)) !== state.told.get(operation))
     let ended = Boolean(signal?.aborted)
-    if (!ended && !state.queue.length && !call.more && !changed()) {
+    // A call that brought a part is answered at once: its reply stays at the head there until got names it.
+    if (!ended && !state.queue.length && !call.replies.length && !call.more && !changed()) {
       const timer = new AbortController()
       let held
       ended = await new Promise(resolve => {
@@ -288,11 +302,17 @@ export function createFar({clock, may, machines}) {
       if (state.held === held) state.held = null
     }
     // A call that was ended takes no part with it: that goes to the call that ended it.
-    const part = ended ? undefined : state.queue.shift()
+    const part = ended ? undefined : state.queue[0]
     const said = words()
     for (const operation of call.asks) state.told.set(operation, JSON.stringify(said[operation]))
     if (states.get(machineId) === state && !state.held) rest(state, machineId)
-    return {epoch, messages: part ? [part] : [], words: said, more: state.queue.length > 0}
+    return {
+      epoch,
+      messages: part ? [part] : [],
+      words: said,
+      more: state.queue.length > (part ? 1 : 0),
+      got: state.got
+    }
   }
 
   function close() {
@@ -315,6 +335,9 @@ export function createFarEnd({call, receive, epoch, clock}) {
   const open = new Map()
   const outgoing = []
   const messages = sets(clock)
+  // The part of the coordinator that was taken last.
+  /** @type {{id: string, n: number} | null} */
+  let last = null
   let started = false,
     round = 0
 
@@ -343,7 +366,12 @@ export function createFarEnd({call, receive, epoch, clock}) {
       mine.word = {said, epoch: answer.epoch, sent}
       mine.first()
     }
+    // The reply at the head went with a call. It stays there until the coordinator names it.
+    if (names(answer.got, outgoing[0])) outgoing.shift()
     for (const part of answer.messages) {
+      // The part that was taken last came again, since the call that named it was lost: it counts once.
+      if (!isPart(part) || names(last, part)) continue
+      last = {id: part.id, n: part.n}
       const got = messages.take(part)
       if (got && !got.dropped) handle(got.id, got.value)
     }
@@ -353,11 +381,17 @@ export function createFarEnd({call, receive, epoch, clock}) {
   function next() {
     if (!running()) return
     const mine = ++round
-    const part = outgoing.shift()
+    const part = outgoing[0]
     const asked = [...open.keys()]
     // The word counts from here, on this machine's clock.
     const sent = clock.now()
-    const workcall = {op: 'engineWork', replies: part ? [part] : [], asks: asked, more: outgoing.length > 0}
+    const workcall = {
+      op: 'engineWork',
+      replies: part ? [part] : [],
+      asks: asked,
+      more: outgoing.length > 1,
+      got: last
+    }
     Promise.resolve()
       .then(() => call({...workcall, epoch: epoch()}, life.signal))
       .then(answer => take(answer, asked, sent))
