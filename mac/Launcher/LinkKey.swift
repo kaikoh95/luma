@@ -5,6 +5,9 @@ import Security
 // The key that seals a paired machine's link credential. The app alone calls this:
 // a helper would answer every program that asks it.
 enum LinkKey {
+    /// The service of the key that wraps the host's secrets. Its item has a label of its own.
+    static let host = "io.kaikoh.luma.host"
+
     static func read(profile: URL, service: String = "io.kaikoh.luma.link", keychain: SecKeychain? = nil) -> Data? {
         // A build without a team loses its item with each rebuild. This stands before
         // every call to a keychain that the caller did not pass.
@@ -36,7 +39,7 @@ enum LinkKey {
         guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else { return nil }
         var new = item
         new[kSecValueData as String] = Data(bytes)
-        new[kSecAttrLabel as String] = "Luma machine link"
+        new[kSecAttrLabel as String] = service == host ? "Luma data on this Mac" : "Luma machine link"
         new[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         new[kSecUseAuthenticationContext as String] = context
         if let keychain { new[kSecUseKeychain as String] = keychain }

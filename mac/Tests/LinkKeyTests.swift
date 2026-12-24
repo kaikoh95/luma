@@ -30,8 +30,8 @@ import Security
             }
             if LinkKey.read(profile: profile, keychain: keychain) != first { failed.append("the key stays") }
             if LinkKey.read(profile: profile) != nil { failed.append("a program without a team gets nil") }
-            let host = LinkKey.read(profile: profile, service: "io.kaikoh.luma.host", keychain: keychain)
-            if host?.count != 32 || host == first || LinkKey.read(profile: profile, service: "io.kaikoh.luma.host") != nil {
+            let host = LinkKey.read(profile: profile, service: LinkKey.host, keychain: keychain)
+            if host?.count != 32 || host == first || LinkKey.read(profile: profile, service: LinkKey.host) != nil {
                 failed.append("the lines of mac/test.sh:59 for LinkKey alone, with the keychain that the test makes and removes: two services give two keys, and an unsigned build gives none")
             }
             SecKeychainDelete(keychain)

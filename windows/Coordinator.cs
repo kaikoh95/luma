@@ -27,8 +27,14 @@ static class Coordinator {
     public static async Task Open() {
         using var child = Process.Start(Launcher(AppContext.BaseDirectory))
             ?? throw new UserError("Windows could not start the coordinator.");
-        // With an existing coordinator the launcher exits after opening its private dashboard.
-        await Task.Delay(1300);
+        // With an existing coordinator the launcher exits after opening its private dashboard. One that does
+        // not answer is given up after 1.8 s, so the wait is longer than that. A hub that started goes on.
+        using var limit = new CancellationTokenSource(4000);
+        try { await child.WaitForExitAsync(limit.Token); } catch (OperationCanceledException) { }
+        // The launch channel ends with 1 where a Luma that holds the port does not answer on it.
+        if (child.HasExited && child.ExitCode == 1)
+            throw new UserError("Another Luma is still running, perhaps from before the update. "
+                +"End it or restart the computer, then open Luma again.");
         if (child.HasExited && child.ExitCode != 0)
             throw new UserError("The coordinator didn’t start. Check the extracted package and try again.");
     }
