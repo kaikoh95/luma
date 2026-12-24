@@ -25,13 +25,6 @@
 .luma-chat .luma-chat-button[aria-pressed="true"]{border-color:var(--teal,#087e71);color:var(--teal,#087e71)}
 .luma-chat .luma-chat-button:disabled{opacity:.55;cursor:default}
 .luma-chat :is(a,button,summary,[tabindex]):focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
-/* The menu of the composer's less used actions. Its place is set where it opens. */
-.luma-chat .composer-menu{position:fixed;inset:auto;margin:0;display:flex;flex-direction:column;box-sizing:border-box;min-width:180px;overflow-y:auto;padding:4px;border:1px solid var(--line,#e6e9e5);border-radius:12px;background:var(--surface,#fff);color:var(--ink,#222724)}
-.luma-chat .composer-menu[hidden]{display:none}
-.luma-chat .composer-menu button{flex:none;min-height:36px;padding:6px 12px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
-.luma-chat .composer-menu button[hidden]{display:none}
-.luma-chat .composer-menu button:hover{background:var(--paper,#f7f8f6)}
-@media (pointer:coarse){.luma-chat .composer-menu button{min-height:44px}}
 /* The popup: the same chat in today's small frame. */
 .luma-chat-popup{display:flex;flex-direction:column;box-sizing:border-box;width:min(420px,100vw);height:min(640px,100vh);min-width:0;border:1px solid var(--line,#e6e9e5);border-radius:17px;background:var(--surface,#fff);overflow:hidden}
 .luma-chat-popup-bar{display:flex;justify-content:flex-end;padding:8px 12px 0}
@@ -45,54 +38,95 @@
 .chat-list-filters button[aria-pressed=true]{border-color:var(--teal,#087e71);background:var(--mint,transparent);color:var(--teal,#087e71);font-weight:600}
 @media(pointer:coarse){.chat-list-filters button{min-height:44px}}
 @media(forced-colors:active){.chat-list-filters button[aria-pressed=true]{border-color:Highlight}}
-/* One readable column: the head, the turns and the message box share it. */
-.luma-chat-head,.luma-chat-foot{box-sizing:border-box;width:100%;max-width:682px;margin-inline:auto}
-.luma-chat-link,.luma-chat-call{box-sizing:border-box;width:calc(100% - 24px);max-width:658px;margin-inline:auto}
+/* One column, the width of the page: the turns and the message box share it. */
+.luma-chat-head,.luma-chat-foot{box-sizing:border-box;width:100%;margin-inline:auto}
+.luma-chat-link,.luma-chat-call{box-sizing:border-box;width:100%;margin-inline:auto}
+.luma-chat-head:not(:has(>:not([hidden]):not(:empty))){display:none}
+.luma-chat-foot{padding-inline:0;padding-bottom:0}
+#content:has(.luma-chat){padding-bottom:max(26px,env(safe-area-inset-bottom))}
+@media (max-width:600px){#content:has(.luma-chat){padding-bottom:max(16px,env(safe-area-inset-bottom))}}
+.luma-chat[data-frame="popup"] .luma-chat-foot{padding:0 8px 8px}
 .luma-chat-foot .luma-chat-composer{flex:1 0 100%}
 .luma-chat-voice{flex:1 0 100%}
 .luma-chat-voice:not(:has(p:not([hidden]))){display:none}
 .luma-chat-popup-bar button{min-height:36px;padding:6px 12px;border:1px solid var(--line,#e6e9e5);border-radius:18px;background:var(--surface,#fff);color:var(--ink,#222724);font:inherit;cursor:pointer}
-/* The message box: one rounded box, the text in it, and one quiet row under the text. */
-.luma-composer{display:flex;flex-direction:column;gap:6px;box-sizing:border-box;min-width:0;padding:10px 8px 8px 12px;border:1px solid var(--line,#dbe1dd);border-radius:22px;background:var(--surface,#fff);box-shadow:0 8px 28px #243b3012}
-.luma-composer:focus-within{border-color:var(--teal,#087e71)}
-.luma-chat .luma-composer textarea[data-part="text"]{box-sizing:border-box;width:100%;min-height:28px;max-height:160px;margin:0;padding:2px 4px;border:0;border-radius:0;outline:0;background:transparent;box-shadow:none;resize:none;field-sizing:content;color:inherit;font:inherit;font-size:16px;line-height:24px}
+/* The message box, as on Home: the chips, then one rounded box with the text and its buttons in one row. */
+.luma-composer{display:flex;flex-direction:column;box-sizing:border-box;min-width:0;container:luma-composer / inline-size}
+.luma-composer [hidden]{display:none!important}
+.luma-composer [data-part="remotes"]{display:flex;align-items:center;gap:6px;margin:0 0 7px;min-width:0}
+.luma-composer [data-part="remotes"] button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-width:0;min-height:36px;padding:7px 12px;border:1px solid var(--line,#e4e8e4);border-radius:12px;background:var(--surface,#fff);color:var(--ink,#222724);font:inherit;font-size:13px;font-weight:550;white-space:nowrap;cursor:pointer}
+.luma-composer [data-part="remotes"] button:hover{background:var(--mint,#dbf4e9);border-color:var(--teal,#087e71)}
+.luma-composer [data-part="remotes"] svg{width:17px;height:17px;flex:none;color:var(--teal,#087e71)}
+.luma-composer [data-part="remotes"] [data-part="onward"] svg{width:14px;height:14px;color:inherit;opacity:.7}
+.luma-composer [data-part="remotes"] [data-part="onward"]{display:flex}
+.luma-composer [data-part="composer-box"]{display:flex;flex-direction:column;gap:6px;box-sizing:border-box;min-width:0;padding:9px 10px 9px 15px;border:1px solid var(--line,#dbe1dd);border-radius:28px;background:var(--surface,#fff);box-shadow:0 10px 35px #243b3010,0 2px 6px #233e3008,0 1px 2px #2d51390b;flex-direction:row;flex-wrap:wrap;align-items:center}
+.luma-composer [data-part="composer-box"]:focus-within{border-color:var(--box-focus,#a6c9bf)}
+.luma-composer [data-part="composer-box"]:has([data-part="text"]:focus-visible:not([data-quiet-focus])){outline:2px solid var(--teal,#087e71);outline-offset:2px}
+.luma-composer [data-part="composer-box"]>:is([data-part="references"],[data-part="files"],[data-part="preview"],[data-part="kept"]){flex:1 0 100%}
+.luma-chat .luma-composer textarea[data-part="text"]{flex:1 1 200px;box-sizing:border-box;width:auto;min-width:0;min-height:24px;max-height:112px;margin:6px 0;padding:0 5px;border:0;border-radius:0;outline:0;background:transparent;box-shadow:none;resize:none;field-sizing:content;color:inherit;font:inherit;font-size:16px;line-height:24px;letter-spacing:-.022em}
 .luma-composer p{margin:0;color:var(--dim,#6d746f);font-size:13px;overflow-wrap:anywhere}
 .luma-composer :is(p,[data-part="composer-rows"],[data-part="references"],[data-part="files"]):empty{display:none}
-.luma-composer :is([data-part="composer-rows"],.undo,.queue,.question,[data-part="references"],[data-part="files"],.reference){display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;max-width:100%}
-.luma-composer [data-part="composer-rows"]>*{flex:1 0 100%}
-.luma-composer :is(.queue,.question) p,.luma-composer [data-part="manifest"]{flex:1 0 100%}
-.luma-composer [data-part="manifest"]{margin:0;padding-left:18px;font-size:13px}
-[data-part="composer-bar"]{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-width:0}
-[data-part="composer-bar"] :is([data-part="composer-tools"],[data-part="route"],.luma-settings,.luma-settings>div,.ls-picker){display:contents}
-[data-part="composer-voice"]{display:flex;gap:2px;margin-left:auto}
-[data-part="composer-bar"] [data-part="composer-actions"]{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px;min-width:0}
-[data-part="composer-bar"] [data-part="composer-actions"] p{flex:1 0 100%;order:1;text-align:right}
-.luma-chat .luma-composer button:not([role="menuitem"]){display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:0;min-height:36px;margin:0;padding:6px 12px;border:1px solid var(--line,#e6e9e5);border-radius:18px;background:var(--surface,#fff);color:inherit;font:inherit;font-size:13px;cursor:pointer;overflow-wrap:anywhere}
-.luma-chat .luma-composer button:not([role="menuitem"]):hover{background:var(--paper,#f7f8f6)}
-.luma-chat .luma-composer button:not([role="menuitem"]):disabled{opacity:.55;cursor:default}
-.luma-chat .luma-composer button[data-icon]:not([role="menuitem"]){flex:none;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:transparent;font-size:0}
-.luma-chat .luma-composer button[data-icon]:not([role="menuitem"]):hover:not(:disabled){background:var(--paper,#f7f8f6)}
-.luma-composer button[data-icon]>span{display:flex}
-.luma-composer button[data-icon] svg{width:18px;height:18px}
-.luma-chat .luma-composer button[data-icon][aria-pressed="true"]:not([role="menuitem"]){background:var(--mint,#dbf4e9);color:var(--teal,#087e71)}
-.luma-chat .luma-composer button[data-act="send"]:not([role="menuitem"]),.luma-chat .luma-composer button[data-act="send"]:not([role="menuitem"]):hover:not(:disabled){background:var(--teal,#087e71);color:var(--accent-ink,#fff)}
-/* The theme dresses every select with rules of an ID's weight, so these two carry that weight. */
-.luma-chat .luma-composer select:not(#_):not(#__){box-sizing:border-box;width:auto;min-width:0;max-width:176px;height:34px;min-height:34px;margin:0;padding-block:0;padding-left:12px;border:1px solid var(--line,#e6e9e5);border-radius:17px;background-color:var(--surface,#fff);color:inherit;font:inherit;font-size:13px;text-overflow:ellipsis}
-.luma-chat .luma-composer .ls-field{position:relative;display:inline-flex;min-width:0;margin:0}
-.luma-composer .ls-field>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.luma-chat .luma-composer input:not([type="checkbox"],[type="file"]){box-sizing:border-box;width:150px;max-width:100%;height:34px;padding:0 12px;border:1px solid var(--line,#e6e9e5);border-radius:17px;background:var(--surface,#fff);color:inherit;font:inherit;font-size:13px}
-.luma-composer .luma-settings :is(p,.ls-consent){flex:1 0 100%;order:5;margin:0}
-.luma-composer .luma-settings p:empty{display:none}
-/* "Change the default" stands in the More menu of the row. */
-.luma-chat .luma-composer button[data-key="scoped:change"]:not([role="menuitem"]){display:none}
-.luma-chat .luma-composer [hidden]{display:none!important}
-@media (max-width:520px){[data-part="composer-bar"] :is([data-part="machine"],.ls-field){order:-1;flex:1 1 calc(50% - 4px)}.luma-chat [data-part="composer-bar"] select:not(#_):not(#__){width:100%;max-width:100%}}
-@media (pointer:coarse){
-  .luma-chat .luma-composer button:not([role="menuitem"]){min-height:44px}
-  .luma-chat .luma-composer button[data-icon]:not([role="menuitem"]){width:44px;height:44px}
-  .luma-chat .luma-composer select:not(#_):not(#__),.luma-chat .luma-composer input:not([type="checkbox"],[type="file"]){height:44px;min-height:44px}
-  .luma-chat-popup-bar button{min-height:44px}
+.luma-composer [data-part="composer-status"]{padding:0 8px 6px}
+.luma-composer [data-part="composer-status"][data-quiet="true"]{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.luma-composer :is([data-part="references"],[data-part="files"],.reference){display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;max-width:100%}
+.luma-composer [data-part="manifest"]{flex:1 0 100%;margin:0;padding-left:18px;font-size:13px}
+/* What waits or can be taken back stands above the box in one quiet bar. */
+.luma-composer [data-part="composer-rows"]>*{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-width:0;margin:0 0 6px;padding:4px 8px 4px 14px;border-radius:14px;background:var(--mint,#dbf4e9);color:var(--ink,#222724);font-size:13px}
+.luma-composer [data-part="composer-rows"] :is(span,p){flex:1;min-width:0;color:inherit}
+.luma-composer [data-part="composer-rows"] [data-part="not-approved"]{flex:1 0 100%}
+.luma-chat .luma-composer [data-part="composer-rows"] button{flex:none;min-height:38px;padding:6px 12px;border:0;border-radius:12px;background:transparent;color:color-mix(in oklab,var(--teal,#087e71) 65%,var(--ink,#222724));font:inherit;font-size:13px;font-weight:570;cursor:pointer}
+[data-part="composer-bar"]{display:flex;align-items:center;gap:1px;margin-left:auto;min-width:0}
+[data-part="composer-bar"] :is([data-part="composer-tools"],[data-part="composer-voice"],[data-part="composer-actions"]){display:flex;align-items:center;gap:6px;min-width:0}
+[data-part="composer-bar"]{gap:6px}
+[data-part="composer-bar"] [data-part="composer-actions"]{display:contents}
+[data-part="composer-bar"] [data-part="composer-tools"]{order:0}
+[data-part="composer-bar"] [data-part="composer-voice"]{order:2}
+[data-part="composer-bar"] [data-act="send"]{order:3}
+[data-part="composer-bar"] [data-act="send"]:not([data-icon]){order:1}
+[data-part="composer-bar"] [data-act="stop"]{order:3}
+.luma-composer [data-part="target"]{display:flex;align-items:center;gap:7px;min-width:0;max-width:200px;padding:0 4px 0 11px;border:1px solid var(--line,#e4e8e4);border-radius:22px;color:var(--target-ink,#474d4a)}
+.luma-composer [data-part="target-icon"]{display:flex;flex:none}
+.luma-composer [data-part="target-icon"] svg{width:16px;height:16px}
+.luma-composer [data-part="target-arrow"]{display:flex;flex:none;margin:0 6px 0 -27px;pointer-events:none}
+.luma-composer [data-part="target-arrow"] svg{width:14px;height:14px;color:var(--dim,#737b75)}
+.luma-chat .luma-composer select[data-part="machine"]:not(#_):not(#__){width:auto;min-width:0;max-width:100%;height:32px;min-height:32px;margin:0;padding:0 22px 0 0;border:0;background:transparent;appearance:none;color:inherit;font:inherit;font-size:13px;font-weight:500;text-overflow:ellipsis}
+.luma-chat .luma-composer :is([data-part="more"],.la-voice,[data-act="send"],[data-act="stop"]):not([data-act="x"]){display:inline-flex;align-items:center;justify-content:center;flex:none;width:38px;height:38px;min-height:38px;margin:0;padding:0;border:0;border-radius:50%;cursor:pointer;font:inherit;font-size:0}
+.luma-chat .luma-composer [data-part="more"]{background:transparent;color:var(--dim,#6d746f)}
+.luma-chat .luma-composer [data-part="more"]:is(:hover,[aria-expanded="true"]){background:var(--mint,#dbf4e9);color:var(--teal,#087e71)}
+.luma-composer [data-part="more"]>span{display:flex}
+.luma-composer [data-part="more"] svg{width:19px;height:19px}
+.luma-chat .luma-composer .la-voice{background:var(--mint,#dbf4e9);color:var(--voice-ink,#086c60)}
+:root[data-theme=dark] .luma-chat .luma-composer .la-voice{color:var(--teal)}
+.luma-chat .luma-composer [data-act="send"]{background:var(--teal,#087e71);color:var(--accent-ink,#fff)}
+.luma-chat .luma-composer [data-act="send"]:disabled{background:var(--send-off,#2a312e);color:var(--send-off-ink,#fff);cursor:default}
+.luma-composer [data-act="send"]>span{display:flex}
+.luma-composer [data-act="send"] svg{width:20px;height:20px;stroke-width:2.2}
+/* While an answer runs, Queue is a word beside Stop. */
+.luma-chat .luma-composer [data-act="send"]:not([data-icon]){width:auto;padding:0 12px;border-radius:12px;background:var(--mint,#dbf4e9);color:color-mix(in oklab,var(--teal,#087e71) 65%,var(--ink,#222724));font-size:13px;font-weight:570}
+.luma-chat .luma-composer [data-act="stop"]{background:var(--teal,#087e71);color:var(--accent-ink,#fff)}
+.luma-composer [data-part="square"]{width:14px;height:14px;border-radius:3px;background:currentColor}
+:root[data-theme=dark] .luma-composer [data-part="composer-box"]{background:var(--surface);border-color:var(--edge);box-shadow:0 14px 40px #0003,0 2px 6px #0002,inset 0 1px #ffffff05}
+:root[data-theme=dark] .luma-composer [data-part="composer-box"]:focus-within{border-color:var(--box-focus,#4c847b)}
+:root[data-theme=dark] .luma-composer [data-part="target"]{border-color:var(--edge);color:var(--ink)}
+:root[data-theme=dark] .luma-chat .luma-composer [data-act="send"]:not(:disabled)[data-icon]{color:var(--accent-ink)}
+:root[data-theme=dark] .luma-chat .luma-composer [data-act="send"]:disabled{background:var(--edge);color:var(--dim)}
+/* The menu under More. Its place is set where it opens. */
+.luma-chat .composer-menu,.luma-chat [data-part="composer-menu"]{position:fixed;inset:auto;margin:0;display:grid;grid-auto-rows:max-content;align-content:start;gap:2px;box-sizing:border-box;width:min(246px,calc(100vw - 24px));height:max-content;padding:6px;overflow:auto;overscroll-behavior:contain;border:1px solid var(--line,#e6e9e5);border-radius:18px;background:var(--surface,#fff);color:var(--ink,#222724);box-shadow:0 24px 72px #0a2e2a25,0 4px 12px #0b302a12;z-index:1100}
+.luma-chat [data-part="composer-menu"][hidden]{display:none}
+.luma-chat [data-part="composer-menu"]{max-height:calc(100dvh - 24px)!important}
+.luma-chat [data-part="composer-menu"] button{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:0 12px;width:100%;min-height:44px;margin:0;padding:9px 12px;border:0;border-radius:12px;background:transparent;color:inherit;font:inherit;font-size:14px;font-weight:550;line-height:1.35;text-align:left;cursor:pointer}
+.luma-chat [data-part="composer-menu"] button:hover{background:var(--mint,#dbf4e9);color:var(--teal,#087e71)}
+.luma-chat [data-part="composer-menu"] button>span{display:flex}
+.luma-chat [data-part="composer-menu"] svg{flex:none;width:19px;height:19px;color:var(--teal,#087e71)}
+.luma-chat [data-part="composer-menu"] small{flex:1 0 100%;padding-left:31px;color:var(--dim,#6d746f);font-size:12px;font-weight:400;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.luma-chat [data-part="composer-menu"] [aria-checked="true"]::after{content:"✓";margin-left:auto;color:var(--teal,#087e71)}
+@container luma-composer (max-width:560px){
+  [data-part="composer-box"] textarea[data-part="text"]{flex-basis:100%!important;margin:4px 0 8px!important}
+  [data-part="composer-bar"]{flex:0 0 100%}
+  [data-part="composer-bar"] [data-part="composer-voice"]{margin-left:auto}
+  .luma-composer [data-part="remotes"] button{flex:1;font-size:12px;gap:5px;padding:6px}
 }
+@media (pointer:coarse){.luma-composer [data-part="remotes"] button{min-height:44px}.luma-chat .luma-composer :is([data-part="more"],.la-voice,[data-act="send"],[data-act="stop"]):not([data-act="x"]){width:44px;height:44px;min-height:44px}.luma-chat-popup-bar button{min-height:44px}}
 /* The rows of the Chats list: one card for a chat, pressable as a whole, with its actions at the right end. */
 .chat-list-status:empty{display:none}
 .chat-list-foot p{margin:6px 0 0;color:var(--dim,#6d746f);font-size:13px}
@@ -122,3 +156,14 @@
 .page>div:has(>:is(.luma-chat,.luma-chats)){display:flex;flex:1;flex-direction:column;min-height:0}
 .page>div>:is(.luma-chat,.luma-chats){flex:1 1 0}
 .page>div>.luma-chats{padding-top:clamp(12px,3vh,32px)}
+/* The bars of the voice button, where no other sheet has them: the portal draws this page alone. */
+.luma-composer .la-wave{display:inline-flex;align-items:center;justify-content:center;gap:2px;width:20px;height:20px}
+.luma-composer .la-wave i{display:block;width:2.2px;height:6px;border-radius:8px;background:currentColor}
+.luma-composer .la-wave i:nth-child(2){height:13px}.luma-composer .la-wave i:nth-child(3){height:19px}.luma-composer .la-wave i:nth-child(4){height:12px}
+.luma-chat [data-part="composer-menu"] [data-act="reference"]>span b{display:block;width:19px;color:var(--teal,#087e71);font-size:18px;font-weight:500;line-height:19px;text-align:center}
+.luma-chat [data-part="composer-menu"] [data-act="reference"]>span b::before{content:"@"}
+[data-part="chat-files-list"]{display:grid;gap:4px}
+[data-part="chat-files-list"] button{justify-content:flex-start;text-align:left}
+[data-part="chat-files-text"]{max-height:50vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.luma-composer [data-part="target"]{box-sizing:border-box;height:32px;align-self:center}
+.luma-composer [data-part="target-icon"],.luma-composer [data-part="target-arrow"]{align-items:center;line-height:0}

@@ -141,6 +141,14 @@ export function createScroll(scroller, content, {keys, kept, draw, moved}) {
     moved({tail, own: mine, range})
   }
 
+  // The person opens something: the place stays where it is, also at the end.
+  function hold() {
+    read()
+    const list = keys()
+    mark(list, offsets(list), scrolled)
+    tail = false
+  }
+
   // A move that the person asked for, by a key or a button.
   function go(top) {
     read()
@@ -200,6 +208,7 @@ export function createScroll(scroller, content, {keys, kept, draw, moved}) {
   })
 
   return {
+    hold,
     sync,
     // To the tail, and it follows from there.
     follow: () => go(Infinity),

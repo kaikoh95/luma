@@ -303,7 +303,7 @@ export function mountConductor({chatFrame,navigate,screen=()=>undefined}){
     toggle(true)
     return true
   }
-  return {sync,reviewLocalClick}
+  return {sync,reviewLocalClick,redraw:draw}
 }
 
 // Keep the first read and wake on the same opaque backdrop. The caller can

@@ -11,19 +11,7 @@ globalThis.requestAnimationFrame = run => frames.push(run)
 globalThis.cancelAnimationFrame = () => {}
 const frame = () => frames.splice(0).forEach(run => run())
 
-const ORDER = [
-  'question',
-  'status',
-  'jump',
-  'waiting',
-  'before',
-  'answer',
-  'rest',
-  'results',
-  'sources',
-  'activity',
-  'actions'
-]
+const ORDER = ['question', 'activity', 'status', 'before', 'answer', 'rest', 'results', 'sources', 'waiting', 'actions']
 const WEAKER = 'On this computer a press stops only an agent that stays inside its tools.'
 const counts = {input: 120, cacheRead: 30, cacheWrite: 10, output: 40, reasoning: 5, cost: null}
 const none = {
@@ -257,45 +245,34 @@ async function drawn(first, {frame: where = 'full', cards = {}, replies = {}, so
 const shown = d =>
   d.column.children.filter(node => !node.hidden).map(node => node.className.split(' ').at(-1).replace('luma-turn-', ''))
 
-test('one seeded turn in each state (live, waiting, stopped, failed, done, historical, settings alone), folded and open, frame full and popup: every part stands in the one column in the one order, and both frames draw the same nodes, roles, names and words', async () => {
+test('one seeded turn in each state (live, waiting, stopped, failed, done, historical, settings alone), frame full and popup: every part stands in the one column in the one order, and both frames draw the same nodes, roles, names and words', async () => {
   for (const [name, seed] of Object.entries(STATES)) {
-    for (const folded of [false, true]) {
-      const [full, popup] = await Promise.all(
-        ['full', 'popup'].map(async where => {
-          const d = await drawn(seed(), {frame: where, cards: {hand_a: cardValue('hand_a')}})
-          if (folded) d.button('Collapse').click()
-          return d
-        })
-      )
-      assert.equal(full.root.dataset.frame, 'full', name)
-      assert.equal(popup.root.dataset.frame, 'popup', name)
-      assert.deepEqual(full.tree(), popup.tree(), name)
-      // One grid: the mascot in its gutter and one column, and in the column the parts in the order of the contract.
-      assert.deepEqual(
-        full.root.children.map(node => node.className),
-        ['luma-turn-mascot', 'luma-turn-column'],
-        name
-      )
-      assert.deepEqual(
-        full.column.children.map(node => node.className.split(' ').at(-1)),
-        [...ORDER.map(part => `luma-turn-${part}`), 'luma-turn-fold'],
-        name
-      )
-      if (folded)
-        assert.ok(
-          shown(full).every(part => ['question', 'status', 'jump', 'fold'].includes(part)),
-          name
-        )
-    }
+    const [full, popup] = await Promise.all(
+      ['full', 'popup'].map(where => drawn(seed(), {frame: where, cards: {hand_a: cardValue('hand_a')}}))
+    )
+    assert.equal(full.root.dataset.frame, 'full', name)
+    assert.equal(popup.root.dataset.frame, 'popup', name)
+    assert.deepEqual(full.tree(), popup.tree(), name)
+    // One grid: the mascot in its gutter and one column, and in the column the parts in the order of the contract.
+    assert.deepEqual(
+      full.root.children.map(node => node.className),
+      ['luma-turn-mascot', 'luma-turn-column'],
+      name
+    )
+    assert.deepEqual(
+      full.column.children.map(node => node.className.split(' ').at(-1)),
+      ORDER.map(part => `luma-turn-${part}`),
+      name
+    )
   }
   const of = async name => shown(await drawn(STATES[name](), {cards: {hand_a: cardValue('hand_a')}}))
-  assert.deepEqual(await of('live'), ['question', 'status', 'answer', 'activity', 'actions', 'fold'])
-  assert.deepEqual(await of('waiting'), ['question', 'status', 'waiting', 'activity', 'actions', 'fold'])
-  assert.deepEqual(await of('stopped'), ['question', 'status', 'results', 'activity', 'fold'])
-  assert.deepEqual(await of('failed'), ['question', 'status', 'activity', 'fold'])
-  assert.deepEqual(await of('done'), ['question', 'answer', 'results', 'sources', 'activity', 'fold'])
-  assert.deepEqual(await of('historical'), ['question', 'answer', 'activity', 'fold'])
-  assert.deepEqual(await of('settings alone'), ['activity', 'fold'])
+  assert.deepEqual(await of('live'), ['question', 'activity', 'status', 'answer'])
+  assert.deepEqual(await of('waiting'), ['question', 'activity', 'status', 'waiting'])
+  assert.deepEqual(await of('stopped'), ['question', 'activity', 'status', 'results'])
+  assert.deepEqual(await of('failed'), ['question', 'activity', 'status'])
+  assert.deepEqual(await of('done'), ['question', 'activity', 'answer', 'results', 'sources', 'actions'])
+  assert.deepEqual(await of('historical'), ['question', 'activity', 'answer', 'actions'])
+  assert.deepEqual(await of('settings alone'), ['activity'])
 })
 
 test('the marks of a turn: data-turn, data-part=answer and data-part=status, and a stopped turn says Stopped with what is left to do', async () => {
@@ -306,9 +283,9 @@ test('the marks of a turn: data-turn, data-part=answer and data-part=status, and
   assert.equal(d.part('status').textContent, 'Stopped. Left to do: Save the note')
   const failed = await drawn(STATES.failed())
   assert.equal(failed.part('status').textContent, 'This did not work. The machine cannot be reached.')
-  // A settings-alone turn leaves no place empty: every figure reads Unavailable.
+  // A figure that is not known has no row.
   const old = await drawn(STATES['settings alone']())
-  assert.ok(old.part('activity').textContent.includes('Unavailable'))
+  assert.ok(!old.part('activity').textContent.includes('Unavailable'))
 })
 
 test('a waiting run has one card in its turn. With no open card it says blocked or out of date with Check again, and the client double sees reads alone', async () => {
@@ -369,25 +346,6 @@ test('two cards of one agent: its label, one Decline all, one proof for each', a
   const presses = d.calls.filter(([entry]) => entry === 'agents.press')
   assert.deepEqual(presses.map(([, input]) => input.handoff).sort(), ['hand_a', 'hand_b'])
   assert.equal(d.count('answer'), 0)
-})
-
-test('a folded turn that waits has a link to its request, and the press of the person opens the turn at it', async () => {
-  const d = await drawn(STATES.waiting(), {cards: {hand_a: cardValue('hand_a')}})
-  assert.equal(d.part('jump').hidden, true)
-  d.button('Collapse').click()
-  assert.equal(d.part('waiting').hidden, true)
-  assert.equal(d.part('jump').hidden, false)
-  assert.equal(d.button('Expand').attributes['aria-expanded'], 'false')
-  // The turn asks the transcript to show the request and moves neither the scroll nor the focus itself.
-  const asked = []
-  d.part('waiting').addEventListener('chat-reveal', event => asked.push(event.detail))
-  d.part('jump').click()
-  assert.equal(d.part('waiting').hidden, false)
-  assert.deepEqual(asked, [{focus: true}])
-  assert.notEqual(d.document.activeElement, d.part('waiting'))
-  // The card was not made anew.
-  assert.equal(d.cards().length, 1)
-  assert.equal(d.count('inspect'), 1)
 })
 
 test('details that arrive while it is open are written into the nodes that stand: a sent turn takes its ID, its text and its figures, and no part is made anew', async () => {
@@ -454,11 +412,9 @@ test('each source has one number and its chip is handed on as returnTo. Without 
   assert.equal(plain.button('Open file')?.hidden ?? true, true)
 })
 
-test('the actions are those the store offers: Stop while it runs, Send again with the sentence that the first did not run, Check again alone where the end is not known, and no Regenerate', async () => {
+test('the actions are those the store offers: no Stop here, Send again with the sentence that the first did not run, Check again alone where the end is not known, and no Regenerate', async () => {
   const running = await drawn(STATES.live())
-  running.button('Stop').click()
-  await flush()
-  assert.deepEqual(running.asked, [['stop', 'op_1']])
+  assert.equal(running.button('Stop'), undefined)
 
   const refused = await drawn(
     live({id: 'key_1', key: 'key_1', operation: null, state: 'refused', reason: 'busy'}, {offers: ['send_again']})
@@ -479,15 +435,4 @@ test('the actions are those the store offers: Stop while it runs, Send again wit
   await flush()
   assert.deepEqual(unknown.asked, [['recheck', 'op_1']])
   assert.equal(unknown.button('Regenerate answer'), undefined)
-})
-
-test('Pause stands beside Stop while the turn runs, pauses that turn, and is gone once it is paused', async () => {
-  const running = await drawn(STATES.live())
-  running.button('Pause').click()
-  await flush()
-  assert.deepEqual(running.asked, [['pause', 'op_1']])
-
-  const paused = await drawn(live({state: 'running', paused: true}, {offers: ['continue']}))
-  assert.equal(paused.button('Pause').hidden, true)
-  assert.equal(paused.button('Continue').hidden, false)
 })

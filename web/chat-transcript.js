@@ -151,15 +151,20 @@ export function createTranscript(host, {row, older, clock = pageClock}) {
       else rows.set(key, {key, live, shown: null, node: null, drawn: null})
       for (const id of live.turn.cards ?? []) open.set(id, key)
     })
-    // A card is announced once. It never scrolls and never takes the focus.
+    // A card is announced once and never takes the focus. One of the newest turn is scrolled to.
+    let newest = false
     for (const [id, key] of open) {
       if (announced.has(id)) continue
       announced.add(id)
       request = {id, key}
       status.textContent = 'A request is waiting for you'
+      newest ||= key === order.at(-1)
     }
     if (request && !open.has(request.id)) request = null
-    scroll.sync()
+    // The line goes with the last question.
+    if (!open.size && status.textContent === 'A request is waiting for you') status.textContent = ''
+    if (newest) scroll.follow()
+    else scroll.sync()
   }
   const flush = () => {
     if (waiting) apply()
@@ -179,6 +184,7 @@ export function createTranscript(host, {row, older, clock = pageClock}) {
     },
     true
   )
+  content.addEventListener('chat-hold', () => scroll.hold())
   // A row asks for one of its elements to be shown, at a press of the person. Only the owner of the scroll moves.
   content.addEventListener('chat-reveal', event => {
     const key = rowOf(content, event.target)?.dataset.key
