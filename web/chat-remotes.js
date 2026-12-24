@@ -55,12 +55,14 @@ export function remotesShell(dialog=document.getElementById('chat-remote-dialog'
   return shell
 }
 
-// The owner opens a tab of the browser that Luma runs. The page says how.
-function openPageForm(openPage){
-  const form=document.createElement('form'),heading=document.createElement('h3')
-  const field=document.createElement('input'),send=document.createElement('button')
-  const status=document.createElement('p')
-  form.className='cr-open-page'
+// The owner opens a tab of the browser that Luma runs, and closes one. The
+// page says how. The open pages are asked for, never polled.
+function openPageForm({openPage,openPages,closePage}){
+  const element=document.createElement('section'),form=document.createElement('form')
+  const heading=document.createElement('h3'),field=document.createElement('input')
+  const send=document.createElement('button'),status=document.createElement('p')
+  const list=document.createElement('ul')
+  element.className='cr-open-page'
   heading.textContent='Open a page for Luma'
   field.type='url'
   field.required=true
@@ -71,8 +73,48 @@ function openPageForm(openPage){
   send.textContent='Open'
   status.className='meta'
   status.setAttribute('role','status')
+  list.setAttribute('aria-label','Open pages')
   form.append(heading,field,send,status)
-  let visit=0,busy=false
+  element.append(form,list)
+  // Why a close was refused, by tab.
+  const reasons=new Map()
+  let visit=0,asked=0,busy=false
+  async function load(){
+    const mine=++asked
+    let pages
+    try{pages=await openPages()}
+    catch(error){
+      if(mine===asked) status.textContent=error?.message||'The open pages could not be read.'
+      return
+    }
+    if(mine!==asked) return
+    list.replaceChildren(...pages.map(({tab,origin,working})=>{
+      const row=document.createElement('li'),where=document.createElement('span')
+      const shut=document.createElement('button')
+      where.textContent=origin
+      shut.type='button'
+      shut.className='btn'
+      shut.textContent=working?'Close and stop this work':'Close'
+      shut.onclick=()=>void close(tab,shut)
+      row.append(where,shut)
+      if(reasons.has(tab)){
+        const why=document.createElement('p')
+        why.className='meta'
+        why.textContent=reasons.get(tab)
+        row.append(why)
+      }
+      return row
+    }))
+  }
+  // closed:false is a page that is gone already: the new list says so.
+  async function close(tab,control){
+    const mine=visit
+    control.disabled=true
+    reasons.delete(tab)
+    try{await closePage(tab)}
+    catch(error){reasons.set(tab,error?.message||'The page could not be closed.')}
+    if(mine===visit) await load()
+  }
   form.onsubmit=async event=>{
     event.preventDefault()
     if(busy) return
@@ -85,17 +127,21 @@ function openPageForm(openPage){
     if(mine!==visit) return
     busy=send.disabled=false
     status.textContent=said
+    await load()
   }
-  return {form,reset(){
+  return {element,show:load,reset(){
     visit++
-    busy=send.disabled=form.hidden=false
+    asked++
+    reasons.clear()
+    list.replaceChildren()
+    busy=send.disabled=element.hidden=false
     field.value=status.textContent=''
   }}
 }
 
 // The chat owns the remote entry points. A session outlives its viewer. Only
 // the open viewer may fetch pixels, and only for its original chat scope.
-export function chatRemotes({context,desktopCards,desktopTarget,screen,go,browserData,browserActions,openPage}){
+export function chatRemotes({context,desktopCards,desktopTarget,screen,go,browserData,browserActions,openPage,openPages,closePage}){
   const dialog=document.getElementById('chat-remote-dialog')
   const tools=document.getElementById('chat-remote-tools')
   const buttons=tools.querySelectorAll('[data-chat-remote]')
@@ -123,8 +169,8 @@ export function chatRemotes({context,desktopCards,desktopTarget,screen,go,browse
   desktops.prepend(link)
   const icon={desktops:glyph('Monitor'),browsers:glyph('Globe')}
   let key,kind,library,updateMachines
-  const page=openPage && openPageForm(openPage)
-  if(page) browsers.prepend(page.form)
+  const page=openPage && openPageForm({openPage,openPages,closePage})
+  if(page) browsers.prepend(page.element)
   const showing=name=>dialog.open && kind===name && key===context()
   function dispose(){
     kind=key=undefined
@@ -190,7 +236,7 @@ export function chatRemotes({context,desktopCards,desktopTarget,screen,go,browse
         settings:()=>navigate('settings'),
         activeTab:active=>{
           current.hidden=active
-          if(page) page.form.hidden=active
+          if(page) page.element.hidden=active
           find('.cr-body').scrollTop=0
         }
       })
@@ -207,6 +253,7 @@ export function chatRemotes({context,desktopCards,desktopTarget,screen,go,browse
       link.hidden=false
     }
     if(!shell.open(name==='desktops'?'Monitor':'Globe',name==='desktops'?'Desktops':'Browsers',dispose)) return
+    if(name==='browsers') void page?.show()
     sync()
     if(name==='desktops') screen()?.status()
   }

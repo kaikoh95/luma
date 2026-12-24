@@ -79,14 +79,14 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
       (claim.uncertain?' The click may have arrived.':''):'Workflow replay completed.')
   }
   // A step of the person is taken as made. Any other is tried once more, after
-  // a fresh look, where the host knows how and no click may have arrived.
+  // a fresh look, where no click may have arrived.
   async function resume(key,control){
     const {id,index,uncertain,private:hidden}=claim
     control.disabled=true
     ops++
     try{
       let how={verified:true}
-      if(!uncertain && !hidden && latest?.ops?.includes('again')){
+      if(!uncertain && !hidden){
         const {workflow}=await send({op:'workflow',id})
         if(workflow.steps[index]?.op!=='manual') how={again:true}
       }
@@ -129,8 +129,7 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
     const said=el('p','','meta'),actions=el('div','','remote-actions')
     said.setAttribute('role','status')
     section.append(el('h2','Connect '+result.browser),steps,said,actions)
-    if(latest?.ops?.includes('openBrowser'))
-      actions.append(button('Open '+result.browser,action('openBrowser',{browser})))
+    actions.append(button('Open '+result.browser,action('openBrowser',{browser})))
     const renew=button('Refresh code',async()=>{
       renew.disabled=true
       ops++
@@ -154,7 +153,7 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
       if(said.textContent!==text) said.textContent=text
       if(connected || expired){code.remove();expiry.remove()}
       if(connected){steps.remove();actions.remove()}
-      if(expired && reachable && told==='expired' && latest.ops?.includes('refresh')){
+      if(expired && reachable && told==='expired'){
         if(!renew.isConnected) actions.append(renew)
       }else renew.remove()
     }
@@ -336,8 +335,7 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
             claim={id:workflow.id}
             finishReplay(result)
           })))
-        if(state.ops?.includes('delete'))
-          row.append(button('Delete',event=>void remove(workflow,event.currentTarget)))
+        row.append(button('Delete',event=>void remove(workflow,event.currentTarget)))
         if(reasons.has(workflow.id)) row.append(el('span',reasons.get(workflow.id),'meta'))
         section.append(row)
       }

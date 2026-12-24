@@ -132,6 +132,8 @@ test('Open a page for Luma: one address, one call of openPage, its answer or its
   let fail = false
   let answer
   const chat = remotes({
+    openPages: async () => [],
+    closePage: async () => ({closed: true}),
     openPage: address => {
       calls.push(address)
       if (fail) return Promise.reject(Error('That address is not allowed.'))
@@ -140,7 +142,7 @@ test('Open a page for Luma: one address, one call of openPage, its answer or its
   })
   t.after(() => chat.close())
   chat.open('browsers')
-  const form = q.browsers.querySelector('.cr-open-page')
+  const form = q.browsers.querySelector('.cr-open-page').querySelector('form')
   const field = form.querySelector('input')
   const submit = () => form.onsubmit({preventDefault() {}})
   field.value = 'https://example.org/'
@@ -159,4 +161,72 @@ test('Open a page for Luma: one address, one call of openPage, its answer or its
   chat.open('browsers')
   assert.doesNotMatch(form.textContent, /not allowed/)
   assert.equal(field.value, '')
+})
+
+test("the open pages stand under the field, each with its origin and Close, and with 'Close and stop this work' where work goes on. The list is asked for when the dialog opens and after each open and close, and never in between. A refused close leaves the row with its reason", async t => {
+  const p = page(t)
+  let tabs = [
+    {tab: 't1', origin: 'https://one.example.org', working: false},
+    {tab: 't2', origin: 'https://two.example.org', working: true}
+  ]
+  let asked = 0
+  let answer = async () => ({closed: true})
+  const closed = []
+  const chat = remotes({
+    openPage: async () => ({}),
+    openPages: async () => {
+      asked++
+      return structuredClone(tabs)
+    },
+    closePage: tab => {
+      closed.push(tab)
+      return answer(tab)
+    }
+  })
+  t.after(() => chat.close())
+  assert.equal(asked, 0)
+  chat.open('browsers')
+  await flush()
+  assert.equal(asked, 1)
+  const part = p.browsers.querySelector('.cr-open-page')
+  assert.deepEqual(
+    part.children.map(node => node.tag),
+    ['form', 'ul']
+  )
+  const rows = () => part.querySelectorAll('li')
+  const press = async index => {
+    rows()[index].querySelector('button').click()
+    await flush()
+  }
+  assert.deepEqual(
+    rows().map(row => [row.querySelector('span').textContent, row.querySelector('button').textContent]),
+    [
+      ['https://one.example.org', 'Close'],
+      ['https://two.example.org', 'Close and stop this work']
+    ]
+  )
+  chat.sync()
+  await flush()
+  assert.equal(asked, 1)
+
+  part.querySelector('form').onsubmit({preventDefault() {}})
+  await flush()
+  assert.equal(asked, 2)
+
+  answer = async () => {
+    throw Error('This page cannot be closed now.')
+  }
+  await press(0)
+  assert.equal(asked, 3)
+  assert.equal(rows().length, 2)
+  assert.match(rows()[0].textContent, /This page cannot be closed now\./)
+
+  // The page was gone already: the list is asked for again and no error shows.
+  answer = async () => ({closed: false})
+  tabs = tabs.slice(1)
+  await press(0)
+  assert.deepEqual(closed, ['t1', 't1'])
+  assert.equal(asked, 4)
+  assert.equal(rows().length, 1)
+  assert.doesNotMatch(part.textContent, /cannot be closed/)
 })

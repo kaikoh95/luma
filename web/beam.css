@@ -1,5 +1,8 @@
 #chat-beams,.cr-open-page{width:min(100%,1024px);margin:0 auto;padding:18px;box-sizing:border-box}
-.cr-open-page{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-bottom:0}
+.cr-open-page{padding-bottom:0}
+.cr-open-page :is(form,li){display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.cr-open-page ul{display:grid;gap:8px;margin:12px 0 0;padding:0}
+.cr-open-page li span{flex:1;min-width:0;overflow-wrap:anywhere}
 .cr-open-page[hidden]{display:none}
 .cr-open-page :is(h3,p){flex-basis:100%;margin:0}
 .cr-open-page input{flex:1;min-width:min(100%,14rem);font:inherit;padding:6px}

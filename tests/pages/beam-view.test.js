@@ -18,7 +18,6 @@ registerHooks({resolve: (specifier, context, next) => next(served[specifier] ?? 
 const {mountBeams} = await import('../../web/beam-view.js')
 
 const AT = 1_000_000
-const OPS = ['delete', 'refresh', 'openBrowser', 'again', 'from']
 const profile = {id: 'p1', name: 'Work', browser: 'Chrome', connected: true, default: true}
 const inventory = (more = {}) => ({
   machine: 'Mac',
@@ -27,7 +26,6 @@ const inventory = (more = {}) => ({
   workflows: [],
   browsers: [{id: 'chrome', name: 'Chrome', supported: true}],
   preferredBrowser: 'Chrome',
-  ops: OPS,
   enrollment: null,
   ...more
 })
@@ -239,11 +237,11 @@ test('delete asks once, takes the row away after the answer, and puts nothing ba
 const tab = {key: 't1', beam: 'p1', chat: 'c1', controller: 'agent', private: false, waiting: [], windowWaiting: []}
 const stopped = (more = {}) => ({tab, index: 1, paused: true, message: 'The expected control changed.', ...more})
 
-async function replaying(t, {kind = 'click', result = stopped(), list = {}} = {}) {
+async function replaying(t, {kind = 'click', result = stopped()} = {}) {
   const w = await world(t, {
     embedded: true,
     chat: 'c1',
-    list: inventory({beams: [profile], workflows: [flows[0]], ...list}),
+    list: inventory({beams: [profile], workflows: [flows[0]]}),
     answers: {
       replay: data => (data.key ? {tab, done: true} : result),
       state: () => ({tab}),
@@ -267,26 +265,6 @@ test('Continue on a stopped replay sends one replay with again or verified and n
   const manual = await replaying(t, {kind: 'manual'})
   await manual.press('Continue')
   assert.deepEqual(manual.replays(), [{op: 'replay', id: 'w1', key: 't1', verified: true}])
-})
-
-test('a host with today’s answers, without ops: no Delete and no Refresh code, a stopped replay goes on with verified true, and no op that it does not know is sent', async t => {
-  const w = await replaying(t, {list: {ops: undefined, enrollment: undefined}})
-  assert.equal(w.find('Delete'), undefined)
-  await w.press('Continue')
-  assert.deepEqual(w.replays(), [{op: 'replay', id: 'w1', key: 't1', verified: true}])
-  assert.deepEqual(w.ops(), ['replay', 'replay'])
-
-  const setup = await world(t, {
-    list: inventory({ops: undefined, enrollment: undefined}),
-    answers: {install: () => offer('11112222', AT + 300_000)}
-  })
-  await setup.press('Manual setup')
-  assert.equal(setup.find('Open Chrome'), undefined)
-  await setup.pass(302_000)
-  assert.doesNotMatch(setup.text(), /11112222/)
-  assert.match(setup.text(), /Code expired/)
-  assert.equal(setup.find('Refresh code'), undefined)
-  assert.deepEqual(setup.ops(), ['install'])
 })
 
 test('uncertain on a stopped replay: the page says that the click may have arrived and offers only to take it as made', async t => {

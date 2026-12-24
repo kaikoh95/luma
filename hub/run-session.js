@@ -254,7 +254,8 @@ export function createSessions({clock, newId}) {
         machine: target.machine,
         title: target.title,
         place: target.place ?? null,
-        profile: target.profile ?? null
+        profile: target.profile ?? null,
+        tab: target.tab ?? null
       },
       asks: !!asks,
       hooks: {...hooks},
