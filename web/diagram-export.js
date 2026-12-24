@@ -2,7 +2,7 @@ import {workflowPlan,workflowAnnotation,workflowShapeSize} from './workflow-plan
 
 // All formats are prepared locally from the current drawing. Never send note
 // contents, chat history, account details or a library record to a converter.
-export function exportControls(read){
+export function exportControls(read,document=globalThis.document){
   const group=document.createElement('span'),status=document.createElement('span')
   group.className='diagram-exports'
   status.setAttribute('role','status')
