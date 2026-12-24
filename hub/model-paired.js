@@ -85,8 +85,7 @@ export function createPaired({think}) {
 // ends it. A thought that was taken is never asked for again.
 const lease = 35000
 const pageBytes = 14000,
-  maxPages = 40,
-  maxRows = 400
+  maxPages = 40
 const bytes = (/** @type {unknown} */ value) => Buffer.byteLength(JSON.stringify(value))
 const lost = (/** @type {string} */ call) => ({v: 1, call, events: [{type: 'lost'}]})
 const uuid = (/** @type {unknown} */ id) =>
@@ -189,8 +188,8 @@ function takePage(link, target, host, page) {
     try {
       link.advert(target, {
         revision,
-        complete: of <= maxPages && all.length <= maxRows,
-        routes: all.slice(0, maxRows).filter(goodRow)
+        complete: of <= maxPages,
+        routes: all.filter(goodRow)
       })
     } catch {
       // The catalogue's trouble never stops the calls.

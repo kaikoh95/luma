@@ -42,13 +42,15 @@ const media = (id, type, bytes, more = {}, extra = {}) =>
     },
     extra
   )
+const PDF = Buffer.from('%PDF-1.4 synthetic')
 const stored = {
   picture: PNG,
   recording: SOUND,
   heard: SOUND,
   plan: NOTES,
   binary: Buffer.from([0x66, 0x00, 0xff]),
-  gone: PNG
+  gone: PNG,
+  paper: PDF
 }
 const rows = {
   media: [
@@ -58,8 +60,8 @@ const rows = {
     media('plan', 'application/octet-stream', NOTES),
     media('binary', 'application/octet-stream', stored.binary),
     media('gone', 'image/png', PNG),
-    media('held', 'image/png', PNG, {}, {withheld: true}),
-    media('large', 'image/png', PNG, {size: 13 * 1024 * 1024})
+    media('paper', 'application/pdf', PDF),
+    media('held', 'image/png', PNG, {}, {withheld: true})
   ],
   notes: [
     row('note', NOTE, 'With files', {text: 'See the picture.', diagrams: [], published: null, files: ['picture']})
@@ -271,17 +273,26 @@ test('a text file goes as quoted text. A file that is no text, or that cannot be
   }
 })
 
-test('more than 12 MiB is invalid_input at that reference in the gate, and a file that is held back on this machine is not_found for the portal, before any byte is read', async () => {
-  const world = await createWorld({rows})
-  const refused = await world.ask('Look at this.', {
-    references: [
-      {kind: 'media', id: 'picture'},
-      {kind: 'media', id: 'large'}
-    ]
-  })
-  assert.equal(refused.state, 'denied')
-  assert.deepEqual([refused.problem, refused.data[0].value], ['invalid_input', 'references.1'])
+test('a PDF goes to Anthropic as a document and to OpenAI as an input file', async () => {
+  const forms = {
+    anthropic: body => body.messages[0].content.find(block => block.type === 'document')?.source.data,
+    openai: body => body.input[0].content.find(block => block.type === 'input_file')?.file_data
+  }
+  for (const provider of ['anthropic', 'openai']) {
+    const w = await picked([route(provider)])
+    const {end} = await w.ask([['media', 'paper']])
+    assert.equal(end.state, 'done', provider)
+    assert.equal(
+      forms[provider](w.sent[0].body),
+      (provider === 'openai' ? 'data:application/pdf;base64,' : '') + b64(PDF),
+      provider
+    )
+    await w.world.close()
+  }
+})
 
+test('a large file goes to the gate as any other, and a file that is held back on this machine is not_found for the portal, before any byte is read', async () => {
+  const world = await createWorld({rows})
   const input = {text: 'Look at this.', references: [{kind: 'media', id: 'held'}]}
   const size = by => createRoutes().size(world.view, {input, requester: by})
   const portal = requester({...world.owner.requester, kind: 'web'})

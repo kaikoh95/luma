@@ -35,6 +35,7 @@ export type Code =
   | 'budget_reached'
   | 'unpriced_route'
   | 'model_signed_out'
+  | 'files_refused'
   | 'answer_unreadable'
   | 'unsupported'
   | 'update_needed'

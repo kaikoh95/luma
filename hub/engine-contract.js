@@ -182,6 +182,7 @@ export const codes = freeze({
     'owner',
     'new-key'
   ),
+  files_refused: code('model port', 'The AI did not accept the files in this message.', 'owner', 'new-key'),
   answer_unreadable: code('model port', 'Luma could not read the answer of the AI. Ask again.', 'agent', 'new-key'),
   unsupported: code('gate 4, machine', 'This cannot be done here.', 'nobody', 'no'),
   update_needed: code('carrying app', 'Luma on the other machine is too old for this. Update it.', 'owner', 'same-key'),

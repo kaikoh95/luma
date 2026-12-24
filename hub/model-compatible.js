@@ -9,7 +9,7 @@ const refused = (code, retryAfter = null) => ({type: 'refused', code, retryAfter
 const invalid = () => new Error('invalid_answer')
 const count = n => (Number.isSafeInteger(n) && n >= 0 && n < 1e9 ? n : 'unknown')
 
-// The untrusted parts, one block each. A picked picture stands behind the part that names it.
+// The untrusted parts, one block each. A picked picture or PDF stands behind the part that names it.
 const blocks = (parts, type, picture) =>
   parts
     .filter(part => part.trusted !== true)
@@ -28,11 +28,11 @@ function responsesRequest({route, parts, schema}, tools) {
       input: [
         {
           role: 'user',
-          content: blocks(parts, 'input_text', part => ({
-            type: 'input_image',
-            image_url: dataUrl(part),
-            detail: 'auto'
-          }))
+          content: blocks(parts, 'input_text', part =>
+            part.file.type === 'application/pdf'
+              ? {type: 'input_file', filename: 'document.pdf', file_data: dataUrl(part)}
+              : {type: 'input_image', image_url: dataUrl(part), detail: 'auto'}
+          )
         }
       ],
       store: false,

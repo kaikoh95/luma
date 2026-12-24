@@ -49,7 +49,8 @@ const FILTERS = [
       // size.images counts the pictures that a person picked. A call takes none of them to a program.
       wholly(route, request) ||
       ((!(request.size.images > 0) || (route.takes.images === true && route.type !== 'cli')) &&
-        (!(request.size.audio > 0) || route.takes.audio === true))
+        (!(request.size.audio > 0) || route.takes.audio === true) &&
+        (!(request.size.pdf > 0) || takesPdf(route)))
   ],
   // A size that nobody reports refuses nothing: the provider says if it is too much.
   [
@@ -72,15 +73,28 @@ const refused = (reason, code = 'unsupported') => ({ok: false, code, reason})
 // THE PICKED FILES of Contract E. How a file of this type can go: as a picture, as sound (a video and a PDF count
 // with it, because the same providers take the three), as quoted text, or not at all (null).
 const PICTURES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
-const HEARD = /^(?:audio\/(?:mpeg|mp4|wav|webm|ogg|aac)|video\/(?:mp4|webm|quicktime)|application\/pdf)$/
+const HEARD = /^(?:audio\/(?:mpeg|mp4|wav|webm|ogg|aac)|video\/(?:mp4|webm|quicktime))$/
+// Packed and office files, which no model reads as words: only a program that takes the message whole.
+const PACKED =
+  /^application\/(?:zip|gzip|x-7z-compressed|x-tar|vnd\.rar|msword|vnd\.ms-|vnd\.openxmlformats|vnd\.oasis)/
 export const sendsAs = type =>
-  PICTURES.includes(type) ? 'image' : HEARD.test(type) ? 'audio' : /^(?:image|audio|video)\//.test(type) ? null : 'text'
+  PICTURES.includes(type)
+    ? 'image'
+    : type === 'application/pdf'
+      ? 'pdf'
+      : HEARD.test(type)
+        ? 'audio'
+        : /^(?:image|audio|video)\//.test(type) || PACKED.test(type)
+          ? null
+          : 'text'
+// A PDF goes to a connection of Anthropic or OpenAI that takes pictures, and to whatever takes sound and video. A route
+// of another computer takes no pictures, so it takes no PDF here either.
+export const takesPdf = route =>
+  route.takes?.audio === true ||
+  (route.takes?.images === true && route.type === 'api' && ['anthropic', 'openai'].includes(route.provider))
 // A reference to a file is a person's pick only in an ask by the app, the portal or a device.
 export const picks = requester =>
   !fromConnection(requester) && ['coordinator', 'web', 'device'].includes(requester.kind)
-const MIB = 1024 * 1024
-const PICKED = {bytes: 12 * MIB, text: MIB}
-
 export function createRoutes() {
   return {
     choose(request) {
@@ -107,12 +121,10 @@ export function createRoutes() {
     },
     // The one place that counts picked files. A row that is not there is left to the gate, which says not_found.
     size(view, {input, requester}) {
-      const size = {bytes: Buffer.byteLength(canonical(input)), images: 0, audio: 0}
+      const size = {bytes: Buffer.byteLength(canonical(input)), images: 0, audio: 0, pdf: 0}
       if (!picks(requester)) return size
       const free = mayGoWhole({requester, input})
       const seen = new Set()
-      let all = 0,
-        text = 0
       for (const [index, {kind, id}] of (input.references ?? []).entries()) {
         if (kind !== 'media' || seen.has(id)) continue
         seen.add(id)
@@ -122,13 +134,13 @@ export function createRoutes() {
         // What is held back on this machine does not go out through the portal, as at the door of notes.
         if (requester.kind === 'web' && row.withheld !== false) return no('not_found')
         const as = sendsAs(row.body.type)
-        all += row.body.size
-        if (as === 'text') text += row.body.size
         // For a program that takes the message whole these are no refusal: size.over keeps them for every other route.
-        const over = as === null ? 'unsupported' : all > PICKED.bytes || text > PICKED.text ? 'invalid_input' : null
+        // How big a file may be, the provider says.
+        const over = as === null ? 'unsupported' : null
         if (over && !free) return no(over)
         if (over) size.over ??= {code: over, at: 'references.' + index}
         if (as === 'image') size.images++
+        else if (as === 'pdf') size.pdf++
         // A recording with a transcript can go to every route: as its transcript where the route takes no sound.
         else if (as === 'audio' && !row.body.transcript) size.audio++
       }

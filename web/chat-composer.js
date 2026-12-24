@@ -54,6 +54,7 @@ export const REASONS = Object.freeze({
   budget_reached: 'What is left of the budget does not cover this.',
   unpriced_route: 'This provider has no known price, so it cannot run under a money limit.',
   model_signed_out: 'The AI that answers is signed out. Sign in to it on this computer, then ask again.',
+  files_refused: 'The AI did not accept these files.',
   answer_unreadable: 'Luma could not read the answer of the AI. Ask again.',
   unsupported: 'This cannot be done here.',
   update_needed: 'Luma on the other machine is too old for this. Update it.',
@@ -458,7 +459,9 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     try {
       const listed = await call('providers.list', {})
       machines = listed.machines
-      const pin = listed.choices.find(choice => choice.name === 'route.chat.' + chat)?.pin
+      const chosen = name => listed.choices.find(choice => choice.name === name)?.pin
+      const own = chosen('route.chat.' + chat)
+      const pin = own ?? chosen('route.role.reasoning-only')
       takes = null
       pinned = ''
       let whole = false
@@ -466,18 +469,41 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
         const provider = machines
           .find(one => one.id === pin.machine)
           ?.providers.find(one => one.provider === pin.provider)
-        pinned = [provider?.label ?? pin.provider, pin.model].filter(Boolean).join(' · ')
+        const name = [provider?.label ?? pin.provider, pin.model].filter(Boolean).join(' · ')
+        // The chip names the chat's own choice alone.
+        if (own) pinned = name
         // A program on a computer takes every file as a file.
         whole = provider?.type === 'cli'
         const input = {machine: pin.machine, provider: pin.provider, cursor: null, query: pin.model}
         const model = pin.model ?? 'undisclosed'
         takes = (await call('providers.models', input)).items.find(item => item.model === model)?.takes ?? null
-        if (takes) takes = {...takes, whole}
-      }
+        if (takes) takes = {...takes, whole, name}
+      } else takes = await anyTakes()
     } catch {
       takes = null
     }
     if (!disposed) paint()
+  }
+
+  // Luma decides: what at least one AI that the person allowed takes. null where none is allowed yet.
+  async function anyTakes() {
+    const allowed = machines.flatMap(machine =>
+      machine.providers
+        .filter(one => one.provider !== 'phone' && one.state.allowed === 'yes' && one.state.ready !== 'no')
+        .map(one => ({machine: machine.id, provider: one.provider, type: one.type}))
+    )
+    if (!allowed.length) return null
+    const lists = await Promise.all(
+      allowed.map(({machine, provider}) => call('providers.models', {machine, provider, cursor: null, query: null}))
+    )
+    const all = lists.flatMap(list => list.items)
+    const some = kind => all.some(item => item.takes[kind])
+    return {
+      images: some('images'),
+      audio: some('audio'),
+      pdf: some('pdf'),
+      whole: allowed.some(one => one.type === 'cli')
+    }
   }
 
   // Files: any one
@@ -534,9 +560,12 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     for (const file of draft.files) {
       if (!file.reference) continue
       const image = /^image\/(?:png|jpeg|gif|webp)$/.test(file.mime)
-      const media = /^(?:application\/pdf|audio\/|video\/)/.test(file.mime)
-      if (image ? takes.images : media ? takes.audio : file.plain) continue
-      return `${pinned} cannot read ${file.name}.`
+      const media = /^(?:audio|video)\//.test(file.mime)
+      const taken =
+        file.mime === 'application/pdf' ? takes.pdf : image ? takes.images : media ? takes.audio : file.plain
+      if (taken) continue
+      if (!takes.name) return 'No AI that you allowed takes this file.'
+      return `${takes.name} cannot read ${file.name}.`
     }
     return ''
   }
