@@ -1,5 +1,6 @@
 // Contract 5.2: one card for every request, in both shells. The exports above the DOM part are pure.
 // Everything that comes from a request is written with textContent, so no quote is ever markup.
+import {aiChoice} from './ai-choice.js'
 import {proofFlow} from './connector-proof.js'
 
 // The fields of CARD (Contract H). Any other one is shown by name and keeps Approve off.
@@ -29,7 +30,8 @@ const KNOWN = new Set([
   'control',
   'expires',
   'limited',
-  'forChat'
+  'forChat',
+  'ai'
 ])
 const WORDS = {
   press: [
@@ -86,7 +88,9 @@ export const controlButtons = card => {
     return card.choices.map(choice => ({decision: 'choose', word: choice.label, choice: choice.id}))
   // The draft of a workflow is saved from its page, which Open leads to (Contract 5.2).
   const draftedFlow = card.control === 'save-discard' && card.target?.kind === 'automation'
-  const words = draftedFlow ? [...WORDS.open, ['discard', 'Discard']] : (WORDS[card.control] ?? [])
+  // A card that asks for a yes to an AI has an Allow in each row, so only the refusal stands below it.
+  const offered = card.ai ? WORDS.press.slice(1) : (WORDS[card.control] ?? [])
+  const words = draftedFlow ? [...WORDS.open, ['discard', 'Discard']] : offered
   const made = words.map(([decision, word]) => ({decision, word}))
   // Contract 6.8: the same Save or Approve, and with it the further ones of this kind in the chat.
   if (card.forChat && FOR_CHAT[card.control])
@@ -225,7 +229,8 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
     watcher.observe(sentinel)
   }
   const enable = () => {
-    const full = guarded && approveOn(value.card, {ended, seen})
+    // The owner's own message is all that a card for a yes to an AI holds back, so there is nothing to read first.
+    const full = guarded && (owns(value.card) || approveOn(value.card, {ended, seen}))
     for (const {made, decision} of buttons) {
       made.disabled = out || (!REFUSALS.has(decision) && !full) || (decision === 'answer' && !answerText?.value.trim())
     }
@@ -335,6 +340,12 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
       if (text !== null && text !== undefined && text !== '') part(name, make('p', 'luma-card-value', String(text)))
     }
 
+    if (owns(card)) {
+      choices(card)
+      if (!over) controls(card, quote)
+      enable()
+      return
+    }
     content.append(make('h2', '', card.label ?? 'Luma'), make('p', 'luma-card-title', card.title))
     row('Agent', card.agent)
     row('Action', card.action)
@@ -415,6 +426,7 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
     // A card with a connection behind it says what holds on this computer, and Approve waits until that was in view.
     if (card.label != null && !over) guard(part(null), mine)
 
+    if (card.ai) choices(card)
     if (!over) controls(card, quote)
     // The end of every inline quote, or of the card's content where it has none: the whole text is shown first.
     const ends = [...content.querySelectorAll('.luma-card-end')]
@@ -425,6 +437,19 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
         if (--left === 0) ended = true
       })
     enable()
+  }
+
+  const owns = card => !!card?.ai && card.label == null
+
+  function choices(card) {
+    const view = document.defaultView
+    const drawnRows = aiChoice(document, card.ai, {
+      allow: row => answer('approve', row.id),
+      other: () => view.dispatchEvent(new view.CustomEvent('lumaAgentSetup'))
+    })
+    if (!over) for (const made of drawnRows.buttons) buttons.push({made, decision: 'approve'})
+    else for (const made of drawnRows.buttons) made.remove()
+    content.append(drawnRows.node)
   }
 
   function guard(box, mine) {
@@ -599,7 +624,7 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
         open: options.open,
         choice,
         text,
-        shown: shownList(value.card, seen)
+        shown: owns(value.card) ? value.card.files.map(file => file.sha) : shownList(value.card, seen)
       })
       if (disposed || decision === 'open') return
       if (result.problem === 'card_changed') await redraw(await inspect())
