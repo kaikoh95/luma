@@ -1,6 +1,6 @@
 // The durable record of a run that needs a person, and its rules (Contract H). Every function is synchronous
 // over a view of Contract J and writes nothing: its caller appends the entries and changes it returns.
-import {classes, doors, actorKey, fromConnection} from './engine-contract.js'
+import {classes, doors, actorKey, fromConnection, chatApprovalName, chatApprovalOf} from './engine-contract.js'
 import {canonical, sha} from './engine-identity.js'
 
 const surfaces = {coordinator: {via: 'app', proof: 'os-prompt'}, web: {via: 'portal', proof: 'passport-session'}}
@@ -142,6 +142,13 @@ export function createHandoffs({clock, access, presence, newId}) {
       if (typeof choice !== 'string' || !listed.includes(choice)) return refuse('invalid_input', 'choice')
     }
     if (decision === 'answer' && !(typeof text === 'string' && text)) return refuse('invalid_input', 'text')
+    // Contract 6.8: Approve for this chat is the Save or the Approve of the card with the choice 'chat'. Only the
+    // owner gives it, and only on a card of the owner's own turn that names an action it can cover. A card with a
+    // connection behind it, which needs the proof of presence, is never one.
+    const forChat = decision !== 'choose' && choice === 'chat'
+    const allows = forChat && lets.includes(decision) ? chatApprovalOf(view, asked) : null
+    if (forChat && !(allows && requester.account.standing === 'owner' && card?.forChat === allows))
+      return refuse('invalid_input', 'choice')
 
     // A connection's card takes the owner's presence. A connection's own choice does not.
     let proofClass = 'none'
@@ -155,6 +162,14 @@ export function createHandoffs({clock, access, presence, newId}) {
 
     const sealed = decision === 'answer' ? textRow(text, requester.author) : null
     const {kind, id, account, machine, grant, origin} = requester
+    const by = {kind, id, account: account.id, machine, grant, origin}
+    const approval = allows
+      ? {
+          type: 'setting',
+          name: chatApprovalName(view.run(record.run).chat),
+          value: {actions: [allows], at: clock.now(), by}
+        }
+      : null
     return {
       ok: true,
       handoff,
@@ -166,12 +181,13 @@ export function createHandoffs({clock, access, presence, newId}) {
           handoff,
           decision,
           digest,
-          by: {kind, id, account: account.id, machine, grant, origin},
+          by,
           surface: channel.via,
           proofClass,
           choice: decision === 'choose' ? choice : null,
           text: sealed?.id ?? null
-        }
+        },
+        ...(approval ? [approval] : [])
       ],
       changes: sealed ? [sealed] : []
     }

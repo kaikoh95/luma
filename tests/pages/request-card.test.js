@@ -273,3 +273,14 @@ test("the card of a workflow's draft shows Open and Discard and no Save", async 
   // A new workflow has no item yet, so nothing is looked up and nothing is missing.
   assert.equal(d.count('references.resolve'), 0)
 })
+
+test('a card that can be approved for its chat has that button, and its press sends the Save with the choice chat', async () => {
+  const plain = await drawn(cardValue({control: 'save-discard'}))
+  assert.equal(plain.button('Approve for this chat'), undefined)
+  const d = await drawn(cardValue({control: 'save-discard', forChat: 'notes.save'}), {
+    replies: {answer: {state: 'done'}}
+  })
+  await d.press('Approve for this chat')
+  assert.deepEqual(d.calls.at(-1), ['answer', {decision: 'save', choice: 'chat', text: null, shown: []}])
+  assert.ok(d.text().includes('Approved for the rest of this chat'))
+})

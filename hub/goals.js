@@ -9,6 +9,8 @@ import { requireThat, Problem, notesRefused } from './core.js'
 import { replayCommand, canAutomate } from './requests.js'
 import { plan, delayStep } from './planner.js'
 import { checkLength } from './outline.js'
+import {hubHelper} from './helper-calls.js'
+import {requestFor} from './intelligence.js'
 import {checkPlan,checkTarget,routing} from './destinations.js'
 
 const stageNames = {draft:'Draft the requested text',check:'Check it against your brief',
@@ -236,7 +238,7 @@ export class Goals {
           step.detail='Saved in Luma Notes.'
         } else step.detail='Final draft saved in this goal.'
       } else {
-        requireThat(hub.hasAI(goal.owner||baseId),400,'AI is unavailable for this account.')
+        const setup=('AI is unavailable for this account.')
         const [draft,check]=goal.steps
         const context='Brief:\n'+goal.brief+'\n'
         const request=goal.feedback?'Requested changes: '+goal.feedback+'\n':''
@@ -246,8 +248,14 @@ export class Goals {
           revise:'Produce the final deliverable only. Use the review to improve the draft and follow the original brief.\n'+context+request+'Draft:\n'+draft.detail?.slice(0,2500)+'\nReview:\n'+check.detail?.slice(0,1200)
         }
         const correction=step.correction?'\nRequired correction: '+step.correction:''
-        const write=()=>hub.think({text:prompts[step.kind]+correction,context:'',capabilities:[]},['--write'],goal,goal.owner||baseId)
-        const result=await hub.withModel(()=>hub.sessions?hub.sessions.write(goal,write):write())
+        // Contract 6.7: one call through the engine's port. The instruction is that of hub/intelligence.js:98.
+        const prompt=requestFor({text:prompts[step.kind]+correction,context:'',capabilities:[]},'--write')
+        const result=await hub.withModel(async()=>{
+          const made=await hubHelper(hub,{self:goal.owner||baseId,purpose:'goal',
+            input:{system:prompt.system||null,user:prompt.user}})
+          if(made.ok) return {reply:made.value}
+          return {error:made.code==='unsupported'?setup:'The model did not answer. Nothing was changed.'}
+        })
         if(goal.state!=='active' || t.stale(goal)) return
         if(result?.error) throw new Error(result.error)
         if(typeof result.reply!=='string' || !result.reply.trim()) throw new Error('No usable output. Check the configured model and retry.')
