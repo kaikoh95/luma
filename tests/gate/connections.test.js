@@ -3,6 +3,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {registry} from '../../hub/action-registry.js'
 import {createAccess} from '../../hub/connections.js'
+import {digestOf} from '../../hub/connector-standing.js'
 import {bridgeOf, contractVersion, limits, moves, scopes as allScopes} from '../../hub/engine-contract.js'
 import {openJournal} from '../../hub/engine-journal.js'
 import * as make from '../support/journal-entries.js'
@@ -49,9 +50,10 @@ const channel = (via, x) => ({
   ...x
 })
 
-async function world() {
+async function world({store = null} = {}) {
   const time = clock({at: 1000})
-  const journal = openJournal({store: createStore({clock: time}), clock: time, moves, versions: [contractVersion]})
+  store ??= createStore({clock: time})
+  const journal = openJournal({store, clock: time, moves, versions: [contractVersion]})
   const revocations = []
   let found = {ok: false}
   const bridge = {find: (capability, peer) => (capability === 'cap' && peer?.pid === 7 ? found : {ok: false})}
@@ -77,6 +79,7 @@ async function world() {
   }
   return {
     time,
+    store,
     journal,
     view: journal.view,
     access,
@@ -712,4 +715,342 @@ test('a change of a connection records a waiting revocation with it and does not
   assert.equal((await w.change({op: 'pause', id: 'conn_a', by: 'owner'})).ok, true)
   assert.deepEqual(holdsOf(w), ['machine', 'owner'])
   assert.equal(w.view.setting('revocation.rev_1').at, 500)
+})
+
+// ---- standing grants and the time without the portal (Contract 5.25)
+const NAMES = ['reasoning_start', 'task_and_workflow_start', 'device_action', 'own_note_save', 'web_address']
+const pressed = () => ({version: 2, ...Object.fromEntries(NAMES.map(name => [name, 'press']))})
+const stand = (name, what, {id = 'stand_' + 'g'.repeat(22), connection = 'conn_a', at = 500} = {}) => {
+  const given = {by: ACCOUNT, at, surface: 'app'}
+  return {id, connection, covers: what, given, digest: digestOf(id, connection, name, what, given)}
+}
+const noteGrant = x => stand('own_note_save', {}, x)
+const standing = (name, ...grants) => ({...pressed(), [name]: {value: 'standing', grants}})
+const without = (value, name) => Object.fromEntries(Object.entries(value).filter(([key]) => key !== name))
+const many = n =>
+  Array.from({length: n}, (_, at) => noteGrant({id: 'stand_' + String(at).padStart(22, '0'), at: 400 + at}))
+
+// Every form that read of Contract 5.25 refuses, each with one thing wrong.
+const badForms = () => [
+  ['another version', {...pressed(), version: 3}],
+  ['a missing name', without(pressed(), 'own_note_save')],
+  ['another name', {...pressed(), whole_workflow: 'press'}],
+  ['a standing with no grant behind it', {...pressed(), device_action: 'standing'}],
+  ['a value that is no switch', {...pressed(), device_action: 'never'}],
+  ['a value that is null', {...pressed(), device_action: null}],
+  ['a standing with an empty list', {...pressed(), own_note_save: {value: 'standing', grants: []}}],
+  ['21 grants', standing('own_note_save', ...many(21))],
+  ['a grant in a record of version 1', {...standing('own_note_save', noteGrant()), version: 1}],
+  ['a grant with a field too many', standing('own_note_save', {...noteGrant(), more: 1})],
+  ['a grant with a field missing', standing('own_note_save', without(noteGrant(), 'covers'))],
+  ['a grant with no given', standing('own_note_save', without(noteGrant(), 'given'))],
+  [
+    'an id that is there twice',
+    {
+      ...standing('own_note_save', noteGrant()),
+      web_address: {value: 'standing', grants: [stand('web_address', {host: 'docs.example.com'})]}
+    }
+  ],
+  ['a digest that does not fit', standing('own_note_save', {...noteGrant(), digest: 'sha256:' + '0'.repeat(64)})],
+  ['a grant of another connection', standing('own_note_save', noteGrant({connection: 'conn_b'}))],
+  ['covers that its name does not have', standing('web_address', stand('web_address', {host: 'Docs.Example.com:8080'}))]
+]
+
+// Each grant step and the making, with both confirmations, so that only the switches can refuse.
+const everyStep = (w, switches) =>
+  [
+    ['make', pending({switches})],
+    ['widen', record({switches})],
+    ['narrow', record({switches})],
+    ['regrant', record({switches})]
+  ].map(([op, value]) => [op, w.access.change(w.view, {op, id: value.id, record: value, confirmed: yes})])
+
+test('a record of version 1 with five times press is good and is written as version 2 at the next change. Each bad form of Contract 5.25 is refused by change and by the journal', async () => {
+  const w = await world()
+  await w.put(record())
+  assert.equal(w.stored().switches.version, 1)
+  assert.equal(w.rightsOf().actions.has('luma.status'), true)
+  assert.equal((await w.change({op: 'pause', id: 'conn_a', by: 'owner'})).ok, true)
+  assert.deepEqual(w.stored().switches, pressed())
+
+  // A grant in its closed form is taken by both.
+  const given = record({switches: standing('own_note_save', ...many(20))})
+  assert.equal((await w.change({op: 'widen', id: 'conn_a', record: given, confirmed: yes})).ok, true)
+  assert.deepEqual(w.stored().switches, given.switches)
+
+  const before = w.stored()
+  for (const [what, switches] of badForms()) {
+    for (const [op, answer] of everyStep(w, switches))
+      assert.deepEqual(
+        [answer.code, answer.at, answer.entries],
+        ['invalid_input', 'switches', []],
+        op + ' with ' + what
+      )
+    await assert.rejects(w.put(record({switches})), {code: 'invalid_entry'}, what)
+  }
+  // The hosted door takes no grant, whatever its form.
+  const hosted = record({
+    id: 'conn_h',
+    label: 'far',
+    door: 'hosted',
+    switches: standing('own_note_save', noteGrant({connection: 'conn_h'}))
+  })
+  assert.deepEqual(makeOne(w, hosted).at, 'switches')
+  await assert.rejects(w.put(hosted), {code: 'invalid_entry'})
+  assert.deepEqual(w.stored(), before)
+})
+
+// The switches that step 2 named in its check no-standing-grant: a standing with no grant under each name, three
+// other values, a name outside the table and a missing one.
+const bareSwitches = switches => [
+  ...NAMES.map(name => [name + ' standing', {...switches, [name]: 'standing'}]),
+  ...[
+    ['never', 'never'],
+    ['null', null],
+    ['true', true]
+  ].map(([word, value]) => ['device_action ' + word, {...switches, device_action: value}]),
+  ['a name outside the table', {...switches, whole_workflow: 'press'}],
+  ['a missing name', without(switches, 'own_note_save')]
+]
+
+// A new world over a copy of this one's store, with the record written into it behind every part.
+async function planted(w, changed) {
+  const store = w.store.copy()
+  const {entries} = store.open()
+  const seeded = entries.findLast(entry => entry.type === 'connection' && entry.record.id === 'conn_a')
+  await store.append({
+    entries: [{...seeded, seq: entries.at(-1).seq + 1, record: {...seeded.record, ...changed}}],
+    changes: [],
+    flush: true
+  })
+  store.close()
+  return world({store})
+}
+const waitsForPress = rights => [...rights.actions].filter(id => registry.action(id).review.connection === 'press')
+const noteSave = {
+  name: 'own_note_save',
+  connection: 'conn_a',
+  steered: null,
+  row: {id: 'notes.save'},
+  input: {draft: 'draft_1'},
+  target: {kind: 'draft', id: 'draft_1'},
+  origin: 'request',
+  route: null,
+  consentedAt: null,
+  note: {author: {kind: 'connection', id: 'conn_a', label: 'none'}, share: false, ownerEditAt: null},
+  workflow: null,
+  hop: null,
+  gates: true,
+  now: 1000
+}
+
+test('standing-needs-a-grant: the cases of no-standing-grant stay, a bare standing with no grant behind it among them. The one that wrote such a record through the journal now plants it in the store. Only that check and its line in the list change', async () => {
+  const w = await world()
+  await w.put(record({scopes: full()}))
+  const clean = w.stored().switches
+
+  // Made: the one maker of a record takes no such switch, on any of its grant steps.
+  for (const [what, switches] of bareSwitches(clean))
+    for (const [op, answer] of everyStep(w, switches))
+      assert.deepEqual([answer.ok, answer.entries.length], [false, 0], op + ' with ' + what)
+
+  // Stored: the journal writes none of them.
+  for (const [what, switches] of bareSwitches(clean))
+    await assert.rejects(w.put(record({scopes: full(), switches})), {code: 'invalid_entry'}, what)
+  assert.deepEqual(w.stored().switches, clean)
+
+  // Honoured: with clean switches the actions wait for their press. With a planted record none of them is held,
+  // the reads stay, and no grant is found.
+  assert.notDeepEqual(waitsForPress(w.rightsOf()), [])
+  for (const [what, switches] of bareSwitches(clean)) {
+    const world2 = await planted(w, {switches})
+    assert.deepEqual(world2.stored().switches, switches, what)
+    const rights = world2.rightsOf()
+    assert.deepEqual(waitsForPress(rights), [], what)
+    assert.equal(rights.actions.has('notes.read'), true, what)
+    assert.equal(world2.access.standing(world2.view, noteSave).ok, false, what)
+
+    // Restored: the grant steps, which alone lift the hold of a restore, refuse the record as it stands.
+    if (!what.endsWith(' standing')) continue
+    const restored = await planted(w, {switches, holds: [hold('restore', 'backup')]})
+    const answer = restored.access.change(restored.view, {op: 'regrant', id: 'conn_a', record: null, confirmed: yes})
+    assert.deepEqual([answer.ok, answer.at], [false, 'switches'], what)
+    assert.equal(restored.state().state, 'restored', what)
+  }
+})
+
+const MIN = 60_000
+const away = (after, since) => ({after, since})
+
+test("away: null where the field is missing, and any other time is refused. Longer and null need the confirmation, shorter does not. since is new after a resume by the owner and after the grant steps. portal-away is lifted by the owner's plain resume together with declines, and not while a hold restore stands", async () => {
+  const w = await world()
+  // The record of the support file has no such field.
+  assert.equal(Object.hasOwn(record(), 'away'), false)
+  await w.put(record())
+  assert.equal(w.stored().away, null)
+  const set = (value, confirmed) =>
+    w.change({op: 'narrow', id: 'conn_a', record: {...record(), away: value}, confirmed})
+  const wider = value => w.access.wider(w.view, {id: 'conn_a', record: {...record(), away: value}})
+
+  // The first one only takes away, so it is not wider and needs nobody.
+  assert.equal(wider(away(60 * MIN, 0)), false)
+  assert.equal((await set(away(60 * MIN, 0))).ok, true)
+  assert.deepEqual(w.stored().away, away(60 * MIN, 1000))
+
+  for (const bad of [
+    away(5 * MIN, 0),
+    away(0, 0),
+    away('3600000', 0),
+    {after: 60 * MIN},
+    {...away(60 * MIN, 0), more: 1},
+    3600000,
+    false
+  ]) {
+    const answer = await set(bad, yes)
+    assert.deepEqual([answer.code, answer.at, answer.entries], ['invalid_input', 'away', []], JSON.stringify(bad))
+    await assert.rejects(w.put({...record(), away: bad}), {code: 'invalid_entry'}, JSON.stringify(bad))
+  }
+
+  // Longer, and none in place of one, are wider. Shorter and the same are not.
+  assert.deepEqual(
+    [wider(away(1440 * MIN, 0)), wider(null), wider(away(15 * MIN, 0)), wider(away(60 * MIN, 0))],
+    [true, true, false, false]
+  )
+  for (const value of [away(1440 * MIN, 0), null]) {
+    const answer = await set(value)
+    assert.deepEqual([answer.code, answer.entries], ['needs_person', []])
+  }
+  await w.time.advance(50)
+  assert.equal((await set(away(15 * MIN, 0))).ok, true)
+  assert.deepEqual(w.stored().away, away(15 * MIN, 1050))
+  // A change that leaves the time as it is leaves since too.
+  await w.time.advance(50)
+  assert.equal((await set(away(15 * MIN, 7))).ok, true)
+  assert.deepEqual(w.stored().away, away(15 * MIN, 1050))
+  assert.equal((await set(away(1440 * MIN, 0), yes)).ok, true)
+  assert.deepEqual(w.stored().away, away(1440 * MIN, 1100))
+
+  // The hold, and what lifts it.
+  assert.equal((await w.change({op: 'pause', id: 'conn_a', by: 'portal-away'})).ok, true)
+  assert.deepEqual([holdsOf(w), w.state()], [['portal-away'], {state: 'paused', code: 'paused'}])
+  await w.change({op: 'pause', id: 'conn_a', by: 'declines'})
+  await w.change({op: 'pause', id: 'conn_a', by: 'connection'})
+  for (const by of ['connection', 'declines']) {
+    await w.change({op: 'resume', id: 'conn_a', by, confirmed: {owner: true}})
+    assert.equal(holdsOf(w).includes('portal-away'), true, by)
+  }
+  // A resume by declines begins a full time too.
+  await w.time.advance(100)
+  await w.change({op: 'pause', id: 'conn_a', by: 'declines'})
+  assert.equal((await w.change({op: 'resume', id: 'conn_a', by: 'declines', confirmed: {owner: true}})).ok, true)
+  assert.deepEqual([holdsOf(w), w.stored().away.since], [['portal-away'], 1200])
+  await w.change({op: 'pause', id: 'conn_a', by: 'declines'})
+  assert.equal((await w.change({op: 'resume', id: 'conn_a', by: 'owner'})).code, 'needs_person')
+  await w.time.advance(100)
+  assert.equal((await w.change({op: 'resume', id: 'conn_a', by: 'owner', confirmed: {owner: true}})).ok, true)
+  assert.deepEqual([holdsOf(w), w.stored().away], [[], away(1440 * MIN, 1300)])
+
+  // While a hold restore stands the owner's resume lifts nothing. The grant steps then begin a full time.
+  await w.change({op: 'pause', id: 'conn_a', by: 'portal-away'})
+  await w.change({op: 'restore', id: 'conn_a', by: 'backup'})
+  const refused = await w.change({op: 'resume', id: 'conn_a', by: 'owner', confirmed: yes})
+  assert.deepEqual([refused.code, holdsOf(w)], ['restored', ['portal-away', 'backup']])
+  await w.time.advance(100)
+  assert.equal((await w.change({op: 'regrant', id: 'conn_a', confirmed: yes})).ok, true)
+  assert.deepEqual([holdsOf(w), w.stored().away], [['portal-away'], away(1440 * MIN, 1400)])
+})
+
+test('a grant that is new or changed is wider and needs both confirmations, and one that is gone is not and needs none', async () => {
+  const w = await world()
+  const first = noteGrant()
+  const second = stand('web_address', {host: 'docs.example.com'}, {id: 'stand_' + 'h'.repeat(22)})
+  const withGrants = switches => record({switches})
+  await w.put(record())
+  const wider = switches => w.access.wider(w.view, {id: 'conn_a', record: withGrants(switches)})
+  assert.equal(wider(standing('own_note_save', first)), true)
+  const unconfirmed = await w.change({op: 'narrow', id: 'conn_a', record: withGrants(standing('own_note_save', first))})
+  assert.deepEqual([unconfirmed.code, unconfirmed.entries], ['needs_person', []])
+  const both = {...standing('own_note_save', first), web_address: {value: 'standing', grants: [second]}}
+  assert.equal((await w.change({op: 'widen', id: 'conn_a', record: withGrants(both), confirmed: yes})).ok, true)
+  assert.equal(w.stored().grantRevision, 3)
+
+  assert.equal(wider(both), false)
+  assert.equal(wider(standing('own_note_save', noteGrant({at: 600}))), true)
+  assert.equal(wider(standing('own_note_save', first)), false)
+  assert.equal(
+    (await w.change({op: 'narrow', id: 'conn_a', record: withGrants(standing('own_note_save', first))})).ok,
+    true
+  )
+  assert.equal((await w.change({op: 'narrow', id: 'conn_a', record: withGrants(pressed())})).ok, true)
+  assert.deepEqual([w.stored().switches, w.stored().grantRevision], [pressed(), 5])
+})
+
+test("access.standing gives covers the device of a paired connection and the coordinator's machine of a local one", async () => {
+  const w = await world()
+  const task = machine => ({kind: 'task', provider: 'codex', machine, mode: 'plan'})
+  const grantOf = (id, machine) => stand('task_and_workflow_start', task(machine), {connection: id})
+  const one = (id, machine, x) =>
+    record({id, scopes: [tasks()], switches: standing('task_and_workflow_start', grantOf(id, machine)), ...x})
+  await w.put(
+    one('conn_a', HERE),
+    one('conn_b', SECOND, {label: 'two', door: 'paired', device: SECOND}),
+    // A grant that names the device of a local record and not the machine of the coordinator.
+    one('conn_c', MACHINE, {label: 'three'})
+  )
+  const ask = (connection, machine) => ({
+    name: 'task_and_workflow_start',
+    connection,
+    steered: null,
+    row: {id: 'tasks.run'},
+    input: {machine, provider: 'codex', mode: 'plan', goal: 'build'},
+    target: {kind: 'machine', id: machine},
+    origin: 'request',
+    route: {provider: 'codex', host: machine, model: 'm-1', cap: 'enforced'},
+    consentedAt: 400,
+    note: null,
+    workflow: null,
+    hop: null,
+    gates: true,
+    now: 1000
+  })
+  const local = w.access.standing(w.view, ask('conn_a', HERE))
+  assert.deepEqual(local, {ok: true, grant: grantOf('conn_a', HERE)})
+  const paired = w.access.standing(w.view, ask('conn_b', SECOND))
+  assert.deepEqual(paired, {ok: true, grant: grantOf('conn_b', SECOND)})
+  assert.deepEqual(w.access.standing(w.view, ask('conn_c', MACHINE)), {ok: false, why: 'machine'})
+
+  // The state and the union are the connection's own too: a paused one has no grant, and a pending revocation counts.
+  assert.deepEqual(w.access.standing(w.view, ask('conn_x', HERE)), {ok: false, why: 'connection'})
+  assert.deepEqual(w.access.standing(w.view, {...ask('conn_a', HERE), connection: undefined}), {
+    ok: false,
+    why: 'connection'
+  })
+  w.revocations.push(revocation({to: 'paused'}))
+  assert.deepEqual(w.access.standing(w.view, ask('conn_a', HERE)), {ok: false, why: 'state'})
+})
+
+test("access.standing hands the scopes of the machine's union to covers, so a web grant ends where a private read is held beside it", async () => {
+  const w = await world()
+  const web = stand('web_address', {host: 'docs.example.com'})
+  const reader = grant('web:read', {actions: ['web.read']})
+  await w.put(record({scopes: [reader], switches: standing('web_address', web)}))
+  const ask = {
+    name: 'web_address',
+    connection: 'conn_a',
+    steered: null,
+    row: {id: 'web.read'},
+    input: {address: 'https://docs.example.com/a'},
+    target: {kind: 'address', id: 'addr_1'},
+    origin: 'request',
+    route: null,
+    consentedAt: null,
+    note: null,
+    workflow: null,
+    hop: null,
+    gates: true,
+    now: 1000
+  }
+  assert.deepEqual(w.access.standing(w.view, ask), {ok: true, grant: web})
+  await w.put(record({id: 'conn_b', label: 'two', scopes: [notes()]}))
+  assert.deepEqual(w.access.standing(w.view, ask), {ok: false, why: 'union'})
 })

@@ -1,8 +1,10 @@
 // @ts-check
 // The one serial writer of the engine (Contract J). Everything it must remember goes through transact.
-// It imports nothing: the store, the clock, the state table and the contract versions are passed in.
+// The store, the clock, the state table and the contract versions are passed in. Its one import is read of
+// connector-standing.js, which is pure: the journal writes no switches that it refuses (Contracts Q and 5.25).
 /** @import {Clock, Entry, Store} from '../types/engine.js' */
 /** @typedef {{fn: (view: any) => any, flush: boolean, resolve: (value: any) => void, reject: (error: unknown) => void}} Job */
+import {read} from './connector-standing.js'
 
 export const tableNames = Object.freeze([
   'notes',
@@ -73,6 +75,16 @@ const within = (fields, value, at, optional = false) => {
 }
 const shape = fields => (value, at) => within(fields, value, at)
 const some = fields => (value, at) => within(fields, value, at, true)
+// The fields of added may be left out, as in an entry or a row from before them.
+const later = (fields, added) => (value, at) =>
+  within(
+    {
+      ...fields,
+      ...Object.fromEntries(Object.entries(added).filter(([key]) => isObject(value) && Object.hasOwn(value, key)))
+    },
+    value,
+    at
+  )
 const fields = (names, schema) => Object.fromEntries(names.split(' ').map(name => [name, schema]))
 const words = names => fields(names, val)
 const maybe = names => fields(names, sc)
@@ -113,13 +125,29 @@ const ref = shape({...words('kind id account machine grant'), origin})
 const author = shape({...words('kind id'), label: oneOf('none')})
 const target = shape({...words('kind id'), ...maybe('revision')})
 const executor = shape(words('kind machine'))
-// All of the switches of a connection, by name. What a value may be is judged where the record is read.
-const switches = shape(words('version reasoning_start task_and_workflow_start device_action own_note_save web_address'))
-const admission = shape({
-  ...words('via connection grant epoch registry standing constellation review at'),
-  switches: nullable(switches)
+// All of the switches of a connection, by name. What a value may be is judged by read of Contract 5.25, for the
+// record or the admission that holds them.
+const switches = shape(
+  fields('version reasoning_start task_and_workflow_start device_action own_note_save web_address', () => null)
+)
+const goodSwitches = (schema, recordOf) => (value, at) =>
+  schema(value, at) ?? (value.switches === null || read(recordOf(value)).ok ? null : at + '.switches')
+const admission = goodSwitches(
+  shape({
+    ...words('via connection grant epoch registry standing constellation review at'),
+    switches: nullable(switches)
+  }),
+  ({connection, switches}) => ({id: connection, switches})
+)
+// A person's, or the standing grant that let the call through (Contract 5.25): that one has no surface and no card.
+const personApprover = shape(words('kind id surface proofClass card digest at'))
+const standingApprover = shape({
+  ...words('kind id digest at'),
+  ...fields('surface proofClass', oneOf('none')),
+  card: oneOf(null)
 })
-const approver = nullable(shape(words('kind id surface proofClass card digest at')))
+const approver = (value, at) =>
+  value === null ? null : (value?.kind === 'standing' ? standingApprover : personApprover)(value, at)
 const evidence = nullable(shape(words('kind ref sha')))
 const receipt = shape({
   ...words('v id operation action version digest epoch attempt outcome at'),
@@ -195,24 +223,33 @@ const caps = some({
   call: counts('bytes large'),
   channels: counts('all label')
 })
-const connection = shape({
-  ...words('v id account confirmedBy constellation door device label reportedName registryRevision grantRevision base'),
-  ...maybe('lastUse'),
-  scopes: list(
-    shape({
-      scope: val,
-      targets: present,
-      providers: (value, at) => (value === 'none' ? null : list(shape(words('machine provider')))(value, at)),
-      universes: present,
-      automations: present,
-      actions: present
-    })
+const connection = goodSwitches(
+  later(
+    {
+      ...words(
+        'v id account confirmedBy constellation door device label reportedName registryRevision grantRevision base'
+      ),
+      ...maybe('lastUse'),
+      scopes: list(
+        shape({
+          scope: val,
+          targets: present,
+          providers: (value, at) => (value === 'none' ? null : list(shape(words('machine provider')))(value, at)),
+          universes: present,
+          automations: present,
+          actions: present
+        })
+      ),
+      limits: caps,
+      switches,
+      approved: nullable(shape({by: present, at: val, surface: val})),
+      holds: list(shape(words('kind by at')))
+    },
+    // The time without the portal (Contract 5.25). An entry from before it has none, and reads as null.
+    {away: nullable(shape({after: oneOf(900000, 3600000, 86400000), since: count}))}
   ),
-  limits: caps,
-  switches,
-  approved: nullable(shape({by: present, at: val, surface: val})),
-  holds: list(shape(words('kind by at')))
-})
+  record => record
+)
 const activityRow = shape({
   ...words('connection action target state receipt route count'),
   address: nullable(shape(words('domain digest length')))
@@ -357,15 +394,6 @@ const itemRow = shape({
   body: (value, at) => (isObject(value) ? null : at)
 })
 // A field that an earlier step did not have may be missing, and then reads as null. It is never filled in.
-const later = (fields, added) => (value, at) =>
-  within(
-    {
-      ...fields,
-      ...Object.fromEntries(Object.entries(added).filter(([key]) => isObject(value) && Object.hasOwn(value, key)))
-    },
-    value,
-    at
-  )
 // A span stands for the text, so a row never holds both.
 const textForm = later(
   {id, author: rowAuthor, text: nullable(id), bytes: sc, sha: sc},
@@ -898,7 +926,7 @@ function applyEntry(state, entry, group) {
       break
     case 'connection':
       if (heldAnew(state.connections.get(entry.record.id), entry.record)) state.heldAt.set(entry.record.id, at)
-      state.connections.set(entry.record.id, entry.record)
+      state.connections.set(entry.record.id, {...entry.record, away: entry.record.away ?? null})
       break
     case 'setting':
       state.settings.set(entry.name, entry.value)
