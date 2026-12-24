@@ -74,6 +74,8 @@ function drawn(files, options = {}) {
 }
 
 const press = (node, name) => node.querySelector('.nf-' + name).click()
+// A press on the load control, waited for to its end: the fingerprint is hashed off the loop, so no count of turns covers it.
+const load = node => node.querySelector('.nf-load').onclick()
 const tap = (node, target = node) => node.dispatch('click', {target})
 const selected = node => node.attributes['data-note-selected'] !== undefined
 
@@ -110,8 +112,7 @@ test('a recording and a file by pointer, keys and touch events: selected, named,
   })
   const recording = view.row('t1'),
     file = view.row('f1')
-  press(recording, 'load')
-  await flush()
+  await load(recording)
   assert.equal(recording.attributes['aria-label'], 'Recording t1.webm')
   assert.equal(file.attributes['aria-label'], 'File plan.txt')
   assert.equal(recording.tabIndex, 0)
@@ -170,8 +171,7 @@ test('each transcript state is shown and the recording plays in all of them', as
     const speech = speaker({state, transcript: state === 'ready' ? 'engine words' : null})
     const view = drawn([take('t1', {speech: state})], {player: true, speech})
     const row = view.row('t1')
-    press(row, 'load')
-    await flush()
+    await load(row)
     await open(row.querySelector('.nf-transcript'))
     assert.equal(view.players.length, 1, state)
     assert.equal(row.querySelector('.nf-feedback').textContent, words, state)
@@ -280,8 +280,7 @@ test('without the options today’s cases stand unchanged', async () => {
   assert.deepEqual(row.attributes, {})
   assert.equal(row.querySelector('.nf-remove').textContent, 'Remove')
   assert.equal(row.querySelector('.nf-generate').textContent, 'Transcribe on Mac')
-  press(row, 'load')
-  await flush()
+  await load(row)
   assert.equal(row.querySelector('.nf-preview').tag, 'audio')
   assert.equal(view.players.length, 0)
   assert.equal(await view.api.open({kind: 'media', id: 't1', sub: 't=1'}), false)
@@ -297,8 +296,7 @@ test('a media row whose block its note does not have, with anchor null, is drawn
   view.api.render()
   assert.equal(view.host.querySelectorAll('.nf-row').length, 2)
   assert.deepEqual(placed.at(-1), ['t1', 'f1'])
-  press(view.row('t1'), 'load')
-  await flush()
+  await load(view.row('t1'))
   assert.equal(view.players.length, 1)
   const plain = view.row('f1')
   assert.equal(plain.querySelector('.nf-transcript'), null)
