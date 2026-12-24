@@ -560,7 +560,15 @@ function diagramBlock(view, run, receipt) {
 // A link to a page of Luma, from the item that a step luma.navigate kept. It opens nothing.
 function openCard(view, run, receipt) {
   const value = receipt.outcome === 'done' && keptItems(view, run, receipt).find(item => item.kind === 'open')?.value
-  return value ? {kind: 'open', page: value.page, title: value.title} : null
+  return value ? {kind: 'open', page: value.page, title: value.title, ...(value.draft && {draft: value.draft})} : null
+}
+
+// The text for another program, from the item that a step skills.use kept. The owner takes it there.
+function handoverCard(view, run, receipt) {
+  const value = receipt.outcome === 'done' && keptItems(view, run, receipt).find(item => item.kind === 'skill')?.value
+  return value?.handOver
+    ? {kind: 'handover', id: receipt.id, name: value.name, via: value.via, text: value.handOver}
+    : null
 }
 
 export function resultsOf(view, turn) {
@@ -575,6 +583,7 @@ export function resultsOf(view, turn) {
     items = [],
     diagrams = [],
     opens = [],
+    handovers = [],
     left = []
   for (const run of withSaves(view, root)) {
     const waiting = view.waiting({run: run.id})
@@ -596,7 +605,13 @@ export function resultsOf(view, turn) {
         if (block) diagrams.push(block)
       } else if (receipt.action === 'luma.navigate') {
         const card = openCard(view, run, receipt)
-        if (card && !opens.some(one => one.page === card.page)) opens.push(card)
+        const at = opens.findIndex(one => one.page === card?.page)
+        // One link for each page. A later draft takes the place of what stood before.
+        if (card && at < 0) opens.push(card)
+        else if (card?.draft) opens[at] = card
+      } else if (receipt.action === 'skills.use') {
+        const card = handoverCard(view, run, receipt)
+        if (card) handovers.push(card)
       } else if (receipt.target.kind !== 'file') {
         const card = itemCard(view, run, receipt)
         if (card) items.push(card)
@@ -610,6 +625,7 @@ export function resultsOf(view, turn) {
     ...items,
     ...diagrams,
     ...opens,
+    ...handovers,
     ...left
   ]
 }

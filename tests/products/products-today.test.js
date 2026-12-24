@@ -55,3 +55,16 @@ test('a skill that is off or gone is not found, and stored instructions go to th
   for (const requester of ['schedule', 'connection', 'device', 'run'])
     assert.equal(read('skills.use', {skill: 'skill-own'}, {kind: requester}).code, 'unsupported', requester)
 })
+
+test('a draft of a schedule stands for the owner’s own turn alone, and another program’s skill gives its text', () => {
+  const draft = (requester, more = {}) =>
+    kind.read(view, {action: 'luma.navigate', input: {page: 'schedules', draft: 'Sum up mail'}, requester, ...more})
+      .data[0].value.draft
+  assert.equal(draft(owner), 'Sum up mail')
+  assert.equal(draft(owner, {review: true}), undefined)
+  assert.equal(draft({kind: 'connection'}), undefined)
+
+  const handed = read('skills.use', {skill: 'installed-1', request: 'Check the build'}).data[0].value.handOver
+  assert.ok(handed.includes('Check the build'))
+  assert.equal(read('skills.use', {skill: 'skill-own', request: 'x'}).data[0].value.handOver, undefined)
+})

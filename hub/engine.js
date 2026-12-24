@@ -2941,6 +2941,8 @@ export function createEngine({ports, parts}) {
       target: checked.target,
       requester: by,
       choice: null,
+      // True where this step follows text from outside: a link to a page then carries no draft.
+      review: !!checked.admission.review,
       allowed: item => isolation.mayRead(at, by, item, checked.readers) === true
     })
   }
@@ -3045,8 +3047,11 @@ export function createEngine({ports, parts}) {
       at: clock.now()
     }
     const where = {run, step: index, operation: checked.operation}
-    // A question of the diagrams keeps what it found. No other read step keeps its items.
-    const kept = row.id === 'diagrams.query' ? sealed(canonical(read.data), by.author) : null
+    // What a card of the turn is drawn from is kept: a question of the diagrams, a link to a page and a skill's text
+    // for another program. No other read step keeps its items.
+    const carded =
+      ['diagrams.query', 'luma.navigate'].includes(row.id) || (row.id === 'skills.use' && input.request !== undefined)
+    const kept = carded ? sealed(canonical(read.data), by.author) : null
     if (kept) w.changes.push(kept.change)
     // to of diagrams.query is a node, so it names no range.
     const {from, to} = input

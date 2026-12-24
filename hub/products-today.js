@@ -5,6 +5,7 @@
 import {toolRows} from './action-registry.js'
 import {codes, limits} from './engine-contract.js'
 import {sha} from './engine-identity.js'
+import {handOver} from './skill-handback.js'
 
 // The pages of luma.navigate, as hub/action-rows-today.js names them, with the words of the link.
 const TITLES = Object.freeze({
@@ -71,10 +72,12 @@ function enabled(view, found) {
  * installed() is what the last scan found, [{id, kind, name, via}], synchronous. It starts no scan.
  */
 export function todayKind({clock, installed}) {
-  function navigate({input}) {
+  function navigate({input, requester, review}) {
     const title = TITLES[input.page]
     if (!title) return refuse('invalid_input', 'page')
-    const value = {page: input.page, title}
+    // A form is filled for the owner's own turn alone, and never after text from outside came in.
+    const draft = input.page === 'schedules' && !review && ['coordinator', 'web'].includes(requester.kind)
+    const value = {page: input.page, title, ...(draft && input.draft?.trim() && {draft: input.draft})}
     return {
       ok: true,
       data: [item('open', luma, clock.now(), value)],
@@ -99,7 +102,12 @@ export function todayKind({clock, installed}) {
       const row = rows.find(one => one.id === input.skill)
       if (!row) return refuse('not_found')
       const direct = own(row) && row.kind === 'skill' && row.via === 'Luma'
-      data = [shown(row, {guidance: direct ? row.detail : null})]
+      let handed = null
+      if (input.request !== undefined && !direct) {
+        handed = handOver(row, input.request)
+        if (!handed.ok) return refuse(handed.code, 'request')
+      }
+      data = [shown(row, {guidance: direct ? row.detail : null, ...(handed && {handOver: handed.text})})]
     } else {
       if (input.cursor !== undefined) {
         const form = /^p1\.(\d{1,9})$/.exec(input.cursor)
