@@ -894,7 +894,8 @@ export function workflowCanvas(host,{graph,devices=[],configure,references,onCha
     board.classList.remove('wc-grab')
     const {row,grip,was,before}=session
     if(endpoint(grip)){
-      if(!connecting) return
+      // Something else may have ended the link mode: the grip still goes back.
+      if(!connecting) return positionEdge(row)
       const target=destination(toClient(at))
       if(target) select(target.dataset.id)
       cancelArrow()

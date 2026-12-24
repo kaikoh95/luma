@@ -129,15 +129,13 @@ function mount(graph = drawing()) {
     return {x, y}
   }
   const zoomTo = scale =>
-    on
-      .board()
-      .onwheel({
-        ctrlKey: true,
-        clientX: 160,
-        clientY: 180,
-        deltaY: -100 * Math.log(scale / on.view().scale),
-        preventDefault() {}
-      })
+    on.board().onwheel({
+      ctrlKey: true,
+      clientX: 160,
+      clientY: 180,
+      deltaY: -100 * Math.log(scale / on.view().scale),
+      preventDefault() {}
+    })
   const drag = (from, by, kind = 'touch') => {
     on.send('pointerdown', {...from, kind})
     on.send('pointermove', {x: from.x + by.x, y: from.y + by.y, kind})
