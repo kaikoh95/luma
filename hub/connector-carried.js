@@ -1,3 +1,4 @@
+// @ts-check
 // The words of the carried connector call, and the pure queue that gives its waiting calls a place.
 // Nothing carries the word yet: the relay, the clients and the paired listener refuse it until they are connected.
 import {codes,limits as contract} from './engine-contract.js';

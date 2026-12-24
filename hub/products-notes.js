@@ -1,3 +1,4 @@
+// @ts-check
 // The notes, drafts and media of step 4 behind the product port (Contract M, Contract 5.11, 5, and Contract 5.12). It
 // writes nothing itself: change answers the rows. Who may read is told by allowed (Contract Q).
 import {randomBytes} from 'node:crypto'

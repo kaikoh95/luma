@@ -1,3 +1,4 @@
+// @ts-check
 // Contract 5.18, 1: what the engine runs, made from a drawing. Pure. The drawing is the truth:
 // every other field is made from it at each save, and never the other way.
 import {workflowPlan,workflowStep} from '../web/workflow-plan.js'

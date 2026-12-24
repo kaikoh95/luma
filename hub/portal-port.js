@@ -1,3 +1,4 @@
+// @ts-check
 // Contract 5.27, part 3: the portal port of Contract 4C over the send of the connector, which puts the coordinator's key
 // into the body. An answer that this file does not understand is portal_offline, so that it is never taken for a move.
 

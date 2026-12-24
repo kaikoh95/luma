@@ -12,13 +12,12 @@ const hosts=[
   'site/public/index.html','site/public/privacy.html','site/public/public-note.html','site/public/robots.txt','site/public/sitemap.xml',
   'scripts/portal-macos.sh','scripts/portal-monitor.py',
   'README.md','docs/install.md','docs/portal-accounts.md','docs/agent.md','docs/tailscale.md',
-  'windows/README.md','tests/portal-account-ui.js','tests/portal-monitor.test.py','windows/tests/CloudChecks.cs'
+  'windows/README.md','windows/tests/CloudChecks.cs'
 ]
 const downloads=['README.md','docs/install.md','web/release.js','web/index.html',
   'mac/Launcher/Navigation.swift','mac/Tests/NavigationTests.swift','windows/Settings.cs','site/public/index.html',
-  'site/public/privacy.html','site/public/workspace.html','tests/portal-privacy-ui.js','tests/tailscale-setup-ui.js']
-const patterns=['tests/routing-ui.js','tests/tailscale-setup-ui.js']
-export const sources=[...new Set([...hosts,...downloads,...patterns])]
+  'site/public/privacy.html','site/public/workspace.html']
+export const sources=[...new Set([...hosts,...downloads])]
 const usage='node scripts/configure-portal.js https://portal.example.org --repository https://github.com/OWNER/REPO [--apply | --check]'
 function parse([origin,flag,repo,mode='--preview',...extra]){
   if(flag!=='--repository'||!repo||extra.length||!['--preview','--apply','--check'].includes(mode)) throw Error(usage)
@@ -42,7 +41,6 @@ function source(file){
 
 function plan({host,repo,mode}){
   const check=mode==='--check'
-  const regexPath=repo.slice('https://github.com/'.length).replaceAll('/','\\/').replaceAll('.','\\.')
   // Match the complete name, including URL-encoded invitation test fixtures.
   const exact=value=>new RegExp('(?:(?<![\\w.-])|(?<=%2F))'+value.replaceAll('\\','\\\\').replaceAll('.','\\.')+'(?![\\w-]|\\.[\\w-])','g')
   const changes=[]
@@ -64,7 +62,6 @@ function plan({host,repo,mode}){
       substitute("export const site='https://"+upstream+"'","export const site='https://"+host+"'")
     }else if(hosts.includes(file)) substitute(upstream,host)
     if(downloads.includes(file)) substitute(repository,repo)
-    if(patterns.includes(file)) substitute('kaikoh95\\/luma\\/releases',regexPath+'\\/releases')
     if(!check) changes.push({...entry,text})
   }
   // This ignored asset is rebuilt by npm. Never patch a generated bundle.

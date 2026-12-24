@@ -1,3 +1,4 @@
+// @ts-check
 // Contract 4C: the fence that keeps an old host out. `fence` is handed in at the start and read from nowhere.
 import {createPrivateKey,createPublicKey,generateKeyPairSync,sign as signBytes,verify as verifyBytes} from 'node:crypto'
 import {canonical,sha} from './engine-identity.js'
@@ -79,6 +80,10 @@ export function guard({machine,workspace,fence,root,load,save,executor}){
   }
   return {
     // Nothing is awaited between the judgment and the save, so two messages cannot pass each other.
+    /**
+     * @param {any} message
+     * @param {{authenticated?: boolean}} [options]
+     */
     async receive(message,{authenticated}={}){
       const passed=judged(message,authenticated)
       if(!passed) return refused()
