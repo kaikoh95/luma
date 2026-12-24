@@ -2,10 +2,13 @@
 // The notes, drafts and media of step 4 behind the product port (Contract M, Contract 5.11, 5, and Contract 5.12). It
 // writes nothing itself: change answers the rows. Who may read is told by allowed (Contract Q).
 import {randomBytes} from 'node:crypto'
+import {findSource, sourceSha} from './diagram-source.js'
 import {limits} from './engine-contract.js'
 import {patchDigest, sha} from './engine-identity.js'
 import {publishedCopy} from './import-notes.js'
 import {textAt} from './workspace-texts.js'
+import {project} from '../web/diagram-model.js'
+import {compare, rebase} from '../web/diagram-patch.js'
 import {canonical} from '../web/workspace-crypto.js'
 import {diagrams, indexBlocks, open, patchText, reindex, stored, units} from '../web/note-blocks.js'
 import {fitsNoteDocument} from '../web/note-lines.js'
@@ -39,7 +42,17 @@ const answered = fn => {
 
 // Owner-account notes only (12:97). A member's row under the owner's account is none of them.
 const listed = row => row.status !== 'deleted' && row.author?.kind !== 'member'
+// A split or a label: the changes that go on over a note that moved, and that are compared after the save.
+const onDrawing = change => change.op === 'split-edge' || change.op === 'set-label'
+const drawingPatch = ({title = null, content = null, changes = []}) =>
+  title === null && content === null && !!changes.length && changes.every(onDrawing)
+// Where a copy of a drawing may come from: a connection names nothing that it may not read.
+const copyable = connection => row =>
+  listed(row) &&
+  (!connection ||
+    (row.withheld === false && row.restrictedTo === 'none' && ['none', connection.id].includes(row.draftOf)))
 
+/** @param {{clock: any, diagram?: any}} options */
 export function notesKind({clock, diagram = null}) {
   const item = (view, {kind, id}) => (Object.hasOwn(tables, kind) ? (view.row(tables[kind], id) ?? null) : null)
 
@@ -200,6 +213,89 @@ export function notesKind({clock, diagram = null}) {
   const read = (view, request) =>
     Object.hasOwn(reads, request.action) ? answered(() => reads[request.action](view, request)) : no('unsupported')
 
+  // ---- drawings over a note that moved
+  const blockOf = (body, id) => open(body.text, body.blocks)?.blocks.find(block => block.id === id) ?? null
+  /** @returns {any} */
+  const projectionOf = (body, id) => {
+    const block = blockOf(body, id)
+    if (block?.kind !== 'diagram') return null
+    const mark = body.diagrams.find(held => held.id === id)?.mark ?? 0
+    const made = project(body.text.slice(block.start, block.start + block.length), {
+      id,
+      revision: block.revision,
+      mark
+    })
+    return made.ok ? made : null
+  }
+
+  // The changes by the drawing that each names, as patchText finds it, with the drawing's ID before the name.
+  function byDrawing(body, changes) {
+    const found = new Map()
+    const all = (open(body.text, body.blocks)?.blocks ?? [])
+      .filter(block => block.kind === 'diagram')
+      .map(block => projectionOf(body, block.id))
+      .filter(Boolean)
+    for (const change of changes) {
+      const key = change.op === 'split-edge' ? 'edge' : 'node'
+      const name = String(change[key])
+      const point = name.lastIndexOf('.')
+      const holders = all.filter(diagram =>
+        point < 0
+          ? [...diagram.nodes, ...diagram.edges].some(shape => shape.own === name)
+          : diagram.id === name.slice(0, point)
+      )
+      if (holders.length !== 1) return null
+      const [{id}] = holders
+      if (!found.has(id)) found.set(id, [])
+      found.get(id).push({...change, [key]: point < 0 ? id + '.' + name : name})
+    }
+    return found
+  }
+
+  // Contract 5.16, 5: the changes to make on the present note where every one can be made on it, else null.
+  function rebased(view, note, base, patch) {
+    if (!diagram || !drawingPatch(patch)) return null
+    const before = at(view, {kind: 'note', id: note.id, revision: base})?.body
+    const named = before && byDrawing(before, patch.changes)
+    if (!named) return null
+    for (const [id, changes] of named) {
+      const one = projectionOf(before, id),
+        now = projectionOf(note.body, id)
+      if (!one || !now || !rebase({base: one, now}, changes).ok) return null
+    }
+    return [...named.values()].flat()
+  }
+
+  // The drawing, compared before the row is written: it is as before with exactly what the change names.
+  const checked =
+    diagram &&
+    ((block, change) => {
+      const made = diagram(block, change)
+      if (!made.ok) return made
+      const before = project(block.source, block),
+        after = project(made.source, block)
+      return before.ok && compare(before, after, [change]).ok ? made : {ok: false, code: 'invalid_input', at: 'changes'}
+    })
+
+  // Whether the saved note shows what a save of a drawing's draft meant, read from the text before it.
+  function shows(view, operation, note) {
+    const commit = view.operation(operation)
+    if (commit?.action !== 'notes.save') return true
+    const {draft} = JSON.parse(view.text(commit.input).text)
+    const staged = view.operation('op_' + draft.slice('draft_'.length))
+    const patch = staged && JSON.parse(view.text(staged.input).text)
+    if (!patch || !drawingPatch(patch)) return true
+    const kept = view.text('prev_' + operation.slice(3))?.text
+    const before = kept ? JSON.parse(kept) : at(view, {kind: 'note', id: note.id, revision: note.revision - 1})?.body
+    const named = before && byDrawing(before, patch.changes)
+    if (!named) return false
+    return [...named].every(([id, changes]) => {
+      const one = projectionOf(before, id),
+        two = projectionOf(note.body, id)
+      return !!one && !!two && compare(one, two, changes).ok
+    })
+  }
+
   // ---- precheck
   function precheck(view, {row, input, target}) {
     const fail = code => no(code, {place: null, candidates: [], at: null})
@@ -207,11 +303,18 @@ export function notesKind({clock, diagram = null}) {
     const held = item(view, target)
     if (!held || held.status === 'deleted') return fail('not_found')
     // A read names an earlier revision on purpose.
-    if (target.revision !== null && target.revision !== held.revision && !(row.id === 'notes.read' && at(view, target)))
+    if (
+      target.revision !== null &&
+      target.revision !== held.revision &&
+      !(row.id === 'notes.read' && at(view, target)) &&
+      !(row.id === 'notes.draft.change' && held.kind === 'note' && rebased(view, held, target.revision, input))
+    )
       return fail('stale_revision')
     if (held.kind === 'draft') {
       if (clock.now() > held.body.expires) return fail('expired')
-      if (held.body.note !== 'new' && item(view, {kind: 'note', id: held.body.note})?.revision !== held.body.base)
+      if (held.body.note === 'new') return {ok: true}
+      const note = item(view, {kind: 'note', id: held.body.note})
+      if (note?.revision !== held.body.base && !(note && rebased(view, note, held.body.base, held.body)))
         return fail('stale_revision')
     }
     return {ok: true}
@@ -235,7 +338,8 @@ export function notesKind({clock, diagram = null}) {
     let text = content ?? body?.text ?? ''
     if (changes.length) {
       const made = patchText(text, indexOf({text, blocks: content === null ? body?.blocks : null}, make), changes, {
-        diagram
+        diagram: checked,
+        diagrams: body?.diagrams ?? []
       })
       if (!made.ok) refuse(made.code, made.at)
       text = made.text
@@ -247,21 +351,39 @@ export function notesKind({clock, diagram = null}) {
   const rowChange = (table, value) => ({table, id: value.id, value})
   const stamped = (command, author) => ({operation: command.operation, digest: command.digest, author})
 
-  // The note that the command targets, at the revision it names, for an actor of its account.
-  function targeted(view, command) {
+  // The note that the command targets, for an actor of its account.
+  function held(view, command) {
     const note = item(view, {kind: 'note', id: command.target.id})
     if (!note || note.status === 'deleted' || note.account !== command.actor.account) refuse('not_found')
+    return note
+  }
+  // The note that the command targets, at the revision it names.
+  function targeted(view, command) {
+    const note = held(view, command)
     if (note.revision !== command.target.revision) refuse('stale_revision')
     return note
+  }
+  // The note that a draft of this base goes onto and the changes to make: as they are where the base is the present
+  // revision, else those of rebase, or stale_revision.
+  function onto(view, command, base, patch) {
+    const note = held(view, command)
+    if (command.target.revision !== base) refuse('stale_revision')
+    if (note.revision === base) return {note, changes: patch.changes ?? []}
+    return {note, changes: rebased(view, note, base, patch) ?? refuse('stale_revision')}
   }
 
   function stage(view, command, author) {
     const input = inputOf(view, command)
     const {base_revision: base, title = null, content = null, changes = []} = input
-    const note = command.action === 'notes.draft.new' ? null : targeted(view, command)
-    if (note && (input.note !== note.id || base !== note.revision)) refuse('stale_revision')
+    const found = command.action === 'notes.draft.new' ? null : onto(view, command, base, {content, changes})
+    const note = found?.note ?? null
+    if (note && input.note !== note.id) refuse('stale_revision')
     if (title !== null && titleControl.test(title)) refuse('invalid_input', 'title')
-    patched(note?.body, {content, changes}, {newId: blockIds(command.operation), revision: note?.revision ?? 1})
+    patched(
+      note?.body,
+      {content, changes: found?.changes ?? changes},
+      {newId: blockIds(command.operation), revision: note?.revision ?? 1}
+    )
     const digest = patchDigest(input)
     const value = {
       kind: 'draft',
@@ -280,7 +402,7 @@ export function notesKind({clock, diagram = null}) {
       ...stamped(command, author),
       body: {
         note: note?.id ?? 'new',
-        base: note?.revision ?? null,
+        base: note ? base : null,
         title,
         content,
         changes,
@@ -335,6 +457,9 @@ export function notesKind({clock, diagram = null}) {
           ? draft.author
           : {kind: 'connection', id: draft.draftOf, label: 'none'}
     const newId = blockIds(command.operation)
+    const mayRead = copyable(connection)
+    /** @type {any} */
+    const find = source => findSource(view, {account: command.actor.account, sha: sourceSha(source), mayRead})
     const now = new Date(clock.now()).toISOString()
     if (noteId === 'new') {
       const hex = sha(command.operation).slice(7)
@@ -368,7 +493,7 @@ export function notesKind({clock, diagram = null}) {
           body: {
             text,
             blocks: stored(index),
-            diagrams: diagrams(text, index),
+            diagrams: diagrams(text, index, [], find),
             published: null,
             files: [],
             pinned: false,
@@ -380,13 +505,19 @@ export function notesKind({clock, diagram = null}) {
         [dropped]
       )
     }
-    const note = targeted(view, command)
-    if (base !== note.revision) refuse('stale_revision')
+    const found = onto(view, command, base, {content, changes})
+    const {note} = found
     const revision = note.revision + 1
     const make = {newId, revision}
-    const text = patched(note.body, {content, changes}, make)
+    const text = patched(note.body, {content, changes: found.changes}, make)
     const index = reindex(indexOf(note.body, {newId, revision: note.revision}), note.body.text, text, make)
-    const body = {...note.body, text, blocks: stored(index), diagrams: diagrams(text, index), updatedAt: now}
+    const body = {
+      ...note.body,
+      text,
+      blocks: stored(index),
+      diagrams: diagrams(text, index, note.body.diagrams, find),
+      updatedAt: now
+    }
     const prev = 'prev_' + command.operation.slice(3)
     const rows = [dropped, {table: 'texts', id: prev, value: textRow(prev, note.author, canonical(note.body))}]
     // A connection never changes what is published: the note becomes a draft and its copy stands.
@@ -441,11 +572,15 @@ export function notesKind({clock, diagram = null}) {
       return {kind: 'draft', id: row.id, revision: null, sha: row.body.patchDigest, digest: row.digest}
     const edit = view.row('edits', operation)
     if (edit?.kind !== 'note' || !['applied', 'merged'].includes(edit.outcome))
-      return row ? {kind: 'note', id: row.id, revision: row.revision, sha: sha(row.body), digest: row.digest} : null
+      return row && shows(view, operation, row)
+        ? {kind: 'note', id: row.id, revision: row.revision, sha: sha(row.body), digest: row.digest}
+        : null
     // The edit of recorded says which revision the operation made, also where the row has moved on. While that revision
     // is the present one the stored body is read back. Past it the edit's own sha stands, so no earlier text is needed.
     // An edit without one has the body of that revision or nothing: the present body is that of another revision.
-    const present = view.row('notes', edit.item)?.revision === edit.revision
+    const stands = view.row('notes', edit.item)
+    const present = stands?.revision === edit.revision
+    if (present && !shows(view, operation, stands)) return null
     const body = present || !edit.sha ? at(view, {kind: 'note', id: edit.item, revision: edit.revision})?.body : null
     const made = body ? sha(body) : edit.sha
     return made ? {kind: 'note', id: edit.item, revision: edit.revision, sha: made, digest: edit.digest} : null
