@@ -21,6 +21,66 @@ function frameOK(f){
     Array.isArray(f.lines) && f.lines.length<=f.rows &&
     f.lines.every(s=>printable(s) && s.length<=2048) && bytes(JSON.stringify(f))<=12288
 }
+export const oldTmux='This computer needs tmux 3.4 or later to attach.'
+// The only answers accessOf gives. Each has a control or a reason.
+export const accessStates={
+  ready:{control:'attach',reason:''},
+  detached:{control:'reattach',reason:''},
+  attached:{control:'none',reason:'Attached here.'},
+  reconnecting:{control:'none',reason:'Connection lost. Reconnecting…'},
+  lost:{control:'reattach',reason:'The connection did not come back.'},
+  stale:{control:'none',reason:'This list is out of date. Refresh before attaching.'},
+  offline:{control:'none',reason:'This computer is offline. It reconnects when it is back.'},
+  ended:{control:'none',reason:'This session has ended.'},
+  viewOnly:{control:'ask',reason:'You can see this list but not open a terminal.'},
+  noGrant:{control:'ask',reason:'Ask for access on the selected computer to attach.'},
+  revoked:{control:'ask',reason:'Terminal access was taken away. Ask again to attach.'},
+  expired:{control:'ask',reason:'Access ended with the screen session. Ask again to attach.'},
+  unsupported:{control:'none',reason:oldTmux}
+}
+// grant: control|view|none|revoked|expired. attached: true|false|'before'.
+// link: up|reconnecting|lost|revoked. Secure Input is deliberately no input.
+export function accessOf(row,{online,grant,attached,link,supported,ended,stale}){
+  const state=ended?'ended':grant==='revoked'||grant==='expired'?grant:!online?'offline':
+    !supported?'unsupported':grant==='view'?'viewOnly':grant!=='control'?'noGrant':
+    attached===true?(link==='up'?(stale?'stale':'attached'):link):
+    stale||!row?.ref?'stale':attached==='before'?'detached':'ready'
+  return {state,...accessStates[state]}
+}
+
+// The keys waiting for one terminal and the state of its link. A failure drops
+// every waiting key: one that was sent and not confirmed is never sent again.
+export function terminalLink(){
+  const queue=[]
+  let state='up',tries=0
+  return {
+    get state(){return state},
+    get waiting(){return queue.length},
+    push(pane,items){
+      if(state!=='up') return false
+      if(queue.length+items.length>32) return 'full'
+      for(const item of items){
+        const prior=queue.at(-1)
+        if(item.text && prior?.text && line(prior.text+item.text)) prior.text+=item.text
+        else queue.push({pane,...item})
+      }
+      return true
+    },
+    take:()=>queue.shift(),
+    drop(){queue.length=0},
+    // The wait before the next read, or null when no read may follow by itself.
+    fail(error){
+      queue.length=0
+      if(state==='revoked' || error?.status===403){state='revoked';return null}
+      if(++tries>5){state='lost';return null}
+      state='reconnecting'
+      return 1000*2**(tries-1)
+    },
+    ok(){state='up';tries=0},
+    retry(){state='reconnecting';tries=0},
+    reset(){queue.length=0;state='up';tries=0}
+  }
+}
 
 export function sessionView({host,load,active,machine,platform,close,terminal,manage}){
   const root=document.createElement('section')
@@ -110,7 +170,16 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
   let attachedRefs=[],multiple=false,folded=false,serial=0
   const positions=new Map(),sections=new Map()
   const canAttach=()=>!attachedRefs.length || multiple && attachedRefs.length<8
-  const queue=[]
+  const link=terminalLink(),before=new Set()
+  let failedRead=false,unsupported=false,wait=0,seen='true/'
+  const online=()=>{try{return terminal?.online?.()!==false}catch{return false}}
+  const grant=()=>{
+    try{return terminal?.grant?.() ?? (interactive?'control':typeof terminal?.request==='function'?'none':'view')}
+    catch{return 'none'}
+  }
+  const access=row=>accessOf(row,{online:online(),grant:row.ref===ref && link.state==='revoked'?'revoked':grant(),
+    attached:attachedRefs.includes(row.ref)?true:before.has(row.name)?'before':false,
+    link:row.ref===ref?link.state:'up',supported:!unsupported,ended:!!row.ended,stale:failedRead})
   // Collapsing a keyboard or paste review at the end of Advanced can
   // shorten the page past its current scroll offset. Reserve only the
   // visible portion, then let that space go as the reader scrolls back.
@@ -219,7 +288,7 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
   function clearTerminal(){
     clearTimeout(timer)
     root.style.minHeight=''
-    queue.length=0
+    link.drop()
     pane=lastFrame=undefined
     output.removeAttribute('aria-busy')
     input.reset()
@@ -236,7 +305,7 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
     request.setAttribute('aria-disabled',String(loading || !!action || blocked))
     for(const button of root.querySelectorAll('.sv-attach,.sv-detach,.sv-expand'))
       button.setAttribute('aria-disabled',String(loading || !!action || blocked))
-    const locked=!pane || !!action || loading || blocked || paused
+    const locked=!pane || !!action || loading || blocked || paused || link.state!=='up'
     input.lock(locked)
   }
   function attachment(id){
@@ -297,11 +366,20 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
       badge.className=row.attached?'sv-attached':'sv-detached'
       badge.textContent=row.attached?'Attached':'Detached'
       item.append(name,windows,badge)
-      const attached=attachedRefs.includes(row.ref)
-      if(interactive && row.ref && (attached || canAttach())){
+      const attached=attachedRefs.includes(row.ref),a=access(row)
+      const open=a.control==='attach' || a.control==='reattach'
+      const why=text=>{
+        const span=document.createElement('span')
+        span.className='sv-reason'
+        span.textContent=text
+        item.append(span)
+      }
+      if(row.ended) windows.textContent=badge.textContent=''
+      if(interactive && row.ref && (attached || open && canAttach())){
+        if(attached && a.state!=='attached') why(a.reason)
         const button=document.createElement('button')
         button.type='button'
-        button.textContent=attached?'Detach':'Attach'
+        button.textContent=attached?'Detach':a.control==='reattach'?'Reattach':'Attach'
         button.className=attached?'sv-detach':'sv-attach'
         name.id='sv-name-'+i
         button.setAttribute('aria-describedby',name.id)
@@ -311,15 +389,25 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
             change(attached?'detach':'attach',row.ref)
         }
         item.append(button)
-        if(manage && !attachedRefs.length){
-          const end=document.createElement('button')
-          end.type='button'
-          end.textContent='End'
-          end.className='sv-end'
-          end.setAttribute('aria-label','End session '+row.name)
-          end.onclick=()=>edit(row,end)
-          item.append(end)
+      }else{
+        why(open && interactive?'Detach a terminal before attaching another.':a.reason||accessStates.noGrant.reason)
+        if(a.control==='ask' && typeof terminal?.request==='function'){
+          const ask=document.createElement('button')
+          ask.type='button'
+          ask.textContent='Ask for access'
+          ask.className='sv-attach'
+          ask.onclick=()=>{if(ask.isConnected && list.contains(ask)) change('request')}
+          item.append(ask)
         }
+      }
+      if(interactive && row.ref && manage && !attachedRefs.length){
+        const end=document.createElement('button')
+        end.type='button'
+        end.textContent='End'
+        end.className='sv-end'
+        end.setAttribute('aria-label','End session '+row.name)
+        end.onclick=()=>edit(row,end)
+        item.append(end)
       }
       return item
     }))
@@ -346,6 +434,10 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
     // a terminal that the user folded on the last render.
     if(!refs.length || refs.includes(requested)) folded=false
     const next=folded?undefined:refs.includes(requested)?requested:refs.includes(ref)?ref:preferred??refs.at(-1)
+    for(const id of attachedRefs) if(!refs.includes(id)){
+      const gone=rows.find(row=>row.ref===id)
+      if(gone) before.add(gone.name)
+    }
     if(multi!==multiple || refs.length!==attachedRefs.length || refs.some((id,i)=>attachedRefs[i]!==id)){
       multiple=multi
       attachedRefs=[...refs]
@@ -357,6 +449,7 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
       follow:following(output.clientHeight,output.scrollTop)})
     revision++
     clearTerminal()
+    link.reset()
     ref=next
     if(focusNext!==next) focusNext=undefined
     blocked=false
@@ -369,7 +462,14 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
     return true
   }
   function sync(){
-    if(syncRef()) pump()
+    if(!syncRef()) return
+    const now=online()+'/'+grant()
+    if(now!==seen){
+      if(seen.startsWith('false/') && online() && ref && link.state!=='up'){link.retry();frameDue=true}
+      seen=now
+      display()
+    }
+    pump()
   }
   async function read(){
     const started=Date.now()
@@ -389,6 +489,9 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
       if(names.some(row=>!printable(row?.name) || !row.name.trim() || row.name.length>110 ||
           !integer(row.windows,1,999999999) || typeof row.attached!=='boolean')) throw Error()
       rows=names.map(row=>({...row,ref:validRef(row.ref) && names.filter(r=>r.ref===row.ref).length===1?row.ref:undefined}))
+      failedRead=false
+      if(!result.partial && result.total<=48) for(const name of before)
+        if(!names.some(row=>row.name===name)) rows.push({name,windows:0,attached:false,ended:true})
       total.textContent=result.total+(result.total===1?' session':' sessions')
       counts.textContent=attached+' attached · '+(result.total-attached)+' detached'
       listedAt=started
@@ -401,11 +504,12 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
       blocked=false
       if(ref){
         paused=false
+        if(link.state==='lost') link.retry()
         frameDue=true
       }
     }catch{
       if(!valid()) return
-      rows=[]
+      failedRead=true
       total.textContent='Sessions unavailable'
       counts.textContent=''
       time.hidden=true
@@ -424,6 +528,7 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
   function change(kind,id){
     if(!syncRef() || loading || action || blocked) return
     if(kind==='attach' && (attachedRefs.includes(id) || !canAttach() || !rows.some(r=>r.ref===id))) return
+    if(kind==='attach' && !['attach','reattach'].includes(access(rows.find(r=>r.ref===id)).control)) return
     if(kind==='detach' && !attachedRefs.includes(id)) return
     const age=Date.now()-listedAt
     if(kind==='attach' && (age<0 || age>=120000)){
@@ -432,7 +537,7 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
       refresh.click()
       return
     }
-    queue.length=0
+    link.drop()
     if(kind==='detach' && ref===id) clearTerminal()
     action={kind,id}
     status.textContent=kind==='attach'?'Attaching…':kind==='detach'?'Detaching…':'Requesting access…'
@@ -456,12 +561,14 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
         blocked=true
         status.textContent='Waiting for the machine. Refresh if the change doesn’t appear.'
       }
-    }catch{
+    }catch(error){
+      if(error?.message===oldTmux) unsupported=true
       if(!syncRef()) return
       focusNext=undefined
       blocked=true
       clearTerminal()
       status.textContent='Change not confirmed. This list may have expired. Refresh before trying again.'
+      if(unsupported) display()
       refresh.focus({preventScroll:true})
     }finally{
       action=null
@@ -475,6 +582,30 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
     grid.textContent='Paused'
     feedback.textContent=message
     controls()
+  }
+  function lose(error){
+    revision++
+    const next=link.fail(error)
+    if(link.state==='revoked') return pauseTerminal(accessStates.revoked.reason),display()
+    wait=next??0
+    const state=accessStates[link.state]
+    grid.textContent=next===null?'Disconnected':'Reconnecting…'
+    feedback.textContent=state.reason
+    if(next===null){
+      const again=document.createElement('button')
+      again.type='button'
+      again.textContent='Reattach'
+      again.onclick=()=>{
+        if(!again.isConnected || !syncRef()) return
+        link.retry()
+        feedback.textContent=accessStates.reconnecting.reason
+        frameDue=true
+        display()
+        void pump()
+      }
+      feedback.append(again)
+    }
+    display()
   }
   // Keep the prompt visible if the keyboard reduces the available height.
   // A user reading previous lines stays at the same offset instead.
@@ -493,7 +624,7 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
     output.removeAttribute('aria-busy')
     const {x,y,lines,cols,rows,pane:next}=frame
     if(pane && pane!==next){
-      queue.length=0
+      link.drop()
       input.reset()
       lastFrame=undefined
       feedback.textContent='The active pane changed. Check it before typing.'
@@ -531,54 +662,54 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
   // keystrokes. Refresh only reads and can never replay a write.
   async function pump(){
     if(busy || action?.kind==='manage' || !syncRef()) return
-    if(!action && !loading && !queue.length && !(ref && frameDue && !paused && !blocked)) return
+    if(!action && !loading && !link.waiting && !(ref && frameDue && !paused && !blocked)) return
     clearTimeout(timer)
     busy=true
     const id=ref,version=revision
     try{
       if(action) await changeAccess()
       else if(loading) await read()
-      else if(queue.length){
-        const packet=queue.shift()
+      else if(link.waiting){
+        const packet=link.take()
         if(packet.pane===pane) await terminal.input(id,packet)
         frameDue=true
       }else{
         frameDue=false
         const frame=await terminal.frame(id)
-        if(syncRef() && version===revision && !action && !loading) paint(frame)
+        if(syncRef() && version===revision && !action && !loading){
+          if(link.state!=='up') feedback.textContent=''
+          link.ok()
+          paint(frame)
+        }
       }
-    }catch{
-      if(syncRef() && version===revision && !action)
-        pauseTerminal('Connection interrupted. Input wasn’t repeated. Check the machine and refresh.')
+    }catch(error){
+      if(syncRef() && version===revision && !action) lose(error)
     }finally{
       busy=false
       if(syncRef()){
-        if(action || loading || queue.length || (frameDue && !paused && !blocked)) void pump()
-        else if(ref && !paused && !blocked) timer=setTimeout(()=>{frameDue=true;sync()},interval)
+        if(action || loading || link.waiting || (frameDue && !paused && !blocked)) void pump()
+        else if(ref && !paused && !blocked && link.state!=='lost') timer=setTimeout(()=>{frameDue=true;sync()},link.state==='up'?interval:wait)
       }
     }
   }
   function enqueue(...items){
     const current=pane
     if(!current || !syncRef() || pane!==current || action || paused || blocked || loading) return
-    if(queue.length+items.length>32){
+    const pushed=link.push(current,items)
+    if(pushed==='full'){
       pauseTerminal('Input was too fast. Queued keys were cleared. Refresh and check the output.')
       return
     }
+    if(!pushed) return
     feedback.textContent=''
-    for(const item of items){
-      const prior=queue.at(-1)
-      if(item.text && prior?.text && line(prior.text+item.text)) prior.text+=item.text
-      else queue.push({pane,...item})
-    }
     void pump()
     return true
   }
   root.onkeydown=e=>e.stopPropagation()
   refresh.onclick=()=>{
     if(!syncRef() || action || loading) return
-    if(queue.length){
-      queue.length=0
+    if(link.waiting){
+      link.drop()
       feedback.textContent='Unsent keys cleared. Check the output before typing more.'
     }
     loading=true
@@ -604,7 +735,18 @@ export function sessionView({host,load,active,machine,platform,close,terminal,ma
   host.append(root)
   document.addEventListener('visibilitychange',()=>{if(document.hidden) finish()},{signal})
   window.addEventListener('pagehide',()=>finish(),{signal})
-  window.addEventListener('offline',()=>finish(),{signal})
+  window.addEventListener('offline',()=>{
+    if(!pane || !valid()) return
+    clearTimeout(timer)
+    lose(new Error('offline'))
+    if(!busy) timer=setTimeout(()=>{frameDue=true;sync()},wait)
+  },{signal})
+  window.addEventListener('online',()=>{
+    if(!ref || link.state==='up' || !valid()) return
+    link.retry()
+    frameDue=true
+    void pump()
+  },{signal})
   queueMicrotask(sync)
   return view
 }

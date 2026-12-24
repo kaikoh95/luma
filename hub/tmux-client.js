@@ -19,6 +19,8 @@ export function availableTerminal(platform,io=system){
   return !!binary(platform,io)
 }
 
+// web/session-view.js holds the same sentence: the page knows an old tmux by it.
+export const oldTmux='This computer needs tmux 3.4 or later to attach.'
 const failure=(message,status=503)=>Object.assign(new Error(message),{status})
 const stale=()=>failure('This tmux session changed. Refresh the session list.',409)
 const changed=()=>failure('The pane changed or input is unavailable. Refresh the terminal before typing.',409)
@@ -134,7 +136,7 @@ export async function openTerminal({platform,id,created,authorized,signal},io=sy
   const [sid,born,server,version,...extra]=typeof check?.stdout==='string'?check.stdout.replace(/\n$/,'').split('/'):[]
   if(sid!==id || born!==created || !pid(server) || extra.length || check.code || check.truncated) throw stale()
   const v=/^(\d+)\.(\d+)[a-z]?$/.exec(version)
-  if(!v || +v[1]<3 || (+v[1]===3 && +v[2]<4)) throw failure('Attach needs tmux 3.4 or later. You can still list sessions.')
+  if(!v || +v[1]<3 || (+v[1]===3 && +v[2]<4)) throw failure(oldTmux)
 
   // -F evaluates a format, never a shell command. Guard the attachment in
   // the server itself. -E and ignore-size preserve existing clients.

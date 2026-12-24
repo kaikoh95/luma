@@ -96,11 +96,27 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
     const {target,sessionId,key}=access
     host.replaceChildren()
     const entry=inventory={events:new AbortController()}
-    const active=entry.active=()=>inventory===entry && host.isConnected && panel.open && !document.hidden && !$('#dialog').open && inventoryAccess()?.key===key
+    // A lost link or an ended grant keeps the view, so that its rows can say
+    // why. It gives no access: every operation asks inventoryAccess() again.
+    const scope=inventoryScope?.()
+    let held=access
+    const there=()=>{
+      const d=device(target)
+      return inventoryScope?.()===scope && d?.accountId==='owner' && !d.shared
+    }
+    const offline=()=>there() && (device(target).online!==true ||
+      !!state().pool?.machines?.some(row=>row.id===target && row.status==='offline'))
+    const current=()=>{
+      const now=inventoryAccess()
+      if(!now) return there()?held:undefined
+      if(now.key===key) return held=now
+    }
+    const granted=()=>inventoryAccess()?.key===key
+    const terminalGrant=()=>granted() || offline()?(held.interactive?'control':'view'):sessionId?'expired':'revoked'
+    const active=entry.active=()=>inventory===entry && host.isConnected && panel.open && !document.hidden && !$('#dialog').open && !!current()
     if(sessionId) entry.expiry=setTimeout(syncInventory,Math.max(1,access.until-Date.now()+1))
     const {signal}=entry.events
     window.addEventListener('pagehide',dismissInventory,{signal})
-    window.addEventListener('offline',dismissInventory,{signal})
     document.addEventListener('visibilitychange',syncInventory,{signal})
     const close=()=>{if(inventory===entry) dismissInventory()}
     const call=async(path,data)=>{
@@ -128,15 +144,17 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
     }
     try{
       const {sessionView}=await loadSessionView(host,signal)
-      const terminal=access.interactive?{
-        remote:target!=='mac',attached:()=>active()?inventoryAccess()?.ref:undefined,
-        refs:()=>active()?inventoryAccess()?.refs:undefined,
+      const reach={online:()=>!offline(),grant:terminalGrant}
+      const kept=()=>active() && (granted() || offline())
+      const terminal=access.interactive?{...reach,
+        remote:target!=='mac',attached:()=>kept()?current()?.ref:undefined,
+        refs:()=>kept()?current()?.refs:held.refs?[]:undefined,
         attach:ref=>changeTerminal('terminalAttach',ref,active()?access:undefined),
         detach:ref=>changeTerminal('terminalDetach',ref,active()?access:undefined),
         frame:async ref=>(await interact('terminalFrame',ref)).frame,
         input:(ref,input)=>interact('terminalInput',ref,input),
         hint:'Enter runs the current line. Detach leaves the session and other clients running.'
-      }:{hint:sessionId?'To attach, ask the owner to allow tmux in a new screen session.':
+      }:{...reach,hint:sessionId?'To attach, ask the owner to allow tmux in a new screen session.':
         state().assistance?.session?.target===target?'Finish sharing this desktop before attaching.':'Install tmux 3.4 or later to attach inside Luma.'}
       const manage=access.manage?{
         create:name=>call('session-manage',{target,action:'create',name}),
