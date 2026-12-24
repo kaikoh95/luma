@@ -2485,7 +2485,7 @@ function pagePatch(){
     const name=enginePage=view
     sections.delete('page')
     if(mountedChat){clearResults();mountedChat=null;rows=new WeakMap()}
-    return ()=>{void engineShell.mount(name,content,product.load,null)}
+    return ()=>{void engineShell.mount(name,content,product.load,name==='notes'?{references,recordingKey:null}:null)}
   }
   const names=state.devices.map(d=>[d.id,d.name,d.shared,d.accountName])
   if(view!=='chats') chatIndex=null
