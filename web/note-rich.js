@@ -503,7 +503,7 @@ function dateDialog(){
   return dialog
 }
 
-export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,workflow,devices,references,attach,askDiagram,blocks=false,workspace=null,files=()=>[],index=null}){
+export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,workflow,devices,references,attach,askDiagram,blocks=false,workspace=null,files=()=>[],index=null,drawing}){
   const bar=node('div','ne-tools'),surface=node('div','ne-rich')
   surface.referenceSource=references
   const buttons={},past=[],future=[],events=new AbortController()
@@ -561,6 +561,7 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
   let windowStart=0,windowEnd=0
   let scrollFrame,windowPage=0,scrollPaint=false
   const rowHeight=32
+  let watching
   let made=0,blockIndex=index,indexText=draft.value,numbered,numbers,chosenDrawing,notice
   const ids={newId:()=>'at-n'+made++,revision:0}
   function currentIndex(){
@@ -769,14 +770,42 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
     if(maxLength<1) return announce('Shorten the note to make room for a diagram.',true)
     editing=true
     editingAt=start
+    let held,told=block,more={}
     const signal=events.signal
     try{
       diagramModule??=await import('/diagram.js')
       if(unavailable() || draft.value!==text) return
-      const next=await diagramModule.editDiagram({block,devices:devices?.(),maxLength,signal,allowDelete:!!block,references})
+      if(blocks && block){
+        // Contract 5.16, THE EDITOR: the mark of the diagram's row, each change of the drawing from elsewhere, and
+        // a copy as a new diagram beside the old one. The block is followed by its ID in the index of this page.
+        held=currentIndex().blocks.find(b=>b.start===start)?.id
+        const found=()=>currentIndex().blocks.find(b=>b.id===held)
+        const row=drawing?await drawing({start,end,source:block}).catch(()=>null):null
+        if(unavailable() || draft.value!==text) return
+        more={mark:row?.mark||0,
+          watch(tell){
+            watching=()=>{
+              const b=found()
+              const now=b?draft.value.slice(b.start,b.start+b.length).replace(/\r?\n$/,''):told
+              if(now!==told) tell(told=now)
+            }
+            return ()=>{watching=undefined}
+          },
+          copy(made){
+            const b=found()
+            if(!b || typeof made!=='string' || !diagramModule.diagramPreview(made)) return
+            const at=b.start+told.length
+            replaceRange(at,at,'\n\n'+made,at+2+made.length)
+          }}
+      }
+      const next=await diagramModule.editDiagram({block,devices:devices?.(),maxLength,signal,allowDelete:!!block,references,...more})
+      if(held && draft.value!==text && !unavailable()){
+        const b=currentIndex().blocks.find(b=>b.id===held)
+        if(b && draft.value.slice(b.start,b.start+told.length)===told){text=draft.value;start=b.start;end=start+told.length}
+      }
       if(unavailable() || signal.aborted) return
       if(draft.value!==text) return announce('The note changed. Reopen the diagram to edit the latest version.',true)
-      if(next===null || next===block) return
+      if(next===null || next===block || next===told) return
       if(block && next===''){
         removeDiagram({start,end})
         return announce('Diagram deleted. Undo to restore it.')
@@ -790,6 +819,7 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
     }finally{
       editing=false
       editingAt=undefined
+      watching=undefined
       if(!unavailable() && draft.value===text) focus({preventScroll:true})
     }
   }
@@ -1065,6 +1095,7 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
     record()
     current=next
     pending=''
+    watching?.()
     if(!surface.hidden){
       paint()
       restore()

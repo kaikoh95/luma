@@ -276,6 +276,9 @@ export function fakeDocument({markup = false} = {}) {
         return this.tag === one
       })
     }
+    get parentElement() {
+      return this.parentNode?.nodeType === 1 ? this.parentNode : null
+    }
     closest(selector) {
       return this.matches(selector) ? this : (this.parentNode?.closest(selector) ?? null)
     }
@@ -311,7 +314,7 @@ export function fakeDocument({markup = false} = {}) {
     removeEventListener() {}
     click() {
       if (this.disabled) return
-      const event = {preventDefault() {}, currentTarget: this}
+      const event = {preventDefault() {}, stopPropagation() {}, currentTarget: this}
       this.onclick?.(event)
       for (const run of this.listeners.click ?? []) run(event)
     }
@@ -356,6 +359,8 @@ export function fakeDocument({markup = false} = {}) {
     createElement: tag => new Node(tag),
     createElementNS: (space, tag) => new Node(tag),
     createTextNode: text => new Node('#text', text),
+    // A fragment stands in the tree as one element that holds what it was given.
+    createDocumentFragment: () => new Node('fragment'),
     createComment: () => new Node('#comment'),
     getElementById: id => document.body.querySelector(`#${id}`) ?? document.head.querySelector(`#${id}`),
     querySelector: () => null,

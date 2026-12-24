@@ -479,7 +479,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       finally{res.off('close',end)}
     }
     if(local && get && path==='/v1/host/move') return readiness(hub.data,{
-      sharing:!!assistance.session,terminal:!!hub.terminal?.current,invite:hub.invite?.expires>Date.now()})
+      sharing:!!assistance.session,terminal:!!hub.terminal?.current,invite:hub.invite?.expires>Date.now(),hub})
     if(local && get && path==='/v1/host/status'){
       const native=nativeMac && req.headers['x-luma-host']===permissionsProof && !req.headers.origin
       if(native) assistance.observeDesktop(req.headers['x-luma-desktop-block'])

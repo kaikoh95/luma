@@ -152,9 +152,9 @@ export function createPrograms({machine, catalogue, find, adapters, clock, home,
       dropProgress()
       stopping.abort()
       signal?.removeEventListener('abort', stop)
-      child?.stdin.destroy()
-      child?.stdout.destroy()
-      child?.stderr.destroy()
+      child?.stdin?.destroy()
+      child?.stdout?.destroy()
+      child?.stderr?.destroy()
       runs.delete(run)
       finish()
     }
@@ -167,7 +167,7 @@ export function createPrograms({machine, catalogue, find, adapters, clock, home,
     const wait = ms => clock.sleep(ms, stopping.signal)
 
     function write(lines) {
-      if (!child?.stdin.writable) return
+      if (!child?.stdin?.writable) return
       for (const line of lines) child.stdin.write(line + '\n')
     }
 
@@ -201,7 +201,7 @@ export function createPrograms({machine, catalogue, find, adapters, clock, home,
       reported = true
       tell(event)
       session?.end(event.outcome)
-      child?.stdin.end()
+      child?.stdin?.end()
       wait(LINGER).then(() => {
         if (!over) end()
       })

@@ -475,6 +475,29 @@ export function workflowLibrary(host,{save,use,run,discover,notify,libraryHeader
 markerTools({workflowPlan,showDrawings})
 export {referenceMarker,universeReference,universeReferences,noteRevisions,referenceLabel,universeReferenceHref,referencePrompt,requestText,promptLimit,bindReferenceNavigation,referenceSource,referenceReceipt,expandReferences,markReferences,inspectReference}
 
+// Contract 5.16, 4: the drawings of the index by pages, and one of them opened by its identity. A row holds the
+// title and the place of a drawing, so no note is read for the list. What open gives is the source as it stands,
+// and the note that takes it gets a new diagram, whose origin the coordinator finds by that source.
+export function drawingRows(engine){
+  let query='',cursor=null
+  const rows=page=>{
+    cursor=page.cursor
+    return page.items.map(row=>({kind:'Diagram',name:row.title,detail:row.place,row}))
+  }
+  return {
+    more:()=>cursor!==null,
+    async first(text,signal){
+      query=text
+      return rows(await engine.call('diagrams.list',{query,limit:50},{signal}))
+    },
+    async next(signal){return rows(await engine.call('diagrams.list',{query,cursor,limit:50},{signal}))},
+    async open(item,signal){
+      const {kind,owner,diagram,place}=item.row
+      const found=await engine.call('diagrams.open',{kind,owner,diagram},{signal})
+      return found && {kind:'Diagram',id:diagram,name:item.name,detail:place,text:found.source,revision:found.revision}
+    }
+  }
+}
 export function instructionMentions(field,references){
   return mentionField(field,{references,chooseReference(from,to,value,item){
     const addition=item?.text && !byRevision(item) && item.kind!=='Beam'?value+'\n'+item.text+'\n':value
@@ -489,7 +512,7 @@ export function instructionMentions(field,references){
     field.dispatchEvent(new InputEvent('input',{bubbles:true}))
   }})
 }
-export function mentionField(field,{references,machine,buttonHost,enabled=()=>true,checkLength=true,inlineSearch=false,anchor,chooseReference,searchKind=''}={}){
+export function mentionField(field,{references,machine,buttonHost,enabled=()=>true,checkLength=true,inlineSearch=false,anchor,chooseReference,searchKind='',engine}={}){
   const root=element('div',null,'lm-refs')
   const chips=element('div',null,'lm-chips'),feedback=element('div',null,'lm-status')
   const preview=element('div',null,'lm-preview'),menu=element('div',null,'lm-menu')
@@ -515,7 +538,7 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
   ;(buttonHost||root).append(trigger)
   root.append(chips,preview,feedback,menu)
   const events=new AbortController(),on=(node,type,fn,capture=false)=>node.addEventListener(type,fn,{signal:events.signal,capture})
-  let snapshots=new Map(),shown,previousKeys,range,items=[],index=0,search,delay,frame,watch,composing=false
+  let snapshots=new Map(),shown,previousKeys,range,items=[],index=0,search,delay,frame,watch,composing=false,drawings,turning=false
   const available=()=>!!references && (!references.allowed || references.allowed()) && enabled()
   const option=id=>machine && (machine.options?[...machine.options].some(o=>!o.disabled && o.value===id):machine.allows(id))
   const currentMachine=()=>machine?.options?machine.value:machine?.current()
@@ -547,6 +570,7 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
     menu.hidden=true
     menu.replaceChildren()
     items=[]
+    drawings=undefined
     for(const attr of ['aria-activedescendant','aria-controls','aria-autocomplete']) target().removeAttribute(attr)
     trigger.setAttribute('aria-expanded','false')
   }
@@ -729,6 +753,14 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
     field.dispatchEvent(new Event('input',{bubbles:true}))
   }
   async function insert(item){
+    if(item.row){
+      const at=range
+      try{
+        item=await drawings?.open(item,events.signal)
+        if(range!==at || events.signal.aborted) return
+      }catch{item=null}
+      if(!item){feedback.textContent='This drawing is not available.';return}
+    }
     if(item.kind==='Note' && !item.search && references.resolve){
       const at=range
       try{
@@ -808,8 +840,20 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
     for(const node of menu.children) node.setAttribute('aria-selected',String(node===option))
     target().setAttribute('aria-activedescendant',option.id)
     option.scrollIntoView({block:'nearest'})
+    if(index>=items.length-1) void turn()
   }
-  function present(rows,message){
+  // Contract 5.16, 4: the next page of the index, asked for when the last row that is held comes into reach.
+  async function turn(){
+    const held=drawings
+    if(!held?.more() || turning) return
+    turning=true
+    try{
+      const rows=await held.next(search.signal)
+      if(drawings===held && range) present([...items,...rows],undefined,index)
+    }catch{}
+    finally{turning=false}
+  }
+  function present(rows,message,at=0){
     if(!range) return
     items=rows
     menu.replaceChildren()
@@ -831,7 +875,7 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
     target().setAttribute('aria-autocomplete','list')
     trigger.setAttribute('aria-expanded','true')
     position()
-    highlight(0)
+    highlight(at)
     frame=requestAnimationFrame(position)
   }
   function suggest(from,to,query){
@@ -851,6 +895,18 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
     const filter=query.trimStart().toLowerCase()
     const diagram=/^diagrams?(?:\s+(.*))?$/u.exec(filter)
     const note=diagram || /^notes?(?:\s+(.*))?$/u.exec(filter)
+    if(engine && diagram){
+      present([],'Searching drawings…')
+      const controller=search=new AbortController()
+      const held=drawings=drawingRows(engine)
+      delay=setTimeout(async()=>{
+        try{
+          const rows=await held.first(diagram[1]||'',controller.signal)
+          if(!controller.signal.aborted && field.isConnected) present(rows,'No drawing matches.')
+        }catch{if(!controller.signal.aborted && field.isConnected) present([],'Drawings could not be listed.')}
+      },220)
+      return
+    }
     if(references.notes && note){
       present([],'Searching Notes…')
       const controller=search=new AbortController()
@@ -906,6 +962,7 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
     if(match) suggest(to-match[1].length-1,to,match[1])
     else close()
   }
+  on(menu,'scroll',()=>{if(menu.scrollTop+menu.clientHeight>=menu.scrollHeight-40) void turn()})
   on(field,'input',change)
   on(field,'compositionstart',()=>{composing=true;close()})
   on(field,'compositionend',e=>{composing=false;change(e)})

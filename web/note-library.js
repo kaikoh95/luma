@@ -67,9 +67,19 @@ function noteMeta(note,publishV1){
   return meta
 }
 
+// The body of a preview that loads, where skeleton is asked for: bars with one status and no words in view.
+// The shared class stands still where reduced motion is asked.
+function noteLoading(){
+  const bars=make('div')
+  bars.className='luma-skeleton'
+  bars.setAttribute('role','status')
+  bars.setAttribute('aria-label','Loading note')
+  return bars
+}
+
 // Keep the article selectable. Its named button is the keyboard equivalent
 // of clicking empty space or text, separate from pin, tag and task controls.
-export function viewNoteButton(row,note,{edit,copy,status,blocked,load,publishV1}){
+export function viewNoteButton(row,note,{edit,copy,status,blocked,load,publishV1,skeleton}){
   const view=button('View note','view',open,'view')
   view.append(make('span','','View note'))
   view.setAttribute('aria-haspopup','dialog')
@@ -140,8 +150,8 @@ export function viewNoteButton(row,note,{edit,copy,status,blocked,load,publishV1
     async function displayDraft(){
       if(fullDraft || !load) return display(fullDraft || note)
       copyNote.disabled=true
-      const loading=make('div','read','Loading note…')
-      loading.setAttribute('role','status')
+      const loading=make('div','read',skeleton?noteLoading():'Loading note…')
+      if(!skeleton) loading.setAttribute('role','status')
       dialog.querySelector('.nl-read')?.remove()
       dialog.append(loading)
       try{
@@ -151,6 +161,7 @@ export function viewNoteButton(row,note,{edit,copy,status,blocked,load,publishV1
         fullDraft=result.note
         await display(fullDraft)
       }catch{
+        if(skeleton && dialog.open && loading.isConnected) loading.setAttribute('role','alert')
         if(dialog.open && loading.isConnected) loading.textContent='Couldn’t load this note. Reopen it to try again.'
       }
     }

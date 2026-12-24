@@ -123,7 +123,7 @@ export function noteRoute(portal=false){
   return {read,show,list}
 }
 
-export function notePage(host,{recordingKey,note,autosave,publishV1,previewHistoryV1,attachmentsV1,publicShareV1,writing,references,portal=false,pointer,request,filters,refresh,closed,reopen,store,blocks,take,player,workspace,speech}){
+export function notePage(host,{recordingKey,note,autosave,publishV1,previewHistoryV1,attachmentsV1,publicShareV1,writing,references,portal=false,pointer,request,filters,refresh,closed,reopen,store,blocks,take,player,workspace,speech,engine}){
   const page=document.createElement('section')
   page.className='note-page'
   page.setAttribute('aria-label',note?'Edit note':'New note')
@@ -336,7 +336,7 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
       return result
     }:undefined
     editor=noteEditor(body,{recordingKey,onActivity,publicShare,existing:!!note,text:note?.text||'',writing,references,autosave:!!autosave,save,close,publish,runs,isDraft:()=>row?.draft,
-      store,blocks,take,player,workspace,speech,link:store || take?{id:()=>row?.id,note:()=>row?.id||(copyId??=crypto.randomUUID()),placed,
+      store,blocks,take,player,workspace,speech,engine,link:store || take?{arrive:()=>arrive(true),id:()=>row?.id,note:()=>row?.id||(copyId??=crypto.randomUUID()),placed,
         byline:()=>[row?.author?.label,row?.draftedBy?.label],editHere:()=>claim(true)}:undefined,
       files:autosave && attachmentsV1?{
         limits:attachmentsV1,list:()=>row?.attachments||[],
@@ -390,7 +390,7 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
     open:reference=>editor.open(reference)}
 }
 
-export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,text='',existing=!!text,writing,references,save,close,generate,configure,files,publish,runs,isDraft,publicShare,autosave=false,store,blocks,take,player,workspace,speech,link}){
+export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,text='',existing=!!text,writing,references,save,close,generate,configure,files,publish,runs,isDraft,publicShare,autosave=false,store,blocks,take,player,workspace,speech,link,engine}){
   editors.get(host)?.dispose()
   const root=document.createElement('div')
   root.className='note-editor'
@@ -515,7 +515,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
   drawingText.setAttribute('aria-controls',sample.id)
   find('confirm p').id=radioGroup+'-warning'
   find('keep').setAttribute('aria-describedby',find('confirm p').id)
-  let disposed=false,saving=false,generating=false,original,addition,source,added,confirming,formatted
+  let disposed=false,saving=false,generating=false,original,addition,source,added,confirming,formatted,proposal,pressing=false
   let passage,fromPassage=false,transcript,mentions,reading,historyView,reviewed,media
   const current=()=>!disposed && root.isConnected && root.parentNode===host
   let checkedText,withinBudget,kept
@@ -560,8 +560,8 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
     find('excerpt-controls').hidden=sample.readOnly
     create.disabled=!find('result').hidden || !ready || (!passage && !valid()) || (mode==='custom' && !instructions.value.trim())
     const selected=reviewed?reviewed.range:passage
-    find('replace').hidden=!selected?.original || !!selected.drawing
-    find('replace').disabled=stalePreview() || selected?.original!==draft.value
+    find('replace').hidden=!proposal && (!selected?.original || !!selected.drawing)
+    find('replace').disabled=proposal?!proposal.ready || pressing:stalePreview() || selected?.original!==draft.value
     highlight()
     transcript?.setBusy(generating || !find('result').hidden)
     find('unset').hidden=generating || !find('result').hidden
@@ -606,6 +606,9 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
       if(before[at] && before[at]!=='\n' && !value.endsWith('\n')) suffix='\n'
     }
     else if(!append && start!==end && /[\p{L}\p{N}]$/u.test(before.slice(0,end)) && /^[\p{L}\p{N}]/u.test(value)) gap=' '
+    // No text lands between the rows of a drawing: it goes behind the drawing.
+    const inside=!append && engine && store?wholeDrawing(before,at,at):null
+    if(inside){at=inside.end;gap='\n\n';suffix=before[at] && before[at]!=='\n'?'\n':''}
     const extra=gap+value+suffix
     if(!fitsNoteDocument(before.slice(0,at)+extra+before.slice(at))){
       announce(noteDocumentMessage,true)
@@ -756,12 +759,149 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
     announce(custom?'Ask about the selected content. Review it before sending.':'Review the selection and choose a writing tool.')
     return true
   }
+  // An end of a selection inside a drawing goes to the border of that drawing, in Markdown mode too, so that a
+  // drawing is asked about and changed as a whole. one says that exactly one drawing is selected.
+  function wholeDrawing(text,start,end){
+    let one=false,moved=false
+    for(const b of rich.index().blocks){
+      if(b.kind!=='diagram') continue
+      const last=b.start+text.slice(b.start,b.start+b.length).replace(/\r?\n$/,'').length
+      if(start>b.start && start<last){start=b.start;moved=true}
+      if(end>b.start && end<last){end=last;moved=true}
+      one=one || start===b.start && end===last
+    }
+    return moved || one?{start,end,one}:null
+  }
+  // Contract 5.16: the ID and the mark of a drawing are the coordinator's. The page asks for that one block of the
+  // saved note, and gets none while the note on the coordinator is not the text of this page.
+  async function drawingOf({start,end,source}){
+    const note=link?.id()
+    if(!note) return null
+    const got=await engine.call('notes.open',{note,revision:null,from:start,to:end})
+    const block=got.blocks.find(b=>b.kind==='diagram' && b.start===start)
+    if(!block || got.text.slice(start-got.from,start-got.from+source.length)!==source) return null
+    return {id:block.id,note,revision:got.head.revision,mark:got.body.diagrams?.find(d=>d.id===block.id)?.mark??0}
+  }
+  const cardOf=async handoff=>(await engine.call('inspect',{handoff})).data?.find(item=>item.kind==='card')?.value
+  const unfit='The note changed, so this change no longer fits. Nothing was saved. Discard it and ask again.'
+  // Ask AI on a drawing asks in words with a review, as a chat does, and the change comes back as the card of a
+  // draft: split-edge and set-label alone. Nothing is written before Replace.
+  async function propose(part,directions){
+    generating=true
+    paint()
+    announce('Asking for the change…')
+    try{
+      await saver?.flush()
+      const at=current() && draft.value===part.original?await drawingOf({start:part.start,end:part.end,source:part.text}):null
+      if(!current()) return
+      if(!at) throw Error('Save this note first, then ask again.')
+      const {format}=await import('./references.js')
+      const reference={v:1,kind:'diagram',workspace:null,id:at.id,universe:null,revision:at.revision,sub:null,label:'Diagram'}
+      let result=await engine.ask({action:'luma.ask',review:true,
+        input:{text:directions+'\n'+format(reference),references:[{kind:'note',id:at.note,revision:at.revision}]}}).result
+      if(result.state==='running') result=await engine.follow(result.ids.operation)
+      const card=result.waiting?await cardOf(result.waiting.handoff):null
+      if(!current()) return
+      if(!card?.card?.patch) throw Error('No change to this drawing was drafted.')
+      if(draft.value!==part.original) announce('The note changed while Luma worked.')
+      proposal={card,id:at.id,mark:at.mark,block:rich.index().blocks.find(b=>b.kind==='diagram' && draft.value.startsWith(part.text,b.start))?.id,word:find('reset').textContent}
+      await showProposal()
+    }catch(e){
+      if(current()) announce(e?.message||'The change could not be drafted.',true)
+    }finally{
+      generating=false
+      if(current()) paint()
+    }
+  }
+  // The changed area: the drawing as the ops of the card leave it on the note as it stands now. Where they no
+  // longer fit, the sentence stands there and Replace is off.
+  async function showProposal(){
+    const held=proposal
+    const [{patchText},{patchDiagram}]=await Promise.all([import('./note-blocks.js'),import('./diagram-patch.js')])
+    if(!current() || proposal!==held) return
+    const text=draft.value,index=rich.index(),at=index.blocks.find(b=>b.id===held.block)
+    const made=at && patchText(text,{...index,blocks:index.blocks.map(b=>b===at?{...b,id:held.id}:b)},held.card.card.patch.changes,
+      {diagram:patchDiagram,diagrams:[{id:held.id,mark:held.mark}]})
+    held.ready=!!made?.ok
+    let area=root.querySelector('.ne-change')
+    if(!area){
+      area=document.createElement('div')
+      area.className='ne-change'
+      preview.before(area)
+    }
+    area.replaceChildren()
+    if(held.ready) void notePreview(area,made.text.slice(at.start,made.text.length-(text.length-at.start-at.length)).replace(/\r?\n$/,''),{card:true})
+    else area.textContent=unfit
+    for(const part of [preview,find('append'),find('insert'),find('copy'),find('format'),find('placement')]) part.hidden=true
+    find('reset').textContent='Discard'
+    find('caption').textContent='Change to the selected diagram'
+    find('plan').hidden=true
+    find('result').hidden=false
+    paint()
+    announce(held.ready?'The change is ready. Replace saves it, Discard drops it.':unfit,!held.ready)
+  }
+  function endProposal(){
+    if(!proposal) return
+    find('reset').textContent=proposal.word
+    proposal=undefined
+    pressing=false
+    root.querySelector('.ne-change')?.remove()
+    for(const part of [preview,find('append'),find('insert'),find('copy'),find('placement')]) part.hidden=false
+    find('caption').textContent=''
+    find('result').hidden=true
+    find('plan').hidden=false
+    selection()
+    paint()
+  }
+  // One press is one answer to the card. The coordinator judges the note as it stands: a note that moved gives a
+  // new card, which is shown anew, or the sentence, and what was shown before is never saved.
+  async function press(decision){
+    const held=proposal
+    if(pressing || blocked() && decision==='save') return
+    pressing=true
+    paint()
+    try{
+      if(decision==='save') await saver?.flush()
+      const result=await engine.answer(held.card,decision,{shown:[]})
+      if(!current() || proposal!==held) return
+      if(result.problem==='card_changed'){
+        const card=await cardOf(held.card.handoff)
+        if(!current() || proposal!==held) return
+        if(!card?.card?.patch){
+          endProposal()
+          return announce(unfit,true)
+        }
+        held.card=card
+        pressing=false
+        await showProposal()
+        if(held.ready) announce('The note changed. This is the change on the note as it is now.')
+      }else if(result.problem){
+        held.ready=false
+        root.querySelector('.ne-change').textContent=unfit
+        announce(result.problem==='stale_revision'?unfit:'This change was not saved.',true)
+      }else if(decision==='discard'){
+        endProposal()
+        announce('Change discarded.')
+      }else{
+        endProposal()
+        void link.arrive?.()
+        announce(result.state==='done'?'Diagram replaced.':'Answered. The note shows the change once it is saved.')
+      }
+    }catch{
+      if(current() && proposal===held) announce('Luma could not be reached. Try again.',true)
+    }finally{
+      if(proposal===held) pressing=false
+      if(current()) paint()
+    }
+  }
   function selectNote({text,start,end},event,workflow=false,direct=false){
     if(text!==draft.value) return false
+    const whole=engine && store?wholeDrawing(text,start,end):null
+    if(whole) ({start,end}=whole)
     const selected=text.slice(start,end)
     const drawing=selected.includes('\x60\x60\x60luma-diagram\n')?selected:undefined
     const label=direct?'Selected diagram':'Selected note text'
-    const value={label,text:selected,start,end,original:text,drawing}
+    const value={label,text:selected,start,end,original:text,drawing,whole:!!whole?.one}
     if(!reviewSelection(value,event,workflow)) return false
     offerMedia(value)
     if(!workflow && document.activeElement===instructions && !includes.hidden) instructions.scrollIntoView({block:'end'})
@@ -953,6 +1093,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
       directions=readInstructions()
     }catch(error){return announce(error.message,true)}
     const selectionAtRequest=passage
+    if(engine && store && directions && selectionAtRequest?.whole) return void propose(selectionAtRequest,directions)
     fromPassage=!!selectionAtRequest
     source=selectionAtRequest?.text??draft.value
     generating=true
@@ -1045,6 +1186,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
     announce('Text added to the note. You can undo this insertion.')
   }
   find('replace').onclick=()=>{
+    if(proposal) return void press('save')
     const range=reviewed?reviewed.range:passage
     if(blocked() || stalePreview() || find('result').hidden || !range?.original || draft.value!==range.original) return
     const {start,end,original:before}=range,value=excerpt()
@@ -1074,6 +1216,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
     }
   }
   find('reset').onclick=()=>{
+    if(proposal) return void press('discard')
     if(blocked()) return
     preview.value=''
     if(reviewed){
@@ -1188,6 +1331,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
     rich.dispose()
     passage=undefined
     sample.value=''
+    endProposal()
     find('drawing-preview').replaceChildren()
     includes.replaceChildren()
     draft.value=preview.value=instructions.value=''
@@ -1457,7 +1601,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
     uploadAt=rich.selection()?.end??draft.selectionEnd
     filePicker.click()
   }:undefined)
-  const rich=noteRich(draft,{...(blocks?{blocks:true,files:()=>files?.list()||[]}:{}),...(workspace?{workspace}:{}),releaseDraft,announce,blocked,insertChecklist,workflow,devices:references?.devices,attach,references,
+  const rich=noteRich(draft,{...(blocks?{blocks:true,files:()=>files?.list()||[]}:{}),...(workspace?{workspace}:{}),releaseDraft,announce,blocked,insertChecklist,workflow,devices:references?.devices,attach,references,drawing:engine && store?drawingOf:undefined,
     askDiagram:tools.hidden?undefined:(range,event)=>selectNote(range,event,false,true)})
   aiming=mac
   const noteReferences=references && mentionField(draft,{references,enabled:()=>!blocked(),
@@ -1487,7 +1631,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
       }
     })
     let reference
-    const picker=mentionField(search,{references,inlineSearch:true,searchKind:kind,
+    const picker=mentionField(search,{references,inlineSearch:true,searchKind:kind,engine:store?engine:undefined,
       chooseReference:(_from,_to,value,item)=>{
         reference=kind==='Diagram'?'\n'+item.text+'\n':value
         panel.close()

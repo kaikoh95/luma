@@ -690,6 +690,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         let next = Hub(linkKey: { LinkKey.read(profile: Luma.profile) })
         hub = next
         keys.hub = next
+        NoteTake.shared.connect(folder: Luma.profile, request: { next.localRequest("engine") })
         let prompt = PressPrompt(hub: next, window: { [weak self] in self?.window })
         presses.open = { "\(await prompt.open($0))" }
         presses.card = { try await next.pressCard($0) }
