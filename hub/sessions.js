@@ -132,7 +132,7 @@ export class ChatSessions {
     return {session,result:{reply,engine:row.engine,job:job||null,goal:goal||undefined,timing:row.timing}}
   }
   list(self){
-    return this.hub.adapters?.chat?.list(this.hub,self)??[]
+    return this.phonePreviews.mark(self,this.hub.adapters?.chat?.list(this.hub,self)??[])
   }
   clearHistory(self){
     this.handoffs.clearApprovals(self)
@@ -183,8 +183,11 @@ export class ChatSessions {
       this.hub.identity(self)
       return op==='phoneScreen'?this.phonePreviews.control(self,data):this.phonePreviews.publish(self,data)
     }
-    // No turn of the engine has a phone action of its own to look at.
-    requireThat(op!=='phonePreview' && op!=='requestPhoneScreen',404,'Chat turn unavailable.')
+    if(op==='phonePreview' || op==='requestPhoneScreen'){
+      this.hub.maintain()
+      this.hub.identity(self)
+      return op==='phonePreview'?this.phonePreviews.read(self,data):this.phonePreviews.request(self,data)
+    }
     const way=this.way()
     if(!way.handles(this.hub,self,op,data)) throw gone()
     return way.handle(this.hub,self,data,signal)

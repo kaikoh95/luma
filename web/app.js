@@ -2,7 +2,6 @@ import {key,go,lost,onLost} from './local-key.js'
 import {explicitButton,nativeDesktopStep,macConnection,connectionMessage} from '/desktop-button.js'
 import {chatAgent,chatProviderPicker,phoneTurn} from './agent-routing.js'
 import {chatBeams,chatRemotes} from '/chat-remotes.js'
-import {phonePreview} from '/phone-preview.js'
 import {composerFiles,checkChatSize,composerMenu} from './agent-files.js'
 import {browserFields,browserReview,describeTakeover,tabHost,browserIndex,mountBrowsers,returnedBrowsers,browserMonitor} from '/browser-review.js'
 import {clipboardPanel} from './workspace-clips.js'
@@ -514,7 +513,6 @@ async function readState() {
     wakeLuma({immediate:true})
     if(online || !routed) toast(e.message)
     online=false
-    phone.sync()
     previews?.close()
     assist.status()
     progress?.stop()
@@ -2841,16 +2839,8 @@ async function readBrowser(data,signal){
   return result
 }
 const monitor=browserMonitor($('#chat-browser-live'),readBrowser)
-const phone=phonePreview((floating,shown)=>{
-  if(!online || !ownerRow({}) || state.cloud?.paired && !state.cloud.signedIn) return
-  const chat=floating?shown && !shown.linked && retainedChat(shown.chatId,shown.turnId):view==='chat' && current
-  const item=chat?.items?.at(-1)
-  if(!item?.turnId || item.linked || !ownerRow(item) || !ownerRow(chat) || !historyList.includes(chat) ||
-      floating && item.turnId!==shown.turnId) return
-  return {state,scope:workflowScope(state),chatId:chat.id,turnId:item.turnId}
-},(data,signal)=>api('sessions',data,signal))
 const assistant=mountConductor({chatFrame:()=>chats,references,discover,settings:requestAgentSetup,screen:()=>assist.appTask(),submit:submitLuma,stop:stopLuma,open:openLuma,navigate:navigateLuma,
-  readBrowser,phonePanel:phone.panel,popupChat,
+  readBrowser,popupChat,
   mountClipboard:(root,close)=>clipboardPanel({
     root,openPage:()=>{close();navigate('clipboard')},status:toast,
     run:async work=>{if(!online) throw Error('Reconnect to see clipboard history.');await work()},
@@ -3246,7 +3236,6 @@ function render(scroll=false) {
   renderControls()
   agent.syncFiles()
   renderAlerts(waiting,attention)
-  phone.sync()
   if(patch){
     const details=new Map(sameActivity?$$('#content details[data-key]').map(n=>[n.dataset.key,n.open]):[])
     const checked=new Set($$('.approve-steps input:checked').map(n=>n.id))

@@ -1,4 +1,4 @@
-import icons from '/icons.js'
+import icons from './icons.js'
 
 const actions={
   ask_ai:'Ask on-device AI',timer:'Start a timer',maps:'Open Maps',open_url:'Open a link',
@@ -12,15 +12,14 @@ const active=s=>s?.id && ['requested','sharing'].includes(s.state) && s.expiresA
 const refOf=({chatId,turnId,jobId})=>({chatId,turnId,jobId})
 const declined='The screen request was declined or expired.'
 
-// The composer selection, transcript and agent prose cannot authorize a view.
-// Resolve against this sender’s own turn and its exact child runs.
-function phoneTask({state,chatId,turnId,scope}={},session,closed){
-  if(!scope || !chatId || !state?.self || state.account?.id!=='owner' || state.account.role!=='owner') return
+// The chat on screen, transcript and agent prose cannot authorize a view. The hub puts on a chat's session the
+// phone tasks that this viewer asked for, and it judges every read and request again.
+function phoneTask({state,chatId,scope}={},session,closed){
+  if(!scope || !chatId || !state?.self || state.account?.id!=='owner' || state.account.role!=='owner' ||
+    state.cloud?.paired && !state.cloud.signedIn) return
   const channel=JSON.stringify([scope,chatId])
   const device=id=>state.devices.find(d=>d.id===id && d.accountId===state.account.id &&
     d.shared===false && ['android','ios'].includes(d.platform))
-  const ours=row=>row && !row.linked && !row.scheduleId && !row.goalId && !row.agentGoalId &&
-    (!row.self || row.self===state.self) && (!row.accountId || row.accountId===state.account.id)
   // Screen consent outlives a single action. Keep the original reference
   // across turns, including when the corresponding job leaves recent History.
   const advertised=state.phoneScreen
@@ -32,27 +31,17 @@ function phoneTask({state,chatId,turnId,scope}={},session,closed){
     const ref=refOf(screen)
     return {channel,key:JSON.stringify([channel,ref,phone.id]),ref,phone,screen}
   }
-  const root=state.chatSessions?.find(row=>row.chatId===chatId)
-  if(!turnId || !ours(root) || root.turnId!==turnId || root.state==='stopped') return
-  const rows=[root]
-  if(root.luma) for(const d of root.delegates||[]){
-    const child=state.chatSessions.find(row=>row.chatId===d.chatId)
-    if(ours(child) && child.turnId===d.turnId && child.parentChatId===chatId && child.parentTurnId===turnId) rows.push(child)
-  }
-  // Jobs are newest first. Give an active task priority over a recent receipt.
+  // Newest first. Give an active task priority over a recent receipt.
   let last
-  for(const job of state.jobs||[]){
-    if(!job.id || job.from!==state.self || (job.fromAccountId && job.fromAccountId!==state.account.id) ||
-       !Object.hasOwn(actions,job.action)) continue
+  for(const job of state.chatSessions?.find(row=>row.chatId===chatId)?.phoneTasks||[]){
+    if(!Object.hasOwn(actions,job.action)) continue
     const running=job.status==='pending' || job.status==='running'
     if(!running && (last || !['done','failed'].includes(job.status))) continue
-    const row=rows.find(r=>r.state!=='stopped' && (r.jobId===job.id && r.target===job.target ||
-      r.agent?.pending===job.id || r.agent?.steps?.some(s=>s.jobId===job.id && s.target===job.target)))
-    const phone=row && device(job.target)
+    const phone=device(job.target)
     if(!phone) continue
     const age=Date.now()-Date.parse(job.finishedAt)
     if(!running && !(age>=0 && age<(phone.phoneScreen?60000:ttl))) continue
-    const ref={chatId:row.chatId,turnId:row.turnId,jobId:job.id}
+    const ref=refOf(job)
     const item={channel,key:JSON.stringify([channel,ref,phone.id]),ref,job,phone,
       preview:job.status==='running' || (!running && age<ttl)}
     if(running) return item
@@ -61,10 +50,25 @@ function phoneTask({state,chatId,turnId,scope}={},session,closed){
   return last
 }
 
-// The chat and floating Luma panel share a single viewer. Pixels are decoded
+// Nothing of the panel is built before there is a task or a shared screen to show.
+export function phonePreview(dock,context,send){
+  let view,timer
+  const look=()=>{
+    if(phoneTask(context())) view=panel(dock,context,send)
+    else{
+      timer=setTimeout(look,1000)
+      // Under node, a view that nothing disposed does not hold the process.
+      timer.unref?.()
+    }
+  }
+  look()
+  return {dispose(){clearTimeout(timer);view?.dispose()}}
+}
+
+// The page of a chat and the popup each show it above their composer, in dock. Pixels are decoded
 // into a disposable canvas, never written to chat, notifications or storage.
-export function phonePreview(context,send){
-  const dock=document.getElementById('chat-remotes')
+function panel(dock,context,send){
+  const document=dock.ownerDocument,window=document.defaultView
   const card=document.createElement('section')
   card.className='phone-task'
   card.setAttribute('aria-label','Phone task')
@@ -93,8 +97,8 @@ export function phonePreview(context,send){
   const image=pick('canvas'),figure=pick('figure'),hint=pick('small'),dismiss=pick('.pt-dismiss')
   const ask=pick('.pt-request'),stop=pick('.pt-stop'),enlarge=pick('.pt-enlarge')
   const viewerStop=viewer.querySelector('.pt-stop')
-  let floating,shown,key,dismissed,request,next=0,timer,frame,session,closed,command,notice=''
-  const current=()=>phoneTask(context(floating,shown),session,closed)
+  let key,dismissed,request,next=0,timer,frame,session,closed,command,notice='',done=false
+  const current=()=>phoneTask(context(),session,closed)
   const visible=()=>!document.hidden && card.isConnected && card.getClientRects().length>0
   function shrink(){
     if(viewer.open) viewer.close()
@@ -238,6 +242,7 @@ export function phonePreview(context,send){
   }
   function sync(){
     clearTimeout(timer)
+    if(done) return
     if(session && !active(session)) end(session.state==='requested'?declined:'Screen sharing expired.')
     const item=current()
     if(key!==item?.key){
@@ -260,10 +265,13 @@ export function phonePreview(context,send){
       pause()
       shrink()
       card.remove()
+      // Nothing tells a view that a phone took up a task: it looks again.
+      timer=setTimeout(sync,1000)
+      // Under node, a view that nothing disposed does not hold the process.
+      timer.unref?.()
       return
     }
-    const host=floating||dock
-    if(card.parentNode!==host) host.append(card)
+    if(card.parentNode!==dock) dock.append(card)
     paint(item)
     const now=Date.now()
     let wait=1000
@@ -299,7 +307,18 @@ export function phonePreview(context,send){
     const rect=viewer.getBoundingClientRect()
     if(e.clientX<rect.left || e.clientX>rect.right || e.clientY<rect.top || e.clientY>rect.bottom) shrink()
   }
+  const leave=()=>{pause();shrink();card.remove()}
   document.addEventListener('visibilitychange',sync)
-  window.addEventListener('pagehide',()=>{pause();shrink();card.remove()})
-  return {sync,panel(host,turn){floating=host;shown=turn;sync()}}
+  window?.addEventListener?.('pagehide',leave)
+  sync()
+  return {
+    dispose(){
+      done=true
+      clearTimeout(timer)
+      command?.abort()
+      leave()
+      document.removeEventListener('visibilitychange',sync)
+      window?.removeEventListener?.('pagehide',leave)
+    }
+  }
 }

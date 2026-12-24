@@ -155,7 +155,7 @@ function chatVoice(trigger,{editor,context,fields,show,result},voice,submit,sess
 
 // The panel owns one foreground conversation. Replies reach it by exact turn,
 // never by title, arrival order, or the machine selected in another chat.
-export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,discover,references,settings,voiceRequest,readBrowser,phonePanel,mountClipboard,
+export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,discover,references,settings,voiceRequest,readBrowser,mountClipboard,
   currentChat=()=>undefined,readChat=()=>undefined,renderMessages,popupChat,followUps,mainVoice,chatDraft,chatFrame}){
   const root=document.getElementById('luma-agent')
   root.innerHTML=`<button type="button" class="la-launch" aria-label="Luma" aria-controls="la-panel" aria-haspopup="dialog" aria-expanded="false">${face}</button>
@@ -805,7 +805,7 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     }
     if(!show) closeClipboard()
     if(!show && pinned) floating?.postMessage('restore')
-    if(!show){syncBrowser();syncResults();phonePanel?.()}
+    if(!show){syncBrowser();syncResults()}
     panel.hidden=!show
     if(!show) frameChat()
     if(!show) popupChat?.({})
@@ -989,7 +989,6 @@ export function mountConductor({submit,open,navigate,stop,screen=()=>undefined,d
     preview.hidden=!!desktop || !reading
     popupChat?.(!desktop && local && shown?{row:shown,host:live,remoteTools,target:target.value}:{})
     $('.la-reveal').hidden=!action || !!row || hasRemoteShortcut(remoteTools,action.page)
-    phonePanel?.(body,desktop?undefined:shown)
     syncResults(!desktop && shown && (!reading || local) && available && !busy?returned:[],
       tab=>tab.browserChatId===shown.chatId?(row?preview:log):null)
     syncBrowser(!panel.hidden && !desktop && available && !busy?visibleTurn():undefined)

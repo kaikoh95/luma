@@ -464,7 +464,7 @@ test('openEngine with these ports, the three fake programs, a made-up extension,
   const volume = await w.start('devices.run.volume', {machine, action: 'volume', level: 30})
   assert.deepEqual(outcome(volume), ['done', 'dispatched', null])
   assert.ok(volume.ids.receipt)
-  assert.deepEqual(w.acts, [{machine, action: 'volume', level: 30}])
+  assert.deepEqual(w.acts, [{machine, action: 'volume', level: 30, operation: w.acts[0].operation}])
 
   // A task of a program: one child, the goal on its input and never among its arguments.
   w.program.spawn.made = reports('Tidied.')

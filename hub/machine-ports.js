@@ -172,7 +172,7 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
   const refusedSay = say => ({state: 'refused', say})
 
   /** @param {any} request */
-  async function act({action, machine, ...fields}) {
+  async function act({action, machine, operation, ...fields}) {
     const today = hub()
     if (!today) return refusedSay('Luma is not ready on this machine.')
     /** @type {any} */
@@ -187,6 +187,7 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
             : 'This action is not available on this machine.'
         )
       job = today.enqueue(baseId, device, found.summary, found).job
+      job.operation = operation
       await today.runAuthorized(baseId, device, job)
     } catch (error) {
       // Nothing was begun: the request leaves the list again.
