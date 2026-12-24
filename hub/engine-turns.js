@@ -1,5 +1,6 @@
 // Contract E, the reasoning turn: first() makes the one call of a plain request, run() drives the turn.
-import {asks, asText, codes, fromConnection} from './engine-contract.js'
+import {asks, asText, codes, fromConnection, pageData} from './engine-contract.js'
+import {roomOf} from './engine-context.js'
 import {canonical} from './engine-identity.js'
 import {levels} from './engine-levels.js'
 import {mayGoWhole, runsWhole} from './engine-routes.js'
@@ -130,6 +131,16 @@ const validReply = (reply, loaded) =>
 
 // Contract E: written before the RESULT of a use that was already asked for in this turn.
 export const repeatSentence = 'This was already asked for. Luma did not run it again. This is how it stands.'
+// A tool server's answer goes to the model whole, up to the room that the model has.
+const within = (result, route) => {
+  const {data, omitted} = pageData(result.data, roomOf(route))
+  const left = omitted + data.reduce((sum, item, i) => sum + item.omitted - result.data[i].omitted, 0)
+  const said = asText({...result, data})
+  return left ? said + '\n' + cutSentence : said
+}
+const cutSentence =
+  'The answer is longer than this model can take, so its end is left out. For the rest, call the tool again for a narrower part.'
+
 export function createTurns({context, routes, limits, models, catalogue, newId, clock}) {
   function first(view, request) {
     const {run, requester, rights, input, chat, pinned} = request
@@ -587,10 +598,11 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
           if (handOver)
             return ['done', 'reported'].includes(result.state) ? end('done', null) : end(result.state, result.problem)
           reach = result.data.reduce(narrowed, reach)
-          data(
-            canonical({tool: use.name, input}) + '\n' + (result.repeated ? repeatSentence + '\n' : '') + asText(result),
-            {kind: 'result', author: LUMA}
-          )
+          const shown = action === 'connectors.call' ? within(result, spec.route) : asText(result)
+          data(canonical({tool: use.name, input}) + '\n' + (result.repeated ? repeatSentence + '\n' : '') + shown, {
+            kind: 'result',
+            author: LUMA
+          })
         }
         const next = {...spec, tools, bytes: {...spec.bytes}}
         if (schemaBytes) next.bytes['tool-schemas'] = (next.bytes['tool-schemas'] ?? 0) + schemaBytes

@@ -34,7 +34,7 @@ export const discovery = deepFreeze([
   {
     name: 'hand_over',
     description: 'Give a whole task to a provider on a machine.',
-    schema: object({machine: text(64), provider: text(64), goal: text(61440)}, ['machine', 'provider', 'goal'])
+    schema: object({machine: text(64), provider: text(64), goal: text(500_000)}, ['machine', 'provider', 'goal'])
   }
 ])
 
@@ -48,8 +48,9 @@ const stands = (request, word) => {
   return new RegExp('(?<![\\p{L}\\p{N}])' + escaped + '(?![\\p{L}\\p{N}])', 'u').test(plain(request))
 }
 
-// References and history together. Guidance and the request are not cut.
-export const contextBytes = 65536
+// What one call of a model has room for: the model's size at four bytes a token, with a quarter left for its answer.
+// Guidance and the request are not cut. References and history get what they leave.
+export const roomOf = route => Math.round(route.context * 3)
 
 // The part of what is open in a chat: its bytes, the runs and turns it goes back, and what counts as open.
 const openBytes = 4096
@@ -415,9 +416,8 @@ export function createContext({isolation, access, registry, products, clock, mac
     const call = {requester, readers: readersOf({host: machine}, machine), localOnly: false, reads: new Map()}
     const found = chat ? continued(view, call, chat, run) : null
     if (!found) return null
-    let room = contextBytes
-    const fits = text => (room -= Buffer.byteLength(text)) >= 0
-    const {turns} = saidNewestBack(view, call, {...found, kind: 'history', fits})
+    // A program takes the message whole: what is too long for it, it says itself.
+    const {turns} = saidNewestBack(view, call, {...found, kind: 'history', fits: () => true})
     return turns.length ? ['Earlier in this chat, oldest first:', ...turns.map(turn => turn.text)].join('\n') : null
   }
 
@@ -432,7 +432,7 @@ export function createContext({isolation, access, registry, products, clock, mac
     let learn = !plain && !fromConnection(requester)
     // The files that a person attached have room of their own, as much as one message holds.
     let attached = limits.call.large
-    let room = contextBytes,
+    let room = roomOf(route) - Buffer.byteLength(request) - Buffer.byteLength(instructions['reasoning-1']),
       restrictedTo = 'none'
     const restrict = only => {
       restrictedTo = narrow(restrictedTo, only)
@@ -451,7 +451,10 @@ export function createContext({isolation, access, registry, products, clock, mac
     }
 
     const standing = guidance(view, requester, readers, request, left, manifest, restrict)
-    if (standing) parts.push(standing)
+    if (standing) {
+      parts.push(standing)
+      room -= Buffer.byteLength(standing.text)
+    }
 
     const call = {requester, readers, localOnly: localOnly === true, reads: new Map()}
     const earlier = continues && !plain ? continued(view, call, continues, run) : null

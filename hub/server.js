@@ -55,7 +55,9 @@ function helper(kind) {
   if (process.platform!=='darwin' || !existsSync(bin)) return null
   return (payload,args=[],signal) => new Promise((resolve,reject)=>{
     const probe=args[0]==='--permissions'
-    const child=execFile(bin,args,{signal,timeout:probe?2200:kind==='transcribe'?840000:40000,maxBuffer:probe?1024:kind==='transcribe'?196608:args[0]==='--assist'?700000:64000,env:{HOME:homedir(),PATH:'/usr/bin:/bin',LANG:'en_US.UTF-8'}},(err,out)=>{
+    // A recording and an answer of the computer's own model take as long as they take, and come whole.
+    const whole=kind==='transcribe' || kind==='intelligence'
+    const child=execFile(bin,args,{signal,timeout:probe?2200:whole?0:40000,maxBuffer:probe?1024:64*1024*1024,env:{HOME:homedir(),PATH:'/usr/bin:/bin',LANG:'en_US.UTF-8'}},(err,out)=>{
       if(probe && err) return reject(new Error('Permission check failed.'))
       try { resolve(JSON.parse(out)) }
       catch { reject(new Error(err?.killed?'Timed out. Check the device before retrying.':'Native helper unavailable.')) }
@@ -143,6 +145,21 @@ const security={
   'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff',
   'Content-Security-Policy':"default-src 'self'; script-src 'self'; worker-src 'self'; connect-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
   'Cross-Origin-Resource-Policy':'same-origin'
+}
+
+// Wrong secrets alone are counted: from the 61st of a minute an address is told to wait. A right request is
+// never counted and never held up.
+export function refusals(now=Date.now){
+  let minute=0
+  const counts=new Map()
+  return (address,problem,pairing)=>{
+    if(!(problem instanceof Problem) || !(problem.status===401 || pairing && problem.status===403)) return problem
+    const current=Math.floor(now()/60000)
+    if(current!==minute){minute=current;counts.clear()}
+    const count=(counts.get(address)??0)+1
+    counts.set(address,count)
+    return count>60?new Problem(429,'Please wait a moment.'):problem
+  }
 }
 
 export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatform=platformFor(),sample=systemSampler(dir),cloudSend,discoverOnLaunch=false,
@@ -651,6 +668,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if(!local) throw Object.assign(new Problem(409,'Update Luma on that computer'),{code:'update_needed'})
     throw new Problem(404,'Unknown endpoint.')
   }
+  const refused=refusals()
   function listener(local,hostAddress) {
     return async (req,res)=>{
       for (const [key,value] of Object.entries(security)) res.setHeader(key,value)
@@ -658,7 +676,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       try {
         const response=await route(req,res,local,hostAddress)
         if (!res.headersSent && !res.writableEnded) res.end(JSON.stringify(response))
-      } catch(e) {
+      } catch(thrown) {
+        const e=refused(req.socket.remoteAddress,thrown,req.url==='/v1/pair')
         if (!res.headersSent) {
           res.statusCode=e instanceof Problem?e.status:500
           res.end(JSON.stringify({...errorCode(e),error:e instanceof Problem?e.message:'The hub couldn’t complete that request.'}))

@@ -658,8 +658,8 @@ export const chatApprovalsEnded = (view, chats = view.chats().map((/** @type {an
     .map(name => ({type: 'setting', name, value: null}))
 
 // limits.page is counted over the data as asText writes it. The longest text is cut first, then items go from the end.
-export function pageData(data) {
-  const fits = list => line(list).length <= limits.page
+export function pageData(data, most = limits.page) {
+  const fits = list => line(list).length <= most
   if (fits(data)) return {data, omitted: 0}
   const lengths = data.map(entry => textIn(entry.value)?.length ?? 0)
   const longest = lengths.indexOf(Math.max(...lengths))

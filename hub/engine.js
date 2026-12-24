@@ -2606,7 +2606,8 @@ export function createEngine({ports, parts}) {
     const last = () =>
       append(by, (at, w) => {
         if (!got?.ok) return end(at, w, operation, 'blocked', got?.code ?? 'machine_offline')
-        const data = pageData(got.data).data
+        // A tool server's answer has no pages to read on: the model's own size alone cuts it (engine-turns).
+        const data = row.id === 'connectors.call' ? got.data : pageData(got.data).data
         const kept = sealed(canonical(data), by.author)
         w.changes.push(kept.change)
         w.add([{type: 'read', receipt: got.receipt, data: kept.id, ...restrictedBy(data)}], {run, step, operation})

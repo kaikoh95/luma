@@ -396,8 +396,8 @@ export const todayRows = deepFreeze([
           tool: chars(80),
           arguments: {
             type: 'array',
-            items: object({name: chars(64), value: {...CELL, maxLength: 1024}}, ['name', 'value']),
-            maxItems: 12
+            items: object({name: chars(64), value: {...CELL, maxLength: 500_000}}, ['name', 'value']),
+            maxItems: 1000
           }
         },
         ['machine']
