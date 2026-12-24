@@ -75,6 +75,32 @@ export function fakeDocument() {
     get options() {
       return this.childNodes.filter(node => node.tag === 'option')
     }
+    // What the note editor asks of its surface.
+    add(option) {
+      this.append(option)
+    }
+    insertBefore(node, anchor) {
+      if (anchor) anchor.before(node)
+      else this.append(node)
+      return node
+    }
+    toggleAttribute(name, on = !(name in this.attributes)) {
+      if (on) this.attributes[name] = ''
+      else delete this.attributes[name]
+      return on
+    }
+    get nodeType() {
+      return this.tag === '#text' ? 3 : 1
+    }
+    get data() {
+      return this.own
+    }
+    get tagName() {
+      return this.tag.toUpperCase()
+    }
+    get firstElementChild() {
+      return this.childNodes.find(node => node.nodeType === 1) ?? null
+    }
     // Markup is kept as written and not parsed.
     insertAdjacentHTML() {}
     // A dialog, as far as opening and closing it goes.
