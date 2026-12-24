@@ -33,6 +33,12 @@ if(pub.email && pub.signup!==false){
     throw Error('Enable public email registration and email confirmation at your provider first.')
 }
 if(action==='migrate' || action==='check'){
+  // Contract 5.27: the cloud portal would start with no record of a workspace, so a move would lose which host is
+  // the coordinator and which agents were ended. One that cannot be read is never taken for an empty one.
+  let held
+  try{held=JSON.parse(read('state/workspaces.json')).record?.length!==0}
+  catch(error){held=error.code!=='ENOENT'}
+  if(held) throw Error('This portal holds a workspace record, and a move to the cloud does not take it along. Nothing was moved.')
   const transcripts=join(base,'state/transcripts')
   if(readdirSync(transcripts).some(file=>file.endsWith('.json')))
     throw Error('Transfer legacy transcripts to their coordinators first.')
