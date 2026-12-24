@@ -123,7 +123,8 @@ export function createKeeper({host, clock, today = () => null, drawn = null, tic
   function refusalOf(view, body) {
     if (body.template.action !== 'automations.run') return null
     if (view.row('automations', body.automation.id)?.body.mode !== 'drawn') return null
-    const may = drawn ? drawn(view, body.automation) : {ok: false, code: 'unsupported'}
+    const {id: automation, revision, digest} = body.automation
+    const may = drawn ? drawn(view, {automation, revision, digest}) : {ok: false, code: 'unsupported'}
     return may.ok ? null : may.code
   }
 
