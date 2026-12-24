@@ -405,6 +405,7 @@ function advertised(machine, row, name) {
       ready,
       available,
       takes: {...NO_TAKES, tools: takes.tools, schema: takes.schema},
+      bridge,
       context: Math.min(context, CONTEXT.paired),
       reason: KNOWN.includes(reason) || reason === UPDATE + name ? reason : null
     },

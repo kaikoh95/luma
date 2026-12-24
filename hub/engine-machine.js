@@ -597,7 +597,8 @@ export function createMachine({
             run: LAUNCH.run,
             launch: LAUNCH.operation,
             epoch: LAUNCH.epoch,
-            connection: connectionOf(LAUNCH.requester)
+            connection: connectionOf(LAUNCH.requester),
+            machine: LAUNCH.machine
           }).capability
     const run = job(RUN, LAUNCH, 0)
     const reply = await sendOpen(RUN, LAUNCH.machine, 'launch', {launch: LAUNCH, capability})
