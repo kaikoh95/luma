@@ -579,36 +579,6 @@ export function replace(text, start, reference) {
   return old ? text.slice(0, start) + format(reference) + text.slice(old.end) : text
 }
 
-const words = Object.fromEntries(Object.entries(wordKinds).map(([word, kind]) => [kind, word]))
-// item is the row of the item, or a HIT of the resolver, which names the title of a Universe.
-export function toToday(reference, item) {
-  const {kind, revision, sub} = reference
-  if (sub !== null || typeof revision === 'number' || (typeof revision === 'string' && kind !== 'note')) return null
-  if (kind === 'universe-entry') {
-    const label = item?.reference && item.universe ? [item.title, item.universe] : null
-    const marker =
-      '@Universe[' +
-      reference.id +
-      (label && label.map(referencePart).every(Boolean) ? ';' + label.map(referencePart).join(';') : '') +
-      ']'
-    return marker.match(universeReference)?.[0] === marker ? marker : null
-  }
-  if (!Object.hasOwn(words, kind)) return null
-  // A diagram, a machine, a tool and a Beam are named by the label: the row of a diagram is its note.
-  const name = ['diagram', 'machine', 'tool', 'beam'].includes(kind)
-    ? Array.from(
-        String(reference.label ?? '')
-          .replace(/[\]\r\n]/g, ' ')
-          .trim()
-      )
-        .slice(0, 96)
-        .join('')
-    : headline(item?.title ?? reference.label)
-  if (!name) return null
-  const marker = '@' + words[kind] + '[' + (revision ? name.slice(0, 49) + ';v=' + revision.slice(8) : name) + ']'
-  return marker.match(referenceMarker)?.[0] === marker ? marker : null
-}
-
 const runKinds = ['note', 'draft', 'media', 'universe-entry', 'automation', 'chat', 'file']
 // at is the resolver's answer for the reference.
 export function toInput(reference, at) {

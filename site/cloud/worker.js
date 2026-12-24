@@ -1,4 +1,4 @@
-import {DurableObject} from 'cloudflare:workers'
+import {DurableObject,WorkerEntrypoint} from 'cloudflare:workers'
 import {isIP} from 'node:net'
 import {createTaskStore,tasks} from '../lib/tasks.js'
 import {identity,publicSupabase} from '../lib/auth.js'
@@ -6,6 +6,7 @@ import {headers as portalHeaders} from '../lib/headers.js'
 import {installPlatformRoute,workspaceRoute} from '../public/workspace-routes.js'
 import {publicNoteResponse,publicNoteRoute,sqlitePublicNotes} from '../lib/public-notes.js'
 import {universeRequest,universeRoute} from '../lib/universe.js'
+import {sqliteStorage} from '../lib/workspace-record.js'
 import {origin,version} from '../build/cloud/generated.js'
 
 const api=new Set(['/api/session','/api/tasks'])
@@ -120,6 +121,12 @@ async function respond(request,req,handler){
   return new Response(res.data,{status:res.statusCode,headers})
 }
 
+// Contract 5.26, part 3: the question of the hosted door, asked over a service binding that names this entrypoint.
+// It has no fetch, so it is no route and nothing on the internet reaches it. The answer comes from the record.
+export class HostedDoor extends WorkerEntrypoint{
+  current(question){return this.env.PORTAL.getByName('luma-inbox-v1').current(question)}
+}
+
 export class Portal extends DurableObject{
   constructor(ctx,env){
     super(ctx,env)
@@ -133,11 +140,16 @@ export class Portal extends DurableObject{
     }
     this.auth=identity(settings)
     this.publicNotes=sqlitePublicNotes(ctx.storage.sql)
-    this.inbox=tasks({...settings,store,publicNotes:this.publicNotes})
+    // The portal's own record (Contract 5.27) has new tables in the same storage. No table of today is altered.
+    this.inbox=tasks({...settings,store,publicNotes:this.publicNotes,
+      record:sqliteStorage(ctx.storage.sql,fn=>ctx.storage.transactionSync(fn))})
     this.env=env
     this.byIP=new Map()
     this.reset=0
   }
+
+  // What HostedDoor asks. Only a binding of this account's Workers reaches a method of this object.
+  current(question){return this.inbox.current(question)}
 
   async fetch(request){
     try{

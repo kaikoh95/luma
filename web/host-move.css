@@ -74,6 +74,14 @@
 .host-move .hm-footer{border-top:1px solid var(--hm-line);padding-top:13px;margin-top:4px}
 .host-move a.hm-guide{text-decoration:underline;text-underline-offset:3px;padding:8px 0}
 .host-move .hm-footer button{padding-inline:22px;margin-inline-start:auto}
+.host-move .hm-review{margin:10px 0;padding:11px 13px 11px 30px;border-radius:13px;background:var(--hm-paper);font-size:13px;color:var(--hm-copy)}
+.host-move .hm-review li{padding:2px 0}
+.host-move .hm-question{font-size:17px;letter-spacing:-.03em;font-weight:620;line-height:1.35;margin:14px 0}
+.host-move button.hm-confirm{background:#b3261e;color:#fff}
+.host-move button.hm-confirm:hover{background:#8f1d17;border-color:transparent}
+:root[data-theme=dark] .host-move button.hm-confirm{background:#ffb4a9;color:#561e18}
+.host-move .hm-footer .hm-cancel{margin-inline-start:auto}
+.host-move .hm-footer .hm-cancel+button,.host-move .hm-footer .hm-continue+button{margin-inline-start:0}
 @container (max-width:380px){
   .host-move .hm-tabs .hm-tab{font-size:13px;padding:7px}
   .host-move .hm-target :is(.hm-machine,input.hm-custom){font-size:16px}

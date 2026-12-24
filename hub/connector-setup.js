@@ -2,7 +2,10 @@
 // Contract 5.6, part 3: the commands of the owner's two surfaces for connections. A change that needs proofs becomes a
 // job of hub/connector-proof.js, which calls commit once every proof is there. A pause, a disconnect, a narrowing and
 // turning Connections off need nothing. It writes through the host alone and logs nothing.
+// Contracts 5.25 and 5.26: a standing grant is given singly by the grant steps and taken back at once, a connection
+// may stop by itself after a time without the portal, and the hosted door is an argument that is null without it.
 import {agentRows, grantLines, reportOf} from './connector-rows.js'
+import {digestOf, read as readSwitches} from './connector-standing.js'
 import {createWatch} from './connector-watch.js'
 import {limits as usualLimits, scopes as allScopes} from './engine-contract.js'
 import {canonical, newId, sha} from './engine-identity.js'
@@ -12,7 +15,7 @@ const day = 86400000,
   commitMs = 60000
 const SURFACES = {coordinator: 'app', web: 'portal'}
 const PRESS_SWITCHES = {
-  version: 1,
+  version: 2,
   reasoning_start: 'press',
   task_and_workflow_start: 'press',
   device_action: 'press',
@@ -20,11 +23,41 @@ const PRESS_SWITCHES = {
   web_address: 'press'
 }
 const GRANT_STEPS = ['idle', 'machine', 'account-link', 'backup']
-const PLAIN_HOLDS = ['owner', 'declines']
+const PLAIN_HOLDS = ['owner', 'declines', 'portal-away']
+// The five press switches in the order of Contract 5.25, each with its words as an offer.
+const STANDINGS = {
+  reasoning_start: 'Ask a provider on one machine',
+  task_and_workflow_start: 'Start one workflow or goal as it stands now',
+  device_action: 'Timers, volume, windows and named apps on one machine, until a date',
+  own_note_save: 'Save notes that it drafted itself',
+  web_address: 'Read addresses on one host'
+}
+const NO_CAP = 'No provider here can hold a hard limit on cost.'
+const NO_GATE = 'On this computer a press stops only an agent that stays inside its tools.'
+const AWAY = {900000: '15 minutes', 3600000: '1 hour', 86400000: '24 hours'}
+const HOSTED_LINES = [
+  {label: 'Note', text: 'The operator of this door can read what passes through it and send as this connection.'},
+  {label: 'Note', text: 'Sites this agent chooses will see this computer’s network address.'}
+]
 const FIELDS = ['targets', 'providers', 'universes', 'automations']
 // Under these the targets of a grant may name single items.
 const NAMES_ITEMS = ['notes:read', 'notes:draft', 'notes:write', 'media:read', 'owner_chats:read']
 const STATUSES = {not_found: 404, invalid_input: 400, needs_person: 403}
+
+// A grant for asking a provider or for a machine task: it needs a route that holds a hard limit on cost.
+const isDispatch = (name, covers) =>
+  name === 'reasoning_start' || (name === 'task_and_workflow_start' && covers?.kind === 'task')
+// The switches without the grants that leave says to drop. The last one gone makes the value 'press'.
+function withoutGrants(switches, leave) {
+  const next = {...switches}
+  for (const name of Object.keys(STANDINGS)) {
+    const grants = switches[name]?.grants
+    if (!Array.isArray(grants)) continue
+    const kept = grants.filter(grant => !leave(grant))
+    next[name] = kept.length ? {value: 'standing', grants: kept} : 'press'
+  }
+  return next
+}
 
 const yes = value => ({ok: true, value})
 const no = code => ({ok: false, code})
@@ -80,7 +113,20 @@ function fieldOf(grant, name, needed, allowed) {
   return unique(value)
 }
 
-export function createSetup({host, proofs, identity, door, gates, press, machines, launcher, clock, random}) {
+export function createSetup({
+  host,
+  proofs,
+  identity,
+  door,
+  gates,
+  press,
+  machines,
+  launcher,
+  clock,
+  random,
+  tells = true,
+  hosted = null
+}) {
   // Titles of workflows that were named here, so that a revision that is gone from the rows still has its own.
   const named = new Map()
   let closed = false,
@@ -137,7 +183,15 @@ export function createSetup({host, proofs, identity, door, gates, press, machine
       seen[id] = door.seen(id)
       live[id] = door.live(id)
     }
-    return agentRows({
+    // No route of Contract 5.8 has the cap 'enforced', and nothing here reads routes: a dispatch cannot be given.
+    const passed = gates.standing()
+    const standings = Object.entries(STANDINGS).map(([name, words]) => {
+      const why = !passed ? NO_GATE : name === 'reasoning_start' ? NO_CAP : null
+      return {name, words, possible: why === null, why}
+    })
+    // contact and tells are for the rows of part 5i: the time without the portal, and whether the portal is told.
+    /** @type {any} */
+    const facts = {
       view,
       access: host.parts.access,
       now: clock.now(),
@@ -148,8 +202,11 @@ export function createSetup({host, proofs, identity, door, gates, press, machine
       launcher,
       gates,
       signedIn: identity().signedIn,
-      titles: titles(view)
-    })
+      titles: titles(view),
+      contact: host.contact(),
+      tells
+    }
+    return {...agentRows(facts), standings}
   }
 
   // The lines of a job, with what the other active connections of this computer can do beside it.
@@ -157,7 +214,13 @@ export function createSetup({host, proofs, identity, door, gates, press, machine
     const {access} = host.parts
     const other = view
       .connections()
-      .find(one => one.id !== record.id && one.door === record.door && access.stateOf(view, one.id).state === 'active')
+      .find(
+        one =>
+          one.id !== record.id &&
+          one.door === record.door &&
+          (one.door !== 'paired' || one.device === record.device) &&
+          access.stateOf(view, one.id).state === 'active'
+      )
     const union = other ? access.union(view, other.id) : null
     return grantLines(record, {machines: machines(), gates, union, titles: titles(view)})
   }
@@ -278,8 +341,8 @@ export function createSetup({host, proofs, identity, door, gates, press, machine
   async function connect({view, products, requester, input}) {
     exactly(input, ['machine', 'label', 'scopes', 'limits'])
     const who = signedIn()
-    const here = machines().find(machine => machine.here && machine.id === input.machine)
-    if (!here) refuse('invalid_input', 'machine')
+    const machine = machines().find(one => one.id === input.machine)
+    if (!machine) refuse('invalid_input', 'machine')
     if (typeof input.label !== 'string') refuse('invalid_input', 'label')
     const {scopes} = scopesOf(view, products, input.scopes, [])
     const id = newId('conn_', random)
@@ -289,8 +352,8 @@ export function createSetup({host, proofs, identity, door, gates, press, machine
       account: requester.account.id,
       confirmedBy: who.account ?? 'registration:' + who.registration,
       constellation: requester.constellation,
-      door: 'local',
-      device: 'none',
+      door: machine.here ? 'local' : 'paired',
+      device: machine.here ? 'none' : machine.id,
       label: input.label,
       reportedName: input.label,
       scopes,
@@ -301,7 +364,8 @@ export function createSetup({host, proofs, identity, door, gates, press, machine
       approved: null,
       lastUse: null,
       base: 'active',
-      holds: []
+      holds: [],
+      away: null
     }
     // A label or a number of connections that access refuses is told now, before anyone is asked to confirm.
     const trial = host.parts.access.change(view, {
@@ -432,7 +496,12 @@ export function createSetup({host, proofs, identity, door, gates, press, machine
         limits: record.limits
       })
     const digest = boundTo(stored)
-    const lines = linesOf(view, stored)
+    // The grant steps leave out a grant that is past its date, so the lines name those that count again.
+    const current = record => ({
+      ...record,
+      switches: withoutGrants(record.switches, grant => grant.covers?.until <= clock.now())
+    })
+    const lines = linesOf(view, grantSteps ? current(stored) : stored)
     const backup = stored.holds.some(hold => hold.kind === 'restore') ? view.setting('restored')?.backupAt : null
     if (backup) lines.push({label: 'Backup of', text: new Date(backup).toISOString()})
     const surface = SURFACES[requester.kind]
@@ -455,7 +524,7 @@ export function createSetup({host, proofs, identity, door, gates, press, machine
             const done = grantSteps
               ? await host.regrant({
                   id,
-                  record: {...now, approved: approvedBy(requester, proved)},
+                  record: {...current(now), approved: approvedBy(requester, proved)},
                   confirmed: confirmed(proved)
                 })
               : await changeOf(requester, {
@@ -537,6 +606,221 @@ export function createSetup({host, proofs, identity, door, gates, press, machine
     )
   }
 
+  // The stored record of a change that names its revision, and what says that it moved since.
+  function atRevision(id, revision) {
+    const stored = standing(id)
+    if (stored.base === 'ended') refuse('ended')
+    if (revision !== stored.grantRevision) refuse('stale_revision')
+    const moved = () => {
+      const now = host.view.connection(id)
+      return now.base === 'ended' ? 'ended' : now.grantRevision !== revision ? 'stale_revision' : null
+    }
+    return {stored, moved}
+  }
+  // A change of the stored record alone. It takes away: at once, with no proof.
+  async function atOnce(requester, id, moved, extra) {
+    const report = await reported(id, () =>
+      serial(async () => {
+        const code = moved()
+        if (code) return no(code)
+        return changeOf(requester, {
+          op: 'narrow',
+          id,
+          record: {...host.view.connection(id), ...extra},
+          by: null,
+          confirmed: null
+        })
+      })
+    )
+    await sync()
+    return {report}
+  }
+  // The same change where it gives: a job of kind change by the grant steps.
+  function byGrantSteps({requester, stored, moved, extra, title, lines, digest}) {
+    signedIn()
+    const surface = SURFACES[requester.kind]
+    const {id} = stored
+    return open(
+      {
+        kind: 'change',
+        title,
+        label: stored.label,
+        yes: 'Allow',
+        lines,
+        digest,
+        connection: id,
+        revision: stored.grantRevision,
+        need: needOf(surface, true),
+        commit: proved =>
+          serial(async () => {
+            const code = closed ? 'busy' : moved()
+            if (code) return no(code)
+            const done = await changeOf(requester, {
+              op: 'widen',
+              id,
+              record: {...host.view.connection(id), ...extra, approved: approvedBy(requester, proved)},
+              by: null,
+              confirmed: confirmed(proved)
+            })
+            if (!done.ok) return no(done.code)
+            await sync()
+            return yes(host.view.connection(id))
+          })
+      },
+      surface
+    )
+  }
+
+  // Contract 5.25, GIVING: one grant, which the hub alone makes.
+  async function stand({view, requester, input}) {
+    exactly(input, ['connection', 'revision', 'name', 'covers'])
+    const {connection: id, revision, name, covers} = input
+    const {stored, moved} = atRevision(id, revision)
+    if (!Object.hasOwn(STANDINGS, name)) refuse('invalid_input', 'name')
+    if (!gates.standing() || stored.door === 'hosted' || isDispatch(name, covers)) refuse('unsupported')
+    const held = readSwitches(stored)
+    if (!held.ok) refuse('scope_needed')
+    const given = {by: requester.account.id, at: clock.now(), surface: SURFACES[requester.kind]}
+    // 16 bytes are the 22 characters of its form.
+    const grantId = 'stand_' + random(16).toString('base64url')
+    const grant = {id: grantId, connection: id, covers, given, digest: digestOf(grantId, id, name, covers, given)}
+    const switches = {
+      ...held.switches,
+      [name]: {value: 'standing', grants: [...(held.switches[name].grants ?? []), grant]}
+    }
+    // The closed form of what a grant may cover is judged in hub/connector-standing.js alone.
+    const {approved, lastUse, ...bound} = {...stored, switches}
+    if (!readSwitches(bound).ok) refuse('invalid_input', 'covers')
+    return byGrantSteps({
+      requester,
+      stored,
+      moved,
+      extra: {switches},
+      title: 'Allow without a press',
+      // grantLines alone names the grants, this one among them, each once.
+      lines: linesOf(view, {...stored, switches}),
+      digest: sha({connection: id, revision, record: bound})
+    })
+  }
+
+  // TAKING BACK.
+  async function unstand({requester, input}) {
+    exactly(input, ['connection', 'revision', 'grant'])
+    const {connection: id, revision, grant} = input
+    const {stored, moved} = atRevision(id, revision)
+    const switches = withoutGrants(stored.switches, one => one.id === grant)
+    if (canonical(switches) === canonical(withoutGrants(stored.switches, () => false))) refuse('invalid_input', 'grant')
+    return atOnce(requester, id, moved, {switches})
+  }
+
+  // WITHOUT THE PORTAL: a shorter time only takes away, a longer one and none are given by the grant steps.
+  async function awayEntry({view, requester, input}) {
+    exactly(input, ['connection', 'revision', 'after'])
+    const {connection: id, revision, after} = input
+    if (after !== null && !(typeof after === 'number' && Object.hasOwn(AWAY, after))) refuse('invalid_input', 'after')
+    if (host.contact() === null) refuse('unsupported')
+    const {stored, moved} = atRevision(id, revision)
+    const away = after === null ? null : {after, since: clock.now()}
+    if (!host.parts.access.wider(view, {id, record: {...stored, away}})) return atOnce(requester, id, moved, {away})
+    const text = after === null ? 'It does not stop by itself.' : `It stops after ${AWAY[after]} without the portal.`
+    return byGrantSteps({
+      requester,
+      stored,
+      moved,
+      extra: {away},
+      title: 'Change when it stops without the portal',
+      lines: [...linesOf(view, stored), {label: 'Without the portal', text}],
+      digest: sha({connection: id, revision, away: after})
+    })
+  }
+
+  // Contract 5.26, COMMANDS. Without the hosted side each of the three answers unsupported.
+  /** @returns {any} */
+  const hostedSide = () => hosted ?? refuse('unsupported')
+  async function hostedEntry({requester, input}) {
+    exactly(input, ['on'])
+    if (typeof input.on !== 'boolean') refuse('invalid_input', 'on')
+    hostedSide()
+    const set = value => changeOf(requester, null, {name: 'hosted', value})
+    if (!input.on) {
+      const before = live()
+        .filter(record => record.door === 'hosted')
+        .map(({id}) => [id, beforeOf(host.view, id)])
+      const off = await set(false)
+      if (!off.ok) refuse(off.code)
+      await sync()
+      return {
+        reports: before.map(([id, was]) => reportOf({before: was, after: host.view, connection: id, answer: null}))
+      }
+    }
+    signedIn()
+    const surface = SURFACES[requester.kind]
+    return open(
+      {
+        kind: 'grant',
+        title: 'Turn the hosted door on',
+        label: 'Hosted door',
+        yes: 'Allow',
+        lines: HOSTED_LINES,
+        digest: sha({hosted: true}),
+        connection: 'hosted',
+        revision: 1,
+        need: needOf(surface, true),
+        commit: () =>
+          serial(async () => {
+            if (closed) return no('busy')
+            const done = await set(true)
+            if (!done.ok) return no(done.code)
+            await sync()
+            return yes({hosted: true})
+          })
+      },
+      surface
+    )
+  }
+
+  // One address for one use. The consent of the agent's side is the grant, so this has the need of a plain resume.
+  async function hostedOpen({requester, input}) {
+    exactly(input, ['label'])
+    const {label} = input
+    if (typeof label !== 'string') refuse('invalid_input', 'label')
+    const side = hostedSide()
+    signedIn()
+    const surface = SURFACES[requester.kind]
+    return open(
+      {
+        kind: 'grant',
+        title: 'Open the hosted door for one agent',
+        label,
+        yes: 'Allow',
+        lines: [{label: 'Label', text: label}, ...HOSTED_LINES],
+        digest: sha({hosted: 'open', label}),
+        connection: 'hosted',
+        revision: 1,
+        need: needOf(surface, false),
+        commit: proved =>
+          serial(async () => {
+            if (closed) return no('busy')
+            try {
+              const made = await side.open({label, requester, confirmed: confirmed(proved)})
+              await sync()
+              return yes(made)
+            } catch (error) {
+              return no(typeof error?.code === 'string' ? error.code : 'busy')
+            }
+          })
+      },
+      surface
+    )
+  }
+
+  async function hostedEnd({input}) {
+    exactly(input, [])
+    const {reports} = await hostedSide().endAll()
+    await sync()
+    return {reports}
+  }
+
   async function answerCard({requester, channel, input, signal}) {
     exactly(input, ['handoff', 'digest', 'decision', 'choice', 'text', 'shown'])
     const {handoff, digest, decision, choice, text, shown} = input
@@ -591,7 +875,13 @@ export function createSetup({host, proofs, identity, door, gates, press, machine
     'agents.disconnect': entry(disconnect),
     'agents.setting': entry(setting),
     'agents.press': entry(answerCard, {lane: null}),
-    'agents.cancel': entry(({input}) => found(proofs.cancel(oneInput(input))), {lane: null})
+    'agents.cancel': entry(({input}) => found(proofs.cancel(oneInput(input))), {lane: null}),
+    'agents.stand': entry(stand),
+    'agents.unstand': entry(unstand),
+    'agents.away': entry(awayEntry),
+    'agents.hosted': entry(hostedEntry),
+    'agents.hosted.open': entry(hostedOpen),
+    'agents.hosted.end': entry(hostedEnd)
   })
 
   // Read from the records at each call, so that a restart loses none.

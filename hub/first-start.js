@@ -414,8 +414,24 @@ export async function firstStart({
       return answer('open')
     }
     if (!data || !holdsAny(taken(data))) {
+      // The record stands in engine/ before the field is written. So a stop before the rename starts as new again,
+      // and one after it is taken up by engine/ without a field: a new Luma never answers store_missing.
       await mkdir(dir, {recursive: true, mode: 0o700})
-      await save({workspace: uuid(random), account: uuid(random), state: 'cleaned', folder: null})
+      const part = at('engine.part')
+      await rm(part, {recursive: true, force: true})
+      await mkdir(part, {mode: 0o700})
+      const workspace = uuid(random),
+        account = uuid(random)
+      const record = await openRecord({
+        dir: part,
+        secrets: hostSecrets({dir: part, wrapKey: /** @type {any} */ (wrapKey)}),
+        program
+      })
+      record.update({workspace, account})
+      flushFolder(part)
+      await rename(part, at('engine'))
+      flushFolder(dir)
+      await save({workspace, account, state: 'cleaned', folder: null})
       return answer('new')
     }
     await step('first.1')

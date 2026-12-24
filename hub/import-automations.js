@@ -10,8 +10,6 @@ import {addItem, addRow, derived, isObject, titled, unread} from './workspace-im
 export const name = 'automations'
 export const keys = ['goals', 'schedules', 'workflows']
 export const folders = []
-export const write = null
-export const change = null
 
 const cadences = ['once', 'interval', 'daily', 'weekdays', 'weekly']
 // The closed list of the ceiling (Contract 5.18, 3): what each tool of today gives. Any other goes into left.

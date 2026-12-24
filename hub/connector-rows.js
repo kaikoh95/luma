@@ -3,6 +3,8 @@
 import {createRegistry, toolRows} from './action-registry.js'
 import {todayRows} from './action-rows-today.js'
 import {holdsOf} from './automation-holds.js'
+import {homeTag} from './connector-carried.js'
+import {read as readSwitches, wordsOf} from './connector-standing.js'
 import {actorKey, limits as usualLimits, scopes as allScopes} from './engine-contract.js'
 
 const hour = 3600000,
@@ -45,6 +47,21 @@ const EVERY_PROGRAM = 'Every program of this user on this computer can use this 
 const OWN_PROVIDER = 'What the agent reads goes on to its own provider.'
 const OWN_NETWORK = 'An agent with its own network access can send out whatever it was allowed to read.'
 const SHELL = 'Running tasks is the same as a shell as this user, with Luma’s own data folder.'
+const LINK_FILE =
+  'A program that holds the link file of that computer can use every label there, and everything that computer may do in Luma.'
+const EVERY_LABEL = 'Every program of this user that can use this label can use it too.'
+const EXACT_LINE = 'Luma on that computer shows the exact line'
+const SWITCHES = ['reasoning_start', 'task_and_workflow_start', 'device_action', 'own_note_save', 'web_address']
+// Where a package of Luma has its Node and its launcher. The line that Luma shows on that computer is the exact one.
+const PLACES = {
+  mac: {
+    node: '/Applications/Luma.app/Contents/Resources/node',
+    script: '/Applications/Luma.app/Contents/Resources/hub/luma-mcp.js'
+  },
+  windows: {node: 'C:\\Luma\\coordinator\\node.exe', script: 'C:\\Luma\\coordinator\\hub\\luma-mcp.js'},
+  linux: {node: '~/Luma/coordinator/node', script: '~/Luma/coordinator/hub/luma-mcp.js'}
+}
+const ANY_PLACE = {node: 'node', script: 'hub/luma-mcp.js'}
 
 const unique = items => [...new Set(items)]
 const machineName = (machines, id) => machines.find(machine => machine.id === id)?.name ?? id
@@ -121,6 +138,26 @@ function limitsText(record) {
   ].join('; ')
 }
 
+// Each standing grant of a record in words (Contract 5.25, SEEN). A record whose switches cannot be read has none.
+function standingOf(record, machines, titles, now) {
+  const read = readSwitches(record)
+  if (!read.ok) return []
+  return SWITCHES.flatMap(name => {
+    const value = read.switches[name]
+    if (value === 'press') return []
+    return value.grants.map(grant => {
+      const until = grant.covers.until ?? null
+      return {
+        id: grant.id,
+        name,
+        words: wordsOf(name, grant.covers, {machines, titles}),
+        until,
+        effect: until !== null && now >= until ? 'ended' : 'now'
+      }
+    })
+  })
+}
+
 const reportedOf = record => (record.reportedName === record.label ? null : record.reportedName)
 
 export function grantLines(record, {machines, gates, union, titles}) {
@@ -143,8 +180,13 @@ export function grantLines(record, {machines, gates, union, titles}) {
     line('What it reads', OWN_PROVIDER),
     line('Without Luma', OWN_NETWORK)
   )
+  if (record.door === 'paired') lines.push(line('Link file', LINK_FILE))
   if (record.scopes.some(grant => grant.scope === 'tasks:run')) lines.push(line('Shell', SHELL))
   lines.push(...gates.sentences().map(text => line('Note', text)))
+  // Every standing grant of the record, so the grant steps after a restore name each (Contract 5.25).
+  const standing = standingOf(record, machines, titles, 0)
+  if (standing.length)
+    lines.push(...standing.map(grant => line('Without a press', grant.words)), line('Who can use it', EVERY_LABEL))
   return lines
 }
 
@@ -183,7 +225,22 @@ function newActionsOf(record) {
   return [...found.values()]
 }
 
-export function agentRows({view, access, now, machines, served, seen, live, launcher, gates, signedIn, titles}) {
+// tells is that of ENGINE, and contact is what HOST.contact() answers: null where the host has no portal.
+export function agentRows({
+  view,
+  access,
+  now,
+  machines,
+  served,
+  seen,
+  live,
+  launcher,
+  gates,
+  signedIn,
+  titles,
+  tells = true,
+  contact = null
+}) {
   const activity = view.activity().filter(entry => entry.kind !== 'usage' && entry.at >= now - ACTIVITY_KEPT)
   const records = view.connections()
   const rows = []
@@ -196,7 +253,17 @@ export function agentRows({view, access, now, machines, served, seen, live, laun
     if (record.base === 'ended' && now - endedAt > ENDED_STAYS) continue
     const key = actorKey({kind: 'connection', id})
     const {state, code} = access.stateOf(view, id)
-    const here = record.door === 'local'
+    // A paired machine has its line with the tag of this Constellation, by the usual places of its system.
+    const lines = () => {
+      if (state === 'ended' || record.door === 'hosted') return null
+      if (record.door === 'local') return copied(launcher(), record.label)
+      const system = machines.find(machine => machine.id === record.device)?.system
+      return {
+        ...copied(PLACES[system] ?? ANY_PLACE, `${record.label}.${homeTag(record.constellation)}`),
+        note: EXACT_LINE
+      }
+    }
+    const away = record.away ?? null
     rows.push({
       connection: id,
       label: record.label,
@@ -218,8 +285,12 @@ export function agentRows({view, access, now, machines, served, seen, live, laun
       tools: !served[id] || !live[id] ? 'unknown' : served[id] === live[id] ? 'current' : 'old',
       reached: Boolean(seen[id]) || own.length > 0,
       newActions: newActionsOf(record),
-      lines: here && state !== 'ended' ? copied(launcher(), record.label) : null,
-      approved: record.approved ? {at: record.approved.at, surface: record.approved.surface} : null
+      lines: lines(),
+      approved: record.approved ? {at: record.approved.at, surface: record.approved.surface} : null,
+      standing: standingOf(record, machines, titles, now),
+      // The portal keeps the handle of an ended connection for good, and that of a live one only where it is told.
+      told: contact !== null && (tells || state === 'ended'),
+      away: away && {after: away.after, contact}
     })
   }
 

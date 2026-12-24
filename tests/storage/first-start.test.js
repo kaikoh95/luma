@@ -11,6 +11,7 @@ import {
   readdirSync,
   renameSync,
   statSync,
+  unlinkSync,
   writeFileSync
 } from 'node:fs'
 import {join} from 'node:path'
@@ -171,7 +172,11 @@ test('a new folder: no copy and no import, and the field is cleaned with a works
   assert.match(v1.workspace, /^[0-9a-f-]{36}$/)
   assert.match(v1.account, /^[0-9a-f-]{36}$/)
   assert.notEqual(v1.workspace, v1.account)
-  assert.deepEqual(readdirSync(dir), ['luma.json'])
+  assert.deepEqual(readdirSync(dir).sort(), ['engine', 'luma.json'])
+  assert.deepEqual(
+    [json(join(dir, 'engine', 'host.json')).workspace, json(join(dir, 'engine', 'host.json')).account],
+    [v1.workspace, v1.account]
+  )
 
   // One without any key that an importer names.
   const bare = join(tempFolder(t), 'bare')
@@ -181,7 +186,7 @@ test('a new folder: no copy and no import, and the field is cleaned with a works
   const {v1: field, ...after} = json(join(bare, 'luma.json'))
   assert.equal(field.state, 'cleaned')
   assert.deepEqual(hashes(after), hashes(KEPT))
-  assert.deepEqual(readdirSync(bare), ['luma.json'])
+  assert.deepEqual(readdirSync(bare).sort(), ['engine', 'luma.json'])
   assert.equal(calls, 0)
 })
 
@@ -577,4 +582,36 @@ test('the wrapping key is handed in for engine.part and again for engine', async
   // Without the key the same file stays shut.
   const next = again(t, dir)
   await assert.rejects(hostSecrets({dir: join(next, 'engine')}).get('machine'), {message: 'secrets_locked'})
+})
+
+test('a new folder that is cut before its engine stands starts as new again and never answers store_missing', async t => {
+  const record = dir => json(join(dir, 'engine', 'host.json'))
+  const dir = join(tempFolder(t), 'cut')
+  const first = await start(dir)
+  assert.deepEqual([record(dir).workspace, record(dir).account], [first.workspace, first.account])
+
+  // Cut before the rename: engine.part stands, and neither engine nor the field.
+  renameSync(join(dir, 'engine'), join(dir, 'engine.part'))
+  unlinkSync(join(dir, 'luma.json'))
+  const second = again(t, dir)
+  const got = await start(second, {random: random('other')})
+  assert.equal(got.state, 'new')
+  assert.notEqual(got.workspace, first.workspace)
+  assert.deepEqual([record(second).workspace, record(second).account], [got.workspace, got.account])
+  assert.deepEqual(readdirSync(second).sort(), ['engine', 'luma.json'])
+  assert.deepEqual(json(join(second, 'luma.json')).v1, {
+    workspace: got.workspace,
+    account: got.account,
+    state: 'cleaned',
+    folder: null
+  })
+
+  // Cut after the rename: engine stands, and the field was never written.
+  unlinkSync(join(second, 'luma.json'))
+  const third = again(t, second)
+  const engine = tree(join(third, 'engine'))
+  const open = await start(third, {random: random('third')})
+  assert.deepEqual(open, {state: 'open', workspace: got.workspace, account: got.account, folder: null, report: null})
+  assert.deepEqual(tree(join(third, 'engine')), engine)
+  assert.equal((await start(third)).state, 'open')
 })

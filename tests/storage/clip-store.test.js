@@ -447,3 +447,11 @@ test('clipsAttach: one store for a host, found by clipsOf, swept each hour of th
   await clock.advance(8 * day)
   assert.equal(host.view.row('clips', 'late').id, 'late')
 })
+
+test('the store of a host gives a new clip an ID in the form of a UUID', async t => {
+  const w = await notesWorld(t)
+  const attached = await clipsAttach({host: w.host, made: {}, clock: w.clock})
+  t.after(() => attached.close())
+  const {clip} = await clipsOf(w.host).add(w.host.inside.account, {device: 'mac', echo: never, kind: 'text', text: 'x'})
+  assert.match(clip.id, /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/)
+})

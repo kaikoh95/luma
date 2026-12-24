@@ -5,6 +5,7 @@ import {todayRows} from '../../hub/action-rows-today.js'
 import {consentSha, grantOf} from '../../hub/automation-holds.js'
 import {actor, asks, limits} from '../../hub/engine-contract.js'
 import {sha} from '../../hub/engine-identity.js'
+import {turnReaders} from '../../hub/engine-isolation.js'
 import {channel, fullGrant, gateWorld, machine, other, pressSwitches, route} from '../support/gate.js'
 import {launch, receipt} from '../support/journal-entries.js'
 
@@ -760,15 +761,29 @@ test('the reader of a machine task is the machine that it runs on', async () => 
   passed(await w.check(named))
 })
 
-test("the reader of a turn's step is the host of the turn's newest model call", async () => {
+test('the readers of a step of a turn are those that turnReaders gives for the host of the newest call, the target of the run and this coordinator', async () => {
   const w = await gateWorld()
   await w.put('note', 'note_1')
-  const seeded = await w.seedRun()
-  const read = () => w.stepCall(seeded, {action: 'notes.read', input: {note: 'note_1'}, ask: null})
-  await w.seedCall(seeded, {host: machine})
-  assert.deepEqual((await w.check(read())).readers, [machine])
-  await w.seedCall(seeded, {host: other})
-  assert.deepEqual((await w.check(read())).readers, [other])
+  const read = seeded => w.stepCall(seeded, {action: 'notes.read', input: {note: 'note_1'}, ask: null})
+  const readers = async seeded => (await w.check(read(seeded))).readers
+  // No machine is named: the coordinator reads beside the host, and stands once where it is the host.
+  const plain = await w.seedRun()
+  assert.deepEqual(await readers(plain), [])
+  await w.seedCall(plain, {host: machine})
+  assert.deepEqual(await readers(plain), turnReaders({host: machine, target: null, coordinator: machine}))
+  assert.deepEqual(await readers(plain), [machine])
+  await w.seedCall(plain, {host: other})
+  assert.deepEqual(await readers(plain), [other, machine])
+  // The request names a machine: that one reads, and the coordinator does not.
+  const third = 'a11ce000-0000-4000-8000-000000000004'
+  const aimed = await w.seedRun({input: {text: 'Please do the next thing.', machine: third}})
+  await w.seedCall(aimed, {host: other})
+  assert.deepEqual(await readers(aimed), turnReaders({host: other, target: third, coordinator: machine}))
+  assert.deepEqual(await readers(aimed), [other, third])
+  // 'mac' is this coordinator.
+  const here = await w.seedRun({input: {text: 'Please do the next thing.', machine: 'mac'}})
+  await w.seedCall(here, {host: other})
+  assert.deepEqual(await readers(here), [other, machine])
 })
 
 test("the reader of a provider's tool call is the machine of the launch that the call names", async () => {

@@ -21,10 +21,30 @@ const account = byId('account')
 const accountButton = byId('account-button')
 const accountPanel = byId('account-panel')
 const methodsVisible = () => !!methodsPanel && !settings.hidden && !methodsPanel.hidden
+// What this browser keeps of the workspace is cleared and counted by the workspace's own file (Contract 5.11, 6).
+// Nothing of it loads before the account menu opens.
+const kept = () => import('/workspace-chats.js')
+let unsent
+// The sentence on edits that were not sent stands beside Sign out, and is asked each time the menu opens.
+async function askUnsent() {
+  try {
+    unsent ??= kept().then(file => file.unsentNote(menuSignout, {scope: byId('menu-logout-scope')}))
+    await (await unsent).ask()
+  } catch {
+    unsent = undefined
+    console.error('unsent_notes_failed')
+  }
+}
+// The copy of the notes and the chat outbox leave this browser, in 2 s at most. A failure never stops a sign-out.
+async function clearKept() {
+  const work = kept().then(file => file.clearDevice()).catch(() => console.error('clear_failed'))
+  await Promise.race([work, new Promise(done => setTimeout(done, 2000))])
+}
 function showAccount(open) {
   if (accountButton.hidden || open === !accountPanel.hidden) return
   accountButton.setAttribute('aria-expanded', String(open))
   accountPanel.hidden = !open
+  if (open) void askUnsent()
 }
 accountButton.addEventListener('click', () => showAccount(accountPanel.hidden))
 document.addEventListener('keydown', event => {
@@ -329,6 +349,7 @@ async function signOut({currentTarget}) {
   try {
     const shared = await passportSession
     const complete = shared ? await shared.signOut(signOutLocally) : !(await signOutLocally()).passport
+    await clearKept()
     // A hash-only navigation on the home page would leave this document inert.
     history.replaceState(null,'',complete?'/':'/#finish-sign-out')
     location.reload()

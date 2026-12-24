@@ -53,8 +53,8 @@ async function collect(stream,max){
 
 // The invitation authenticates a self-signed leaf. Do not even construct the HTTP
 // request until this exact TLS connection has passed the DER fingerprint check.
-async function exchange(peer,path,body,headers={},binary=false,current){
-  if(peer.host===site) return cloudExchange(peer,path,body)
+async function exchange(peer,path,body,headers={},binary=false,current,send){
+  if(peer.host===site) return cloudExchange(peer,path,body,send)
   let socket,deadline
   try {
     socket=tls.connect({host:peer.host,port:peer.port,minVersion:'TLSv1.2',rejectUnauthorized:false})
@@ -140,7 +140,9 @@ export class MacLink {
   #pairing=false
   #capture
   #changing=false
-  constructor(dir){
+  #relay // The send of the relay, where the caller hands one in.
+  constructor(dir,send){
+    this.#relay=send
     mkdirSync(dir,{recursive:true,mode:0o700})
     this.#file=join(dir,'mac-link.json')
     this.#marker=join(dir,'mac-link.sealed')
@@ -185,6 +187,12 @@ export class MacLink {
   }
   get locked(){return !!this.#locked}
   get connected(){return !!this.#peer}
+  // LINKINFO of Contract 5.24. No token is in it. Canonical JSON of these four values is their JSON.
+  get pairing(){
+    if(!this.#peer) return null
+    const {id,host,port,pin}=this.#peer
+    return {device:id,pairing:createHash('sha256').update(JSON.stringify([id,host,port,pin])).digest('hex')}
+  }
   get info(){
     if(!this.#peer) return null
     const {id,name,host,accountName,hostGoals}=this.#peer
@@ -221,7 +229,7 @@ export class MacLink {
     while(apps.length && Buffer.byteLength(JSON.stringify(data))>16384) apps.pop()
     this.#pairing=true
     try {
-      const response=await exchange(peer,'pair',json(data))
+      const response=await exchange(peer,'pair',json(data),{},false,undefined,this.#relay)
       requireThat(uuid.test(response.deviceId) && credential.test(response.token),502,'Invalid response from the coordinator.')
       const accountName=typeof response.account?.name==='string'?response.account.name:''
       // Only a new, direct owner pairing can acquire automatic capture.
@@ -295,7 +303,7 @@ export class MacLink {
     const current=()=>peer===this.#peer && (!allowed || allowed())
     requireThat(current(),409,'Clipboard capture changed.')
     try {
-      const value=await exchange(peer,path,body,headers,binary,current)
+      const value=await exchange(peer,path,body,headers,binary,current,this.#relay)
       requireThat(peer===this.#peer,409,'The connection changed.')
       if(path==='state' && typeof value.account?.name==='string' && value.account.name!==peer.accountName){
         peer.accountName=value.account.name
@@ -309,9 +317,9 @@ export class MacLink {
   }
   async call(path,data){
     const resolve=typeof path==='string' && /^jobs\/[a-f0-9-]{36}\/resolve$/.test(path) && uuid.test(path.split('/')[1])
-    requireThat(data===undefined?path==='state':resolve || ['ask','sessions','agent','assist','destinations','shares','goals','schedules','clipboard','resources','placement','unpair'].includes(path),
+    requireThat(data===undefined?path==='state':resolve || ['ask','sessions','agent','assist','destinations','shares','goals','schedules','clipboard','resources','placement','unpair','connector'].includes(path),
       400,'Unsupported pool link operation.')
-    const result=await this.#send(path,json(data,path==='ask'?chatRequestBytes:path==='assist' && data?.op==='host' && data.reply?.result?.image?550000:16384))
+    const result=await this.#send(path,json(data,path==='connector'?90000:path==='ask'?chatRequestBytes:path==='assist' && data?.op==='host' && data.reply?.result?.image?550000:16384))
     if(path==='unpair') this.forget()
     return result
   }

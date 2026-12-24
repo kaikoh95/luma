@@ -1,5 +1,5 @@
 // @ts-check
-// Contract 5.4, IMPORT of the local Universe. The way back comes with part 5h.
+// Contract 5.4, IMPORT of the local Universe.
 // It stays sealed: its ciphertext is carried and its key is not read.
 import {join} from 'node:path'
 import {addItem, bundleFile, derived, isId, names} from './workspace-import.js'
@@ -7,8 +7,6 @@ import {addItem, bundleFile, derived, isId, names} from './workspace-import.js'
 export const name = 'universes'
 export const keys = []
 export const folders = ['local-universe']
-export const write = null
-export const change = null
 
 export async function read({dir, take, account, workspace}) {
   const rows = [],
