@@ -310,7 +310,8 @@ export function write({rows}){
     const id=idOf(pin,before)
     // The profile's own model is what a chat without a route runs on.
     if(follows && id===own && !programOf(id)) continue
-    if(id===null){
+    // No route goes back to a provider that v1 holds no yes for, wherever the yes was first given.
+    if(id===null || !consented(id)){
       refuse(setting)
       continue
     }

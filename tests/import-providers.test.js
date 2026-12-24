@@ -560,3 +560,17 @@ test('a machine agent that today\'s one field no longer holds is named, also whe
   assert.equal(gone.data.agentSettings.provider, 'local:synthetic-local')
   assert.deepEqual(namedIn(gone), [['route.role.machine-run', 'no_old_form']])
 })
+
+test('a program whose yes was given and taken back in v1 does not go back as the chat\'s route or the note writer, and each is named', async t => {
+  for(const [setting, key] of [['route.feature.luma.ask', 'chatRoute'], ['route.feature.notes.draft', 'noteWriterPreference']]){
+    const consent=`providers.consent.${own}.claude`
+    const gone=await back(t, onLocal(), async world=>{
+      const yes={name:'Made up', to:world.catalogue.bound(own, 'claude')}
+      for(const [name, value] of [[consent, yes],
+        [setting, {machine:own, provider:'claude', model:null, effort:null, mode:null}], [consent, null]])
+        assert.equal((await world.set(name, value)).ok, true, name)
+    })
+    assert.equal(gone.data[key], undefined, key)
+    assert.deepEqual(namedIn(gone), [[setting, 'no_old_form']], key)
+  }
+})
