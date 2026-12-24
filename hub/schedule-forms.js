@@ -1,6 +1,6 @@
 // @ts-check
-// Contract 5.18, 9: the switch DRAWN. Whoever hands drawnStart in as the option drawn lets a schedule or a goal start
-// a drawn workflow with nobody there. No caller of start() hands it in until Kai says yes.
+// Contract 5.18, 9, and row 25: a schedule or a goal may start a drawn workflow with nobody there. hub/assembly.js
+// hands drawnStart in as the option drawn.
 import {sha} from './engine-identity.js'
 
 const no = (code, at) => ({ok: false, code, at})

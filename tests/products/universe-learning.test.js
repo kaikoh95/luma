@@ -106,7 +106,14 @@ function source(scope, graph) {
 }
 
 // One host: a store, its journal, the keeper and the learner. open() again is a start of the host.
-function world({store, time = scripted({at: T0}), local = graphOf('Home'), linked = null, lines = []} = {}) {
+function world({
+  store,
+  time = scripted({at: T0}),
+  local = graphOf('Home'),
+  linked = null,
+  lines = [],
+  release = false
+} = {}) {
   store ??= createStore({clock: time})
   const w = {
     store,
@@ -154,7 +161,7 @@ function world({store, time = scripted({at: T0}), local = graphOf('Home'), linke
     w.local.changed = () => w.keeper.changed('local')
     w.linked.changed = () => w.keeper.changed('linked')
     await w.keeper.settled()
-    w.learner = createLearner({host: w.host, sources: w.sources, models: w.models, clock: time})
+    w.learner = createLearner({host: w.host, sources: w.sources, models: w.models, clock: time, release})
     await w.settle()
     return w
   }
@@ -891,5 +898,34 @@ test('an answer that is no lesson, one with a receipt that was not handed over a
   assert.deepEqual(w.lessons(), [])
   assert.equal(w.local.writes, 0)
   assert.equal(w.usage().length, 5)
+  await w.close()
+})
+
+test('release true (row 27): learning goes on only where it ran before, one notice names the others, the stored choice keeps its value, and an opt-out always wins', async () => {
+  const w = await world({
+    release: true,
+    local: graphOf('Home', {reviewed: ['turn_0']}),
+    linked: graphOf('Far'),
+    lines: [line(said(1))]
+  }).open()
+  const stored = structuredClone(w.linked.graph.settings)
+  // Both are open and on. Without the release this is pending between the two. Now only Home may learn.
+  await ran(w, 1)
+  await w.settle()
+  assert.deepEqual([w.value(1).state, w.value(1).universe], ['filed', home])
+  assert.equal(w.lessons('linked').length, 0)
+  assert.deepEqual(w.view.setting('lesson.notice').universes, [linkedHome])
+  assert.deepEqual(w.linked.graph.settings, stored)
+  assert.equal(w.linked.writes, 0)
+
+  // Off where it ran: nothing is asked and nothing is written. The notice is not written a second time.
+  const notice = w.view.setting('lesson.notice')
+  w.local.edit(graph => (graph.settings = {...graph.settings, learning: false}))
+  await w.keeper.settled()
+  await ran(w, 2)
+  await w.settle()
+  assert.deepEqual([w.value(2).state, w.value(2).code], ['none', 'off'])
+  assert.equal(w.local.writes, 1)
+  assert.deepEqual(w.view.setting('lesson.notice'), notice)
   await w.close()
 })
