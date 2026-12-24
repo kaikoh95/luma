@@ -1,3 +1,4 @@
+// @ts-check
 // Contract 4B: the secrets port of a host, in its file form. Each value is sealed under a wrapping key: the one the
 // start line hands over, or else one that lies beside it with mode 0600. A file keeps the method it was made with.
 import { realpathSync } from 'node:fs'

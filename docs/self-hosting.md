@@ -78,7 +78,7 @@ chmod 600 "$base/google-client-id"
 
 ## Test and deploy
 
-Run these checks in the configured checkout on the Mac. The browser test uses installed Chrome or Playwright Chromium, synthetic accounts and a loopback server. The sandbox check installs the portal into a temporary home folder with the installer, starts the web process with its launch command and asks it for an answer over the private socket. It leaves the real portal, its LaunchAgents and the tunnel alone.
+Run these checks in the configured checkout on the Mac. The sandbox check installs the portal into a temporary home folder with the installer, starts the web process with its launch command and asks it for an answer over the private socket. It leaves the real portal, its LaunchAgents and the tunnel alone.
 
 ```sh
 npm ci --ignore-scripts
@@ -86,9 +86,7 @@ npm ci --prefix site --include=dev --ignore-scripts
 npm --prefix site run build
 node scripts/configure-portal.js "$origin" --repository "$repository" --check
 node scripts/sync-setup-prompt.js --check
-node --test tests/configure-portal.test.js tests/cloud.test.js site/*.test.js
-node tests/portal-account-ui.js
-node tests/portal-privacy-ui.js
+npm run check
 bash -n scripts/portal-macos.sh
 ./scripts/check-portal-macos.sh
 ```

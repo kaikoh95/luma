@@ -1,4 +1,4 @@
-import { start } from '../../tests/apple-fixture.js'
+import { start } from '../../ios/Tests/fixture.js'
 import { seal, unseal } from '../../hub/cloud.js'
 import { createHash } from 'node:crypto'
 import { cloudFixture } from '../../ios/Tests/cloudFixture.mjs'

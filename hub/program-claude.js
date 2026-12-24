@@ -1,3 +1,4 @@
+// @ts-check
 // The ADAPTER of claude (Contract 5.19): print mode with stream-json. Where the program can ask, its questions
 // come over the same stream as control requests. Else it runs one way, as today.
 import { chosen, named, parsed, progress, prompts, modeSaid, reportEvent, textLines, texts, unknownRequest,

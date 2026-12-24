@@ -95,16 +95,13 @@ New supported desktop pairings enable sync by default. Check **Clipboard → Man
 
 ## Build and test
 
-Use Node 26 and Chrome or Playwright Chromium. Run the following from the repository root.
+Use Node 26. Run the following from the repository root.
 
 ```sh
 npm ci
 npm ci --prefix site --include=dev --ignore-scripts
 npm --prefix site run build
-npm test
-node --test site/*.test.js
-npm run test:ui
-npm run test:portal
+npm run check
 ```
 
 [Build a release](scripts/build-release.md) · [Device protocol](docs/protocol.md) · [Verification](docs/verification.md)

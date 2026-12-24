@@ -1,3 +1,4 @@
+// @ts-check
 // Contract 5.4, IMPORT of the local Universe. The way back comes with part 5h.
 // It stays sealed: its ciphertext is carried and its key is not read.
 import { join } from 'node:path'

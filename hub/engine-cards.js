@@ -1,3 +1,4 @@
+// @ts-check
 // Contract H: what a card shows. Pure: it reads the view it is given and writes nothing.
 import {contractVersion,personTitle} from './engine-contract.js'
 import {canonical,patchDigest,sha} from './engine-identity.js'

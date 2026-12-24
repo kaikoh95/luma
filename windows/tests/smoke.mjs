@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createInterface } from 'node:readline'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
-import { start } from '../../tests/apple-fixture.js'
+import { start } from '../../ios/Tests/fixture.js'
 import { syntheticRelay } from './relay.mjs'
 
 await mkdir('build', {recursive: true})

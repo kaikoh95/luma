@@ -4,7 +4,7 @@ Each installation uses its own repository, domain, Cloudflare account and Supaba
 
 ## Automatic checks
 
-Enable Actions on your fork. **Luma checks** runs on pull requests, pushes to main and manual dispatch. It installs locked dependencies, builds the portal, bundles the Worker in dry-run mode and runs tests against local fixtures. **Luma database** validates database changes against an isolated database. Neither check needs production credentials.
+Enable Actions on your fork. **Luma checks** runs on pull requests, pushes to main and manual dispatch. It installs locked dependencies, runs `npm run check`, builds the portal and bundles the Worker in dry-run mode. **Luma database** validates database changes against an isolated database. Neither check needs production credentials.
 
 ## Optional portal deployment
 

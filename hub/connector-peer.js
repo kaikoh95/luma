@@ -1,3 +1,4 @@
+// @ts-check
 // Asks the macOS helper who is on the other end of an accepted unix socket.
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
