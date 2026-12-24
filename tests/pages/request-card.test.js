@@ -239,3 +239,25 @@ test('the card of a workflow step with limited names the machines that may read 
       .includes('This workflow read things that no one machine may read together. Its result goes to Laptop.')
   )
 })
+
+const workflow = () => cardValue({target: {kind: 'automation', id: 'flow_1', name: {value: 'Nightly'}}})
+
+test('the card of a workflow that a connection drafted says Drafted by with its name', async () => {
+  const item = {
+    title: 'Nightly tidy',
+    bytes: 12,
+    author: {kind: 'owner', label: 'none'},
+    draftedBy: {kind: 'connection', label: 'Desk agent'}
+  }
+  const d = await drawn(workflow(), {replies: {'references.resolve': {state: 'current', item}}})
+  const [, {reference}] = d.calls.find(([entry]) => entry === 'references.resolve')
+  assert.deepEqual([reference.kind, reference.id, reference.revision], ['automation', 'flow_1', null])
+  for (const words of ['Nightly tidy', 'Author: You', 'Drafted by: Desk agent']) assert.ok(d.text().includes(words))
+})
+
+test('a workflow that is not available says so on its card and leaves the buttons as they are', async () => {
+  const d = await drawn(workflow(), {replies: {'references.resolve': {state: 'not_found'}}})
+  d.document.view()
+  assert.ok(d.text().includes('This item is not available'))
+  assert.deepEqual([d.button('Approve').disabled, d.button('Decline').disabled], [false, false])
+})

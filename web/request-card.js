@@ -289,6 +289,35 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
       content.append(section)
       return section
     }
+    // Resolves an item and writes what it is into box. Gives its size, or null where there is nothing to count.
+    const resolved = async (box, {kind, id, revision}) => {
+      const answer = await Promise.resolve()
+        .then(() => {
+          const reference = {v: 1, kind, workspace: null, id, universe: null, revision, sub: null, label: null}
+          return options.references
+            ? options.references.resolve(reference)
+            : options.client.call('references.resolve', {reference})
+        })
+        .catch(() => null)
+      if (mine !== turn) return null
+      const hit = answer?.item
+      if (!hit || answer.state === 'not_found') {
+        box.textContent = 'This item is not available'
+        return null
+      }
+      box.replaceChildren(
+        make('strong', '', hit.title),
+        ...[
+          `${kind}, ${sizeText(hit.bytes)}`,
+          `Author: ${authorName(hit.author)}`,
+          hit.draftedBy && `Drafted by: ${authorName(hit.draftedBy)}`,
+          answer.state === 'older' && 'An older version. Title and author are those of today'
+        ]
+          .filter(Boolean)
+          .map(text => make('span', '', text))
+      )
+      return hit.bytes
+    }
     // A machine and a provider are named from the surface's own list where it has one.
     const named = (kind, id) => (id === null ? null : (options.label?.(kind, id) ?? id))
     const row = (name, text) => {
@@ -301,7 +330,13 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
     if (card.target) {
       const {kind, id, name} = card.target
       const own = kind === 'machine' || kind === 'provider' ? options.label?.(kind, id) : null
-      row('Target', own ?? [name?.value, `${kind} ${id}`].filter(Boolean).join('\n'))
+      const text = own ?? [name?.value, `${kind} ${id}`].filter(Boolean).join('\n')
+      // A workflow that a connection drafted says so before the owner presses.
+      if (kind === 'automation') {
+        const item = make('div', 'luma-card-references', `${kind}: reading…`)
+        part('Target', make('p', 'luma-card-value', text), item)
+        resolved(item, {kind, id, revision: card.target.revision ?? null})
+      } else row('Target', text)
     }
     row('Machine', named('machine', card.machine))
     row('Provider', named('provider', card.provider))
@@ -335,32 +370,7 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
       const found = card.references.map(async ({kind, id, revision}) => {
         const item = make('li', '', `${kind}: reading…`)
         list.append(item)
-        const answer = await Promise.resolve()
-          .then(() => {
-            const reference = {v: 1, kind, workspace: null, id, universe: null, revision, sub: null, label: null}
-            return options.references
-              ? options.references.resolve(reference)
-              : options.client.call('references.resolve', {reference})
-          })
-          .catch(() => null)
-        if (mine !== turn) return null
-        const hit = answer?.item
-        if (!hit || answer.state === 'not_found') {
-          item.textContent = 'This item is not available'
-          return null
-        }
-        item.replaceChildren(
-          make('strong', '', hit.title),
-          ...[
-            `${kind}, ${sizeText(hit.bytes)}`,
-            `Author: ${authorName(hit.author)}`,
-            hit.draftedBy && `Drafted by: ${authorName(hit.draftedBy)}`,
-            answer.state === 'older' && 'An older version. Title and author are those of today'
-          ]
-            .filter(Boolean)
-            .map(text => make('span', '', text))
-        )
-        return hit.bytes
+        return resolved(item, {kind, id, revision})
       })
       Promise.all(found).then(sizes => {
         const known = sizes.filter(size => size !== null)
