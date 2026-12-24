@@ -315,8 +315,15 @@ export function fakeDocument({markup = false} = {}) {
       this.onclick?.(event)
       for (const run of this.listeners.click ?? []) run(event)
     }
+    // With markup a class or a data attribute that is set shows in className and dataset, as in a browser.
     setAttribute(name, value) {
       this.attributes[name] = value
+      if (!markup) return
+      if (name === 'class') this.className = String(value)
+      else if (name.startsWith('data-')) this.dataset[camel(name.slice(5))] = String(value)
+    }
+    hasAttribute(name) {
+      return name in this.attributes
     }
     focus() {
       document.activeElement = this
