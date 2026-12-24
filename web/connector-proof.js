@@ -1,6 +1,9 @@
+// @ts-check
 // Contract 5.6, part 5: the proofs of one confirmation, as far as a page takes part. The caller draws the STATE, its
 // code and its link. The same file runs in the app and in the portal.
 import {pageClock, shown, unless} from './engine-client.js'
+
+/** @typedef {{on?: (state: any) => void, signal?: AbortSignal}} Hooks */
 
 const GAP_MS = {app: 1000, portal: 2500}
 // The words of the native prompt that send nothing. Any other word it answers counts as unavailable.
@@ -12,7 +15,7 @@ export function proofFlow({
   native = globalThis.webkit?.messageHandlers?.lumaPress,
   clock = pageClock
 }) {
-  async function run(state, {on, signal} = {}) {
+  async function run(state, /** @type {Hooks} */ {on, signal} = {}) {
     const stop = signal ?? new AbortController().signal
     let current = state
     const tell = next => {
@@ -65,7 +68,12 @@ export function proofFlow({
     }
   }
 
-  async function press(value, decision, {choice = null, text = null, shown: files = []} = {}, {on, signal} = {}) {
+  async function press(
+    value,
+    decision,
+    {choice = null, text = null, shown: files = []} = {},
+    /** @type {Hooks} */ {on, signal} = {}
+  ) {
     // Not cut by the signal: a job that was opened has to be known, so that run can cancel it.
     const state = await client.call('agents.press', {
       handoff: value.handoff,

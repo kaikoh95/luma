@@ -1,0 +1,107 @@
+// The few parts of a document that the card and the band use. view() brings every watched end into view.
+export const flush = async () => {
+  for (let turn = 0; turn < 10; turn++) await new Promise(done => setImmediate(done))
+}
+
+export function fakeDocument() {
+  const watchers = new Set()
+
+  class Node {
+    constructor(tag, text = '') {
+      Object.assign(this, {tag, own: text, childNodes: [], parentNode: null, listeners: {}, attributes: {}})
+      Object.assign(this, {className: '', disabled: false, hidden: false, style: {}, value: ''})
+      this.classList = {add: name => (this.className += ` ${name}`)}
+    }
+    get ownerDocument() {
+      return document
+    }
+    get isConnected() {
+      return this === document.body || this === document.head || !!this.parentNode?.isConnected
+    }
+    get textContent() {
+      return this.own + this.childNodes.map(node => node.textContent).join(' ')
+    }
+    set textContent(text) {
+      this.replaceChildren()
+      this.own = String(text)
+    }
+    append(...items) {
+      for (const item of items) {
+        const node = typeof item === 'string' ? new Node('#text', item) : item
+        node.remove()
+        node.parentNode = this
+        this.childNodes.push(node)
+      }
+    }
+    appendChild(node) {
+      this.append(node)
+      return node
+    }
+    replaceChildren(...items) {
+      for (const node of [...this.childNodes]) node.remove()
+      this.own = ''
+      this.append(...items)
+    }
+    remove() {
+      if (!this.parentNode) return
+      this.parentNode.childNodes.splice(this.parentNode.childNodes.indexOf(this), 1)
+      this.parentNode = null
+    }
+    contains(node) {
+      return node === this || this.childNodes.some(child => child.contains(node))
+    }
+    all() {
+      return this.childNodes.flatMap(node => [node, ...node.all()])
+    }
+    querySelectorAll(selector) {
+      return this.all().filter(node => node.className.split(' ').includes(selector.slice(1)))
+    }
+    querySelector(selector) {
+      return this.querySelectorAll(selector)[0] ?? null
+    }
+    addEventListener(type, run) {
+      this.listeners[type] ??= []
+      this.listeners[type].push(run)
+    }
+    removeEventListener() {}
+    click() {
+      if (this.disabled) return
+      for (const run of this.listeners.click ?? []) run({preventDefault() {}})
+    }
+    setAttribute(name, value) {
+      this.attributes[name] = value
+    }
+    focus() {
+      document.activeElement = this
+    }
+  }
+
+  class Observer {
+    constructor(run) {
+      this.run = run
+    }
+    observe() {
+      watchers.add(this)
+    }
+    disconnect() {
+      watchers.delete(this)
+    }
+  }
+
+  const document = {
+    hidden: false,
+    activeElement: null,
+    createElement: tag => new Node(tag),
+    createTextNode: text => new Node('#text', text),
+    querySelector: () => null,
+    addEventListener() {},
+    removeEventListener() {},
+    defaultView: {IntersectionObserver: Observer},
+    view() {
+      for (const watcher of [...watchers]) watcher.run([{isIntersecting: true}])
+    }
+  }
+  document.head = new Node('head')
+  document.body = new Node('body')
+  return document
+}

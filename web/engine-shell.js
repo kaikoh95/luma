@@ -1,4 +1,5 @@
 // @ts-check
+// @ts-check
 // What a product gets from the shell it is mounted in, the same in the app and in the portal (Contract 5.2).
 import {createClient} from './engine-client.js'
 import {loadingShell} from './loading-shell.js'
