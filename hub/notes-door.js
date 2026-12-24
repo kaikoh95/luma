@@ -5,7 +5,6 @@
 import {randomBytes} from 'node:crypto'
 import {newId as identityId} from './engine-identity.js'
 import {sendsAs} from './engine-routes.js'
-import {requestBytes} from './reference-payload.js'
 import {createUploads} from './workspace-uploads.js'
 import {fromSpan, textAt} from './workspace-texts.js'
 import {createWorkspace} from './workspace.js'
@@ -14,8 +13,8 @@ import {noteRows, noteSearch, noteTags} from '../web/note-lines.js'
 import {noteName} from '../web/references.js'
 
 // Contract 5.1: a body with a piece of a file, and every other one, which has to fit a sealed box of the relay.
-const fileBody = requestBytes,
-  usualBody = requestBytes
+const fileBody = 550_000,
+  usualBody = 32_768
 // The bytes of rows in one page of the feed (Contract 4G, PAGES).
 const feedBytes = 500_000
 const partKept = 5 * 60_000,
