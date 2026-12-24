@@ -2,7 +2,7 @@
 // address that ends in /v1/ is called by chat completions, as today, and the compatible adapter does that.
 // The Ollama of this machine is asked for its list before each call, and a saved address is not. No word of an error
 // that a server sends leaves this file.
-import {post, records, names, use, prompt, maxOutput} from './model-wire.js'
+import {post, records, names, use, prompt, maxOutput, mostFor} from './model-wire.js'
 import {count} from './model-anthropic.js'
 import {createCompatible} from './model-compatible.js'
 
@@ -66,9 +66,14 @@ async function holds(base, model, {fetcher, signal}) {
 
 function request({route, parts, schema}, tools) {
   const {system, user} = prompt(parts)
+  // The picked pictures, in Ollama's own form: their base64 beside the text of the message.
+  const images = parts.filter(part => part.data).map(part => part.data)
   return {
     model: route.model,
-    messages: [...(system ? [{role: 'system', content: system}] : []), {role: 'user', content: user}],
+    messages: [
+      ...(system ? [{role: 'system', content: system}] : []),
+      {role: 'user', content: user, ...(images.length ? {images} : {})}
+    ],
     stream: true,
     think: false,
     options: {num_predict: maxOutput},
@@ -143,6 +148,7 @@ export function createOllama({fetcher = fetch, open}) {
         body: request(spec, tools.out),
         signal,
         fetcher,
+        most: mostFor(spec.parts),
         headers: {
           accept: 'application/x-ndjson',
           ...(route.provider === 'ollama-custom' && connection.key ? {authorization: 'Bearer ' + connection.key} : {})

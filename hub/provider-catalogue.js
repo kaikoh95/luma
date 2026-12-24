@@ -93,12 +93,24 @@ const modeName = value => typeof value === 'string' && /^[A-Za-z][A-Za-z_-]{0,31
 const names = values => unique(list(values).filter(listedName)).slice(0, MODELS)
 
 const NO_TAKES = {images: false, audio: false, tools: false, schema: false}
-const takesOf = (type, source) =>
+// Whether a saved connection takes pictures: yes, but where today's supportsImageInput (hub/providers.js) says no.
+const pictures = source =>
+  source?.enabled !== false &&
+  source?.imageInput !== false &&
+  (source?.inputModalities === undefined ||
+    (Array.isArray(source.inputModalities) && source.inputModalities.includes('image')))
+// audio stands for sound, video and PDF, which Gemini alone takes. A program takes text alone.
+const takesOf = (type, source, provider) =>
   type === 'api'
-    ? {...NO_TAKES, tools: true, schema: true}
+    ? {images: pictures(source), audio: provider === 'gemini', tools: true, schema: true}
     : type === 'cli'
       ? {...NO_TAKES, schema: true}
-      : {...NO_TAKES, tools: source?.tools === true, schema: source?.schema === true}
+      : {
+          ...NO_TAKES,
+          images: source?.imageInput === true,
+          tools: source?.tools === true,
+          schema: source?.schema === true
+        }
 const contextOf = (source, type) =>
   Number.isSafeInteger(source?.context) && source.context > 0 ? source.context : CONTEXT[type]
 
@@ -153,7 +165,7 @@ function record(machine, provider, fields, {to, connection = 'own'}) {
     ...(fields.efforts?.length ? {efforts: fields.efforts} : {}),
     holds: fields.holds,
     permissions: fields.permissions ?? ['default'],
-    takes: fields.takes ?? takesOf(type),
+    takes: fields.takes ?? takesOf(type, null, provider),
     context: fields.context ?? CONTEXT[type],
     price,
     cap: capOf(type, price),
@@ -241,7 +253,14 @@ function apiRecords(machine, connections, before, now, state) {
           return record(
             machine,
             provider,
-            {model, holds: ['reasoning-only'], price, context: contextOf(listed.get(model), 'api'), ...state},
+            {
+              model,
+              holds: ['reasoning-only'],
+              takes: takesOf('api', connection, provider),
+              price,
+              context: contextOf(listed.get(model), 'api'),
+              ...state
+            },
             {to: connection.to, connection: connection.id ?? provider}
           )
         })

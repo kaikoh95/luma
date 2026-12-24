@@ -544,7 +544,15 @@ export function createGate(parts) {
     return item ? {kind, id, revision: revision ?? item.revision, sha: shaOf(item)} : null
   }
 
-  function routeFor(view, row, stored, rights, budget, pinned, {runId, chat, about}) {
+  // What a call weighs for its route. Only an ask sends a file (THE PICKED FILES), and size alone counts them.
+  function sizeOf(view, row, input, requester) {
+    if (row.id !== 'luma.ask') return {bytes: Buffer.byteLength(canonical(input)), images: 0, audio: 0}
+    const size = routes.size(view, {input, requester})
+    if (size.ok === false) no(size.code, '5', {at: size.at})
+    return size
+  }
+
+  function routeFor(view, row, stored, rights, budget, pinned, {runId, chat, about, requester}) {
     const input = askOn(row.id, stored, machineId)
     const list = catalogue.routes(null)
     if (pinned) {
@@ -582,7 +590,7 @@ export function createGate(parts) {
       ...picked,
       rights,
       dataClass: local ? 'local-only' : 'usual',
-      size: {bytes: Buffer.byteLength(canonical(input)), images: 0, audio: 0},
+      size: sizeOf(view, row, input, requester),
       budget,
       catalogue: local ? list.filter(route => route.type === 'local') : list
     })
@@ -652,7 +660,7 @@ export function createGate(parts) {
       } else {
         const opened = runId ? view.run(runId) : null
         const subject = about ?? (opened?.operation === operation ? opened.about : null)
-        const chosen = routeFor(view, row, input, rights, budget, route, {runId, chat, about: subject})
+        const chosen = routeFor(view, row, input, rights, budget, route, {runId, chat, about: subject, requester})
         launch = {
           machine: chosen.host,
           provider: chosen.provider,
@@ -942,6 +950,7 @@ export function createGate(parts) {
       no('limit_reached', '5', {at: 'schedule'})
 
     fresh5(view, input)
+    sizeOf(view, row, input, requester)
     const candidates = precheck5(
       view,
       row,

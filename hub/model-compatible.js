@@ -1,6 +1,6 @@
 // Contract 5.9, THE ADAPTERS OVER HTTP, compatible(name): OpenAI by its responses form, and xAI, LM Studio and
 // llama.cpp by chat completions. No word of an error that a provider sends leaves this file.
-import {post, events, names, use, prompt, maxOutput} from './model-wire.js'
+import {post, events, names, use, prompt, maxOutput, mostFor} from './model-wire.js'
 
 // Commercial origins are fixed. A loopback server has the base that open() gives.
 const origins = {openai: 'https://api.openai.com/v1/', xai: 'https://api.x.ai/v1/'}
@@ -11,8 +11,12 @@ const refused = (code, retryAfter = null) => ({type: 'refused', code, retryAfter
 const invalid = () => new Error('invalid_answer')
 const count = n => (Number.isSafeInteger(n) && n >= 0 && n < 1e9 ? n : 'unknown')
 
-// The untrusted parts, one block each.
-const blocks = (parts, type) => parts.filter(part => part.trusted !== true).map(({text}) => ({type, text}))
+// The untrusted parts, one block each. A picked picture stands behind the part that names it.
+const blocks = (parts, type, picture) =>
+  parts
+    .filter(part => part.trusted !== true)
+    .flatMap(part => [{type, text: part.text}, ...(part.data ? [picture(part)] : [])])
+const dataUrl = ({file, data}) => 'data:' + file.type + ';base64,' + data
 const effortOf = ({effort, efforts}) => (effort && efforts?.includes(effort) ? effort : null)
 
 function responsesRequest({route, parts, schema}, tools) {
@@ -23,7 +27,16 @@ function responsesRequest({route, parts, schema}, tools) {
     {
       model: route.model,
       ...(system ? {instructions: system} : {}),
-      input: [{role: 'user', content: blocks(parts, 'input_text')}],
+      input: [
+        {
+          role: 'user',
+          content: blocks(parts, 'input_text', part => ({
+            type: 'input_image',
+            image_url: dataUrl(part),
+            detail: 'auto'
+          }))
+        }
+      ],
       store: false,
       stream: true,
       max_output_tokens: maxOutput,
@@ -53,7 +66,7 @@ function chatRequest({route, parts, schema}, tools) {
       model: route.model,
       messages: [
         ...(system ? [{role: 'system', content: system}] : []),
-        {role: 'user', content: blocks(parts, 'text')}
+        {role: 'user', content: blocks(parts, 'text', part => ({type: 'image_url', image_url: {url: dataUrl(part)}}))}
       ],
       stream: true,
       stream_options: {include_usage: true},
@@ -185,6 +198,7 @@ export function createCompatible(name, {fetcher, open}) {
         body,
         signal,
         fetcher,
+        most: mostFor(spec.parts),
         headers: {accept: 'text/event-stream', ...(connection.key ? {authorization: 'Bearer ' + connection.key} : {})}
       })
       if (!answer.ok) {

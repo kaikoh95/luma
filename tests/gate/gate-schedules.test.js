@@ -18,6 +18,7 @@ const route = {
   cap: 'bounded'
 }
 const routes = {
+  size: () => ({bytes: 0, images: 0, audio: 0}),
   choose: () => ({ok: true, route}),
   changed: () => ({same: true, route})
 }

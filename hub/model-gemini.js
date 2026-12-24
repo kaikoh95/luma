@@ -11,7 +11,15 @@ function request({route, parts, schema}, tools) {
     headers: key => ({'x-goog-api-key': key}),
     body: {
       ...(system ? {systemInstruction: {parts: [{text: system}]}} : {}),
-      contents: [{role: 'user', parts: parts.filter(part => part.trusted !== true).map(({text}) => ({text}))}],
+      contents: [
+        {
+          role: 'user',
+          // A picked file, a picture, sound, a video or a PDF, stands behind the part that names it.
+          parts: parts
+            .filter(part => part.trusted !== true)
+            .flatMap(({text, file, data}) => [{text}, ...(data ? [{inlineData: {mimeType: file.type, data}}] : [])])
+        }
+      ],
       generationConfig: {
         maxOutputTokens: maxOutput,
         ...(effort ? {thinkingConfig: {thinkingLevel: effort}} : {}),
