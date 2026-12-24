@@ -1,3 +1,4 @@
+// @ts-check
 // Contract F: a saved workflow as one straight run. compile reads the drawn graph and never writes it. next reads
 // the steps that were sealed when the run was opened, and the journal's steps, receipts and states.
 import {asks, childOf, limits, requesterOf, whole} from './engine-contract.js'
@@ -70,21 +71,39 @@ function compile(definition) {
   }
   if (missing.length) return refused('missing-input', missing)
 
+  // next reads the sealed steps alone. What a definition says once stands on the first one, and a field that the
+  // definition does not give stands nowhere, so that a definition of step 2 compiles as before.
+  const given = fields => Object.fromEntries(Object.entries(fields).filter(([, value]) => value != null))
+  const drawn = definition.route
   return {
     digest: sha(definition),
     revision: definition.revision,
-    steps: route.map(node => {
-      const {kind, title, instructions, machine, provider, model, mode} = node
+    steps: route.map((node, index) => {
+      const {kind, title, instructions, machine, provider, model, mode, effort, machineText, device} = node
+      const whole = {
+        ...(index === 0 && given({shared: definition.shared, skeleton: drawn?.map(other => other.kind)})),
+        ...(drawn && {place: drawn.findIndex(other => other.id === node.id) + 1})
+      }
       return kind === 'human'
-        ? {kind, action: 'person.step', title, instructions}
-        : {kind, action: 'tasks.run', title, instructions, machine, provider, model, mode}
+        ? {kind, action: 'person.step', title, instructions, ...whole}
+        : {
+            kind,
+            action: 'tasks.run',
+            title,
+            instructions,
+            machine,
+            provider,
+            model,
+            mode,
+            ...given({effort, machineText, device}),
+            ...whole
+          }
     })
   }
 }
 
-// Kept as today's rule has it (hub/agent-handoffs.js:32-39, hub/pairing-code.js:25-26): an engine part imports
-// neither file.
-function looksLikeCredential(text) {
+// Keeps a credential out of what one step or card hands on. Best effort only.
+export function looksLikeCredential(text) {
   const value = text.normalize('NFKC').replace(/\p{Cf}/gu, '')
   return (
     /\b(?:pass(?:word|wd|phrase|code)s?|pin|otp|one[- ]?time (?:code|password)|(?:verification|sign[- ]?in|security|recovery|backup|login) codes?|(?:api|private|secret)[ _-]?keys?|secret|(?:access|auth|refresh|session)[ _-]?token|bearer)\b/i.test(
@@ -114,7 +133,7 @@ function runInput(view, run) {
 
 // How the run ends, judged over every required step (Contract S): those behind the definition's own too, which a
 // bridge call opens. A card that is open or a step that runs is waited for. stop is a reason not to hand over.
-function ending(view, id, rows, stop = null) {
+function ending(view, id, rows, /** @type {string | null} */ stop = null) {
   const all = [...rows.values()].filter(row => row.required)
   if (stop) all.push({required: true, state: 'blocked', reason: stop})
   const state = whole(all)
@@ -131,8 +150,8 @@ function next(view, id) {
   const rows = new Map(view.steps(id).map(row => [row.index, row]))
   // So an opened step is never offered a second time, and the run's state is the one whole(steps) gives.
   if ([...rows.values()].some(row => row.required && !settled.has(row.state))) return ending(view, id, rows)
-  let previous = null,
-    answer = null
+  let /** @type {any} */ previous = null,
+    /** @type {any} */ answer = null
   for (const [index, step] of steps.entries()) {
     const row = rows.get(index)
     if (row) {
@@ -150,20 +169,21 @@ function next(view, id) {
 
     if (previous && (Buffer.byteLength(previous.text) > limits.reportBytes || looksLikeCredential(previous.text)))
       return ending(view, id, rows, 'invalid_input')
-    const {machine, provider, model, mode, instructions} = step
+    const {machine, provider, model, effort, mode, instructions, machineText = null, device} = step
+    const {shared = null, skeleton = steps.map(other => other.kind)} = steps[0]
     const goal = canonical({
-      skeleton: steps.map(other => other.kind),
-      position: {step: index + 1, of: steps.length},
+      skeleton,
+      position: {step: step.place ?? index + 1, of: skeleton.length},
       instructions,
-      shared: null,
-      machine: null,
+      shared,
+      machine: machineText,
+      ...(device && {device}),
       input: runInput(view, run),
       answer,
       previous
     })
-    return {
-      do: {index, action: step.action, input: {machine, provider, goal, ...(model && {model}), ...(mode && {mode})}}
-    }
+    const chosen = {...(model && {model}), ...(effort && {effort}), ...(mode && {mode})}
+    return {do: {index, action: step.action, input: {machine, provider, goal, ...chosen}}}
   }
   return ending(view, id, rows)
 }
