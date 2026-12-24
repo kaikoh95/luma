@@ -72,9 +72,11 @@ async function mounted({clips = many(30), surface = 'app', online = true, off = 
         asked.push(input)
         if (off) throw Object.assign(Error('forbidden'), {status: 403, code: 'forbidden'})
         const word = input.query?.toLowerCase() ?? null
-        const fits = world.clips.filter(
-          one => word === null || (one.text ?? '').toLowerCase().includes(word) || (one.name ?? '').includes(word)
-        )
+        const fits = world.clips
+          .filter(one => !input.kind || one.kind === input.kind)
+          .filter(
+            one => word === null || (one.text ?? '').toLowerCase().includes(word) || (one.name ?? '').includes(word)
+          )
         let from = 0
         if (input.before !== null) {
           from = fits.findIndex(one => one.id === input.before) + 1
@@ -321,4 +323,42 @@ test('sharing off, no clip and offline each say so. 320 px, keyboard, light and 
   page.row(0).focus()
   page.one('luma-rows').dispatch('keydown', {key: 'ArrowDown', target: page.row(0)})
   assert.equal(page.document.activeElement, page.row(1))
+})
+
+test('the filter by kind asks clipboard.page anew with that kind and filters no loaded row', async () => {
+  const page = await mounted({clips: [...many(60), picture(4000)]})
+  const filters = page.one('clip-filters')
+  assert.deepEqual(
+    filters.childNodes.map(node => [node.textContent, node.getAttribute('aria-pressed')]),
+    [
+      ['All', 'true'],
+      ['Text', 'false'],
+      ['Images', 'false'],
+      ['Audio', 'false'],
+      ['Video', 'false'],
+      ['Files', 'false']
+    ]
+  )
+  // The one image lies outside the loaded page, so no loaded row could show it.
+  assert.equal(page.row(4000), undefined)
+  const input = page.input()
+  input.value = 'shot'
+  input.dispatch('input')
+  await page.clock.advance(250)
+  await flush()
+  await page.press(filters, 'Images')
+  assert.deepEqual(page.asked.at(-1), {query: 'shot', kind: 'image', before: null, limit: 50})
+  assert.deepEqual(page.keys(), [idOf(4000)])
+  assert.equal(page.button(filters, 'Images').getAttribute('aria-pressed'), 'true')
+
+  // The choice stays while the page is parked and comes back with it.
+  page.made.park()
+  page.made.update(page.state(), null)
+  await flush()
+  assert.deepEqual(page.asked.at(-1), {query: 'shot', kind: 'image', before: null, limit: 50})
+  assert.equal(page.button(filters, 'Images').getAttribute('aria-pressed'), 'true')
+
+  // All names no kind.
+  await page.press(filters, 'All')
+  assert.deepEqual(page.asked.at(-1), {query: 'shot', before: null, limit: 50})
 })

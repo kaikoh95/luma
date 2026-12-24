@@ -16,6 +16,15 @@ const DAYS = new Map([
   [90, '3 months'],
   [0, 'No time limit']
 ])
+// The filter by kind of today's panel. The door is asked: a list never filters its loaded rows.
+const FILTERS = [
+  [null, 'All'],
+  ['text', 'Text'],
+  ['image', 'Images'],
+  ['audio', 'Audio'],
+  ['video', 'Video'],
+  ['file', 'Files']
+]
 const KINDS = {text: 'Text', image: 'Image', audio: 'Audio', video: 'Video', file: 'File'}
 // What a browser shows by itself, as today's panel has it.
 const PLAYS = {
@@ -121,6 +130,8 @@ export function mount(host, shell, seed, parts = {}) {
   let place = null
   /** @type {string|null} */
   let shown = null
+  /** @type {string|null} */
+  let kind = null
 
   function say(text, more) {
     status.replaceChildren(text, ...(more ? [' ', more] : []))
@@ -138,7 +149,7 @@ export function mount(host, shell, seed, parts = {}) {
     let got
     try {
       if (!shell.online()) throw Object.assign(Error('offline'), {code: 'offline'})
-      const input = {query: query || null, before: cursor ?? null, limit: PAGE}
+      const input = {query: query || null, ...(kind && {kind}), before: cursor ?? null, limit: PAGE}
       got = await shell.engine.call('clipboard.page', input, {signal})
       if (got?.ok === false) throw Object.assign(Error(got.code), {code: got.code})
     } catch (error) {
@@ -178,7 +189,7 @@ export function mount(host, shell, seed, parts = {}) {
           ? 'The history changed, so it starts again at the top.'
           : got.clips.length
             ? ''
-            : query
+            : query || kind
               ? 'No clip matches.'
               : 'No shared clips yet.'
       )
@@ -436,7 +447,19 @@ export function mount(host, shell, seed, parts = {}) {
   }
   const line = make('div', 'clip-line')
   line.append(status, stop)
-  root.append(head, tools, line, box)
+  const filters = make('div', 'clip-filters')
+  filters.setAttribute('role', 'group')
+  filters.setAttribute('aria-label', 'Filter by kind')
+  for (const [value, word] of FILTERS) {
+    const tab = button('', word, () => {
+      kind = value
+      for (const other of filters.children) other.setAttribute('aria-pressed', String(other === tab))
+      list.search(field.value()).catch(nothing)
+    })
+    tab.setAttribute('aria-pressed', String(value === kind))
+    filters.append(tab)
+  }
+  root.append(head, tools, filters, line, box)
   host.append(root)
   named(shell.state())
 
