@@ -3,7 +3,7 @@ import {baseId} from './coordinator.js'
 // client of a trusted coordinator. Never merge their accounts, jobs or data.
 import {randomUUID} from 'node:crypto'
 import {MacLink,mainOld} from './mac-link.js'
-import {GoalHost} from './paired-agents.js'
+import {createPairedMachine} from './model-paired.js'
 import {Problem,requireThat} from './core.js'
 import {validate} from './planner.js'
 import {eligible} from './requests.js'
@@ -11,7 +11,7 @@ import {eligible} from './requests.js'
 export class LinkedMac {
   constructor(dir,hub,send){
     this.link=new MacLink(dir,send)
-    this.goals=new GoalHost(hub,()=>this.wake())
+    this.machine=createPairedMachine(hub,()=>this.wake())
     this.hub=hub
     this.pending=0
     this.online=false
@@ -102,7 +102,7 @@ export class LinkedMac {
     this.polling=true
     try{
       const current=await this.snapshot()
-      await this.goals.poll(this.link,current).catch(()=>{})
+      await this.machine.poll(this.link,current).catch(()=>{})
       const row=this.hub.pool?.readings.get(baseId)
       const mine=current.devices?.find(d=>d.id===current.self)
       const ownerMac=current.account?.id==='owner' && current.account.role==='owner' &&
@@ -130,7 +130,7 @@ export class LinkedMac {
       }
     }catch(error){
       if(error?.status===401 || error?.status===403) this.refusedBy()
-      if(error?.status===401 || error?.status===403) this.goals.disconnect()
+      if(error?.status===401 || error?.status===403) this.machine.disconnect()
       if(error?.status===401 || error?.status===403) this.ownerLink=undefined
       this.online=false
       this.pending=0
@@ -139,7 +139,7 @@ export class LinkedMac {
       this.polling=false
       const requested=this.requested
       this.requested=false
-      if((requested || this.online && this.goals.tasks.size) && !this.hub.sessions?.closed){
+      if((requested || this.online && this.machine.busy()) && !this.hub.sessions?.closed){
         this.followUp=setTimeout(()=>this.poll(),requested?0:900)
         this.followUp.unref()
       }
@@ -160,8 +160,8 @@ export class LinkedMac {
     if(path==='host-goals' && data){
       const info=this.link.setHostGoals(data.id,data.enabled)
       if(!info.hostGoals){
-        this.goals.disconnect()
-        await this.link.call('agent',{op:'machinePoll',instance:this.goals.instance}).catch(()=>{})
+        this.machine.disconnect()
+        await this.link.call('agent',{op:'machinePoll',instance:this.machine.instance}).catch(()=>{})
       }else this.wake()
       return info
     }
@@ -171,7 +171,7 @@ export class LinkedMac {
       requireThat(!Object.hasOwn(data,'automatic') && !Object.hasOwn(data,'localCapture'),409,'Automatic clipboard sharing is unavailable on this link.')
     }
     if((path==='unpair'||path==='forget') && data){
-      this.goals.disconnect()
+      this.machine.disconnect()
       this.hub.assistance?.link?.disconnect()
     }
     if(path==='agent') requireThat(!['machinePoll','machineWatch','engineWork'].includes(data?.op),403,'Only the receiving desktop can host tasks.')

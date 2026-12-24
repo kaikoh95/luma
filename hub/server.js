@@ -18,6 +18,7 @@ import {AgentRuntime} from './agent.js'
 import {chatRequestBytes,hasReferences,referenceBytes} from './reference-payload.js'
 import {importBodyLimit} from './agent-tools.js'
 import {ChatSessions} from './sessions.js'
+import {createPairedHost} from './model-paired.js'
 import {handleOrganizer} from './organizer.js'
 import {noteUpload} from './note-files.js'
 import {noteDocumentWrite,notePreviewRequest} from '../web/note-lines.js'
@@ -221,6 +222,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     goals=new Goals(hub,false)
     hub.goalRunner=goals
     hub.agent=new AgentRuntime(hub,metrics,{...(discoverOnLaunch?{scanInstalled:installedRoutes}:{}),...agentOptions})
+    // Contract 5.9: what the paired machines poll. hub/agent.js answers their two ops with it until it goes.
+    hub.agent.machines=hub.pairedMachines=createPairedHost(hub)
     sessions=hub.sessions=new ChatSessions(hub,metrics)
     schedules=new Schedules(hub,false)
     cloud=new CloudTasks(hub,{metrics,goals,schedules,assistance},cloudSend)
