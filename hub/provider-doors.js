@@ -77,8 +77,17 @@ const inApp = run => call => {
 }
 
 /** @param {{catalogue: any, usage: any, limits: any, connections: () => any, detected?: any, servers?: any,
- *   tools?: any}} parts */
-export function providerDoors({catalogue, usage, limits, connections, detected = null, servers = null, tools = null}) {
+ *   tools?: any, probe?: any}} parts */
+export function providerDoors({
+  catalogue,
+  usage,
+  limits,
+  connections,
+  detected = null,
+  servers = null,
+  tools = null,
+  probe = null
+}) {
   const nameOf = id => catalogue.machine(id)?.name ?? null
 
   // view answers setting(name), and names are the settings that are set.
@@ -291,6 +300,14 @@ export function providerDoors({catalogue, usage, limits, connections, detected =
       writing
     ),
     'providers.list': entry({}, list),
+    // One small call to the AI that answers chats, on a person's press. No word of its reply is handed on.
+    'providers.check': Object.freeze({
+      ...entry({}, async () => {
+        const said = await probe()
+        return said.ok ? {ok: true} : {ok: false, code: said.code}
+      }),
+      long: true
+    }),
     'providers.models': entry({machine: text, provider: text, cursor: orNone(text), query: orNone(query)}, models),
     'providers.choose': entry({name: text, value: given}, write, {read: false, through: 'setting', lane: 'choices'}),
     'providers.refresh': entry({machine: text}, refresh),

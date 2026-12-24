@@ -1571,12 +1571,21 @@ function preferences(){
   const manual=$('#modal #model-manual')
   manual.open=false
   manual.querySelector('summary').textContent='Manual AI provider · '+providerBadge(state.intelligence)
+  const scope=$('#modal #model-scope')
+  if(state.engine) api('engine',{entry:'providers.list',input:{}}).then(({value})=>{
+    if(!scope.isConnected) return
+    scope.insertAdjacentHTML('beforebegin','<label class="toggle"><input type="checkbox" id="ai">Luma intelligence is on</label>')
+    const box=$('#modal #ai')
+    box.checked=box.defaultChecked=value.on
+  }).catch(()=>{}) // Only the owner may read or turn it.
 }
 async function saveSettings(){
   const active=picker,name=$('#name').value.trim()
   const plain=String(!$('#character').checked)
   if(/[\p{C}]/u.test(name)) throw Error('Your name has a character that cannot be used.')
   if(!await active?.save()) return
+  const on=$('#modal #ai')
+  if(on && on.checked!==on.defaultChecked) await api('engine',{entry:'providers.choose',input:{name:'providers.on',value:on.checked}})
   await api('edit',{kind:'profile',name})
   localStorage.setItem('plain',plain)
   await refresh(true)
