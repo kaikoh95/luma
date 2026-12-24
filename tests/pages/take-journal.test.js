@@ -666,3 +666,28 @@ test('a take that is removed while it is sent ends the work without an error', a
   assert.equal(await w.run(page.flow.stop(take)), null)
   assert.deepEqual(await page.journal.list(fields.scope), [])
 })
+
+test('Delete calls link.drop once, also where link.choose never reaches the coordinator, and never for a note that was there before or for a saved take', async () => {
+  const w = world(),
+    page = w.page()
+  const dropped = []
+  // The store of the page removes a note with or without the coordinator.
+  w.door.link.drop = async request => void dropped.push(request.note)
+  const made = await recorded(w, page)
+  await w.reserved(made)
+  w.door.state.offline = true
+  await w.run(page.flow.choose(made, 'delete'))
+  assert.equal(dropped.length, 1)
+  assert.deepEqual(await page.journal.list(fields.scope), [])
+  w.door.online()
+  w.door.notes.set('mine', {text: '', files: []})
+  const there = await recorded(w, page, {note: 'mine'})
+  await w.reserved(there)
+  w.door.state.offline = true
+  await w.run(page.flow.choose(there, 'delete'))
+  w.door.online()
+  const saved = await w.run(page.flow.stop(await recorded(w, page)))
+  assert.equal(saved.state, 'saved')
+  await w.run(page.flow.choose(saved, 'delete'))
+  assert.equal(dropped.length, 1)
+})

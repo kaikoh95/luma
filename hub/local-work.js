@@ -6,6 +6,15 @@ import {baseId} from './coordinator.js'
 export const interactive=row=>!row.parentChatId && !row.parentTurnId && !row.scheduleId && !row.agentGoalId && !row.goalId
 const localChat=row=>row.self===baseId && row.account==='owner' && interactive(row) && !row.historyCleared && row.chatId
 
+// Notes on the new rows (Contract 5.11, 4). No key `notes` in hub.adapters means today's notes. null, or an
+// adapter with a fault, means that no note can be read or written, and no old one is read in its place.
+export const notesOffline=hub=>hub.adapters?.notes===null || hub.adapters?.notes?.offline===true
+const ownNotes=hub=>{
+  const adapter=hub.adapters?.notes
+  return adapter===undefined?hub.data.notes:adapter?adapter.notebook(hub,null):[]
+}
+const inApp=(hub,self)=>self===baseId || hub.data.devices?.some(d=>d.id===self && !d.cloudPin)
+
 // No prior decision means this is the initial snapshot. Keep only live IDs
 // when refreshing a previous choice (clear history, deletes and retention).
 export function localInventory(hub,previous){
@@ -17,10 +26,10 @@ export function localInventory(hub,previous){
     }
     return [...ids]
   }
-  const {chatRuns,notes,workflows,goals,schedules}=hub.data
+  const {chatRuns,workflows,goals,schedules}=hub.data
   return {
     chatIds:collect(chatRuns,'chatIds',localChat,'chatId'),
-    noteIds:collect(notes,'noteIds'),
+    noteIds:notesOffline(hub)?[...previous?.noteIds||[]]:collect(ownNotes(hub),'noteIds'),
     workflowIds:collect(workflows,'workflowIds'),
     goalIds:collect(goals,'goalIds',g=>(g.owner||baseId)===baseId && !g.scheduleId),
     scheduleIds:collect(schedules,'scheduleIds',s=>s.owner===baseId),
@@ -61,17 +70,34 @@ export function markLocalChat(hub,row){
 }
 
 function visible(hub,self,rows,key){
-  const {cloud,devices}=hub.data
-  const held=cloud?.localWork?.[key]
-  if(self===baseId || !held?.length || devices?.some(d=>d.id===self && !d.cloudPin)) return rows
+  const held=hub.data.cloud?.localWork?.[key]
+  if(!held?.length || inApp(hub,self)) return rows
   const ids=new Set(held)
   return rows.filter(row=>!ids.has(row.id))
 }
 export function visibleNotes(hub,self){
-  return visible(hub,self,hub.data.notes,'noteIds')
+  const rows=visible(hub,self,ownNotes(hub),'noteIds')
+  // A row can be withheld before the list names it. Only the adapter's notes say so.
+  return hub.adapters?.notes && !inApp(hub,self)?rows.filter(row=>!row.withheld):rows
 }
 export function visibleWorkflows(hub,self){
   return visible(hub,self,hub.data.workflows||[],'workflowIds')
+}
+
+// What the page by its door or a run by the engine writes while signed out is held back too: they know no sign-in.
+// save() calls this before it writes the file, so the save that signs in again holds those notes first.
+export function markWritten(hub){
+  const {cloud}=hub.data,adapter=hub.adapters?.notes
+  if(!adapter || !cloud || !cloud.signedOut && cloud.notesFrom===undefined) return
+  const found=adapter.written(cloud.notesFrom??null)
+  if(!found) return
+  if(cloud.notesFrom!==undefined && found.ids.length){
+    const work=localInventory(hub,cloud.localWork)
+    const added=found.ids.filter(id=>!work.noteIds.includes(id))
+    if(added.length) cloud.localWork={...work,noteIds:[...work.noteIds,...added],reviewed:false}
+  }
+  if(cloud.signedOut) cloud.notesFrom=found.n
+  else delete cloud.notesFrom
 }
 
 // A dialog from an earlier login must not authorize a later one, even
@@ -88,7 +114,7 @@ function noteVersion(note){
   return hash
 }
 export function localWorkStatus(hub,pool){
-  const {cloud,devices,chatRuns,notes}=hub.data
+  const {cloud,devices,chatRuns}=hub.data
   if(!cloud.localWork || !Object.values(cloud.localWork).some(ids=>ids?.length)) return
   const work=localInventory(hub,cloud.localWork)
   const {chatIds,noteIds,workflowIds,goalIds,scheduleIds,reviewed}=work
@@ -100,7 +126,7 @@ export function localWorkStatus(hub,pool){
   const heldChats=new Set(chatIds),heldNotes=new Set(noteIds)
   for(const row of chatRuns||[]) if(localChat(row) && heldChats.has(row.chatId))
     digest.update(JSON.stringify([row.turnId,row.state]))
-  for(const note of notes||[]) if(heldNotes.has(note.id))
+  for(const note of ownNotes(hub)||[]) if(heldNotes.has(note.id))
     digest.update(JSON.stringify([note.id,note.updatedAt,note.createdAt,noteVersion(note)]))
   const heldWorkflows=new Set(workflowIds),heldGoals=new Set(goalIds),heldSchedules=new Set(scheduleIds)
   for(const w of hub.data.workflows||[]) if(heldWorkflows.has(w.id))
