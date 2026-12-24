@@ -37,8 +37,6 @@ function choose(at, {host, account, purpose, input, bytes}) {
   const owner = account === host.inside.account
   const local = input.local_only === true
   let known = at.catalogue.routes(null)
-  // A member gets a connected model of this computer, never an installed program and never a paired computer.
-  if (!owner) known = known.filter(route => route.type !== 'cli' && route.host === host.machine)
   // No local route becomes a cloud route.
   if (local) known = known.filter(route => route.type === 'local')
   if (input.machine) known = known.filter(route => route.host === input.machine)
@@ -55,7 +53,8 @@ function choose(at, {host, account, purpose, input, bytes}) {
   return host.parts.routes.choose({
     purpose: PURPOSE,
     ...(input.route ? {explicit: {...input.route, mode: null}} : saved),
-    rights: {providers: 'all'},
+    // Contract 6.5, MODELS: a member's call goes to a local model of this computer alone.
+    rights: {providers: 'all', ...(owner ? {} : {models: {host: host.machine}})},
     dataClass: local ? 'local-only' : 'usual',
     size: {bytes, images: 0, audio: 0},
     budget: {money: null},
