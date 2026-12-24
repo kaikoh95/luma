@@ -386,7 +386,7 @@ export function createHosted({
     if (!made.ok) throw failure(made.code)
     const expires = clock.now() + LIFE.pending
     update(next => next.pending.push({handle: id, expires, usedAt: null}))
-    return {connection: id, address: `${address}/c/${id}/mcp`, expires}
+    return {connection: id, address: `${address}/${keys.route}/c/${id}/mcp`, expires}
   }
 
   // CONSENT. One pending connection, once, within its 10 minutes. Everything else opens no challenge.
@@ -424,7 +424,7 @@ export function createHosted({
       clientUrl.protocol !== 'https:' ||
       clientUrl.host !== client.host ||
       !clients.includes(client.host) ||
-      resource !== `${address}/c/${handle}/mcp`
+      resource !== `${address}/${keys.route}/c/${handle}/mcp`
     )
       return NO
     update(next => {

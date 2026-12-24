@@ -169,7 +169,7 @@ async function world(t) {
       client,
       redirect,
       challenge: createHash('sha256').update(verifier).digest('base64url'),
-      resource: `${address}/c/${handle}/mcp`,
+      resource: `${address}/${w.hosted.route()}/c/${handle}/mcp`,
       state: 's'.repeat(64),
       browser: 'b'.repeat(64),
       ...more
@@ -214,7 +214,7 @@ test('route is the hash of the sign key. A voucher with one changed byte, a past
 test('each step of a connection is a call of host.change, and no clear token stands in hosted.json', async t => {
   const w = await world(t)
   const made = await w.hosted.open({label: 'far', requester: w.owner, confirmed: {passport: true, owner: true}})
-  assert.equal(made.address, `${address}/c/${made.connection}/mcp`)
+  assert.equal(made.address, `${address}/${w.hosted.route()}/c/${made.connection}/mcp`)
   assert.equal(made.expires, w.time.now() + 600000)
   assert.equal(w.host.view.connection(made.connection).base, 'pending')
   assert.equal(statSync(w.file).mode & 0o777, 0o600)
