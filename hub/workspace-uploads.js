@@ -1,318 +1,461 @@
 // Contract 4G, createUploads: a file of a note that arrives in sealed pieces and is joined to the note once.
 // Each piece is flushed before its name stands in the journal, so a cut upload goes on where it stopped.
-import { mkdir, open, readFile, rename, rm } from 'node:fs/promises'
-import { join } from 'node:path'
-import { canonical, open as openBox, raw, seal } from '../web/workspace-crypto.js'
-import { moveNoteAnchor } from '../web/note-lines.js'
-import { sha } from './engine-identity.js'
+import {mkdir, open, readFile, rename, rm} from 'node:fs/promises'
+import {join} from 'node:path'
+import {canonical, open as openBox, raw, seal} from '../web/workspace-crypto.js'
+import {moveNoteAnchor} from '../web/note-lines.js'
+import {sha} from './engine-identity.js'
 
 // Contract 4G: a piece has 384 KiB, the last one less, and a file has at most 32 MiB.
-export const chunkSize=384*1024, maxFile=32*1024*1024
+export const chunkSize = 384 * 1024,
+  maxFile = 32 * 1024 * 1024
 // The kind and type of an attachment as fileType of hub/files.js says them. That file loads hub/core.js, which the
 // engine's host must not.
-export const mediaTypes=new Set(['audio/mpeg','audio/mp4','audio/x-m4a','audio/ogg','audio/wav','audio/x-wav','audio/flac','audio/webm',
-  'video/mp4','video/quicktime','video/webm','video/ogg','application/pdf','text/plain','text/csv','application/zip','image/heic','image/heif'])
-export function fileType (mime, sample) {
-  const hex=sample.toString('hex')
-  if(hex.startsWith('89504e470d0a1a0a')) return ['image','image/png']
-  if(hex.startsWith('ffd8ff')) return ['image','image/jpeg']
-  if(/^47494638(37|39)61/.test(hex)) return ['image','image/gif']
-  if(/^52494646.{8}57454250/.test(hex)) return ['image','image/webp']
-  const type=mime.split(';')[0].trim().toLowerCase()
-  if(!mediaTypes.has(type)) return ['file','application/octet-stream']
-  return [/^(video|audio)\//.test(type)?type.split('/')[0]:'file',type]
+export const mediaTypes = new Set([
+  'audio/mpeg',
+  'audio/mp4',
+  'audio/x-m4a',
+  'audio/ogg',
+  'audio/wav',
+  'audio/x-wav',
+  'audio/flac',
+  'audio/webm',
+  'video/mp4',
+  'video/quicktime',
+  'video/webm',
+  'video/ogg',
+  'application/pdf',
+  'text/plain',
+  'text/csv',
+  'application/zip',
+  'image/heic',
+  'image/heif'
+])
+export function fileType(mime, sample) {
+  const hex = sample.toString('hex')
+  if (hex.startsWith('89504e470d0a1a0a')) return ['image', 'image/png']
+  if (hex.startsWith('ffd8ff')) return ['image', 'image/jpeg']
+  if (/^47494638(37|39)61/.test(hex)) return ['image', 'image/gif']
+  if (/^52494646.{8}57454250/.test(hex)) return ['image', 'image/webp']
+  const type = mime.split(';')[0].trim().toLowerCase()
+  if (!mediaTypes.has(type)) return ['file', 'application/octet-stream']
+  return [/^(video|audio)\//.test(type) ? type.split('/')[0] : 'file', type]
 }
 // A name of one file, never a path.
-const plainName=name=>typeof name==='string' && !!name.trim() && name.isWellFormed() && !/[\\/\p{C}]/u.test(name)
-  && name!=='.' && name!=='..' && Buffer.byteLength(name)<=240
+const plainName = name =>
+  typeof name === 'string' &&
+  !!name.trim() &&
+  name.isWellFormed() &&
+  !/[\\/\p{C}]/u.test(name) &&
+  name !== '.' &&
+  name !== '..' &&
+  Buffer.byteLength(name) <= 240
 
-const plainId=value=>typeof value==='string' && /^[A-Za-z0-9_-]{1,64}$/.test(value)
-const refused=code=>({ok:false, code})
-const author=Object.freeze({kind:'owner', id:'none', label:'none'})
+const plainId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value)
+const refused = code => ({ok: false, code})
+const author = Object.freeze({kind: 'owner', id: 'none', label: 'none'})
 // The text that the note had when the upload began, which the anchor counts in.
-const beforeId=upload=>'upload_'+upload
-const receiptId=upload=>'upload.'+upload
-const lost=['writer_held','closed','not_stored']
+const beforeId = upload => 'upload_' + upload
+const receiptId = upload => 'upload.' + upload
+const lost = ['writer_held', 'closed', 'not_stored']
 
-function given ({upload, file, note, name, mime, size, raw:digest, pieces, anchor=null}={}) {
-  if(!plainId(upload) || !plainId(file) || typeof note!=='string' || !note) return null
-  if(!plainName(name) || typeof mime!=='string' || mime.length>256) return null
-  if(!Number.isSafeInteger(size) || size<1 || size>maxFile || pieces!==Math.ceil(size/chunkSize)) return null
-  if(typeof digest!=='string' || !/^[0-9a-f]{64}$/.test(digest)) return null
-  if(anchor!==null && !(Number.isSafeInteger(anchor) && anchor>=0)) return null
-  return {upload, file, note, name, mime, size, raw:digest, pieces, anchor}
+function given({upload, file, note, name, mime, size, raw: digest, pieces, anchor = null} = {}) {
+  if (!plainId(upload) || !plainId(file) || typeof note !== 'string' || !note) return null
+  if (!plainName(name) || typeof mime !== 'string' || mime.length > 256) return null
+  if (!Number.isSafeInteger(size) || size < 1 || size > maxFile || pieces !== Math.ceil(size / chunkSize)) return null
+  if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest)) return null
+  if (anchor !== null && !(Number.isSafeInteger(anchor) && anchor >= 0)) return null
+  return {upload, file, note, name, mime, size, raw: digest, pieces, anchor}
 }
 
 // A system that cannot flush a folder is passed over.
-async function flushFolder (path) {
+async function flushFolder(path) {
   let handle
-  try { handle=await open(path, 'r'); await handle.sync() }
-  catch(error){ if(!['EISDIR','EPERM','EINVAL','ENOTSUP','EACCES'].includes(error.code)) throw error }
-  finally { await handle?.close() }
+  try {
+    handle = await open(path, 'r')
+    await handle.sync()
+  } catch (error) {
+    if (!['EISDIR', 'EPERM', 'EINVAL', 'ENOTSUP', 'EACCES'].includes(error.code)) throw error
+  } finally {
+    await handle?.close()
+  }
 }
 
-export function createUploads ({journal, clock, workspace, account, folder, keys}) {
-  const view=journal.view
-  const chunks=join(folder, 'chunks')
-  const place=(file, index, version)=>[account, workspace, 'chunk', file, index, version]
+export function createUploads({journal, clock, workspace, account, folder, keys}) {
+  const view = journal.view
+  const chunks = join(folder, 'chunks')
+  const place = (file, index, version) => [account, workspace, 'chunk', file, index, version]
 
   // One call at a time for one upload: two sends of a piece, or a send and a discard, never cross on disk.
-  const busy=new Map()
-  async function alone (upload, work) {
-    const mine=(busy.get(upload)??Promise.resolve()).then(work, work)
+  const busy = new Map()
+  async function alone(upload, work) {
+    const mine = (busy.get(upload) ?? Promise.resolve()).then(work, work)
     busy.set(upload, mine)
-    try { return await mine }
-    catch(error){
-      if(lost.includes(error.message)) return refused('coordinator_offline')
+    try {
+      return await mine
+    } catch (error) {
+      if (lost.includes(error.message)) return refused('coordinator_offline')
       throw error
-    } finally { if(busy.get(upload)===mine) busy.delete(upload) }
+    } finally {
+      if (busy.get(upload) === mine) busy.delete(upload)
+    }
   }
 
   // Every write is judged inside its transaction, on the rows as they stand then.
-  const write=judge=>journal.transact(()=>{
-    const {changes=[], value}=judge()
-    return {changes, value, flush:true}
-  }, {flush:true})
+  const write = judge =>
+    journal.transact(
+      () => {
+        const {changes = [], value} = judge()
+        return {changes, value, flush: true}
+      },
+      {flush: true}
+    )
 
-  const ours=row=>row?.account===account && row.workspace===workspace
-  function gate (channel) {
-    const replica=view.row('replicas', channel.device)
-    if(replica?.state!=='active') return refused('not_connected')
-    if(!ours(channel) || !ours(replica)) return refused('not_found')
-    return {via:replica.via}
+  const ours = row => row?.account === account && row.workspace === workspace
+  function gate(channel) {
+    const replica = view.row('replicas', channel.device)
+    if (replica?.state !== 'active') return refused('not_connected')
+    if (!ours(channel) || !ours(replica)) return refused('not_found')
+    return {via: replica.via}
   }
-  const readable=(note, via)=>ours(note) && !(note.withheld && via==='relay')
+  const readable = (note, via) => ours(note) && !(note.withheld && via === 'relay')
 
   // The upload and its note, as this device may see them.
-  function find (channel, upload) {
-    const door=gate(channel)
-    if(door.code) return door
-    const row=view.row('uploads', upload)
-    if(!ours(row)) return refused('not_found')
-    const note=view.row('notes', row.note)
-    if(!readable(note, door.via)) return refused('not_found')
-    return {row, note, via:door.via}
+  function find(channel, upload) {
+    const door = gate(channel)
+    if (door.code) return door
+    const row = view.row('uploads', upload)
+    if (!ours(row)) return refused('not_found')
+    const note = view.row('notes', row.note)
+    if (!readable(note, door.via)) return refused('not_found')
+    return {row, note, via: door.via}
   }
 
-  const change=(row, x)=>({table:'uploads', id:row.id, value:{...row, ...x}})
-  const dropText=row=>({table:'texts', id:beforeId(row.id), value:null})
+  const change = (row, x) => ({table: 'uploads', id: row.id, value: {...row, ...x}})
+  const dropText = row => ({table: 'texts', id: beforeId(row.id), value: null})
 
-  async function writePiece (file, index, bytes) {
-    const dir=join(chunks, file), path=join(dir, String(index))
-    await mkdir(dir, {recursive:true, mode:0o700})
-    const {version, key}=await keys.current()
-    const head=Buffer.alloc(4)
+  async function writePiece(file, index, bytes) {
+    const dir = join(chunks, file),
+      path = join(dir, String(index))
+    await mkdir(dir, {recursive: true, mode: 0o700})
+    const {version, key} = await keys.current()
+    const head = Buffer.alloc(4)
     head.writeUInt32BE(version)
-    const handle=await open(path+'.part', 'w', 0o600)
+    const handle = await open(path + '.part', 'w', 0o600)
     try {
       await handle.writeFile(Buffer.concat([head, await seal(key, place(file, index, version), bytes)]))
       await handle.sync()
-    } finally { await handle.close() }
-    await rename(path+'.part', path)
-    for(const each of [dir, chunks, folder]) await flushFolder(each)
+    } finally {
+      await handle.close()
+    }
+    await rename(path + '.part', path)
+    for (const each of [dir, chunks, folder]) await flushFolder(each)
   }
 
-  async function readPiece (file, index) {
-    const stored=await readFile(join(chunks, file, String(index)))
+  async function readPiece(file, index) {
+    const stored = await readFile(join(chunks, file, String(index)))
     // Shorter than the four bytes of its key version, it is no box.
-    if(stored.length<4) throw new Error('box_refused')
-    const version=stored.readUInt32BE(0)
+    if (stored.length < 4) throw new Error('box_refused')
+    const version = stored.readUInt32BE(0)
     return Buffer.from(await openBox(await keys.at(version), place(file, index, version), stored.subarray(4)))
   }
 
   // The bytes of a stored piece that still has the raw it was acknowledged with, else null.
-  async function intact (file, index, digest) {
+  async function intact(file, index, digest) {
     let bytes
-    try { bytes=await readPiece(file, index) }
-    catch(error){
-      if(error.code==='ENOENT' || error.message==='box_refused') return null
+    try {
+      bytes = await readPiece(file, index)
+    } catch (error) {
+      if (error.code === 'ENOENT' || error.message === 'box_refused') return null
       throw error
     }
-    return await raw(bytes)===digest ? bytes : null
+    return (await raw(bytes)) === digest ? bytes : null
   }
   // got as it is answered: a piece that is damaged or gone is not named, so that it is sent again.
-  const named=row=>row.state==='discarded' ? row.got : Promise.all(row.got.map(async(digest, index)=>
-    digest!==null && await intact(row.file, index, digest) ? digest : null))
+  const named = row =>
+    row.state === 'discarded'
+      ? row.got
+      : Promise.all(
+          row.got.map(async (digest, index) =>
+            digest !== null && (await intact(row.file, index, digest)) ? digest : null
+          )
+        )
 
   // Every piece read back and compared. null where the file is not the one that was announced.
-  async function whole (row) {
-    const parts=[]
-    for(let index=0; index<row.pieces; index++){
-      const bytes=row.got[index]!==null && await intact(row.file, index, row.got[index])
-      if(!bytes) return null
+  async function whole(row) {
+    const parts = []
+    for (let index = 0; index < row.pieces; index++) {
+      const bytes = row.got[index] !== null && (await intact(row.file, index, row.got[index]))
+      if (!bytes) return null
       parts.push(bytes)
     }
-    const all=Buffer.concat(parts)
-    return all.length===row.size && await raw(all)===row.raw ? all : null
+    const all = Buffer.concat(parts)
+    return all.length === row.size && (await raw(all)) === row.raw ? all : null
   }
 
   // The files that the universes of this workspace list in their bodies.
-  const sealedFiles=()=>view.rows('universes').filter(ours).flatMap(row=>row.body.files??[])
+  const sealedFiles = () =>
+    view
+      .rows('universes')
+      .filter(ours)
+      .flatMap(row => row.body.files ?? [])
 
-  const answer=edit=>({ok:true, revision:edit.revision, n:edit.n})
+  const answer = edit => ({ok: true, revision: edit.revision, n: edit.n})
 
   // n goes on from the newest edit of this workspace, and after a restore from where the old line ended.
-  const nextN=()=>view.rows('edits').filter(ours)
-    .reduce((top, row)=>Math.max(top, row.n), view.setting('restored')?.ancestry?.at(-1)?.until??0)+1
+  const nextN = () =>
+    view
+      .rows('edits')
+      .filter(ours)
+      .reduce((top, row) => Math.max(top, row.n), view.setting('restored')?.ancestry?.at(-1)?.until ?? 0) + 1
 
   // The one append that joins a whole file to its note.
-  function attach (channel, upload, sample) {
-    const found=find(channel, upload)
-    if(found.code) return {value:found}
-    const {row, note}=found
-    if(row.state==='done') return {value:answer(view.row('edits', receiptId(upload)))}
-    if(row.state!=='open') return {value:refused('invalid_input')}
-    if(note.status==='deleted')
-      return {changes:[change(row, {state:'paused', reason:'note_deleted'})], value:refused('invalid_input')}
-    if(!sample) return {value:refused('invalid_input')}
+  function attach(channel, upload, sample) {
+    const found = find(channel, upload)
+    if (found.code) return {value: found}
+    const {row, note} = found
+    if (row.state === 'done') return {value: answer(view.row('edits', receiptId(upload)))}
+    if (row.state !== 'open') return {value: refused('invalid_input')}
+    if (note.status === 'deleted')
+      return {changes: [change(row, {state: 'paused', reason: 'note_deleted'})], value: refused('invalid_input')}
+    if (!sample) return {value: refused('invalid_input')}
     // A device may have chosen this ID for an edit of its own.
-    if(view.row('edits', receiptId(upload))) return {value:refused('key_reused')}
-    const before=view.text(beforeId(upload))?.text
-    const anchor=row.anchor===null || typeof before!=='string' ? null : moveNoteAnchor(row.anchor, before, note.body.text)??null
-    const [kind, type]=fileType(row.mime, sample)
-    const media={kind:'media', id:row.file, revision:1, title:row.name, account, workspace, author, draftedBy:null,
-      withheld:note.withheld, restrictedTo:note.restrictedTo, draftOf:'none', ownerOfChat:'none', universe:'none',
-      status:'known', operation:null, digest:null,
-      body:{type, transcript:null, sha:row.raw, name:row.name, kind, size:row.size, raw:row.raw, pieces:row.pieces,
-        note:row.note, anchor, sound:null, duration:null, was:null}}
-    const at=clock.now()
-    const edit={id:receiptId(upload), n:nextN(), workspace, account, device:channel.device, kind:'media', item:row.file,
-      base:null, digest:sha(Buffer.from(canonical(['upload', upload, row.file, row.note, row.raw]))), outcome:'applied',
-      revision:1, held:null, at}
-    const joined={...note, revision:note.revision+1,
-      body:{...note.body, files:[...note.body.files??[], row.file], updatedAt:new Date(at).toISOString()}}
-    return {value:answer(edit), changes:[{table:'media', id:row.file, value:media},
-      {table:'notes', id:note.id, value:joined}, {table:'edits', id:edit.id, value:edit},
-      change(row, {state:'done', reason:null}), dropText(row)]}
+    if (view.row('edits', receiptId(upload))) return {value: refused('key_reused')}
+    const before = view.text(beforeId(upload))?.text
+    const anchor =
+      row.anchor === null || typeof before !== 'string'
+        ? null
+        : (moveNoteAnchor(row.anchor, before, note.body.text) ?? null)
+    const [kind, type] = fileType(row.mime, sample)
+    const media = {
+      kind: 'media',
+      id: row.file,
+      revision: 1,
+      title: row.name,
+      account,
+      workspace,
+      author,
+      draftedBy: null,
+      withheld: note.withheld,
+      restrictedTo: note.restrictedTo,
+      draftOf: 'none',
+      ownerOfChat: 'none',
+      universe: 'none',
+      status: 'known',
+      operation: null,
+      digest: null,
+      body: {
+        type,
+        transcript: null,
+        sha: row.raw,
+        name: row.name,
+        kind,
+        size: row.size,
+        raw: row.raw,
+        pieces: row.pieces,
+        note: row.note,
+        anchor,
+        sound: null,
+        duration: null,
+        was: null
+      }
+    }
+    const at = clock.now()
+    const edit = {
+      id: receiptId(upload),
+      n: nextN(),
+      workspace,
+      account,
+      device: channel.device,
+      kind: 'media',
+      item: row.file,
+      base: null,
+      digest: sha(Buffer.from(canonical(['upload', upload, row.file, row.note, row.raw]))),
+      outcome: 'applied',
+      revision: 1,
+      held: null,
+      at
+    }
+    const joined = {
+      ...note,
+      revision: note.revision + 1,
+      body: {...note.body, files: [...(note.body.files ?? []), row.file], updatedAt: new Date(at).toISOString()}
+    }
+    return {
+      value: answer(edit),
+      changes: [
+        {table: 'media', id: row.file, value: media},
+        {table: 'notes', id: note.id, value: joined},
+        {table: 'edits', id: edit.id, value: edit},
+        change(row, {state: 'done', reason: null}),
+        dropText(row)
+      ]
+    }
   }
 
   return Object.freeze({
-    async begin (channel, request) {
-      const want=given(request)
-      if(!want) return refused('invalid_input')
-      return alone(want.upload, async()=>{
-        const answered=await write(()=>{
-        const door=gate(channel)
-        if(door.code) return {value:door}
-        const stored=view.row('uploads', want.upload)
-        if(stored){
-          if(!ours(stored) || !readable(view.row('notes', stored.note), door.via)) return {value:refused('not_found')}
-          const same=['file','note','name','mime','size','raw','pieces','anchor'].every(name=>stored[name]===want[name])
-          return {value:same ? {ok:true, state:stored.state, got:stored.got} : refused('key_reused')}
-        }
-        const note=view.row('notes', want.note)
-        if(!readable(note, door.via)) return {value:refused('not_found')}
-        // A file ID names one upload and one media row for good: its folder is its own.
-        const folded=want.file.toLowerCase()
-        const taken=[...view.rows('media').map(row=>row.id), ...view.rows('uploads').map(row=>row.file), ...sealedFiles().map(each=>each.id)]
-        if(taken.some(id=>id.toLowerCase()===folded))
-          return {value:refused('key_reused')}
-        const {upload, ...fields}=want
-        const deleted=note.status==='deleted'
-        const row={id:upload, workspace, account, device:channel.device, ...fields, got:Array(want.pieces).fill(null),
-          state:deleted ? 'paused' : 'open', reason:deleted ? 'note_deleted' : null}
-        const changes=[{table:'uploads', id:upload, value:row}]
-        if(want.anchor!==null && !deleted){
-          const bytes=Buffer.from(note.body.text)
-          changes.push({table:'texts', id:beforeId(upload),
-            value:{id:beforeId(upload), author, text:note.body.text, bytes:bytes.length, sha:sha(bytes)}})
-        }
-        return {changes, value:{ok:true, state:row.state, got:row.got}}
+    async begin(channel, request) {
+      const want = given(request)
+      if (!want) return refused('invalid_input')
+      return alone(want.upload, async () => {
+        const answered = await write(() => {
+          const door = gate(channel)
+          if (door.code) return {value: door}
+          const stored = view.row('uploads', want.upload)
+          if (stored) {
+            if (!ours(stored) || !readable(view.row('notes', stored.note), door.via))
+              return {value: refused('not_found')}
+            const same = ['file', 'note', 'name', 'mime', 'size', 'raw', 'pieces', 'anchor'].every(
+              name => stored[name] === want[name]
+            )
+            return {value: same ? {ok: true, state: stored.state, got: stored.got} : refused('key_reused')}
+          }
+          const note = view.row('notes', want.note)
+          if (!readable(note, door.via)) return {value: refused('not_found')}
+          // A file ID names one upload and one media row for good: its folder is its own.
+          const folded = want.file.toLowerCase()
+          const taken = [
+            ...view.rows('media').map(row => row.id),
+            ...view.rows('uploads').map(row => row.file),
+            ...sealedFiles().map(each => each.id)
+          ]
+          if (taken.some(id => id.toLowerCase() === folded)) return {value: refused('key_reused')}
+          const {upload, ...fields} = want
+          const deleted = note.status === 'deleted'
+          const row = {
+            id: upload,
+            workspace,
+            account,
+            device: channel.device,
+            ...fields,
+            got: Array(want.pieces).fill(null),
+            state: deleted ? 'paused' : 'open',
+            reason: deleted ? 'note_deleted' : null
+          }
+          const changes = [{table: 'uploads', id: upload, value: row}]
+          if (want.anchor !== null && !deleted) {
+            const bytes = Buffer.from(note.body.text)
+            changes.push({
+              table: 'texts',
+              id: beforeId(upload),
+              value: {id: beforeId(upload), author, text: note.body.text, bytes: bytes.length, sha: sha(bytes)}
+            })
+          }
+          return {changes, value: {ok: true, state: row.state, got: row.got}}
         })
-        return answered.ok ? {...answered, got:await named({...view.row('uploads', want.upload)})} : answered
+        return answered.ok ? {...answered, got: await named({...view.row('uploads', want.upload)})} : answered
       })
     },
 
-    async piece (channel, {upload, index, bytes}={}) {
-      if(!plainId(upload) || !ArrayBuffer.isView(bytes)) return refused('invalid_input')
-      const copy=Buffer.from(bytes)
-      return alone(upload, async()=>{
-        const {row, code}=find(channel, upload)
-        if(code) return refused(code)
-        if(!Number.isInteger(index) || index<0 || index>=row.pieces) return refused('invalid_input')
+    async piece(channel, {upload, index, bytes} = {}) {
+      if (!plainId(upload) || !ArrayBuffer.isView(bytes)) return refused('invalid_input')
+      const copy = Buffer.from(bytes)
+      return alone(upload, async () => {
+        const {row, code} = find(channel, upload)
+        if (code) return refused(code)
+        if (!Number.isInteger(index) || index < 0 || index >= row.pieces) return refused('invalid_input')
         // Only the last piece is shorter. What the whole adds up to is judged at finish.
-        if(index<row.pieces-1 ? copy.length!==chunkSize : !copy.length || copy.length>chunkSize) return refused('invalid_input')
-        const digest=await raw(copy)
-        if(row.state==='discarded') return refused('invalid_input')
-        if(row.got[index]!==null){
-          if(row.got[index]!==digest) return refused('key_reused')
-          if(!await intact(row.file, index, digest)) await writePiece(row.file, index, copy)
-          return {ok:true, got:await named(row)}
+        if (index < row.pieces - 1 ? copy.length !== chunkSize : !copy.length || copy.length > chunkSize)
+          return refused('invalid_input')
+        const digest = await raw(copy)
+        if (row.state === 'discarded') return refused('invalid_input')
+        if (row.got[index] !== null) {
+          if (row.got[index] !== digest) return refused('key_reused')
+          if (!(await intact(row.file, index, digest))) await writePiece(row.file, index, copy)
+          return {ok: true, got: await named(row)}
         }
-        if(row.state!=='open') return refused('invalid_input')
+        if (row.state !== 'open') return refused('invalid_input')
         await writePiece(row.file, index, copy)
-        const answered=await write(()=>{
-          const now=find(channel, upload)
-          if(now.code) return {value:now}
-          if(now.row.state!=='open') return {value:refused('invalid_input')}
-          const got=now.row.got.with(index, digest)
-          return {changes:[change(now.row, {got})], value:{ok:true, got}}
+        const answered = await write(() => {
+          const now = find(channel, upload)
+          if (now.code) return {value: now}
+          if (now.row.state !== 'open') return {value: refused('invalid_input')}
+          const got = now.row.got.with(index, digest)
+          return {changes: [change(now.row, {got})], value: {ok: true, got}}
         })
-        return answered.ok ? {ok:true, got:await named({...row, got:answered.got})} : answered
+        return answered.ok ? {ok: true, got: await named({...row, got: answered.got})} : answered
       })
     },
 
-    async status (channel, {upload}={}) {
-      const {row, code}=find(channel, upload)
-      return code ? refused(code) : {ok:true, state:row.state, reason:row.reason, got:await named(row)}
+    async status(channel, {upload} = {}) {
+      const {row, code} = find(channel, upload)
+      return code ? refused(code) : {ok: true, state: row.state, reason: row.reason, got: await named(row)}
     },
 
-    async finish (channel, {upload}={}) {
-      return alone(upload, async()=>{
-        const {row, note, code}=find(channel, upload)
-        if(code) return refused(code)
-        if(row.state==='done') return answer(view.row('edits', receiptId(upload)))
-        let sample=null
+    async finish(channel, {upload} = {}) {
+      return alone(upload, async () => {
+        const {row, note, code} = find(channel, upload)
+        if (code) return refused(code)
+        if (row.state === 'done') return answer(view.row('edits', receiptId(upload)))
+        let sample = null
         // A deleted note needs no reading: the upload pauses.
-        if(row.state==='open' && note.status!=='deleted'){
-          const all=await whole(row)
-          if(!all) return refused('invalid_input')
-          sample=all.subarray(0, 24)
+        if (row.state === 'open' && note.status !== 'deleted') {
+          const all = await whole(row)
+          if (!all) return refused('invalid_input')
+          sample = all.subarray(0, 24)
         }
-        return write(()=>attach(channel, upload, sample))
+        return write(() => attach(channel, upload, sample))
       })
     },
 
     // 'restore' goes on once the note is back. It does not bring the note back itself: that is an edit.
-    async choose (channel, {upload, choice, note:target}={}) {
-      if(!['restore','attach','discard'].includes(choice)) return refused('invalid_input')
-      return alone(upload, async()=>{
-        const chosen=await write(()=>{
-          const found=find(channel, upload)
-          if(found.code) return {value:found}
-          const {row}=found
-          if(row.state==='done') return {value:refused('invalid_input')}
-          if(choice==='discard')
-            return {changes:[change(row, {state:'discarded', reason:null}), dropText(row)], value:{ok:true, state:'discarded', file:row.file}}
-          if(row.state==='discarded') return {value:refused('invalid_input')}
-          const id=choice==='attach' ? target : row.note
-          const note=typeof id==='string' ? view.row('notes', id) : null
-          if(!readable(note, found.via)) return {value:refused('not_found')}
-          if(note.status==='deleted') return {value:refused('invalid_input')}
+    async choose(channel, {upload, choice, note: target} = {}) {
+      if (!['restore', 'attach', 'discard'].includes(choice)) return refused('invalid_input')
+      return alone(upload, async () => {
+        const chosen = await write(() => {
+          const found = find(channel, upload)
+          if (found.code) return {value: found}
+          const {row} = found
+          if (row.state === 'done') return {value: refused('invalid_input')}
+          if (choice === 'discard')
+            return {
+              changes: [change(row, {state: 'discarded', reason: null}), dropText(row)],
+              value: {ok: true, state: 'discarded', file: row.file}
+            }
+          if (row.state === 'discarded') return {value: refused('invalid_input')}
+          const id = choice === 'attach' ? target : row.note
+          const note = typeof id === 'string' ? view.row('notes', id) : null
+          if (!readable(note, found.via)) return {value: refused('not_found')}
+          if (note.status === 'deleted') return {value: refused('invalid_input')}
           // The anchor counted in the text of the first note, so it does not go to another.
-          return {changes:[change(row, {note:id, state:'open', reason:null}), ...id===row.note ? [] : [dropText(row)]],
-            value:{ok:true, state:'open'}}
+          return {
+            changes: [
+              change(row, {note: id, state: 'open', reason: null}),
+              ...(id === row.note ? [] : [dropText(row)])
+            ],
+            value: {ok: true, state: 'open'}
+          }
         })
-        if(chosen.state!=='discarded') return chosen
+        if (chosen.state !== 'discarded') return chosen
         // The row says discarded first, so a removal that was cut off is done again by the same choice.
-        await rm(join(chunks, chosen.file), {recursive:true, force:true})
-        return {ok:true, state:'discarded'}
+        await rm(join(chunks, chosen.file), {recursive: true, force: true})
+        return {ok: true, state: 'discarded'}
       })
     },
 
     // For a backup or a move, in the form of writeBundle: a file of an upload that may still go on, of a media row,
     // or one that a universe lists.
-    async pieces (file) {
-      const unfinished=view.rows('uploads').find(row=>row.file===file && ours(row) && ['open','paused'].includes(row.state))
-      const read=index=>readPiece(file, index)
-      if(unfinished) return {file, size:unfinished.size, raw:unfinished.raw, pieces:unfinished.pieces, got:await named(unfinished), read}
-      const media=view.row('media', file)
-      const stored=ours(media) ? media.body : sealedFiles().find(each=>each.id===file)
-      if(!stored) return null
-      const {size, raw:digest, pieces}=stored
-      const got=[]
-      for(let index=0; index<pieces; index++) got.push(await raw(await read(index)))
-      return {file, size, raw:digest, pieces, got, read}
+    async pieces(file) {
+      const unfinished = view
+        .rows('uploads')
+        .find(row => row.file === file && ours(row) && ['open', 'paused'].includes(row.state))
+      const read = index => readPiece(file, index)
+      if (unfinished)
+        return {
+          file,
+          size: unfinished.size,
+          raw: unfinished.raw,
+          pieces: unfinished.pieces,
+          got: await named(unfinished),
+          read
+        }
+      const media = view.row('media', file)
+      const stored = ours(media) ? media.body : sealedFiles().find(each => each.id === file)
+      if (!stored) return null
+      const {size, raw: digest, pieces} = stored
+      const got = []
+      for (let index = 0; index < pieces; index++) got.push(await raw(await read(index)))
+      return {file, size, raw: digest, pieces, got, read}
     }
   })
 }

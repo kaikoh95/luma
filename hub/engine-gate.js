@@ -1,993 +1,1439 @@
 // Contract W: the one gate. Every effect, launch, model call, held read and sent result passes check().
 // It reads the channel, performs no effect and never waits. It writes nothing: what must be kept comes back
 // as entries and changes, and the caller appends them.
-import {limits,asks,kinds,doors,actorKey,fromConnection,requesterOf} from './engine-contract.js'
-import {canonical,sha,patchDigest} from './engine-identity.js'
+import {limits, asks, kinds, doors, actorKey, fromConnection, requesterOf} from './engine-contract.js'
+import {canonical, sha, patchDigest} from './engine-identity.js'
 
-const DAY=86400000
-const DEVICE={local:'hub',paired:'desktop',hosted:'worker'}
-const SIGNED=['app','portal','device','schedule']
+const DAY = 86400000
+const DEVICE = {local: 'hub', paired: 'desktop', hosted: 'worker'}
+const SIGNED = ['app', 'portal', 'device', 'schedule']
 // The entries that start nothing, and the tool row that a connection needs for each.
-const NOTHING={describe:null,inspect:'luma.check',steer:'luma.steer',pause:'luma.pause',continue:'luma.continue',
-  stop:'luma.stop',withdraw:'luma.stop',reconcile:null,answer:'luma.steer'}
-const ITEM_KINDS=['note','draft','media','universe','universe-entry','automation','chat','file','schedule','goal','diagram']
-const WORDS=['luma.ask','tasks.run','automations.run']
-const STEPS=['step','bridge']
-const DEAD=['blocked','unavailable']
-// The classes of card that ask for a press on an action.
-const ASKS=['start','approval']
-const HOLD={enforced:'hard',bounded:'soft',metered:'none'}
-const NONE={...asks.command,runs:0}
-const SUMMED=Object.keys(NONE).filter(name=>name!=='money')
-
-class No extends Error{
-  constructor(code,check,more={}){ super(code); this.code=code; this.check=check; Object.assign(this,more) }
+const NOTHING = {
+  describe: null,
+  inspect: 'luma.check',
+  steer: 'luma.steer',
+  pause: 'luma.pause',
+  continue: 'luma.continue',
+  stop: 'luma.stop',
+  withdraw: 'luma.stop',
+  reconcile: null,
+  answer: 'luma.steer'
 }
-const no=(code,check,more)=>{ throw new No(code,check,more) }
+const ITEM_KINDS = [
+  'note',
+  'draft',
+  'media',
+  'universe',
+  'universe-entry',
+  'automation',
+  'chat',
+  'file',
+  'schedule',
+  'goal',
+  'diagram'
+]
+const WORDS = ['luma.ask', 'tasks.run', 'automations.run']
+const STEPS = ['step', 'bridge']
+const DEAD = ['blocked', 'unavailable']
+// The classes of card that ask for a press on an action.
+const ASKS = ['start', 'approval']
+const HOLD = {enforced: 'hard', bounded: 'soft', metered: 'none'}
+const NONE = {...asks.command, runs: 0}
+const SUMMED = Object.keys(NONE).filter(name => name !== 'money')
 
-const isObject=value=>value!==null && typeof value==='object' && !Array.isArray(value)
-const connectionOf=requester=>requester.origin==='none'?null:requester.origin.connection
-const ownerSurface=requester=>!fromConnection(requester) && ['coordinator','web'].includes(requester.kind) &&
-  requester.account.standing==='owner'
+class No extends Error {
+  constructor(code, check, more = {}) {
+    super(code)
+    this.code = code
+    this.check = check
+    Object.assign(this, more)
+  }
+}
+const no = (code, check, more) => {
+  throw new No(code, check, more)
+}
+
+const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
+const connectionOf = requester => (requester.origin === 'none' ? null : requester.origin.connection)
+const ownerSurface = requester =>
+  !fromConnection(requester) &&
+  ['coordinator', 'web'].includes(requester.kind) &&
+  requester.account.standing === 'owner'
 // Whoever acts for the owner by hand: the app, the portal and a paired device.
-const ownersHand=requester=>!fromConnection(requester) && ['coordinator','web','device'].includes(requester.kind) &&
-  requester.account.standing==='owner'
-const shaOf=item=>item.kind==='draft'?item.body.patchDigest:sha(item.body)
-const textsIn=value=>typeof value==='string'?[value]:value && typeof value==='object'?Object.values(value).flatMap(textsIn):[]
-const draftOf=operation=>'draft_'+operation.slice(3)
+const ownersHand = requester =>
+  !fromConnection(requester) &&
+  ['coordinator', 'web', 'device'].includes(requester.kind) &&
+  requester.account.standing === 'owner'
+const shaOf = item => (item.kind === 'draft' ? item.body.patchDigest : sha(item.body))
+const textsIn = value =>
+  typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(textsIn) : []
+const draftOf = operation => 'draft_' + operation.slice(3)
 
-export function createGate(parts){
-  const {access,isolation,registry,operations,limits:counts,activity,cards,routes,catalogue,products,authority,clock,machineId}=parts
+export function createGate(parts) {
+  const {
+    access,
+    isolation,
+    registry,
+    operations,
+    limits: counts,
+    activity,
+    cards,
+    routes,
+    catalogue,
+    products,
+    authority,
+    clock,
+    machineId
+  } = parts
 
   // ---------------------------------------------------------------- what the view says
-  const inputOf=(view,operation)=>JSON.parse(view.text(operation.input).text)
-  const runAdmission=(view,runId)=>{
-    const run=runId?view.run(runId):null
-    return run?view.operation(run.operation)?.admission??null:null
+  const inputOf = (view, operation) => JSON.parse(view.text(operation.input).text)
+  const runAdmission = (view, runId) => {
+    const run = runId ? view.run(runId) : null
+    return run ? (view.operation(run.operation)?.admission ?? null) : null
   }
-  const stepState=(view,operation)=>view.steps(operation.run).find(step=>step.index===(operation.step??0))
+  const stepState = (view, operation) => view.steps(operation.run).find(step => step.index === (operation.step ?? 0))
   // A notes.save waits on its draft's card: at waiting, or left blocked by a refusal while the card is open.
-  const waits=(view,operation,cardOpen)=>{
-    const step=stepState(view,operation)
-    return step?.state==='waiting' || (cardOpen && step?.state==='blocked' && !!step.reason)
+  const waits = (view, operation, cardOpen) => {
+    const step = stepState(view, operation)
+    return step?.state === 'waiting' || (cardOpen && step?.state === 'blocked' && !!step.reason)
   }
-  const cardOpen=(view,operation)=>view.waiting({operation}).some(handoff=>handoff.class==='save')
-  const hadCard=(view,operation,classes=['save'])=>{
-    const run=view.run(view.operation(operation)?.run)
-    return !!run?.handoffs.some(id=>{ const h=view.handoff(id); return h.operation===operation && classes.includes(h.class) })
+  const cardOpen = (view, operation) => view.waiting({operation}).some(handoff => handoff.class === 'save')
+  const hadCard = (view, operation, classes = ['save']) => {
+    const run = view.run(view.operation(operation)?.run)
+    return !!run?.handoffs.some(id => {
+      const h = view.handoff(id)
+      return h.operation === operation && classes.includes(h.class)
+    })
   }
-  const commitFor=(view,draft)=>operations.commitOf({draft:draft.draft,patchDigest:draft.patchDigest,note:draft.target.id,
-    base:draft.base,version:registry.action('notes.save').version})
+  const commitFor = (view, draft) =>
+    operations.commitOf({
+      draft: draft.draft,
+      patchDigest: draft.patchDigest,
+      note: draft.target.id,
+      base: draft.base,
+      version: registry.action('notes.save').version
+    })
 
   // ---------------------------------------------------------------- checks 0 to 3
-  function admit0(ctx){
-    const {call:{requester,channel}}=ctx
-    const key=fromConnection(requester) || !doors.includes(channel.via)?actorKey(requester):'no-connection'
-    if(!counts.admit(key,channel.via).ok) no('limit_reached','0')
+  function admit0(ctx) {
+    const {
+      call: {requester, channel}
+    } = ctx
+    const key = fromConnection(requester) || !doors.includes(channel.via) ? actorKey(requester) : 'no-connection'
+    if (!counts.admit(key, channel.via).ok) no('limit_reached', '0')
   }
 
-  const switchedOn=(view,door)=>{
-    const settings=access.settings(view)
-    return settings.connections===true && (door!=='hosted' || settings.hosted===true)
+  const switchedOn = (view, door) => {
+    const settings = access.settings(view)
+    return settings.connections === true && (door !== 'hosted' || settings.hosted === true)
   }
 
   // Check 1 with a channel. A bridge call of a connection's run holds the line for that connection.
-  function channel1(ctx){
-    const {view,call:{channel,requester}}=ctx
-    const {via}=channel
-    if(doors.includes(via)){
-      if(!(switchedOn(view,via) && channel.account.standing==='owner' && channel.deviceClass===DEVICE[via] && channel.shares===0))
-        no('not_connected','1')
+  function channel1(ctx) {
+    const {
+      view,
+      call: {channel, requester}
+    } = ctx
+    const {via} = channel
+    if (doors.includes(via)) {
+      if (
+        !(
+          switchedOn(view, via) &&
+          channel.account.standing === 'owner' &&
+          channel.deviceClass === DEVICE[via] &&
+          channel.shares === 0
+        )
+      )
+        no('not_connected', '1')
       // null: the peer could not be placed, which counts as inside a run
-      if(channel.insideRun!==false) no(channel.label?'inside_a_run':'not_connected','1')
-    }else if(via==='bridge'){
-      const connection=connectionOf(requester)
-      if(connection && !switchedOn(view,view.connection(connection)?.door)) no('not_connected','1')
-    }else if(!SIGNED.includes(via)) no('not_connected','1')
+      if (channel.insideRun !== false) no(channel.label ? 'inside_a_run' : 'not_connected', '1')
+    } else if (via === 'bridge') {
+      const connection = connectionOf(requester)
+      if (connection && !switchedOn(view, view.connection(connection)?.door)) no('not_connected', '1')
+    } else if (!SIGNED.includes(via)) no('not_connected', '1')
   }
 
   // Checks 1 and 2 where no channel is judged: from the journalled admission.
-  function admission1(ctx,admission){
-    if(!admission) no('not_connected','1')
-    if(admission.connection!=='none' && !switchedOn(ctx.view,admission.via)) no('not_connected','1')
+  function admission1(ctx, admission) {
+    if (!admission) no('not_connected', '1')
+    if (admission.connection !== 'none' && !switchedOn(ctx.view, admission.via)) no('not_connected', '1')
   }
 
-  function stamp2(ctx){
-    const stamped=access.stamp(ctx.view,ctx.call.channel)
-    if(!stamped.ok || canonical(stamped.requester)!==canonical(ctx.call.requester)) no('not_connected','2')
+  function stamp2(ctx) {
+    const stamped = access.stamp(ctx.view, ctx.call.channel)
+    if (!stamped.ok || canonical(stamped.requester) !== canonical(ctx.call.requester)) no('not_connected', '2')
   }
 
   // Check 2's state. stateOf counts a pending revocation as applied, so such a code belongs to check 3.
-  function state2(ctx,connection){
-    if(!connection) return
-    const {view,call}=ctx
-    const {code}=access.stateOf(view,connection)
-    if(!code) return
-    if(code==='paused' && call.entry==='continue' && call.requester.kind==='connection'){
-      const holds=view.connection(connection)?.holds??[]
-      if(holds.length===1 && holds[0].kind==='pause' && holds[0].by==='connection'){
-        ctx.ownPause=connection
+  function state2(ctx, connection) {
+    if (!connection) return
+    const {view, call} = ctx
+    const {code} = access.stateOf(view, connection)
+    if (!code) return
+    if (code === 'paused' && call.entry === 'continue' && call.requester.kind === 'connection') {
+      const holds = view.connection(connection)?.holds ?? []
+      if (holds.length === 1 && holds[0].kind === 'pause' && holds[0].by === 'connection') {
+        ctx.ownPause = connection
         return
       }
     }
-    const applied=access.applying(view)
-    if(!applied.changed.includes(connection)) no(code,'2')
-    ctx.applied=applied.entries
-    no(code,'3')
+    const applied = access.applying(view)
+    if (!applied.changed.includes(connection)) no(code, '2')
+    ctx.applied = applied.entries
+    no(code, '3')
   }
 
   // Line 3. The one place that reads the epoch.
-  function revocations3(ctx,epochs){
-    const applied=access.applying(ctx.view)
-    ctx.applied=applied.entries
+  function revocations3(ctx, epochs) {
+    const applied = access.applying(ctx.view)
+    ctx.applied = applied.entries
     // A pending pause or suspension of a connection that check 2 let through for its own pause.
-    if(applied.changed.includes(ctx.ownPause)) no(access.stateOf(ctx.view,ctx.ownPause).code,'3')
-    const epoch=authority.epoch()
-    if(epochs.some(held=>held!==epoch)) no('coordinator_offline','3')
+    if (applied.changed.includes(ctx.ownPause)) no(access.stateOf(ctx.view, ctx.ownPause).code, '3')
+    const epoch = authority.epoch()
+    if (epochs.some(held => held !== epoch)) no('coordinator_offline', '3')
     return epoch
   }
 
   // A step has review where its run has it or RUN.step says so. A bridge call takes that of its launch's operation.
-  function reviewOf({view,call:{channel,origin,review}},run){
-    if(channel?.via!=='bridge') return !!run?.review || !!review
-    const launched=origin?.[0]==='bridge'?view.launch(origin[2]):null
-    return !!(view.operation(launched?.operation)?.admission??run)?.review
+  function reviewOf({view, call: {channel, origin, review}}, run) {
+    if (channel?.via !== 'bridge') return !!run?.review || !!review
+    const launched = origin?.[0] === 'bridge' ? view.launch(origin[2]) : null
+    return !!(view.operation(launched?.operation)?.admission ?? run)?.review
   }
 
-  function admissionNow(ctx,epoch,run){
-    const {view,call:{channel,requester}}=ctx
-    const connection=connectionOf(requester)
-    return {via:channel?.via??run.via,connection:connection??'none',grant:requester.grant,epoch,registry:registry.revision,
-      switches:connection?view.connection(connection)?.switches??null:null,standing:requester.account.standing,
-      constellation:requester.constellation,review:reviewOf(ctx,run),at:clock.now()}
+  function admissionNow(ctx, epoch, run) {
+    const {
+      view,
+      call: {channel, requester}
+    } = ctx
+    const connection = connectionOf(requester)
+    return {
+      via: channel?.via ?? run.via,
+      connection: connection ?? 'none',
+      grant: requester.grant,
+      epoch,
+      registry: registry.revision,
+      switches: connection ? (view.connection(connection)?.switches ?? null) : null,
+      standing: requester.account.standing,
+      constellation: requester.constellation,
+      review: reviewOf(ctx, run),
+      at: clock.now()
+    }
   }
 
   // The door whose ceiling holds. A bridge admission names none, so the connection's own stands.
-  const doorOf=(view,admission,requester)=>{
-    if(doors.includes(admission.via)) return admission.via
-    const connection=connectionOf(requester)
-    return connection?view.connection(connection)?.door??null:null
+  const doorOf = (view, admission, requester) => {
+    if (doors.includes(admission.via)) return admission.via
+    const connection = connectionOf(requester)
+    return connection ? (view.connection(connection)?.door ?? null) : null
   }
 
   // ---------------------------------------------------------------- check 4
-  function offered4(row,requester,asStep){
-    const connected=fromConnection(requester)
-    const offered=asStep
-      ? row.exposure.models==='all' || (row.exposure.models==='owner-turns' && !connected)
-      : !connected || (row.exposure.agent==='typed-tool' && row.review.connection!=='person')
-    if(offered) return
-    const stays=row.exposure.agent==='person' || row.review[connected?'connection':'owner']==='person'
-    if(!stays) no('unsupported','4')
-    no('needs_person','4',{say:registry.pointer?.(row.id)??null})
+  function offered4(row, requester, asStep) {
+    const connected = fromConnection(requester)
+    const offered = asStep
+      ? row.exposure.models === 'all' || (row.exposure.models === 'owner-turns' && !connected)
+      : !connected || (row.exposure.agent === 'typed-tool' && row.review.connection !== 'person')
+    if (offered) return
+    const stays = row.exposure.agent === 'person' || row.review[connected ? 'connection' : 'owner'] === 'person'
+    if (!stays) no('unsupported', '4')
+    no('needs_person', '4', {say: registry.pointer?.(row.id) ?? null})
   }
 
   // 4b and 4c.
-  function scope4(row,rights){
-    if(!rights.actions.has(row.id) || !rights.scopes.has(row.scope)) no('scope_needed','4')
-    if(row.second!=='none' && !rights.scopes.has(row.second)) no('scope_needed','4')
+  function scope4(row, rights) {
+    if (!rights.actions.has(row.id) || !rights.scopes.has(row.scope)) no('scope_needed', '4')
+    if (row.second !== 'none' && !rights.scopes.has(row.second)) no('scope_needed', '4')
   }
 
   // 4d: a named machine or provider, then any other target.
-  function target4(view,row,rights,requester,input,target){
-    const {machine,provider,universe}=input
-    if(typeof machine==='string'){
-      const known=catalogue.machine(machine)
-      if(!known || known.account!==requester.account.id) no('not_found','4')
-      const named=rights.targets.get(row.scope)
-      const granted=named==='all' || (named?named.has(machine)
-        :rights.providers==='all' || [...rights.providers].some(pair=>pair.startsWith(machine+'/')))
-      if(!granted) no('target_not_granted','4')
-      if(typeof provider==='string' && rights.providers!=='all' && !rights.providers.has(machine+'/'+provider))
-        no('target_not_granted','4')
+  function target4(view, row, rights, requester, input, target) {
+    const {machine, provider, universe} = input
+    if (typeof machine === 'string') {
+      const known = catalogue.machine(machine)
+      if (!known || known.account !== requester.account.id) no('not_found', '4')
+      const named = rights.targets.get(row.scope)
+      const granted =
+        named === 'all' ||
+        (named
+          ? named.has(machine)
+          : rights.providers === 'all' || [...rights.providers].some(pair => pair.startsWith(machine + '/')))
+      if (!granted) no('target_not_granted', '4')
+      if (typeof provider === 'string' && rights.providers !== 'all' && !rights.providers.has(machine + '/' + provider))
+        no('target_not_granted', '4')
     }
-    if(typeof universe==='string' && rights.universes!=='all' && !rights.universes.has(universe)) no('not_found','4')
-    const outside=id=>{
-      const set=rights.targets.get(row.scope)
-      return !!set && set!=='all' && !set.has(id)
+    if (typeof universe === 'string' && rights.universes !== 'all' && !rights.universes.has(universe))
+      no('not_found', '4')
+    const outside = id => {
+      const set = rights.targets.get(row.scope)
+      return !!set && set !== 'all' && !set.has(id)
     }
-    if(target.kind==='automation' && target.id!=='new'){
-      if(rights.automations==='all') return
-      const item=products.item(view,{kind:target.kind,id:target.id})
-      if(!item || !rights.automations.has(sha(item.body))) no('not_found','4')
-    }else if(target.kind==='draft'){
+    if (target.kind === 'automation' && target.id !== 'new') {
+      if (rights.automations === 'all') return
+      const item = products.item(view, {kind: target.kind, id: target.id})
+      if (!item || !rights.automations.has(sha(item.body))) no('not_found', '4')
+    } else if (target.kind === 'draft') {
       // A draft is judged by its note. The draft of a new note is left to 5a.
-      const note=view.draft(target.id)?.target.id
-      if(note && note!=='new' && outside(note)) no('not_found','4')
-    }else if(['note','media'].includes(target.kind) || (target.kind==='chat' && row.scope==='owner_chats:read')){
-      if(target.id!=='new' && outside(target.id)) no('not_found','4')
+      const note = view.draft(target.id)?.target.id
+      if (note && note !== 'new' && outside(note)) no('not_found', '4')
+    } else if (
+      ['note', 'media'].includes(target.kind) ||
+      (target.kind === 'chat' && row.scope === 'owner_chats:read')
+    ) {
+      if (target.id !== 'new' && outside(target.id)) no('not_found', '4')
     }
   }
 
   // 4e to 4g. row.migrated is a field that no shipped row has: a check puts it on its own copy.
-  function ceiling4(view,row,input,door,runId,asStep){
-    if(door && row.door[door]==='no') no('unsupported','4')
-    if(row.id==='tasks.run' && door==='paired' && input.machine===machineId) no('unsupported','4')
-    if(row.migrated===false) no('not_migrated','4')
-    if(!asStep || row.effect==='read') return
-    const run=view.run(runId)
-    const opener=run?view.operation(run.operation):null
-    if(opener?.action==='luma.ask' && inputOf(view,opener).answer_only===true) no('unsupported','4')
-    if(row.id!=='tasks.run' || opener?.action!=='luma.ask') return
+  function ceiling4(view, row, input, door, runId, asStep) {
+    if (door && row.door[door] === 'no') no('unsupported', '4')
+    if (row.id === 'tasks.run' && door === 'paired' && input.machine === machineId) no('unsupported', '4')
+    if (row.migrated === false) no('not_migrated', '4')
+    if (!asStep || row.effect === 'read') return
+    const run = view.run(runId)
+    const opener = run ? view.operation(run.operation) : null
+    if (opener?.action === 'luma.ask' && inputOf(view, opener).answer_only === true) no('unsupported', '4')
+    if (row.id !== 'tasks.run' || opener?.action !== 'luma.ask') return
     // A local-only ask hands nothing to a program that is not local, the owner's and a connection's alike.
-    if(inputOf(view,opener).local_only===true &&
-      !catalogue.routes(input.machine).some(route=>route.provider===input.provider && route.type==='local'))
-      no('unsupported','4')
+    if (
+      inputOf(view, opener).local_only === true &&
+      !catalogue.routes(input.machine).some(route => route.provider === input.provider && route.type === 'local')
+    )
+      no('unsupported', '4')
     // What a run read goes no further than its restriction: a turn hands over to no machine that it leaves out.
-    if(run.restrictedTo!=='none' && !run.restrictedTo.includes(input.machine)) no('not_found','5')
+    if (run.restrictedTo !== 'none' && !run.restrictedTo.includes(input.machine)) no('not_found', '5')
   }
 
   // The size, the shape and the text of a start.
-  function shape4(row,input){
+  function shape4(row, input) {
     let bytes
-    try{ bytes=Buffer.byteLength(canonical(input)) }
-    catch{ no('invalid_input','4',{at:'input'}) }
-    if(bytes>(row.size==='large'?limits.call.large:limits.call.bytes)) no('invalid_input','4',{at:'input'})
-    const valid=registry.validate(row,input)
-    if(!valid.ok) no('invalid_input','4',{at:valid.at})
-    for(const field of row.freeText) for(const text of textsIn(input[field])){
-      const shown=cards.show(text)
-      if(!shown.ok) no(shown.code,'4',{at:field})
+    try {
+      bytes = Buffer.byteLength(canonical(input))
+    } catch {
+      no('invalid_input', '4', {at: 'input'})
     }
+    if (bytes > (row.size === 'large' ? limits.call.large : limits.call.bytes)) no('invalid_input', '4', {at: 'input'})
+    const valid = registry.validate(row, input)
+    if (!valid.ok) no('invalid_input', '4', {at: valid.at})
+    for (const field of row.freeText)
+      for (const text of textsIn(input[field])) {
+        const shown = cards.show(text)
+        if (!shown.ok) no(shown.code, '4', {at: field})
+      }
   }
 
   // An input whose target cannot even be read is a bad input, and never a fault of Luma.
-  function targetFrom(row,input){
-    try{ return registry.targetOf(row,input) }
-    catch{ no('invalid_input','4',{at:registry.validate(row,input).at??'input'}) }
+  function targetFrom(row, input) {
+    try {
+      return registry.targetOf(row, input)
+    } catch {
+      no('invalid_input', '4', {at: registry.validate(row, input).at ?? 'input'})
+    }
   }
 
   // ---------------------------------------------------------------- check 5
   // A chat that a connection opened, or that its row gives to one, is gone on in by that connection alone:
   // no owner turn runs there. And a connection goes on in no other chat, one that does not exist included.
-  function chat5(view,requester,chat){
-    const first=view.chat(chat)?.runs[0]
-    const named=view.row('chats',chat)?.ownerOfChat
-    const held=[first && view.run(first).requester,named && named!=='none' && named]
-      .flatMap(who=>!who?[]:who.kind==='connection'?[who.id]:who.origin!=='none'?[who.origin.connection]:[])
-    const own=connectionOf(requester)
-    if(held.every(connection=>connection===own) && (held.length || !own)) return
-    no(ownerSurface(requester)?'unsupported':'not_found','5')
+  function chat5(view, requester, chat) {
+    const first = view.chat(chat)?.runs[0]
+    const named = view.row('chats', chat)?.ownerOfChat
+    const held = [first && view.run(first).requester, named && named !== 'none' && named].flatMap(who =>
+      !who ? [] : who.kind === 'connection' ? [who.id] : who.origin !== 'none' ? [who.origin.connection] : []
+    )
+    const own = connectionOf(requester)
+    if (held.every(connection => connection === own) && (held.length || !own)) return
+    no(ownerSurface(requester) ? 'unsupported' : 'not_found', '5')
   }
 
   // A run can have two launches open on two machines. named is the launch that a bridge call's origin names, where this
   // check has it. Without it the readers are the machines of all open launches, or of the newest where none is open.
-  function readers(view,row,input,runId,origin,named=null){
-    if(row.id==='tasks.run') return [input.machine]
-    const run=origin && runId?view.run(runId):null
-    if(!run) return []
-    if(origin==='bridge'){
-      const own=named && view.launch(named)
-      if(own) return [own.launch.machine]
-      const made=run.launches.map(id=>view.launch(id))
-      const open=made.filter(launch=>!launch.settled && !launch.withdrawn)
-      return [...new Set((open.length?open:made.slice(-1)).map(launch=>launch.launch.machine))]
+  function readers(view, row, input, runId, origin, named = null) {
+    if (row.id === 'tasks.run') return [input.machine]
+    const run = origin && runId ? view.run(runId) : null
+    if (!run) return []
+    if (origin === 'bridge') {
+      const own = named && view.launch(named)
+      if (own) return [own.launch.machine]
+      const made = run.launches.map(id => view.launch(id))
+      const open = made.filter(launch => !launch.settled && !launch.withdrawn)
+      return [...new Set((open.length ? open : made.slice(-1)).map(launch => launch.launch.machine))]
     }
-    return run.calls.length?[view.call(run.calls.at(-1)).route.host]:[]
+    return run.calls.length ? [view.call(run.calls.at(-1)).route.host] : []
   }
 
-  function read5(view,requester,row,input,target,to,pinned=[]){
+  function read5(view, requester, row, input, target, to, pinned = []) {
     // The target is judged under the scope of the row, also where a card pinned it, and so is the note that a draft's
     // card pins for its draft. A reference has its reading scope.
-    const isTarget=({kind,id})=>kind===target.kind && id===target.id
-    const note=target.kind==='draft'?view.draft(target.id)?.target:null
-    const pins=pinned.filter(pin=>pin.kind!=='route' && !isTarget(pin))
-    const scoped=new Set(pins.filter(pin=>pin.kind===note?.kind && pin.id===note.id))
-    const refs=[...input.references??[],...pins]
-    if(ITEM_KINDS.includes(target.kind) && target.id!=='new') refs.push(target)
-    for(const ref of refs){
-      const {kind,id}=ref
+    const isTarget = ({kind, id}) => kind === target.kind && id === target.id
+    const note = target.kind === 'draft' ? view.draft(target.id)?.target : null
+    const pins = pinned.filter(pin => pin.kind !== 'route' && !isTarget(pin))
+    const scoped = new Set(pins.filter(pin => pin.kind === note?.kind && pin.id === note.id))
+    const refs = [...(input.references ?? []), ...pins]
+    if (ITEM_KINDS.includes(target.kind) && target.id !== 'new') refs.push(target)
+    for (const ref of refs) {
+      const {kind, id} = ref
       // A closed draft has no row: its own connection and the owner do not hear not_found.
-      const draft=kind==='draft'?view.draft(id):null
-      if(draft?.closed){
-        if(fromConnection(requester) && actorKey(requester)!==actorKey(draft.requester)) no('not_found','5')
+      const draft = kind === 'draft' ? view.draft(id) : null
+      if (draft?.closed) {
+        if (fromConnection(requester) && actorKey(requester) !== actorKey(draft.requester)) no('not_found', '5')
         continue
       }
-      if(isolation.mayRead(view,requester,products.item(view,{kind,id}),to,ref===target || scoped.has(ref)?row.scope:null)!==true)
-        no('not_found','5')
+      if (
+        isolation.mayRead(
+          view,
+          requester,
+          products.item(view, {kind, id}),
+          to,
+          ref === target || scoped.has(ref) ? row.scope : null
+        ) !== true
+      )
+        no('not_found', '5')
     }
   }
 
   // 5c. A query that two items fit is no refusal: its candidates become a choice.
   // A reference behind its row would make a card that can only be refused later.
-  function fresh5(view,input){
-    for(const [index,{kind,id,revision}] of (input.references??[]).entries()){
-      if(revision===undefined || revision===null) continue
-      const item=products.item(view,{kind,id})
-      if(item && item.revision!==revision) no('stale_revision','5',{at:'references.'+index+'.revision'})
+  function fresh5(view, input) {
+    for (const [index, {kind, id, revision}] of (input.references ?? []).entries()) {
+      if (revision === undefined || revision === null) continue
+      const item = products.item(view, {kind, id})
+      if (item && item.revision !== revision) no('stale_revision', '5', {at: 'references.' + index + '.revision'})
     }
   }
 
-  function precheck5(view,row,input,target,requester,operation){
-    const choice=view.answered(operation,['ambiguity','question'])?.choice??null
-    const found=products.precheck(view,{row,input,target,requester,choice})
-    if(found.ok) return null
-    if(found.code==='ambiguous' && found.place==='query') return found.candidates
-    no(found.code,'5',{candidates:found.code==='ambiguous'?found.candidates:[],at:found.at??null})
+  function precheck5(view, row, input, target, requester, operation) {
+    const choice = view.answered(operation, ['ambiguity', 'question'])?.choice ?? null
+    const found = products.precheck(view, {row, input, target, requester, choice})
+    if (found.ok) return null
+    if (found.code === 'ambiguous' && found.place === 'query') return found.candidates
+    no(found.code, '5', {candidates: found.code === 'ambiguous' ? found.candidates : [], at: found.at ?? null})
   }
 
   // ---------------------------------------------------------------- the press rule and the card
   // flagged: text from outside came into the owner's turn before this step was asked for.
-  function pressNeeded(view,row,requester,input,review,runId,flagged){
-    if(row.effect==='draft') return false
-    if(flagged && row.effect!=='read' && !fromConnection(requester)) return true
-    if(row.id==='web.read' && view.run(runId)?.addresses.includes(input.address)) return false
-    if(fromConnection(requester))
-      return row.review.connection==='press' && !(row.id==='luma.ask' && input.local_only===true)
-    const rule=row.review.owner
-    return rule==='today' || rule==='person' || (rule==='when-asked' && !!review)
+  function pressNeeded(view, row, requester, input, review, runId, flagged) {
+    if (row.effect === 'draft') return false
+    if (flagged && row.effect !== 'read' && !fromConnection(requester)) return true
+    if (row.id === 'web.read' && view.run(runId)?.addresses.includes(input.address)) return false
+    if (fromConnection(requester))
+      return row.review.connection === 'press' && !(row.id === 'luma.ask' && input.local_only === true)
+    const rule = row.review.owner
+    return rule === 'today' || rule === 'person' || (rule === 'when-asked' && !!review)
   }
 
-  const budgetOf=row=>row.id==='luma.ask'?asks.words:asks.dispatch
+  const budgetOf = row => (row.id === 'luma.ask' ? asks.words : asks.dispatch)
 
-  function pinOf(view,{kind,id,revision}){
-    const item=products.item(view,{kind,id})
-    return item?{kind,id,revision:revision??item.revision,sha:shaOf(item)}:null
+  function pinOf(view, {kind, id, revision}) {
+    const item = products.item(view, {kind, id})
+    return item ? {kind, id, revision: revision ?? item.revision, sha: shaOf(item)} : null
   }
 
-  function routeFor(view,row,input,rights,budget,pinned){
-    const list=catalogue.routes(null)
-    if(pinned){
-      const still=routes.changed(list,{id:pinned.id,revision:pinned.revision})
-      if(still.same) return still.route
+  function routeFor(view, row, input, rights, budget, pinned) {
+    const list = catalogue.routes(null)
+    if (pinned) {
+      const still = routes.changed(list, {id: pinned.id, revision: pinned.revision})
+      if (still.same) return still.route
     }
-    const local=input.local_only===true
-    const chosen=routes.choose({purpose:row.id==='luma.ask'?'reasoning-only':'machine-run',
-      explicit:row.id==='tasks.run'?{machine:input.machine,provider:input.provider,model:input.model??null,
-        effort:input.effort??null,mode:input.mode??null}:null,
-      saved:null,feature:null,role:null,machineOverride:null,rights,dataClass:local?'local-only':'usual',
-      size:{bytes:Buffer.byteLength(canonical(input)),images:0,audio:0},budget,
-      catalogue:local?list.filter(route=>route.type==='local'):list})
-    if(!chosen.ok) no(chosen.code,'7')
+    const local = input.local_only === true
+    const chosen = routes.choose({
+      purpose: row.id === 'luma.ask' ? 'reasoning-only' : 'machine-run',
+      explicit:
+        row.id === 'tasks.run'
+          ? {
+              machine: input.machine,
+              provider: input.provider,
+              model: input.model ?? null,
+              effort: input.effort ?? null,
+              mode: input.mode ?? null
+            }
+          : null,
+      saved: null,
+      feature: null,
+      role: null,
+      machineOverride: null,
+      rights,
+      dataClass: local ? 'local-only' : 'usual',
+      size: {bytes: Buffer.byteLength(canonical(input)), images: 0, audio: 0},
+      budget,
+      catalogue: local ? list.filter(route => route.type === 'local') : list
+    })
+    if (!chosen.ok) no(chosen.code, '7')
     return chosen.route
   }
 
   // The card of one press, choice or draft, as handoffs.raise takes it.
-  function raiseFor(view,{row,input,target,requester,rights,operation,candidates=[],asker=false,pinned:route=null,
-    runId,chat,budget=budgetOf(row)}){
-    const draft=row.effect==='draft'
-    const references=(input.references??[]).map(ref=>pinOf(view,ref)).filter(Boolean)
-    const pinned=[...references]
-    if(draft){
-      if(target.kind==='note' && target.id!=='new') pinned.push(pinOf(view,target))
-      pinned.push({kind:'draft',id:draftOf(operation),revision:1,sha:patchDigest(input)})
-    }else if(candidates.length && ITEM_KINDS.includes(target.kind) && target.id!=='new'){
-      pinned.push(pinOf(view,{kind:target.kind==='diagram'?'note':target.kind,id:target.id}))
+  function raiseFor(
+    view,
+    {
+      row,
+      input,
+      target,
+      requester,
+      rights,
+      operation,
+      candidates = [],
+      asker = false,
+      pinned: route = null,
+      runId,
+      chat,
+      budget = budgetOf(row)
     }
-    const stands=chat??view.run(runId)?.chat??null
-    if(stands && view.row('chats',stands)) pinned.push(pinOf(view,{kind:'chat',id:stands}))
-    let launch=null
-    if(!candidates.length && WORDS.includes(row.id)){
-      const ceiling={calls:budget.calls,wallMs:budget.wallMs,outputBytes:budget.outputBytes}
-      if(row.id==='automations.run'){
-        launch={machine:null,provider:null,model:null,effort:null,mode:null,routeRevision:null,budget:{...ceiling,hold:'none'}}
-      }else{
-        const chosen=routeFor(view,row,input,rights,budget,route)
-        launch={machine:chosen.host,provider:chosen.provider,model:chosen.model,effort:input.effort??chosen.effort,
-          mode:row.id==='luma.ask'?'reasoning-only':input.mode??'default',routeRevision:chosen.revision,
-          budget:{...ceiling,hold:HOLD[chosen.cap]??'none'}}
-        pinned.push({kind:'route',id:chosen.id,revision:chosen.revision,sha:null})
+  ) {
+    const draft = row.effect === 'draft'
+    const references = (input.references ?? []).map(ref => pinOf(view, ref)).filter(Boolean)
+    const pinned = [...references]
+    if (draft) {
+      if (target.kind === 'note' && target.id !== 'new') pinned.push(pinOf(view, target))
+      pinned.push({kind: 'draft', id: draftOf(operation), revision: 1, sha: patchDigest(input)})
+    } else if (candidates.length && ITEM_KINDS.includes(target.kind) && target.id !== 'new') {
+      pinned.push(pinOf(view, {kind: target.kind === 'diagram' ? 'note' : target.kind, id: target.id}))
+    }
+    const stands = chat ?? view.run(runId)?.chat ?? null
+    if (stands && view.row('chats', stands)) pinned.push(pinOf(view, {kind: 'chat', id: stands}))
+    let launch = null
+    if (!candidates.length && WORDS.includes(row.id)) {
+      const ceiling = {calls: budget.calls, wallMs: budget.wallMs, outputBytes: budget.outputBytes}
+      if (row.id === 'automations.run') {
+        launch = {
+          machine: null,
+          provider: null,
+          model: null,
+          effort: null,
+          mode: null,
+          routeRevision: null,
+          budget: {...ceiling, hold: 'none'}
+        }
+      } else {
+        const chosen = routeFor(view, row, input, rights, budget, route)
+        launch = {
+          machine: chosen.host,
+          provider: chosen.provider,
+          model: chosen.model,
+          effort: input.effort ?? chosen.effort,
+          mode: row.id === 'luma.ask' ? 'reasoning-only' : (input.mode ?? 'default'),
+          routeRevision: chosen.revision,
+          budget: {...ceiling, hold: HOLD[chosen.cap] ?? 'none'}
+        }
+        pinned.push({kind: 'route', id: chosen.id, revision: chosen.revision, sha: null})
       }
     }
-    const kind=candidates.length?(asker?'ambiguity':'question'):draft?'save':WORDS.includes(row.id)?'start':'approval'
+    const kind = candidates.length
+      ? asker
+        ? 'ambiguity'
+        : 'question'
+      : draft
+        ? 'save'
+        : WORDS.includes(row.id)
+          ? 'start'
+          : 'approval'
     // A staged draft has its own time, and its card ends with it.
-    const expires=(draft?view.draft(draftOf(operation))?.expires:null)??
-      clock.now()+(draft?limits.drafts.days*DAY:row.id.startsWith('devices.run.')?limits.deviceCardMs:limits.cardMs)
-    const made=cards.card(view,{class:kind,action:row.id,target,input,requester,launch,prompt:null,candidates,references,
-      chat:stands,expires})
-    if(!made.ok) no(made.code,'7')
-    return {class:kind,reason:candidates.length?'ambiguous':null,target,card:made.card,digest:made.digest,pinned:pinned.filter(Boolean),
-      decline:!candidates.length && fromConnection(requester)?operations.declineDigest({action:row,target,shown:made.shown}):null,
-      prompt:null,expires,control:candidates.length?'choose':draft?'save-discard':'press',private:false,
-      answerers:kind==='ambiguity'?'asker':'owner',candidates}
+    const expires =
+      (draft ? view.draft(draftOf(operation))?.expires : null) ??
+      clock.now() +
+        (draft ? limits.drafts.days * DAY : row.id.startsWith('devices.run.') ? limits.deviceCardMs : limits.cardMs)
+    const made = cards.card(view, {
+      class: kind,
+      action: row.id,
+      target,
+      input,
+      requester,
+      launch,
+      prompt: null,
+      candidates,
+      references,
+      chat: stands,
+      expires
+    })
+    if (!made.ok) no(made.code, '7')
+    return {
+      class: kind,
+      reason: candidates.length ? 'ambiguous' : null,
+      target,
+      card: made.card,
+      digest: made.digest,
+      pinned: pinned.filter(Boolean),
+      decline:
+        !candidates.length && fromConnection(requester)
+          ? operations.declineDigest({action: row, target, shown: made.shown})
+          : null,
+      prompt: null,
+      expires,
+      control: candidates.length ? 'choose' : draft ? 'save-discard' : 'press',
+      private: false,
+      answerers: kind === 'ambiguity' ? 'asker' : 'owner',
+      candidates
+    }
   }
 
   // The Review changes card of a staged draft.
-  function draftRaise(view,draftId,rights){
-    const draft=view.draft(draftId)
-    const staged=view.operation(draft.operation)
-    return raiseFor(view,{row:registry.action(staged.action),input:inputOf(view,staged),target:staged.target,
-      requester:requesterOf(staged,staged.admission),rights,operation:draft.operation,runId:staged.run,chat:staged.chat})
+  function draftRaise(view, draftId, rights) {
+    const draft = view.draft(draftId)
+    const staged = view.operation(draft.operation)
+    return raiseFor(view, {
+      row: registry.action(staged.action),
+      input: inputOf(view, staged),
+      target: staged.target,
+      requester: requesterOf(staged, staged.admission),
+      rights,
+      operation: draft.operation,
+      runId: staged.run,
+      chat: staged.chat
+    })
   }
 
   // ---------------------------------------------------------------- the answers
-  const yes=(ctx,fields)=>({ok:true,admission:null,rights:null,operation:null,digest:null,keySha:null,target:null,needs:'none',
-    needsApprover:false,raise:null,reservation:null,readers:[],changes:[],...fields,entries:[...ctx.applied,...fields.entries??[]]})
-  const repeated=(ctx,repeat,at)=>({ok:true,repeat,at,entries:ctx.applied})
-
-  const headed=(entries,head)=>entries.map(entry=>{
-    const made={...entry}
-    for(const [name,value] of Object.entries(head)) if(made[name]===undefined || made[name]===null){
-      if(value) made[name]=value
-      else delete made[name]
-    }
-    return made
+  const yes = (ctx, fields) => ({
+    ok: true,
+    admission: null,
+    rights: null,
+    operation: null,
+    digest: null,
+    keySha: null,
+    target: null,
+    needs: 'none',
+    needsApprover: false,
+    raise: null,
+    reservation: null,
+    readers: [],
+    changes: [],
+    ...fields,
+    entries: [...ctx.applied, ...(fields.entries ?? [])]
   })
+  const repeated = (ctx, repeat, at) => ({ok: true, repeat, at, entries: ctx.applied})
+
+  const headed = (entries, head) =>
+    entries.map(entry => {
+      const made = {...entry}
+      for (const [name, value] of Object.entries(head))
+        if (made[name] === undefined || made[name] === null) {
+          if (value) made[name] = value
+          else delete made[name]
+        }
+      return made
+    })
 
   // An operation that was denied, or that is over with no intent in the journal, is known to have had no effect.
-  function hadNone(view,operation){
-    const step=stepState(view,operation)
-    if(step?.state==='denied') return true
-    const goesOn=['running','waiting'].includes(step?.state) || (step?.state==='blocked' && !step.reason)
+  function hadNone(view, operation) {
+    const step = stepState(view, operation)
+    if (step?.state === 'denied') return true
+    const goesOn = ['running', 'waiting'].includes(step?.state) || (step?.state === 'blocked' && !step.reason)
     return !goesOn && !view.intents(operation.operation).length
   }
 
   // Such a step gives way to a later step of its run that asks for the same. A workflow's own steps replace none.
-  function replacement(view,runId,step,steps){
-    if(view.run(runId).kind==='workflow' || !step.operation) return null
+  function replacement(view, runId, step, steps) {
+    if (view.run(runId).kind === 'workflow' || !step.operation) return null
     // A read step has an ID and no stored operation.
-    const own=view.operation(step.operation)
-    if(!own || !hadNone(view,own)) return null
-    return steps.findLast(later=>{
-      const asked=later.index>step.index && later.operation && view.operation(later.operation)
-      return asked && asked.action===own.action && asked.digest===own.digest
-    })??null
+    const own = view.operation(step.operation)
+    if (!own || !hadNone(view, own)) return null
+    return (
+      steps.findLast(later => {
+        const asked = later.index > step.index && later.operation && view.operation(later.operation)
+        return asked && asked.action === own.action && asked.digest === own.digest
+      }) ?? null
+    )
   }
-  const liveSteps=(view,runId)=>{
-    const steps=view.steps(runId)
-    return steps.filter(step=>!replacement(view,runId,step,steps))
+  const liveSteps = (view, runId) => {
+    const steps = view.steps(runId)
+    return steps.filter(step => !replacement(view, runId, step, steps))
   }
 
   // No replay within a turn: the newest operation of this turn that asked for the same and may have had its effect.
-  function askedInTurn(view,runId,action,digest){
-    const run=view.run(runId)
-    if(!run || view.operation(run.operation)?.action!=='luma.ask') return null
-    return run.operations.map(id=>view.operation(id))
-      .findLast(earlier=>earlier.action===action && earlier.digest===digest && !hadNone(view,earlier))??null
+  function askedInTurn(view, runId, action, digest) {
+    const run = view.run(runId)
+    if (!run || view.operation(run.operation)?.action !== 'luma.ask') return null
+    return (
+      run.operations
+        .map(id => view.operation(id))
+        .findLast(earlier => earlier.action === action && earlier.digest === digest && !hadNone(view, earlier)) ?? null
+    )
   }
 
   // ---------------------------------------------------------------- 'admit', and a bridge call at 'arrive'
-  function admit(ctx){
-    const {view,call}=ctx
-    const {requester,channel,origin}=call
-    const asStep=STEPS.includes(origin?.[0])
-    let run=null
-    if(channel){
+  function admit(ctx) {
+    const {view, call} = ctx
+    const {requester, channel, origin} = call
+    const asStep = STEPS.includes(origin?.[0])
+    let run = null
+    if (channel) {
       admit0(ctx)
       channel1(ctx)
-      if(channel.via==='bridge') run=runAdmission(view,call.run)
+      if (channel.via === 'bridge') run = runAdmission(view, call.run)
       stamp2(ctx)
-    }else{
-      run=origin && origin[0]!=='bridge'?runAdmission(view,call.run):null
-      admission1(ctx,run)
+    } else {
+      run = origin && origin[0] !== 'bridge' ? runAdmission(view, call.run) : null
+      admission1(ctx, run)
     }
-    if(call.point==='arrive' || channel?.via==='bridge'){
-      const live=view.run(call.run)
-      if(!live || live.stop) no('not_connected','2')
+    if (call.point === 'arrive' || channel?.via === 'bridge') {
+      const live = view.run(call.run)
+      if (!live || live.stop) no('not_connected', '2')
     }
-    state2(ctx,connectionOf(requester))
-    const epoch=revocations3(ctx,run?[run.epoch]:[])
-    const admission=admissionNow(ctx,epoch,run)
+    state2(ctx, connectionOf(requester))
+    const epoch = revocations3(ctx, run ? [run.epoch] : [])
+    const admission = admissionNow(ctx, epoch, run)
 
-    const row=registry.action(call.action)
-    if(!row) no('invalid_input','4',{at:'action'})
-    offered4(row,requester,asStep)
-    const rights=access.rights(view,requester)
-    scope4(row,rights)
-    const input=isObject(call.input)?call.input:{}
-    target4(view,row,rights,requester,input,targetFrom(row,input))
-    ceiling4(view,row,input,doorOf(view,admission,requester),call.run,asStep)
+    const row = registry.action(call.action)
+    if (!row) no('invalid_input', '4', {at: 'action'})
+    offered4(row, requester, asStep)
+    const rights = access.rights(view, requester)
+    scope4(row, rights)
+    const input = isObject(call.input) ? call.input : {}
+    target4(view, row, rights, requester, input, targetFrom(row, input))
+    ceiling4(view, row, input, doorOf(view, admission, requester), call.run, asStep)
     // No part of step 2 opens a child run, so a workflow cannot be a step of any run, over the bridge neither.
-    if(row.id==='automations.run' && asStep) no('unsupported','4')
-    shape4(row,call.input)
+    if (row.id === 'automations.run' && asStep) no('unsupported', '4')
+    shape4(row, call.input)
 
-    let target=targetFrom(row,input)
-    if(call.base!==null) target={...target,revision:call.base}
+    let target = targetFrom(row, input)
+    if (call.base !== null) target = {...target, revision: call.base}
     // The commit that Luma takes itself is named by its draft and not by a key.
-    const commitStep=origin?.[0]==='commit'
-    const staged=row.id==='notes.save'?view.draft(input.draft):null
-    const commit=staged?commitFor(view,staged):null
-    if(commitStep) target=commit.target
-    if(row.id==='luma.ask' && input.chat) chat5(view,requester,input.chat)
-    const to=readers(view,row,input,call.run,asStep?origin[0]:null,origin?.[0]==='bridge'?origin[2]:null)
-    read5(view,requester,row,input,commitStep?{kind:'draft',id:input.draft}:target,to)
-    if(!commitStep && staged && fromConnection(staged.requester) &&
-      !(fromConnection(requester) && actorKey(requester)===actorKey(staged.requester))) no('needs_person','5')
+    const commitStep = origin?.[0] === 'commit'
+    const staged = row.id === 'notes.save' ? view.draft(input.draft) : null
+    const commit = staged ? commitFor(view, staged) : null
+    if (commitStep) target = commit.target
+    if (row.id === 'luma.ask' && input.chat) chat5(view, requester, input.chat)
+    const to = readers(
+      view,
+      row,
+      input,
+      call.run,
+      asStep ? origin[0] : null,
+      origin?.[0] === 'bridge' ? origin[2] : null
+    )
+    read5(view, requester, row, input, commitStep ? {kind: 'draft', id: input.draft} : target, to)
+    if (
+      !commitStep &&
+      staged &&
+      fromConnection(staged.requester) &&
+      !(fromConnection(requester) && actorKey(requester) === actorKey(staged.requester))
+    )
+      no('needs_person', '5')
 
-    const named=origin??(requester.kind==='connection'?['connection',requester.id,call.key]
-      :requester.kind==='schedule'?['schedule',requester.id,call.key]
-      :['client',requester.account.id,requester.workspace,call.key])
-    let operation,digest,keySha=null
-    if(commitStep){
-      ({operation,digest}=commit)
-      if(view.operation(operation) && view.intents(operation).length) return repeated(ctx,operation,view.operation(operation).at)
-    }else{
-      const identified=operations.identify({requester,action:row,input,target,key:call.key,fresh:call.fresh,origin:named,
-        minted:call.minted})
-      if(!identified.ok) no(identified.code,'5')
-      ;({operation,digest,keySha}=identified)
-      const seen=operations.repeatOf(view,{operation,digest,action:row,version:row.version,chat:call.chat})
-      if(!seen.ok) no(seen.code,'5')
-      if(seen.repeat) return repeated(ctx,seen.repeat,seen.at)
-      const first=origin?.[0]==='step' && row.effect!=='read' && askedInTurn(view,call.run,row.id,digest)
-      if(first) return repeated(ctx,first.operation,first.at)
+    const named =
+      origin ??
+      (requester.kind === 'connection'
+        ? ['connection', requester.id, call.key]
+        : requester.kind === 'schedule'
+          ? ['schedule', requester.id, call.key]
+          : ['client', requester.account.id, requester.workspace, call.key])
+    let operation,
+      digest,
+      keySha = null
+    if (commitStep) {
+      ;({operation, digest} = commit)
+      if (view.operation(operation) && view.intents(operation).length)
+        return repeated(ctx, operation, view.operation(operation).at)
+    } else {
+      const identified = operations.identify({
+        requester,
+        action: row,
+        input,
+        target,
+        key: call.key,
+        fresh: call.fresh,
+        origin: named,
+        minted: call.minted
+      })
+      if (!identified.ok) no(identified.code, '5')
+      ;({operation, digest, keySha} = identified)
+      const seen = operations.repeatOf(view, {operation, digest, action: row, version: row.version, chat: call.chat})
+      if (!seen.ok) no(seen.code, '5')
+      if (seen.repeat) return repeated(ctx, seen.repeat, seen.at)
+      const first = origin?.[0] === 'step' && row.effect !== 'read' && askedInTurn(view, call.run, row.id, digest)
+      if (first) return repeated(ctx, first.operation, first.at)
     }
 
-    let saveWaits=false
-    if(staged && !commitStep){
-      if(staged.closed==='saved') return repeated(ctx,commit.operation,view.operation(commit.operation)?.at??clock.now())
-      if(staged.closed==='discarded') no('declined','5')
-      if(staged.closed==='expired') no('expired','5')
-      const held=view.operation(commit.operation)
-      if(held && ['running','unknown'].includes(stepState(view,held)?.state)) return repeated(ctx,held.operation,held.at)
-      saveWaits=cardOpen(view,staged.operation)
-      const earlier=view.saves(input.draft).find(other=>waits(view,other,saveWaits))
-      if(earlier) return repeated(ctx,earlier.operation,earlier.at)
-      if(saveWaits && !fromConnection(requester) && !fromConnection(staged.requester))
-        return repeated(ctx,staged.operation,view.operation(staged.operation).at)
+    let saveWaits = false
+    if (staged && !commitStep) {
+      if (staged.closed === 'saved')
+        return repeated(ctx, commit.operation, view.operation(commit.operation)?.at ?? clock.now())
+      if (staged.closed === 'discarded') no('declined', '5')
+      if (staged.closed === 'expired') no('expired', '5')
+      const held = view.operation(commit.operation)
+      if (held && ['running', 'unknown'].includes(stepState(view, held)?.state))
+        return repeated(ctx, held.operation, held.at)
+      saveWaits = cardOpen(view, staged.operation)
+      const earlier = view.saves(input.draft).find(other => waits(view, other, saveWaits))
+      if (earlier) return repeated(ctx, earlier.operation, earlier.at)
+      if (saveWaits && !fromConnection(requester) && !fromConnection(staged.requester))
+        return repeated(ctx, staged.operation, view.operation(staged.operation).at)
     }
 
-    fresh5(view,input)
-    const candidates=precheck5(view,row,input,commitStep?{kind:'draft',id:input.draft,revision:null}:target,requester,operation)
+    fresh5(view, input)
+    const candidates = precheck5(
+      view,
+      row,
+      input,
+      commitStep ? {kind: 'draft', id: input.draft, revision: null} : target,
+      requester,
+      operation
+    )
 
-    const reads=row.effect==='read' && row.retry!=='keyed'
+    const reads = row.effect === 'read' && row.retry !== 'keyed'
     // RUN.step alone sets the flag, and it holds whatever the run says.
-    const flagged=origin?.[0]==='step' && !!call.review
-    const needs=candidates?'choice'
-      :pressNeeded(view,row,requester,input,admission.review,call.run,flagged)?'press':'none'
-    const asker=needs==='choice' && !origin
-    let ask=call.ask
-    if(needs!=='none'){
-      const raises=saveWaits || asker?0:1
+    const flagged = origin?.[0] === 'step' && !!call.review
+    const needs = candidates
+      ? 'choice'
+      : pressNeeded(view, row, requester, input, admission.review, call.run, flagged)
+        ? 'press'
+        : 'none'
+    const asker = needs === 'choice' && !origin
+    let ask = call.ask
+    if (needs !== 'none') {
+      const raises = saveWaits || asker ? 0 : 1
       // A read of a run that puts a card to the owner counts that card and nothing else.
-      ask=ask?{...ask,runs:0,raises}:(needs==='choice' || reads) && asStep?{...NONE,raises}:null
+      ask = ask ? {...ask, runs: 0, raises} : (needs === 'choice' || reads) && asStep ? {...NONE, raises} : null
     }
-    const workflow=asStep && view.run(call.run)?.kind==='workflow'?view.run(call.run).operation:null
-    const actor=actorKey(requester)
-    if(ask){
-      const fits=counts.fits(view,actor,ask,workflow)
-      if(!fits.ok) no(fits.code,'6')
+    const workflow = asStep && view.run(call.run)?.kind === 'workflow' ? view.run(call.run).operation : null
+    const actor = actorKey(requester)
+    if (ask) {
+      const fits = counts.fits(view, actor, ask, workflow)
+      if (!fits.ok) no(fits.code, '6')
     }
 
-    const carded=row.effect==='draft' && (fromConnection(requester) || admission.review)
-    let raise=null
-    if(candidates || carded || (needs==='press' && !saveWaits)){
-      raise=raiseFor(view,{row,input,target,requester,rights,operation,candidates:candidates??[],asker,runId:call.run,
-        chat:call.chat,budget:call.ask??budgetOf(row)})
+    const carded = row.effect === 'draft' && (fromConnection(requester) || admission.review)
+    let raise = null
+    if (candidates || carded || (needs === 'press' && !saveWaits)) {
+      raise = raiseFor(view, {
+        row,
+        input,
+        target,
+        requester,
+        rights,
+        operation,
+        candidates: candidates ?? [],
+        asker,
+        runId: call.run,
+        chat: call.chat,
+        budget: call.ask ?? budgetOf(row)
+      })
     }
 
     // A card stands on a reserved operation, a read's too.
-    const writes=!reads || needs!=='none'
-    const entries=[], changes=[]
-    let reservation=null
-    if(writes){
-      const conflict=operations.conflictOf(view,{requester,operation,digest,origin:reads && !asStep?'none':named[0],
-        separateFrom:call.separateFrom,decline:raise?.decline??null})
-      if(!conflict.ok) no(conflict.code,'7',{operation:conflict.operation??null})
-      const made=operations.reserve(view,{operation,action:row,version:row.version,target,digest,input,chat:call.chat,
-        origin:reads && !asStep?null:named,keySha,minted:call.minted,separateFrom:call.separateFrom,deadline:call.deadline,
-        base:call.base,admission,requester,run:call.run,commit:commit && !commitStep?commit.operation:null})
-      entries.push(...headed(made.entries,{run:call.run}))
+    const writes = !reads || needs !== 'none'
+    const entries = [],
+      changes = []
+    let reservation = null
+    if (writes) {
+      const conflict = operations.conflictOf(view, {
+        requester,
+        operation,
+        digest,
+        origin: reads && !asStep ? 'none' : named[0],
+        separateFrom: call.separateFrom,
+        decline: raise?.decline ?? null
+      })
+      if (!conflict.ok) no(conflict.code, '7', {operation: conflict.operation ?? null})
+      const made = operations.reserve(view, {
+        operation,
+        action: row,
+        version: row.version,
+        target,
+        digest,
+        input,
+        chat: call.chat,
+        origin: reads && !asStep ? null : named,
+        keySha,
+        minted: call.minted,
+        separateFrom: call.separateFrom,
+        deadline: call.deadline,
+        base: call.base,
+        admission,
+        requester,
+        run: call.run,
+        commit: commit && !commitStep ? commit.operation : null
+      })
+      entries.push(...headed(made.entries, {run: call.run}))
       changes.push(...made.changes)
-      if(ask){
-        const parent=workflow?view.reservations(workflow).find(held=>held.parent===null)?.reservation??null:null
-        const held=counts.reserve(view,actor,ask,parent)
-        reservation=held.reservation
-        entries.push(...headed(held.entries,{run:call.run,operation}))
+      if (ask) {
+        const parent = workflow
+          ? (view.reservations(workflow).find(held => held.parent === null)?.reservation ?? null)
+          : null
+        const held = counts.reserve(view, actor, ask, parent)
+        reservation = held.reservation
+        entries.push(...headed(held.entries, {run: call.run, operation}))
       }
     }
-    const needsApprover=commitStep?hadCard(view,staged.operation):needs==='press'
-    return yes(ctx,{admission,rights,operation,digest,keySha,target,needs,needsApprover,raise,reservation,readers:to,entries,changes})
+    const needsApprover = commitStep ? hadCard(view, staged.operation) : needs === 'press'
+    return yes(ctx, {
+      admission,
+      rights,
+      operation,
+      digest,
+      keySha,
+      target,
+      needs,
+      needsApprover,
+      raise,
+      reservation,
+      readers: to,
+      entries,
+      changes
+    })
   }
 
   // ---------------------------------------------------------------- the entries that start nothing
-  function nothing(ctx){
-    const {view,call}=ctx
-    const {requester,entry}=call
-    const channel=['admit','arrive'].includes(call.point)?call.channel:null
-    const connection=connectionOf(requester)
-    if(channel){
+  function nothing(ctx) {
+    const {view, call} = ctx
+    const {requester, entry} = call
+    const channel = ['admit', 'arrive'].includes(call.point) ? call.channel : null
+    const connection = connectionOf(requester)
+    if (channel) {
       admit0(ctx)
       channel1(ctx)
       stamp2(ctx)
-    }else if(call.point==='admit' || call.point==='arrive') no('not_connected','1')
-    else if(connection && !switchedOn(view,view.connection(connection)?.door)) no('not_connected','1')
-    state2(ctx,connection)
+    } else if (call.point === 'admit' || call.point === 'arrive') no('not_connected', '1')
+    else if (connection && !switchedOn(view, view.connection(connection)?.door)) no('not_connected', '1')
+    state2(ctx, connection)
     // A bridge call is of its run, whose epoch must still stand. At 'held' no channel says that it was one,
     // and the requester does: the engine hands in the run for a direct caller too.
-    const bridged=channel?.via==='bridge' || (call.point==='held' && requester.kind==='run')
-    const run=bridged?runAdmission(view,call.run):null
-    const epoch=revocations3(ctx,[run,call.admission].filter(Boolean).map(held=>held.epoch))
-    const held=call.admission??{via:(connection && view.connection(connection)?.door)||'app'}
-    const admission=admissionNow(ctx,epoch,channel?run:held)
-    const rights=access.rights(view,requester)
-    const connected=fromConnection(requester)
-    const toolName=entry==='inspect' && call.operation===null?'luma.status':NOTHING[entry]
-    if(connected && toolName) scope4(registry.action(toolName),rights)
+    const bridged = channel?.via === 'bridge' || (call.point === 'held' && requester.kind === 'run')
+    const run = bridged ? runAdmission(view, call.run) : null
+    const epoch = revocations3(
+      ctx,
+      [run, call.admission].filter(Boolean).map(held => held.epoch)
+    )
+    const held = call.admission ?? {via: (connection && view.connection(connection)?.door) || 'app'}
+    const admission = admissionNow(ctx, epoch, channel ? run : held)
+    const rights = access.rights(view, requester)
+    const connected = fromConnection(requester)
+    const toolName = entry === 'inspect' && call.operation === null ? 'luma.status' : NOTHING[entry]
+    if (connected && toolName) scope4(registry.action(toolName), rights)
 
-    let stored=null
-    if(call.operation!==null){
-      stored=view.operation(call.operation)
+    let stored = null
+    if (call.operation !== null) {
+      stored = view.operation(call.operation)
       // A repeat that admit gave to the owner keeps that reach: a paired device hears the card of the owner's own
       // draft. Only the engine says repeated, of the operation that admit answered with.
-      const given=call.point==='held' && call.repeated===true && !connected && requester.account.standing==='owner'
-      if(!stored || !(given?stored.account===requester.account.id:reaches(view,requester,stored))) no('not_found','5')
+      const given =
+        call.point === 'held' && call.repeated === true && !connected && requester.account.standing === 'owner'
+      if (!stored || !(given ? stored.account === requester.account.id : reaches(view, requester, stored)))
+        no('not_found', '5')
     }
-    if(entry==='reconcile' && !ownerSurface(requester)) no('needs_person','4')
-    const answer={admission,rights,operation:call.operation,digest:stored?.digest??null,keySha:stored?.keySha??null,
-      target:stored?.target??null}
+    if (entry === 'reconcile' && !ownerSurface(requester)) no('needs_person', '4')
+    const answer = {
+      admission,
+      rights,
+      operation: call.operation,
+      digest: stored?.digest ?? null,
+      keySha: stored?.keySha ?? null,
+      target: stored?.target ?? null
+    }
 
     // What a press returns is read like an inspect, so that the one who pressed hears it after an epoch change.
-    if((entry==='inspect' || entry==='answer') && connected && stored){
-      const row=registry.action(stored.action), input=inputOf(view,stored)
-      scope4(row,rights)
-      target4(view,row,rights,requester,input,stored.target)
-      ceiling4(view,row,input,doorOf(view,admission,requester),stored.run,false)
-      read5(view,requester,row,input,stored.target,[])
+    if ((entry === 'inspect' || entry === 'answer') && connected && stored) {
+      const row = registry.action(stored.action),
+        input = inputOf(view, stored)
+      scope4(row, rights)
+      target4(view, row, rights, requester, input, stored.target)
+      ceiling4(view, row, input, doorOf(view, admission, requester), stored.run, false)
+      read5(view, requester, row, input, stored.target, [])
     }
-    if(entry==='steer'){
-      const row=registry.action('luma.steer')
-      const identified=operations.identify({requester,action:row,input:call.input??{},
-        target:{kind:'run',id:stored?.run??'none',revision:null},key:call.key,fresh:call.fresh,
-        origin:requester.kind==='connection'?['connection',requester.id,call.key]
-          :['client',requester.account.id,requester.workspace,call.key],minted:call.minted})
-      if(!identified.ok) no(identified.code,'5')
-      answer.operation=identified.operation
+    if (entry === 'steer') {
+      const row = registry.action('luma.steer')
+      const identified = operations.identify({
+        requester,
+        action: row,
+        input: call.input ?? {},
+        target: {kind: 'run', id: stored?.run ?? 'none', revision: null},
+        key: call.key,
+        fresh: call.fresh,
+        origin:
+          requester.kind === 'connection'
+            ? ['connection', requester.id, call.key]
+            : ['client', requester.account.id, requester.workspace, call.key],
+        minted: call.minted
+      })
+      if (!identified.ok) no(identified.code, '5')
+      answer.operation = identified.operation
     }
-    if(entry==='continue' && stored){
+    if (entry === 'continue' && stored) {
       // A page may be read again by whoever may continue it. A dispatch is the owner's to try again.
-      const page=pageAgain(view,stored)
-      if(page) return yes(ctx,{...answer,...page})
+      const page = pageAgain(view, stored)
+      if (page) return yes(ctx, {...answer, ...page})
       // The place goes back to a run for any hand of the owner. Another attempt stays with the app and the portal.
-      const back=ownersHand(requester) && placeBack(view,stored)
-      if(back) return yes(ctx,{...answer,...back})
-      if(ownerSurface(requester)) return yes(ctx,{...answer,...attempt(view,stored)})
+      const back = ownersHand(requester) && placeBack(view, stored)
+      if (back) return yes(ctx, {...answer, ...back})
+      if (ownerSurface(requester)) return yes(ctx, {...answer, ...attempt(view, stored)})
     }
-    return yes(ctx,answer)
+    return yes(ctx, answer)
   }
 
-  function reaches(view,requester,stored){
+  function reaches(view, requester, stored) {
     // Nobody reaches an operation of another account: the app of one machine is one actor for every account on it.
-    if(stored.account!==requester.account.id) return false
-    if(requester.kind==='run') return stored.run===requester.id
-    if(ownerSurface(requester)) return true
-    const actor=actorKey(requester)
-    if(actorKey(stored.requester)===actor) return true
-    if(stored.origin!=='commit' || !fromConnection(requester)) return false
-    const draft=view.draft(inputOf(view,stored).draft)
-    return !!draft && actorKey(draft.requester)===actor
+    if (stored.account !== requester.account.id) return false
+    if (requester.kind === 'run') return stored.run === requester.id
+    if (ownerSurface(requester)) return true
+    const actor = actorKey(requester)
+    if (actorKey(stored.requester) === actor) return true
+    if (stored.origin !== 'commit' || !fromConnection(requester)) return false
+    const draft = view.draft(inputOf(view, stored).draft)
+    return !!draft && actorKey(draft.requester) === actor
   }
 
   // Whether the run holds a run place.
-  const holds=(view,run)=>!!view.run(run)?.operations.some(id=>view.reservations(id).some(held=>held.runs>0))
+  const holds = (view, run) => !!view.run(run)?.operations.some(id => view.reservations(id).some(held => held.runs > 0))
 
   // A dispatch that did not start or did not end. One at blocked with no reason was cut by a pause.
-  const stalled=step=>step.action==='tasks.run' && (step.state==='unavailable' || (step.state==='blocked' && !!step.reason))
+  const stalled = step =>
+    step.action === 'tasks.run' && (step.state === 'unavailable' || (step.state === 'blocked' && !!step.reason))
 
   // The reservation for a page that a continue reads again, or null where the continue is of something else. A blocked
   // dispatch goes before a page. A page is read again only where it was cut, and only for a run that waits for it: a run
   // of the page alone, one whose own step is running or waiting, or a workflow. It is nothing where a step may still be
   // running or the run's own step is over.
-  function pageAgain(view,stored){
-    const steps=liveSteps(view,stored.run)
-    const page=steps.find(step=>step.action==='web.read' && DEAD.includes(step.state) && step.reason==='busy')
-    if(!page || steps.some(stalled)) return null
-    if(steps.some(step=>step.state==='unknown')) return {}
-    const own=steps.find(step=>step.index===0)
-    if(view.run(stored.run).kind!=='workflow' && own!==page && !['running','waiting'].includes(own?.state))
-      return DEAD.includes(own?.state)?null:{}
-    const read=view.operation(page.operation??stored.operation)
-    return place(view,requesterOf(read,read.admission),{...asks.address,addresses:0,runs:holds(view,stored.run)?0:1},
-      read.operation,stored.run)
+  function pageAgain(view, stored) {
+    const steps = liveSteps(view, stored.run)
+    const page = steps.find(step => step.action === 'web.read' && DEAD.includes(step.state) && step.reason === 'busy')
+    if (!page || steps.some(stalled)) return null
+    if (steps.some(step => step.state === 'unknown')) return {}
+    const own = steps.find(step => step.index === 0)
+    if (view.run(stored.run).kind !== 'workflow' && own !== page && !['running', 'waiting'].includes(own?.state))
+      return DEAD.includes(own?.state) ? null : {}
+    const read = view.operation(page.operation ?? stored.operation)
+    return place(
+      view,
+      requesterOf(read, read.admission),
+      {...asks.address, addresses: 0, runs: holds(view, stored.run) ? 0 : 1},
+      read.operation,
+      stored.run
+    )
   }
 
   // A turn has ended where its own step is done, or did not get there for a reason. One that is paused in the middle
   // has more to say, so no dispatch of it is started.
-  function turnEnded(steps){
-    const own=steps.find(step=>step.index===0)
-    return own?.state==='done' || own?.state==='unavailable' || (own?.state==='blocked' && !!own.reason)
+  function turnEnded(steps) {
+    const own = steps.find(step => step.index === 0)
+    return own?.state === 'done' || own?.state === 'unavailable' || (own?.state === 'blocked' && !!own.reason)
   }
 
   // The run place for a workflow or a turn that a reconcile left blocked, and for a workflow that goes on from a
   // person's step, the last that it opened, blocked with busy. Each gave its place back and nothing is dispatched.
   // Else null: a place that nothing goes on with would never come back.
-  function placeBack(view,stored){
-    const run=view.run(stored.run), steps=view.steps(stored.run)
-    if(run.state!=='blocked' || holds(view,stored.run)) return null
-    const settled=run.reason===null &&
-      (run.kind==='turn'?!turnEnded(steps):run.kind==='workflow' && !steps.some(stalled))
-    const last=steps.at(-1)
-    const asked=run.kind==='workflow' && last?.action==='person.step' &&
-      last.state==='blocked' && last.reason==='busy'
-    if(!settled && !asked) return null
-    const own=view.operation(run.operation)
-    return place(view,requesterOf(own,own.admission),{...NONE,runs:1},run.operation,stored.run)
+  function placeBack(view, stored) {
+    const run = view.run(stored.run),
+      steps = view.steps(stored.run)
+    if (run.state !== 'blocked' || holds(view, stored.run)) return null
+    const settled =
+      run.reason === null && (run.kind === 'turn' ? !turnEnded(steps) : run.kind === 'workflow' && !steps.some(stalled))
+    const last = steps.at(-1)
+    const asked =
+      run.kind === 'workflow' && last?.action === 'person.step' && last.state === 'blocked' && last.reason === 'busy'
+    if (!settled && !asked) return null
+    const own = view.operation(run.operation)
+    return place(view, requesterOf(own, own.admission), {...NONE, runs: 1}, run.operation, stored.run)
   }
 
   // The owner's continue of a blocked dispatch: the reservation of the next attempt and, where one is owed, its card.
-  function attempt(view,stored){
-    const run=view.run(stored.run), steps=view.steps(stored.run)
-    if(run.kind==='turn' && !turnEnded(steps)) return {}
+  function attempt(view, stored) {
+    const run = view.run(stored.run),
+      steps = view.steps(stored.run)
+    if (run.kind === 'turn' && !turnEnded(steps)) return {}
     // A workflow takes the step at which its run ended, and a turn its newest blocked dispatch, whichever operation is
     // named. A machine run takes the step of the named operation and no other, or the one that replaced it.
     let step
-    if(run.kind==='workflow' || run.kind==='turn') step=liveSteps(view,stored.run).findLast(stalled)
-    else{
+    if (run.kind === 'workflow' || run.kind === 'turn') step = liveSteps(view, stored.run).findLast(stalled)
+    else {
       // A continue may name the operation of a step beside the dispatch: the run's own step is the dispatch then.
-      const named=steps.find(found=>found.index===(stored.action==='tasks.run'?stored.step??0:0))
-      step=named && (replacement(view,stored.run,named,steps)??named)
+      const named = steps.find(found => found.index === (stored.action === 'tasks.run' ? (stored.step ?? 0) : 0))
+      step = named && (replacement(view, stored.run, named, steps) ?? named)
     }
-    if(!step || !stalled(step)) return {}
-    const dispatch=view.operation(step.operation??stored.operation)
-    if(reported(view,run,step)){
+    if (!step || !stalled(step)) return {}
+    const dispatch = view.operation(step.operation ?? stored.operation)
+    if (reported(view, run, step)) {
       // Nothing to dispatch: the engine takes the stored report. A workflow goes on behind it and needs its place.
-      if(run.kind!=='workflow') return {}
+      if (run.kind !== 'workflow') return {}
       // One run place, as at a press.
-      return place(view,requesterOf(dispatch,dispatch.admission),{...NONE,runs:1},run.operation,stored.run)
+      return place(view, requesterOf(dispatch, dispatch.admission), {...NONE, runs: 1}, run.operation, stored.run)
     }
-    const row=registry.action(dispatch.action), input=inputOf(view,dispatch)
-    const requester=requesterOf(dispatch,dispatch.admission)
-    const rights=access.rights(view,requester)
-    scope4(row,rights)
-    target4(view,row,rights,requester,input,dispatch.target)
-    ceiling4(view,row,input,doorOf(view,dispatch.admission,requester),stored.run,false)
-    read5(view,requester,row,input,dispatch.target,readers(view,row,input,stored.run,null))
-    fresh5(view,input)
-    precheck5(view,row,input,dispatch.target,requester,dispatch.operation)
-    const press=fromConnection(requester) ||
-      (dispatch.admission.review && !view.answered(dispatch.operation,['start']))
-    const ask=press?{...asks.dispatch,runs:0,raises:1}:asks.dispatch
-    const held=place(view,requester,ask,dispatch.operation,stored.run)
-    const raise=press?raiseFor(view,{row,input,target:dispatch.target,requester,rights,operation:dispatch.operation,
-      runId:stored.run,chat:dispatch.chat}):null
-    return {...held,needs:press?'press':'none',needsApprover:press,raise}
+    const row = registry.action(dispatch.action),
+      input = inputOf(view, dispatch)
+    const requester = requesterOf(dispatch, dispatch.admission)
+    const rights = access.rights(view, requester)
+    scope4(row, rights)
+    target4(view, row, rights, requester, input, dispatch.target)
+    ceiling4(view, row, input, doorOf(view, dispatch.admission, requester), stored.run, false)
+    read5(view, requester, row, input, dispatch.target, readers(view, row, input, stored.run, null))
+    fresh5(view, input)
+    precheck5(view, row, input, dispatch.target, requester, dispatch.operation)
+    const press =
+      fromConnection(requester) || (dispatch.admission.review && !view.answered(dispatch.operation, ['start']))
+    const ask = press ? {...asks.dispatch, runs: 0, raises: 1} : asks.dispatch
+    const held = place(view, requester, ask, dispatch.operation, stored.run)
+    const raise = press
+      ? raiseFor(view, {
+          row,
+          input,
+          target: dispatch.target,
+          requester,
+          rights,
+          operation: dispatch.operation,
+          runId: stored.run,
+          chat: dispatch.chat
+        })
+      : null
+    return {...held, needs: press ? 'press' : 'none', needsApprover: press, raise}
   }
 
   // A launch that has reported is never launched again.
-  function reported(view,run,step){
-    const newest=run.launches.map(id=>view.launch(id)).findLast(launch=>(launch.step??0)===step.index)
-    return ['reported','failed'].includes(newest?.settled?.receipt.outcome)
+  function reported(view, run, step) {
+    const newest = run.launches.map(id => view.launch(id)).findLast(launch => (launch.step ?? 0) === step.index)
+    return ['reported', 'failed'].includes(newest?.settled?.receipt.outcome)
   }
 
   // A reservation that fits, under the operation that it is for.
-  function place(view,requester,ask,operation,run){
-    const actor=actorKey(requester)
-    const fits=counts.fits(view,actor,ask,null)
-    if(!fits.ok) no(fits.code,'6')
-    const held=counts.reserve(view,actor,ask,null)
-    return {reservation:held.reservation,entries:headed(held.entries,{run,operation})}
+  function place(view, requester, ask, operation, run) {
+    const actor = actorKey(requester)
+    const fits = counts.fits(view, actor, ask, null)
+    if (!fits.ok) no(fits.code, '6')
+    const held = counts.reserve(view, actor, ask, null)
+    return {reservation: held.reservation, entries: headed(held.entries, {run, operation})}
   }
 
   // ---------------------------------------------------------------- the later points
-  const sumOf=held=>{
-    const sum={...NONE}
-    for(const row of held) for(const name of SUMMED) sum[name]+=row[name]
+  const sumOf = held => {
+    const sum = {...NONE}
+    for (const row of held) for (const name of SUMMED) sum[name] += row[name]
     // Its card was counted when it was raised.
-    return {...sum,raises:0}
+    return {...sum, raises: 0}
   }
 
-  function later(ctx){
-    const {view,call}=ctx
-    const {point,requester}=call
-    const stored=call.operation?view.operation(call.operation):null
-    if(call.operation && !stored) no('not_found','5')
-    const row=registry.action(stored?.action??call.action)
-    const input=stored?inputOf(view,stored):call.input
-    const target=stored?.target??targetFrom(row,input)
-    const admission=stored?.admission??call.admission
-    const connection=connectionOf(requester)
-    admission1(ctx,admission)
-    if(point==='arrive'){
-      const run=view.run(stored?.run??call.run)
-      if(run?.stop) no('not_connected','2')
+  function later(ctx) {
+    const {view, call} = ctx
+    const {point, requester} = call
+    const stored = call.operation ? view.operation(call.operation) : null
+    if (call.operation && !stored) no('not_found', '5')
+    const row = registry.action(stored?.action ?? call.action)
+    const input = stored ? inputOf(view, stored) : call.input
+    const target = stored?.target ?? targetFrom(row, input)
+    const admission = stored?.admission ?? call.admission
+    const connection = connectionOf(requester)
+    admission1(ctx, admission)
+    if (point === 'arrive') {
+      const run = view.run(stored?.run ?? call.run)
+      if (run?.stop) no('not_connected', '2')
     }
-    state2(ctx,connection)
-    revocations3(ctx,[admission.epoch])
+    state2(ctx, connection)
+    revocations3(ctx, [admission.epoch])
 
-    const origin=stored?.origin??call.origin?.[0]
-    const asStep=STEPS.includes(origin)
-    const commitStep=origin==='commit'
-    const staged=row.id==='notes.save'?view.draft(input.draft):null
-    offered4(row,requester,asStep)
-    const rights=access.rights(view,requester)
-    scope4(row,rights)
-    target4(view,row,rights,requester,input,target)
-    const runId=stored?.run??call.run
-    ceiling4(view,row,input,doorOf(view,admission,requester),runId,asStep)
+    const origin = stored?.origin ?? call.origin?.[0]
+    const asStep = STEPS.includes(origin)
+    const commitStep = origin === 'commit'
+    const staged = row.id === 'notes.save' ? view.draft(input.draft) : null
+    offered4(row, requester, asStep)
+    const rights = access.rights(view, requester)
+    scope4(row, rights)
+    target4(view, row, rights, requester, input, target)
+    const runId = stored?.run ?? call.run
+    ceiling4(view, row, input, doorOf(view, admission, requester), runId, asStep)
 
-    const approvalOf=commitStep?staged?.operation:stored?.operation
-    const approved=approvalOf?view.answered(approvalOf,['start','approval','save']):null
-    const to=readers(view,row,input,runId,asStep?origin:null)
-    read5(view,requester,row,input,target,to,approved?.pinned)
-    if(point==='effect' && stored){
+    const approvalOf = commitStep ? staged?.operation : stored?.operation
+    const approved = approvalOf ? view.answered(approvalOf, ['start', 'approval', 'save']) : null
+    const to = readers(view, row, input, runId, asStep ? origin : null)
+    read5(view, requester, row, input, target, to, approved?.pinned)
+    if (point === 'effect' && stored) {
       // What an approved card pins is judged below, as card_changed.
-      if(!approved?.pinned) fresh5(view,input)
-      precheck5(view,row,input,commitStep?{kind:'draft',id:input.draft,revision:null}:target,requester,stored.operation)
+      if (!approved?.pinned) fresh5(view, input)
+      precheck5(
+        view,
+        row,
+        input,
+        commitStep ? {kind: 'draft', id: input.draft, revision: null} : target,
+        requester,
+        stored.operation
+      )
     }
 
-    const held=stored?view.reservations(stored.operation):[]
-    if(held.length){
-      const fits=counts.fits(view,actorKey(requester),sumOf(held),stored.operation)
-      if(!fits.ok) no(fits.code,'6')
+    const held = stored ? view.reservations(stored.operation) : []
+    if (held.length) {
+      const fits = counts.fits(view, actorKey(requester), sumOf(held), stored.operation)
+      if (!fits.ok) no(fits.code, '6')
     }
 
     // A step that the flag held is known by its card, so that every point sees the same.
-    const need=commitStep?!!approvalOf && hadCard(view,approvalOf)
-      :pressNeeded(view,row,requester,input,admission.review,runId) || (!!stored && hadCard(view,stored.operation,ASKS))
-    let raise=null
-    if(point==='handover' || point==='effect'){
-      if(stored?.deadline && clock.now()>stored.deadline) no('expired','press')
-      if(need && !['approve','save','choose'].includes(approved?.decision)) no('needs_person','press')
-      for(const pin of approved?.pinned??[]){
-        if(pin.kind==='route' || (pin.kind==='draft' && view.draft(pin.id)?.closed)) continue
+    const need = commitStep
+      ? !!approvalOf && hadCard(view, approvalOf)
+      : pressNeeded(view, row, requester, input, admission.review, runId) ||
+        (!!stored && hadCard(view, stored.operation, ASKS))
+    let raise = null
+    if (point === 'handover' || point === 'effect') {
+      if (stored?.deadline && clock.now() > stored.deadline) no('expired', 'press')
+      if (need && !['approve', 'save', 'choose'].includes(approved?.decision)) no('needs_person', 'press')
+      for (const pin of approved?.pinned ?? []) {
+        if (pin.kind === 'route' || (pin.kind === 'draft' && view.draft(pin.id)?.closed)) continue
         // A draft's card stays when its chat moves: only its note can make the Save stale.
-        if(pin.kind==='chat' && approved.decision==='save') continue
-        const item=products.item(view,{kind:pin.kind,id:pin.id})
-        if(!item || shaOf(item)!==pin.sha || (pin.revision!==null && item.revision!==pin.revision)) no('card_changed','press')
+        if (pin.kind === 'chat' && approved.decision === 'save') continue
+        const item = products.item(view, {kind: pin.kind, id: pin.id})
+        if (!item || shaOf(item) !== pin.sha || (pin.revision !== null && item.revision !== pin.revision))
+          no('card_changed', 'press')
       }
     }
-    if(point==='effect' && stored){
-      if(row.effect==='draft' && (fromConnection(requester) || admission.review)){
-        raise=raiseFor(view,{row,input,target,requester,rights,operation:stored.operation,runId,chat:stored.chat})
-      }else if(commitStep && staged && !hadCard(view,staged.operation)) raise=draftRaise(view,input.draft,rights)
+    if (point === 'effect' && stored) {
+      if (row.effect === 'draft' && (fromConnection(requester) || admission.review)) {
+        raise = raiseFor(view, {
+          row,
+          input,
+          target,
+          requester,
+          rights,
+          operation: stored.operation,
+          runId,
+          chat: stored.chat
+        })
+      } else if (commitStep && staged && !hadCard(view, staged.operation)) raise = draftRaise(view, input.draft, rights)
     }
-    return yes(ctx,{readers:to,admission,rights,operation:stored?.operation??null,digest:stored?.digest??null,keySha:stored?.keySha??null,
-      target,needsApprover:need,raise})
+    return yes(ctx, {
+      readers: to,
+      admission,
+      rights,
+      operation: stored?.operation ?? null,
+      digest: stored?.digest ?? null,
+      keySha: stored?.keySha ?? null,
+      target,
+      needsApprover: need,
+      raise
+    })
   }
 
   // ---------------------------------------------------------------- 'press'
-  function press(ctx){
-    const {view,call}=ctx
-    const presser=call.requester, {input}=call
+  function press(ctx) {
+    const {view, call} = ctx
+    const presser = call.requester,
+      {input} = call
     admit0(ctx)
     channel1(ctx)
     stamp2(ctx)
-    state2(ctx,connectionOf(presser))
+    state2(ctx, connectionOf(presser))
 
-    const handoff=view.handoff(call.handoff??input.handoff)
-    const raised=handoff?view.operation(handoff.operation):null
-    const connected=fromConnection(presser)
+    const handoff = view.handoff(call.handoff ?? input.handoff)
+    const raised = handoff ? view.operation(handoff.operation) : null
+    const connected = fromConnection(presser)
     // access.may judges the standing and not the account, so another account is kept out here.
-    if(!raised || raised.account!==presser.account.id || (connected && actorKey(raised.requester)!==actorKey(presser)))
-      no('not_found','press')
-    const chooses=connected && input.decision==='choose' && handoff.class==='ambiguity'
-    if(access.may(presser,'answer')!==true && !chooses) no('needs_person','press')
+    if (
+      !raised ||
+      raised.account !== presser.account.id ||
+      (connected && actorKey(raised.requester) !== actorKey(presser))
+    )
+      no('not_found', 'press')
+    const chooses = connected && input.decision === 'choose' && handoff.class === 'ambiguity'
+    if (access.may(presser, 'answer') !== true && !chooses) no('needs_person', 'press')
 
-    const draftId=handoff.class==='save'?draftOf(handoff.operation):null
-    const draft=draftId?view.draft(draftId):null
-    if(handoff.state==='answered'){
-      if(input.digest!==handoff.digest) no('card_changed','press')
-      const repeat=draft && handoff.decision==='save'?commitFor(view,draft).operation:handoff.operation
-      return repeated(ctx,repeat,handoff.answeredAt)
+    const draftId = handoff.class === 'save' ? draftOf(handoff.operation) : null
+    const draft = draftId ? view.draft(draftId) : null
+    if (handoff.state === 'answered') {
+      if (input.digest !== handoff.digest) no('card_changed', 'press')
+      const repeat = draft && handoff.decision === 'save' ? commitFor(view, draft).operation : handoff.operation
+      return repeated(ctx, repeat, handoff.answeredAt)
     }
-    if(['withdrawn','replaced'].includes(handoff.state) || input.digest!==handoff.digest) no('card_changed','press')
-    if(handoff.state==='expired' || clock.now()>handoff.expires) no('expired','press')
+    if (['withdrawn', 'replaced'].includes(handoff.state) || input.digest !== handoff.digest)
+      no('card_changed', 'press')
+    if (handoff.state === 'expired' || clock.now() > handoff.expires) no('expired', 'press')
 
-    const known={operation:raised.operation,digest:raised.digest,keySha:raised.keySha,target:raised.target}
-    if(['decline','discard'].includes(input.decision))
-      return yes(ctx,{...known,admission:raised.admission,rights:access.rights(view,presser)})
+    const known = {operation: raised.operation, digest: raised.digest, keySha: raised.keySha, target: raised.target}
+    if (['decline', 'discard'].includes(input.decision))
+      return yes(ctx, {...known, admission: raised.admission, rights: access.rights(view, presser)})
 
     // On a draft's card the connection is judged only while its notes_save waits there and it is active.
-    let save=null, judged, admission, row, args, target, own=null
-    if(draft){
-      const open=cardOpen(view,draft.operation)
-      save=view.saves(draftId).find(found=>waits(view,found,open))??null
-      const theirs=save?connectionOf(save.requester):null
-      if(theirs && !access.stateOf(view,theirs).code) own=save
-      judged=own?requesterOf(own,own.admission):presser
-      row=registry.action('notes.save')
-      args={draft:draftId}
-      target={kind:'draft',id:draftId,revision:null}
-    }else{
-      judged=requesterOf(raised,raised.admission)
-      row=registry.action(raised.action)
-      args=inputOf(view,raised)
-      target=raised.target
-      state2(ctx,connectionOf(judged))
+    let save = null,
+      judged,
+      admission,
+      row,
+      args,
+      target,
+      own = null
+    if (draft) {
+      const open = cardOpen(view, draft.operation)
+      save = view.saves(draftId).find(found => waits(view, found, open)) ?? null
+      const theirs = save ? connectionOf(save.requester) : null
+      if (theirs && !access.stateOf(view, theirs).code) own = save
+      judged = own ? requesterOf(own, own.admission) : presser
+      row = registry.action('notes.save')
+      args = {draft: draftId}
+      target = {kind: 'draft', id: draftId, revision: null}
+    } else {
+      judged = requesterOf(raised, raised.admission)
+      row = registry.action(raised.action)
+      args = inputOf(view, raised)
+      target = raised.target
+      state2(ctx, connectionOf(judged))
     }
-    const epoch=revocations3(ctx,[raised.admission.epoch,...own?[own.admission.epoch]:[]])
-    admission=own?own.admission:draft?admissionNow(ctx,epoch,null):raised.admission
+    const epoch = revocations3(ctx, [raised.admission.epoch, ...(own ? [own.admission.epoch] : [])])
+    admission = own ? own.admission : draft ? admissionNow(ctx, epoch, null) : raised.admission
 
-    const asStep=!draft && STEPS.includes(raised.origin)
-    offered4(row,judged,asStep)
-    const rights=access.rights(view,judged)
-    scope4(row,rights)
-    target4(view,row,rights,judged,args,target)
-    ceiling4(view,row,args,doorOf(view,admission,judged),handoff.run,asStep)
-    const to=readers(view,row,args,handoff.run,asStep?raised.origin:null)
-    read5(view,judged,row,args,target,to,handoff.pinned)
-    if(draft && input.decision==='save') precheck5(view,row,args,target,judged,raised.operation)
+    const asStep = !draft && STEPS.includes(raised.origin)
+    offered4(row, judged, asStep)
+    const rights = access.rights(view, judged)
+    scope4(row, rights)
+    target4(view, row, rights, judged, args, target)
+    ceiling4(view, row, args, doorOf(view, admission, judged), handoff.run, asStep)
+    const to = readers(view, row, args, handoff.run, asStep ? raised.origin : null)
+    read5(view, judged, row, args, target, to, handoff.pinned)
+    if (draft && input.decision === 'save') precheck5(view, row, args, target, judged, raised.operation)
     // A card that the gate would make again with a moved reference could only be refused later. A provider's
     // prompt and a person's step ask about something else, and their work has begun.
-    else if(handoff.class!=='provider-prompt' && handoff.control!=='answer') fresh5(view,args)
+    else if (handoff.class !== 'provider-prompt' && handoff.control !== 'answer') fresh5(view, args)
 
-    const commit=draft && input.decision==='save'?commitFor(view,draft):null
-    const paying=save?.operation??raised.operation
-    const runId=draft?save?.run??(holds(view,raised.run)?raised.run:call.run):handoff.run
-    const actor=actorKey(judged)
-    const lets=['approve','save','choose'].includes(input.decision) && handoff.control!=='answer' &&
-      handoff.class!=='provider-prompt' && row.effect!=='read'
-    const placed=lets && !holds(view,runId)
-    if(lets){
-      const ask={...sumOf(view.reservations(paying)),runs:placed?1:0}
-      const fits=counts.fits(view,actor,ask,paying)
-      if(!fits.ok) no(fits.code,'6')
+    const commit = draft && input.decision === 'save' ? commitFor(view, draft) : null
+    const paying = save?.operation ?? raised.operation
+    const runId = draft ? (save?.run ?? (holds(view, raised.run) ? raised.run : call.run)) : handoff.run
+    const actor = actorKey(judged)
+    const lets =
+      ['approve', 'save', 'choose'].includes(input.decision) &&
+      handoff.control !== 'answer' &&
+      handoff.class !== 'provider-prompt' &&
+      row.effect !== 'read'
+    const placed = lets && !holds(view, runId)
+    if (lets) {
+      const ask = {...sumOf(view.reservations(paying)), runs: placed ? 1 : 0}
+      const fits = counts.fits(view, actor, ask, paying)
+      if (!fits.ok) no(fits.code, '6')
     }
 
-    const entries=[], changes=[]
-    let reservation=null
-    const answered=commit?{operation:commit.operation,digest:commit.digest,keySha:null,target:commit.target}:known
-    if(placed){
-      const held=counts.reserve(view,actor,{...NONE,runs:1},null)
-      reservation=held.reservation
-      entries.push(...headed(held.entries,{run:runId,operation:answered.operation}))
+    const entries = [],
+      changes = []
+    let reservation = null
+    const answered = commit
+      ? {operation: commit.operation, digest: commit.digest, keySha: null, target: commit.target}
+      : known
+    if (placed) {
+      const held = counts.reserve(view, actor, {...NONE, runs: 1}, null)
+      reservation = held.reservation
+      entries.push(...headed(held.entries, {run: runId, operation: answered.operation}))
     }
-    if(commit){
-      const made=operations.reserve(view,{operation:commit.operation,action:row,version:row.version,target:commit.target,
-        digest:commit.digest,input:args,chat:save?.chat??null,origin:'commit',keySha:null,minted:false,separateFrom:null,
-        deadline:null,base:draft.base,admission,requester:judged,run:runId,commit:null})
-      entries.push(...headed(made.entries,{run:runId}))
+    if (commit) {
+      const made = operations.reserve(view, {
+        operation: commit.operation,
+        action: row,
+        version: row.version,
+        target: commit.target,
+        digest: commit.digest,
+        input: args,
+        chat: save?.chat ?? null,
+        origin: 'commit',
+        keySha: null,
+        minted: false,
+        separateFrom: null,
+        deadline: null,
+        base: draft.base,
+        admission,
+        requester: judged,
+        run: runId,
+        commit: null
+      })
+      entries.push(...headed(made.entries, {run: runId}))
       changes.push(...made.changes)
     }
 
     // The card as it would be made now. The gate cannot make a provider's prompt or a person's step.
-    let raise=null
-    if(handoff.class!=='provider-prompt' && handoff.control!=='answer'){
-      const pinned=handoff.pinned.find(pin=>pin.kind==='route')??null
-      if(draft) raise=draftRaise(view,draftId,rights)
-      else if(handoff.control==='choose'){
-        const candidates=precheck5(view,row,args,target,judged,null)
-        if(candidates) raise=raiseFor(view,{row,input:args,target,requester:judged,rights,operation:raised.operation,
-          candidates,asker:handoff.class==='ambiguity',runId:handoff.run,chat:raised.chat})
-      }else{
+    let raise = null
+    if (handoff.class !== 'provider-prompt' && handoff.control !== 'answer') {
+      const pinned = handoff.pinned.find(pin => pin.kind === 'route') ?? null
+      if (draft) raise = draftRaise(view, draftId, rights)
+      else if (handoff.control === 'choose') {
+        const candidates = precheck5(view, row, args, target, judged, null)
+        if (candidates)
+          raise = raiseFor(view, {
+            row,
+            input: args,
+            target,
+            requester: judged,
+            rights,
+            operation: raised.operation,
+            candidates,
+            asker: handoff.class === 'ambiguity',
+            runId: handoff.run,
+            chat: raised.chat
+          })
+      } else {
         // A workflow's ceiling is what was reserved for it, not that of one dispatch.
-        const budget=row.id==='automations.run'?sumOf(view.reservations(raised.operation)):undefined
-        raise=raiseFor(view,{row,input:args,target,requester:judged,rights,operation:raised.operation,pinned,
-          runId:handoff.run,chat:raised.chat,budget})
+        const budget = row.id === 'automations.run' ? sumOf(view.reservations(raised.operation)) : undefined
+        raise = raiseFor(view, {
+          row,
+          input: args,
+          target,
+          requester: judged,
+          rights,
+          operation: raised.operation,
+          pinned,
+          runId: handoff.run,
+          chat: raised.chat,
+          budget
+        })
       }
     }
-    return yes(ctx,{...answered,admission,rights,raise,reservation,readers:to,entries,changes,
-      needsApprover:!!commit})
+    return yes(ctx, {
+      ...answered,
+      admission,
+      rights,
+      raise,
+      reservation,
+      readers: to,
+      entries,
+      changes,
+      needsApprover: !!commit
+    })
   }
 
   // ---------------------------------------------------------------- the one door
-  function judge(ctx){
-    const {call}=ctx
+  function judge(ctx) {
+    const {call} = ctx
     // Nothing is looked up for a kind that does not exist.
-    if(!kinds.includes(call.requester.kind)) no('not_connected','2')
-    if(call.point==='press') return press(ctx)
-    if(Object.hasOwn(NOTHING,call.entry) && call.action===null) return nothing(ctx)
-    if((call.point==='admit' || call.point==='arrive') && call.operation===null) return admit(ctx)
+    if (!kinds.includes(call.requester.kind)) no('not_connected', '2')
+    if (call.point === 'press') return press(ctx)
+    if (Object.hasOwn(NOTHING, call.entry) && call.action === null) return nothing(ctx)
+    if ((call.point === 'admit' || call.point === 'arrive') && call.operation === null) return admit(ctx)
     return later(ctx)
   }
 
   // A commit that is refused and whose draft has had no card brings that card.
-  function uncarded(ctx){
-    const {view,call}=ctx
-    const stored=call.operation?view.operation(call.operation):null
-    const commit=call.origin?.[0]==='commit' || (stored?.origin==='commit' && call.point==='effect')
-    if(!commit) return null
-    const draftId=stored?inputOf(view,stored).draft:call.input?.draft
-    const draft=view.draft(draftId)
-    if(!draft || draft.closed || clock.now()>draft.expires || hadCard(view,draft.operation)) return null
+  function uncarded(ctx) {
+    const {view, call} = ctx
+    const stored = call.operation ? view.operation(call.operation) : null
+    const commit = call.origin?.[0] === 'commit' || (stored?.origin === 'commit' && call.point === 'effect')
+    if (!commit) return null
+    const draftId = stored ? inputOf(view, stored).draft : call.input?.draft
+    const draft = view.draft(draftId)
+    if (!draft || draft.closed || clock.now() > draft.expires || hadCard(view, draft.operation)) return null
     // A card that cannot be made does not take the place of the refusal.
-    try{ return draftRaise(view,draftId,access.rights(view,call.requester)) }
-    catch(error){
-      if(error instanceof No) return null
+    try {
+      return draftRaise(view, draftId, access.rights(view, call.requester))
+    } catch (error) {
+      if (error instanceof No) return null
       throw error
     }
   }
 
-  function refusal(ctx,error){
-    const {view,call}=ctx
-    const {channel,requester}=call
-    const door=channel?.via??call.admission?.via??runAdmission(view,call.run)?.via??'app'
+  function refusal(ctx, error) {
+    const {view, call} = ctx
+    const {channel, requester} = call
+    const door = channel?.via ?? call.admission?.via ?? runAdmission(view, call.run)?.via ?? 'app'
     // Another paired machine or the hosted door cannot tell the causes apart before the payload is read.
-    const hidden=['paired','hosted'].includes(channel?.via) && ['0','1','2'].includes(error.check)
-    const code=hidden?'not_connected':error.code
-    const connection=kinds.includes(requester.kind)?connectionOf(requester)??'none':'none'
-    const row=activity.refused(view,{code,connection,door})
-    return {ok:false,code,check:error.check,at:error.at??null,operation:error.operation??null,
-      candidates:error.candidates??[],entries:[...row.entries,...ctx.applied],raise:uncarded(ctx),
-      ...error.say?{say:error.say}:{}}
+    const hidden = ['paired', 'hosted'].includes(channel?.via) && ['0', '1', '2'].includes(error.check)
+    const code = hidden ? 'not_connected' : error.code
+    const connection = kinds.includes(requester.kind) ? (connectionOf(requester) ?? 'none') : 'none'
+    const row = activity.refused(view, {code, connection, door})
+    return {
+      ok: false,
+      code,
+      check: error.check,
+      at: error.at ?? null,
+      operation: error.operation ?? null,
+      candidates: error.candidates ?? [],
+      entries: [...row.entries, ...ctx.applied],
+      raise: uncarded(ctx),
+      ...(error.say ? {say: error.say} : {})
+    }
   }
 
   return Object.freeze({
-    check(view,call){
-      const ctx={view,call,applied:[]}
-      try{ return judge(ctx) }
-      catch(error){
-        if(!(error instanceof No)) throw error
-        return refusal(ctx,error)
+    check(view, call) {
+      const ctx = {view, call, applied: []}
+      try {
+        return judge(ctx)
+      } catch (error) {
+        if (!(error instanceof No)) throw error
+        return refusal(ctx, error)
       }
     }
   })
