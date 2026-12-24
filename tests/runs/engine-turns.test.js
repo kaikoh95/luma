@@ -849,3 +849,26 @@ test('What a look-up brought narrows which machines may read the later calls', a
   )
   await world.close()
 })
+
+test('the machine that the input names goes to build and to look_up as target, and null where it names none', async () => {
+  for (const [more, target] of [
+    [{machine: ids.desk}, ids.desk],
+    [{}, null]
+  ]) {
+    const world = await createWorld({lines: [uses(lookContext('release')), says('Done.')]})
+    const context = world.parts.context
+    const seen = []
+    const watched = {
+      ...context,
+      build: (view, asked) => (seen.push(['build', asked.target]), context.build(view, asked)),
+      lookUp: (view, asked) => (seen.push(['lookUp', asked.target]), context.lookUp(view, asked))
+    }
+    const {done} = await ready(world, {...more, turns: turnsWith(world, {context: watched})})
+    assert.equal((await done()).state, 'done')
+    assert.deepEqual(seen, [
+      ['build', target],
+      ['lookUp', target]
+    ])
+    await world.close()
+  }
+})

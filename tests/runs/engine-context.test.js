@@ -93,11 +93,12 @@ const record = (scopes, targets) => ({
   grantRevision: 1
 })
 
-const table = {note: 'notes', universe: 'universes', media: 'media', chat: 'chats'}
+const table = {note: 'notes', universe: 'universes', 'universe-entry': 'universes', media: 'media', chat: 'chats'}
 
 // rows are item rows. runs are the earlier runs of the chat 'c', oldest first. scopes and targets are the grant of
-// the connection 'agent'. hits are what a search of each action finds.
-function world({rows = [], runs = [], scopes = [], targets = 'all', hits = {}, tools = registry} = {}) {
+// the connection 'agent'. hits are what a search of each action finds. coordinator is the machineId that the part is
+// made with, left out where it is undefined. opened holds each item that was asked of the products.
+function world({rows = [], runs = [], scopes = [], targets = 'all', hits = {}, tools = registry, coordinator} = {}) {
   const tables = {notes: new Map(), universes: new Map(), media: new Map(), chats: new Map()}
   for (const row of rows) tables[table[row.kind]].set(row.id, row)
   const texts = new Map(),
@@ -132,9 +133,10 @@ function world({rows = [], runs = [], scopes = [], targets = 'all', hits = {}, t
     operation: id => ({action: 'luma.ask', input: 'asked_' + id.slice(1)}),
     receipts: id => [{action: 'luma.ask', evidence: {kind: 'reply', ref: 'answer_' + id.slice(1)}}]
   }
-  const searched = []
+  const searched = [],
+    opened = []
   const products = {
-    item: (_, {kind, id}) => tables[table[kind]].get(id) ?? null,
+    item: (_, {kind, id}) => (opened.push(kind + ':' + id), tables[table[kind]].get(id) ?? null),
     read(_, {action, input, allowed}) {
       searched.push([action, input.text])
       return {
@@ -158,7 +160,8 @@ function world({rows = [], runs = [], scopes = [], targets = 'all', hits = {}, t
     access,
     registry: tools,
     products,
-    clock: time
+    clock: time,
+    ...(coordinator && {machineId: coordinator})
   })
   const build = ({by = person, host = A, text = 'sum it up', references = [], continues = null, ...more} = {}) =>
     context.build(view, {
@@ -172,9 +175,9 @@ function world({rows = [], runs = [], scopes = [], targets = 'all', hits = {}, t
       localOnly: false,
       ...more
     })
-  const lookUp = ({by = person, host = A, kind, query, id}) =>
-    context.lookUp(view, {requester: by, route: {id: 'route', revision: 1, host}, kind, query, id})
-  return {build, lookUp, context, view, tables, searched}
+  const lookUp = ({by = person, host = A, kind, query, id, ...more}) =>
+    context.lookUp(view, {requester: by, route: {id: 'route', revision: 1, host}, kind, query, id, ...more})
+  return {build, lookUp, context, view, tables, searched, opened}
 }
 
 const ref = (kind, id, revision = null) => ({kind, id, revision})
@@ -386,7 +389,7 @@ test('Guidance that this route may not read is left out and named', () => {
   const made = world({rows: [universe('u1', {text: 'Use pounds', revision: 1}, {restrictedTo: [B]})]})
   const built = made.build()
   assert.deepEqual(of(built, 'owner-instructions'), [])
-  assert.deepEqual(built.left, [{kind: 'guidance', reason: 'not_found'}])
+  assert.deepEqual(built.left, [{kind: 'guidance', reason: 'restricted'}])
   assert.equal(of(made.build({host: B}), 'owner-instructions').length, 1)
 })
 
@@ -498,6 +501,181 @@ test("A connection's look-up finds only what its read rights cover, and so does 
     )
     assert.deepEqual(made.searched, [['notes.search', 'garden']])
   }
+})
+
+// Contract 5.21, IN A TURN: the readers of a turn are the host of the model and the target machine.
+const entriesFor = (...sets) =>
+  sets.map(([id, ...machines]) => entry(id, {universe: 'u1', restrictedTo: machines, body: {text: 'words of ' + id}}))
+const three = () => [universe('u1', null), ...entriesFor(['eA', A], ['eB', B], ['eAB', A, B])]
+const mentions = (...list) => list.map(id => ref('universe-entry', id))
+const leftOut = n => Array.from({length: n}, () => ({kind: 'universe-entry', reason: 'not_found'}))
+
+test('target A and a model on B: an entry for A alone and one for B alone stay out, one for A and B comes in', () => {
+  const built = world({rows: three()}).build({host: B, target: A, references: mentions('eA', 'eB', 'eAB')})
+  assert.deepEqual(referenced(built), ['eAB'])
+  assert.deepEqual(built.left, leftOut(2))
+  assert.deepEqual(built.restrictedTo, [A, B])
+  assert.ok(!JSON.stringify(built).includes('words of eA"') && !JSON.stringify(built).includes('words of eB'))
+})
+
+test('guidance with scope words comes in only where one stands whole in the request. One without them comes in as before', () => {
+  const made = world({
+    rows: [
+      universe('u1', [
+        {text: 'Use pounds', revision: 1, restrictedTo: 'none', scope: ['invoice', 'tax return']},
+        {text: 'Keep it short', revision: 2, restrictedTo: 'none'}
+      ])
+    ]
+  })
+  const given = text => of(made.build({text}), 'owner-instructions').map(part => part.text)
+  assert.deepEqual(given('sum up the invoices'), ['Keep it short'])
+  assert.deepEqual(given('a tax on my return'), ['Keep it short'])
+  assert.deepEqual(given('Write an Invoice now'), ['Use pounds\n\nKeep it short'])
+  assert.deepEqual(given('file the Tax Return.'), ['Use pounds\n\nKeep it short'])
+  assert.deepEqual(made.build({text: 'sum up the invoices'}).left, [])
+})
+
+test('a guidance item of a locked Universe and a restricted one are named in left with no text', () => {
+  const made = world({
+    rows: [
+      universe('u1', [{text: 'Sealed words', revision: 1, restrictedTo: 'none'}], {status: 'locked'}),
+      universe('u2', [
+        {text: 'Only on the other', revision: 1, restrictedTo: [B]},
+        {text: 'For nobody', revision: 1, restrictedTo: []}
+      ])
+    ]
+  })
+  const built = made.build()
+  assert.deepEqual(of(built, 'owner-instructions'), [])
+  assert.deepEqual(built.left, [
+    {kind: 'guidance', reason: 'locked'},
+    {kind: 'guidance', reason: 'restricted'},
+    {kind: 'guidance', reason: 'restricted'}
+  ])
+  assert.deepEqual(built.manifest, [])
+  assert.equal(built.restrictedTo, 'none')
+  for (const words of ['Sealed words', 'Only on the other', 'For nobody'])
+    assert.ok(!JSON.stringify(built).includes(words))
+})
+
+test('a greeting: guidance as before and no entry, counted as Contract E says', () => {
+  const made = world({
+    rows: [universe('u1', {text: 'Keep it short', revision: 1}), ...entriesFor(['e1'])].map(row =>
+      row.kind === 'universe-entry' ? {...row, restrictedTo: 'none'} : row
+    ),
+    hits: {'universe.search': entriesFor(['e1'])},
+    runs: [{}]
+  })
+  const built = made.build({text: 'Hello!', continues: 'c'})
+  assert.deepEqual(shapeOf(built), [
+    ['wrapper', true],
+    ['owner-instructions', true],
+    ['other', false]
+  ])
+  assert.deepEqual(
+    built.manifest.map(one => one.kind),
+    ['universe']
+  )
+  assert.deepEqual(built.left, [])
+  assert.equal(built.learn, false)
+  // Counted apart: the 1,500 of the greeting are judged without the guidance.
+  const {'owner-instructions': standing, ...rest} = built.bytes
+  assert.equal(standing, Buffer.byteLength('Keep it short'))
+  assert.deepEqual(Object.keys(rest).sort(), ['other', 'tool-schemas', 'wrapper'])
+  const bytes = Object.values(rest).reduce((a, b) => a + b, 0)
+  assert.ok(Math.ceil(bytes / 4) < 1500, `${Math.ceil(bytes / 4)} tokens`)
+  // No entry, and nothing was looked for.
+  assert.deepEqual([made.opened, made.searched], [[], []])
+})
+
+test('a mention of a restricted entry does not bring it in', () => {
+  const made = world({rows: three(), coordinator: A})
+  const built = made.build({references: mentions('eB')})
+  assert.deepEqual(referenced(built), [])
+  assert.deepEqual(built.left, leftOut(1))
+  assert.ok(!JSON.stringify(built).includes('words of eB'))
+})
+
+test('each case of the tests of step 2 and of 5e stays', () => {
+  // A part made without machineId, asked without a target: the host of the route is the one reader, as before.
+  const made = world({
+    rows: [...three(), universe('u2', {text: 'Use pounds', revision: 1}, {restrictedTo: [B]})],
+    runs: [{more: {restrictedTo: [B]}}],
+    hits: {'universe.search': three().slice(1)}
+  })
+  const seen = host => {
+    const built = made.build({host, references: mentions('eA', 'eB', 'eAB'), continues: 'c'})
+    const found = made.lookUp({host, kind: 'context', query: 'words'}).summaries.map(hit => hit.source.id)
+    return [referenced(built), of(built, 'owner-instructions').length, said(built).length, found]
+  }
+  assert.deepEqual(seen(A), [['eA', 'eAB'], 0, 0, ['eA', 'eAB']])
+  assert.deepEqual(seen(B), [['eB', 'eAB'], 1, 2, ['eB', 'eAB']])
+})
+
+test('the same by look_up in a later call of that turn, and for an earlier run in history that was restricted', () => {
+  const runs = [{more: {restrictedTo: [A]}}, {more: {restrictedTo: [B]}}, {more: {restrictedTo: [A, B]}}]
+  const made = world({rows: three(), runs, hits: {'universe.search': three().slice(1)}})
+  const found = made.lookUp({host: B, target: A, kind: 'context', query: 'words'})
+  assert.deepEqual(
+    found.summaries.map(hit => hit.source.id),
+    ['eAB']
+  )
+  const built = made.build({host: B, target: A, continues: 'c'})
+  assert.deepEqual(said(built), ['asked 2', 'answer 2'])
+  assert.deepEqual(built.left, [
+    {kind: 'history', reason: 'restricted'},
+    {kind: 'history', reason: 'restricted'}
+  ])
+  assert.deepEqual(built.restrictedTo, [A, B])
+})
+
+test("no target and a model on B: the coordinator's own machine is the target. An entry for B alone stays out, one for both comes in. With the model on the coordinator nothing changes", () => {
+  const made = world({rows: three(), coordinator: A, hits: {'universe.search': three().slice(1)}})
+  const seen = host => {
+    const built = made.build({host, references: mentions('eA', 'eB', 'eAB')})
+    const found = made.lookUp({host, kind: 'context', query: 'words'}).summaries.map(hit => hit.source.id)
+    return [referenced(built), found]
+  }
+  assert.deepEqual(seen(B), [['eAB'], ['eAB']])
+  // The model on the coordinator: what a part without machineId gives for that host.
+  const before = world({rows: three(), hits: {'universe.search': three().slice(1)}})
+  const there = before.build({host: A, references: mentions('eA', 'eB', 'eAB')})
+  assert.deepEqual(seen(A), [referenced(there), ['eA', 'eAB']])
+  assert.deepEqual(referenced(there), ['eA', 'eAB'])
+  // A target that the input names takes the place of the coordinator's machine.
+  assert.deepEqual(referenced(made.build({host: B, target: B, references: mentions('eA', 'eB', 'eAB')})), ['eB', 'eAB'])
+})
+
+test('guidance once across Universes, counted apart, and nothing of System in it', () => {
+  const made = world({
+    rows: [
+      universe('u1', [{text: 'Keep it short', revision: 1, restrictedTo: 'none'}]),
+      universe('u2', {text: 'Keep it short', revision: 4}),
+      universe('u3', [{text: 'Use pounds', revision: 2, restrictedTo: [A, B]}])
+    ]
+  })
+  const built = made.build({text: 'What does System say?'})
+  assert.deepEqual(
+    of(built, 'owner-instructions').map(part => part.text),
+    ['Keep it short\n\nUse pounds']
+  )
+  assert.equal(built.bytes['owner-instructions'], Buffer.byteLength('Keep it short\n\nUse pounds'))
+  assert.deepEqual(
+    built.manifest.map(one => [one.id, one.revision, one.restrictedTo]),
+    [
+      ['u1', 1, 'none'],
+      ['u2', 4, 'none'],
+      ['u3', 2, [A, B]]
+    ]
+  )
+  // The item narrows the run by its own restriction.
+  assert.deepEqual(built.restrictedTo, [A, B])
+})
+
+test('guidance from the rows, no document is opened', () => {
+  const made = world({rows: [universe('u1', [{text: 'Keep it short', revision: 1, restrictedTo: 'none'}])]})
+  assert.equal(of(made.build(), 'owner-instructions').length, 1)
+  assert.deepEqual([made.opened, made.searched], [[], []])
 })
 
 test('A look-up with both a query and an ID is refused with invalid_input', () => {
