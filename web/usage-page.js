@@ -341,7 +341,7 @@ export function mount(host,shell){
     const fail=error=>{
       if(!current()) return
       if(error.code==='not_owner'){
-        ui.reading.replaceChildren(node('p','up-sub',"Only this machine's owner sees its provider account."))
+        ui.reading.replaceChildren(node('p','up-sub','No provider account reading is available to you for this machine.'))
         return
       }
       const line=node('p',null,'This reading did not load. ')
