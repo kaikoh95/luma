@@ -106,14 +106,19 @@ export async function writeFolder ({from, to, rows, files, importers}) {
   return {unresolved:writes.flatMap(write=>write.out.unresolved)}
 }
 
-// The keys whose items are rows of today's form with an ID: a list, or a list for each member.
+// A list, or an object that is nothing but lists: one for each member, or several of different kinds.
+const listsOf = value => Array.isArray(value) ? [['', value]] :
+  isObject(value) && Object.values(value).every(Array.isArray) ? Object.entries(value) : null
+const hasIds = list => list.every(row=>isObject(row) && typeof row.id==='string')
+
+// The keys whose items are rows of today's form with an ID. A list of plain values beside them holds no item.
 function itemsOf (value) {
   if(value===undefined) return new Map()
-  const lists=Array.isArray(value) ? [['', value]] : isObject(value) ? Object.entries(value) : null
-  if(!lists?.every(([, list])=>Array.isArray(list) && list.every(row=>isObject(row) && typeof row.id==='string')))
-    return null
+  const lists=listsOf(value)
+  if(!lists?.every(([, list])=>hasIds(list) || plain(list))) return null
   // Of two rows under one ID the first stands, which is the one that read takes: a later entry of a Map wins.
-  return new Map(lists.flatMap(([owner, list])=>list.map((row, i)=>[row.id, {row, owner, i}])).reverse())
+  return new Map(lists.filter(([, list])=>hasIds(list))
+    .flatMap(([owner, list])=>list.map((row, i)=>[row.id, {row, owner, i}])).reverse())
 }
 
 // A list whose items have no ID is compared whole: whether is holds every value of was as often as it stands there.
@@ -164,11 +169,18 @@ function differences ({control, back, source, importers, unresolved, items=new S
       if(!keys.has(key) && canonical(control.data[key]??null)!==canonical(back.data[key]??null)) name(null, 'key_differs')
       continue
     }
+    // The plain lists of an object are compared whole, each on its own.
+    for(const owner of new Set([...Object.keys(before??{}), ...Object.keys(after)])){
+      const one=before?.[owner]??[], other=after[owner]??[]
+      if(!plain(one) || !plain(other) || one.length===other.length && holdsAll(one, other)) continue
+      if(!keys.has(key) && !names(unresolved, 'luma.json/'+key)) name(null, 'key_differs')
+    }
     for(const [id, entry] of was){
       if(items.has(id)) continue
       const other=is.get(id)
       const place='luma.json/'+key+'/'+(entry.owner?entry.owner+'/':'')+entry.i
-      if(other && version(key, entry)===version(key, other)) continue
+      // Where the edit can show by the key alone, a row of it may differ. None may be lost or added.
+      if(other && (keys.has(key) || version(key, entry)===version(key, other))) continue
       if(!excused(id, place)) name(id, other?'item_differs':'item_lost')
     }
     for(const id of is.keys()) if(!was.has(id) && !items.has(id)) name(id, 'item_added')
@@ -208,8 +220,7 @@ function unnamed ({source, back, importers, got, gave, unresolved}) {
       if(value===undefined) continue
       const named = place => names(unresolved, place)
       const miss = id => places.push({class:importer.name, table:key, id, what:'not_named'})
-      const lists=Array.isArray(value) ? [['', value]] :
-        isObject(value) && Object.values(value).every(Array.isArray) ? Object.entries(value) : null
+      const lists=listsOf(value)
       const returned=data.has(key) || Object.hasOwn(importer.parts??{}, key) && !asis.has(key) ? back.data[key] : undefined
       if(!lists){
         const same=importer.parts?.[key] ?
@@ -220,14 +231,14 @@ function unnamed ({source, back, importers, got, gave, unresolved}) {
         if(!same && !named('luma.json/'+key) && !(!importer.write && rows.size)) miss(null)
         continue
       }
-      const there=itemsOf(returned)
       for(const [owner, list] of lists) if(plain(list)){
         const given=owner ? returned?.[owner] : returned
         if(!holdsAll(list, Array.isArray(given) ? given : []) && !named('luma.json/'+key)) miss(null)
       } else for(const [i, row] of list.entries()){
+        const given=owner ? returned?.[owner] : returned
         const place='luma.json/'+key+'/'+(owner?owner+'/':'')+i
         const id=row?.id??row?.turnId??null
-        if(rows.has(id) || there?.has(id) || unresolved.some(entry=>entry.place===place || id!==null && entry.id===id))
+        if(rows.has(id) || Array.isArray(given) && given.some(other=>other?.id===id) || unresolved.some(entry=>entry.place===place || id!==null && entry.id===id))
           continue
         miss(id)
       }
@@ -366,13 +377,15 @@ export async function proveMigration ({importers, from, scratch, today}) {
       return null
     }
     let removedText=''
-    const holdsItems = (folder, list) => list.some(key=>itemsOf(folder.data[key])?.size)
+    // Items are counted only for a key of which the class made rows.
+    const holdsItems = (folder, list, rows) => list.some(key=>[...itemsOf(folder.data[key])?.keys()??[]].some(id=>rows.has(id)))
     for(const {importer, edited, added, removed} of changed){
       const own=[...importer.keys, ...Object.keys(importer.parts??{})]
       const moved=own.filter(key=>canonical(control.data[key]??null)!==canonical(after.data[key]??null))
       const miss = (id, what) => third.push({class:importer.name, table:null, id, what})
       // Only a class with no item of today's form may show a change by its keys alone.
-      const byKeys=moved.length && !holdsItems(control, own) && !holdsItems(after, own)
+      const rows=new Set(got.get(importer.name).rows.map(row=>row.id))
+      const byKeys=moved.length && !holdsItems(control, own, rows) && !holdsItems(after, own, rows)
       for(const [id, what] of [[edited, 'edit_lost'], [added, 'added_lost']]){
         if(id===null) continue
         const was=find(control, id), is=find(after, id)
