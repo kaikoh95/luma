@@ -135,6 +135,8 @@ export function fakeDocument({markup = false} = {}) {
     }
     // What a script sends: to the node's handler and listeners, and upwards where it bubbles.
     dispatchEvent(event) {
+      // An event that was made by a script has no target until it is sent.
+      if (event.target == null) Object.defineProperty(event, 'target', {value: this, configurable: true})
       this['on' + event.type]?.(event)
       for (let node = this; node; node = event.bubbles ? node.parentNode : null) {
         for (const run of node.listeners[event.type] ?? []) run(event)
@@ -197,6 +199,13 @@ export function fakeDocument({markup = false} = {}) {
     }
     get previousSibling() {
       return this.parentNode?.childNodes[this.parentNode.childNodes.indexOf(this) - 1] ?? null
+    }
+    get nextSibling() {
+      return this.parentNode?.childNodes[this.parentNode.childNodes.indexOf(this) + 1] ?? null
+    }
+    // A box is what document.box(node) says it is, for a list that measures its rows.
+    getBoundingClientRect() {
+      return {top: 0, left: 0, width: 0, height: 0, ...document.box?.(this)}
     }
     get options() {
       return this.childNodes.filter(node => node.tag === 'option')
@@ -302,12 +311,19 @@ export function fakeDocument({markup = false} = {}) {
     removeEventListener() {}
     click() {
       if (this.disabled) return
-      const event = {preventDefault() {}, currentTarget: this}
+      const event = {preventDefault() {}, stopPropagation() {}, currentTarget: this}
       this.onclick?.(event)
       for (const run of this.listeners.click ?? []) run(event)
     }
+    // With markup a class or a data attribute that is set shows in className and dataset, as in a browser.
     setAttribute(name, value) {
       this.attributes[name] = value
+      if (!markup) return
+      if (name === 'class') this.className = String(value)
+      else if (name.startsWith('data-')) this.dataset[camel(name.slice(5))] = String(value)
+    }
+    hasAttribute(name) {
+      return name in this.attributes
     }
     focus() {
       document.activeElement = this
@@ -324,6 +340,14 @@ export function fakeDocument({markup = false} = {}) {
     disconnect() {
       watchers.delete(this)
     }
+    unobserve() {}
+  }
+
+  // A watch of sizes that never fires: a test sets the sizes and sends the scroll itself.
+  class Sizes {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
   }
 
   const document = {
@@ -346,7 +370,11 @@ export function fakeDocument({markup = false} = {}) {
     dispatch(type) {
       for (const run of this.listeners[type] ?? []) run({})
     },
-    defaultView: {IntersectionObserver: Observer},
+    defaultView: {
+      IntersectionObserver: Observer,
+      ResizeObserver: Sizes,
+      requestAnimationFrame: run => (queueMicrotask(run), 0)
+    },
     view() {
       for (const watcher of [...watchers]) watcher.run([{isIntersecting: true}])
     }

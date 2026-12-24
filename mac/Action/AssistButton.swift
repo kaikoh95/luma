@@ -10,6 +10,14 @@ enum AssistButton {
     static let restricted = Failure("Use a regular app window without secure fields or dialogs.")
     static let unavailable = Failure("Couldn’t verify a visible, enabled button with that exact title.")
     static let complex = Failure("This window is too complex to check safely.")
+    static let secureInput = Failure("Secure Input is on, so macOS did not take this button press. Press it again.")
+
+    // Secure Input limits this one press and nothing else. Say so once and
+    // never send the press again: the next one is a new request.
+    static func press(secureInput held: Bool, perform: () -> Bool) throws {
+        guard !held else { throw secureInput }
+        guard perform() else { throw Failure("Couldn’t confirm the press. Check the Mac before trying again.") }
+    }
 
     static func validLabel(_ label: String) -> Bool {
         (1...96).contains(label.utf16.count) &&
@@ -408,8 +416,8 @@ extension AssistButton {
                       try checked(hit) == state else { throw changed }
                 try verifyFocus()
                 try withinBudget()
-                guard !IsSecureEventInputEnabled(), AXUIElementPerformAction(hit.element, kAXPressAction as CFString) == .success else {
-                    throw Failure("Couldn’t confirm the press. Check the Mac before trying again.")
+                try press(secureInput: IsSecureEventInputEnabled()) {
+                    AXUIElementPerformAction(hit.element, kAXPressAction as CFString) == .success
                 }
             }
         }

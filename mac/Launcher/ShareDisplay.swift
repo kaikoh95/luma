@@ -7,7 +7,7 @@ import Foundation
 /// check is passive. Only the native host's opt-in standby path can ask
 /// macOS to ready an already connected display.
 enum ShareDisplay: Error {
-    case ready, missing, asleep, inactive, locked, secureInput, consoleUnavailable, capture
+    case ready, missing, asleep, inactive, locked, consoleUnavailable, capture
 
     static func classify(online:Bool, asleep:Bool, active:Bool, drawable:Bool) -> Self {
         guard online else { return .missing }
@@ -21,9 +21,10 @@ enum ShareDisplay: Error {
                         active:CGDisplayIsActive(id) != 0, drawable:!CGDisplayBounds(id).isEmpty)
     }
 
+    // Secure Input protects keyboard events. It is no state of the screen, so
+    // the flag alone blocks nothing here. AssistButton refuses the one press.
     static func classifyConsole(locked: Bool, secureInput: Bool, current: Bool) -> Self? {
         if locked { return .locked }
-        if secureInput { return .secureInput }
         return current ? nil : .consoleUnavailable
     }
 
@@ -51,7 +52,6 @@ enum ShareDisplay: Error {
         case .missing, .inactive: return "display"
         case .asleep: return "asleep"
         case .locked: return "locked"
-        case .secureInput: return "secure-input"
         case .consoleUnavailable: return "console"
         case .capture: return "capture"
         }
@@ -64,7 +64,6 @@ enum ShareDisplay: Error {
         case .inactive: return "The main display changed or is unavailable. Check Displays on the Mac and reconnect."
         case .asleep: return "The main display is asleep. Wake it locally, then connect again."
         case .locked: return "Unlock this Mac before reconnecting."
-        case .secureInput: return "Finish or leave the secure entry on this Mac before reconnecting."
         case .consoleUnavailable: return "Return to the shared Mac login session before reconnecting."
         case .capture: return "Check Screen Recording access and the main display on the Mac before reconnecting."
         }

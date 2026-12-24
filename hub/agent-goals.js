@@ -6,6 +6,7 @@ import {randomUUID} from 'node:crypto'
 import {baseId} from './coordinator.js'
 import {requireThat} from './core.js'
 import {markLocalWorkflow,visibleWorkflows} from './local-work.js'
+import {table,classicOffline} from './automations-classic.js'
 
 const uuid=value=>typeof value==='string' && /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(value)
 
@@ -18,10 +19,10 @@ export function changeWorkflow(hub,self,{id,version,name,prompt,op,graph}){
   requireThat(visible,403,'Open Workflows on the coordinator or in its owner workspace.')
   // Apply changes to the complete library so editing one shared workflow
   // cannot remove private workflows or reveal their diagrams.
-  const rows=hub.data.workflows||[]
+  const t=table(hub,'workflows',self),rows=t.rows
   const existing=id===undefined?-1:rows.findIndex(w=>w.id===id)
   if(id!==undefined || op==='removeWorkflow')
-    requireThat(existing!==-1 && visible.includes(rows[existing]) && version===rows[existing].version,409,'This workflow changed. Reopen it before editing.')
+    requireThat(existing!==-1 && visible.some(w=>w.id===rows[existing].id) && version===rows[existing].version,409,'This workflow changed. Reopen it before editing.')
   if(op==='removeWorkflow') rows.splice(existing,1)
   else{
     requireThat(existing<0 || !rows[existing].graph || graph!==undefined,409,
@@ -51,9 +52,7 @@ export function changeWorkflow(hub,self,{id,version,name,prompt,op,graph}){
     }
     markLocalWorkflow(hub,self,entry.id)
   }
-  hub.data.workflows=rows
-  hub.save()
-  return {workflows:visibleWorkflows(hub,self)}
+  return t.keep(()=>({workflows:visibleWorkflows(hub,self)}))
 }
 
 export async function createAgentGoal(hub,self,{requestId,brief,target=baseId,revision,provider,providerRevision}){
@@ -65,9 +64,9 @@ export async function createAgentGoal(hub,self,{requestId,brief,target=baseId,re
     400,'Give your goal up to 2,000 characters.')
   const device=hub.device(target,self)
   requireThat(device.platform!=='web' && device.online,409,'Choose an online machine.')
-  const goals=hub.data.goals
+  const goals=()=>table(hub,'goals',self).rows
   const replay=()=>{
-    const existing=goals.find(g=>g.owner===self && g.requestId===requestId)
+    const existing=goals().find(g=>g.owner===self && g.requestId===requestId)
     if(existing) requireThat(existing.target===target && existing.brief===brief.trim() && existing.provider===provider,
       409,'This request already started another goal.')
     return existing
@@ -84,7 +83,7 @@ export async function createAgentGoal(hub,self,{requestId,brief,target=baseId,re
     existing=replay()
     if(existing) return {goal:existing}
   }
-  requireThat(goals.filter(g=>!g.scheduleId && g.owner===self).length<100,409,'Remove a finished goal first.')
+  requireThat(goals().filter(g=>!g.scheduleId && g.owner===self).length<100,409,'Remove a finished goal first.')
   const goal={id:randomUUID(),mode:'agent',requestId,owner:self,target,brief:brief.trim(),createdAt:new Date().toISOString(),
     ...(provider!==undefined?{provider}:{}),chatId:randomUUID(),turnId:requestId,index:0,state:'active',
     steps:[{kind:'agent',title:selection?.name||'Agent',state:'running',detail:'Starting…'}]}
@@ -95,8 +94,11 @@ export async function createAgentGoal(hub,self,{requestId,brief,target=baseId,re
       undefined,goal,undefined,selection)
   }catch(error){
     if(!hub.sessions.rows.some(r=>r.self===self && r.agentGoalId===goal.id)){
-      const index=goals.indexOf(goal)
-      if(index!==-1) goals.splice(index,1)
+      const t=table(hub,'goals',self),index=t.rows.findIndex(g=>g.id===goal.id)
+      if(index!==-1){
+        t.rows.splice(index,1)
+        if(t.way) await t.keep()
+      }
     }
     throw error
   }
@@ -104,22 +106,25 @@ export async function createAgentGoal(hub,self,{requestId,brief,target=baseId,re
 }
 
 export function updateAgentGoal(hub,row){
-  if(!row.agentGoalId) return
-  const goal=hub.data.goals.find(g=>g.id===row.agentGoalId && g.owner===row.self && g.chatId===row.chatId)
+  if(!row.agentGoalId || classicOffline(hub)) return
+  const pick=g=>g.id===row.agentGoalId && g.owner===row.self && g.chatId===row.chatId
+  const t=table(hub,'goals',null,pick),goal=t.rows.find(pick)
   if(!goal || goal.turnId!==row.turnId) return
   goal.state=({complete:'complete',stopped:'cancelled',failed:'blocked'})[row.state]||'active'
   goal.index=goal.state==='complete'?1:0
   goal.steps[0].state=({active:'running',complete:'done'})[goal.state]||goal.state
   goal.steps[0].detail=String(row.detail||'').slice(0,180)
+  // Nobody waits for this answer, so a refusal is told here.
+  if(t.way) return t.puts().catch(error=>console.error('Goals: '+(error.code||'put_failed')))
 }
-export function manageAgentGoal(hub,goal,op){
+export function manageAgentGoal(hub,goal,op,t=table(hub,'goals',goal.owner)){
   if(op==='cancel' && goal.state==='active'){
     const row=hub.sessions.rows.find(r=>r.self===goal.owner && r.chatId===goal.chatId && r.turnId===goal.turnId && r.agentGoalId===goal.id)
     requireThat(row,409,'This chat changed. Check its status before stopping it.')
     hub.sessions.stop(row)
   }else if(op==='remove' && goal.state!=='active'){
-    hub.data.goals.splice(hub.data.goals.indexOf(goal),1)
-    hub.save()
+    t.rows.splice(t.rows.findIndex(g=>g.id===goal.id),1)
+    return t.keep(()=>({goal}))
   }else requireThat(false,409,'Check the latest goal status before changing it.')
   return {goal}
 }

@@ -211,12 +211,14 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   await linked.link.load({key:linkKey})
   assistance.attach(linked.link)
   assistance.link.isOwnerLink=id=>linked.ownerLink===id
-  retireOwnerPlans(hub)
-  const goals=new Goals(hub)
+  // At v1 nothing of today's start changes a goal or a schedule: the rows of today stay as they are (Contract 5.18, 8).
+  const classicStart=engine?.classes?.workflows!=='v1'
+  if(classicStart) retireOwnerPlans(hub)
+  const goals=new Goals(hub,classicStart)
   hub.goalRunner=goals
   hub.agent=new AgentRuntime(hub,metrics,{...(discoverOnLaunch?{scanInstalled:installedRoutes}:{}),...agentOptions})
   const sessions=hub.sessions=new ChatSessions(hub,metrics)
-  const schedules=new Schedules(hub)
+  const schedules=new Schedules(hub,classicStart)
   const cloud=new CloudTasks(hub,{metrics,goals,schedules,assistance},cloudSend)
   hub.publicNotes=cloud
   hub.universe=universeRuntime(hub,cloud,{keychain:providerKey})

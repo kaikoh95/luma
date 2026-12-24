@@ -225,6 +225,11 @@ export function createNoteStore({
     open_()
     const record = noteOf(copy(), id)
     if (record && !record.bare) return give(id)
+    await read(id, signal)
+    return give(id)
+  }
+  // The row as the door has it goes into the copy, a deleted one too.
+  async function read(id, signal) {
     let text = '',
       from = null,
       answer
@@ -254,7 +259,6 @@ export function createNoteStore({
       body: {...body, text}
     })
     open_()
-    return give(id)
   }
 
   // ---------------------------------------------------------------- the list without the coordinator
@@ -467,6 +471,18 @@ export function createNoteStore({
         return {}
       })
     },
+    // A deleted note comes back under its ID. A tombstone that the copy does not hold is read first.
+    restore: data =>
+      after(data.id, async () => {
+        if (!noteOf(copy(), data.id)) await read(data.id)
+        const record = noteOf(copy(), data.id)
+        if (!record) throw fail(404, say.missing)
+        if (record.row.status === 'deleted') {
+          await edit(data.id, {op: 'restore'}, wholeOf(record.row))
+          await trySync()
+        }
+        return {saved: await open(data.id)}
+      }),
     pin: data =>
       after(data.id, async () => {
         const {base} = seen(data.id, data.version)

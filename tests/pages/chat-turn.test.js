@@ -378,9 +378,13 @@ test('a folded turn that waits has a link to its request, and the press of the p
   assert.equal(d.part('waiting').hidden, true)
   assert.equal(d.part('jump').hidden, false)
   assert.equal(d.button('Expand').attributes['aria-expanded'], 'false')
+  // The turn asks the transcript to show the request and moves neither the scroll nor the focus itself.
+  const asked = []
+  d.part('waiting').addEventListener('chat-reveal', event => asked.push(event.detail))
   d.part('jump').click()
   assert.equal(d.part('waiting').hidden, false)
-  assert.equal(d.document.activeElement, d.part('waiting'))
+  assert.deepEqual(asked, [{focus: true}])
+  assert.notEqual(d.document.activeElement, d.part('waiting'))
   // The card was not made anew.
   assert.equal(d.cards().length, 1)
   assert.equal(d.count('inspect'), 1)

@@ -1,4 +1,5 @@
 import {createAgentGoal,manageAgentGoal,changeWorkflow} from './agent-goals.js'
+import {table,classicOffline} from './automations-classic.js'
 import {baseId} from './coordinator.js'
 import {markLocalGoal,markLocalNote} from './local-work.js'
 import {replaceNoteText} from './note-files.js'
@@ -15,25 +16,30 @@ const stageNames = {draft:'Draft the requested text',check:'Check it against you
 const mark = (s,state,detail='') => Object.assign(s,{state,detail})
 const terminal = g=>['cancelled','complete'].includes(g.state)
 
+// A stop left this goal between a step and its job. It is never run a second time.
+const interruptedText='Interrupted. Check the output before retrying.'
+const interrupted=goal=>{
+  if(goal.mode==='agent') return false
+  const step=goal.steps[goal.index]
+  return goal.state==='active' && step?.state==='running' && !step.jobId && !(step.kind==='wait' && Number.isFinite(step.until))
+}
+
 // Persist the next work item before any side effect. Never replay an indeterminate operation.
 export class Goals {
-  constructor(hub) {
+  constructor(hub,start=true) {
     this.hub=hub
     this.inFlight=new Set()
-    for(const goal of hub.data.goals) {
-      if(goal.mode==='agent') continue
-      const step=goal.steps[goal.index]
-      if (goal.state==='active' && step?.state==='running' && !step.jobId && !(step.kind==='wait' && Number.isFinite(step.until)))
-        this.block(goal, step, 'Interrupted. Check the output before retrying.')
-    }
+    // At v1 nothing of today's start runs (Contract 5.18, 8): the first tick looks at the new rows.
+    this.looked=start
+    if(start) for(const goal of hub.data.goals) if(interrupted(goal)) this.block(goal,goal.steps[goal.index],interruptedText)
   }
   handle(input,owner=baseId,requestRoute,targets=[]) {
     let {op,id,brief,target=baseId,mode,index,autoRun}=input
     const hub=this.hub
-    const goals=hub.data.goals
     hub.identity(owner)
     if(op==='saveWorkflow' || op==='removeWorkflow') return changeWorkflow(hub,owner,input)
     if(op==='createAgent') return createAgentGoal(hub,owner,input)
+    const t=table(hub,'goals',owner),goals=t.rows
     if(op==='fromJob' || op==='create') requireThat(!hub.agent?.canConfigure?.(owner),409,'Start a new Agent goal instead.')
     if(op==='fromJob') {
       const job=hub.data.jobs.find(j=>j.id===id && j.from===owner && j.status==='done')
@@ -81,12 +87,11 @@ export class Goals {
         target:mode==='write'?owner:target,steps,index:0,state:'planned',createdAt:new Date().toISOString()}
       goals.unshift(goal)
       markLocalGoal(hub,owner,goal.id)
-      hub.save()
-      return {goal}
+      return t.keep(()=>({goal}))
     }
     const goal=goals.find(g=>g.id===id && (g.owner||baseId)===owner)
     requireThat(goal,404,'Goal not found.')
-    if(goal.mode==='agent') return manageAgentGoal(hub,goal,op)
+    if(goal.mode==='agent') return manageAgentGoal(hub,goal,op,t)
     const step=goal.steps[goal.index]
     if(op==='start' && goal.state==='planned') {
       checkPlan(hub,owner,goal)
@@ -131,28 +136,45 @@ export class Goals {
     } else if(op==='remove' && terminal(goal)) goals.splice(goals.indexOf(goal),1)
     else throw new Problem(409,'The goal has already changed. Check its latest status.')
     if(!goal.scheduleId && (op==='revise' || op==='retarget')) markLocalGoal(hub,owner,goal.id)
-    recordRun(hub.data,goal)
-    hub.save()
-    return {goal}
+    if(!t.way) recordRun(hub.data,goal)
+    return t.keep(()=>({goal}))
   }
-  block(goal,step,message) {
+  block(goal,step,message,t=table(this.hub,'goals')) {
     goal.state='blocked'
     mark(step,'blocked',message)
-    recordRun(this.hub.data,goal)
-    this.hub.save()
+    if(!t.way) recordRun(this.hub.data,goal)
+    return t.keep()
   }
   async tick() {
     if(this.inFlight.size>=4) return
     const hub=this.hub
     hub.maintain()
+    if(classicOffline(hub) || this.looked===null) return
+    if(!this.looked){
+      this.looked=null
+      try{
+        const all=table(hub,'goals')
+        for(const goal of all.rows) if(interrupted(goal)){
+          goal.state='blocked'
+          mark(goal.steps[goal.index],'blocked',interruptedText)
+        }
+        await all.keep()
+        this.looked=true
+      }catch(error){
+        this.looked=false
+        throw error
+      }
+    }
     // Waiting on a person shouldn't hold up other goals.
-    const goal=hub.data.goals.find(g=>{
+    const pick=g=>{
       if(g.mode==='agent' || g.state!=='active' || this.inFlight.has(g.id)) return false
       const step=g.steps[g.index]
       if(step.kind==='wait') return !step.until || Date.now()>=step.until
       if (step.jobId) return !hub.data.jobs.some(j=>j.id===step.jobId && ['pending','running'].includes(j.status))
       return !hub.thinking || step.kind==='action'
-    })
+    }
+    // With the new rows this is a copy, and each save hands the whole row back.
+    const t=table(hub,'goals',null,pick),goal=t.rows.find(pick)
     if(!goal) return
     this.inFlight.add(goal.id)
     const step=goal.steps[goal.index]
@@ -162,10 +184,10 @@ export class Goals {
       if(step.kind==='wait' && !step.until){
         step.until=Date.now()+Number(step.value)*1000
         step.detail='Resumes '+new Date(step.until).toLocaleString()
-        hub.save()
+        await t.keep()
         return
       }
-      hub.save()
+      await t.keep()
       if(step.kind==='action') {
         let job=hub.data.jobs.find(j=>j.id===step.jobId)
         if(!step.jobId) {
@@ -175,12 +197,19 @@ export class Goals {
           if(!proposal || proposal.action!==step.action || proposal.value!==step.value)
             throw new Error('The device or request has changed. Check it before retrying.')
           job=(await hub.dispatch(owner,device,step.text,proposal,{step,automatic:goal.autoRun===true})).job
-          if(goal.state!=='active') return
+          if(goal.state!=='active' || t.stale(goal)){
+            // The row that was stopped did not name this job yet.
+            if(t.way && job?.status==='pending'){
+              Object.assign(job,{status:'cancelled',result:'Goal stopped.'})
+              hub.save()
+            }
+            return
+          }
         }
         if(!job) throw new Error('Receipt unavailable. Check the device before retrying.')
         if(['pending','running'].includes(job.status)) {
           step.detail='Waiting for the receiving device.'
-          hub.save()
+          await t.keep()
           return
         }
         if(job.status!=='done') throw new Error(job.result||'Step '+job.status+'. Check the device before retrying.')
@@ -219,7 +248,7 @@ export class Goals {
         const correction=step.correction?'\nRequired correction: '+step.correction:''
         const write=()=>hub.think({text:prompts[step.kind]+correction,context:'',capabilities:[]},['--write'],goal,goal.owner||baseId)
         const result=await hub.withModel(()=>hub.sessions?hub.sessions.write(goal,write):write())
-        if(goal.state!=='active') return
+        if(goal.state!=='active' || t.stale(goal)) return
         if(result?.error) throw new Error(result.error)
         if(typeof result.reply!=='string' || !result.reply.trim()) throw new Error('No usable output. Check the configured model and retry.')
         step.detail=result.reply.trim().slice(0,5000)
@@ -230,19 +259,19 @@ export class Goals {
             step.attempts=(step.attempts||0)+1
             if(step.attempts>=3) throw new Error('The draft missed the requested length after three attempts. '+issue)
             mark(step,'queued',issue+' Retrying…')
-            hub.save()
+            await t.keep()
             return
           }
         }
       }
-      if(goal.state==='active') {
+      if(goal.state==='active' && !t.stale(goal)) {
         step.state='done'
         if(++goal.index>=goal.steps.length) goal.state='review'
-        recordRun(hub.data,goal)
-        hub.save()
+        if(!t.way) recordRun(hub.data,goal)
+        await t.keep()
       }
     } catch(e) {
-      if(goal.state==='active') this.block(goal,step,e.message)
+      if(goal.state==='active' && !t.stale(goal)) await this.block(goal,step,e.message,t)
     } finally { this.inFlight.delete(goal.id) }
   }
 }
