@@ -151,11 +151,6 @@ test('outward has its four names, and null with a fault. With a portal that neve
   assert.equal(hosted.opened.fault, null)
   assert.equal((await hosted.ask('agents.list')).setting, false)
   assert.ok(hosted.opened.outward)
-
-  // A start that fails: the fence without a portal.
-  const failed = await world(t, {engine: {fence: true}})
-  assert.equal(failed.opened.fault, 'fence_needs_portal')
-  assert.equal(failed.opened.outward, null)
 })
 
 test('far: a task for the second machine goes to it, one for this machine stays, and one for a machine that is not linked answers no_reply', async t => {

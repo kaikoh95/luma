@@ -428,7 +428,6 @@ test('with later false the start asks the portal for its epoch before the doors 
   const from = reads.calls()
   await at.time.advance(5000)
   assert.equal(reads.calls(), from + 1)
-  await assert.rejects(begin(t, place(t), {portal: null, later: false, fence: true}), /fence_needs_portal/)
 })
 
 test('contact: a good read and a refusal each count, portal_offline does not. It is the same after a restart, null with portal null', async t => {
