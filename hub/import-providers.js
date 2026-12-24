@@ -149,10 +149,14 @@ function settingsOf(old,shown){
   if(planner) settings[PLANNER]=planner
   // A writer set to 'current' is the profile's own model, as the agent's 'current' is.
   const writerId=old.noteWriterPreference?.provider
-  const writer=writerId==='current' ? own : writerId
+  // Where it has none, a provider of an API with no model among them, today shows that writer as not available.
+  const unavailable=writerId==='current' && (own===null || isApi(profile.aiProvider) && !profile.aiModel)
+  const writer=unavailable ? null : writerId==='current' ? own : writerId
   const chosen={chat:chatId, notes:writer ?? plannerId, goals:plannerId, schedules:plannerId, desktop:plannerId}
   const set={chat:!!chat, notes:!!writer}
   for(const {feature} of features){
+    // The notes follow the Planner then, so they get no pin, also where their mode would differ.
+    if(unavailable && feature==='notes') continue
     const pin=pinOf(chosen[feature],feature)
     if(pin && (set[feature] || !same(pin,planner))) settings[featureName(feature)]=pin
   }
@@ -187,7 +191,7 @@ function settingsOf(old,shown){
   // The connection of the profile can be chosen again, so it keeps its ID too.
   const primary=read1(isApi(profile.aiProvider) ? own : null,profile)
   if(primary) ids[primary.id]=[primary.provider,primary.model]
-  return {settings, ids}
+  return {settings, ids, unavailable}
 }
 
 export async function read({data,machine}){
@@ -200,9 +204,10 @@ export async function read({data,machine}){
     return [field, value===undefined ? null : clean(value,'luma.json/profile/'+field,left) ?? null]
   }))
   const shown=cleanShown(data.featureRoutes,left)
+  const {settings,ids,unavailable}=settingsOf(old,shown)
+  if(unavailable) left.push('luma.json/noteWriterPreference/provider')
   // Which fields stayed behind, by name, so that the way back leaves their keys alone.
   if(left.length) old.left=left
-  const {settings,ids}=settingsOf(old,shown)
   const taken=Object.fromEntries(Object.entries(settings).map(([each,value])=>[each,hex24(value)]))
   const rows=[]
   addRow(rows,'texts',rowOf({v:1, machine, settings, taken, ids, old}))
