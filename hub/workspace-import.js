@@ -1,6 +1,11 @@
-// Contract 4F, IMPORT: today's data folder becomes rows and files, goes through a sealed bundle into the store, and
-// the notes go back into today's form for the rollback window. It reads the folder it is given and writes none of it.
-// What it does for a class stands in hub/import-<class>.js (Contract 5.4).
+// @ts-check
+// Contract 4F, IMPORT, and Contract 6.1: the data folder of before v1 becomes rows and files, which go straight into
+// the new store and its folder and are proved by reading them back. No bundle and no second whole copy is written.
+// It reads the folder it is given and writes none of it. What it does for a class stands in hub/import-<class>.js
+// (Contract 5.4).
+// The rows of a folder are held in memory, all at once, and each file piece by piece. The largest import that was
+// tried is the made-up profile of tests/storage/workspace-import.test.js: fewer than a hundred rows and files of up to
+// three pieces. Nothing larger was tried.
 import {createHash} from 'node:crypto'
 import {existsSync} from 'node:fs'
 import {lstat, mkdir, open, readFile, readdir, rename, rm, rmdir} from 'node:fs/promises'
@@ -13,8 +18,6 @@ import * as notes from './import-notes.js'
 import * as providers from './import-providers.js'
 import * as universes from './import-universes.js'
 import * as usage from './import-usage.js'
-import {item} from './note-item.js'
-import {readBundle, writeBundle} from './workspace-bundle.js'
 import {open as openBox, seal} from '../web/workspace-crypto.js'
 
 export const importers = [notes, chats, automations, universes, usage, providers, beam, clips]
@@ -40,7 +43,10 @@ export const kept = {
     screenLink: 'link records',
     screenLinkTrust: 'link records',
     terminalLink: 'link records',
-    linkAttempts: 'link records'
+    linkAttempts: 'link records',
+    jobs: 'jobs',
+    // THE FIELD of Contract 6.1.
+    v1: 'the field of the first start'
   },
   places: {
     'luma.json': 'read by every class',
@@ -52,6 +58,11 @@ export const kept = {
     'coordinator-move.json': 'move mark',
     '.move-source': 'move mark',
     engine: 'the folder of the host',
+    // The places of the first start (Contract 6.1). A launch puts its start marks into .launcher and .launcher-v1.
+    'before-v1-*': 'the folder of before',
+    'engine.part': 'an import that has not ended',
+    'engine-aside-*': 'an engine that was put aside',
+    '.launcher*': 'the launch channel and its start marks',
     // Every edit of a graph goes on into this folder, and its key travels by Contract 5.21.
     'local-universe': 'the sealed graph, as it stands',
     'universe-system-guidance.txt': "the owner's own guidance",
@@ -253,13 +264,8 @@ function claimedParts(list) {
     throw Error('class_taken')
 }
 
-export async function readToday({
-  dir,
-  machine = 'mac',
-  account = 'owner',
-  workspace = 'none',
-  importers: list = importers
-}) {
+// left names what a class could not take in, with its class. What no class names is not converted and is not in it.
+async function reading({dir, machine, account, workspace, importers: list}) {
   const keys = claimed(list, 'keys'),
     folders = claimed(list, 'folders')
   claimedParts(list)
@@ -267,7 +273,8 @@ export async function readToday({
   const take = path => takeFrom(dir, path)
   const rows = [],
     files = [],
-    unresolved = []
+    unresolved = [],
+    left = []
   for (const importer of list) {
     const got = await importer.read({dir, data, machine, take, account, workspace})
     // A class numbers its own unresolved from 0.
@@ -281,33 +288,26 @@ export async function readToday({
       )
     )
     unresolved.push(...got.unresolved)
+    left.push(...got.unresolved.map(({id, place, code}) => ({class: importer.name, id, place, code})))
   }
-  // Named and never read: no value stands in the row or in the bundle.
+  // Named and never read: no value stands in the row.
   const none = [
     ...Object.keys(data).filter(key => !keys.includes(key) && !Object.hasOwn(kept.keys, key)),
     ...(await unnamed(dir, folders))
   ]
   unresolved.push(...none.map(place => ({table: 'luma', id: null, place, code: 'no_class'})))
-  return {rows, files, unresolved}
+  return {rows, files, unresolved, left}
 }
 
-// parts and asis say which fields of a key the way back into a folder sets, and which keys it leaves as they stand.
-export function writeToday({rows, importers: list = importers}) {
-  const out = [],
-    unresolved = [],
-    parts = {},
-    asis = []
-  for (const importer of list) {
-    for (const [key, fields] of Object.entries(importer.parts ?? {})) (parts[key] ??= []).push(...fields)
-    // Only asis is wanted here. The files of a write are the business of who writes the folder.
-    asis.push(...(importer.write?.({rows, files: []}).asis ?? []))
-    const {today} = importer
-    if (!today) continue
-    const got = today({rows})
-    out.push(...got.rows)
-    unresolved.push(...got.unresolved)
-  }
-  return {rows: out, unresolved, parts, asis}
+export async function readToday({
+  dir,
+  machine = 'mac',
+  account = 'owner',
+  workspace = 'none',
+  importers: list = importers
+}) {
+  const {rows, files, unresolved} = await reading({dir, machine, account, workspace, importers: list})
+  return {rows, files, unresolved}
 }
 
 async function flushFolder(path) {
@@ -325,51 +325,44 @@ async function flushFolder(path) {
 const differs = places => Object.assign(Error('import_differs'), {places})
 const storeFiles = ['engine.db', 'engine.db-wal', 'engine.db-shm', 'engine.db-open', 'engine.db-journal']
 
-export async function importWorkspace({from, machine, account, workspace, store, folder, key, transport, scratch}) {
-  const bundleDir = join(scratch, 'bundle')
+/**
+ * @param {{from: string, machine: string, account: string, workspace: string, store: any, folder: string,
+ *   key: {version: number, key: Uint8Array}, onStep?: (name: string) => unknown}} options
+ */
+export async function importWorkspace({from, machine, account, workspace, store, folder, key, onStep = () => {}}) {
+  const chunks = join(folder, 'chunks')
   // Only what was not there before is removed after a miss.
   const stood = new Set(
-    [
-      folder,
-      join(folder, 'chunks'),
-      ...storeFiles.map(file => join(folder, file)),
-      bundleDir,
-      bundleDir + '.part'
-    ].filter(path => existsSync(path))
+    [folder, chunks, ...storeFiles.map(file => join(folder, file))].filter(path => existsSync(path))
   )
+  /** @type {{files: string[], folders: string[]}} */
   const made = {files: [], folders: []}
   let opened = false
   const place = (file, index) => [account, workspace, 'chunk', file, index, key.version]
+  const named = ({table, id}) => JSON.stringify([table, id])
   try {
-    const source = await readToday({dir: from, machine, account, workspace})
-    await mkdir(scratch, {recursive: true, mode: 0o700})
-    await writeBundle({
-      dir: bundleDir,
-      head: {workspace, account, keyVersion: key.version, purpose: 'import'},
-      rows: source.rows,
-      files: source.files,
-      unresolved: source.unresolved,
-      key: key.key,
-      recipients: [transport.publicKey],
-      inventory: {epoch: null, machine, seq: 0}
-    })
-    const bundle = await readBundle({dir: bundleDir, publicKey: transport.publicKey, privateKey: transport.privateKey})
+    const source = await reading({dir: from, machine, account, workspace, importers})
+    // A store has one row under a table and an ID, so nothing is written where the reading has two.
+    if (new Set(source.rows.map(named)).size !== source.rows.length) throw Error('invalid_input')
+    await onStep('import.read')
 
-    await mkdir(folder, {recursive: true, mode: 0o700})
+    await mkdir(chunks, {recursive: true, mode: 0o700})
     await store.open()
     opened = true
-    await store.fill({log: [], items: bundle.rows().map(({table, id, text}) => ({table, id, text}))})
+    await store.fill({log: [], items: source.rows.map(({table, id, text}) => ({table, id, text}))})
+    await onStep('import.fill')
 
+    // What a class could not take in stays where it is, in the folder of before: its bytes go nowhere.
     const carried = source.files.filter(entry => !entry.file.startsWith('unresolved_'))
     const version = Buffer.alloc(4)
     version.writeUInt32BE(key.version)
-    for (const {file, pieces} of carried) {
-      const dir = join(folder, 'chunks', file)
+    for (const {file, pieces, read} of carried) {
+      const dir = join(chunks, file)
       await mkdir(dir, {recursive: true, mode: 0o700})
       made.folders.push(dir)
       for (let index = 0; index < pieces; index++) {
         const path = join(dir, String(index))
-        const box = await seal(key.key, place(file, index), bundle.piece(file, index))
+        const box = await seal(key.key, place(file, index), await read(index))
         made.files.push(path + '.part', path)
         const handle = await open(path + '.part', 'w', 0o600)
         try {
@@ -382,7 +375,8 @@ export async function importWorkspace({from, machine, account, workspace, store,
       }
       await flushFolder(dir)
     }
-    await flushFolder(join(folder, 'chunks'))
+    await flushFolder(chunks)
+    await onStep('import.pieces')
 
     // What the host will find is what counts, so the store is opened again.
     await store.close()
@@ -390,10 +384,11 @@ export async function importWorkspace({from, machine, account, workspace, store,
     await store.open()
     opened = true
     const {items} = await store.snapshot()
-    const named = ({table, id}) => JSON.stringify([table, id])
     const wanted = new Map(source.rows.map(row => [named(row), row]))
-    const misses = []
+    const misses = [],
+      counts = {}
     for (const row of items) {
+      counts[row.table] = (counts[row.table] ?? 0) + 1
       if (wanted.get(named(row))?.text !== row.text) misses.push([row.table, row.id])
       wanted.delete(named(row))
     }
@@ -404,7 +399,7 @@ export async function importWorkspace({from, machine, account, workspace, store,
       for (let index = 0; index < pieces; index++) {
         let bytes
         try {
-          const sealed = await readFile(join(folder, 'chunks', file, String(index)))
+          const sealed = await readFile(join(chunks, file, String(index)))
           bytes = await openBox(key.key, place(file, index), sealed.subarray(4))
         } catch {
           bytes = null
@@ -420,17 +415,10 @@ export async function importWorkspace({from, machine, account, workspace, store,
     }
     if (misses.length) throw differs(misses)
 
-    const written = new Map(writeToday({rows: items}).rows.map(note => [note.id, note]))
-    for (const {table, id, text} of items) {
-      if (table !== 'notes') continue
-      const note = written.get(id)
-      if (!note || item('notes', note).version !== JSON.parse(text).body.was) misses.push([table, id])
-    }
-    if (misses.length) throw differs(misses)
-
     await store.close()
     opened = false
-    return {counts: bundle.inventory.counts, unresolved: source.unresolved}
+    await onStep('import.compare')
+    return {counts, unresolved: source.unresolved, left: source.left}
   } catch (error) {
     // The first error is the one that is thrown, and the clean-up runs where the store cannot be closed.
     if (opened)
@@ -445,10 +433,8 @@ export async function importWorkspace({from, machine, account, workspace, store,
       })
     for (const path of made.folders) await empty(path)
     for (const file of storeFiles) if (!stood.has(join(folder, file))) await rm(join(folder, file), {force: true})
-    if (!stood.has(join(folder, 'chunks'))) await empty(join(folder, 'chunks'))
+    if (!stood.has(chunks)) await empty(chunks)
     if (!stood.has(folder)) await empty(folder)
-    for (const path of [bundleDir, bundleDir + '.part'])
-      if (!stood.has(path)) await rm(path, {recursive: true, force: true})
-    throw error.message === 'bundle_damaged' ? differs([error.place]) : error
+    throw error
   }
 }
