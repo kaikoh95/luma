@@ -1,0 +1,29 @@
+.luma-card,.luma-card-stack,.luma-reference{box-sizing:border-box;min-width:0;max-width:100%;color:var(--ink,#222724);overflow-wrap:anywhere;font-size:13px;line-height:1.5}
+.luma-card,.luma-reference{background:var(--surface,#fff);border:1px solid var(--line,#e6e9e5);border-radius:17px;padding:14px 16px}
+.luma-card{margin:10px 0}
+.luma-card :is(h2,h3,h4,p),.luma-card-stack h2,.luma-reference :is(h2,p){margin:0}
+.luma-card h2,.luma-card-stack>h2,.luma-reference h2{font-size:17px;line-height:1.4}
+.luma-card-title{font-weight:600;font-size:15px}
+.luma-card-part{margin-top:10px}
+.luma-card :is(h3,h4){font-size:12px;font-weight:600;color:var(--dim,#6d746f)}
+.luma-card-value,.luma-card-quote{white-space:pre-wrap}
+.luma-card-quote{background:var(--paper,#f7f8f6);border:1px solid var(--line,#e6e9e5);border-radius:10px;padding:8px 10px;margin:3px 0}
+.luma-card-long{max-height:min(320px,40dvh);overflow:auto}
+.luma-card-end{display:inline-block;width:1px;height:1px}
+.luma-card-lines{margin:3px 0}
+.luma-card-lines dt{font-weight:600}
+.luma-card-lines dd{margin:0 0 0 14px;white-space:pre-wrap}
+.luma-card-references{margin:3px 0;padding-left:18px}
+.luma-card-references span{display:block}
+.luma-card-controls{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.luma-card-controls>:is(textarea,div){flex:1 0 100%;box-sizing:border-box;min-height:44px;font:inherit;color:inherit;background:var(--surface,#fff);border:1px solid var(--line,#e6e9e5);border-radius:10px}
+.luma-card-controls>div{border:0}
+.luma-card-button{min-height:36px;padding:6px 14px;border:1px solid var(--line,#e6e9e5);border-radius:24px;background:var(--paper,#f7f8f6);color:inherit;font:inherit;font-weight:570;max-width:100%;cursor:pointer;white-space:pre-wrap}
+.luma-card-button:disabled{opacity:.5;cursor:default}
+.luma-card :focus-visible,.luma-card:focus-visible,.luma-reference :focus-visible,.luma-reference-chip:focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
+.luma-card-status{font-weight:600;margin-top:8px!important}
+.luma-reference{width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
+.luma-reference-list{height:min(360px,50dvh)}
+.luma-reference-row{display:block;width:100%;text-align:left;border-radius:10px;margin:4px 0}
+.luma-reference-row span{display:block;font-weight:400;color:var(--dim,#6d746f)}
+@media (pointer:coarse){.luma-card-button{min-height:44px}}
