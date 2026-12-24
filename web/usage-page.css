@@ -1,0 +1,34 @@
+/* The Usage page of the new shell (Contract 5.10). The chart and the drill-down keep their own styles. */
+.usage-page{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0;color:var(--ink,inherit);overflow-wrap:anywhere}
+.usage-page [hidden]{display:none}
+.usage-page h1,.usage-page h2,.usage-page h3,.usage-page p{margin:0}
+.usage-page h2{font-size:17px}
+.usage-page h3{font-size:14px}
+.up-totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:8px}
+.up-stat{display:grid;gap:2px;padding:12px 14px;border:1px solid var(--line,#8884);border-radius:14px;background:var(--surface,transparent)}
+.up-stat strong{font-size:19px;font-variant-numeric:tabular-nums}
+.up-stat span,.up-sub{color:var(--dim,#6d746f);font-size:13px;line-height:1.5}
+.up-sessions,.up-machines,.up-panel,.up-reading,.up-counted{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0}
+.up-recent{height:0;min-width:0}
+.up-session{margin:0 0 6px;border:1px solid var(--line,#8884);border-radius:14px;background:var(--surface,transparent)}
+.up-session summary{display:grid;gap:2px;padding:10px 14px;cursor:pointer;line-height:1.45}
+.up-session summary strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.up-amount{font-size:13px;font-weight:550;font-variant-numeric:tabular-nums}
+.up-drill{display:grid;gap:4px;padding:0 14px 12px;color:var(--dim,#6d746f);font-size:13px}
+.up-session .usage-work{padding:0 10px}
+.usage-page button.up-more,.usage-page button.up-open,.up-drill button,.up-reading button{justify-self:start;min-height:36px;padding:6px 14px;border:1px solid var(--line,#8884);border-radius:10px;background:transparent;color:var(--teal,#087e71);font:inherit;font-size:13px;cursor:pointer}
+.up-tabs{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.up-tab{max-width:100%;min-height:36px;padding:6px 14px;border:1px solid var(--line,#8884);border-radius:18px;background:transparent;color:var(--dim,#6d746f);font:inherit;font-size:13px;overflow-wrap:anywhere;cursor:pointer}
+.up-tab[aria-selected=true]{border-color:var(--teal,#087e71);background:var(--mint,transparent);color:var(--teal,#087e71);font-weight:600}
+.up-state,.up-plan{font-size:14px}
+.up-windows{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:8px;margin:0;padding:0;list-style:none}
+.up-windows li{display:grid;gap:4px;align-content:start;min-width:0;padding:12px 14px;border:1px solid var(--line,#8884);border-radius:14px}
+.up-windows progress{width:100%;accent-color:var(--teal,#087e71)}
+.up-missing{font-size:13px}
+.up-view{justify-self:start;color:var(--teal,#087e71);font-size:13px}
+.usage-page button:focus-visible,.up-session summary:focus-visible,.up-view:focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
+@media(pointer:coarse){.usage-page button.up-more,.usage-page button.up-open,.up-drill button,.up-reading button,.up-tab{min-height:44px}}
+@media(forced-colors:active){
+  .up-tab[aria-selected=true]{border-color:Highlight}
+  .usage-page button:focus-visible,.up-session summary:focus-visible,.up-view:focus-visible{outline-color:Highlight}
+}
