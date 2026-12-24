@@ -58,13 +58,21 @@ const isObject = value => value !== null && typeof value === 'object' && !Array.
 
 // The entries beside the ten. An entry that writes names its way: check() and the receipts stand behind contract and
 // submit, notes counts a repeat once in its own rows, a setting is a choice of the owner that the door appends, and
-// history is what the owner says about chats, appended in the same way.
+// history is what the owner says about chats, appended in the same way. live is the way of four entries and of no
+// other: they act on what is open on this machine at this moment and write nothing into a store.
+const live = ['browser.control', 'browser.input', 'browser.open', 'browser.close']
 function table(entries, taken, given, added) {
   for (const name of Object.keys(given))
     if (taken.includes(name) || Object.hasOwn(added, name)) throw new Error('kind_taken')
   const all = {...given, ...added}
-  for (const {read, through} of Object.values(all))
-    if (read ? through !== null : !['contract', 'submit', 'notes', 'setting', 'history'].includes(through))
+  for (const [name, {read, through}] of Object.entries(all))
+    if (
+      read
+        ? through !== null
+        : through === 'live'
+          ? !live.includes(name)
+          : !['contract', 'submit', 'notes', 'setting', 'history'].includes(through)
+    )
       throw refused('invalid_input', 400)
   return Object.freeze(all)
 }
