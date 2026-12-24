@@ -887,7 +887,7 @@ test('the union of a machine\'s connections governs the data rule, combined acce
     assert.deepEqual([...union(id).universes],['universe_1'])
   }
   assert.deepEqual([...union('conn_p').scopes].sort(),['automation:read','media:read','status'])
-  assert.deepEqual([...union('conn_p').automations],['sha_1'])
+  assert.deepEqual([...union('conn_p').automations],[['automation:read',new Set(['sha_1'])]])
   assert.deepEqual([...union('conn_h').scopes].sort(),['ask','notes:read','status'])
   // Each connection's own rights stay its own.
   assert.ok(!w.access.rights(w.view,agent('conn_b')).actions.has('notes.read'))
@@ -1238,5 +1238,29 @@ test('wider for each kind of target, and narrow refuses what it calls wider', as
   assert.equal((await w.change({op:'narrow',id:'conn_a',record:record('conn_a','atlas',{scopes:basic})})).ok,true)
   // a grant that was narrowed is what counts from then on
   assert.equal(asks(held),true)
+  await w.journal.close()
+})
+
+test("op make without the owner's confirmation, or without Passport's, is needs_person and writes nothing", async () => {
+  const w=world()
+  const before=w.view.connections().length
+  for(const confirmed of [null,{passport:true,owner:false},{passport:false,owner:true}]){
+    const answer=await w.change({op:'make',id:'conn_a',record:record('conn_a','atlas'),confirmed})
+    assert.deepEqual([answer.ok,answer.code,answer.entries],[false,'needs_person',[]],JSON.stringify(confirmed))
+  }
+  assert.equal(w.view.connections().length,before)
+  await w.journal.close()
+})
+
+test('an eleventh connection is limit_reached and writes nothing, and one that has ended leaves room for it', async () => {
+  const w=world()
+  for(let n=0;n<contract.limits.connections;n++) await w.make('conn_'+n,'agent-'+'abcdefghjk'[n])
+  const make=()=>w.change({op:'make',id:'conn_x',record:record('conn_x','zulu'),confirmed})
+  const refused=await make()
+  assert.deepEqual([refused.ok,refused.code,refused.entries],[false,'limit_reached',[]])
+  assert.equal(w.view.connection('conn_x'),null)
+  assert.equal((await w.change({op:'end',id:'conn_0'})).ok,true)
+  assert.equal((await make()).ok,true)
+  assert.equal(w.view.connection('conn_x').base,'active')
   await w.journal.close()
 })

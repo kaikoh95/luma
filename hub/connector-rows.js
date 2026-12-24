@@ -64,9 +64,11 @@ const accessOf=(record,machines,titles)=>record.scopes.map(grant=>words(grant.sc
 // What rights can do, one text for each scope. Providers, universes and automations stand with their own scope.
 function rightsWords(rights,machines,titles){
   const extra={'tasks:run':'providers','universe:read':'universes','automation:read':'automations',
-    'automation:run':'automations'}
+    'automation:draft':'automations','automation:run':'automations'}
+  // Workflows stand by scope. The owner's are the plain word all, which names none.
+  const of=(name,scope)=>name==='automations' && rights[name]!=='all'?rights[name].get(scope):rights[name]
   return allScopes.filter(scope=>rights.scopes.has(scope)).map(scope=>words(scope,
-    {targets:rights.targets.get(scope),...extra[scope]?{[extra[scope]]:rights[extra[scope]]}:{}},machines,titles))
+    {targets:rights.targets.get(scope),...extra[scope]?{[extra[scope]]:of(extra[scope],scope)}:{}},machines,titles))
 }
 
 function limitsText(record){
