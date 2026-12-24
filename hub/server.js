@@ -1,10 +1,10 @@
 import {manageSession} from './session-manage.js'
 import {TerminalSessions,terminalOp} from './terminal.js'
 import {availableTerminal} from './tmux-client.js'
-import {assertNotMoving,certificate,defaultHome,keepHere,openDashboard,readiness,recordingKey} from './portable.js'
+import {assertNotMoving,certificate,defaultHome,openDashboard,readiness,recordingKey} from './portable.js'
 import {CloudTasks,carriedLines,coded,doorProblem,errorCode,openSend,site} from './cloud.js'
 import {connectorPorts,inOrder,openEngine} from './cutover.js'
-import {engineOf} from './assembly.js'
+import {engineOf,stays as stayed} from './assembly.js'
 import {firstStart} from './first-start.js'
 import {startPage} from './start-page.js'
 import {MachinePool} from './pool.js'
@@ -744,17 +744,24 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   // Contract 6.2: the start page is asked first for every request of the loopback listener.
   const answer=listener(true)
   let page=()=>false,startState=()=>({fault:null})
-  // Contract 6.6, THE OLD MARK: 'This computer stays', from the owner, while the start stands at the fault moved.
-  // The mark of the old move goes and nothing else, and Luma goes on at the next start.
+  // Contract 6.6: the owner's answer to 'Choose which computer stays', for the mark of an old move and for a move of
+  // v1 that stands. It takes effect at the next start.
   function stays(req,res) {
     const host='127.0.0.1:'+port
-    if(req.method!=='POST' || req.url!=='/v1/start/stays' || startState().fault?.code!=='moved' || req.headers.host!==host ||
-       req.headers.origin && req.headers.origin!=='http://'+host || !isOwner(req.headers.authorization)) return false
-    req.resume()
-    let kept=true
-    try{keepHere(dir)}catch{kept=false}
-    res.writeHead(kept?200:500,{...security,'Content-Type':'application/json'})
-    res.end(JSON.stringify(kept?{ok:true}:{error:'Luma could not answer.'}))
+    if(req.method!=='POST' || req.url!=='/v1/start/stays' || !['moved','host_moving','host_retired'].includes(startState().fault?.code) ||
+       req.headers.host!==host || req.headers.origin && req.headers.origin!=='http://'+host || !isOwner(req.headers.authorization)) return false
+    let text=''
+    req.on('data',part=>{if(text.length<1024) text+=part})
+    req.on('end',async()=>{
+      let said=null
+      try{
+        const {answer,accept}=JSON.parse(text)
+        const send=cloud?openSend(cloud,connectorPorts({cloud,data:()=>hub.data.cloud,site}).send):null
+        said=await stayed({dir,wrapKey,send,answer,accept:accept===true})
+      }catch{}
+      res.writeHead(said?200:500,{...security,'Content-Type':'application/json'})
+      res.end(JSON.stringify(said??{error:'Luma could not answer.'}))
+    })
     return true
   }
   const local=http.createServer((req,res)=>{if(!stays(req,res) && !page(req,res)) answer(req,res)})

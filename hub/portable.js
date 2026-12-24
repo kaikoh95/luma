@@ -1,12 +1,12 @@
 // Cross-platform Host startup. No external certificate tools or OS trust-store changes.
 import {spawn} from 'node:child_process'
 import {createHash,createPrivateKey,generateKeyPairSync,randomBytes,X509Certificate} from 'node:crypto'
-import {lstatSync,mkdirSync,readFileSync,renameSync,rmSync,watch,writeFileSync} from 'node:fs'
+import {closeSync,fsyncSync,lstatSync,mkdirSync,openSync,readFileSync,renameSync,rmSync,watch,writeFileSync} from 'node:fs'
 import {createServer} from 'node:http'
 import {createServer as createProbe} from 'node:net'
 import {setTimeout as delay} from 'node:timers/promises'
 import {homedir} from 'node:os'
-import {join,posix,win32} from 'node:path'
+import {dirname,join,posix,win32} from 'node:path'
 import forge from 'node-forge'
 
 export function defaultHome({platform=process.platform,env=process.env,home=homedir()}={}){
@@ -325,6 +325,8 @@ const ownEntry=stat=>process.platform==='win32'||(stat.uid===process.getuid() &&
 export function assertNotMoving(dir){
   const mark=join(dir,'coordinator-move.json'),stat=entry(mark)
   if(entry(join(dir,'.move-source')) || stat && !ownMark(mark)) throw new Error('moved')
+  // The same step of the start, before anything else opens the folder: a move or a backup that was taken in.
+  takeOver(dir)
 }
 
 // 'This computer stays' (Contract 6.6, THE OLD MARK): the mark of an old move goes, and nothing else. v1's own stays.
@@ -344,4 +346,96 @@ export function recordingKey(dir){
     if(!stat.isFile() || stat.nlink!==1 || stat.size!==32 || !ownEntry(stat)) return
     return readFileSync(path).toString('base64url')
   }catch{ return undefined }
+}
+
+// ---------------------------------------------------------------- Contract 6.6: HOUSEHOLD, and a move that came
+
+const pick=(row,names)=>Object.fromEntries(names.filter(name=>row?.[name]!==undefined).map(name=>[name,row[name]]))
+const rowsOf=(list,names)=>(Array.isArray(list)?list:[]).map(row=>pick(row,names))
+
+// HOUSEHOLD, the part of luma.json that a move and a backup bring. Each field is named here, so that a device
+// token, a hash of one, a registration, a link or relay credential and a TLS key never go along, whatever a row
+// holds beside them.
+export function householdOf(data){
+  return {v:1,
+    accounts:rowsOf(data.accounts,['id','role','name']),
+    devices:rowsOf(data.devices,['id','accountId','name','platform','capabilities']),
+    shares:rowsOf(data.shares,['deviceId','accountId','capabilities']),
+    destinations:rowsOf(data.destinations,['sender','action','target']),
+    timers:rowsOf(data.timers,['id','endsAt','seconds']),
+    jobs:rowsOf(data.jobs,['id','from','fromAccountName','fromDeviceName','target','text','action','value','status','result','createdAt']),
+    settings:{profile:pick(data.profile,['name','clipSync','autoClip','autoMedia','intelligence']),
+      ...(data.clipRetention?{clipRetention:data.clipRetention}:{})}}
+}
+
+// What the new computer takes of it. Members, timers and settings are in force at once. A device is no device of
+// this computer until it pairs again: it waits under household with its name and its People grants, and so do the
+// destinations and the jobs that name it.
+function takeHousehold(data,household,at){
+  const list=name=>Array.isArray(household[name])?household[name]:[]
+  const known=new Set((data.accounts||[]).map(row=>row.id))
+  data.accounts=[...(data.accounts||[]),...list('accounts').filter(row=>row.role==='member' && !known.has(row.id))]
+  const ticking=new Set((data.timers||[]).map(row=>row.id))
+  data.timers=[...(data.timers||[]),...list('timers').filter(row=>!ticking.has(row.id))]
+  data.profile={...data.profile,...household.settings?.profile}
+  if(household.settings?.clipRetention) data.clipRetention=household.settings.clipRetention
+  const grants=id=>list('shares').filter(row=>row.deviceId===id).map(({accountId,capabilities})=>({accountId,capabilities}))
+  // The old coordinator is a device like the others here: 'mac' names this computer from now on.
+  const old={id:'mac',accountId:'owner',name:household.settings?.profile?.name||'The earlier computer',shares:grants('mac')}
+  data.household={at,
+    devices:[...list('devices'),...(old.shares.length?[old]:[])].map(row=>({...row,shares:row.shares||grants(row.id)})),
+    destinations:list('destinations'),jobs:list('jobs')}
+}
+
+// A device that has paired again gets the People grants it had (Contract 6.6): device is its ID here, was the one
+// it had on the earlier computer. It has to belong to the same account, and no grant goes to a member who is gone.
+export function matchDevice(data,{device,was}){
+  const waiting=data.household?.devices||[],old=waiting.find(row=>row.id===was)
+  const now=(data.devices||[]).find(row=>row.id===device)
+  if(!old || !now || now.accountId!==old.accountId) return false
+  const members=new Set((data.accounts||[]).map(row=>row.id))
+  const able=list=>Array.isArray(now.capabilities)?list.filter(name=>now.capabilities.includes(name)):list
+  const back=old.shares.filter(row=>members.has(row.accountId))
+    .map(row=>({deviceId:device,accountId:row.accountId,capabilities:able(row.capabilities||[])})).filter(row=>row.capabilities.length)
+  data.shares=[...(data.shares||[]).filter(row=>row.deviceId!==device || !back.some(b=>b.accountId===row.accountId)),...back]
+  data.household={...data.household,devices:waiting.filter(row=>row.id!==was)}
+  return true
+}
+
+const read=path=>{try{return JSON.parse(readFileSync(path,'utf8'))}catch{return null}}
+function flushDir(path){
+  try{const handle=openSync(path,'r');try{fsyncSync(handle)}finally{closeSync(handle)}}catch{}
+}
+
+// The folder in which a move or a backup is taken in, beside the engine that runs (hub/assembly.js).
+export const incomingFolder='engine.move'
+
+// A move or a backup that was taken in whole stands in engine.move/ with its record at active. It takes the place of
+// engine/, which is kept as engine-aside-<date>/ and never deleted. Then luma.json gets the workspace of the record
+// and the HOUSEHOLD, in one save, and only after it household.json goes. Each step can be cut and is taken up by the
+// next start.
+export function takeOver(dir,{now=Date.now()}={}){
+  const engine=join(dir,'engine'),came=join(dir,incomingFolder)
+  if(read(join(came,'host.json'))?.phase==='active'){
+    if(entry(engine)){
+      const day='engine-aside-'+new Date(now).toISOString().slice(0,10)
+      let aside=join(dir,day)
+      for(let count=2;entry(aside);count++) aside=join(dir,day+'-'+count)
+      renameSync(engine,aside)
+    }
+    renameSync(came,engine)
+    flushDir(dir)
+  }
+  const waiting=join(engine,'household.json'),file=join(dir,'luma.json')
+  if(!entry(waiting)) return
+  const record=read(join(engine,'host.json')),data=entry(file)?read(file):{}
+  // A file that cannot be read is left to the first start, which names the fault.
+  if(!data || typeof record?.workspace!=='string' || typeof record.account!=='string') return
+  data.v1={workspace:record.workspace,account:record.account,state:'cleaned',folder:data.v1?.folder??null}
+  const household=read(waiting)
+  if(household) takeHousehold(data,household,now)
+  writeFileSync(file+'.next',JSON.stringify(data),{mode:0o600,flush:true})
+  renameSync(file+'.next',file)
+  flushDir(dirname(file))
+  rmSync(waiting)
 }

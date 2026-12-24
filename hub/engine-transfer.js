@@ -3,8 +3,8 @@
 // A run that was cut off uses the values that stand in the record, so the same calls give the same answers.
 import {randomUUID} from 'node:crypto'
 import {existsSync, readFileSync} from 'node:fs'
-import {mkdir, open, readFile, rename, rm} from 'node:fs/promises'
-import {join, resolve} from 'node:path'
+import {mkdir, open, readdir, readFile, rename, rm, writeFile} from 'node:fs/promises'
+import {basename, isAbsolute, join, resolve} from 'node:path'
 import {canonical, open as openBox, raw, recoveryKey, seal} from '../web/workspace-crypto.js'
 import {realClock} from './engine-clock.js'
 import {contractVersion, moves} from './engine-contract.js'
@@ -26,12 +26,14 @@ const listed = row => row.body?.files ?? []
 const documentId = derived('local-universe')
 const hostRow = (id, value) => ({table: 'host', id, revision: 0, text: JSON.stringify(value)})
 
-const rowsOf = ({log, items}, secret, tombstones, pack) => [
+const rowsOf = ({log, items}, secret, tombstones, pack, household) => [
   ...log.map(({seq, text}) => ({table: 'log', id: String(seq), revision: 0, text})),
   ...items.map(({table, id, text}) => ({table, id, revision: JSON.parse(text).revision ?? 0, text})),
   hostRow('operation', secret.toString('base64')),
   ...(pack ? [hostRow('universe', pack.envelopes)] : []),
-  ...(tombstones ? [hostRow('tombstones', tombstones)] : [])
+  ...(tombstones ? [hostRow('tombstones', tombstones)] : []),
+  // Contract 6.6, HOUSEHOLD: what hub/portable.js householdOf names, and nothing of WHAT IT NEVER HOLDS.
+  ...(household ? [hostRow('household', household)] : [])
 ]
 
 // The IDs of the rows of universes that come from a linked graph: its Universes and their entries.
@@ -124,7 +126,7 @@ async function* piecesOf(files, uploads, pack) {
 }
 
 // One snapshot and the pieces that it names, sealed under the key that the record holds now.
-async function write({out, bundle, purpose, record, snapshot, uploads, recipients, tombstones, universe}) {
+async function write({out, bundle, purpose, record, snapshot, uploads, recipients, tombstones, universe, household}) {
   const {version, key} = record.keys.current()
   const last = snapshot.log.at(-1)
   const pack = (await universe?.pack({workspace: record.workspace, recipients})) ?? null
@@ -133,7 +135,7 @@ async function write({out, bundle, purpose, record, snapshot, uploads, recipient
   return writeBundle({
     dir: out,
     head: {bundle, workspace: record.workspace, account: record.account, keyVersion: version, purpose},
-    rows: rowsOf(carried, record.secret('operation'), tombstones, pack),
+    rows: rowsOf(carried, record.secret('operation'), tombstones, pack, household),
     files: piecesOf(filesOf(carried, pack), uploads, pack),
     unresolved: [],
     key,
@@ -142,7 +144,8 @@ async function write({out, bundle, purpose, record, snapshot, uploads, recipient
   })
 }
 
-export async function backup({host, out, recipients, universe = null}) {
+// household is the HOUSEHOLD of Contract 6.6. A host that the assembly made gives its own.
+export async function backup({host, out, recipients, universe = null, household = host.household?.() ?? null}) {
   const {record, store} = host.inside
   if (existsSync(out)) throw new Error('bundle_exists')
   for (let count = 1; ; count++) {
@@ -154,7 +157,8 @@ export async function backup({host, out, recipients, universe = null}) {
         snapshot: store.snapshot(),
         uploads: host.uploads,
         recipients,
-        universe
+        universe,
+        household
       })
       const at = made.inventory.madeAt
       record.update({backups: [...record.backups, {bundle: made.bundle, at, checked: null}]})
@@ -190,6 +194,23 @@ async function keepKeys(record, bundle) {
   const operation = bundle.rows().find(row => row.table === 'host' && row.id === 'operation')
   await record.keep('operation', Buffer.from(JSON.parse(operation.text), 'base64'))
   record.update({keyVersion: version})
+}
+
+// The HOUSEHOLD of a bundle waits in the folder of the new host as household.json, flushed, until the next start of
+// Luma takes it into luma.json (hub/portable.js, takeOver). It holds no key and no credential.
+async function keepHousehold(dir, bundle) {
+  const row = bundle.rows().find(row => row.table === 'host' && row.id === 'household')
+  if (!row) return
+  const path = join(dir, 'household.json')
+  const handle = await open(path + '.part', 'w', 0o600)
+  try {
+    await handle.writeFile(row.text)
+    await handle.sync()
+  } finally {
+    await handle.close()
+  }
+  await rename(path + '.part', path)
+  flushFolder(dir)
 }
 
 // The pieces in the form of a host's folder, then the store's rows and the pieces are read back and compared. A
@@ -417,6 +438,7 @@ export async function restore({dir, from, recovery, secrets, portal = null, fenc
 
   // 6
   await fill({dir, record, program, bundle})
+  await keepHousehold(dir, bundle)
   if (pack) {
     const unpacked = await universe.unpack({
       pack,
@@ -457,7 +479,7 @@ function lockedAt(rows, universe) {
 }
 
 // The bundle bears the ID of its transfer, so that one which stands already is known to be of this move.
-async function moveBundle({dir, record, out, universe}) {
+async function moveBundle({dir, record, out, universe, household}) {
   const {transfer} = record
   const head = join(out, 'head.json')
   if (existsSync(head) && JSON.parse(readFileSync(head, 'utf8')).bundle === transfer.id) return
@@ -497,7 +519,8 @@ async function moveBundle({dir, record, out, universe}) {
           uploads,
           recipients: [transfer.destination.transport],
           tombstones: ended,
-          universe
+          universe,
+          household
         })
         break
       } catch (error) {
@@ -540,17 +563,27 @@ async function openMove({record, portal}) {
   return no(said.code)
 }
 
-async function finishBundle({dir, record, out, step, universe}) {
+async function finishBundle({dir, record, out, step, universe, household}) {
   // A beat may have retired the source until its host was closed: then it makes no bundle.
   if (record.phase === 'retired') return no('host_retired')
-  await moveBundle({dir, record, out, universe})
+  await moveBundle({dir, record, out, universe, household})
   const transfer = {...record.transfer, bundle: record.transfer.id}
   record.update({transfer})
   await step('bundle')
   return {transfer}
 }
 
-export async function prepareMove({host, destination, dir, secrets, portal, out, onStep, universe = null}) {
+export async function prepareMove({
+  host,
+  destination,
+  dir,
+  secrets,
+  portal,
+  out,
+  onStep,
+  universe = null,
+  household = host?.household?.() ?? null
+}) {
   const step = name => onStep?.('move.' + name)
   // A crash after moving: every value is that of the record.
   if (!host) {
@@ -560,7 +593,7 @@ export async function prepareMove({host, destination, dir, secrets, portal, out,
     const refused = await openMove({record, portal})
     if (refused) return refused
     await step('open')
-    return finishBundle({dir, record, out, step, universe})
+    return finishBundle({dir, record, out, step, universe, household})
   }
 
   const {inside} = host
@@ -597,7 +630,7 @@ export async function prepareMove({host, destination, dir, secrets, portal, out,
   }
   await step('open')
   await host.close()
-  return finishBundle({dir: inside.dir, record, out, step, universe})
+  return finishBundle({dir: inside.dir, record, out, step, universe, household})
 }
 
 export async function accept({dir, secrets, from, transfer, portal, onStep, universe = null}) {
@@ -619,6 +652,7 @@ export async function accept({dir, secrets, from, transfer, portal, onStep, univ
 
   const {program} = record
   await fill({dir, record, program, bundle})
+  await keepHousehold(dir, bundle)
   const ended = bundle.rows().find(row => row.table === 'host' && row.id === 'tombstones')
   const tombstones = openTombstones({file: join(dir, 'tombstones')})
   tombstones.add(ended ? JSON.parse(ended.text) : [])
@@ -684,4 +718,150 @@ export async function finishMove({dir, secrets, portal, accepted}) {
   if (there.host?.machine === record.machine || there.epoch <= record.epoch) return refused
   record.update({phase: 'retired', transfer: null})
   return {ok: true}
+}
+
+// ---------------------------------------------------------------- Change coordinator, as the owner's app calls it
+
+const refusedBy = (code, status = 400) => Object.assign(Error(code), {code, status})
+const word = value => typeof value === 'string' && value.length > 0 && value.length <= 2048
+
+// The code that the new computer shows and the old one takes: its machine ID and public keys, no secret.
+export const offerCode = destination => Buffer.from(JSON.stringify(destination)).toString('base64url')
+function destinationOf(code) {
+  try {
+    const {machine, key, transport} = JSON.parse(Buffer.from(code, 'base64url').toString())
+    if (word(machine) && word(key) && word(transport)) return {machine, key, transport}
+  } catch {}
+  throw refusedBy('invalid_input')
+}
+
+// A Luma that holds nothing of its own yet. Only such a one takes a move or a backup.
+function blankLuma(view) {
+  const own = ['notes', 'chats', 'workflows', 'goals', 'schedules'].some(table => view.rows(table).length)
+  return !own && view.rows('universes').every(row => row.body?.origin === 'linked')
+}
+
+// The folder that the old computer wrote: the one named, or the newest one in it.
+async function movedTo(folder) {
+  if (existsSync(join(folder, 'transfer.json'))) return folder
+  const names = await readdir(folder).catch(() => [])
+  const newest = names
+    .filter(name => name.startsWith('luma-move-') && existsSync(join(folder, name, 'transfer.json')))
+    .sort()
+    .at(-1)
+  if (!newest) throw refusedBy('no_move', 404)
+  return join(folder, newest)
+}
+
+/**
+ * The doors of a move (Contract 6.6, MOVE), for the owner in the app alone. incoming is the folder beside the engine
+ * that runs, which the next start puts in its place. portal answers null where there is no portal account. backups
+ * are those of hub/backup-doors.js, and open is its openBackup.
+ */
+export function createMoveDoors({
+  host,
+  dir,
+  incoming,
+  secrets,
+  portal,
+  backups,
+  open,
+  devices = null,
+  carry = null,
+  clock = realClock()
+}) {
+  const program = host.inside.program
+  const came = () => secrets(incoming)
+
+  async function offerHere({view}) {
+    if (!blankLuma(view)) throw refusedBy('not_blank', 409)
+    return {ok: true, code: offerCode(await offer({dir: incoming, secrets: came(), program}))}
+  }
+
+  async function prepare({input: {code, folder}}) {
+    const destination = destinationOf(code)
+    if (!word(folder) || !isAbsolute(folder) || !existsSync(folder)) throw refusedBy('folder_missing')
+    if (!portal()) return no('move_needs_portal')
+    // Backups that are on: one is made first.
+    if (backups.on()) await backups.now()
+    const out = join(folder, 'luma-move-' + new Date(clock.now()).toISOString().replace(/[^0-9]/g, ''))
+    await mkdir(out, {mode: 0o700})
+    const made = await prepareMove({host, destination, out: join(out, 'bundle'), universe: carry})
+    if (made.blocks || made.ok === false) {
+      await rm(out, {recursive: true, force: true})
+      return made.blocks ? {ok: false, code: 'blocked', blocks: made.blocks} : made
+    }
+    await writeFile(join(out, 'transfer.json'), JSON.stringify(made.transfer), {mode: 0o600, flush: true})
+    return {ok: true, name: basename(out)}
+  }
+
+  async function acceptHere({view, input: {folder}}) {
+    if (!blankLuma(view)) throw refusedBy('not_blank', 409)
+    if (!word(folder) || !isAbsolute(folder)) throw refusedBy('folder_missing')
+    const way = portal()
+    if (!way) return no('move_needs_portal')
+    const from = await movedTo(folder)
+    const transfer = JSON.parse(await readFile(join(from, 'transfer.json'), 'utf8'))
+    await accept({dir: incoming, secrets: came(), from: join(from, 'bundle'), transfer, portal: way, universe: carry})
+    return {ok: true}
+  }
+
+  async function openHere({view, input: {from, secret}}) {
+    if (!blankLuma(view)) throw refusedBy('not_blank', 409)
+    if (!word(from) || !isAbsolute(from)) throw refusedBy('folder_missing')
+    const way = portal()
+    return open({dir: incoming, from, secret, secrets: came(), program, carry, portal: way, fence: !!way})
+  }
+
+  // Without a portal account: the last backup is made with nothing running, then this computer writes no more. The
+  // mark makes the next start ask which computer stays.
+  async function retire() {
+    if (!backups.on()) return no('not_chosen')
+    const drained = await host.drain()
+    if (!drained.ready) return {ok: false, code: 'blocked', blocks: drained.blocks}
+    try {
+      await backups.now()
+      await writeFile(join(dir, 'coordinator-move.json'), JSON.stringify({retired: clock.now()}), {
+        mode: 0o600,
+        flush: true
+      })
+    } catch (error) {
+      host.resume()
+      throw error
+    }
+    await host.close()
+    return {ok: true}
+  }
+
+  // Devices of the earlier computer that wait for the owner to say which paired one each is. devices is that of the
+  // assembly, over today's hub: list() and match({device, was}).
+  const waiting = () => ({ok: true, ...(devices?.list() ?? {waiting: [], devices: []})})
+  function matched({input}) {
+    if (!word(input.device) || !word(input.was) || !devices?.match(input)) throw refusedBy('invalid_input')
+    return waiting()
+  }
+
+  const entry = (fields, run) =>
+    Object.freeze({
+      read: true,
+      long: true,
+      through: null,
+      lane: () => null,
+      run: async call => {
+        const {requester, channel, input} = call
+        if (channel?.via !== 'app' || requester?.account?.standing !== 'owner') throw refusedBy('not_owner', 403)
+        if (!input || Object.keys(input).sort().join() !== fields) throw refusedBy('invalid_input')
+        return run(call)
+      }
+    })
+
+  return Object.freeze({
+    'move.offer': entry('', offerHere),
+    'move.prepare': entry('code,folder', prepare),
+    'move.accept': entry('folder', acceptHere),
+    'move.retire': entry('', retire),
+    'move.waiting': entry('', waiting),
+    'move.match': entry('device,was', matched),
+    'backup.open': entry('from,secret', openHere)
+  })
 }

@@ -11,7 +11,7 @@ import {baseId} from '../../hub/coordinator.js'
 import {Hub} from '../../hub/core.js'
 import {Goals} from '../../hub/goals.js'
 import {localInventory, localWorkStatus, visibleWorkflows} from '../../hub/local-work.js'
-import {readiness} from '../../hub/move-coordinator.js'
+import {readiness} from '../../hub/portable.js'
 import {account, notesWorld, workspace} from '../support/notes-world.js'
 import {tempFolder} from '../support/temp.js'
 
@@ -167,9 +167,7 @@ test('a list of every file in hub/ that names data.goals, data.schedules or data
   const reasons = {
     // recordRun is called only where there is no adapter (hub/goals.js). With one, the result of a run is made from
     // its goal when the schedule is read.
-    'run-history.js': 'never called with the adapter',
-    // readiness, which asks the adapter, stands in hub/portable.js. What is left reads the file of a closed hub.
-    'move-coordinator.js': 'resetHost works on the file of a closed hub'
+    'run-history.js': 'never called with the adapter'
   }
   const found = readdirSync(folder)
     .filter(name => name.endsWith('.js'))
@@ -179,7 +177,6 @@ test('a list of every file in hub/ that names data.goals, data.schedules or data
     'core.js',
     'goals.js',
     'metrics.js',
-    'move-coordinator.js',
     'run-history.js',
     'sessions.js'
   ])
@@ -423,7 +420,7 @@ test('hub.adapters with workflows null: every place of the list of files reads n
       hub.data.devices.some(one => one.id === portal.id),
       true
     )
-    // hub/move-coordinator.js counts no old row.
+    // hub/portable.js counts no old row.
     assert.deepEqual(
       readiness(hub.data, {hub})
         .checks.slice(0, 2)

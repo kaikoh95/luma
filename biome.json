@@ -62,7 +62,6 @@
       "!hub/mac-frames.js",
       "!hub/mac-link.js",
       "!hub/metrics.js",
-      "!hub/move-coordinator.js",
       "!hub/native-outcome.js",
       "!hub/native-review.js",
       "!hub/navigation.js",

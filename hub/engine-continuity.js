@@ -1,6 +1,7 @@
 // Contract 4D: what a restart, a move, a restore and a removal leave behind. Each function writes one flushed
 // transaction in lane 'owner', and running it again writes nothing.
 import {createAccess} from './connections.js'
+import {chatApprovalsEnded} from './engine-contract.js'
 
 const flushed = {flush: true, lane: 'owner'}
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
@@ -113,7 +114,11 @@ export async function leftBehind({journal, access, tombstones, head, as, fence, 
       changes = []
     if (as !== 'upgrade') over.add(access.applying(over).entries)
     if (as !== 'move') accept(over, access.set(over, {name: 'connections', value: false, confirmed: null}))
-    if (as === 'move') move(access, over, {tombstones, fence, from})
+    if (as === 'move') {
+      move(access, over, {tombstones, fence, from})
+      // A move ends every 'Approve for this chat'.
+      over.add(chatApprovalsEnded(view))
+    }
     if (as === 'restore') {
       for (const record of over.connections()) hold(access, over, 'restore', record.id, 'backup')
       over.add([
