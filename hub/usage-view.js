@@ -5,7 +5,7 @@ import {execution} from '../web/usage-report.js'
 import {sessionSearch} from '../web/usage-search.js'
 
 const day = 86400000
-const providers = {
+export const providers = {
   openai: 'OpenAI',
   anthropic: 'Claude',
   gemini: 'Gemini',

@@ -1,32 +1,55 @@
-/* The page of goals and schedules of the new shell (Contract 5.18). One column at 320 px, two where there is room. */
-.plan-page{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0;color:var(--ink,inherit);overflow-wrap:anywhere}
+/* The page of goals and schedules (Contract 5.18). Its cards, fields and dialog are the parts of v0, which
+   theme.css, app.css and panels.css style. Here stands what those have no rule for. */
+.plan-page{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;overflow-wrap:anywhere}
 .plan-page [hidden]{display:none}
-.plan-page h1,.plan-page h2,.plan-page h3,.plan-page p,.plan-page ul{margin:0}
-.plan-page h2{font-size:17px}
-.plan-page h3{font-size:14px}
-.pp-body,.pp-section,.pp-open,.pp-form,.pp-hold,.pp-confirm,.pp-ceiling,.pp-waits,.pp-next,.pp-history,.pp-provider,.pp-left,.pp-evidence{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0}
-.pp-body{gap:16px}
-.pp-status,.pp-line,.pp-note,.pp-sub{color:var(--dim,#6d746f);font-size:13px;line-height:1.5}
+.plan-page>.library-head{margin:0 0 20px}
+.plan-page h2,.plan-page p,.plan-page ul{margin:0}
+.plan-page .pp-section>h2{margin-top:20px;font-size:17px}
+.plan-page .pp-section>.goal:first-of-type{margin-top:0}
+.plan-page .goal .scheduled-prompt{margin:10px 0}
+.pp-status{color:var(--dim);font-size:13px;line-height:1.5}
 .pp-status:empty{display:none}
-.pp-list,.pp-slots,.pp-plain,.pp-attempts{display:grid;gap:6px;padding:0;list-style:none}
-.pp-row{border:1px solid var(--line,#8884);border-radius:14px;background:var(--surface,transparent)}
-.plan-page button.pp-head{display:grid;gap:2px;width:100%;min-height:44px;padding:10px 14px;border:0;border-radius:14px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
-.pp-head strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pp-state{font-size:13px;font-weight:550}
-.pp-open{padding:0 14px 14px}
-.pp-hold,.pp-confirm,.pp-ceiling,.pp-waits,.pp-form{padding:12px 14px;border:1px solid var(--line,#8884);border-radius:14px}
-.pp-hold,.pp-ceiling{border-color:var(--amber,#b7791f)}
-.pp-slots li,.pp-attempts li{display:grid;gap:4px;padding:8px 0;border-top:1px solid var(--line,#8884)}
-.pp-time{font-size:14px;font-variant-numeric:tabular-nums}
-.pp-missed,.pp-refused,.pp-problem{color:var(--red,#b42318)}
+.plan-page .goal .row>.icon{flex:none}
+.plan-page .next-run .meta{display:block}
+.plan-page .goal .row{flex-wrap:wrap}
+button.pp-disclose{display:block;min-height:32px;padding:0;border:0;background:transparent;color:var(--teal);font:inherit;font-size:13px;font-weight:520;text-align:left;cursor:pointer}
+button.pp-disclose::before{content:"▶";display:inline-block;margin-right:6px;font-size:9px;vertical-align:1px}
+button.pp-disclose[aria-expanded=true]::before{content:"▼"}
+.pp-open,.pp-next,.pp-history,.pp-provider,.pp-left,.pp-evidence,.pp-waits,.pp-command,.pp-references,.pp-confirm,.pp-hold,.pp-ceiling{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0}
+.pp-open{font-size:13px;line-height:1.5}
+.pp-open h3,.goal .pp-open h3,.pp-command h3{margin:8px 0 0;font-size:13px}
+.pp-slots,.pp-plain,.pp-attempts{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.pp-slots li,.pp-attempts li{display:grid;gap:4px;padding:8px 0;border-top:1px solid var(--line)}
+.pp-slots li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px}
+.pp-slots button,.pp-history button,.pp-attempts button,.pp-hold button,.pp-ceiling button{justify-self:start}
+.pp-hold,.pp-ceiling{margin:10px 0}
+.pp-time{font-variant-numeric:tabular-nums}
+.pp-confirm{padding-top:4px}
+.pp-confirm .skip-slots{margin:0}
+.pp-form>.schedule-grant:empty{display:none}
+.schedule-grant>.pp-line{margin:0}
+.pp-missed,.pp-refused{color:var(--red,#b42318)}
 .pp-exact{font-weight:550}
-.pp-references,.pp-command{display:grid;gap:8px;min-width:0}
 .pp-reference{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.pp-acts{display:flex;flex-wrap:wrap;gap:8px;min-width:0}
-.plan-page button.pp-button{justify-self:start;max-width:100%;min-height:36px;padding:6px 14px;border:1px solid var(--line,#8884);border-radius:10px;background:transparent;color:var(--teal,#087e71);font:inherit;font-size:13px;cursor:pointer}
-.plan-page button:disabled{opacity:.55;cursor:default}
-.pp-field{display:grid;gap:4px;min-width:0;font-size:13px}
-.pp-field input,.pp-field select,.pp-field textarea{width:100%;min-width:0;min-height:36px;padding:6px 10px;border:1px solid var(--line,#8884);border-radius:10px;background:var(--surface,transparent);color:inherit;font:inherit;box-sizing:border-box}
-.plan-page button:focus-visible,.pp-field input:focus-visible,.pp-field select:focus-visible,.pp-field textarea:focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
-@media(min-width:880px){.pp-open{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px;align-items:start}.pp-open>.pp-hold,.pp-open>.pp-confirm,.pp-open>.pp-ceiling,.pp-open>.pp-waits,.pp-open>.pp-acts,.pp-open>.pp-line{grid-column:1/-1}}
-@media(pointer:coarse){.plan-page button.pp-button,.pp-field input,.pp-field select,.pp-field textarea{min-height:44px}}
+.pp-form button.lm-trigger{justify-self:start;min-height:32px;padding:4px 6px;border:0;background:transparent;color:var(--teal);font:inherit;font-size:13px;font-weight:580;cursor:pointer}
+.pp-form .pp-field>span{display:block;margin-bottom:5px;color:var(--ink);font-size:13px;font-weight:530}
+.pp-form .pp-field{margin-top:18px}
+.pp-form .schedule-fields .pp-field,.pp-form .schedule-destination .pp-field{margin-top:12px}
+.pp-form .pp-field span{margin-top:0}
+.pp-form .pp-field textarea{display:block;font-size:14px}
+.pp-form .meta{margin:6px 0 0}
+.pp-form>.row,.pp-confirm>.row{margin-top:12px;flex-wrap:wrap}
+.goal .chat-list-more{position:relative;flex:none}
+.goal .chat-list-more>summary{display:flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:13px;color:var(--dim);cursor:pointer;list-style:none}
+.goal .chat-list-more>summary::-webkit-details-marker{display:none}
+.goal .chat-list-more>summary:hover{color:var(--teal)}
+.goal .chat-list-more>summary svg{width:18px;height:18px}
+.goal .chat-list-menu{position:absolute;z-index:5;top:100%;left:0;display:grid;min-width:180px;padding:6px;border:1px solid var(--line);border-radius:13px;background:var(--surface,#fff);box-shadow:0 10px 30px #0002}
+.goal .chat-list-menu button{display:flex;align-items:center;justify-content:flex-start;gap:8px;min-height:40px;margin:0;padding:8px 10px;border:0;border-radius:9px;background:none;color:var(--ink);font:inherit;font-size:14px;text-align:left;cursor:pointer}
+.goal .chat-list-menu button:hover{background:var(--mint)}
+.goal .chat-list-menu svg{width:17px;height:17px}
+.plan-page button:disabled,.pp-sheet button:disabled{opacity:.55;cursor:default}
+.plan-page button:focus-visible,.pp-sheet button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+@media(min-width:880px){.pp-open{column-gap:24px}}
+@media(max-width:800px){.plan-page>.library-head{margin-bottom:16px}}
+@media(pointer:coarse){.plan-page .btn,.pp-sheet .btn,button.pp-disclose{min-height:44px}}

@@ -1,4 +1,5 @@
 // One search field with one timing rule and one clear control (Contract 5.2).
+import icons from './icons.js'
 import {style} from './list-window.js'
 
 export function searchField({
@@ -22,7 +23,11 @@ export function searchField({
   clearButton.type = 'button'
   clearButton.setAttribute('aria-label', 'Clear search')
   clearButton.textContent = '×'
-  element.append(input)
+  const mark = document.createElement('span')
+  mark.className = 'luma-search-icon'
+  mark.setAttribute('aria-hidden', 'true')
+  mark.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icons.Search}</svg>`
+  element.append(mark, input)
 
   let wait = 0,
     current = null,

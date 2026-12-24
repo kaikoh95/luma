@@ -1197,8 +1197,9 @@ export function stepChoice({shell, document, target, choice, inherited, signal, 
       if (done) return
       done = true
       signal?.removeEventListener('abort', cancel)
-      ui.dispose()
+      // The dialog is shut while it still holds its content: an emptied one is no longer known to the app.
       close?.()
+      ui.dispose()
       resolve(result)
     }
     const cancel = () => finish(undefined)

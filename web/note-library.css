@@ -252,3 +252,20 @@ dialog.nl-share-dialog.luma-modal .luma-modal-head{margin:-20px -20px 16px}
 .ne-files .nf-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .ne-files .nf-feedback{color:var(--ne-copy);font-size:13px}
 .ne-files .nf-actions button:disabled{opacity:.5;cursor:default}
+
+/* The search field of the list is the shared one, drawn as the notebook's own. */
+.note-library .luma-search{
+  border:1px solid var(--nl-line);border-radius:15px;padding:5px 6px 5px 14px;min-height:48px;gap:8px;
+  background:var(--nl-paper);color:var(--nl-dim);box-shadow:0 2px 5px #112d2105
+}
+.note-library .luma-search:focus-within{outline:2px solid var(--nl-accent);outline-offset:1px}
+.note-library .nl-search-icon{display:flex;flex:none}
+.note-library .nl-search-icon svg{width:18px;height:18px}
+.note-library .luma-search input{padding:6px 2px;font-size:15px;letter-spacing:-.016em;color:var(--nl-ink);caret-color:var(--nl-accent)}
+.note-library .luma-search input::placeholder{color:var(--nl-dim);opacity:1}
+.note-library .note-list-status:empty{display:none}
+.note-library .note-list-drafted{font-size:12px;color:var(--nl-dim)}
+.note-library .nl-share-actions .nl-share-primary{color:#0d342e}
+@container library (max-width:475px){
+  .note-library .luma-search input{font-size:16px}
+}

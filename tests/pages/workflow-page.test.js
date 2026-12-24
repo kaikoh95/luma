@@ -61,6 +61,11 @@ function setting() {
         node => ['input', 'textarea', 'select'].includes(node.tag) && node.getAttribute('aria-label') === label
       ),
     text: () => document.body.textContent,
+    onCard: (title, text) =>
+      all()
+        .find(node => node.tag === 'article' && node.querySelector('h3')?.textContent === title)
+        .all()
+        .find(node => node.tag === 'button' && node.textContent.trim() === text),
     // The canvas: a keyboard click on an item, its fields, its palette and the AI settings of the selected step.
     pick: node => on.one('wc-board').onclick({detail: 0, target: node}),
     item: kind => all().filter(node => node.tag === 'button' && node.dataset.kind === kind),
@@ -164,12 +169,17 @@ test('on both pages: a new workflow of three steps on two machines, check, save,
       ],
       surface
     )
-    // The saved revision stands on the page, and its dry run says that it can run.
+    // The saved revision opens from its card, and its dry run says that it can run.
+    on.onCard(name, 'Edit').click()
+    await on.settle()
     assert.equal(on.field('Name').value, name)
     await on.press('Check')
     assert.ok(on.one('wp-fine'), surface)
 
     w.machines.script(report('Found three sources.'), report('They agree.'), report('Built and tested.'))
+    await on.press('Cancel')
+    on.onCard(name, 'Run workflow').click()
+    await on.settle()
     await on.press('Run')
     await on.settle(1000)
     await on.settle(1000)
@@ -290,33 +300,23 @@ test('Save, Run and Schedule are three buttons, and none does the work of anothe
     read: {w1: saved('w1', 'Morning')},
     answers: {'workflows.save': () => result(), 'automations.run': () => result({state: 'reported'})}
   })
-  await on.press('Morning')
   const writes = () => on.asked().filter(entry => entry.startsWith('start '))
 
-  // Nothing is changed: there is nothing to save, and Run and Schedule are there.
-  assert.deepEqual(
-    ['Save', 'Run', 'Schedule'].map(text => on.button(text).disabled),
-    [true, false, false]
-  )
   await on.press('Schedule')
   assert.deepEqual(on.went, [['schedules']])
   assert.deepEqual(writes(), [])
 
+  await on.press('Run workflow')
+  assert.deepEqual(writes(), [])
   await on.press('Run')
   assert.deepEqual(writes(), ['start automations.run'])
   const [, sent] = on.calls.find(call => call[0] === 'start automations.run')
   assert.deepEqual([sent.input, sent.base], [{automation: 'w1', revision: 1, input: []}, undefined])
+  await on.press('Close')
 
-  // A change is saved by Save alone. Until then neither of the other two can be pressed.
+  // A change is saved by Save alone.
+  await on.press('Edit')
   on.type('Name', 'Evening')
-  assert.deepEqual(
-    ['Save', 'Run', 'Schedule'].map(text => on.button(text).disabled),
-    [false, true, true]
-  )
-  on.button('Run').click()
-  on.button('Schedule').click()
-  await flush()
-  assert.deepEqual(writes(), ['start automations.run'])
   await on.press('Save')
   assert.deepEqual(writes(), ['start automations.run', 'start workflows.save'])
   const [, save] = on.calls.find(call => call[0] === 'start workflows.save')
@@ -371,7 +371,7 @@ test('a draft of a connection shows its label and all instructions before Save c
     ['Desk · claude', 'Luma · model']
   )
   assert.equal(on.button('Save').disabled, false)
-  assert.equal(on.button('Run').disabled, true)
+  assert.equal(on.button('Run'), undefined)
 
   // Saved as it stands: the draft alone, with no drawing of the page beside it.
   await on.press('Save')
@@ -385,7 +385,7 @@ test('a refused drawing names the node and focuses it', async () => {
     items: [head('w1', 'Imported', {mode: 'drawn', steps: 0})],
     read: {w1: saved('w1', 'Imported', {check: {steps: [], refused: sentence, at: ['p1']}})}
   })
-  await on.press('Imported')
+  await on.press('Edit')
   const node = on.item('phase')[0]
   assert.equal(on.one('wp-refused').textContent, sentence)
   assert.equal(on.one('wp-at').textContent, 'Look at: ' + node.getAttribute('aria-label'))
@@ -396,7 +396,7 @@ test('a refused drawing names the node and focuses it', async () => {
     items: [head('w2', 'Shed', {mode: 'drawn', steps: 1})],
     read: {w2: saved('w2', 'Shed', {check: {missing: [{node: 'p1', what: 'machine'}]}})}
   })
-  await other.press('Shed')
+  await other.press('Edit')
   const missing = other.item('phase')[0]
   assert.equal(
     other.one('wp-refused').textContent,
@@ -410,7 +410,7 @@ test('a refused drawing names the node and focuses it', async () => {
     read: {w3: saved('w3', 'Open end')},
     answers: {'workflows.save': () => refusal('invalid_input', 'p1')}
   })
-  await fresh.press('Open end')
+  await fresh.press('Edit')
   fresh.pick(fresh.item('result')[0])
   fresh
     .all()
@@ -451,6 +451,7 @@ test('a run with a card shows it there, and the answer goes on', async t => {
   on.type('Human prompt', 'Which topic?')
   await on.press('Save')
   w.machines.script(report('One.'), report('Two.'), report('Three.'))
+  await on.press('Run workflow')
   await on.press('Run')
   await on.settle(1000)
 
@@ -490,8 +491,8 @@ test('empty, loading, offline and stale states, keyboard, 320 px and wide', asyn
   give()
   await flush()
   assert.equal(empty.one('luma-skeleton'), undefined)
-  assert.equal(empty.one('luma-empty').textContent, 'No workflows yet. Choose New workflow to draw one.')
-  assert.equal(empty.one('luma-empty').hidden, false)
+  assert.equal(empty.one('library-blank').querySelector('h2').textContent, 'No workflows yet')
+  assert.equal(empty.one('library-blank').hidden, false)
 
   const on = await page({
     items: [head('w1', 'Morning', {mode: 'drawn', steps: 1})],
@@ -500,12 +501,12 @@ test('empty, loading, offline and stale states, keyboard, 320 px and wide', asyn
   })
   // Keyboard: Enter on the row opens it with the focus in the name, and the way back gives the row the focus.
   const row = on.one('luma-row')
-  on.one('wp-list').dispatch('keydown', {key: 'Enter', target: row})
+  on.one('wp-shelf').dispatch('keydown', {key: 'Enter', target: row})
   await flush()
   assert.equal(on.document.activeElement, on.field('Name'))
-  await on.press('‹ Workflows')
+  await on.press('Cancel')
   assert.equal(on.document.activeElement, on.one('luma-row'))
-  await on.press('Morning')
+  await on.press('Edit')
 
   // Stale: the save is refused, the page keeps what was typed and offers the newest.
   on.type('Name', 'Evening')
@@ -522,7 +523,7 @@ test('empty, loading, offline and stale states, keyboard, 320 px and wide', asyn
   assert.equal(on.one('wp-offline').hidden, false)
   assert.equal(on.field('Name').value, 'Evening')
   assert.deepEqual(
-    ['Save', 'Run'].map(text => on.button(text).disabled),
+    ['Save', 'Run workflow'].map(text => on.button(text).disabled),
     [true, true]
   )
   on.state.online = true
@@ -558,10 +559,7 @@ test('the page asks for nothing of the note list or of old runs before they are 
     read: {w1: saved('w1', 'Morning', {runs: [run]})},
     answers: {'workflows.run': () => ({steps})}
   })
-  assert.deepEqual(on.asked(), ['workflows.list'])
-  await on.press('Morning')
-  on.pick(on.item('phase')[0])
-  await flush()
+  // The card reads its workflow, and nothing of a run.
   assert.deepEqual(on.asked(), ['workflows.list', 'workflows.read'])
 
   on.all()
@@ -604,5 +602,5 @@ test('a draft that stands on the host opens with every step and is saved from th
     ]
   )
   assert.equal(w.view.row('drafts', draft.id) ?? null, null)
-  assert.equal(on.field('Name').value, 'Weekly numbers')
+  assert.equal(on.field('Name'), undefined)
 })

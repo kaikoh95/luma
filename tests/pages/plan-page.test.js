@@ -193,7 +193,11 @@ async function page({route = 'schedules', items = [], replies = {}, restored = n
     state: () => ({devices: [{id: 'm1', name: 'Desk Mac'}]}),
     go,
     toast() {},
-    modal: () => () => {}
+    // The dialog of the shell: what it is given stands in the page until it is closed.
+    modal: element => {
+      document.body.append(element)
+      return () => element.remove()
+    }
   }
   const product = await load({
     route,
@@ -214,6 +218,7 @@ async function page({route = 'schedules', items = [], replies = {}, restored = n
     state,
     nodes,
     find,
+    card: id => nodes().find(node => node.id === id),
     text: () => document.body.textContent,
     asked: entry => calls.filter(call => call[0] === entry).map(call => call[1]),
     // What the page sent through start, without the wait and the review that every save has.
@@ -278,15 +283,16 @@ test('create leaves it paused, Activate shows what is allowed and then turns it 
   await at.fill('f:text', 'Water the plants')
   await at.fill('f:first', '2027-03-27T02:30')
   await at.fill('f:zone', ZONE)
-  assert.match(at.text(), /It is saved paused\. Nothing runs until you activate it\./)
-  await at.press('save')
+  assert.match(at.text(), /Save draft keeps it paused/)
+  // Save draft starts nothing.
+  await at.press('draft')
   assert.deepEqual(at.sent(), [
     {
       action: 'schedules.change',
       input: {
         op: 'create',
         name: 'Morning',
-        timing: {cadence: 'daily', firstAt: '2027-03-27T01:30:00.000Z', timeZone: ZONE},
+        timing: {cadence: 'once', firstAt: '2027-03-27T01:30:00.000Z', timeZone: ZONE},
         template: {action: 'luma.ask', input: {text: 'Water the plants', references: [], machine: 'm1'}},
         missed: 'latest'
       },
@@ -294,7 +300,7 @@ test('create leaves it paused, Activate shows what is allowed and then turns it 
     }
   ])
   assert.match(at.text(), /It is paused until you activate it\./)
-  assert.match(at.find('open:s9').textContent, /Paused/)
+  assert.match(at.card('schedule-s9').textContent, /Paused/)
 
   await at.press('open:s9')
   await at.press('activate:s9')
@@ -312,7 +318,7 @@ test('create leaves it paused, Activate shows what is allowed and then turns it 
     key: 'key-2',
     base: 1
   })
-  assert.match(at.find('open:s9').textContent, /Active/)
+  assert.match(at.card('schedule-s9').textContent, /Active/)
 })
 
 test('a held schedule says why, after a restore with the date of the backup, and Review lifts it. Rows kept from a removed device stand in a list of their own and cannot be started', async () => {
@@ -425,7 +431,7 @@ test('stop a goal, resume it, see what is left and the evidence of both attempts
     }
   })
   await at.press('open:g1')
-  assert.match(at.find('open:g1').textContent, /Running/)
+  assert.match(at.card('goal-g1').textContent, /In progress/)
   // While an attempt runs it is neither accepted nor begun anew.
   assert.equal(at.find('accept:g1'), undefined)
   assert.equal(at.find('resume:g1'), undefined)
@@ -482,7 +488,7 @@ test('the choice of provider shows its level, and a change ends the consent with
   assert.deepEqual(at.asked('providers.choose'), [{name: 'route.automation.s1', value: pin}])
   assert.match(at.text(), /You changed the provider, so your consent has ended\. Activate it again\./)
   await at.press('again:s1')
-  assert.match(at.text(), /Turn it on\?/)
+  assert.ok(at.find('on:s1'))
   await at.press('on:s1')
   assert.deepEqual(at.sent()[0].input, {schedule: 's1', on: true})
 })
@@ -638,4 +644,63 @@ test('an earlier run and an attempt with a chat open it', async () => {
     await at.press('chat:op_1')
     assert.deepEqual(went, [['chat', 'chat_7']])
   }
+})
+
+test('one press of Create schedule or Start goal saves it and starts exactly what the dialog showed', async () => {
+  const made = schedule('s9', {status: 'paused', consent: null}, {revision: 1, title: 'Morning'})
+  const at = await page({
+    replies: {
+      start: (input, state) => {
+        if (input.input.op === 'create') state.items = [made]
+        return done
+      }
+    }
+  })
+  await at.press('new')
+  await at.fill('f:text', 'Water the plants')
+  await at.fill('f:cadence', 'daily')
+  await at.fill('f:zone', ZONE)
+  await at.fill('f:first', '2027-03-27T02:30')
+  assert.match(at.text(), /Every day, by the clock of Europe\/Berlin/)
+  assert.match(at.text(), /It asks Luma: “Water the plants” It runs on Desk Mac\./)
+  assert.match(at.text(), /It can use everything Luma can use now/)
+  made.body.template.input.machine = 'm1'
+  await at.press('save')
+  assert.deepEqual(
+    at.sent().map(sent => [sent.action, sent.input.op ?? sent.input, sent.base]),
+    [
+      ['schedules.change', 'create', undefined],
+      ['workflows.activate', {schedule: 's9', on: true}, 1]
+    ]
+  )
+
+  // A row that is not what was shown is left alone, and the person is told.
+  const other = await page({
+    replies: {
+      start: (input, state) => {
+        state.items = [made]
+        return done
+      }
+    }
+  })
+  await other.press('new')
+  await other.fill('f:text', 'Something else')
+  await other.press('save')
+  assert.equal(other.sent().length, 1)
+  assert.match(other.text(), /Saved, but it was not turned on\./)
+
+  const planned = goal('g9', {brief: 'Sort the files', machine: 'm1'}, {}, {revision: 1})
+  const goals = await page({
+    route: 'goals',
+    replies: {
+      start: (input, state) => {
+        state.items = [planned]
+        return done
+      }
+    }
+  })
+  await goals.press('new')
+  await goals.fill('f:brief', 'Sort the files')
+  await goals.press('save')
+  assert.deepEqual(goals.asked('workflows.goal'), [{goal: 'g9', op: 'start'}])
 })
