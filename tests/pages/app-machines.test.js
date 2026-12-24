@@ -231,20 +231,16 @@ test('a draft is there: nothing opens by itself, and one Open control says why',
   assert.equal(localCard(fixture(), facts({pending: true})).actions[0].disabled, true)
 })
 
-test('class browser at v1: a run shows its block under the running turn, and Watch, Take over, Hand back and Stop reach the made-up door. At today no new file is requested', async t => {
-  const today = shellAt('today')
-  let loads = 0
-  const load = async () => (loads++, {drawSession: () => () => {}})
-  assert.equal(await sessionBlocks(today.shell, today.on, load), false)
-  assert.equal(loads, 0)
-  assert.equal(today.shell.blocks.draw({}, {kind: 'session'}, today.shell), null)
-  // In the page: no static import, and the module is asked for behind the class alone.
+test('class browser at v1: a run shows its block under the running turn, and Watch, Take over, Hand back and Stop reach the made-up door', async t => {
+  // In the page: no static import. The loader runs only with an engine, so it asks for the module with no condition.
   assert.equal(count(app, "from './app-machines.js'"), 0)
   assert.equal(count(app, "from './run-preview.js'"), 0)
   const loader = body('async function loadEngine(){')
-  assert.equal(count(loader, "if(engineShell.on('browser')){"), 1)
-  assert.ok(loader.indexOf("if(engineShell.on('browser')){") < loader.indexOf("import('./app-machines.js')"))
-  assert.equal(count(loader, 'await made.sessionBlocks(engineShell.shell,engineShell.on)'), 1)
+  assert.equal(count(loader, "import('./app-machines.js')"), 1)
+  assert.equal(count(loader, 'await work.sessionBlocks(engineShell.shell,engineShell.on)'), 1)
+  // The shell reads the engine from the stored state, so the loader is called once the state is stored.
+  const read = body('async function readState() {')
+  assert.ok(read.indexOf('state=updated') < read.indexOf('await loadEngine()'))
 
   // At v1 the real block is added once, and the chat's frame draws it through the shell.
   const {calls, end, show, press, view} = await drawn(t)

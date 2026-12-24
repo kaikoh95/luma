@@ -2366,6 +2366,7 @@ window.addEventListener('offline',()=>{
   online=false
   cancelRead()
   clearScreen()
+  if(latest) engineShell?.update(latest)
   if(peer){
     recheck=true
     status('')
