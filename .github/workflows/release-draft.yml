@@ -35,7 +35,7 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' || vars.LUMA_AUTO_DESKTOP_DRAFT == 'true')
-    runs-on: ${{ github.repository == 'kaikoh95/luma' && 'luma-runner' || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       build: ${{ steps.version.outputs.build }}
@@ -67,7 +67,7 @@ jobs:
   package:
     needs: plan
     if: needs.plan.outputs.build == 'true'
-    runs-on: ${{ github.repository == 'kaikoh95/luma' && 'luma-runner' || 'macos-26' }}
+    runs-on: macos-26
     timeout-minutes: 35
     permissions:
       contents: write
@@ -102,8 +102,6 @@ jobs:
           python3 -m venv build-env
           build-env/bin/pip install --only-binary=:all: uv==0.8.22
           echo "$PWD/build-env/bin" >> "$GITHUB_PATH"
-          # A Mac can have the Command Line Tools selected, and those alone do not build the app.
-          echo 'DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer' >> "$GITHUB_ENV"
       - name: Check the fork's portal and download origin
         if: github.repository != 'kaikoh95/luma'
         env:

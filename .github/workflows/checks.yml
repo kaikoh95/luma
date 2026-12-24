@@ -14,9 +14,7 @@ concurrency:
 
 jobs:
   verify:
-    # This repository runs its jobs on its own Mac, the runner with the label luma-runner. A fork runs on GitHub's
-    # machines.
-    runs-on: ${{ github.repository == 'kaikoh95/luma' && 'luma-runner' || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
       WRANGLER_SEND_METRICS: 'false'
@@ -50,7 +48,7 @@ jobs:
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       vars.LUMA_DEPLOY_PORTAL == 'true'
     environment: portal-production
-    runs-on: ${{ github.repository == 'kaikoh95/luma' && 'luma-runner' || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
       WRANGLER_SEND_METRICS: 'false'
@@ -82,7 +80,7 @@ jobs:
         run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
       - name: Identify the workspace bundle
         id: bundle
-        run: echo "sha=$(shasum -a 256 site/build/cloud/static/workspace.js | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+        run: echo "sha=$(sha256sum site/build/cloud/static/workspace.js | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Update existing Worker
         working-directory: site
         env:
@@ -113,7 +111,7 @@ jobs:
   smoke:
     name: Verify live workspace
     needs: portal
-    runs-on: ${{ github.repository == 'kaikoh95/luma' && 'luma-runner' || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

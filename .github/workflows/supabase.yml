@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   install:
-    runs-on: ${{ github.repository == 'kaikoh95/luma' && 'luma-runner' || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,10 +31,6 @@ jobs:
         with:
           version: 2.109.0
       - name: Install migrations in a fresh local database
-        run: supabase start >"$RUNNER_TEMP/luma-supabase-start.log" 2>&1
+        run: supabase start >/tmp/luma-supabase-start.log 2>&1
       - name: Verify the Luma schema
         run: docker exec -i supabase_db_luma-standalone psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres < supabase/tests/installation.sql
-      # A machine of one's own keeps what a job leaves behind.
-      - name: Remove the local database
-        if: always()
-        run: supabase stop --no-backup
