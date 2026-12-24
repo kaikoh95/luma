@@ -6,6 +6,7 @@ import {createHash} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 import {readMark} from '../hub/chat-marks.js'
 import {baseId} from '../hub/coordinator.js'
+import {Goals} from '../hub/goals.js'
 import {canonical} from '../hub/engine-identity.js'
 import {
   account,
@@ -255,7 +256,15 @@ test('chat at v1 and workflows at today: a goal, a schedule, a delegate, a workf
   const goal = turn(uuid(1), 'Plan the week'),
     schedule = turn(uuid(2), 'Every morning'),
     paired = turn(uuid(3), 'For the other Mac')
-  const goalRow = {id: uuid(50), owner: baseId, chatId: uuid(1), turnId: goal.turnId, state: 'active', brief: 'Plan'}
+  const goalRow = {
+    id: uuid(50),
+    owner: baseId,
+    chatId: uuid(1),
+    turnId: goal.turnId,
+    state: 'active',
+    brief: 'Plan',
+    steps: [{kind: 'agent', title: 'Agent', state: 'running', detail: ''}]
+  }
   await asked(baseId, goal, undefined, goalRow)
   await sessions.ask(baseId, goal, undefined, goalRow)
   await sessions.ask(baseId, schedule, {id: uuid(51), name: 'Daily'})
@@ -277,8 +286,12 @@ test('chat at v1 and workflows at today: a goal, a schedule, a delegate, a workf
       [uuid(3), undefined, undefined, true]
     ]
   )
-  // The goal went to the adapter of the workflows, and today's key was not written.
-  assert.deepEqual(workflows.puts, [['goals', uuid(50)]])
+  // The goal went to the adapter of the workflows, and so did what its turn ended with (Contract 5.18, 8). Today's
+  // key was not written.
+  assert.deepEqual(workflows.puts, [
+    ['goals', uuid(50)],
+    ['goals', uuid(50)]
+  ])
   assert.deepEqual(hub.data.goals, [])
   // Its turn is answered from today's store.
   assert.equal((await op(baseId, 'status', goal)).session.agentGoalId, uuid(50))
@@ -556,4 +569,65 @@ test('gone is true for a deleted chat and for one whose device was removed, and 
   const engine = await engineOf(t, {secrets: failing()})
   assert.equal(engine.opened.today.chat.gone(uuid(1)), false)
   assert.equal(MACHINE.length, 32)
+})
+
+test('a goal is cancelled with the chat through the workflows adapter: the answer is awaited, and a put that is refused rejects nothing that nobody takes', async t => {
+  const goal = {
+    id: 'g-1',
+    owner: baseId,
+    mode: 'write',
+    brief: 'Write a greeting',
+    target: baseId,
+    steps: [{kind: 'draft', title: 'Draft', state: 'running', detail: ''}],
+    index: 0,
+    state: 'active'
+  }
+  // A stand-in for the adapter of the workflows over one list.
+  const way = {
+    offline: false,
+    refuse: false,
+    goals: [goal],
+    rows: (hub, kind) => Object.freeze(kind === 'goals' ? [...way.goals] : []),
+    async put(hub, kind, row, was) {
+      // A real put answers later.
+      await null
+      if (way.refuse) throw Object.assign(new Error('stale_revision'), {code: 'stale_revision', status: 409})
+      way.goals = way.goals.map(one => (one.id === was.id ? row : one))
+    }
+  }
+  const {hub, sessions} = hubOf(t, {workflows: way})
+  hub.goalRunner = new Goals(hub, false)
+  const told = t.mock.method(console, 'error', () => {})
+  const turn = n => {
+    const row = {
+      self: baseId,
+      account: 'owner',
+      chatId: uuid(n),
+      turnId: uuid(n + 10),
+      goalId: goal.id,
+      state: 'running'
+    }
+    hub.data.chatRuns.push(row)
+    return row
+  }
+
+  // The put is refused: the stop itself stands, nothing rejects, and the refusal is told.
+  way.refuse = true
+  const first = turn(1)
+  assert.equal(await sessions.stop(first), undefined)
+  assert.equal(first.state, 'stopped')
+  assert.equal(way.goals[0].state, 'active')
+  assert.deepEqual(
+    told.mock.calls.map(call => call.arguments),
+    [['Goals: stale_revision']]
+  )
+
+  // The put is taken: the goal is cancelled when the answer is there.
+  way.refuse = false
+  const stopping = sessions.stop(turn(2))
+  assert.equal(way.goals[0].state, 'active')
+  await stopping
+  assert.equal(way.goals[0].state, 'cancelled')
+  assert.equal(told.mock.callCount(), 1)
+  assert.deepEqual(hub.data.goals, [])
 })

@@ -199,12 +199,11 @@ struct AssistButtonTests {
         precondition(ShareDisplay.classify(online:true,asleep:false,active:false,drawable:true) == .inactive)
         precondition(ShareDisplay.classify(online:true,asleep:false,active:true,drawable:false) == .inactive)
         precondition(ShareDisplay.ready.reason == nil)
-        precondition(ShareDisplay.classifyConsole(locked:false,secureInput:true,current:true) == .secureInput)
         precondition(ShareDisplay.classifyConsole(locked:true,secureInput:true,current:false) == .locked)
         precondition(ShareDisplay.classifyConsole(locked:false,secureInput:false,current:false) == .consoleUnavailable)
         precondition(ShareDisplay.classifyConsole(locked:false,secureInput:false,current:true) == nil)
         for (issue,code) in [(ShareDisplay.missing,"display"),(.asleep,"asleep"),(.inactive,"display"),
-                             (.locked,"locked"),(.secureInput,"secure-input"),(.consoleUnavailable,"console"),(.capture,"capture")] {
+                             (.locked,"locked"),(.consoleUnavailable,"console"),(.capture,"capture")] {
             let response = AssistCommand.Reply(ok:false,error:issue.message,screenReason:issue.reason)
             let data = try JSONSerialization.jsonObject(with:JSONEncoder().encode(response)) as! [String:Any]
             precondition(data.count == 3 && data["screenReason"] as? String == code && !issue.message.isEmpty)
@@ -212,7 +211,49 @@ struct AssistButtonTests {
         print("PASS Synthetic Mac display availability and bounded session stop reasons")
     }
 
+    static func consoleWithFlag() throws {
+        // Secure Input protects keyboard events. It says nothing about the screen.
+        for locked in [false, true] {
+            for current in [false, true] {
+                precondition(ShareDisplay.classifyConsole(locked:locked,secureInput:true,current:current) ==
+                             ShareDisplay.classifyConsole(locked:locked,secureInput:false,current:current))
+            }
+        }
+        precondition((ShareDisplay.classifyConsole(locked:false,secureInput:true,current:true) ?? .ready) == .ready)
+        precondition(ShareDisplay.classifyConsole(locked:true,secureInput:true,current:true) == .locked)
+        precondition(ShareDisplay.classifyConsole(locked:false,secureInput:true,current:false) == .consoleUnavailable)
+        precondition(ShareDisplay.classify(online:true,asleep:true,active:true,drawable:true) == .asleep)
+        for issue in [ShareDisplay.ready, .missing, .asleep, .inactive, .locked, .consoleUnavailable, .capture] {
+            precondition(issue.reason != "secure-input")
+        }
+        print("classifyConsole with the flag set answers ready where the screen is there. Locked, another console and asleep answer as before")
+    }
+
+    static func refusedPress() throws {
+        var sent = 0
+        do {
+            try AssistButton.press(secureInput: true) { sent += 1; return true }
+            fatalError("Expected a refusal")
+        } catch let error as Failure {
+            precondition(error.detail == AssistButton.secureInput.detail && error.detail.contains("Secure Input"))
+            for other in [AssistButton.changed, AssistButton.restricted, AssistButton.unavailable, AssistButton.complex] {
+                precondition(error.detail != other.detail)
+            }
+        }
+        precondition(sent == 0, "A refused press is never sent")
+        // It is the answer to that one press: no screenReason, so no session ends.
+        let reply = AssistCommand.Reply(ok:false,error:AssistButton.secureInput.detail)
+        let data = try JSONSerialization.jsonObject(with:JSONEncoder().encode(reply)) as! [String:Any]
+        precondition(data.count == 2 && data["screenReason"] == nil)
+        try AssistButton.press(secureInput: false) { sent += 1; return true }
+        precondition(sent == 1)
+        denied { try AssistButton.press(secureInput: false) { false } }
+        print("one press that needs the keyboard while the flag is set gives its own reason, and the press after it works")
+    }
+
     static func main() throws {
+        try consoleWithFlag()
+        try refusedPress()
         try displays()
         try requests()
         try traversal()
