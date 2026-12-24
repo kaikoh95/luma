@@ -281,3 +281,21 @@ test('a session card asks SHELL.blocks.draw once for one operation, keeps its el
   assert.equal(none.all()[0].hidden, true)
   assert.equal(none.text().trim(), '')
 })
+
+test('the list of what is left of a child has data-fold with a name of its own in the turn, and two child cards of one turn have two names', () => {
+  const cards = [child({left: ['Publish it']}), child({turn: 'turn_8', left: ['Tell the team']})]
+  const page = drawn(cards)
+  const names = () => page.host.querySelectorAll('details').map(fold => fold.getAttribute('data-fold'))
+  const [first, second] = names()
+  assert.ok(first && second)
+  assert.notEqual(first, second)
+  // Drawn anew, as after the row left the window, each card has its name again.
+  assert.deepEqual(
+    drawn(cards)
+      .host.querySelectorAll('details')
+      .map(fold => fold.getAttribute('data-fold')),
+    [first, second]
+  )
+  page.made.update([child({left: ['Publish it', 'Archive it']}), cards[1]])
+  assert.deepEqual(names(), [first, second])
+})
