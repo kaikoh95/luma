@@ -193,7 +193,8 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
     fetcher: open.fetcher,
     scan: open.scan,
     programs: open.programs,
-    names: {chat: id => chats.names.chat(id)}
+    names: {chat: id => chats.names.chat(id)},
+    phone: (request, wait) => machines.act(request, wait)
   })
   // The providers are attached first and by themselves, so the machines get a base that attaches nothing.
   const machines = machinePorts({
