@@ -32,7 +32,10 @@ export function definitionOf({id,revision,name,mode,prompt,drawn}){
         effort:s.choice?.effort||null,mode:s.choice?.permission||null,machineText:s.machineInstructions||null})
     }))
   }
-  const end=plan.route.at(-1).id+'-end'
+  // A drawn node can have the ID that the end would take, so it moves on until no node has it.
+  const drawnIds=new Set(drawn.nodes.map(n=>n.id))
+  let end=plan.route.at(-1).id+'-end'
+  while(drawnIds.has(end)) end+='-end'
   const path=[...nodes.map(n=>n.id),end]
   const taken=new Set(plan.steps.map(s=>s.id))
   nodes.push(form(end,'result','','',{needs:[path.at(-2)]}))
