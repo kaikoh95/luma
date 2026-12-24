@@ -11,11 +11,11 @@ export const account = '11111111-1111-4111-8111-111111111111',
 
 /**
  * @param {import('node:test').TestContext} t
- * @param {{doors?: object, today?: object}} [options]
+ * @param {{doors?: object, today?: object, dir?: string, at?: number}} [options] dir and at open a host again
+ *   over the folder of an earlier one that was closed, at a later time.
  */
-export async function notesWorld(t, {doors = {}, today} = {}) {
-  const dir = tempFolder(t),
-    clock = scripted({at: 1_800_000_000_000})
+export async function notesWorld(t, {doors = {}, today, dir = tempFolder(t), at = 1_800_000_000_000} = {}) {
+  const clock = scripted({at})
   const opened = await openEngine({
     dir,
     engine: {
@@ -29,7 +29,9 @@ export async function notesWorld(t, {doors = {}, today} = {}) {
       today
     }
   })
-  t.after(() => opened.close())
+  let closed = null
+  const close = () => (closed ??= opened.close())
+  t.after(close)
   const host = /** @type {any} */ (opened.host)
   let made = 0
   const newId = (prefix = '') => prefix + 'id' + ++made
@@ -76,7 +78,7 @@ export async function notesWorld(t, {doors = {}, today} = {}) {
     return file
   }
 
-  return {dir, clock, host, door: opened.door, today: opened.today, newId, row, put, addNote, sendFile}
+  return {dir, clock, host, close, door: opened.door, today: opened.today, newId, row, put, addNote, sendFile}
 }
 
 /** Bytes that begin as a WAV file does. */

@@ -2,6 +2,7 @@
 // page share. Pure: it reads what it is given and writes nothing. Nothing here is cut.
 import {createRegistry, toolRows} from './action-registry.js'
 import {todayRows} from './action-rows-today.js'
+import {holdsOf} from './automation-holds.js'
 import {actorKey, limits as usualLimits, scopes as allScopes} from './engine-contract.js'
 
 const hour = 3600000,
@@ -190,8 +191,9 @@ export function agentRows({view, access, now, machines, served, seen, live, laun
     const {id} = record
     const own = activity.filter(entry => entry.row.connection === id)
     const lastUse = own.length ? Math.max(...own.map(entry => entry.at)) : null
-    // A record holds no time of its end, so the last sign of it counts.
-    if (record.base === 'ended' && now - Math.max(lastUse ?? 0, record.approved?.at ?? 0) > ENDED_STAYS) continue
+    // The last hold of an ended connection is its end. Where the journal has none, the last sign of it counts.
+    const endedAt = view.lastHeld(id) ?? Math.max(lastUse ?? 0, record.approved?.at ?? 0)
+    if (record.base === 'ended' && now - endedAt > ENDED_STAYS) continue
     const key = actorKey({kind: 'connection', id})
     const {state, code} = access.stateOf(view, id)
     const here = record.door === 'local'
@@ -255,6 +257,27 @@ export function agentRows({view, access, now, machines, served, seen, live, laun
   }
 }
 
+// The active goals that the connection started and the active schedules whose current revision it drafted, which its
+// pause or its end now holds (Contract 5.18, 3).
+const CONNECTION_HOLDS = ['connection_ended', 'connection_paused']
+function heldBy(after, connection) {
+  const mine = by => by?.kind === 'connection' && by.id === connection
+  const started = ({requester}) =>
+    requester.origin && requester.origin !== 'none' ? requester.origin.connection === connection : mine(requester)
+  const drafted = row =>
+    mine(row.draftedBy) || (!!row.body.automation && mine(after.row('automations', row.body.automation.id)?.draftedBy))
+  const held = row =>
+    row.status !== 'deleted' &&
+    row.body.status === 'active' &&
+    holdsOf(after, row).some(word => CONNECTION_HOLDS.includes(word))
+  const ids = (table, theirs) =>
+    after
+      .rows(table)
+      .filter(row => theirs(row) && held(row))
+      .map(row => row.id)
+  return {goals: ids('goals', row => started(row.body)), schedules: ids('schedules', drafted)}
+}
+
 // What a pause, an end or a new setting did to one connection. before holds the operations that ran or waited and
 // the cards that waited, both taken before the change. after is the view behind it.
 export function reportOf({before, after, connection, answer}) {
@@ -294,7 +317,6 @@ export function reportOf({before, after, connection, answer}) {
     delivered: names(before.operations.filter(handedOver)),
     spent: {calls: calls.size, input: sum('input'), output: sum('output')},
     drafts: after.drafts(actorKey({kind: 'connection', id: connection})).map(row => row.draft),
-    goals: [],
-    schedules: []
+    ...heldBy(after, connection)
   }
 }
