@@ -226,7 +226,7 @@ test('a draft is there: nothing opens by itself, and one Open control says why',
   const free = {id: 'm2', message: 'Ready.', actions: [{...connect, disabled: false}]}
   assert.equal(heldCard(free, true), free)
   const held2 = body('function heldDesktop(id,card){')
-  assert.equal(count(held2, '!popup && !!(input.value || uploads.pending)'), 1)
+  assert.equal(count(held2, '!!(input.value || uploads.pending)'), 1)
   // While it waits, Open desktop of this Mac cannot be pressed twice.
   assert.equal(localCard(fixture(), facts({pending: true})).actions[0].disabled, true)
 })
@@ -275,7 +275,7 @@ test('the three dialogs, and a tmux row in every state, say what the shared file
     count(html, '<button type="button" class="cr-back" aria-label="Close" title="Close" autofocus></button>'),
     1
   )
-  assert.equal(count(html, 'aria-controls="chat-remote-dialog"'), 4)
+  assert.equal(count(html, 'aria-controls="chat-remote-dialog"'), 3)
   // The page builds none of the three itself: all come from web/chat-remotes.js.
   assert.equal(count(app, 'const beamChat=chatBeams({'), 1)
   assert.equal(count(app, 'const remotes=chatRemotes({'), 1)

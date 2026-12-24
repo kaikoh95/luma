@@ -284,7 +284,7 @@ test('the app hands the chats to the shell behind the class: one loader, one hoo
 })
 
 test('the conductor draws no chat of its own where the app hands it a frame, and imports nothing of the chat', () => {
-  assert.equal(count(conductor, 'chatFrame'), 3)
+  assert.equal(count(conductor, 'chatFrame'), 4)
   assert.equal(count(conductor, '.popup({panel,frame,'), 1)
   assert.equal(count(conductor, '.release()'), 1)
   assert.equal(count(conductor, 'chat-page'), 0)

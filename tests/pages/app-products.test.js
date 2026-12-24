@@ -84,7 +84,6 @@ test('the entry of Luma intelligence in Settings carries the status text, and no
 test("Luma intelligence holds today's connections form: every value set before reads the same after, with the class at today and at v1", async () => {
   // At today: today's dialog is drawn and the same form of model-settings.js is added under it.
   const entry = body('function openSetupEntry(){')
-  assert.equal(count(entry, "agent.command('agent-setup')"), 1)
   assert.equal(count(entry, 'connectionsForm(!configurable)'), 1)
   assert.equal(count(body('function connectionsForm(alone){'), 'modelPicker({root:'), 1)
   // At v1: the new page takes its place, and asks the app for that form (tests/pages/provider-settings.test.js).
@@ -97,7 +96,7 @@ test("Luma intelligence holds today's connections form: every value set before r
 
 test('someone who may not set up the machine agents still reaches the connections form', () => {
   const entry = body('function openSetupEntry(){')
-  assert.equal(count(entry, "const configurable=agent.settingsEntry()!==''"), 1)
+  assert.equal(count(entry, 'const configurable=ownerRow({})'), 1)
   assert.equal(count(entry, 'configurable && products?.openSetup('), 1)
   assert.equal(count(body('function connectionsForm(alone){'), "if(alone) modal('Luma intelligence',"), 1)
 })
@@ -114,7 +113,6 @@ test('every old command, route and luma://open link lands on the entry that owns
   // The old command of Chat and profile opens Chat settings, and from today's intelligence dialog its link
   // goes to the form that moved there.
   assert.equal(count(app, "case 'preferences':"), 1)
-  assert.equal(count(app, "if(dialog.open && $('#agent-config')) return showConnections()"), 1)
   assert.equal(count(app, "if(action==='agent-setup') return openSetupEntry()"), 1)
   assert.equal(count(app, "agent.command('agent-setup').catch"), 0)
 })

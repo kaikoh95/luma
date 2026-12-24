@@ -6,7 +6,6 @@
   <meta name="color-scheme" content="light dark">
   <title>Luma</title>
   <link rel="stylesheet" href="/app.css">
-  <link rel="stylesheet" href="/agent-routing.css">
   <link rel="stylesheet" href="/panels.css">
   <link rel="stylesheet" href="/usage-chart.css">
   <link rel="stylesheet" href="/table-preview.css">
@@ -20,7 +19,6 @@
   <link rel="stylesheet" href="/work-preview.css">
   <link rel="icon" href="/favicon.png" type="image/png">
   <link rel="stylesheet" href="/appearance.css">
-  <link rel="stylesheet" href="/workspace-clips.css">
   <link rel="stylesheet" href="/theme.css">
   <link rel="stylesheet" href="/host-move.css">
   <link rel="stylesheet" href="/workflows.css">
@@ -150,19 +148,6 @@
           </dialog>
         </div>
         <div id="controls">
-          <button type="button" class="btn" id="session-takeover" hidden>Take over tab</button>
-          <div id="queued-follow-up" hidden><span role="status" dir="auto"></span>
-            <button type="button" id="edit-follow-up">Edit</button>
-            <button type="button" id="cancel-follow-up">Cancel</button>
-          </div>
-          <span class="sr-agent" id="session-hint"></span>
-          <span class="sr-agent" id="steer-help">Send a change to replace this task. Actions already running can still finish.</span>
-          <span class="sr-agent" id="pause-help">Keep verified work. Choose Continue later to review and send follow-up instructions.</span>
-          <span class="sr-agent" id="stop-help">End this task without a Continue option. Actions already running can still finish.</span>
-          <div id="agent-intro" hidden>
-            <button type="button" data-do="agent-setup"><i data-icon="Sparkles"></i>Set up Luma intelligence<i data-icon="ChevronRight"></i></button>
-            <button type="button" data-do="agent-dismiss" aria-label="Dismiss Luma intelligence introduction" data-icon="X"></button>
-          </div>
           <div id="chat-remote-tools" role="group" aria-label="Chat remotes">
             <button type="button" data-chat-remote="desktops" aria-haspopup="dialog" aria-controls="chat-remote-dialog">Use desktops</button>
             <button type="button" data-chat-remote="browsers" aria-haspopup="dialog" aria-controls="chat-remote-dialog">Use browsers</button>
@@ -174,17 +159,10 @@
               <button id="target" type="button" data-do="target" aria-haspopup="menu"></button>
               <button class="la-options" type="button" hidden></button>
               <div class="flex">
-                <button type="button" data-session-action id="session-steer" aria-describedby="steer-help" aria-checked="false" hidden><i data-icon="ArrowUp"></i><span>Steer</span></button>
-                <button type="button" data-session-action id="session-pause" aria-describedby="pause-help" title="Pause and keep verified work for later" hidden><i data-icon="Pause"></i><span>Pause</span></button>
                 <button type="button" id="chat-files" data-do="agent-files" aria-haspopup="dialog" hidden><i data-icon="File"></i>Chat files</button>
                 <button type="button" id="preview-open" aria-controls="work-preview" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="m10 9 5 3-5 3Z"/></svg><span>Preview file</span></button>
               </div>
-              <button type="button" id="session-queue" hidden>Queue</button>
               <button type="submit" id="send" title="Send" aria-label="Send message" data-icon="ArrowUp" disabled></button>
-              <span id="session-bar" hidden>
-                <span id="session-state" class="sr-agent" role="status"></span>
-                <button type="button" id="session-stop" data-do="stop-turn" aria-label="Stop task" aria-describedby="stop-help" aria-keyshortcuts="Escape" title="Stop this task without a Continue option (Esc)"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="3" fill="currentColor"/></svg></button>
-              </span>
             </div>
           </form>
           <div id="target-menu" role="menu" aria-label="Run on" hidden></div>
@@ -199,34 +177,6 @@
       <a id="support-luma" href="https://buymeacoffee.com/kaikoh"
          target="_blank" rel="noopener noreferrer" aria-description="Optional support for Luma. Opens Buy Me a Coffee in your browser">Buy Me a Coffee <span aria-hidden="true">↗</span></a>
     </footer>
-  </template>
-  <template id="handoff-card">
-    <section id="agent-handoff" aria-labelledby="handoff-heading">
-      <h3 id="handoff-heading"></h3>
-      <div id="handoff-body" hidden>
-        <p id="handoff-message" dir="auto"></p>
-        <dl id="handoff-facts"></dl>
-        <div id="handoff-question" hidden>
-          <label for="handoff-answer">Your answer</label>
-          <textarea id="handoff-answer" rows="2" maxlength="1000" aria-describedby="handoff-hint" autocomplete="off" spellcheck="false"></textarea>
-        </div>
-        <p id="handoff-hint"></p>
-        <div id="handoff-site"></div>
-        <div id="handoff-screen" hidden>
-          <p id="handoff-screen-note" role="status"></p>
-          <button type="button" class="btn" id="handoff-request" aria-describedby="handoff-screen-note" hidden>Request screen</button>
-          <button type="button" class="btn" id="handoff-view" aria-controls="chat-remote-dialog" aria-haspopup="dialog" hidden>View screen</button>
-          <button type="button" class="btn" id="handoff-stop" aria-describedby="handoff-screen-note" hidden>Stop sharing</button>
-        </div>
-        <div class="handoff-actions">
-          <button class="btn primary" type="button" id="handoff-confirm" aria-describedby="handoff-message"></button>
-          <button class="btn" type="button" id="handoff-takeover" aria-describedby="handoff-message handoff-hint" hidden>Take over tab</button>
-          <button class="btn" type="button" id="handoff-decline">Decline</button>
-        </div>
-      </div>
-      <p id="handoff-status" role="status" aria-atomic="true"></p>
-      <button class="btn" type="button" id="handoff-retry" hidden>Check again</button>
-    </section>
   </template>
   <dialog id="dialog" aria-labelledby="modal-title"><div id="modal"></div></dialog>
   <div id="toast" role="status" hidden></div>

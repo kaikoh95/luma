@@ -3,6 +3,11 @@
 export const sharedScreens = ['home','pool','goals','activity','clipboard','schedules','usage']
 export const ownerScreens = [...sharedScreens,'overview','workflows','chats','browsers','desktops','beams','notes','universes','storage','advanced','settings','account','install','tailscale','pair','join']
 export const overlays = ['tailscale','pair','join']
+// The pages that the engine draws, and what stands in their place where it does not run (Contract 6.3).
+export const enginePages = ['chat','chats','notes','goals','schedules','workflows','universes','clipboard','storage','usage']
+export const stoppedSentence = 'Luma on this computer needs you. Restart Luma to see why.'
+export const pageOf = (screen,engine,pages) =>
+  (engine && !engine.fault && pages[screen]) || (enginePages.includes(screen) ? 'stopped' : null)
 export const installerPlatforms = ['macos','windows','linux-x64','linux-arm64']
 const phoneGuides = ['ios','android']
 
