@@ -309,7 +309,7 @@ export function fakeDocument({markup = false} = {}) {
     removeEventListener() {}
     click() {
       if (this.disabled) return
-      const event = {preventDefault() {}, currentTarget: this}
+      const event = {preventDefault() {}, stopPropagation() {}, currentTarget: this}
       this.onclick?.(event)
       for (const run of this.listeners.click ?? []) run(event)
     }
