@@ -321,7 +321,6 @@ export function libraryHeader(key,create){
 // These are ordinary destinations, so copy link, history and opening in
 // another tab work. Following a URL never initiates a control request.
 const remoteDescriptions={
-  browsers:libraryCopy.browsers[2],
   desktops:'Control a paired desktop or hand an app task to Luma. Either person can stop sharing.',
   beams:'Connect the Beam browser extension on the machine you choose. Use its tabs yourself or hand them to Luma.'
 }
@@ -331,7 +330,7 @@ export function remoteHeader(key,create,go){
   const links=document.createElement('nav')
   links.className='remote-tabs'
   links.setAttribute('aria-label','Remotes')
-  for(const [id,label,glyph] of [['browsers','Browsers','Globe'],['desktops','Desktops','Monitor'],['beams','Beams','Layers3']]){
+  for(const [id,label,glyph] of [['desktops','Desktops','Monitor'],['beams','Beams','Layers3']]){
     const link=document.createElement('a')
     link.href=(rail?.id==='rail'?'/workspace':'')+'/remotes/'+id
     link.innerHTML=icon(glyph)+label

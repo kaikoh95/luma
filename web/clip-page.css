@@ -2,8 +2,7 @@
 .clip-page{box-sizing:border-box;gap:10px;height:100%;min-height:60vh;min-width:0;color:var(--ink,inherit);overflow-wrap:anywhere}
 .clip-page [hidden]{display:none}
 .clip-page h1,.clip-page p{margin:0}
-.clip-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
-.clip-head h1{font-size:20px}
+.clip-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:4px 12px}
 .clip-summary,.clip-status,.clip-keep,.clip-body small{color:var(--dim,#6d746f);font-size:13px;line-height:1.5}
 .clip-tools,.clip-line,.clip-filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
 .clip-tools .luma-search{flex:1 1 180px;min-width:0}

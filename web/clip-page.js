@@ -94,7 +94,7 @@ export function mount(host, shell, seed, parts = {}) {
   // The list fills what the page leaves it: set here, so that it holds before the style has loaded.
   const root = make('div', 'clip-page')
   Object.assign(root.style, {display: 'flex', flexDirection: 'column', height: '100%', minHeight: '0'})
-  const head = make('div', 'clip-head')
+  const head = make('div', 'library-head clip-head')
   const summary = make('span', 'clip-summary')
   head.append(make('h1', '', 'Clipboard'), summary)
   const tools = make('div', 'clip-tools')

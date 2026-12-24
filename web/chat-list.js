@@ -290,9 +290,10 @@ export function chatList(host, {client, open, archive, remove, create, clock, do
     tabs.push(tab)
     filters.append(tab)
   }
-  top.append(field.element)
-  if (create) top.append(button('chat-list-new', 'New chat', () => create()))
-  root.append(top, filters, status, box, foot)
+  top.className += ' library-head'
+  top.append(make('h1', '', 'Chats'))
+  if (create) top.append(button('chat-list-new library-create', 'New chat', () => create()))
+  root.append(top, field.element, filters, status, box, foot)
   host.append(root)
 
   const list = createList(box, {

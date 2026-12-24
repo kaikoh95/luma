@@ -588,7 +588,9 @@ export function mount(host, shell) {
       const details = event.target.querySelector('details')
       details.open = !details.open
     })
-    root.replaceChildren(node('h1', null, 'Usage'), ui.totals, ui.reported, ui.chart, recent, ui.machines)
+    const head = node('div', 'library-head')
+    head.append(node('h1', null, 'Usage'))
+    root.replaceChildren(head, ui.totals, ui.reported, ui.chart, recent, ui.machines)
   }
 
   async function read(signal) {

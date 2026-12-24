@@ -2,7 +2,6 @@
 .storage-page{gap:12px;min-width:0;color:var(--ink,inherit);overflow-wrap:anywhere}
 .storage-page [hidden]{display:none}
 .storage-page h1,.storage-page h2,.storage-page p,.storage-page ul{margin:0}
-.storage-page h1{font-size:19px}
 .storage-page h2{font-size:14px}
 .storage-usage,.storage-status,.storage-facts{color:var(--dim,#6d746f);font-size:13px;line-height:1.5;font-variant-numeric:tabular-nums}
 .storage-status:empty{display:none}

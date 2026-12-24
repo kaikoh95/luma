@@ -141,7 +141,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
   // ---------------------------------------------------------------- the library
   function makeLibrary(first) {
     const element = node('section', 'wp-library')
-    const head = node('div', 'wp-head')
+    const head = node('div', 'wp-head library-head')
     const box = node('div', 'wp-list')
     const note = node('p', 'wp-alert')
     note.setAttribute('role', 'alert')
@@ -203,8 +203,8 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
       document
     })
     head.append(
-      node('h2', null, 'Workflows'),
-      button('New workflow', () => openOne(null), 'wp-primary')
+      node('h1', null, 'Workflows'),
+      button('New workflow', () => openOne(null), 'library-create')
     )
     element.append(head, field.element, note, box)
     return {

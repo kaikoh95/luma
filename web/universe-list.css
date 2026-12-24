@@ -1,9 +1,9 @@
 /* Universes as a list (Contract 5.21, THE PAGE). Every width is fluid down to 320 px, and the colours are those of
    the theme, so light and dark follow it. */
-.universe-list{box-sizing:border-box;width:100%;min-width:0;padding:12px;color:var(--ink,#222724);font-size:14px;line-height:1.5}
+.universe-list{box-sizing:border-box;width:100%;min-width:0;color:var(--ink,#222724);font-size:14px;line-height:1.5}
 .universe-list [hidden]{display:none}
-.universe-list-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;min-width:0;padding-bottom:8px}
-.universe-list-head h1{flex:1 1 140px;margin:0;min-width:0;font-size:20px;font-weight:600}
+.universe-list-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;min-width:0}
+.universe-list-head h1{flex:1 1 140px;min-width:0}
 .universe-list-head .luma-search{flex:1 1 200px;max-width:360px}
 .universe-list-note{margin:0;min-height:0;color:var(--dim,#6d746f);overflow-wrap:anywhere}
 .universe-list-note:empty{display:none}
