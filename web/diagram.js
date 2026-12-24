@@ -1,5 +1,9 @@
 import {instructionMentions} from './workflows.js'
 import {exportControls} from './diagram-export.js'
+import {createGestures} from './canvas-gestures.js'
+import {project} from './diagram-model.js'
+import {nextId as idAfter,renumber} from './diagram-patch.js'
+import {choiceCard} from './note-choice.js'
 
 // The Markdown block is also the model input. Positions are top-left pixels,
 // and connected endpoints follow node IDs. There is no executable SVG in storage.
@@ -17,21 +21,21 @@ const validInstructions=value=>typeof value==='string' && value.length<=400 &&
 // Match whole quoted tokens before decoding so escaped quotes and the word
 // "instructions" inside either string cannot change the structure of a row.
 const objectText=/^("(?:[^"\\]|\\.)*")(?: instructions ("(?:[^"\\]|\\.)*"))?[ \t]*$/
+function rowText(o){
+  const row=[o.id,o.kind]
+  if(edge(o)){
+    row.push(coord(o.a),o.kind==='line'?'--':'->',coord(o.b))
+    if(o.via) row.push('via',coord(o.via))
+  }else{
+    row.push(o.x,o.y,o.w,o.h)
+    if(o.kind==='machine' && o.platform) row.push(o.platform)
+  }
+  row.push(JSON.stringify(o.label))
+  if(o.instructions!==undefined) row.push('instructions',JSON.stringify(o.instructions))
+  return row.join(' ')
+}
 export function encodeDiagram(shapes){
-  const rows=shapes.map(o=>{
-    const row=[o.id,o.kind]
-    if(edge(o)){
-      row.push(coord(o.a),o.kind==='line'?'--':'->',coord(o.b))
-      if(o.via) row.push('via',coord(o.via))
-    }else{
-      row.push(o.x,o.y,o.w,o.h)
-      if(o.kind==='machine' && o.platform) row.push(o.platform)
-    }
-    row.push(JSON.stringify(o.label))
-    if(o.instructions!==undefined) row.push('instructions',JSON.stringify(o.instructions))
-    return row.join(' ')
-  })
-  return [header,'canvas 960 600',...rows,end].join('\n')
+  return [header,'canvas 960 600',...shapes.map(rowText),end].join('\n')
 }
 export function parseDiagram(block){
   if(typeof block!=='string'||block.length>8000) return null
@@ -193,8 +197,16 @@ function paint(surface,shapes,selected,editable=false,preview){
         transform:'translate('+x2+' '+y2+') rotate('+Math.atan2(y2-ty,x2-tx)*180/Math.PI+')'}))
       drawLabel(g,o,mx,my<40?my+26:my-26,215,48)
       if(editable) g.append(svg('path',{d,class:'dg-hit'}))
-      if(focus) for(const [handle,cx,cy] of [['via',mx,my],['a',x1,y1],['b',x2,y2]])
-        children.push(svg('circle',{cx,cy,r:10,class:'dg-handle','data-handle':handle,'data-shape':o.id}))
+      if(focus) for(const [handle,cx,cy] of [['via',mx,my],['a',x1,y1],['b',x2,y2]]){
+        const grip=svg('circle',{cx,cy,r:10,class:'dg-handle','data-handle':handle,'data-shape':o.id})
+        // An end is reached by Tab, and Enter on it moves it to another shape.
+        if(editable && handle!=='via'){
+          grip.setAttribute('tabindex','0')
+          grip.setAttribute('role','button')
+          grip.setAttribute('aria-label',(handle==='a'?'Start':'End')+' of '+o.id+', at '+coord(o[handle])+'. Press Enter to move it.')
+        }
+        children.push(grip)
+      }
     }else if(entities.includes(o.kind)){
       drawEntity(g,o)
     }else{
@@ -311,7 +323,7 @@ const icons={
   line:'M4 20L20 4',undo:'M3 11h11a6 6 0 0 1 0 12M9 5l-6 6 6 6',redo:'M21 11H10a6 6 0 0 0 0 12M15 5l6 6-6 6',
   remove:'M4 7h16M9 7V4h6v3m3 0-1 14H7L6 7m4 4v6m4-6v6'
 }
-export function editDiagram({block='',maxLength=5000,signal,allowDelete=false,devices=[],references}={}){
+export function editDiagram({block='',maxLength=5000,signal,allowDelete=false,devices=[],references,mark:given=0,watch,copy}={}){
   if(signal?.aborted) return Promise.resolve(null)
   let shapes=block?parseDiagram(block):[]
   if(!shapes) throw Error('This drawing has unsupported shapes. Edit its source first.')
@@ -370,21 +382,68 @@ export function editDiagram({block='',maxLength=5000,signal,allowDelete=false,de
   }
   btn('out').onclick=()=>magnify(zoom/2)
   frame(1,0,0)
-  const undo=[],redo=[],initial=encodeDiagram(shapes)
-  let selected=shapes[0]?.id,tool='select',pending,drag,saved=null,lastInput,focusBefore
+  const undo=[],redo=[]
+  let initial=encodeDiagram(shapes)
+  let selected=shapes[0]?.id,tool='select',pending,saved=null,lastInput,focusBefore
+  let gestures,moving=null,full=false,copied=false,base=null,current=block,card=null,mark=0
   const item=()=>shapes.find(o=>o.id===selected)
   const limit=Math.min(maxLength,8000)
   const snap=()=>({value:structuredClone(shapes),selected})
-  const nextId=()=>{
-    for(let i=0;;i++){
-      const key=String.fromCharCode(65+i%26)+(i>=26?Math.floor(i/26):'')
-      if(!shapes.some(o=>o.id===key)) return key
-    }
-  }
+  // An ID is given once: above the mark of the drawing and above every row that stands there (Contract 5.16, 2).
+  const rank=id=>26*(id.length>1?Number(id.slice(1))+1:0)+id.charCodeAt(0)-64
+  const top=()=>shapes.reduce((most,o)=>Math.max(most,rank(o.id)),mark)
+  mark=Math.max(Number(given)||0,top())
   const drawing=()=>encodeDiagram(shapes)
+  // The block as it was opened, row by row. A save writes the rows that changed, and every other byte stays.
+  function setBase(text){
+    base=null
+    const read=text?project(text,{id:'d',revision:0}):null
+    if(!read?.ok) return
+    const listed=[...read.nodes,...read.edges].sort((a,b)=>a.span.start-b.span.start)
+    const held=new Map((parseDiagram(text)||[]).map(o=>[o.id,rowText(o)]))
+    const rows=listed.map(({own,span})=>({id:own,text:text.slice(span.start,span.end),same:held.get(own),
+      sep:/^\r?\n/.exec(text.slice(span.end))[0]}))
+    base={head:text.slice(0,listed[0].span.start),rows,tail:text.slice(listed.at(-1).span.end+rows.at(-1).sep.length)}
+  }
+  function output(){
+    if(!base) return drawing()
+    const now=new Map(shapes.map(o=>[o.id,o]))
+    let made=base.head
+    for(const row of base.rows){
+      const o=now.get(row.id)
+      if(!o) continue
+      now.delete(row.id)
+      const text=rowText(o)
+      made+=(text===row.same?row.text:text)+row.sep
+    }
+    for(const o of now.values()) made+=rowText(o)+base.rows.at(-1).sep
+    return made+base.tail
+  }
+  setBase(block)
+  // After Z99 no ID is left. The copy is a new diagram whose shapes are named from A on.
+  const again=document.createElement('button')
+  again.type='button'
+  again.dataset.dg='copy'
+  again.textContent='Make a copy'
+  again.hidden=true
+  hint.after(again)
+  again.onclick=()=>{
+    const text=renumber(output()),made=parseDiagram(text)
+    if(!made) return
+    shapes=made
+    setBase(text)
+    mark=0
+    mark=top()
+    undo.length=redo.length=0
+    full=false
+    copied=true
+    btn('apply').textContent='Save as a copy'
+    selected=undefined
+    choose('select')
+  }
   function update(){
     paint(canvas,shapes,selected,true)
-    const value=drawing()
+    const value=output()
     const over=value.length>limit
     const target=item()
     select.replaceChildren(new Option('Select object',''),...shapes.map(o=>new Option(o.id+' · '+(o.label||labels[o.kind]),o.id)))
@@ -404,12 +463,20 @@ export function editDiagram({block='',maxLength=5000,signal,allowDelete=false,de
       edge({kind:tool})?'Connect two shapes or points.':tool!=='select'?'Tap to place or drag to size.':
       target&&edge(target)?'Drag the middle to bend or an end to reconnect.':
       zoom>1?'Drag empty space to pan.':!shapes.length?'Choose a shape to start.':'Drag to move. Double-click to edit a label.'
+    if(full) hint.textContent='Every ID up to Z99 has been used in this drawing. Make a copy to go on.'
+    again.hidden=!full
+    if(moving){
+      const n=others(shapes.find(o=>o.id===moving.id),moving.end)[moving.to]
+      canvas.querySelector('g[data-shape="'+n.id+'"]')?.classList.add('dg-target')
+      hint.textContent='Move the '+(moving.end==='a'?'start':'end')+' of '+moving.id+' to '+n.id+(n.label?' · '+n.label:'')+
+        '. Enter connects, Escape cancels.'
+    }
     for(const b of d.querySelectorAll('button[aria-pressed]')) b.setAttribute('aria-pressed',String(b.dataset.dg===tool))
     if(tool!=='machine') machines.value=''
     canvas.classList.toggle('dg-draw',tool!=='select')
   }
   function choose(next){
-    drag=pending=lastInput=null
+    pending=lastInput=moving=null
     tool=next
     if(tool!=='select') selected=undefined
     update()
@@ -439,8 +506,11 @@ export function editDiagram({block='',maxLength=5000,signal,allowDelete=false,de
   }
   function add(o){
     if(shapes.length>=80){choose('select');hint.textContent='Remove an object to add another.';return}
+    const next=idAfter(top())
+    if(!next){full=true;choose('select');return}
     const before=snap()
-    selected=nextId()
+    mark=next.mark
+    selected=next.own
     shapes.push({...o,id:selected,label:o.label||''})
     record(before)
     choose('select')
@@ -458,7 +528,7 @@ export function editDiagram({block='',maxLength=5000,signal,allowDelete=false,de
     b.append(icon)
     if(labels[key]) b.setAttribute('aria-pressed','false')
     b.onclick=()=>{
-      if(drag) return
+      if(gestures.active()==='item') return
       if(labels[key]){choose(key);canvas.focus({preventScroll:true})}
       else historyActions[key]()
     }
@@ -488,10 +558,8 @@ export function editDiagram({block='',maxLength=5000,signal,allowDelete=false,de
     const [x,y]=midpoint(shapes,o)
     if(Math.hypot(p[0]-x,p[1]-y)>6) o.via=p
   }
-  function location(e){
-    const point=new DOMPoint(e.clientX,e.clientY).matrixTransform(canvas.getScreenCTM().inverse())
-    return [clamp(Math.round(point.x),0,W),clamp(Math.round(point.y),0,H)]
-  }
+  const spot=({x,y})=>[clamp(Math.round(x),0,W),clamp(Math.round(y),0,H)]
+  const location=e=>spot(gestures.to(e.clientX,e.clientY))
   function endpoint(p){
     const [x,y]=p
     return shapes.findLast(o=>!edge(o)&&x>=o.x-6&&x<=o.x+o.w+6&&y>=o.y-6&&y<=o.y+o.h+6)?.id||p
@@ -526,54 +594,130 @@ export function editDiagram({block='',maxLength=5000,signal,allowDelete=false,de
   canvas.setAttribute('role','group')
   canvas.setAttribute('aria-label','Drawing canvas. Enter places a shape, Tab reaches object selection. Arrow keys move. Delete removes.')
   find('.dg-frame').append(canvas)
-  canvas.onpointerdown=e=>{
-    if(drag || !e.isPrimary || e.button!==0) return
-    lastInput=null
-    const start=location(e),hit=e.target.closest('[data-shape]')
-    if(tool==='select') selected=hit?.dataset.shape
-    drag={id:e.pointerId,start,before:snap(),src:structuredClone(item()),handle:hit?.dataset.handle}
-    if(!hit && tool==='select' && zoom>1) drag.pan={origin,x:e.clientX,y:e.clientY}
-    canvas.setPointerCapture(e.pointerId)
+  // The rule for a drag is web/canvas-gestures.js: nothing is written before the release, and a drag is one edit.
+  function view(){
+    const m=canvas.getScreenCTM(),r=canvas.getBoundingClientRect()
+    return {scale:m.a,x:m.e-r.left-(canvas.clientLeft||0),y:m.f-r.top-(canvas.clientTop||0)}
+  }
+  const grips=o=>{
+    if(!edge(o)) return [['size',o.x+o.w,o.y+o.h]]
+    const [a,b]=endpoints(shapes,o)
+    return [['via',...midpoint(shapes,o)],['a',...a],['b',...b]]
+  }
+  // How far a point is from the line of an edge, its bend included.
+  function off(o,[x,y]){
+    const [a,b]=endpoints(shapes,o),points=o.via?[a,o.via,b]:[a,b]
+    let least=Infinity
+    for(let i=1;i<points.length;i++){
+      const [x1,y1]=points[i-1],[x2,y2]=points[i],dx=x2-x1,dy=y2-y1
+      const t=clamp(((x-x1)*dx+(y-y1)*dy)/(dx*dx+dy*dy||1),0,1)
+      least=Math.min(least,Math.hypot(x-x1-t*dx,y-y1-t*dy))
+    }
+    return least
+  }
+  function hit(x,y,type){
+    // A tool draws wherever the press is, on a shape too.
+    if(tool!=='select') return {kind:'node',id:'draft',end:null}
+    const under=document.elementFromPoint(x,y),found=canvas.contains(under)?under.closest('[data-shape]'):null
+    let id=found?.dataset.shape,end=found?.dataset.handle||null
+    const direct=shapes.find(o=>o.id===id)
+    // A finger reaches 44 pixels at least: by nearness, without a larger drawing. A handle or a node in reach goes
+    // before the line under the finger.
+    if(type==='touch' && !end && (!direct||edge(direct))){
+      const at=gestures.to(x,y),p=[at.x,at.y],span=22/view().scale,o=item()
+      let grip,least=span
+      if(o) for(const [name,gx,gy] of grips(o)){
+        const far=Math.hypot(p[0]-gx,p[1]-gy)
+        if(far<=least){grip=name;least=far}
+      }
+      let nearest,close=Infinity
+      for(const n of shapes) if(!edge(n)){
+        const [cx,cy]=center(n),dx=Math.abs(p[0]-cx),dy=Math.abs(p[1]-cy)
+        if(dx>Math.max(n.w/2,span)||dy>Math.max(n.h/2,span)) continue
+        const far=Math.hypot(Math.max(dx-n.w/2,0),Math.max(dy-n.h/2,0))
+        if(far<=close){nearest=n;close=far}
+      }
+      if(grip && least<=close) return {kind:'handle',id:o.id,end:grip}
+      if(nearest) id=nearest.id
+      else if(!id){
+        let wire
+        least=span
+        for(const n of shapes) if(edge(n)){
+          const far=off(n,p)
+          if(far<=least){wire=n;least=far}
+        }
+        id=wire?.id
+      }
+    }
+    return id?{kind:end?'handle':edge(shapes.find(o=>o.id===id))?'edge':'node',id,end}:null
+  }
+  // The press: nothing a person sees changes here, and no edit is made.
+  function press({id,end},at){
+    const start=spot(at)
+    if(id==='draft') return {start}
+    const o=shapes.find(n=>n.id===id)
+    if(!o) return null
+    // The offset between the finger and a handle at the press is kept.
+    const grip=end && end!=='size' && grips(o).find(([name])=>name===end)
+    return {id,end,start,before:snap(),src:structuredClone(o),lead:grip?[start[0]-grip[1],start[1]-grip[2]]:[0,0]}
+  }
+  function shift({id,end,start,src,lead},at){
+    const p=spot(at),dx=p[0]-start[0],dy=p[1]-start[1],o=shapes.find(n=>n.id===id)
+    const q=[clamp(Math.round(p[0]-lead[0]),0,W),clamp(Math.round(p[1]-lead[1]),0,H)]
+    selected=id
+    if(end==='size'){
+      if(o.kind==='circle') o.w=o.h=clamp(src.w+(Math.abs(dx)>Math.abs(dy)?dx:dy),48,Math.min(W-o.x,H-o.y))
+      else{o.w=clamp(src.w+dx,48,W-o.x);o.h=clamp(src.h+dy,30,H-o.y)}
+    }
+    else if(end==='via') bend(o,q)
+    else if(end) o[end]=endpoint(q)
+    else move(o,src,dx,dy)
+  }
+  function slide(session,at){
+    session.moved=true
+    if(!session.id) return preview(session.start,spot(at))
+    shift(session,at)
+    paint(canvas,shapes,selected)
+  }
+  function land(session,at){
+    if(!session.id) return create(session.start,spot(at),true)
+    shift(session,at)
+    if(shapes.length && !parseDiagram(drawing())) shapes=session.before.value
+    record(session.before)
     canvas.focus({preventScroll:true})
     update()
   }
-  canvas.onpointermove=e=>{
-    if(!drag && pending && e.isPrimary) return preview(null,location(e))
-    if(!drag||drag.id!==e.pointerId) return
-    if(drag.pan){
-      const {origin:[x,y],x:left,y:top}=drag.pan,scale=canvas.getScreenCTM().a
-      return frame(zoom,x+(left-e.clientX)/scale,y+(top-e.clientY)/scale)
-    }
-    const {start,src,handle}=drag,p=location(e),dx=p[0]-start[0],dy=p[1]-start[1]
-    if(!drag.moved && Math.hypot(dx,dy)<5) return
-    drag.moved=true
-    const o=item()
-    if(tool!=='select') return preview(start,p)
-    if(o){
-      if(handle==='size'){
-        if(o.kind==='circle') o.w=o.h=clamp(src.w+(Math.abs(dx)>Math.abs(dy)?dx:dy),48,Math.min(W-o.x,H-o.y))
-        else{o.w=clamp(src.w+dx,48,W-o.x);o.h=clamp(src.h+dy,30,H-o.y)}
-      }
-      else if(handle==='via') bend(o,p)
-      else if(handle) o[handle]=endpoint(p)
-      else move(o,src,dx,dy)
-      paint(canvas,shapes,selected)
-    }
-  }
-  canvas.onpointerleave=()=>{if(!drag&&pending) paint(canvas,shapes,selected,true)}
-  canvas.onpointerup=e=>{
-    if(drag?.id!==e.pointerId) return
-    const {before,start,moved}=drag,p=location(e)
-    drag=null
-    if(tool!=='select') return create(start,p,moved)
-    if(shapes.length && !parseDiagram(drawing())) shapes=before.value
-    record(before)
+  function back(session){
+    if(!session.moved) return
+    if(session.id){shapes=session.before.value;selected=session.before.selected}
     update()
   }
-  canvas.onpointercancel=canvas.onlostpointercapture=e=>{
-    if(!drag || drag.id!==e.pointerId) return
-    shapes=drag.before.value;drag=null;update()
+  function touch(target,e){
+    lastInput=moving=null
+    canvas.focus({preventScroll:true})
+    if(target?.id==='draft'){
+      const p=location(e)
+      return create(p,p,false)
+    }
+    selected=target?.id
+    update()
   }
+  gestures=createGestures({element:canvas,hit,view,begin:press,move:slide,commit:land,cancel:back,tap:touch,
+    pan({dx,dy}){
+      if(zoom===1) return
+      const {scale}=view()
+      frame(zoom,origin[0]-dx/scale,origin[1]-dy/scale)
+    },
+    // The point under the fingers stays where it is on the screen, within the limits of the zoom.
+    zoom({scale,at}){
+      const level=clamp(zoom*scale/view().scale,1,4),keep=zoom/level
+      if(level===zoom) return
+      frame(level,at.x-(at.x-origin[0])*keep,at.y-(at.y-origin[1])*keep)
+      update()
+    }})
+  // A line whose first end is chosen follows the mouse until the second press.
+  canvas.onpointermove=e=>{if(gestures.active()==='none' && pending && e.isPrimary) preview(null,location(e))}
+  canvas.onpointerleave=()=>{if(gestures.active()!=='item' && pending) paint(canvas,shapes,selected,true)}
   canvas.ondblclick=()=>{if(item()){field.focus();field.select()}}
   for(const [input,key,valid] of [[field,'label',validLabel],[instructions,'instructions',validInstructions]]){
     input.oninput=()=>{
@@ -607,8 +751,36 @@ export function editDiagram({block='',maxLength=5000,signal,allowDelete=false,de
       if(obj) canvas.focus({preventScroll:true})
     }
   }
+  // An end of a line goes to another shape by key, and the row keeps its ID, label and instructions.
+  const others=(o,end)=>shapes.filter(n=>!edge(n) && n.id!==o[end==='a'?'b':'a'])
+  function aim(o,end){
+    const list=others(o,end)
+    if(!list.length){hint.textContent='There is no other shape to connect to.';return}
+    moving={id:o.id,end,to:Math.max(0,list.findIndex(n=>n.id===o[end]))}
+    canvas.focus({preventScroll:true})
+    update()
+  }
+  function steer(e){
+    const o=shapes.find(n=>n.id===moving.id),list=others(o,moving.end),key=e.key
+    const step=key==='Tab'?(e.shiftKey?-1:1):({ArrowRight:1,ArrowDown:1,ArrowLeft:-1,ArrowUp:-1})[key]
+    if(step){
+      e.preventDefault()
+      moving.to=(moving.to+step+list.length)%list.length
+      return update()
+    }
+    if(key!=='Enter') return
+    e.preventDefault()
+    const before=snap()
+    o[moving.end]=list[moving.to].id
+    record(before)
+    moving=null
+    update()
+  }
   canvas.onkeydown=e=>{
     const key=e.key,o=item()
+    if(moving) return steer(e)
+    const grip=e.target?.dataset?.handle
+    if(key==='Enter' && o && (grip==='a'||grip==='b')){e.preventDefault();return aim(o,grip)}
     if(key==='Enter' && tool!=='select'){
       e.preventDefault()
       const p=[180+(shapes.length%4)*200,100+(Math.floor(shapes.length/4)%4)*128]
@@ -660,19 +832,22 @@ export function editDiagram({block='',maxLength=5000,signal,allowDelete=false,de
     find('h2').after(remove)
   }
   btn('apply').onclick=()=>{
-    if(!shapes.length||!parseDiagram(drawing())||drawing().length>limit) return
-    saved=drawing()
+    if(!shapes.length||!parseDiagram(drawing())||output().length>limit) return
+    // A copy is a new diagram: it goes to the caller that takes copies, and the block stays as it is.
+    if(copied && copy) copy(output())
+    else saved=output()
     d.close()
   }
   d.oncancel=e=>{
     e.preventDefault()
     if(!confirm.hidden) btn('keep').click()
+    else if(moving){moving=null;update()}
     else if(pending||tool!=='select') choose('select')
     else confirmClose()
   }
   d.onkeydown=e=>{
     e.stopPropagation()
-    if(!confirm.hidden || e.isComposing || drag) return
+    if(!confirm.hidden || e.isComposing || gestures.active()==='item') return
     if(['Delete','Backspace'].includes(e.key) && !e.target.closest('input,select,textarea,[contenteditable]')){
       e.preventDefault()
       if(item() && tool==='select') remove()
@@ -688,10 +863,58 @@ export function editDiagram({block='',maxLength=5000,signal,allowDelete=false,de
       }
     }
   }
+  // A caller that watches tells the editor each time the drawing changed elsewhere. A drag ends before anything is
+  // drawn. Work of the person stays until the card is answered.
+  function adopt(next,theirs){
+    shapes=theirs
+    setBase(next)
+    current=next
+    initial=drawing()
+    mark=Math.max(mark,top())
+    selected=shapes[0]?.id
+  }
+  function ask(next,theirs){
+    card?.()
+    if(!confirm.hidden) btn('keep').click()
+    const host=document.createElement('div')
+    host.className='dg-changed'
+    for(const node of d.children) node.inert=true
+    d.append(host)
+    const done=()=>{
+      card=null
+      host.remove()
+      for(const node of d.children) node.inert=false
+      canvas.focus({preventScroll:true})
+    }
+    choiceCard(host,{kind:'conflict',mine:output(),theirs:theirs?next:null,base:current},{
+      both(){done();copied=true;btn('apply').textContent='Save as a copy';update()},
+      keep(){done();current=next;update()},
+      discard(){
+        done()
+        if(!theirs) return d.close()
+        const before=snap()
+        adopt(next,theirs)
+        record(before)
+        choose('select')
+      }
+    })
+    card=()=>host.remove()
+  }
+  function changed(next){
+    gestures.drop()
+    if(copied || next===current) return
+    const theirs=typeof next==='string'?parseDiagram(next):null
+    if(card || !theirs || drawing()!==initial || pending) return ask(next,theirs)
+    adopt(next,theirs)
+    undo.length=redo.length=0
+    choose('select')
+    hint.textContent='This drawing changed elsewhere. It shows the new one now.'
+  }
+  const stop=watch?.(changed)
   return new Promise(resolve=>{
     const abort=()=>{saved=null;d.close()}
     signal?.addEventListener('abort',abort,{once:true})
-    d.onclose=()=>{mentions?.dispose();signal?.removeEventListener('abort',abort);d.remove();resolve(saved)}
+    d.onclose=()=>{gestures.dispose();stop?.();card?.();mentions?.dispose();signal?.removeEventListener('abort',abort);d.remove();resolve(saved)}
     document.body.append(d)
     update()
     d.showModal()
