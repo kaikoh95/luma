@@ -343,19 +343,20 @@ async function api(path,data,signal,headers,again) {
 }
 // Where a product of v1 takes the place of a page of today (Contract 5.2): <page>:{class,load}.
 const pages={}
-let engineShell,enginePage,products,machineWork,pageDoors,thisMac=null,openingMac=false
+let engineShell,enginePage,seeds,products,machineWork,pageDoors,thisMac=null,openingMac=false
 // The shell draws Luma intelligence in a dialog, so its host is no part of the page.
 const setupHost=document.createElement('div')
 async function loadEngine(){
   try{
-    const {createShell}=await import('./engine-shell.js')
+    const {createShell,pageSeeds}=await import('./engine-shell.js')
+    seeds=pageSeeds()
     products=await import('./app-products.js')
     Object.assign(pages,products.appPages({icon,modelPicker}))
     engineShell=createShell({surface:'app',
       send:(entry,input,{signal}={})=>api('engine',{entry,input},signal),
       today:(op,data,signal)=>api(op,data,signal),
       state:()=>state,
-      go:(route,id)=>{if(route==='agent-setup') void openSetupEntry(); else if(route==='beams' && machineWork) machineWork.goBeams($('#use-beams'),navigate); else if(route==='chat' || route==='new' || ownerScreens.includes(route)) navigate(route,id)},
+      go:(route,id)=>{seeds.went(route,id);if(route==='agent-setup') void openSetupEntry(); else if(route==='beams' && machineWork) machineWork.goBeams($('#use-beams'),navigate); else if(route==='chat' || route==='new' || ownerScreens.includes(route)) navigate(route,id)},
       toast,
       modal:element=>{
         modal('Luma','')
@@ -2482,10 +2483,10 @@ function pagePatch(){
   // A product reads its place while its nodes still stand in the page, so it is parked before anything draws.
   if(enginePage && (!mounts || enginePage!==view)){engineShell.park(enginePage);enginePage=undefined}
   if(mounts){
-    const name=enginePage=view
+    const seed=seeds.seed(view,enginePage!==view),name=enginePage=view
     sections.delete('page')
     if(mountedChat){clearResults();mountedChat=null;rows=new WeakMap()}
-    return ()=>{void engineShell.mount(name,content,product.load,null)}
+    return ()=>{void engineShell.mount(name,content,product.load,seed)}
   }
   const names=state.devices.map(d=>[d.id,d.name,d.shared,d.accountName])
   if(view!=='chats') chatIndex=null

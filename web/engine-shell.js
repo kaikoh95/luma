@@ -211,3 +211,27 @@ export function createShell({
     }
   }
 }
+
+/**
+ * The seed that a shell mounts a page with (Contract 5.18): the page of workflows gets the ID that go was given.
+ * A shell calls went in its go and seed where it mounts. arrived says that the page was not the mounted one before.
+ * The ID stays while the page stays, and is gone once the page was left and is reached again without a go.
+ */
+export function pageSeeds() {
+  /** @type {{page: string, id: string} | null} */
+  let wanted = null
+  let fresh = false
+  return {
+    /** @param {string} page @param {string} [id] */
+    went(page, id) {
+      wanted = id ? {page, id} : null
+      fresh = true
+    },
+    /** @param {string} page @param {boolean} arrived */
+    seed(page, arrived) {
+      if (arrived && !fresh) wanted = null
+      fresh = false
+      return page === 'workflows' && wanted?.page === page ? {id: wanted.id} : null
+    }
+  }
+}
