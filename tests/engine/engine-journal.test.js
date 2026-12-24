@@ -50,6 +50,8 @@ function host(t) {
     write: answer => journal.transact(() => answer),
     row: (table, id) => journal.view.row(table, id),
     rows: table => journal.view.rows(table),
+    run: id => journal.view.run(id),
+    steps: run => journal.view.steps(run),
     snapshot: () => store.snapshot()
   }
 }
@@ -157,4 +159,84 @@ test('a refused row with a code and the connection none is refused with its plac
   await h.close()
   h.open()
   assert.equal(h.snapshot().log.length, 1)
+})
+
+const head = {
+  epoch: 'epoch_1',
+  workspace: 'ws_1',
+  account: 'account_1',
+  requester: {
+    kind: 'coordinator',
+    id: 'surface_1',
+    account: 'account_1',
+    machine: 'machine_1',
+    grant: 'none',
+    origin: 'none'
+  },
+  step: null,
+  operation: null
+}
+const opened = (run, parent) => ({
+  ...head,
+  type: 'run.opened',
+  run,
+  chat: 'chat_1',
+  kind: parent ? 'child' : 'turn',
+  contract: 'contract_1',
+  registry: 'registry_1',
+  turn: null,
+  parent,
+  deadline: null,
+  asked: [],
+  automation: null,
+  draftedBy: null
+})
+const read = (run, restrictedTo, more = {}) => ({
+  ...head,
+  type: 'read',
+  run,
+  step: 0,
+  data: null,
+  restrictedTo,
+  receipt: {
+    v: 1,
+    id: 'receipt_' + run,
+    operation: 'operation_1',
+    action: 'notes.read',
+    version: 1,
+    target: {kind: 'note', id: 'note_1', revision: null},
+    digest: 'digest_1',
+    run,
+    step: 0,
+    epoch: 1,
+    executor: {kind: 'coordinator', machine: 'machine_1'},
+    attempt: 1,
+    outcome: 'succeeded',
+    proof: null,
+    revision: null,
+    evidence: null,
+    approver: null,
+    requester: head.requester,
+    at: 1000
+  },
+  ...more
+})
+
+test('a run that another run opened starts with the restriction of that run, and one without a known parent starts with none', async t => {
+  const h = host(t)
+  await h.write({entries: [opened('run_a', null)]})
+  await h.write({entries: [read('run_a', ['machine_1'])]})
+  await h.write({entries: [opened('run_b', 'run_a'), opened('run_c', 'run_gone'), opened('run_d', null)]})
+  assert.deepEqual(h.run('run_b').restrictedTo, ['machine_1'])
+  assert.equal(h.run('run_c').restrictedTo, 'none')
+  assert.equal(h.run('run_d').restrictedTo, 'none')
+})
+
+test('what narrows a run narrows the run that opened it, and the one before that, and leaves a run beside it', async t => {
+  const h = host(t)
+  await h.write({entries: [opened('run_a', null), opened('run_b', 'run_a'), opened('run_c', 'run_b')]})
+  await h.write({entries: [opened('run_d', null)]})
+  await h.write({entries: [read('run_c', ['machine_1'])]})
+  for (const id of ['run_a', 'run_b', 'run_c']) assert.deepEqual(h.run(id).restrictedTo, ['machine_1'])
+  assert.equal(h.run('run_d').restrictedTo, 'none')
 })

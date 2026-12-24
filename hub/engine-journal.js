@@ -480,12 +480,14 @@ const zero = () => Object.fromEntries(askFields.map(name => [name, name === 'mon
 const add = (sum, row, only) => {
   for (const name of only ?? askFields) if (typeof row[name] === 'number') sum[name] = (sum[name] ?? 0) + row[name]
 }
-// Each call, read and launch narrows its run: what one of them may not reach, the run may not.
-function narrow(run, entry) {
+// Each call, read and launch narrows its run: what one of them may not reach, the run may not. The same holds for
+// the run that opened it, and for the one before that: what was read can travel back to them.
+function narrow(runs, run, entry) {
   const only = entry.restrictedTo
-  if (!run || only === undefined || only === 'none') return
-  run.restrictedTo =
-    run.restrictedTo === 'none' ? [...only] : run.restrictedTo.filter(machine => only.includes(machine))
+  if (only === undefined || only === 'none') return
+  for (let row = run; row; row = runs.get(row.parent))
+    row.restrictedTo =
+      row.restrictedTo === 'none' ? [...only] : row.restrictedTo.filter(machine => only.includes(machine))
 }
 const bodyOf = entry =>
   Object.fromEntries(Object.entries(entry).filter(([key]) => !stamped.includes(key) && !Object.hasOwn(headFields, key)))
@@ -616,7 +618,8 @@ function applyEntry(state, entry, group) {
         openedSeq: entry.seq,
         state: 'running',
         reason: null,
-        restrictedTo: 'none',
+        // A run that another one opened holds what that one has read, so it starts no wider.
+        restrictedTo: structuredClone(state.runs.get(entry.parent)?.restrictedTo ?? 'none'),
         paused: false,
         pausedBy: null,
         stop: null,
@@ -681,7 +684,7 @@ function applyEntry(state, entry, group) {
       })
       under(state.callsOf, op, () => new Set()).add(entry.call)
       run?.calls.push(entry.call)
-      narrow(run, entry)
+      narrow(state.runs, run, entry)
       const row = stepRow()
       if (row) row.attempt = entry.attempt
       break
@@ -795,7 +798,7 @@ function applyEntry(state, entry, group) {
       const intent = {type, at, seq: entry.seq, operation: op, body: bodyOf(entry), settled: false}
       under(state.effectsOf, op, () => []).push(intent)
       run?.launches.push(key)
-      narrow(run, entry)
+      narrow(state.runs, run, entry)
       const row = stepRow()
       if (row) row.attempt = entry.attempt
       break
@@ -876,7 +879,7 @@ function applyEntry(state, entry, group) {
       break
     }
     case 'read': {
-      narrow(run, entry)
+      narrow(state.runs, run, entry)
       keepReceipt(entry.receipt)
       const row = stepRow()
       if (row) row.data = entry.data
