@@ -13,8 +13,14 @@ const errors={
   activation:'Bring Luma forward and start the call again.',
   playback:'Could not play the voice reply. You can still read it in chat.',
   timeout:'Speech recognition did not respond. Check your microphone and start again.',
-  interrupted:'The voice call was interrupted. Start again when you’re ready.'
+  interrupted:'The voice call was interrupted. Start again when you’re ready.',
+  unavailable:'Voice input did not start in this browser. Try again, or type your message instead.'
 }
+
+// A live call (the option live): an utterance ends after this pause, and an interruption is tried again after
+// these waits. Trying again by itself does not help the codes of STAYS: the person changes something first.
+const PAUSE=900,WAITS=[500,1000,2000,5000]
+const STAYS=new Set(['not-allowed','service-not-allowed','audio-capture','language-not-supported','microphone','unavailable'])
 
 // Short, sentence-aware utterances avoid stalls in some browser speech engines.
 function sentences(raw){
@@ -32,7 +38,7 @@ function sentences(raw){
   return chunks
 }
 
-export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{}}={},env=window){
+export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{},live=false}={},env=window){
   const bridge=env.webkit?.messageHandlers?.lumaVoice
   const native=typeof bridge?.postMessage==='function'
   const Recognition=env.SpeechRecognition||env.webkitSpeechRecognition
@@ -43,17 +49,23 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{}}
   const supported=source!=='unsupported'
   let call='',turn=0,phase='idle',error='',disposed=false,paused=false,muted=!canSpeak
   let reader,utterance,draft='',listening=false,idleCount=0,quietUntil=0
-  let retry,timeout,playback
+  let retry,timeout,playback,settle,pending='',partial='',attempt=0,why='',soft=false,open=false
   // Application holds are independent of the user's microphone pause.
   // Never reopen input while waiting for a task or a private decision.
   const holds=new Set()
   let waiting=false,queued,playbackTail,started=false
-  const state=()=>({active:!!call,phase,paused,muted,source,supported,canSpeak,error})
+  const state=()=>({active:!!call,phase,paused,muted,source,supported,canSpeak,error,code:why})
   const notify=next=>{phase=next;onState(state())}
   function interim(text){
-    if(text===draft) return
-    draft=text
-    onDraft(text)
+    partial=text
+    if(live && text){
+      attempt=0
+      if(pending) arm()
+    }
+    const shown=live?(pending+' '+text).trim():text
+    if(shown===draft) return
+    draft=shown
+    onDraft(shown)
   }
   function send(op){
     const id=call,t=turn
@@ -91,6 +103,10 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{}}
     if(!call && !code && phase==='idle') return
     quiet()
     silence()
+    env.clearTimeout(settle)
+    // A hang-up inside the pause: what was heard still goes, once.
+    if(live && call && !code) submit()
+    pending=''
     if(call && native) send('stop')
     call=''
     holds.delete('native')
@@ -98,9 +114,47 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{}}
     queued=undefined
     paused=false
     error=code?errors[code]||errors.interrupted:''
+    why=code||''
     notify(code?'error':'idle')
   }
-  function fail(code){end(code)}
+  function fail(code){
+    if(live && call) interrupted(code)
+    else end(code)
+  }
+  // A live call stays on through what stops the microphone, says what did, and tries again where that helps.
+  function interrupted(key){
+    quiet()
+    started=soft=false
+    why=errors[key]?key:'interrupted'
+    error=errors[why]
+    notify('interrupted')
+    if(!STAYS.has(why) && attempt<WAITS.length) retry=env.setTimeout(()=>listen(),WAITS[attempt++])
+  }
+  // The button Resume, after the tries of the call itself.
+  function resume(){
+    if(!call || phase!=='interrupted') return
+    attempt=0
+    listen()
+  }
+  // Live: the words wait for the pause, and the microphone opens again at once for what follows.
+  function heard(text){
+    pending=(pending+' '+text).trim()
+    attempt=0
+    soft=true
+    quiet()
+    arm()
+    listen()
+  }
+  function arm(){
+    env.clearTimeout(settle)
+    settle=env.setTimeout(submit,PAUSE)
+  }
+  function submit(){
+    const text=pending
+    pending=''
+    interim(partial)
+    if(text && call) onTranscript(text)
+  }
   function stop(){end()}
   function start({wait=false}={}){
     if(disposed || call) return false
@@ -110,6 +164,9 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{}}
     error=''
     paused=false
     idleCount=0
+    attempt=0
+    soft=false
+    why=pending=''
     if(wait){waiting=true;notify('waiting')}
     else listen()
     return !!call
@@ -118,6 +175,7 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{}}
   function recognized(raw){
     const text=String(raw||'').trim()
     if(!text) return noSpeech()
+    if(live) return heard(text)
     quiet()
     idleCount=0
     waiting=true
@@ -126,6 +184,12 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{}}
   }
   function noSpeech(){
     quiet()
+    if(live){
+      // Silence never pauses and never ends: the next round opens with no change of the state.
+      soft=true
+      retry=env.setTimeout(()=>listen(),500)
+      return
+    }
     if(++idleCount>=3){
       paused=true
       notify('paused')
@@ -136,12 +200,17 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{}}
   }
   function ready(){
     env.clearTimeout(timeout)
-    timeout=env.setTimeout(()=>fail('timeout'),75000)
-    notify('listening')
+    // Live: a recogniser that hears nothing for this long is a silent round, and no end.
+    timeout=env.setTimeout(()=>live?noSpeech():fail('timeout'),75000)
+    open=true
+    if(live && why) error=why=''
+    const same=soft && phase==='listening'
+    soft=false
+    if(!same) notify('listening')
   }
   function received({detail}){
     if(!native || !detail || !call || detail.call!==call) return
-    if(detail.type==='ended') return stop()
+    if(detail.type==='ended') return live?fail('interrupted'):stop()
     if(detail.type==='suspend' || detail.type==='resume'){
       if(detail.turn!==turn) return
       hold('native',detail.type==='suspend')
@@ -175,9 +244,9 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{}}
       input.onerror=event=>{
         if(valid()) event.error==='no-speech'?noSpeech():fail(event.error)
       }
-      input.onend=()=>{if(valid()) noSpeech()}
+      input.onend=()=>{if(valid()) live && !open?fail('interrupted'):noSpeech()}
       input.start()
-    }catch(e){if(valid()) fail(e?.name==='NotAllowedError'?'not-allowed':'interrupted')}
+    }catch(e){if(valid()) fail(e?.name==='NotAllowedError'?'not-allowed':live?'unavailable':'interrupted')}
   }
   function listen(){
     if(!call || listening || utterance) return
@@ -192,9 +261,10 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{}}
       return
     }
     listening=true
+    open=false
     const id=call,t=++turn
     timeout=env.setTimeout(()=>fail('timeout'),60000)
-    notify('requesting')
+    if(!soft) notify('requesting')
     if(!accepted(id,t)) return
     if(native){
       send(started?'listen':'start')
@@ -299,5 +369,5 @@ export function voiceSession({onState=()=>{},onTranscript=()=>{},onDraft=()=>{}}
     env.document.removeEventListener('visibilitychange',hidden)
     if(native) env.removeEventListener('lumaVoice',received)
   }
-  return {state,start,stop,pause,mute,listen,wait,hold,speak,interrupt,dispose}
+  return {state,start,stop,pause,mute,listen,wait,hold,speak,interrupt,resume,dispose}
 }
