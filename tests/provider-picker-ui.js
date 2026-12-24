@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {chromium} from 'playwright'
 import {start} from '../hub/server.js'
+import {withKey} from './dashboard-key.js'
 
 const dir=mkdtempSync(join(tmpdir(),'luma-provider-ui-'))
 const original=globalThis.fetch
@@ -75,7 +76,8 @@ try{
     assert.ok(await page.locator('#dialog').evaluate(e=>e.scrollWidth<=e.clientWidth))
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   }
-  await page.goto(origin+'/#token='+app.token)
+  await withKey(page,app.token)
+  await page.goto(origin+'/')
   await page.waitForSelector('#target svg')
   await open()
   assert.equal(await page.inputValue('#model-provider'),'local')

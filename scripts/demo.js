@@ -32,7 +32,7 @@ const click=async (query,duration=540) => {
 }
 let duration
 try {
-  await page.goto('http://127.0.0.1:'+app.port+'/#token='+app.token)
+  await page.goto('http://127.0.0.1:'+app.port+'/#code='+app.code())
   await page.waitForSelector('#target svg')
   await page.evaluate(()=>document.fonts.ready)
   assert.equal(await page.evaluate(()=>location.hash),'')

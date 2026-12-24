@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import {site} from '../hub/cloud.js'
 import {portalFixture} from './portal-outbound-ui.js'
+import {withKey} from './dashboard-key.js'
 
 function fakeMedia(){
   window.showSaveFilePicker=undefined
@@ -46,7 +47,8 @@ await portalFixture(async({page:portal,local,settled,hub,cloud})=>{
       await settled()
       await page.getByRole('button',{name:'Write a note'}).click()
     }else{
-      await page.goto(local.origin+'/#token='+local.token)
+      await withKey(desktop,local.token)
+      await page.goto(local.origin+'/')
       await page.waitForSelector('#target svg')
       await page.locator('[data-do=notes]:visible').first().click()
       await page.locator('[data-do=edit-note]:visible').first().click()

@@ -7,6 +7,7 @@ import {chromium} from 'playwright'
 import {site} from '../hub/cloud.js'
 import {start} from './apple-fixture.js'
 import {portalFixture} from './portal-outbound-ui.js'
+import {withKey} from './dashboard-key.js'
 
 const failures=[],draft=Array(14).fill('A line of the draft').join('\n')
 async function check(page,shell){
@@ -85,7 +86,8 @@ try{
   page.setDefaultTimeout(5000)
   page.on('pageerror',e=>failures.push(e.message))
   await page.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort())
-  await page.goto(base+'/#token='+app.token)
+  await withKey(page,app.token)
+  await page.goto(base+'/')
   await page.waitForSelector('#target svg')
   await check(page,'desktop')
 }finally{

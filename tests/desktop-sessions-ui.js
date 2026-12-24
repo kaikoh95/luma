@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {chromium} from 'playwright'
 import {start} from './apple-fixture.js'
+import {withKey} from './dashboard-key.js'
 
 const dir=mkdtempSync(join(tmpdir(),'luma-desktop-sessions-'))
 const slow='What should I plan for a free day?',resume='Which colors go well with blue?',orphan='How do clouds form?'
@@ -57,6 +58,7 @@ async function checkpointShelf(browser,origin){
       chatSessions:chats.map((c,i)=>({chatId:c.id,turnId:'t'+i,target:'mac',agent,state:'stopped'}))}
     const fixture=window.shelf={state,writes:[],reads:0}
     window.fetch=async(path,init)=>{
+      if(path==='/v1/dashboard-key') return Response.json({key:'fixture'})
       if(path!=='/v1/state' || init.method!=='GET'){fixture.writes.push(path);throw Error('Unexpected request')}
       fixture.reads++
       if(fixture.offline) throw Error('Synthetic disconnection')
@@ -68,7 +70,8 @@ async function checkpointShelf(browser,origin){
     document.querySelector('aside [data-do=settings]').click()
     document.querySelector('#settings-links [data-do=activity]').click()
   })
-  await page.goto(origin+'/#token=fixture')
+  await withKey(page,'fixture')
+  await page.goto(origin+'/')
   await selectChat(page,'r4')
   await page.fill('#input','Keep my draft')
   await page.locator('#input').evaluate(el=>el.setSelectionRange(2,6,'backward'))
@@ -156,7 +159,8 @@ try{
     await page.reload()
     await page.waitForSelector('#target svg',{state:'attached'})
   }
-  await page.goto(origin+'/#token='+app.token)
+  await withKey(page,app.token)
+  await page.goto(origin+'/')
   await page.waitForSelector('#target svg')
   await choose(phone.deviceId)
   await message(slow)
@@ -390,7 +394,8 @@ try{
   other.setDefaultTimeout(7000)
   other.on('pageerror',err=>errors.push(err.message))
   await other.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort())
-  await other.goto(origin+'/#token='+app.token)
+  await withKey(other,app.token)
+  await other.goto(origin+'/')
   await other.waitForSelector('#target svg')
   await other.fill('#input','Kept in this window')
   await message(orphan)

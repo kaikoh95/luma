@@ -8,6 +8,7 @@ import {site} from '../hub/cloud.js'
 import {workspaceRoute} from '../site/public/workspace-routes.js'
 import {pairingSecrets} from '../hub/pairing-code.js'
 import assert from 'node:assert/strict'
+import {withKey} from './dashboard-key.js'
 
 const f=await fixture()
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
@@ -64,7 +65,8 @@ try{
   await page.route('**/*',r=>new URL(r.request().url()).origin===f.origin?r.continue():r.abort())
   page.on('pageerror',e=>errors.push(e.message))
   page.setDefaultTimeout(6000)
-  await page.goto(f.origin+'/constellation#token='+f.token)
+  await withKey(page,f.token)
+  await page.goto(f.origin+'/constellation')
   const click=op=>page.locator('[data-do="'+op+'"]:visible').first().click()
   await page.locator('.machine-card.limited').waitFor()
   const map=page.getByRole('region',{name:'Constellation connections'})

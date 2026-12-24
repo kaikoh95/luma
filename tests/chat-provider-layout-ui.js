@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {join} from 'node:path'
 import {site} from '../hub/cloud.js'
 import {portalFixture} from './portal-outbound-ui.js'
+import {withKey} from './dashboard-key.js'
 
 async function check(page,shell){
   const form=page.locator(shell==='portal'?'#ask':'#composer')
@@ -57,7 +58,8 @@ await portalFixture(async({hub,page,local,settled})=>{
     name:provider.name,revision:'fixture',permissionModes:provider.options.permissionModes})
   hub.agent.chatProviders=async()=>({host:'mac',revision:'fixture',defaultProvider:provider.id,providers:[
     provider,{id:'worker:b',name:'Claude Code agent',kind:'worker',external:true}]})
-  await desktop.goto(local.origin+'/#token='+local.token)
+  await withKey(desktop,local.token)
+  await desktop.goto(local.origin+'/')
   await desktop.waitForSelector('#target svg')
   await page.goto(site+'/workspace')
   await settled()

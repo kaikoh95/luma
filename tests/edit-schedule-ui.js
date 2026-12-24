@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
 import {start} from './apple-fixture.js'
+import {withKey} from './dashboard-key.js'
 
 const dir=mkdtempSync(join(tmpdir(),'luma-schedule-ui-'))
 let app,browser
@@ -35,7 +36,8 @@ try {
   const slots=()=>preview.locator('tbody tr td:first-child time').evaluateAll(nodes=>nodes.map(el=>el.dateTime))
   const origin='http://127.0.0.1:'+app.port
   await page.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort())
-  await page.goto(origin+'/#token='+app.token)
+  await withKey(page,app.token)
+  await page.goto(origin+'/')
   await page.waitForSelector('#target svg')
   await click('schedules')
   await create('Summarize recent notes')

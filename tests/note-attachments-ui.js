@@ -6,6 +6,7 @@ import {join} from 'node:path'
 import {randomBytes} from 'node:crypto'
 import {site} from '../hub/cloud.js'
 import {portalFixture} from './portal-outbound-ui.js'
+import {withKey} from './dashboard-key.js'
 
 // Exercise the same reader against the local and portal PDF workers. No
 // attachment is fetched until it is chosen, even when a writer is available.
@@ -104,7 +105,8 @@ await portalFixture(async({page,hub,cloud,local,history,settled})=>{
   desktop.setDefaultTimeout(6000)
   await desktop.route('**/*',route=>new URL(route.request().url()).origin===local.origin?route.continue():route.abort())
   const title='Weekend field trip'
-  await desktop.goto(local.origin+'/#token='+local.token)
+  await withKey(desktop,local.token)
+  await desktop.goto(local.origin+'/')
   await desktop.waitForSelector('#target svg')
   await desktop.locator('[data-do=notes]:visible').first().click()
   await desktop.locator('[data-do=edit-note]:visible').first().click()

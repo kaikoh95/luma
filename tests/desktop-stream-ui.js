@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {existsSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
+import {withKey} from './dashboard-key.js'
 
 const origin='http://127.0.0.1:19384'
 const errors=[]
@@ -30,7 +31,6 @@ async function open(mode,live=true,agentCase){
   await page.clock.pauseAt(new Date('2026-05-04T10:00:01Z'))
   await page.addInitScript(({desktop,linked,live,agentCase})=>{
     const self=desktop?'mac':'viewer',base=linked?'/v1/linked/':'/v1/'
-    if(linked || desktop) sessionStorage.setItem('luma','offline')
     const device={accountId:'owner',accountName:'Ada',shared:false,online:true,capabilities:['note']}
     const agent={live,serial:1,provider:'Fixture',steps:[],files:[],usage:{calls:1,output:7},
       ...(desktop?{startedAt:new Date(Date.now()-3599000).toISOString()}:{})}
@@ -67,6 +67,7 @@ async function open(mode,live=true,agentCase){
       f.watch[index].reply({ok:true,json:async()=>({session,events,cursor,ended})})
     }
     window.fetch=async(path,init)=>{
+      if(path==='/v1/dashboard-key') return Response.json({key:'offline'})
       if(path===base+'state' && init.method==='GET') return f.signedOut?Response.json({},{status:401}):Response.json(data)
       const body=JSON.parse(init.body||'{}')
       if(!desktop && path===base+'ask' && f.answer){
@@ -101,6 +102,7 @@ async function open(mode,live=true,agentCase){
       throw Error('Unexpected session operation')
     }
   },{desktop,linked,live,agentCase})
+  if(linked || desktop) await withKey(page,'offline')
   await page.goto(origin+(linked?'/linked':'/'))
   if(desktop){
     await page.click('aside [data-do=chats]')
@@ -306,7 +308,7 @@ async function peerReceipts(mode){
   assert.equal(await checks.count(),2)
   assert.deepEqual(await page.evaluate(()=>fixture.operations.filter(op=>op!=='watch')),
     [mode==='direct'?'status':'stop','ask','ask','ask'])
-  assert.deepEqual(await page.evaluate(()=>[localStorage.length,Object.keys(sessionStorage)]),[0,mode==='linked'?['luma']:[]])
+  assert.deepEqual(await page.evaluate(()=>[localStorage.length,Object.keys(sessionStorage)]),[0,[]])
   if(mode==='linked') await newPhoneChat(page)
   else await page.evaluate(()=>{
     fixture.data.pool.id='replacement'
@@ -378,7 +380,7 @@ async function peerAgent(mode){
   assert.equal(await draft.inputValue(),'Unsent')
   await send('Unsent',false)
   assert.deepEqual(await page.evaluate(()=>fixture.operations),['ask','ask','ask'])
-  assert.deepEqual(await page.evaluate(()=>[localStorage.length,Object.keys(sessionStorage)]),[0,mode==='linked'?['luma']:[]])
+  assert.deepEqual(await page.evaluate(()=>[localStorage.length,Object.keys(sessionStorage)]),[0,[]])
   await page.close()
   const resumed=await open(mode,false,'resume')
   await resumed.page.locator('#session-bar').waitFor()

@@ -4,6 +4,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {chromium} from 'playwright'
 import {start} from './apple-fixture.js'
+import {withKey} from './dashboard-key.js'
 
 const dir=mkdtempSync(join(tmpdir(),'luma-conductor-'))
 const app=await start({dir,port:0,lanPort:0,hosts:()=>[],providerKey:null,execute:null,
@@ -60,7 +61,8 @@ try{
       window.clipWrites.push(await clip.text())
     }}})
   })
-  await page.goto(url+'/#token='+app.token)
+  await withKey(page,app.token)
+  await page.goto(url+'/')
   await page.fill('#input','Keep this page draft')
   await page.keyboard.press('Alt+Shift+V')
   const clips=page.locator('#la-clipboard')

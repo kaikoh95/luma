@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto'
 import {existsSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
+import {withKey} from './dashboard-key.js'
 
 const origin='http://127.0.0.1:19387',errors=[]
 const text='# Summary\n**Tea** & coffee · 東京\n<img src=/trap>\nhttps://example.invalid/'
@@ -38,7 +39,6 @@ try{
       pool:{id:'pool',machines:[],offers:[],reserve:{}},agent:{enabled:true,name:'Local',canConfigure:true,tools:[]}}
     const before={turnId:'before',text:'First',reply:'Older version',phase:'complete',received:true,target:'mac',
       agent:{provider:'Local',steps:[saved],files:[file]}}
-    sessionStorage.setItem('luma','offline')
     localStorage.chats=JSON.stringify([{id:'c',title:'Output review',target:'mac',items:[before,
       {...before,turnId:'one',reply:'**Done** [Not an action](https://example.invalid/)',agent:receipt}]},
       {id:'other',title:'Other chat',items:[{text:'Hi',reply:'Saved an example.md file.'}]}])
@@ -46,6 +46,7 @@ try{
     const f=window.fixture={data,turn,posts:[],copied:[]}
     Object.defineProperty(navigator,'clipboard',{value:{writeText:async value=>f.copied.push(value)}})
     window.fetch=async(path,options)=>{
+      if(path==='/v1/dashboard-key') return Response.json({key:'offline'})
       if(path==='/v1/state' && options.method==='GET'){
         if(f.offline) throw Error('Offline')
         return Response.json(data)
@@ -59,6 +60,7 @@ try{
       throw Error('Unexpected action')
     }
   },{file,text})
+  await withKey(page,'offline')
   await page.goto(origin)
   const outputs=page.locator('.chat-outputs'),card=outputs.locator('[data-kind=file]')
   const toggle=card.locator('.output-toggle')

@@ -7,6 +7,7 @@ import {randomUUID} from 'node:crypto'
 import assert from 'node:assert/strict'
 import {start} from './apple-fixture.js'
 import {handleOrganizer} from '../hub/organizer.js'
+import {withKey} from './dashboard-key.js'
 
 const dir=mkdtempSync(join(tmpdir(),'luma-notes-'))
 const calls=[]
@@ -77,7 +78,8 @@ try{
   const root=page.locator('main[data-page=notes] .note-editor')
   const click=selector=>page.locator(selector).first().click()
   const drafts=root.locator('.ne-rich'),source=root.locator('.ne-draft')
-  await page.goto(origin+'/#token='+app.token)
+  await withKey(page,app.token)
+  await page.goto(origin+'/')
   await page.waitForSelector('#target svg')
   await click('[data-do=notes]:visible')
   await click('[data-do=edit-note]:visible')
