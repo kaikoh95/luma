@@ -130,7 +130,13 @@ function flushFolder(path){
   try {fsyncSync(folder)} finally {closeSync(folder)}
 }
 
+// Contract 6.4, THE OPPOSITE ORDER: the answer while the main computer has no v1.
+export const mainOld=()=>Object.assign(new Problem(409,'Update Luma on your main computer'),{code:'update_needed'})
+
 export class MacLink {
+  // True while the coordinator of this link has no v1: hub/linked.js sets it at each read of the state. No write
+  // leaves then but the unpair, and the link stays.
+  old=false
   #file
   #peer=null
   #key=null
@@ -300,6 +306,7 @@ export class MacLink {
   async #send(path,body,headers,binary,allowed){
     const peer=this.#peer
     requireThat(peer,409,'Pair with a coordinator first.')
+    if(this.old && body && path!=='unpair') throw mainOld()
     const current=()=>peer===this.#peer && (!allowed || allowed())
     requireThat(current(),409,'Clipboard capture changed.')
     try {
@@ -355,6 +362,7 @@ export class MacLink {
   }
   forget(){
     this.stopCapture()
+    this.old=false
     this.#peer=null
     this.#locked=null
     this.#sealed=false
