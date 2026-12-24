@@ -19,6 +19,9 @@ const screens=[...pages,...machineViews,['usage','Usage'],['settings','Settings'
   ['desktops','Remotes'],['beams','Beams'],['overview','Workspace'],['account','Account'],['activity','History'],['install','Install Luma']]
 export const titles=Object.fromEntries(screens.map(([key,label])=>[key,label]))
 export const workspaceRoutes=Object.fromEntries(screens.map(([key,,,alias=key])=>[alias,key]))
+// The portal knows some of these pages by another name.
+const portalNames=Object.fromEntries(screens.map(([key,,,alias=key])=>[key,alias]))
+const shortcutPages=['chats','browsers','notes','goals','schedules','workflows','clipboard','universes','pool']
 
 // Keep the profile highlighted on its destinations and Settings subpages.
 export function selectSidebarPage(screen){
@@ -651,18 +654,14 @@ if(rail && !rail.querySelector('[data-sidebar]')) bindShortcuts()
 function bindShortcuts(){
   const apple=/Mac|iPhone|iPad/.test(navigator.platform)
   const portal=rail.id==='rail'
-  const items=[...rail.querySelectorAll('nav button:is([data-do],[data-nav]):not([data-do=new])')]
   const find=key=>{
     const selector=`[data-nav="${key}"],[data-do="${key}"]`
     return rail.querySelector(selector)||document.getElementById('account-panel')?.querySelector(selector)
   }
-  // These destinations keep their shortcuts when they move between groups.
-  const advanced=find('advanced'),universes=find('universes')
-  const numbered=[...items.filter(el=>el!==advanced && el!==universes),...[advanced,universes].filter(Boolean)]
-  const shortcuts=new Map(numbered.map((el,i)=>[String(i+1),el]))
+  // A number belongs to its page, whether or not this surface shows the page.
+  const shortcuts=new Map(shortcutPages.map((page,i)=>[String(i+1),find(portal?portalNames[page]:page)]))
   shortcuts.set('C',find(portal?'machines':'pool'))
   shortcuts.set('H',portal?document.getElementById('workspace-home'):find('overview'))
-  shortcuts.set('0',find('usage'))
   shortcuts.set(',',find('settings'))
   const fresh=rail.querySelector('#new-chat,[data-do=new]')
   const toggle=document.querySelector(portal?'#sidebar-toggle':'header [data-do=sidebar]')
@@ -671,14 +670,18 @@ function bindShortcuts(){
   // the alternate bindings when a browser reserves numbered shortcuts.
   const main=apple?'⌘':'Ctrl ',alternate=apple?'⌥⇧':'Alt ⇧ '
   if(toggle) toggle.dataset.sidebarKey=main+'B'
-  for(const [key,el] of [...shortcuts,['K',fresh]]){
-    if(!el) continue
-    const shifted=key==='H' || key==='C'
-    const primary=shifted?'Shift+'+key:key
-    el.setAttribute('aria-keyshortcuts','Meta+'+primary+' Control+'+primary+(el===fresh?'':' Alt+Shift+'+key))
+  const bound=new Map()
+  for(const [key,el] of [...shortcuts,['K',fresh]]) if(el) bound.set(el,[...(bound.get(el)||[]),key])
+  for(const [el,keys] of bound){
+    const combos=key=>{
+      const primary=key==='H' || key==='C'?'Shift+'+key:key
+      return 'Meta+'+primary+' Control+'+primary+(el===fresh?'':' Alt+Shift+'+key)
+    }
+    el.setAttribute('aria-keyshortcuts',keys.map(combos).join(' '))
+    const [key]=keys
     const hint=document.createElement('kbd')
     hint.setAttribute('aria-hidden','true')
-    hint.dataset.hotkey=main+(shifted?(apple?'⇧':'⇧ ')+key:key)
+    hint.dataset.hotkey=main+(key==='H' || key==='C'?(apple?'⇧':'⇧ ')+key:key)
     if(el!==fresh) hint.dataset.alternate=alternate+key
     const display=key===',' && el.closest('#account-panel')?document.getElementById('account-button'):el
     display.append(hint)

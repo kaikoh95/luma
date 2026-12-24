@@ -339,8 +339,8 @@ export function validateSavedFormat(name,text){
   }
   return format
 }
-const numeric=v=>Number.isFinite(v) || (typeof v==='string' && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(v) && Number.isFinite(Number(v)))
-function encodeCsv(cols,items){
+export const numeric=v=>Number.isFinite(v) || (typeof v==='string' && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(v) && Number.isFinite(Number(v)))
+export function encodeCsv(cols,items){
   function field(value){
     let text=String(value??'')
     if(!numeric(text) && /^(?:[\t\r\n]|\s*[=+@-])/.test(text)) text="'"+text
@@ -348,7 +348,7 @@ function encodeCsv(cols,items){
   }
   return [cols,...items].map(row=>row.map(field).join(',')).join('\n')+'\n'
 }
-function filterFile(name,text){
+export function filterFile(name,text){
   if(/\.csv$/i.test(name)){
     try{
       const {cols,items}=csv(text)
@@ -384,11 +384,9 @@ function aggregateValue(rows,aggregate,key){
   check(Number.isFinite(value),'The result exceeds the numeric range.')
   return value
 }
-function query(files,input,budget){
-  fieldSet(input,['name','select','where','sort','descending','limit','aggregate','column','groupBy','offset','saveAs'])
-  const {where,sort,descending=false,limit=1000,aggregate,column:key,groupBy,offset,saveAs}=input
-  check(offset===undefined || (budget!==undefined && saveAs===undefined),'Use offset only when paging a preview.')
-  let {cols,rows}=table(item(files,input.name))
+// The checked and masked table of one file, before anything is filtered or grouped.
+export function maskedTable(file){
+  let {cols,rows}=table(file)
   // Decoding CSV/JSON can expose escaped values. Filter each cell before
   // grouping and page sizing so the result stays valid JSON within budget.
   for(const c of cols){
@@ -399,6 +397,31 @@ function query(files,input,budget){
       else if(typeof row[c]==='string' && row[c]) row[c]=redact(row[c])
     }
   }
+  return {cols,rows}
+}
+// The counts and sums of a table, for all its rows or for each value of one column.
+export function tableSummary({cols,rows},{aggregate,column,groupBy}){
+  const known=c=>check(cols.includes(c),'Choose an existing column.')
+  check(['count','sum','mean','min','max'].includes(aggregate))
+  if(aggregate==='count') check(column===undefined)
+  else known(column)
+  if(groupBy!==undefined){
+    known(groupBy)
+    check(groupBy!==aggregate,'Choose a group column with a different name from the aggregate.')
+    const groups=Map.groupBy(rows,row=>row[groupBy])
+    rows=Array.from(groups,([group,items])=>({[groupBy]:group,[aggregate]:aggregateValue(items,aggregate,column)}))
+    cols=[groupBy,aggregate]
+  }else{
+    rows=[{[aggregate]:aggregateValue(rows,aggregate,column)}]
+    cols=[aggregate]
+  }
+  return {cols,rows}
+}
+function query(files,input,budget){
+  fieldSet(input,['name','select','where','sort','descending','limit','aggregate','column','groupBy','offset','saveAs'])
+  const {where,sort,descending=false,limit=1000,aggregate,column:key,groupBy,offset,saveAs}=input
+  check(offset===undefined || (budget!==undefined && saveAs===undefined),'Use offset only when paging a preview.')
+  let {cols,rows}=maskedTable(item(files,input.name))
   const known=c=>check(cols.includes(c),'Choose an existing column.')
   check(range(limit,1,1000) && typeof descending==='boolean' && (sort!==undefined || !descending))
   if(where!==undefined){
@@ -417,19 +440,8 @@ function query(files,input,budget){
   }
   rows=rows.slice(0,limit)
   if(aggregate!==undefined){
-    check(['count','sum','mean','min','max'].includes(aggregate) && input.select===undefined)
-    if(aggregate==='count') check(key===undefined)
-    else known(key)
-    if(groupBy!==undefined){
-      known(groupBy)
-      check(groupBy!==aggregate,'Choose a group column with a different name from the aggregate.')
-      const groups=Map.groupBy(rows,row=>row[groupBy])
-      rows=Array.from(groups,([group,items])=>({[groupBy]:group,[aggregate]:aggregateValue(items,aggregate,key)}))
-      cols=[groupBy,aggregate]
-    }else{
-      rows=[{[aggregate]:aggregateValue(rows,aggregate,key)}]
-      cols=[aggregate]
-    }
+    check(input.select===undefined)
+    ;({cols,rows}=tableSummary({cols,rows},{aggregate,column:key,groupBy}))
   }else{
     check(key===undefined && groupBy===undefined)
     if(input.select!==undefined){

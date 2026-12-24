@@ -219,7 +219,7 @@ test('an undisclosed model reads Agent default and is not offered as an exact mo
 })
 
 test('an external provider is chosen only after the yes that names it and where the text goes. The app offers keys, the portal does not', async () => {
-  const at = await page()
+  const at = await page({keyForm: async () => ({})})
   await at.pick('planner:provider', 'm1/openai')
   assert.deepEqual(at.sent(), [])
   assert.match(at.text(), /Allow OpenAI\?.*from Desk Mac to OpenAI/)
@@ -336,7 +336,7 @@ test('keyboard alone, 320 px, dark, focus back on close. scoped() links to this 
 
 test('no static import of model-settings.js. On a shell with surface portal it is never asked for', async () => {
   const source = readFileSync(new URL('../../web/provider-settings.js', import.meta.url), 'utf8')
-  assert.doesNotMatch(source, /^import[^\n]*model-settings/m)
+  assert.doesNotMatch(source, /model-settings\.js|icons\.js/)
   let asked = 0,
     saved = 0
   const keyForm = async () => {
@@ -360,21 +360,46 @@ test('no static import of model-settings.js. On a shell with surface portal it i
   assert.equal(asked, 1)
   await app.press('keys:save')
   assert.equal(saved, 1)
+  assert.equal((await page()).find('keys'), undefined)
 })
 
 test('a changed connection asks for the yes again before the next choice', async () => {
+  const sentence = 'This connection has changed. Agree again.'
   const data = listed({
-    choices: [choice('route.role.reasoning-only', pin('m1', 'openai'))]
+    choices: [
+      choice('route.role.reasoning-only', pin('m1', 'openai'), {
+        explained: {available: false, reason: sentence, route: null}
+      })
+    ]
   })
+  data.machines[0].providers[2].consent = 'changed'
   const at = await page({data})
-  assert.match(at.text(), /This connection has changed\. Agree again\./)
+  assert.equal(at.text().split(sentence).length - 1, 1)
   await at.pick('planner:model', 'a')
   assert.deepEqual(at.sent(), [])
+  assert.equal(at.text().split(sentence).length - 1, 1)
   await at.press('consent:yes')
   assert.deepEqual(at.sent(), [
     {name: 'providers.consent.m1.openai', value: {name: 'OpenAI', to: 'to_openai'}},
     {name: 'route.role.reasoning-only', value: pin('m1', 'openai', {model: 'a'})}
   ])
+})
+
+test('a pin that nobody agreed to shows why and asks for the yes, without saying that it changed', async () => {
+  const reason = 'You have not agreed to use this connection.'
+  const data = listed({
+    choices: [
+      choice('route.role.reasoning-only', pin('m1', 'openai'), {
+        explained: {available: false, reason, route: null}
+      })
+    ]
+  })
+  data.machines[0].providers[2].consent = null
+  const at = await page({data})
+  assert.match(at.text(), /You have not agreed to use this connection\./)
+  await at.pick('planner:model', 'a')
+  assert.match(at.text(), /Allow OpenAI\?/)
+  assert.doesNotMatch(at.text(), /This connection has changed/)
 })
 
 test('each mode that hub/cli-preferences.js can give shows its label of today, and an unknown one its ID', async () => {

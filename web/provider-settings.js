@@ -26,17 +26,9 @@ const WORDS = {
 }
 const wordsFor = code => WORDS[code] ?? `That did not save (${code ?? 'unknown'}).`
 
-// Today's form for keys and addresses, the one place that takes a key. The portal does not serve these files.
-async function todaysForm() {
-  const [form, icons] = await Promise.all([import('./model-settings.js'), import('./icons.js')])
-  const icon = (key, cls = '') =>
-    `<svg class="icon ${cls}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" ` +
-    `stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icons.default[key] ?? ''}</svg>`
-  return {modelPicker: options => form.modelPicker({...options, icon})}
-}
-
-/** @param {{clock?: {now(): number, sleep(ms: number): Promise<any>}, keyForm?: () => Promise<any>}} [given] */
-export async function load({clock, keyForm = todaysForm} = {}) {
+/** @param {{clock?: {now(): number, sleep(ms: number): Promise<any>}, keyForm?: (() => Promise<any>) | null}} [given]
+ * keyForm gives today's form for keys and addresses, the one place that takes a key. The app hands it in. */
+export async function load({clock, keyForm = null} = {}) {
   const ports = {
     clock: clock ?? {now: Date.now, sleep: ms => new Promise(done => setTimeout(done, ms))},
     keyForm
@@ -77,8 +69,7 @@ function editor(document, shell, {clock}, draw) {
   let wanted = null
   // One page of models for each picker and provider, and one search field for each picker.
   const pages = new Map(),
-    fields = new Map(),
-    agreed = new Map()
+    fields = new Map()
 
   function node(name, className, text) {
     const made = document.createElement(name)
@@ -133,12 +124,7 @@ function editor(document, shell, {clock}, draw) {
   const providerOf = (machine, name) => machineOf(machine)?.providers.find(p => p.provider === name)
   const choiceOf = name => data.choices.find(c => c.name === name)
   const external = p => p?.type === 'api' || p?.type === 'cli'
-  const changed = (machine, p) => {
-    if (!data.on || p.state.allowed === 'yes') return false
-    const pair = machine + '/' + p.provider
-    if (agreed.has(pair) && agreed.get(pair) !== p.to) return true
-    return data.choices.some(c => c.pin?.machine === machine && c.pin.provider === p.provider)
-  }
+  const changed = p => !!data.on && p.consent === 'changed'
 
   function render() {
     if (disposed) return
@@ -199,7 +185,8 @@ function editor(document, shell, {clock}, draw) {
     }
     return choose(name, pin)
   }
-  function consentBox() {
+  // said: the picker above already says that the connection changed.
+  function consentBox(said) {
     const {key, name, pin, provider} = asking
     const from = machineOf(pin.machine)?.name ?? pin.machine
     const where =
@@ -209,17 +196,15 @@ function editor(document, shell, {clock}, draw) {
     const box = node('div', 'ls-consent')
     box.setAttribute('role', 'group')
     box.append(
-      node('p', '', `${changed(pin.machine, provider) ? CHANGED + ' ' : ''}Allow ${provider.label}? ${where}`),
+      node('p', '', `${!said && changed(provider) ? CHANGED + ' ' : ''}Allow ${provider.label}? ${where}`),
       button('consent:yes', 'Allow', async () => {
         asking = null
         wanted = key + ':provider'
-        const pair = pin.machine + '/' + pin.provider
         const ok = await choose(`providers.consent.${pin.machine}.${pin.provider}`, {
           name: provider.label,
           to: provider.to
         })
         if (!ok) return
-        agreed.set(pair, provider.to)
         await choose(name, pin)
       }),
       button('consent:no', 'Cancel', () => {
@@ -350,10 +335,12 @@ function editor(document, shell, {clock}, draw) {
           modeSelect(key + ':mode', 'Permission mode', p, pin.mode, mode => set({mode}))
         ].filter(Boolean)
       )
-      if (changed(pin.machine, p)) box.append(node('p', 'ls-problem', CHANGED))
     }
-    if (choice?.explained?.reason) box.append(node('p', 'ls-problem', choice.explained.reason))
-    if (asking?.key === key) box.append(consentBox())
+    const reason = choice?.explained?.reason
+    const moved = !!p && changed(p)
+    if (moved && reason !== CHANGED) box.append(node('p', 'ls-problem', CHANGED))
+    if (reason) box.append(node('p', 'ls-problem', reason))
+    if (asking?.key === key) box.append(consentBox(moved || reason === CHANGED))
     return box
   }
 
@@ -566,7 +553,7 @@ function mount(host, shell, ports) {
     const form = []
     if (shell.surface !== 'app') form.push(node('p', 'ls-hint', `Add keys in Luma on ${own}`))
     else if (keys) form.push(keys.root, button('keys:save', 'Save', saveKeys))
-    else if (data.canConnect) form.push(button('keys', 'Add or change keys', openKeys))
+    else if (data.canConnect && ports.keyForm) form.push(button('keys', 'Add or change keys', openKeys))
     return section('Connections', list, ...form)
   }
 

@@ -26,8 +26,14 @@ var destinations = new Dictionary<string, ScreenPage> {
 };
 ScreenPage[] sidebar = [ScreenPage.Chats, ScreenPage.Notes, ScreenPage.Goals, ScreenPage.Schedules,
     ScreenPage.Clipboard, ScreenPage.Home, ScreenPage.Usage, ScreenPage.Accounts, ScreenPage.Settings];
-Check(ScreenLinks.Sidebar.SequenceEqual(sidebar) && sidebar.Select((s,i)=>ScreenLinks.Shortcut(i+1)==s).All(x=>x) &&
+ScreenPage?[] numbered = [ScreenPage.Chats, null, ScreenPage.Notes, ScreenPage.Goals, ScreenPage.Schedules,
+    null, ScreenPage.Clipboard, null, ScreenPage.Accounts];
+Check(ScreenLinks.Sidebar.SequenceEqual(sidebar) &&
+    numbered.Select((s,i)=>ScreenLinks.Shortcut(i+1)==s).All(x=>x) &&
     ScreenLinks.Shortcut(0)==null && ScreenLinks.Shortcut(10)==null,"Unexpected sidebar shortcut mapping.");
+Check(ScreenLinks.Sidebar.All(s=>ScreenLinks.Digit(s) is not {} d || ScreenLinks.Shortcut(d)==s) &&
+    ScreenLinks.Digit(ScreenPage.Home)==null && ScreenLinks.Digit(ScreenPage.Usage)==null &&
+    ScreenLinks.Digit(ScreenPage.Settings)==null,"Wrong page number.");
 foreach (var (name, destination) in destinations) {
     string url = "luma://open/" + name;
     Check(ScreenLinks.Parse(["--open",url]) == destination, "Missing screen " + name);

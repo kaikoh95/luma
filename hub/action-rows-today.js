@@ -62,31 +62,103 @@ const asked = (id, title, line, effect, over = {}) =>
 const onMachine = {executors: ['machine']}
 const long = {timeoutMs: 600000, cancel: 'relay-stop', limit: 'model'}
 
-// Contract R as changed by step 3: the one row of today with an input, so far.
+// The fields of the actions on a machine (Contract R). The rows of today without one are named and not runnable.
 const chars = maxLength => ({type: 'string', maxLength})
 const word = values => ({type: 'string', enum: values, maxLength: Math.max(...values.map(value => value.length))})
+const int = (minimum, maximum) => ({type: 'integer', minimum, maximum})
 const object = (properties, required) => ({type: 'object', properties, required, additionalProperties: false})
-const STEP = object(
-  {
-    op: word(['click', 'type']),
-    role: word(['button', 'link', 'checkbox', 'radio', 'tab', 'textbox', 'searchbox']),
-    name: chars(200),
-    text: chars(2000)
+const steps = (properties, required) => ({
+  type: 'array',
+  items: object(properties, required),
+  minItems: 1,
+  maxItems: 20
+})
+
+const id = chars(64),
+  address = chars(2000),
+  goal = chars(2000),
+  revision = int(1, Number.MAX_SAFE_INTEGER)
+const keys = {key: chars(64), separate_from: chars(64)}
+
+// The fields of data.query from columns to group_by, as hub/action-rows-machines.js has them.
+const CELL = {
+  type: ['string', 'number', 'boolean'],
+  maxLength: 2000,
+  minimum: -Number.MAX_SAFE_INTEGER,
+  maximum: Number.MAX_SAFE_INTEGER
+}
+const column = chars(120)
+const QUERY = {
+  columns: {type: 'array', items: column, maxItems: 32},
+  filters: {
+    type: 'array',
+    items: object({column, op: word(['eq', 'ne', 'lt', 'lte', 'gt', 'gte', 'contains']), value: CELL}, [
+      'column',
+      'op',
+      'value'
+    ]),
+    maxItems: 16
   },
-  ['op', 'role', 'name']
+  sort: object({column, descending: {type: 'boolean'}}, ['column']),
+  limit: int(1, 1000),
+  aggregate: word(['count', 'sum', 'mean', 'min', 'max']),
+  column,
+  group_by: column
+}
+
+// A row with its fields has a new version, and freeText names those that hold words and bear an effect.
+function typed(properties, required, over = {}) {
+  const freeText = ['goal', 'steps'].filter(field => field in properties)
+  return {version: 2, input: object(properties, required), freeText, ...over}
+}
+
+const TAB_TASK = typed(
+  {
+    machine: id,
+    tab: id,
+    revision,
+    address,
+    goal,
+    steps: steps(
+      {
+        op: word(['click', 'type']),
+        role: word(['button', 'link', 'checkbox', 'radio', 'tab', 'textbox', 'searchbox']),
+        name: chars(200),
+        text: chars(2000)
+      },
+      ['op', 'role', 'name']
+    ),
+    ...keys
+  },
+  ['machine', 'tab', 'revision', 'address', 'goal', 'steps', 'key'],
+  {target: 'tab', timeoutMs: 600000}
 )
-const TAB_TASK = object(
+const BEAM_TASK = typed(
   {
-    machine: chars(64),
-    tab: chars(64),
-    revision: {type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER},
-    address: chars(2000),
-    goal: chars(2000),
-    steps: {type: 'array', items: STEP, minItems: 1, maxItems: 20},
-    key: chars(64),
-    separate_from: chars(64)
+    machine: id,
+    tab: id,
+    address,
+    goal,
+    steps: steps({op: word(['click', 'fill']), role: chars(32), name: chars(200), text: chars(180)}, [
+      'op',
+      'role',
+      'name'
+    ]),
+    ...keys
   },
-  ['machine', 'tab', 'revision', 'address', 'goal', 'steps', 'key']
+  ['machine', 'tab', 'address', 'goal', 'steps', 'key'],
+  {target: 'tab', timeoutMs: 600000}
+)
+const APP_TASK = typed(
+  {
+    machine: id,
+    application: chars(120),
+    goal,
+    steps: steps({role: chars(32), name: chars(200)}, ['role', 'name']),
+    ...keys
+  },
+  ['machine', 'application', 'goal', 'steps', 'key'],
+  {target: 'machine', timeoutMs: 600000}
 )
 
 export const todayRows = deepFreeze([
@@ -95,36 +167,87 @@ export const todayRows = deepFreeze([
     'Delegate to agent chats',
     'Give parts of a request to agent chats on machines.',
     'execute',
-    {scope: 'ask', second: 'tasks:run', executors: ['provider'], ...long}
+    {
+      version: 2,
+      scope: 'ask',
+      second: 'tasks:run',
+      executors: ['provider'],
+      exposure: {agent: 'through-ask', models: 'none', reason: 'One machine task is tasks.run (plan 12, Inventory).'},
+      ...long
+    }
   ),
   asked(
     'browser.read',
     'Read a browser page',
     'Read the tabs and controls of a browser that the owner granted.',
     'read',
-    {target: 'tab'}
+    typed({machine: id, tab: id, revision, address}, ['machine', 'tab', 'address'], {
+      target: 'tab',
+      review: {connection: 'press', owner: 'none'}
+    })
   ),
   asked(
     'browser.act',
     'Act in a browser',
     'Open, move, click and fill in a browser that the owner granted.',
     'execute',
-    {version: 2, target: 'tab', timeoutMs: 60000, input: TAB_TASK, freeText: ['goal', 'steps']}
+    TAB_TASK
   ),
-  asked('beam.read', 'Read a Beam tab', 'Read one tab that the owner shares through Beam.', 'read', {target: 'tab'}),
-  asked('beam.act', 'Act in a Beam tab', 'Click and fill in one tab that the owner shares through Beam.', 'execute', {
-    target: 'tab'
+  asked(
+    'beam.read',
+    'Read a Beam tab',
+    'Read one tab that the owner shares through Beam.',
+    'read',
+    typed({machine: id, tab: id, address, cursor: chars(512)}, ['machine', 'tab', 'address'], {
+      target: 'tab',
+      review: {connection: 'press', owner: 'none'}
+    })
+  ),
+  asked(
+    'beam.act',
+    'Act in a Beam tab',
+    'Click and fill in one tab that the owner shares through Beam.',
+    'execute',
+    BEAM_TASK
+  ),
+  asked(
+    'beam.replay',
+    'Replay a Beam workflow',
+    'Run a recorded Beam workflow again.',
+    'execute',
+    typed(
+      {machine: id, tab: word(['new']), workflow: id, revision, address, from: int(0, 35), ...keys},
+      ['machine', 'tab', 'workflow', 'revision', 'address', 'key'],
+      {target: 'tab', ...long}
+    )
+  ),
+  row('data.save', 'Save a table', 'Save the rows that a table query gives as a new file of the chat.', 'commit', {
+    ...typed({chat: id, file: id, name: chars(120), ...QUERY, ...keys}, ['chat', 'file', 'name', 'key'], {
+      version: 1,
+      freeText: ['name']
+    }),
+    scope: 'ask',
+    target: 'chat',
+    review: {connection: 'none', owner: 'none'},
+    door: {local: 'yes', paired: 'yes', hosted: 'yes'},
+    exposure: {agent: 'through-ask', models: 'all', reason: 'Today a table query saves its result (docs/agent.md).'}
   }),
-  asked('beam.replay', 'Replay a Beam workflow', 'Run a recorded Beam workflow again.', 'execute', {
-    target: 'tab',
-    ...long
-  }),
-  asked('desktop.inspect', 'Read the app in front', 'Read the controls of the app in front on a Mac.', 'read', {
-    target: 'machine'
-  }),
-  asked('desktop.activate', 'Use an app control', 'Use one control of the app in front on a Mac.', 'execute', {
-    target: 'machine'
-  }),
+  asked(
+    'desktop.inspect',
+    'Read the app in front',
+    'Read the controls of the app in front on a Mac.',
+    'read',
+    typed({machine: id, application: chars(120)}, ['machine', 'application'], {target: 'machine'})
+  ),
+  asked('desktop.activate', 'Use an app control', 'Use one control of the app in front on a Mac.', 'execute', APP_TASK),
+  person(
+    'browser.list',
+    'List open tabs',
+    'List the open tabs, the attached Beam tabs and the recordings of a machine.',
+    'read',
+    typed({machine: id}, ['machine'], {version: 1, target: 'machine'}),
+    'owner-turns'
+  ),
 
   later(
     'machines.command',
@@ -250,15 +373,27 @@ export const todayRows = deepFreeze([
     'See account usage, provider quota, alerts and the History.',
     'read'
   ),
-  person('beam.manage', 'Set up Beam', 'Enrol a browser, give codes and site access, or take them away.', 'commit'),
+  person(
+    'beam.manage',
+    'Set up Beam',
+    'Find what is missing to set up Beam in a browser, and wait for the owner.',
+    'commit',
+    typed({machine: id, browser: chars(32), ...keys}, ['machine', 'browser', 'key'], {
+      target: 'machine',
+      executors: ['machine'],
+      timeoutMs: 600000
+    }),
+    'owner-turns'
+  ),
   person('beam.record', 'Record a Beam workflow', 'Record, edit or delete a Beam workflow.', 'commit'),
   person('screens.view', 'View a screen', 'View a screen or a Remotes session.', 'read', onMachine),
   person(
     'screens.control',
-    'Control a screen',
+    'Connect to a desktop',
     'Control or share a screen or a Remotes session.',
     'execute',
-    onMachine
+    typed({machine: id, ...keys}, ['machine', 'key'], {target: 'machine', executors: ['machine'], timeoutMs: 600000}),
+    'owner-turns'
   ),
   person('phone.preview', 'Preview a phone', 'See the screen of a paired phone.', 'read', {executors: ['phone']}),
   person('notes.publish', 'Publish a note', 'Publish a note or make a public link.', 'publish', {target: 'note'}),

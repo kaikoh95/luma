@@ -93,6 +93,8 @@ export function providerDoors({catalogue, usage, limits, connections, detected =
       const best = routes.find(usable) ?? routes[0]
       const {label, type} = providerNames[provider]
       const program = type === 'cli' ? view.setting(`providers.program.${id}.${provider}`) : null
+      const given = view.setting(`providers.consent.${id}.${provider}`)
+      const to = catalogue.bound(id, provider)
       return {
         provider,
         label,
@@ -105,7 +107,9 @@ export function providerDoors({catalogue, usage, limits, connections, detected =
         holds: unique(routes.flatMap(route => route.holds)),
         modes: unique(routes.flatMap(route => route.permissions)),
         efforts: unique(routes.flatMap(route => route.efforts ?? [])),
-        to: catalogue.bound(id, provider),
+        to,
+        // Whether a yes stands, was given for another address or key, or never was. Not what was stored.
+        consent: given ? (given.to === to ? 'stands' : 'changed') : null,
         program: program ? pick(program, ['model', 'effort', 'modes']) : null
       }
     })

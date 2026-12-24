@@ -21,7 +21,12 @@ export function createProducts({kinds}) {
     precheck: (view, request) => byAction.get(request.row.id)?.precheck(view, request) ?? {ok: true},
     read: (view, request) => byAction.get(request.action)?.read(view, request) ?? {...unsupported},
     change: (view, args) => byAction.get(args.command.action)?.change(view, args) ?? {...unsupported},
-    readBack: (view, request) => byKind.get(request.target.kind)?.readBack(view, request) ?? null,
+    // The file that made the change reads it back, whatever the target's kind is. Where no file names the action, the
+    // kind's file does. Its answer stands, null too.
+    readBack(view, request) {
+      const file = byAction.get(view.operation(request.operation)?.action) ?? byKind.get(request.target.kind)
+      return file?.readBack(view, request) ?? null
+    },
     find(view, operation) {
       for (const file of kinds) {
         const found = file.find(view, operation)
