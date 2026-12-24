@@ -116,7 +116,9 @@ While the coordinator is working, **Companion** shows the current device and pro
 
 For a correction, select the destination and choose **Steer…**. Edit the instructions, check the device and AI provider, then choose **Steer and send**. The coordinator stops the earlier turn if it is still active and uses the recent conversation as context. **Back** keeps the earlier request running.
 
-**Pause** appears for the owner while a task is running. A paused task cannot be resumed. Send a new message to go on. **Stop** ends the task.
+**Pause** appears for the owner while a task is running. **Stop** ends the task.
+
+Choose **Continue…** on a paused or interrupted turn. Check the chat, the original task, the machine and the current Agent provider. Edit the follow-up, then choose **Continue task**. This starts a new turn from the verified work that the coordinator holds. A new message goes on too. An external provider may receive the earlier task and results and charge for further work. Windows never sends a follow-up again by itself.
 
 You can navigate away or reopen Luma. The coordinator keeps working and the client checks for the latest result without repeating your request. Keep Luma open to receive actions on this PC. **Chats** lists conversations the coordinator still retains for this pairing, with active work first. Opening a chat restores its latest result or progress.
 

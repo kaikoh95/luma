@@ -68,6 +68,6 @@ Screen sharing is view-only. The coordinator keeps preview frames in memory brie
 - **iPhone** checks [Apple Intelligence](https://support.apple.com/121115) through [Foundation Models](https://developer.apple.com/documentation/foundationmodels) on supported devices running iOS 26 or later. Enable it in Settings and let iOS prepare the model. Tap **Check again**.
 - **Android** checks [Gemini Nano through AICore](https://developers.google.com/ml-kit/genai/prompt/android/get-started). Choose **Check on-device AI**. If a download is available, choose **Download Gemini Nano** and wait for the readiness check.
 
-When your paired phone reports a ready model, select it in **Chat settings** or send **Ask device AI Suggest a title for my travel notes** to the phone. Your coordinator relays the question and answer. Review any proposed action separately. If that model becomes unavailable, select another provider to continue.
+When your paired phone reports a ready model, **This phone’s AI** appears in the model picker of your chats. It answers each message on its own, without the chat before it, attached files or references. You can also send **Ask device AI Suggest a title for my travel notes**: Luma’s model handles that message and asks the phone. Review any proposed action separately. If the phone is unavailable, select another model.
 
 Without phone AI, a provider on your coordinator can plan tasks for the phone. Luma uses your own providers. Your provider’s rates and limits apply. No extra Luma subscription is required.

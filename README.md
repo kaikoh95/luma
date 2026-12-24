@@ -40,7 +40,7 @@ When you first connect, choose **Sync to my account** to include earlier local w
 
 Start a **New chat**. Below the message box, let Luma decide the machine or choose one, and pick the model for the chat. Use **Attach files** for text files and **Add reference** or **@** for a note, workflow or machine. Choose **Draw a diagram** to include one. While Luma works, send a follow-up to the queue, send it as steering or stop the task.
 
-Choose **Call Luma** in a chat to talk, or **Dictate** to speak your message. The panel shortcut is **⌘L** in the Mac app and **Alt+Shift+L** in a browser. Try *Make a note about today's launch* or *Ask the studio computer to open Calendar.*
+Choose **Call Luma** in a chat to talk, or **Dictate** to speak your message. The mascot on any page opens a chat with both. The panel shortcut is **⌘L** in the Mac app and **Alt+Shift+L** in a browser. Try *Make a note about today's launch* or *Ask the studio computer to open Calendar.*
 
 The call stays with its original chat when you navigate. Luma can read a follow-up question aloud and take your answer by voice. For approvals and private steps, the mic pauses until you answer in the chat. **End call** stops the microphone. Running tasks have separate Stop controls. For supervised app tasks, see [Work on screen](docs/control.md#work-on-screen).
 
@@ -48,9 +48,9 @@ In **Chats**, choose **Archive** on a chat to move it to **Archived**. You can o
 
 ## Use a browser or desktop in chat
 
-Above the message box in the app or portal, choose **Use browsers** or **Use desktops**. Select a machine or reopen the active session. **Back to chat** closes the viewer and leaves the connection open. Choose **Hand to Luma** in an available chat to continue there.
+In a chat, open **More** by the message box and choose **Use browsers** or **Use desktops**. For a desktop, select a machine or reopen the active session. **Back to chat** closes the viewer and leaves the connection open. Choose **Hand to Luma** in an available chat to continue there.
 
-- [Open a public website](docs/agent.md#work-in-a-live-tab) in a temporary tab on an awake computer. Its monitor can be off. Luma prefers the default browser when supported. Use your personal browser for private steps.
+- [Open a public website](docs/agent.md#work-in-a-live-tab) in a temporary page on your awake coordinator. Its monitor can be off. It needs Chrome, Edge, Chromium or, on a Mac, Comet installed. Use your personal browser for sign-ins.
 - [Share an unlocked desktop](docs/control.md#work-together-on-screen) with **Connect** or **Request control**. Click, scroll or type, or open **Keyboard** for on-screen keys. [App tasks](docs/control.md#run-an-app-task) can share screenshots with a compatible provider only when you opt in for that task.
 - [Follow a phone task](docs/mobile.md#see-a-phone-task-in-chat) by choosing a phone under **Machines**. Screen sharing needs approval on the phone and provides a view-only preview.
 

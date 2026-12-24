@@ -19,7 +19,7 @@ Granting screen control gives someone much broader access than allowing a specif
 
 ### Keeping a screen connected
 
-Choose **Back to chat** to close the viewer. Switching pages in Luma or waiting for a reply keeps an approved desktop connected. For a fresh view, choose **Use desktops** above the message box or open **Remotes → Desktops**. Use **Stop** to disconnect. If the host locks, unlock it there and choose **Reconnect** for a new request. Closing or hiding the workspace, losing connectivity or revoking access can end the session.
+Choose **Back to chat** to close the viewer. Switching pages in Luma or waiting for a reply keeps an approved desktop connected. For a fresh view, open **More** by the message box and choose **Use desktops**, or open **Remotes → Desktops**. Use **Stop** to disconnect. If the host locks, unlock it there and choose **Reconnect** for a new request. Closing or hiding the workspace, losing connectivity or revoking access can end the session.
 
 ## When an action runs
 
@@ -42,10 +42,10 @@ If a pinned machine is offline, unpaired or no longer allowed, the request stops
 ## Work together on screen
 
 1. On the receiving desktop, use its local Luma dashboard to enable requests in **Constellation → People**. For a linked host, pair that dashboard to the main computer first. Its screen is available only to the same paired account. A native task receiver by itself does not start a screen host. A coordinator can also accept requests from a different account if explicitly granted. Pair only with a trusted coordinator. It relays your screen and input.
-2. In the app or portal, choose **Use desktops** above the message box or open **Remotes → Desktops**. Find the computer and choose **Connect** if it already trusts your pairing, or **Request control** to ask for access. A coordinator can request a linked desktop, a paired workspace can request its coordinator, and a linked peer can request another eligible desktop. The request expires after one minute.
+2. In the app or portal, choose **Use desktops** under **More** in a chat or open **Remotes → Desktops**. Find the computer and choose **Connect** if it already trusts your pairing, or **Request control** to ask for access. A coordinator can request a linked desktop, a paired workspace can request its coordinator, and a linked peer can request another eligible desktop. The request expires after one minute.
 3. If prompted, review the requester on the sharing computer. Choose **Share screen** or **Share once** for one session. On Mac, use **Review screen request** to bring Luma forward. Mac approval requires the Luma app and macOS Screen Recording and Accessibility permissions. Windows uses a supported foreground window. On [compatible Linux desktops](linux-screen.md) confirm the display and input in the Wayland portal. Leave the host dashboard running.
 4. Click or tap the screen to focus it. Type, press Enter, Backspace or the arrow keys, and scroll with the wheel or a vertical swipe. Open **Keyboard** for on-screen keys, including Tab and Esc. Physical Tab and Escape stay in Luma for navigation. **Type** sends a short line. A stale frame blocks input until the screen refreshes.
-5. With reviewed steps enabled, try `Agent: scroll down then press tab` in this chat. Check the plan before sending input. Each plan lasts up to 30 seconds and can include up to six scroll, key or text steps. The selected model may receive the instruction to interpret. Screenshots stay out of its prompt.
+5. With reviewed steps enabled, type `Agent: scroll down then press tab` in any chat while you view the screen. Check the plan before sending input. Each plan lasts up to 30 seconds and can include up to six scroll, key or text steps. The selected model may receive the instruction to interpret. Screenshots stay out of its prompt.
 6. Choose **Stop** at either end or **Stop Sharing** on Mac. An active session has no fixed time limit. Revocation, loss of contact or an uncertain input delivery ends it. Check the result before retrying. To stop receiving requests use **Turn off** on the host, even when offline.
 
 From the computer you want to share, **Advanced → Screen sharing → Share this screen** can display a QR code. Scan it on the viewing device and sign in to your paired workspace. The link opens **Remotes → Desktops**. Choose **Connect** or **Request control** to start sharing.
@@ -96,6 +96,8 @@ The host and viewer must remain present. The host must approve any other session
 
 On your Mac, enter `Click “Next”` in Luma to open **Work on screen** with the command filled in. Choose **Review task** and follow the foreground app prompt. Luma looks for one matching ordinary button. If it cannot identify the button, it stops.
 
+In a chat on the coordinator Mac, Luma can also ask to press a button in an app. Check the app and the button on the card before you choose **Approve**. The app has to be in front, and if Luma cannot find that one button it waits instead of pressing.
+
 While viewing an approved shared Mac with agent steps enabled, type `Click “Compose”` or `Click the Compose button` in chat. Luma keeps these screen commands out of chat history. Check the application, the marked position on the main display and any message or recipient. Choose **Run on Mac** once if you intend the action. A completed press confirms input only. Verify the result on screen before continuing.
 
 Luma checks the foreground Mac app with macOS Accessibility. The button title goes directly to the Mac without a model call. The preview marker shows the proposed location. At confirmation the Mac looks up the button again and checks the display, app, window, focus and button identity before pressing it. Switching chats, sending another input, discarding a plan or stopping a session clears the review. Stop a session before changing machines.
@@ -106,7 +108,7 @@ Use the signed-in workspace in mobile browsers. This version supports one assist
 
 ## Chat metrics
 
-Choose the **Usage** button (it has no number key) for lifetime totals since tracking began and up to 250 recent sessions on your Luma account. Expand the activity in a chat for details about a single run.
+Choose the **Usage** button (it has no number key) for lifetime totals since tracking began and the recent sessions on your Luma account. Expand the activity in a chat for details about a single run.
 
 Messages in Chat and Agent use the selected model. Luma uses reported provider counts where available and estimates other calls from serialized input and output sizes. Estimates can omit hidden instructions and schema overhead. Apple Intelligence and local Ollama run on the coordinator with no per-call API charge. Configure rates to estimate external fees. Unknown prices are flagged. Hardware, electricity and hosting costs are excluded. See [AI and background chats](ai.md). Session records contain identifiers and counters. Chat titles in the dashboard come from local history. Conversation metrics cover runtime use of Luma only.
 
@@ -117,7 +119,7 @@ Messages in Chat and Agent use the selected model. Luma uses reported provider c
 | Goals, schedules, activity, clipboard or usage | `/goals`, `/schedules`, `/activity`, `/clipboard`, `/usage` |
 | Local owner screens | `/workflows`, `/accounts`, `/notes`, `/settings`, `/pair`, `/join`, `/setup`, `/setup/tailscale` |
 | Workspace account | App `/account` or `luma://open/account` · Portal `/workspace/account` |
-| Remotes | App `/remotes/browsers` or `/remotes/desktops` · Portal `/workspace/remotes/browsers` or `/workspace/remotes/desktops` |
+| Remotes | App `/remotes/desktops` · Portal `/workspace/remotes/desktops` |
 | Second Mac workspace | `/linked/goals`, `/linked/usage` |
 | Install Luma | App `/setup` or `luma://open/install` · Portal `/workspace/install` · Public `/install` |
 | Platform downloads | `/install/macos`, `/install/windows`, `/install/linux-x64`, `/install/linux-arm64` |
@@ -140,7 +142,7 @@ The simplest private design keeps downloads and control on Tailscale. People all
 
 Beam connects a profile in Google Chrome or Comet to the Mac that hosts your workspace coordinator. After pairing your workspace, open **Remotes → Beams** in the Mac app and choose your browser. Open `chrome://extensions` in that browser, turn on Developer mode, and load the extension from the folder displayed by Luma. Open Beam from the browser's Extensions menu and enter the setup code from Luma.
 
-Grant site access in the extension, then choose **Use Beams** in a chat or open a tab from **Remotes → Beams**. Select the coordinator Mac in chat, ask Luma to use `@Beam`, and give it the page address. Use chat or voice to steer the current task; Luma checks the same Beam tab before acting. Use the mention picker to choose a specific connected profile. Only the owner account can use Beam.
+Grant site access in the extension, then choose **Use Beams** under **More** in a chat or open a tab from **Remotes → Beams**. Select the coordinator Mac in chat, ask Luma to use `@Beam`, and give it the page address. Use chat or voice to steer the current task; Luma checks the same Beam tab before acting. Use the mention picker to choose a specific connected profile. Only the owner account can use Beam.
 
 **Take over** brings the assigned tab to the foreground. **Private step** pauses page observation and input while you sign in or enter private information. Use **Hand back** once the tab is ready. To share an image, open Beam from the browser toolbar while that tab is active and review the preview before sending it. The viewer displays the shared image briefly. Closing the viewer leaves the tab and run open.
 

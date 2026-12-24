@@ -17,9 +17,11 @@ Use **Add reference**, **Draw a diagram** or **Preview file** in the message box
 The **Waiting** filter in **Chats** lists chats that wait for you, in the app and in the linked owner portal. You can leave the page and return while Luma runs on the host.
 
 - **Approve** lets the step go ahead as shown. Check the machine and what will be sent. **Decline** refuses it.
-- **I’ve done this · Continue** asks Luma to check the device again. Handle system prompts directly on the device. This button grants no new access.
+- **I’ve done this · Continue** appears after a program on a machine ended with its report. It sends a new message so that the work goes on. Handle system prompts directly on the device. This button grants no new access.
 - **Open desktop** opens the computer’s screen when the pairing allows it.
 - A question card asks for a missing detail. Keep credentials and codes out of your answer.
+
+Several notices stack under one button with their count. Dismiss one with **×**. This hides the notice, and tasks and requests stay as they are.
 
 Check what ran before you retry a step whose result is unknown.
 
