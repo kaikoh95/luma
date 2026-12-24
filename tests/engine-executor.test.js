@@ -769,3 +769,126 @@ test('a stopped effect that sent nothing has a receipt with proof null', async (
     assert.deepEqual(await w.executor.do(command({ operation })), { ok: false, code: 'unknown_outcome' });
   }
 });
+
+const later = () => new Promise(resolve => setImmediate(() => setImmediate(resolve)));
+
+test('a held poll is answered at the first new event, and events that came together are answered together', async () => {
+  const w = world();
+  await send(w);
+  let reply;
+  const held = w.executor.poll({ operation: 'launch-1', after: 0, wait: 20000 }).then(value => { reply = value; });
+  await later();
+  assert.equal(reply, undefined);
+  w.emit({ type: 'progress', text: 'one' });
+  w.emit({ type: 'progress', text: 'two' });
+  await held;
+  assert.deepEqual(reply.events.map(one => one.text), ['one', 'two']);
+});
+
+test('a held poll is answered at a change of state and when wait is over, and holds up no other op', async () => {
+  const w = world();
+  await send(w);
+  let reply;
+  let held = w.executor.poll({ operation: 'launch-1', after: 0, wait: 3000 }).then(value => { reply = value; });
+  assert.deepEqual(await w.executor.answer({ operation: 'launch-1', prompt: 'none', decision: 'approve', choice: null, expired: false }), { ok: false, code: 'not_found' });
+  await w.clock.advance(2999);
+  assert.equal(reply, undefined);
+  await w.clock.advance(1);
+  await held;
+  assert.deepEqual(reply, { ok: true, state: 'running', events: [] });
+  reply = undefined;
+  held = w.executor.poll({ operation: 'launch-1', after: 0, wait: 20000 }).then(value => { reply = value; });
+  await later();
+  await w.executor.stop({ operation: 'launch-1' });
+  await held;
+  assert.equal(reply.state, 'stopping');
+});
+
+test('a wait above 25,000 holds 25,000, and a run that has ended is answered at once', async () => {
+  const w = world();
+  await send(w);
+  let reply;
+  const held = w.executor.poll({ operation: 'launch-1', after: 0, wait: 90000 }).then(value => { reply = value; });
+  await later();
+  await w.clock.advance(25000);
+  await held;
+  assert.equal(reply.state, 'running');
+  await w.emit(report);
+  assert.equal((await w.executor.poll({ operation: 'launch-1', after: 1, wait: 20000 })).state, 'ended');
+});
+
+test('look reserves nothing, a repeat looks again, and a do of the same operation is untouched. An old epoch and a wrong machine are refused for look as for do', async () => {
+  const w = world();
+  w.seen = { ...w.seen, data: [{ kind: 'synthetic' }] };
+  const asked = [];
+  w.may = command => { asked.push(command.operation); return { ok: false, state: 'blocked', code: 'not_found' }; };
+  w.perform = async (command, { may }) => {
+    w.effects.push(command.operation);
+    return may().ok ? copy(w.seen) : { outcome: 'stopped', proof: null, data: [] };
+  };
+  w.boot();
+  const first = await w.executor.look(command());
+  assert.equal(first.ok, true);
+  assert.equal(first.receipt.id, 'receipt-1');
+  assert.deepEqual(first.data, [{ kind: 'synthetic' }]);
+  assert.deepEqual(await w.executor.receive({ id: 'm1', op: 'look', body: command() }), first);
+  assert.equal(w.effects.length, 2);
+  assert.equal(w.store.appends(), 0);
+  // may of a look asks no coordinator.
+  assert.deepEqual(asked, []);
+  w.may = () => ({ ok: true });
+  w.boot();
+  const done = await w.executor.do(command());
+  assert.equal(done.ok, true);
+  assert.equal('data' in done, false);
+  assert.equal(w.effects.length, 3);
+  for (const over of [{ epoch: 3 }, { target: { kind: 'machine', id: 'machine-2', revision: null } }, { deadline: T0 - 60001 }, { needsApprover: true }]) {
+    const one = { operation: 'op-9', ...over };
+    assert.deepEqual(await w.executor.look(command(one)), await w.executor.do(command(one)));
+  }
+  assert.equal(w.effects.length, 3);
+});
+
+test('a look that is not done answers not_found or the code that perform names, and ready refuses it first', async () => {
+  const w = world();
+  w.seen = { outcome: 'failed', proof: null, data: [] };
+  assert.deepEqual(await w.executor.look(command()), { ok: false, code: 'not_found' });
+  w.seen = { outcome: 'failed', proof: null, code: 'unsupported', data: [] };
+  assert.deepEqual(await w.executor.look(command()), { ok: false, code: 'unsupported' });
+  w.ready = () => 'stale_revision';
+  w.boot();
+  assert.deepEqual(await w.executor.look(command()), { ok: false, code: 'stale_revision' });
+  assert.equal(w.effects.length, 2);
+  assert.equal(w.store.appends(), 0);
+});
+
+test('a launch hands its model to revision and modes: with three routes of one provider the second model starts, and the revision of the first is stale_revision', async () => {
+  const w = world();
+  const routes = { 'model-1': ['r1', ['default']], 'model-2': ['r2', ['plan']], 'model-3': ['r3', ['default']] };
+  w.provider.revision = (id, model) => routes[model]?.[0];
+  w.provider.modes = (id, model) => routes[model]?.[1] ?? [];
+  w.boot();
+  const second = over => launch({ model: 'model-2', mode: 'plan', permission: 'plan', routeRevision: 'r2', ...over });
+  assert.deepEqual(await send(w, second({ operation: 'launch-0', routeRevision: 'r1' })), { ok: false, code: 'stale_revision' });
+  assert.deepEqual(await send(w, second()), { ok: true, state: 'started' });
+  assert.equal(w.starts[0].launch.model, 'model-2');
+});
+
+test('a usage event without the two fields is kept and looked up without them', async () => {
+  const w = world();
+  await send(w);
+  const usage = { type: 'usage', input: 5, output: 2, cached: 1, source: 'provider' };
+  await w.emit(usage);
+  const extra = { cacheWrite: 3, cost: { currency: 'USD', amount: 7 } };
+  await w.emit({ ...usage, ...extra, cacheWrite: undefined, cost: undefined });
+  const [kept, also] = (await w.executor.poll({ operation: 'launch-1', after: 0 })).events;
+  for (const one of [kept, also]) assert.deepEqual(Object.keys(one).sort(), ['at', 'cached', 'input', 'operation', 'output', 'seq', 'source', 'type']);
+  await w.emit(report);
+  assert.deepStrictEqual((await w.executor.lookup({ operation: 'launch-1' })).value.usage, { input: 5, output: 2, cached: 1, source: 'provider' });
+  const other = world();
+  await send(other);
+  await other.emit({ ...usage, ...extra });
+  assert.deepEqual((await other.executor.poll({ operation: 'launch-1', after: 0 })).events[0].cost, extra.cost);
+  await other.emit(report);
+  assert.deepStrictEqual((await other.executor.lookup({ operation: 'launch-1' })).value.usage, { input: 5, output: 2, cached: 1, source: 'provider', ...extra });
+});

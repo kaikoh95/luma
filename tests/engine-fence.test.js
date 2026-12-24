@@ -331,3 +331,13 @@ test('the carrying app refuses the old host with the fence, and says that it can
   const bare=carrier({root:root.publicKey,workspace,fence:false})
   assert.deepEqual(await bare.call({prove:async()=>null},answer),{ok:true,value:4,told:false})
 })
+
+test('the guard judges look as it judges do',async()=>{
+  for(const fence of [true,false]){
+    const one=machineWith(fence,{held:{epoch:3,key:fence?host.publicKey:null}})
+    assert.deepEqual(await one.guard.receive(await made({fence,op:'look',epoch:2})),offline)
+    assert.equal(one.heard.length,0)
+    await one.guard.receive(await made({fence,op:'look',epoch:3}),{authenticated:true})
+    assert.deepEqual(one.heard.map(message=>message.op),['look'])
+  }
+})
