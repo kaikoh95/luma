@@ -4,6 +4,7 @@ import {existsSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
 import {site} from '../hub/cloud.js'
+import {withKey} from './dashboard-key.js'
 
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
 const page=await browser.newPage({offline:true,serviceWorkers:'block',reducedMotion:'reduce'})
@@ -23,7 +24,6 @@ const challenge='a1b2c3d4'+'e'.repeat(56)
 const pairingCode='ABCD-EFGH-JKMN-PQRS-TVWX-YZ01'
 const pairURL='luma://pair?'+new URLSearchParams({url:site,pin:'1'.repeat(64),code:'A'.repeat(43)})
 await page.addInitScript(({challenge,pairURL})=>{
-  sessionStorage.setItem('luma','fixture')
   const account={id:'owner',name:'Ada',role:'owner'}
   const state={self:'mac',profile:{},account,accounts:[account,{id:'guest',name:'Eli',role:'member'}],
     devices:[{id:'mac',platform:'macos',accountId:'owner',capabilities:['note'],name:'Desk',online:true}],
@@ -33,6 +33,7 @@ await page.addInitScript(({challenge,pairURL})=>{
   const f=window.fixture={state,posts:[],copies:[]}
   Object.defineProperty(navigator,'clipboard',{value:{writeText:async value=>f.copies.push(value)}})
   window.fetch=async(path,{method,body})=>{
+    if(path==='/v1/dashboard-key') return Response.json({key:'fixture'})
     if(path==='/v1/state' && method==='GET') return Response.json(state)
     const data=JSON.parse(body)
     f.posts.push({path,data})
@@ -113,6 +114,7 @@ async function checkLink(target){
   assert.equal(await link.getAttribute('rel'),'noopener noreferrer')
 }
 try{
+  await withKey(page,'fixture')
   await page.goto(origin)
   await page.fill('#input','Preserve this draft')
   // Switching machines from another page should preserve a pending draft.

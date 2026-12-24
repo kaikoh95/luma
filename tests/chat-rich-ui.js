@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {existsSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
+import {withKey} from './dashboard-key.js'
 
 const origin='https://chat.test',errors=[]
 const tick=String.fromCharCode(96),fence=tick.repeat(3)
@@ -89,18 +90,19 @@ async function check(portal){
         {role:'assistant',text:'## Receipt',jobId:'job'}]
       return
     }
-    sessionStorage.setItem('luma','fixture')
     history.replaceState({chat:'test'},'',location.pathname)
     localStorage.chats=JSON.stringify([{id:'test',title:'Fixture',target:'mac',items:[
       {text:user,reply:sample,phase:'complete',received:true},
       {text:'Follow up',reply:plain},{reply:'## Receipt',phase:'stopped'}]}])
     window.fetch=async path=>{
+      if(path==='/v1/dashboard-key') return Response.json({key:'fixture'})
       if(path!=='/v1/state') throw Error('Unexpected request')
       return Response.json({self:'mac',account:{id:'owner',role:'owner'},profile:{},jobs:[],timers:[],goals:[],schedules:[],
         notes:[],clips:[],accounts:[],managedDevices:[],shares:[],addresses:[],chatSessions:[],pool:{machines:[],offers:[],reserve:{}},
         devices:[{id:'mac',name:'Studio',platform:'macos',accountId:'owner',online:true,capabilities:['note']}]})
     }
   },{portal,user,sample,plain})
+  if(!portal) await withKey(page,'fixture')
   await page.goto(origin)
   const receipts=await page.evaluate(async()=>{
     const {chatResults}=await import('/chat-rich.js')

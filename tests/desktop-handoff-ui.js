@@ -4,6 +4,7 @@ import {existsSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
 import {checkBannerStack} from './banner-layout.js'
+import {withKey} from './dashboard-key.js'
 
 const origin='http://127.0.0.1:19392'
 const errors=[]
@@ -25,7 +26,6 @@ async function open(kind,options={}){
   await page.clock.install({time:new Date('2026-05-04T10:00:00Z')})
   await page.clock.pauseAt(new Date('2026-05-04T10:00:01Z'))
   await page.addInitScript(({ids,kind,options})=>{
-    sessionStorage.setItem('luma','offline')
     const marker={id:'ephemeral-id',kind}
     const handoff={...marker,message:'Private handoff <b>details</b> & next steps',...(kind==='question'?{}:{
       origin:'https://fixture.invalid',action:'Review <img src=x> '+ 'a'.repeat(62),machine:'Studio & Office'})}
@@ -106,6 +106,7 @@ async function open(kind,options={}){
       f.watch.shift()(Response.json({session,events:[],cursor:serial,ended:false}))
     }
     window.fetch=async(path,init)=>{
+      if(path==='/v1/dashboard-key') return Response.json({key:'offline'})
       if(path==='/v1/state' && init.method==='GET'){
         if(f.offline) throw Error('Offline fixture')
         f.onRead?.()
@@ -160,6 +161,7 @@ async function open(kind,options={}){
       throw Error('Unexpected session operation')
     }
   },{ids,kind,options})
+  await withKey(page,'offline')
   await page.goto(origin)
   await page.locator(options.start?'#handoff-next':'#session-bar').waitFor({state:options.start?'attached':'visible'})
   // Live turns load the progress module on demand before scheduling the first watch.

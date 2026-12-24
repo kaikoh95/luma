@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {existsSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
+import {withKey} from './dashboard-key.js'
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
 const origin='http://127.0.0.1:19387',errors=[]
 const tick=page=>page.clock.runFor(3200)
@@ -30,10 +31,10 @@ async function open(mode){
       jobs:[],timers:[],goals:[],schedules:[],notes:[],addresses:[],shares:[],chatSessions:[],
       pool:{id:'pool',machines:[],offers:[],reserve:{}}}
     const f=window.fixture={data,posts:[],bridge:[],copied:[],media:[]}
-    if(mode!=='browser') sessionStorage.setItem('luma','test')
     window.webkit={messageHandlers:{lumaClipboard:{postMessage:m=>f.bridge.push(m)},lumaMedia:{postMessage:m=>f.media.push(m)}}}
     Object.defineProperty(navigator,'clipboard',{value:{writeText:value=>f.copied.push(value)}})
     window.fetch=async(path,options)=>{
+      if(path==='/v1/dashboard-key') return Response.json({key:'test'})
       if(path===base+'state' && options.method==='GET') return Response.json(data)
       if(path!==base+'clipboard') throw Error('Unexpected request')
       const body=JSON.parse(options.body)
@@ -49,6 +50,7 @@ async function open(mode){
       return Response.json({ok:true})
     }
   },{mode})
+  if(mode!=='browser') await withKey(page,'test')
   await page.goto(origin+(mode==='linked'?'/linked':'')+'/clipboard')
   await page.locator('#clip-results .clip-entry').waitFor()
   return page

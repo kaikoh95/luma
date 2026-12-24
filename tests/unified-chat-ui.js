@@ -9,6 +9,7 @@ import {chromium} from 'playwright'
 import {site} from '../hub/cloud.js'
 import {start} from './apple-fixture.js'
 import {portalFixture} from './portal-outbound-ui.js'
+import {withKey} from './dashboard-key.js'
 
 const decide=(tool,input={},answer='')=>({text:JSON.stringify({tool,input:JSON.stringify(input),answer}),usage:{input:10,output:6}})
 const first='Start a project brief',other='Plan the launch',follow='Read my attachment and save its contents in a note.'
@@ -289,7 +290,8 @@ try{
   const page=await browser.newPage({reducedMotion:'reduce',serviceWorkers:'block'})
   await page.addInitScript({path:fileURLToPath(import.meta.resolve('axe-core/axe.min.js'))})
   await page.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort())
-  await check({page,hub:app.hub,url:base+'/#token='+app.token})
+  await withKey(page,app.token)
+  await check({page,hub:app.hub,url:base+'/'})
 }finally{
   await browser?.close()
   await app?.close()

@@ -10,6 +10,7 @@ import {chromium} from 'playwright'
 import {site} from '../hub/cloud.js'
 import {start} from './apple-fixture.js'
 import {portalFixture} from './portal-outbound-ui.js'
+import {withKey} from './dashboard-key.js'
 
 function addLinkedAutomation(hub){
   const snapshot=hub.state.bind(hub)
@@ -194,7 +195,8 @@ try{
       items:[{text:'Organize a note',reply:'Saved.',target:'mac',phase:'complete',turnId:crypto.randomUUID()}]}))
     localStorage.setItem('chats',JSON.stringify(chats))
   })
-  await page.goto(origin+'/#token='+app.token)
+  await withKey(page,app.token)
+  await page.goto(origin+'/')
   const refresh=async()=>{
     app.hub.data.profile.name='Avery'
     await page.evaluate(()=>window.dispatchEvent(new Event('focus')))

@@ -22,7 +22,7 @@ await portalFixture(async({page,settled,hub,web,chatId,turnId})=>{
     managedDevices:[],addresses:[],clips:[],chatSessions:[],
     pool:{id:'studio',coordinatorId:'mac',offers:[],reserve:{},machines:[{id:'mac',coordinator:true,status:'ready'}]}}
   await page.addInitScript(origin=>{
-    if(location.origin===origin) sessionStorage.setItem('luma','synthetic')
+    if(location.origin===origin) history.replaceState(history.state,'',location.pathname+location.search+'#code=test')
     window.didWake=false
     document.addEventListener('readystatechange',()=>{
       const splash=document.querySelector('.la-splash')
@@ -45,6 +45,7 @@ await portalFixture(async({page,settled,hub,web,chatId,turnId})=>{
     assert.match(path,/^\/[a-z.-]+\.(html|css|js|woff2|png)$/)
     return route.fulfill({path:'web'+path})
   })
+  await page.route(desktop+'/v1/dashboard-key',route=>route.fulfill({json:{key:'synthetic'}}))
   for(const width of [360,1280]){
     await page.setViewportSize({width,height:780})
     await page.emulateMedia({colorScheme:width<500?'dark':'light',reducedMotion:'reduce'})

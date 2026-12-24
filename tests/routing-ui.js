@@ -1,5 +1,6 @@
 import {chromium} from 'playwright'
 import {start} from './apple-fixture.js'
+import {withKey} from './dashboard-key.js'
 import {existsSync,mkdirSync,mkdtempSync,rmSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
@@ -28,7 +29,8 @@ try{
     mkdirSync(process.env.LUMA_SHOTS,{recursive:true})
     await page.screenshot({path:join(process.env.LUMA_SHOTS,name+'.png')})
   }
-  await page.goto(mac+'/setup/tailscale#token='+app.token)
+  await withKey(page,app.token)
+  await page.goto(mac+'/setup/tailscale')
   await page.locator('#setup-platform').waitFor()
   await page.selectOption('#setup-platform','linux-arm64')
   assert.match(await page.innerText('#guide-body'),/Luma-Linux-arm64/)

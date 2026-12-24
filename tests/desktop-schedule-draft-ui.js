@@ -7,6 +7,7 @@ import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
 import {start} from './apple-fixture.js'
+import {withKey} from './dashboard-key.js'
 
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
 const origin='http://127.0.0.1:19384',errors=[]
@@ -25,7 +26,6 @@ try{
     return route.fulfill({path:fileURLToPath(new URL('../web/'+name,import.meta.url))})
   })
   await page.addInitScript(()=>{
-    sessionStorage.setItem('luma','fixture')
     const machine={id:'mac',name:'This Mac',platform:'macos',online:true,accountId:'owner',shared:false,capabilities:['note']}
     const state={self:'mac',account:{id:'owner',role:'owner',name:'Ada'},profile:{},accounts:[],timers:[],notes:[],goals:[],
       jobs:[],schedules:[],addresses:[],shares:[],clips:[],managedDevices:[],chatSessions:[],
@@ -34,6 +34,7 @@ try{
         external:true,tools:['math.calculate'],startInAgent:true}}
     const f=window.fixture={state,asks:[],checks:[],writes:[],unexpected:[]}
     window.fetch=async(path,{method,body})=>{
+      if(path==='/v1/dashboard-key') return Response.json({key:'fixture'})
       if(path==='/v1/state' && method==='GET') return f.offline?Response.json({error:'Offline'},{status:503}):Response.json(state)
       const data=JSON.parse(body||'{}')
       if(path==='/v1/ask' && method==='POST'){
@@ -93,6 +94,7 @@ try{
     assert.equal(await review.count(),1)
     assert(!await dialog.isVisible())
   }
+  await withKey(page,'fixture')
   await page.goto(origin)
   await submit(timing)
   const first=await calls()
@@ -228,7 +230,7 @@ async function coordinatorCheck(){
     page.setDefaultTimeout(6000)
     page.on('pageerror',e=>errors.push(e.message))
     await page.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort())
-    await page.addInitScript(token=>sessionStorage.setItem('luma',token),app.token)
+    await withKey(page,app.token)
     await page.goto(base)
     await page.locator('#composer .la-options:not([hidden])').waitFor({state:'attached'})
     await page.fill('#input','Every Monday at 8:10 am UTC, summarize my meeting notes')

@@ -4,6 +4,7 @@ import {existsSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
 import {checkCompactWarning} from './banner-layout.js'
+import {withKey} from './dashboard-key.js'
 
 const browser=await chromium.launch({channel:existsSync('/Applications/Google Chrome.app')?'chrome':undefined})
 const origin='http://127.0.0.1:19384',errors=[]
@@ -37,7 +38,6 @@ async function open(mode){
     return route.fulfill({path:fileURLToPath(new URL('../web/'+name,import.meta.url))})
   })
   await page.addInitScript(({state,linked,desktop})=>{
-    sessionStorage.setItem('luma','synthetic')
     const f=window.fixture={state,calls:[],terminals:[],frames:[],requests:[],unexpected:[],hidden:false}
     if(desktop){
       window.lumaMacPermissionReview='both'
@@ -52,6 +52,7 @@ async function open(mode){
     Object.defineProperty(document,'hidden',{get:()=>f.hidden})
     f.visibility=hidden=>{f.hidden=hidden;document.dispatchEvent(new Event('visibilitychange'))}
     window.fetch=async(path,{method,body,signal})=>{
+      if(path==='/v1/dashboard-key') return Response.json({key:'synthetic'})
       if(path===(linked?'/v1/linked/state':'/v1/state') && method==='GET')
         return f.disconnect?Response.json({error:'Disconnected'},{status:401}):Response.json(f.state)
       if(path==='/v1/browser/screen-qr' && method==='GET')
@@ -127,6 +128,7 @@ async function open(mode){
       return Response.json(summary)
     }
   },{state:stateFor(),linked,desktop})
+  await withKey(page,'synthetic')
   await page.goto(origin+(linked?'/linked/pool':'/pool'))
   await page.locator('.machine-card').first().waitFor()
   return page

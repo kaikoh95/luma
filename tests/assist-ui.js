@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {chromium} from 'playwright'
 import {start} from '../hub/server.js'
+import {withKey} from './dashboard-key.js'
 
 const dir=mkdtempSync(join(tmpdir(),'luma-assist-ui-'))
 const controls=[],errors=[],lookups=[]
@@ -44,12 +45,12 @@ try {
       errors.push('Unexpected request outside the assigned loopback origin')
       return route.abort()
     })
-    if(token) await page.addInitScript(value=>{
-      sessionStorage.setItem('luma',value)
+    if(token) await withKey(page,token)
+    if(token) await page.addInitScript(()=>{
       window.indicator=[]
       window.permissionRequests=[]
       window.webkit={messageHandlers:{lumaPermissions:{postMessage:msg=>window.permissionRequests.push(msg)},lumaAssist:{postMessage:({active})=>window.indicator.push(active)}}}
-    },token)
+    })
     await page.goto(origin)
     return page
   }
