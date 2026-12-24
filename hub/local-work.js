@@ -7,14 +7,17 @@ import {Problem} from './core.js'
 export const interactive=row=>!row.parentChatId && !row.parentTurnId && !row.scheduleId && !row.agentGoalId && !row.goalId
 const localChat=row=>row.self===baseId && row.account==='owner' && interactive(row) && !row.historyCleared && row.chatId
 
-// Notes on the new rows (Contract 5.11, 4). No key `notes` in hub.adapters means today's notes. null, or an
-// adapter with a fault, means that no note can be read or written, and no old one is read in its place.
-export const notesOffline=hub=>hub.adapters?.notes===null || hub.adapters?.notes?.offline===true
-// The chats of the engine stand in place of those of today's store (Contract 5.13). null: they cannot be read now.
-const engineChats=hub=>hub.adapters?.chat===undefined?undefined:hub.adapters.chat?.localChats()??null
-const ownNotes=hub=>{
-  const adapter=hub.adapters?.notes
-  return adapter===undefined?hub.data.notes:adapter?adapter.notebook(hub,null):[]
+// Notes come from the adapter alone (Contract 6.3). With none, or one with a fault, no note can be read or written.
+export const notesOffline=hub=>!hub.adapters?.notes || hub.adapters.notes.offline===true
+// The chats likewise. null: they cannot be read now.
+const engineChats=hub=>hub.adapters?.chat?.localChats()??null
+const ownNotes=hub=>hub.adapters?.notes?.notebook(hub,null)??[]
+// Who may work with the files of notes: this computer, and a signed-in browser of the owner.
+export function canAttach(hub,self){
+  if(self===baseId) return true
+  return hub.data.cloud?.expires>Date.now() && !hub.data.cloud.signedOut &&
+    hub.data.devices.some(d=>d.id===self && d.accountId==='owner' && d.platform==='web' &&
+      d.cloudPin && Date.parse(d.expiresAt)>Date.now())
 }
 export const inApp=(hub,self)=>self===baseId || hub.data.devices?.some(d=>d.id===self && !d.cloudPin)
 // Saved workflows, goals and schedules on the new rows (Contract 5.18, 8). No key `workflows` in hub.adapters means
@@ -49,12 +52,11 @@ export function localInventory(hub,previous){
     }
     return [...ids]
   }
-  const {chatRuns}=hub.data,chats=engineChats(hub)
+  const chats=engineChats(hub)
   // Rows that cannot be read keep the IDs as they stand.
   const kept=(kind,key,include)=>plansOffline(hub)?[...previous?.[key]||[]]:collect(plans(hub,kind),key,include)
   return {
-    chatIds:chats===undefined?collect(chatRuns,'chatIds',localChat,'chatId'):
-      heldChats(hub,chats,previous),
+    chatIds:heldChats(hub,chats,previous),
     noteIds:notesOffline(hub)?[...previous?.noteIds||[]]:collect(ownNotes(hub),'noteIds'),
     workflowIds:kept('workflows','workflowIds'),
     goalIds:kept('goals','goalIds',g=>(g.owner||baseId)===baseId && !g.scheduleId),
@@ -147,7 +149,7 @@ function noteVersion(note){
   return hash
 }
 export function localWorkStatus(hub,pool){
-  const {cloud,devices,chatRuns}=hub.data
+  const {cloud,devices}=hub.data
   if(!cloud.localWork || !Object.values(cloud.localWork).some(ids=>ids?.length)) return
   const work=localInventory(hub,cloud.localWork)
   const {chatIds,noteIds,workflowIds,goalIds,scheduleIds,reviewed}=work
@@ -157,11 +159,7 @@ export function localWorkStatus(hub,pool){
   const digest=createHash('sha256').update(epochs.get(cloud))
     .update(JSON.stringify([cloud.machineId,pool,recipients,work]))
   const heldChats=new Set(chatIds),heldNotes=new Set(noteIds)
-  const chats=engineChats(hub)
-  if(chats===undefined){
-    for(const row of chatRuns||[]) if(localChat(row) && heldChats.has(row.chatId))
-      digest.update(JSON.stringify([row.turnId,row.state]))
-  }else for(const {chatId,turns} of chats||[]) if(heldChats.has(chatId))
+  for(const {chatId,turns} of engineChats(hub)||[]) if(heldChats.has(chatId))
     digest.update(JSON.stringify([chatId,turns]))
   for(const note of ownNotes(hub)||[]) if(heldNotes.has(note.id))
     digest.update(JSON.stringify([note.id,note.updatedAt,note.createdAt,noteVersion(note)]))

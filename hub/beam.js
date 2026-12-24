@@ -268,10 +268,6 @@ export class Beams {
       waiting:(this.queues.get(tab.key)||[]).slice(1).map(job=>job.owner),
       windowWaiting:(this.queues.get(tab.beam+':window:'+tab.window)||[]).slice(1).map(job=>job.owner)}
   }
-  steering(chat,run){
-    const tab=[...this.tabs.values()].find(t=>t.chat===chat && t.run===run && t.active)
-    if(tab) return {key:tab.key,run,version:tab.controlVersion||0,agent:tab.controller==='agent'}
-  }
   choose(chat,wanted){
     const choices=[...this.links.keys()]
     requireThat(!wanted || typeof wanted==='string',400,'Choose a named Beam profile.')

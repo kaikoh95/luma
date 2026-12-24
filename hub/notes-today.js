@@ -1,19 +1,16 @@
 // @ts-check
 // Contract 5.11, 4: every place of the hub that reads or writes a note, over the rows of Contract 4G. The hub asks
 // this ADAPTER as hub.adapters.notes. It adds what only the hub knows to the answers of hub/notes-service.js.
-import {randomBytes, randomUUID} from 'node:crypto'
-import {rm, writeFile} from 'node:fs/promises'
-import {join} from 'node:path'
+import {randomBytes} from 'node:crypto'
 import {baseId} from './coordinator.js'
 import {notesRefused, Problem} from './core.js'
 import {newId as identityId} from './engine-identity.js'
 import {todayNote} from './import-notes.js'
-import {markLocalNote, visibleNotes} from './local-work.js'
-import {canAttach, noteFileLimits} from './note-files.js'
+import {canAttach, markLocalNote, visibleNotes} from './local-work.js'
 import {item} from './note-item.js'
 import {noteWriter} from './note-writing.js'
 import {transcriptsOf} from './note-transcripts.js'
-import {createNotesFiles} from './notes-files.js'
+import {createNotesFiles, noteFileLimits, speechEngine} from './notes-files.js'
 import {createNotesService, notesOf} from './notes-service.js'
 import {handlesNotes, mustAttach, page, previewsOf, removeShared, shareNote} from './organizer.js'
 import {createWorkspace} from './workspace.js'
@@ -59,28 +56,6 @@ const frozen = value => {
   return Object.freeze(value)
 }
 
-// The one engine of speech of today's hub: a helper that reads a file.
-const speechEngine = (dir, transcribe) => ({
-  id: 'luma.native',
-  version: '1',
-  local: true,
-  available: () => true,
-  async run({file, language, signal}) {
-    const parts = []
-    for (let index = 0; index < file.pieces; index++) parts.push(await file.read(index))
-    const path = join(dir, 'speech-' + randomUUID())
-    await writeFile(path, Buffer.concat(parts), {mode: 0o600, flag: 'wx'})
-    try {
-      const heard = await transcribe({path, language}, [], signal)
-      if (typeof heard?.text !== 'string') throw Error('speech_failed')
-      const text = heard.text.trim()
-      return {segments: text ? [{from: 0, to: 0, text}] : [], none: !text}
-    } finally {
-      await rm(path, {force: true})
-    }
-  }
-})
-
 const offline = () => {
   const refused = () => Promise.reject(notesRefused())
   return Object.freeze({
@@ -108,7 +83,7 @@ export function notesToday({host}) {
   function use(hub) {
     if (used || !hub) return
     used = true
-    const transcribe = hub.noteFiles?.transcribe
+    const transcribe = hub.transcribe
     transcriptsOf(host).engines(transcribe ? [speechEngine(dir, transcribe)] : [])
   }
 
@@ -329,7 +304,7 @@ export function notesToday({host}) {
     const account = hub.identity(self),
       owner = account.id === 'owner'
     const {op} = data
-    const attach = owner && !!hub.noteFiles && canAttach(hub, self)
+    const attach = owner && canAttach(hub, self)
     const project = note => item('notes', note, attach)
     // A client that may not attach sees no files.
     const bare = note => {
@@ -368,7 +343,7 @@ export function notesToday({host}) {
 
     if (op === 'draft') {
       if (data.checkLine !== undefined) return answer
-      const limits = {...noteFileLimits, recordings: true, ...(hub.noteFiles?.transcribe ? {speech: true} : {})}
+      const limits = {...noteFileLimits, recordings: true, ...(hub.transcribe ? {speech: true} : {})}
       return {
         ...answer,
         ...(answer.note ? {note: bare(answer.note)} : {}),
