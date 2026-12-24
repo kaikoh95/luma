@@ -6,9 +6,9 @@ import {statSync} from 'node:fs'
 import {join} from 'node:path'
 import {createAuthority} from './engine-authority.js'
 import {realClock} from './engine-clock.js'
-import {endConnection,leftBehind,regrantAllowed,removeMachine} from './engine-continuity.js'
-import {contractVersion,doors,limits,moves,refusal} from './engine-contract.js'
-import {fencedLink,prove} from './engine-fence.js'
+import {endConnection, leftBehind, regrantAllowed, removeMachine} from './engine-continuity.js'
+import {contractVersion, doors, limits, moves, refusal} from './engine-contract.js'
+import {fencedLink, prove} from './engine-fence.js'
 import {newId as identityId} from './engine-identity.js'
 import {engineParts} from './engine-parts.js'
 import {Halted} from './engine.js'
@@ -18,330 +18,504 @@ import {openTombstones} from './engine-tombstones.js'
 import {createUploads} from './workspace-uploads.js'
 import {createWorkspace} from './workspace.js'
 
-const beatMs=5000, holdMs=5000
-const flushed={flush:true,lane:'owner'}
-const offline=()=>({ok:false,code:'coordinator_offline'})
+const beatMs = 5000,
+  holdMs = 5000
+const flushed = {flush: true, lane: 'owner'}
+const offline = () => ({ok: false, code: 'coordinator_offline'})
 // Thrown inside a transaction that found the host holding. Nothing is written, and it is asked again after the hold.
-const held=Symbol('held')
+const held = Symbol('held')
 
 // Whether a move may be prepared: nothing runs and nothing waits. A card of a finished run's draft stands in no run
 // that waits, and an upload is no run at all.
-export function readiness({view,control}){
-  const blocks=control.open(view).map(({run,operation,handoff})=>({what:handoff?'card':'run',run,operation,handoff}))
-  return {ready:!blocks.length,blocks}
+export function readiness({view, control}) {
+  const blocks = control
+    .open(view)
+    .map(({run, operation, handoff}) => ({what: handoff ? 'card' : 'run', run, operation, handoff}))
+  return {ready: !blocks.length, blocks}
 }
 
 // An answer of the portal that is no yes stops the start with its code.
-function yes(answer){
-  if(!answer.ok) throw new Error(answer.code)
+function yes(answer) {
+  if (!answer.ok) throw new Error(answer.code)
   return answer
 }
 
 // A store with nothing in it is no sign of a lost one only while the record says that none was ever made.
-function watched(store,made,seen){
-  return {...store,open(){
-    const found=store.open()
-    seen.blank=!found.entries.length && Object.values(found.tables).every(table=>!table.size)
-    if(made && seen.blank){
-      store.close()
-      throw new Error('store_missing')
+function watched(store, made, seen) {
+  return {
+    ...store,
+    open() {
+      const found = store.open()
+      seen.blank = !found.entries.length && Object.values(found.tables).every(table => !table.size)
+      if (made && seen.blank) {
+        store.close()
+        throw new Error('store_missing')
+      }
+      return found
     }
-    return found
-  }}
+  }
 }
 
-export async function startHost({dir,secrets,portal=null,fence,program,account,workspace,ports,onStep}){
-  const clock=ports.clock??realClock(), random=ports.random??randomBytes
-  const step=name=>onStep?.('start.'+name)
+export async function startHost({dir, secrets, portal = null, fence, program, account, workspace, ports, onStep}) {
+  const clock = ports.clock ?? realClock(),
+    random = ports.random ?? randomBytes
+  const step = name => onStep?.('start.' + name)
 
   // 1
-  const record=await openRecord({dir,secrets,program})
-  if(record.phase!=='active') throw new Error('host_'+record.phase)
-  const tombstones=openTombstones({file:join(dir,'tombstones')})
-  let journal=null, engine=null, stopBeat=null, linked=null
-  const wasMade=record.made
-  try{
+  const record = await openRecord({dir, secrets, program})
+  if (record.phase !== 'active') throw new Error('host_' + record.phase)
+  const tombstones = openTombstones({file: join(dir, 'tombstones')})
+  let journal = null,
+    engine = null,
+    stopBeat = null,
+    linked = null
+  const wasMade = record.made
+  try {
     await step(1)
 
     // 2: a restart never raises the epoch. The same calls give the same answers after a crash.
-    if(record.epoch===0){
-      if(portal){
-        const transfer='first_'+record.machine, destination={machine:record.machine,key:record.hostKey}
-        yes(await portal.open({workspace,transfer,kind:'first',from:0,destination}))
-        const {epoch,statement}=yes(await portal.promote({workspace,transfer,from:0,to:1,destination}))
+    if (record.epoch === 0) {
+      if (portal) {
+        const transfer = 'first_' + record.machine,
+          destination = {machine: record.machine, key: record.hostKey}
+        yes(await portal.open({workspace, transfer, kind: 'first', from: 0, destination}))
+        const {epoch, statement} = yes(await portal.promote({workspace, transfer, from: 0, to: 1, destination}))
         await step('2.promoted')
-        record.update({epoch,statement,workspace,account})
-      }else{
-        if(fence) throw new Error('fence_needs_portal')
-        record.update({epoch:1,workspace,account})
+        record.update({epoch, statement, workspace, account})
+      } else {
+        if (fence) throw new Error('fence_needs_portal')
+        record.update({epoch: 1, workspace, account})
       }
     }
     await step(2)
 
     // What the host writes by itself stands under its own name.
-    const head=()=>({epoch:record.epoch,workspace,account,run:null,step:null,operation:null,
-      requester:{kind:'coordinator',id:record.machine,account,machine:record.machine,grant:'none',origin:'none'}})
-    const written=entries=>entries.map(entry=>({...head(),...entry}))
+    const head = () => ({
+      epoch: record.epoch,
+      workspace,
+      account,
+      run: null,
+      step: null,
+      operation: null,
+      requester: {
+        kind: 'coordinator',
+        id: record.machine,
+        account,
+        machine: record.machine,
+        grant: 'none',
+        origin: 'none'
+      }
+    })
+    const written = entries => entries.map(entry => ({...head(), ...entry}))
 
     // 3: a new store is never put in place of one that is gone or cannot be read.
-    const file=join(dir,'engine.db')
+    const file = join(dir, 'engine.db')
     // stat opens nothing: a store that another handle holds keeps its lock.
-    if(record.made && !statSync(file,{throwIfNoEntry:false})?.size) throw new Error('store_missing')
-    const store=openStore({file,key:record.secret('store'),id:record.storeId,machine:record.machine,program})
-    const seen={}
-    journal=engineParts.journal({store:watched(store,record.made,seen),clock,moves,
-      versions:[contractVersion,contractVersion-1]})
-    if(!record.made){
+    if (record.made && !statSync(file, {throwIfNoEntry: false})?.size) throw new Error('store_missing')
+    const store = openStore({file, key: record.secret('store'), id: record.storeId, machine: record.machine, program})
+    const seen = {}
+    journal = engineParts.journal({
+      store: watched(store, record.made, seen),
+      clock,
+      moves,
+      versions: [contractVersion, contractVersion - 1]
+    })
+    if (!record.made) {
       // So that the next start does not take the store of a host that nobody has used yet for a lost one.
-      if(seen.blank) await journal.transact(()=>({entries:written([{type:'setting',name:'host.made',value:true}])}),flushed)
-      record.update({made:true})
+      if (seen.blank)
+        await journal.transact(() => ({entries: written([{type: 'setting', name: 'host.made', value: true}])}), flushed)
+      record.update({made: true})
     }
     await step(3)
 
     // 4
-    const newId=prefix=>identityId(prefix,random)
-    const shared={journal,clock,workspace,account,keys:record.keys}
-    const replicas=createWorkspace({...shared,newId,limits})
-    const uploads=createUploads({...shared,folder:dir})
+    const newId = prefix => identityId(prefix, random)
+    const shared = {journal, clock, workspace, account, keys: record.keys}
+    const replicas = createWorkspace({...shared, newId, limits})
+    const uploads = createUploads({...shared, folder: dir})
 
     // While the host holds, the lanes of everyone but the owner wait, so that work which was admitted before the
     // portal could be read sees what ended there before it starts anything.
-    let hold=null
+    let hold = null
     // A call that passed a door carries its mark here, which its first written transaction resolves. drain waits for it.
-    const mark=new AsyncLocalStorage(), unwritten=new Set()
-    const through=journal
-    const gated={view:through.view,after:through.after,changed:through.changed,close:through.close,
-      transact(fn,options={}){
-        const wrote=mark.getStore()
-        const ask=()=>hold?hold.done.then(ask):through.transact(view=>{
-          if(hold) throw held
-          return fn(view)
-        },options).catch(error=>error===held?ask():Promise.reject(error))
-        const done=options.lane==='owner'?through.transact(fn,options):ask()
-        return wrote?done.then(value=>{ wrote(); return value }):done
-      }}
+    const mark = new AsyncLocalStorage(),
+      unwritten = new Set()
+    const through = journal
+    const gated = {
+      view: through.view,
+      after: through.after,
+      changed: through.changed,
+      close: through.close,
+      transact(fn, options = {}) {
+        const wrote = mark.getStore()
+        const ask = () =>
+          hold
+            ? hold.done.then(ask)
+            : through
+                .transact(view => {
+                  if (hold) throw held
+                  return fn(view)
+                }, options)
+                .catch(error => (error === held ? ask() : Promise.reject(error)))
+        const done = options.lane === 'owner' ? through.transact(fn, options) : ask()
+        return wrote
+          ? done.then(value => {
+              wrote()
+              return value
+            })
+          : done
+      }
+    }
 
-    const authority=createAuthority({portal,record,tombstones,workspace})
+    const authority = createAuthority({portal, record, tombstones, workspace})
     // A link that is made here gets what only the host has. Its secrets are made once, one asker at a time.
-    let port=ports.link
-    if(typeof port==='function'){
-      const secrets=new Map()
-      const secret=name=>{
-        if(!secrets.has(name)) secrets.set(name,(async()=>{
-          if(await record.load(name)===null) await record.keep(name,randomBytes(32))
-          return record.secret(name)
-        })().finally(()=>secrets.delete(name)))
+    let port = ports.link
+    if (typeof port === 'function') {
+      const secrets = new Map()
+      const secret = name => {
+        if (!secrets.has(name))
+          secrets.set(
+            name,
+            (async () => {
+              if ((await record.load(name)) === null) await record.keep(name, randomBytes(32))
+              return record.secret(name)
+            })().finally(() => secrets.delete(name))
+          )
         return secrets.get(name)
       }
-      const may=operation=>engine?engine.may(operation):{ok:false,state:'blocked',code:'not_found'}
-      port=linked=await port({machine:record.machine,dir,program,secret,epoch:record.epoch,made:wasMade,may})
+      const may = operation => (engine ? engine.may(operation) : {ok: false, state: 'blocked', code: 'not_found'})
+      port = linked = await port({
+        machine: record.machine,
+        dir,
+        program,
+        secret,
+        epoch: record.epoch,
+        made: wasMade,
+        may
+      })
     }
-    const link=fencedLink({link:port,epoch:()=>record.epoch,statement:()=>record.statement,
-      privateKey:record.secret('host'),fence})
-    const products=replicas.recorded(ports.products)
-    const own={store,clock,random,newId,secret:record.secret('operation'),machineId:record.machine,link,
-      models:ports.models,products,web:ports.web,catalogue:ports.catalogue,presence:ports.presence,authority}
+    const link = fencedLink({
+      link: port,
+      epoch: () => record.epoch,
+      statement: () => record.statement,
+      privateKey: record.secret('host'),
+      fence
+    })
+    const products = replicas.recorded(ports.products)
+    const own = {
+      store,
+      clock,
+      random,
+      newId,
+      secret: record.secret('operation'),
+      machineId: record.machine,
+      link,
+      models: ports.models,
+      products,
+      web: ports.web,
+      catalogue: ports.catalogue,
+      presence: ports.presence,
+      authority
+    }
 
-    const made=engineParts, parts={journal:gated}
-    const full=made.registry(ports.registryRows??[...made.toolRows,...made.todayRows])
+    const made = engineParts,
+      parts = {journal: gated}
+    const full = made.registry(ports.registryRows ?? [...made.toolRows, ...made.todayRows])
     // A row of a product that has not moved says so. The registry's revision, lists and shipped names stay.
-    const unmoved=row=>row && !ports.moved(row)?Object.freeze({...row,migrated:false}):row
-    const registry=parts.registry=ports.moved?Object.freeze({...full,action:id=>unmoved(full.action(id))}):full
-    parts.bridge=made.bridge({random,clock})
-    const access=parts.access=made.access({clock,random,registry,authority,bridge:parts.bridge,machineId:record.machine})
-    const isolation=parts.isolation=made.isolation({access})
-    const work=parts.operations=made.operations({clock,secret:own.secret,limits})
-    parts.limits=made.limits({clock,limits,newId})
-    parts.activity=made.activity({clock,secret:own.secret})
-    const cards=parts.cards=made.cards({registry,limits})
-    const routes=parts.routes=made.routes({clock})
-    parts.context=made.context({isolation,access,registry,products,clock})
-    const handoffs=parts.handoffs=made.handoffs({clock,access,operations:work,cards,presence:ports.presence,newId,limits})
-    parts.gate=made.gate({access,isolation,registry,operations:work,limits:parts.limits,activity:parts.activity,cards,
-      routes,catalogue:ports.catalogue,products,authority,clock,machineId:record.machine})
-    parts.turns=made.turns({context:parts.context,routes,limits:parts.limits,models:ports.models,
-      catalogue:ports.catalogue,registry,newId,clock})
-    parts.machine=made.machine({access,isolation,products,handoffs,cards,routes,bridge:parts.bridge,link,
-      catalogue:ports.catalogue,clock,newId,limits})
-    parts.scheduler=made.scheduler()
-    parts.control=made.control({clock,operations:work,handoffs,limits})
-    parts.reconcile=made.reconcile({link,models:ports.models,products,clock,newId})
-    engine=made.engine({ports:own,parts})
-    parts.contract=made.contract({engine,parts,ports:own})
-    parts.stamp=made.stamp({parts})
-    parts.toolCall=made.toolCall({contract:parts.contract,parts})
+    const unmoved = row => (row && !ports.moved(row) ? Object.freeze({...row, migrated: false}) : row)
+    const registry = (parts.registry = ports.moved
+      ? Object.freeze({...full, action: id => unmoved(full.action(id))})
+      : full)
+    parts.bridge = made.bridge({random, clock})
+    const access = (parts.access = made.access({
+      clock,
+      random,
+      registry,
+      authority,
+      bridge: parts.bridge,
+      machineId: record.machine
+    }))
+    const isolation = (parts.isolation = made.isolation({access}))
+    const work = (parts.operations = made.operations({clock, secret: own.secret, limits}))
+    parts.limits = made.limits({clock, limits, newId})
+    parts.activity = made.activity({clock, secret: own.secret})
+    const cards = (parts.cards = made.cards({registry, limits}))
+    const routes = (parts.routes = made.routes({clock}))
+    parts.context = made.context({isolation, access, registry, products, clock})
+    const handoffs = (parts.handoffs = made.handoffs({
+      clock,
+      access,
+      operations: work,
+      cards,
+      presence: ports.presence,
+      newId,
+      limits
+    }))
+    parts.gate = made.gate({
+      access,
+      isolation,
+      registry,
+      operations: work,
+      limits: parts.limits,
+      activity: parts.activity,
+      cards,
+      routes,
+      catalogue: ports.catalogue,
+      products,
+      authority,
+      clock,
+      machineId: record.machine
+    })
+    parts.turns = made.turns({
+      context: parts.context,
+      routes,
+      limits: parts.limits,
+      models: ports.models,
+      catalogue: ports.catalogue,
+      registry,
+      newId,
+      clock
+    })
+    parts.machine = made.machine({
+      access,
+      isolation,
+      products,
+      handoffs,
+      cards,
+      routes,
+      bridge: parts.bridge,
+      link,
+      catalogue: ports.catalogue,
+      clock,
+      newId,
+      limits
+    })
+    parts.scheduler = made.scheduler()
+    parts.control = made.control({clock, operations: work, handoffs, limits})
+    parts.reconcile = made.reconcile({link, models: ports.models, products, clock, newId})
+    engine = made.engine({ports: own, parts})
+    parts.contract = made.contract({engine, parts, ports: own})
+    parts.stamp = made.stamp({parts})
+    parts.toolCall = made.toolCall({contract: parts.contract, parts})
     await step(4)
 
     // 5: offline is no error.
-    const read=await authority.refresh()
-    if(read.code==='coordinator_offline') throw new Error('host_retired')
-    let failed=!read.ok
+    const read = await authority.refresh()
+    if (read.code === 'coordinator_offline') throw new Error('host_retired')
+    let failed = !read.ok
     await step(5)
 
     // 6: the portal's rows and the tombstones first, where the journal does not have them yet, then what is still to
     // be left behind, all before any door opens. The engine writes what ended, so that its cards and runs end with it:
     // for that it takes the coordinator in the form of a requester.
-    const requester={kind:'coordinator',id:record.machine,account:{id:account,standing:'owner'},workspace,
-      machine:record.machine,grant:'none',origin:'none'}
-    const applying=first=>engine.applying({requester,first})
-    const apply=async()=>{ if(access.applying(journal.view).entries.length) await applying() }
+    const requester = {
+      kind: 'coordinator',
+      id: record.machine,
+      account: {id: account, standing: 'owner'},
+      workspace,
+      machine: record.machine,
+      grant: 'none',
+      origin: 'none'
+    }
+    const applying = first => engine.applying({requester, first})
+    const apply = async () => {
+      if (access.applying(journal.view).entries.length) await applying()
+    }
     await apply()
-    const left={journal,access,tombstones,keys:record.keys,fence}
-    if(record.program!==program) await leftBehind({...left,head:head(),as:'upgrade',epoch:record.epoch})
-    const {transfer}=record
-    if(transfer?.side==='destination') await leftBehind({...left,head:head(),as:transfer.kind,from:transfer.machine,
-      backupAt:transfer.backupAt,epoch:record.epoch,line:transfer.kind==='restore'?transfer.id:null})
-    record.update({program,transfer:null})
+    const left = {journal, access, tombstones, keys: record.keys, fence}
+    if (record.program !== program) await leftBehind({...left, head: head(), as: 'upgrade', epoch: record.epoch})
+    const {transfer} = record
+    if (transfer?.side === 'destination')
+      await leftBehind({
+        ...left,
+        head: head(),
+        as: transfer.kind,
+        from: transfer.machine,
+        backupAt: transfer.backupAt,
+        epoch: record.epoch,
+        line: transfer.kind === 'restore' ? transfer.id : null
+      })
+    record.update({program, transfer: null})
     await authority.confirm(journal.view)
-    if(record.phase==='retired') throw new Error('host_retired')
+    if (record.phase === 'retired') throw new Error('host_retired')
     await step(6)
 
     // 7: a refused start would lock the owner out, so a fault here is only told.
-    let fault=null
-    try{ await engine.recover() }catch(error){ fault=error.message }
+    let fault = null
+    try {
+      await engine.recover()
+    } catch (error) {
+      fault = error.message
+    }
     await step(7)
 
     // 8, and what goes on while the host runs
-    let drained=false, retired=false, closing=null, away=false
-    let running=Promise.resolve(), queued=0, unwritable=null
-    const shut=()=>drained || retired || closing!==null
+    let drained = false,
+      retired = false,
+      closing = null,
+      away = false
+    let running = Promise.resolve(),
+      queued = 0,
+      unwritable = null
+    const shut = () => drained || retired || closing !== null
 
-    const release=()=>hold?.release()
-    function holding(){
-      if(hold) return
-      const stop=new AbortController()
+    const release = () => hold?.release()
+    function holding() {
+      if (hold) return
+      const stop = new AbortController()
       let end
-      const mine={done:new Promise(resolve=>{ end=resolve }),release(){
-        hold=null
-        stop.abort()
-        end()
-      }}
-      hold=mine
-      clock.sleep(holdMs,stop.signal).then(()=>{ if(hold===mine) mine.release() })
+      const mine = {
+        done: new Promise(resolve => {
+          end = resolve
+        }),
+        release() {
+          hold = null
+          stop.abort()
+          end()
+        }
+      }
+      hold = mine
+      clock.sleep(holdMs, stop.signal).then(() => {
+        if (hold === mine) mine.release()
+      })
     }
     // Another host was promoted in this one's place. The record says retired already.
-    function retire(){
-      if(retired) return
-      retired=true
-      fault='host_retired'
+    function retire() {
+      if (retired) return
+      retired = true
+      fault = 'host_retired'
       stopBeat?.()
       engine.close()
       // So that workspace and uploads of this host take no edit and no piece any more.
-      unwritable=journal.close()
+      unwritable = journal.close()
       release()
     }
-    async function sync(){
-      try{
-        const read=await authority.refresh()
-        if(!read.ok){
-          if(read.code==='coordinator_offline') retire()
-          else failed=true
+    async function sync() {
+      try {
+        const read = await authority.refresh()
+        if (!read.ok) {
+          if (read.code === 'coordinator_offline') retire()
+          else failed = true
           return
         }
         // The first good read after a failed one holds as online(true) does.
-        if(failed) holding()
-        failed=false
+        if (failed) holding()
+        failed = false
         await apply()
         await authority.confirm(journal.view)
-        if(record.phase==='retired') retire()
-      }catch(error){
+        if (record.phase === 'retired') retire()
+      } catch (error) {
         // The engine that close or a retirement shut while this beat was under way writes no more.
-        if(error instanceof Halted && (closing || retired)) return
+        if (error instanceof Halted && (closing || retired)) return
         // Tried again at the next beat. Only the code is told.
-        failed=true
-        fault??=error.message
+        failed = true
+        fault ??= error.message
       }
     }
     // One at a time. A hold ends with the last one that was asked for.
-    function beat(){
+    function beat() {
       queued++
-      running=running.then(sync).then(()=>{ if(!--queued) release() })
+      running = running.then(sync).then(() => {
+        if (!--queued) release()
+      })
       return running
     }
-    if(portal) stopBeat=clock.every(beatMs,()=>away || queued || retired?running:beat())
+    if (portal) stopBeat = clock.every(beatMs, () => (away || queued || retired ? running : beat()))
 
-    const entry=name=>async call=>{
-      if(shut()) return refusal('coordinator_offline')
+    const entry = name => async call => {
+      if (shut()) return refusal('coordinator_offline')
       // A call over an agent's door and every answer to a card wait for the portal's word.
-      if(hold && (doors.includes(call.channel?.via) || name==='answer')){
+      if (hold && (doors.includes(call.channel?.via) || name === 'answer')) {
         await hold.done
-        if(shut()) return refusal('coordinator_offline')
+        if (shut()) return refusal('coordinator_offline')
       }
       // Nothing is awaited between the last look at the doors and the call. One that only reads writes no run, and
       // may wait on a card for long.
-      if(name==='inspect' || name==='describe') return parts.contract[name](call)
+      if (name === 'inspect' || name === 'describe') return parts.contract[name](call)
       let wrote
-      const written=new Promise(resolve=>{ wrote=resolve })
+      const written = new Promise(resolve => {
+        wrote = resolve
+      })
       unwritten.add(written)
-      written.then(()=>unwritten.delete(written))
-      return mark.run(wrote,()=>parts.contract[name](call)).finally(wrote)
+      written.then(() => unwritten.delete(written))
+      return mark.run(wrote, () => parts.contract[name](call)).finally(wrote)
     }
-    const contract=Object.freeze(Object.fromEntries(Object.keys(parts.contract).map(name=>[name,entry(name)])))
-    const tools=made.toolCall({contract,parts})
-    const toolCall=async call=>{
-      if(shut()) return refusal('coordinator_offline')
-      if(hold && doors.includes(call.channel?.via)){
+    const contract = Object.freeze(Object.fromEntries(Object.keys(parts.contract).map(name => [name, entry(name)])))
+    const tools = made.toolCall({contract, parts})
+    const toolCall = async call => {
+      if (shut()) return refusal('coordinator_offline')
+      if (hold && doors.includes(call.channel?.via)) {
         await hold.done
-        if(shut()) return refusal('coordinator_offline')
+        if (shut()) return refusal('coordinator_offline')
       }
       return tools(call)
     }
-    const ending=()=>({journal,access,tombstones,portal,workspace,head:head(),applying,clock})
+    const ending = () => ({journal, access, tombstones, portal, workspace, head: head(), applying, clock})
 
     // A piece is laid on disk before the journal is asked, so the closed journal alone would still let one be written.
-    const pieces={...uploads,piece:async(...args)=>retired?offline():uploads.piece(...args)}
+    const pieces = {...uploads, piece: async (...args) => (retired ? offline() : uploads.piece(...args))}
 
-    const host={
-      contract, toolCall,
-      stamp:channel=>shut()?offline():parts.stamp(channel),
-      parts, view:journal.view, workspace:replicas, uploads:pieces,
-      machine:record.machine,
-      epoch:()=>record.epoch,
-      get fault(){ return fault },
-      prove:({nonce,to})=>fence
-        ?{proof:prove({nonce,to},{privateKey:record.secret('host')}),statement:record.statement}:null,
-      online(here){
-        if(closing || retired) return
-        away=!here
-        if(!here || !portal) return
+    const host = {
+      contract,
+      toolCall,
+      stamp: channel => (shut() ? offline() : parts.stamp(channel)),
+      parts,
+      view: journal.view,
+      workspace: replicas,
+      uploads: pieces,
+      machine: record.machine,
+      epoch: () => record.epoch,
+      get fault() {
+        return fault
+      },
+      prove: ({nonce, to}) =>
+        fence ? {proof: prove({nonce, to}, {privateKey: record.secret('host')}), statement: record.statement} : null,
+      online(here) {
+        if (closing || retired) return
+        away = !here
+        if (!here || !portal) return
         holding()
         return beat()
       },
-      async change(request){
-        return shut()?offline():engine.change(request)
+      async change(request) {
+        return shut() ? offline() : engine.change(request)
       },
-      async end(connection){
-        if(shut()) return offline()
-        const answer=await endConnection({...ending(),id:connection})
-        return answer.ok?{ok:true,connection:journal.view.connection(connection)}:answer
+      async end(connection) {
+        if (shut()) return offline()
+        const answer = await endConnection({...ending(), id: connection})
+        return answer.ok ? {ok: true, connection: journal.view.connection(connection)} : answer
       },
-      async remove(machine){
-        if(shut()) return offline()
-        const answer=await removeMachine({...ending(),machine})
+      async remove(machine) {
+        if (shut()) return offline()
+        const answer = await removeMachine({...ending(), machine})
         // Its replica ends with it. A machine that had none answers not_found, and nothing is to be done.
         await replicas.remove(machine)
         return answer
       },
-      async regrant({id,record:grant,confirmed}){
-        if(shut()) return offline()
-        const allowed=regrantAllowed({view:journal.view,authority})
-        if(!allowed.ok) return allowed
-        return journal.transact(view=>{
-          const answer=access.change(view,{op:'regrant',id,record:grant,by:null,reason:null,confirmed})
-          return answer.ok?{entries:written(answer.entries),value:{ok:true}}:{value:{ok:false,code:answer.code}}
-        },flushed)
+      async regrant({id, record: grant, confirmed}) {
+        if (shut()) return offline()
+        const allowed = regrantAllowed({view: journal.view, authority})
+        if (!allowed.ok) return allowed
+        return journal.transact(view => {
+          const answer = access.change(view, {op: 'regrant', id, record: grant, by: null, reason: null, confirmed})
+          return answer.ok
+            ? {entries: written(answer.entries), value: {ok: true}}
+            : {value: {ok: false, code: answer.code}}
+        }, flushed)
       },
-      async drain(){
-        drained=true
+      async drain() {
+        drained = true
         await Promise.all(unwritten)
-        const found=readiness({view:journal.view,control:parts.control,uploads})
-        if(found.ready) return {ready:true}
-        drained=false
+        const found = readiness({view: journal.view, control: parts.control, uploads})
+        if (found.ready) return {ready: true}
+        drained = false
         return found
       },
-      resume(){ drained=false },
-      close(){
-        closing??=(async()=>{
+      resume() {
+        drained = false
+      },
+      close() {
+        closing ??= (async () => {
           stopBeat?.()
           engine.close()
           release()
@@ -349,17 +523,17 @@ export async function startHost({dir,secrets,portal=null,fence,program,account,w
           await running
           await new Promise(setImmediate)
           // A second close of a journal does not wait for the append in hand: the first one does.
-          await (unwritable??journal.close())
+          await (unwritable ?? journal.close())
           await linked?.close()
           tombstones.close()
         })()
         return closing
       },
-      inside:{dir,secrets,store,record,tombstones,portal,account,workspace,fence,program}
+      inside: {dir, secrets, store, record, tombstones, portal, account, workspace, fence, program}
     }
     await step(8)
     return host
-  }catch(error){
+  } catch (error) {
     stopBeat?.()
     engine?.close()
     await journal?.close()
