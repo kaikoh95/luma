@@ -77,14 +77,12 @@ test('every file, page, script, command and setting that a guide names exists', 
       const file = normalize(join(dirname(guide), target.split('#')[0]))
       if (!there(file)) miss(`link ${target}`)
     }
-    for (const [, file] of text.matchAll(paths)) if (!made.test(file) && !there(file) && !there(join(dirname(guide), file))) miss(file)
+    for (const [, file] of text.matchAll(paths))
+      if (!made.test(file) && !there(file) && !there(join(dirname(guide), file))) miss(file)
     for (const file of goes) if (text.includes(file)) miss(`goes: ${file}`)
-    for (const [, before, after, name] of text.matchAll(
-      /npm (--prefix site )?run (--prefix site )?(\w[\w:-]*)/g
-    ))
+    for (const [, before, after, name] of text.matchAll(/npm (--prefix site )?run (--prefix site )?(\w[\w:-]*)/g))
       if (!(before || after ? site : scripts)[name]) miss(`npm run ${name}`)
-    for (const [name] of text.matchAll(/\bLUMA_[A-Z0-9_]*[A-Z0-9]\b/g))
-      if (!settings.includes(name)) miss(name)
+    for (const [name] of text.matchAll(/\bLUMA_[A-Z0-9_]*[A-Z0-9]\b/g)) if (!settings.includes(name)) miss(name)
     // A page of the portal: a file the portal has, or a path its server names.
     for (const [, page] of text.matchAll(/https:\/\/luma\.kaikoh\.io\/([\w.-]*)/g)) {
       const path = page.replace(/\.$/, '')
@@ -106,8 +104,7 @@ test('docs/connector.md points to the table of gates and repeats no result', () 
   const words = new Set(Object.values(results).flatMap(system => Object.values(system)))
   for (const line of text.split('\n'))
     for (const name of Object.keys(gates))
-      for (const {result} of words)
-        assert.ok(!(line.includes(name) && line.includes(result)), `${name} with ${result}`)
+      for (const {result} of words) assert.ok(!(line.includes(name) && line.includes(result)), `${name} with ${result}`)
 })
 
 test('configure-portal.js still finds its texts in README.md and the guides', () => {
@@ -119,6 +116,5 @@ test('configure-portal.js still finds its texts in README.md and the guides', ()
       .map(item => item.slice(1, -1))
       .filter(file => file.endsWith('.md'))
   for (const file of list('hosts')) assert.ok(read(file).includes('luma.kaikoh.io'), file)
-  for (const file of list('downloads'))
-    assert.ok(read(file).includes('https://github.com/kaikoh95/luma'), file)
+  for (const file of list('downloads')) assert.ok(read(file).includes('https://github.com/kaikoh95/luma'), file)
 })
