@@ -20,6 +20,11 @@ export const restriction = rows =>
     'none'
   )
 
+// Contract 5.21, IN A TURN: the machines that read an owner's turn. The host of the route and the target machine, which
+// is the coordinator's own where the request names none. Each stands once. Nobody else writes this rule down.
+export const turnReaders = ({host, target, coordinator}) =>
+  [...new Set([host, target ?? coordinator])].filter(machine => machine !== null && machine !== undefined)
+
 // A row of a member or of another connection, or a chat that is a member's, a device's or a web link's. A connection
 // owns what it wrote, except a saved note, and what it asked for. The owner's own chats name no ownerOfChat. A REF does
 // not tell a phone from another paired device, nor a verified web workspace from an unverified link, so every chat that

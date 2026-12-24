@@ -5,7 +5,7 @@ import {registry} from '../../hub/action-registry.js'
 import {createAccess} from '../../hub/connections.js'
 import {bridgeOf, contractVersion, moves, refusal} from '../../hub/engine-contract.js'
 import {sha} from '../../hub/engine-identity.js'
-import {createIsolation, restriction} from '../../hub/engine-isolation.js'
+import {createIsolation, restriction, turnReaders} from '../../hub/engine-isolation.js'
 import {openJournal} from '../../hub/engine-journal.js'
 import * as make from '../support/journal-entries.js'
 import {createStore} from '../support/store.js'
@@ -301,4 +301,17 @@ test('restrictions that meet leave the machines that all of them name, and none 
   assert.equal(restriction([{restrictedTo: 'none'}, {}]), 'none')
   assert.deepEqual(restriction([only(M1, M2), {restrictedTo: 'none'}, only(M2)]), [M2])
   assert.deepEqual(restriction([only(M1), only(M2)]), [])
+})
+
+test('turnReaders over its table: each machine once, null left out', () => {
+  const table = [
+    [{host: M1, target: M2, coordinator: M1}, [M1, M2]],
+    [{host: M2, target: M2, coordinator: M1}, [M2]],
+    [{host: M2, target: null, coordinator: M1}, [M2, M1]],
+    [{host: M1, target: null, coordinator: M1}, [M1]],
+    [{host: M1, target: null, coordinator: null}, [M1]],
+    [{host: null, target: M2, coordinator: M1}, [M2]],
+    [{host: null, target: null, coordinator: null}, []]
+  ]
+  for (const [asked, readers] of table) assert.deepEqual(turnReaders(asked), readers)
 })
