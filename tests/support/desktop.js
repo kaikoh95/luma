@@ -5,8 +5,8 @@ import {clock} from './clock.js'
 // 2030-01-01T00:00:00Z
 const at = 1893456000000
 
-export function desktop(Assistance, {trusted = true} = {}) {
-  const time = clock({at})
+// time is the clock of a caller that has one of its own.
+export function desktop(Assistance, {trusted = true, time = clock({at})} = {}) {
   const world = {time, sent: [], refuse: null, during: null, permitted: true}
   const account = {id: 'owner', role: 'owner'}
   const devices = ['web-1', 'web-2'].map(id => ({

@@ -202,25 +202,30 @@ export function fakeTabs({resolve = null, connect, goto, failStarts = 0, surface
   const real = createSurfaces({portal})
   const surfaces = wrap ? wrap(real) : real
   let ids = 0
+  // The made-up browser and server by themselves, for a caller that makes its own createTabs.
+  const start = async () => {
+    starts++
+    if (starts <= failStarts) throw new Error('no browser')
+    return newBrowser()
+  }
+  const serve = handler => {
+    const server = served++ ? servers[servers.push(newServer()) - 1] : servers[0]
+    server.on('request', handler)
+    return server
+  }
   const tabs = createTabs({
-    start: async () => {
-      starts++
-      if (starts <= failStarts) throw new Error('no browser')
-      return newBrowser()
-    },
+    start,
     surfaces,
     newId: prefix => prefix + ++ids,
     device: 'machine_1',
     resolve,
     connect,
-    serve: handler => {
-      const server = served++ ? servers[servers.push(newServer()) - 1] : servers[0]
-      server.on('request', handler)
-      return server
-    }
+    serve
   })
   return {
     tabs,
+    start,
+    serve,
     surfaces,
     pages,
     browsers,

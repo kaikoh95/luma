@@ -16,14 +16,17 @@ const required=['luma.json',...tls]
 const files=[...required,...optional]
 const describe=(checks)=>({ready:checks.every(c=>c.ok),checks})
 
-export function readiness(data,{sharing=false,terminal=false,invite=false}={}){
+export function readiness(data,{sharing=false,terminal=false,invite=false,hub=null}={}){
   const checks=[]
   function add(ok,label){checks.push({ok,label})}
   const count=(list,fn)=>(list||[]).filter(fn).length
   const jobs=count(data.jobs,r=>['running','pending'].includes(r.status))
   const chats=count(data.chatRuns,r=>['queued','running','waiting'].includes(r.state))
-  const goals=count(data.goals,r=>r.state==='active')
-  const schedules=count(data.schedules,r=>r.status==='active')
+  // Contract 5.18, 8: with the new rows the lists of luma.json stand still, and the rows are counted.
+  const way=hub?.adapters?.workflows
+  const rows=kind=>way===undefined?data[kind]:way && !way.offline?way.rows(hub,kind,null):[]
+  const goals=count(rows('goals'),r=>r.state==='active')
+  const schedules=count(rows('schedules'),r=>r.status==='active')
   const timers=count(data.timers,r=>r.endsAt>Date.now())
   add(!jobs && !chats && !goals,jobs+chats+goals?'Finish active chats, requests and goals.':'No unfinished work')
   add(!schedules,schedules?'Pause active schedules ('+schedules+').':'Schedules paused or complete')

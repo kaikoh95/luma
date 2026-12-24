@@ -51,6 +51,7 @@ struct NoteAudioTests {
         precondition(stale == .deny && hidden == .deny && noClick == .deny)
         checkControls()
         checkDiagramExport()
+        checkTake()
         try checkDownload()
         print("Passed Notes editor routes, imports, attachments, diagram exports, trusted controls, microphone and audio saving.")
     }
@@ -270,6 +271,45 @@ struct NoteAudioTests {
         expect("tap('download'); location.href='\(url)#note/new'; save()", false)
         expect("location.href='\(url)#note/new?x'; choose(); checkNoteAction('pick')", false)
         expect("location.href='\(url)/new?x'; choose(); checkNoteAction('pick')", false)
+        // The press posts the take that the page names, and the word of today without one.
+        expect("lumaTakeMessage(null)==='setup'", true)
+        expect("lumaTakeMessage({getAttribute:()=>null})==='setup'", true)
+        expect("lumaTakeMessage({getAttribute:()=>'{'})===null", true)
+        expect("lumaTakeMessage({getAttribute:()=>'null'})===null", true)
+        expect("(m=>m.note==='n1'&&m.block==='b1'&&m.anchor===4&&Object.keys(m).length===3)(lumaTakeMessage({getAttribute:name=>name==='data-take'?JSON.stringify({note:'n1',block:'b1',anchor:4,more:1}):null}))", true)
+    }
+
+    // a message {note, block, anchor} of the right form sets the target once. A wrong form, a frame that is not the editor and the word setup do what they do today
+    static func checkTake() {
+        let note = UUID().uuidString.lowercased(), block = "block-" + UUID().uuidString
+        let right: [String: Any] = ["note": note, "block": block, "anchor": 12]
+        let asked = NoteAudio.setup(right, accepted: true)
+        precondition(asked.open && asked.target == NoteTake.Target(note: note, block: block, anchor: 12))
+        NoteTake.shared.target = asked.target
+        precondition(NoteTake.shared.takeTarget() == asked.target && NoteTake.shared.takeTarget() == nil)
+        let start = NoteAudio.setup(["note": note, "block": block, "anchor": NSNull()], accepted: true)
+        precondition(start.open && start.target == NoteTake.Target(note: note, block: block, anchor: nil))
+
+        // A wrong form opens nothing and sets nothing, as a message that is not the word setup does today.
+        let wrong: [Any] = [
+            ["note": note, "block": block], ["note": note, "block": block, "anchor": 1.5],
+            ["note": note, "block": block, "anchor": -1], ["note": note, "block": block, "anchor": true],
+            ["note": note, "block": block, "anchor": "3"], ["note": "", "block": block, "anchor": 1],
+            ["note": note, "block": "a block", "anchor": 1], ["note": 7, "block": block, "anchor": 1],
+            ["note": note, "block": block, "anchor": 1, "more": 1], [note, block, 1], "other", 7, NSNull()
+        ]
+        for body in wrong {
+            let answer = NoteAudio.setup(body, accepted: true)
+            precondition(!answer.open && answer.target == nil)
+        }
+        // A frame that is not the editor gets nothing, whatever it posts.
+        for body in [right, "setup"] as [Any] {
+            let answer = NoteAudio.setup(body, accepted: false)
+            precondition(!answer.open && answer.target == nil)
+        }
+        // The word setup opens the setup of today, without a note. This is the switch at today.
+        let word = NoteAudio.setup("setup", accepted: true)
+        precondition(word.open && word.target == nil)
     }
 
     static func checkDownload() throws {

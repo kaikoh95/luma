@@ -135,6 +135,8 @@ export function fakeDocument({markup = false} = {}) {
     }
     // What a script sends: to the node's handler and listeners, and upwards where it bubbles.
     dispatchEvent(event) {
+      // An event that was made by a script has no target until it is sent.
+      if (event.target == null) Object.defineProperty(event, 'target', {value: this, configurable: true})
       this['on' + event.type]?.(event)
       for (let node = this; node; node = event.bubbles ? node.parentNode : null) {
         for (const run of node.listeners[event.type] ?? []) run(event)
@@ -274,6 +276,9 @@ export function fakeDocument({markup = false} = {}) {
         return this.tag === one
       })
     }
+    get parentElement() {
+      return this.parentNode?.nodeType === 1 ? this.parentNode : null
+    }
     closest(selector) {
       return this.matches(selector) ? this : (this.parentNode?.closest(selector) ?? null)
     }
@@ -309,7 +314,7 @@ export function fakeDocument({markup = false} = {}) {
     removeEventListener() {}
     click() {
       if (this.disabled) return
-      const event = {preventDefault() {}, currentTarget: this}
+      const event = {preventDefault() {}, stopPropagation() {}, currentTarget: this}
       this.onclick?.(event)
       for (const run of this.listeners.click ?? []) run(event)
     }
@@ -338,6 +343,7 @@ export function fakeDocument({markup = false} = {}) {
     disconnect() {
       watchers.delete(this)
     }
+    unobserve() {}
   }
 
   // A watch of sizes that never fires: a test sets the sizes and sends the scroll itself.
@@ -353,6 +359,8 @@ export function fakeDocument({markup = false} = {}) {
     createElement: tag => new Node(tag),
     createElementNS: (space, tag) => new Node(tag),
     createTextNode: text => new Node('#text', text),
+    // A fragment stands in the tree as one element that holds what it was given.
+    createDocumentFragment: () => new Node('fragment'),
     createComment: () => new Node('#comment'),
     getElementById: id => document.body.querySelector(`#${id}`) ?? document.head.querySelector(`#${id}`),
     querySelector: () => null,

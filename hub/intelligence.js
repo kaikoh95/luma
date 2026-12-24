@@ -6,6 +6,7 @@ import {createHash,randomUUID} from 'node:crypto'
 import {webURL} from './navigation.js'
 import {baseId} from './coordinator.js'
 import {Problem,requireThat} from './core.js'
+import {plans} from './local-work.js'
 import {listModels,complete,ProviderError,supportsImageInput} from './providers.js'
 import {providerStore} from './provider-store.js'
 import {completeFromServer,completeOllama,discoverServers,serverModel,serverSupportsImages} from './agent-discovery.js'
@@ -437,7 +438,7 @@ export function localModels(hub,apple,{fetcher=fetch,keychain,store=providerStor
   function engine(){return ready()?generate:null}
   let saving=false
   function idle(){
-    requireThat(!hub.thinking && !hub.data.goals.some(g=>g.mode==='write' && g.state==='active'),409,'Wait for the current AI task to finish.')
+    requireThat(!hub.thinking && !plans(hub,'goals').some(g=>g.mode==='write' && g.state==='active'),409,'Wait for the current AI task to finish.')
   }
   async function settings(data,metrics){
     const {op,model,provider='ollama',consent}=data

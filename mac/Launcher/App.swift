@@ -167,10 +167,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             guard let self else { return }
             if self.audio.active { self.meeting?.stop() }
             self.recordingItem.isHidden = !self.audio.active
-            self.item.button?.image = self.audio.active
-                ? NSImage(systemSymbolName: "mic.fill", accessibilityDescription: "Notes microphone in use")?
-                    .withSymbolConfiguration(.init(paletteColors: [.systemRed]))
-                : NSImage(systemSymbolName: "circle.inset.filled", accessibilityDescription: "Luma")
+            self.sharing.setRecording(self.audio.active)
             self.updateBadge(self.pending)
         }
         shortcut("All Chats", symbol: "bubble.left.and.bubble.right", action: #selector(openChats))
@@ -188,6 +185,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         statusMenu.addItem(withTitle: "Quit Luma", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         sharing.install(in: web, menu: statusMenu)
         sharing.onReview = { [weak self] in self?.showCoordinator(.review) }
+        sharing.onStopRecording = { [weak self] in self?.audio.stop() }
         item.menu = statusMenu
 
         let menu = NSMenu()
@@ -692,6 +690,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         let next = Hub(linkKey: { LinkKey.read(profile: Luma.profile) })
         hub = next
         keys.hub = next
+        NoteTake.shared.connect(folder: Luma.profile, request: { next.localRequest("engine") })
         let prompt = PressPrompt(hub: next, window: { [weak self] in self?.window })
         presses.open = { "\(await prompt.open($0))" }
         presses.card = { try await next.pressCard($0) }

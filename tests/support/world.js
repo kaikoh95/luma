@@ -8,6 +8,8 @@
 //           desk, a person's step, a codex step on laptop). Make rows with row() and workflow().
 //     parts: {turns: real => part, machine: real => part, gate: real => part} for a test that needs a fault or work that goes on late.
 //     reviews: {action: {connection, owner}} replaces the press rule of that registry row.
+//     kinds: clock => [KINDFILE] shipped product files beside the notes. The scripted kind leaves their kinds and
+//            actions to them.
 //   Machines: coordinator (model routes 'route-model' api and 'route-local' local), desk (claude, with bridge),
 //   laptop (codex, no bridge). Connections are on, with one local connection 'agent' granted all but the owner scope.
 //
@@ -173,7 +175,7 @@ const tables = {
   schedule: 'schedules',
   goal: 'goals'
 }
-function scriptedKind(clock, actions) {
+function scriptedKind(clock, actions, taken) {
   const given = (ref, value) => ({
     kind: ref.kind,
     author: owns,
@@ -189,7 +191,7 @@ function scriptedKind(clock, actions) {
   const made = (view, operation) => view.row('goals', 'done_' + operation.slice(3))
   const file = {
     name: 'scripted',
-    kinds: Object.keys(tables),
+    kinds: Object.keys(tables).filter(kind => !taken.includes(kind)),
     actions,
     item: (view, {kind, id}) => view.row(tables[kind], id) ?? null,
     at: (view, ref) => file.item(view, ref),
@@ -228,11 +230,16 @@ function scriptedKind(clock, actions) {
   return file
 }
 
-function productPort(clock, registry) {
-  const notes = notesKind({clock})
-  const others = registry.actions.map(action => action.id).filter(id => !notes.actions.includes(id))
-  const scriptedFile = scriptedKind(clock, others)
-  const port = engineParts.products({kinds: [notes, scriptedFile]})
+function productPort(clock, registry, more) {
+  const shipped = [notesKind({clock}), ...more]
+  const named = shipped.flatMap(file => file.actions)
+  const others = registry.actions.map(action => action.id).filter(id => !named.includes(id))
+  const scriptedFile = scriptedKind(
+    clock,
+    others,
+    shipped.flatMap(file => file.kinds)
+  )
+  const port = engineParts.products({kinds: [...shipped, scriptedFile]})
   const counted = {
     ...port,
     reads: 0,
@@ -315,7 +322,8 @@ export async function createWorld({
   web: ownWeb = null,
   rows = {},
   parts: swaps = {},
-  reviews = {}
+  reviews = {},
+  kinds = () => []
 } = {}) {
   const clock = scripted({at}),
     random = stream('world'),
@@ -350,7 +358,7 @@ export async function createWorld({
     web = ownWeb ? ownWeb(clock) : webPort(pages, clock),
     presence = presencePort(),
     authority = authorityPort(epoch),
-    products = productPort(clock, registry)
+    products = productPort(clock, registry, kinds(clock))
   let current = null
   const machines = fleet(machineList(), {
     clock,
