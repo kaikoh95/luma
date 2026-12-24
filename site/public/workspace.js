@@ -7,6 +7,7 @@ import {browserFields,browserReview,describeTakeover,tabHost,browserIndex,mountB
 import {workflowLibrary,bindReferenceNavigation,referenceSource,mentionField,promptLimit,universeReferences} from '/workflows.js'
 import {mountConductor,wakeLuma} from '/conductor.js'
 import {workspaceAccounts} from '/workspace-accounts.js'
+import {sidebarStorage} from '/sidebar.js'
 import {workspaceAgent,actionDetails,actionNames} from '/workspace-agent.js'
 import {agentSettings} from '/workspace-agent-settings.js'
 import {automations} from '/workspace-automations.js'
@@ -48,7 +49,7 @@ const head=id=>linkedSession(latest,chats?.linkedTurn(id))||turns.get(id)
 let popup
 // Where a product of v1 takes the place of a page of today (Contract 5.2): <page>:{class,load}.
 const pages={}
-let engineShell,engineLoading,enginePage,seeds,products,newChats
+let engineShell,engineLoading,enginePage,seeds,products,entries,universeAsk=null,newChats
 // The sentence of unsent edits stands beside the button of the sign-out (Contract 5.11, 6).
 const unsent=unsentNote($('signout'),{scope:$('logout-scope')})
 // The shell draws Luma intelligence in a dialog, so its host is no part of the page.
@@ -57,9 +58,14 @@ const productHost=document.createElement('div')
 productHost.className='page'
 // The names by which a product asks for a page that the portal knows by another.
 const portalPages={home:'overview',notes:'organizer',clipboard:'clips',pool:'machines'}
+const portalNames={clips:'clipboard'}
 const sections=page=>document.querySelectorAll('.workspace [data-page="'+page+'"]')
 // Draws the product of this page in place of today's, or leaves the product that was there. True where one is drawn.
 function syncProduct(page=view.route()){
+  // Storage stands in the menu only where its class is at v1.
+  const storage=sidebarStorage(!!(latest?.engine && engineShell?.on('storage')))
+  if(storage) storage.onclick=()=>view.go('storage')
+  if(page!=='universes') universeAsk=null
   const product=latest?.engine && engineShell && {...pages,...window.lumaPages}[page]
   const panels=sections(page)
   // The page chat is a product only with a chat of v1 (Contract 5.14, 9).
@@ -76,16 +82,22 @@ function syncProduct(page=view.route()){
   if(!productHost.isConnected) panels[0].before(productHost)
   const seed=seeds.seed(page,enginePage!==page)
   enginePage=page
-  void engineShell.mount(page,productHost,product.load,page==='notes'?{references,recordingKey}:newChats?.seed(page)??seed)
+  // Universes get what a link or an opener asked for and the graphs, Storage the takes of this device.
+  const own=entries.entrySeed(portalNames[page]||page,{go:universeAsk??currentWorkspace().id,graphs,
+    takes:entries.deviceTakes({state:()=>latest,scope:()=>engineShell.shell.scope()})})
+  void engineShell.mount(page,productHost,product.load,page==='notes'?{references,recordingKey}:own!==undefined?own:newChats?.seed(page)??seed)
   return true
 }
 async function loadEngine(){
   const version=generation
   try{
-    const [{createShell,pageSeeds},loaded,{pageClock}]=await Promise.all([import('./engine-shell.js'),import('./workspace-products.js'),import('./engine-client.js')])
+    const [{createShell,pageSeeds},loaded,{pageClock},listed]=await Promise.all([import('./engine-shell.js'),import('./workspace-products.js'),import('./engine-client.js'),import('./page-entries.js')])
     if(version!==generation) return
     products=loaded
-    Object.assign(pages,products.productPages(),chatPages())
+    entries=listed
+    // Universes, Clipboard and Storage of v1 (Contracts 5.21 and 5.22). The portal knows Clipboard as clips.
+    const {clipboard,...named}=entries.entryPages()
+    Object.assign(pages,products.productPages(),chatPages(),named,{clips:clipboard})
     seeds=pageSeeds()
     const made=createShell({surface:'portal',
       send:paced((entry,input,{signal,long}={})=>task('engine',{entry,input},undefined,signal,{long}),{clock:pageClock}),
@@ -93,6 +105,7 @@ async function loadEngine(){
       state:()=>latest,
       go:(route,id)=>{
         seeds.went(portalPages[route]||route,id)
+        if(route==='universes') universeAsk=id||null
         if(route==='chat') return id?showChat(id):view.go('chat')
         if(route==='new') return showChat()
         if(route==='agent-setup') return $('agent-setup').click()
@@ -210,6 +223,29 @@ const references=referenceSource(()=>latest,(query,signal)=>task('organizer',que
     available.push({label:'Linked workspace'+(local?.linkedId?' · '+local.linkedId:''),client:accountUniverse})
   return searchUniverses(available,query,signal)
 })
+// OPENED of Contract 5.21 for the page of Universes of v1: what universePage gets today, the clients of today
+// among them, so that a graph that is open for a mention is not unlocked twice.
+const graphs={async open(choice){
+  const target=peer,scope=generation,local=choice==='local'
+  const send=coordinatorUniverseSender(target,scope)
+  const [{universeClient,universeHttp,universeRelay},found,recording]=await Promise.all([
+    import('/universe-client.js'),target?send({op:'status'}).catch(()=>null):null,recordingKey()])
+  accountUniverse??=universeClient(universeHttp())
+  if(found?.available) coordinatorUniverse??=universeClient(universeRelay(send))
+  return {client:(local?coordinatorUniverse:accountUniverse)??null,recordingKey:recording,
+    runtime:local?{local:true,unlock:()=>send({op:'key'})}:target?universeRuntime:null,
+    identity:(local?found?.id:found?.linkedId)??null,
+    devices:()=>(latest?.devices||[]).filter(d=>d.platform!=='web' && !d.shared && d.accountId==='owner'),
+    deviceScope:()=>local?found?.id:target?.pool,
+    references:id=>(latest?.workflows||[]).filter(row=>universeReferences(JSON.stringify(row)).includes(id)).map(row=>row.name),
+    mentionReferences:references,discover,
+    classify:target?(id,draft)=>task('universeClassify',{id,draft,...(local?{scope:'local'}:{})}):null,
+    destination:found?.available?async()=>{
+      const other=local?accountUniverse:coordinatorUniverse
+      if(!local && !other.unlocked()) await other.unlockWithDataKey(()=>send({op:'key'}))
+      return other
+    }:null}
+}}
 bindReferenceNavigation(references)
 references.chats=()=>currentHistory()?chats.list().map(row=>({...row,items:chats.messages(row.id)})):[]
 const chatRefs=mentionField(editor,{references,checkLength:false,buttonHost:$('ask').querySelector('.grow'),

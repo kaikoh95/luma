@@ -13,9 +13,16 @@ const served = {
   '/host-plan.js': web('host-plan.js').href,
   './local-key.js': 'data:text/javascript,export const go=()=>{}'
 }
+// The three pages of part 5h are built by other pieces. Each stand-in says that it was loaded and what it was given.
+for (const name of ['universe-list', 'clip-page', 'storage'])
+  served[`./${name}.js`] =
+    `data:text/javascript,globalThis.loadedPages.push('${name}');` +
+    `export const mount=(host,shell,seed)=>(globalThis.mountedPages.push(['${name}',seed]),` +
+    '{update(){},park(){},dispose(){}})'
 registerHooks({resolve: (specifier, context, next) => next(served[specifier] ?? specifier, context)})
 const {hostMove, reviewLines} = await import('../../web/host-move.js')
 const {connectionControls} = await import('../../web/links.js')
+const {entryPages, entrySeed, universeGo, deviceTakes} = await import('../../web/page-entries.js')
 
 const text = url => readFileSync(url, 'utf8')
 const count = (all, part) => all.split(part).length - 1
@@ -244,4 +251,130 @@ test('a sign-out on the start page clears the copy of the notes and the chat out
   timers[0].fire()
   await slow
   assert.equal(over, true)
+})
+
+test('the entries of part 5h load nothing and show nothing while their class is at today', async () => {
+  Object.assign(globalThis, {loadedPages: [], mountedPages: []})
+  const entries = entryPages()
+  assert.deepEqual(
+    Object.entries(entries).map(([name, entry]) => [name, entry.class]),
+    [
+      ['universes', 'knowledge'],
+      ['clipboard', 'clipboard'],
+      ['storage', 'storage']
+    ]
+  )
+  // A shell with the hook of both shells: a page is mounted only where its class stands at v1.
+  function shellAt(classes) {
+    const document = fakeDocument()
+    const state = {engine: {contract: 1, classes}}
+    const made = createShell({
+      surface: 'app',
+      send: async () => ({}),
+      today: async () => ({}),
+      state: () => state,
+      go: () => {},
+      toast: () => {},
+      modal: () => () => {},
+      scope: () => 'one',
+      online: () => true,
+      document
+    })
+    return {
+      made,
+      async show(name, seed) {
+        if (made.on(entries[name].class))
+          await made.mount(name, document.createElement('div'), entries[name].load, seed)
+        await flush()
+      }
+    }
+  }
+  const graphs = {open: async () => ({})}
+  const seeds = name => entrySeed(name, {go: 'aaaaaaaa', graphs, takes: null})
+  const today = shellAt({knowledge: 'today', clipboard: 'today', storage: 'today'})
+  for (const name of Object.keys(entries)) await today.show(name, seeds(name))
+  assert.deepEqual(globalThis.loadedPages, [])
+  assert.deepEqual(globalThis.mountedPages, [])
+  // At v1 each file is loaded once and gets the seed of its contract.
+  const v1 = shellAt({knowledge: 'v1', clipboard: 'v1', storage: 'v1'})
+  for (const name of Object.keys(entries)) await v1.show(name, seeds(name))
+  assert.deepEqual(globalThis.loadedPages, ['universe-list', 'clip-page', 'storage'])
+  assert.deepEqual(globalThis.mountedPages, [
+    ['universe-list', {go: {universe: null, entry: 'aaaaaaaa'}, graphs}],
+    ['clip-page', null],
+    ['storage', {takes: null}]
+  ])
+  assert.equal(entrySeed('notes', {go: null, graphs, takes: null}), undefined)
+
+  // What a link or an opener asked for: one ID is an entry, full or short, and '<universe>/<entry>' names both.
+  assert.equal(universeGo(null), null)
+  assert.equal(universeGo(''), null)
+  assert.equal(universeGo('/'), null)
+  assert.deepEqual(universeGo('1b2c3d4e'), {universe: null, entry: '1b2c3d4e'})
+  assert.deepEqual(universeGo('uni/ent'), {universe: 'uni', entry: 'ent'})
+  assert.deepEqual(universeGo('uni/'), {universe: 'uni', entry: null})
+
+  // Storage gets the takes of this device only where the journal is there: the class media at v1.
+  const asked = []
+  const journal = {
+    createTakeJournal: () => ({
+      list: async scope => {
+        asked.push(scope)
+        return [
+          {id: 't1', name: 'Recording', bytes: 2048, startedAt: 1_700_000_000_000, state: 'recoverable', note: 'n1'}
+        ]
+      }
+    })
+  }
+  const parts = media => ({
+    state: () => ({engine: {classes: {media}}}),
+    scope: () => 'scope-one',
+    load: async () => journal,
+    clock: {now: () => 0},
+    newId: () => 'id'
+  })
+  assert.equal(deviceTakes(parts('today')), null)
+  assert.equal(deviceTakes({...parts('v1'), state: () => ({})}), null)
+  const takes = deviceTakes(parts('v1'))
+  assert.deepEqual(asked, [])
+  assert.deepEqual(await takes(), [
+    {id: 't1', title: 'Recording', size: 2048, at: 1_700_000_000_000, state: 'recoverable'}
+  ])
+  assert.deepEqual(asked, ['scope-one'])
+
+  // Both shells: the entries and their file come only with the engine, and the hook asks the class of the page.
+  assert.equal(count(app, "entries=await import('./page-entries.js')"), 1)
+  assert.equal(count(app, 'entries.entryPages()'), 1)
+  assert.equal(count(app, 'const mounts=!!product && engineShell.on(product.class)'), 1)
+  assert.equal(count(workspace, "import('./page-entries.js')"), 1)
+  assert.equal(count(workspace, 'entries.entryPages()'), 1)
+  assert.equal(count(workspace, 'engineShell.on(product.class)'), 1)
+  for (const shell of [app, workspace]) {
+    assert.equal(count(shell, 'entries.entrySeed('), 1)
+    assert.equal(count(shell, 'const graphs={async open(choice){'), 1)
+    for (const file of ['universe-list.js', 'clip-page.js', 'storage.js', 'take-journal.js'])
+      assert.equal(count(shell, file), 0, file)
+  }
+
+  // The menu: Storage has an address and no numbered shortcut, and its row stands only where the shell says v1.
+  const sidebar = text(web('sidebar.js'))
+  const shortcuts = sidebar.split('const shortcutPages=')[1].split('\n')[0]
+  assert.equal(count(shortcuts, 'storage'), 0)
+  assert.equal(count(sidebar, "item(['storage','Storage','Archive'])"), 1)
+  assert.equal(count(text(web('index.html')), 'storage'), 0)
+  assert.equal(count(page, 'data-nav="storage"'), 0)
+  assert.equal(count(app, "sidebarStorage(!!engineShell?.on('storage'))"), 1)
+  assert.equal(count(workspace, "sidebarStorage(!!(latest?.engine && engineShell?.on('storage')))"), 1)
+  const placing = body(sidebar, 'export function sidebarStorage(on){')
+  const row = {isConnected: false, remove: () => (row.isConnected = false)}
+  const clipboard = {after: node => (node.isConnected = true)}
+  const rail = {querySelector: () => clipboard}
+  const place = (made, on) => new Function('storageRow', 'rail', 'on', placing)(made, rail, on)
+  assert.equal(place(null, true), null)
+  assert.equal(place(row, false), row)
+  assert.equal(row.isConnected, false)
+  place(row, true)
+  assert.equal(row.isConnected, true)
+  place(row, false)
+  assert.equal(row.isConnected, false)
 })
