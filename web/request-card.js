@@ -547,6 +547,8 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
       // The yes is the dark button, as on today's cards.
       const first = decision === 'choose' && choice === card.choices[0]?.id
       if (first || (['approve', 'save', 'answer', 'open'].includes(decision) && !choice)) made.classList.add('primary')
+      // The short question of an AI program has the green main button, as the card that asks for its connection.
+      if (decision === 'approve' && !choice && programQuestion(card)) made.classList.add('program')
       buttons.push({made, decision})
       bar.append(made)
     }

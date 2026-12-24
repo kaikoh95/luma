@@ -25,6 +25,8 @@ const newNames = {geminiCLI: 'gemini-cli'}
 const actors = {provider: 'machine', child: 'delegated', learning: 'other'}
 const counted = ['input', 'cacheRead', 'cacheWrite', 'output', 'reasoning']
 const number = value => (typeof value === 'number' ? value : 0)
+// A call is unknown only where it gave no number of tokens: the parts beside input and output are often not told.
+const uncounted = use => typeof use.input !== 'number' || typeof use.output !== 'number'
 const dayOf = ms => new Date(ms).toISOString().slice(0, 10)
 const refuse = (code, status) => {
   throw Object.assign(Error(code), {code, status})
@@ -68,7 +70,7 @@ function countsOf(row) {
     cost: {USD: price?.amount ?? 0},
     reported: {calls: Number(reported), USD: reported ? price.amount : 0},
     unpriced: Number(!price),
-    unknown: Number(counted.some(key => typeof row.use[key] !== 'number')),
+    unknown: Number(uncounted(row.use)),
     runs: Number(row.first)
   }
 }
@@ -115,7 +117,7 @@ function runUsage(source) {
 const earlierWork = source => (counters.some(key => source[key]) ? [{actor: 'earlier', ...runUsage(source)}] : [])
 function todayCounts(row) {
   const {input, output, cacheRead, cacheWrite, source} = row.use
-  const known = typeof input === 'number' && typeof output === 'number'
+  const known = !uncounted(row.use)
   const price = row.price === 'unpriced' ? null : row.price
   const reported = price?.basis === 'reported'
   const read = number(cacheRead),

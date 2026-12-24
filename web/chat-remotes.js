@@ -1,6 +1,6 @@
 import icons from '/icons.js'
-import {libraryHeader,libraryBlank,remoteDesktops} from '/sidebar.js'
-import {mountBrowsers,publicStart} from '/browser-review.js'
+import {remoteDesktops} from '/sidebar.js'
+import {publicStart} from '/browser-review.js'
 
 const glyph=name=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">'+icons[name]+'</svg>'
 // The one style sheet of what these dialogs add, linked once.
@@ -55,12 +55,12 @@ export function remotesShell(dialog=document.getElementById('chat-remote-dialog'
   return shell
 }
 
-// The tab Browsers of Remotes: what the dialog of Use browsers can do at v1, in the card of the old launcher.
+// The tab Browsers of Remotes: the card that the dialog of Use browsers shows too.
 export function browsersPage(host,{doors,header}){
   remoteStyles()
   const root=document.createElement('section')
   root.className='browser-library chat-library'
-  const form=doors && openPageForm(doors,true)
+  const form=doors && openPageForm(doors)
   root.append(header)
   if(form) root.append(form.element)
   host.replaceChildren(root)
@@ -71,42 +71,31 @@ export function browsersPage(host,{doors,header}){
   }}
 }
 
-// The owner opens a tab of the browser that Luma runs, and closes one. The
-// page says how. On a page of its own it takes the parts of the old launcher. The open pages are asked for, never polled.
-function openPageForm({openPage,openPages,closePage},onPage){
+// The owner opens a tab of the browser that Luma runs, closes one and, in a chat's
+// dialog, uses one there. The card of the old launcher. The open pages are asked for, never polled.
+function openPageForm({openPage,openPages,closePage},use){
   const element=document.createElement('section'),form=document.createElement('form')
-  const heading=document.createElement(onPage?'h2':'h3'),field=document.createElement('input')
+  const heading=document.createElement('h2'),field=document.createElement('input')
   const send=document.createElement('button'),status=document.createElement('p')
   const list=document.createElement('ul')
-  element.className='cr-open-page'
-  heading.textContent='Open a page for Luma'
   field.type='url'
   field.required=true
   field.placeholder='https://example.com'
   field.setAttribute('aria-label','Address of the page')
   send.type='submit'
-  send.className='btn'
-  send.textContent='Open'
-  status.className='meta'
   status.setAttribute('role','status')
   list.setAttribute('aria-label','Open pages')
-  if(onPage){
-    const fields=document.createElement('div'),label=document.createElement('label')
-    element.className='library-blank bl-launcher'
-    heading.textContent='Open a browser'
-    form.className='bl-start'
-    fields.className='bl-fields'
-    label.append('Website',field)
-    send.className='library-create'
-    send.textContent='Open browser'
-    status.className=''
-    fields.append(label,send)
-    form.append(fields,status)
-    element.append(heading,form,list)
-  }else{
-    form.append(heading,field,send,status)
-    element.append(form,list)
-  }
+  const fields=document.createElement('div'),label=document.createElement('label')
+  element.className='library-blank bl-launcher'
+  heading.textContent='Open a browser'
+  form.className='bl-start'
+  fields.className='bl-fields'
+  label.append('Website',field)
+  send.className='library-create'
+  send.textContent='Open browser'
+  fields.append(label,send)
+  form.append(fields,status)
+  element.append(heading,form,list)
   // Why a close was refused, by tab.
   const reasons=new Map()
   let visit=0,asked=0,busy=false
@@ -127,7 +116,16 @@ function openPageForm({openPage,openPages,closePage},onPage){
       shut.className='btn'
       shut.textContent=working?'Close and stop this work':'Close'
       shut.onclick=()=>void close(tab,shut)
-      row.append(where,shut)
+      row.append(where)
+      if(use){
+        const pick=document.createElement('button')
+        pick.type='button'
+        pick.className='library-create'
+        pick.textContent='Use'
+        pick.onclick=()=>use(origin)
+        row.append(pick)
+      }
+      row.append(shut)
       if(reasons.has(tab)){
         const why=document.createElement('p')
         why.className='meta'
@@ -153,9 +151,12 @@ function openPageForm({openPage,openPages,closePage},onPage){
     busy=send.disabled=true
     status.textContent='Opening the page…'
     let said='Open. Ask Luma in the chat to use it.'
-    try{await openPage(field.value.trim())}
+    let opened
+    try{opened=await openPage(field.value.trim())}
     catch(error){said=error?.message||'The page could not be opened.'}
     if(mine!==visit) return
+    // In a chat, the page that was just opened is the one chosen.
+    if(use && opened?.address) return use(new URL(opened.address).origin)
     busy=send.disabled=false
     status.textContent=said
     await load()
@@ -172,7 +173,8 @@ function openPageForm({openPage,openPages,closePage},onPage){
 
 // The chat owns the remote entry points. A session outlives its viewer. Only
 // the open viewer may fetch pixels, and only for its original chat scope.
-export function chatRemotes({context,desktopCards,desktopTarget,screen,go,browserData,browserActions,openPage,openPages,closePage}){
+// messageBox gives the writer of the message box that the dialog was opened from.
+export function chatRemotes({context,desktopCards,desktopTarget,screen,go,messageBox,openPage,openPages,closePage}){
   const dialog=document.getElementById('chat-remote-dialog')
   const tools=document.getElementById('chat-remote-tools')
   const buttons=tools.querySelectorAll('[data-chat-remote]')
@@ -187,7 +189,7 @@ export function chatRemotes({context,desktopCards,desktopTarget,screen,go,browse
     else anchor.after(tools)
   }
   const find=selector=>dialog.querySelector(selector)
-  const machines=find('.cr-machines'),tabs=find('.cr-tabs'),current=find('.cr-current')
+  const machines=find('.cr-machines'),current=find('.cr-current')
   const slot=find('.cr-screen'),desktops=find('#chat-desktops'),browsers=find('#chat-browsers')
   const shell=remotesShell(dialog)
   const link=document.createElement('label'),address=document.createElement('input')
@@ -199,19 +201,28 @@ export function chatRemotes({context,desktopCards,desktopTarget,screen,go,browse
   link.append('Open this address in the machine’s browser, then return to chat.',address)
   desktops.prepend(link)
   const icon={desktops:glyph('Monitor'),browsers:glyph('Globe')}
-  let key,kind,library,updateMachines
-  const page=openPage && openPageForm({openPage,openPages,closePage})
-  if(page) browsers.prepend(page.element)
+  let key,kind,updateMachines
+  // Use: the dialog closes and the message box says which page. A turn finds its tab by that.
+  const use=messageBox && (origin=>{
+    const write=messageBox()
+    close()
+    write?.('Use the open browser tab at '+origin+'. ')
+  })
+  const page=openPage && openPageForm({openPage,openPages,closePage},use)
+  // app.js takes this part out and puts it back where the class browser stands.
+  if(page){
+    const part=document.createElement('section')
+    part.className='browser-library chat-library cr-open-page'
+    part.append(page.element)
+    browsers.prepend(part)
+  }
   const showing=name=>dialog.open && kind===name && key===context()
   function dispose(){
     kind=key=undefined
-    library?.dispose()
-    library=updateMachines=undefined
-    tabs.replaceChildren()
+    updateMachines=undefined
     machines.replaceChildren()
     address.value=''
     link.hidden=true
-    current.hidden=false
     desktops.hidden=browsers.hidden=true
     page?.reset()
     screen()?.status()
@@ -258,20 +269,6 @@ export function chatRemotes({context,desktopCards,desktopTarget,screen,go,browse
       machines.hidden=live && !busy.length
       updateMachines??=remoteDesktops(machines,navigate,true)
       updateMachines(live?busy:devices)
-    }else if(browserData){
-      // A page without the old library, as the portal, has the open pages alone.
-      const data=browserData()
-      data.rows=data.rows.filter(row=>row.tab && (!row.browserChatId || row.browserChatId===data.chatId))
-      if(library) library.update(data)
-      else library=mountBrowsers(tabs,data,{
-        ...browserActions(()=>showing('browsers'),close),libraryHeader,libraryBlank,
-        settings:()=>navigate('settings'),
-        activeTab:active=>{
-          current.hidden=active
-          if(page) page.element.hidden=active
-          find('.cr-body').scrollTop=0
-        }
-      })
     }
   }
   function open(name,{website}={}){

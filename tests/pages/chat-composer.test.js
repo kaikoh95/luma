@@ -411,7 +411,7 @@ test('each reason of Contract 5.13 has its sentence, with Send, Edit and Discard
     'stale_card'
   ]
   const reasons = [...own, ...Object.keys(codes)]
-  assert.equal(reasons.length, 39)
+  assert.equal(reasons.length, 41)
   assert.deepEqual(Object.keys(REASONS), reasons)
   // The codes of Contract N say their fixed sentence, with 'this request' where an operation is named.
   for (const code of Object.keys(codes))

@@ -188,10 +188,10 @@ test("the open pages stand under the field, each with its origin and Close, and 
   chat.open('browsers')
   await flush()
   assert.equal(asked, 1)
-  const part = p.browsers.querySelector('.cr-open-page')
+  const part = p.browsers.querySelector('.bl-launcher')
   assert.deepEqual(
     part.children.map(node => node.tag),
-    ['form', 'ul']
+    ['h2', 'form', 'ul']
   )
   const rows = () => part.querySelectorAll('li')
   const press = async index => {

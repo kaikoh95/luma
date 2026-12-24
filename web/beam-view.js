@@ -442,7 +442,8 @@ export function beamDialog({send,context,portal=false,go}){
     target=state.target
     section.hidden=false
     if(target!=='mac'){
-      section.replaceChildren(el('p','Beam is available on your workspace’s coordinator Mac. Choose that Mac in chat to use Beam.'))
+      const beams=button('Open Beams',()=>{shell.close();go?.('beams')})
+      section.replaceChildren(el('p','Beam is available on your workspace’s coordinator Mac. Choose that Mac in chat to use Beam.'),beams)
       return
     }
     mounted=mountBeams(section,{send,portal,go,embedded:true,chat:key})

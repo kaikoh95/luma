@@ -22,6 +22,8 @@
 .luma-card-button:hover:not(:disabled){filter:brightness(.97)}
 .luma-card-button.primary{background:#222c28;color:#fff}
 .luma-card-button.primary:hover:not(:disabled){background:#0f6257;filter:none}
+/* After the dark button of the other cards: the yes to a program's own question is green. */
+.luma-card-button.primary.program,:root[data-theme=dark] .luma-card-button.primary.program{background:var(--teal,#087e71);color:var(--accent-ink,#fff)}
 :root[data-theme=dark] .luma-card{border-color:var(--edge,#39474a)}
 :root[data-theme=dark] .luma-card-button.primary{background:var(--teal);color:var(--accent-ink,#06211c)}
 .luma-card-button:disabled{opacity:.5;cursor:default}
