@@ -3,7 +3,7 @@
 // What a send does is the store's. The draft is kept on the device at every change, and a recovered message never
 // takes the place of other text without a question. Every text of a person is written with textContent alone.
 import {composerMenu} from './agent-files.js'
-import {chip as referenceChip, picker as referencePicker} from './reference-card.js'
+import {chip as referenceChip, mentioned, picker as referencePicker} from './reference-card.js'
 import {scoped as routeChip} from './provider-settings.js'
 import {sizeText} from './request-card.js'
 
@@ -84,7 +84,7 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
   // Both load at the first press alone.
   const {drawing = () => import('./diagram.js'), viewing = () => import('./work-preview.js')} = parts
   const call = (entry, input) => shell.engine.call(entry, input)
-  // What the shell alone can do for a chat. remotes(chat) holds {desktops, beams} that this account may open now.
+  // What the shell alone can do for a chat. remotes(chat) holds {desktops, browsers, beams} that this account may open now.
   // screenStep(chat, draft) is null for a message to Luma, else a promise of whether the words are done with.
   const doors = shell.doors ?? {}
 
@@ -143,7 +143,10 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
   choose.accept = '.txt,.md,.csv,.json'
   choose.tabIndex = -1
   machine.setAttribute('aria-label', 'Machine')
-  const anchor = button('reference', 'Add reference', () => references.open(''))
+  const anchor = button('reference', 'Add reference', () => {
+    at = -1
+    references.open('')
+  })
   // The look at a file of this device: its button and the section it fills. Nothing of it reaches the draft.
   const viewer = node('section', 'preview'),
     look = button('preview', null, previewFile)
@@ -158,8 +161,9 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     }),
     list = node('div', 'composer-menu'),
     desktops = button('desktops', 'Use desktops', () => doors.remotes?.(chat).desktops?.()),
+    browsers = button('browsers', 'Use browsers', () => doors.remotes?.(chat).browsers?.()),
     beams = button('beams', 'Use Beams', () => doors.remotes?.(chat).beams?.())
-  const entries = [look, button('draw', 'Draw a diagram', draw), desktops, beams]
+  const entries = [look, button('draw', 'Draw a diagram', draw), desktops, browsers, beams]
   list.id = 'composer-more-' + ++menus
   list.setAttribute('role', 'menu')
   list.setAttribute('aria-label', 'More actions')
@@ -172,6 +176,7 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
   function offer() {
     const can = doors.remotes?.(chat) ?? {}
     desktops.hidden = !can.desktops
+    browsers.hidden = !can.browsers
     beams.hidden = !can.beams
   }
   offer()
@@ -196,7 +201,11 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     status.textContent = text
   }
   const snapshot = () => store.chat(chat)
-  const references = picker({client: shell.engine, anchor, kinds: undefined, onPick: reference => add(reference)})
+  const references = picker({client: shell.engine, anchor, kinds: undefined, onPick: reference => pick(reference)})
+  // A typed @ opens the same picker from the text field, so that Escape gives the caret back.
+  const mentions = picker({client: shell.engine, anchor: field, kinds: undefined, onPick: reference => pick(reference)})
+  // Where the @ that opened the picker stands, or -1.
+  let at = -1
   const chosen = scoped(route, {level: 'chat', name: 'route.chat.' + chat, shell})
 
   // The draft is written at every change, one write at a time, and the last one stands.
@@ -238,6 +247,15 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     if (reference.kind === 'note') manifest(reference)
     changed()
     field.focus()
+  }
+  function pick(reference) {
+    const held = draft.references.length
+    add(reference)
+    if (draft.references.length === held || field.value[at] !== '@') return
+    field.value = field.value.slice(0, at) + field.value.slice(at + 1)
+    field.selectionStart = field.selectionEnd = at
+    at = -1
+    typedIn()
   }
   function takeOut(reference) {
     // A note takes its ticks with it.
@@ -648,7 +666,13 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     draft.text = field.value
     changed()
   }
-  field.addEventListener('input', typedIn)
+  field.addEventListener('input', event => {
+    typedIn()
+    const found = mentioned(event, field)
+    if (found < 0) return
+    at = found
+    mentions.open('')
+  })
   // Text from outside, such as dictation, as the person's own change. insertText puts it into the text undo of the
   // browser and tells the field itself. Where a browser refuses it, the text is put in at the caret by hand.
   function insert(text) {
@@ -660,6 +684,11 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     field.value = field.value.slice(0, start) + text + field.value.slice(end)
     field.selectionStart = field.selectionEnd = start + text.length
     typedIn()
+  }
+  // The name of a thing, set off from the word before it.
+  function mention(name) {
+    const before = field.value.slice(0, field.selectionStart ?? field.value.length)
+    insert((before && !/\s$/.test(before) ? ' ' : '') + name)
   }
   field.addEventListener('compositionstart', () => {
     composing = true
@@ -724,6 +753,7 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     focus: () => field.focus(),
     draft: () => structuredClone(draft),
     insert,
+    mention,
     dispose() {
       if (disposed) return
       // A recovered message that still waits for its place goes behind the draft: nothing is lost.
@@ -743,6 +773,7 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
       preview?.dispose()
       off()
       references.close()
+      mentions.close()
       chosen.dispose()
       root.remove()
     }

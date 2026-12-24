@@ -3,7 +3,7 @@
 // once for each of the two routes. It reads through the door of Contract 5.18, 7 and saves with start and the action.
 import {loadingShell} from './loading-shell.js'
 import {scoped} from './provider-settings.js'
-import {chip as referenceChip, picker as referencePicker} from './reference-card.js'
+import {chip as referenceChip, mentioned, picker as referencePicker} from './reference-card.js'
 import {requestCard} from './request-card.js'
 import {calendar, occurrences, wallTime} from './schedule-time.js'
 
@@ -714,7 +714,12 @@ function mount(host, shell, options, seed) {
     const keep = () => {
       form.values[name] = made.value
     }
-    made.addEventListener('input', keep)
+    made.addEventListener('input', event => {
+      keep()
+      // The two fields that take references take a typed @ too.
+      const at = name === 'brief' || name === 'text' ? mentioned(event, made) : -1
+      if (at >= 0) mention(name, made, at)
+    })
     made.addEventListener('change', () => {
       keep()
       // A choice can change which fields stand.
@@ -830,6 +835,23 @@ function mount(host, shell, options, seed) {
     form.references = [...form.references, reference]
     form.changed = true
     draw()
+  }
+  function mention(name, made, at) {
+    const held = form
+    makePicker({
+      client: shell.engine,
+      anchor: made,
+      kinds: KINDS,
+      onPick: reference => {
+        if (form !== held) return
+        const count = held.references.length
+        addReference(reference)
+        const text = held.values[name] ?? ''
+        if (held.references.length === count || text[at] !== '@') return
+        held.values[name] = text.slice(0, at) + text.slice(at + 1)
+        draw()
+      }
+    }).open('')
   }
   function referenceBox() {
     const held = form

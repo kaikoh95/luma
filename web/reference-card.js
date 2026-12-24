@@ -106,6 +106,14 @@ function results(host, {page, onPick}) {
   }
 }
 
+// Where an input event has just typed an @ at the start of a word, else -1. An @ inside a word, as in a mail address,
+// is text.
+export function mentioned(event, field) {
+  if (event.data !== '@' || event.isComposing) return -1
+  const end = field.selectionStart ?? field.value.length
+  return /(?:^|\s)@$/.test(field.value.slice(0, end)) ? end - 1 : -1
+}
+
 export function picker({client, anchor, kinds, onPick}) {
   const document = anchor.ownerDocument
   let open = null

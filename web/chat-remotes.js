@@ -227,7 +227,8 @@ export function chatRemotes({context,desktopCards,desktopTarget,screen,go,browse
       machines.hidden=live && !busy.length
       updateMachines??=remoteDesktops(machines,navigate,true)
       updateMachines(live?busy:devices)
-    }else{
+    }else if(browserData){
+      // A page without the old library, as the portal, has the open pages alone.
       const data=browserData()
       data.rows=data.rows.filter(row=>row.tab && (!row.browserChatId || row.browserChatId===data.chatId))
       if(library) library.update(data)

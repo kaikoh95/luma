@@ -2202,8 +2202,14 @@ function openBeams(chat){
   beamChat.sync()
   $('#use-beams').click()
 }
+function openBrowsers(chat){
+  remoteFor={chat,view,opened:chats?.opened()?.chat}
+  remotes.open('browsers')
+  if(!remotes.showing('browsers')) remoteFor=null
+}
 const chatDoors={
-  remotes:chat=>owns()?{desktops:()=>openDesktops(chat),beams:()=>openBeams(chat)}:{},
+  remotes:chat=>owns()?{desktops:()=>openDesktops(chat),beams:()=>openBeams(chat),
+    ...(pageDoors?{browsers:()=>openBrowsers(chat)}:{})}:{},
   screenStep(chat,draft){
     const text=draft.text.trim(),button=explicitButton(text),share=state.assistance?.session
     if(!screenWords(text,button,share)) return null

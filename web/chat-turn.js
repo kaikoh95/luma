@@ -54,10 +54,11 @@ function statusOf(live) {
 
 /**
  * @param {any} host @param {any} live
- * @param {{store:any, shell:any, frame?:'full'|'popup', source?:{chip:Function, openSource:Function}|null, present?:{viewer:Function, choose:Function, draw:Function, saveToNote:Function}|null}} options
+ * @param {{store:any, shell:any, frame?:'full'|'popup', source?:{chip:Function, openSource:Function}|null, present?:{viewer:Function, choose:Function, draw:Function, saveToNote:Function}|null, mention?:(()=>((name:string)=>unknown)|null)|null}} options
+ * mention gives what Ask Luma of a file does now, or null where this chat has no message box.
  * present is {viewer, choose, draw, saveToNote} of web/chat-present.js. Without it the answer is text alone.
  */
-export function drawTurn(host, live, {store, shell, frame = 'full', source = null, present = null}) {
+export function drawTurn(host, live, {store, shell, frame = 'full', source = null, present = null, mention = null}) {
   const document = host.ownerDocument
   turnStyle(document)
   const make = (tag, name, part) => {
@@ -115,7 +116,13 @@ export function drawTurn(host, live, {store, shell, frame = 'full', source = nul
     disposed = false,
     shownSources = ''
   const client = () => shell.engine
-  const context = () => ({client: client(), shell, chat: current.turn.chat, turn: current.turn.id})
+  const context = () => ({
+    client: client(),
+    shell,
+    chat: current.turn.chat,
+    turn: current.turn.id,
+    mention: mention?.()
+  })
   // A source that a result names opens as its chip does.
   const cited = source ? one => source.openSource(one, {...context(), returnTo: document.activeElement}) : undefined
   // Each closed fence of luma-view is checked against the turn as it stands then, and drawn in its own panel.
