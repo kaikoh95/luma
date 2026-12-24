@@ -3,10 +3,10 @@ import Foundation
 import LocalAuthentication
 
 /// Shows the card of a press, asks macOS for the owner and hands the answer to
-/// the hub. The app compiles it and nothing of the app uses it yet.
+/// the hub. The message lumaPress of the dashboard opens it.
 @MainActor
 final class PressPrompt {
-    enum Outcome { case sent, cancelled, busy, unavailable }
+    enum Outcome { case sent, cancelled, interrupted, busy, unavailable }
     enum Choice { case approve, decline, cancel }
 
     private let hub: PressHub
@@ -42,7 +42,7 @@ final class PressPrompt {
         guard !running else { return .busy }
         running = true
         defer { running = false }
-        guard handoff.range(of: "^hand_[A-Za-z0-9_-]{8,64}$", options: .regularExpression)
+        guard handoff.range(of: "^(hand|press)_[A-Za-z0-9_-]{8,64}$", options: .regularExpression)
                 == handoff.startIndex..<handoff.endIndex,
               let card = try? await hub.pressCard(handoff), card.handoff == handoff else { return .unavailable }
 
@@ -57,14 +57,17 @@ final class PressPrompt {
         defer { watches.forEach { $0.stop() } }
 
         let choice = await ask(card)
+        guard choice != .cancel else { return .cancelled }
         // After an interruption nothing can be sent, so macOS is not asked.
-        guard choice != .cancel, !interrupted else { return .cancelled }
-        let reason = (choice == .approve ? "Approve" : "Decline") + " \"\(card.title)\""
+        guard !interrupted else { return .interrupted }
+        let reason = (choice == .approve ? card.yes ?? "Approve" : "Decline") + " \"\(card.title)\""
             + (card.label.map { " for \($0)" } ?? "")
         let proof = Proof()
         waiting = proof
         let proven = await proof.wait(limit: limit, reason: reason, authenticate: authenticate)
-        guard proven, hub.ready, !interrupted else { return .cancelled }
+        guard proven else { return interrupted ? .interrupted : .cancelled }
+        guard hub.ready else { return .cancelled }
+        guard !interrupted else { return .interrupted }
         do { try hub.press(card, approve: choice == .approve) } catch { return .unavailable }
         return .sent
     }
@@ -76,10 +79,11 @@ final class PressPrompt {
         alert.informativeText = card.label ?? ""
         let cancel = alert.addButton(withTitle: "Cancel")
         cancel.keyEquivalent = "\r"
-        let approve = alert.addButton(withTitle: "Approve")
+        // A job card has its own word and nothing to decline.
+        let approve = alert.addButton(withTitle: card.yes ?? "Approve")
         approve.isEnabled = false
-        alert.addButton(withTitle: "Decline")
-        alert.accessoryView = CardText(card.lines) { approve.isEnabled = true }
+        if card.yes == nil { alert.addButton(withTitle: "Decline") }
+        alert.accessoryView = CardText(card.lines, cancel: cancel) { approve.isEnabled = true }
         alert.layout()
         return alert
     }
@@ -161,8 +165,17 @@ final class PressPrompt {
     /// text of an agent never stands where a label stands.
     private final class CardText: NSScrollView {
         private var seenEnd: (() -> Void)?
+        private weak var cancel: NSButton?
 
-        init(_ lines: [PressCard.Line], seenEnd: @escaping () -> Void) {
+        /// Return is Cancel's key, and a button has one only, so Escape is taken here.
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            guard event.keyCode == 53, let cancel else { return super.performKeyEquivalent(with: event) }
+            cancel.performClick(nil)
+            return true
+        }
+
+        init(_ lines: [PressCard.Line], cancel: NSButton, seenEnd: @escaping () -> Void) {
+            self.cancel = cancel
             super.init(frame: NSRect(x: 0, y: 0, width: 440, height: 260))
             hasVerticalScroller = true
             let view = NSTextView(frame: NSRect(origin: .zero, size: contentSize))
@@ -174,7 +187,7 @@ final class PressPrompt {
             view.maxSize = NSSize(width: contentSize.width, height: .greatestFiniteMagnitude)
             view.autoresizingMask = .width
             view.textContainer?.widthTracksTextView = true
-            view.setAccessibilityLabel("Card to approve or decline")
+            view.setAccessibilityLabel("Card to confirm")
 
             let text = NSMutableAttributedString()
             func add(_ value: String, bold: Bool, first: CGFloat) {
