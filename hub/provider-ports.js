@@ -7,6 +7,7 @@ import {connectorSettings} from './agent-connectors.js'
 import {discoverServers} from './agent-discovery.js'
 import {realClock} from './engine-clock.js'
 import {sha} from './engine-identity.js'
+import {wholeFile} from './workspace-uploads.js'
 import {createInstalled} from './installed.js'
 import {createAnthropic} from './model-anthropic.js'
 import {createApple} from './model-apple.js'
@@ -19,7 +20,7 @@ import {phoneAI} from './planner.js'
 import {createModels} from './model-port.js'
 import {patientFetch} from './model-wire.js'
 import {createProgram, findProgram, probeProgram} from './model-program.js'
-import {createCatalogue, providerNames} from './provider-catalogue.js'
+import {createCatalogue, providerNames, withNamed} from './provider-catalogue.js'
 import {choiceOf, takeOver} from './provider-choices.js'
 import {levels} from './engine-levels.js'
 import {providerDoors} from './provider-doors.js'
@@ -28,7 +29,6 @@ import {listModels} from './providers.js'
 import {codexReader, createLimitsReader} from './usage-limits.js'
 import {createUsageView} from './usage-view.js'
 import {spawn} from 'node:child_process'
-import {createHash} from 'node:crypto'
 
 const API = ['openai', 'anthropic', 'gemini', 'xai', 'ollama-custom']
 const PROGRAMS = ['codex', 'claude', 'gemini-cli']
@@ -238,16 +238,7 @@ export function providerPorts({
   // is not the one of its row.
   /** @param {string} id @param {AbortSignal} signal */
   async function files(id, signal) {
-    const found = await at?.host.uploads.pieces(id)
-    if (!found) return null
-    const pieces = []
-    for (let index = 0; index < found.pieces; index++) {
-      if (signal.aborted) return null
-      pieces.push(await found.read(index))
-    }
-    const bytes = Buffer.concat(pieces)
-    const whole = bytes.length === found.size && createHash('sha256').update(bytes).digest('hex') === found.raw
-    return whole ? bytes : null
+    return wholeFile(at?.host.uploads, id, signal)
   }
 
   // The yes of the person lets a program with a note be started to learn what it can do.
@@ -403,16 +394,14 @@ export function providerPorts({
 
     // THE HOST'S OWN CALL for a coordinator: one reasoning call, and no turn, tool, handoff or machine run.
     async function think(input, signal) {
-      const route = catalogue
-        .routes(machine)
-        .find(
-          each =>
-            each.provider === input.provider &&
-            each.model === input.model &&
-            each.holds.includes('reasoning-only') &&
-            each.allowed === 'yes' &&
-            (input.effort === null || each.efforts?.includes(input.effort))
-        )
+      const route = withNamed(catalogue.routes(machine), {machine, provider: input.provider, model: input.model}).find(
+        each =>
+          each.provider === input.provider &&
+          each.model === input.model &&
+          each.holds.includes('reasoning-only') &&
+          each.allowed === 'yes' &&
+          (input.effort === null || each.type === 'cli' || each.efforts?.includes(input.effort))
+      )
       const events = []
       if (!route) events.push({type: 'refused', code: 'unsupported', retryAfter: null})
       else

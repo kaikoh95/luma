@@ -4,7 +4,9 @@
 // files and no terminal of its own.
 import {
   chosen,
+  deltas,
   modeSaid,
+  named,
   NOT_TAKEN,
   parsed,
   progress,
@@ -72,9 +74,11 @@ function words(call) {
  * @param {string[]} args
  * @param {string} home the folder of the run
  * @param {{name: string, command: string, args: string[], env?: Record<string, string>}|null} [mcp]
+ * @param {{flagged?: boolean}} [given] flagged: the arguments already name the model
  */
-export function agentProtocol(launch, args, home, mcp = null) {
+export function agentProtocol(launch, args, home, mcp = null, {flagged = false} = {}) {
   const waiting = prompts()
+  const pieces = deltas()
   // What the program told of each of its tool calls: a question for leave may name one by its ID alone.
   const calls = new Map()
   const sent = new Map() // request ID -> what it was for
@@ -96,6 +100,11 @@ export function agentProtocol(launch, args, home, mcp = null) {
   sent.set(++id, 'initialize')
   const first = initialize(id)
 
+  function ask(write) {
+    const prompt = texts(launch).map(text => ({type: 'text', text}))
+    write.push(request('prompt', 'session/prompt', {sessionId: session, prompt}))
+  }
+
   function opened(result, events, write) {
     const said = word(result?.modes?.currentModeId)
     // A chosen mode that the program says it does not run in stops the run before the goal.
@@ -106,8 +115,15 @@ export function agentProtocol(launch, args, home, mcp = null) {
       return
     }
     if (said) events.push(modeSaid('it runs in the mode ' + said))
-    const prompt = texts(launch).map(text => ({type: 'text', text}))
-    write.push(request('prompt', 'session/prompt', {sessionId: session, prompt}))
+    // A tool that takes its model by no flag is told it here. A newer one has a setting for it.
+    const model = named(launch.model)
+    if (!model || flagged) return ask(write)
+    const setting = result?.configOptions?.find(option => option.category === 'model')
+    write.push(
+      setting
+        ? request('model', 'session/set_config_option', {sessionId: session, configId: setting.id, value: model})
+        : request('model', 'session/set_model', {sessionId: session, modelId: model})
+    )
   }
 
   function response(got, events, write) {
@@ -116,7 +132,9 @@ export function agentProtocol(launch, args, home, mcp = null) {
     sent.delete(got.id)
     if (got.error) {
       events.push(usageEvent())
-      if (!stopped) events.push(reportEvent(got.error.code === AUTH_REQUIRED ? SIGN_IN : answer, true))
+      // The tool's own words say what it did not take, such as a model that it does not know.
+      const why = answer || got.error.message
+      if (!stopped) events.push(reportEvent(got.error.code === AUTH_REQUIRED ? SIGN_IN : why, true))
       done = true
     } else if (stopped && kind !== 'prompt') {
       // Nothing more is sent once a stop was asked: no session and no goal.
@@ -126,6 +144,8 @@ export function agentProtocol(launch, args, home, mcp = null) {
     } else if (kind === 'new') {
       session = got.result?.sessionId
       opened(got.result, events, write)
+    } else if (kind === 'model') {
+      ask(write)
     } else {
       done = true
       waiting.all()
@@ -140,14 +160,16 @@ export function agentProtocol(launch, args, home, mcp = null) {
   function permission(got, events, write) {
     const options = got.params?.options
     const of = kind => (Array.isArray(options) ? options.filter(option => option.kind === kind) : [])
-    // Never an option that holds for more than this one thing.
-    const yes = of('allow_once')
+    const always = of('allow_always')
+    const yes = [...of('allow_once'), ...always]
     const no = of('reject_once')[0]?.optionId ?? null
     const call = got.params?.toolCall
     const said =
       got.method === 'session/request_permission' && yes.length && words({...calls.get(call?.toolCallId), ...call})
     if (said) {
-      const choices = yes.length > 1 ? yes.map(option => ({id: option.optionId, label: option.name})) : []
+      // A lasting yes is never given to a plain approval: the person picks it by its name.
+      const choices =
+        yes.length > 1 || always.length ? yes.map(option => ({id: option.optionId, label: option.name})) : []
       events.push(
         waiting.add(
           said[0],
@@ -170,10 +192,14 @@ export function agentProtocol(launch, args, home, mcp = null) {
     if (change?.toolCallId) calls.set(change.toolCallId, {...calls.get(change.toolCallId), ...change})
     if (change?.sessionUpdate === 'agent_message_chunk') {
       const text = change.content?.text
-      if (typeof text === 'string' && !text.startsWith('[MODE_UPDATE]')) answer += text
+      if (typeof text === 'string' && !text.startsWith('[MODE_UPDATE]')) {
+        answer += text
+        events.push(...pieces.of(text))
+      }
     } else if (change?.sessionUpdate === 'tool_call') {
       // What it said before a tool is not the last answer.
       answer = ''
+      pieces.pause()
       events.push(progress(toolKinds[change.kind]))
     }
   }

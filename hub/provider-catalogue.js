@@ -323,6 +323,29 @@ function programRecords(machine, found) {
   })
 }
 
+// ---------------------------------------------------------------- a name that no list has
+
+// The model that a person chose, typed or said goes to the program as it is: only the program says that it does not
+// know it. Its route is the program's route that names none, under that name. The name is kept by the route's ID, so
+// that a choice which holds the ID alone, a card's for one, still finds it.
+const typed = new Map()
+const argument = value => typeof value === 'string' && /^(?!-)[^\p{C}]{1,120}$/u.test(value)
+
+/** @param {any[]} routes @param {any} pin @returns {any[]} routes, with the route of the model that pin names */
+export function withNamed(routes, pin) {
+  if (!pin) return routes
+  if (pin.route !== undefined && routes.some(route => route.id === pin.route)) return routes
+  const {machine, provider, model} = pin.route === undefined ? pin : (typed.get(pin.route) ?? {})
+  if (!argument(model) || model === 'undisclosed') return routes
+  const there = routes.filter(route => route.host === machine && route.provider === provider)
+  if (there.some(route => route.model === model)) return routes
+  const base = there.find(route => route.type === 'cli' && route.model === 'undisclosed')
+  if (!base) return routes
+  const id = 'route_' + hex24([base.host, base.provider, base.connection, model])
+  typed.set(id, {machine, provider, model})
+  return [...routes, {...base, id, model, revision: hex24([base.revision, model])}]
+}
+
 // ---------------------------------------------------------------- what a paired machine says
 
 const ROW = [
@@ -405,6 +428,7 @@ function advertised(machine, row, name) {
       ready,
       available,
       takes: {...NO_TAKES, tools: takes.tools, schema: takes.schema},
+      bridge,
       context: Math.min(context, CONTEXT.paired),
       reason: KNOWN.includes(reason) || reason === UPDATE + name ? reason : null
     },

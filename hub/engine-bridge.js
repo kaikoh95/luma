@@ -3,7 +3,7 @@
 // it can reach no entry, log or result, and a restart ends every one of them. It is made for one launch and closes with
 // it: a process that holds it longer is nobody, whatever else of its run goes on.
 export function createBridge({random}) {
-  const open = new Map() // capability -> {run, launch, epoch, connection, peer: null until the first one presents it}
+  const open = new Map() // capability -> {run, launch, epoch, connection, machine, peer: null until first presented}
   const watchers = new Set()
   // A watcher that fails changes nothing of the engine.
   const tell = () => {
@@ -14,9 +14,9 @@ export function createBridge({random}) {
   }
 
   return {
-    open({run, launch, epoch, connection}) {
+    open({run, launch, epoch, connection, machine = null}) {
       const capability = random(32).toString('base64url')
-      open.set(capability, {run, launch, epoch, connection, peer: null})
+      open.set(capability, {run, launch, epoch, connection, machine, peer: null})
       tell()
       return {capability}
     },
@@ -37,7 +37,8 @@ export function createBridge({random}) {
         ? {ok: true, run: held.run, launch: held.launch}
         : {ok: false, code: 'not_connected', at: null, entries: []}
     },
-    // which is one of {launch}, {run}, {connection} or {epoch}. {epoch} is the new one: what was issued before it ends.
+    // which is one of {launch}, {run}, {connection}, {machine} or {epoch}. {epoch} is the new one: what was issued
+    // before it ends.
     close(which, reason) {
       const closes =
         'launch' in which
@@ -46,7 +47,9 @@ export function createBridge({random}) {
             ? held => held.run === which.run
             : 'connection' in which
               ? held => held.connection === which.connection
-              : held => held.epoch < which.epoch
+              : 'machine' in which
+                ? held => held.machine === which.machine
+                : held => held.epoch < which.epoch
       const runs = new Set()
       for (const [capability, held] of open)
         if (closes(held)) {

@@ -60,6 +60,7 @@ const inputFields = ['id', 'revision', 'sha', 'name', 'text']
 const nullable = new Set(['base', 'continuity', 'effort', 'approver', 'turn'])
 const eventFields = {
   progress: ['text'],
+  delta: ['text'],
   prompt: ['prompt', 'text', 'choices', 'expires'],
   usage: ['input', 'output', 'cached', 'source'],
   report: ['text', 'outcome', 'files'],
