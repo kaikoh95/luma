@@ -5,188 +5,244 @@ import {createHash} from 'node:crypto'
 import {providerNames} from './provider-catalogue.js'
 import {choiceOf, choose, explain, features} from './provider-choices.js'
 
-const PAGE=25
-const AGAIN_AFTER=5_000
+const PAGE = 25
+const AGAIN_AFTER = 5_000
 
-const refused=(code,status=code==='not_owner' ? 403 : 400)=>Object.assign(Error(code),{code,status})
-const isObject=value=>value!==null && typeof value==='object' && !Array.isArray(value)
-const unique=values=>[...new Set(values)]
+const refused = (code, status = code === 'not_owner' ? 403 : 400) => Object.assign(Error(code), {code, status})
+const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
+const unique = values => [...new Set(values)]
 
 // ---------------------------------------------------------------- inputs
 
-const text=value=>typeof value==='string' && value.length>0 && value.length<=256
-const orNone=test=>value=>value===undefined || value===null || test(value)
-const query=value=>typeof value==='string' && value.length<=256
-const flag=value=>typeof value==='boolean'
+const text = value => typeof value === 'string' && value.length > 0 && value.length <= 256
+const orNone = test => value => value === undefined || value === null || test(value)
+const query = value => typeof value === 'string' && value.length <= 256
+const flag = value => typeof value === 'boolean'
 // choose judges the value by its name. It only has to be there.
-const given=value=>value!==undefined
+const given = value => value !== undefined
 
 // Exactly these fields, each of its kind.
-function check(input,fields){
-  if(!isObject(input) || !Object.keys(input).every(name=>Object.hasOwn(fields,name)) ||
-    !Object.entries(fields).every(([name,test])=>test(input[name]))) throw refused('invalid_input')
+function check(input, fields) {
+  if (
+    !isObject(input) ||
+    !Object.keys(input).every(name => Object.hasOwn(fields, name)) ||
+    !Object.entries(fields).every(([name, test]) => test(input[name]))
+  )
+    throw refused('invalid_input')
 }
 
-function entry(fields,run,{read=true,through=null,lane=null}={}){
-  return Object.freeze({read, long:false, through, lane:()=>lane, run:async call=>{
-    const {requester,input}=call
-    if(!['coordinator','web'].includes(requester?.kind) || requester.account?.standing!=='owner')
-      throw refused('not_owner')
-    check(input,fields)
-    return run(call)
-  }})
+function entry(fields, run, {read = true, through = null, lane = null} = {}) {
+  return Object.freeze({
+    read,
+    long: false,
+    through,
+    lane: () => lane,
+    run: async call => {
+      const {requester, input} = call
+      if (!['coordinator', 'web'].includes(requester?.kind) || requester.account?.standing !== 'owner')
+        throw refused('not_owner')
+      check(input, fields)
+      return run(call)
+    }
+  })
 }
 
 // ---------------------------------------------------------------- what the pages are told
 
-const pick=(value,names)=>Object.fromEntries(names.map(name=>[name,value[name]]))
-const usable=route=>route.allowed==='yes' && route.ready!=='no' && route.available!=='no'
-const stored=view=>{
-  const row=view.text('text_choices')
+const pick = (value, names) => Object.fromEntries(names.map(name => [name, value[name]]))
+const usable = route => route.allowed === 'yes' && route.ready !== 'no' && route.available !== 'no'
+const stored = view => {
+  const row = view.text('text_choices')
   return row ? JSON.parse(row.text).settings : {}
 }
-const PIN=['machine','provider','model','effort','mode']
+const PIN = ['machine', 'provider', 'model', 'effort', 'mode']
 
 // The level that a name is of, asked for that subject alone.
-function subjectOf(name){
-  const [,group,...rest]=name.split('.')
-  const id=rest.join('.')
-  if(group==='chat') return {chat:id}
-  if(group==='automation') return {automation:id}
-  if(group==='feature') return {feature:id}
-  if(group==='role') return {purpose:id}
-  return {machine:id}
+function subjectOf(name) {
+  const [, group, ...rest] = name.split('.')
+  const id = rest.join('.')
+  if (group === 'chat') return {chat: id}
+  if (group === 'automation') return {automation: id}
+  if (group === 'feature') return {feature: id}
+  if (group === 'role') return {purpose: id}
+  return {machine: id}
 }
 
-export function providerDoors({catalogue,usage,limits,connections,detected=null}){
-  const nameOf=id=>catalogue.machine(id)?.name ?? null
+export function providerDoors({catalogue, usage, limits, connections, detected = null}) {
+  const nameOf = id => catalogue.machine(id)?.name ?? null
 
   // view answers setting(name), and names are the settings that are set.
-  function choicesOf(view,names){
-    const fixed=['route.role.reasoning-only', 'route.role.machine-run',
-      ...features.map(each=>'route.feature.'+each.action), ...catalogue.list().map(id=>'route.machine.'+id)]
-    const routes=catalogue.routes(null,view)
-    return unique([...fixed, ...names.filter(name=>name.startsWith('route.')).sort()]).map(name=>{
-      const {pin,level}=choiceOf(view,subjectOf(name))
-      return {name, pin:pin && pick(pin,PIN), level, explained:explain(view,pin,routes,nameOf)}
+  function choicesOf(view, names) {
+    const fixed = [
+      'route.role.reasoning-only',
+      'route.role.machine-run',
+      ...features.map(each => 'route.feature.' + each.action),
+      ...catalogue.list().map(id => 'route.machine.' + id)
+    ]
+    const routes = catalogue.routes(null, view)
+    return unique([...fixed, ...names.filter(name => name.startsWith('route.')).sort()]).map(name => {
+      const {pin, level} = choiceOf(view, subjectOf(name))
+      return {name, pin: pin && pick(pin, PIN), level, explained: explain(view, pin, routes, nameOf)}
     })
   }
 
-  function providersOf(view,id){
-    const byProvider=Map.groupBy(catalogue.routes(id),route=>route.provider)
-    return [...byProvider].map(([provider,routes])=>{
+  function providersOf(view, id) {
+    const byProvider = Map.groupBy(catalogue.routes(id), route => route.provider)
+    return [...byProvider].map(([provider, routes]) => {
       // The state of a provider is that of its best route.
-      const best=routes.find(usable) ?? routes[0]
-      const {label,type}=providerNames[provider]
-      const program=type==='cli' ? view.setting(`providers.program.${id}.${provider}`) : null
-      return {provider, label, type, state:pick(best,['found','ready','allowed','available']), reason:best.reason,
-        seenAt:best.seenAt, expires:best.expires, models:routes.length,
-        holds:unique(routes.flatMap(route=>route.holds)), modes:unique(routes.flatMap(route=>route.permissions)),
-        efforts:unique(routes.flatMap(route=>route.efforts ?? [])), to:catalogue.bound(id,provider),
-        program:program ? pick(program,['model','effort','modes']) : null}
+      const best = routes.find(usable) ?? routes[0]
+      const {label, type} = providerNames[provider]
+      const program = type === 'cli' ? view.setting(`providers.program.${id}.${provider}`) : null
+      return {
+        provider,
+        label,
+        type,
+        state: pick(best, ['found', 'ready', 'allowed', 'available']),
+        reason: best.reason,
+        seenAt: best.seenAt,
+        expires: best.expires,
+        models: routes.length,
+        holds: unique(routes.flatMap(route => route.holds)),
+        modes: unique(routes.flatMap(route => route.permissions)),
+        efforts: unique(routes.flatMap(route => route.efforts ?? [])),
+        to: catalogue.bound(id, provider),
+        program: program ? pick(program, ['model', 'effort', 'modes']) : null
+      }
     })
   }
 
-  async function list({view,host,channel}){
-    const own=host.machine
-    const settings=stored(view)
-    const shown=settings['providers.shown']
+  async function list({view, host, channel}) {
+    const own = host.machine
+    const settings = stored(view)
+    const shown = settings['providers.shown']
     return {
-      on:view.setting('providers.on')!==false,
+      on: view.setting('providers.on') !== false,
       own,
-      machines:catalogue.list().flatMap(id=>{
-        const machine=catalogue.machine(id)
-        return machine ? [{id, ...pick(machine,['name','platform','online','hosts','shared','seenAt']),
-          providers:providersOf(view,id)}] : []
+      machines: catalogue.list().flatMap(id => {
+        const machine = catalogue.machine(id)
+        return machine
+          ? [
+              {
+                id,
+                ...pick(machine, ['name', 'platform', 'online', 'hosts', 'shared', 'seenAt']),
+                providers: providersOf(view, id)
+              }
+            ]
+          : []
       }),
-      choices:choicesOf(view,Object.keys(settings)),
-      features:features.map(each=>({...each})),
-      shown:shown ? pick(shown,['custom','enabled']) : null,
-      detected:detected?.()?.map(row=>pick(row,['id','kind','name','via'])) ?? null,
-      connections:(await connections()).map(({provider,model,hasKey})=>
-        ({provider, label:providerNames[provider]?.label ?? provider, model:model ?? null, hasKey:hasKey===true})),
-      canConnect:channel.via==='app'
+      choices: choicesOf(view, Object.keys(settings)),
+      features: features.map(each => ({...each})),
+      shown: shown ? pick(shown, ['custom', 'enabled']) : null,
+      detected: detected?.()?.map(row => pick(row, ['id', 'kind', 'name', 'via'])) ?? null,
+      connections: (await connections()).map(({provider, model, hasKey}) => ({
+        provider,
+        label: providerNames[provider]?.label ?? provider,
+        model: model ?? null,
+        hasKey: hasKey === true
+      })),
+      canConnect: channel.via === 'app'
     }
   }
 
-  function models({input:{machine,provider,cursor=null,query:asked=null}}){
-    const words=(asked ?? '').normalize('NFKC').toLowerCase().split(/\s+/).filter(Boolean)
+  function models({input: {machine, provider, cursor = null, query: asked = null}}) {
+    const words = (asked ?? '').normalize('NFKC').toLowerCase().split(/\s+/).filter(Boolean)
     // A digest, so that the cursor of a long query still fits the input that brings it back.
-    const filter=createHash('sha256').update(JSON.stringify([machine,provider,words])).digest('hex').slice(0,24)
-    let from=0
-    if(cursor!==null){
-      let after=null
-      try{ after=JSON.parse(Buffer.from(cursor,'base64url').toString()) }catch{}
-      if(!Array.isArray(after) || after[0]!==filter || !Number.isSafeInteger(after[1]) || after[1]<0)
+    const filter = createHash('sha256')
+      .update(JSON.stringify([machine, provider, words]))
+      .digest('hex')
+      .slice(0, 24)
+    let from = 0
+    if (cursor !== null) {
+      let after = null
+      try {
+        after = JSON.parse(Buffer.from(cursor, 'base64url').toString())
+      } catch {}
+      if (!Array.isArray(after) || after[0] !== filter || !Number.isSafeInteger(after[1]) || after[1] < 0)
         throw refused('invalid_input')
-      from=after[1]
+      from = after[1]
     }
-    const found=catalogue.routes(machine).filter(route=>route.provider===provider).map(route=>({route:route.id,
-      model:route.model, label:route.model==='undisclosed' ? 'Agent default' : route.model,
-      efforts:route.efforts ?? [], takes:route.takes, context:route.context, price:route.price,
-      available:route.available, reason:route.reason}))
-      .filter(item=>words.every(word=>item.label.normalize('NFKC').toLowerCase().includes(word)))
-    const to=from+PAGE
-    return {items:found.slice(from,to),
-      next:to<found.length ? Buffer.from(JSON.stringify([filter,to])).toString('base64url') : null}
+    const found = catalogue
+      .routes(machine)
+      .filter(route => route.provider === provider)
+      .map(route => ({
+        route: route.id,
+        model: route.model,
+        label: route.model === 'undisclosed' ? 'Agent default' : route.model,
+        efforts: route.efforts ?? [],
+        takes: route.takes,
+        context: route.context,
+        price: route.price,
+        available: route.available,
+        reason: route.reason
+      }))
+      .filter(item => words.every(word => item.label.normalize('NFKC').toLowerCase().includes(word)))
+    const to = from + PAGE
+    return {
+      items: found.slice(from, to),
+      next: to < found.length ? Buffer.from(JSON.stringify([filter, to])).toString('base64url') : null
+    }
   }
 
   // value without the IDs in enabled that are neither detected nor of a custom row, or null where that is not to be
   // told: the 24 of providers.shown count what is still detected, as today's cap does.
-  function stillDetected(value){
-    const here=detected?.()
-    if(!here || !Array.isArray(value?.enabled)) return null
-    const known=new Set([...here, ...Array.isArray(value.custom) ? value.custom : []].map(row=>row?.id))
-    return {...value, enabled:value.enabled.filter(id=>known.has(id))}
+  function stillDetected(value) {
+    const here = detected?.()
+    if (!here || !Array.isArray(value?.enabled)) return null
+    const known = new Set([...here, ...(Array.isArray(value.custom) ? value.custom : [])].map(row => row?.id))
+    return {...value, enabled: value.enabled.filter(id => known.has(id))}
   }
 
-  function write({input:{name,value}}){
-    return {write(view){
-      // The catalogue and the import write the other two names, and choose knows neither.
-      const judge=judged=>choose(view,{name, value:judged},
-        {routes:catalogue.routes(null), bound:catalogue.bound, now:Date.now()})
-      let found=judge(value)
-      // Only a value that is refused loses IDs, so a program that is away for a while keeps its switch.
-      const less=!found.ok && name==='providers.shown' ? stillDetected(value) : null
-      if(less) found=judge(less)
-      if(!found.ok) return found
-      // The answer shows the choices as they stand once this is written.
-      const written=new Map(found.entries.map(each=>[each.name,each.value]))
-      const after={setting:each=>written.has(each) ? written.get(each) : view.setting(each)}
-      const names=Object.keys(JSON.parse(found.changes[0].value.text).settings)
-      return {ok:true, entries:found.entries, changes:found.changes, value:{choices:choicesOf(after,names)}}
-    }}
-  }
-
-  const asked=new Map()
-  function refresh({input:{machine}}){
-    const now=Date.now()
-    if(!(now-asked.get(machine)<AGAIN_AFTER)){
-      asked.set(machine,now)
-      // The scan goes on: this never rejects and nobody waits for it.
-      catalogue.refresh(machine,{asked:true})
+  function write({input: {name, value}}) {
+    return {
+      write(view) {
+        // The catalogue and the import write the other two names, and choose knows neither.
+        const judge = judged =>
+          choose(view, {name, value: judged}, {routes: catalogue.routes(null), bound: catalogue.bound, now: Date.now()})
+        let found = judge(value)
+        // Only a value that is refused loses IDs, so a program that is away for a while keeps its switch.
+        const less = !found.ok && name === 'providers.shown' ? stillDetected(value) : null
+        if (less) found = judge(less)
+        if (!found.ok) return found
+        // The answer shows the choices as they stand once this is written.
+        const written = new Map(found.entries.map(each => [each.name, each.value]))
+        const after = {setting: each => (written.has(each) ? written.get(each) : view.setting(each))}
+        const names = Object.keys(JSON.parse(found.changes[0].value.text).settings)
+        return {ok: true, entries: found.entries, changes: found.changes, value: {choices: choicesOf(after, names)}}
+      }
     }
-    return {started:true}
   }
 
-  const who=({requester})=>({account:requester.account.id, standing:requester.account.standing})
+  const asked = new Map()
+  function refresh({input: {machine}}) {
+    const now = Date.now()
+    if (!(now - asked.get(machine) < AGAIN_AFTER)) {
+      asked.set(machine, now)
+      // The scan goes on: this never rejects and nobody waits for it.
+      catalogue.refresh(machine, {asked: true})
+    }
+    return {started: true}
+  }
 
-  async function reading({input:{machine,provider,refresh}}){
-    if(refresh) await limits.refresh(machine,provider)
-    const found=limits.read(machine,provider)
-    if(found.ok===false) throw refused(found.code)
+  const who = ({requester}) => ({account: requester.account.id, standing: requester.account.standing})
+
+  async function reading({input: {machine, provider, refresh}}) {
+    if (refresh) await limits.refresh(machine, provider)
+    const found = limits.read(machine, provider)
+    if (found.ok === false) throw refused(found.code)
     return found
   }
 
   return Object.freeze({
-    'providers.list':entry({},list),
-    'providers.models':entry({machine:text, provider:text, cursor:orNone(text), query:orNone(query)},models),
-    'providers.choose':entry({name:text, value:given},write,{read:false, through:'setting', lane:'choices'}),
-    'providers.refresh':entry({machine:text},refresh),
-    'providers.usage':entry({},call=>usage.overview(call.view,who(call))),
-    'providers.sessions':entry({cursor:orNone(text), query:orNone(query), machine:orNone(text), provider:orNone(text)},
-      call=>usage.sessions(call.view,{...who(call), ...call.input})),
-    'providers.session':entry({id:text},call=>usage.session(call.view,{...who(call), id:call.input.id})),
-    'providers.limits':entry({machine:text, provider:text, refresh:flag},reading)
+    'providers.list': entry({}, list),
+    'providers.models': entry({machine: text, provider: text, cursor: orNone(text), query: orNone(query)}, models),
+    'providers.choose': entry({name: text, value: given}, write, {read: false, through: 'setting', lane: 'choices'}),
+    'providers.refresh': entry({machine: text}, refresh),
+    'providers.usage': entry({}, call => usage.overview(call.view, who(call))),
+    'providers.sessions': entry(
+      {cursor: orNone(text), query: orNone(query), machine: orNone(text), provider: orNone(text)},
+      call => usage.sessions(call.view, {...who(call), ...call.input})
+    ),
+    'providers.session': entry({id: text}, call => usage.session(call.view, {...who(call), id: call.input.id})),
+    'providers.limits': entry({machine: text, provider: text, refresh: flag}, reading)
   })
 }
