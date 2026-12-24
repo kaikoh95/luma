@@ -26,7 +26,7 @@ const lost = error => error?.status === undefined || LOST.has(error.status)
 const failed = (code, more) => Object.assign(new Error(code), {code, ...more})
 const defined = object => Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined))
 
-const pageClock = {
+export const pageClock = {
   now: () => Date.now(),
   sleep: (ms, signal) =>
     new Promise(resolve => {
@@ -55,7 +55,7 @@ function joined(...signals) {
 }
 
 // The promise, or the reason of the signal if that comes first: a send that ignores its signal ends too.
-function unless(signal, promise) {
+export function unless(signal, promise) {
   return new Promise((resolve, reject) => {
     const end = () => reject(signal.reason)
     if (signal.aborted) end()
@@ -67,7 +67,7 @@ function unless(signal, promise) {
 }
 
 // Resolves while the page shows, else at the moment it shows again.
-function shown(signal) {
+export function shown(signal) {
   const page = globalThis.document
   if (!page?.hidden) return Promise.resolve()
   let change
@@ -125,7 +125,8 @@ export function createClient({send, surface, clock = pageClock, uuid = () => cry
     }
   }
 
-  async function call(entry, input, {signal, long} = {}) {
+  // With once there is one try, and a lost answer is the caller's, with status 0 where there was none.
+  async function call(entry, input, {signal, long, once} = {}) {
     open()
     const link = joined(closing.signal, signal)
     // An entry of doors may also be long as 'file', which goes on to send as it is.
@@ -144,6 +145,10 @@ export function createClient({send, surface, clock = pageClock, uuid = () => cry
         } catch (error) {
           if (link.signal.aborted) throw link.signal.reason
           if (!lost(error)) throw error
+          if (once) {
+            error.status ??= 0
+            throw error
+          }
           await pause(tries.next(error), link.signal)
         }
       }
@@ -219,6 +224,7 @@ export function createClient({send, surface, clock = pageClock, uuid = () => cry
   }
 
   return Object.freeze({
+    surface,
     ask,
     call,
     follow,
