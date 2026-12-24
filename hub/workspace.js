@@ -354,6 +354,14 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
       {table:'texts', id:'prev_'+operation, value:pack(view,{id:next.id, operation, before, after:next})}]}
   }
 
+  // A held transcript that the owner restores is a person's, also where an engine wrote the same words: a later text of
+  // an engine is then a proposal beside it.
+  const chosen=(verdict,row)=>{
+    const target=verdict.row??row
+    if(speechOf(target.body).source==='person') return unproposed(verdict,row)
+    return {...verdict, row:{...target, body:{...target.body, speech:typed(target.body)}}}
+  }
+
   const beforeDeletion=(view,row)=>()=>{
     // The engine names its kept text without 'op_'.
     const kept=row.operation===null ? null : view.text('prev_'+row.operation) ??
@@ -495,6 +503,8 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
     const media=kind==='media'
     const held=view.row('held',change.held)
     if(!held || held.item!==id || !heldShown(view,replica,held)) return {value:no('not_found')}
+    // A held row has no kind of its own. Only one of a recording names a transcript or a name.
+    if(media!==Object.keys(held.change.fields??{}).some(name=>mediaNames.includes(name))) return {value:no('invalid_input')}
     const target=held.id
     if(held.closed) return answer('already',{held:target})
     const written=[heldClosed(held,change.choice)]
@@ -528,7 +538,7 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
     let verdict=settle(held.change.op,judge(wanted,on,row,
       {otherLine:false, id, make:newNote, before:beforeDeletion(view,row), answered:true}),row)
     if(!clean(verdict)) return again()
-    if(media) verdict=unproposed(verdict,row)
+    if(media) verdict=wanted.fields.transcript===undefined ? unproposed(verdict,row) : chosen(verdict,row)
     const revision=verdict.row ? commit(row,verdict.row) : row.revision
     return answer(verdict.outcome,{revision, held:target, changes:written})
   }
