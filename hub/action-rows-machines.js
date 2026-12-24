@@ -65,10 +65,14 @@ export const rows = [
         16
       ),
       sort: object({column: chars(120), descending: bool}, ['column']),
-      limit: int(1, 500)
+      limit: int(1, 1000),
+      aggregate: oneWord(['count', 'sum', 'mean', 'min', 'max']),
+      column: chars(120),
+      group_by: chars(120),
+      cursor
     },
     ['chat', 'file'],
-    {target: 'file'}
+    {version: 2, target: 'file'}
   ),
 
   ...[
