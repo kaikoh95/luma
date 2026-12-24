@@ -10,6 +10,9 @@ const ENDED = 'Call ended.'
 const NOT_SENT = 'That was not sent. Say it again, or type it.'
 const NOT_YET = 'That is not sent yet. It goes when Luma can be reached again.'
 
+// The words of a call are not the draft: the store leaves the draft of the chat and its undo as they are.
+const KEEP = {keep: true}
+
 const inFlight = state => state === 'sending' || state === 'running' || state === 'waiting'
 const runs = live => inFlight(live.turn.state) || live.turn.paused === true
 const nameOf = live => live.turn.key ?? live.turn.id
@@ -75,7 +78,7 @@ export function createCall({voice, store, chat}) {
     let code = null
     try {
       const draft = spoken(text)
-      const sent = await (turns().some(runs) ? store.queue(chat, draft, 'next') : store.send(chat, draft))
+      const sent = await (turns().some(runs) ? store.queue(chat, draft, 'next', KEEP) : store.send(chat, draft, KEEP))
       code = sent?.code ?? null
     } catch (error) {
       code = /** @type {any} */ (error)?.code ?? 'failed'

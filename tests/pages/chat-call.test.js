@@ -97,8 +97,8 @@ function fakeStore() {
     refuse: null,
     keep: draft => (kept = draft),
     chat: () => ({head: null, turns: [...turns], before: null, queue: null, link: 'live', sending: [], undo: null}),
-    async send(chat, draft) {
-      sends.push({chat, draft})
+    async send(chat, draft, options) {
+      sends.push({chat, draft, options})
       const key = 'key_' + ++n
       if (self.refuse) {
         const code = self.refuse
@@ -130,8 +130,8 @@ function fakeStore() {
       emit()
       return {chat, key, code: null}
     },
-    async queue(chat, draft, mode) {
-      queues.push({chat, draft, mode})
+    async queue(chat, draft, mode, options) {
+      queues.push({chat, draft, mode, options})
       return {chat, key: 'key_' + ++n, code: null}
     },
     async draft(chat, value) {
@@ -276,8 +276,8 @@ test('an utterance while a turn runs is one queue, and the call listens on', asy
   await time.advance(900)
   assert.equal(store.sends.length, 1)
   assert.deepEqual(
-    store.queues.map(put => [put.chat, put.draft.text, put.mode]),
-    [[CHAT, 'and one more thing', 'next']]
+    store.queues.map(put => [put.chat, put.draft.text, put.mode, put.options]),
+    [[CHAT, 'and one more thing', 'next', {keep: true}]]
   )
   assert.deepEqual([call.state().active, call.state().phase], [true, 'waiting'])
 })
@@ -304,6 +304,8 @@ test('a draft with text, a file and a reference is the same before and after a c
   assert.deepEqual(texts(), ['what is on my list'])
   assert.deepEqual(store.sends[0].draft.references, [])
   assert.deepEqual(store.sends[0].draft.files, [])
+  // The store keeps the draft and its undo where the send says so.
+  assert.deepEqual(store.sends[0].options, {keep: true})
   assert.deepEqual(store.drafts, [])
   assert.deepEqual(await store.draft(CHAT), before)
 })
