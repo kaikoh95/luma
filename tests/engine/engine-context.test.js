@@ -280,7 +280,8 @@ test('a recording without a transcript or deleted leaves nothing, and one in two
   ])
   const built = build({references: [ref('note', 'n1'), ref('media', 'm1'), ref('note', 'n2'), ref('media', 'none')]})
   assert.deepEqual(ids(built), ['n1', 'n2', 'm1'])
-  assert.deepEqual(built.left, [])
+  // The recording that the person named has no transcript and the route takes no audio, so they are told.
+  assert.deepEqual(built.left, [{kind: 'media', reason: 'unsupported'}])
 })
 
 test('a media row that the request names is given as its transcript, without speech, segments and proposal', () => {

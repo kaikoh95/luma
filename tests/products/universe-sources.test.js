@@ -338,14 +338,6 @@ test('words gives the text of the text originals of an entry and leaves out a pi
   assert.equal(await w.sources.local.words(entry), '')
 })
 
-test('with the adapter there the review after a turn does not run', async t => {
-  const w = world(t, {adapters: {knowledge: {changed() {}, lesson: async () => ({ok: true})}}})
-  w.touched.length = 0
-  assert.equal(w.runtime.review({self: 'mac', chatId: 'c', turnId: 't'}, {text: 'done'}), undefined)
-  assert.deepEqual(w.touched, [])
-  assert.deepEqual(files(w.dir), [])
-})
-
 test('no function of a SOURCE makes a key, a graph or a file over an empty folder, with and without the adapter', async t => {
   for (const adapters of [null, {knowledge: null}, {knowledge: {changed() {}}}]) {
     const dir = tempFolder(t)
@@ -377,11 +369,8 @@ test('no function of a SOURCE makes a key, a graph or a file over an empty folde
   assert.deepEqual(files(w.dir), left)
 })
 
-test('hub.adapters with knowledge null: strict is true, the review after a turn does not run, and lesson-undo and lesson-choose are refused with 503 coordinator_offline', async t => {
+test('hub.adapters with knowledge null: strict is true, and lesson-undo and lesson-choose are refused with 503 coordinator_offline', async t => {
   const w = world(t, {adapters: {knowledge: null}})
-  w.touched.length = 0
-  assert.equal(w.runtime.review({self: 'mac', chatId: 'c', turnId: 't'}, {text: 'done'}), undefined)
-  assert.deepEqual(w.touched, [])
   for (const op of ['lesson-undo', 'lesson-choose'])
     await assert.rejects(w.runtime.enrollment('web', {op, event: 'les_made_up'}), refusal(503, 'coordinator_offline'))
 

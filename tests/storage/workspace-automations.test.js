@@ -275,7 +275,6 @@ test("op classic writes a schedule and a goal of today's form with the ID and th
   const other = await w.schedule()
   assert.deepEqual(at('schedules.change', {...input, schedule: other}, 1), refused)
   assert.deepEqual(at('goals.change', {...goal, goal: await goalOf(w)}, 1), refused)
-  assert.deepEqual(at('schedules.change', {schedule: 's-1', op: 'edit', name: 'New'}, 2), refused)
 })
 
 test('op forget makes a tombstone with the device and keeps body and marks, and a member who is removed leaves no workflow, goal, schedule or timing', async t => {

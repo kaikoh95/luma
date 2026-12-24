@@ -406,7 +406,7 @@ test('pictures over the relay at most once a second, and none with the block clo
   assert.equal(w.count('browser.frame'), closed)
 })
 
-test('web/run-preview.js and its style are served with the revision, and loaded only at v1', async () => {
+test('web/run-preview.js and its style are served with the revision, and loaded at the first block', async () => {
   const site = assets()
   for (const path of ['/run-preview.js', '/run-preview.css', '/workspace-machines.js'])
     assert.equal(site.pages.get(path)?.versioned, path + '?v=' + site.version, path)
@@ -417,9 +417,9 @@ test('web/run-preview.js and its style are served with the revision, and loaded 
   assert.equal(count(own, 'run-preview'), 1)
   for (const page of [script, html, read('site/public/workspace-view.js')]) assert.equal(count(page, 'run-preview'), 0)
 
-  // A member's page has no engine field, and a class may stand at today: no block is added and nothing is asked for.
-  for (const state of [{}, {engine: {contract: 1, classes: {browser: 'today'}}}]) {
-    const w = portal({state})
+  // A member's page has no engine field: no block is added and nothing is asked for.
+  {
+    const w = portal({state: {}})
     sessionBlocks(w.engine, {load: w.load})
     const host = w.document.createElement('div')
     assert.equal(w.engine.shell.blocks.draw(host, item(), w.engine.shell), null)

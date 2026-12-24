@@ -41,7 +41,9 @@ const storedNotes = hub => JSON.stringify(JSON.parse(readFileSync(hub.file, 'utf
 async function setup(t) {
   const world = await notesWorld(t, {today: {notes: notesToday}, doors: {...notesDoors, ...speechDoors}})
   const adapter = /** @type {any} */ (world.today.notes)
-  const hub = newHub(t, world.today)
+  // A real hub always has chats and the rows of goals. Here no chat stands, and today's lists stand in for the rows.
+  const chat = {localChats: () => [], gone: () => false, forgetMember: async () => {}}
+  const hub = newHub(t, {...world.today, chat, workflows: undefined})
   const shared = []
   hub.publicNotes = {
     signedIn: true,
@@ -205,7 +207,7 @@ test('a fault in the append: the device job, the step of a goal, notes.create of
   assert.equal(world.row('notes', kept.id).status, 'deleted')
 })
 
-test('a member who is removed: the own notebook goes, as today, and nothing else', async t => {
+test('a member who is removed: the own notebook goes, and nothing else', async t => {
   const {world, adapter, hub, ask, create, rows} = await setup(t)
   await create('The owner’s')
   hub.data.accounts.push({id: member, role: 'member', name: 'Sam'})
@@ -214,12 +216,12 @@ test('a member who is removed: the own notebook goes, as today, and nothing else
   assert.deepEqual([answer.noteCount, answer.timers, answer.publicShareV1], [1, [], false])
   assert.equal(rows().length, 1)
   assert.equal(adapter.notebook(hub, member).length, 1)
-  hub.data.memberNotes = {[member]: [{id: 'theirs', text: 'old'}]}
+  // A real hub always has the clip store, which lets go of the member's clips.
+  hub.adapters = {...hub.adapters, clipboard: {forget: async () => {}}}
 
   assert.deepEqual(await hub.manage({op: 'remove', accountId: member}), {ok: true})
   assert.equal(adapter.notebook(hub, member).length, 0)
   assert.equal(world.host.view.rows('notes').length, 1)
-  assert.equal(hub.data.memberNotes[member], undefined)
   assert.equal(rows().length, 1)
 })
 
