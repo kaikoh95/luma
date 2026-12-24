@@ -309,35 +309,41 @@ export function createList(host,{label,page,key,row,height,overscan=8,empty,docu
     })
   }
 
-  // The nearest row below id that is in held, as far as it can be told yet.
-  const below=(held,id)=>rows.keys.slice(rows.index(id)+1).find(other=>held.index(other)>=0)
+  // The nearest row that stood above id and is in held.
+  const above=(held,id)=>rows.keys.slice(0,rows.index(id)).findLast(other=>held.index(other)>=0)
+  // The nearest row that stood below id and that held has below that one. A row that only moved to the top
+  // is not one. While there is none, id may still be further on.
+  function below(held,id){
+    const over=above(held,id),floor=over===undefined?-1:held.index(over)
+    return rows.keys.slice(rows.index(id)+1).find(other=>held.index(other)>floor)
+  }
   // Where the row of the place is gone: the row below it, else the one that now follows the nearest above.
   function heir(held,id){
     const next=below(held,id)
     if(next!==undefined) return next
-    const above=rows.keys.slice(0,rows.index(id)).reverse().find(other=>held.index(other)>=0)
-    return above===undefined?null:held.keys[held.index(above)+1]??above
+    const over=above(held,id)
+    return over===undefined?null:held.keys[held.index(over)+1]??over
   }
 
   async function refresh(){
     const turn=++turns,asked=query
-    // Never held to fewer pages than the list holds, or a person far down would be moved up.
-    const before=loaded,limit=Math.max(20,before)
-    // The top row is there again, or nothing more is to be done for it.
-    function placed(held,pages){
+    // Never held to fewer pages than the list holds, and a few more, for rows that came in above.
+    const before=loaded,limit=Math.max(20,before+5)
+    // The top row is there again, or it is gone and the rows below its heir fill the view.
+    function placed(held){
       readScroll()
       const {key:top,offset}=anchor
-      if(asked!==shown || pages>=limit || rows.index(top)<0) return true
+      if(rows.index(top)<0) return true
       if(held.index(top)>=0) return fills(held,top,offset)
-      // Gone, once the pages reach past where it was and hold a row that stood below it.
-      const next=held.size>rows.index(top)?below(held,top):undefined
+      const next=below(held,top)
       return next!==undefined && fills(held,next,0)
     }
     await load((held,pages)=>{
-      if(!placed(held,pages)) return false
-      // The focused and the marked row, as far as the list held pages: a deleted one costs no more.
+      if(asked!==shown || pages>=limit) return true
+      if(!placed(held)) return false
+      // The focused and the marked row, until each is there again or gone.
       const sought=[activeRow()?.dataset.key,rows.keys[selectedRow()]]
-      return asked!==shown || pages>=before || sought.every(id=>id===undefined || held.index(id)>=0)
+      return sought.every(id=>id===undefined || held.index(id)>=0 || below(held,id)!==undefined)
     },(same,held)=>{
       if(!same) anchor={key:null,offset:0}
       else if(anchor.key!=null && held.index(anchor.key)<0) anchor={key:heir(held,anchor.key),offset:0}
