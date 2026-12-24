@@ -72,11 +72,11 @@ fi
 "$tmp/navigation-tests"
 "${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Launcher/AssistIndicator.swift Launcher/ShareDisplay.swift Launcher/SharingDisplayPower.swift Tests/AssistIndicatorTests.swift -o "$tmp/indicator-tests"
 "$tmp/indicator-tests"
-"${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Launcher/ShareDisplay.swift Launcher/NoteTranscriber.swift Launcher/MeetingCapture.swift Launcher/NoteAudio.swift Tests/NoteAudioTests.swift -o "$tmp/note-audio-tests"
+"${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Launcher/ShareDisplay.swift Launcher/NoteTranscriber.swift Launcher/MeetingCapture.swift Launcher/NoteTake.swift Launcher/NoteAudio.swift Tests/NoteAudioTests.swift -o "$tmp/note-audio-tests"
 "$tmp/note-audio-tests"
 "${compiler[@]}" Launcher/NoteTranscriber.swift Tests/NoteTranscriberTests.swift -o "$tmp/note-transcriber-tests"
 "$tmp/note-transcriber-tests"
-"${compiler[@]}" Launcher/NoteTranscriber.swift Launcher/MeetingCapture.swift Launcher/MeetingRecorder.swift Tests/MeetingTests.swift -o "$tmp/meeting-tests"
+"${compiler[@]}" Launcher/NoteTranscriber.swift Launcher/MeetingCapture.swift Launcher/NoteTake.swift Launcher/MeetingRecorder.swift Tests/MeetingTests.swift -o "$tmp/meeting-tests"
 (cd "$tmp" && ./meeting-tests)
 "${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Launcher/TimerBridge.swift Launcher/Permissions.swift Launcher/ShareDisplay.swift Tests/PermissionsTests.swift -o "$tmp/permission-tests"
 "$tmp/permission-tests"
