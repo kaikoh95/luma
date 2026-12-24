@@ -262,3 +262,72 @@ test('a host that hears at a confirmation that it was replaced retires and keeps
   assert.equal(record.phase, 'retired')
   assert.deepEqual(record.pending, [row('conn_a', 'paused')])
 })
+
+test('applied that answers each code of 5.27 and one that nobody knows: only epoch_moved retires. The rows stand and go out at the next beat', async t => {
+  const codes = [
+    'record_missing',
+    'record_full',
+    'invalid_input',
+    'transfer_used',
+    'transfer_aborted',
+    'transfer_unknown',
+    'transfer_promoted',
+    'a_code_of_tomorrow'
+  ]
+  const {authority, portal, record, now} = setup(t)
+  portal.state.pending = [row('conn_a', 'paused')]
+  await authority.refresh()
+  for (const code of codes) {
+    portal.answer = {ok: false, code}
+    await now.advance(1000)
+    await authority.confirm(view())
+    assert.equal(record.phase, 'active', code)
+    assert.deepEqual(record.pending, [row('conn_a', 'paused')], code)
+    assert.equal(record.portalRead, now.now(), code)
+  }
+  assert.equal(portal.applications.length, codes.length)
+  for (const sent of portal.applications) assert.deepEqual(sent, portal.applications[0])
+  assert.deepEqual(authority.revocations(), [row('conn_a', 'paused')])
+
+  portal.answer = {ok: false, code: 'epoch_moved'}
+  await authority.confirm(view())
+  assert.equal(record.phase, 'retired')
+  assert.deepEqual(record.pending, [row('conn_a', 'paused')])
+})
+
+test('a record that is missing, by its code or as epoch 0, keeps the own rows, sends no end and counts as read and as contact', async t => {
+  const {authority, portal, record, tombstones, now} = setup(t)
+  portal.state.pending = [row('conn_a', 'paused')]
+  await authority.refresh()
+  tombstones.add(['conn_b'])
+  await now.advance(1000)
+  portal.state = {ok: false, code: 'record_missing'}
+  assert.deepEqual(await authority.refresh(), {ok: true, missing: true})
+  assert.deepEqual(record.pending, [row('conn_a', 'paused')])
+  assert.equal(record.portalRead, START + 1000)
+  assert.equal(record.phase, 'active')
+  await now.advance(1000)
+  portal.state = {epoch: 0, host: null, statement: null, tombstones: [], pending: []}
+  assert.deepEqual(await authority.refresh(), {ok: true, missing: true})
+  assert.deepEqual(record.pending, [row('conn_a', 'paused')])
+  assert.equal(record.portalRead, START + 2000)
+  assert.deepEqual(portal.ends, [])
+  assert.equal(authority.known(), true)
+})
+
+test('another refusal of a read changes nothing but the time of the last contact, and a portal that cannot be reached not even that', async t => {
+  const {authority, portal, record, now} = setup(t)
+  portal.state.pending = [row('conn_a', 'paused')]
+  await authority.refresh()
+  await now.advance(1000)
+  portal.state = {ok: false, code: 'a_code_of_tomorrow'}
+  assert.deepEqual(await authority.refresh(), {ok: false, code: 'portal_offline'})
+  assert.deepEqual(
+    [record.phase, record.pending, record.portalRead],
+    ['active', [row('conn_a', 'paused')], START + 1000]
+  )
+  await now.advance(1000)
+  portal.offline = true
+  assert.deepEqual(await authority.refresh(), {ok: false, code: 'portal_offline'})
+  assert.equal(record.portalRead, START + 1000)
+})

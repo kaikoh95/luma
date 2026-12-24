@@ -11,14 +11,24 @@ export function createAuthority({portal, record, tombstones, workspace, clock = 
   // Another host was promoted in this one's place.
   const retire = () => record.update({phase: 'retired'})
 
+  // Every answer of the portal is a contact, a refusal too. That it could not be reached is none.
+  const met = change => record.update({...change, portalRead: clock.now()})
+
   async function refresh() {
     if (!portal) return {ok: true}
     let there
     try {
       there = await portal.read({workspace})
-    } catch (error) {
-      if (error.message !== 'portal_offline') throw error
+    } catch {
       return {ok: false, code: 'portal_offline'}
+    }
+    if (there.ok === false || there.epoch === 0) {
+      met({})
+      // Another refusal than a missing record changes nothing and is tried again at the next beat.
+      if (there.ok === false && there.code !== 'record_missing') return {ok: false, code: 'portal_offline'}
+      // No record: the own rows stay, and the host joins again, which makes it.
+      read = true
+      return {ok: true, missing: true}
     }
     if (there.epoch > record.epoch) {
       retire()
@@ -26,7 +36,7 @@ export function createAuthority({portal, record, tombstones, workspace, clock = 
     }
     // The tombstones first: a process that ends between the two writes still ends these at its next start.
     tombstones.add([...there.tombstones, ...there.pending.filter(row => row.to === 'ended').map(row => row.connection)])
-    record.update({pending: there.pending, portalRead: clock.now()})
+    met({pending: there.pending})
     read = true
     const named = new Set(there.tombstones)
     for (const connection of tombstones.list().filter(connection => !named.has(connection))) {
@@ -52,10 +62,12 @@ export function createAuthority({portal, record, tombstones, workspace, clock = 
     } catch {
       return
     }
-    // Refused for its epoch.
-    if (!answer.ok) return retire()
+    // Only epoch_moved says that this host was replaced. Every other refusal, one that this host does not know among
+    // them, leaves the rows for the next time.
+    if (answer.code === 'epoch_moved') return retire()
+    if (!answer.ok) return met({})
     // Read again: a refresh may have changed the rows meanwhile.
-    record.update({pending: record.pending.filter(row => !ids.includes(row.id))})
+    met({pending: record.pending.filter(row => !ids.includes(row.id))})
   }
 
   return Object.freeze({
