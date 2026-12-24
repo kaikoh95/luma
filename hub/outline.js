@@ -1,10 +1,12 @@
 import {baseId} from './coordinator.js'
 import { plan, windowsApps, delayStep } from './planner.js'
 import { requireThat } from './core.js'
+import {hubHelper} from './helper-calls.js'
+import {parseAnswer,requestFor} from './intelligence.js'
 
 export async function outline(hub,{brief,target=baseId},self=baseId) {
   const device=hub.device(target,self)
-  requireThat(hub.hasAI(self),400,'Enable AI on the coordinator first.')
+  const setup=('Enable AI on the coordinator first.')
   requireThat(!hub.thinking,429,'The model is finishing another request. Try again shortly.')
   requireThat(typeof brief==='string' && brief.trim() && brief.length<=1500,400,'Describe your routine in up to 1,500 characters.')
   const catalog={
@@ -18,8 +20,14 @@ export async function outline(hub,{brief,target=baseId},self=baseId) {
   const capabilities=device.capabilities.filter(k=>Object.hasOwn(catalog,k))
   const context=capabilities.map(k=>catalog[k]).concat('Wait [integer] minutes between actions').join('\n')
   return hub.withModel(async()=>{
-    const output=await hub.think({text:brief,capabilities,context},['--outline'],undefined,self)
-    requireThat(!output?.error,422,output?.error||'Unable to make a plan.')
+    // Contract 6.7: one call through the engine's port. The instruction is that of hub/intelligence.js:98.
+    const prompt=requestFor({text:brief,capabilities,context},'--outline')
+    const made=await hubHelper(hub,{self,purpose:'outline',
+      input:{system:prompt.system||null,user:prompt.user,schema:prompt.format??null}})
+    requireThat(made.ok || made.code!=='unsupported',400,setup)
+    let output=null
+    try{if(made.ok) output=parseAnswer(made.value,prompt.format)}catch{}
+    requireThat(output,422,'Unable to make a plan.')
     const current=hub.device(target,self)
     requireThat(capabilities.every(k=>current.capabilities.includes(k)),403,'The machine’s permissions changed. Try again.')
     const commands=Array.isArray(output.commands)?output.commands:[]
