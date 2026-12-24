@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -64,4 +64,45 @@ test('1,000 workspace keys are set and read after a restart, a set past the limi
   assert.deepEqual(providerStore(today).all(),{})
   writeFileSync(saved,body.padEnd(96*1024+1))
   assert.throws(()=>providerStore(today).all(),{status:503})
+})
+
+// A new process started with this wrapping key, or none: what a get of the name and a set answer
+function startedWith(dir,wrapKey,name,next){
+  const script=`
+    import { hostSecrets } from ${JSON.stringify(new URL('../hub/host-secrets.js',import.meta.url).href)}
+    const secrets=hostSecrets({dir:${JSON.stringify(dir)},wrapKey:${JSON.stringify(wrapKey)}})
+    const answer=work=>work.then(value=>({value}),error=>({refused:error.message}))
+    const got=await answer(secrets.get(${JSON.stringify(name)}))
+    const set=await answer(secrets.set(${JSON.stringify(next)},${JSON.stringify(value(9))}))
+    process.stdout.write(JSON.stringify({got,set}))
+  `
+  const child=spawnSync(process.execPath,['--input-type=module','-e',script],{encoding:'utf8',timeout:30000})
+  assert.equal(child.status,0,child.stderr)
+  return JSON.parse(child.stdout)
+}
+
+test('with wrapKey no key file is made, a restart opens the store, and another key or none is refused with the file unchanged',async t=>{
+  const dir=folder(t), file=join(dir,'secrets','engine-connections.json'), wrapKey=value(1)
+  await hostSecrets({dir,wrapKey}).set('one',value(2))
+  assert.equal(JSON.parse(readFileSync(file,'utf8')).method,'keychain')
+  assert.deepEqual(readdirSync(join(dir,'secrets')),['engine-connections.json'])
+  assert.deepEqual(startedWith(dir,wrapKey,'one','two'),{got:{value:value(2)},set:{}})
+
+  const before=readFileSync(file)
+  const refused={refused:'secrets_locked'}
+  for(const other of [value(3),null]){
+    assert.deepEqual(startedWith(dir,other,'one','three'),{got:refused,set:refused})
+    assert.ok(readFileSync(file).equals(before))
+  }
+  assert.deepEqual(readdirSync(join(dir,'secrets')),['engine-connections.json'])
+})
+
+test('a file of method file keeps it with a key at hand',async t=>{
+  const dir=folder(t), file=join(dir,'secrets','engine-connections.json'), keyFile=join(dir,'secrets','engine-wrapping.key')
+  await hostSecrets({dir}).set('one',value(2))
+  const key=readFileSync(keyFile)
+  assert.deepEqual(startedWith(dir,value(3),'one','two'),{got:{value:value(2)},set:{}})
+  assert.equal(JSON.parse(readFileSync(file,'utf8')).method,'file')
+  assert.ok(readFileSync(keyFile).equals(key))
+  assert.deepEqual(afterRestart(dir,['one','two']),{one:value(2),two:value(9)})
 })
