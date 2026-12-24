@@ -1,0 +1,664 @@
+// @ts-check
+// Settings, Luma intelligence: the only editor of provider choices (Contract 5.10, THE PAGE). The same file runs in
+// the app and in the portal. Every text from a provider or a person is written with textContent alone.
+import {searchField} from './search-field.js'
+
+const PLANNER = 'route.role.reasoning-only',
+  AGENTS = 'route.role.machine-run'
+const SKILLS =
+  "This decides what Luma's own reasoning may name. A run on a machine uses everything the program has there."
+const CHANGED = 'This connection has changed. Agree again.'
+const SCAN_WAITS = [2000, 8000]
+
+// The labels of today (hub/cli-preferences.js:34-50), by provider and mode ID.
+const MODES = {
+  codex: {automatic: 'Automatic review', 'read-only': 'Read only', 'workspace-write': 'Workspace write'},
+  claude: {dontAsk: 'Don’t ask', auto: 'Automatic review', plan: 'Plan only', acceptEdits: 'Accept edits'},
+  'gemini-cli': {auto_edit: 'Automatic edits', plan: 'Plan only', default: 'Standard review'}
+}
+const WORDS = {
+  consent_needed: 'Agree to this connection first.',
+  stale_revision: CHANGED,
+  not_offered: 'That choice is not offered there.',
+  invalid_input: 'Something in that choice is not allowed.',
+  not_owner: 'Only the owner can change this.',
+  unreachable: 'Luma did not answer. Check the connection and try again.'
+}
+const wordsFor = code => WORDS[code] ?? `That did not save (${code ?? 'unknown'}).`
+
+// Today's form for keys and addresses, the one place that takes a key. The portal does not serve these files.
+async function todaysForm() {
+  const [form, icons] = await Promise.all([import('./model-settings.js'), import('./icons.js')])
+  const icon = (key, cls = '') =>
+    `<svg class="icon ${cls}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" ` +
+    `stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icons.default[key] ?? ''}</svg>`
+  return {modelPicker: options => form.modelPicker({...options, icon})}
+}
+
+/** @param {{clock?: {now(): number, sleep(ms: number): Promise<any>}, keyForm?: () => Promise<any>}} [given] */
+export async function load({clock, keyForm = todaysForm} = {}) {
+  const ports = {
+    clock: clock ?? {now: Date.now, sleep: ms => new Promise(done => setTimeout(done, ms))},
+    keyForm
+  }
+  return {mount: (host, shell) => mount(host, shell, ports)}
+}
+
+function addStyle(document) {
+  if (document.querySelector('link[href="/provider-settings.css"]')) return
+  const link = document.createElement('link')
+  link.rel = 'stylesheet'
+  link.href = '/provider-settings.css'
+  document.head.append(link)
+}
+
+// What the page and the small picker share: the list, the pickers, the one status line and the yes.
+function editor(document, shell, {clock}, draw) {
+  addStyle(document)
+  const root = document.createElement('div')
+  root.className = 'luma-settings'
+  const status = node('p', 'ls-status')
+  status.setAttribute('role', 'status')
+  // The line stays where it is, so that a reader is told of it. The rest is drawn again.
+  const body = node('div')
+  root.append(status, body)
+
+  /** @type {any} */
+  let data = null
+  /** @type {string | null} */
+  let failed = null
+  /** @type {any} */
+  let asking = null
+  let disposed = false,
+    queue = /** @type {Promise<any>} */ (Promise.resolve()),
+    reads = 0,
+    built = new Map()
+  /** @type {string | null} */
+  let wanted = null
+  // One page of models for each picker and provider, and one search field for each picker.
+  const pages = new Map(),
+    fields = new Map(),
+    agreed = new Map()
+
+  function node(name, className, text) {
+    const made = document.createElement(name)
+    if (className) made.className = className
+    if (text != null) made.textContent = text
+    return made
+  }
+  function keyed(made, key) {
+    made.dataset.key = key
+    built.set(key, made)
+    return made
+  }
+  function button(key, text, press) {
+    const made = keyed(node('button', 'ls-button', text), key)
+    made.type = 'button'
+    made.addEventListener('click', press)
+    return made
+  }
+  /** @param {any[][]} options each [value, text, disabled] */
+  function select(key, label, options, value, change) {
+    const wrap = node('label', 'ls-field')
+    const made = keyed(node('select'), key)
+    for (const [id, text, off] of options) {
+      const option = node('option', '', text)
+      option.value = id
+      option.disabled = !!off
+      made.append(option)
+    }
+    made.value = value
+    made.addEventListener('change', () => change(made.value))
+    wrap.append(node('span', '', label), made)
+    return wrap
+  }
+  function checkbox(key, label, checked, change) {
+    const wrap = node('label', 'ls-check')
+    const made = keyed(node('input'), key)
+    made.type = 'checkbox'
+    made.checked = checked
+    made.addEventListener('change', () => change(made.checked))
+    wrap.append(made, node('span', '', label))
+    return wrap
+  }
+
+  const say = text => {
+    status.textContent = text
+  }
+  const call = (entry, input) => {
+    const client = shell.engine
+    return client ? client.call(entry, input) : Promise.reject(Object.assign(Error('closed'), {code: 'closed'}))
+  }
+  const machineOf = id => data.machines.find(m => m.id === id)
+  const providerOf = (machine, name) => machineOf(machine)?.providers.find(p => p.provider === name)
+  const choiceOf = name => data.choices.find(c => c.name === name)
+  const external = p => p?.type === 'api' || p?.type === 'cli'
+  const changed = (machine, p) => {
+    if (!data.on || p.state.allowed === 'yes') return false
+    const pair = machine + '/' + p.provider
+    if (agreed.has(pair) && agreed.get(pair) !== p.to) return true
+    return data.choices.some(c => c.pin?.machine === machine && c.pin.provider === p.provider)
+  }
+
+  function render() {
+    if (disposed) return
+    const active = document.activeElement,
+      held = active && root.contains(active) ? active.dataset?.key : null
+    built = new Map()
+    const out = []
+    if (data) out.push(...draw())
+    else if (failed) out.push(node('p', '', failed), button('retry', 'Try again', refresh))
+    else out.push(node('p', '', 'Loading…'))
+    body.replaceChildren(...out)
+    const to = wanted ?? held
+    if (to) (built.get(to) ?? built.get(to.replace(/:[^:]*$/, ':provider')))?.focus()
+    if (built.has(wanted)) wanted = null
+  }
+
+  async function refresh() {
+    const mine = ++reads
+    try {
+      const next = await call('providers.list', {})
+      if (disposed || mine !== reads) return
+      data = next
+      failed = null
+    } catch (error) {
+      if (disposed || mine !== reads) return
+      failed = error.code === 'not_owner' ? WORDS.not_owner : 'These settings did not load.'
+    }
+    render()
+  }
+
+  // Choices go one at a time, in the order they were made. A refused one is drawn back to what stands.
+  function choose(name, value) {
+    const done = queue.then(async () => {
+      try {
+        await call('providers.choose', {name, value})
+        say('Saved.')
+        await refresh()
+        return true
+      } catch (error) {
+        say(wordsFor(error.code))
+        await refresh()
+        render()
+        return false
+      }
+    })
+    queue = done
+    return done
+  }
+
+  // A pin on an outside provider waits for the yes that names it and where the text goes.
+  function choosePin(key, name, pin) {
+    const p = pin && providerOf(pin.machine, pin.provider)
+    asking = null
+    if (external(p) && p.state.allowed !== 'yes') {
+      asking = {key, name, pin, provider: p}
+      wanted = 'consent:yes'
+      return render()
+    }
+    return choose(name, pin)
+  }
+  function consentBox() {
+    const {key, name, pin, provider} = asking
+    const from = machineOf(pin.machine)?.name ?? pin.machine
+    const where =
+      provider.type === 'api'
+        ? `Text that Luma sends goes from ${from} to ${provider.label}.`
+        : `Text that Luma sends goes from ${from} to the provider of ${provider.label}, through that program under your own sign-in.`
+    const box = node('div', 'ls-consent')
+    box.setAttribute('role', 'group')
+    box.append(
+      node('p', '', `${changed(pin.machine, provider) ? CHANGED + ' ' : ''}Allow ${provider.label}? ${where}`),
+      button('consent:yes', 'Allow', async () => {
+        asking = null
+        wanted = key + ':provider'
+        const pair = pin.machine + '/' + pin.provider
+        const ok = await choose(`providers.consent.${pin.machine}.${pin.provider}`, {
+          name: provider.label,
+          to: provider.to
+        })
+        if (!ok) return
+        agreed.set(pair, provider.to)
+        await choose(name, pin)
+      }),
+      button('consent:no', 'Cancel', () => {
+        asking = null
+        wanted = key + ':provider'
+        render()
+      })
+    )
+    return box
+  }
+
+  // ------------------------------------------------------------ models, a page at a time
+  async function loadModels(key, machine, provider, {query = '', cursor = null} = {}) {
+    const id = key + '|' + machine + '/' + provider
+    const before = pages.get(id)
+    const entry = {items: cursor ? before.items : [], next: null, query, loading: true}
+    pages.set(id, entry)
+    try {
+      const got = await call('providers.models', {machine, provider, cursor, query: query || null})
+      if (disposed || pages.get(id) !== entry) return
+      pages.set(id, {items: [...entry.items, ...got.items], next: got.next, query, loading: false})
+    } catch (error) {
+      if (disposed || pages.get(id) !== entry) return
+      pages.set(id, {items: entry.items, next: null, query, loading: false})
+      say('The models did not load. ' + wordsFor(error.code))
+    }
+    render()
+  }
+
+  // The model select of one provider. The model that stands is shown, offered or not.
+  function modelSelect(key, machine, provider, model, gone, change) {
+    const entry = pages.get(key + '|' + machine + '/' + provider.provider)
+    /** @type {any[][]} */
+    const options = [['', provider.type === 'cli' ? 'Agent default' : 'Default model']]
+    for (const item of entry?.items ?? []) {
+      if (item.model === 'undisclosed') continue
+      const label = item.available ? item.label : `${item.label}. ${item.reason ?? 'Not available'}`
+      options.push([item.model, label, !item.available])
+    }
+    if (model && !options.some(([id]) => id === model)) options.push([model, gone ? model + ' (not available)' : model])
+    return select(key + ':model', 'Model', options, model ?? '', value => change(value || null))
+  }
+  function moreModels(key, machine, provider, label = 'More models') {
+    const entry = pages.get(key + '|' + machine + '/' + provider)
+    if (entry && (entry.loading || !entry.next)) return null
+    return button(key + ':more', label, () =>
+      loadModels(key, machine, provider, {query: entry?.query, cursor: entry?.next ?? null})
+    )
+  }
+  function searchFor(key, machine, provider) {
+    const id = key + '|' + machine + '/' + provider
+    const entry = pages.get(id)
+    if (!entry || (!entry.next && !entry.query && !fields.has(id))) return null
+    let field = fields.get(id)
+    if (!field) {
+      field = searchField({
+        label: 'Search models',
+        clock,
+        document,
+        search: query => loadModels(key, machine, provider, {query}),
+        show: () => {}
+      })
+      fields.set(id, field)
+    }
+    keyed(field.element.childNodes[0], key + ':search')
+    return field.element
+  }
+
+  const effortSelect = (key, efforts, value, change) => {
+    const list = value && !efforts.includes(value) ? [...efforts, value] : efforts
+    if (!list.length) return null
+    return select(key, 'Effort', [['', 'Default effort'], ...list.map(id => [id, id])], value ?? '', next =>
+      change(next || null)
+    )
+  }
+  const modeSelect = (key, label, provider, value, change) => {
+    const names = MODES[provider.provider] ?? {}
+    // 'default' is the program's own, unless the program has a mode of that name.
+    const ids = provider.modes.filter(id => id !== 'default' || names.default)
+    if (value && !ids.includes(value)) ids.push(value)
+    if (!ids.length) return null
+    return select(key, label, [['', 'Program default'], ...ids.map(id => [id, names[id] ?? id])], value ?? '', next =>
+      change(next || null)
+    )
+  }
+
+  // One choice of a route: provider, then model, effort and mode.
+  function picker({key, name, title, purpose, empty = 'Not set', planner = false}) {
+    const choice = choiceOf(name),
+      pin = choice?.pin ?? null
+    const box = node('div', 'ls-picker')
+    /** @type {any[][]} */
+    const options = [['', empty]]
+    const reuse = planner && choiceOf(PLANNER)?.pin
+    if (reuse) options.push(['planner', "The planner's route"])
+    for (const machine of data.machines)
+      for (const p of machine.providers) {
+        const holds = purpose ? p.holds.includes(purpose) : p.holds.length > 0
+        if (!holds && p.holds.length) continue
+        const off = !holds || p.state.found !== 'yes' || p.state.ready === 'no' || p.state.available === 'no'
+        const label = `${p.label} on ${machine.name}`
+        options.push([machine.id + '/' + p.provider, off ? `${label}. ${p.reason ?? 'Not available'}` : label, off])
+      }
+    const value = pin ? pin.machine + '/' + pin.provider : ''
+    if (pin && !options.some(([id]) => id === value)) options.push([value, `${pin.provider} (not available)`])
+    box.append(
+      select(key + ':provider', title, options, value, next => {
+        if (next === 'planner') return choosePin(key, name, {...reuse})
+        if (!next) return choosePin(key, name, null)
+        const [machine, provider] = next.split('/')
+        choosePin(key, name, {machine, provider, model: null, effort: null, mode: null})
+      })
+    )
+    const p = pin && providerOf(pin.machine, pin.provider)
+    if (p) {
+      const entry = pages.get(key + '|' + value)
+      if (!entry) loadModels(key, pin.machine, pin.provider)
+      const set = change => choosePin(key, name, {...pin, ...change})
+      const gone = choice.explained?.available === false
+      const item = entry?.items.find(found => found.model === (pin.model ?? 'undisclosed'))
+      const efforts = item?.efforts?.length ? item.efforts : p.efforts
+      box.append(
+        ...[
+          searchFor(key, pin.machine, pin.provider),
+          modelSelect(key, pin.machine, p, pin.model, gone, model => set({model})),
+          moreModels(key, pin.machine, pin.provider),
+          effortSelect(key + ':effort', efforts, pin.effort, effort => set({effort})),
+          modeSelect(key + ':mode', 'Permission mode', p, pin.mode, mode => set({mode}))
+        ].filter(Boolean)
+      )
+      if (changed(pin.machine, p)) box.append(node('p', 'ls-problem', CHANGED))
+    }
+    if (choice?.explained?.reason) box.append(node('p', 'ls-problem', choice.explained.reason))
+    if (asking?.key === key) box.append(consentBox())
+    return box
+  }
+
+  return {
+    root,
+    node,
+    button,
+    select,
+    checkbox,
+    picker,
+    modelSelect,
+    moreModels,
+    effortSelect,
+    modeSelect,
+    say,
+    call,
+    choose,
+    render,
+    refresh,
+    get data() {
+      return data
+    },
+    // What the models said is read again, after a scan or a new key.
+    forget() {
+      pages.clear()
+    },
+    dispose() {
+      disposed = true
+      for (const field of fields.values()) field.dispose()
+      root.remove()
+    }
+  }
+}
+
+function mount(host, shell, ports) {
+  const document = host.ownerDocument
+  const ui = editor(document, shell, ports, draw)
+  const {node, button, checkbox} = ui
+  /** @type {any} */
+  let close = null
+  /** @type {any} */
+  let opener = null
+  /** @type {any} */
+  let keys = null
+  let parked = false,
+    shown = false,
+    disposed = false
+  ui.root.setAttribute('role', 'group')
+  ui.root.setAttribute('aria-label', 'Luma intelligence')
+
+  const back = () => {
+    if (opener?.isConnected) opener.focus()
+  }
+  function open() {
+    opener = document.activeElement
+    close = shell.modal(ui.root)
+    shown = true
+    const dialog = ui.root.closest?.('dialog')
+    // Closed by the person, with Escape or the shell's own control.
+    dialog?.addEventListener(
+      'close',
+      () => {
+        if (ui.root.parentNode !== dialog) return
+        shown = false
+        back()
+      },
+      {once: true}
+    )
+    ui.render()
+    ui.refresh()
+  }
+  function shut() {
+    closeKeys()
+    if (!shown) return
+    shown = false
+    close?.()
+    back()
+  }
+
+  // ------------------------------------------------------------ keys and addresses
+  function closeKeys() {
+    keys?.picker.destroy()
+    keys = null
+  }
+  async function openKeys() {
+    if (keys) return
+    const root = node('div', 'model-settings')
+    let form
+    try {
+      form = await ports.keyForm()
+    } catch {
+      ui.say('The form for keys did not load. Try again.')
+      return
+    }
+    if (disposed || keys) return
+    keys = {root, picker: null}
+    ui.render()
+    keys.picker = form.modelPicker({
+      root,
+      api: (op, data) => shell.today(op, data),
+      dialog: ui.root.closest?.('dialog'),
+      state: () => shell.state(),
+      refresh: async () => ui.refresh()
+    })
+  }
+  async function saveKeys() {
+    const changes = await keys?.picker.save()
+    if (!changes) return
+    if (changes.intelligence !== undefined)
+      await shell.today('edit', {
+        kind: 'profile',
+        name: shell.state()?.profile?.name ?? '',
+        intelligence: changes.intelligence
+      })
+    closeKeys()
+    ui.forget()
+    ui.say('Saved.')
+    await ui.refresh()
+  }
+
+  // ------------------------------------------------------------ the sections
+  async function scan() {
+    ui.say('Looking again…')
+    const machines = ui.data.machines.filter(m => m.hosts)
+    try {
+      await Promise.all(machines.map(m => ui.call('providers.refresh', {machine: m.id})))
+    } catch (error) {
+      ui.say(wordsFor(error.code))
+      return
+    }
+    // The scan goes on after the answer, so the list is read again as it comes in.
+    for (const wait of SCAN_WAITS) {
+      await ports.clock.sleep(wait)
+      if (disposed || parked) return
+      ui.forget()
+      await ui.refresh()
+    }
+    ui.say('Looked again.')
+  }
+
+  function section(title, ...children) {
+    const made = node('section', 'ls-section')
+    made.append(node('h3', '', title), ...children.filter(Boolean))
+    return made
+  }
+
+  function programDefaults(machine, p) {
+    const key = `program:${machine.id}:${p.provider}`,
+      name = `providers.program.${machine.id}.${p.provider}`
+    const value = {model: null, effort: null, modes: {}, ...p.program}
+    const set = change => ui.choose(name, {...value, ...change})
+    const mode = (which, label) =>
+      ui.modeSelect(`${key}:mode:${which}`, label, p, value.modes[which] ?? null, next => {
+        const modes = {...value.modes}
+        if (next) modes[which] = next
+        else delete modes[which]
+        set({modes})
+      })
+    const box = node('div', 'ls-picker')
+    box.append(
+      ...[
+        node('h4', '', `${p.label} on ${machine.name}`),
+        ui.modelSelect(key, machine.id, p, value.model, false, model => set({model})),
+        ui.moreModels(key, machine.id, p.provider, 'List models'),
+        ui.effortSelect(key + ':effort', p.efforts, value.effort, effort => set({effort})),
+        mode('default', 'Permission mode'),
+        ...ui.data.features.map(f => mode(f.feature, 'Permission mode for ' + f.label))
+      ].filter(Boolean)
+    )
+    return box
+  }
+
+  function skills() {
+    const shown = ui.data.shown ?? {custom: [], enabled: []}
+    const same = row => [row.kind, ...[row.name, row.via].map(v => v.normalize('NFKC').toLowerCase().trim())].join('\n')
+    const custom = new Set(shown.custom.map(same))
+    const rows = [
+      ...shown.custom.map(row => ({row, own: true, on: row.enabled})),
+      ...(ui.data.detected ?? [])
+        .filter(row => !custom.has(same(row)))
+        .map(row => ({row, own: false, on: shown.enabled.includes(row.id)}))
+    ].sort((a, b) => a.row.name.trim().localeCompare(b.row.name.trim()))
+    const toggle = ({row, own}, on) =>
+      ui.choose('providers.shown', {
+        custom: own ? shown.custom.map(held => (held.id === row.id ? {...held, enabled: on} : held)) : shown.custom,
+        enabled: own ? shown.enabled : on ? [...shown.enabled, row.id] : shown.enabled.filter(id => id !== row.id)
+      })
+    const list = node('div', 'ls-list')
+    for (const entry of rows)
+      list.append(
+        checkbox('skill:' + entry.row.id, `${entry.row.name} · ${entry.row.via}`, entry.on, on => toggle(entry, on))
+      )
+    return section(
+      'Installed skills and connectors',
+      node('p', 'ls-hint', SKILLS),
+      ui.data.detected === null && node('p', '', 'Luma has not looked yet.'),
+      ui.data.detected === null && button('skills:scan', 'Scan again', scan),
+      list
+    )
+  }
+
+  function connections() {
+    const data = ui.data
+    const list = node('ul', 'ls-list')
+    for (const c of data.connections) {
+      const text = [c.label, c.model, c.hasKey ? 'Key saved' : 'No key'].filter(Boolean).join(' · ')
+      list.append(node('li', '', text))
+    }
+    const own = data.machines.find(m => m.id === data.own)?.name ?? 'the coordinator'
+    const form = []
+    if (shell.surface !== 'app') form.push(node('p', 'ls-hint', `Add keys in Luma on ${own}`))
+    else if (keys) form.push(keys.root, button('keys:save', 'Save', saveKeys))
+    else if (data.canConnect) form.push(button('keys', 'Add or change keys', openKeys))
+    return section('Connections', list, ...form)
+  }
+
+  function draw() {
+    const data = ui.data
+    const heading = node('header', 'ls-head')
+    heading.append(node('h2', '', 'Luma intelligence'), button('close', 'Close', shut))
+    return [
+      heading,
+      checkbox('on', 'Luma intelligence is on', data.on, on => ui.choose('providers.on', on)),
+      section('Planner', ui.picker({key: 'planner', name: PLANNER, title: 'Planner', purpose: 'reasoning-only'})),
+      section(
+        'Machine agents',
+        ui.picker({key: 'agents', name: AGENTS, title: 'Machine agents', purpose: 'machine-run'})
+      ),
+      section(
+        'Models by feature',
+        ...data.features.map(f =>
+          ui.picker({
+            key: 'feature:' + f.action,
+            name: 'route.feature.' + f.action,
+            title: f.label,
+            purpose: null,
+            empty: 'Follow the default'
+          })
+        )
+      ),
+      section(
+        'Defaults of each program',
+        ...data.machines.flatMap(m => m.providers.filter(p => p.type === 'cli').map(p => programDefaults(m, p)))
+      ),
+      section(
+        'For each machine',
+        ...data.machines.map(m =>
+          ui.picker({
+            key: 'machine:' + m.id,
+            name: 'route.machine.' + m.id,
+            title: m.name,
+            purpose: 'machine-run',
+            empty: 'Follow Machine agents',
+            planner: true
+          })
+        )
+      ),
+      connections(),
+      skills(),
+      button('scan', 'Scan again', scan)
+    ]
+  }
+
+  open()
+
+  return {
+    // A mount hands in a seed, a change of state does not. Only a mount, or a park before it, opens the dialog again.
+    update(...args) {
+      if (disposed || (!parked && args.length < 2)) return
+      if (!parked && shown && ui.root.isConnected) return
+      parked = false
+      open()
+    },
+    park() {
+      parked = true
+      shut()
+    },
+    dispose() {
+      if (disposed) return
+      disposed = true
+      shut()
+      ui.dispose()
+    }
+  }
+}
+
+// The small picker for one chat or one step. name is the setting that the choice is kept under.
+export function scoped(host, {level, name, shell, clock}) {
+  const document = host.ownerDocument
+  const ui = editor(document, shell, {clock}, () => {
+    const link = ui.button('scoped:change', 'Change the default', () => shell.go('agent-setup'))
+    link.className = 'ls-link'
+    return [
+      ui.picker({
+        key: 'scoped',
+        name,
+        title: level === 'chat' ? 'Model for this chat' : 'Model for this step',
+        purpose: null,
+        empty: 'Use the default'
+      }),
+      link
+    ]
+  })
+  host.append(ui.root)
+  ui.render()
+  ui.refresh()
+  return {dispose: () => ui.dispose()}
+}

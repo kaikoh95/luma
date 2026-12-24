@@ -10,7 +10,7 @@ export function fakeDocument() {
     constructor(tag, text = '') {
       Object.assign(this, {tag, own: text, childNodes: [], parentNode: null, listeners: {}, attributes: {}})
       Object.assign(this, {className: '', disabled: false, hidden: false, style: {}, value: ''})
-      this.dataset = {}
+      Object.assign(this, {dataset: {}, checked: false})
       this.style.setProperty = (name, value) => (this.style[name] = value)
       const names = () => this.className.split(' ').filter(Boolean)
       this.classList = {
@@ -22,6 +22,10 @@ export function fakeDocument() {
           if (on) this.classList.add(name)
         }
       }
+    }
+    // An event of the person, to the node's own listeners alone.
+    dispatch(type, event = {}) {
+      for (const run of this.listeners[type] ?? []) run({preventDefault() {}, stopPropagation() {}, ...event})
     }
     get ownerDocument() {
       return document
