@@ -3,7 +3,7 @@
 import {platforms,installSteps,setupPrompt} from './builds.js'
 export const repository='https://github.com/kaikoh95/luma'
 export const installOrigin='https://luma.kaikoh.io/install'
-export const releaseTag='v0.6.76'
+export const releaseTag='v1.0.0'
 export const releasePage=repository+'/releases/latest'
 export const assetRoot=releasePage+'/download/'
 export const macDiskImage='Luma-macOS-arm64.dmg'
