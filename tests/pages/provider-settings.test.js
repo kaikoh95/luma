@@ -363,18 +363,42 @@ test('no static import of model-settings.js. On a shell with surface portal it i
 })
 
 test('a changed connection asks for the yes again before the next choice', async () => {
+  const sentence = 'This connection has changed. Agree again.'
   const data = listed({
-    choices: [choice('route.role.reasoning-only', pin('m1', 'openai'))]
+    choices: [
+      choice('route.role.reasoning-only', pin('m1', 'openai'), {
+        explained: {available: false, reason: sentence, route: null}
+      })
+    ]
   })
+  data.machines[0].providers[2].consent = 'changed'
   const at = await page({data})
-  assert.match(at.text(), /This connection has changed\. Agree again\./)
+  assert.equal(at.text().split(sentence).length - 1, 1)
   await at.pick('planner:model', 'a')
   assert.deepEqual(at.sent(), [])
+  assert.equal(at.text().split(sentence).length - 1, 1)
   await at.press('consent:yes')
   assert.deepEqual(at.sent(), [
     {name: 'providers.consent.m1.openai', value: {name: 'OpenAI', to: 'to_openai'}},
     {name: 'route.role.reasoning-only', value: pin('m1', 'openai', {model: 'a'})}
   ])
+})
+
+test('a pin that nobody agreed to shows why and asks for the yes, without saying that it changed', async () => {
+  const reason = 'You have not agreed to use this connection.'
+  const data = listed({
+    choices: [
+      choice('route.role.reasoning-only', pin('m1', 'openai'), {
+        explained: {available: false, reason, route: null}
+      })
+    ]
+  })
+  data.machines[0].providers[2].consent = null
+  const at = await page({data})
+  assert.match(at.text(), /You have not agreed to use this connection\./)
+  await at.pick('planner:model', 'a')
+  assert.match(at.text(), /Allow OpenAI\?/)
+  assert.doesNotMatch(at.text(), /This connection has changed/)
 })
 
 test('each mode that hub/cli-preferences.js can give shows its label of today, and an unknown one its ID', async () => {
