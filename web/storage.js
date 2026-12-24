@@ -2,6 +2,7 @@
 // The Storage page (Contract 5.22; plan 05, Storage page). It owns no data: it lists what storage.list answers over
 // the bounded list and the search field of Contract 5.2, opens an original through SHELL.go, and sends an act only
 // after one question with the words of that act. It asks for no preview of any row.
+import {backupPanel} from './backup.js'
 import {pageClock} from './engine-client.js'
 import {createList} from './list-window.js'
 import {loadingShell} from './loading-shell.js'
@@ -101,6 +102,8 @@ export function mount(host, shell, seed, parts = {}) {
     client = shell.engine,
     ending = new AbortController()
   style(document)
+  // Backups are the owner's, in the app alone (Contract 6.6).
+  const backups = shell.surface === 'app' ? backupPanel(shell, {document}) : null
 
   /** @returns {HTMLElement} */
   const make = (tag, name = '', text = '') => {
@@ -350,6 +353,7 @@ export function mount(host, shell, seed, parts = {}) {
       filters.append(tab)
     }
     root.append(make('h1', '', 'Storage'), usage)
+    if (backups) root.append(backups.element)
     if (drawTakes(takes)) root.append(local)
     root.append(field.element, filters, status, box)
   }
@@ -402,6 +406,7 @@ export function mount(host, shell, seed, parts = {}) {
       question?.close()
       field?.dispose()
       list?.dispose()
+      backups?.dispose()
       root.remove()
     }
   }
