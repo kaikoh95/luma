@@ -54,7 +54,6 @@
       "!hub/mac-link.js",
       "!hub/metrics.js",
       "!hub/navigation.js",
-      "!hub/note-files.js",
       "!hub/note-item.js",
       "!hub/note-previews.js",
       "!hub/note-references.js",

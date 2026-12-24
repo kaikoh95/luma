@@ -1,7 +1,6 @@
 import {baseId} from './coordinator.js'
 import {requireThat} from './core.js'
-import {notesOffline,visibleNotes} from './local-work.js'
-import {canAttach} from './note-files.js'
+import {canAttach,notesOffline,visibleNotes} from './local-work.js'
 import {item} from './note-item.js'
 
 // Resolve a selection against the same visible revision that the picker showed.
@@ -22,11 +21,10 @@ export async function readNoteReferences(hub,self,revisions){
     // Row 14: a mention of the whole note sends its text and its transcripts. A picture, a recording, a video or a
     // file goes only when it is ticked, as a picked file of the turn, and never from here.
     const note=found.get(version),parts=[note.text]
-    const fileRead=(fileId,data)=>adapter===undefined?hub.noteFiles.handle(hub,self,note,{fileId,...data}):
-      adapter.handle(hub,self,{op:'attachment',kind:'notes',id:note.id,fileId,...data})
+    const fileRead=(fileId,data)=>adapter.handle(hub,self,{op:'attachment',kind:'notes',id:note.id,fileId,...data})
     for(const file of note.attachments||[]){
       if(!file.transcript) continue
-      requireThat((adapter||hub.noteFiles) && canAttach(hub,self),403,'Open the owner workspace to read note attachments.')
+      requireThat(canAttach(hub,self),403,'Open the owner workspace to read note attachments.')
       const {text}=await fileRead(file.id,{action:'transcript',revision:file.transcript.id})
       parts.push(file.name,'Recording transcript\n'+text)
     }

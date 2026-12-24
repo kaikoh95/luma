@@ -171,7 +171,7 @@ export function universeRuntime(hub,cloud,{fetcher=fetch,keychain}={}){
   const changed=teller(hub)
   const systemPath=join(dirname(hub.file),'universe-system-guidance.txt')
   const vault=providerStore(dirname(hub.file),keychain,'universe')
-  const own=localUniverse(dirname(hub.file),keychain,{strict:()=>hub.adapters?.knowledge!==undefined})
+  const own=localUniverse(dirname(hub.file),keychain)
   const local={...own,connection:()=>own.connection().then(value=>({...value,store:noticed(value.store,()=>changed('local'))}))}
   const tasks=new WeakMap(),requests=new Map()
   let revision=0
@@ -195,7 +195,6 @@ export function universeRuntime(hub,cloud,{fetcher=fetch,keychain}={}){
     watch()
     if(data.op==='lesson-undo' || data.op==='lesson-choose'){
       const adapter=hub.adapters?.knowledge
-      if(adapter===undefined) throw refused(404,'not_found')
       if(!adapter) throw refused(503,'coordinator_offline')
       return adapter.lesson(data.op,data)
     }
@@ -505,7 +504,7 @@ export function universeSources({dir,hub,keychain,fetcher=fetch}){
     const state=localState()
     if(state!=='open') throw state==='none'?refused(404,'not_found'):locked()
     try{
-      const {store,dataKey}=await localUniverse(dir,keychain,{strict:()=>true}).connection()
+      const {store,dataKey}=await localUniverse(dir,keychain).connection()
       return {store,key:await importUniverseKey(dataKey),reach:async work=>work()}
     }catch{throw locked()}
   }

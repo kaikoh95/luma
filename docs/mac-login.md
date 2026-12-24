@@ -11,6 +11,10 @@ Use the bundled app on macOS 14 or later. Launch it once yourself and resolve an
 
 Wait a few seconds for the first health check. If Luma is already open, the helper watches that instance. The helper checks the installed app’s identifier and signature before installation. Avoid adding a second copy of Luma to **System Settings → General → Login Items & Extensions**.
 
+## Update or move Luma
+
+Run `./scripts/luma-login-macos.sh pause` before you [update Luma](install.md#update-to-luma-100) or [move it](move-coordinator.md). After an update, run `enable` from the new source.
+
 ## Everyday controls
 
 Use `./scripts/luma-login-macos.sh` with one of these commands.

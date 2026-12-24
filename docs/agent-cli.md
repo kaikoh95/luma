@@ -1,5 +1,7 @@
 # Find AI apps, command-line clients and models
 
+This guide is about models and clients that Luma uses. To let another program use Luma, see [connect another program](connector.md).
+
 On the coordinator, open **Settings → Luma intelligence → On this computer**. In a linked owner browser, open **Settings → Luma intelligence → Models by feature → On the coordinator**. Both views describe the computer hosting the Constellation. Check the last scan time, then choose **Scan this computer** or **Scan coordinator** after installing a client or starting a server.
 
 Choose a provider, review the available settings and save. Owner chats use that provider automatically. Manage credentials, endpoints and connector registration on the coordinator.
@@ -22,7 +24,7 @@ Choosing **Scan** also refreshes saved API connections using their configured cr
 | [LM Studio](https://lmstudio.ai/docs/developer/openai-compat/models) | `http://127.0.0.1:1234/v1/models` | Enable the local server. The list can include downloaded models that load when you first send a request. |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) | `http://127.0.0.1:8080/v1/models` | Serve a chat model. A short `--alias` makes it easier to recognize. Luma replaces a full GGUF file path with a label derived from its hash. |
 
-Luma lists up to 60 candidates per service. It filters obvious non-chat models and unusual names. If your model is missing, try a short alias. A listing cannot establish that the model follows Agent’s JSON instructions. A server that requires authentication or listens on a different address may be absent. Keep its protections enabled.
+Luma lists up to 60 candidates per service. It filters obvious non-chat models and unusual names. If your model is missing, try a short alias. A listing cannot establish that the model follows Luma’s JSON instructions. A server that requires authentication or listens on a different address may be absent. Keep its protections enabled.
 
 **Check routing** means a compatible server answered on the expected port. The address identifies the local connection only. Other software can answer there or forward prompts to a remote provider. Choose a service you trust with the task, recent messages and tool results. Luma marks these compatible services as external and shows unknown costs. Their operators may log data or charge fees.
 
@@ -30,21 +32,19 @@ Before each model call, Luma checks that the selected ID is still listed. If it 
 
 ## Command-line clients
 
-Luma looks for Codex CLI, Claude Code and Gemini CLI in standard installation folders. It also checks common package-manager locations, including npm, nvm and Volta. **Detected only** means an installation marker was found. An eligible client can also appear as a separate **Native agent · External** option on a Mac.
-
-Discovery may run a supported client’s help command with a temporary home directory to check for required options. It does not send a chat request, sign in, test your subscription or establish that a provider will accept a particular task. Sign in separately as the operating-system user who runs Luma. On Windows, command-line clients support discovery only. On Linux, a compatible native Claude Code installation can provide text generation.
+Luma looks for Codex CLI, Claude Code and Gemini CLI in standard installation folders. It also checks common package-manager locations, including npm, nvm and Volta. **Detected only** means an installation marker was found. Discovery may run a supported client’s help command with a temporary home directory to check for required options. It does not send a chat request, sign in, test your subscription or establish that a provider will accept a particular task. Sign in separately as the operating-system user who runs Luma. On Windows, command-line clients support discovery only. On Linux, a compatible native Claude Code installation can provide text generation.
 
 ## Native agents on Mac
 
-Choose **Codex agent**, **Claude Code agent** or **Gemini agent** on a supported Mac or in its linked owner workspace. Sign in to the CLI on that Mac first. Luma checks the installation, version requirements and available options. A desktop app alone may be insufficient.
+Luma can run a task with **Codex CLI**, **Claude Code** or **Gemini CLI** on a Mac or Linux computer. Sign in to the client on that computer first, as the user who runs Luma. Luma checks the installation, its version requirements and the available options. A desktop app alone may be insufficient.
 
-| Agent | Supported installation |
+| Client | Supported installation on Mac |
 | --- | --- |
 | Codex | Signed standalone release with the standard launcher in `~/.local/bin`. |
 | Claude Code | Signed native executable in a protected installation directory. |
-| Gemini | Homebrew `gemini-cli` and a compatible Node runtime. See [Gemini setup](#sign-in-to-the-gemini-agent-on-a-mac). |
+| Gemini | Homebrew `gemini-cli` and a compatible Node runtime. |
 
-For **machine tasks** like working on a local project, the selected agent can run your request with its existing tools, connectors and permissions. It starts in your home folder. Include the project name or path if needed. A CLI may have different permissions when running without a terminal. If it reports missing access, review that CLI’s settings and macOS permissions on the machine.
+For **machine tasks** like working on a local project, the selected client can run your request with its existing sign-in, tools, connectors and permissions. It starts in your home folder. Include the project name or path if needed. A CLI may have different permissions when running without a terminal. If it reports missing access, review that CLI’s settings and macOS permissions on the machine.
 
 To install Luma on an iPhone or Android phone connected to that Mac, use the [phone installation prompt](mobile.md#install-with-an-agent). You handle device trust, signing choices and pairing.
 
@@ -58,7 +58,7 @@ The provider can receive the request, conversation context and information the a
 
 ## Using Claude Code for text only
 
-Choose **Claude Code** under **Command-line tools** for text generation. **Claude Code agent** can also perform machine tasks on Mac.
+Choose **Claude Code** under **Command-line tools** for text generation. Claude Code can also run machine tasks on Mac and Linux.
 
 1. Install the vendor’s [native Claude Code build](https://code.claude.com/docs/en/setup) and sign in separately as the operating-system user who runs the coordinator. On macOS, Luma checks the Anthropic code signature. Linux users should verify the vendor’s signed release manifest or use a trusted package manager.
 2. Check **On this computer → Command-line tools** in Luma intelligence. A supported installation appears as **Claude Code**. An available result confirms compatibility only. Luma does not test billing or account access.
@@ -88,22 +88,6 @@ When a successful response lacks valid counts, Luma estimates from the visible r
 
 Run `npm run check` with Node 26.
 
-## Sign in to the Gemini agent on a Mac
-
-For machine tasks, sign in to Gemini CLI as your usual macOS user. Luma also uses a separate Gemini profile for planning. With the Homebrew installation, set it up in Terminal on the Mac.
-
-```sh
-mkdir -p -m 700 "$HOME/.luma-gemini" &&
-  cd "$HOME/.luma-gemini" &&
-  HOME="$PWD" gemini
-```
-
-Choose the Google sign-in option, finish in your browser and exit Gemini. Open **Luma intelligence → Scan this computer**. Choose **Gemini agent**, review the tools and confirm the provider. The separate profile can retain the CLI’s own registry and task records. Account policies, login expiry or unsupported CLI releases may prevent a call. For a hosted Gemini connection, the coordinator also supports **Settings → AI provider**. Do not paste credentials into chat.
-
 ## Codex command reviews
 
-In an owner chat, Luma can show a [Codex command approval](https://developers.openai.com/codex/app-server/#command-execution-approvals) for a single device or developer tool check. Examples include `xcrun devicectl list devices --timeout 15` and `adb devices -l`. Review the machine, folder and exact command. A device check may send device names and identifiers to your provider.
-
-Approving once lets Codex resume that command. Declining stops the task. Luma never saves a rule for future commands. Complete accessory, trust and sign-in prompts directly on the device. Then use **Continue** in chat to check the result.
-
-Luma uses an ephemeral app-server thread with Codex CLI 0.178.0 or later for interactive reviews. Your Codex approval policy still applies. Older clients, scheduled runs and explicit **Automatic review** use the existing command-line runner. They cannot display live Codex command approvals. Luma declines unsupported commands and stops if a review asks for broader permissions, a file edit or a network policy change.
+Where a client can ask before it acts, Luma shows its request as a card in the chat, such as a command and its folder, or files to change. Review the machine and the exact request. Approving lets the client go on with that request once. Declining refuses it. Luma never saves a rule for future requests. A request for broader permissions or network access is declined. Complete accessory, trust and sign-in prompts directly on the device.
