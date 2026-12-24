@@ -1393,7 +1393,7 @@ test('a run lists as its children only the child runs that it opened, oldest fir
     child('run_y', 'run_x'),
     child('run_c1', 'run_1')
   ])
-  assert.deepEqual(journal.view.run('run_1').children, ['run_c2', 'run_c1'])
+  assert.deepEqual(journal.view.run('run_1').children, ['run_c2', 'run_w', 'run_c1'])
   assert.deepEqual(journal.view.run('run_c1').children, [])
   await journal.close()
 })

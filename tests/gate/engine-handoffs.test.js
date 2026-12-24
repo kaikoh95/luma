@@ -485,13 +485,18 @@ test('a replaced card is closed and a new one stands with a new digest', async (
   assert.equal(w.view.handoff(replaced.handoff).digest, 'digest-2')
 })
 
-test("the card of a draft, a provider's prompt and a person's step are never replaced", async () => {
+test("a provider's prompt and a person's step are never replaced, and a draft's card only when it is asked for", async () => {
   const w = setup()
-  for (const fixed of [save, promptCard, question]) {
+  for (const fixed of [promptCard, question]) {
     const {handoff} = await w.open(fixed)
     const answer = w.handoffs.replace(w.view, handoff, {digest: 'digest-2', card: {files: []}})
     assert.deepEqual(answer, {handoff, entries: [], changes: []}, fixed.class)
   }
+  // A Save over a note that moved: the new card does not take the replaced one for the standing one.
+  const {handoff} = await w.open(save)
+  const made = w.handoffs.replace(w.view, handoff, {digest: 'digest-2', card: {files: []}})
+  assert.notEqual(made.handoff, handoff)
+  assert.equal(w.handoffs.stale(w.view, handoff), false)
 })
 
 test('a pause of a connection closes its cards and leaves the cards of its drafts', async () => {
