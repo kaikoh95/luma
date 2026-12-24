@@ -2,6 +2,7 @@
 // Contract 5.15, part 2, as the page draws it: what a turn brought stands in that turn, one card each. A card is
 // made once for its key and written over after that, so focus and an open detail stay. Every text of a value is
 // written with textContent.
+import ICONS from './icons.js'
 import {plain} from './references.js'
 import {button, element, sizeText} from './request-card.js'
 
@@ -51,7 +52,13 @@ const FILES = {
   unverified: ['This file cannot be checked', 'No receipt was kept for this file.']
 }
 const CHANGES = {saved: 'Saved', draft: 'Draft', published: 'Published'}
-const OPENS = {note: 'Open note', draft: 'Open draft', automation: 'Open workflow'}
+const OPENS = {
+  note: 'Open note',
+  draft: 'Open draft',
+  automation: 'Open workflow',
+  schedule: 'Open schedule',
+  goal: 'Open goal'
+}
 const GONE = 'This item is not available'
 
 const SPOKEN = {
@@ -109,6 +116,28 @@ function frame(document) {
   return {root, line, link, offer, name}
 }
 
+// A thing that was saved or made stands as a card with the icon of its kind.
+const MARKS = {
+  note: 'StickyNote',
+  draft: 'NotebookPen',
+  automation: 'Layers3',
+  schedule: 'CalendarClock',
+  goal: 'ListChecks'
+}
+function boxed({root}) {
+  root.className += ' luma-result-boxed'
+  const mark = element(root.ownerDocument, 'span', 'luma-result-icon')
+  mark.setAttribute('aria-hidden', 'true')
+  root.append(mark)
+  let shown
+  return (kind = 'file') => {
+    const name = MARKS[kind] ?? 'File'
+    if (name === shown) return
+    shown = name
+    mark.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`
+  }
+}
+
 function childCard(document, {shell}) {
   const {root, line, link, offer, name} = frame(document)
   const title = line('title')
@@ -152,7 +181,9 @@ function childCard(document, {shell}) {
 }
 
 function artefactCard(document, {preview}) {
-  const {root, line, link, offer, name} = frame(document)
+  const made = frame(document)
+  const {root, line, link, offer, name} = made
+  const mark = boxed(made)
   const title = line('title')
   const facts = line('where')
   const state = line('state')
@@ -164,6 +195,7 @@ function artefactCard(document, {preview}) {
     root,
     set(next) {
       card = next
+      mark()
       // A path is never shown, also where an old row kept one as the name.
       const file = baseName(next.name)
       const [word, why] = FILES[next.state] ?? [next.state, reasonText(next.reason)]
@@ -184,7 +216,10 @@ function artefactCard(document, {preview}) {
 }
 
 function itemCard(document, {preview}) {
-  const {root, line, link, offer, name} = frame(document)
+  const made = frame(document)
+  const {root, line, link, offer, name} = made
+  const mark = boxed(made)
+  root.className += ' luma-result-item'
   const title = line('title')
   const state = line('state')
   const text = line('summary')
@@ -196,6 +231,7 @@ function itemCard(document, {preview}) {
       card = next
       const {kind, revision} = next.reference
       const word = CHANGES[next.change]
+      mark(kind)
       write(title, next.title)
       write(state, [word, typeof revision === 'number' && `Revision ${revision}`].filter(Boolean).join(' · '))
       write(text, next.line ?? '')

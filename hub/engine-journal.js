@@ -171,11 +171,12 @@ const price = orUnpriced({
   output: nullable(micro)
 })
 const cost = orUnpriced({...priceForm, amount: micro, basis: oneOf('estimate', 'reported')})
-// The usage of a call or a launch. It has a cost only where the provider reported one.
+// The usage of a call or a launch. It has a cost and the name of the model only where the provider reported them.
 const reportedCost = shape({currency: oneOf('USD'), amount: micro})
 const settledUsage = (value, at) => {
   if (!isObject(value)) return at
-  const {cost: given, ...counts} = value
+  const {cost: given, model, ...counts} = value
+  if (Object.hasOwn(value, 'model') && typeof model !== 'string') return at + '.model'
   return within(usageFields, counts, at) ?? (Object.hasOwn(value, 'cost') ? reportedCost(given, at + '.cost') : null)
 }
 const askFields =

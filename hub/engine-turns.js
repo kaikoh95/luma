@@ -42,10 +42,12 @@ const fromOutside = ({manifest, parts}) => {
   return foreign([...entries, ...rows])
 }
 const learnNot = run => ({type: 'event', run, name: 'learn', value: false})
-// The journal takes all six. What the model did not say is 'unknown'. A cost stands only where the provider told one.
+// The journal takes all six. What the model did not say is 'unknown'. A cost and the model's name stand only where the
+// provider told them.
 const usageOf = usage => ({
   ...Object.fromEntries(FIGURES.map(name => [name, usage?.[name] ?? 'unknown'])),
-  ...(usage?.cost !== undefined && {cost: usage.cost})
+  ...(usage?.cost !== undefined && {cost: usage.cost}),
+  ...(usage?.model && {model: usage.model})
 })
 
 // The tables of the rows a run can read, by the kind of their source. A draft is a model's text and is none of them.

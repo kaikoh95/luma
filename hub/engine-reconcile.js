@@ -184,7 +184,8 @@ export function createReconcile({link, models, products, clock, newId}) {
             output: usage.output,
             reasoning: 'unknown',
             source: usage.source,
-            ...(usage.cost && {cost: usage.cost})
+            ...(usage.cost && {cost: usage.cost}),
+            ...(usage.model && {model: usage.model})
           }
         }
       ],

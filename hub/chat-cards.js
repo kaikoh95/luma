@@ -4,6 +4,7 @@
 import {personTitle, goneWhole} from './engine-contract.js'
 import {sha} from './engine-identity.js'
 import {noteName, parse} from '../web/references.js'
+import {modelName} from './chat-marks.js'
 
 const SESSIONS = [
   'tasks.run',
@@ -63,6 +64,14 @@ const firstLine = (text, most) =>
       .find(Boolean) ?? '',
     most
   )
+// The first line of a text, shortened at a word.
+const preview = (text, most = 160) => {
+  const line = firstLine(text, Infinity)
+  if (line.length <= most) return line
+  const short = cut(line, most)
+  const at = short.lastIndexOf(' ')
+  return (at > 0 ? short.slice(0, at) : short).replace(/[\s,;:.]+$/, '') + '…'
+}
 const parsed = (view, textId) => {
   const text = textId ? view.text(textId)?.text : null
   return text ? JSON.parse(text) : null
@@ -173,7 +182,7 @@ function callsOf(view, run, rows) {
         phase: call.purpose,
         machine: machines.get(call.step) ?? null,
         provider: call.route.provider,
-        model: call.route.model ?? null,
+        model: modelName(call.settled?.usage?.model, call.route.model),
         effort: call.route.effort ?? null,
         permission: null,
         attempt: call.attempt,
@@ -195,7 +204,7 @@ function callsOf(view, run, rows) {
         phase: 'provider',
         machine: launch.machine,
         provider: launch.provider,
-        model: launch.model ?? null,
+        model: modelName(settled?.usage?.model, launch.model),
         effort: launch.effort ?? null,
         permission: launch.permission ?? null,
         attempt,
@@ -238,7 +247,7 @@ function oldActivity(old) {
             phase: 'unknown',
             machine: old.machine ?? 'unknown',
             provider: ran?.provider ?? 'unknown',
-            model: ran?.model ?? 'unknown',
+            model: modelName(ran?.model) ?? 'unknown',
             effort: ran?.effort ?? 'unknown',
             permission: ran?.permission ?? 'unknown',
             attempt: 'unknown',
@@ -499,7 +508,7 @@ function itemCard(view, run, receipt) {
     kind: 'item',
     reference: reference(kind, run.workspace, id, receipt.revision, title),
     title,
-    line: same && kind === 'note' ? firstLine(row.body.text, 160) : null,
+    line: same && kind === 'note' ? preview(row.body.text) : null,
     change: receipt.action === 'notes.publish' ? 'published' : 'saved',
     undo: receipt.action === 'notes.save' && same && row.operation === receipt.operation ? receipt.operation : null
   }
