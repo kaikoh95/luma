@@ -304,11 +304,17 @@ export function createAutomationDoors({drawn = null, clock = realClock()} = {}) 
     return {found, cursor, limit}
   }
 
+  // The date of the backup beside the rows, so that a page can say from when a hold restored is.
+  const restoredOf = view => {
+    const set = view.setting('restored')
+    return set ? {backupAt: set.backupAt} : null
+  }
+
   const schedules = reading(call => {
     const {view, host} = call
     const {found, cursor, limit} = rowsOf(call, 'schedules')
     const offered = offeredOf(host)
-    return page(found, {cursor, limit}, row => {
+    const listed = page(found, {cursor, limit}, row => {
       const {grant, ...marks} = marksOf(view, row.id)
       const {consent} = row.body
       return {
@@ -319,15 +325,17 @@ export function createAutomationDoors({drawn = null, clock = realClock()} = {}) 
         kept: !live(row)
       }
     })
+    return {...listed, restored: restoredOf(view)}
   })
 
   const goals = reading(call => {
     const {view} = call
     const {found, cursor, limit} = rowsOf(call, 'goals')
-    return page(found, {cursor, limit}, row => {
+    const listed = page(found, {cursor, limit}, row => {
       const state = stateOf(view, row)
       return {...head(row, state.hold), body: row.body, state, kept: !live(row)}
     })
+    return {...listed, restored: restoredOf(view)}
   })
 
   const slotsOf = reading(({input}) => {

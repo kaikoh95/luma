@@ -235,6 +235,16 @@ const words = (text, at) =>
   require(typeof text === 'string' && text.trim() && text.length <= promptLimit(text) && !text.includes('\0'), at) &&
   text
 
+// One item of the input of automations.run, as its row takes it (Contract R).
+const runInput = item =>
+  isObject(item) &&
+  Object.keys(item).length === 2 &&
+  typeof item.name === 'string' &&
+  item.name.length <= 120 &&
+  (typeof item.value === 'boolean' ||
+    Number.isSafeInteger(item.value) ||
+    (typeof item.value === 'string' && item.value.length <= 2000))
+
 function templateOf(view, account, input) {
   require(isObject(input) && isObject(input.input), 'template')
   const {action, pin = null, budget = null} = input
@@ -246,10 +256,10 @@ function templateOf(view, account, input) {
     return {template: {action, input: {text, references, machine}, pin, budget}, automation: null}
   }
   require(action === 'automations.run', 'template')
-  const {automation: id, revision, input: text = ''} = input.input
-  require(typeof text === 'string', 'template')
+  const {automation: id, revision, input: given = []} = input.input
+  require(Array.isArray(given) && given.length <= 16 && given.every(runInput), 'template')
   const {row, automation} = pinned(view, account, id, revision, 'template')
-  return {template: {action, input: {automation: id, revision: row.revision, input: text}, budget}, automation}
+  return {template: {action, input: {automation: id, revision: row.revision, input: given}, budget}, automation}
 }
 
 const nameOf = name => {

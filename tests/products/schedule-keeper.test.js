@@ -601,7 +601,7 @@ test('with drawn handed in, a schedule of a drawn workflow asks it with {automat
   const k = await keeperWorld(t)
   const workflow = k.w.view.row('automations', ids.workflow)
   await k.put({table: 'automations', id: ids.workflow, value: {...workflow, body: {...workflow.body, mode: 'drawn'}}})
-  const run = {action: 'automations.run', input: {automation: ids.workflow, revision: workflow.revision, input: ''}}
+  const run = {action: 'automations.run', input: {automation: ids.workflow, revision: workflow.revision, input: []}}
   const id = await k.schedule({template: run})
   const asked = []
   k.keeper({
