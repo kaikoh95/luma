@@ -72,10 +72,25 @@ test('every workflow keeps ID, name, address, revision and steps. A step or an a
         id: idOf(3),
         steps: [old, ...flows[idOf(1)].steps, {op: 'visit', url: 'https://made-up.example/?token=x'}]
       },
-      [idOf(4)]: {...flows[idOf(2)], id: idOf(4), steps: [old]}
+      [idOf(4)]: {
+        ...flows[idOf(2)],
+        id: idOf(4),
+        steps: [{...old, label: 'Menu '.repeat(30)}, {op: 'hover'}, {...old, label: 'https://made-up.example/a'}]
+      },
+      [idOf(5)]: {...flows[idOf(2)], id: idOf(5), steps: []}
     })
   )
-  assert.deepEqual(flowsOf(rowsView(got.rows)), [flows[idOf(1)], {...flows[idOf(1)], id: idOf(3)}])
+  const byHand = {op: 'manual', label: 'Do this step yourself.'}
+  const menu = {op: 'manual', label: 'Do this step yourself: Menu'}
+  assert.deepEqual(flowsOf(rowsView(got.rows)), [
+    flows[idOf(1)],
+    {...flows[idOf(1)], id: idOf(3), steps: [menu, ...flows[idOf(1)].steps, byHand]},
+    {
+      ...flows[idOf(2)],
+      id: idOf(4),
+      steps: [{op: 'manual', label: ('Do this step yourself: ' + 'Menu '.repeat(30)).slice(0, 90)}, byHand, byHand]
+    }
+  ])
   const at = id => 'luma.json/beamWorkflows/' + id
   assert.deepEqual(
     got.unresolved.map(({id, place, code}) => [id, place, code]),
@@ -84,10 +99,12 @@ test('every workflow keeps ID, name, address, revision and steps. A step or an a
       [idOf(3), at(idOf(3)) + '/steps/0', 'invalid_input'],
       [idOf(3), at(idOf(3)) + '/steps/5', 'invalid_input'],
       [idOf(4), at(idOf(4)) + '/steps/0', 'invalid_input'],
-      [idOf(4), at(idOf(4)), 'invalid_input']
+      [idOf(4), at(idOf(4)) + '/steps/1', 'invalid_input'],
+      [idOf(4), at(idOf(4)) + '/steps/2', 'invalid_input'],
+      [idOf(5), at(idOf(5)), 'invalid_input']
     ]
   )
-  // What did not move is carried beside the rows.
+  // The step or the recording as it was is carried beside the rows.
   assert.equal(got.files.length, got.unresolved.length)
 })
 
@@ -167,13 +184,30 @@ async function replay(saved, id) {
     }
   })
   const answer = await beams.replay({id, chat: 'chat_1'})
-  return {done: answer.done === true, clicks}
+  const goOn = async () => {
+    // The person did the step and handed the tab back.
+    tab.controller = 'agent'
+    return (await beams.replay({id, chat: 'chat_1', key: tab.key, verified: true})).done === true
+  }
+  beams.tabs.set(tab.key, tab)
+  return {done: answer.done === true, index: answer.index, clicks, goOn}
 }
 
 test('a workflow that went through the import replays on a synthetic page to the same clicks', async t => {
   const got = await read(await folder(t))
   const imported = Object.fromEntries(flowsOf(rowsView(got.rows)).map(flow => [flow.id, flow]))
   const today = await replay(flows, idOf(1))
-  assert.deepEqual(today, {done: true, clicks: ['r1', 'r2']})
-  assert.deepEqual(await replay(imported, idOf(1)), today)
+  const after = await replay(imported, idOf(1))
+  assert.deepEqual([today.done, today.clicks], [true, ['r1', 'r2']])
+  assert.deepEqual([after.done, after.clicks], [today.done, today.clicks])
+})
+
+test('a recording with a step that is not allowed any more pauses at that place, and no later click runs before the person goes on', async t => {
+  const steps = flows[idOf(1)].steps
+  const old = {op: 'click', label: 'Menu', role: 'menuitem'}
+  const got = await read(await folder(t, {[idOf(1)]: {...flows[idOf(1)], steps: [steps[2], old, steps[3]]}}))
+  const run = await replay(Object.fromEntries(flowsOf(rowsView(got.rows)).map(flow => [flow.id, flow])), idOf(1))
+  assert.deepEqual([run.done, run.index, run.clicks], [false, 1, ['r1']])
+  assert.equal(await run.goOn(), true)
+  assert.deepEqual(run.clicks, ['r1', 'r2'])
 })
