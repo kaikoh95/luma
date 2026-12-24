@@ -36,18 +36,24 @@ export function adapter({request,read},{fetcher,open}){
         let piece
         try{piece=reader.take(JSON.parse(data))}
         catch{throw invalid()}
+        let gave=false
         if(typeof piece.delta==='string' && piece.delta){
           text+=piece.delta
+          gave=true
           yield {type:'delta',text:piece.delta}
         }
         if(piece.usage && Object.values(piece.usage).some(Number.isSafeInteger)){
           const usage={type:'usage',...piece.usage,source:'provider'}
           if(JSON.stringify(usage)!==told){
             told=JSON.stringify(usage)
+            gave=true
             yield usage
           }
         }
         if(piece.done){ done=true; break }
+        // STILL WORKING: a record that gave nothing else still tells the port that the answer goes on. It carries no
+        // word of what the model wrote there.
+        if(!gave) yield {type:'working'}
       }
       if(!done){
         yield {type:'lost'}
