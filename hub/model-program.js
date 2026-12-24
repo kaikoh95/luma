@@ -7,9 +7,16 @@ import {mkdtemp, rm, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {basename, join} from 'node:path'
 import {claudeRequirement, locate, run, textFlags} from './agent-cli.js'
-import {codexOptions, geminiArguments, geminiPolicy, installation} from './agent-workers.js'
+import {
+  codexOptions,
+  geminiArguments,
+  geminiPolicy,
+  imageTransport,
+  installation,
+  workerSupportsImages
+} from './agent-workers.js'
 import {cliFlags, cliOptions} from './cli-preferences.js'
-import {claudeCodeReport} from './providers.js'
+import {claudeCodeReport, desktopJPEG} from './providers.js'
 
 const deadline = 120000,
   maxInput = 128 * 1024,
@@ -269,11 +276,22 @@ function environment(name, home, work) {
   return env
 }
 
-async function commandOf(name, entry, work, selection, schema, system) {
+// The one screen picture of a call: undefined where it brings none, null where what it brings cannot go. A stored
+// file has an id, and no picture of a chat goes to a program.
+function pictureOf(parts) {
+  const [part, more] = parts.filter(each => each.file || each.data !== undefined)
+  if (!part) return
+  if (more || part.file?.id !== undefined || part.file?.type !== 'image/jpeg') return null
+  return desktopJPEG('data:image/jpeg;base64,' + part.data) ?? null
+}
+
+async function commandOf(name, entry, work, selection, schema, system, image) {
   if (name === 'claude') {
     const flags = [...textFlags]
     // Every line has to be read as it comes, so that a use of a tool ends the run.
     flags[flags.indexOf('--output-format') + 1] = 'stream-json'
+    // A picture goes over stdin alone, in a message of the stream.
+    if (image) flags[flags.indexOf('--input-format') + 1] = 'stream-json'
     return [
       ...flags,
       '--verbose',
@@ -286,8 +304,11 @@ async function commandOf(name, entry, work, selection, schema, system) {
   if (name === 'codex') {
     const file = join(work, 'schema.json')
     if (schema) await writeFile(file, JSON.stringify(schema), {flag: 'wx', mode: 0o400})
+    // In the folder of this run, which goes with it. A flag follows, so that --image takes this name alone.
+    if (image) await writeFile(join(work, 'desktop.jpg'), image, {flag: 'wx', mode: 0o400})
     return [
       ...codexOptions,
+      ...(image ? ['--image', 'desktop.jpg'] : []),
       '--sandbox',
       'read-only',
       '-c',
@@ -321,6 +342,7 @@ export function createProgram(
     efforts: [],
     byModel: {},
     modes: [],
+    images: false,
     revision: '',
     server: {one: false, off: false},
     ...extra
@@ -363,6 +385,7 @@ export function createProgram(
         efforts: options?.efforts ?? [],
         byModel: options?.byModel ?? {},
         modes: (options?.permissionModes ?? []).map(({id, label}) => ({id, label})),
+        images: workerSupportsImages('worker:' + vendor[name], {desktopImages: imageTransport(vendor[name], help)}),
         revision: createHash('sha256')
           .update(JSON.stringify([entry.stamp, help]))
           .digest('hex')
@@ -387,9 +410,10 @@ export function createProgram(
       return
     }
     let entry, options, selection
+    const image = pictureOf(spec.parts)
     try {
       const found = await inspect()
-      if (!found.state.holds) {
+      if (!found.state.holds || image === null || (image && !found.state.images)) {
         yield refused('unsupported')
         return
       }
@@ -419,7 +443,20 @@ export function createProgram(
       code = null
     try {
       work = await mkdtemp(join(tmpdir(), 'luma-program-'))
-      const args = await commandOf(name, entry, work, selection, schema, system)
+      const args = await commandOf(name, entry, work, selection, schema, system, image)
+      const sent =
+        image && name === 'claude'
+          ? JSON.stringify({
+              type: 'user',
+              message: {
+                role: 'user',
+                content: [
+                  {type: 'text', text: input},
+                  {type: 'image', source: {type: 'base64', media_type: 'image/jpeg', data: image.toString('base64')}}
+                ]
+              }
+            }) + '\n'
+          : input
       const decoder = new TextDecoder('utf-8', {fatal: true})
       let tail = '',
         size = 0
@@ -447,7 +484,7 @@ export function createProgram(
             late = true
             over.abort()
           }, deadline)
-          stdin.end(input)
+          stdin.end(sent)
         },
         write: chunk => {
           size += chunk.length

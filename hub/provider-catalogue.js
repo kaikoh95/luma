@@ -99,7 +99,7 @@ const pictures = source =>
   source?.imageInput !== false &&
   (source?.inputModalities === undefined ||
     (Array.isArray(source.inputModalities) && source.inputModalities.includes('image')))
-// audio stands for sound, video and PDF, which Gemini alone takes. A program takes text alone.
+// audio stands for sound, video and PDF, which Gemini alone takes. A program takes text, and a screen picture by its scan.
 const takesOf = (type, source, provider) =>
   type === 'api'
     ? {images: pictures(source), audio: provider === 'gemini', tools: true, schema: true}
@@ -293,6 +293,7 @@ function programRecords(machine, found) {
           model,
           efforts: own ?? efforts,
           permissions: unique(['default', ...modes]),
+          takes: {...takesOf('cli'), images: state.images === true},
           holds: state.holds === true ? [...HOLDS] : ['machine-run'],
           ready,
           reason: reason ?? (ready === 'no' ? SIGNED_OUT : null)

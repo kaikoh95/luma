@@ -173,7 +173,8 @@ export function providerDoors({catalogue, usage, limits, connections, detected =
         model: route.model,
         label: route.model === 'undisclosed' ? 'Agent default' : route.model,
         efforts: route.efforts ?? [],
-        takes: route.takes,
+        // What a chat can send: a program takes a screen picture, and no picture that a person picked.
+        takes: route.type === 'cli' ? {...route.takes, images: false} : route.takes,
         context: route.context,
         price: route.price,
         available: route.available,

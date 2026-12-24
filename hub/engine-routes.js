@@ -32,7 +32,9 @@ const FILTERS = [
   [
     'modality',
     (route, {size}) =>
-      (!(size.images > 0) || route.takes.images === true) && (!(size.audio > 0) || route.takes.audio === true)
+      // size.images counts the pictures that a person picked. A program takes a screen picture alone, never these.
+      (!(size.images > 0) || (route.takes.images === true && route.type !== 'cli')) &&
+      (!(size.audio > 0) || route.takes.audio === true)
   ],
   // A context that is not a number compares false, so an unknown one never fits.
   ['context', (route, {size}) => size.bytes / 4 <= route.context],
