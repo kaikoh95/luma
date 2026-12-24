@@ -71,7 +71,7 @@ test('with a made-up ENGINEHOST.outward of exactly the four names: one call of a
   // linkChanged, with a link that a test steers.
   const turn = outwardOf()
   linked.outward = turn.outward
-  let state = async () => ({self: far.id, jobs: [], devices: []})
+  let state = async () => ({self: far.id, v1: true, jobs: [], devices: []})
   linked.link = {
     connected: true,
     info: {id: far.id},

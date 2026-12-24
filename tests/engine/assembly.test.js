@@ -1,7 +1,8 @@
 // Contract 6.3: engineOf puts the engine together, in one fixed order, with the IDs of the first start.
 import assert from 'node:assert/strict'
+import {writeFileSync} from 'node:fs'
 import {test} from 'node:test'
-import {engineOf, order} from '../../hub/assembly.js'
+import {beforeDoors, engineOf, order} from '../../hub/assembly.js'
 import {classes, openEngine} from '../../hub/cutover.js'
 import {firstStart} from '../../hub/first-start.js'
 import {clock, random} from '../support/clock.js'
@@ -86,4 +87,26 @@ test('attach runs in the written order (providers, notes, chats, automations, ma
   assert.equal(cut.host.fault, 'cut_here')
   assert.equal(cut.hub.providerLink, null)
   assert.equal(cut.hub.beamFlows, null)
+})
+
+test('storage.before: the owner in the app gets the place of the folder of before, the owner\u2019s web workspace the report without it, a member and a connection 404, and a new computer null', async t => {
+  const folder = tempFolder(t)
+  const report = {v: 1, at: AT, counts: {notes: 2}, left: [], waiting: [], bytes: 10}
+  writeFileSync(folder + '/report.json', JSON.stringify(report))
+  const {run} = beforeDoors(folder)['storage.before']
+  const person = standing => ({kind: 'person', id: 'p', origin: 'none', account: {id: 'a', standing}})
+  const told = {at: AT, counts: {notes: 2}, left: [], waiting: [], bytes: 10}
+
+  assert.deepEqual(await run({channel: {via: 'app'}, requester: person('owner'), input: {}}), {...told, folder})
+  assert.deepEqual(await run({channel: {via: 'portal'}, requester: person('owner'), input: {}}), {
+    ...told,
+    folder: null
+  })
+  const connection = {...person('owner'), origin: {connection: 'c'}}
+  for (const requester of [person('member'), connection, {...person('owner'), kind: 'connection'}])
+    await assert.rejects(run({channel: {via: 'app'}, requester, input: {}}), {code: 'not_found', status: 404})
+  assert.equal(
+    await beforeDoors(null)['storage.before'].run({channel: {via: 'app'}, requester: person('owner'), input: {}}),
+    null
+  )
 })
