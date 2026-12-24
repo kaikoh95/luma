@@ -6,6 +6,7 @@ import {test} from 'node:test'
 import {limits} from '../../hub/engine-contract.js'
 import {createExecutor} from '../../hub/engine-executor.js'
 import {fencedLink, guard} from '../../hub/engine-fence.js'
+import {canonical, sha} from '../../hub/engine-identity.js'
 import {createFar, createFarEnd} from '../../hub/machine-far.js'
 import {clock as scripted} from '../support/clock.js'
 import * as make from '../support/journal-entries.js'
@@ -60,8 +61,22 @@ const launch = x =>
 
 let sent = 0
 const message = (op, body) => ({id: 'msg_' + ++sent, op, body})
-const workcall = x => ({op: 'engineWork', epoch: 1, replies: [], asks: [], more: false, ...x})
-const workanswer = x => ({epoch: 1, messages: [], words: {}, more: false, ...x})
+const workcall = x => ({op: 'engineWork', epoch: 1, replies: [], asks: [], more: false, got: null, ...x})
+const workanswer = x => ({epoch: 1, messages: [], words: {}, more: false, got: null, ...x})
+// What got says of a part that was taken.
+const named = part => ({id: part.id, n: part.n})
+// The parts of a value, as either side cuts them.
+function partsOf(id, value) {
+  const bytes = Buffer.from(canonical(value))
+  const of = Math.ceil(bytes.length / 11_000)
+  return Array.from({length: of}, (_, i) => ({
+    id,
+    n: i + 1,
+    of,
+    sha: sha(bytes),
+    data: bytes.subarray(i * 11_000, (i + 1) * 11_000).toString('base64')
+  }))
+}
 
 // The link as the host makes it: every message gets its epoch.
 const hostLink = far =>
@@ -280,7 +295,7 @@ test('a goal of 60,000 characters comes whole in parts. A lost, doubled or chang
   const changed = {...parts[2], data: Buffer.alloc(bytesOf(parts[2]).length, 'x').toString('base64')}
   assert.deepEqual(await carried(parts), {acts: 1, replies: 1})
   assert.deepEqual(await carried(parts.toSpliced(2, 1)), {acts: 0, replies: 0})
-  assert.deepEqual(await carried(parts.toSpliced(2, 0, parts[1])), {acts: 0, replies: 0})
+  assert.deepEqual(await carried(parts.toSpliced(3, 0, parts[1])), {acts: 0, replies: 0})
   assert.deepEqual(await carried(parts.toSpliced(2, 1, changed)), {acts: 0, replies: 0})
 
   // A reply whose part was changed on its way back is no reply.
@@ -435,7 +450,7 @@ test('hold: 1 s with an open operation, 25 s without, and at once for a message 
   assert.equal(call.answer.messages.length, 1)
 
   // The first word of an operation is a changed one.
-  call = c.call(second, {asks})
+  call = c.call(second, {asks, got: named(call.answer.messages[0])})
   await c.clock.advance(0)
   assert.deepEqual(call.answer, workanswer({words: {op_1: yes}}))
 
@@ -479,4 +494,57 @@ test('a slow way: with 1.2 s for the way there and back may stays yes for 60 s o
   }
   assert.deepEqual(await task(1200), {outcome: 'done', inputs: 600})
   assert.equal((await task(1600)).outcome, 'stopped')
+})
+
+test('a call that fails loses no part: the part goes again until got names it, and a part that is taken twice counts once', async () => {
+  // The coordinator's side. The answer that carries the message is lost on its way.
+  const c = coordinator()
+  const first = c.call(second)
+  const sending = c.send(second, message('stop', {operation: 'op_1'}))
+  await c.clock.advance(0)
+  const [part] = first.answer.messages
+  assert.equal(first.answer.got, null)
+  const again = c.call(second)
+  await c.clock.advance(0)
+  assert.deepEqual(again.answer.messages, [part])
+
+  // The reply has two parts. The call with the first comes twice, since its answer was lost too.
+  const reply = {ok: true, state: 'stopping', text: 'synthetic '.repeat(1500)}
+  const [one, two] = partsOf(part.id, reply)
+  for (const _ of [1, 2]) {
+    const call = c.call(second, {got: named(part), replies: [one], more: true})
+    await c.clock.advance(0)
+    assert.deepEqual(call.answer, workanswer({got: named(one)}))
+  }
+  const last = c.call(second, {got: named(part), replies: [two]})
+  await c.clock.advance(0)
+  assert.deepEqual(sending.end, reply)
+  assert.deepEqual(last.answer.got, named(two))
+
+  // The far side. The coordinator gives the message twice, the first call with the reply fails, and the answer
+  // to the second names nothing.
+  const [order] = partsOf('part_9', message('stop', {operation: 'op_1'}))
+  let gave = 0
+  let carried = 0
+  const f = farEnd({
+    answer(call) {
+      if (gave < 2) {
+        gave++
+        return workanswer({messages: [order]})
+      }
+      if (!call.replies.length) return null
+      carried++
+      if (carried === 1) throw new Error('no_reply')
+      return workanswer({got: carried === 2 ? null : named(call.replies[0])})
+    }
+  })
+  f.end.start()
+  await f.base.advance(1000)
+  assert.equal(f.received.length, 1)
+  assert.deepEqual(f.calls[0].got, null)
+  assert.deepEqual(f.calls.at(-1).got, named(order))
+  assert.equal(carried, 3)
+  const replies = f.calls.flatMap(call => call.replies)
+  assert.ok(replies.every(sentPart => sentPart.id === 'part_9' && sentPart.n === 1))
+  assert.deepEqual(f.calls.at(-1).replies, [])
 })

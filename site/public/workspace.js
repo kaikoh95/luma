@@ -22,6 +22,7 @@ import {followUps,linkedSession,linkedChildTurn,linkedProgress,linkedChatFeed,me
 import {workspacePath,currentWorkspace} from '/workspace-routes.js'
 import * as poolAPI from '/workspace-pools.js'
 import {paced,pageDoors,sessionBlocks,showOpenPage,terminalAccess,waitsOn} from '/workspace-machines.js'
+import {CANNOT_OPEN,boxHandover,chatPages,clearDevice,portalChats,unsentNote} from '/workspace-chats.js'
 
 const {accountKey,openPools,exchange,linkPool,invitation,legacyAccess,removeLegacy}=poolAPI
 let startupRequest=poolAPI.takeComputerRequest?.(true)
@@ -47,7 +48,9 @@ const head=id=>linkedSession(latest,chats?.linkedTurn(id))||turns.get(id)
 let popup
 // Where a product of v1 takes the place of a page of today (Contract 5.2): <page>:{class,load}.
 const pages={}
-let engineShell,engineLoading,enginePage,seeds,products
+let engineShell,engineLoading,enginePage,seeds,products,newChats
+// The sentence of unsent edits stands beside the button of the sign-out (Contract 5.11, 6).
+const unsent=unsentNote($('signout'),{scope:$('logout-scope')})
 // The shell draws Luma intelligence in a dialog, so its host is no part of the page.
 const setupHost=document.createElement('div')
 const productHost=document.createElement('div')
@@ -59,7 +62,8 @@ const sections=page=>document.querySelectorAll('.workspace [data-page="'+page+'"
 function syncProduct(page=view.route()){
   const product=latest?.engine && engineShell && {...pages,...window.lumaPages}[page]
   const panels=sections(page)
-  const mounts=!!product && panels.length>0 && engineShell.on(product.class)
+  // The page chat is a product only with a chat of v1 (Contract 5.14, 9).
+  const mounts=!!product && panels.length>0 && engineShell.on(product.class) && (page!=='chat' || !!newChats?.open())
   if(enginePage && (!mounts || enginePage!==page)){
     // A product reads its place while its nodes still stand in the page, so it is parked before they leave.
     engineShell.park(enginePage)
@@ -72,7 +76,7 @@ function syncProduct(page=view.route()){
   if(!productHost.isConnected) panels[0].before(productHost)
   const seed=seeds.seed(page,enginePage!==page)
   enginePage=page
-  void engineShell.mount(page,productHost,product.load,page==='notes'?{references,recordingKey}:seed)
+  void engineShell.mount(page,productHost,product.load,page==='notes'?{references,recordingKey}:newChats?.seed(page)??seed)
   return true
 }
 async function loadEngine(){
@@ -81,9 +85,9 @@ async function loadEngine(){
     const [{createShell,pageSeeds},loaded,{pageClock}]=await Promise.all([import('./engine-shell.js'),import('./workspace-products.js'),import('./engine-client.js')])
     if(version!==generation) return
     products=loaded
-    Object.assign(pages,products.productPages())
+    Object.assign(pages,products.productPages(),chatPages())
     seeds=pageSeeds()
-    engineShell=createShell({surface:'portal',
+    const made=createShell({surface:'portal',
       send:paced((entry,input,{signal,long}={})=>task('engine',{entry,input},undefined,signal,{long}),{clock:pageClock}),
       today:(op,data,signal)=>task(op,data,undefined,signal),
       state:()=>latest,
@@ -102,6 +106,14 @@ async function loadEngine(){
       },
       scope:()=>JSON.stringify([generation,latest?.self,latest?.account?.id]),
       online:()=>online})
+    // The outbox has a scope only once the list of links has come and one of them is open (Contract 5.14, 1).
+    const chatsNow=portalChats({engine:made,
+      link:()=>peer && pools.some(p=>p.pool===peer.pool)?{pool:peer.pool,pools:pools.map(p=>p.pool)}:null})
+    await chatsNow.restore().catch(console.error)
+    if(version!==generation){chatsNow.dispose();made.dispose();return}
+    engineShell=made
+    newChats=chatsNow
+    handOver()
     // The page that stands is drawn again, so that today's code of it stops where a product takes its place.
     if({...pages,...window.lumaPages}[view.route()]) view.go(view.route(),false)
     syncPeople()
@@ -120,7 +132,18 @@ function syncPeople(){
 // The shell, where this page has the doors of Luma's browser and of a live session (Contract 5.20).
 const browserShell=()=>latest?.engine && engineShell?.on('browser')?engineShell.shell:null
 // Nothing of one account or computer is seen by the next, and no held answer of it is kept.
+// The chats of today's box go to the coordinator, by the page that has its key (Contract 5.13, 9).
+function handOver(){
+  if(!newChats.on() || !peer) return
+  const link=peer,version=generation,send=sender()
+  boxHandover({client:engineShell.shell.engine,self:link.id,pool:link.pool,key:poolAPI.privateChatKey?.(link)||key,
+    load:()=>send({op:'transcript',id:link.pool})}).run().then(report=>{
+    if(version===generation && report.waiting) status(CANNOT_OPEN,true)
+  },error=>console.error(error?.code||'handover_failed'))
+}
 function dropEngine(){
+  newChats?.dispose()
+  newChats=undefined
   engineShell?.dispose()
   engineShell=engineLoading=enginePage=undefined
   productHost.remove()
@@ -427,7 +450,7 @@ const phone=phonePreview((floating,shown)=>{
   return result
 })
 const assistant=mountConductor({discover,settings,references,screen:()=>screen?.appTask(),submit:submitLuma,open:openLuma,navigate:navigateLuma,stop:stopLuma,
-  readBrowser,phonePanel:phone.panel,popupChat,
+  readBrowser,phonePanel:phone.panel,popupChat,chatFrame:()=>newChats?.on()?newChats:null,
   mountClipboard:(root,close)=>clipboardPanel({
     root,openPage:()=>{close();view.go('clips')},status,
     task:async (op,data)=>{
@@ -1062,6 +1085,7 @@ function updatePageLoading(){
 }
 document.querySelector('.workspace').addEventListener('workspacepage',({detail})=>{
   initialPage=detail
+  if(detail==='account') void unsent.ask()
   // A page that a product draws is no page of today's: none of its code runs below.
   if(syncProduct(detail)) detail=''
   syncPeople()
@@ -1630,8 +1654,7 @@ async function session(legacy=false,stop){
   const shared=passport && next.provider==='supabase' && location.origin==='https://luma.kaikoh.io'
   if(shared) passportSession??=import('/passport-session.js').catch(()=>null)
   $('logout-scope').hidden=!shared
-  if(shared) $('signout').setAttribute('aria-describedby','logout-scope')
-  else $('signout').removeAttribute('aria-describedby')
+  unsent.describe()
   binding=next.binding
   const expires=Number(response.headers.get('X-Luma-Session-Expires'))
   if(Number.isSafeInteger(expires)) sessionExpires=Math.max(sessionExpires,expires)
@@ -4183,6 +4206,15 @@ function blankChat(){
   return crypto.randomUUID()
 }
 function showChat(id,page='chat'){
+  // At v1 every way to a chat leads to the new page, and with no ID to a new chat.
+  if(newChats?.on()){
+    void newChats.show(id).then(shown=>{
+      if(!shown) return
+      if(page) view.go(page)
+      else syncProduct()
+    },console.error)
+    return
+  }
   if(working || !chats) return
   outbound?.close()
   results.cancel()
@@ -4408,6 +4440,7 @@ function waitForPool(selected){
     if(!confirm(label+'. Remove this link for all your browsers? Work on the offline computer may continue.')) return
     await sender()({op:'leave',id:selected.pool})
     poolAPI.forgetPoolKey?.(selected)
+    void clearDevice({pool:selected.pool,notes:null})
     changes?.postMessage({removed:selected.pool})
     pools=pools.filter(p=>p.pool!==selected.pool)
     await selectPool(firstPool(),null,true)
@@ -5233,6 +5266,7 @@ $('disconnect').onclick=()=>{
       if((await listPools()).some(p=>p.pool===id)) throw e
     }
     poolAPI.forgetPoolKey?.(peer)
+    void clearDevice({pool:id,notes:engineShell?.shell.scope()??null})
     changes?.postMessage({removed:id})
     invalidate(offline?'Account access removed. Confirm pending work on the coordinator.':'Constellation removed from this account.')
   },false)
@@ -5257,6 +5291,8 @@ $('signout').onclick=async()=>{
   try{
     const shared=await passportSession
     const complete=shared?await shared.signOut(signOutLocally):!(await signOutLocally()).passport
+    // What this browser kept leaves it before the page does. A clear that fails never stops the sign-out.
+    await clearDevice()
     location.replace(complete?'/':'/#finish-sign-out')
   }catch{
     signingOut=false
