@@ -372,7 +372,8 @@ async function loadEngine(){
     products=await import('./app-products.js')
     // Universes, Clipboard and Storage of v1 (Contracts 5.21 and 5.22).
     entries=await import('./page-entries.js')
-    Object.assign(pages,products.appPages({icon,modelPicker}),entries.entryPages())
+    Object.assign(pages,products.appPages({icon,modelPicker}))
+    Object.assign(pages,entries.entryPages())
     engineShell=createShell({surface:'app',
       send:(entry,input,{signal}={})=>api('engine',{entry,input},signal),
       today:(op,data,signal)=>api(op,data,signal),

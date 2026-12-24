@@ -97,7 +97,8 @@ async function loadEngine(){
     entries=listed
     // Universes, Clipboard and Storage of v1 (Contracts 5.21 and 5.22). The portal knows Clipboard as clips.
     const {clipboard,...named}=entries.entryPages()
-    Object.assign(pages,products.productPages(),chatPages(),named,{clips:clipboard})
+    Object.assign(pages,products.productPages(),chatPages())
+    Object.assign(pages,named,{clips:clipboard})
     seeds=pageSeeds()
     const made=createShell({surface:'portal',
       send:paced((entry,input,{signal,long}={})=>task('engine',{entry,input},undefined,signal,{long}),{clock:pageClock}),
