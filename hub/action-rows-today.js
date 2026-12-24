@@ -161,6 +161,76 @@ const APP_TASK = typed(
   {target: 'machine', timeoutMs: 600000}
 )
 
+// The fields of the three rows of workflows and schedules (Contract 5.18, 4).
+const flag = {type: 'boolean'}
+const changed = (properties, required, over) => ({
+  version: 2,
+  input: object({...properties, ...keys}, [...required, 'key']),
+  ...over
+})
+const SAVE = changed(
+  {automation: id, name: chars(60), prompt: chars(2000), drawn: chars(60000), draft: id, remove: flag},
+  [],
+  {target: 'automation', size: 'large', freeText: ['name', 'prompt', 'drawn']}
+)
+const ACTIVATE = changed({schedule: id, on: flag}, ['schedule', 'on'], {target: 'schedule'})
+const REFERENCE = object(
+  {kind: word(['note', 'draft', 'media', 'universe-entry', 'automation', 'chat', 'file']), id, revision},
+  ['kind', 'id']
+)
+const TEMPLATE = object(
+  {
+    action: word(['luma.ask', 'automations.run']),
+    input: object(
+      {
+        text: chars(12288),
+        references: {type: 'array', items: REFERENCE, maxItems: 16},
+        machine: id,
+        automation: id,
+        revision,
+        input: chars(2000)
+      },
+      []
+    ),
+    pin: object({machine: id, provider: id, model: chars(120), effort: chars(32), mode: chars(32)}, []),
+    budget: object(
+      {calls: int(0, revision.maximum), input: int(0, revision.maximum), output: int(0, revision.maximum)},
+      []
+    )
+  },
+  ['action', 'input']
+)
+const SCHEDULE = changed(
+  {
+    schedule: id,
+    op: word(['create', 'edit', 'remove', 'skip', 'unskip', 'review']),
+    name: chars(60),
+    timing: object(
+      {
+        cadence: word(['once', 'interval', 'daily', 'weekdays', 'weekly']),
+        firstAt: chars(40),
+        timeZone: chars(80),
+        minutes: int(5, 10080)
+      },
+      ['cadence', 'firstAt', 'timeZone']
+    ),
+    template: TEMPLATE,
+    missed: word(['latest', 'skip']),
+    slot: chars(40),
+    hold: word([
+      'restored',
+      'connection_ended',
+      'connection_paused',
+      'machine_removed',
+      'automation_changed',
+      'automation_deleted',
+      'consent'
+    ])
+  },
+  ['op'],
+  {target: 'schedule', size: 'large', freeText: ['name', 'template']}
+)
+
 export const todayRows = deepFreeze([
   asked(
     'agents.delegate',
@@ -349,18 +419,9 @@ export const todayRows = deepFreeze([
   ),
   person('timers.list', 'List timers', 'See the timers that run.', 'read'),
   person('timers.change', 'Change a timer', 'Change or cancel a timer.', 'commit'),
-  person(
-    'workflows.save',
-    'Save a workflow',
-    'Save or change a workflow.',
-    'commit',
-    {target: 'automation'},
-    'owner-turns'
-  ),
-  person('workflows.activate', 'Activate a workflow', 'Activate the schedule of a workflow.', 'commit', {
-    target: 'automation'
-  }),
-  person('schedules.change', 'Change a schedule', 'Change or delete a schedule.', 'commit'),
+  person('workflows.save', 'Save a workflow', 'Save or change a workflow.', 'commit', SAVE, 'owner-turns'),
+  person('workflows.activate', 'Activate a workflow', 'Activate the schedule of a workflow.', 'commit', ACTIVATE),
+  person('schedules.change', 'Change a schedule', 'Change or delete a schedule.', 'commit', SCHEDULE),
   person(
     'providers.manage',
     'Set up providers',

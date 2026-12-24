@@ -261,9 +261,11 @@ const FIELD_OF = {
   'universe-entry': 'entry',
   address: 'address',
   run: 'operation',
-  connection: 'connection'
+  connection: 'connection',
+  schedule: 'schedule',
+  goal: 'goal'
 }
-const MAKES = ['notes.draft.new', 'automations.draft']
+const MAKES = ['notes.draft.new', 'automations.draft', 'workflows.save', 'schedules.change', 'goals.change']
 function targetOf(row, input) {
   let kind = row.target,
     item = input[FIELD_OF[kind]]

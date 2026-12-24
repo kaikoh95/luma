@@ -1,5 +1,22 @@
 // The rows of workflows, goals and schedules. A change of a row raises its version (Contract R).
-import {object, chars, bytes, list, id, value, ASKED, LOCAL, row, keyed, cursor, revision} from './action-row-forms.js'
+import {
+  object,
+  chars,
+  bytes,
+  list,
+  id,
+  value,
+  int,
+  oneWord,
+  references,
+  MAX,
+  ASKED,
+  LOCAL,
+  row,
+  keyed,
+  cursor,
+  revision
+} from './action-row-forms.js'
 
 const automation = scope => ({scope, door: LOCAL})
 
@@ -23,7 +40,7 @@ export const rows = [
   keyed(
     'automations.draft',
     'Draft a workflow',
-    'Draft a workflow. It starts nothing and saves nothing.',
+    'Draft a workflow. It starts nothing and saves nothing. A step holds at most 400 characters of instructions.',
     {
       name: chars(120),
       steps: list(
@@ -40,6 +57,7 @@ export const rows = [
     },
     ['name', 'steps'],
     {
+      version: 2,
       ...automation('automation:draft'),
       effect: 'draft',
       target: 'automation',
@@ -69,6 +87,43 @@ export const rows = [
       timeoutMs: 600000,
       cancel: 'relay-stop',
       freeText: ['input']
+    }
+  ),
+  // It stays with the owner: no grant and no door holds it.
+  keyed(
+    'goals.change',
+    'Change a goal',
+    'Create or change a goal.',
+    {
+      goal: id,
+      op: oneWord(['create', 'edit', 'stop', 'accept', 'cancel', 'remove', 'review']),
+      brief: chars(12288),
+      evidence: chars(700),
+      references,
+      machine: id,
+      pin: object({machine: id, provider: id, model: chars(120), effort: chars(32), mode: chars(32)}),
+      budget: object({calls: int(0, MAX), input: int(0, MAX), output: int(0, MAX)}),
+      deadline: int(0, MAX),
+      automation: id,
+      hold: oneWord([
+        'restored',
+        'connection_ended',
+        'connection_paused',
+        'machine_removed',
+        'automation_changed',
+        'automation_deleted'
+      ])
+    },
+    ['op'],
+    {
+      effect: 'commit',
+      scope: 'owner',
+      target: 'goal',
+      size: 'large',
+      review: {connection: 'person', owner: 'none'},
+      door: {local: 'no', paired: 'no', hosted: 'no'},
+      exposure: {agent: 'person', models: 'none', reason: 'Stays with the owner (plan 12, Inventory).'},
+      freeText: ['brief', 'evidence']
     }
   )
 ]
