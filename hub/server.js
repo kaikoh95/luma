@@ -19,7 +19,6 @@ import {ChatSessions} from './sessions.js'
 import {createPairedHost} from './model-paired.js'
 import {handleOrganizer,noteUpload} from './organizer.js'
 import {noteDocumentWrite,notePreviewRequest} from '../web/note-lines.js'
-import { Metrics } from './metrics.js'
 import { Assistance } from './assist.js'
 import { localAppTask } from './local-app-task.js'
 import {windowsScreen} from './windows-screen.js'
@@ -161,7 +160,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   }
   // Contract 6.2: what the parts of the start make. Each stands from its part on, and no request reaches a route
   // before the last part has ended.
-  let hub,pool,ai,metrics,nativeMac,assistance,packages,linked,goals,sessions,schedules,cloud,ENGINEHOST,lines,browsers
+  let hub,pool,ai,nativeMac,assistance,packages,linked,goals,sessions,schedules,cloud,ENGINEHOST,lines,browsers
   const timers=[]
   // (5) new Hub, and what stands on it. Nothing here is opened to a device.
   async function makeHub() {
@@ -174,7 +173,6 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if(process.platform==='darwin' && Number.parseInt(release())>=25) hub.transcribe=helper('transcribe')
     ai=hub.ai=localModels(hub,think,{keychain:providerKey,fetcher:providerFetch})
     hub.think=ai.engine()
-    metrics=new Metrics(hub)
     nativeMac=hostPlatform==='macos' && !!instance && typeof permissionsProof==='string' && permissionsProof.length>=32
     if(assistAdapter===undefined){
       if(execute){
@@ -220,9 +218,9 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     // Whether this start looks into the home folder for installed programs (hub/installed.js).
     hub.discoverOnLaunch=discoverOnLaunch
     hub.pairedMachines=createPairedHost(hub)
-    sessions=hub.sessions=new ChatSessions(hub,metrics)
+    sessions=hub.sessions=new ChatSessions(hub)
     schedules=new Schedules(hub)
-    cloud=new CloudTasks(hub,{metrics,goals,schedules,assistance},cloudSend)
+    cloud=new CloudTasks(hub,{goals,schedules,assistance},cloudSend)
     hub.publicNotes=cloud
     hub.universe=universeRuntime(hub,cloud,{keychain:providerKey})
     hub.workspaceOwner=id=>cloud.pairingOwner(id)
@@ -567,19 +565,13 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       const result=hub.manage(data)
       if(data.op==='remove'){
         cloud.maintain()
-        delete hub.data.usage[data.accountId]
         hub.data.assistAccounts=hub.data.assistAccounts.filter(id=>id!==data.accountId)
         hub.save()
       }
       idle()
       return result
     }
-    if (!get && path==='/v1/assist'){
-      const session=data.op==='plan' && assistance.status(self).session
-      if(session?.agent)
-        return metrics.track(self,data.chatId,'Chat',()=>assistance.handle(self,data),{desktop:session.target})
-      return assistance.handle(self,data)
-    }
+    if (!get && path==='/v1/assist') return assistance.handle(self,data)
     if (!get && path==='/v1/destinations') return hub.destination(self,data)
     if(!get && local && path==='/v1/cloud') return cloud.setup(data)
     if(!get && local && path==='/v1/session-manage') return manageSession(hub,self,data)
@@ -597,14 +589,14 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if(!get && path==='/v1/placement') return pool.decide(self,data)
     if(!get && local && path==='/v1/pool') return pool.configure(self,data)
     if (!get && path==='/v1/shares') return hub.share(self,data)
-    if(local && !get && path==='/v1/intelligence') return ai.settings(data,metrics)
+    if(local && !get && path==='/v1/intelligence') return ai.settings(data)
     if(local && !get && path==='/v1/universe-classify')
       return hub.universe.classify(baseId,data.id,data.scope==='local',data.draft)
     if(local && !get && path==='/v1/universe-enrollment')
       return hub.universe.enrollment(baseId,data)
     if(!get && path==='/v1/beam') return hub.beams.handle(self,data,{local})
     if (get && path==='/v1/state'){
-      const snapshot={...hub.state(self),...hub.beams.summary(self),intelligence:ai.info(self),pool:pool.state(self),metrics:metrics.view(self),assistance:assistance.status(self),...(local?{cloud:cloud.status,linkedMac:linked.info,webOrigin:browsers.origin,unattended:[...unattended],addresses:hosts(),network:networks.has(lastHost)?lastHost:null,activeNetworks:[...networks.keys()],
+      const snapshot={...hub.state(self),...hub.beams.summary(self),intelligence:ai.info(self),pool:pool.state(self),metrics:hub.providerLink?.usage(self),assistance:assistance.status(self),...(local?{cloud:cloud.status,linkedMac:linked.info,webOrigin:browsers.origin,unattended:[...unattended],addresses:hosts(),network:networks.has(lastHost)?lastHost:null,activeNetworks:[...networks.keys()],
       lanProblem:[...selectedHosts()].some(h=>!networks.has(h))?'A paired address is offline. Reconnect to Wi-Fi or Tailscale, or pair again.':''}:{})}
       const field=local?ENGINEHOST.door.info():null
       if(field) snapshot.engine=field
@@ -614,11 +606,11 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     }
     if (!get && path==='/v1/clipboard') return hub.clipboard(self,data)
     if(!get && local && path==='/v1/organizer'){
-      const result=await handleOrganizer(hub,self,data,metrics)
+      const result=await handleOrganizer(hub,self,data)
       if(data.op==='draft' && data.checkLine===undefined) return {...result,recordingKey:recordingKey(dir)}
       return result
     }
-    if (!get && local && path==='/v1/outline') return metrics.track(self,data.chatId,'Plan',()=>outline(hub,data))
+    if (!get && local && path==='/v1/outline') return outline(hub,data)
     if (!get && path==='/v1/schedules') return schedules.handle(data,self)
     if (!get && path==='/v1/goals') return goals.handle(data,self)
     if (!get && path==='/v1/ask') return sessions.ask(self,data)
@@ -685,7 +677,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   // identity from the hub, and with open true the send puts no key in and needs none (Contract 5.27, recordRoot).
   async function openHost(first) {
     const ports=connectorPorts({cloud,data:()=>hub.data.cloud,site})
-    const made={dir,hub,metrics,think,keychain:providerKey,fetcher:providerFetch,link:linked.madeLink}
+    const made={dir,hub,think,keychain:providerKey,fetcher:providerFetch,link:linked.madeLink}
     const engine=engineOf({hub,dir,start:first,made,wrapKey})
     ENGINEHOST=await openEngine({dir,engine:{...engine,connector:{...ports,send:openSend(cloud,ports.send)}},made,
       log:code=>console.error('Engine: '+code)})
@@ -722,7 +714,6 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     const worker=setInterval(()=>{
       assistance.expire()
       cloud.maintain()
-      try { schedules.tick() } catch { console.error('Unable to update scheduled runs.') }
       goals.tick().catch(()=>console.error('Unable to persist goal progress.'))
     },1000)
     worker.unref()

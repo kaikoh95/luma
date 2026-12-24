@@ -684,7 +684,7 @@ export class CloudTasks {
     return this.carried.call({device:peer,route:'relay',message:msg.data,bytes:Buffer.byteLength(JSON.stringify(msg.data)),signal})
   }
   handle(self,{op,data,id},signal){
-    const hub=this.hub,{metrics,goals,schedules,assistance}=this.services
+    const hub=this.hub,{goals,schedules,assistance}=this.services
     switch(op){
       case 'workspaceTerminal': return workspaceTerminal(this,self,data,signal)
       case 'devicePairing': return this.devicePairing(self,data)
@@ -705,14 +705,12 @@ export class CloudTasks {
         const phone=['ios','android'].includes(hub.clipOwner(self)?.platform)
         const clips=phone?phoneClips(hub,self,state):native?{clipSyncV1:true}:{clipSync:false,clipRevision:undefined,clipRetentionDays:undefined}
         // Contract 6.4, THE OPPOSITE ORDER: a computer linked through the portal reads here that this coordinator has v1.
-        return workspaceSnapshot({...state,v1:true,...this.engineState(self),intelligence:hub.ai?.info(self),clips:[],...clips,clipCursor:undefined,jobs,metrics:metrics.view(self),pool:hub.pool.state(self),assistance:assistance.status(self)},data)
+        return workspaceSnapshot({...state,v1:true,...this.engineState(self),intelligence:hub.ai?.info(self),clips:[],...clips,clipCursor:undefined,jobs,metrics:hub.providerLink?.usage(self),pool:hub.pool.state(self),assistance:assistance.status(self)},data)
       }
       case 'assist': {
         const status=data.op!=='host' && assistance.status(self)
         requireThat(data.op==='host'?hub.clipOwner(self)?.platform!=='web':
           (status.available && ['request','frame','heartbeat','input','plan','run','discard','stop','goal','takeover','stopGoal','moveGoal','resumeGoal','terminalAttach','terminalDetach','terminalFrame','terminalInput'].includes(data.op)),403,'Screen assistance is unavailable.')
-        if(data.op==='plan' && status.session?.agent)
-          return metrics.track(self,data.chatId,'Chat',()=>assistance.handle(self,data),{desktop:status.session.target})
         return assistance.handle(self,data)
       }
       case 'engine': {
@@ -742,10 +740,10 @@ export class CloudTasks {
         requireThat(hub.clipOwner(self)?.platform==='web' && uuid.test(id) && (!Object.keys(data).length || Object.keys(data).length===1 && data.scope==='chat'),403,'Review the original request in History.')
         return hub.approveOwn(self,id,{scope:data.scope})
       }
-      case 'organizer': return handleOrganizer(hub,self,data,metrics)
+      case 'organizer': return handleOrganizer(hub,self,data)
       case 'clips': return handleClips(hub,self,data)
       case 'clipboard': return phoneClipboard(hub,self,data)
-      case 'outline': return metrics.track(self,data.chatId,'Plan',()=>outline(hub,data,self))
+      case 'outline': return outline(hub,data,self)
       case 'placement': return hub.pool.decide(self,data)
       case 'resources': return hub.pool.record(self,data)
       case 'resolve':

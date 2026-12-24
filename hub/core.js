@@ -1,19 +1,16 @@
-import {workflowsFor} from './agent-goals.js'
-import {baseId,platformFor,defaultName} from './coordinator.js'
-import {markWritten,notesOffline,plans,plansOffline} from './local-work.js'
-import {requestText} from '../web/workflows.js'
+import { workflowsFor } from './agent-goals.js'
+import { baseId, platformFor, defaultName } from './coordinator.js'
+import { markWritten, notesOffline, plans, plansOffline } from './local-work.js'
+import { requestText } from '../web/workflows.js'
 import { randomBytes, randomUUID, createHash } from 'node:crypto'
 import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { readTiming, separateSteps, replayCommand, unattended, eligible, matchesIntent } from './requests.js'
-import {ClipStorage} from './files.js'
-import {privatePairing} from './pairing-code.js'
-import {destinations,setDestination,checkTarget,routing} from './destinations.js'
-import {observe,readIntent,sessionCheck} from './observations.js'
-import {inferenceMode} from './intelligence.js'
-import {modelNavigation,wantsNavigation} from './navigation.js'
-import { desktop, windowsActions, phoneActions, phoneAI, devicePrompt, plan, validate, routeCommand, windowsApps, delayStep } from './planner.js'
-import {sha} from './engine-identity.js'
+import { unattended, eligible, matchesIntent } from './requests.js'
+import { ClipStorage } from './files.js'
+import { privatePairing } from './pairing-code.js'
+import { destinations, setDestination, checkTarget, routing } from './destinations.js'
+import { desktop, windowsActions, phoneActions, phoneAI, windowsApps } from './planner.js'
+import { sha } from './engine-identity.js'
 
 // One enrolled coordinator and its bound owner workspace see each other's goals and schedules by title.
 const enrolled=id=>typeof id==='string' && /^[0-9a-f]{32}$/.test(id)
@@ -44,7 +41,8 @@ function workTitle(value,fallback){
 export function linkedWork(hub,self){
   const link=binding(hub,self)
   if(!link) return
-  const {other}=link,{cloud,goals,schedules}=hub.data
+  const {other}=link,{cloud}=hub.data
+  const goals=plans(hub,'goals'),schedules=plans(hub,'schedules')
   const heldGoals=new Set(cloud.localWork?.goalIds),heldSchedules=new Set(cloud.localWork?.scheduleIds)
   return {
     goals:goals.filter(g=>(g.owner||baseId)===other && !g.scheduleId && uuid(g.id) && !heldGoals.has(g.id) &&
@@ -123,10 +121,8 @@ export class Hub {
     this.seen = new Map()
     this.data = existsSync(this.file) ? JSON.parse(readFileSync(this.file,'utf8')) :
       { devices:[], jobs:[], timers:[], profile:{ name, intelligence:true }, network:null }
-    this.data.goals ??= []
     this.data.accounts ??= [{id:'owner',role:'owner',name:this.data.profile.name||'Owner'}]
     this.data.shares ??= []
-    this.data.schedules ??= []
     this.data.destinations ??= []
     for (const d of this.data.devices) {
       d.accountId ??= 'owner'
@@ -438,9 +434,9 @@ export class Hub {
     this.pairedMachines?.remove?.(id)
     this.seen.delete(id)
     if(way===undefined){
-      for (const goal of this.data.goals) if(goal.owner===id) goal.state='cancelled'
-      this.data.goals=this.data.goals.filter(goal=>goal.owner!==id)
-      this.data.schedules=this.data.schedules.filter(s=>s.owner!==id)
+      for (const goal of this.data.goals??[]) if(goal.owner===id) goal.state='cancelled'
+      if(this.data.goals) this.data.goals=this.data.goals.filter(goal=>goal.owner!==id)
+      if(this.data.schedules) this.data.schedules=this.data.schedules.filter(s=>s.owner!==id)
     // Contract 5.18, 8: its goals and schedules are kept as tombstones, and nothing starts them.
     }else told.push(way.forget(this,id))
     for (const job of this.data.jobs) {
@@ -559,202 +555,8 @@ export class Hub {
     this.save()
     return done?done.then(()=>({ok:true})):{ok:true}
   }
-  async ask(self,input,universeContext) {
-    try {return await this.planRequest(self,input,universeContext)}
-    catch(error){
-      if(error.destination) return {reply:error.message,job:null}
-      throw error
-    }
-  }
-  // Distinct from terminal input. This operation cannot carry a command,
-  // a working directory, a target selected by the model, or an attach ref.
-  async createEmptySession(self,target,name){
-    const {createTerminalSession,sessionName}=await import('./session-manage.js')
-    this.sessions.check()
-    const device=this.device(target,self)
-    requireThat(this.canConfigure(self) && !device.shared && ['macos','linux'].includes(device.platform),
-      403,'Choose a Mac or Linux desktop on your own account.')
-    const engine={type:'observation',name:'tmux'}
-    if(name!==undefined && name!=='' && !sessionName(name))
-      return {engine,job:null,failed:true,reply:'Choose a session name of up to 60 letters, digits, underscores or hyphens. Start with a letter or digit.'}
-    try{
-      const result=await createTerminalSession(this,self,{target,name},this.sessions.signal())
-      this.sessions.check()
-      this.device(target,self)
-      requireThat(result?.ok===true,409,'Open Advanced to verify the new session.')
-      return {engine,job:null,reply:'Created an empty tmux session on '+device.name+'.',tmux:{created:true}}
-    }catch(error){
-      if(!(error instanceof Problem)) throw error
-      return {engine,job:null,failed:true,reply:error.message,...(error.status===403?{tmux:{access:true}}:{})}
-    }
-  }
-  // Interactive Chat is one model turn. Keep the existing command protocol
-  // for older clients and explicitly invoked machine operations only.
-  async conversation(self,{text:raw,target=self,context='',advise,inventorySession},universeContext){
-    const message=text(raw,Infinity)
-    const device=this.device(target,self)
-    const setup=this.agentState(self)?.enabled?'Switch to Agent to use the configured assistant, or choose a Chat model in Settings → Luma intelligence.':
-      this.canConfigure(self)?'Choose a model in Settings → Luma intelligence to start chatting.':'Ask the coordinator owner to enable a Chat model for this account.'
-    if(!this.hasAI(self) || !this.think) return {reply:setup,job:null,failed:true}
-    const route=routing(this,self,device)
-    const capabilities=[...route.planner.capabilities]
-    if(this.canConfigure(self) && !device.shared && ['macos','linux'].includes(device.platform))
-      capabilities.push('tmux','tmux_create')
-    const query={text:message,context:typeof context==='string'?context.slice(-1300):'',capabilities,
-      browsers:route.planner.browsers,modelFirst:true,...(universeContext?{universeContext}:{})}
-    const engine={type:'model',name:this.ai?.info(self).name||'Chat'}
-    const result=await this.withModel(()=>{
-      this.sessions.check()
-      this.device(target,self)
-      requireThat(this.hasAI(self),409,setup)
-      return this.think(query,[],undefined,self)
-    })
-    this.sessions.check()
-    const current=this.device(target,self)
-    if(!this.hasAI(self) || result?.error || result?.available===false)
-      return {reply:result?.error||setup,job:null,engine,failed:true}
-    if(result?.action==='chat' && typeof result.reply==='string' && result.reply.trim())
-      return {reply:result.reply.trim().slice(0,4000),job:null,engine}
-    if(!capabilities.includes(result?.action))
-      return {reply:'The model returned an unsupported response. Review your model in Luma intelligence.',job:null,engine,failed:true}
-    if(result.action==='tmux') return sessionCheck(this,self,current,{filter:result.value||'all',countOnly:true,inventorySession})
-    if(result.action==='tmux_create') return this.createEmptySession(self,target,result.value)
-    // Resolve saved action preferences only after the model has selected an
-    // action, and re-check both the pin and the live destination before use.
-    const chosen=this.device(route.choose(result.action).id,self)
-    const proposal=validate(result.action,result.value,chosen)
-    if(!proposal.action) return {...proposal,job:null,engine,failed:true}
-    const choice=advise===true && this.pool?.offer(self,chosen,message,proposal)
-    if(choice) return {...choice,engine}
-    return {...await this.dispatch(self,chosen,message,proposal),engine}
-  }
-  async planRequest(self,{text:raw,target=self,context='',advise=false,inventorySession,modelFirst},universeContext) {
-    const original=text(raw,Infinity)
-    // A direct phone question goes to the selected device as one literal
-    // prompt, including words like "then" or "tomorrow". Never fall back.
-    if(devicePrompt(original)){
-      const {message,selected,error}=routeCommand(original,this.devices(self),target)
-      if(error) return {reply:error,job:null,failed:true}
-      const destination=this.device(selected,self)
-      const device=routing(this,self,destination,message!==original || destination.id!==baseId).choose('ask_ai')
-      if(!phoneAI(device) || !device.online)
-        return {reply:'Choose an online phone with available on-device AI on your own account.',job:null,failed:true}
-      const proposal=plan(message,device,this.devices(self))
-      if(proposal?.action!=='ask_ai') return {reply:proposal?.reply||'Include a question after Ask device AI.',job:null,failed:true}
-      return this.dispatch(self,device,message,proposal)
-    }
-    if(modelFirst===true) return this.conversation(self,{text:raw,target,context,advise,inventorySession},universeContext)
-    const timing=this.goalRunner && !/^(?:note|copy|clipboard)\b/i.test(original)?readTiming(original):undefined
-    if(timing?.error) return {reply:timing.error,job:null}
-    const request=timing?.message||original
-    // The owner's interactive Chat must never create a retired fixed plan
-    // or silently send a prompt to an external provider.
-    const promptOnly=this.canConfigure(self)
-    if(timing && promptOnly){
-      const {message,...when}=timing
-      const route=routeCommand(message,this.devices(self),target===self?baseId:target)
-      if(route.error) return {job:null,reply:route.error}
-      return {job:null,reply:'Review the prompt and timing in Schedules. Nothing has run yet.',
-        timing:{...when,mode:'prompt',brief:route.message,target:route.selected}}
-    }
-    // A suffix on the final step must never redirect the whole workflow.
-    const lines=this.goalRunner?separateSteps(request):[request]
-    const {message,selected,error}=routeCommand(lines[0],this.devices(self),target)
-    if(error) return {reply:error,job:null}
-    target=selected
-    const selectedDevice=this.device(target,self)
-    if(lines.length>1 && lines.some(line=>{
-      const step=routeCommand(line,this.devices(self),target)
-      return !step.error && ['tmux','unsupported'].includes(readIntent(step.message))
-    })) return {failed:true,reply:'Check terminal sessions separately from other actions.',job:null}
-    const observation=lines.length===1 && observe(this,self,selectedDevice,message,{timing,readTmux:this.readTmux,inventorySession})
-    if(observation) return {...await observation,observedTarget:selectedDevice.id}
-    const route=routing(this,self,this.device(target,self),lines[0]!==message)
-    const parts=lines.length===1?(this.goalRunner?separateSteps(message):[message]):[message,...lines.slice(1)]
-    if(promptOnly && parts.length>1) return {job:null,reply:'Choose a provider in Luma intelligence or start a goal for a multi-step request.'}
-    if(parts.length>8) return {reply:'Choose up to eight actions for each plan.',job:null}
-    const writing=timing && /^(?:draft|write|summari[sz]e|compose)\b/i.test(message) && !/^write (?:a )?note\b/i.test(message)
-    const writingBrief=writing?[message,...lines.slice(1)].join(' then '):''
-    const commands=[],targets=[]
-    for(const part of writing?[]:parts) {
-      const stepRoute=parts.length>1?routeCommand(part,this.devices(self),target):{message:part,selected:target}
-      if(stepRoute.error) return {reply:stepRoute.error,job:null}
-      const line=stepRoute.message
-      const stepPlanner=part!==line?routing(this,self,this.device(stepRoute.selected,self),true):route
-      const pause=delayStep(line)
-      if(pause && (timing || parts.length>1)){
-        if(pause.error) return {reply:pause.error,job:null}
-        commands.push(line)
-        targets.push(null)
-        continue
-      }
-      const proposal=await this.suggest(self,stepPlanner.planner,line,context,stepPlanner.parse(line))
-      this.sessions?.check()
-      route.unchanged()
-      if(proposal.reply) return proposal
-      if(proposal.routine) {
-        if(promptOnly) return {job:null,reply:'Open Goals to start this task in an Agent chat.'}
-        if(parts.length>1) return {reply:'Please list one action per step for a multi-machine plan.',job:null}
-        commands.push(proposal.routine)
-        continue
-      }
-      const device=stepPlanner.choose(proposal.action)
-      if(!timing && parts.length===1) {
-        if(advise===true && message===request){
-          const choice=this.pool?.offer(self,device,original,proposal)
-          if(choice) return choice
-        }
-        return this.dispatch(self,device,original,proposal,{intent:message})
-      }
-      const normalized=replayCommand(proposal)
-      const check=plan(normalized,device,this.devices(self))
-      if(!normalized || /[\r\n]|\s+then\s+/i.test(normalized) || check?.action!==proposal.action || check?.value!==proposal.value)
-        return {reply:'I can’t safely repeat that step. Try a shorter, single-line command.',job:null}
-      commands.push(normalized)
-      targets.push(device.id)
-    }
-    const {goal}=await this.goalRunner.handle({op:'create',mode:writing?'write':'routine',target,brief:writing?writingBrief:commands.join('\n')},self,route,targets)
-    return {reply:timing?'I prepared a plan. Review the steps and timing before scheduling it.':'I prepared a step-by-step plan. Review it before starting.',job:null,goal,timing}
-  }
   hasAI(self){
     return this.ai?this.ai.enabled(self):!!this.think && !!this.data.profile.intelligence
-  }
-  async suggest(self,device,message,context,proposal) {
-    const target=device.id
-    const intent=inferenceMode(message,device)
-    const navigation=(!proposal || proposal.unmatched) && intent.allowNavigation && wantsNavigation(message,device)
-    const conversational=!navigation && !intent.actions.length
-    if ((!proposal || proposal.unmatched) && this.hasAI(self)) {
-      try {
-        const query={text:message,context:typeof context==='string'?context.slice(-1300):'',
-          apps:intent.actions.includes('launch')?device.apps?.slice(0,140):undefined,
-          browsers:navigation?device.browsers:undefined,capabilities:intent.actions}
-        const result=await this.withModel(()=>{
-          this.device(target,self)
-          requireThat(this.hasAI(self),409,'The selected model changed. Review AI settings.')
-          return this.think(query,navigation?['--navigate']:conversational?['--chat']:[],undefined,self)
-        })
-        const engine={type:'model',name:this.ai?.info(self).name||'On-device AI'}
-        if(!result || result.error || result.available===false)
-          proposal={reply:result?.error || 'The model is unavailable. Check AI settings on the coordinator or use an explicit command.',job:null,engine,failed:true}
-        else if(navigation) proposal=modelNavigation(result,message,device,validate)
-        else if(result.action==='chat' && typeof result.reply==='string' && result.reply.trim())
-          proposal={reply:result.reply.trim().slice(0,4000),job:null,engine}
-        else if(!intent.actions.includes(result.action))
-          proposal={reply:'I’m unsure what you want me to do. Could you give me a little more detail?',job:null}
-        else if(result.action==='routine' && typeof result.value==='string' && this.goalRunner)
-          proposal={routine:result.value}
-        else if(result.action!=='routine') proposal=validate(result.action,result.value,device)
-      } catch (e) {
-        if(e instanceof Problem) throw e
-        proposal={reply:'The selected model couldn’t finish this request. Try a shorter message or an explicit command.',job:null,failed:true}
-      }
-    }
-    this.identity(self)
-    this.device(target,self)
-    if (navigation && !this.hasAI(self)) return {reply:'The model is unavailable. Include a full HTTPS address and the browser name.',job:null}
-    if (!proposal) return {reply:'I couldn’t turn that into an action. Try “Set a 10 minute timer” or ask “What can you do?”',job:null}
-    return proposal
   }
   // Only freshly parsed requests and approved routine steps enter here.
   // Placement choices that request review continue to call enqueue directly.
@@ -829,13 +631,12 @@ export class Hub {
     requireThat(jobs.filter(j=>j.from===self && active(j)).length<30,429,'Finish a pending request first.')
     const job={id:randomUUID(),from:self,fromAccountName:from.accountName,fromDeviceName:from.name,target,text:message,...proposal,status:'pending',result:'',createdAt:timestamp()}
     if (step) step.jobId=job.id
-    if(job.action==='ask_ai') this.sessions?.metrics?.trackPhone(job)
     jobs.unshift(job)
     this.data.jobs=jobs.filter((j,i)=>i<500 || active(j))
     this.save()
     return {reply:self===target?'Ready for your approval.':'Waiting for '+device.name+' to approve.',job}
   }
-  async resolve(self,id,{status,result,approval,usage,scope}) {
+  async resolve(self,id,{status,result,approval,scope}) {
     this.maintain()
     const job=this.data.jobs.find(j=>j.id===id && involved(j,self))
     requireThat(job,404,'Request not found.')
@@ -878,10 +679,7 @@ export class Hub {
       job.finishedAt=timestamp()
       this.sessions?.phonePreviews?.finish(job)
     }
-    // Commit the phone's receipt and usage together, before notifying any
-    // agent waiting on the action. Metrics.record persists the same hub.
-    if(receipt && job.action==='ask_ai' && this.sessions?.metrics) this.sessions.metrics.recordPhone(job,usage)
-    else this.save()
+    this.save()
     if (self===baseId && status==='running') await this.runLocal(job)
     // Tell only the claiming phone that this job has an eligible viewer.
     // This is a routing hint. Sharing must still be enabled on the phone.

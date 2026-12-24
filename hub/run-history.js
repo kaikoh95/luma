@@ -10,14 +10,3 @@ export function runDescription(g){
   if(g.state==='review') return 'Ready for review'
   return 'Complete'
 }
-
-// Called before persisting the goal transition, including removal. A later
-// tick cannot reliably reconstruct an accepted or deleted previous run.
-export function recordRun(data,goal){
-  if(!goal.scheduleId) return
-  const schedule=data.schedules.find(s=>s.id===goal.scheduleId && s.owner===goal.owner)
-  const entry=schedule?.history.find(h=>h.id===goal.id)
-  if(!entry) return
-  entry.result=runDescription(goal)
-  if(schedule.lastGoalId===goal.id) schedule.lastResult=entry.result
-}
