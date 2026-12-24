@@ -101,9 +101,9 @@ async function world({server, store = memoryStore(), locks = null, channel, toda
     }
   }
   const client = {
-    async call(entry, input) {
+    async call(entry, input, options) {
       if (!state.online || !door[entry]) throw lost()
-      return door[entry](input)
+      return door[entry](input, options)
     }
   }
   const notes = createNoteStore({
@@ -590,12 +590,14 @@ test('an op that the copy cannot answer sends what waits first and then asks wit
 })
 
 test('offline, heads gives the notes of the copy that the filter and the query take, in one page, and with the coordinator in reach it asks notes.heads alone', async () => {
-  const asked = []
+  const asked = [],
+    tries = []
   let refuse = false
   const w = await world({
     door: {
-      'notes.heads': input => {
+      'notes.heads': (input, options) => {
         asked.push(input)
+        tries.push(options.once)
         if (refuse) throw Object.assign(new Error('not_connected'), {code: 'not_connected', status: 403})
         return {items: [], next: 'h1.60', total: 61}
       }
@@ -617,6 +619,8 @@ test('offline, heads gives the notes of the copy that the filter and the query t
   // In reach: the answer of the coordinator and nothing of the copy.
   assert.deepEqual(await w.notes.heads({query: 'milk'}), {items: [], next: 'h1.60', total: 61})
   assert.deepEqual(asked, [{device: 'app-1', query: 'milk', filter: {}, cursor: null, limit: 60}])
+  // One try, so that the copy shows at once where no answer comes.
+  assert.deepEqual(tries, [true])
   // A refusal of the coordinator is handed on.
   refuse = true
   await assert.rejects(w.notes.heads(), {code: 'not_connected'})
