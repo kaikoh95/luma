@@ -873,7 +873,29 @@ export function createGate(parts) {
       asStep ? origin[0] : null,
       origin?.[0] === 'bridge' ? origin[2] : null
     )
-    read5(view, requester, row, input, commitStep ? {kind: 'draft', id: input.draft} : target, to)
+    // The ID of the operation is computed first, so that the one who sent a removal again, with its key, may read the
+    // row that it left. Its refusal waits for its turn below.
+    const named =
+      origin ??
+      (requester.kind === 'connection'
+        ? ['connection', requester.id, call.key]
+        : requester.kind === 'schedule'
+          ? ['schedule', requester.id, call.key]
+          : ['client', requester.account.id, requester.workspace, call.key])
+    const identified = commitStep
+      ? null
+      : operations.identify({
+          requester,
+          action: row,
+          input,
+          target,
+          key: call.key,
+          fresh: call.fresh,
+          origin: named,
+          minted: call.minted
+        })
+    const read = commitStep ? {kind: 'draft', id: input.draft} : target
+    read5(view, requester, row, input, read, to, [], identified?.ok ? identified.operation : null)
     if (
       !commitStep &&
       staged &&
@@ -882,13 +904,6 @@ export function createGate(parts) {
     )
       no('needs_person', '5')
 
-    const named =
-      origin ??
-      (requester.kind === 'connection'
-        ? ['connection', requester.id, call.key]
-        : requester.kind === 'schedule'
-          ? ['schedule', requester.id, call.key]
-          : ['client', requester.account.id, requester.workspace, call.key])
     let operation,
       digest,
       keySha = null
@@ -897,16 +912,6 @@ export function createGate(parts) {
       if (view.operation(operation) && view.intents(operation).length)
         return repeated(ctx, operation, view.operation(operation).at)
     } else {
-      const identified = operations.identify({
-        requester,
-        action: row,
-        input,
-        target,
-        key: call.key,
-        fresh: call.fresh,
-        origin: named,
-        minted: call.minted
-      })
       if (!identified.ok) no(identified.code, '5')
       ;({operation, digest, keySha} = identified)
       const seen = operations.repeatOf(view, {operation, digest, action: row, version: row.version, chat: call.chat})

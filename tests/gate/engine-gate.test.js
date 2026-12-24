@@ -2299,8 +2299,8 @@ test("a workflow continued from a busy person's step takes a run place, and none
   }
 })
 
-test('the removal of a workflow is answered as done to the one who asked, and another call on it is not_found', async () => {
-  // The save of a workflow is a row of an action of today, which takes these fields once its product stands.
+// The save of a workflow is a row of an action of today, which takes these fields once its product stands.
+function removing() {
   const input = {
     type: 'object',
     properties: {automation: {type: 'string', maxLength: 64}, remove: {type: 'boolean'}},
@@ -2308,7 +2308,11 @@ test('the removal of a workflow is answered as done to the one who asked, and an
     additionalProperties: false
   }
   const rows = [...toolRows, ...todayRows].map(row => (row.id === 'workflows.save' ? {...row, input} : row))
-  const w = await gateWorld({registry: createRegistry(rows)})
+  return gateWorld({registry: createRegistry(rows)})
+}
+
+test('the removal of a workflow is answered as done to the one who asked, and another call on it is not_found', async () => {
+  const w = await removing()
   await w.put('automation', 'flow_1')
   const remove = () => w.call({action: 'workflows.save', input: {automation: 'flow_1', remove: true}})
   const call = remove()
@@ -2333,4 +2337,30 @@ test('automations.draft of the owner raises its card without a review, and a Sav
   const handoff = await w.raise(call, answer)
   refused(await w.press(handoff, {decision: 'save'}), 'unsupported', 'press')
   passed(await w.press(handoff, {decision: 'discard'}))
+})
+
+test('a removal sent again with the same key is answered with the first operation, and with another key, by another account or by one who may not read the row it is not_found', async () => {
+  const w = await removing()
+  await w.put('automation', 'flow_1')
+  const remove = over => w.call({action: 'workflows.save', input: {automation: 'flow_1', remove: true}, ...over})
+  const call = remove()
+  // Without a key: a row that may be read asks for one.
+  refused(await w.check({...call, key: null}), 'key_required', '5')
+  const answer = await w.admit(call)
+  const gone = {status: 'deleted', operation: answer.operation}
+  await w.put('automation', 'flow_1', gone)
+
+  const again = await w.check({...call, fresh: 'op_again', run: 'run_again'})
+  passed(again)
+  assert.equal(again.repeat, answer.operation)
+  refused(await w.check(remove()), 'not_found', '5')
+  const stranger = person(w, elsewhere)
+  const theirs = {...call, requester: stranger, channel: channel('app', {account: stranger.account})}
+  refused(await w.check(theirs), 'not_found', '5')
+
+  await w.put('automation', 'flow_1', {...gone, restrictedTo: []})
+  refused(await w.check(call), 'not_found', '5')
+  // What may not be read is not found before a key is asked for.
+  await w.put('automation', 'flow_1', {restrictedTo: []})
+  refused(await w.check({...call, key: null}), 'not_found', '5')
 })
