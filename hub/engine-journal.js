@@ -18,7 +18,8 @@ export const tableNames = Object.freeze([
   'edits',
   'replicas',
   'uploads',
-  'held'
+  'held',
+  'clips'
 ])
 const itemKinds = [
   'note',
@@ -226,7 +227,8 @@ const limitCode = oneOf('limit_reached', 'budget_reached', 'unpriced_route')
 const refusedRow = (value, at) => {
   if (!isObject(value) || !Object.hasOwn(value, 'code')) return activityRow(value, at)
   const {code, ...rest} = value
-  return activityRow(rest, at) ?? limitCode(code, at + '.code')
+  // The connection none has no limit, so its row takes no code.
+  return activityRow(rest, at) ?? (rest.connection === 'none' ? at + '.code' : limitCode(code, at + '.code'))
 }
 // The row of an activity entry has the form that its kind says.
 const rowOfKind = (value, at) => (value === null ? at : null)
@@ -389,8 +391,21 @@ const uploadRow = (value, at) => {
   return wrong ? at + '.' + wrong : null
 }
 
-// The rows of the other four tables (Contract 4G). Every field is there, and null only where the contract says so. The
-// sha of an edits row alone may be left out: only a save by the engine has one.
+// A row of clips is a clip or the choice of days of an account (Contract 5.22). No engine part reads either.
+const clipForm = shape({
+  form: oneOf('clip'),
+  ...words('id account workspace device createdAt'),
+  revision: oneOf(1),
+  kind: oneOf('text', 'image', 'video', 'audio', 'file'),
+  ...fields('text name mime fingerprint', nullable(id)),
+  size: nullable(micro),
+  file: nullable(shape(words('id name size raw pieces')))
+})
+const policyForm = shape({form: oneOf('policy'), ...words('id account workspace'), revision, days: oneOf(7, 30, 90, 0)})
+const clipRow = (value, at) => (value.form === 'policy' ? policyForm : clipForm)(value, at)
+
+// The rows of the other five tables (Contracts 4G and 5.22). Every field is there, and null only where the contract
+// says so. The sha of an edits row alone may be left out: only a save by the engine has one.
 const fourRows = {
   edits: later(
     {
@@ -414,7 +429,8 @@ const fourRows = {
     change: (value, at) => (isObject(value) ? null : at),
     on: (value, at) => (value === null || isObject(value) ? null : at),
     closed: nullable(oneOf('restore', 'new', 'discard', 'followed'))
-  })
+  }),
+  clips: clipRow
 }
 const rowSchema = table => (table === 'texts' ? textRow : Object.hasOwn(fourRows, table) ? fourRows[table] : itemRow)
 

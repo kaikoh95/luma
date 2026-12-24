@@ -1,4 +1,5 @@
 // @ts-check
+// @ts-check
 // What a product gets from the shell it is mounted in, the same in the app and in the portal (Contract 5.2).
 import {createClient} from './engine-client.js'
 import {loadingShell} from './loading-shell.js'
@@ -27,6 +28,9 @@ export function createShell({
   let client = newClient(),
     seen = scope(),
     disposed = false
+  // The news of connected agents that this page has shown, and what takes each band away again.
+  const told = new Set(),
+    bands = []
   // One record for each name, and for each host the record that is wanted in it.
   const records = new Map(),
     wanted = new Map()
@@ -92,6 +96,13 @@ export function createShell({
       }
     }
     wanted.clear()
+    for (const dispose of bands.splice(0))
+      try {
+        dispose()
+      } catch (error) {
+        console.error(error)
+      }
+    told.clear()
   }
   // Nothing of one account is seen by the next.
   function checkScope() {
@@ -101,6 +112,27 @@ export function createShell({
     client.close()
     client = newClient()
     return true
+  }
+
+  // News of connected agents (Contract 5.2), each item once for a page.
+  function tell(state) {
+    const engine = state?.engine
+    if (engine?.contract !== CONTRACT) return
+    const key = item => JSON.stringify([item.connection, item.what, item.at])
+    const fresh = (engine.agents?.news ?? []).filter(item => !told.has(key(item)))
+    if (!fresh.length) return
+    for (const item of fresh) told.add(key(item))
+    const account = seen
+    import('./connected-agents.js')
+      .then(product => {
+        checkScope()
+        if (!disposed && seen === account) bands.push(product.news(shell, fresh))
+      })
+      .catch(error => {
+        // Not shown, so the next state hands it over again.
+        for (const item of fresh) told.delete(key(item))
+        console.error(error)
+      })
   }
 
   async function start(record, load) {
@@ -169,6 +201,7 @@ export function createShell({
     update(next) {
       if (disposed || checkScope()) return
       for (const record of records.values()) if (record.shown) record.mount?.update(next)
+      tell(next)
     },
     dispose() {
       if (disposed) return
