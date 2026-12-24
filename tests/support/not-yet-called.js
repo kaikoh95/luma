@@ -4,6 +4,8 @@ export const notYetCalled = Object.freeze({
   'hub/engine-transfer.js': 's6-backup',
   'hub/workspace-bundle.js': 's6-backup',
   'hub/universe-carry.js': 's6-backup',
+  // The paste way of a skill of another program waits for Kai's word (parity register, row 43).
+  'hub/skill-handback.js': 'main',
   // No task of step 6 names its caller: main says which piece it is.
   'web/universe-names.js': 'main'
 })

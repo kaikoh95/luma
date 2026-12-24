@@ -3,7 +3,6 @@
 import {createHash} from 'node:crypto'
 import {execution} from '../web/usage-report.js'
 import {sessionSearch} from '../web/usage-search.js'
-import {runUsage} from './metrics.js'
 
 const day = 86400000
 const providers = {
@@ -89,6 +88,31 @@ const earlierCounts = old => ({
 })
 
 // ---------------------------------------------------------------- the counters under today's names
+const counters = [
+  'requests',
+  'calls',
+  'input',
+  'output',
+  'cost',
+  'failed',
+  'ms',
+  'measured',
+  'cached',
+  'cacheWrite',
+  'external',
+  'unpriced',
+  'missingUsage',
+  'unavailable',
+  'reportedCosts',
+  'reportedUSD'
+]
+// The counters alone, each a number that is not below 0: never another field of what was stored.
+function runUsage(source) {
+  const out = Object.fromEntries(counters.map(key => [key, 0]))
+  for (const key of counters) if (Number.isFinite(source[key]) && source[key] >= 0) out[key] = source[key]
+  return out
+}
+const earlierWork = source => (counters.some(key => source[key]) ? [{actor: 'earlier', ...runUsage(source)}] : [])
 function todayCounts(row) {
   const {input, output, cacheRead, cacheWrite, source} = row.use
   const known = typeof input === 'number' && typeof output === 'number'
@@ -482,21 +506,63 @@ export function createUsageView({names, own = () => null}) {
     return out
   }
 
-  // For a client that knows no engine: today's object with the engine's rows of the owner added. The imported block
-  // is a copy of what that object already counts, so it is left out here.
-  function today(view, metrics, {here} = {}) {
-    const rows = read(view).rows.filter(row => row.owner)
-    const out = structuredClone(metrics)
-    if (!rows.length) return out
+  // What the earlier version counted for one account, in the form that the phone and Windows apps read. A machine
+  // is named only where it is known, and only the device that sent a session sees which chat it came from.
+  function earlierAnswer(old, self) {
+    const named = stored => {
+      const id = machineOf(stored),
+        name = names.machine(id)
+      return name === id ? null : name
+    }
+    const total = runUsage(old?.total ?? {})
+    const last = dayOf(Date.now()),
+      from = dayOf(Date.now() - 29 * day)
+    const log = old?.timeline
+    return {
+      total: {...structuredClone(old?.total ?? {}), ...total},
+      actors: structuredClone(old?.actors ?? earlierWork(total)),
+      sessions: (old?.sessions ?? []).map(({sender, ...row}) => {
+        const here = sender === self
+        return {
+          ...structuredClone(row),
+          here,
+          work: (row.work ?? earlierWork(row)).map(({host, target, parentChatId, ...item}) => ({
+            ...item,
+            ...(named(host) ? {host: named(host)} : {}),
+            ...(named(target) ? {target: named(target)} : {}),
+            ...(here && parentChatId ? {parentChatId} : {})
+          }))
+        }
+      }),
+      ...(log && !(log.since > last)
+        ? {
+            timeline: {
+              today: last,
+              since: log.since,
+              days: (log.days ?? [])
+                .filter(row => row.date >= from && row.date <= last)
+                .map(row => ({date: row.date, ...runUsage(row)}))
+            }
+          }
+        : {})
+    }
+  }
+
+  // THE USAGE ANSWER of the phone and Windows apps, made of the view alone: what the earlier version counted for
+  // this account, once, and each row of the engine on top of it. self is the device that asks, under today's ID,
+  // and provider the name of the model that answers it now.
+  function answer(view, {account, standing, self, provider}) {
+    const data = read(view)
+    const {rows: mine, old} = accountOf(data, {account, standing})
+    // The owner's are the rows whose operation was admitted with standing owner, whoever the requester was.
+    const rows = standing === 'owner' ? data.rows.filter(row => row.owner) : mine
+    const here = requester =>
+      requester.kind === 'coordinator' ? self === 'mac' : requester.kind === 'device' && requester.id === self
+    const out = earlierAnswer(old, self)
     const last = dayOf(Date.now()),
       from = dayOf(Date.now() - 29 * day)
     const touched = new Set(),
       added = new Set()
-    // What was counted before any actor was kept stands as earlier, as today's meter has it.
-    if (!out.actors?.length) {
-      const before = runUsage(out.total)
-      out.actors = Object.values(before).some(Boolean) ? [{actor: 'earlier', ...before}] : []
-    }
     for (const row of rows) {
       const id = row.chat ?? row.run
       let found = out.sessions.find(item => item.id === id)
@@ -504,8 +570,8 @@ export function createUsageView({names, own = () => null}) {
         out.sessions.push((found = newSession(row)))
         added.add(found)
       }
-      // A session that was in the object keeps its own word on where it is.
-      if (added.has(found) && here?.(row.requester)) found.here = true
+      // A session of the earlier version keeps its own word on where it is.
+      if (added.has(found) && here(row.requester)) found.here = true
       touched.add(found)
       const actor = row.child ? 'delegated' : row.connected ? 'other' : (actors[row.kind] ?? 'luma')
       let overall = out.actors.find(item => item.actor === actor)
@@ -521,13 +587,12 @@ export function createUsageView({names, own = () => null}) {
       increment(bucket, todayCounts(row))
     }
     for (const item of touched) foldWork(item)
-    // As today's meter, only a session that is here names a parent. A later row can make one here, so this comes last.
+    // Only a session that is here names a parent. A later row can make one here, so this comes last.
     for (const item of out.sessions) if (!item.here) for (const work of item.work ?? []) delete work.parentChatId
     out.timeline?.days.sort((a, b) => a.date.localeCompare(b.date))
     out.sessions = out.sessions.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0, 250)
-    out.estimated = (out.total.measured || 0) < out.total.calls
-    return out
+    return {...out, estimated: (out.total.measured || 0) < out.total.calls, currency: 'USD', provider}
   }
 
-  return Object.freeze({overview, sessions, session, today})
+  return Object.freeze({overview, sessions, session, answer})
 }

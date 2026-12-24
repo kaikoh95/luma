@@ -219,7 +219,8 @@ export class MachinePool {
     const offer=this.offers.get(id)
     requireThat(offer && offer.sender===self && offer.expires>this.now(),409,'This choice expired. Send a new request.')
     if(target===null){this.offers.delete(id);this.hub.sessions?.placement(self,id);return {ok:true}}
-    if(offer.agent) requireThat(this.hub.agent?.authorize(self)?.tools.includes('machines.act'),403,'Agent action access changed.')
+    // Only the old loop made an offer in the agent's name. The engine makes none, so one is refused.
+    requireThat(!offer.agent,403,'Agent action access changed.')
     const {proposal,message,original}=offer
     const current=checkTarget(this.hub,self,original,proposal.action)
     if(target!==original){

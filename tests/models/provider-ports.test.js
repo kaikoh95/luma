@@ -1,13 +1,11 @@
 // Contract 5.10, PUT TOGETHER. The provider is a function in memory: no network, no program, no account.
 import assert from 'node:assert/strict'
 import {EventEmitter} from 'node:events'
-import {existsSync, readFileSync} from 'node:fs'
-import {dirname, join, resolve, sep} from 'node:path'
+import {existsSync} from 'node:fs'
+import {join, sep} from 'node:path'
 import test from 'node:test'
-import {fileURLToPath} from 'node:url'
 import {openEngine} from '../../hub/cutover.js'
 import {createProducts} from '../../hub/engine-products.js'
-import {Metrics} from '../../hub/metrics.js'
 import {createProgram} from '../../hub/model-program.js'
 import {
   connectionsOf,
@@ -71,8 +69,7 @@ async function save(dir, provider, row, apiKey = KEY) {
   store.save({...store.all(), [provider]: {...row, sealed}})
 }
 
-function todayHub({variants = {}, detected = [], scanInstalled = async () => []} = {}) {
-  const found = {detected: [], discover: rows => (found.detected = rows)}
+function todayHub({variants = {}} = {}) {
   return {
     data: {usage: {}},
     identity: () => ({id: 'owner'}),
@@ -91,14 +88,6 @@ function todayHub({variants = {}, detected = [], scanInstalled = async () => []}
     ai: {
       agentVariants: id => Object.keys(variants[id] ?? {}).map(each => ({id: each})),
       agentModel: id => ({model: Object.values(variants).find(each => id in each)?.[id]})
-    },
-    agent: {
-      featureRoutes: found,
-      scanInstalled: async () => {
-        await scanInstalled()
-        return detected
-      },
-      machines: {chatInventory: () => undefined}
     }
   }
 }
@@ -308,60 +297,34 @@ test('a stop after the fake server has sent the usage of the start of an answer:
   assert.equal(h.engine.host.view.run(started.ids.run).state, 'stopped')
 })
 
-// ---------------------------------------------------------------- the metrics of today
+// ---------------------------------------------------------------- the usage answer
 
-const metricsOf = hub => new Metrics(hub)
-const meterHub = () => ({data: {usage: {}}, identity: () => ({id: 'owner'}), devices: () => [], ai: {info: () => ({})}})
+// What the earlier version counted for the owner: five calls, three of them in one chat that the phone sent.
+const counted = {
+  owner: {
+    total: {requests: 4, calls: 5, input: 50, output: 10, cost: 0.5, measured: 5},
+    sessions: [
+      {
+        id: 'chat_old',
+        category: 'Chat',
+        sender: 'phone-1',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        requests: 2,
+        calls: 3
+      }
+    ]
+  },
+  'member-1': {total: {requests: 9, calls: 9}, sessions: []}
+}
 
-test('without the option hub/metrics.js answers byte for byte as before, and no file of this part is loaded', () => {
-  const metrics = metricsOf(meterHub())
-  const shown = metrics.view('mac')
-  assert.deepEqual(Object.keys(shown), ['total', 'actors', 'sessions', 'estimated', 'currency', 'provider'])
-  metrics.also = null
-  assert.equal(JSON.stringify(metrics.view('mac')), JSON.stringify(shown))
-
-  // What a hub without the option loads: every static import from hub/server.js on.
-  const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
-  const seen = new Set()
-  const walk = file => {
-    if (seen.has(file) || !existsSync(file)) return
-    seen.add(file)
-    for (const [, from] of readFileSync(file, 'utf8').matchAll(
-      /^(?:import|export)\b[^'"\n]*['"](\.{1,2}\/[^'"]+)['"]/gm
-    ))
-      walk(resolve(dirname(file), from))
-  }
-  walk(join(root, 'hub/server.js'))
-  const loaded = [...seen]
-    .map(file => file.slice(root.length + 1))
-    .filter(file => /^hub\/(provider-(?!store)|model-|usage-|import-(usage|providers))/.test(file))
-  assert.deepEqual(loaded, [])
-})
-
-test("with it, state.metrics has the engine's call once, and a phone's fields are all there", async t => {
-  const hub = todayHub()
-  const fake = server()
-  const h = await openaiHost(t, {fetcher: fake.fetcher, hub})
-  const metrics = metricsOf({...meterHub(), data: {usage: {}}})
-  metrics.also = h.metrics.also
-  const before = metrics.view('mac').total.calls ?? 0
-  await waited(h, h.ask())
-  const after = metrics.view('mac')
-  assert.equal(after.total.calls, before + 1)
-  assert.equal(metrics.view('mac').total.calls, before + 1)
-  assert.equal(after.sessions.length, 1)
-  // The days of the timeline go by the clock of this computer, so they are not looked at here.
-  for (const field of ['total', 'actors', 'sessions', 'estimated', 'currency', 'provider'])
-    assert.ok(field in after, field)
-})
-
-test('state.metrics: a chat that a device started through the engine is here for that device and for no other', async () => {
-  const requester = {kind: 'device', id: 'phone-1', account: 'a', machine: 'none', grant: 'none', origin: 'none'}
-  const usage = {requester, run: 'run_1', call: 'call_1', kind: 'turn', input: 1, output: 1, price: 'unpriced'}
+test('the usage answer has the fields that the iPhone, Android and Windows sources read, with the imported part counted once', async () => {
+  const requester = {kind: 'device', id: 'phone-1', account: ACCOUNT, machine: 'none', grant: 'none', origin: 'none'}
+  const usage = {requester, run: 'run_1', call: 'call_1', kind: 'turn', input: 7, output: 2, price: 'unpriced'}
+  const block = {sha: 'sha256:1', text: JSON.stringify({v: 1, at: 0, counted: 'earlier', accounts: counted})}
   const view = {
     setting: () => ({at: 0}),
     text: () => ({text: '{}'}),
-    row: () => null,
+    row: (table, id) => (table === 'texts' && id === 'text_usage' ? block : null),
     activity: () => [{seq: 1, kind: 'usage', at: START, row: usage}],
     activitySeq: () => 1,
     run: () => ({chat: 'chat_1', operation: 'op_1'}),
@@ -371,7 +334,7 @@ test('state.metrics: a chat that a device started through the engine is here for
   const ports = providerPorts({clock: clock({at: START}), fetcher: server().fetcher, scan: emptyScan})
   const made = {dir: '/nowhere', hub: todayHub(), metrics: {}, keychain}
   const closing = await ports.attach({
-    made: {...made, hub: {...made.hub}},
+    made,
     host: {
       machine: 'machine-1',
       inside: {account: ACCOUNT, workspace: WORKSPACE},
@@ -380,11 +343,50 @@ test('state.metrics: a chat that a device started through the engine is here for
       parts: {journal: {transact: async fn => ({ok: true, value: fn(view).value})}}
     }
   })
-  const shown = {total: {}, actors: [], sessions: []}
-  const here = self => made.metrics.also(shown, self).sessions[0].here
-  assert.equal(here('phone-1'), true)
-  assert.equal(here('phone-2'), false)
-  assert.equal(here('mac'), false)
+  // hub/metrics.js hands the owner's answer over, whatever it counted itself.
+  const shown = made.metrics.also({total: {calls: 99}, actors: [], sessions: []}, 'phone-1')
+  assert.deepEqual(shown, made.hub.providerLink.usage('phone-1'))
+
+  // The imported five and the engine's one, and no member's nine.
+  assert.equal(shown.total.calls, 6)
+  assert.equal(shown.total.requests, 5)
+  assert.equal(shown.total.input, 57)
+  for (const field of [
+    'requests',
+    'calls',
+    'input',
+    'output',
+    'cost',
+    'failed',
+    'ms',
+    'measured',
+    'missingUsage',
+    'unavailable',
+    'external',
+    'unpriced',
+    'cached',
+    'cacheWrite',
+    'reportedCosts',
+    'reportedUSD'
+  ])
+    assert.equal(typeof shown.total[field], 'number', field)
+  assert.deepEqual(shown.sessions.map(row => row.id).sort(), ['chat_1', 'chat_old'])
+  for (const row of shown.sessions) {
+    for (const field of ['id', 'category', 'updatedAt', 'here', 'work', 'calls', 'requests'])
+      assert.ok(field in row, field)
+    // The device that sent a session is never told to another.
+    assert.equal('sender' in row, false)
+  }
+  assert.ok(shown.actors.every(row => typeof row.actor === 'string' && typeof row.calls === 'number'))
+  assert.equal(shown.currency, 'USD')
+  assert.equal(typeof shown.estimated, 'boolean')
+  assert.equal(typeof shown.provider, 'string')
+
+  // Both chats are here for the phone that sent them, and for no other device.
+  const here = self => made.hub.providerLink.usage(self).sessions.map(row => row.here)
+  assert.deepEqual(here('phone-1'), [true, true])
+  assert.deepEqual(here('phone-2'), [false, false])
+  assert.deepEqual(here('mac'), [false, false])
   await closing.close()
 })
 
@@ -430,7 +432,9 @@ test("attach gives hub.providerLink, its think calls the host's own model once, 
   const fake = server()
   const h = await openaiHost(t, {fetcher: fake.fetcher})
   const link = h.made.hub.providerLink
-  assert.deepEqual(Object.keys(link), ['rows', 'advert', 'seen', 'think'])
+  assert.deepEqual(Object.keys(link), ['rows', 'advert', 'seen', 'think', 'state', 'usage'])
+  // The menu and the answer on tools read this: on, and the reasoning model that the owner pinned.
+  assert.deepEqual(link.state(), {on: true, name: 'OpenAI · m-1', external: true})
   assert.equal(link.rows().routes[0].provider, 'openai')
   const thought = await link.think(
     {v: 1, call: 'call_far', provider: 'openai', model: 'm-1', effort: null, parts: [], tools: [], schema: null},
@@ -602,24 +606,25 @@ test("every path given to find and start lies below the test's own folder, and n
 
 // ---------------------------------------------------------------- what was found on the coordinator
 
-test("detected is null until a look for installed skills and connectors has ended well, gives id, kind, name and via of the rows of today's hub, and a look that fails leaves the rows of before", async t => {
+test('detected is null until a look for installed skills and connectors has ended well, gives id, kind, name and via alone, and a look that fails leaves the rows of before', async t => {
   let fail = true
-  const row = {id: 'skill:x', kind: 'skill', name: 'x', via: 'codex', detail: 'not told'}
-  const hub = todayHub({
-    detected: [row],
-    scanInstalled: async () => {
-      if (fail) throw Error('no look')
-    }
-  })
-  const h = await host(t, {fetcher: server().fetcher, scan: emptyScan, hub})
+  const look = async () => {
+    if (fail) throw Error('no look')
+    return [{kind: 'skill', name: 'x', via: 'Codex', detail: 'not told'}]
+  }
+  const h = await host(t, {fetcher: server().fetcher, scan: emptyScan, look})
   const rescan = async () => {
     await h.ports.catalogue.refresh(h.own, {asked: true})
     return (await h.list()).detected
   }
   assert.equal(await rescan(), null)
   fail = false
-  const found = [{id: 'skill:x', kind: 'skill', name: 'x', via: 'codex'}]
-  assert.deepEqual(await rescan(), found)
+  const found = await rescan()
+  assert.deepEqual(
+    found.map(({id, ...row}) => row),
+    [{kind: 'skill', name: 'x', via: 'Codex'}]
+  )
+  assert.match(found[0].id, /^installed-[0-9a-f]{24}$/)
   fail = true
   assert.deepEqual(await rescan(), found)
 })

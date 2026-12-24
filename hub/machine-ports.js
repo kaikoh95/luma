@@ -7,7 +7,6 @@ import {randomUUID} from 'node:crypto'
 import {homedir} from 'node:os'
 import {isDeepStrictEqual} from 'node:util'
 import {referencePrompt} from '../web/workflows.js'
-import {callConnector, listConnector} from './agent-connectors.js'
 import {browserAddress} from './agent-public-page.js'
 import {connectWork} from './assist.js'
 import {flowOf, flowsOf, removeFlow, saveFlow} from './beam-flows.js'
@@ -21,6 +20,7 @@ import {createTabs, startChromium} from './engine-browser.js'
 import {realClock} from './engine-clock.js'
 import {limits} from './engine-contract.js'
 import {createInput} from './engine-input.js'
+import {createInstalled} from './installed.js'
 import {createSurfaces} from './engine-surfaces.js'
 import {createActions, machineKind} from './machine-actions.js'
 import {createConnectorWork} from './machine-connectors.js'
@@ -300,26 +300,14 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
     }
   }
 
-  // ------------------------------------------------------------------ the skills and connectors of today's agent
+  // ------------------------------------------------------------------ the skills and the connectors
 
-  // Read over made.hub.agent at each use: null before attach and while the agent is not there.
-  const agent = () => hub()?.agent ?? null
-  const installed = () => agent()?.featureRoutes?.detected ?? null
-  // The server of each tool that the owner has allowed now, by the tool's ID.
-  function connectors() {
-    const found = agent()
-    if (!found) return null
-    const servers = new Map(found.entries.map(entry => [entry.id, entry]))
-    return Object.fromEntries(
-      Object.entries(found.settings().connectors ?? {}).flatMap(([tool, server]) =>
-        servers.has(server) ? [[tool, servers.get(server)]] : []
-      )
-    )
-  }
+  // That of the providers, which looks. A base without one has not looked.
+  const installed = base.installed ?? createInstalled({hub, fetcher: open.fetcher})
   const connectorWork = createConnectorWork({
-    connectors,
-    list: entry => listConnector(entry, {fetcher: agent()?.fetcher}),
-    call: (entry, tool, input, {signal}) => callConnector(entry, tool, input, {signal, fetcher: agent()?.fetcher}),
+    connectors: installed.connectors,
+    list: installed.list,
+    call: installed.call,
     machine: own,
     clock
   })
@@ -592,7 +580,11 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
     link,
     web: createPageReader({clock, surfaces, resolve, ...(open.request && {request: open.request})}),
     catalogue: {...base.catalogue, allows, saysExactly},
-    kinds: [filesKind({clock}), machineKind({clock, inventory, open: opened}), todayKind({clock, installed})],
+    kinds: [
+      filesKind({clock}),
+      machineKind({clock, inventory, open: opened}),
+      todayKind({clock, installed: installed.detected})
+    ],
     doors: {...base.doors, 'providers.list': listing, ...machineDoors({sessions, tabs: () => here?.tabs ?? null})},
     more,
     attach,

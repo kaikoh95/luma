@@ -214,6 +214,22 @@ export function automationsToday({host, clock = {now: Date.now}}) {
     input: {text: row.template.brief, references: row.template.references ?? [], machine: row.template.target ?? baseId}
   })
 
+  // Today's form has the words, the references and the machine of an ask, and nothing else of a template. What it
+  // does not know stays as the row holds it: the pin, the budget, and each of the three that the edit left alone. A
+  // schedule that runs a workflow has none of the three, so a change of them is refused and never takes its place.
+  function templateEdit(id, row, was) {
+    const now = askOf(row),
+      before = askOf(was)
+    if (same(now, before)) return {}
+    const stored = view.row('schedules', id)?.body.template
+    if (!stored) return {template: now}
+    if (stored.action !== 'luma.ask') throw refusedBy('invalid_input')
+    const input = {...stored.input}
+    for (const name of Object.keys(now.input))
+      if (!same(now.input[name], before.input[name])) input[name] = now.input[name]
+    return {template: {...stored, input}}
+  }
+
   async function putSchedule(of, device, row, was, more) {
     const id = row.id
     const revision = () => view.row('schedules', id)?.revision ?? null
@@ -238,7 +254,7 @@ export function automationsToday({host, clock = {now: Date.now}}) {
       const edit = {
         ...(row.name === was.name ? {} : {name: row.name}),
         ...(same(timingOf(row), timingOf(was)) ? {} : {timing: timingOf(row)}),
-        ...(same(askOf(row), askOf(was)) ? {} : {template: askOf(row)})
+        ...templateEdit(id, row, was)
       }
       const edited = Object.keys(edit).length > 0
       // An edit leaves the schedule paused, and a resume is the owner's yes.
