@@ -1,4 +1,6 @@
 import icons from './icons.js'
+import {createGestures} from './canvas-gestures.js'
+import {createMapLines} from './universe-lines.js'
 
 // The map uses real controls for labels and an SVG layer for connections.
 // Their geometry follows the same grid at wide and narrow workspace widths.
@@ -15,7 +17,7 @@ function element(tag,className,text=''){
   return node
 }
 
-export function universeMap({graph,node,editTheme,editEdge,editMachine,change,create,history,duplicate}){
+export function universeMap({graph,node,editTheme,editEdge,editMachine,change,create,history,duplicate,rule}){
   const board=element('div','universe-graph')
   board.setAttribute('role','group')
   board.setAttribute('aria-label','Universe map')
@@ -260,6 +262,7 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
     zoomTo(1)
   }
   viewport.ondragstart=event=>event.preventDefault()
+  if(!rule)
   viewport.onpointerdown=event=>{
     if(!event.isPrimary || event.button!==0) return
     const id=event.target.closest('[data-point]')?.dataset.point
@@ -274,6 +277,7 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
   // Process the latest pointer position once per frame. Flush the final
   // position on release so a quick flick never loses the last movement.
   let motion=0,pointer
+  if(!rule)
   viewport.onpointermove=event=>{
     if(drag?.id!==event.pointerId) return
     pointer=event
@@ -323,6 +327,7 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
       }
     }
   }
+  if(!rule)
   viewport.onpointerup=viewport.onpointercancel=viewport.onlostpointercapture=event=>{
     if(drag?.id!==event.pointerId) return
     if(motion){cancelAnimationFrame(motion);flush()}
@@ -400,10 +405,12 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
       points.set(id,{x:object.left-bounds.left+object.width/2,y:object.top-bounds.top+object.height/2,r:Math.min(object.width,object.height)/2,
         left:label.left-bounds.left,right:label.right-bounds.left,top:label.top-bounds.top,bottom:label.bottom-bounds.top})
     }
+    const out=rule?.cull(points,bounds)
     const narrow=bounds.width<480
     for(const {from,to,kind,edge,line,hit,label} of paths){
       const a=points.get(from),b=points.get(to)
       if(!a || !b || !a.r || !b.r || from===to) continue
+      if(out?.(from,to,a,b,edge)){line.removeAttribute('d');hit?.removeAttribute('d');if(label) label.style.display='none';continue}
       const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)
       if(d<a.r+b.r+8){
         line.removeAttribute('d')
@@ -454,6 +461,7 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
         }
       }
     }
+    rule?.drawn()
   }
   const schedule=()=>{if(!frame && canvas.isConnected) frame=requestAnimationFrame(draw)}
   const observer=new ResizeObserver(schedule)
@@ -466,5 +474,609 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
     zoomTo(zoom)
     if(pan) move(canvas,...pan)
   }
-  return {board,controls,tools,view,restore,dispose(){document.removeEventListener('keydown',locate);observer.disconnect();cancelAnimationFrame(motion);cancelAnimationFrame(frame)}}
+  return {board,controls,tools,view,restore,parts:{viewport,canvas,lines,positions,clusters,paths,offsets,body,move,zoomTo,schedule,prompt,hold(value){drag=value;schedule()}},dispose(){document.removeEventListener('keydown',locate);observer.disconnect();cancelAnimationFrame(motion);cancelAnimationFrame(frame)}}
+}
+
+// Contract 5.21, THE PAGE: the map of one Universe under the one rule for a drag (web/canvas-gestures.js). It is
+// today's board without today's pointer code. A press, a drag and a tap come through createGestures alone, and what
+// a drop means is asked of web/universe-lines.js at the release. What that refuses goes back to where it was.
+export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,changed}){
+  const edit=mode!=='view'
+  if(!document.querySelector('link[href="/universe-map.css"]')){
+    const link=element('link','')
+    link.rel='stylesheet'
+    link.href='/universe-map.css'
+    document.head.append(link)
+  }
+  const bar=element('div','universe-tools universe-map-bar')
+  const tools=element('div','universe-draw')
+  const lineTool=element('button','cs-control','Line'),removeTool=element('button','cs-control','Remove line')
+  for(const control of [lineTool,removeTool]) control.type='button'
+  lineTool.setAttribute('aria-pressed','false')
+  removeTool.disabled=true
+  tools.append(lineTool,removeTool)
+
+  let graph,inner,parts,gestures,rows=[],ends=[],preview
+  // held: a graph that came while a drag or a write ran. stale: something was written and the page reads again.
+  let held=null,stale=false,pending=0,disposed=false,queue=Promise.resolve()
+  // picking: the Line tool ({from}) or an end that the keyboard moves ({row,end}). chosen: the key of one line.
+  let picking=null,chosen=null,active=null,under=null,hint=''
+  const selected=new Set()
+  const back=[],forward=[]
+  const history={back,forward,go:step=>step<0?undo():redo()}
+
+  function tell(text){
+    hint=text
+    say(text)
+    if(parts) parts.prompt.textContent=text
+  }
+  const name=id=>devices().find(device=>device.id===id)?.name||graph?.machines?.find(machine=>machine.id===id)?.name||''
+  const lines=createMapLines({client,say:tell,ask,changed:()=>{stale=true},name})
+
+  // The part of a graph that the map writes, for one undo step.
+  const capture=data=>({edges:structuredClone(data.edges||[]),sizes:{...data.sizes},layout:{...data.layout},
+    groups:data.entries.map(entry=>[entry.id,[...entry.themes]])})
+  function restore(data,state){
+    data.edges=structuredClone(state.edges)
+    data.sizes={...state.sizes}
+    data.layout={...state.layout}
+    const groups=new Map(state.groups)
+    for(const entry of data.entries) if(groups.has(entry.id)) entry.themes=[...groups.get(entry.id)]
+  }
+  function failed(error){
+    back.length=forward.length=0
+    stale=true
+    tell('Could not save the map. '+String(error?.message||'').split('\n')[0])
+  }
+  // After a drag and after the last write: the page reads the graph again, or the graph that waited is drawn.
+  function settle(){
+    if(disposed || pending || gestures?.active()==='item') return
+    if(stale){
+      stale=false
+      held=null
+      changed()
+    }else if(held){
+      const next=held
+      held=null
+      render(next)
+    }
+  }
+  // One edit of a person, after the one before it. run(mark) answers whether it was written, and mark takes the
+  // graph as it stood before, so that everything it wrote is one undo step.
+  function step(run){
+    pending++
+    const result=queue.then(async()=>{
+      let before,done=false
+      try{done=await run(data=>{before=capture(data)})}catch(error){failed(error)}
+      if(done && before){
+        back.push(before)
+        forward.length=0
+      }
+      pending--
+      settle()
+      return done
+    })
+    queue=result
+    return result
+  }
+  const write=update=>step(async mark=>{
+    await client.change(data=>{
+      mark(data)
+      update(data)
+    })
+    stale=true
+    return true
+  })
+  const asked=run=>step(async mark=>{
+    mark(await client.snapshot())
+    return run()
+  })
+  function travel(from,to){
+    if(!edit || !from.length) return Promise.resolve(false)
+    const state=from.pop()
+    pending++
+    const result=queue.then(async()=>{
+      let done=false
+      try{
+        await client.change(data=>{
+          to.push(capture(data))
+          restore(data,state)
+        })
+        stale=done=true
+      }catch(error){failed(error)}
+      pending--
+      settle()
+      return done
+    })
+    queue=result
+    return result
+  }
+  const undo=()=>travel(back,forward),redo=()=>travel(forward,back)
+
+  function node(title,id,design,special=false,kind){
+    const target=element('button','universe-node')
+    target.type='button'
+    target.dataset.design=design
+    const glyph=element('span','universe-glyph')
+    glyph.setAttribute('aria-hidden','true')
+    if(design==='sun'){
+      const image=element('img','')
+      image.src='/orb.png'
+      image.alt=''
+      glyph.append(image)
+    }
+    target.append(glyph,element('span','universe-label',title))
+    if(kind){
+      const small=element('small','universe-kind',kind)
+      small.setAttribute('aria-hidden','true')
+      target.append(small)
+    }
+    return target
+  }
+
+  const lineOf=key=>key?rows.find(row=>row.key===key):undefined
+  function targetOf(el){
+    if(!el?.closest || !inner.board.contains(el)) return null
+    const end=el.closest('.universe-end')
+    if(end) return {kind:'handle',id:end.dataset.line,end:end.dataset.end}
+    const grip=el.closest('.universe-grip')
+    if(grip) return {kind:'handle',id:grip.closest('[data-point]').dataset.point,end:null}
+    const point=el.closest('[data-point]')
+    if(point) return {kind:'node',id:point.dataset.point,end:null}
+    const line=el.dataset.connection||el.dataset.member
+    return line?{kind:'edge',id:line,end:null}:null
+  }
+  // A finger reaches 44 pixels at least: by nearness, without a larger drawing.
+  function near(list,x,y){
+    let found=null,least=Infinity
+    for(const el of list){
+      if(el.style.display==='none') continue
+      const r=el.getBoundingClientRect()
+      const dx=Math.abs(x-r.left-r.width/2),dy=Math.abs(y-r.top-r.height/2),d=Math.hypot(dx,dy)
+      if(dx<=Math.max(r.width,44)/2 && dy<=Math.max(r.height,44)/2 && d<least){
+        found=el
+        least=d
+      }
+    }
+    return found
+  }
+  function hit(x,y,type){
+    const el=document.elementFromPoint(x,y)
+    if(!el || !parts.viewport.contains(el)) return null
+    under=el
+    let target=targetOf(el)
+    if(type==='touch' && target?.kind!=='handle'){
+      const handle=edit && near([...ends,...parts.viewport.querySelectorAll('.universe-grip')],x,y)
+      const item=!handle && target?.kind!=='node' && near(parts.positions.values(),x,y)
+      if(handle || item){
+        under=handle||item
+        target=targetOf(under)
+      }
+    }
+    return target
+  }
+  function view(){
+    const c=parts.canvas.getBoundingClientRect(),v=parts.viewport.getBoundingClientRect()
+    return {scale:inner.view().zoom,x:c.left-v.left-(parts.viewport.clientLeft||0),y:c.top-v.top-(parts.viewport.clientTop||0)}
+  }
+  // A point of the canvas as one of the page.
+  function paged(point){
+    const c=parts.canvas.getBoundingClientRect(),zoom=inner.view().zoom
+    return {x:c.left+point.x*zoom,y:c.top+point.y*zoom}
+  }
+  function themeAt(point,except){
+    const {x,y}=paged(point)
+    let found=null
+    for(const [id,cluster] of parts.clusters){
+      if(cluster===except) continue
+      const r=cluster.getBoundingClientRect()
+      if(x>=r.left && x<=r.left+r.width && y>=r.top && y<=r.top+r.height) found=id
+    }
+    return found
+  }
+  function nodeAt(point){
+    const {x,y}=paged(point)
+    const el=document.elementFromPoint(x,y)
+    return el && inner.board.contains(el)?el.closest('[data-point]')?.dataset.point||null:null
+  }
+  function place(el,xy){
+    if(xy){
+      parts.offsets.set(el,xy)
+      el.style.translate=xy[0]+'px '+xy[1]+'px'
+    }else{
+      parts.offsets.delete(el)
+      el.style.translate=''
+    }
+    parts.schedule()
+  }
+  function light(theme){
+    for(const [id,cluster] of parts.clusters) cluster.classList.toggle('over',id===theme)
+  }
+  function mark(id){
+    for(const [key,target] of parts.positions) target.classList.toggle('connecting',key===id || selected.has(key))
+  }
+
+  // Called at the press: it changes nothing that a person sees.
+  function begin({kind,id,end},from){
+    if(!edit) return null
+    if(kind==='edge'){
+      const row=lineOf(id)
+      return row?.edge?{type:'bend',row,from,bend:row.edge.bend||[0,0]}:null
+    }
+    if(kind==='handle' && end){
+      const row=lineOf(id)
+      return row?{type:'end',row,end}:null
+    }
+    const target=parts.body(id)
+    if(!target) return null
+    if(kind==='handle') return {type:'size',key:id,target,from,size:[target.offsetWidth,target.offsetHeight],
+      was:[target.style.width,target.style.minHeight]}
+    const others=selected.has(id)?[...selected].filter(key=>key!==id && parts.body(key))
+      .map(key=>({key,target:parts.body(key),origin:parts.offsets.get(parts.body(key))})):[]
+    const entry=graph.entries.find(row=>row.id===id)
+    const themes=entry?entry.themes.filter(theme=>parts.clusters.has(theme)):[]
+    // Only an entry in one theme at most changes its membership by where it is dropped.
+    return {type:'node',key:id,target,from,origin:parts.offsets.get(target),others,entry,
+      current:themes[0]||null,joins:!!entry && themes.length<2 && !others.length}
+  }
+  function move(session,point){
+    active=session
+    session.moved=true
+    parts.viewport.classList.add('cs-dragging')
+    if(session.type==='end') return moveEnd(session,point)
+    const dx=point.x-session.from.x,dy=point.y-session.from.y
+    if(session.type==='bend'){
+      session.value=[session.bend[0]+dx,session.bend[1]+dy]
+      parts.hold({edge:session.row.edge.id,bend:session.value})
+    }else if(session.type==='size'){
+      session.value=[Math.max(144,Math.min(parts.viewport.clientWidth,session.size[0]+dx)),Math.max(72,session.size[1]+dy)]
+      session.target.style.width=session.value[0]+'px'
+      session.target.style.minHeight=session.value[1]+'px'
+      parts.schedule()
+    }else{
+      for(const other of session.others) parts.move(other.target,(other.origin?.[0]||0)+dx,(other.origin?.[1]||0)+dy)
+      parts.move(session.target,(session.origin?.[0]||0)+dx,(session.origin?.[1]||0)+dy)
+      // The frame of a theme lights up for an entry alone: nothing else becomes a member.
+      light(session.joins?themeAt(point):null)
+    }
+  }
+  function moveEnd(session,point){
+    const {row,end}=session
+    const handle=ends[end==='from'?0:1],fixed=parts.positions.get(end==='from'?row.to:row.from)
+    const c=parts.canvas.getBoundingClientRect(),r=fixed.getBoundingClientRect(),zoom=inner.view().zoom
+    const x=point.x*zoom,y=point.y*zoom
+    handle.classList.add('moving')
+    row.line.classList.add('moving')
+    handle.setAttribute('cx',x)
+    handle.setAttribute('cy',y)
+    preview.setAttribute('d','M '+(r.left-c.left+r.width/2)+' '+(r.top-c.top+r.height/2)+' L '+x+' '+y)
+    const to=nodeAt(point)
+    const fits=!!to && (row.edge?lines.allowed(end==='from'?to:row.from,end==='to'?to:row.to):to.startsWith('theme:') && to!==row.to)
+    mark(fits?to:null)
+    light(fits && !row.edge?to.slice(6):null)
+  }
+  // The end of every drag, a good one and a cancelled one: nothing stays in the middle.
+  function still(session){
+    active=null
+    parts.viewport.classList.remove('cs-dragging')
+    parts.hold(undefined)
+    light(null)
+    mark(null)
+    if(session.type==='end'){
+      preview.removeAttribute('d')
+      session.row.line.classList.remove('moving')
+      for(const handle of ends) handle.classList.remove('moving')
+      drawn()
+    }
+  }
+  function putBack(session){
+    if(session.type==='size'){
+      session.target.style.width=session.was[0]
+      session.target.style.minHeight=session.was[1]
+      parts.schedule()
+    }else if(session.type==='node'){
+      place(session.target,session.origin)
+      for(const other of session.others) place(other.target,other.origin)
+    }
+  }
+  function cancel(session){
+    if(session.moved){
+      still(session)
+      putBack(session)
+    }
+    settle()
+  }
+  function commit(session,point){
+    move(session,point)
+    const to=session.type==='end'?nodeAt(point):null
+    const over=session.type==='node'?themeAt(point,session.entry?null:session.target):null
+    still(session)
+    if(session.type==='bend'){
+      const id=session.row.edge.id,bend=session.value
+      write(data=>{
+        const edge=data.edges?.find(row=>row.id===id)
+        if(!edge) throw Error('That line is no longer on the map.')
+        edge.bend=bend
+      })
+    }else if(session.type==='size'){
+      write(data=>{(data.sizes??={})[session.key]=session.value})
+    }else if(session.type==='end') dropEnd(session.row,session.end,to)
+    else dropNode(session,over)
+  }
+  // Where a line may end. A line that ends on nothing, or a membership that ends on no theme, goes back.
+  function dropEnd(row,end,to){
+    if(!to){
+      tell('A line ends at an entry, a theme, a machine or Luma Intelligence. It went back to where it was.')
+      settle()
+      return Promise.resolve(false)
+    }
+    if(row.edge) return asked(()=>lines.move({edge:row.edge.id,end,to}))
+    if(!to.startsWith('theme:')){
+      tell('A membership ends at a theme. It went back to where it was.')
+      settle()
+      return Promise.resolve(false)
+    }
+    return asked(()=>lines.join({entry:row.from,from:row.to,to}))
+  }
+  async function dropNode(session,over){
+    const {key,target,others,entry}=session
+    if(over && !entry){
+      // A theme, a machine, Intelligence and System are no members: the lines refuse it in words.
+      await step(()=>lines.join({entry:key,to:over}))
+      putBack(session)
+      return
+    }
+    if(session.joins && over!==session.current){
+      const joined=await asked(async()=>{
+        if(!(await lines.join({entry:key,from:session.current,to:over}))) return false
+        // Its place was one inside the frame it left.
+        if(graph.layout?.[key]) await client.change(data=>{if(data.layout) delete data.layout[key]}).catch(()=>{})
+        return true
+      })
+      if(!joined) putBack(session)
+      return
+    }
+    if(session.joins && over){
+      // Keep the whole label within its frame after the drop.
+      const bounds=parts.clusters.get(over).getBoundingClientRect(),box=target.getBoundingClientRect()
+      const [x,y]=parts.offsets.get(target),zoom=inner.view().zoom
+      place(target,[x+Math.max(bounds.left-box.left,Math.min(0,bounds.left+bounds.width-box.left-box.width))/zoom,
+        y+Math.max(bounds.top-box.top,Math.min(0,bounds.top+bounds.height-box.top-box.height))/zoom])
+    }
+    const places=[[key,target],...others.map(other=>[other.key,other.target])].map(([id,el])=>[id,parts.offsets.get(el)])
+    write(data=>{
+      data.layout??={}
+      for(const [id,xy] of places) data.layout[id]=xy
+    })
+  }
+
+  function choose(key){
+    const row=lineOf(key)
+    chosen=row?key:null
+    for(const one of rows) one.line.classList.toggle('selected',one===row)
+    removeTool.disabled=!row
+    if(row){
+      for(const handle of ends) handle.dataset.line=key
+      row.hit.after(...ends)
+    }
+    drawn()
+  }
+  function pickEnd(row,end){
+    picking={row,end}
+    tell('Choose where the line ends now. Escape leaves it where it is.')
+  }
+  function stopPicking(){
+    picking=null
+    lineTool.setAttribute('aria-pressed','false')
+    mark(null)
+  }
+  function pick(id){
+    const {row,end,from}=picking
+    if(row){
+      stopPicking()
+      dropEnd(row,end,id)
+    }else if(!from){
+      picking.from=id
+      mark(id)
+      tell('Choose where the line ends.')
+    }else{
+      stopPicking()
+      if(from!==id) asked(()=>lines.add({from,to:id}))
+    }
+  }
+  function removeChosen(){
+    const row=lineOf(chosen)
+    if(!edit || !row) return
+    choose(null)
+    asked(()=>row.edge?lines.remove(row.edge.id):lines.join({entry:row.from,from:row.to,to:null}))
+  }
+  // A tap and a key on an item both end here.
+  function act(target,event){
+    if(!target){
+      if(picking) stopPicking()
+      choose(null)
+      return
+    }
+    const {kind,id,end}=target
+    if(kind==='handle'){
+      if(end && edit && lineOf(id)) pickEnd(lineOf(id),end)
+    }else if(kind==='edge'){
+      const row=lineOf(id)
+      if(!row) return
+      if(!edit || chosen===id){
+        if(row.edge) open('line',id)
+        return
+      }
+      choose(id)
+      tell(row.edge?'Drag an end to another item or the line to bend it. Choose it again to edit it.':
+        'Drag its end to another theme, or remove the line.')
+    }else if(picking) pick(id)
+    else if(event?.shiftKey && edit){
+      if(selected.has(id)) selected.delete(id)
+      else selected.add(id)
+      mark(null)
+    }else if(id.startsWith('theme:')){
+      if(under?.closest?.('.universe-cluster-title')) open('theme',id.slice(6))
+    }else if(!id.startsWith('machine:')) open('entry',id)
+  }
+  lineTool.onclick=()=>{
+    const on=!picking
+    stopPicking()
+    if(on) picking={from:null}
+    lineTool.setAttribute('aria-pressed',String(on))
+    tell(on?'Choose where the line starts, then where it ends.':'')
+  }
+  removeTool.onclick=removeChosen
+
+  // Only what is in view is drawn. What is being dragged or has the focus stays.
+  function cull(points,bounds){
+    const v=parts.viewport.getBoundingClientRect()
+    const left=v.left-bounds.left,top=v.top-bounds.top,right=left+v.width,bottom=top+v.height
+    const seen=new Set(),focus=document.activeElement
+    const moving=active?.type==='node'?[active.target,...active.others.map(other=>other.target)]:[]
+    for(const [id,el] of parts.positions){
+      const p=points.get(id)
+      const inside=p.right>=left && p.left<=right && p.bottom>=top && p.top<=bottom
+      if(inside) seen.add(id)
+      if(!id.startsWith('theme:')) el.classList.toggle('universe-culled',!(inside || el===focus || moving.includes(el)))
+    }
+    return (from,to,a,b,edge)=>{
+      if(seen.has(from) || seen.has(to) || edge && (edge.id===chosen || edge===active?.row?.edge)) return false
+      return Math.max(a.x,b.x)<left-64 || Math.min(a.x,b.x)>right+64 || Math.max(a.y,b.y)<top-64 || Math.min(a.y,b.y)>bottom+64
+    }
+  }
+  // After each drawing of the lines: the two ends of the chosen line stand where it ends.
+  function drawn(){
+    if(active?.type==='end') return
+    const row=lineOf(chosen)
+    const at=row?.line.getAttribute('d')?.match(/-?\d+(\.\d+)?(e-?\d+)?/g)?.map(Number)
+    ends.forEach((handle,index)=>{
+      const show=edit && !!at && (index===1 || !!row.edge)
+      handle.style.display=show?'':'none'
+      if(!show) return
+      handle.setAttribute('cx',index?at.at(-2):at[0])
+      handle.setAttribute('cy',index?at.at(-1):at[1])
+    })
+  }
+  const keyed=run=>event=>{
+    if(event.key!=='Enter' && event.key!==' ') return
+    event.preventDefault()
+    run(event)
+  }
+  // Where the focus is, in words that hold after the board was drawn anew.
+  function focusKey(){
+    const target=inner && targetOf(document.activeElement)
+    return target && {...target,grip:target.kind==='handle' && !target.end}
+  }
+  function refocus(key){
+    if(!key) return
+    const el=key.grip?parts.body(key.id)?.querySelector('.universe-grip'):key.kind==='node'?parts.positions.get(key.id):
+      key.kind==='edge'?lineOf(key.id)?.hit:chosen===key.id?ends[key.end==='from'?0:1]:null
+    el?.focus()
+  }
+
+  function render(next){
+    const was=inner?.view(),focused=focusKey()
+    gestures?.dispose()
+    inner?.dispose()
+    graph=next
+    active=picking=null
+    selected.clear()
+    lineTool.setAttribute('aria-pressed','false')
+    inner=universeMap({graph,node,history,rule:{cull,drawn},
+      editTheme:theme=>open('theme',theme.id),editEdge:edge=>act({kind:'edge',id:edge.id}),editMachine(){},
+      create:()=>{if(edit) open('new-entry')},duplicate(){},change:update=>{if(edit) write(update)}})
+    parts=inner.parts
+    const titles=new Map([...graph.entries.map(entry=>[entry.id,entry.title]),...graph.themes.map(theme=>['theme:'+theme.id,theme.title])])
+    rows=parts.paths
+    for(const row of rows){
+      row.key=row.edge?row.edge.id:row.kind==='membership'?row.from+'|'+row.to:null
+      if(row.kind!=='membership') continue
+      // A membership of an entry in several themes is a line of the map: it can be chosen, moved and removed.
+      row.hit=svg('path',{class:'universe-edge-hit','data-member':row.key,role:'button',tabindex:0,
+        'aria-label':'Membership of '+titles.get(row.from)+' in '+titles.get(row.to)})
+      row.hit.onkeydown=keyed(()=>act({kind:'edge',id:row.key}))
+      parts.lines.append(row.hit)
+    }
+    preview=svg('path',{class:'universe-end-preview'})
+    ends=['from','to'].map(end=>{
+      const handle=svg('circle',{class:'universe-end','data-end':end,r:7,role:'button',tabindex:0,
+        'aria-label':end==='from'?'Move the start of the line':'Move the end of the line'})
+      handle.style.display='none'
+      handle.onkeydown=keyed(()=>act({kind:'handle',id:handle.dataset.line,end}))
+      return handle
+    })
+    parts.lines.append(preview,...ends)
+    if(!edit){
+      for(const grip of inner.board.querySelectorAll('.universe-grip')) grip.remove()
+      for(const label of ['Undo','Redo']) inner.controls.querySelector('[aria-label="'+label+'"]')?.remove()
+    }
+    // A pointer's tap comes through the gestures. A click that no pointer made is a key on a button.
+    inner.board.addEventListener('click',event=>{
+      event.stopPropagation()
+      event.preventDefault()
+      if(event.detail) return
+      under=event.target
+      const target=targetOf(event.target)
+      if(target) act(target,event)
+    },true)
+    inner.board.addEventListener('keydown',event=>{
+      if(event.key==='Escape' && picking){
+        stopPicking()
+        tell('')
+      }
+      const line=event.target?.dataset?.connection||event.target?.dataset?.member
+      if(line && (event.key==='Delete' || event.key==='Backspace')){
+        event.preventDefault()
+        choose(line)
+        removeChosen()
+      }
+    })
+    bar.replaceChildren(inner.controls,...(edit?[tools]:[]))
+    host.replaceChildren(bar,inner.board)
+    inner.board.setAttribute('aria-busy','false')
+    gestures=createGestures({element:parts.viewport,hit,view,begin,move,commit,cancel,
+      pan({dx,dy}){
+        const [x,y]=parts.offsets.get(parts.canvas)||[0,0]
+        parts.move(parts.canvas,x+dx,y+dy)
+      },
+      // The point under the two fingers stays where it stands on the screen.
+      zoom({scale,at}){
+        const before=paged(at)
+        parts.zoomTo(scale)
+        const after=paged(at),[x,y]=parts.offsets.get(parts.canvas)||[0,0]
+        parts.move(parts.canvas,x+before.x-after.x,y+before.y-after.y)
+      },
+      tap:act})
+    if(was) inner.restore(was)
+    parts.prompt.textContent=hint
+    choose(chosen)
+    refocus(focused)
+    parts.schedule()
+  }
+
+  return {
+    // A graph that comes while a drag or a write runs is not drawn below it: it waits, or the page reads again.
+    draw(next){
+      if(disposed) return
+      if(pending || gestures?.active()==='item') held=next
+      else render(next)
+    },
+    focus(kind,id){
+      const el=kind==='line'?lineOf(id)?.hit:parts?.positions.get(kind==='theme'?'theme:'+id:id)
+      if(!el) return
+      const r=el.getBoundingClientRect(),v=parts.viewport.getBoundingClientRect()
+      const [x,y]=parts.offsets.get(parts.canvas)||[0,0]
+      parts.move(parts.canvas,x+v.left+v.width/2-r.left-r.width/2,y+v.top+v.height/2-r.top-r.height/2)
+      el.focus()
+    },
+    undo,redo,
+    dispose(){
+      if(disposed) return
+      disposed=true
+      gestures?.dispose()
+      inner?.dispose()
+      host.replaceChildren()
+    }
+  }
 }
