@@ -75,11 +75,19 @@ export function fakeDocument() {
     get nextSibling() {
       return this.parentNode?.childNodes[this.parentNode.childNodes.indexOf(this) + 1] ?? null
     }
-    // A height is what a test gave the node, else that of what it holds.
+    // A height is what a test gave the node, else that of what it holds. top is what a test gave it, else 0.
     getBoundingClientRect() {
       return {
+        top: this.top ?? 0,
         height: this.height ?? this.childNodes.reduce((sum, node) => sum + node.getBoundingClientRect().height, 0)
       }
+    }
+    // An event of the page itself: to the node's listeners and, where it bubbles, to those of every node above.
+    dispatchEvent(event) {
+      const told = {type: event.type, detail: event.detail, target: this, preventDefault() {}, stopPropagation() {}}
+      for (let node = this; node; node = event.bubbles ? node.parentNode : null)
+        for (const run of node.listeners[event.type] ?? []) run(told)
+      return true
     }
     get options() {
       return this.childNodes.filter(node => node.tag === 'option')

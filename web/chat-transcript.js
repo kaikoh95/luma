@@ -179,6 +179,11 @@ export function createTranscript(host, {row, older, clock = pageClock}) {
     },
     true
   )
+  // A row asks for one of its elements to be shown, at a press of the person. Only the owner of the scroll moves.
+  content.addEventListener('chat-reveal', event => {
+    const key = rowOf(content, event.target)?.dataset.key
+    if (key !== undefined) scroll.reveal(key, {focus: event.detail?.focus === true, part: event.target})
+  })
   jump.addEventListener('click', () => {
     const focused = document.activeElement === jump
     if (request) scroll.reveal(request.key)

@@ -270,6 +270,46 @@ test('nothing outside chat-scroll.js sets scrollTop or calls scrollIntoView: the
   assert.match(readFileSync(file('chat-scroll'), 'utf8'), moves)
 })
 
+test('a row that dispatches chat-reveal on one of its elements has it shown by the smallest move, with the focus where it asks for it, and the row itself sets no scroll and no focus', async () => {
+  const s = stage()
+  await s.set(turns(0, 100))
+  s.scroll(s.most() / 2)
+  const id = `t${Number(s.first().id.slice(1)) + 1}`,
+    row = s.node(id),
+    part = s.document.createElement('div')
+  const ask = focus => part.dispatchEvent(new CustomEvent('chat-reveal', {bubbles: true, detail: {focus}}))
+  const top = () => parseFloat(row.style.top) + part.top - s.scroller.scrollTop
+  // The press opened a card of 900 px that begins 40 px into the row: the row is higher than the view now.
+  Object.assign(part, {top: 40, height: 900})
+  s.element(id).append(part)
+  s.element(id).height = 940
+  const field = s.document.createElement('textarea')
+  s.host.append(field)
+  field.focus()
+
+  // It reaches below the view and is higher than the view: its top comes to the top.
+  ask(false)
+  near(top(), 0)
+  assert.equal(s.document.activeElement, field, 'no focus where none is asked for')
+  // In view already: nothing moves.
+  part.height = 200
+  s.element(id).height = 240
+  s.document.view()
+  s.seen.writes = 0
+  ask(true)
+  assert.equal(s.seen.writes, 0)
+  near(top(), 0)
+  assert.equal(s.document.activeElement, part)
+  // Above the view: its top comes to the top. Below it: its end comes to the end.
+  s.scroll(s.scroller.scrollTop + 300)
+  ask(false)
+  near(top(), 0)
+  s.scroll(s.scroller.scrollTop - 500)
+  ask(false)
+  near(top() + 200, 600)
+  assert.equal(s.document.activeElement, part)
+})
+
 test('keyboard, 320 px, touch events, reduced motion', async () => {
   const s = stage()
   s.document.defaultView.matchMedia = () => ({matches: true})

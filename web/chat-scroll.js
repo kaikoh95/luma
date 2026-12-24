@@ -150,15 +150,24 @@ export function createScroll(scroller, content, {keys, kept, draw, moved}) {
     own = true
     sync()
   }
-  // Moves the place only as far as it takes to show the row. False where the row is not there.
-  function show(key) {
+  // Moves the place only as far as it takes to show the row, or the one part of it where the row is mounted.
+  // False where the row is not there.
+  function show(key, part) {
     const list = keys(),
       i = list.indexOf(key)
     if (i < 0) return false
     const all = offsets(list),
-      size = scroller.clientHeight
-    if (all[i] < scrolled) take(list, all, all[i])
-    else if (all[i + 1] > scrolled + size) take(list, all, Math.min(all[i], all[i + 1] - size))
+      size = scroller.clientHeight,
+      node = part && nodes.get(key)
+    let from = all[i],
+      to = all[i + 1]
+    if (node) {
+      const box = part.getBoundingClientRect()
+      from += box.top - node.getBoundingClientRect().top
+      to = from + box.height
+    }
+    if (from < scrolled) take(list, all, from)
+    else if (to > scrolled + size) take(list, all, Math.min(from, to - size))
     return true
   }
 
@@ -194,16 +203,17 @@ export function createScroll(scroller, content, {keys, kept, draw, moved}) {
     sync,
     // To the tail, and it follows from there.
     follow: () => go(Infinity),
-    /** @param {string} key @param {{focus?:boolean}} [options] */
-    reveal(key, {focus = false} = {}) {
+    // part is an element of that row: then it is shown and focused, and not the whole row.
+    /** @param {string} key @param {{focus?:boolean, part?:any}} [options] */
+    reveal(key, {focus = false, part = null} = {}) {
       read()
       wanted = key
-      if (show(key)) {
+      if (show(key, part)) {
         sync()
         // Its height is known now.
-        show(key)
+        show(key, part)
         sync()
-        if (focus) nodes.get(key)?.focus({preventScroll: true})
+        if (focus) (part ?? nodes.get(key))?.focus({preventScroll: true})
       }
       wanted = null
     },
