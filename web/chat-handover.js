@@ -1,8 +1,10 @@
 // @ts-check
 // Contract 5.13, part 9, HAND-OVER BY THE PAGE: the chats that only this browser can read go to the coordinator,
-// at most 20 turns of one chat at a time. It goes one way. Today's store is read and never written.
+// at most 20 turns of one chat at a time, and fewer where they are large. It goes one way. Today's store is read and never written.
 
 const BATCH = 20
+// The door takes 550,000 bytes of a call: the turns of one batch stay well below it.
+const BYTES = 400_000
 // Where today cuts a reply: the app shows what the coordinator kept, the portal seals what it got.
 const LIMITS = {app: 10000, portal: 12000}
 const STATES = {complete: 'done', failed: 'failed', stopped: 'stopped'}
@@ -12,6 +14,32 @@ const isObject = value => value !== null && typeof value === 'object' && !Array.
 const isId = value => typeof value === 'string' && ID.test(value)
 const words = value => (typeof value === 'string' && value ? value : null)
 const said = (text, cut = false) => (text === null ? null : {text, cut})
+const bytesOf = value => new TextEncoder().encode(JSON.stringify(value)).length
+
+// The turns of one chat in batches. A turn that is too large by itself goes alone, without what it was made from.
+function cut(turns) {
+  const parts = []
+  let part = [],
+    size = 0
+  const close = () => {
+    if (part.length) parts.push(part)
+    part = []
+    size = 0
+  }
+  for (const turn of turns) {
+    const bytes = bytesOf(turn) + 1
+    if (bytes > BYTES) {
+      close()
+      parts.push([{...turn, was: null}])
+      continue
+    }
+    if (part.length === BATCH || size + bytes > BYTES) close()
+    part.push(turn)
+    size += bytes
+  }
+  close()
+  return parts
+}
 
 async function hex(text) {
   const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
@@ -112,13 +140,7 @@ export function handover({client, surface, read, write, clock}) {
     if (known && mark.done) return {...report, done: true}
 
     const batches = (surface === 'portal' ? fromBox(held) : await fromList(held)).flatMap(({chat, title, turns}) =>
-      Array.from({length: Math.ceil(turns.length / BATCH)}, (_, at) => ({
-        source: surface,
-        chat,
-        title,
-        archived: null,
-        turns: turns.slice(at * BATCH, (at + 1) * BATCH)
-      }))
+      cut(turns).map(part => ({source: surface, chat, title, archived: null, turns: part}))
     )
     // A box with no row has nothing to bring. One batch with no turns ends it at the coordinator, and makes no chat.
     if (!batches.length && box !== null)
@@ -133,6 +155,8 @@ export function handover({client, surface, read, write, clock}) {
       try {
         got = await client.call('chats.handover', input, {long: true})
       } catch (error) {
+        // A batch that the door finds too large is not marked, and holds back no other one.
+        if (error?.status === 413) continue
         // A chat with an open card. The page runs again later.
         if (error?.code !== 'busy') throw error
         report.busy.push(batch.chat)

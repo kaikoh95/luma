@@ -75,7 +75,7 @@ export class LinkedMac {
   }
   // made.link of Contract 5.24, 6. It reads the link at each call. No page reaches it: handle() never takes the word.
   get madeLink(){
-    const fail=status=>Object.assign(new Error('link_failed'),{status})
+    const fail=(status,code)=>Object.assign(new Error('link_failed'),{status},code==='update_needed'?{code}:{})
     const call=async(path,data,signal)=>{
       if(signal?.aborted) throw fail(0)
       const {promise:gone,reject}=Promise.withResolvers()
@@ -86,7 +86,7 @@ export class LinkedMac {
         if(error?.message==='link_failed') throw error
         if(error?.status===401) this.refusedBy()
         // A status of the other end stays. No answer, and an answer that was none, is 0.
-        throw fail(error?.relayStatus ?? (Number.isInteger(error?.status) && ![502,503].includes(error.status)?error.status:0))
+        throw fail(error?.relayStatus ?? (Number.isInteger(error?.status) && ![502,503].includes(error.status)?error.status:0),error?.code)
       }finally{signal?.removeEventListener('abort',end)}
     }
     return {info:()=>this.link.pairing,connector:(message,{signal}={})=>call('connector',message,signal),

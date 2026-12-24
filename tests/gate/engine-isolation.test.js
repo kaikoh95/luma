@@ -114,13 +114,22 @@ test('an item withheld from agents is hidden from a connection and readable for 
   const value = item('n1', {withheld: true})
   assert.equal(w.read(w.connection, value), 'not_found')
   assert.equal(w.read(w.app, value), true)
-  assert.equal(w.read(w.portal, value), true)
+  assert.equal(w.read(w.portal, value), 'not_found')
 })
 
 test('a withheld chat and its files are hidden in the portal and readable in the app', async () => {
   const w = await world()
   for (const kind of ['chat', 'file']) {
     const value = item('c1', {kind, withheld: true})
+    assert.equal(w.read(w.portal, value), 'not_found', kind)
+    assert.equal(w.read(w.app, value), true, kind)
+  }
+})
+
+test('what is held back on this computer is hidden in the portal, whatever kind it is', async () => {
+  const w = await world()
+  for (const kind of ['note', 'reference', 'diagram', 'context', 'chat', 'file']) {
+    const value = item('x1', {kind, body: {}, withheld: true})
     assert.equal(w.read(w.portal, value), 'not_found', kind)
     assert.equal(w.read(w.app, value), true, kind)
   }

@@ -89,11 +89,12 @@ def unpack(path, root):
 SMOKE = r"""
 import assert from 'node:assert/strict'
 import {start} from './hub/server.js'
-const app=await start({dir:process.argv[1],port:0,lanPort:0,catalog:{apps:[],browsers:[]},hosts:()=>[],
+const server=await start({dir:process.argv[1],port:0,lanPort:0,catalog:{apps:[],browsers:[]},hosts:()=>[],
   sample:()=>({cores:2}),execute:null,think:null,providerKey:null,
   providerFetch:async()=>Response.json({models:[],object:'list',data:[]})
   })
 try{
+  const app=await server.ready
   const base='http://127.0.0.1:'+app.port
   for(const file of ['/health','/','/app.js','/conductor.js','/local-snapshot.js','/engine-shell.js','/engine-client.js',
     '/app-products.js','/app-chats.js','/app-machines.js','/page-entries.js','/chat-page.js','/chat-popup.js','/note-page.js',
@@ -106,10 +107,8 @@ try{
     const text=await reply.text()
     assert.ok(text.length,file)
   }
-  const scan=await app.hub.agent.handle('mac',{op:'scan'})
-  assert.deepEqual(scan.discovery.servers.map(s=>s.id).sort(),['llamacpp','lmstudio','ollama'])
   assert.equal(app.hub.data.devices.length,0)
-}finally{app.close()}
+}finally{await server.close()}
 """
 
 

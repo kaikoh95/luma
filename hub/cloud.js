@@ -145,7 +145,7 @@ export function carriedLines({hub,outward,account,now=()=>Date.now()}){
       try{message=JSON.parse(Buffer.concat(parts,size).toString('utf8'))}catch{throw new Problem(400,'Invalid JSON.')}
       return call({device:deviceOf(self),route:'direct',message,bytes:size,signal})
     },
-    // WORKCALL of a native pairing. The far side reads 400 and 404 as update_needed and every other status as offline.
+    // WORKCALL of a native pairing. The far side reads 400, 404 and a 409 with the code update_needed as update_needed, and every other status as offline.
     async work(self,data,signal){
       requireThat(desktops.includes(deviceOf(self)?.platform),403,'Device not allowed.')
       try{return await outward.work(self,data,signal)}

@@ -106,6 +106,35 @@ test('a chat with an open card is left for the next run, and last goes with the 
   assert.deepEqual([store.mark.sent, store.mark.done, store.mark.at], [[1, 0], true, 5])
 })
 
+test('a batch is closed before 400,000 bytes, a turn that is too large goes alone without what it was made from, and a batch the door refuses holds back no other one and is not marked', async () => {
+  const item = (n, text) => ({turnId: uuid(n), text})
+  // Two turns of 100,000 characters of two bytes each are too much for one batch, with their `was`.
+  const half = 'é'.repeat(60_000)
+  const list = [
+    {id: 'chat_1', title: null, items: [item(1, half), item(2, half), item(3, 'é'.repeat(250_000)), item(4, 'last')]}
+  ]
+  const store = {mark: null}
+  const sent = []
+  const client = {
+    async call(_entry, input) {
+      const turns = input.batch.turns
+      sent.push(turns.map(turn => [turn.turn, turn.was === null]))
+      if (turns[0].turn === uuid(2)) throw Object.assign(Error('too_large'), {status: 413})
+      return {added: turns.length, joined: 0, longer: 0, refused: []}
+    }
+  }
+  const report = await handover({
+    client,
+    surface: 'app',
+    read: async () => ({box: null, list, mark: store.mark}),
+    write: mark => void (store.mark = mark),
+    clock: {now: () => 5}
+  }).run()
+  assert.deepEqual(sent, [[[uuid(1), false]], [[uuid(2), false]], [[uuid(3), true]], [[uuid(4), false]]])
+  assert.deepEqual([report.added, report.done], [3, false])
+  assert.deepEqual([store.mark.sent, store.mark.done], [[0, 2, 3], false])
+})
+
 test('a box with no row ends with one batch that has no turns and last true: the box is done and no chat is made', async t => {
   const profile = await profileFolder(t),
     w = await chatsHost(t)

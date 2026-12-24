@@ -289,7 +289,7 @@ test("a member's chats and goals go to that member alone, and no archive of one 
   )
 })
 
-test('a retired turn ID is refused for good, by the import and by the hand-over of a browser', async t => {
+test('a retired turn ID is refused by the import. The hand-over of a browser takes what its list still holds', async t => {
   const pairs = [
     [retiredProof(PHONE, uuid(2)), 1],
     [retiredProof('mac', uuid(3)), 1]
@@ -310,9 +310,10 @@ test('a retired turn ID is refused for good, by the import and by the hand-over 
     surface: 'app',
     body: {entry: 'chats.handover', input: {source: 'app', box: null, batch, last: true}}
   })
-  assert.deepEqual(answer.value.refused, [{turn: uuid(3), code: 'deleted'}])
+  // 0.6.76 also retired what its window pushed out, and the list of the app still shows it.
+  assert.deepEqual(answer.value.refused, [])
   assert.deepEqual(
     h.view.row('chats', uuid(1)).body.turns.map(turn => turn.turn),
-    [uuid(5)]
+    [uuid(3), uuid(5)]
   )
 })

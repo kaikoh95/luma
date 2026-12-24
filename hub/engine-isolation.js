@@ -90,10 +90,10 @@ export function createIsolation({access}) {
     const universe = item.kind === 'universe' ? item.id : item.universe
     const bound = universe === 'none' ? [item] : [item, view.row('universes', universe)]
     if (!bound.every(row => row?.status === 'known')) return true
-    // A chat and its files that are withheld stay off the portal too.
+    // What is withheld stays off the portal too.
     // A file of a chat that came in pieces is a row of media, and is read as every other file of a chat.
     const chats = item.kind === 'media' && Boolean(item.body?.chat)
-    const kept = connected || (requester.kind === 'web' && (chats || item.kind === 'chat' || item.kind === 'file'))
+    const kept = connected || requester.kind === 'web'
     if (kept && bound.some(row => row.withheld !== false)) return true
     if (item.draftOf !== 'none' && connection !== item.draftOf) {
       const shownTheCard =

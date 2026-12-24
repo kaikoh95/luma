@@ -99,7 +99,11 @@ export function createCarrier({call, link, root, load, save, limits = contract, 
     const held = load()
     return isKept(held) && held.pairing === pairing ? held : null
   }
-  const codeOf = error => (OLD.includes(error?.status) ? 'update_needed' : 'coordinator_offline')
+  // A 409 says it only with this code.
+  const codeOf = error =>
+    OLD.includes(error?.status) || (error?.status === 409 && error.code === 'update_needed')
+      ? 'update_needed'
+      : 'coordinator_offline'
 
   // What is kept of a HOME that passes, or null. held is what the file has of this pairing.
   async function judged(home, id, pairing, held) {

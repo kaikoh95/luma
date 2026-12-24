@@ -31,8 +31,8 @@ import {releaseTag} from '../web/release.js'
 const reserve = 512 * 1024 * 1024
 // The version, the nonce and the tag that a sealed piece has beside its bytes (Contract 4F).
 const sealedMore = 32
-// v1 goes on writing into these, so they are copied. Every other folder that an importer names is moved.
-const copied = ['local-universe']
+// v1 goes on reading and writing these, so they are copied. Every other folder that an importer names is moved.
+const copied = ['local-universe', 'web-workspaces']
 const moveMark = '{"v1":true}'
 const beforeForm = /^before-v1-\d{4}-\d{2}-\d{2}(-\d+)?$/
 const states = ['filled', 'imported', 'cleaned']
@@ -492,9 +492,19 @@ export async function putBack({dir, folder, clock = {now: Date.now}}) {
       to = join(dir, name)
     if (!existsSync(from)) continue
     if (!copied.includes(name)) {
-      if (existsSync(to)) continue
-      await mkdir(dirname(to), {recursive: true, mode: 0o700})
-      await rename(from, to)
+      if (!existsSync(to)) {
+        await mkdir(dirname(to), {recursive: true, mode: 0o700})
+        await rename(from, to)
+      } else {
+        // What stands there is the newer one. Each saved file whose name is not there comes back.
+        for (const place of ((await filesOf(from, false)) ?? new Map()).keys()) {
+          const target = join(to, place)
+          if (existsSync(target)) continue
+          await mkdir(dirname(target), {recursive: true, mode: 0o700})
+          await rename(join(from, place), target)
+          flushFolder(dirname(target))
+        }
+      }
     } else if (!(await sameTree(from, to))) {
       // What v1 wrote there since is kept beside the copy, and the copy goes back into its place.
       if (existsSync(to)) {

@@ -89,7 +89,7 @@ async function exchange(peer,path,body,headers={},binary=false,current,send){
     if(status>=400) {
       const message=value?.error
       const safe=typeof message==='string' && message.length<400 && !/[A-Za-z0-9_-]{43}/.test(message)
-      throw new Problem(status,safe?message:'The coordinator could not complete the request.')
+      throw Object.assign(new Problem(status,safe?message:'The coordinator could not complete the request.'),value?.code==='update_needed'?{code:'update_needed'}:{})
     }
     requireThat(value && typeof value==='object' && !Array.isArray(value),502,offline)
     return value

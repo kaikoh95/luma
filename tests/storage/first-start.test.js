@@ -453,7 +453,7 @@ test('after cleaned nothing that was converted lies outside the folder of before
   const after = json(join(dir, 'luma.json'))
   for (const key of Object.keys(IMPORTED)) assert.equal(Object.hasOwn(after, key), false, key)
   assert.deepEqual(after.profile, {name: 'Made Up'})
-  for (const place of ['attachments/notes', 'agent-workspaces', 'web-workspaces']) {
+  for (const place of ['attachments/notes', 'agent-workspaces']) {
     assert.equal(existsSync(join(dir, place)), false, place)
     assert.equal(existsSync(join(folder, place)), true, place)
   }
@@ -461,9 +461,24 @@ test('after cleaned nothing that was converted lies outside the folder of before
     assert.deepEqual(readFileSync(join(folder, place)), FOLDERS[place])
   for (const place of ['other/thing.txt', 'secrets/ai-connections.json', 'hub.key', 'mac-link.json'])
     assert.deepEqual(readFileSync(join(dir, place)), FOLDERS[place])
+  // v1 goes on reading the links of the browsers, so they stay, with a copy in the folder of before.
+  const link = 'web-workspaces/b/page.txt'
+  assert.deepEqual(readFileSync(join(dir, link)), FOLDERS[link])
   // v1 goes on writing into the local Universe, so it stays and its copy lies in the folder of before.
   assert.deepEqual(tree(join(dir, 'local-universe')), universe)
   assert.deepEqual(tree(join(folder, 'local-universe')), universe)
+})
+
+test('putBack over a folder that stands again brings back each saved file whose name is not in it, and keeps the newer one', async t => {
+  const dir = await profile(t)
+  const {folder} = await start(dir)
+  mkdirSync(join(dir, 'agent-workspaces', 'b'), {recursive: true})
+  writeFileSync(join(dir, 'agent-workspaces', 'b', 'new.txt'), 'written by v1')
+  writeFileSync(join(folder, 'agent-workspaces', 'same.txt'), 'older')
+  writeFileSync(join(dir, 'agent-workspaces', 'same.txt'), 'newer')
+  await putBack({dir, folder, clock: clock({at: AT})})
+  const read = place => readFileSync(join(dir, 'agent-workspaces', place), 'utf8')
+  assert.deepEqual([read('a/run.txt'), read('b/new.txt'), read('same.txt')], ['made-up run', 'written by v1', 'newer'])
 })
 
 test('coordinator-move.json has exactly the v1 content after the import. Another content stops the start with moved and nothing is written', async t => {

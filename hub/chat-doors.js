@@ -4,7 +4,6 @@
 // the way 'history' gives {write, after}: write is pure and the door appends what it answers.
 import {isDeepStrictEqual} from 'node:util'
 import {checkedAttachments} from './agent-tools.js'
-import {retiredProof} from './chat-history.js'
 import {join, todayTurn} from './chat-join.js'
 import * as marks from './chat-marks.js'
 import {inputReferences} from './chat-queue.js'
@@ -394,14 +393,9 @@ export function chatDoors({history, sources, local, queue, now = Date.now}) {
         // A turn that the engine ran stands as its run, and is not taken a second time as an earlier turn.
         const ran = new Set(runs.map(run => todayTurn(at, at.run(run))))
         const twice = batch.turns.filter(turn => ran.has(turn.turn)).map(({turn}) => ({turn, code: 'key_reused'}))
-        // A turn that today retired is refused for good, whoever of this surface hands it over.
-        const pairs = new Set((textOf(at, 'chatretired')?.pairs ?? []).map(pair => pair[0]))
-        const senders = turn => [turn.self, id, channel.handle, baseId].filter(isString)
-        const retired = turn => senders(turn).some(self => pairs.has(retiredProof(self, turn.turn)))
-        const dropped = batch.turns
-          .filter(turn => !ran.has(turn.turn) && retired(turn))
-          .map(({turn}) => ({turn, code: 'deleted'}))
-        const fresh = {...batch, turns: batch.turns.filter(turn => !ran.has(turn.turn) && !retired(turn))}
+        // Today's retired list also names turns that were only pushed out of the coordinator's window, so it filters
+        // no list of a browser: a chat that was deleted there left that list. A chat deleted here has its mark.
+        const fresh = {...batch, turns: batch.turns.filter(turn => !ran.has(turn.turn))}
         const of = {
           account: account.id,
           workspace: requester.workspace,
@@ -411,7 +405,7 @@ export function chatDoors({history, sources, local, queue, now = Date.now}) {
         }
         const before = marks.readMark(at, chat)
         const joined = join(row, before, fresh, /** @type {any} */ (of))
-        const report = {...joined.report, refused: [...joined.report.refused, ...twice, ...dropped]}
+        const report = {...joined.report, refused: [...joined.report.refused, ...twice]}
         const changes = []
         if (joined.row && joined.row !== row) changes.push({table: 'chats', id: chat, value: joined.row})
         if (joined.mark !== before) changes.push(textChange('chatmark_' + chat, joined.mark))
