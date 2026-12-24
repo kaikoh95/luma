@@ -49,6 +49,12 @@ const stands = (request, word) => {
 // References and history together. Guidance and the request are not cut.
 export const contextBytes = limits.call.large
 
+// The part of what is open in a chat: its bytes, the runs and turns it goes back, and what counts as open.
+const openBytes = 4096
+const openRuns = 10
+const openStates = ['waiting', 'blocked', 'unknown', 'stopped', 'failed']
+const luma = {kind: 'luma', id: 'none', label: 'none'}
+
 const grantOf = requester => (requester.origin === 'none' ? requester.grant : requester.origin.grant)
 export const cacheKey = (requester, route, item) =>
   canonical([
@@ -87,6 +93,9 @@ const authorOf = row => row.draftedBy ?? row.author
 
 const learnsNothingFrom = author => author?.kind === 'connection' || author?.kind === 'external'
 const quote = (kind, author, source, value) => JSON.stringify({kind, author, source, value})
+// A run that is one turn of the conversation. A command is none.
+const isTurn = run => run.kind === undefined || run.kind === 'turn' || run.kind === 'child'
+const onceEach = list => [...new Map(list.map(one => [canonical(one), one])).values()]
 
 // The first units of a text, never half of a character.
 const start = (value, units) => value.slice(0, value.codePointAt(units - 1) > 0xffff ? units - 1 : units)
@@ -190,84 +199,204 @@ export function createContext({isolation, access, registry, products, clock}) {
       return [item, ...heard].reduce((kept, row) => narrow(kept, restrictionOf(view, row)), held)
     }, run.restrictedTo)
 
-  // The turns of a chat, oldest first, and why a run of it stays out. null: this requester may not continue it.
-  function history(view, requester, route, chatId, current, localOnly) {
+  // What a run was asked with, read once in a build.
+  function askedOf(view, reads, run) {
+    let held = reads.get(run.id)
+    if (!held) {
+      const asked = view.operation(run.operation)
+      const stored = asked && view.text(asked.input)
+      held = {asked, stored, input: stored?.text != null ? JSON.parse(stored.text) : null}
+      reads.set(run.id, held)
+    }
+    return held
+  }
+
+  // Why an earlier run stays out of what a later one is given, or null.
+  function keptOut(view, call, run, input) {
+    const {requester, route, localOnly} = call
+    if (run.account !== requester.account.id) return 'not_found'
+    if (fromConnection(requester) && actorKey(run.requester) !== actorKey(requester)) return 'not_found'
+    // Without its input nothing says where this run may go, so it stays out.
+    if (!input) return 'not_found'
+    if (input.local_only === true && !localOnly) return 'local_only'
+    const restrictedTo = restrictionOfRun(view, run, input.references)
+    if (restrictedTo !== 'none' && (fromConnection(requester) || !restrictedTo.includes(route.host)))
+      return 'restricted'
+    return null
+  }
+
+  // What one run asked and was answered, each as a quote of the given kind, oldest first. null: it said nothing.
+  function saidBy(view, call, run, kind) {
+    const {asked, stored, input} = askedOf(view, call.reads, run)
+    // What an agent asked, and what was answered to it, stays its text.
+    const agent = fromConnection(run.requester)
+    const byAgent = {kind: 'connection', id: agent ? run.requester.origin.connection : 'none', label: 'none'}
+    const said = []
+    const keep = (text, value, author) => said.push({text, value, author: agent ? byAgent : author})
+    // A typed command is no turn of the conversation, though its input may have a field named text.
+    if (asked?.action === 'luma.ask' && input?.text !== undefined) keep(stored, input.text, stored.author)
+    for (const receipt of view.receipts(run.id)) {
+      if (!receipt.evidence || (receipt.evidence.kind !== 'report' && receipt.action !== 'luma.ask')) continue
+      const reply = view.text(receipt.evidence.ref)
+      if (reply?.text != null) keep(reply, reply.text, reply.author)
+    }
+    if (!said.length) return null
+    const reason = keptOut(view, call, run, input)
+    if (reason) return {reason}
+    const restrictedTo = restrictionOfRun(view, run, input.references)
+    const greeting = asked.action === 'luma.ask' && !input.references?.length && isGreeting(input.text)
+    const unlearnt = !run.learn && !greeting
+    return {
+      turns: said.map(({text, value, author}) => {
+        const source = {kind: 'text', id: text.id, revision: 1, sha: text.sha}
+        return {
+          text: quote(kind, author, source, value),
+          author,
+          entry: {...source, author, restrictedTo},
+          restrictedTo,
+          unlearnt
+        }
+      })
+    }
+  }
+
+  // One mark for each run that stays out, in the order of the runs, whichever part met it.
+  const marks = (kind, runs, out) => runs.flatMap(run => (out.has(run.id) ? [{kind, reason: out.get(run.id)}] : []))
+
+  // What was said in a chat, newest first as long as fits takes it: the runs, and behind them the turns of its row.
+  // A run older than the first turn that does not fit is not read.
+  function saidNewestBack(view, call, {chatId, runs, row, kind, fits, out}) {
+    const turns = []
+    let full = false
+    const take = turn => {
+      if (fits(turn.text)) turns.push(turn)
+      else full = true
+    }
+    for (let i = runs.length - 1; i >= 0 && !full; i--) {
+      const said = saidBy(view, call, runs[i], kind)
+      if (said?.reason) out.set(runs[i].id, said.reason)
+      else for (let j = (said?.turns.length ?? 0) - 1; j >= 0 && !full; j--) take(said.turns[j])
+    }
+    if (row && !full) {
+      const source = {kind: 'chat', id: chatId, revision: row.revision, sha: sha(row.body)}
+      const entry = {...source, author: authorOf(row), restrictedTo: row.restrictedTo}
+      for (let i = row.body.rows.length - 1; i >= 0 && !full; i--) {
+        const said = row.body.rows[i]
+        const author = row.draftedBy ?? said.author
+        take({text: quote(kind, author, source, said.text), author, entry, restrictedTo: row.restrictedTo})
+      }
+    }
+    return {turns: turns.reverse(), full}
+  }
+
+  // The chat that this requester may continue, with its earlier runs oldest first. null: not there, or not theirs.
+  function continued(view, {requester, route}, chatId, current) {
     const chat = view.chat(chatId)
-    if (!chat) return null
     const row = view.row('chats', chatId)
-    const runs = chat.runs.filter(id => id !== current).map(id => view.run(id))
-    const foreign = fromConnection(requester)
+    if (!chat && !row) return null
+    const runs = (chat?.runs ?? []).filter(id => id !== current).map(id => view.run(id))
     // A connection continues its own chat and no other.
     if (
-      foreign &&
+      fromConnection(requester) &&
       ((row && (row.ownerOfChat === 'none' || actorKey(row.ownerOfChat) !== actorKey(requester))) ||
         runs.some(run => actorKey(run.requester) !== actorKey(requester)))
     )
       return null
     if (runs.some(run => run.account !== requester.account.id)) return null
-    if (row && !mayRead(view, requester, route, row)) return null
-    const turns = [],
-      dropped = []
-    if (row) {
-      const source = {kind: 'chat', id: row.id, revision: row.revision, sha: sha(row.body)}
-      const entry = {
-        kind: 'chat',
-        id: row.id,
-        revision: row.revision,
-        sha: source.sha,
-        author: authorOf(row),
-        restrictedTo: row.restrictedTo
+    // A chat that is held back says so in the item that the products make of it, where no row stands too.
+    const item = products.item(view, {kind: 'chat', id: chatId})
+    if ([row, item].some(held => held && !mayRead(view, requester, route, held))) return null
+    return {chatId, row, runs, out: new Map()}
+  }
+
+  // What is open in a chat: the newest runs with a step that did not end well or has not ended, and what the newest
+  // turns referred to. IDs, names of actions, states and codes, and no text of anybody.
+  function openPart(view, call, {chatId, row, runs, out}, left, restrict) {
+    const {requester, route, reads} = call
+    const gone = new Set(),
+      restrictions = new Map()
+
+    // The input of a run that may be named here, or null.
+    const inputOf = run => {
+      const {input} = askedOf(view, reads, run)
+      const reason = keptOut(view, call, run, input)
+      if (reason) {
+        out.set(run.id, reason)
+        return null
       }
-      for (const said of row.body.rows) {
-        const author = row.draftedBy ?? said.author
-        turns.push({text: quote('history', author, source, said.text), author, entry, restrictedTo: row.restrictedTo})
-      }
+      restrictions.set(run.id, restrictionOfRun(view, run, input.references))
+      return input
     }
-    for (const run of runs) {
-      const asked = view.operation(run.operation)
-      const stored = asked && view.text(asked.input)
-      const input = stored?.text != null ? JSON.parse(stored.text) : null
-      // What an agent asked, and what was answered to it, stays its text.
-      const agent = fromConnection(run.requester)
-      const byAgent = {kind: 'connection', id: agent ? run.requester.origin.connection : 'none', label: 'none'}
-      const said = []
-      const keep = (id, value, author) => said.push({id, value, author: agent ? byAgent : author})
-      // A typed command is no turn of the conversation, though its input may have a field named text.
-      if (asked?.action === 'luma.ask' && input?.text !== undefined) keep(stored.id, input.text, stored.author)
-      for (const receipt of view.receipts(run.id)) {
-        if (!receipt.evidence || (receipt.evidence.kind !== 'report' && receipt.action !== 'luma.ask')) continue
-        const reply = view.text(receipt.evidence.ref)
-        if (reply?.text != null) keep(reply.id, reply.text, reply.author)
-      }
-      if (!said.length) continue
-      // Without its input nothing says where this run may go, so it stays out.
-      if (!input) {
-        dropped.push('not_found')
-        continue
-      }
-      if (input.local_only === true && !localOnly) {
-        dropped.push('local_only')
-        continue
-      }
-      const restrictedTo = restrictionOfRun(view, run, input.references)
-      if (restrictedTo !== 'none' && (foreign || !restrictedTo.includes(route.host))) {
-        dropped.push('restricted')
-        continue
-      }
-      const greeting = asked.action === 'luma.ask' && !input.references?.length && isGreeting(input.text)
-      const unlearnt = !run.learn && !greeting
-      for (const {id, value, author} of said) {
-        const source = {kind: 'text', id, revision: 1, sha: view.text(id).sha}
-        turns.push({
-          text: quote('history', author, source, value),
-          author,
-          entry: {...source, author, restrictedTo},
-          restrictedTo,
-          unlearnt
-        })
-      }
+    const readable = references =>
+      (references ?? []).flatMap(({kind, id, revision}) => {
+        const item = products.item(view, {kind, id})
+        if (item && quotable(item) && mayRead(view, requester, route, item))
+          return [{kind, id, revision: revision ?? null}]
+        gone.add(kind + ':' + id)
+        return []
+      })
+
+    const open = []
+    for (let i = runs.length - 1, found = 0; i >= 0 && found < openRuns; i--) {
+      const run = runs[i]
+      const steps = view.steps(run.id)
+      if (!steps.some(step => openStates.includes(step.state))) continue
+      found++
+      const input = inputOf(run)
+      if (!input) continue
+      open.unshift({
+        run: run.id,
+        entry: {
+          turn: run.turn ?? run.id,
+          operation: run.operation,
+          machine: steps.find(step => step.machine)?.machine ?? null,
+          provider: steps.find(step => step.provider)?.provider ?? null,
+          steps: steps.map(({index, action, state, reason, receipt}) => ({
+            index,
+            action,
+            state,
+            reason: reason ?? null,
+            receipt: receipt?.id ?? null
+          })),
+          references: readable(input.references)
+        }
+      })
     }
-    return {turns, dropped}
+    const referring = runs
+      .filter(isTurn)
+      .slice(-openRuns)
+      .flatMap(run => {
+        const held = readable(inputOf(run)?.references)
+        return held.map(reference => ({run: run.id, reference}))
+      })
+    for (const key of gone) left.push({kind: key.slice(0, key.indexOf(':')), reason: 'not_found'})
+
+    let references = onceEach(referring.map(one => one.reference))
+    if (!open.length && !references.length) return null
+    const written = () => {
+      const value = {runs: open.map(one => one.entry), references}
+      const source = {kind: 'chat', id: chatId, revision: row?.revision ?? null, sha: sha(value)}
+      return quote('history', luma, source, value)
+    }
+    // Too long: the oldest goes first. References before runs, and of the last run its steps that are done.
+    let text = written(),
+      cut = false
+    while (Buffer.byteLength(text) > openBytes) {
+      cut = true
+      if (references.length) references = references.slice(1)
+      else if (open.length > 1) open.shift()
+      else {
+        const {steps} = open[0].entry
+        if (!steps.length) break
+        const done = steps.findIndex(step => !openStates.includes(step.state))
+        steps.splice(Math.max(done, 0), 1)
+      }
+      text = written()
+    }
+    if (cut) left.push({kind: 'history', reason: 'budget'})
+    for (const id of new Set([...open.map(one => one.run), ...referring.map(one => one.run)]))
+      restrict(restrictions.get(id))
+    return text
   }
 
   // localOnly: this run was asked with local_only. Without it, what such a run said stays out.
@@ -292,6 +421,12 @@ export function createContext({isolation, access, registry, products, clock}) {
     const standing = guidance(view, requester, route, request, left, manifest, restrict)
     if (standing) parts.push(standing)
 
+    const call = {requester, route, localOnly: localOnly === true, reads: new Map()}
+    const earlier = continues && !plain ? continued(view, call, continues, run) : null
+    // What is open is counted first, so that no text cuts it away.
+    const open = earlier ? openPart(view, call, earlier, left, restrict) : null
+    if (open) room -= Buffer.byteLength(open)
+
     // What a part of references leaves behind, besides the part.
     const giveReference = (item, given) => {
       const {kind, id, revision} = item
@@ -305,9 +440,28 @@ export function createContext({isolation, access, registry, products, clock}) {
         author: authorOf(item),
         restrictedTo: item.restrictedTo
       })
-      // The rows of a chat each have an author of their own, and all of them are quoted.
-      const authors = [item.author, item.draftedBy, ...(kind === 'chat' ? item.body.rows.map(row => row.author) : [])]
-      if (authors.some(learnsNothingFrom)) learn = false
+      if ([item.author, item.draftedBy].some(learnsNothingFrom)) learn = false
+    }
+
+    // A chat is referred to by what was said in it, never by its body's turns.
+    function referChat(item) {
+      const row = view.row('chats', item.id)
+      const runs = (view.chat(item.id)?.runs ?? []).filter(id => id !== run).map(id => view.run(id))
+      const rows = row ?? (item.body.rows ? item : null)
+      const out = new Map()
+      const {turns, full} = saidNewestBack(view, call, {chatId: item.id, runs, row: rows, kind: 'chat', fits, out})
+      left.push(...marks('chat', runs, out))
+      if (full) left.push({kind: 'chat', reason: 'budget'})
+      if (!turns.length) return
+      for (const turn of turns) {
+        parts.push({name: 'references', text: turn.text, trusted: false})
+        restrict(turn.restrictedTo)
+        if (turn.unlearnt || learnsNothingFrom(turn.author)) learn = false
+      }
+      restrict(restrictionOf(view, item))
+      const {kind, id, revision, restrictedTo} = item
+      manifest.push({kind, id, revision, sha: sha(item.body), author: authorOf(item), restrictedTo})
+      if ([item.author, item.draftedBy].some(learnsNothingFrom)) learn = false
     }
 
     if (references?.length) {
@@ -324,6 +478,10 @@ export function createContext({isolation, access, registry, products, clock}) {
               : null
         if (!reason && kind === 'media') {
           named.set(id, item)
+          continue
+        }
+        if (!reason && kind === 'chat') {
+          referChat(item)
           continue
         }
         const given = reason ? null : quoteItem(requester, route, item)
@@ -360,16 +518,13 @@ export function createContext({isolation, access, registry, products, clock}) {
     }
 
     if (continues && !plain) {
-      const earlier = history(view, requester, route, continues, run, localOnly === true)
       if (!earlier) left.push({kind: 'history', reason: 'not_found'})
       else {
-        const {turns, dropped} = earlier
-        for (const reason of dropped) left.push({kind: 'history', reason})
-        // The newest turns are kept, and nothing older than the first that does not fit.
-        let first = turns.length
-        while (first > 0 && fits(turns[first - 1].text)) first--
-        for (let i = 0; i < first; i++) left.push({kind: 'history', reason: 'budget'})
-        for (const turn of turns.slice(first)) {
+        if (open) parts.push({name: 'history', text: open, trusted: false})
+        const {turns, full} = saidNewestBack(view, call, {...earlier, kind: 'history', fits})
+        left.push(...marks('history', earlier.runs, earlier.out))
+        if (full) left.push({kind: 'history', reason: 'budget'})
+        for (const turn of turns) {
           parts.push({name: 'history', text: turn.text, trusted: false})
           if (!manifest.some(entry => entry.kind === turn.entry.kind && entry.id === turn.entry.id))
             manifest.push(turn.entry)
@@ -381,9 +536,11 @@ export function createContext({isolation, access, registry, products, clock}) {
 
     // The request is the last part. Whatever else a client sent with it is not read.
     parts.push({name: 'other', text: request, trusted: false})
-    const bytes = {'tool-schemas': Buffer.byteLength(canonical(discovery))}
+    // While the person's switch for providers is off, a first call offers no tool.
+    const tools = view.setting('providers.on') === false ? [] : discovery
+    const bytes = {'tool-schemas': tools.length ? Buffer.byteLength(canonical(tools)) : 0}
     for (const part of parts) bytes[part.name] = (bytes[part.name] ?? 0) + Buffer.byteLength(part.text)
-    return {parts, instructions: 'reasoning-1', tools: discovery, manifest, left, learn, restrictedTo, bytes}
+    return {parts, instructions: 'reasoning-1', tools, manifest, left, learn, restrictedTo, bytes}
   }
 
   // SEARCH of Contract M over ID, title and line. The list comes in the fixed order, and the sort keeps it.
