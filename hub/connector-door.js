@@ -1,15 +1,21 @@
 // Contract 5.6: the door for agents, put together over a host that has started. openEngine of hub/cutover.js imports
 // this file only with ENGINE.connector. It logs codes alone. No type check: it imports the list of tools.
+// From part 5i on it holds both doors, the local one and the hosted one, the coordinator's end of the carried call
+// and, on a computer that is linked to a coordinator, the carrying end (Contracts 5.24 and 5.26).
 import {randomBytes} from 'node:crypto'
 import {hostname} from 'node:os'
+import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {createCarried, homeTag} from './connector-carried.js'
+import {createCarrier, homeFile} from './connector-carrier.js'
 import {createChallenges} from './connector-challenge.js'
 import {serve as serveChannel} from './connector-channel.js'
 import {createGates} from './connector-gates.js'
+import {createPaired} from './connector-paired.js'
 import {observePeer} from './connector-peer.js'
 import {createProofs} from './connector-proof.js'
 import {createSetup} from './connector-setup.js'
-import {channelOf as peerChannel, openSocket} from './connector-socket.js'
+import {channelOf as peerChannel, openPipeDoor, openSocket} from './connector-socket.js'
 import {revision} from './connector-tools.js'
 import {createWatch} from './connector-watch.js'
 import {createOver} from './connector.js'
@@ -19,9 +25,42 @@ import {pressJob} from './engine-press.js'
 
 const beatMs = 2000
 const systems = {darwin: 'macos', win32: 'windows', linux: 'linux'}
+const optionsOf = connector => (connector === true ? {} : connector)
+const mine = device => device.native === true && device.shares === 0
 
-// socket is openSocket, or what a test puts in its place.
-export async function openConnector({host, dir, engine, presence, log = () => {}}) {
+// The gates of this system, for the door and for the host alike: a standing grant asks the same ones.
+export function gatesOf(connector) {
+  const {system = systems[process.platform], results} = optionsOf(connector)
+  return createGates({system, results})
+}
+
+// What the hosted side sends to its Worker, where the caller of start() hands in no post of its own.
+const postTo =
+  address =>
+  async (path, body, {signal} = {}) => {
+    const answer = await fetch(address + path, {
+      method: 'POST',
+      headers: {'content-type': 'application/json'},
+      body: JSON.stringify(body),
+      redirect: 'error',
+      signal
+    })
+    return {status: answer.status, body: await answer.json().catch(() => null)}
+  }
+
+// socket is openSocket, or openPipeDoor on Windows, or what a test puts in its place. link is made.link of Contract
+// 5.24, 6, or null. devices() are those of today's hub, with the owner's account as the engine names it. portalRoot
+// asks the portal for its public key, or is null.
+export async function openConnector({
+  host,
+  dir,
+  engine,
+  presence,
+  log = () => {},
+  link = null,
+  devices = () => [],
+  portalRoot = null
+}) {
   const {
     send,
     site,
@@ -32,16 +71,19 @@ export async function openConnector({host, dir, engine, presence, log = () => {}
     root,
     launcher = () => ({node: process.execPath, script: fileURLToPath(new URL('./luma-mcp.js', import.meta.url))}),
     clock = engine.ports.clock ?? realClock(),
-    socket: makeSocket = openSocket
-  } = engine.connector === true ? {} : engine.connector
+    pipe = null,
+    hosted: hostedOption = null,
+    socket: makeSocket = system === 'windows' ? openPipeDoor : openSocket
+  } = optionsOf(engine.connector)
   const random = engine.ports.random ?? randomBytes
+  const tells = engine.tells ?? true
   const {view} = host
   const {access, registry} = host.parts
 
   const gates = createGates({system, results})
   const challenges = createChallenges({send, site, clock, random})
   const proofs = createProofs({challenges, clock, random})
-  const watch = createWatch({host, identity, clock})
+  const watch = createWatch({host, identity, clock, devices, tells})
   const over = createOver({parts: host.parts, ports: {authority: {epoch: host.epoch}, machineId: host.machine}})
 
   // The code of a fault, once for as long as it stays the same.
@@ -99,7 +141,10 @@ export async function openConnector({host, dir, engine, presence, log = () => {}
       if (who.ok) stamped = who.requester.id
       return who
     }
-    handle = serveChannel({contract: host.contract, stamp, toolCall: host.toolCall}, {channel, stream: watched, clock})
+    handle = serveChannel(
+      {contract: host.contract, stamp, toolCall: host.toolCall, carry},
+      {channel, stream: watched, clock}
+    )
     // With every place taken the channel is closed at once, and is not one to keep.
     if (!over) open.add(handle)
     return handle
@@ -108,11 +153,65 @@ export async function openConnector({host, dir, engine, presence, log = () => {}
     for (const handle of [...open]) handle.close()
   }
 
+  // THE COORDINATOR'S END of the carried call. No session: each message is stamped anew, after the watch.
+  const tag = homeTag(engine.constellation)
+  const paired = createPaired({
+    host,
+    home: sender => ({
+      tag,
+      workspace: engine.workspace,
+      epoch: host.epoch(),
+      open:
+        access.settings(view).connections === true &&
+        view
+          .connections()
+          .some(record => record.door === 'paired' && record.device === sender.id && record.base !== 'ended')
+    }),
+    prove: nonce => host.prove({nonce, to: 'connector'}),
+    watch: () => watch.watch(),
+    carried: createCarried(),
+    clock,
+    constellation: engine.constellation
+  })
+
+  // THE CARRYING END, on a computer that has a link. It judges the home and the budget and holds no grant.
+  const home = homeFile(dir)
+  const carrier = link
+    ? createCarrier({
+        call: link.connector,
+        link: link.info,
+        root: portalRoot ?? (async () => null),
+        load: home.load,
+        save: home.save,
+        clock,
+        random
+      })
+    : null
+  // The names of a list ANSWER, under label.tag, for the names file of this computer.
+  const carriedNames = new Map()
+  function carry(theirs) {
+    const way = carrier?.carry(theirs) ?? null
+    if (!way) return null
+    const listed = label => answer => {
+      if (answer?.ok === true && Array.isArray(answer.tools)) {
+        carriedNames.set(label + '.' + theirs, answer.tools)
+        sync({force: false}).catch(report)
+      }
+      return answer
+    }
+    return {
+      hello: (label, ...rest) => way.hello(label, ...rest).then(listed(label)),
+      list: (label, ...rest) => way.list(label, ...rest).then(listed(label)),
+      call: way.call
+    }
+  }
+
   const socket = makeSocket({
     dir,
     root,
     peer,
     clock,
+    pipe,
     serve,
     channelOf: found => ({
       ...peerChannel(found),
@@ -129,13 +228,17 @@ export async function openConnector({host, dir, engine, presence, log = () => {}
   // THE ROUTE AND THE NAMES FILE. Written where they differ from what was last written, and at each change of setup.
   let written = null
   async function sync({force = true} = {}) {
-    const on = gates.door() && access.settings(view).connections
-    const names = Object.fromEntries(
-      view
+    // THE SOCKET OF THE CARRYING COMPUTER: the door stays on for a name with a tag while the last good HOME said open.
+    const carrying = carrier?.open() === true
+    const on = gates.door() && (access.settings(view).connections === true || carrying)
+    if (!carrying) carriedNames.clear()
+    const names = Object.fromEntries([
+      ...view
         .connections()
         .filter(record => record.base !== 'ended' && record.door === 'local')
-        .map(record => [record.label, namesOf(record) ?? []])
-    )
+        .map(record => [record.label, namesOf(record) ?? []]),
+      ...carriedNames
+    ])
     const next = canonical([on, names])
     if (!force && next === written) return
     if (!on) shutChannels()
@@ -143,14 +246,46 @@ export async function openConnector({host, dir, engine, presence, log = () => {}
     written = next
   }
 
+  // THE HOSTED DOOR, only with its own option: without it the file is not loaded, no key is made and nothing is
+  // polled. A fault of it leaves the local door as it is.
+  let hosted = null
+  if (hostedOption)
+    try {
+      const {createHosted} = await import('./connector-hosted.js')
+      const {address, clients, post = postTo(address)} = hostedOption
+      hosted = createHosted({
+        secrets: host.inside.secrets,
+        file: join(dir, 'engine', 'hosted.json'),
+        host,
+        challenges,
+        address,
+        clients,
+        account: engine.account,
+        constellation: engine.constellation,
+        workspace: engine.workspace,
+        clock,
+        random,
+        post
+      })
+      Promise.resolve()
+        .then(() => hosted.start())
+        .catch(report)
+    } catch (error) {
+      hosted = null
+      report(error?.code === 'ERR_MODULE_NOT_FOUND' ? Error('hosted_failed') : error)
+    }
+
+  // The door of a connection is asked for what it served and saw.
+  const overLink = id => view.connection(id)?.door === 'paired'
+  const systemOf = name => (name === 'macos' ? 'mac' : (name ?? null))
   const setup = createSetup({
     host,
     proofs,
     identity,
     door: {
       sync,
-      served: id => served.get(id) ?? null,
-      seen: id => seen.has(id),
+      served: id => (overLink(id) ? paired.served(id) : (served.get(id) ?? null)),
+      seen: id => (overLink(id) ? paired.seen(id) : seen.has(id)),
       live(id) {
         const record = view.connection(id)
         const tools = record && namesOf(record)
@@ -159,12 +294,23 @@ export async function openConnector({host, dir, engine, presence, log = () => {}
     },
     gates,
     press: pressJob({contract: host.contract, stamp: host.stamp, presence, sentences: gates.sentences}),
+    // The coordinator and each paired desktop that is native, belongs to the owner and has no share row.
     machines: () => [
-      {id: host.machine, name: hostname(), here: true, system: system === 'macos' ? 'mac' : (system ?? null)}
+      {id: host.machine, name: hostname(), here: true, system: systemOf(system)},
+      ...devices()
+        .filter(device => mine(device) && device.accountId === engine.account)
+        .map(device => ({
+          id: device.id,
+          name: device.name ?? device.id,
+          here: false,
+          system: systemOf(device.platform)
+        }))
     ],
     launcher,
     clock,
-    random
+    random,
+    tells,
+    hosted
   })
 
   // The watch has run before the socket opens. A socket that cannot open is tried again at each beat.
@@ -174,6 +320,8 @@ export async function openConnector({host, dir, engine, presence, log = () => {}
   } catch (error) {
     report(error)
   }
+  // The home of the link is asked now, so that its door opens without a first use.
+  if (link?.info()) carrier.changed()
 
   let beating = null
   const beat = () => {
@@ -191,21 +339,40 @@ export async function openConnector({host, dir, engine, presence, log = () => {}
     return beating
   }
   const stopBeat = clock.every(beatMs, beat)
+  // The polls: the beat and the questions of the carrying end.
+  const stop = () => {
+    stopBeat()
+    carrier?.close()
+  }
 
   let closing = null
   return {
     doors: setup.entries,
     jobs: proofs,
     info: () => ({news: setup.news()}),
+    paired: paired.receive,
+    carrier,
+    home,
+    // The link was made, moved or lost.
+    linkChanged() {
+      carriedNames.clear()
+      carrier?.changed()
+    },
+    stop,
     // The door shuts first, so that no call is refused after what was still open is written.
     close() {
       closing ??= (async () => {
-        stopBeat()
+        stop()
         setup.close()
         proofs.close()
         challenges.close()
         shutChannels()
         await socket.close().catch(report)
+        try {
+          await hosted?.close()
+        } catch (error) {
+          report(error)
+        }
         await beating
         watch.close()
         await over({all: true}).catch(report)

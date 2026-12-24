@@ -78,7 +78,7 @@ const intendedAt = (view, operation) =>
  *
  * @param {{dir: string, machine: string, secret: (name: string) => Promise<Buffer>, program: string,
  *   made: boolean, view: () => any, clock: any, limits: any, provider: any, work: ReturnType<typeof works>,
- *   epoch: () => number, may: (operation: string) => any, file?: string}} options
+ *   epoch: () => number, may: (operation: string, command: any) => any, file?: string}} options
  */
 export async function machineExecutor({
   dir,
@@ -125,7 +125,8 @@ export async function machineExecutor({
     perform: work.perform,
     ready: work.ready,
     provider,
-    authority: {epoch, may: command => may(command.operation)}
+    // The command goes with it: the far end of a second machine reads the epoch of it (Contract 5.24, 5).
+    authority: {epoch, may: command => may(command.operation, command)}
   })
   if (!held) {
     held = {id: since, since: clock.now(), late: made}
