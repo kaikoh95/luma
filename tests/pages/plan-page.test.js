@@ -162,7 +162,7 @@ const card = handoff => ({
 const done = {state: 'done', problem: null, data: []}
 
 // replies: what an entry answers, a value or a function of its input. state.items is what the list door holds.
-async function page({route = 'schedules', items = [], replies = {}, restored = null, ...options} = {}) {
+async function page({route = 'schedules', items = [], replies = {}, restored = null, go = () => {}, ...options} = {}) {
   const document = fakeDocument(),
     calls = [],
     state = {items, restored}
@@ -191,7 +191,7 @@ async function page({route = 'schedules', items = [], replies = {}, restored = n
       answer: async () => done
     },
     state: () => ({devices: [{id: 'm1', name: 'Desk Mac'}]}),
-    go() {},
+    go,
     toast() {},
     modal: () => () => {}
   }
@@ -621,4 +621,21 @@ test('an edit of a simple schedule changes its name and time and leaves its comm
     name: 'Evening',
     timing: {cadence: 'daily', firstAt: timing().firstAt, timeZone: ZONE}
   })
+})
+
+test('an earlier run and an attempt with a chat open it', async () => {
+  for (const [route, item, id] of [
+    [
+      'schedules',
+      schedule('s1', {}, {marks: {history: [{what: 'ran', operation: 'op_1', chat: 'chat_7', at: SLOTS[0]}]}}),
+      's1'
+    ],
+    ['goals', goal('g1', {status: 'active'}, {attempts: [{...attempt(1, 'done'), chat: 'chat_7'}]}), 'g1']
+  ]) {
+    const went = []
+    const at = await page({route, items: [item], go: (...to) => went.push(to)})
+    await at.press('open:' + id)
+    await at.press('chat:op_1')
+    assert.deepEqual(went, [['chat', 'chat_7']])
+  }
 })
