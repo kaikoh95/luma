@@ -102,15 +102,9 @@ const plainName = v => {
 export const updateNeeded=()=>Object.assign(new Problem(409,'Update Luma on that computer'),{code:'update_needed'})
 
 export class Hub {
-  thinking=false
-  // One call at a time. A second one is refused and waits for nothing.
   async withModel(call){
-    requireThat(!this.thinking,429,'I’m finishing another request. Try again in a moment.')
-    this.thinking=true
-    try{
-      this.sessions?.check()
-      return await call()
-    }finally{this.thinking=false}
+    this.sessions?.check()
+    return await call()
   }
   constructor(dir,{hostPlatform=platformFor(),execute,name='',catalog={apps:[],browsers:[]}}={}) {
     this.hostPlatform=hostPlatform
@@ -635,7 +629,6 @@ export class Hub {
     const from=this.device(self,self)
     checkTarget(this,self,target,proposal.action)
     const jobs=this.data.jobs
-    requireThat(jobs.filter(j=>j.from===self && active(j)).length<30,429,'Finish a pending request first.')
     const job={id:randomUUID(),from:self,fromAccountName:from.accountName,fromDeviceName:from.name,target,text:message,...proposal,status:'pending',result:'',createdAt:timestamp()}
     if (step) step.jobId=job.id
     jobs.unshift(job)

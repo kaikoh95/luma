@@ -597,7 +597,7 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
             : chat
               ? 'chat:' + chat
               : 'engine'
-      return {read, lane, long: asked}
+      return {read, lane, long: asked || input?.action === 'workflows.save'}
     },
     info: () => ({
       contract: contractVersion,

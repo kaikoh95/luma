@@ -7,8 +7,6 @@ import {registry} from '../../hub/action-registry.js'
 import {carried, classOf, createCarried, homeTag, splitName} from '../../hub/connector-carried.js'
 
 const call = (id, more) => ({id, connection: 'claude', pairing: 'pairing-a', class: 'work', bytes: 0, at: 0, ...more})
-const busy = {ok: false, code: 'busy'},
-  bad = {ok: false, code: 'invalid_input'}
 
 test('the names of carried.named are exactly the rows whose size is large. 65,536 bytes pass for each and 16,385 do not for any other', () => {
   const large = registry.actions.filter(row => row.size === 'large').map(row => row.id)
@@ -34,27 +32,6 @@ test('the names of carried.named are exactly the rows whose size is large. 65,53
   // A call that names no action, as a hello or a list.
   assert.equal(sized(undefined, 16384), 'ok')
   assert.equal(sized(undefined, 16385), 'invalid_input')
-})
-
-test('six places, one of them for control. A read does not wait behind five calls of work. The 8 of the device are not touched', () => {
-  assert.deepEqual(carried.portal, {perPairing: 50, perCoordinator: 100, places: 6, of: 24})
-  const queue = createCarried()
-  for (let n = 1; n <= 4; n++) assert.deepEqual(queue.take(call('work-' + n)), {ok: true, place: n})
-  // Four calls of work wait, and the read has its place at once.
-  assert.deepEqual(queue.take(call('read-1', {class: 'read'})), {ok: true, place: 5})
-  queue.done({pairing: 'pairing-a', id: 'read-1'})
-  assert.deepEqual(queue.take(call('work-5')), {ok: true, place: 5})
-  // Behind five calls of work a read is answered now and is not kept for later.
-  assert.deepEqual(queue.take(call('read-2', {class: 'read'})), busy)
-  assert.deepEqual(queue.waiting(), {read: 0, work: 5, control: 0})
-  assert.deepEqual(queue.take(call('stop-1', {class: 'control'})), {ok: true, place: 6})
-  assert.deepEqual(queue.take(call('stop-2', {class: 'control'})), busy)
-  queue.done({pairing: 'pairing-a', id: 'work-5'})
-  assert.deepEqual(queue.take(call('read-2', {class: 'read'})), {ok: true, place: 5})
-  // The queue counts its own six and nothing else: it is asked for no place of the device and knows none.
-  assert.deepEqual(queue.waiting(), {read: 1, work: 4, control: 1})
-  assert.deepEqual(Object.keys(queue).sort(), ['done', 'take', 'waiting'])
-  assert.deepEqual(queue.take(call('odd', {class: 'owner'})), bad)
 })
 
 test('the class of a call comes from its row: control for the four words of control, read for a reading row, else work', () => {

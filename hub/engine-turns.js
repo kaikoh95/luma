@@ -7,8 +7,10 @@ import {levels} from './engine-levels.js'
 const WHY = {signed_out: 'model_signed_out', invalid_answer: 'answer_unreadable'}
 
 const PURPOSE = 'reasoning-only'
-const RETRIES = 2,
-  LONGEST_WAIT = 120000
+// A provider that asks to wait is obeyed for as long as it says, and the person can stop the run. Below the first
+// figure the asking would fill the journal, above the second a timer of the machine overflows.
+const SHORTEST_WAIT = 1000,
+  LONGEST_TIMER = 2 ** 31 - 1
 // JOINED TEXT: how long a piece is held at most, and how much.
 const JOIN_MS = 150,
   JOIN_LENGTH = 4096
@@ -420,16 +422,13 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
 
         if (answer.type === 'refused') {
           unwritten = settled('refused', {usage, partial})
-          const wait = answer.retryAfter
-          if (wait > LONGEST_WAIT) {
-            RUN.event('progress', {until: clock.now() + wait})
-            return end('blocked', 'limit_reached')
-          }
-          if (!Number.isFinite(wait) || usage) {
+          const asked = answer.retryAfter
+          const wait = Number.isFinite(asked) ? Math.min(Math.max(asked, SHORTEST_WAIT), LONGEST_TIMER) : null
+          if (wait === null || usage) {
             if (answer.code === 'limited') return end('blocked', 'limit_reached')
             return end('failed', WHY[answer.code] ?? 'busy')
           }
-          if (attempt > RETRIES) return end('blocked', 'limit_reached')
+          RUN.event('progress', {until: clock.now() + wait})
           await clock.sleep(wait, stop.signal)
           attempt++
           follow([])

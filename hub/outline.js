@@ -7,8 +7,7 @@ import {parseAnswer,requestFor} from './intelligence.js'
 export async function outline(hub,{brief,target=baseId},self=baseId) {
   const device=hub.device(target,self)
   const setup=('Enable AI on the coordinator first.')
-  requireThat(!hub.thinking,429,'The model is finishing another request. Try again shortly.')
-  requireThat(typeof brief==='string' && brief.trim() && brief.length<=1500,400,'Describe your routine in up to 1,500 characters.')
+  requireThat(typeof brief==='string' && brief.trim(),400,'Describe your routine in up to 1,500 characters.')
   const catalog={
     timer:'Set a timer for [integer] minutes',note:'Note [text]',
     volume:'Set volume to [integer]%',window:'Tile window [left, right, center or maximize]',
@@ -37,7 +36,7 @@ export async function outline(hub,{brief,target=baseId},self=baseId) {
       const candidate=plan(line,device,hub.devices(self))
       if(capabilities.includes(candidate?.action) || delayStep(line)?.kind==='wait') accepted.push(line.trim())
     }
-    requireThat(accepted.length && accepted.join('\n').length<=1500,422,'I couldn’t make a supported routine. Try listing the actions and their values.')
+    requireThat(accepted.length,422,'I couldn’t make a supported routine. Try listing the actions and their values.')
     return {commands:accepted,skipped:commands.length-accepted.length}
   })
 }
