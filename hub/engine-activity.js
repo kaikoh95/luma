@@ -103,7 +103,7 @@ export function createActivity({clock, secret}) {
     usage(row) {
       return checked('usage', row, wrongUsage)
     },
-    refused(view, {code, connection, door}) {
+    refused(view, {code, connection, door, count = 1}) {
       return written('refused', {
         connection,
         action: 'none',
@@ -111,7 +111,7 @@ export function createActivity({clock, secret}) {
         state: refusal(code).state,
         receipt: 'none',
         route: routeOf[door],
-        count: 1,
+        count,
         address: null,
         ...(connection !== 'none' && limitCodes.includes(code) ? {code} : {})
       })

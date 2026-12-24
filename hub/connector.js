@@ -608,6 +608,45 @@ export function createStamp({parts}) {
   }
 }
 
+// OVER THE RATE of Contract L. The door calls this in its beat, and with all before it closes: one row for what
+// each connection was refused since its last row.
+export function createOver({parts, ports}) {
+  return async ({all = false} = {}) => {
+    const left = parts.limits.over({all})
+    if (!left.length) return
+    await parts.journal.transact(
+      view => ({
+        entries: left.flatMap(({key, door, count}) => {
+          const connection = key.slice('connection:'.length),
+            record = view.connection(connection)
+          const grant = record.grantRevision
+          // The head names the connection by its REF.
+          const head = {
+            epoch: ports.authority.epoch(),
+            // A connection record names no workspace, and no row of the activity log is read by one.
+            workspace: 'none',
+            account: record.account,
+            requester: {
+              kind: 'connection',
+              id: connection,
+              account: record.account,
+              machine: record.device !== 'none' ? record.device : ports.machineId,
+              grant,
+              origin: {connection, grant}
+            },
+            run: null,
+            step: null,
+            operation: null
+          }
+          const {entries} = parts.activity.refused(view, {code: 'limit_reached', connection, door, count})
+          return entries.map(entry => ({...head, ...entry}))
+        })
+      }),
+      {lane: 'background'}
+    )
+  }
+}
+
 // THE 36 TOOLS. The one place that turns a tool's name and arguments into an entry point and its input.
 const toolName = row => (row.family === 'none' ? row.id.replaceAll('.', '_') : row.family)
 

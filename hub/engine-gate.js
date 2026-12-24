@@ -129,7 +129,8 @@ export function createGate(parts) {
       call: {requester, channel}
     } = ctx
     const key = fromConnection(requester) || !doors.includes(channel.via) ? actorKey(requester) : 'no-connection'
-    if (!counts.admit(key, channel.via).ok) no('limit_reached', '0')
+    const admitted = counts.admit(key, channel.via)
+    if (!admitted.ok) no('limit_reached', '0', {count: admitted.count})
   }
 
   const switchedOn = (view, door) => {
@@ -1451,11 +1452,16 @@ export function createGate(parts) {
     const {view, call} = ctx
     const {channel, requester} = call
     const door = channel?.via ?? call.admission?.via ?? runAdmission(view, call.run)?.via ?? 'app'
-    // Another paired machine or the hosted door cannot tell the causes apart before the payload is read.
+    // The answer to another paired machine or to the hosted door does not tell the causes apart before the payload is
+    // read. The activity row, which the owner alone reads, has the real code.
     const hidden = ['paired', 'hosted'].includes(channel?.via) && ['0', '1', '2'].includes(error.check)
     const code = hidden ? 'not_connected' : error.code
     const connection = kinds.includes(requester.kind) ? (connectionOf(requester) ?? 'none') : 'none'
-    const row = activity.refused(view, {code, connection, door})
+    // A count of 0 is a refusal over the rate that has no row of its own (Contract L, OVER THE RATE).
+    const row =
+      error.count === 0
+        ? {entries: []}
+        : activity.refused(view, {code: error.code, connection, door, count: error.count})
     return {
       ok: false,
       code,
