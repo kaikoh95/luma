@@ -11,6 +11,7 @@ import {tasks} from './lib/tasks.js'
 import {identity,publicSupabase} from './lib/auth.js'
 import {headers} from './lib/headers.js'
 import {filePublicNotes,publicNoteResponse,publicNoteRoute} from './lib/public-notes.js'
+import {fileStorage} from './lib/workspace-record.js'
 import {universeRequest,universeRoute} from './lib/universe.js'
 import {installPlatformRoute,workspaceRoute} from './public/workspace-routes.js'
 
@@ -129,7 +130,7 @@ export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:opti
   }:{})}:supabase
   const settings={clientId,secret,dir,origin,keys,sync:true,supabase:project}
   const publicNotes=filePublicNotes(dir)
-  const auth=identity(settings),inbox=tasks({...settings,publicNotes})
+  const auth=identity(settings),inbox=tasks({...settings,publicNotes,record:fileStorage(join(dir,'workspaces.json'))})
   const {pages,version,release}=assets(supabase)
   let releaseQR
   const byIP=new Map()
