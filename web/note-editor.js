@@ -122,7 +122,7 @@ export function noteRoute(portal=false){
   return {read,show,list}
 }
 
-export function notePage(host,{recordingKey,note,autosave,publishV1,previewHistoryV1,attachmentsV1,publicShareV1,writing,references,portal=false,pointer,request,filters,refresh,closed,reopen,store,blocks,take,player,workspace,speech,engine,plan}){
+export function notePage(host,{recordingKey,note,autosave,publishV1,previewHistoryV1,attachmentsV1,publicShareV1,writing,references,portal=false,pointer,request,filters,refresh,closed,reopen,store,take,player,workspace,speech,engine,plan}){
   const page=document.createElement('section')
   page.className='note-page'
   page.setAttribute('aria-label',note?'Edit note':'New note')
@@ -132,8 +132,8 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
   const top=scroll?.scrollTop||0
   let row=note,editor,didSave=false,removed=false,closedPage=false,copyId
   const active=()=>!closedPage && page.isConnected
-  // Contract 5.11, 6: with the option store every request of a note is answered from the copy of this device.
-  const ask=store?(data,...more)=>more.length?request(data,...more):store.request(data):request
+  // Contract 5.11, 6: every request of a note is answered from the copy of this device.
+  const ask=(data,...more)=>more.length?request(data,...more):store.request(data)
   let unhear,release,claiming=false,taking=false,where
   const placed=at=>{
     if(row?.text.includes('\r\n')) for(let i=0;i<at;i++) if(row.text[i]==='\r' && row.text[i+1]==='\n') at++
@@ -141,7 +141,7 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
   }
   // What is typed goes to the copy before the page or the editor goes. Nothing is awaited.
   function leave(){
-    if(!store || closedPage || !editor?.unsaved) return
+    if(closedPage || !editor?.unsaved) return
     if(!row) copyId??=crypto.randomUUID()
     void store.request({...(row?{op:'edit',id:row.id,version:row.version}:{op:'create',draftId:copyId}),
       checkpoint:true,...(publishV1?{draft:true}:{}),kind:'notes',text:editor.value}).catch(()=>{})
@@ -215,10 +215,8 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
     const alerts=document.getElementById('alerts')
     if(!active() || !alerts || !reopen || !editor.activity) return false
     if(parked) return true
-    if(store){
-      where=editor.place()
-      void Promise.resolve(editor.flush()).catch(()=>{})
-    }
+    where=editor.place()
+    void Promise.resolve(editor.flush()).catch(()=>{})
     editor.suspend()
     position=scroll?.scrollTop||0
     parked=page.inert=page.hidden=true
@@ -238,7 +236,7 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
     const heading=page.querySelector('.ne-title')
     heading.tabIndex=-1
     heading.focus({preventScroll:true})
-    if(store && where) editor.goTo(where)
+    if(where) editor.goTo(where)
   }
   const back=resume=>{
     if(!active()) return
@@ -246,14 +244,12 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
   }
   const close=(leaving=false)=>{
     if(closedPage) return
-    if(store){
-      leave()
-      unhear?.()
-      window.removeEventListener('pagehide',leave)
-      const free=release
-      release=undefined
-      if(free) void store.flush(row.id).catch(()=>{}).then(free)
-    }
+    leave()
+    unhear?.()
+    window.removeEventListener('pagehide',leave)
+    const free=release
+    release=undefined
+    if(free) void store.flush(row.id).catch(()=>{}).then(free)
     closedPage=true
     bar.remove()
     editor?.dispose()
@@ -269,14 +265,12 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
     if(active() && editor?.dirty){e.preventDefault();e.returnValue=''}
   }
   function accept(next){
-    row=store && row?{...next,author:row.author,draftedBy:row.draftedBy}:next
+    row=row?{...next,author:row.author,draftedBy:row.draftedBy}:next
     copyId=undefined
     didSave=true
     if(!parked && route.read()) route.show(row.id,true)
-    if(store){
-      void claim()
-      editor?.stored()
-    }
+    void claim()
+    editor?.stored()
   }
   async function save(text,asCopy=false){
     if(!active()) throw Error('Reopen Notes before saving.')
@@ -285,7 +279,7 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
     const checkpoint=autosave?{checkpoint:true,...(publishV1?{draft:true}:{}),...(action.op==='create'?{draftId:copyId}:{})}:{}
     let result
     try{
-      result=await ask({...(store?filters?.():filters()),...action,...checkpoint,kind:'notes',text})
+      result=await ask({...filters?.(),...action,...checkpoint,kind:'notes',text})
     }catch(e){
       if([404,409].includes(e?.status) || /another device|no longer exists|no longer available/i.test(e?.message||'')){
         const guidance=text.trim()?'Your draft is still here. Save a copy to keep both versions.':'Reopen the note to review the saved version.'
@@ -322,11 +316,11 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
       return ask({...data,op:'previewStart',id:row.id,version:row.version})
     }
   }:undefined
-  const remove=store?async()=>{
+  const remove=async()=>{
     if(!active() || !row) throw Error('Reopen Notes before deleting.')
     await ask({op:'remove',kind:'notes',id:row.id,version:row.version})
     removed=true
-  }:undefined
+  }
   host.append(page)
   const body=document.createElement('div')
   page.append(body)
@@ -340,8 +334,8 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
       return result
     }:undefined
     editor=noteEditor(body,{recordingKey,onActivity,publicShare,existing:!!note,text:note?.text||'',writing,references,autosave:!!autosave,save,close,publish,runs,isDraft:()=>row?.draft,
-      store,blocks,take,player,workspace,speech,engine,remove,plan,link:store || take?{arrive:()=>arrive(true),id:()=>row?.id,note:()=>row?.id||(copyId??=crypto.randomUUID()),placed,
-        byline:()=>[row?.author?.label,row?.draftedBy?.label],editHere:()=>claim(true)}:undefined,
+      store,take,player,workspace,speech,engine,remove,plan,link:{arrive:()=>arrive(true),id:()=>row?.id,note:()=>row?.id||(copyId??=crypto.randomUUID()),placed,
+        byline:()=>[row?.author?.label,row?.draftedBy?.label],editHere:()=>claim(true)},
       files:autosave && attachmentsV1?{
         limits:attachmentsV1,list:()=>row?.attachments||[],
         source:()=>row?.text||'',
@@ -390,12 +384,10 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
     route.show(row?.id,!!route.read())
     if(scroll) scroll.scrollTop=0
     window.addEventListener('beforeunload',guard)
-    if(store){
-      unhear=store.on(heard)
-      window.addEventListener('pagehide',leave)
-      editor.stored()
-      void claim()
-    }
+    unhear=store.on(heard)
+    window.addEventListener('pagehide',leave)
+    editor.stored()
+    void claim()
   }catch(e){close(true);throw e}
   return {requestClose:back,park,resume,get parked(){return parked},dispose:()=>close(true),get dirty(){return editor.dirty},
     get id(){return row?.id||'new'},get text(){return row?.text||''},get busy(){return editor.busy},restore:()=>route.show(row?.id,true),
@@ -404,7 +396,7 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
     open:reference=>editor.open(reference)}
 }
 
-export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,text='',existing=!!text,writing,references,save,close,generate,configure,files,publish,runs,isDraft,publicShare,autosave=false,store,blocks,take,player,workspace,speech,link,engine,remove,plan}){
+export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,text='',existing=!!text,writing,references,save,close,generate,configure,files,publish,runs,isDraft,publicShare,autosave=false,store,take,player,workspace,speech,link,engine,remove,plan}){
   editors.get(host)?.dispose()
   const root=document.createElement('div')
   root.className='note-editor'
@@ -536,8 +528,8 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
   const fits=()=>{
     if(checkedText!==draft.value){
       checkedText=draft.value
-      // With blocks the byte count is kept by the change and not made from the whole text.
-      withinBudget=blocks?(kept??=keptNote('')).change(checkedText)&&kept.bytes<=noteDocumentBytes:fitsNoteDocument(checkedText)
+      // The byte count is kept by the change and not made from the whole text.
+      withinBudget=(kept??=keptNote('')).change(checkedText)&&kept.bytes<=noteDocumentBytes
     }
     return withinBudget
   }
@@ -1399,11 +1391,8 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
   keyTarget.addEventListener('keydown',shortcut)
   dialog?.addEventListener('close',closed)
   const askMedia=tools.hidden?undefined:(value,event)=>reviewSelection({...value,media:true,editable:true},event)
-  let addAttachment=addFiles
   const recorder=noteRecorder(root.querySelector('.note-audio'),{...(take?{take}:{}),recordingKey,ask:askMedia,onActivity,
-    attachRecording:addFiles?async file=>{await addFiles([file]);return true}:
-      files && autosave?(file,recording)=>addAttachment([file],media.recordingPosition(),recording):undefined,
-    recordingLimit:files?.limits.maxFile,saveSpeech:files?.limits.recordings,
+    attachRecording:addFiles?async file=>{await addFiles([file]);return true}:undefined,
     dismiss:()=>media.hide('audio'),insert(value){
     const at=draft.selectionEnd,stamp=/^\[\d+:\d+\]$/.test(value)
     const prefix=at && !/\s/.test(draft.value[at-1])?(stamp?' ':'\n'):''
@@ -1740,7 +1729,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
     uploadAt=rich.selection()?.end??draft.selectionEnd
     filePicker.click()
   }:undefined)
-  const rich=noteRich(draft,{...(blocks?{blocks:true,files:()=>files?.list()||[]}:{}),...(workspace?{workspace}:{}),releaseDraft,announce,blocked,insertChecklist,workflow,devices:references?.devices,attach,references,drawing:engine && store?drawingOf:undefined,
+  const rich=noteRich(draft,{files:()=>files?.list()||[],...(workspace?{workspace}:{}),releaseDraft,announce,blocked,insertChecklist,workflow,devices:references?.devices,attach,references,drawing:engine && store?drawingOf:undefined,
     askDiagram:tools.hidden?undefined:(range,event)=>selectNote(range,event,false,true)})
   aiming=mac
   const noteReferences=references && mentionField(draft,{references,enabled:()=>!blocked(),
@@ -1801,7 +1790,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
     const source=files.source?.()??original
     if(anchor!==undefined && source.includes('\r\n')) anchor=source.slice(0,anchor).replaceAll('\r\n','\n').length
     return moveNoteAnchor(anchor,original,draft.value)??draft.value.length
-  },file=>attachments.excerpt(file),blocks?id=>attachments?.select(id):undefined)
+  },file=>attachments.excerpt(file),id=>attachments?.select(id))
   if(attach && files && saver){
     const fileButton=root.querySelector('[data-ne-attach]')
     const lock=value=>{
@@ -1818,7 +1807,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
     const ready=import('/note-attachments.js').then(({noteAttachments})=>{
       if(!current()) return
       attachments=noteAttachments(find('files'),{...files,blocked,lock,onActivity,place:media.files,ask:askMedia,
-        ...(blocks?{blocks:true,onSelect:id=>media.pick(id??undefined)}:{}),...(player?{player}:{}),...(workspace?{workspace}:{}),...(speech?{speech}:{}),checkpoint:async()=>{
+        onSelect:id=>media.pick(id??undefined),...(player?{player}:{}),...(workspace?{workspace}:{}),...(speech?{speech}:{}),checkpoint:async()=>{
         if(!existing && draft.value && !draft.value.trim()) rich.replaceRange(0,draft.value.length,'')
         if(!fits()) throw Error(noteDocumentMessage)
         lock(true)
@@ -1827,14 +1816,13 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
       }})
       return attachments
     }).catch(()=>{if(current()) announce('Reopen Notes to load attachments.',true)})
-    const add=(items,at=rich.selection()?.end??draft.selectionEnd,recording)=>{
+    const add=(items,at=rich.selection()?.end??draft.selectionEnd)=>{
       const selected=Array.from(items)
       const anchor=!existing && !draft.value.trim()?0:Math.min(at,draft.value.length)
       pendingFiles++
-      return ready.then(api=>{if(current()) return api?.add(selected,anchor,recording)})
+      return ready.then(api=>{if(current()) return api?.add(selected,anchor)})
         .finally(()=>{pendingFiles--;onActivity?.()})
     }
-    addAttachment=add
     filePicker.disabled=false
     filePicker.onchange=()=>{add(filePicker.files,uploadAt);filePicker.value=''}
     for(const type of ['dragover','drop','paste']) body.addEventListener(type,event=>{
@@ -1964,25 +1952,19 @@ function noteMedia(root,draft,rich,recorder,transcript,blocked,changed,filePosit
   const panes={audio:slot.querySelector('.note-audio'),source:slot.querySelector('.ne-source')}
   const resume={audio:root.querySelector('.ne-return-audio'),source:root.querySelector('.ne-return-source')}
   let recordingAt=0,recordingSource='',anchor=0,entries=[],reserved=new Set(),selectedKey
-  // With blocks (pickFile) there is no Select button: the pane is selected by a press or a key, and nothing starts.
-  const recordingSelect=pickFile?undefined:control('Select recording','recording')
-  if(pickFile){
-    const pane=panes.audio
-    pane.tabIndex=0
-    pane.setAttribute('role','group')
-    pane.setAttribute('aria-label','Recording')
-    pane.addEventListener('click',event=>{
-      if(!event.target.closest?.('button,input,select,textarea,a,audio,video,label,[role=slider]')) pick(selectedKey==='recording'?undefined:'recording')
-    })
-    pane.addEventListener('keydown',event=>{
-      if(event.target!==pane) return
-      if(event.key==='Enter' || event.key===' '){event.preventDefault();pick(selectedKey==='recording'?undefined:'recording')}
-      else if(event.key==='Escape' && selectedKey==='recording'){event.preventDefault();pick()}
-    })
-  }else{
-    recordingSelect.hidden=true
-    panes.audio.prepend(recordingSelect)
-  }
+  // There is no Select button: the pane is selected by a press or a key, and nothing starts.
+  const pane=panes.audio
+  pane.tabIndex=0
+  pane.setAttribute('role','group')
+  pane.setAttribute('aria-label','Recording')
+  pane.addEventListener('click',event=>{
+    if(!event.target.closest?.('button,input,select,textarea,a,audio,video,label,[role=slider]')) pick(selectedKey==='recording'?undefined:'recording')
+  })
+  pane.addEventListener('keydown',event=>{
+    if(event.target!==pane) return
+    if(event.key==='Enter' || event.key===' '){event.preventDefault();pick(selectedKey==='recording'?undefined:'recording')}
+    else if(event.key==='Escape' && selectedKey==='recording'){event.preventDefault();pick()}
+  })
   function pick(key){
     if(blocked()) return void pickFile(null)
     if(key!==undefined){
@@ -1995,24 +1977,6 @@ function noteMedia(root,draft,rich,recorder,transcript,blocked,changed,filePosit
     if(key===undefined || key==='recording') pickFile(null)
     changed()
   }
-  function control(label,key){
-    const button=document.createElement('button')
-    button.type='button'
-    button.className='ne-btn ne-select-media'
-    button.textContent='Select'
-    button.setAttribute('aria-label',label)
-    button.setAttribute('aria-pressed','false')
-    button.onclick=()=>{
-      if(blocked()) return
-      const at=draft.selectionEnd
-      draft.setSelectionRange(at,at)
-      const selection=getSelection()
-      if(surface.contains(selection?.anchorNode)) selection.removeAllRanges()
-      selectedKey=selectedKey===key?undefined:key
-      changed()
-    }
-    return button
-  }
   function selected(){
     if(selectedKey==='recording' && !panes.audio.hidden && recorder.hasDraft)
       return {key:selectedKey,read:()=>recorder.excerpt()}
@@ -2022,21 +1986,20 @@ function noteMedia(root,draft,rich,recorder,transcript,blocked,changed,filePosit
   function highlight(){
     const {selectionStart:start,selectionEnd:end}=draft
     if(start!==end){
-      if(pickFile && selectedKey) pickFile(null)
+      if(selectedKey) pickFile(null)
       selectedKey=undefined
     }
-    function paint(row,button,at,key){
+    function paint(row,at,key){
       const mark=key===selectedKey || start!==end && start<=at && at<=end
       row.toggleAttribute('data-note-selected',mark)
-      if(pickFile) return void (mark?row.setAttribute('aria-current','true'):row.removeAttribute('aria-current'))
-      button.setAttribute('aria-pressed',String(mark))
+      if(mark) row.setAttribute('aria-current','true')
+      else row.removeAttribute('aria-current')
     }
-    for(const {row,file,toggle} of entries) paint(row,toggle,filePosition(file.id),file.id)
-    if(!pickFile) recordingSelect.hidden=panes.audio.hidden || !recorder.hasDraft
-    paint(panes.audio,recordingSelect,anchor,'recording')
+    for(const {row,file} of entries) paint(row,filePosition(file.id),file.id)
+    paint(panes.audio,anchor,'recording')
   }
-  surface.addEventListener('pointerdown',()=>{if(selectedKey){selectedKey=undefined;pickFile?.(null);changed()}})
-  draft.addEventListener('pointerdown',()=>{if(selectedKey){selectedKey=undefined;pickFile?.(null);changed()}})
+  surface.addEventListener('pointerdown',()=>{if(selectedKey){selectedKey=undefined;pickFile(null);changed()}})
+  draft.addEventListener('pointerdown',()=>{if(selectedKey){selectedKey=undefined;pickFile(null);changed()}})
   function place(){
     const groups=new Map()
     function add(node,at){
@@ -2081,12 +2044,7 @@ function noteMedia(root,draft,rich,recorder,transcript,blocked,changed,filePosit
     place()
   }
   function files(items){
-    entries=pickFile?items:items.map(entry=>{
-      const {row,file}=entry
-      const toggle=row.querySelector('.ne-select-media') || control('Select '+file.name,file.id)
-      if(!toggle.parentNode) row.append(toggle)
-      return {...entry,toggle}
-    })
+    entries=items
     if(!selected()) selectedKey=undefined
     watch()
     changed()
