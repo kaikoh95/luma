@@ -231,6 +231,7 @@ export async function startHost({
       products,
       web: ports.web,
       catalogue: ports.catalogue,
+      command: ports.command,
       presence: ports.presence,
       authority
     }

@@ -59,7 +59,7 @@ test("each action of today is offered to every turn, to the owner's turns or to 
     'browser.list',
     'beam.manage',
     'screens.control',
-    // Contract R, rows that are no tool. THE LAST FOUR ROWS OF TODAY (s5i-rest, not built) makes this one 'none'.
+    // Contract 6.8: the command in words, for the owner's own turns.
     'machines.command'
   ]
   const none = [
