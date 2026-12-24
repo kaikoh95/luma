@@ -4,7 +4,7 @@ Run these commands from the repository root on an Apple silicon Mac. Use Python 
 
 ```sh
 ./windows/build-mac.sh --test
-node --test tests/portable.test.js
+npm run check
 python3 scripts/package-coordinator.py
 ```
 

@@ -1,5 +1,7 @@
+// @ts-check
 // Contract K: operation identity and repeats. Every function is synchronous over a view with the
 // functions of Contract J, so lookup and reservation stand in one transaction.
+/** @import {Clock} from '../types/engine.js' */
 import {canonical,sha,keyed,operationId,operationDigest,checkKey} from './engine-identity.js'
 
 const day=86400000
@@ -14,10 +16,12 @@ const fromConnection=r=>r.kind==='connection' || r.origin!=='none'
 const connectionOf=r=>r.origin!=='none'?r.origin.connection:r.kind==='connection'?r.id:null
 const actorKey=r=>fromConnection(r)?'connection:'+connectionOf(r):r.kind+':'+r.id
 
+/** @param {{clock: Clock, secret: any, limits: any}} options */
 export function createOperations({clock,secret,limits}){
   function identify({action,input,target,key,fresh,origin}){
     const words=Object.fromEntries(Object.entries(input).filter(([name])=>!outside.includes(name)))
     const digest=operationDigest(secret,{action:action.id,version:action.version,target,input:words})
+    /** @type {(operation: string, keySha?: string | null) => {ok: true, operation: string, digest: string, keySha: string | null}} */
     const found=(operation,keySha=null)=>({ok:true,operation,digest,keySha})
     const [kind]=origin
     if(kind==='step') return found(operationId(secret,[...origin,digest]))

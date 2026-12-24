@@ -1,3 +1,4 @@
+// @ts-check
 // Contract M: the one way back from a provider inside a run. A capability lives in this closure and nowhere else, so
 // it can reach no entry, log or result, and a restart ends every one of them. It is made for one launch and closes with
 // it: a process that holds it longer is nobody, whatever else of its run goes on.

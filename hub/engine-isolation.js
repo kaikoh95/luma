@@ -1,3 +1,4 @@
+// @ts-check
 // What stays apart: the data rule of Contract Q over the item rows of Contract J. A pure part: it reads the view it
 // is given and writes nothing. Who has which right is access's to say.
 import {fromConnection} from './engine-contract.js'

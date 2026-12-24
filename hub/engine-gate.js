@@ -771,7 +771,7 @@ export function createGate(parts){
       if(run?.stop) no('not_connected','2')
     }
     state2(ctx,connection)
-    const epoch=revocations3(ctx,[admission.epoch])
+    revocations3(ctx,[admission.epoch])
 
     const origin=stored?.origin??call.origin?.[0]
     const asStep=STEPS.includes(origin)

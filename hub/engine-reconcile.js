@@ -1,3 +1,4 @@
+// @ts-check
 // Contract M, RECONCILER: what happened after a lost reply, read from the far end. gather asks one question and
 // writes nothing. settle turns the evidence into entries and starts nothing. The only message it can send is a lookup.
 import {contractVersion} from './engine-contract.js'
