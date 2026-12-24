@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "kind": "crash",
+  "smoke": false,
+  "date": "2026-12-23T16:44:32.321Z",
+  "ranOn": {
+    "chip": "Apple M3 Max",
+    "os": "macOS 26.7.3",
+    "node": "26.13.0",
+    "provider": "fake",
+    "launch": "a node starter spawns a fake node child: detached, stdin and stdout piped, stderr ignored, no shell"
+  },
+  "stopped": [
+    {
+      "what": "starter",
+      "how": "SIGKILL to its process ID",
+      "gone": true
+    },
+    {
+      "what": "fake child",
+      "how": "SIGKILL to its process ID after the watch",
+      "gone": true
+    }
+  ],
+  "child": {
+    "survivedStarter": true,
+    "watchedMs": 10002,
+    "stdin": "ended",
+    "stdoutWrite": "EPIPE"
+  },
+  "left": {
+    "linesReadByStarter": 3,
+    "linesTriedByChild": 101,
+    "linesTriedAfterStop": 98,
+    "outputFilesOnDisk": 0
+  },
+  "missing": [
+    {
+      "what": "a real provider",
+      "why": "the gate runs a fake child only, with no paid call"
+    },
+    {
+      "what": "windows",
+      "why": "the gate was not run on Windows"
+    }
+  ]
+}
