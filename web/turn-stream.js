@@ -18,14 +18,16 @@ export function open(turn=null){
 // A TURN of chats.page: what the coordinator says wins over what was added up.
 function settled(live,turn){
   const {answer}=turn
-  let text, final=Boolean(answer)
+  let {text,final,gap}=live
   if(answer){
-    // A page carries the start of a long answer. The whole one that was added up stands where it is that answer.
-    const whole=live.text.length===answer.length && live.text.startsWith(answer.text)
-    text=whole?live.text:answer.text
-  }else if(running(turn)) ({text,final}=live)
-  else text=''
-  return {...live,turn,text,final,gap:false}
+    // A page carries the start of a long answer. What was added up stands where it is more of that answer, and a
+    // text that is shorter than the answer is not the whole of it.
+    const more=text.length>answer.text.length && text.length<=answer.length && text.startsWith(answer.text)
+    if(!more) text=answer.text
+    final=!(text.length<answer.length)
+    gap=!final
+  }else if(!running(turn)) [text,final,gap]=['',false,false]
+  return {...live,turn,text,final,gap}
 }
 
 function added(activity,usage,seq){
@@ -40,14 +42,19 @@ export function apply(live,input){
   if(!Array.isArray(input)) return settled(live,input)
   // What the TURN of a page already counts: a replay changes only the text up to there.
   const known=live.turn?.activity?.revision??0
-  let {turn,seq,text,final}=live
-  for(const {value:event} of input){
+  let {turn,seq,text,final,gap}=live
+  for(const {value:event,partial,omitted} of input){
     if(event.seq<=seq) continue
     seq=event.seq
     const {type,value,step}=event
-    // A turn that holds its answer has all of its text.
-    if(type==='delta' && typeof value==='string' && !turn?.answer) text+=value
-    if(type==='result' && typeof value?.text==='string'){ text=value.text; final=true }
+    // A delta or a result that arrives cut does not hold its whole text: the text so far stands, with a gap.
+    // Nothing is added behind a gap. A turn that holds its answer has all of its text.
+    // A cut result says how much it lost: the text that was added up may be the whole one.
+    if(partial && type==='result' && typeof value?.text==='string' && text.length===value.text.length+omitted &&
+       text.startsWith(value.text)){ final=true; gap=false }
+    else if(partial && (type==='delta' || type==='result')) gap||=!turn?.answer
+    else if(type==='delta' && typeof value==='string' && !gap && !turn?.answer) text+=value
+    else if(type==='result' && typeof value?.text==='string'){ text=value.text; final=true; gap=false }
     if(!turn || !value || seq<=known) continue
     if(type==='accepted' && !turn.operation) turn={...turn,operation:value.operation}
     if(type==='state' && value.of==='run') turn={...turn,state:value.to,reason:value.reason}
@@ -56,7 +63,7 @@ export function apply(live,input){
     if(type==='handoff' && !turn.cards.includes(value.handoff)) turn={...turn,cards:[...turn.cards,value.handoff]}
     if(type==='usage') turn={...turn,activity:added(turn.activity,value,seq)}
   }
-  return {...live,turn,seq,text,final}
+  return {...live,turn,seq,text,final,gap}
 }
 
 // readers() of createReader for a browser: a page that reads holds a Web Lock of its own name, and the names that
@@ -268,7 +275,8 @@ export function createReader({client,history,clock=pageClock,hidden=()=>globalTh
       const turn=await reload(watch,signal)
       if(!turn) return watch.wait
       watch.lossy=false
-      put(watch,apply(watch.live,turn))
+      // An answer came, so the link is live again.
+      put(watch,{...apply(watch.live,turn),link:'live',code:null})
       if(cut(watch)) return 0
     }
     done(watch)
@@ -293,7 +301,8 @@ export function createReader({client,history,clock=pageClock,hidden=()=>globalTh
     if(problem && !result.ids?.cursor){
       if(problem==='not_found') return unknown(watch,signal)
       if(problem==='limit_reached') return slow(watch,problem)
-      if(state==='unavailable') return lost(watch,problem)
+      // busy is a fault of Luma, such as a journal that closes: the same read goes again.
+      if(state==='unavailable' || problem==='busy') return lost(watch,problem)
       end(watch,problem)
       return null
     }
@@ -302,7 +311,16 @@ export function createReader({client,history,clock=pageClock,hidden=()=>globalTh
     watch.unknown=false
     watch.cursor=result.ids.cursor??watch.cursor
     const events=result.data.filter(item=>item.kind==='event')
+    const whole=!watch.live.gap
     put(watch,{...apply(watch.live,events),link:'live',code:null})
+    // Something arrived cut: the text is read anew.
+    if(whole && watch.live.gap){
+      watch.lossy=true
+      const turn=await reload(watch,signal)
+      if(!turn) return watch.wait
+      put(watch,apply(watch.live,turn))
+      if(watch.live.final) watch.lossy=false
+    }
     // A page of events has a limit, so a run that is over is read until a read brings nothing new.
     const paused=state==='blocked' && !problem
     if(state!=='running' && state!=='waiting' && !paused && !events.length) return finish(watch,signal)
@@ -323,7 +341,7 @@ export function createReader({client,history,clock=pageClock,hidden=()=>globalTh
           // It may have been taken back or stopped while the page was read.
           if(!turn || parked.get(watch.id)!==watch) continue
           if(!running(turn)) parked.delete(watch.id)
-          if(!running(turn) || turn.state!==watch.live.turn.state) put(watch,apply(watch.live,turn))
+          if(!running(turn) || turn.state!==watch.live.turn.state) put(watch,{...apply(watch.live,turn),link:'live',code:null})
         }
       }catch(error){
         if(!signal.aborted && denied(error)) for(const watch of [...parked.values()]) end(watch,error.code??'denied')

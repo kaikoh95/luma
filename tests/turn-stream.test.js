@@ -367,3 +367,74 @@ test('a page counts the pages of its scope that hold a read by the names of thei
   assert.equal(await two(),1)
   assert.equal(await pageReaders('a',{locks:null})(),null)
 })
+
+test('a delta or a result that arrives cut sets gap, the text is read anew with chats.page, and a cut result is never the final text',async t=>{
+  const exact='The exact answer, whole.'
+  const cut=(seq,type,value)=>({...event(seq,type,value),partial:true,omitted:9})
+  const delta=apply(open(turnOf()),[event(1,'delta','The '),cut(2,'delta','exa'),event(3,'delta',' answer')])
+  assert.deepEqual([delta.text,delta.final,delta.gap],['The ',false,true])
+  const result=apply(delta,[cut(4,'result',{receipt:'rcp_1',text:'The exact'})])
+  assert.deepEqual([result.text,result.final,result.gap],['The ',false,true])
+  const whole=apply(result,[event(5,'result',{receipt:'rcp_1',text:exact})])
+  assert.deepEqual([whole.text,whole.final,whole.gap],[exact,true,false])
+
+  const clock=scripted()
+  const made=doubles(clock,(input,n)=>n===1
+    ?reply('done',[cut(2,'result',{receipt:'rcp_1',text:'The exact'})],'c2')
+    :reply('done',[],'c2'),{page:()=>({turns:[turnOf({state:'done',answer:textPart(exact)})]})})
+  const {seen,last}=watched(t,clock,made)
+  await clock.run(60000)
+  assert.equal(made.pages.length,1)
+  assert.deepEqual([last().text,last().final,last().gap],[exact,true,false])
+  assert.ok(seen.every(live=>live.text!=='The exact'))
+})
+
+test('a cut result keeps the whole text that was added up, and a page that holds only the start of an answer is not whole',()=>{
+  const exact='x'.repeat(30000)
+  const short={...event(2,'result',{receipt:'rcp_1',text:exact.slice(0,19700)}),partial:true,omitted:10300}
+  const kept=apply(open(turnOf()),[event(1,'delta',exact),short])
+  assert.deepEqual([kept.text===exact,kept.final,kept.gap],[true,true,false])
+  const paged=apply(open(turnOf()),turnOf({state:'done',answer:textPart(exact)}))
+  assert.deepEqual([paged.text.length,paged.final,paged.gap],[8000,false,true])
+  const longer=apply(apply(open(turnOf()),[event(1,'delta',exact.slice(0,12000))]),
+    turnOf({state:'done',answer:textPart(exact)}))
+  assert.deepEqual([longer.text.length,longer.final,longer.gap],[12000,false,true])
+})
+
+test('a busy answer without a cursor is a lost read, and the next read goes on',async t=>{
+  const clock=scripted()
+  const made=doubles(clock,(input,n)=>{
+    if(n===1) return reply('running',[event(2,'delta','The ex')],'c2')
+    if(n===2) return refused('busy','failed')
+    if(n===3) return reply('done',[event(9,'result',{receipt:'rcp_1',text:'The exact answer.'})],'c9')
+    return reply('done',[],'c9')
+  },{page:()=>({turns:[turnOf({state:'done',answer:textPart('The exact answer.')})]})})
+  const {last}=watched(t,clock,made)
+  await clock.run(60000)
+  assert.equal(made.reads[2].input.cursor,'c2')
+  assert.deepEqual([last().link,last().text,last().final],['live','The exact answer.',true])
+})
+
+test('a turn that chats.page settles is live again, whether its read ended or it was parked',async t=>{
+  const done=turnOf({state:'done',answer:textPart('Done.')})
+  {
+    const clock=scripted()
+    const made=doubles(clock,()=>reply('done',[],'c1'),{page:async()=>{
+      await clock.sleep(70000)
+      return {turns:[done]}
+    }})
+    const {seen,last}=watched(t,clock,made)
+    await clock.run(80000)
+    assert.ok(seen.some(live=>live.link==='offline'))
+    assert.deepEqual([last().link,last().code,last().text],['live',null,'Done.'])
+  }
+  const clock=scripted()
+  const made=doubles(clock,()=>{ throw failure(undefined,'unreachable') },
+    {list:()=>({items:[]}),page:()=>({turns:[done]})})
+  const {reader,last}=watched(t,clock,made)
+  await clock.run(61000)
+  assert.equal(last().link,'offline')
+  reader.watch('chat-2',turnOf({id:'turn-2',chat:'chat-2',operation:'op_2'}),()=>{})
+  await clock.run(15000)
+  assert.deepEqual([last().link,last().code,last().text],['live',null,'Done.'])
+})
