@@ -125,21 +125,19 @@ test("a stopped or refused call leaves the person's text as it was", async () =>
   assert.equal(rows[1].input, 9)
 })
 
-test("a member's preview uses a connected model and never an installed program", async () => {
-  const w = await world([program, {...api, id: 'route_far', host: other}, api])
-  // The owner's own choice names the installed program.
-  await w.set('route.feature.notes.draft', pin(program))
-  w.models.script({text: 'Made.'}, {text: 'Made.'})
+test("a member's preview reaches a local model of this computer alone", async () => {
+  const w = await world([program, api, local])
+  // The owner's own choice names a connected model.
+  await w.set('route.feature.notes.draft', pin(api))
+  w.models.script({text: 'Made.'})
   assert.equal((await w.ask('preview', {account: MEMBER})).ok, true)
-  assert.equal(w.models.calls[0].route.id, 'route_api')
+  assert.equal(w.models.calls[0].route.id, 'route_local')
   assert.equal(w.usage()[0].requester.account, MEMBER)
-  assert.equal((await w.ask('preview')).ok, true)
-  assert.equal(w.models.calls[1].route.id, 'route_cli')
 
-  // With nothing but a program and a paired computer a member gets no call.
-  w.routes = [program, {...api, id: 'route_far', host: other}]
+  // With no local model on this computer a member gets no call.
+  w.routes = [program, api, {...local, id: 'route_far', host: other}]
   assert.deepEqual(await w.ask('preview', {account: MEMBER}), {ok: false, code: 'unsupported'})
-  assert.equal(w.models.calls.length, 2)
+  assert.equal(w.models.calls.length, 1)
 })
 
 test('a picture goes only to the route of the call, and only where that route takes pictures', async () => {

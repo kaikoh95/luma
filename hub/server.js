@@ -147,7 +147,7 @@ const security={
 export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatform=platformFor(),sample=systemSampler(dir),cloudSend,discoverOnLaunch=false,
   providerKey=helper('credentials'),providerFetch=fetch,
   port=9043,lanPort=9044,browserOrigin,releaseDir,token=secret(),instance=null,permissionsProof,linkKey=null,open=openDashboard,
-  hosts=interfaces,execute,assistAdapter,think=helper('intelligence'),catalog,wrapKey=null}={}) {
+  hosts=interfaces,execute,assistAdapter,think=helper('intelligence'),catalog,wrapKey=null,press=null}={}) {
   const useInstalledAction=execute===undefined
   if(useInstalledAction) execute=helper('action')
   const name=userInfo().username
@@ -678,7 +678,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     const ports=connectorPorts({cloud,data:()=>hub.data.cloud,site})
     const made={dir,hub,think,keychain:providerKey,fetcher:providerFetch,link:linked.madeLink}
     const engine=engineOf({hub,dir,start:first,made,wrapKey})
-    ENGINEHOST=await openEngine({dir,engine:{...engine,connector:{...ports,send:openSend(cloud,ports.send)}},made,
+    ENGINEHOST=await openEngine({dir,engine:{...engine,...(press && {press}),connector:{...ports,send:openSend(cloud,ports.send)}},made,
       log:code=>console.error('Engine: '+code)})
     // An engine that did not open: the start page names the fault, each call of its door is refused, and nothing
     // of the hub is opened to a device or written.
@@ -808,7 +808,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
       const pipe=parentPipe(process.stdin)
       const {token,proof,instance,linkKey,wrapKey}=await pipe.start()
       const app=await start({discoverOnLaunch:true,token,instance,permissionsProof:proof,
-        linkKey:linkKey && Buffer.from(linkKey,'base64'),wrapKey})
+        linkKey:linkKey && Buffer.from(linkKey,'base64'),wrapKey,press:pipe.lines('press')})
       stop=()=>app.close()
       told(app.ready)
       pipe.ended(()=>{app.close();process.exit(0)})
