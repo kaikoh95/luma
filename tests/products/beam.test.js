@@ -202,10 +202,10 @@ test('without before every answer is that of today, check included', async t => 
 test('a made-up clock passes the expiry: the host refuses the old code, list says expired and not the code. refresh while it is valid is 409, and pressed twice at once after the expiry gives one new code, which pairs once', async t => {
   const f = fixture(t, {paired: false})
   const first = await f.ask({op: 'install', browser: 'chrome'})
-  await assert.rejects(f.ask({op: 'refresh', browser: 'chrome'}), {
-    status: 409,
-    code: 'code_valid',
-    expires: first.expires
+  // The list alone says when the code runs out.
+  await assert.rejects(f.ask({op: 'refresh', browser: 'chrome'}), error => {
+    assert.deepEqual([error.status, error.code, error.expires], [409, 'code_valid', undefined])
+    return true
   })
   await f.time.advance(300_000)
   assert.equal(f.connect(first.code).said.at(-1).type, 'error')
@@ -218,7 +218,6 @@ test('a made-up clock passes the expiry: the host refuses the old code, list say
   ])
   assert.equal(one.status, 'fulfilled')
   assert.equal(two.reason.code, 'code_valid')
-  assert.equal(two.reason.expires, one.value.expires)
   assert.equal(f.connect(one.value.code).said.at(-1).type, 'hello')
   assert.equal(f.connect(one.value.code, second).said.at(-1).type, 'error')
 })
@@ -329,16 +328,21 @@ test('flows: with hub.beamFlows set, whose save gives a promise, the ops save, d
   assert.equal(readFileSync(f.file, 'utf8'), bytes)
 })
 
-test('without hub.beamFlows the recordings are refused with coordinator_offline and nothing is written', async t => {
+test('without hub.beamFlows list gives setup and tabs with workflowsOffline true, every op on a recording is refused with coordinator_offline and 503, and with it the field is not there', async t => {
   const f = fixture(t)
+  await openTab(f)
+  const present = await f.ask({op: 'list', chat})
+  assert.ok(!('workflowsOffline' in present))
   delete f.hub.beamFlows
   const bytes = readFileSync(f.file, 'utf8')
-  const offline = {status: 409, code: 'coordinator_offline'}
+  const sent = f.page.packets.length
+  const offline = {status: 503, code: 'coordinator_offline'}
   await assert.rejects(f.save([click]), offline)
   for (const op of ['workflow', 'replay', 'delete']) await assert.rejects(f.ask({op, id: 'old', revision: 1}), offline)
-  assert.deepEqual((await f.ask({op: 'list', chat})).workflows, [])
+  // Everything else of the list stands as before: the setup and the open tab.
+  assert.deepEqual(await f.ask({op: 'list', chat}), {...present, workflows: [], workflowsOffline: true})
   assert.equal(f.beam.summary('mac').beamWorkflowCount, 0)
-  assert.equal(f.page.packets.length, 0)
+  assert.equal(f.page.packets.length, sent)
   assert.equal(readFileSync(f.file, 'utf8'), bytes)
 })
 
