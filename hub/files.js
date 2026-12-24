@@ -4,8 +4,6 @@ import { open } from 'node:fs/promises'
 import { join } from 'node:path'
 import { requireThat, clipWay } from './core.js'
 
-export const maxFile=32*1024*1024
-export const maxAccount=256*1024*1024
 const mediaTypes=new Set(['audio/mpeg','audio/mp4','audio/x-m4a','audio/ogg','audio/wav','audio/x-wav','audio/flac','audio/webm',
   'video/mp4','video/quicktime','video/webm','video/ogg','application/pdf','text/plain','text/csv','application/zip','image/heic','image/heif'])
 export function safeName(raw) {
@@ -26,12 +24,16 @@ export function fileType(header,sample) {
 }
 export const chunkSize=384*1024
 const unavailable='This attachment is no longer available.'
+// The free disk is the bound of a file, and this is what a full one answers.
+const full=error=>{
+  requireThat(error?.code!=='ENOSPC',507,'The disk of this computer is full. Free some space and try again.')
+  throw error
+}
 
 export class ClipStorage {
   constructor(dir) {
     this.root=join(dir,'attachments')
     mkdirSync(this.root,{recursive:true,mode:0o700})
-    this.active=0
   }
   access(hub,self) {
     const account=hub.identity(self)
@@ -42,10 +44,7 @@ export class ClipStorage {
     const accountId=this.access(hub,self)
     clipWay(hub)
     const name=safeName(req.headers['x-luma-filename'])
-    requireThat(this.active+this.#uploads.size<4,429,'Finish another upload first.')
-    requireThat(Number(req.headers['content-length']||0)<=maxFile,413,'Files must be 32 MiB or smaller.')
     const id=randomUUID(),path=join(this.root,id)
-    this.active++
     try {
       const file=await open(path+'.part','wx',0o600)
       let size=0,sample=Buffer.alloc(0)
@@ -53,7 +52,6 @@ export class ClipStorage {
       try {
         for await(const chunk of req) {
           size+=chunk.length
-          requireThat(size<=maxFile,413,'Files must be 32 MiB or smaller.')
           if(sample.length<24) sample=Buffer.concat([sample,chunk.subarray(0,24-sample.length)])
           hash.update(chunk)
           await file.writeFile(chunk)
@@ -64,8 +62,9 @@ export class ClipStorage {
       this.access(hub,self)
       hub.maintain()
       return await this.commit(hub,self,{accountId,id,name,type:req.headers['content-type'],sample,hash,size})
+    } catch(error) {
+      full(error)
     } finally {
-      this.active--
       rmSync(path+'.part',{force:true})
     }
   }
@@ -74,7 +73,6 @@ export class ClipStorage {
     const fingerprint=hash.digest('hex')
     // The file is read from its part, which the caller takes away after.
     return clipWay(hub).file(hub,self,{name,kind,mime,size,fingerprint,path:join(this.root,id)+'.part'}).then(done=>{
-      requireThat(done.ok,413,'Your account has 256 MiB of file space. Delete a clip first.')
       return {ok:true,clip:done.clip}
     })
   }
@@ -96,15 +94,11 @@ export class ClipStorage {
   }
   beginUpload(hub,self,{name,mime,size}){
     const accountId=this.access(hub,self)
-    const way=clipWay(hub)
+    clipWay(hub)
     requireThat(typeof name==='string' && name.isWellFormed() && name.length<=240 &&
       typeof mime==='string' && mime.length<=160,400,'Choose an attachment.')
     name=safeName(encodeURIComponent(name))
-    requireThat(Number.isSafeInteger(size) && size>0 && size<=maxFile,413,'Files must be nonempty and at most 32 MiB.')
-    const pending=[...this.#uploads.values()]
-    requireThat(this.active+pending.length<4 && !pending.some(u=>u.self===self),429,'Finish the current upload first.')
-    const total=[{accountId,size:way.begin(hub,self)},...pending].reduce((sum,c)=>sum+(c.accountId===accountId?c.size||0:0),size)
-    requireThat(total<=maxAccount,413,'Your account has 256 MiB of file space. Delete a clip first.')
+    requireThat(Number.isSafeInteger(size) && size>0,400,'Files must be nonempty and at most 32 MiB.')
     requireThat(lstatSync(this.root).isDirectory(),404,unavailable)
     const id=randomUUID(),fd=openSync(join(this.root,id+'.part'),'wx',0o600)
     const item={accountId,self,id,fd,name,type:mime,size,offset:0,sample:Buffer.alloc(0),
@@ -142,16 +136,14 @@ export class ClipStorage {
         // The part stays until the new rows have read it, and no other call finds it.
         this.#uploads.delete(id)
         clearTimeout(item.timer)
-        this.active++
-        return done.then(({clip})=>({...reply,clip})).finally(()=>{
-          this.active--
+        return done.then(({clip})=>({...reply,clip}),full).finally(()=>{
           rmSync(join(this.root,id+'.part'),{force:true})
         })
       }
       return reply
     }catch(error){
       this.cancelUpload(id)
-      throw error
+      full(error)
     }
   }
   download(hub,self,id,res){

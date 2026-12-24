@@ -1,6 +1,6 @@
 // Hosted workspaces can read the account's already shared clips. No browser
 // opt-in, local pasteboard access, arbitrary paths or write operations here.
-import {maxFile} from './files.js'
+import {clipTextFits,fitClips} from './clip-store.js'
 import {requireThat,clipWay} from './core.js'
 
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
@@ -15,7 +15,7 @@ const chunk=(hub,self,way,clip,offset)=>way.download(hub,self,clip.id,offset).th
 
 function attachment({kind,size,fingerprint,name,mime}){
   return ['file','audio','video','image'].includes(kind) && Number.isSafeInteger(size) && size>0 &&
-      size<=maxFile && /^[0-9a-f]{64}$/.test(fingerprint) && typeof name==='string' && name.length<=240 &&
+      /^[0-9a-f]{64}$/.test(fingerprint) && typeof name==='string' && name.length<=240 &&
       !/[\\/\p{C}]/u.test(name) && typeof mime==='string' && /^[a-z]+\/[\w.+-]{1,48}$/.test(mime)
 }
 
@@ -62,11 +62,13 @@ export function phoneClips(hub,self,state){
     const {accountId,id,from,kind='text',text,createdAt,name,size,mime,fingerprint}=clip
     if(accountId!==account || !senders.has(from) || !uuid.test(id)) continue
     const item={id,from,kind,createdAt}
-    if(kind==='text' && typeof text==='string' && text.length<=1800) item.text=text
+    if(kind==='text' && typeof text==='string') item.text=text
     else if(attachment(clip)) Object.assign(item,{name,text:name,size,mime,fingerprint})
     else continue
-    remaining-=Buffer.byteLength(JSON.stringify(item))
-    if(remaining<0) break
+    // A text that the rest of the reply has no room for is left out, and the older clips still go.
+    const bytes=Buffer.byteLength(JSON.stringify(item))
+    if(bytes>remaining) continue
+    remaining-=bytes
     result.clips.push(item)
     if(result.clips.length===50) break
   }
@@ -108,7 +110,7 @@ export function handleClips(hub,self,data){
     if(!found){found=clip.id===data.before;continue}
     const {id,from,kind='text',text,createdAt,name,mime,size,fingerprint}=clip
     if(kind==='text'){
-      if(list && typeof text==='string' && text.length<=1800) clips.push({id,from,kind,text,createdAt})
+      if(list && typeof text==='string' && clipTextFits(text)) clips.push({id,from,kind,text,createdAt})
     }else if(attachment(clip)){
       if(!list && id===data.id) return chunk(hub,self,way,clip,data.offset)
       if(list) clips.push({id,from,kind,name,mime,size,fingerprint,createdAt})
@@ -117,8 +119,7 @@ export function handleClips(hub,self,data){
   }
   requireThat(list,404,unavailable)
   requireThat(found,409,'Clipboard history changed. Return to the latest clips.')
-  const more=clips.length>50
-  if(more) clips.pop()
-  return {enabled:senders.size>0,clips,...(senders.size?{clipRetentionDays:way.state(hub,self).days}:{}),
-    ...(more?{clipCursor:clips.at(-1).id}:{})}
+  const shown=fitClips(clips.slice(0,50)),more=clips.length>shown.length
+  return {enabled:senders.size>0,clips:shown,...(senders.size?{clipRetentionDays:way.state(hub,self).days}:{}),
+    ...(more?{clipCursor:shown.at(-1).id}:{})}
 }

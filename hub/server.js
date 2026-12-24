@@ -14,11 +14,11 @@ import {hostStatus} from './host-status.js'
 import {sessionInventory} from './session-inventory.js'
 import {localSnapshot} from './state-sync.js'
 import http from 'node:http'
-import {chatRequestBytes,hasReferences,referenceBytes} from './reference-payload.js'
+import {requestBytes,tooMuch} from './reference-payload.js'
+import {noteDocumentBytes,noteDocumentWrite} from '../web/note-lines.js'
 import {ChatSessions} from './sessions.js'
 import {createPairedHost} from './model-paired.js'
-import {handleOrganizer,noteUpload} from './organizer.js'
-import {noteDocumentWrite,notePreviewRequest} from '../web/note-lines.js'
+import {handleOrganizer} from './organizer.js'
 import { Assistance } from './assist.js'
 import { localAppTask } from './local-app-task.js'
 import {windowsScreen} from './windows-screen.js'
@@ -111,29 +111,29 @@ function listen(server,port,host) {
     server.listen(port,host,()=>{server.off('error',fail);resolve(server.address().port)})
   })
 }
-async function body(req,{allowNote=false,chat=false,phone=false,referenceOp,approvalOnly=false,screen=false,door}={}) {
+// A note is longer than one request of the relay holds. From a page it comes whole, at most six bytes a character.
+const noteRequestBytes=noteDocumentBytes*6+16384
+async function body(req,{open=false,note=false,approvalOnly=false,door}={}) {
   const json=approvalOnly?/^application\/json(?:\s*;|$)/i:/^application\/json\b/i
   requireThat(json.test(req.headers['content-type']||''),415,'Please send JSON.')
   let raw='',size=0
+  // Before a sign-in or a pairing a body is small. After it, it is what one request of a page or the portal holds.
+  const most=open?16384:note?noteRequestBytes:requestBytes
   req.setEncoding('utf8')
   for await (const part of req) {
     size+=Buffer.byteLength(part)
-    if(door && size>550000) throw coded(413,'too_large')
-    requireThat(size<=(door || screen || allowNote?550000:chat?chatRequestBytes:phone?22000:referenceOp?referenceBytes:16384),413,'Message too long.')
+    if(size>most) throw door?coded(413,'too_large'):new Problem(413,tooMuch)
     raw+=part
   }
   let value
   try { value=JSON.parse(raw||'{}') } catch { throw door?coded(400,'invalid_input'):new Problem(400,'Invalid JSON.') }
   if(door){
     if(!value || typeof value!=='object' || Array.isArray(value)) throw coded(400,'invalid_input')
-    // The body of the door of the engine has the limit that its entry says.
-    const {long}=door.traits(value)
-    if(size>(long==='file'?550000:long?chatRequestBytes:16384)) throw coded(413,'too_large')
     return value
   }
   requireThat(value && typeof value==='object' && !Array.isArray(value),400,'Expected an object.')
   if(approvalOnly) requireThat(size>0 && (!Object.keys(value).length || Object.keys(value).length===1 && value.scope==='chat'),400,'Review the original request without changes.')
-  requireThat(chat || size<=16384 || (phone && (value.op==='phoneFrame' || value.op==='phoneScreen' && value.action==='frame')) || (screen && (value.op==='host' && value.reply?.result?.image || value.op==='machinePoll' && value.done)) || (allowNote && (noteDocumentWrite(value) || noteUpload(value) || notePreviewRequest(value))) || (referenceOp && size<=referenceBytes && hasReferences(referenceOp,value)),413,'Message too long.')
+  requireThat(size<=requestBytes || noteDocumentWrite(value),413,tooMuch)
   return value
 }
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css',
@@ -331,7 +331,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       if(!browser) requireThat(req.socket.server===networks.get(hostAddress)?.server && !req.headers.origin,403,'Only paired apps can use this endpoint.')
     }
     if(local && path==='/v1/dashboard-key' && req.method==='POST'){
-      const key=codes.redeem((await body(req)).code)
+      const key=codes.redeem((await body(req,{open:true})).code)
       requireThat(key,401,'Open the dashboard again.')
       return {key}
     }
@@ -345,7 +345,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if(local && path==='/v1/dashboard-open' && req.method==='POST'){
       requireThat(hostPlatform!=='macos',404,'Unknown endpoint.')
       requireThat(req.headers.origin==='http://127.0.0.1:'+port,403,'Open the dashboard from its own page.')
-      await body(req)
+      await body(req,{open:true})
       requireThat(!pressing && Date.now()-pressed>=10000,429,'Please wait a moment.')
       pressing=true
       pressed=Date.now()
@@ -385,7 +385,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       if(method==='PUT'){
         const type=id?'application/octet-stream':'application/json'
         requireThat(req.headers['content-type']===type,415,'Check the Universe content type.')
-        const max=id?universeOriginalLimit+28:universeGraphLimit+256
+        // What a person keeps on this computer alone has no bound but its disk and memory.
+        const max=universe[1]==='local-universe'?Infinity:id?universeOriginalLimit+28:universeGraphLimit+256
         let length=0
         const chunks=[]
         for await(const chunk of req){
@@ -504,13 +505,12 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       const op=path.slice('/v1/linked/'.length)
       if(!get && op==='clips') return linked.link.upload(req)
       if(get && /^clips\/[a-f0-9-]{36}$/.test(op)) return linked.link.download(op.split('/')[1],res)
-      return linked.handle(op,get?undefined:await body(req,{chat:op==='ask'}))
+      return linked.handle(op,get?undefined:await body(req))
     }
     if(!get && path==='/v1/clips') return hub.files.upload(hub,self,req)
     if(get && /^\/v1\/clips\/[a-f0-9-]{36}$/.test(path)) return hub.files.download(hub,self,path.split('/')[3],res)
     const approval=local && !get && /^\/v1\/jobs\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/approve$/.exec(path)
-    const data=get?{}:await body(req,{phone:!local && !browser && path==='/v1/sessions',screen:!local && !browser && (path==='/v1/assist' || path==='/v1/agent'),allowNote:path==='/v1/organizer',chat:path==='/v1/ask',
-      referenceOp:local && /^\/v1\/(?:ask|goals|schedules|organizer)$/.test(path) && path.slice(4),approvalOnly:!!approval})
+    const data=get?{}:await body(req,{open:!!pair,note:path==='/v1/organizer',approvalOnly:!!approval})
     if(approval) return hub.approveOwn(self,approval[1],{outboundOnly:true,scope:data.scope})
     if (pair) {
       requireThat(!hub.invite?.cloudPin,403,'Create a direct invite first.')

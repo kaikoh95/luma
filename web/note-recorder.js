@@ -1,7 +1,7 @@
 // One live capture per editor. Saved blocks belong to the note attachment list.
 // Keep the review and recovery copy until the coordinator acknowledges the save.
-import {takeActions} from './take-journal.js'
-const maxBytes=64*1024*1024,maxTime=120*60*1000,maxText=12000
+import {takeActions,maxTakeBytes} from './take-journal.js'
+const maxBytes=maxTakeBytes
 // About how long this is, for the limits a person reads before recording.
 const roughly=seconds=>seconds<3600?Math.round(seconds/60)+' minutes':Math.round(seconds/3600)+' hours'
 const bitrate={audio:64000,video:1500000}
@@ -151,7 +151,6 @@ const takeReasons={note_deleted:'The note was deleted.',not_found:'Luma cannot r
   full:'There is no room for it.',unreadable_media:'Luma cannot read this as a recording.'}
 const takeChoices={restore:'Restore the note',attach:'Attach to another note',keep:'Keep on this device',
   signin:'Sign in again',file:'Attach as a file'}
-const takeRoom=57671680/5
 
 // The link.drop of a take: only a note that holds nothing and that no other take names.
 export function dropTakeNote({store,journal,scope}){
@@ -211,7 +210,7 @@ function takeRecorder(host,{take,announce,ask,onActivity,recordingKey}){
   }
   const consent=option('consent','Everyone who is recorded has agreed.',()=>paint())
   const picture=option('picture','Record the picture',()=>paint())
-  const most=bits=>roughly(Math.min(maxTime/1000,journal.limit*8/bits))
+  const most=bits=>roughly(journal.limit*8/bits)
   const limits=make('p',{textContent:'A recording can run about '+most(bitrate.video+bitrate.audio)+
     ' with the picture, about '+most(bitrate.audio)+' with sound alone.'},options)
   const own=option('own','Also record my microphone',()=>{
@@ -235,7 +234,7 @@ function takeRecorder(host,{take,announce,ask,onActivity,recordingKey}){
   const room=make('p',{},root)
   const transcript=make('div',{className:'nr-transcript'},root)
   make('label',{textContent:'Draft from your microphone. It is not the transcript of the file.'},transcript)
-  const draft=make('textarea',{nr:'draft',maxLength:maxText},transcript)
+  const draft=make('textarea',{nr:'draft'},transcript)
   draft.setAttribute('aria-label','Draft from your microphone')
   const askButton=button(transcript,'ask','Ask AI about transcript',event=>{
     const selection=excerpt()
@@ -342,11 +341,11 @@ function takeRecorder(host,{take,announce,ask,onActivity,recordingKey}){
       listener.onresult=event=>{
         if(r.listener!==listener) return
         let value=before
-        for(let i=0;i<event.results.length && value.length<maxText;i++){
+        for(let i=0;i<event.results.length;i++){
           const part=event.results[i][0]?.transcript?.trim()
           if(part) value+=(value?' ':'')+part
         }
-        draft.value=value.slice(0,maxText)
+        draft.value=value
         paint()
       }
       listener.onerror=listener.onend=()=>{if(r.listener===listener) stopped()}
@@ -453,9 +452,9 @@ function takeRecorder(host,{take,announce,ask,onActivity,recordingKey}){
     r.writes=r.writes.then(async()=>{
       const now=await journal.push(r.take,data)
       if(!now) return
-      if(now.state==='here' && now.reason==='full') return end(r,'Recording stopped: there is no room for more.')
+      if(now.state==='here' && now.reason==='full') return end(r,'Recording stopped: no more room. Start another to go on.')
       const {left}=await journal.room()
-      if(left<=takeRoom){
+      if(left<=journal.limit/5){
         room.textContent='Room for '+Math.ceil(left/1048576)+' MiB more.'
         if(capture===r && !disposed) paint()
       }
@@ -466,7 +465,6 @@ function takeRecorder(host,{take,announce,ask,onActivity,recordingKey}){
     const seconds=Math.floor(elapsed(r)/1000)
     clock.textContent=stamp(seconds)
     onActivity?.()
-    if(seconds*1000>=maxTime) end(r,'Recording stopped at two hours.')
   }
   function pause(){
     const r=capture
@@ -820,9 +818,8 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
     recording:'Recording',paused:'Paused',finishing:'Finishing recording',ready:'Recording ready',unavailable:'Recording unavailable'}
   const initial=microphone || display?'idle':'unavailable'
   let phase,disposed=false,take,probe,localReady=false,screen=false,selectedFile,picker
-  draft.maxLength=maxText
   draft.placeholder='Type or paste a transcript to ask about this recording.'
-  const limitLabel=(maxBytes/1048576)+' MiB'
+  const limitLabel='2 GiB'
   const useMic=()=>!screen || el.mic.checked
   const useVideo=()=>screen && el.video.checked
   const useShared=()=>screen && el.shared.checked
@@ -854,7 +851,7 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
         take.requested?'Check Downloads. Retry here if the file is missing.':'Save a copy before closing.'):
       phase==='finishing' && take.file?'Keep this page open while saving.':
       phase==='paused'?(screen?'Recording paused. Sharing is still on.':'Microphone muted'):
-      active?take.sources:display?'Local only · Up to 2 hours':'Up to 2 hours · '+limitLabel
+      active?take.sources:display?'Local only':'Up to '+limitLabel
     find('.nr-setup').hidden=phase!=='setup'
     clock.hidden=!!take?.recovered || !active && !ready && phase!=='finishing'
     meter.hidden=!active
@@ -922,10 +919,10 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
       save?'Choose a file first. Local recovery is unavailable. Keep this tab open until the file is saved.':
         'Local recovery is unavailable. Update Luma or use a browser that supports choosing a local file.'
     find('.nr-storage-help').textContent=selectedFile?
-      'Saving to a new file · Up to 2 hours. Stop and wait for confirmation before closing.':
+      'Writes to your chosen file as you record. Press Stop to finish it.':
       !scoped?(save?'Save directly to this device.':'An update is needed to record here.'):
       (attachRecording?'Review before adding to the note. ':nativeSave()?'Stop saves in Movies → Luma Recordings. ':'Stop requests a download on this device. ')+
-      'Stops near '+limitLabel+' or 2 hours.'+(useVideo()?' Video can fill this in minutes.':'')+
+      'Stops near '+limitLabel+'.'+(useVideo()?' Video can fill this in minutes.':'')+
       (save?' For longer recordings, choose a new local file.':'')
     if(!useMic()){
       cancelProbe()
@@ -1163,13 +1160,12 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
       listener.onresult=event=>{
         if(!current()) return
         let value=before
-        for(let i=0;i<event.results.length && value.length<maxText;i++){
+        for(let i=0;i<event.results.length;i++){
           const part=event.results[i][0]?.transcript?.trim()
           if(part) value+=(value?' ':'')+part
         }
-        draft.value=value.slice(0,maxText)
+        draft.value=value
         draft.scrollTop=draft.scrollHeight
-        if(value.length>=maxText) stop()
       }
       listener.onerror=listener.onend=()=>{if(current()) stop()}
       listener.start(r.track)
@@ -1177,7 +1173,7 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
   }
   function elapsed(r){
     const active=phase==='recording'?Math.max(performance.now()-r.start,Date.now()-r.wall,0):0
-    return Math.min(maxTime,r.ms+active)
+    return r.ms+active
   }
   function tick(r){
     if(take!==r || phase!=='recording') return
@@ -1198,7 +1194,6 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
       clock.dateTime='PT'+seconds+'S'
       onActivity?.()
     }
-    if(ms>=maxTime) finish(r,'The two-hour limit was reached.')
   }
   function unhook(r){
     if(r.rec) r.rec.ondataavailable=r.rec.onstop=r.rec.onerror=null
@@ -1398,7 +1393,7 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
     const buffered=r.file?r.pending:r.bytes
     if(buffered+data.size>maxBytes){
       r.full=true
-      r.reason='Recording stopped at the memory limit. The last part was too large to keep. Check the file.'
+      r.reason='Recording stopped at 2 GiB, the most one recording can hold. Start another to go on.'
       return finish(r,r.reason)
     }
     if(!r.bytes){
@@ -1733,7 +1728,7 @@ export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onAc
     const r=take
     if(!r || !['recording','paused'].includes(phase) && !(reviewing() && player.readyState && !player.error)) return
     const seconds=Math.floor(phase==='ready'?player.currentTime:elapsed(r)/1000)
-    if(!Number.isFinite(seconds) || seconds<0 || seconds>maxTime/1000) return
+    if(!Number.isFinite(seconds) || seconds<0) return
     if(!add('['+stamp(seconds)+']','Timestamp inserted.') || take!==r) return
     r.marks.add(seconds)
     if(phase==='ready'){

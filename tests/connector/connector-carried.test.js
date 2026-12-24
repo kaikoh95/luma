@@ -8,11 +8,8 @@ import {carried, classOf, createCarried, homeTag, splitName} from '../../hub/con
 
 const call = (id, more) => ({id, connection: 'claude', pairing: 'pairing-a', class: 'work', bytes: 0, at: 0, ...more})
 
-test('the names of carried.named are exactly the rows whose size is large. 65,536 bytes pass for each and 16,385 do not for any other', () => {
-  const large = registry.actions.filter(row => row.size === 'large').map(row => row.id)
-  assert.deepEqual([...carried.named].sort(), [...large].sort())
-  assert.deepEqual(carried.bytes, {usual: 16384, named: 65536})
-
+test('one size for every call: what one request holds', () => {
+  assert.equal(carried.bytes, 550_000)
   const queue = createCarried()
   let n = 0
   const sized = (action, bytes) => {
@@ -21,17 +18,10 @@ test('the names of carried.named are exactly the rows whose size is large. 65,53
     queue.done({pairing: 'pairing-a', id})
     return answer.ok ? 'ok' : answer.code
   }
-  for (const action of carried.named) {
-    assert.equal(sized(action, 65536), 'ok', action)
-    assert.equal(sized(action, 65537), 'invalid_input', action)
+  for (const id of [...registry.actions.map(row => row.id), undefined]) {
+    assert.equal(sized(id, 550_000), 'ok', id)
+    assert.equal(sized(id, 550_001), 'invalid_input', id)
   }
-  for (const {id} of registry.actions.filter(row => row.size !== 'large')) {
-    assert.equal(sized(id, 16384), 'ok', id)
-    assert.equal(sized(id, 16385), 'invalid_input', id)
-  }
-  // A call that names no action, as a hello or a list.
-  assert.equal(sized(undefined, 16384), 'ok')
-  assert.equal(sized(undefined, 16385), 'invalid_input')
 })
 
 test('the class of a call comes from its row: control for the four words of control, read for a reading row, else work', () => {

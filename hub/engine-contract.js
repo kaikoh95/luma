@@ -205,8 +205,9 @@ export const limits = freeze({
   callsPerMinute: {local: 1200, paired: 1200, hosted: 1200, allLocal: 1200},
   drafts: {days: 7},
   waitMs: {usual: 20000, most: 25000},
-  call: {bytes: 16384, large: 65536},
-  line: 262144,
+  // One call is what one request between a page, the hub and the portal holds (hub/reference-payload.js).
+  call: {bytes: 550_000, large: 550_000},
+  line: 1_048_576,
   channels: {all: 16, label: 4},
   helloMs: 5000,
   cardMs: 86400000,

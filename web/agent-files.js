@@ -1,7 +1,8 @@
 // Shared by the desktop and linked workspace. Treat the manifest as a
 // snapshot. An edit between listing and opening a file requires a refresh.
 const encoder=new TextEncoder()
-const maxBytes=64*1024
+// One file of a chat is what one request holds.
+const maxBytes=500_000
 const names=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'})
 const searchable=s=>s.normalize('NFD').toLowerCase().replace(/\p{M}/gu,'')
 const changed='This file changed. Refresh Chat files and open the latest version.'
@@ -71,14 +72,11 @@ export function syncChecks(after,checks){
 }
 
 export function fileList(files,query=''){
-  if(!Array.isArray(files) || files.length>16) throw Error(invalid)
+  if(!Array.isArray(files)) throw Error(invalid)
   const seen=new Set(),list=[],search=searchable(query.trim())
-  let total=0
   for(const file of files){
     if(!validFile(file) || seen.has(file.name)) throw Error(invalid)
     const {name,size,sha256}=file
-    total+=size
-    if(total>4*maxBytes) throw Error(invalid)
     seen.add(name)
     if(searchable(name).includes(search)) list.push({name,size,sha256})
   }
@@ -105,13 +103,13 @@ export async function verifyFile(file,result){
 
 // An import is a single bounded copy. Send exactly the reviewed bytes. The
 // original File (which may point to a mutable file on disk) never leaves here.
-const importBytes=16*1024
+const importBytes=maxBytes
 export async function prepareImport(file){
   // Finder may supply decomposed Unicode. Show the stored NFC name for review.
   const name=typeof file?.name==='string' && file.name.normalize('NFC')
   if(!validName(name)) throw Error('Choose a short .txt, .md, .csv or .json filename starting with a letter or number.')
   if(!Number.isInteger(file.size) || file.size<0 || file.size>importBytes)
-    throw Error('Choose a file no larger than 16 KiB.')
+    throw Error('This file is over 500 KB, the most one file of a chat holds. Attach it in parts.')
   let bytes
   try{bytes=new Uint8Array(await file.arrayBuffer())}
   catch{throw Error('Could not read the file. Choose it again.')}
@@ -121,7 +119,9 @@ export async function prepareImport(file){
   catch{throw Error('Choose a file saved as UTF-8 text.')}
   if(unsafeText.test(text)) throw Error('Choose UTF-8 text without control characters.')
   if(!globalThis.crypto?.subtle) throw Error('Open the app or use HTTPS to verify this file.')
-  return {name,size:bytes.length,base64:btoa(String.fromCharCode(...bytes)),sha256:await hash(bytes)}
+  let binary=''
+  for(let i=0;i<bytes.length;i+=32768) binary+=String.fromCharCode(...bytes.subarray(i,i+32768))
+  return {name,size:bytes.length,base64:btoa(binary),sha256:await hash(bytes)}
 }
 
 export function importRequest({name,base64,sha256},chatId,turnId,revision){
@@ -378,8 +378,6 @@ export function composerFiles(field,host){
     info.textContent='Checking files…'
     try{
       const batch=[...files,...list]
-      if(batch.length>16 || batch.reduce((n,f)=>n+f.size,0)>32768)
-        throw Error('Attach up to 16 files, 32 KiB in total.')
       if(new Set(batch.map(f=>f.name.normalize('NFC').toLowerCase())).size!==batch.length)
         throw Error('Choose distinct file names.')
       const next=await Promise.all(list.map(prepareImport))

@@ -66,7 +66,7 @@ async function around(data) {
 const boxOf = bytes => Math.ceil(((bytes + 28) * 4) / 3)
 const textFor = async (data, box) => 'x'.repeat(Math.floor((box * 3) / 4) - 28 - (await around(data)))
 
-test('exchange without a browser: a long luma.ask goes as chatMessage up to the limit of an ask, a body that is not long goes as send up to 32,768 characters of its box, and one above its limit is too_large and sends nothing. code of a refusal reaches the Error and one of a wrong form does not. Op ask, state and organizer choose the relay op that they chose before', async () => {
+test('exchange without a browser: what is over 32,768 characters of its box goes as chatMessage up to 760,000, above that it is too_large and nothing is sent. A code of a refusal reaches the Error and one of a wrong form does not. Op ask, state and organizer choose their relay op', async () => {
   const goes = async (data, long, box) => {
     const {sent, send} = relay()
     await exchange(target, 'engine', data(await textFor(data, box)), undefined, send, {long})
@@ -84,10 +84,9 @@ test('exchange without a browser: a long luma.ask goes as chatMessage up to the 
   }
   assert.equal(await goes(ask, false, 32768), 'send')
   assert.equal(await goes(ask, true, 32768), 'send')
-  assert.equal(await goes(ask, true, 32772), 'chatMessage')
-  assert.equal(await goes(ask, true, 96 * 1024), 'chatMessage')
-  await refused(ask, false, 32772)
-  await refused(ask, true, 96 * 1024 + 4)
+  assert.equal(await goes(ask, false, 32772), 'chatMessage')
+  assert.equal(await goes(ask, true, 760_000), 'chatMessage')
+  await refused(ask, true, 760_004)
 
   for (const [code, reaches] of [
     ['no_key', 'no_key'],

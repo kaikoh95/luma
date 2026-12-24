@@ -91,7 +91,7 @@ function valid(body) {
     if (name === 'id') return identifier(value)
     if (name === 'pin' || name === 'baseHash') return hash(value)
     if (name !== 'box') return /^[A-Za-z0-9_-]{43}$/.test(value)
-    return box(value, {send:65536, connectorSend:131072, chatMessage:96*1024, screen:760000, clipFile:760000, noteFile:760000, result:maxResult, link:4096, saveTranscript:131072}[body.op])
+    return box(value, {send:65536, connectorSend:760000, chatMessage:760000, screen:760000, clipFile:760000, noteFile:760000, result:maxResult, link:4096, saveTranscript:131072}[body.op])
   })
 }
 

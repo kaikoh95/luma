@@ -49,7 +49,7 @@ const stands = (request, word) => {
 }
 
 // References and history together. Guidance and the request are not cut.
-export const contextBytes = limits.call.large
+export const contextBytes = 65536
 
 // The part of what is open in a chat: its bytes, the runs and turns it goes back, and what counts as open.
 const openBytes = 4096
@@ -430,6 +430,8 @@ export function createContext({isolation, access, registry, products, clock, mac
       parts = [{name: 'wrapper', text: instructions['reasoning-1'], trusted: true}]
     const plain = !references?.length && isGreeting(request)
     let learn = !plain && !fromConnection(requester)
+    // The files that a person attached have room of their own, as much as one message holds.
+    let attached = limits.call.large
     let room = contextBytes,
       restrictedTo = 'none'
     const restrict = only => {
@@ -439,6 +441,12 @@ export function createContext({isolation, access, registry, products, clock, mac
       const size = Buffer.byteLength(quotedText)
       if (size > room) return false
       room -= size
+      return true
+    }
+    const holds = quotedText => {
+      const size = Buffer.byteLength(quotedText)
+      if (size > attached) return false
+      attached -= size
       return true
     }
 
@@ -524,7 +532,7 @@ export function createContext({isolation, access, registry, products, clock, mac
           continue
         }
         const given = reason ? null : quoteItem(requester, route, item)
-        if (!reason && !fits(given)) reason = 'budget'
+        if (!reason && !(kind === 'file' ? holds : fits)(given)) reason = 'budget'
         if (reason) {
           left.push({kind, reason})
           continue

@@ -297,14 +297,14 @@ test('an edit of 480,000 bytes on 480,000 bytes in parts, with a part sent twice
   assert.equal((await sent.submit()).outcome, 'applied')
   assert.equal(w.host.view.row('notes', 'n1').body.text, next)
 
-  // Parts are held for 5 minutes and no longer, and no more than 8 MB of them for one device.
+  // Parts are held for 5 minutes and no longer, and no more than 16 MB of them for one device.
   const stale = await send(edit('n1', {op: 'edit', fields: {text: 'x'}}, {on: {text: next}}))
   await w.clock.advance(5 * 60_000 + 1)
   assert.deepEqual(await stale.submit(), {need: 'text'})
   const big = 'x'.repeat(380_000)
   const fill = async () => {
-    for (let index = 0; index < 30; index++)
-      await w.inApp('notes.part', {device: app, operation: 'op_full', index, count: 40, text: big})
+    for (let index = 0; index < 50; index++)
+      await w.inApp('notes.part', {device: app, operation: 'op_full', index, count: 50, text: big})
   }
   await rejects(fill(), 'too_large')
 })

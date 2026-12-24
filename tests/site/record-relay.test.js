@@ -276,7 +276,7 @@ test('a record that cannot be read answers 503 for every op of the record, and l
   assert.deepEqual(await p.call({op: 'leave', id: linkOf('1')}, owner), {status: 200, text: '{"ok":true}', body: yes})
 })
 
-test('1,200 a minute and 131,072 characters, by the clock. A full class leaves send its 150, 300 and 24 places', async t => {
+test('1,200 a minute and 760,000 characters, by the clock. A full class leaves send its 150, 300 and 24 places', async t => {
   const key = keyOf('1'),
     box = boxOf('A')
   const p = portal(t, {
@@ -326,12 +326,12 @@ test('1,200 a minute and 131,072 characters, by the clock. A full class leaves s
   await leave()
 
   // The size of the box, in characters.
-  const large = p.start({op: 'connectorSend', pin: pinOf('b'), box: boxOf('A', 131_072)})
+  const large = p.start({op: 'connectorSend', pin: pinOf('b'), box: boxOf('A', 760_000)})
   await settle()
   assert.equal(large.ended, false)
   assert.equal((await large.close()).status, 504)
-  assert.equal((await p.call({op: 'connectorSend', pin: pinOf('b'), box: boxOf('A', 131_076)})).status, 400)
-  assert.equal((await p.call({op: 'send', pin: pinOf('b'), box: boxOf('A', 131_072)})).status, 400)
+  assert.equal((await p.call({op: 'connectorSend', pin: pinOf('b'), box: boxOf('A', 760_004)})).status, 400)
+  assert.equal((await p.call({op: 'send', pin: pinOf('b'), box: boxOf('A', 65_540)})).status, 400)
   assert.equal((await p.call({op: 'connectorSend', pin: pinOf('b'), box, class: 'connector'})).status, 400)
 })
 

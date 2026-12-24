@@ -4,8 +4,8 @@ import {createHash} from 'node:crypto'
 import {Problem,requireThat} from './core.js'
 import {groupedCode} from './pairing-code.js'
 
-const maxBytes=64*1024, maxFiles=16
-const maxImportBytes=16384
+// One file is what one request holds.
+const maxBytes=500_000
 const sha=value=>createHash('sha256').update(value).digest('hex')
 const invalid='Use the fields in the tool description.'
 const cleanText='Use UTF-8 text without control characters.'
@@ -48,19 +48,14 @@ export function safeArtifactName(name){
 // Validate the complete batch before admitting a turn. Only its digests enter
 // the retry signature. The texts travel directly to the private workspace.
 export function checkedAttachments(items){
-  check(Array.isArray(items) && items.length>0 && items.length<=maxFiles,'Choose up to 16 text files.')
+  check(Array.isArray(items) && items.length>0,'Choose a text file.')
   const names=new Set()
-  let total=0
   return items.map(file=>{
     fieldSet(file,['name','text','sha256'])
     const name=filename(file.name),key=name.toLowerCase(),{text,sha256}=file
     check(!names.has(key),'Use a different name for each file.')
     names.add(key)
     bounded(text)
-    const size=Buffer.byteLength(text)
-    requireThat(size<=maxImportBytes,413,'Choose a text file up to 16 KiB.')
-    total+=size
-    requireThat(total<=2*maxImportBytes,413,'Choose up to 32 KiB of text at a time.')
     verify({text},sha256)
     check(filterFile(name,text)===text,'Remove sensitive values before adding this file.')
     return {name,text,sha256:sha256.toLowerCase()}
@@ -68,7 +63,7 @@ export function checkedAttachments(items){
 }
 function bounded(text){
   check(typeof text==='string',cleanText)
-  requireThat(Buffer.byteLength(text)<=maxBytes,413,'A file can contain up to 64 KiB of UTF-8 text.')
+  requireThat(Buffer.byteLength(text)<=maxBytes,413,'One file holds at most 500 KB. Use several smaller files.')
   check(printable(text),cleanText)
 }
 function verify(file,digest){

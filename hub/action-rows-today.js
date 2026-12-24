@@ -207,8 +207,8 @@ const TEMPLATE = object(
     action: word(['luma.ask', 'automations.run']),
     input: object(
       {
-        text: chars(12288),
-        references: {type: 'array', items: REFERENCE, maxItems: 16},
+        text: chars(500_000),
+        references: {type: 'array', items: REFERENCE},
         machine: id,
         automation: id,
         revision,
