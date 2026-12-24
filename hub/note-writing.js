@@ -105,7 +105,7 @@ export function prepareNotePreview(hub,self,data,metrics,{receipt,guard}={}){
   requireThat(data.target===undefined || data.target===choice.machine,400,'Choose a writing machine.')
   requireThat(provider===undefined || data.target!==undefined || choice.machine===baseId,
     400,'Choose a writing machine.')
-  requireThat(metrics && instruction && data.consent===true &&
+  requireThat(instruction && data.consent===true &&
     Object.keys(data).every(key=>['op','mode','provider','text','revision','instructions','consent','target','model','effort'].includes(key)),
     400,'Choose a writing tool and confirm the selected model.')
   requireThat(valid(data.text),400,'Choose valid text for the writing preview.')
@@ -139,7 +139,6 @@ export function prepareNotePreview(hub,self,data,metrics,{receipt,guard}={}){
       result=await (()=>{
         if(receipt){
           receipt.signal.throwIfAborted()
-          receipt.usage=metrics.startRun(self,receipt.id,receipt)
         }
         return execute(entries)
       })()

@@ -142,7 +142,7 @@ function todayCounts(row) {
 function increment(total, counts) {
   for (const [key, value] of Object.entries(counts)) total[key] = (total[key] || 0) + value
 }
-// The bounds and the folding of hub/metrics.js, which keeps these to itself.
+// The bounds and the folding of the usage that the phone and Windows apps read.
 function byModel(owner, model, counts, limit) {
   const models = (owner.models ??= [])
   const index = models.findIndex(

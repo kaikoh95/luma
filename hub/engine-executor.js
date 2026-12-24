@@ -101,7 +101,17 @@ const addressed = ({target, input}, mine) =>
   target.kind === 'machine' ? target.id : (input?.machine ?? (target.kind === 'tab' ? undefined : mine))
 const no = (state, code) => ({ok: false, state, code})
 
-export function createExecutor({machine, store, clock, limits, perform, provider, authority, ready}) {
+export function createExecutor({
+  machine,
+  store,
+  clock,
+  limits,
+  perform,
+  provider,
+  authority,
+  ready,
+  carries = (/** @type {string} */ _id) => false
+}) {
   const records = new Map()
   const events = new Map()
   // What only this process knows: the operations it is running now, the answers whose write failed before
@@ -219,9 +229,11 @@ export function createExecutor({machine, store, clock, limits, perform, provider
 
   // The checks before anything is reserved. A known operation is answered before its deadline is judged:
   // what already ran must not read as expired.
-  function refuse(order, target, known) {
+  // carried: a device action for a device that today's hub alone reaches is this machine's work. Nothing else for it
+  // is: another command for it would run on this computer.
+  function refuse(order, target, known, carried = false) {
     if (target === undefined) return refusal('invalid_input')
-    if (target !== machine) return refusal('not_found')
+    if (target !== machine && !(carried && carries(target))) return refusal('not_found')
     if (order.epoch < authority.epoch()) return refusal('coordinator_offline')
     if (known) {
       if (known.kind === 'withdrawn') return refusal('expired')
@@ -293,7 +305,7 @@ export function createExecutor({machine, store, clock, limits, perform, provider
     const {operation} = command
     const early = await alone(async () => {
       const known = records.get(operation)
-      const refused = refuse(command, addressed(command, machine), known)
+      const refused = refuse(command, addressed(command, machine), known, command.action.startsWith('devices.run.'))
       if (refused) return refused
       if (!known) {
         const not = unready(command)
@@ -319,7 +331,8 @@ export function createExecutor({machine, store, clock, limits, perform, provider
         return refusal('unknown_outcome')
       const receipt = receiptOf(command, seen)
       await alone(() => write([recordRow(operation, {...records.get(operation), receipt})]))
-      return {ok: true, receipt: structuredClone(receipt)}
+      // The words go with this reply alone: the receipt that is kept holds none of them.
+      return {ok: true, receipt: structuredClone(receipt), ...(seen.data?.length && {data: structuredClone(seen.data)})}
     } finally {
       live.delete(operation)
     }

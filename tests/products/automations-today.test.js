@@ -165,22 +165,11 @@ test('a list of every file in hub/ that names data.goals, data.schedules or data
   const names = /data\.(goals|schedules|workflows)\b/
   // Where a file asks: the key of hub.adapters, or one of the two functions that read it.
   const asks = /adapters\?\.workflows|\bplans\(|\btable\(/
-  const reasons = {
-    // recordRun is called only where there is no adapter (hub/goals.js). With one, the result of a run is made from
-    // its goal when the schedule is read.
-    'run-history.js': 'never called with the adapter'
-  }
+  const reasons = {}
   const found = readdirSync(folder)
     .filter(name => name.endsWith('.js'))
     .filter(name => names.test(readFileSync(new URL(name, folder), 'utf8')))
-  assert.deepEqual(found.sort(), [
-    'agent-schedules.js',
-    'core.js',
-    'goals.js',
-    'metrics.js',
-    'run-history.js',
-    'sessions.js'
-  ])
+  assert.deepEqual(found.sort(), ['agent-schedules.js', 'core.js', 'sessions.js'])
   for (const name of found)
     assert.equal(asks.test(readFileSync(new URL(name, folder), 'utf8')) || Object.hasOwn(reasons, name), true, name)
   // Those that read the three kinds through a function of another file name none of the keys.
@@ -219,8 +208,8 @@ test('the check before a move counts the active goals and schedules of the new r
   const {goal} = await timer(baseId)
   await daily(baseId, goal.id)
   await ask(baseId, 'goals', {op: 'start', id: goal.id})
-  assert.deepEqual(hub.data.goals, [])
-  assert.deepEqual(hub.data.schedules, [])
+  assert.equal(hub.data.goals, undefined)
+  assert.equal(hub.data.schedules, undefined)
 
   const {ready, checks} = readiness(hub.data, {hub})
   assert.equal(ready, false)

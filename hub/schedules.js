@@ -6,7 +6,7 @@ import { requireThat,updateNeeded } from './core.js'
 import {checkPlan} from './destinations.js'
 import {inFlight,activeRun,runDescription} from './run-history.js'
 import {canAutomate} from './requests.js'
-import {checkAgentSchedule,agentInFlight,scheduleTurn,pauseForReview} from './agent-schedules.js'
+import {checkAgentSchedule,agentInFlight,scheduleTurn} from './agent-schedules.js'
 import {table,keepAll,classicRun,cleanStep} from './automations-classic.js'
 export {unattended} from './requests.js'
 
@@ -116,16 +116,16 @@ export class Schedules {
       } else if(op==='run') {
         if(agent) checkAgentSchedule(this.hub,s)
         else checkPlan(this.hub,owner,s.template)
-        this.startRun(s,now,false,tg)
+        this.startRun(s,now,tg)
       }
       else requireThat(false,409,'The schedule changed. Check its current state.')
     }
     if(s && s.status!=='active') delete s.waitingForChat
     return keepAll(this.hub,[tg,ts],()=>({ok:true}))
   }
-  startRun(s,now,due,tg){
+  startRun(s,now,tg){
     const goals=tg.rows
-    const trigger=due?{scheduledAt:s.nextAt}:{manual:true}
+    const trigger={manual:true}
     const agent=s.template.mode==='agent'
     requireThat(!(agent?agentInFlight(this.hub,s):activeRun(goals,s.id)),409,'Finish or stop the current run first.')
     if(agent){
@@ -133,7 +133,7 @@ export class Schedules {
       delete s.waitingForChat
     }
     const instance=classicRun(s,s.template,randomUUID(),iso(now))
-    const next=due || s.cadence==='once'?nextTime(s,Math.max(now,Date.parse(s.firstAt))):s.nextAt
+    const next=s.cadence==='once'?nextTime(s,Math.max(now,Date.parse(s.firstAt))):s.nextAt
     s.nextAt=next
     if(!next) s.status='finished'
     s.lastGoalId=instance.id
@@ -145,60 +145,5 @@ export class Schedules {
     goals.unshift(instance)
     const retained=new Set(s.history.map(h=>h.id))
     tg.rows=goals.filter(g=>g.scheduleId!==s.id || retained.has(g.id) || inFlight(g))
-  }
-  tick(now=Date.now()){
-    // With the new rows the keeper is the only clock.
-    if(this.hub.adapters?.workflows!==undefined) return
-    let changed=false
-    const {schedules,goals}=this.hub.data
-    if(!schedules.length) return
-    // Build one index for all retained results, including databases that
-    // predate immediate receipt updates. Avoid rescanning goals per timer.
-    const instances=new Map(),busy=new Map()
-    for(const g of goals) if(g.scheduleId){
-      instances.set(g.id,g)
-      if(inFlight(g)) busy.set(g.scheduleId,g.id)
-    }
-    // Give the longest-waiting occurrence priority once a slot opens.
-    // No sorting on the normal idle path.
-    const byDue=(a,b)=>(Date.parse(a.nextAt)||Infinity)-(Date.parse(b.nextAt)||Infinity)
-    const rows=schedules.some(s=>s.waitingForChat)?schedules.slice().sort(byDue):schedules
-    for(const s of rows){
-      for(const h of s.history){
-        const run=instances.get(h.id)
-        if(!run || run.owner!==s.owner || run.scheduleId!==s.id) continue
-        const result=runDescription(run)
-        if(h.result!==result){h.result=result;changed=true}
-        if(h.id===s.lastGoalId && s.lastResult!==result){s.lastResult=result;changed=true}
-      }
-      if(s.status!=='active' || Date.parse(s.nextAt)>now) continue
-      if(s.template.mode==='agent'){
-        try{checkAgentSchedule(this.hub,s)}catch{
-          pauseForReview(s)
-          changed=true
-          continue
-        }
-        const running=agentInFlight(this.hub,s)
-        if(running) busy.set(s.id,running.turnId)
-        else if(!this.hub.sessions.hasCapacity(s.owner)){
-          if(!s.waitingForChat){s.waitingForChat=true;changed=true}
-          continue
-        }
-      }
-      if(busy.has(s.id)){
-        // Record the first missed time in this batch without replaying it
-        // or adding synthetic runs to the twelve-entry receipt history.
-        const entry=s.history.find(h=>h.id===busy.get(s.id))
-        if(entry) entry.skippedAt=s.nextAt
-        s.nextAt=nextTime(s,now)
-        if(!s.nextAt) s.status='finished'
-        changed=true
-        continue
-      }
-      this.startRun(s,now,true,table(this.hub,'goals'))
-      changed=true
-    }
-    // The new run and following due time become durable together.
-    if(changed) this.hub.save()
   }
 }

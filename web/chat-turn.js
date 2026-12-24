@@ -272,6 +272,7 @@ export function drawTurn(host, live, {store, shell, frame = 'full', source = nul
   const hold = act('Pause', () => store.pause(current.turn.operation))
   const stop = act('Stop', () => store.stop(current.turn.operation))
   const go = act('Continue', () => store.resume(current.turn.operation))
+  const done = act('I’ve done this · Continue', () => store.stepDone(current.turn.operation))
   const resend = act('Send again', () => store.sendAgain(named()))
   const elsewhere = act('Send in a new chat', () => store.sendAgain(named()))
   const check = act('Check again', () => store.recheck(current.turn.operation))
@@ -282,6 +283,7 @@ export function drawTurn(host, live, {store, shell, frame = 'full', source = nul
     stop.hidden = !(turn.operation && (turn.state === 'running' || turn.state === 'waiting'))
     hold.hidden = !(turn.operation && turn.state === 'running' && !turn.paused)
     go.hidden = !offers.includes('continue')
+    done.hidden = !offers.includes('step_done')
     resend.hidden = !offers.includes('send_again')
     elsewhere.hidden = !offers.includes('send_new_chat')
     check.hidden = !offers.includes('check_again')
@@ -292,7 +294,7 @@ export function drawTurn(host, live, {store, shell, frame = 'full', source = nul
           ? 'This may have taken effect. Check before you send it again.'
           : ''
     )
-    actions.hidden = folded || [hold, stop, go, resend, elsewhere, check].every(one => one.hidden)
+    actions.hidden = folded || [hold, stop, go, done, resend, elsewhere, check].every(one => one.hidden)
   }
 
   // ------------------------------------------------------------ the parts

@@ -3,7 +3,7 @@
 // once for each of the two routes. It reads through the door of Contract 5.18, 7 and saves with start and the action.
 import {loadingShell} from './loading-shell.js'
 import {scoped} from './provider-settings.js'
-import {chip as referenceChip, mentioned, picker as referencePicker} from './reference-card.js'
+import {chip as referenceChip, picker as referencePicker} from './reference-card.js'
 import {requestCard} from './request-card.js'
 import {calendar, occurrences, wallTime} from './schedule-time.js'
 
@@ -530,6 +530,10 @@ function mount(host, shell, options, seed) {
     return group('pp-next', node('h3', null, title), found.length ? list : node('p', 'pp-line', 'No further run.'))
   }
 
+  // The chat of one run. The chats of a removed device are seen by nobody, so a kept row offers none.
+  const openChat = (item, {chat, operation}) =>
+    chat && !item.kept ? button('chat:' + operation, 'Open chat', () => shell.go('chat', chat)) : null
+
   function history(item) {
     const {pending, history: past} = item.marks
     if (!pending && !past.length) return null
@@ -543,7 +547,9 @@ function mount(host, shell, options, seed) {
           : line.code
             ? '. ' + wordsOf(line.code)
             : ''
-      list.append(node('li', 'pp-' + line.what, `${HISTORY[line.what] ?? line.what}: ${when(line.slot, zone)}${why}`))
+      const row = node('li', 'pp-' + line.what, `${HISTORY[line.what] ?? line.what}: ${when(line.slot, zone)}${why}`)
+      row.append(...[openChat(item, line)].filter(Boolean))
+      list.append(row)
     }
     return group('pp-history', node('h3', null, 'Earlier runs'), list)
   }
@@ -660,6 +666,7 @@ function mount(host, shell, options, seed) {
             )
           )
         row.append(attempt.evidence.length ? proof : node('span', 'pp-note', 'No evidence yet.'))
+        row.append(...[openChat(item, attempt)].filter(Boolean))
         list.append(row)
       }
       out.push(group('pp-evidence', node('h3', null, 'Attempts and their evidence'), list))
@@ -714,12 +721,7 @@ function mount(host, shell, options, seed) {
     const keep = () => {
       form.values[name] = made.value
     }
-    made.addEventListener('input', event => {
-      keep()
-      // The two fields that take references take a typed @ too.
-      const at = name === 'brief' || name === 'text' ? mentioned(event, made) : -1
-      if (at >= 0) mention(name, made, at)
-    })
+    made.addEventListener('input', keep)
     made.addEventListener('change', () => {
       keep()
       // A choice can change which fields stand.
@@ -836,34 +838,36 @@ function mount(host, shell, options, seed) {
     form.changed = true
     draw()
   }
-  function mention(name, made, at) {
-    const held = form
-    makePicker({
-      client: shell.engine,
-      anchor: made,
-      kinds: KINDS,
-      onPick: reference => {
-        if (form !== held) return
-        const count = held.references.length
-        addReference(reference)
-        const text = held.values[name] ?? ''
-        if (held.references.length === count || text[at] !== '@') return
-        held.values[name] = text.slice(0, at) + text.slice(at + 1)
-        draw()
-      }
-    }).open('')
+  // @ at the start of a word in what is asked opens Add reference, and a pick takes the @ out again.
+  function mentions(name, box) {
+    const made = /** @type {any} */ (box).querySelector('textarea')
+    made.addEventListener('input', event => {
+      const at = made.selectionStart
+      if (event.data !== '@' || !/(^|\s)@$/.test(made.value.slice(0, at))) return
+      form.mention = {name, at: at - 1}
+      form.picker.open('')
+    })
+    return box
   }
   function referenceBox() {
     const held = form
     // The button keeps its node: the picker closes when the element it was opened from leaves the page.
     if (!held.add) {
-      held.add = button('ref-add', 'Add reference', () => held.picker.open(''))
+      held.add = button('ref-add', 'Add reference', () => {
+        held.mention = null
+        held.picker.open('')
+      })
       held.picker = makePicker({
         client: shell.engine,
         anchor: held.add,
         kinds: KINDS,
         onPick: reference => {
-          if (form === held) addReference(reference)
+          if (form !== held) return
+          const {name, at} = held.mention ?? {}
+          const text = held.values[name]
+          if (text?.[at] === '@') held.values[name] = text.slice(0, at) + text.slice(at + 1)
+          held.mention = null
+          addReference(reference)
         }
       })
     }
@@ -994,7 +998,7 @@ function mount(host, shell, options, seed) {
     const flows = (form.workflows ?? []).map(flow => [flow.id, flow.title])
     if (goals) {
       box.append(
-        field('brief', 'What should be reached', node('textarea'), {rows: 4, maxLength: 12288}),
+        mentions('brief', field('brief', 'What should be reached', node('textarea'), {rows: 4, maxLength: 12288})),
         field('evidence', 'What shows that it is reached', node('textarea'), {rows: 2}),
         field('calls', 'Budget: calls', node('input'), {type: 'number', min: '0', inputMode: 'numeric'}),
         field('input', 'Budget: input tokens', node('input'), {type: 'number', min: '0', inputMode: 'numeric'}),
@@ -1011,7 +1015,7 @@ function mount(host, shell, options, seed) {
         if (drawn && flows.length) box.append(select('what', 'What it starts', [['', 'A request to Luma'], ...flows]))
         if (!form.values.what)
           box.append(
-            field('text', 'What Luma is asked', node('textarea'), {rows: 4, maxLength: 12288}),
+            mentions('text', field('text', 'What Luma is asked', node('textarea'), {rows: 4, maxLength: 12288})),
             machineField(),
             referenceBox()
           )

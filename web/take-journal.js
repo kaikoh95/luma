@@ -424,7 +424,7 @@ export function createTakeJournal({
     return found
   }
 
-  const journal = Object.freeze({start, push, stop, list, read, room, retire, remove, old})
+  const journal = Object.freeze({start, push, stop, list, read, room, retire, remove, old, limit})
   inner.set(journal, {get, change, recording})
   return journal
 }
