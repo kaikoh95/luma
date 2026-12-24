@@ -368,7 +368,8 @@ export const todayRows = deepFreeze([
     'read',
     'A result carries an Open link that only navigates (plan 12, Inventory).',
     'owner-turns',
-    {version: 2, input: object({page: word(PAGES)}, ['page'])}
+    // draft: words for the form of a new schedule. It opens the form and saves nothing.
+    {version: 3, input: object({page: word(PAGES), draft: chars(2000)}, ['page'])}
   ),
   later(
     'skills.use',
@@ -377,7 +378,8 @@ export const todayRows = deepFreeze([
     'read',
     'Luma skills are not in v1 (plan 12, P13).',
     'owner-turns',
-    {version: 2, input: object({skill: id, cursor: chars(512)}, [])}
+    // request: what to ask another program. The answer then holds the text that the owner takes there.
+    {version: 3, input: object({skill: id, cursor: chars(512), request: chars(580)}, [])}
   ),
   later(
     'connectors.call',

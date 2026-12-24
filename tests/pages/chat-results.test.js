@@ -299,3 +299,23 @@ test('the list of what is left of a child has data-fold with a name of its own i
   page.made.update([child({left: ['Publish it', 'Archive it']}), cards[1]])
   assert.deepEqual(names(), [first, second])
 })
+
+test('a link with a draft opens the form with it, and the text for another program is copied as it stands', async t => {
+  const page = drawn([
+    {kind: 'open', page: 'schedules', title: 'Schedules', draft: 'Sum up mail'},
+    {kind: 'handover', id: 'rcpt_1', name: 'Review', via: 'Codex', text: 'Use Review. Check the build.'}
+  ])
+  page.press('Open Schedules')
+  assert.deepEqual(page.asked.go.at(-1), ['schedules', {draft: {text: 'Sum up mail', references: []}}])
+
+  const copied = []
+  const held = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {clipboard: {writeText: async text => copied.push(text)}}
+  })
+  t.after(() => Object.defineProperty(globalThis, 'navigator', held))
+  page.press('Copy')
+  await flush()
+  assert.deepEqual(copied, ['Use Review. Check the build.'])
+})

@@ -271,7 +271,10 @@ function openCard(document, {shell}) {
   const title = line('title')
   const note = line('note')
   let card
-  const open = link(() => shell.go(card.page))
+  // A draft opens the filled form. The person sets the rest there, and nothing is saved before Save.
+  const open = link(() =>
+    card.draft ? shell.go(card.page, {draft: {text: card.draft, references: []}}) : shell.go(card.page)
+  )
   return {
     root,
     set(next) {
@@ -282,6 +285,38 @@ function openCard(document, {shell}) {
       if (there) offer(open, `Open ${next.title}`, next.title)
       else open.hidden = true
       name('Page', next.title)
+    }
+  }
+}
+
+// The text that the person takes to another program. What comes back from there is an ordinary message.
+function handoverCard(document) {
+  const {root, line, link, offer, name} = frame(document)
+  const title = line('title')
+  const note = line('note')
+  const text = line('handover')
+  const fault = line('fault')
+  fault.setAttribute('role', 'alert')
+  let card
+  const copy = link(async () => {
+    write(fault, '')
+    try {
+      await navigator.clipboard.writeText(card.text)
+      write(copy, 'Copied')
+    } catch {
+      write(fault, 'This could not be copied. Select the text instead.')
+    }
+  })
+  return {
+    root,
+    set(next) {
+      const changed = card?.text !== next.text
+      card = next
+      write(title, `${next.name} in ${next.via}`)
+      write(note, `Take this text to ${next.via}, then paste the answer here. Luma has not checked that answer.`)
+      write(text, next.text)
+      if (changed) offer(copy, 'Copy', next.name)
+      name('Skill', next.name)
     }
   }
 }
@@ -354,7 +389,14 @@ function sessionCard(document, {shell}) {
   }
 }
 
-const MAKERS = {child: childCard, artefact: artefactCard, item: itemCard, left: leftCard, open: openCard}
+const MAKERS = {
+  child: childCard,
+  artefact: artefactCard,
+  item: itemCard,
+  left: leftCard,
+  open: openCard,
+  handover: handoverCard
+}
 const BLOCKS = {diagram: diagramCard, session: sessionCard}
 
 function keyOf(card) {
@@ -363,6 +405,7 @@ function keyOf(card) {
   if (card.kind === 'left') return JSON.stringify(['left', card.step, card.operation])
   if (card.kind === 'block') return JSON.stringify(['block', card.name, card.id])
   if (card.kind === 'open') return JSON.stringify(['open', card.page])
+  if (card.kind === 'handover') return JSON.stringify(['handover', card.id])
   return JSON.stringify([card.kind, card.reference?.kind, card.reference?.id, card.reference?.revision])
 }
 
