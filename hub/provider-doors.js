@@ -102,6 +102,7 @@ export function providerDoors({catalogue,usage,limits,connections,detected=null}
       choices:choicesOf(view,Object.keys(settings)),
       features:features.map(each=>({...each})),
       shown:shown ? pick(shown,['custom','enabled']) : null,
+      detected:detected?.()?.map(row=>pick(row,['id','kind','name','via'])) ?? null,
       connections:(await connections()).map(({provider,model,hasKey})=>
         ({provider, label:providerNames[provider]?.label ?? provider, model:model ?? null, hasKey:hasKey===true})),
       canConnect:channel.via==='app'
@@ -130,19 +131,24 @@ export function providerDoors({catalogue,usage,limits,connections,detected=null}
       next:to<found.length ? Buffer.from(JSON.stringify([filter,to])).toString('base64url') : null}
   }
 
-  // The 24 of providers.shown count what is still detected, as today's cap does.
+  // value without the IDs in enabled that are neither detected nor of a custom row, or null where that is not to be
+  // told: the 24 of providers.shown count what is still detected, as today's cap does.
   function stillDetected(value){
     const here=detected?.()
-    if(!here || !Array.isArray(value?.enabled)) return value
-    const known=new Set([...here, ...Array.isArray(value.custom) ? value.custom.map(row=>row?.id) : []])
+    if(!here || !Array.isArray(value?.enabled)) return null
+    const known=new Set([...here, ...Array.isArray(value.custom) ? value.custom : []].map(row=>row?.id))
     return {...value, enabled:value.enabled.filter(id=>known.has(id))}
   }
 
   function write({input:{name,value}}){
     return {write(view){
       // The catalogue and the import write the other two names, and choose knows neither.
-      const found=choose(view,{name, value:name==='providers.shown' ? stillDetected(value) : value},
+      const judge=judged=>choose(view,{name, value:judged},
         {routes:catalogue.routes(null), bound:catalogue.bound, now:Date.now()})
+      let found=judge(value)
+      // Only a value that is refused loses IDs, so a program that is away for a while keeps its switch.
+      const less=!found.ok && name==='providers.shown' ? stillDetected(value) : null
+      if(less) found=judge(less)
       if(!found.ok) return found
       // The answer shows the choices as they stand once this is written.
       const written=new Map(found.entries.map(each=>[each.name,each.value]))
