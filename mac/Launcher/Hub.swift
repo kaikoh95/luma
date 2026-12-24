@@ -136,7 +136,7 @@ final class Hub: PressHub {
         process.currentDirectoryURL = root
         // Without the flag another program of the same user can open the hub's
         // debugger with a signal, and then a press proves nothing.
-        process.arguments = ["--disable-sigusr1", script.path]
+        process.arguments = ["--no-maglev-osr", "--disable-sigusr1", script.path]
         process.standardInput = parentPipe
         // A press into a hub that has gone must fail, not end the app.
         _ = fcntl(parentPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
