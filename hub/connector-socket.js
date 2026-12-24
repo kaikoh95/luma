@@ -20,7 +20,7 @@ export function channelOf(peer) {
     label: null,
     proof: null,
     peer: peer ? {pid: peer.pid, path: peer.path} : null,
-    insideRun: chain.includes(process.pid) ? true : chain.includes(1) ? false : null
+    insideRun: chain.includes(process.pid) ? true : chain.includes(1) || peer?.whole === true ? false : null
   }
 }
 
