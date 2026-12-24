@@ -338,8 +338,29 @@ async function api(path,data,signal,headers,again) {
     lost()
   }
   const result=await res.json()
-  if(!res.ok) throw Object.assign(new Error(result.error||'Unable to reach Luma.'),{status:res.status})
+  if(!res.ok) throw Object.assign(new Error(result.error||'Unable to reach Luma.'),{status:res.status,...(result.code&&{code:result.code})})
   return result
+}
+// Where a product of v1 takes the place of a page of today (Contract 5.2): <page>:{class,load}.
+const pages={}
+let engineShell,enginePage
+async function loadEngine(){
+  try{
+    const {createShell}=await import('./engine-shell.js')
+    engineShell=createShell({surface:'app',
+      send:(entry,input,{signal}={})=>api('engine',{entry,input},signal),
+      today:(op,data,signal)=>api(op,data,signal),
+      state:()=>state,
+      go:(route,id)=>{if(route==='chat' || route==='new' || ownerScreens.includes(route)) navigate(route,id)},
+      toast,
+      modal:element=>{
+        modal('Luma','')
+        $('#modal .modal-body').append(element)
+        return ()=>{if(element.isConnected && dialog.open) close(false)}
+      },
+      scope:()=>scopeOf(state),
+      online:()=>online})
+  }catch(error){console.error(error)}
 }
 // One state read per window. If a mutation finishes mid-read, wait for a
 // fresh snapshot before acknowledging it. Ordinary focus events share the read.
@@ -379,6 +400,8 @@ async function readState() {
     const updated=await readDashboardSnapshot(headers=>api('state',undefined,AbortSignal.timeout(15000),headers))
     if(reread) return
     await linkedFeed.sync(updated,data=>api('sessions',data,AbortSignal.timeout(6000)),projectHistory)
+    if(reread) return
+    if(updated.engine && !engineShell) await loadEngine()
     if(reread) return
     syncTurns(updated.chatSessions||[])
     online=true
@@ -2416,6 +2439,16 @@ function pagePatch(){
     sections.delete('usage-current')
     sections.delete('usage-total')
   }
+  const product=state.engine && engineShell && {...pages,...window.lumaPages}[view]
+  const mounts=!!product && engineShell.on(product.class)
+  // A product reads its place while its nodes still stand in the page, so it is parked before anything draws.
+  if(enginePage && (!mounts || enginePage!==view)){engineShell.park(enginePage);enginePage=undefined}
+  if(mounts){
+    const name=enginePage=view
+    sections.delete('page')
+    if(mountedChat){clearResults();mountedChat=null;rows=new WeakMap()}
+    return ()=>{void engineShell.mount(name,content,product.load,null)}
+  }
   const names=state.devices.map(d=>[d.id,d.name,d.shared,d.accountName])
   if(view!=='chats') chatIndex=null
   if(view!=='overview') updateOverview=null
@@ -3094,6 +3127,7 @@ function render(scroll=false) {
   const lastDecision=view==='chat' && $('#agent-decision')?.dataset.job
   const sameActivity=view!=='activity' || mountedActivity?.scope===scopeOf(state)
   const focused=was===view && sameActivity?document.activeElement:null
+  engineShell?.update(state)
   const patch=pagePatch()
   const old=patch?content.scrollTop:0
   const follow=patch && view==='chat' && was==='chat' && content.scrollHeight-content.clientHeight-old<80
