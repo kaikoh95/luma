@@ -46,10 +46,10 @@ If the note changes on another device meanwhile, check it again before continuin
 ## Record with permission
 
 1. Tell everyone how the recording and any transcript will be used. Proceed only with their permission.
-2. Choose **Record audio** for your microphone. On a supported browser, choose **Record screen** for a tab, window or display, and tick **Also record my microphone** if you want it. Enable audio in the browser picker too. Confirm permission, then start recording.
+2. Choose **Record audio** for your microphone. On a supported browser, choose **Record screen** for a tab, window or display, and tick **Also record my microphone** if you want it. Enable audio in the browser picker too. Untick **Record the picture** to keep only the sound, for example of a meeting. The browser still asks you to share the screen, a window or a tab. Confirm permission, then start recording.
 3. You can pause and resume. Capture can continue while using another app or tab, but a browser or device may suspend it.
 4. Choose **Stop**. Luma keeps the recording on this device while it records, then saves it to the note. Each recording shows its state and has playback, **Export a copy** and **Delete**.
-5. A note holds up to 10 files. A recording can last up to two hours, about 55 MiB. Other files can be up to 32 MiB each.
+5. A note holds up to 10 files. A recording stops at two hours or about 55 MiB, whichever comes first. With the picture that is about 5 minutes, and with sound alone about 2 hours. Other files can be up to 32 MiB each.
 
 If a phone browser lacks screen capture, use its system screen recorder, then **/Add saved recording**. In the Mac app, **/Record screen** opens the entire display picker. After stopping, use **/Add saved recording** to choose the file in **Movies → Luma Recordings**.
 
@@ -97,7 +97,7 @@ Highlight a passage and choose **Ask AI about selection**, or use **Ask AI** on 
 
 ## Use the writing tools
 
-Expand **Writing tools**. A preview runs through the model that **Settings → Luma intelligence → Models by feature** sets for **Notes**. Choosing another model or computer in Writing tools does not change this in 1.0.0. The owner can use **Scan for models** to refresh the list. External providers and native CLI accounts can incur charges.
+Expand **Writing tools**. The owner can choose the machine, model and effort for a preview, and the preview runs on what is shown. **Make default for Notes** keeps that choice for later, as **Models by feature** does, and **Follow Agent** removes it. **Scan for models** refreshes the list. External providers and native CLI accounts can incur charges.
 
 | Tool | What to review |
 | --- | --- |

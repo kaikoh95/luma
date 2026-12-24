@@ -12,7 +12,9 @@ Keep the coordinator awake and online. You can close the browser while work cont
 
 ## Answer a live question
 
-If the model asks for a detail, the turn waits and shows a request card in the chat. Answer it or decline. Keep passwords, sign-in codes, keys and private material out of your answer. The model receives what you type, and replies and saved files can repeat it.
+If Luma needs a detail, it asks in its answer. Reply in the chat. A workflow’s **Human** step, and a choice between items, show a request card instead: answer it or decline. Keep passwords, sign-in codes, keys and private material out of your answer. The model receives what you type, and replies and saved files can repeat it.
+
+When a program on a machine ends with its report, the newest turn offers **I’ve done this · Continue**. Finish what the report asks of you first. The button sends a new message with the same machine and choices. It approves nothing.
 
 The **Waiting** filter in **Chats** lists the chats that wait for you. During a voice call, the microphone pauses while you review an approval on screen. Use **End call** to hang up.
 
@@ -24,13 +26,15 @@ A device action that matches your own request on your own machine can run withou
 
 ## Work in a live tab
 
-To let Luma work in a browser page, open one with **Open a page for Luma** in the browsers dialog, then ask about it in the chat. You can also attach a tab of your own browser with [Beam](control.md#work-in-a-browser-tab-with-luma-beam). Reading a tab and each action in it show a request for your approval.
+To let Luma work in a browser page, choose **More → Use browsers** in a chat, open one with **Open a page for Luma**, then ask about it in the chat. The page runs without a window on the coordinator, which needs Chrome, Edge, Chromium or, on a Mac, Comet installed. Luma uses your default browser if it is one of these, with an empty profile of its own, so your sign-ins stay out. You can also attach a tab of your own browser with [Beam](control.md#work-in-a-browser-tab-with-luma-beam).
 
-While Luma works, the step in the chat can be watched. **Take over** pauses Luma and gives you the page. **Hand back** lets it look again and continue. **Private** hides the picture until you hand back. **Stop** ends the run. Handle passwords, sign-in codes and payments yourself. Closing a tab cannot undo what a site already did.
+In your own chat Luma reads the page without asking. Each click or typing step shows a request for your approval. A connected program needs approval to read too. A page stays open until you close it in the browsers dialog or Luma stops.
+
+While Luma clicks or types in a page that it opened, the step in the chat can be watched. **Take over** pauses Luma and gives you the page. **Hand back** lets it continue, and it can read what the page then shows. **Private step** hides the picture until you hand back. **Stop** ends the run. Handle passwords, sign-in codes and payments yourself. Closing a tab cannot undo what a site already did.
 
 ## Read a public page
 
-Try `Read https://example.com/ and summarize the page.` Luma reads one public HTTPS page at a time, after you approve the address. Addresses with a query string are not read. Scripts, forms and signed-in pages are outside its scope.
+Try `Read https://example.com/ and summarize the page.` Luma reads one public HTTPS page at a time. In your own chat no card is needed. A request card appears for a connected program, or when the model made up an address after outside text came into the turn. Addresses with a query string are not read. Scripts, forms and signed-in pages are outside its scope.
 
 ## Write without a chat
 
@@ -45,7 +49,7 @@ Ask to check your machines, or to create an empty tmux session on one that suppo
 In **Settings → Luma intelligence**, check the provider next to each name in the list of skills and connectors. A scan can find supported skill folders, plug-ins and MCP settings installed for your user account. Review the label and switch on only what you want to share with your model. An installation alone does not prove sign-in or access.
 
 - Under **New skill**, enter a **Skill name** and **Instructions**, then **Save skill**. For example, add a Weekly brief skill and ask Luma to use it on a report. You can edit or remove your own skills. At most 24 entries of the list are on at once. Never store secrets in a skill.
-- **Via another AI** identifies the assistant that owns the skill or connection. Luma prepares a request and waits in chat. Review it in that assistant and return a non-sensitive result. This route does not import the other assistant’s account or send the request automatically.
+- **Via another AI** identifies the assistant that owns the skill or connection. For a skill that is not your own, Luma can write the request as a text with **Copy**. Paste it into that assistant, then send its non-sensitive answer back as a message. Luma has not checked that answer. This route does not import the other assistant’s account or send the request automatically.
 - **MCP servers** tools use a server that the owner added on the coordinator. Tick the tools to allow.
 For names shared by multiple providers, specify the provider in the request. Owner routes are separate from scheduled work and shared machines. Disabling a route in Luma does not uninstall anything from the other AI.
 
@@ -56,6 +60,8 @@ Open **Settings → Luma intelligence**. **Planner** and **Machine agents** choo
 ### Follow a long-running task
 
 The chat shows the steps of a turn, what each one did and its receipts. You can leave and come back. Type another message while a turn runs and choose **Queue** to send it afterwards, or send it as steering to change the unfinished work. **Stop** cancels work that has not started. An action already running can still finish, and completed changes are not undone.
+
+If a provider says it is busy and asks for a wait of up to 120 seconds, Luma waits and tries again up to two times. The provider may charge for each attempt.
 
 If a connection drops or a result is unknown, check the destination before you ask again.
 
@@ -72,32 +78,40 @@ Both options are off by default and work independently.
 - In the **Luma** menu on the Mac, turn on **Keep Mac awake during Agent work**. This can use extra power. It does not wake a sleeping Mac for a future schedule.
 - In **Workspace settings** in the portal, turn on **Agent task alerts** and give the browser permission. Keep the tab open. Notifications omit chat titles, machine names and task details.
 
+A dot on the portal’s account menu means a newer web workspace is ready. Choose **Open latest workspace** to start it in a new tab. Unsent drafts stay in the old tab.
+
 ## Workflows and goals
 
 In **Workflows → New workflow**, connect **Human → Luma intelligence → Machine → Phase → Result**. Drag the nodes to arrange them. Select a node or arrow to edit it. Follow one continuous path. Add a phase or an instructed shape after each machine. Arrows set the order, even if you rearrange the drawing. An arrow’s label and instructions travel together to the next step. The last arrow into a blank Result describes what the previous step should return.
 
+You can also ask Luma in a chat to create a workflow. Try “Create a workflow that drafts an outline on my Mac, asks me who the audience is, then rewrites it for that audience.” Open the draft from its card, check it and **Save** it on the workflow page.
+
 Every node and connector has an **Instructions** field. A text box or shape starts as a visual annotation. Add instructions and choose **Insert on arrow** to make it a step. Its label stays on the drawing. Lines and connections to visual annotations remain for readers only.
+
+In a step’s settings, **Add reference** gives that step a note or another item. Each run reads it as the person who started the run. If it is gone or not allowed, the run is blocked and names the step. A Luma or Result step with references needs instructions too.
 
 Choose a starting node and point at the destination to preview an arrow. Drag an endpoint to reconnect it or the middle handle to bend it. Resize shapes with the corner handle. Zoom in for detail or fit the whole workflow to the canvas. Backspace or Delete removes a selected item. While editing a label, those keys edit its text. Escape or a click outside the editor keeps a temporary draft in this workspace. Cancel discards it.
 
 - Leave the first Human blank to start immediately after review. Add a question there or later to pause for an answer in chat. The workspace banner takes you back to pending requests.
 - Give Luma instructions to run a step on the coordinator. A blank Luma node routes work without an extra model call. A blank Result returns the final reply.
 - Machine instructions and AI defaults apply to its phases and instructed shapes until the next Machine, Luma or Result. Use **AI settings** on a step for the provider, model, effort and permissions available on that computer, then **Apply**. A step override applies once. Luma asks before using an available default if a saved choice is missing.
-- Choose **Run**, review the route and the request card. If a computer disconnects before a step is sent, reconnect it and approve again. A stopped or failed step ends the run.
+- Add an **Input for this run** beside **Run** if the steps need one. Choose **Run**, review the route and the request card. If a computer disconnects before a step is sent, reconnect it and approve again. A stopped or failed step ends the run.
 
 A drawn workflow has **PNG** and **JSON** buttons in the editor. They export the drawing as it stands, saved or not: a picture, or its definition for another person or tool to read. Read `route` for the path and `steps` for the ordered tasks, handoffs and human questions. Check the contents before you share them.
 
-In **Goals → New goal**, say what should be reached and what shows that it is reached. You can set a budget, the **Machine**, references and a workflow. **Save** it, then **Start**. Luma records each attempt and its evidence. When it is ready, check the evidence and **Accept** it, or **Stop** or **Cancel this goal**. Open a goal to pick a provider and model for it alone under **Provider**. Use **Schedules** to start later.
+In **Goals → New goal**, say what should be reached and what shows that it is reached. You can set a budget, the **Machine**, references and a workflow. **Save** it, then **Start**. Luma records each attempt and its evidence. When it is ready, check the evidence and **Accept** it, or **Stop** or **Cancel this goal**. Open a goal to pick a provider and model for it alone under **Provider**. Use **Schedules** to start later. Each attempt has **Open chat**.
 
 ## Use references
 
-Choose **Add reference** next to the message box, or in the form of a goal or schedule, then search and select an item. Select its label to preview it, and remove it before you send or save. Pasting a name cannot fetch private data. The provider receives what you referenced. A message, goal or schedule holds up to 16 references.
+Choose **Add reference** next to the message box, or in the form of a goal or schedule, or type `@` at the start of a word. Then search and select an item. Select its label to preview it, and remove it before you send or save. Pasting a name cannot fetch private data. The provider receives what you referenced. A message, goal or schedule holds up to 16 references.
 
 ## Schedule Agent tasks
 
 On the coordinator or in the linked owner workspace, choose **Schedules → New schedule**. Give it a name, choose what it starts, and either write **What Luma is asked** or pick a saved workflow. For a request, choose the **Machine** and add references if you like. Set **Repeats** (once, every few minutes, every day, every weekday or every week), the first run and the time zone, and what happens when a run was missed. **Show the next runs** previews the times. **Save** it, then **Activate** it.
 
-A schedule offers **Pause**, **Run now**, **Edit** and **Delete**, and a single upcoming run can be skipped. A simple schedule that runs one command, as brought over from before, can have its name, time and repeat edited. Its command stays, and it has no **Run now**. An edited schedule stays paused until you activate it again. Deleting a schedule leaves work that already started alone. A change to what a schedule may use can put it on hold. Keep the coordinator awake and online. Each run can incur provider charges.
+A schedule offers **Pause**, **Run now**, **Edit** and **Delete**, and a single upcoming run can be skipped. A simple schedule that runs one command, as brought over from before, can have its name, time and repeat edited. Its command stays, and it has no **Run now**. An edited schedule stays paused until you activate it again. Deleting a schedule leaves work that already started alone. A change to what a schedule may use can put it on hold. Keep the coordinator awake and online. Each run can incur provider charges. Each earlier run has **Open chat**.
+
+You can also ask Luma in a chat to draft a schedule. The link to **Schedules** that it offers opens the form filled in. Set the time and repeat yourself. Nothing is saved before **Save**.
 
 ## What the tools can do
 
@@ -105,7 +119,7 @@ A schedule offers **Pause**, **Run now**, **Edit** and **Delete**, and a single 
 | --- | --- |
 | Your content | Search and read your notes, chats, workflows and Universes, and draft notes and workflows. |
 | Files of a chat | List, read, search, save, edit and verify text files of that chat. There is no general file browser or terminal. |
-| Analysis | Calculate, and query or save a CSV or flat JSON table. |
+| Analysis | Calculate, and query or save a CSV or flat JSON table. A query can group by one column and count, sum or take the mean, minimum or maximum. |
 | Machines | See your machines, apps, Shortcuts and providers, and ask for actions such as opening an app or link, a timer, the volume, a window, the clipboard, a reminder or a Shortcut. |
 | Web and screen | Read a public page, work in an open browser or Beam tab, replay a Beam workflow, and read or use controls of the app in front. |
 | Added by you | Your Luma skills and the local MCP tools that you approved. |
@@ -145,7 +159,9 @@ When a turn can go on from verified work, **Continue** appears on it. Check the 
 
 Attach a UTF-8 TXT, Markdown, CSV or JSON file to a message with **Attach files**, up to 16 KiB each and 32 KiB combined. There is no model call until you send. The files of your chats are also listed in **Storage**.
 
-**Preview file** in the message box shows a file of this device without sending or keeping it. **Draw a diagram** puts a diagram into your message. A file in a reply opens in a viewer with **Download** and, for text, **Copy**.
+The name of a saved file can include spaces. Saving never overwrites a file of the same name, and a refused edit leaves the file as it was. Luma does not check that a saved JSON or CSV file is well formed, so look at it before you use it.
+
+**Preview file** in the message box shows a file of this device without sending or keeping it. **Draw a diagram** puts a diagram into your message. A file in a reply opens in a viewer with **Download** and, for text, **Copy**. In a chat, **Ask Luma** there puts the file’s name into the message box and sends nothing.
 
 The model can receive your recent conversation, machine identifiers, file names, tool descriptions and excerpts of tool results, including note text, file content and device receipts. Keep secrets out of prompts and connected sources. Detection of sensitive values is incomplete and cannot undo what a model has already received.
 
@@ -185,7 +201,7 @@ In **Usage → Daily activity**, choose **7 days** or **30 days**, then **Export
 
 ## Find the conversation behind a charge
 
-In **Usage → Recent sessions**, search for a word from a title or a model name. Open a row to see its breakdown, and **Open chat** to return to the conversation. Opening it sends nothing.
+In **Usage → Recent sessions**, search by words from a chat’s title, a machine name, a provider or a model. Every word has to match, and a session is found by its newest model. Open a row to see its breakdown, and **Open chat** to return to the conversation. Opening it sends nothing.
 
 ## Read the usage for one run
 

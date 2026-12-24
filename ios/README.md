@@ -71,7 +71,7 @@ Use Luma’s [custom URL scheme](https://developer.apple.com/documentation/xcode
 For a workspace page, use `luma://open/workspace/` followed by a page name. For example, `luma://open/workspace/remotes/desktops` opens **Remotes → Desktops**. The same links work on iOS and Android, even before pairing. The workspace may ask you to sign in.
 
 - Chat and planning pages include `chat`, `chats`, `notes`, `notes/new`, `goals`, `schedules` and `workflows`.
-- Device pages include `remotes` (Browsers), `remotes/browsers`, `remotes/desktops`, `clipboard`, `advanced` and `constellation`.
+- Device pages include `remotes` and `remotes/browsers` (both open Desktops), `remotes/desktops`, `clipboard`, `advanced` and `constellation`.
 - Account and setup pages include `usage`, `settings`, `account`, `history` and `install`.
 
 | Link | Paired iPhone |
