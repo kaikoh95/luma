@@ -55,6 +55,10 @@ export function fakeDocument() {
       const rest = [...this.childNodes]
       this.append(...items, ...rest)
     }
+    replaceWith(...items) {
+      for (const node of items) this.before(node)
+      this.remove()
+    }
     before(node) {
       node.remove()
       node.parentNode = this.parentNode
