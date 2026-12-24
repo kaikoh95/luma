@@ -1,18 +1,23 @@
 // A turn that runs, as the page holds it: a pure reducer over the events of its run (Contract 5.14, 2; Contract C,
 // EVENTS) and the one held read that feeds it. It draws nothing and sends nothing: it reads with inspect,
-// chats.page and chats.list alone, so no loss can start or answer anything.
+// chats.page, chats.list and chats.text alone, so no loss can start or answer anything.
 
 // each: the gap between two reads for each page of the scope that holds one, so that all of them together stay at
 // 100 a minute. alone: the gap where the pages cannot be counted.
 export const PACES={app:{each:0,alone:0},portal:{each:600,alone:1500}}
 const HELD_SECONDS=25, NO_ANSWER_MS=35000, SLOW_DOWN_MS=15000, LIST_MS=15000
 const OFFLINE_AFTER_MS=60000, OFFLINE_TRY_MS=15000, FIRST_WAIT_MS=500, MOST_WAIT_MS=12000
+const TEXT_STEP=64000
 const COUNTS=['input','cacheRead','cacheWrite','output','reasoning']
 
 const running=turn=>turn.state==='running' || turn.state==='waiting' || turn.paused===true
 
+// A page carries the start of a long answer: a text that is shorter than the answer is not the whole of it.
+const short=(turn,text)=>turn?.answer?.length>text.length
+
 export function open(turn=null){
-  return {turn,seq:0,text:turn?.answer?.text??'',final:Boolean(turn?.answer),link:'live',code:null,gap:false}
+  const text=turn?.answer?.text??''
+  return {turn,seq:0,text,final:Boolean(turn?.answer),link:'live',code:null,gap:short(turn,text)}
 }
 
 // A TURN of chats.page: what the coordinator says wins over what was added up.
@@ -20,12 +25,11 @@ function settled(live,turn){
   const {answer}=turn
   let {text,final,gap}=live
   if(answer){
-    // A page carries the start of a long answer. What was added up stands where it is more of that answer, and a
-    // text that is shorter than the answer is not the whole of it.
+    // What was added up stands where it is more of that answer than the page carries.
     const more=text.length>answer.text.length && text.length<=answer.length && text.startsWith(answer.text)
     if(!more) text=answer.text
-    final=!(text.length<answer.length)
-    gap=!final
+    final=true
+    gap=short(turn,text)
   }else if(!running(turn)) [text,final,gap]=['',false,false]
   return {...live,turn,text,final,gap}
 }
@@ -52,7 +56,10 @@ export function apply(live,input){
     // A cut result says how much it lost: the text that was added up may be the whole one.
     if(partial && type==='result' && typeof value?.text==='string' && text.length===value.text.length+omitted &&
        text.startsWith(value.text)){ final=true; gap=false }
-    else if(partial && (type==='delta' || type==='result')) gap||=!turn?.answer
+    // A result that arrives cut has ended the answer all the same.
+    else if(partial && (type==='delta' || type==='result')){
+      if(!turn?.answer){ gap=true; final||=type==='result' }
+    }
     else if(type==='delta' && typeof value==='string' && !gap && !turn?.answer) text+=value
     else if(type==='result' && typeof value?.text==='string'){ text=value.text; final=true; gap=false }
     if(!turn || !value || seq<=known) continue
@@ -135,6 +142,8 @@ export function createReader({client,history,clock=pageClock,hidden=()=>globalTh
   // One watch holds the read: the one that was asked for last. The others that still run are parked.
   let held=null, polling=null, closed=false
   const parked=new Map()
+  // Turns that have ended and whose text is still being read. They hold no read of a run.
+  const alone=new Map()
 
   function set(watch,patch){
     if(Object.keys(patch).every(key=>watch.live[key]===patch[key])) return
@@ -148,16 +157,18 @@ export function createReader({client,history,clock=pageClock,hidden=()=>globalTh
     watch.on(live)
   }
 
+  // Only the watch that holds the read holds the lock.
   function rest(watch){
     watch.session?.abort()
     watch.session=null
     watch.alarm?.abort()
-    readers.release?.()
+    if(held===watch) readers.release?.()
   }
   function done(watch){
+    rest(watch)
     if(held===watch) held=null
     parked.delete(watch.id)
-    rest(watch)
+    alone.delete(watch.id)
   }
   function end(watch,code){
     set(watch,{link:'ended',code})
@@ -167,6 +178,8 @@ export function createReader({client,history,clock=pageClock,hidden=()=>globalTh
   // Offline is 60 s without an answer, however the reads in that time ended.
   function alarm(watch){
     watch.alarm?.abort()
+    // A parked watch holds no read that could be without an answer.
+    if(held!==watch && !alone.has(watch.id)) return
     const control=watch.alarm=new AbortController()
     clock.sleep(OFFLINE_AFTER_MS,control.signal).then(()=>{
       if(!control.signal.aborted) set(watch,{link:'offline',code:watch.live.code??'unreachable'})
@@ -241,14 +254,40 @@ export function createReader({client,history,clock=pageClock,hidden=()=>globalTh
       }else watch.wait=failed(watch,error)
     }
   }
-  // An answer that the page cut is read whole from the start of the run, once.
-  function cut(watch){
-    const {turn,text}=watch.live
-    if(watch.replayed || !(turn.answer?.length>text.length)) return false
-    watch.replayed=true
-    watch.cursor='start'
-    watch.live={...watch.live,seq:0}
-    return true
+  // The rest of an answer that has ended, from where the whole text stops. The text is set once it is whole.
+  // null where it was read or the watch has ended, else the least wait before the next try.
+  async function readText(watch,signal){
+    const {answer}=watch.live.turn
+    let {text}=watch.live
+    try{
+      while(text.length<answer.length){
+        const to=Math.min(answer.length,text.length+TEXT_STEP)
+        const piece=await unless(signal,history.text({id:answer.id,from:text.length,to},signal))
+        if(!piece.text) throw new Error('unreachable')
+        text+=piece.text
+      }
+    }catch(error){
+      if(signal.aborted) return null
+      if(!gone(error)) return failed(watch,error)
+      end(watch,'not_found')
+      return null
+    }
+    watch.failures=0
+    alarm(watch)
+    put(watch,{...watch.live,text,final:true,gap:false,link:'live',code:null})
+    return null
+  }
+  const partly=watch=>watch.live.gap && short(watch.live.turn,watch.live.text)
+
+  async function readAlone(watch){
+    const control=watch.session=new AbortController()
+    alarm(watch)
+    for(;;){
+      const least=await readText(watch,control.signal)
+      if(control.signal.aborted) return
+      if(least===null) return done(watch)
+      await clock.sleep(least,control.signal)
+    }
   }
 
   // The cursor is not known: chats.page once, then on from the start of the run.
@@ -263,27 +302,35 @@ export function createReader({client,history,clock=pageClock,hidden=()=>globalTh
     watch.lossy=false
     watch.cursor='start'
     put(watch,{...open(turn),link:'live',code:null})
-    if(running(turn) || cut(watch)) return 0
+    if(running(turn) || partly(watch)) return 0
     done(watch)
     return null
   }
 
   // The run is over. After a loss, or without a result, chats.page says how it ended.
   async function finish(watch,signal){
-    if(!watch.live.final || watch.lossy){
+    if(!watch.live.final || watch.live.gap || watch.lossy){
       if(!watch.live.final) set(watch,{gap:true})
       const turn=await reload(watch,signal)
       if(!turn) return watch.wait
       watch.lossy=false
       // An answer came, so the link is live again.
       put(watch,{...apply(watch.live,turn),link:'live',code:null})
-      if(cut(watch)) return 0
+      if(partly(watch)) return 0
     }
     done(watch)
     return null
   }
 
   async function step(watch,signal){
+    if(partly(watch)){
+      const least=await readText(watch,signal)
+      if(least!==null) return least
+      if(signal.aborted) return null
+      if(running(watch.live.turn)) return 0
+      done(watch)
+      return null
+    }
     const read=under(signal)
     clock.sleep(NO_ANSWER_MS,read.signal).then(()=>read.abort(Object.assign(new Error('unreachable'),{code:'unreachable'})))
     let result
@@ -319,7 +366,8 @@ export function createReader({client,history,clock=pageClock,hidden=()=>globalTh
       const turn=await reload(watch,signal)
       if(!turn) return watch.wait
       put(watch,apply(watch.live,turn))
-      if(watch.live.final) watch.lossy=false
+      if(watch.live.turn.answer) watch.lossy=false
+      if(partly(watch)) return 0
     }
     // A page of events has a limit, so a run that is over is read until a read brings nothing new.
     const paused=state==='blocked' && !problem
@@ -340,8 +388,11 @@ export function createReader({client,history,clock=pageClock,hidden=()=>globalTh
           const turn=await turnOf(watch,signal)
           // It may have been taken back or stopped while the page was read.
           if(!turn || parked.get(watch.id)!==watch) continue
+          if(!running(turn) || turn.state!==watch.live.turn.state)
+            put(watch,{...apply(watch.live,turn),link:'live',code:null})
+          // Where the text cannot be read now, the watch stays and the next turn of the poll tries again.
+          if(partly(watch) && await readText(watch,signal)!==null) continue
           if(!running(turn)) parked.delete(watch.id)
-          if(!running(turn) || turn.state!==watch.live.turn.state) put(watch,{...apply(watch.live,turn),link:'live',code:null})
         }
       }catch(error){
         if(!signal.aborted && denied(error)) for(const watch of [...parked.values()]) end(watch,error.code??'denied')
@@ -369,26 +420,37 @@ export function createReader({client,history,clock=pageClock,hidden=()=>globalTh
     // Watching a turn that is watched already reads at once: that is Try again.
     watch(chat,turn,on){
       if(closed) return ()=>{}
-      let watch=held?.id===turn.id?held:parked.get(turn.id)
+      let watch=held?.id===turn.id?held:parked.get(turn.id)??alone.get(turn.id)
       if(!watch){
-        if(!running(turn) || !turn.operation){
-          on(open(turn))
+        const live=open(turn), runs=running(turn) && turn.operation
+        if(!runs && !live.gap){
+          on(live)
           return ()=>{}
         }
-        watch={id:turn.id,chat,operation:turn.operation,live:open(turn),cursor:'start',failures:0,
-          lossy:false,unknown:false,replayed:false,session:null,alarm:null,wait:null}
+        watch={id:turn.id,chat,operation:turn.operation,live,cursor:'start',failures:0,
+          lossy:false,unknown:false,session:null,alarm:null,wait:null}
+        if(!runs) alone.set(turn.id,watch)
       }
       watch.on=on
+      const stop=()=>{ if(watch.on===on) done(watch) }
+      // A turn that has ended is read beside the held read and takes nobody's place.
+      if(alone.has(watch.id)){
+        on(watch.live)
+        watch.session?.abort()
+        readAlone(watch)
+        return stop
+      }
       parked.delete(watch.id)
       if(held && held!==watch) park(held)
       held=watch
       on(watch.live)
       start(watch)
-      return ()=>{ if(watch.on===on) done(watch) }
+      return stop
     },
     close(){
       closed=true
       if(held) done(held)
+      for(const watch of [...alone.values()]) done(watch)
       parked.clear()
       polling?.abort()
       page?.removeEventListener('visibilitychange',shown)

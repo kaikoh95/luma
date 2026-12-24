@@ -40,8 +40,8 @@ function scripted(){
 }
 
 // A client and a history that record what they were asked. serve answers one inspect.
-function doubles(clock,serve,{page,list}={}){
-  const reads=[], pages=[], lists=[]
+function doubles(clock,serve,{page,list,text}={}){
+  const reads=[], pages=[], lists=[], texts=[]
   let open=0, most=0
   const client={call:async(entry,input,options)=>{
     const read={entry,input,once:options.once,at:clock.now(),signal:options.signal}
@@ -53,9 +53,10 @@ function doubles(clock,serve,{page,list}={}){
   }}
   const history={
     page:async input=>{ pages.push({...input,at:clock.now()}); return page(input,pages.length) },
-    list:async input=>{ lists.push({...input,at:clock.now()}); return list(input,lists.length) }
+    list:async input=>{ lists.push({...input,at:clock.now()}); return list(input,lists.length) },
+    text:async input=>{ texts.push(input); return text(input,texts.length) }
   }
-  return {client,history,reads,pages,lists,most:()=>most}
+  return {client,history,reads,pages,lists,texts,most:()=>most}
 }
 function fakeDocument(t){
   const page=new EventTarget()
@@ -374,7 +375,7 @@ test('a delta or a result that arrives cut sets gap, the text is read anew with 
   const delta=apply(open(turnOf()),[event(1,'delta','The '),cut(2,'delta','exa'),event(3,'delta',' answer')])
   assert.deepEqual([delta.text,delta.final,delta.gap],['The ',false,true])
   const result=apply(delta,[cut(4,'result',{receipt:'rcp_1',text:'The exact'})])
-  assert.deepEqual([result.text,result.final,result.gap],['The ',false,true])
+  assert.deepEqual([result.text,result.final,result.gap],['The ',true,true])
   const whole=apply(result,[event(5,'result',{receipt:'rcp_1',text:exact})])
   assert.deepEqual([whole.text,whole.final,whole.gap],[exact,true,false])
 
@@ -395,10 +396,10 @@ test('a cut result keeps the whole text that was added up, and a page that holds
   const kept=apply(open(turnOf()),[event(1,'delta',exact),short])
   assert.deepEqual([kept.text===exact,kept.final,kept.gap],[true,true,false])
   const paged=apply(open(turnOf()),turnOf({state:'done',answer:textPart(exact)}))
-  assert.deepEqual([paged.text.length,paged.final,paged.gap],[8000,false,true])
+  assert.deepEqual([paged.text.length,paged.final,paged.gap],[8000,true,true])
   const longer=apply(apply(open(turnOf()),[event(1,'delta',exact.slice(0,12000))]),
     turnOf({state:'done',answer:textPart(exact)}))
-  assert.deepEqual([longer.text.length,longer.final,longer.gap],[12000,false,true])
+  assert.deepEqual([longer.text.length,longer.final,longer.gap],[12000,true,true])
 })
 
 test('a busy answer without a cursor is a lost read, and the next read goes on',async t=>{
@@ -437,4 +438,66 @@ test('a turn that chats.page settles is live again, whether its read ended or it
   reader.watch('chat-2',turnOf({id:'turn-2',chat:'chat-2',operation:'op_2'}),()=>{})
   await clock.run(15000)
   assert.deepEqual([last().link,last().code,last().text],['live',null,'Done.'])
+})
+
+// chats.text of Contract 5.13 over one answer: at most 64,000 characters a read.
+const textOf=all=>({id,from,to})=>({id,from,to:Math.min(to,from+64000,all.length),length:all.length,
+  text:all.slice(from,Math.min(to,from+64000))})
+const LONG=Array.from({length:30000},(_,i)=>`${i} `).join('')
+
+test('a partial result after a loss reads the text to its end with history.text, once, and gap is true until then',async t=>{
+  const clock=scripted()
+  const made=doubles(clock,(input,n)=>{
+    if(n===1) return reply('running',[event(2,'delta',LONG.slice(0,12000))],'c2')
+    if(n===2) throw failure(undefined,'unreachable')
+    if(n===3) return reply('done',[{...event(9,'result',{receipt:'rcp_1',text:LONG.slice(0,19000)}),
+      partial:true,omitted:LONG.length-19000}],'c9')
+    return reply('done',[],'c9')
+  },{page:()=>({turns:[turnOf({state:'done',answer:textPart(LONG)})]}),
+    text:(input,n)=>{
+      if(n===1) throw failure(503,'busy')
+      return textOf(LONG)(input)
+    }})
+  const {seen,last}=watched(t,clock,made)
+  await clock.run(60000)
+  assert.ok(LONG.length>128000)
+  assert.deepEqual([last().text===LONG,last().final,last().gap,last().link],[true,true,false,'live'])
+  // One read that failed, then the answer from where the added-up text stops, in steps of 64,000.
+  assert.deepEqual(made.texts.map(read=>read.from),[12000,12000,76000,140000].filter(from=>from<LONG.length))
+  assert.ok(made.texts.every(read=>read.id==='txt_1'))
+  assert.ok(seen.some(live=>live.final && live.gap && live.link==='behind'))
+  assert.ok(seen.every(live=>live.text===LONG || !live.final || live.gap))
+  const reads=[made.reads.length,made.texts.length]
+  await clock.run(60000)
+  assert.deepEqual([made.reads.length,made.texts.length],reads)
+})
+
+test('a finished turn whose answer is a part is read to its end without taking the held read',async t=>{
+  const clock=scripted()
+  const made=doubles(clock,async()=>{ await clock.sleep(1000); return reply('running',[],'c1') },
+    {text:textOf(LONG)})
+  const {reader}=watched(t,clock,made)
+  const seen=[]
+  reader.watch('chat-1',turnOf({id:'turn-0',state:'done',answer:textPart(LONG)}),live=>seen.push(live))
+  await clock.run(5000)
+  assert.deepEqual([seen[0].text.length,seen[0].final,seen[0].gap],[8000,true,true])
+  assert.deepEqual([seen.at(-1).text===LONG,seen.at(-1).gap],[true,false])
+  assert.equal(made.texts[0].from,8000)
+  assert.equal(made.lists.length,0)
+  assert.equal(made.reads.length,6)
+})
+
+test('a parked watch that ends leaves the lock of the watch that holds the read',async t=>{
+  const clock=scripted()
+  const made=doubles(clock,()=>never(),{list:()=>({items:[]}),page:()=>({turns:[turnOf({state:'done'})]})})
+  let released=0
+  const readers=async()=>1
+  readers.release=()=>{ released++ }
+  const {reader,stop}=watched(t,clock,made,{readers})
+  reader.watch('chat-2',turnOf({id:'turn-2',chat:'chat-2',operation:'op_2'}),()=>{})
+  assert.equal(released,1)
+  stop()
+  assert.equal(released,1)
+  await clock.run(15000)
+  assert.equal(released,1)
 })
