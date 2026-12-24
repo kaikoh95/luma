@@ -6,7 +6,6 @@ import {createHash} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 import {readMark} from '../hub/chat-marks.js'
 import {baseId} from '../hub/coordinator.js'
-import {Goals} from '../hub/goals.js'
 import {canonical} from '../hub/engine-identity.js'
 import {
   account,
@@ -194,9 +193,9 @@ test("a phone stops, archives, deletes and answers its own. A second phone and t
   assert.equal((await op(web, 'status', ofPortal)).session.turnId, ofPortal.turnId)
 })
 
-test("luma.json gets no chat turn, archive or retired ID for the owner. A member's turn goes on in it as today", async t => {
+test('luma.json gets no chat turn, archive or retired ID for the owner', async t => {
   const world = await todayWorld(t, {lines: [says('One'), says('Two')]})
-  const {hub, sessions, view, turn, op, pair, asked} = world
+  const {hub, sessions, turn, op, pair, asked} = world
   const phone = pair('ios')
   const mine = turn(uuid(1)),
     phones = turn(uuid(2))
@@ -206,107 +205,9 @@ test("luma.json gets no chat turn, archive or retired ID for the owner. A member
   await op(phone, 'forget', {chatId: uuid(2)})
   hub.save()
   const file = JSON.parse(stored(hub))
-  assert.deepEqual(file.chatRuns, [])
+  assert.equal(file.chatRuns, undefined)
   assert.equal(file.chatArchives, undefined)
   assert.equal(file.retiredTurns, undefined)
-
-  const member = hub.manage({op: 'create', name: 'Sam'}).account.id
-  const device = pair('ios', member)
-  const theirs = turn(uuid(3), 'Hello there', {target: device})
-  const answer = await asked(device, theirs)
-  assert.equal(answer.session.turnId, theirs.turnId)
-  assert.equal(view.chat(uuid(3)), null)
-  hub.save()
-  const rows = JSON.parse(stored(hub)).chatRuns
-  assert.deepEqual(
-    rows.map(row => [row.self, row.chatId, row.turnId]),
-    [[device, uuid(3), theirs.turnId]]
-  )
-  assert.equal((await op(device, 'status', theirs)).session.turnId, theirs.turnId)
-  assert.deepEqual(
-    sessions.list(device).map(session => session.chatId),
-    [uuid(3)]
-  )
-})
-
-test('chat at v1 and workflows at today: a goal, a schedule, a delegate, a workflow and a paired agent run as before, in today’s store. An ask of each client, which all send background true, goes to the engine', async t => {
-  const world = await todayWorld(t, {lines: [1, 2, 3, 4, 5, 6].map(n => says('Answer ' + n))})
-  const {hub, sessions, view, turn, op, pair, link, asked, adapter} = world
-  // What the adapter of the chats is asked, and an adapter of the workflows over a list.
-  const asks = []
-  const chat = {
-    ...adapter,
-    handles: (...given) => (asks.push('handles ' + given[2]), adapter.handles(...given)),
-    ask: (...given) => (asks.push('ask'), adapter.ask(...given))
-  }
-  const workflows = {
-    offline: false,
-    goals: [],
-    puts: [],
-    rows(_hub, kind) {
-      return kind === 'goals' ? Object.freeze([...this.goals]) : Object.freeze([])
-    },
-    async put(_hub, kind, row, was) {
-      this.puts.push([kind, row.id])
-      this.goals = was ? this.goals.map(goal => (goal === was ? row : goal)) : [row, ...this.goals]
-    }
-  }
-  hub.adapters = {chat, workflows}
-
-  const goal = turn(uuid(1), 'Plan the week'),
-    schedule = turn(uuid(2), 'Every morning'),
-    paired = turn(uuid(3), 'For the other Mac')
-  const goalRow = {
-    id: uuid(50),
-    owner: baseId,
-    chatId: uuid(1),
-    turnId: goal.turnId,
-    state: 'active',
-    brief: 'Plan',
-    steps: [{kind: 'agent', title: 'Agent', state: 'running', detail: ''}]
-  }
-  await asked(baseId, goal, undefined, goalRow)
-  await sessions.ask(baseId, goal, undefined, goalRow)
-  await sessions.ask(baseId, schedule, {id: uuid(51), name: 'Daily'})
-  await sessions.ask(baseId, paired, undefined, undefined, undefined, {paired: true, chat: true})
-  // A delegate needs its parent under way, and a workflow its agent: today's code says so, and nobody else is asked.
-  const parent = {chatId: uuid(4), turnId: uuid(40), self: baseId, luma: true, delegating: true}
-  await assert.rejects(sessions.ask(baseId, turn(uuid(5), 'A part'), undefined, undefined, parent))
-  const drawn = {luma: true, modelFirst: true, agent: true, workflow: {id: uuid(60), version: uuid(61), input: {}}}
-  await assert.rejects(sessions.ask(baseId, turn(uuid(6), 'Run it', drawn)))
-  await settle()
-
-  assert.deepEqual(asks, [])
-  assert.deepEqual(view.chats(), [])
-  assert.deepEqual(
-    hub.data.chatRuns.map(row => [row.chatId, row.agentGoalId, row.scheduleId, row.goalSelection?.paired]).reverse(),
-    [
-      [uuid(1), uuid(50), undefined, undefined],
-      [uuid(2), undefined, uuid(51), undefined],
-      [uuid(3), undefined, undefined, true]
-    ]
-  )
-  // The goal went to the adapter of the workflows, and so did what its turn ended with (Contract 5.18, 8). Today's
-  // key was not written.
-  assert.deepEqual(workflows.puts, [
-    ['goals', uuid(50)],
-    ['goals', uuid(50)]
-  ])
-  assert.deepEqual(hub.data.goals, [])
-  // Its turn is answered from today's store.
-  assert.equal((await op(baseId, 'status', goal)).session.agentGoalId, uuid(50))
-  assert.deepEqual(asks, ['handles status'])
-
-  const clients = [baseId, pair('ios'), pair('android'), pair('windows'), pair('macos'), link()]
-  const today = hub.data.chatRuns.length
-  for (const [index, self] of clients.entries()) {
-    const input = turn(uuid(10 + index))
-    assert.equal(input.background, true)
-    assert.equal((await asked(self, input)).session.turnId, input.turnId)
-    assert.equal(world.runsOf(uuid(10 + index)).length, 1)
-  }
-  assert.equal(hub.data.chatRuns.length, today)
-  assert.equal(world.model.calls.length, clients.length)
 })
 
 test('attachments of an older client stand as files of the chat and as references of the run. A follow-up with steer stops the turn before it and runs once', async t => {
@@ -477,7 +378,7 @@ const failing = () =>
 test('with a fault of the engine: 503 for a request, an empty list, and the rest of the state goes on', async t => {
   const engine = await engineOf(t, {secrets: failing()})
   assert.equal(engine.opened.fault, 'host_failed')
-  const {hub, sessions, pair} = hubOf(t, engine.opened.today)
+  const {hub, sessions} = hubOf(t, engine.opened.today)
   const input = {chatId: uuid(1), turnId: uuid(2), text: 'A question', target: baseId, background: true}
   await assert.rejects(sessions.ask(baseId, input), offline)
   for (const op of ['status', 'stop', 'forget'])
@@ -490,18 +391,10 @@ test('with a fault of the engine: 503 for a request, an empty list, and the rest
   const state = hub.state(baseId)
   assert.deepEqual(state.chatSessions, [])
   assert.ok(state.devices.length > 0)
-  // A member's chat is in today's store, and goes on.
-  const member = hub.manage({op: 'create', name: 'Sam'}).account.id
-  const device = pair('ios', member)
-  const theirs = {chatId: uuid(3), turnId: uuid(4), text: 'Hello there', target: device, background: true}
-  assert.equal((await sessions.ask(device, theirs)).session.turnId, uuid(4))
-  await settle()
-  assert.equal(sessions.handle(device, {op: 'status', chatId: uuid(3), turnId: uuid(4)}).session.state, 'complete')
 })
 
 test('hub.adapters with chat null: ask, sessions, clear and watch are refused with 503 coordinator_offline and the list is empty. With workflows null a goal is refused in the same way. luma.json keeps its bytes both times', async t => {
   const {hub, sessions} = hubOf(t, {chat: null})
-  hub.data.chatRuns.push({self: baseId, account: 'owner', chatId: uuid(9), turnId: uuid(8), state: 'complete'})
   hub.save()
   const before = stored(hub)
   const input = {chatId: uuid(1), turnId: uuid(2), text: 'A question', target: baseId, background: true}
@@ -509,7 +402,6 @@ test('hub.adapters with chat null: ask, sessions, clear and watch are refused wi
   for (const op of ['status', 'stop', 'pause', 'forget', 'archive', 'history'])
     await assert.rejects(sessions.handle(baseId, {op, chatId: uuid(9), turnId: uuid(8)}), offline)
   await assert.rejects(sessions.handle(baseId, {op: 'watch', chatId: uuid(9), turnId: uuid(8), after: 0}), offline)
-  await assert.rejects(sessions.events.watch(baseId, uuid(9), uuid(8), 0), offline)
   await assert.rejects(sessions.clearHistory(baseId), offline)
   assert.deepEqual(sessions.list(baseId), [])
   hub.save()
@@ -569,65 +461,4 @@ test('gone is true for a deleted chat and for one whose device was removed, and 
   const engine = await engineOf(t, {secrets: failing()})
   assert.equal(engine.opened.today.chat.gone(uuid(1)), false)
   assert.equal(MACHINE.length, 32)
-})
-
-test('a goal is cancelled with the chat through the workflows adapter: the answer is awaited, and a put that is refused rejects nothing that nobody takes', async t => {
-  const goal = {
-    id: 'g-1',
-    owner: baseId,
-    mode: 'write',
-    brief: 'Write a greeting',
-    target: baseId,
-    steps: [{kind: 'draft', title: 'Draft', state: 'running', detail: ''}],
-    index: 0,
-    state: 'active'
-  }
-  // A stand-in for the adapter of the workflows over one list.
-  const way = {
-    offline: false,
-    refuse: false,
-    goals: [goal],
-    rows: (hub, kind) => Object.freeze(kind === 'goals' ? [...way.goals] : []),
-    async put(hub, kind, row, was) {
-      // A real put answers later.
-      await null
-      if (way.refuse) throw Object.assign(new Error('stale_revision'), {code: 'stale_revision', status: 409})
-      way.goals = way.goals.map(one => (one.id === was.id ? row : one))
-    }
-  }
-  const {hub, sessions} = hubOf(t, {workflows: way})
-  hub.goalRunner = new Goals(hub, false)
-  const told = t.mock.method(console, 'error', () => {})
-  const turn = n => {
-    const row = {
-      self: baseId,
-      account: 'owner',
-      chatId: uuid(n),
-      turnId: uuid(n + 10),
-      goalId: goal.id,
-      state: 'running'
-    }
-    hub.data.chatRuns.push(row)
-    return row
-  }
-
-  // The put is refused: the stop itself stands, nothing rejects, and the refusal is told.
-  way.refuse = true
-  const first = turn(1)
-  assert.equal(await sessions.stop(first), undefined)
-  assert.equal(first.state, 'stopped')
-  assert.equal(way.goals[0].state, 'active')
-  assert.deepEqual(
-    told.mock.calls.map(call => call.arguments),
-    [['Goals: stale_revision']]
-  )
-
-  // The put is taken: the goal is cancelled when the answer is there.
-  way.refuse = false
-  const stopping = sessions.stop(turn(2))
-  assert.equal(way.goals[0].state, 'active')
-  await stopping
-  assert.equal(way.goals[0].state, 'cancelled')
-  assert.equal(told.mock.callCount(), 1)
-  assert.deepEqual(hub.data.goals, [])
 })

@@ -3,7 +3,7 @@
 import {start as coordinator} from '../../hub/server.js'
 
 export async function start(options){
-  const app=await coordinator(options)
+  const app=await (await coordinator(options)).ready
   try{
     const {hub}=app
     if(typeof options.think==='function' && hub.ai.info().appleAvailable && hub.ai.info().provider==='commands')

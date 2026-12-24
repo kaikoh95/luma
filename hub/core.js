@@ -2,7 +2,7 @@ import {workflowsFor} from './agent-goals.js'
 import {proposedDraft} from './agent-drafts.js'
 import {baseId,platformFor,defaultName} from './coordinator.js'
 import {markLocalNote,markWritten,notesOffline,plans,plansOffline} from './local-work.js'
-import {linkedWork,forgetArchive,historyState} from './linked-history.js'
+import {linkedWork} from './linked-history.js'
 import { randomBytes, randomUUID, createHash } from 'node:crypto'
 import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -58,21 +58,14 @@ const plainName = v => {
 
 export class Hub {
   thinking=false
+  // One call at a time. A second one is refused and waits for nothing.
   async withModel(call){
-    const queued=this.thinking
-    if(queued){
-      requireThat(this.sessions?.signal(),429,'I’m finishing another request. Try again in a moment.')
-      await this.sessions.waitForModel()
-    }else this.thinking=true
+    requireThat(!this.thinking,429,'I’m finishing another request. Try again in a moment.')
+    this.thinking=true
     try{
       this.sessions?.check()
-      if(queued) this.sessions.modelReady()
       return await call()
-    }finally{
-      // Reserve the next turn synchronously, before a new request or a
-      // background job can jump ahead of the worker that's waking up.
-      this.thinking=!!this.sessions?.handoffModel()
-    }
+    }finally{this.thinking=false}
   }
   constructor(dir,{hostPlatform=platformFor(),execute,think,name='',catalog={apps:[],browsers:[]}}={}) {
     this.hostPlatform=hostPlatform
@@ -122,7 +115,6 @@ export class Hub {
     writeFileSync(tmp,JSON.stringify(this.data),{mode:0o600})
     renameSync(tmp,this.file)
     this.agent?.receiptsChanged?.()
-    this.sessions?.events?.saved()
     // What the owner holds back, or lets go, reaches the rows of notes.
     const adapter=this.adapters?.notes
     const held=adapter && JSON.stringify(this.data.cloud?.localWork?.noteIds??[])
@@ -147,11 +139,6 @@ export class Hub {
   }
   maintain() {
     let dirty = false,gone=[]
-    if(this.data.retiredTurns?.[0]?.[1]<=Date.now()){
-      this.data.retiredTurns=this.data.retiredTurns.filter(([,until])=>until>Date.now())
-      if(!this.data.retiredTurns.length) delete this.data.retiredTurns
-      dirty=true
-    }
     if(this.data.cloud?.removals && !(this.data.cloud.expires>Date.now())){
       delete this.data.cloud.removals
       dirty=true
@@ -402,7 +389,6 @@ export class Hub {
     this.data.shares=this.data.shares.filter(s=>s.deviceId!==id)
     this.data.devices=this.data.devices.filter(d=>d.id!==id)
     this.data.destinations=this.data.destinations.filter(d=>d.sender!==id)
-    forgetArchive(this,id)
     this.files.cancelUploads(id)
     const told=[this.sessions?.remove(id)]
     this.agent?.machines?.remove?.(id)
@@ -444,8 +430,7 @@ export class Hub {
     const localWorkflowCount=self!==baseId && workflows?Math.max(0,plans(this,'workflows').length-workflows.length):0
     const phoneScreen=this.sessions?.phonePreviews?.status(self)
     return {self,account,accounts:this.data.accounts,devices,...(phoneScreen?{phoneScreen}:{}),destinations:destinations(this,self),
-      ...(this.sessions?{chatSessions:this.sessions.list(self),browserSessions:this.sessions.browsers(self),
-        ...historyState(this.sessions,self)}:{}),
+      ...(this.sessions?{chatSessions:this.sessions.list(self),browserSessions:this.sessions.browsers(self)}:{}),
       ...(work?{linkedWork:work}:{}),
       ...(this.agent?{agent:this.agent.state(self)}:{}),
       unattended:[...unattended],canAutoRun:true,canSkipNext:true,
@@ -843,7 +828,6 @@ export class Hub {
     requireThat(jobs.filter(j=>j.from===self && active(j)).length<30,429,'Finish a pending request first.')
     const job={id:randomUUID(),from:self,fromAccountName:from.accountName,fromDeviceName:from.name,target,text:message,...proposal,status:'pending',result:'',createdAt:timestamp()}
     if (step) step.jobId=job.id
-    else this.sessions?.trackJob(job)
     if(job.action==='ask_ai') this.sessions?.metrics?.trackPhone(job)
     jobs.unshift(job)
     this.data.jobs=jobs.filter((j,i)=>i<500 || active(j))
