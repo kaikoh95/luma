@@ -121,9 +121,11 @@ async function pdf(blob,stage,controls,report,valid,dispose){
   await show(1)
 }
 
-export function workPreview({scope,list,read,verified=false}){
-  const root=document.getElementById('work-preview'),opener=document.getElementById('preview-open')
-  const files=document.querySelector('[aria-controls="chat-file-menu"]')
+// A page with one preview names it by ID. A view that has its own hands over its section and its button, and with
+// no list it offers files of this device alone.
+export function workPreview({scope,list,read,verified=false,root=document.getElementById('work-preview'),
+  opener=document.getElementById('preview-open')}){
+  const files=opener.id&&document.querySelector('[aria-controls="chat-file-menu"]')
   const card=el('section',null,'wp-card'),header=el('div',null,'wp-head')
   const title=el('bdi'),kind=el('span',null,'wp-badge'),detail=el('span',null,'wp-meta')
   const stage=el('div',null,'wp-stage'),foot=el('div',null,'wp-foot')
@@ -273,7 +275,7 @@ export function workPreview({scope,list,read,verified=false}){
     title.removeAttribute('title')
     detail.textContent=''
     back.hidden=more.hidden=true
-    report('PDF, media, text or data. This preview stays out of chat history.')
+    report(list?'PDF, media, text or data. This preview stays out of chat history.':'The file stays on this device. Nothing is sent.')
     const file=el('input')
     file.type='file'
     file.hidden=true
@@ -313,7 +315,7 @@ export function workPreview({scope,list,read,verified=false}){
       }catch{report('Couldn’t load the shared clipboard. Check the connection.')}
       finally{shared.disabled=false}
     })
-    stage.append(local,shared,file)
+    stage.append(local,...(list?[shared]:[]),file)
     local.focus({preventScroll:true})
   }
   function toggle(){
@@ -326,6 +328,13 @@ export function workPreview({scope,list,read,verified=false}){
     opener.querySelector('span').textContent='Close preview'
     choose()
   }
-  window.addEventListener('pagehide',()=>close())
-  return {toggle,close,sync}
+  const leave=()=>close()
+  window.addEventListener('pagehide',leave)
+  // For a view that goes while the page stays: the expanded dialog stands outside it.
+  function dispose(){
+    close()
+    modal.remove()
+    window.removeEventListener('pagehide',leave)
+  }
+  return {toggle,close,sync,dispose}
 }
