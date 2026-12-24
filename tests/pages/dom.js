@@ -143,8 +143,17 @@ export function fakeDocument() {
     createElementNS: (space, tag) => new Node(tag),
     createTextNode: text => new Node('#text', text),
     querySelector: () => null,
-    addEventListener() {},
-    removeEventListener() {},
+    listeners: {},
+    addEventListener(type, run) {
+      this.listeners[type] ??= []
+      this.listeners[type].push(run)
+    },
+    removeEventListener(type, run) {
+      this.listeners[type] = (this.listeners[type] ?? []).filter(one => one !== run)
+    },
+    dispatch(type) {
+      for (const run of this.listeners[type] ?? []) run({})
+    },
     defaultView: {IntersectionObserver: Observer},
     view() {
       for (const watcher of [...watchers]) watcher.run([{isIntersecting: true}])
