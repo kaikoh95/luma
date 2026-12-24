@@ -742,6 +742,23 @@ try {
     await enabled(page, 'Approve', true, title);
   }, {viewport: {width: 900, height: 400}});
 
+  await run('a Save card with limited names its machines and says that the saved note has no such limit, and Save goes on as before. A card without the field says nothing of it', async (page, title) => {
+    const save = extra => value({control: 'save-discard', references: [], addresses: [], ...extra}, {class: 'save'});
+    const line = names => `Made from something that only ${names} may read. The saved note has no such limit.`;
+    for (const [limited, names] of [[['mach_a'], 'Studio Mac'], [['mach_a', 'mach_b'], 'Studio Mac and mach_b'],
+      [['mach_a', 'mach_b', 'mach_c'], 'Studio Mac, mach_b and mach_c']]) {
+      await page.locator('#host').evaluate(host => host.replaceChildren());
+      await page.evaluate(v => { world.mount(v, {label: (kind, id) => kind === 'machine' && id === 'mach_a' ? 'Studio Mac' : null}); }, save({limited}));
+      await has(page, line(names), title);
+      assert.equal(await page.locator('.luma-card-quote').filter({hasText: 'Made from'}).count(), 0, title);
+      await enabled(page, 'Save', true, title);
+    }
+    await page.locator('#host').evaluate(host => host.replaceChildren());
+    await mount(page, save({}));
+    await enabled(page, 'Save', true, title);
+    assert.ok(!(await text(page)).includes('no such limit'), title);
+  });
+
   await run('the card fits a narrow window and keeps its controls reachable by keyboard', async (page, title) => {
     await mount(page, value({references: [], text: `https://example.test/${'a'.repeat(400)}`, addresses: [`https://example.test/${'a'.repeat(400)}`]}));
     await page.waitForFunction(() => document.querySelector('link[href="/request-card.css"]')?.sheet);

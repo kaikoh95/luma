@@ -3,7 +3,7 @@
 
 // The fields of CARD (Contract H). Any other one is shown by name and keeps Approve off.
 const KNOWN = new Set(['v', 'title', 'label', 'agent', 'action', 'target', 'reads', 'machine', 'provider', 'model', 'effort', 'mode',
-  'ceiling', 'bytes', 'patch', 'text', 'fields', 'files', 'addresses', 'choices', 'references', 'chatRevision', 'control', 'expires']);
+  'ceiling', 'bytes', 'patch', 'text', 'fields', 'files', 'addresses', 'choices', 'references', 'chatRevision', 'control', 'expires', 'limited']);
 const WORDS = {press: [['approve', 'Approve'], ['decline', 'Decline']], 'save-discard': [['save', 'Save'], ['discard', 'Discard']],
   answer: [['answer', 'Send']], open: [['open', 'Open']]};
 // These give something up, so they wait for nothing.
@@ -253,6 +253,12 @@ function drawn({document, node, content, status, options, held}, first) {
         referenceSize.textContent = `Size of the references: ${sizeText(known.reduce((sum, size) => sum + size, 0))}` +
           (known.length < sizes.length ? `, without ${sizes.length - known.length} that cannot be read` : '');
       });
+    }
+    // Said in Luma's own words, so that the owner knows it before the Save.
+    if (card.limited) {
+      const names = card.limited.map(id => named('machine', id));
+      const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+      part(null, make('p', '', `Made from something that only ${list} may read. The saved note has no such limit.`));
     }
     row('Who reads the result', card.reads);
     const size = part('Size', make('p', '', `Size of the request: ${sizeText(card.bytes)}`));
