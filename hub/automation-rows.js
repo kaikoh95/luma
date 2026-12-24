@@ -385,7 +385,8 @@ function changeSchedule(view, args) {
   const was = present(view, 'schedules', input.schedule, 'schedule', args)
   const body = fields => ({row: next(was, {body: {...was.body, ...fields}}), was})
   if (op === 'edit') {
-    require(was.body.template.action !== 'classic', 'op')
+    // The command of a simple schedule stays: an edit changes its name and time alone.
+    require(was.body.template.action !== 'classic' || input.template === undefined, 'op')
     return editSchedule(view, args, was)
   }
   if (op === 'remove') return removed(was)

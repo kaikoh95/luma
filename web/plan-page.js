@@ -3,6 +3,7 @@
 // once for each of the two routes. It reads through the door of Contract 5.18, 7 and saves with start and the action.
 import {loadingShell} from './loading-shell.js'
 import {scoped} from './provider-settings.js'
+import {chip as referenceChip, picker as referencePicker} from './reference-card.js'
 import {requestCard} from './request-card.js'
 import {calendar, occurrences, wallTime} from './schedule-time.js'
 
@@ -53,6 +54,21 @@ const LEVELS = {
 const TOKENS = 'Checked before each attempt. One attempt can go over it.'
 const UNCOUNTED = 'A call whose provider reported no figure is not counted: that figure is missing.'
 const wordsOf = code => CODES[code] ?? 'That did not work.'
+// The kinds that a goal and a schedule hold.
+const KINDS = ['note', 'draft', 'media', 'universe-entry', 'automation', 'chat', 'file']
+const MOST_REFERENCES = 16
+// A stored reference has a kind, an ID and maybe a revision. The chip and its preview take the whole form.
+const full = stored => ({
+  v: 1,
+  kind: stored.kind,
+  workspace: stored.workspace ?? null,
+  id: stored.id,
+  universe: stored.universe ?? null,
+  revision: stored.revision ?? null,
+  sub: stored.sub ?? null,
+  label: stored.label ?? null
+})
+const slim = ({kind, id, revision}) => (Number.isSafeInteger(revision) ? {kind, id, revision} : {kind, id})
 
 /**
  * @param {{route?: 'goals' | 'schedules', drawn?: boolean, uuid?: () => string, backup?: () => string | null,
@@ -61,7 +77,7 @@ const wordsOf = code => CODES[code] ?? 'That did not work.'
  *   belongs to no schedule, the person's own where it is left out.
  */
 export async function load(options = {}) {
-  return {mount: (host, shell) => mount(host, shell, options)}
+  return {mount: (host, shell, seed) => mount(host, shell, options, seed)}
 }
 
 function addStyle(document) {
@@ -72,7 +88,8 @@ function addStyle(document) {
   document.head.append(link)
 }
 
-function mount(host, shell, options) {
+/** @param {any} host @param {any} shell @param {any} options @param {any} [seed] */
+function mount(host, shell, options, seed) {
   const {
     route = 'schedules',
     drawn = false,
@@ -80,7 +97,9 @@ function mount(host, shell, options) {
     backup = () => null,
     locale = [],
     zone: ownZone,
-    clock
+    clock,
+    picker: makePicker = referencePicker,
+    chip = referenceChip
   } = options
   const goals = route === 'goals'
   const one = goals ? 'goal' : 'schedule'
@@ -549,7 +568,6 @@ function mount(host, shell, options) {
     if (detail?.slots)
       out.push(slotList(item, detail.slots, detail.notes, status === 'active' ? 'Next runs' : 'Would run'))
     out.push(history(item), picker(item))
-    if (classic) out.push(...lines('This one keeps its form of before the update, and is changed on its earlier page.'))
     const acts = group('pp-acts')
     if (status === 'active')
       acts.append(
@@ -564,7 +582,7 @@ function mount(host, shell, options) {
           act(() => ask('workflows.now', {schedule: item.id, key: uuid()}), 'Started. It moves no planned run.')
         )
       )
-    if (!classic) acts.append(button('edit:' + item.id, 'Edit', () => openForm(item)))
+    acts.append(button('edit:' + item.id, 'Edit', () => openForm(item)))
     acts.append(button('remove:' + item.id, 'Delete', () => confirm(item, 'remove')))
     out.push(acts)
     return out
@@ -715,12 +733,29 @@ function mount(host, shell, options) {
     return field(name, label, made)
   }
 
-  function openForm(item) {
+  /** @param {any} item @param {any} [draft] */
+  function openForm(item, draft = null) {
     const was = item?.body ?? null
-    form = {item: item ?? null, values: {}, error: null, preview: null, workflows: null}
+    const stored = goals ? was?.references : was?.template.input?.references
+    form = {
+      item: item ?? null,
+      values: {},
+      error: null,
+      preview: null,
+      workflows: null,
+      classic: was?.template?.action === 'classic',
+      machines: [],
+      // What a row holds is sent back as it is, until a reference is added or taken out.
+      stored: stored ?? [],
+      references: (draft?.references ?? stored ?? []).map(full),
+      changed: !item,
+      add: null,
+      picker: null
+    }
     if (goals)
       form.values = {
-        brief: was?.brief ?? '',
+        brief: was?.brief ?? draft?.text ?? '',
+        machine: was?.machine ?? 'mac',
         evidence: was?.evidence ?? '',
         calls: was?.budget?.calls ?? '',
         input: was?.budget?.input ?? '',
@@ -732,7 +767,8 @@ function mount(host, shell, options) {
       form.values = {
         name: item?.title ?? '',
         what: was?.template.action === 'automations.run' ? was.template.input.automation : '',
-        text: was?.template.action === 'luma.ask' ? was.template.input.text : '',
+        text: was?.template.action === 'luma.ask' ? was.template.input.text : (draft?.text ?? ''),
+        machine: was?.template.input?.machine ?? 'mac',
         cadence: was?.timing.cadence ?? 'daily',
         first: was ? wallTime(was.timing.firstAt, zone) : '',
         zone,
@@ -750,8 +786,80 @@ function mount(host, shell, options) {
           draw()
         })
         .catch(() => {})
+    if (!form.classic) {
+      readMachines(form)
+      nameReferences(form)
+    }
     draw()
     built.get(goals ? 'f:brief' : 'f:name')?.focus()
+  }
+
+  // The machines of the message box of the chat, with this computer first. A new one is set to the first.
+  function readMachines(held) {
+    const before = held.values.machine
+    ask('providers.list', {})
+      .then(({machines, own}) => {
+        if (disposed || form !== held) return
+        held.machines = [...machines].sort((a, b) => Number(b.id === own) - Number(a.id === own))
+        if (!held.item && held.values.machine === before && held.machines.length)
+          held.values.machine = held.machines[0].id
+        draw()
+      })
+      .catch(() => {})
+  }
+  // A stored reference has no name. It is asked for, and the kind stands where none comes.
+  function nameReferences(held) {
+    for (const reference of held.references.filter(one => one.label == null))
+      ask('references.resolve', {reference})
+        .then(found => {
+          if (disposed || form !== held || !found.item?.title) return
+          reference.label = Array.from(found.item.title).slice(0, 200).join('')
+          draw()
+        })
+        .catch(() => {})
+  }
+  function machineField() {
+    const listed = form.machines.map(m => [m.id, m.online ? m.name : `${m.name} (offline)`])
+    const chosen = form.values.machine
+    if (!listed.some(([id]) => id === chosen)) listed.push([chosen, machineName(chosen)])
+    return select('machine', 'Machine', listed)
+  }
+  function addReference(reference) {
+    if (form.references.length >= MOST_REFERENCES) return say('Take a reference out first.')
+    if (form.references.some(one => one.kind === reference.kind && one.id === reference.id)) return
+    form.references = [...form.references, reference]
+    form.changed = true
+    draw()
+  }
+  function referenceBox() {
+    const held = form
+    // The button keeps its node: the picker closes when the element it was opened from leaves the page.
+    if (!held.add) {
+      held.add = button('ref-add', 'Add reference', () => held.picker.open(''))
+      held.picker = makePicker({
+        client: shell.engine,
+        anchor: held.add,
+        kinds: KINDS,
+        onPick: reference => {
+          if (form === held) addReference(reference)
+        }
+      })
+    }
+    keyed(held.add, 'ref-add').disabled = busy
+    const list = node('ul', 'pp-plain')
+    held.references.forEach((reference, at) => {
+      const row = node('li', 'pp-reference')
+      row.append(
+        chip(reference, {client: shell.engine, go: undefined}),
+        button('ref-remove:' + at, 'Remove', () => {
+          held.references = held.references.filter(one => one !== reference)
+          held.changed = true
+          draw()
+        })
+      )
+      list.append(row)
+    })
+    return group('pp-references', list, held.add)
   }
 
   function timingOf() {
@@ -771,14 +879,27 @@ function mount(host, shell, options) {
     if (goals) {
       const budget = {calls: whole(values.calls), input: whole(values.input), output: whole(values.output)}
       for (const name of Object.keys(budget)) if (budget[name] === undefined) delete budget[name]
-      return {brief: values.brief, evidence: values.evidence, budget, automation: values.workflow}
+      return {
+        brief: values.brief,
+        evidence: values.evidence,
+        budget,
+        automation: values.workflow,
+        machine: values.machine,
+        ...(form.changed ? {references: form.references.map(slim)} : {})
+      }
     }
+    // The command of a simple schedule stays as it is.
+    if (form.classic) return {name: values.name, timing: timingOf()}
     const kept = was?.template.action === 'luma.ask' ? was.template : null
     const template = values.what
       ? {action: 'automations.run', input: {automation: values.what}}
       : {
           action: 'luma.ask',
-          input: {text: values.text, references: kept?.input.references ?? [], machine: kept?.input.machine ?? 'mac'},
+          input: {
+            text: values.text,
+            references: form.changed ? form.references.map(slim) : form.stored,
+            machine: values.machine
+          },
           ...(kept?.pin ? {pin: kept.pin} : {}),
           ...(kept?.budget ? {budget: kept.budget} : {})
         }
@@ -828,6 +949,18 @@ function mount(host, shell, options) {
     }
   }
 
+  // What a simple schedule runs, shown and not changed.
+  function commandBox(today) {
+    const steps = node('ul', 'pp-plain')
+    for (const step of today?.steps ?? []) steps.append(node('li', null, step.title || step.action || step.kind))
+    return group(
+      'pp-command',
+      node('h3', null, 'Command'),
+      ...lines(today?.brief, today?.target && 'On ' + machineName(today.target)),
+      steps
+    )
+  }
+
   function formBox() {
     const box = node('form', 'pp-form')
     box.setAttribute('aria-label', form.item ? `Edit this ${one}` : `New ${one}`)
@@ -844,14 +977,23 @@ function mount(host, shell, options) {
         field('calls', 'Budget: calls', node('input'), {type: 'number', min: '0', inputMode: 'numeric'}),
         field('input', 'Budget: input tokens', node('input'), {type: 'number', min: '0', inputMode: 'numeric'}),
         field('output', 'Budget: output tokens', node('input'), {type: 'number', min: '0', inputMode: 'numeric'}),
-        ...lines(TOKENS)
+        ...lines(TOKENS),
+        machineField(),
+        referenceBox()
       )
       if (flows.length) box.append(select('workflow', 'Workflow', [['', 'None: ask Luma'], ...flows]))
     } else {
       box.append(field('name', 'Name', node('input'), {type: 'text', maxLength: 60}))
-      if (drawn && flows.length) box.append(select('what', 'What it starts', [['', 'A request to Luma'], ...flows]))
-      if (!form.values.what)
-        box.append(field('text', 'What Luma is asked', node('textarea'), {rows: 4, maxLength: 12288}))
+      if (form.classic) box.append(commandBox(form.item.body.template.today))
+      else {
+        if (drawn && flows.length) box.append(select('what', 'What it starts', [['', 'A request to Luma'], ...flows]))
+        if (!form.values.what)
+          box.append(
+            field('text', 'What Luma is asked', node('textarea'), {rows: 4, maxLength: 12288}),
+            machineField(),
+            referenceBox()
+          )
+      }
       box.append(
         select('cadence', 'Repeats', CADENCES),
         field('first', 'First run', node('input'), {type: 'datetime-local'}),
@@ -859,13 +1001,14 @@ function mount(host, shell, options) {
       )
       if (form.values.cadence === 'interval')
         box.append(field('minutes', 'Minutes between runs', node('input'), {type: 'number', min: '5', max: '10080'}))
-      box.append(
-        select('missed', 'When a run was missed', [
-          ['latest', 'Run the newest missed one'],
-          ['skip', 'Skip it']
-        ]),
-        button('preview', 'Show the next runs', preview)
-      )
+      if (!form.classic)
+        box.append(
+          select('missed', 'When a run was missed', [
+            ['latest', 'Run the newest missed one'],
+            ['skip', 'Skip it']
+          ])
+        )
+      box.append(button('preview', 'Show the next runs', preview))
       if (form.preview)
         box.append(slotList({body: {timing: form.preview.timing}}, form.preview.slots, form.preview.notes, 'Would run'))
       if (form.item?.body.exact)
@@ -949,6 +1092,16 @@ function mount(host, shell, options) {
     if (held) built.get(held)?.focus()
   }
 
+  // A seed opens the new form with its text and references, and saves nothing. The shell hands the same one over at
+  // every draw, so each is taken once.
+  let taken = null
+  function take(next) {
+    if (!next?.draft || next === taken) return false
+    taken = next
+    openForm(null, next.draft)
+    return true
+  }
+
   async function begin() {
     const loading = loadingShell(host, {label: goals ? 'Loading goals' : 'Loading schedules', rows: 4, document, clock})
     try {
@@ -959,19 +1112,26 @@ function mount(host, shell, options) {
       return
     }
     if (disposed) return
-    draw()
+    ready = true
+    if (!take(seed)) draw()
     loading.ready(root)
+    // The form of a seed stood in no page yet when it took the focus.
+    if (form) built.get(goals ? 'f:brief' : 'f:name')?.focus()
   }
+  let ready = false
   begin()
 
   return {
-    update() {
+    /** @param {unknown} [_state] @param {any} [next] */
+    update(_state, next) {
       if (disposed) return
+      if (next) seed = next
+      const seeded = ready && take(next)
       const back = parked
       parked = false
       if (!back) return
       // Back to the same place: the rows that were open, and the control that had the focus.
-      if (place) built.get(place)?.focus()
+      if (place && !seeded) built.get(place)?.focus()
       refresh()
     },
     park() {

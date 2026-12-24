@@ -20,6 +20,8 @@
 .pp-time{font-size:14px;font-variant-numeric:tabular-nums}
 .pp-missed,.pp-refused,.pp-problem{color:var(--red,#b42318)}
 .pp-exact{font-weight:550}
+.pp-references,.pp-command{display:grid;gap:8px;min-width:0}
+.pp-reference{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .pp-acts{display:flex;flex-wrap:wrap;gap:8px;min-width:0}
 .plan-page button.pp-button{justify-self:start;max-width:100%;min-height:36px;padding:6px 14px;border:1px solid var(--line,#8884);border-radius:10px;background:transparent;color:var(--teal,#087e71);font:inherit;font-size:13px;cursor:pointer}
 .plan-page button:disabled{opacity:.55;cursor:default}
