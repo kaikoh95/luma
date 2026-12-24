@@ -5,7 +5,7 @@
 // Contracts 5.25 and 5.26: a standing grant is given singly by the grant steps and taken back at once, a connection
 // may stop by itself after a time without the portal, and the hosted door is an argument that is null without it.
 import {NO_ACCOUNT} from './connections.js'
-import {agentRows, grantLines, reportOf} from './connector-rows.js'
+import {addLines, agentRows, allowWords, grantLines, programName, reportOf} from './connector-rows.js'
 import {digestOf, lasting, read as readSwitches, wordsOf} from './connector-standing.js'
 import {createWatch} from './connector-watch.js'
 import {limits as usualLimits, scopes as allScopes} from './engine-contract.js'
@@ -202,6 +202,7 @@ export function createSetup({
     }
     return {
       ...agentRows(facts),
+      add: addLines(launcher()),
       standings,
       check,
       portal: host.contact() !== null,
@@ -354,7 +355,13 @@ export function createSetup({
     const who = identity()
     if (typeof input.label !== 'string') refuse('invalid_input', 'label')
     const {scopes} = scopesOf(view, products, input.scopes, [])
-    const id = newId('conn_', random)
+    // Choose… on the request of a program: its record becomes the connection.
+    const waiting = view
+      .connections()
+      .find(
+        one => machine.here && one.door === 'local' && one.label === input.label && one.base === 'pending' && one.asked
+      )
+    const id = waiting?.id ?? newId('conn_', random)
     const record = {
       v: 1,
       id,
@@ -364,7 +371,7 @@ export function createSetup({
       door,
       device: machine.here ? 'none' : machine.id,
       label: input.label,
-      reportedName: input.label,
+      reportedName: waiting?.reportedName ?? input.label,
       scopes,
       registryRevision: host.parts.registry.revision,
       grantRevision: 1,
@@ -432,7 +439,9 @@ export function createSetup({
     if (revision !== stored.grantRevision) refuse('stale_revision')
     const {scopes, taken} = scopesOf(view, products, input.scopes, stored.scopes)
     const limits = limitsOf(input.limits) ?? stored.limits
-    const record = {...stored, scopes, limits}
+    // A choice of ticks ends the Allow of all.
+    const chosen = stored.access === 'all' ? {access: 'chosen'} : {}
+    const record = {...stored, ...chosen, scopes, limits}
     const wider = host.parts.access.wider(view, {id, record}) || canonical(limits) !== canonical(stored.limits)
     // The revision is looked at again where the change is written.
     const moved = () => {
@@ -443,7 +452,7 @@ export function createSetup({
       changeOf(requester, {
         op,
         id,
-        record: {...host.view.connection(id), scopes, limits, ...extra},
+        record: {...host.view.connection(id), ...chosen, scopes, limits, ...extra},
         by: null,
         confirmed: proved && confirmed(proved)
       })
@@ -483,6 +492,74 @@ export function createSetup({
       },
       surface
     )
+  }
+
+  // ALLOW, for the request of a program and for a connection that has its ticks: all that the owner has.
+  async function allow({requester, input}) {
+    exactly(input, ['connection'])
+    const id = input.connection
+    const stored = standing(id)
+    if (stored.base === 'ended') refuse('ended')
+    const surface = SURFACES[requester.kind]
+    const waiting = stored.base === 'pending' && !!stored.asked
+    // The request of a program is answered in the app, on the computer that it runs on.
+    if (waiting && surface !== 'app') refuse('needs_person')
+    accountFor(surface, stored.door)
+    const who = identity()
+    const name = programName(stored)
+    const revision = stored.grantRevision
+    return open(
+      {
+        kind: waiting ? 'grant' : 'change',
+        title: `Allow ${name} to use Luma?`,
+        label: stored.label,
+        yes: 'Allow',
+        lines: [
+          {label: 'Access', text: allowWords(name)},
+          ...(stored.asked?.path ? [{label: 'Program', text: stored.asked.path}] : [])
+        ],
+        digest: sha({connection: id, revision, access: 'all'}),
+        connection: id,
+        revision,
+        need: needOf(surface, stored.door, true),
+        commit: proved =>
+          serial(async () => {
+            if (closed) return no('busy')
+            const now = host.view.connection(id)
+            if (now.base === 'ended' || now.grantRevision !== revision) return no('card_changed')
+            if (identityKey(identity()) !== identityKey(who)) return no('card_changed')
+            const done = await changeOf(
+              requester,
+              {
+                op: 'allow',
+                id,
+                record: {
+                  approved: approvedBy(requester, proved),
+                  confirmedBy: who.signedIn ? (who.account ?? 'registration:' + who.registration) : NO_ACCOUNT
+                },
+                by: null,
+                confirmed: confirmed(proved)
+              },
+              // The first program that the owner allows turns Connections on.
+              waiting ? true : null
+            )
+            if (!done.ok) return no(done.code)
+            await sync()
+            return yes(host.view.connection(id))
+          })
+      },
+      surface
+    )
+  }
+
+  // NO to the request of a program. It is kept, so that the program is not asked about again.
+  async function refuseEntry({requester, input}) {
+    exactly(input, ['connection'])
+    const {id} = standing(input.connection)
+    const done = await changeOf(requester, {op: 'no', id, record: null, by: null, confirmed: null})
+    if (!done.ok) refuse(done.code, done.at)
+    await sync()
+    return {report: reportOf({before: beforeOf(host.view, id), after: host.view, connection: id, answer: null})}
   }
 
   async function resume({view, requester, input}) {
@@ -950,6 +1027,8 @@ export function createSetup({
     'agents.state': entry(({input}) => found(proofs.state(oneInput(input))), {read: true}),
     'agents.connect': entry(connect),
     'agents.change': entry(change),
+    'agents.allow': entry(allow),
+    'agents.refuse': entry(refuseEntry),
     'agents.resume': entry(resume),
     'agents.pause': entry(pauseEntry),
     'agents.disconnect': entry(disconnect),
@@ -976,9 +1055,17 @@ export function createSetup({
       }))
   }
 
+  // The requests that wait for the owner's answer.
+  const asking = () =>
+    host.view
+      .connections()
+      .filter(record => record.base === 'pending' && record.asked?.refused === false)
+      .map(record => ({connection: record.id, name: programName(record)}))
+
   return Object.freeze({
     entries,
     news,
+    asking,
     close() {
       closed = true
     }

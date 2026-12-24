@@ -7,6 +7,8 @@ import {revision} from './connector-tools.js'
 const FORMS = {
   hello: [
     ['label', 'served'],
+    // The name that the program gives itself, where the launcher learnt it.
+    ['label', 'name', 'served'],
     ['capability', 'served']
   ],
   list: [['served']],
@@ -18,6 +20,7 @@ const isDigest = value => value === null || isText(value)
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const VALID = {
   label: isText,
+  name: isText,
   capability: isText,
   served: isDigest,
   tool: isText,
@@ -50,8 +53,13 @@ const hubOf = contract => {
 
 // carry(tag) -> CARRY|null is asked at the hello of a name with the tag of another Constellation (Contract 5.24).
 // With a CARRY each message is handed on and nothing is stamped here.
+// ask({channel, label, name}) -> 'asked'|'not_allowed'|null is asked at the hello of a label of this hub. null says
+// that no request of the owner stands behind it, and the stamp judges it.
 // borrowed(capability, peer) -> CARRY|null is asked at the hello of a capability that a coordinator gave this computer.
-export function serve({contract, stamp, toolCall, carry = null, borrowed = null}, {channel, stream, clock}) {
+export function serve(
+  {contract, stamp, toolCall, carry = null, borrowed = null, ask = null},
+  {channel, stream, clock}
+) {
   const hub = hubOf(contract)
   const self = {connection: null, refused: false}
   const inside = channel.insideRun ?? null
@@ -121,7 +129,7 @@ export function serve({contract, stamp, toolCall, carry = null, borrowed = null}
     begin(message, JSON.stringify(key), true, answer.revision)
   }
 
-  function greet(message) {
+  async function greet(message) {
     greeted.abort()
     const lent = message.capability ? (borrowed?.(message.capability, channel.peer ?? null) ?? null) : null
     if (lent) return greetFar(message, lent, null, ['lent', message.capability])
@@ -137,6 +145,14 @@ export function serve({contract, stamp, toolCall, carry = null, borrowed = null}
       capability: message.capability ?? null,
       // A capability speaks for its run and for no connection (Contract M).
       ...(message.capability && {via: 'bridge'})
+    }
+    if (ask && !carried && asked.label !== null) {
+      greeting = true
+      const state = await ask({channel, label: asked.label, name: message.name ?? null}).finally(
+        () => (greeting = false)
+      )
+      if (over) return
+      if (state) return refuse(message, state)
     }
     held = asked
     // An unknown label is refused before the rest of its hello is read, so nothing is kept for it. A carried name

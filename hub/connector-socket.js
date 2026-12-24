@@ -20,7 +20,8 @@ export function channelOf(peer) {
     deviceClass: 'hub',
     label: null,
     proof: null,
-    peer: peer ? {pid: peer.pid, path: peer.path} : null,
+    // parent is the file of the program that started the launcher, where the helper knows it.
+    peer: peer ? {pid: peer.pid, path: peer.path, ...(peer.chain?.[1]?.path && {parent: peer.chain[1].path})} : null,
     insideRun: chain.includes(process.pid) ? true : chain.includes(1) || peer?.whole === true ? false : null
   }
 }

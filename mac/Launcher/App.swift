@@ -26,6 +26,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     private var checkingReload = false
     private var badgeTask: Task<Void, Never>?
     private var pending = 0
+    private var announced = Set<String>()
     private var showItem: NSMenuItem!
     private var recordingItem: NSMenuItem!
     private static let awakeKey = "keepMacAwakeDuringAgentWork"
@@ -68,6 +69,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         UNUserNotificationCenter.current().delegate = bridge
+        bridge.openAsk = { [weak self] in self?.show() }
         configureWindow()
         configureMenus()
         permissions.navigate = { [weak self] destination in
@@ -641,6 +643,25 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         }
     }
 
+    /// Luma steps forward for a program that asks to use it: its window where one is open, else a notice
+    /// of macOS, and the window where macOS shows none. The page draws the card.
+    private func asked(_ asking: [Hub.Asking]) async {
+        let fresh = asking.filter { !announced.contains($0.connection) }
+        announced = Set(asking.map(\.connection))
+        guard let first = fresh.first else { return }
+        guard let window, !window.isVisible || window.isMiniaturized else { return show() }
+        let center = UNUserNotificationCenter.current()
+        let allowed = await center.notificationSettings().authorizationStatus
+        guard allowed == .authorized || allowed == .provisional else { return show() }
+        let content = UNMutableNotificationContent()
+        content.title = "Allow \(first.name) to use Luma?"
+        content.body = "Open Luma to answer."
+        content.sound = .default
+        let request = UNNotificationRequest(identifier: TimerBridge.askNotice + first.connection,
+                                            content: content, trigger: nil)
+        do { try await center.add(request) } catch { show() }
+    }
+
     private func updateBadge(_ count: Int) {
         pending = count
         item.button?.title = count == 0 ? "" : " \(count)"
@@ -671,6 +692,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
                 activity.observe(latest, requestedAt: requestedAt)
                 permissions.updateSetup(latest?.setup)
                 if let status = latest, status.pending != pending { updateBadge(status.pending) }
+                if let status = latest { await asked(status.asking) }
                 // A newer stop, console change or dashboard update takes
                 // precedence over a possibly stale status response.
                 if sharing.revision == revision { await sharing.observe(latest, requestedAt:requestedAt) }
