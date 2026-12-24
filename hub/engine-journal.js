@@ -587,6 +587,13 @@ const standsAt = (chat, run, to) => {
     else chat[name].delete(run)
   }
 }
+const frozen = value => {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value)
+    for (const part of Object.values(value)) frozen(part)
+  }
+  return value
+}
 const newStep = () => ({
   operation: null,
   state: 'running',
@@ -611,7 +618,8 @@ function applyEntry(state, entry, group) {
   if (run) run.seq = entry.seq
   const stepRow = () => state.steps.get(stepKey(runId, step))
   const keepReceipt = value => {
-    state.receipts.set(value.id, value)
+    // Frozen through and through: stepRows hands the stored receipt out as it is.
+    state.receipts.set(value.id, frozen(value))
     if (runId !== null) {
       if (!state.runReceipts.has(runId)) state.runReceipts.set(runId, new Set())
       state.runReceipts.get(runId).add(value.id)
@@ -1039,6 +1047,25 @@ function viewOf(now) {
     const children = state().childrenOf.get(id_) ?? []
     return copy({...run, learn: !state().learned.has(id_), addresses, children})
   }
+  const stepForm = step => ({
+    index: step.index,
+    action: step.action,
+    title: step.title,
+    required: step.required,
+    machine: step.machine,
+    provider: step.provider,
+    inputRevision: step.inputRevision,
+    operation: step.operation,
+    state: step.state,
+    reason: step.reason,
+    approval: step.approval,
+    attempt: step.attempt,
+    receipt: state().receipts.get(step.receipt) ?? null,
+    data: step.data,
+    range: step.range,
+    at: step.at,
+    seq: step.seq
+  })
   const handoffForm = row => {
     if (!row) return null
     const {requester, answeredSeq, ...fields} = row
@@ -1060,29 +1087,24 @@ function viewOf(now) {
     text: key => copy(state().tables.texts.get(key)),
     run: runForm,
     runByOperation: op => runForm(state().operations.get(op)?.run),
-    steps: run =>
+    steps: run => copy([...(state().stepsOf.get(run)?.values() ?? [])].sort((a, b) => a.index - b.index).map(stepForm)),
+    // The steps for the unit of an append, which runs with every command: a new row for each, as steps(run) gives it,
+    // but with the stored receipt itself, which is frozen. Nothing of the run is copied through and through.
+    stepRows: run =>
+      [...(state().stepsOf.get(run)?.values() ?? [])]
+        .sort((a, b) => a.index - b.index)
+        .map(step => ({...stepForm(step), range: step.range && {...step.range}})),
+    // One step as steps(run) gives it, or null, and the receipts of one operation as receipts(run) gives them: what
+    // the result of a single operation reads, so that a command of a long run does not copy the run.
+    step: (run, index) => {
+      const row = state().stepsOf.get(run)?.get(index)
+      return row ? copy(stepForm(row)) : null
+    },
+    receiptsOf: (run, op) =>
       copy(
-        [...(state().stepsOf.get(run)?.values() ?? [])]
-          .sort((a, b) => a.index - b.index)
-          .map(step => ({
-            index: step.index,
-            action: step.action,
-            title: step.title,
-            required: step.required,
-            machine: step.machine,
-            provider: step.provider,
-            inputRevision: step.inputRevision,
-            operation: step.operation,
-            state: step.state,
-            reason: step.reason,
-            approval: step.approval,
-            attempt: step.attempt,
-            receipt: state().receipts.get(step.receipt) ?? null,
-            data: step.data,
-            range: step.range,
-            at: step.at,
-            seq: step.seq
-          }))
+        [...(state().runReceipts.get(run) ?? [])]
+          .map(key => state().receipts.get(key))
+          .filter(receipt => receipt.operation === op)
       ),
     operation: op => {
       const row = state().operations.get(op)

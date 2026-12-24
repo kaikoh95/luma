@@ -1,7 +1,20 @@
 // Contract W: the one gate. Every effect, launch, model call, held read and sent result passes check().
 // It reads the channel, performs no effect and never waits. It writes nothing: what must be kept comes back
 // as entries and changes, and the caller appends them.
-import {limits, asks, kinds, doors, actorKey, fromConnection, requesterOf} from './engine-contract.js'
+import {
+  limits,
+  asks,
+  kinds,
+  doors,
+  actorKey,
+  fromConnection,
+  requesterOf,
+  noEffect,
+  replacedBy,
+  counted,
+  turnEnded,
+  deadDispatch
+} from './engine-contract.js'
 import {canonical, sha, patchDigest, checkKey} from './engine-identity.js'
 import {exactCall, holdOf, leftOf, withinCeiling} from './automation-holds.js'
 import {addressesIn} from './engine-turns.js'
@@ -850,30 +863,10 @@ export function createGate(parts) {
     })
 
   // An operation that was denied, or that is over with no intent in the journal, is known to have had no effect.
-  function hadNone(view, operation) {
-    const step = stepState(view, operation)
-    if (step?.state === 'denied') return true
-    const goesOn = ['running', 'waiting'].includes(step?.state) || (step?.state === 'blocked' && !step.reason)
-    return !goesOn && !view.intents(operation.operation).length
-  }
+  const hadNone = (view, operation) => noEffect(view, stepState(view, operation), operation.operation)
 
-  // Such a step gives way to a later step of its run that asks for the same. A workflow's own steps replace none.
-  function replacement(view, runId, step, steps) {
-    if (view.run(runId).kind === 'workflow' || !step.operation) return null
-    // A read step has an ID and no stored operation.
-    const own = view.operation(step.operation)
-    if (!own || !hadNone(view, own)) return null
-    return (
-      steps.findLast(later => {
-        const asked = later.index > step.index && later.operation && view.operation(later.operation)
-        return asked && asked.action === own.action && asked.digest === own.digest
-      }) ?? null
-    )
-  }
-  const liveSteps = (view, runId) => {
-    const steps = view.steps(runId)
-    return steps.filter(step => !replacement(view, runId, step, steps))
-  }
+  // The steps of a run without those that a later one replaced (engine-contract.js, replacedBy).
+  const liveSteps = (view, runId) => counted(view, view.run(runId), view.steps(runId))
 
   // No replay within a turn: the newest operation of this turn that asked for the same and may have had its effect.
   function askedInTurn(view, runId, action, digest) {
@@ -1288,10 +1281,6 @@ export function createGate(parts) {
   // Whether the run holds a run place.
   const holds = (view, run) => !!view.run(run)?.operations.some(id => view.reservations(id).some(held => held.runs > 0))
 
-  // A dispatch that did not start or did not end. One at blocked with no reason was cut by a pause.
-  const stalled = step =>
-    step.action === 'tasks.run' && (step.state === 'unavailable' || (step.state === 'blocked' && !!step.reason))
-
   // The reservation for a page that a continue reads again, or null where the continue is of something else. A blocked
   // dispatch goes before a page. A page is read again only where it was cut, and only for a run that waits for it: a run
   // of the page alone, one whose own step is running or waiting, or a workflow. It is nothing where a step may still be
@@ -1306,7 +1295,7 @@ export function createGate(parts) {
     const page = steps.find(
       step => DEAD.includes(step.state) && (machineRead(step) || (step.action === 'web.read' && step.reason === 'busy'))
     )
-    if (!page || steps.some(stalled)) return null
+    if (!page || steps.some(deadDispatch)) return null
     if (steps.some(step => step.state === 'unknown')) return {}
     const own = steps.find(step => step.index === 0)
     if (view.run(stored.run).kind !== 'workflow' && own !== page && !['running', 'waiting'].includes(own?.state))
@@ -1321,13 +1310,6 @@ export function createGate(parts) {
     )
   }
 
-  // A turn has ended where its own step is done, or did not get there for a reason. One that is paused in the middle
-  // has more to say, so no dispatch of it is started.
-  function turnEnded(steps) {
-    const own = steps.find(step => step.index === 0)
-    return own?.state === 'done' || own?.state === 'unavailable' || (own?.state === 'blocked' && !!own.reason)
-  }
-
   // The run place for a workflow or a turn that a reconcile left blocked, and for a workflow that goes on from a
   // person's step, the last that it opened, blocked with busy. Each gave its place back and nothing is dispatched.
   // Else null: a place that nothing goes on with would never come back.
@@ -1336,7 +1318,8 @@ export function createGate(parts) {
       steps = view.steps(stored.run)
     if (run.state !== 'blocked' || holds(view, stored.run)) return null
     const settled =
-      run.reason === null && (run.kind === 'turn' ? !turnEnded(steps) : run.kind === 'workflow' && !steps.some(stalled))
+      run.reason === null &&
+      (run.kind === 'turn' ? !turnEnded(steps) : run.kind === 'workflow' && !steps.some(deadDispatch))
     const last = steps.at(-1)
     const asked =
       run.kind === 'workflow' && last?.action === 'person.step' && last.state === 'blocked' && last.reason === 'busy'
@@ -1353,13 +1336,13 @@ export function createGate(parts) {
     // A workflow takes the step at which its run ended, and a turn its newest blocked dispatch, whichever operation is
     // named. A machine run takes the step of the named operation and no other, or the one that replaced it.
     let step
-    if (run.kind === 'workflow' || run.kind === 'turn') step = liveSteps(view, stored.run).findLast(stalled)
+    if (run.kind === 'workflow' || run.kind === 'turn') step = liveSteps(view, stored.run).findLast(deadDispatch)
     else {
       // A continue may name the operation of a step beside the dispatch: the run's own step is the dispatch then.
       const named = steps.find(found => found.index === (stored.action === 'tasks.run' ? (stored.step ?? 0) : 0))
-      step = named && (replacement(view, stored.run, named, steps) ?? named)
+      step = named && (replacedBy(view, run, steps, named) ?? named)
     }
-    if (!step || !stalled(step)) return {}
+    if (!step || !deadDispatch(step)) return {}
     const dispatch = view.operation(step.operation ?? stored.operation)
     if (reported(view, run, step)) {
       // Nothing to dispatch: the engine takes the stored report. A workflow goes on behind it and needs its place.
