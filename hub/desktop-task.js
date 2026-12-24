@@ -4,7 +4,6 @@ import {Problem,requireThat} from './core.js'
 import {desktopJPEG} from './providers.js'
 import {sensitive} from './agent-handoffs.js'
 import {explicitButton} from '../web/desktop-button.js'
-import {linkedViewer} from './linked-history.js'
 
 const hash=v=>typeof v==='string' && /^[a-f0-9]{64}$/.test(v)
 const short=(v,n)=>typeof v==='string' && v.trim() && v.length<=n && v.isWellFormed() && !/[\p{C}\p{Zl}\p{Zp}]/u.test(v)
@@ -111,7 +110,7 @@ export function desktopControls(service,row,revision,signal){
   const current=()=>{
     service?.expire()
     const s=service?.session
-    if(!s || signal.aborted || s.sender!==row.self && !linkedViewer(service.hub.sessions,s.sender,row) ||
+    if(!s || signal.aborted || s.sender!==row.self ||
       s.target!==row.target || row.account!=='owner' ||
       s.providerRevision!==revision || !s.active || !s.agent || !s.automation || s.upstream || s.nativeTask || s.manual ||
       !s.frameAt || s.terminalBusy || service.attached(s) || s.inventory?.delivered ||

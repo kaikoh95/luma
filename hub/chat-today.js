@@ -526,6 +526,9 @@ export function chatToday({host}) {
       return answered(turn)
     }
 
+    // The app showed who would read the request. One shown under other settings is not sent (Contract 6.4).
+    if (input.agentRevision !== undefined && input.agentRevision !== hub.agentState(self)?.runRevision)
+      throw new Problem(409, 'The machine or provider changed. Review your selection and try again.')
     // A turn that today retired is not taken again, however old its pair is (Contract 6.5, IMPORT).
     const pairs = JSON.parse(view.text('chatretired')?.text ?? '{"pairs":[]}').pairs
     const proofs = [self, who.pair].filter(Boolean).map(sender => retiredId(sender, turnId))

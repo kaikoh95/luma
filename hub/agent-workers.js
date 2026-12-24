@@ -473,46 +473,6 @@ export function nativeWorkers({find=installation,start=spawn}={}){
       }catch{return null}
     }))).filter(Boolean)
   }
-  async function workerComplete(key,request,signal,choice){
-    if(!names.includes(key)) throw new ProviderError(off,503)
-    const id=key.slice(7)
-    if(!request?.format || typeof request.format!=='object' || Array.isArray(request.format) ||
-       typeof request.system!=='string' || typeof request.user!=='string' || !request.user.trim()) throw new ProviderError(invalid,400)
-    let input,image
-    if(request.desktopImage!==undefined){
-      if(id!=='codex' && id!=='claude') throw new ProviderError(invalid,400)
-      image=desktopJPEG(request.desktopImage)
-      if(!image) throw new ProviderError(invalid,400)
-    }
-    try{input=JSON.stringify({instructions:instruction+' '+request.system,user:request.user,schema:request.format}).replaceAll('@','\\u0040')}
-    catch{throw new ProviderError(invalid,400)}
-    if(Buffer.byteLength(input)>128*1024) throw new ProviderError('Choose a shorter request.',400)
-    try{
-      signal?.throwIfAborted()
-      const entry=await check(id,signal)
-      if(entry.ready===false || (image && !workerSupportsImages(key,entry.options))) throw new ProviderError(off,503)
-      // Claude's image block goes over stdin only, never to argv, a file,
-      // or the normal native-task interface. Keep the text budget unchanged.
-      const streaming=!!image && id==='claude'
-      if(streaming) input=JSON.stringify({type:'user',message:{role:'user',content:[
-        {type:'text',text:input},{type:'image',source:{type:'base64',media_type:'image/jpeg',data:image.toString('base64')}}
-      ]}})+'\n'
-      let configured
-      const result=await withDefaults(id,entry,choice,signal,false,defaults=>run(start,runner,[],{input,signal,timeout:120000,prepare:async work=>{
-        const command=await nativeCommand(id,entry,work,request.format,choice,{defaults,image})
-        configured=command.configured
-        return command
-      },parseResult:output=>workerResult(id,output,configured,streaming)}))
-      if(signal?.aborted) throw ProviderError.fromReport(off,408,result)
-      return result
-    }catch(error){
-      const report=error instanceof ProviderError?error:{}
-      if(signal?.aborted || report.status===408)
-        throw ProviderError.fromReport('The native agent stopped or timed out.',408,report)
-      if(error instanceof ProviderError && (error.message===invalid || [400,401,429].includes(error.status))) throw error
-      throw ProviderError.fromReport(off,report.status===503?503:502,report)
-    }
-  }
   async function nativeTask(key,prompt,signal,choice,onProgress,onReview){
     if(!names.includes(key)) throw new ProviderError(off,503)
     if(typeof prompt!=='string' || !prompt.trim() || !prompt.isWellFormed() || prompt.includes('\0') ||
@@ -540,7 +500,7 @@ export function nativeWorkers({find=installation,start=spawn}={}){
       throw ProviderError.fromReport(launched?taskFailure:off,launched?502:503,report)
     }
   }
-  return {discoverWorkers,workerComplete,nativeTask}
+  return {discoverWorkers,nativeTask}
 }
 
-export const {discoverWorkers,workerComplete,nativeTask}=nativeWorkers()
+export const {discoverWorkers,nativeTask}=nativeWorkers()

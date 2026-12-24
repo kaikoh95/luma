@@ -162,7 +162,6 @@ export class ChatSessions {
   remove(self){
     this.phonePreviews.clear(self)
     this.handoffs.clearApprovals(self)
-    this.hub.agent?.cancelCheck?.(self)
     // What the device asked of the engine: stopped, and its chats kept and hidden.
     try{return this.way().forget(this.hub,self)}
     catch(error){return Promise.reject(error)}
@@ -170,8 +169,7 @@ export class ChatSessions {
   close(){
     this.closed=true
     this.phonePreviews.clear()
-    this.hub.agent?.machines?.close?.()
-    this.hub.agent?.cancelCheck?.()
+    this.hub.pairedMachines?.close?.()
   }
   // A direct owner click opens the OS browser. No model, page inspection or
   // second navigation if the receiving machine loses its acknowledgement.

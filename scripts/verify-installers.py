@@ -91,8 +91,8 @@ import assert from 'node:assert/strict'
 import {start} from './hub/server.js'
 const app=await start({dir:process.argv[1],port:0,lanPort:0,catalog:{apps:[],browsers:[]},hosts:()=>[],
   sample:()=>({cores:2}),execute:null,think:null,providerKey:null,
-  providerFetch:async()=>Response.json({models:[],object:'list',data:[]}),
-  agentOptions:{scanApps:async()=>[],scanCLI:async()=>[]}})
+  providerFetch:async()=>Response.json({models:[],object:'list',data:[]})
+  })
 try{
   const base='http://127.0.0.1:'+app.port
   for(const file of ['/health','/','/app.js','/local-snapshot.js','/note-recorder.js','/note-recorder.css','/note-editor.js','/note-previews.js','/note-editor.css','/note-library.js','/note-library.css','/note-lines.js','/note-source.js','/note-source.css','/note-passages.js','/session-view.js','/session-view.css','/setup','/install','/install-page.js','/install-page.css','/builds.js','/agent.js','/icons.js','/panels.css','/release.js','/usage-chart.js','/usage-chart.css','/usage-search.js','/agent-files.js','/schedule-time.js','/usage-report.js','/table-data.js','/table-preview.js','/table-preview.css']){

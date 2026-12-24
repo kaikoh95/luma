@@ -14,7 +14,6 @@ import {handleClips,phoneClips,phoneClipboard} from './remote-clips.js'
 import {workspaceStore,fingerprint} from './workspace-store.js'
 import {workspaceSnapshot} from './state-sync.js'
 import {chatEnvelopeBytes,chatRequestBytes,hasReferences,referenceBytes} from './reference-payload.js'
-import {importBodyLimit} from './agent-tools.js'
 import {Problem,requireThat} from './core.js'
 import {appInvitation} from './pairing-code.js'
 import {localInventory,localWorkStatus} from './local-work.js'
@@ -599,7 +598,7 @@ export class CloudTasks {
         ['ios','android'].includes(peer?.platform) && msg.op==='clipboard' && msg.data?.op==='write'
       requireThat(task.box.length<=32768 || chat || screen || upload || refs || carriedCall && task.box.length<=131072,413,'Shorten your request.')
       const frame=msg.op==='sessions' && (msg.data?.op==='phoneFrame' || msg.data?.op==='phoneScreen' && msg.data.action==='frame') && ['ios','android'].includes(peer?.platform)
-      const limit=carriedCall?90000:screen || upload?550000:chat?chatRequestBytes:frame?22000:refs?referenceBytes:msg.op==='agent' && msg.data?.op==='import'?importBodyLimit:msg.op==='organizer' && ['insights','previewStart'].includes(msg.data?.op)?20480:16384
+      const limit=carriedCall?90000:screen || upload?550000:chat?chatRequestBytes:frame?22000:refs?referenceBytes:msg.op==='organizer' && ['insights','previewStart'].includes(msg.data?.op)?20480:16384
       requireThat(msg.data && typeof msg.data==='object' && !Array.isArray(msg.data) && Buffer.byteLength(JSON.stringify(msg.data))<=limit,400,'Invalid task data.')
       if(pending){
         requireThat(!i.browser || i.accountId!=='owner' || !this.signIn,409,'Finish signing in before pairing your workspace.')
@@ -722,7 +721,7 @@ export class CloudTasks {
           .catch(error=>{throw doorProblem(error)})
       }
       case 'ask': return hub.sessions.ask(self,data)
-      case 'agent': return data.op==='engineWork' && this.carried?this.carried.work(self,data,signal):hub.agent.handle(self,data,{signal})
+      case 'agent': return data.op==='engineWork' && this.carried?this.carried.work(self,data,signal):hub.agentRequest(self,data,{signal})
       case 'beam': return hub.beams?.handle(self,data)
       case 'localUniverse': return hub.universe.transferLocal(self,data)
       case 'universeClassify': return hub.universe.classify(self,data.id,data.scope==='local',data.draft)
