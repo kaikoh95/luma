@@ -316,9 +316,11 @@ def verify_archive(path, source=None, runtime=()):
                     if item.is_file():
                         relative, value = item.relative_to(base).as_posix(), digest(item)
                         require(compare.setdefault(relative, value) == value, "Stale Mac asset: " + relative)
-    markers = [os.fsencode(Path.home()) + b"/", b"GOCSPX-", b"sb_secret_", b"sb_publishable_"]
+    markers = [os.fsencode(Path.home()) + b"/", b"GOCSPX-", b"sb_secret_"]
     markers.extend(b"-----BEGIN " + kind + b"PRIVATE KEY-----"
                    for kind in (b"", b"RSA ", b"OPENSSH ", b"EC ", b"ENCRYPTED ", b"DSA "))
+    # The hub's own source holds the bare prefix, in the pattern that checks a key.
+    publishable = re.compile(rb"sb_publishable_[A-Za-z0-9_-]{8}")
     size = 0
 
     def check(name, length, stream):
@@ -341,7 +343,7 @@ def verify_archive(path, source=None, runtime=()):
             while chunk := stream.read(MIB):
                 sha.update(chunk)
                 window = last + chunk
-                require(not any(s in window for s in markers), "Possible private data in " + path.name)
+                require(not any(s in window for s in markers) and not publishable.search(window), "Possible private data in " + path.name)
                 last = window[-512:]
         if name in compare:
             require(compare.pop(name) == sha.hexdigest(), "Stale packaged file: " + name)
