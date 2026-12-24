@@ -131,7 +131,26 @@ const plainAddress = ({address}) => {
     ? null
     : 'address'
 }
+// An aggregate other than count takes column, and nothing else does. group_by and columns each belong to one side.
+const queryForm = {
+  name: 'query-form',
+  check: input => {
+    const {aggregate} = input
+    if (aggregate && given(input, 'columns')) return 'columns'
+    if (!aggregate && given(input, 'group_by')) return 'group_by'
+    return !!aggregate && aggregate !== 'count'
+      ? given(input, 'column')
+        ? null
+        : 'column'
+      : given(input, 'column')
+        ? 'column'
+        : null
+  },
+  sentence: 'Give column with sum, mean, min or max, and group_by only with aggregate.'
+}
 const RULES = {
+  'data.query': queryForm,
+  'data.save': queryForm,
   'web.read': {
     name: 'plain-address',
     check: plainAddress,
