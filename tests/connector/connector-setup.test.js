@@ -235,18 +235,15 @@ const workflow = (id, title, revision = 1) => ({
   ['automation:' + id]: {kind: 'automation', id, revision, title, body: {id, revision, nodes: []}}
 })
 
-test('connect-needs-fresh-proof: the app needs os and challenge, the portal the challenge. With one missing there is no record and the setting stays off. With both the record and the setting come in one append', async t => {
+test('connect-needs-fresh-proof: for this computer the app needs the press alone, the portal the challenge. With it missing there is no record and the setting stays off. With both the record and the setting come in one append', async t => {
   const w = await world(t)
   const input = label => ({machine: w.host.machine, label, scopes: [grant('ask')], limits: null})
   const app = await w.run('agents.connect', input('claude'))
-  assert.deepEqual(app.waits, ['os', 'challenge'])
-  await w.prove(app, {challenge: false})
+  assert.deepEqual(app.waits, ['os'])
+  await w.prove(app, {os: false})
   assert.equal(w.host.view.connections().length, 0)
   const portal = await w.run('agents.connect', input('codex'), {surface: 'portal'})
   assert.deepEqual(portal.waits, ['challenge'])
-  const other = await w.run('agents.connect', input('gemini'))
-  await w.prove(other, {os: false})
-  assert.equal(w.host.view.connections().length, 0)
   assert.equal(w.host.view.setting('connections'), null)
 
   const state = await w.run('agents.connect', input('other'))
@@ -282,7 +279,7 @@ test('approval-kinds-separate: a field proof, confirmed or surface in an input i
   )
 })
 
-test('access-raised: a widening and a changed limit repeat both proofs, a narrowing needs none and holds at the next check. After it the same request works. A change and a resume by the grant steps write a new approved', async t => {
+test('access-raised: a widening and a changed limit take the press again, a narrowing needs none and holds at the next check. After it the same request works. A change and a resume by the grant steps write a new approved', async t => {
   const w = await world(t)
   const id = await w.connect('claude', [grant('ask')])
   const first = w.record(id).approved.at
@@ -293,7 +290,7 @@ test('access-raised: a widening and a changed limit repeat both proofs, a narrow
     scopes: [grant('ask'), tasks(w.host.machine)],
     limits: null
   })
-  assert.deepEqual(wide.waits, ['os', 'challenge'])
+  assert.deepEqual(wide.waits, ['os'])
   assert.equal((await w.prove(wide)).state, 'done')
   assert.ok(w.record(id).approved.at > first)
 
@@ -305,7 +302,7 @@ test('access-raised: a widening and a changed limit repeat both proofs, a narrow
     scopes: [grant('ask'), tasks(w.host.machine)],
     limits: bigger
   })
-  assert.deepEqual(limit.waits, ['os', 'challenge'])
+  assert.deepEqual(limit.waits, ['os'])
   assert.equal((await w.prove(limit)).state, 'done')
 
   const approved = w.record(id).approved.at
@@ -381,7 +378,7 @@ test('resume of each hold needs what the table of needs says, and lifts no other
     await hold('pause', 'owner')
     await hold(op, by)
     const app = await w.run('agents.resume', {connection: id})
-    assert.deepEqual(app.waits, ['os', 'challenge'], by)
+    assert.deepEqual(app.waits, ['os'], by)
     assert.equal((await w.prove(app)).state, 'done', by)
     assert.deepEqual(holds(), ['owner'], by)
     const rest = await w.run('agents.resume', {connection: id})
@@ -389,7 +386,7 @@ test('resume of each hold needs what the table of needs says, and lifts no other
   }
   await assert.rejects(w.run('agents.resume', {connection: id}), refused('invalid_input'))
   await hold('suspend', 'sign-out')
-  await assert.rejects(w.run('agents.resume', {connection: id}), refused('signed_out'))
+  await assert.rejects(w.run('agents.resume', {connection: id}, {surface: 'portal'}), refused('signed_out'))
 })
 
 test('pause, pause all, disconnect and off each give a report with what was stopped, withdrawn, delivered and spent. Off with a run at work stops it at its next check', async t => {
@@ -458,12 +455,16 @@ test('a requester that is a member, a device, a run or a connection gets needs_p
       )
   w.who.signedIn = false
   await assert.rejects(
-    w.run('agents.connect', {machine: w.host.machine, label: 'a', scopes: [grant('ask')], limits: null}),
+    w.run(
+      'agents.connect',
+      {machine: w.host.machine, label: 'a', scopes: [grant('ask')], limits: null},
+      {surface: 'portal'}
+    ),
     refused('signed_out')
   )
 })
 
-test('with a new action in the registry: a narrowing needs no proof and does not hold it, a changed limit does not add it, and accept names it in its lines and needs both proofs', async t => {
+test('with a new action in the registry: a narrowing needs no proof and does not hold it, a changed limit does not add it, and accept names it in its lines and needs the press', async t => {
   const w = await world(t)
   const id = await w.connect('claude', [grant('ask'), grant('notes:read')])
   const whole = w.record(id)
@@ -499,7 +500,7 @@ test('with a new action in the registry: a narrowing needs no proof and does not
     scopes: [grant('notes:read', {accept: true})],
     limits: null
   })
-  assert.deepEqual(accept.waits, ['os', 'challenge'])
+  assert.deepEqual(accept.waits, ['os'])
   const lines = w.proofs.card(accept.id).lines.filter(line => line.label === 'New')
   assert.equal(lines.length, 1)
   await w.prove(accept)
@@ -833,20 +834,20 @@ const grantsOf = (record, name) => record.switches[name].grants ?? []
 const withPortal = made => ({...made, host: Object.create(made.host, {contact: {value: () => 1767614400000}})})
 const other = '22222222-2222-4222-8222-222222222222'
 
-test('agents.stand gives one grant in one job with both proofs. A hosted door: unsupported, and no job. The hub alone makes id, given and digest', async t => {
+test('agents.stand gives one grant in one job with the press alone. A hosted door: unsupported, and no job. The hub alone makes id, given and digest', async t => {
   const passed = createGates({system: 'macos', results: {macos: {'press-needs-presence': {result: 'passed'}}}})
   const w = await world(t, {with: made => ({...made, gates: passed})})
   const id = await w.connect('claude')
   const input = {connection: id, revision: 1, name: 'web_address', covers: {host: 'example.org'}}
   const state = await w.run('agents.stand', input)
   assert.equal(state.kind, 'change')
-  assert.deepEqual(state.waits, ['os', 'challenge'])
+  assert.deepEqual(state.waits, ['os'])
   const lines = w.proofs.card(state.id).lines.slice(-2)
   assert.deepEqual(lines, [
     {label: 'Without a press', text: 'Read addresses on example.org'},
     {label: 'Who can use it', text: 'Every program of this user that can use this label can use it too.'}
   ])
-  await w.prove(state, {challenge: false})
+  await w.prove(state, {os: false})
   assert.equal(w.record(id).switches.web_address, 'press')
   const portal = await w.run('agents.stand', input, {surface: 'portal'})
   assert.deepEqual(portal.waits, ['challenge'])
@@ -897,7 +898,7 @@ test('agents.stand gives one grant in one job with both proofs. A hosted door: u
   const bare = await world(t)
   const plain = await bare.connect('claude')
   assert.ok((await bare.run('agents.list', {})).check)
-  assert.deepEqual((await bare.run('agents.stand', {...input, connection: plain})).waits, ['os', 'challenge'])
+  assert.deepEqual((await bare.run('agents.stand', {...input, connection: plain})).waits, ['os'])
 })
 
 test('the lines of a standing grant name Without a press and Who can use it once', async t => {
@@ -987,7 +988,7 @@ test("away: 15 minutes, 1 hour and 24 hours. A shorter one is at once, a longer 
 
   const longer = await away(3600000, 4)
   assert.equal(longer.kind, 'change')
-  assert.deepEqual(longer.waits, ['os', 'challenge'])
+  assert.deepEqual(longer.waits, ['os'])
   assert.equal(w.record(id).away.after, 900000)
   assert.equal((await w.prove(longer)).state, 'done')
   assert.equal(w.record(id).away.after, 3600000)
@@ -1081,7 +1082,7 @@ test('a grant that is past its date after a restore is left out by the grant ste
   await w.time.advance(2 * DAY)
 
   const state = await w.run('agents.resume', {connection: id})
-  assert.deepEqual(state.waits, ['os', 'challenge'])
+  assert.deepEqual(state.waits, ['os'])
   assert.equal(grantsOf(w.record(id), 'device_action').length, 2)
   assert.equal((await w.prove(state)).state, 'done')
   const now = w.record(id)
@@ -1190,7 +1191,7 @@ test('Always allow on the card of a connected program lets its next call of the 
   const {id, digest} = w.host.view.waiting({}).at(-1)
   const press = {handoff: id, digest, decision: 'approve', choice: 'always', text: null, shown: []}
   const asked = await w.run('agents.press', press)
-  assert.deepEqual(asked.waits, ['os', 'challenge'])
+  assert.deepEqual(asked.waits, ['os'])
   // The press and then the grant: the commit takes more turns than one change.
   let ended = await w.prove(asked)
   for (let turn = 0; turn < 50 && ended.state === 'open'; turn++) {
@@ -1201,4 +1202,30 @@ test('Always allow on the card of a connected program lets its next call of the 
 
   assert.equal((await read('https://example.org/b')).state, 'done')
   assert.equal((await read('https://other.example.com/')).state, 'waiting')
+})
+
+test('with no account and no portal one press connects a program here, a sign-out later leaves it, and nothing is asked of the portal', async t => {
+  const w = await world(t)
+  Object.assign(w.who, {signedIn: false, account: null, registration: null})
+  const id = await w.connect('claude')
+  const {createWatch} = await import('../../hub/connector-watch.js')
+  await createWatch({host: w.host, identity: () => ({...w.who}), clock: w.time}).watch()
+  assert.equal(w.host.parts.access.stateOf(w.host.view, id).state, 'active')
+  assert.equal(w.host.view.setting('connections'), true)
+  assert.equal(w.asked.length, 0)
+})
+
+test('the press resumes a program here that a sign-out suspended, and it stays resumed', async t => {
+  const w = await world(t)
+  const id = await w.connect('claude')
+  const {createWatch} = await import('../../hub/connector-watch.js')
+  const watch = () => createWatch({host: w.host, identity: () => ({...w.who}), clock: w.time}).watch()
+  w.who.signedIn = false
+  await watch()
+  assert.equal(w.record(id).holds[0].by, 'sign-out')
+  const state = await w.run('agents.resume', {connection: id})
+  assert.deepEqual(state.waits, ['os'])
+  assert.equal((await w.prove(state)).state, 'done')
+  await watch()
+  assert.deepEqual(w.record(id).holds, [])
 })

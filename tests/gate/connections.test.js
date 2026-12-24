@@ -528,13 +528,15 @@ test('a connection, a run, a schedule and a member may only raise', async () => 
     assert.deepEqual(app.may(who), ['raise'])
 })
 
-test("a connection is made only with the owner's and Passport's confirmation", async () => {
+test("a connection of another computer is made only with the owner's and Passport's confirmation", async () => {
   const w = await world()
   for (const confirmed of [undefined, {owner: true}, {passport: true}]) {
-    const answer = makeOne(w, pending(), confirmed ?? {})
+    const answer = makeOne(w, pending({door: 'paired'}), confirmed ?? {})
     assert.deepEqual([answer.code, answer.entries], ['needs_person', []])
   }
-  assert.equal((await w.change({op: 'make', id: 'conn_new', record: pending(), confirmed: yes})).ok, true)
+  assert.equal(makeOne(w, pending(), {passport: true}).code, 'needs_person')
+  const press = {owner: true}
+  assert.equal((await w.change({op: 'make', id: 'conn_new', record: pending(), confirmed: press})).ok, true)
   assert.equal(w.state('conn_new').state, 'active')
 })
 
@@ -617,10 +619,10 @@ test('a grant that names single notes is not wider than one that covers all note
   assert.equal(w.access.wider(w.view, {id: 'conn_a', record: named}), false)
 })
 
-test("a change of a connection's limits needs both confirmations", async () => {
+test("a change of the limits of another computer's connection needs both confirmations", async () => {
   const w = await world()
-  await w.put(record())
-  const next = record({limits: {asksPerDay: 5}})
+  await w.put(record({door: 'paired'}))
+  const next = record({door: 'paired', limits: {asksPerDay: 5}})
   const change = confirmed => w.access.change(w.view, {op: 'narrow', id: 'conn_a', record: next, confirmed})
   for (const confirmed of [undefined, {owner: true}, {passport: true}])
     assert.equal(change(confirmed).code, 'needs_person')
