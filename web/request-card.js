@@ -1,5 +1,6 @@
 // Contract 5.2: one card for every request, in both shells. The exports above the DOM part are pure.
 // Everything that comes from a request is written with textContent, so no quote is ever markup.
+import {proofFlow} from './connector-proof.js';
 
 // The fields of CARD (Contract H). Any other one is shown by name and keeps Approve off.
 const KNOWN = new Set(['v', 'title', 'label', 'agent', 'action', 'target', 'reads', 'machine', 'provider', 'model', 'effort', 'mode',
@@ -9,12 +10,15 @@ const WORDS = {press: [['approve', 'Approve'], ['decline', 'Decline']], 'save-di
 // These give something up, so they wait for nothing.
 const REFUSALS = new Set(['decline', 'discard']);
 // Answers after which nothing is recorded, so the buttons come back.
-const AGAIN = {needs_person: 'Open Luma on the coordinator to approve', busy: 'Luma is busy. Try again.'};
+const AGAIN = {needs_person: 'Approve in the Luma app or in the portal', busy: 'Luma is busy. Try again.'};
 // On the surface that pressed, the card says what it sent, whatever state the run is in. 'Saved' alone needs more.
 const SENT = {approve: 'Approved', decline: 'Declined', save: 'Saved', discard: 'Discarded', choose: 'Chosen', answer: 'Sent'};
 // The decision another surface gave. A save is not named: the card cannot know whether it went through.
 const DECIDED = {approve: 'Approved', decline: 'Declined', choose: 'Chosen', answer: 'Sent', discard: 'Discarded'};
 const STANDS = {answered: 'Answered', withdrawn: 'Withdrawn', expired: 'Expired', replaced: 'Replaced by a newer request'};
+// Why a confirmation of a connection's card sent nothing (Contract 5.6).
+const NOT_SENT = {cancelled: 'Cancelled.', interrupted: 'The Mac slept or was locked. Press again.',
+  busy: 'Another request is open in Luma.', unavailable: 'This request is no longer open.'};
 
 export const unknownFields = card => Object.keys(card).filter(name => !KNOWN.has(name));
 // ended: the end of the text was in view. seen: the names of the files whose end was in view.
@@ -85,10 +89,14 @@ export function requestCard(host, value, options) {
   const content = element(document, 'div');
   const status = element(document, 'p', 'luma-card-status');
   status.setAttribute('role', 'status');
-  node.append(content, status);
+  // What another surface wrote, and the code and link of a confirmation that is out.
+  const said = element(document, 'div', 'luma-card-quote');
+  said.hidden = true;
+  const proof = element(document, 'div', 'luma-card-proof');
+  node.append(content, status, said, proof);
   host.append(node);
   held.set(value.handoff, {node});
-  return drawn({document, node, content, status, options, held}, value);
+  return drawn({document, node, content, status, said, proof, options, held}, value);
 }
 
 function jump(host, target) {
@@ -103,10 +111,12 @@ function jump(host, target) {
   return {update() {}, dispose: () => link.remove()};
 }
 
-function drawn({document, node, content, status, options, held}, first) {
+function drawn({document, node, content, status, said, proof, options, held}, first) {
   const make = (tag, className, text) => element(document, tag, className, text);
   let value = first, seen = new Set(), ended = false, out = false, over = false, disposed = false, turn = 0;
   let buttons = [], watchers = [], answerText = null, drawn = null;
+  // guarded: the sentences of the gates were in view, where the card needs them. job: cancels the confirmation that is out.
+  let guarded = true, job = null, flow = null;
 
   // Calls back once, when the end of a quote has been in view.
   const watch = (sentinel, done) => {
@@ -120,7 +130,7 @@ function drawn({document, node, content, status, options, held}, first) {
     watcher.observe(sentinel);
   };
   const enable = () => {
-    const full = approveOn(value.card, {ended, seen});
+    const full = guarded && approveOn(value.card, {ended, seen});
     for (const {made, decision} of buttons) {
       made.disabled = out || (!REFUSALS.has(decision) && !full) ||
         (decision === 'answer' && !answerText?.value.trim());
@@ -137,6 +147,8 @@ function drawn({document, node, content, status, options, held}, first) {
     answerText = null;
     seen = new Set();
     ended = false;
+    guarded = true;
+    said.hidden = true;
     const mine = ++turn;
     content.replaceChildren();
     if (!card) {
@@ -258,7 +270,11 @@ function drawn({document, node, content, status, options, held}, first) {
     if (card.limited) {
       const names = card.limited.map(id => named('machine', id));
       const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
-      part(null, make('p', '', `Made from something that only ${list} may read. The saved note has no such limit.`));
+      // A step of a workflow says where its result goes. A draft says what holds for the saved note.
+      const sentence = card.action === 'tasks.run'
+        ? `${names.length ? `This workflow read something that only ${list} may read` : 'This workflow read things that no one machine may read together'}. Its result goes to ${named('machine', card.machine)}.`
+        : `Made from ${names.length ? `something that only ${list} may read` : 'things that no one machine may read together'}. The saved note has no such limit.`;
+      part(null, make('p', '', sentence));
     }
     row('Who reads the result', card.reads);
     const size = part('Size', make('p', '', `Size of the request: ${sizeText(card.bytes)}`));
@@ -268,6 +284,8 @@ function drawn({document, node, content, status, options, held}, first) {
       row('Limits', `${calls} calls, ${(wallMs / 1000).toLocaleString('en-US')} seconds, ${sizeText(outputBytes)} of output per call, ${hold} limit`);
     }
     row(null, `Expires ${new Date(card.expires).toLocaleString()}`);
+    // A card with a connection behind it says what holds on this computer, and Approve waits until that was in view.
+    if (card.label != null && !over) guard(part(null), mine);
 
     if (!over) controls(card, quote);
     // The end of every inline quote, or of the card's content where it has none: the whole text is shown first.
@@ -276,6 +294,20 @@ function drawn({document, node, content, status, options, held}, first) {
     let left = ends.length;
     for (const sentinel of ends) watch(sentinel, () => { if (--left === 0) ended = true; });
     enable();
+  }
+
+  function guard(box, mine) {
+    guarded = false;
+    const load = () => options.client.call('agents.guard', {}).then(({sentences}) => {
+      if (mine !== turn) return;
+      const sentinel = make('span', 'luma-card-end');
+      box.replaceChildren(...sentences.map(text => make('p', '', text)), sentinel);
+      watch(sentinel, () => { guarded = true; });
+    }).catch(() => {
+      if (mine !== turn) return;
+      box.replaceChildren(make('p', '', 'Luma could not say what holds on this computer.'), button(document, 'Try again', load));
+    });
+    load();
   }
 
   function controls(card, quote) {
@@ -310,6 +342,11 @@ function drawn({document, node, content, status, options, held}, first) {
     content.querySelector('.luma-card-controls')?.remove();
     say(text);
   };
+  // The words that another surface gave as its answer.
+  const recorded = card => {
+    said.textContent = card?.state === 'answered' && card.decision === 'answer' ? card.text ?? '' : '';
+    said.hidden = !said.textContent;
+  };
 
   const inspect = async () => (await options.client.call('inspect', {handoff: value.handoff}))
     .data?.find(item => item.kind === 'card')?.value;
@@ -320,9 +357,78 @@ function drawn({document, node, content, status, options, held}, first) {
     if (held.get(value.handoff)?.node === node) held.delete(value.handoff);
     held.set(next.handoff, {node});
     value = next;
-    over = value.state !== 'open';
+    if (value.state !== 'open') return stands();
+    over = false;
     draw();
     say('What was shown has changed. Look at the new card.');
+  }
+
+  // The code and the link of a confirmation. It is drawn anew only where one of them changes.
+  function progress(state, stop, at) {
+    if (stop.signal.aborted || disposed || state.state !== 'open') return;
+    say(state.waits.includes('os') ? 'Confirm with macOS on this computer.' : 'Waiting for your confirmation…');
+    const signature = JSON.stringify([state.waits, state.approve]);
+    if (signature === at.drawn) return;
+    at.drawn = signature;
+    const parts = [];
+    if (state.waits.includes('challenge') && state.approve) {
+      const {code, url} = state.approve;
+      const link = make('a', '', 'Approve in your browser');
+      if (options.client.surface === 'app') {
+        // The page never names the address to the app: the app asks its own hub for it.
+        link.href = '#';
+        link.addEventListener('click', async event => {
+          event.preventDefault();
+          const reply = await document.defaultView.webkit?.messageHandlers?.lumaPress?.postMessage({approve: state.id}).catch(() => null);
+          if (reply?.outcome !== 'sent' && !stop.signal.aborted) say('The link could not be opened. Cancel and try again.');
+        });
+      } else {
+        link.href = url;
+        link.target = '_blank';
+        link.rel = 'noopener';
+      }
+      parts.push(make('p', '', `Code ${code}. Check that the page shows the same code.`), link);
+    }
+    parts.push(button(document, 'Cancel', () => stop.abort()));
+    proof.replaceChildren(...parts);
+  }
+
+  // What the card says once a confirmation ended without the answer being recorded as it was pressed.
+  async function refused(code) {
+    const words = AGAIN[code] ?? `Luma reports ${code}.`;
+    let next;
+    try { next = await inspect(); } catch {
+      if (!disposed) say(words);
+      return;
+    }
+    if (disposed) return;
+    if (next?.state === 'open' && next.digest === value.digest) say(words);
+    else await redraw(next);
+  }
+
+  // A card with a connection behind it is answered by a confirmation with its proofs (Contract 5.6).
+  async function confirm(decision, choice, text) {
+    const stop = job = new AbortController();
+    const at = {drawn: null};
+    flow ??= proofFlow({client: options.client, surface: options.client.surface});
+    let state;
+    try {
+      state = await flow.press(value, decision, {choice, text, shown: shownList(value.card, seen)},
+        {on: next => progress(next, stop, at), signal: stop.signal});
+    } catch (error) {
+      if (disposed) return;
+      if (error.code === 'unreachable') return say('No answer from Luma. Try again.');
+      return refused(error.code);
+    }
+    if (disposed) return;
+    if (proof.contains(document.activeElement)) node.focus({preventScroll: true});
+    if (state.state === 'done') {
+      const {answered, result} = state.value;
+      // A problem stands beside the answer, and a Save is through only where its commit is done.
+      finish(result.problem ? reported(result.problem) : answered === 'save' && result.state !== 'done' ? 'Answered' : SENT[answered]);
+    } else if (state.state === 'refused') await refused(state.code);
+    else if (state.state === 'expired') say('The time ran out. Press again.');
+    else say(NOT_SENT[state.outcome] ?? AGAIN[state.code] ?? NOT_SENT.cancelled);
   }
 
   async function answer(decision, choice = null) {
@@ -330,9 +436,11 @@ function drawn({document, node, content, status, options, held}, first) {
     out = true;
     enable();
     say('');
+    const text = decision === 'answer' ? answerText.value : null;
     try {
+      if (value.card.label != null && decision !== 'open') return await confirm(decision, choice, text);
       const result = await press(value, decision, {client: options.client, open: options.open, choice,
-        text: decision === 'answer' ? answerText.value : null, shown: shownList(value.card, seen)});
+        text, shown: shownList(value.card, seen)});
       if (disposed || decision === 'open') return;
       if (result.problem === 'card_changed') await redraw(await inspect());
       else if (AGAIN[result.problem]) say(AGAIN[result.problem]);
@@ -343,6 +451,7 @@ function drawn({document, node, content, status, options, held}, first) {
         if (disposed) return;
         const word = stood ? standing(stood) : 'Answered';
         finish(decision === 'save' && result.problem && (word === 'Answered') ? reported(result.problem) : word);
+        recorded(stood);
       } else if (!result.problem) {
         // A Save is through only where its commit is done.
         finish(decision === 'save' && result.state !== 'done' ? 'Answered' : SENT[decision]);
@@ -364,6 +473,8 @@ function drawn({document, node, content, status, options, held}, first) {
       if (!disposed) say(error.code === 'unreachable' ? 'No answer from Luma. Try again.' : 'Luma could not answer. Try again.');
     } finally {
       out = false;
+      job = null;
+      proof.replaceChildren();
       if (!disposed) {
         // A value that came in while the press was out is drawn now, where the press ended without an outcome.
         if (!over && value.state !== 'open') stands();
@@ -381,8 +492,14 @@ function drawn({document, node, content, status, options, held}, first) {
     over = true;
     draw();
     say(standing(value));
+    recorded(value);
   }
-  const standing = card => (card.state === 'answered' && DECIDED[card.decision]) || (STANDS[card.state] ?? 'Closed');
+  // A choice is named by the label it has on the card, never by what this page sent.
+  const standing = card => {
+    const word = (card.state === 'answered' && DECIDED[card.decision]) || (STANDS[card.state] ?? 'Closed');
+    const chosen = card.state === 'answered' && card.decision === 'choose' && card.card?.choices.find(item => item.id === card.choice);
+    return chosen ? `${word}: ${chosen.label}` : word;
+  };
 
   if (value.state === 'open') draw();
   else stands();
@@ -394,8 +511,9 @@ function drawn({document, node, content, status, options, held}, first) {
       // An outcome that is shown stays: the state only repeats it.
       if (over && next.digest === value.digest) { value = next; return; }
       value = next;
-      // While a press is out its reply says what happened, so that it is announced once.
-      if (out) return;
+      // While a press is out its reply says what happened, so that it is announced once. A confirmation can wait for
+      // minutes, so one for a card that no longer waits is ended. One that already commits still reports its end.
+      if (out) return void (value.state !== 'open' && job?.abort());
       if (value.state !== 'open') return stands();
       over = false;
       draw();
@@ -406,6 +524,7 @@ function drawn({document, node, content, status, options, held}, first) {
     dispose() {
       disposed = true;
       turn++;
+      job?.abort();
       for (const watcher of watchers) watcher.disconnect();
       if (held.get(value.handoff)?.node === node) held.delete(value.handoff);
       node.remove();
@@ -423,8 +542,10 @@ export function cards(host, values, options) {
   // Drafts and their cards are left: Decline all closes the other cards of the connection (Contract H).
   const all = button(document, 'Decline all', async () => {
     all.disabled = true;
-    await Promise.all([...mounted.values()].filter(card => card.state && card.state().open && card.state().control !== 'save-discard')
-      .map(card => card.answer('decline')));
+    // One after the other: each card of a connection asks for its own proof, and the app shows one prompt at a time.
+    for (const card of [...mounted.values()]) {
+      if (card.state && card.state().open && card.state().control !== 'save-discard') await card.answer('decline');
+    }
     all.disabled = false;
   });
   stack.append(heading, all, list);

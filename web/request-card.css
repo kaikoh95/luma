@@ -22,8 +22,11 @@
 .luma-card-button:disabled{opacity:.5;cursor:default}
 .luma-card :focus-visible,.luma-card:focus-visible,.luma-reference :focus-visible,.luma-reference-chip:focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
 .luma-card-status{font-weight:600;margin-top:8px!important}
+.luma-card-proof{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin-top:8px}
+.luma-card-proof:empty{display:none}
+.luma-card-proof a{display:inline-flex;align-items:center;min-height:36px;color:var(--teal,#087e71)}
 .luma-reference{width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
 .luma-reference-list{height:min(360px,50dvh)}
 .luma-reference-row{display:block;width:100%;text-align:left;border-radius:10px;margin:4px 0}
 .luma-reference-row span{display:block;font-weight:400;color:var(--dim,#6d746f)}
-@media (pointer:coarse){.luma-card-button{min-height:44px}}
+@media (pointer:coarse){.luma-card-button,.luma-card-proof a{min-height:44px}}
