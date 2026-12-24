@@ -419,5 +419,8 @@ export function createInput({
     return answer(outcome ?? 'done')
   }
 
-  return Object.freeze({ready, perform})
+  // Whether a person has made this tab private (Contract 5.19, WHAT IS OPEN).
+  const hides = tab => hidden.has(tabs.held(tab))
+
+  return Object.freeze({ready, perform, hides})
 }
