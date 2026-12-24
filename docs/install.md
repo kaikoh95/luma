@@ -123,7 +123,7 @@ Get-FileHash -Algorithm SHA256 .\Luma-Windows-x64.zip
 sha256sum Luma-Linux-x64.tar.gz
 ```
 
-Compare all 64 hexadecimal characters with the entry for your file. **Stop if the checksum is missing or differs, or if your system blocks the app.** The Mac build is ad hoc signed without Apple notarization. The Windows build is unsigned. Keep system protections enabled.
+Compare all 64 hexadecimal characters with the entry for your file. **Stop if the checksum is missing or differs, or if your system blocks the app.** The public Mac build is self-signed by the maintainer’s Mac and has no Apple notarization. The Windows build is unsigned. Keep system protections enabled.
 
 ## Start your coordinator
 
@@ -285,7 +285,7 @@ Linux x64 · Kernel 4.18+ · glibc 2.28+ · libatomic · Luma-Linux-x64.tar.gz �
 Linux arm64 · Kernel 4.18+ · glibc 2.28+ · libatomic · Luma-Linux-arm64.tar.gz · SHA256SUMS
 
 Open the DMG, drag Luma to Applications and eject the disk image.
-Open Luma from Applications and check for its Dock icon. This development build is ad hoc signed without Apple notarization. Stop if macOS blocks it.
+Open Luma from Applications and check for its Dock icon. This development build is self-signed by the maintainer’s Mac and has no Apple notarization. Stop if macOS blocks it.
 
 On Windows, extract the entire ZIP under your user profile. Keep the coordinator folder beside Luma.exe.
 Open Luma.exe. Choose Start coordinator to host a dashboard here, or Connect to coordinator to join an existing one. Stop if Windows blocks this build.
