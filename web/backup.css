@@ -1,0 +1,22 @@
+/* Backups: the section of the Storage page and 'Open a backup' of a new Luma (Contract 6.6). */
+.backup{display:grid;gap:8px;min-width:0;padding:12px 14px;border:1px solid var(--line,#8884);border-radius:14px;background:var(--surface,transparent);color:var(--ink,inherit);overflow-wrap:anywhere}
+.backup[hidden],.backup [hidden]{display:none}
+.backup h2,.backup p,.backup ul{margin:0}
+.backup h2{font-size:14px}
+.backup p,.backup li{font-size:13px;line-height:1.5}
+.backup-facts,.backup-told{color:var(--dim,#6d746f);font-variant-numeric:tabular-nums}
+.backup p:empty,.backup-key:empty{display:none}
+.backup-fault{color:var(--danger,#b3261e)}
+.backup-acts{display:flex;flex-wrap:wrap;gap:6px}
+.backup input{flex:1 1 220px;min-width:0;min-height:36px;padding:6px 10px;border:1px solid var(--line,#8884);border-radius:10px;background:transparent;color:inherit;font:inherit;font-size:13px}
+.backup button{min-height:36px;padding:6px 14px;border:1px solid var(--line,#8884);border-radius:10px;background:transparent;color:var(--teal,#087e71);font:inherit;font-size:13px;cursor:pointer}
+.backup-key{display:grid;gap:6px;justify-items:start;padding:10px 12px;border:1px solid var(--teal,#087e71);border-radius:10px}
+.backup-key-text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;user-select:all}
+.backup-question{max-width:min(420px,calc(100vw - 32px));padding:16px;border:1px solid var(--line,#8884);border-radius:14px;background:var(--surface,Canvas);color:var(--ink,CanvasText)}
+.backup-question p{margin:0 0 12px}
+.backup-question button{margin-right:8px}
+.backup-lost{padding-left:18px}
+.backup button:focus-visible,.backup input:focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
+.backup button:disabled{opacity:.5;cursor:default}
+@media(pointer:coarse){.backup button,.backup input{min-height:44px}}
+@media(forced-colors:active){.backup button:focus-visible,.backup input:focus-visible{outline-color:Highlight}}
