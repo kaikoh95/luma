@@ -2,7 +2,9 @@
 // It reads the channel, performs no effect and never waits. It writes nothing: what must be kept comes back
 // as entries and changes, and the caller appends them.
 import {limits, asks, kinds, doors, actorKey, fromConnection, requesterOf} from './engine-contract.js'
-import {canonical, sha, patchDigest} from './engine-identity.js'
+import {canonical, sha, patchDigest, checkKey} from './engine-identity.js'
+import {exactCall, holdOf, leftOf, withinCeiling} from './automation-holds.js'
+import {addressesIn} from './engine-turns.js'
 import {levels} from './engine-levels.js'
 
 const DAY = 86400000
@@ -41,6 +43,13 @@ const DEAD = ['blocked', 'unavailable']
 // The classes of card that ask for a press on an action.
 const ASKS = ['start', 'approval']
 const HOLD = {enforced: 'hard', bounded: 'soft', metered: 'none'}
+// The word that levels gets for a start about a schedule or a goal.
+const ABOUT_WORD = {schedule: 'automations.schedule', goal: 'automations.run'}
+const DEVICE_RUN = 'devices.run.'
+// These always need the owner's press.
+const ALWAYS_PRESSED = ['devices.run.shortcut', 'devices.run.session']
+const CHOSEN = ['devices.run.launch', 'devices.run.timer', 'devices.run.volume', 'devices.run.window']
+const ADDRESSED = ['devices.run.open_url', 'devices.run.browse']
 const NONE = {...asks.command, runs: 0}
 const SUMMED = Object.keys(NONE).filter(name => name !== 'money')
 
@@ -71,6 +80,14 @@ const shaOf = item => (item.kind === 'draft' ? item.body.patchDigest : sha(item.
 const textsIn = value =>
   typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(textsIn) : []
 const draftOf = operation => 'draft_' + operation.slice(3)
+const onMachine = row => row.effect === 'read' && row.executors?.[0] === 'machine'
+const final = run => !['running', 'waiting'].includes(run.state) && !(run.state === 'blocked' && !run.reason)
+// A step of a workflow hands its result to the next, which carries what was read (Contract W, NEEDS A PRESS).
+const restrictedStep = (view, runId, row, input) => {
+  if (row.id !== 'tasks.run' || !runId) return false
+  const run = view.run(runId)
+  return run?.kind === 'workflow' && run.restrictedTo !== 'none' && !run.restrictedTo.includes(input.machine)
+}
 
 export function createGate(parts) {
   const {
@@ -299,6 +316,7 @@ export function createGate(parts) {
     if (door && row.door[door] === 'no') no('unsupported', '4')
     if (row.id === 'tasks.run' && door === 'paired' && input.machine === machineId) no('unsupported', '4')
     if (row.migrated === false) no('not_migrated', '4')
+    if (asStep) within4j(view, runId, row, input)
     if (!asStep || row.effect === 'read') return
     const run = view.run(runId)
     const opener = run ? view.operation(run.operation) : null
@@ -312,6 +330,46 @@ export function createGate(parts) {
       no('unsupported', '4')
     // What a run read goes no further than its restriction: a turn hands over to no machine that it leaves out.
     if (run.restrictedTo !== 'none' && !run.restrictedTo.includes(input.machine)) no('not_found', '5')
+  }
+
+  // 4j: a schedule that was imported may use no more than it could before. The later points ask it again.
+  const within4j = (view, runId, row, input) => {
+    if (!withinCeiling(view, runId, {action: row.id, input, machine: machineId})) no('unsupported', '4')
+  }
+  // Under a ceiling no action passes it, so an action that no row has asks whether there is one.
+  const underCeiling = (view, runId) => !withinCeiling(view, runId, {action: 'none', input: {}, machine: machineId})
+
+  const offeredIds = () => registry.actions.filter(row => row.exposure.models !== 'none').map(row => row.id)
+
+  // The row of the schedule or goal that a start is about, held or not, else not_found.
+  function aboutRow(view, requester, {kind, id}) {
+    const item = products.item(view, {kind, id})
+    if (!item || item.account !== requester.account.id || [item.status, item.body.status].includes('deleted'))
+      no('not_found', '4')
+    if (holdOf(view, item, {offered: offeredIds()}) !== null) no('not_found', '4')
+    return item
+  }
+
+  // 4i: a start by a schedule, and a start that the owner makes about a schedule or a goal.
+  function start4i(ctx, about) {
+    const {view, call} = ctx
+    const {requester, channel} = call
+    if (channel?.via !== 'schedule') {
+      if (!about) return null
+      const item = aboutRow(view, requester, about)
+      if (about.kind === 'goal' && item.body.status !== 'active') no('not_found', '4')
+      return item
+    }
+    if (about?.kind !== 'schedule' || about.id !== channel.handle) no('not_found', '4')
+    const item = aboutRow(view, requester, about)
+    const {status, template} = item.body
+    let same = false
+    try {
+      same = sha(call.input) === sha(template.input)
+    } catch {}
+    if (status !== 'active' || call.action !== template.action || !same) no('not_found', '4')
+    if (!checkKey(call.key).ok || !call.key.startsWith('occ_')) no('key_required', '4')
+    return item
   }
 
   // The size, the shape and the text of a start.
@@ -424,6 +482,7 @@ export function createGate(parts) {
   // composed the address of the page.
   function pressNeeded(view, row, requester, input, review, runId, flagged) {
     if (row.effect === 'draft') return false
+    if (restrictedStep(view, runId, row, input)) return true
     if (flagged && row.effect !== 'read' && !fromConnection(requester)) return true
     if (row.id === 'web.read' && view.run(runId)?.addresses.includes(input.address)) return false
     if (row.id === 'web.read' && flagged === 'address' && !fromConnection(requester)) return true
@@ -433,6 +492,54 @@ export function createGate(parts) {
     return rule === 'today' || rule === 'person' || (rule === 'when-asked' && !!review)
   }
 
+  // ---------------------------------------------------------------- the two ways round a press on a device
+  const askedInRun = (view, runId, action) =>
+    !!view
+      .run(runId)
+      ?.operations.map(id => view.operation(id))
+      .some(earlier => earlier?.origin === 'step' && earlier.action === action)
+
+  // THE EXACT INSTRUCTION: what exactCall gives, where the catalogue says that the words are this command.
+  const exactly = (view, runId, row, input) =>
+    exactCall(view, runId, {action: row.id, input, origin: 'step', machine: machineId})
+
+  function exactAtAdmit(view, runId, row, input) {
+    const found = runId ? exactly(view, runId, row, input) : null
+    return (
+      !!found &&
+      catalogue.saysExactly?.({machine: found.machine, words: found.words, action: row.id, input}) === true &&
+      !askedInRun(view, runId, row.id) &&
+      !runAdmission(view, runId)?.review
+    )
+  }
+
+  // THE OWNER'S OWN COMMAND. step says that a run asked for it, and else the owner typed it. flagged is CALL.review,
+  // and reviewed that of the admission of the run. first says that no operation of the action may stand in the run.
+  function ownCommand(view, {row, input, requester, runId, step, flagged, reviewed, first}) {
+    if (!row.id.startsWith(DEVICE_RUN) || ALWAYS_PRESSED.includes(row.id) || !ownersHand(requester)) return false
+    if (reviewed || !catalogue.saysExactly) return false
+    if (catalogue.allows?.({machine: input.machine, action: row.id, input}) !== true) return false
+    const run = runId ? view.run(runId) : null
+    if (!step) return ['coordinator', 'web'].includes(requester.kind) && !run?.automation && !run?.about
+    const asked = run && view.operation(run.operation)
+    if (asked?.action !== 'luma.ask' || run.parent || run.automation || run.draftedBy || run.about) return false
+    const stored = view.text(asked.input)
+    if (stored?.author.kind !== 'owner') return false
+    const {text, references} = JSON.parse(stored.text)
+    const words = {machine: input.machine, words: text, action: row.id, input, direct: true}
+    if (!references?.length && catalogue.saysExactly(words) === true && !(first && askedInRun(view, runId, row.id)))
+      return true
+    if (flagged || (run.restrictedTo !== 'none' && !run.restrictedTo.includes(input.machine))) return false
+    if (CHOSEN.includes(row.id)) return true
+    if (!ADDRESSED.includes(row.id)) return false
+    const typed = [text]
+    for (const steer of run.steers ?? []) {
+      const said = view.text(steer.text)
+      if (said?.author.kind === 'owner') typed.push(said.text)
+    }
+    return typed.flatMap(addressesIn).includes(input.address.normalize('NFC'))
+  }
+
   const budgetOf = row => (row.id === 'luma.ask' ? asks.words : asks.dispatch)
 
   function pinOf(view, {kind, id, revision}) {
@@ -440,7 +547,7 @@ export function createGate(parts) {
     return item ? {kind, id, revision: revision ?? item.revision, sha: shaOf(item)} : null
   }
 
-  function routeFor(view, row, input, rights, budget, pinned, {runId, chat}) {
+  function routeFor(view, row, input, rights, budget, pinned, {runId, chat, about}) {
     const list = catalogue.routes(null)
     if (pinned) {
       const still = routes.changed(list, {id: pinned.id, revision: pinned.revision})
@@ -450,6 +557,18 @@ export function createGate(parts) {
     const local = input.local_only === true
     const purpose = row.id === 'luma.ask' ? 'reasoning-only' : 'machine-run'
     const run = runId ? view.run(runId) : null
+    const picked = levels(view, {
+      action: about ? ABOUT_WORD[about.kind] : row.id,
+      chat: run?.chat ?? chat ?? input.chat ?? null,
+      automation: run?.automation?.id ?? null,
+      machine: input.machine ?? null,
+      purpose
+    })
+    // The pin of the schedule or the goal is its saved choice.
+    if (about) {
+      const body = products.item(view, about)?.body
+      picked.saved = (about.kind === 'schedule' ? body?.template.pin : body?.pin) ?? null
+    }
     const chosen = routes.choose({
       purpose,
       explicit:
@@ -462,13 +581,7 @@ export function createGate(parts) {
               mode: input.mode ?? null
             }
           : null,
-      ...levels(view, {
-        action: row.id,
-        chat: run?.chat ?? chat ?? input.chat ?? null,
-        automation: run?.automation?.id ?? null,
-        machine: input.machine ?? null,
-        purpose
-      }),
+      ...picked,
       rights,
       dataClass: local ? 'local-only' : 'usual',
       size: {bytes: Buffer.byteLength(canonical(input)), images: 0, audio: 0},
@@ -482,7 +595,9 @@ export function createGate(parts) {
   // Contract H, limited: the machines that alone may read what the owner's run had read when it drafted a note, else
   // null. A saved note carries no restriction, so the owner is told before the Save. A card that is made again says
   // what the first card of the draft said, however much more the run has read since.
-  function limitedOf(view, row, requester, review, runId, operation) {
+  // A step of a workflow that is outside what its run may hand on says so on its card too.
+  function limitedOf(view, row, input, requester, review, runId, operation) {
+    if (restrictedStep(view, runId, row, input)) return [...view.run(runId).restrictedTo]
     if (!NOTE_DRAFTS.includes(row.id) || fromConnection(requester)) return null
     const run = view.run(runId)
     const earlier = run?.handoffs
@@ -508,7 +623,8 @@ export function createGate(parts) {
       runId,
       chat,
       review = false,
-      budget = budgetOf(row)
+      budget = budgetOf(row),
+      about = null
     }
   ) {
     const draft = row.effect === 'draft'
@@ -536,7 +652,9 @@ export function createGate(parts) {
           budget: {...ceiling, hold: 'none'}
         }
       } else {
-        const chosen = routeFor(view, row, input, rights, budget, route, {runId, chat})
+        const opened = runId ? view.run(runId) : null
+        const subject = about ?? (opened?.operation === operation ? opened.about : null)
+        const chosen = routeFor(view, row, input, rights, budget, route, {runId, chat, about: subject})
         launch = {
           machine: chosen.host,
           provider: chosen.provider,
@@ -574,7 +692,7 @@ export function createGate(parts) {
       candidates,
       references,
       chat: stands,
-      limited: limitedOf(view, row, requester, review, runId, operation),
+      limited: limitedOf(view, row, input, requester, review, runId, operation),
       expires
     })
     if (!made.ok) no(made.code, '7')
@@ -599,13 +717,14 @@ export function createGate(parts) {
   }
 
   // The Review changes card of a staged draft.
-  function draftRaise(view, draftId, rights) {
+  // revision is that of a note that moved and that the draft goes on over.
+  function draftRaise(view, draftId, rights, revision = null) {
     const draft = view.draft(draftId)
     const staged = view.operation(draft.operation)
     return raiseFor(view, {
       row: registry.action(staged.action),
       input: inputOf(view, staged),
-      target: staged.target,
+      target: revision === null ? staged.target : {...staged.target, revision},
       requester: requesterOf(staged, staged.admission),
       rights,
       operation: draft.operation,
@@ -706,8 +825,10 @@ export function createGate(parts) {
     const epoch = revocations3(ctx, run ? [run.epoch] : [])
     const admission = admissionNow(ctx, epoch, run)
 
+    const about = call.about ?? null
     const row = registry.action(call.action)
     if (!row) no('invalid_input', '4', {at: 'action'})
+    if (about && fromConnection(requester)) no('invalid_input', '4', {at: 'about'})
     // What a restricted source gave becomes a note only by the owner's Save (Contract W, 7).
     if (
       NOTE_DRAFTS.includes(row.id) &&
@@ -721,18 +842,30 @@ export function createGate(parts) {
     const input = isObject(call.input) ? call.input : {}
     target4(view, row, rights, requester, input, targetFrom(row, input))
     ceiling4(view, row, input, doorOf(view, admission, requester), call.run, asStep)
-    // No part of step 2 opens a child run, so a workflow cannot be a step of any run, over the bridge neither.
-    if (row.id === 'automations.run' && asStep) no('unsupported', '4')
+    // 4h: of all steps only one of an ask opens a child run.
+    const opener = view.operation(view.run(call.run)?.operation)?.action
+    if (row.id === 'automations.run' && asStep && !(origin[0] === 'step' && opener === 'luma.ask'))
+      no('unsupported', '4')
+    const subject = origin ? null : start4i(ctx, about)
     shape4(row, call.input)
 
     let target = targetFrom(row, input)
-    if (call.base !== null) target = {...target, revision: call.base}
+    if (call.base !== null) {
+      // A card never shows one revision while the command carries another.
+      if ((target.revision ?? null) !== null) no('invalid_input', '4', {at: 'base'})
+      target = {...target, revision: call.base}
+    }
     // The commit that Luma takes itself is named by its draft and not by a key.
     const commitStep = origin?.[0] === 'commit'
     const staged = row.id === 'notes.save' ? view.draft(input.draft) : null
     const commit = staged ? commitFor(view, staged) : null
     if (commitStep) target = commit.target
-    if (row.id === 'luma.ask' && input.chat) chat5(view, requester, input.chat)
+    if (row.id === 'luma.ask' && input.chat) {
+      const mark = view.text('chatmark_' + input.chat)
+      const {deleted = null, gone = null} = mark ? JSON.parse(mark.text) : {}
+      if (deleted !== null || gone !== null) no('not_found', '5')
+      chat5(view, requester, input.chat)
+    }
     const to = readers(
       view,
       row,
@@ -799,6 +932,10 @@ export function createGate(parts) {
         return repeated(ctx, staged.operation, view.operation(staged.operation).at)
     }
 
+    // After the repeat, so that the same slot finds its run while that is still open.
+    if (about?.kind === 'schedule' && view.runsAbout('schedule', about.id).some(id => !final(view.run(id))))
+      no('limit_reached', '5', {at: 'schedule'})
+
     fresh5(view, input)
     const candidates = precheck5(
       view,
@@ -809,12 +946,30 @@ export function createGate(parts) {
       operation
     )
 
-    const reads = row.effect === 'read' && row.retry !== 'keyed'
+    // A read on a machine is judged like web.read, whatever its retry says.
+    const reads = row.effect === 'read' && row.retry !== 'keyed' && !onMachine(row)
     // RUN.step alone sets the flag, and it holds whatever the run says.
     const flagged = origin?.[0] === 'step' && call.review
+    // What a restricted source or an imported schedule may not save by itself is a note that waits.
+    if (asStep && row.id === 'notes.draft.new' && underCeiling(view, call.run)) admission.review = true
+    const exact = origin?.[0] === 'step' && exactAtAdmit(view, call.run, row, input)
+    if (exact && row.effect === 'draft') admission.review = false
+    const unpressed =
+      exact ||
+      ((origin?.[0] === 'step' || (!origin && call.entry === 'start')) &&
+        ownCommand(view, {
+          row,
+          input,
+          requester,
+          runId: call.run,
+          step: !!origin,
+          flagged: call.review,
+          reviewed: origin ? runAdmission(view, call.run)?.review : admission.review,
+          first: true
+        }))
     const needs = candidates
       ? 'choice'
-      : pressNeeded(view, row, requester, input, admission.review, call.run, flagged)
+      : !unpressed && pressNeeded(view, row, requester, input, admission.review, call.run, flagged)
         ? 'press'
         : 'none'
     const asker = needs === 'choice' && !origin
@@ -824,6 +979,10 @@ export function createGate(parts) {
       // A read of a run that puts a card to the owner counts that card and nothing else.
       ask = ask ? {...ask, runs: 0, raises} : (needs === 'choice' || reads) && asStep ? {...NONE, raises} : null
     }
+    // A goal has what is left of its budget: one that is spent starts nothing, and calls alone make the ask smaller.
+    const left = about?.kind === 'goal' && subject ? leftOf(view, subject) : null
+    if (left && Object.values(left).includes(0)) no('budget_reached', '6')
+    if (ask && left && left.calls !== null) ask = {...ask, calls: Math.min(ask.calls, left.calls)}
     const workflow = asStep && view.run(call.run)?.kind === 'workflow' ? view.run(call.run).operation : null
     const actor = actorKey(requester)
     if (ask) {
@@ -846,7 +1005,8 @@ export function createGate(parts) {
         runId: call.run,
         chat: call.chat,
         review: admission.review,
-        budget: call.ask ?? budgetOf(row)
+        budget: call.ask ?? budgetOf(row),
+        about
       })
     }
 
@@ -1025,7 +1185,14 @@ export function createGate(parts) {
   // running or the run's own step is over.
   function pageAgain(view, stored) {
     const steps = liveSteps(view, stored.run)
-    const page = steps.find(step => step.action === 'web.read' && DEAD.includes(step.state) && step.reason === 'busy')
+    // A page is read again where it was cut, and a read on a machine also where the machine did not answer.
+    const machineRead = step => {
+      const row = registry.action(step.action)
+      return !!row && onMachine(row)
+    }
+    const page = steps.find(
+      step => DEAD.includes(step.state) && (machineRead(step) || (step.action === 'web.read' && step.reason === 'busy'))
+    )
     if (!page || steps.some(stalled)) return null
     if (steps.some(step => step.state === 'unknown')) return {}
     const own = steps.find(step => step.index === 0)
@@ -1035,7 +1202,7 @@ export function createGate(parts) {
     return place(
       view,
       requesterOf(read, read.admission),
-      {...asks.address, addresses: 0, runs: holds(view, stored.run) ? 0 : 1},
+      {...asks.address, addresses: 0, fetches: machineRead(page) ? 0 : 1, runs: holds(view, stored.run) ? 0 : 1},
       read.operation,
       stored.run
     )
@@ -1094,11 +1261,12 @@ export function createGate(parts) {
     scope4(row, rights)
     target4(view, row, rights, requester, input, dispatch.target)
     ceiling4(view, row, input, doorOf(view, dispatch.admission, requester), stored.run, false)
+    if (STEPS.includes(dispatch.origin)) within4j(view, stored.run, row, input)
     read5(view, requester, row, input, dispatch.target, readers(view, row, input, stored.run, null))
     fresh5(view, input)
     precheck5(view, row, input, dispatch.target, requester, dispatch.operation)
-    const press =
-      fromConnection(requester) || (dispatch.admission.review && !view.answered(dispatch.operation, ['start']))
+    const owed = dispatch.admission.review || restrictedStep(view, stored.run, row, input)
+    const press = fromConnection(requester) || (owed && !view.answered(dispatch.operation, ['start']))
     const ask = press ? {...asks.dispatch, runs: 0, raises: 1} : asks.dispatch
     const held = place(view, requester, ask, dispatch.operation, stored.run)
     const raise = press
@@ -1192,10 +1360,26 @@ export function createGate(parts) {
     }
 
     // A step that the flag held is known by its card, so that every point sees the same.
+    const pressed = !!stored && hadCard(view, stored.operation, ASKS)
+    // An operation on a device that got no card is asked again whether it may still go without one.
+    const unpressed =
+      !!stored &&
+      !pressed &&
+      row.id.startsWith(DEVICE_RUN) &&
+      ((origin === 'step' && !!exactly(view, runId, row, input)) ||
+        ownCommand(view, {
+          row,
+          input,
+          requester,
+          runId,
+          step: origin === 'step',
+          flagged: admission.review,
+          reviewed: admission.review,
+          first: false
+        }))
     const need = commitStep
       ? !!approvalOf && hadCard(view, approvalOf)
-      : pressNeeded(view, row, requester, input, admission.review, runId) ||
-        (!!stored && hadCard(view, stored.operation, ASKS))
+      : !unpressed && (pressNeeded(view, row, requester, input, admission.review, runId) || pressed)
     let raise = null
     if (point === 'handover' || point === 'effect') {
       if (stored?.deadline && clock.now() > stored.deadline) no('expired', 'press')
@@ -1310,10 +1494,21 @@ export function createGate(parts) {
     ceiling4(view, row, args, doorOf(view, admission, judged), handoff.run, asStep)
     const to = readers(view, row, args, handoff.run, asStep ? raised.origin : null)
     read5(view, judged, row, args, target, to, handoff.pinned)
-    if (draft && input.decision === 'save') precheck5(view, row, args, target, judged, raised.operation)
+    let moved = null
+    if (draft && input.decision === 'save') {
+      precheck5(view, row, args, target, judged, raised.operation)
+      // It said ok over a note that moved since the card: every change of the draft can be made on the present one.
+      // Nothing is reserved: the card is raised again with that revision.
+      const seen = handoff.pinned.find(pin => pin.kind === 'note' && pin.id === draft.target.id)
+      const now = seen && products.item(view, {kind: 'note', id: seen.id})?.revision
+      if (seen && now !== seen.revision) moved = now
+    }
     // A card that the gate would make again with a moved reference could only be refused later. A provider's
     // prompt and a person's step ask about something else, and their work has begun.
     else if (handoff.class !== 'provider-prompt' && handoff.control !== 'answer') fresh5(view, args)
+
+    if (moved !== null)
+      return yes(ctx, {...known, admission, rights, readers: to, raise: draftRaise(view, draftId, rights, moved)})
 
     const commit = draft && input.decision === 'save' ? commitFor(view, draft) : null
     const paying = save?.operation ?? raised.operation

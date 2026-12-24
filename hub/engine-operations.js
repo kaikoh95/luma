@@ -25,6 +25,11 @@ export function createOperations({clock, secret, limits}) {
     const found = (operation, keySha = null) => ({ok: true, operation, digest, keySha})
     const [kind] = origin
     if (kind === 'step') return found(operationId(secret, [...origin, digest]))
+    // The key of a schedule is the occurrence of its slot, whatever the action's retry says.
+    if (kind === 'schedule') {
+      if (!checkKey(key).ok || !key.startsWith('occ_')) return refuse('key_required')
+      return found(operationId(secret, origin), keyed(secret, 'key', key))
+    }
     if (action.retry !== 'keyed') return found(fresh)
     if (!keyedOrigins.includes(kind)) return found(operationId(secret, origin))
     if (!checkKey(key).ok) return refuse('key_required')
