@@ -506,7 +506,7 @@ test('Clear, a text that is a private pairing, the same text from a browser and 
     () => hub.clipboard(baseId, {text: 'luma://pair?url=made-up'}),
     error => error.status === 400 && error.message.length === 50
   )
-  assert.throws(() => hub.clipboard(baseId, {text: 'x'.repeat(1801)}), {status: 400})
+  assert.throws(() => hub.clipboard(baseId, {text: 'x'.repeat(500_000)}), {status: 413})
   assert.deepEqual(texts(baseId), [])
 
   await hub.clipboard(baseId, {text: 'same'})

@@ -6,7 +6,7 @@
 import {notePreview} from './note-rich.js'
 import {noteEditor} from './note-editor.js'
 import {planetDesigns, universeName, universeReferences} from './universe-client.js'
-import {universeId, universeOriginalLimit} from './universe-crypto.js'
+import {universeId} from './universe-crypto.js'
 
 /** @returns {any} */
 function el(tag, text = '', attrs = {}) {
@@ -547,7 +547,6 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
     const selectedFiles = []
     /** @param {any[]} items */
     function addFiles(items) {
-      if (items.some(item => item.size > universeOriginalLimit)) throw Error('Choose attachments up to 25 MiB each.')
       selectedFiles.push(...items)
       it.dirty = true
       filenames.replaceChildren()

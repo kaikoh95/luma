@@ -122,7 +122,8 @@ export function referencePrompt(text) {
   )
 }
 export const requestText = text => (referencePrompt(text) ? text.slice(0, text.indexOf(separator)) : text)
-export const promptLimit = text => (referencePrompt(text) ? 48 * 1024 : 2000)
+// With what goes beside it, a prompt fits one request.
+export const promptLimit = (/** @type {string} [_text] */ _text) => 500_000
 
 function diagramDevices(state) {
   return (state?.devices || []).filter(d => d.platform !== 'web' && !d.shared && d.accountId === 'owner')

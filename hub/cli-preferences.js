@@ -6,6 +6,9 @@ import {ProviderError} from './providers.js'
 
 const modelID=value=>typeof value==='string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(value)
 const levels=['minimal','low','medium','high','xhigh','max','ultra','persistent']
+const effortWord=value=>/^[a-z]{1,16}$/.test(value)
+// What a person names goes to the program as it is, as one argument that is no flag.
+const argument=value=>typeof value==='string' && /^(?!-)[^\p{C}]{1,120}$/u.test(value)
 async function catalog(home){
   if(!home) return []
   let file
@@ -31,22 +34,27 @@ function permissions(id,lines){
     return new Set(listedValues(text)||[])
   }
   const add=(id,label)=>modes.push({id,label})
+  // Every mode that the program names passes. The known ones stand first, so the default stays one of them.
+  const others=items=>{for(const item of items) if(!modes.some(mode=>mode.id===item)) add(item,item)}
   if(id==='codex'){
     const items=choices('--sandbox')
     if(optionHelp(lines,'--approve-for-me')!==undefined && items.has('workspace-write')) add('automatic','Automatic review')
     if(items.has('read-only')) add('read-only','Read only')
     if(items.has('workspace-write')) add('workspace-write','Workspace write')
+    others(items)
   }else if(id==='claude'){
     const items=choices('--permission-mode')
     if(items.has('dontAsk')) add('dontAsk','Don’t ask')
     if(items.has('auto')) add('auto','Automatic review')
     if(items.has('plan')) add('plan','Plan only')
     if(items.has('acceptEdits')) add('acceptEdits','Accept edits')
+    others(items)
   }else if(id==='gemini'){
     const items=choices('--approval-mode')
     if(items.has('auto_edit')) add('auto_edit','Automatic edits')
     if(items.has('plan')) add('plan','Plan only')
     if(items.has('default')) add('default','Standard review')
+    others(items)
   }
   return modes.length?{permissionModes:modes,defaultPermission:modes[0].id}:{}
 }
@@ -116,7 +124,7 @@ function claudeEffort(block){
   // Some versions print just a parenthesized list. Accept that shorthand
   // only when the entire list consists of known levels.
   const listed=listedValues(block)
-  if(listed) return levels.filter(level=>listed.includes(level))
+  if(listed) return [...levels.filter(level=>listed.includes(level)),...listed.filter(v=>!levels.includes(v) && effortWord(v))]
   for(const match of block.matchAll(/\(([^()]+)\)/g)){
     const items=splitList(match[1])
     if(items.length>1 && items.every(item=>levels.includes(item))) return levels.filter(level=>items.includes(level))
@@ -183,16 +191,17 @@ export async function cliOptions(id,help,home,native=true){
   }else if(id==='claude'){
     efforts=claudeEffort(optionHelp(lines,'--effort')||'')
   }
+  // Known to work, though the help names it nowhere.
+  if(id==='claude') models.push('haiku')
   return {models:[...new Set(models)].slice(0,80),efforts,byModel,customModel:true,...policy}
 }
 export function validateOptions(support,choice){
   if(choice===undefined) return
   if(!support || !choice || typeof choice!=='object' || Array.isArray(choice) ||
     !Object.hasOwn(choice,'model') || !Object.hasOwn(choice,'effort') ||
-    Object.keys(choice).some(k=>!['model','effort','permissions'].includes(k)) || choice.model!=='' && !modelID(choice.model) ||
+    Object.keys(choice).some(k=>!['model','effort','permissions'].includes(k)) || choice.model!=='' && !argument(choice.model) ||
     choice.model && !support.customModel && !support.models.includes(choice.model) ||
-    choice.effort!=='' && !(Object.hasOwn(support.byModel||{},choice.model)?
-      support.byModel[choice.model]:support.efforts).includes(choice.effort))
+    choice.effort!=='' && !(support.customModel?effortWord(choice.effort):support.efforts.includes(choice.effort)))
     throw new ProviderError('Choose a supported model and effort for this CLI.',400)
   const configured={}
   if(Object.hasOwn(choice,'permissions')){
@@ -214,8 +223,6 @@ export function codexDefaults(support,choice,config,catalog){
   const model=!choice?.model && modelID(config.model)?config.model:''
   const selected=choice?.model || model
   const supported=catalog?.levels??(Object.hasOwn(support.byModel||{},selected)?support.byModel[selected]:undefined)
-  if(model && choice?.effort && supported && !supported.includes(choice.effort))
-    throw new ProviderError('The default Codex model does not support this effort. Choose a model or change the effort in Chat settings.',400)
   const effort=!choice?.effort && levels.includes(config.effort) &&
     (supported??support.efforts).includes(config.effort)?config.effort:''
   const permission=!choice?.permissions?.default && support.permissionModes?.some(mode=>mode.id===config.permission)?

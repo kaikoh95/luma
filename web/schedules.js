@@ -313,7 +313,7 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
     const form=$('#'+panel),dialog=$('#dialog'),task=$('#'+promptId),name=$('#schedule-name')
     const target=$('#'+deviceId),save=$('#'+panel+'-save')
     task.value=existing?.template.brief||brief
-    if(!draft) task.maxLength=promptLimit(task.value)
+    if(!draft) task.maxLength=promptLimit()
     // A saved task or a chat draft already has a reviewed prompt. Never
     // resolve its literal text against the current workspace catalog.
     let mentions
@@ -381,9 +381,9 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
       let text='',error=''
       try{
         const expanded=mentions?mentions.read():task.value
-        const limit=draft?2000:promptLimit(expanded)
+        const limit=promptLimit()
         if(expanded.length>limit || task.value.length>task.maxLength)
-          error=limit>2000?'Use up to 10,000 characters including references.':'Use up to 2,000 characters.'
+          error='This is too long to send at once. Shorten it, or attach a note.'
         text=promptText(expanded)
       }catch(e){error=e.message||'Check the references in the task.'}
       if(!goal && !draft && !existing) task.rows=task.value.length>85 || task.value.includes('\n')?4:2

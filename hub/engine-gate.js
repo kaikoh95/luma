@@ -1,6 +1,7 @@
 // Contract W: the one gate. Every effect, launch, model call, held read and sent result passes check().
 // It reads the channel, performs no effect and never waits. It writes nothing: what must be kept comes back
 // as entries and changes, and the caller appends them.
+import {mayGoWhole} from './engine-routes.js'
 import {aiNeeded} from './engine-ai.js'
 import {
   limits,
@@ -61,7 +62,6 @@ const STEPS = ['step', 'bridge']
 const DEAD = ['blocked', 'unavailable']
 // The classes of card that ask for a press on an action.
 const ASKS = ['start', 'approval']
-const HOLD = {enforced: 'hard', bounded: 'soft', metered: 'none'}
 // The word that levels gets for a start about a schedule or a goal.
 const ABOUT_WORD = {schedule: 'automations.schedule', goal: 'automations.run'}
 const DEVICE_RUN = 'devices.run.'
@@ -122,8 +122,7 @@ export function createGate(parts) {
     products,
     authority,
     clock,
-    machineId,
-    gates
+    machineId
   } = parts
 
   // ---------------------------------------------------------------- what the view says
@@ -276,8 +275,10 @@ export function createGate(parts) {
   }
 
   // ---------------------------------------------------------------- check 4
-  function offered4(row, requester, asStep) {
-    const connected = fromConnection(requester)
+  function offered4(row, requester, asStep, all) {
+    // A step of an allowed program's own turn is offered what the owner's turn is. What the program itself calls
+    // stays what a tool offers.
+    const connected = fromConnection(requester) && !(all && asStep)
     const offered = asStep
       ? row.exposure.models === 'all' || (row.exposure.models === 'owner-turns' && !connected)
       : !connected || (row.exposure.agent === 'typed-tool' && row.review.connection !== 'person')
@@ -549,12 +550,14 @@ export function createGate(parts) {
   // ---------------------------------------------------------------- the press rule and the card
   // flagged: text from outside came into the owner's turn before this step was asked for. 'address' says that the model
   // composed the address of the page.
-  function pressNeeded(view, row, requester, input, review, runId, flagged) {
+  function pressNeeded(view, row, requester, input, review, runId, flagged, all) {
     if (row.effect === 'draft') return false
     if (restrictedStep(view, runId, row, input)) return true
     if (flagged && row.effect !== 'read' && !fromConnection(requester)) return true
     if (row.id === 'web.read' && view.run(runId)?.addresses.includes(input.address)) return false
     if (row.id === 'web.read' && flagged === 'address' && !fromConnection(requester)) return true
+    // The owner allowed this program all: no card for each call.
+    if (all) return false
     if (fromConnection(requester))
       return row.review.connection === 'press' && !(row.id === 'luma.ask' && input.local_only === true)
     const rule = row.review.owner
@@ -641,6 +644,19 @@ export function createGate(parts) {
   const budgetOf = row => (row.id === 'luma.ask' ? asks.words : asks.dispatch)
 
   // ---------------------------------------------------------------- a standing grant in place of the press
+  function workflowOf(view, row, input, target) {
+    const item = row.id === 'automations.run' ? products.item(view, target) : null
+    return (
+      item && {
+        id: item.id,
+        revision: item.revision,
+        definition: sha(item.body),
+        draftedBy: item.draftedBy ?? null,
+        freeText: row.freeText.some(field => input[field] !== undefined)
+      }
+    )
+  }
+
   // Contract 5.25, THE GATE: the facts of one call, as covers of connector-standing.js is asked them. It decides,
   // and this hands over what the view says. Answers the grant, or null where the press stays.
   function standingOf(view, {row, input, target, requester, rights, origin, runId, chat, staged}) {
@@ -676,17 +692,7 @@ export function createGate(parts) {
           ? {author: staged.author, share: false, ownerEditAt: null}
           : noteFacts(view, staged.target.id, connection)
     }
-    if (row.id === 'automations.run') {
-      const item = products.item(view, target)
-      if (item)
-        workflow = {
-          id: item.id,
-          revision: item.revision,
-          definition: sha(item.body),
-          draftedBy: item.draftedBy ?? null,
-          freeText: row.freeText.some(field => input[field] !== undefined)
-        }
-    }
+    workflow = workflowOf(view, row, input, target)
     const consent = route ? view.setting(`providers.consent.${route.host}.${route.provider}`) : null
     const answer = access.standing(view, {
       name,
@@ -701,7 +707,6 @@ export function createGate(parts) {
       note,
       workflow,
       hop: null,
-      gates: gates?.standing() === true,
       now: clock.now()
     })
     return answer.ok ? answer.grant : null
@@ -758,12 +763,13 @@ export function createGate(parts) {
           : null,
       ...picked,
       rights,
+      whole: row.id === 'luma.ask' && mayGoWhole({requester, input, rights}),
       dataClass: local ? 'local-only' : 'usual',
       size: sizeOf(view, row, input, requester),
       budget,
       catalogue: local ? list.filter(route => route.type === 'local') : list
     })
-    if (!chosen.ok) no(chosen.code, '7')
+    if (!chosen.ok) no(chosen.code, '7', chosen.at && {at: chosen.at})
     return chosen.route
   }
 
@@ -820,7 +826,6 @@ export function createGate(parts) {
     if (stands && view.row('chats', stands)) pinned.push(pinOf(view, {kind: 'chat', id: stands}))
     let launch = null
     if (!candidates.length && WORDS.includes(row.id)) {
-      const ceiling = {calls: budget.calls, wallMs: budget.wallMs, outputBytes: budget.outputBytes}
       if (row.id === 'automations.run') {
         launch = {
           machine: null,
@@ -828,8 +833,7 @@ export function createGate(parts) {
           model: null,
           effort: null,
           mode: null,
-          routeRevision: null,
-          budget: {...ceiling, hold: 'none'}
+          routeRevision: null
         }
       } else {
         const opened = runId ? view.run(runId) : null
@@ -848,8 +852,7 @@ export function createGate(parts) {
             model: chosen.model,
             effort: input.effort ?? chosen.effort,
             mode: row.id === 'luma.ask' ? 'reasoning-only' : (input.mode ?? 'default'),
-            routeRevision: chosen.revision,
-            budget: {...ceiling, hold: HOLD[chosen.cap] ?? 'none'}
+            routeRevision: chosen.revision
           }
           pinned.push({kind: 'route', id: chosen.id, revision: chosen.revision, sha: null})
         }
@@ -869,8 +872,28 @@ export function createGate(parts) {
       (draft ? view.draft(draftOf(operation))?.expires : null) ??
       clock.now() +
         (draft ? limits.drafts.days * DAY : row.id.startsWith('devices.run.') ? limits.deviceCardMs : limits.cardMs)
+    // Always allow stands on the card of a connected program's own call, and on no other.
+    const connection = requester.kind === 'connection' && !candidates.length ? connectionOf(requester) : null
+    const always =
+      connection &&
+      access.always(view, {
+        connection,
+        row,
+        input,
+        target,
+        launch,
+        note:
+          draft && target.kind === 'note'
+            ? target.id === 'new'
+              ? {author: {kind: 'connection', id: connection}, share: false, ownerEditAt: null}
+              : noteFacts(view, target.id, connection)
+            : null,
+        workflow: workflowOf(view, row, input, target),
+        now: clock.now()
+      })
     const made = cards.card(view, {
       class: kind,
+      always,
       action: row.id,
       target,
       input,
@@ -1008,8 +1031,8 @@ export function createGate(parts) {
       admission.review = true
     // A workflow's draft is always shown (Contract 5.18, 4).
     if (row.id === 'automations.draft') admission.review = true
-    offered4(row, requester, asStep)
     const rights = access.rights(view, requester)
+    offered4(row, requester, asStep, rights.all)
     scope4(row, rights)
     const input = isObject(call.input) ? call.input : {}
     target4(view, row, rights, requester, input, targetFrom(row, input))
@@ -1151,7 +1174,9 @@ export function createGate(parts) {
         }))
     let needs = candidates
       ? 'choice'
-      : !unpressed && !allowed && pressNeeded(view, row, requester, input, admission.review, call.run, flagged)
+      : !unpressed &&
+          !allowed &&
+          pressNeeded(view, row, requester, input, admission.review, call.run, flagged, rights.all)
         ? 'press'
         : 'none'
     // NEEDS A PRESS: asked here, once, and nowhere else at this point.
@@ -1181,10 +1206,9 @@ export function createGate(parts) {
       // A read of a run that puts a card to the owner counts that card and nothing else.
       ask = ask ? {...ask, runs: 0, raises} : (needs === 'choice' || reads) && asStep ? {...NONE, raises} : null
     }
-    // A goal has what is left of its budget: one that is spent starts nothing, and calls alone make the ask smaller.
+    // A goal has what is left of its budget: one that is spent starts nothing.
     const left = about?.kind === 'goal' && subject ? leftOf(view, subject) : null
     if (left && Object.values(left).includes(0)) no('budget_reached', '6')
-    if (ask && left && left.calls !== null) ask = {...ask, calls: Math.min(ask.calls, left.calls)}
     const workflow = asStep && view.run(call.run)?.kind === 'workflow' ? view.run(call.run).operation : null
     const actor = actorKey(requester)
     if (ask) {
@@ -1463,7 +1487,7 @@ export function createGate(parts) {
     fresh5(view, input)
     precheck5(view, row, input, dispatch.target, requester, dispatch.operation)
     const owed = dispatch.admission.review || restrictedStep(view, stored.run, row, input)
-    const press = fromConnection(requester) || (owed && !view.answered(dispatch.operation, ['start']))
+    const press = (fromConnection(requester) && !rights.all) || (owed && !view.answered(dispatch.operation, ['start']))
     const ask = press ? {...asks.dispatch, runs: 0, raises: 1} : asks.dispatch
     const held = place(view, requester, ask, dispatch.operation, stored.run)
     const raise = press
@@ -1526,8 +1550,8 @@ export function createGate(parts) {
     const asStep = STEPS.includes(origin)
     const commitStep = origin === 'commit'
     const staged = row.id === 'notes.save' ? view.draft(input.draft) : null
-    offered4(row, requester, asStep)
     const rights = access.rights(view, requester)
+    offered4(row, requester, asStep, rights.all)
     scope4(row, rights)
     target4(view, row, rights, requester, input, target)
     const runId = stored?.run ?? call.run
@@ -1576,7 +1600,8 @@ export function createGate(parts) {
         }))
     const need = commitStep
       ? !!approvalOf && hadCard(view, approvalOf)
-      : !unpressed && (pressNeeded(view, row, requester, input, admission.review, runId) || pressed)
+      : !unpressed &&
+        (pressNeeded(view, row, requester, input, admission.review, runId, undefined, rights.all) || pressed)
     let raise = null,
       standing = null
     if (point === 'handover' || point === 'effect') {
@@ -1705,8 +1730,8 @@ export function createGate(parts) {
     admission = own ? own.admission : draft ? admissionNow(ctx, epoch, null) : raised.admission
 
     const asStep = !draft && STEPS.includes(raised.origin)
-    offered4(row, judged, asStep)
     const rights = access.rights(view, judged)
+    offered4(row, judged, asStep, rights.all)
     scope4(row, rights)
     target4(view, row, rights, judged, args, target)
     ceiling4(view, row, args, doorOf(view, admission, judged), handoff.run, asStep)
@@ -1803,8 +1828,6 @@ export function createGate(parts) {
             chat: raised.chat
           })
       } else {
-        // A workflow's ceiling is what was reserved for it, not that of one dispatch.
-        const budget = row.id === 'automations.run' ? sumOf(view.reservations(raised.operation)) : undefined
         raise = raiseFor(view, {
           row,
           input: args,
@@ -1814,8 +1837,7 @@ export function createGate(parts) {
           operation: raised.operation,
           pinned,
           runId: handoff.run,
-          chat: raised.chat,
-          budget
+          chat: raised.chat
         })
       }
     }

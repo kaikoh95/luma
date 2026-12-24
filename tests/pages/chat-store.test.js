@@ -482,7 +482,7 @@ test('a send and a queue with two files: chats.files first with the IDs of the i
       const calls = host.calls.slice(seen).filter(c => c.entry === 'chats.files' || c.entry === entry)
       assert.equal(calls[0].entry, 'chats.files')
       assert.equal(host.files.size, 2)
-      const ids = calls[0].input.items.map(f => f.id)
+      const ids = [...new Set(calls.flatMap(c => c.input.items ?? []).map(f => f.id))]
       const carried = calls.at(-1).input.item ?? calls.at(-1).input
       assert.deepEqual(
         carried.references.filter(r => r.kind === 'file').map(r => r.id),

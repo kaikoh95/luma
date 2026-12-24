@@ -254,7 +254,7 @@ export function chatDoors({history, sources, local, queue, now = Date.now}) {
     fields(item, PUT)
     fields(item.input, ['machine', 'answer_only', 'local_only'])
     need(isUuid(item.id), isChat(item.chat), isString(item.bound), isString(item.text))
-    need(Array.isArray(item.references), item.references.length <= 16, ['next', 'steer'].includes(item.mode))
+    need(Array.isArray(item.references), ['next', 'steer'].includes(item.mode))
     need(isStringOrNull(item.input.machine))
     need(typeof item.input.answer_only === 'boolean', typeof item.input.local_only === 'boolean')
     const {chat} = item

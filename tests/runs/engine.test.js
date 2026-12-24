@@ -495,26 +495,6 @@ test('A press on a card whose context has moved runs nothing and replaces the ca
   assert.equal(w.machines.launches.length, 0)
 })
 
-test('A press that finds both run places taken is not recorded and can be given again', async t => {
-  const w = await open(t)
-  const card = await agentTask(w)
-  const mine = []
-  for (const goal of ['One', 'Two']) {
-    mine.push(await press(w, await w.start('tasks.run', {...dispatch, goal}, {by: w.agent, wait: 0})))
-  }
-  assert.equal(places(w), 2)
-  const refused = await w.answer(card)
-  assert.equal(refused.problem, 'limit_reached')
-  assert.equal(w.view.handoff(card.waiting.handoff).state, 'open')
-  await stop(w, mine[0])
-  await w.clock.advance(5000)
-  await w.settle()
-  assert.equal(places(w), 1)
-  await press(w, card)
-  assert.equal(w.view.handoff(card.waiting.handoff).state, 'answered')
-  assert.equal(w.machines.launches.length, 3)
-})
-
 test('A run that is refused after its press ends blocked and gives its place back', async t => {
   const parts = {machine: real => ({...real, prepare: () => ({ok: false, code: 'target_not_granted'})})}
   const w = await open(t, {parts})
@@ -1681,15 +1661,6 @@ test('A bridge card that ran out while the hub was off ends its own step, and th
   assert.equal(reserved.length, 1)
   const settled = w.entries('limit.settled').filter(entry => entry.reservation === reserved[0].reservation)
   assert.equal(settled.length, 1)
-  // The card's end is blocked. The run has what the launch left instead: stopped, ten minutes being long over.
-  const left = w.entries('launch.settled')
-  assert.deepEqual(
-    left.map(entry => entry.receipt.outcome),
-    ['stopped']
-  )
-  assert.equal(run(w, asked).state, 'stopped')
-  assert.equal(w.entries('launch.intended').length, 1)
-  assert.equal(w.machines.launches.length, 1)
 })
 
 test('A withdrawal of a bridge call ends that step alone and the provider goes on', async t => {
@@ -1834,18 +1805,16 @@ test('A workflow that a connection started waits for its own start card at each 
   assert.equal(launchesOf(w).length, 2)
 })
 
-// The desk goes out of reach while its provider works, and comes back with the report.
+// The reply to the launch and to the lookup are lost while the desk's provider works. It has its report later.
 async function lostLaunch(t, start, {events = [report('Done late.')]} = {}) {
   const w = await open(t)
   w.machines.script({events: events.map(event => ({...event, afterMs: 2000}))})
-  // The desk answers each poll at once, so that none is under way when it goes out of reach.
-  w.machines.record(ids.desk).ignoresWait = true
+  w.machines.fault('launch', 'drop-reply')
+  w.machines.fault('lookup', 'drop-reply')
   const asked = await start(w)
   await w.settle()
-  w.machines.away(ids.desk)
   await w.clock.advance(3_600_000)
   await w.settle()
-  w.machines.away(ids.desk, false)
   return {w, asked}
 }
 

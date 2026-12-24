@@ -92,6 +92,28 @@ const FORMS = {
 export const digestOf = (id, connection, name, covers, given) =>
   sha(['luma.standing.v1', id, connection, name, covers, given])
 
+// What Always allow on a card covers as it is given. A device action has an end date: the furthest one, a year on.
+export const lasting = (name, covers, now) => (name === 'device_action' ? {...covers, until: now + 365 * DAY} : covers)
+
+// The standing grant that covers exactly the call a card shows, as [action, covers], or null.
+export function shownBy({row, input, target, launch, workflow}) {
+  if (row.effect === 'draft') return target.kind === 'note' ? ['notes.save', {}] : null
+  if (row.id === 'luma.ask' && launch?.provider)
+    return [row.id, {provider: launch.provider, machine: launch.machine, model: launch.model ?? 'any'}]
+  if (row.id === 'tasks.run' && launch?.provider)
+    return [row.id, {kind: 'task', provider: launch.provider, machine: launch.machine, mode: input.mode ?? 'default'}]
+  if (row.id === 'automations.run' && workflow) {
+    const {id, revision, definition, freeText} = workflow
+    return [row.id, {kind: 'workflow', id, revision, definition, freeText}]
+  }
+  if (row.id.startsWith('devices.run.')) {
+    const action = row.id.slice('devices.run.'.length)
+    return [row.id, {machine: input.machine, actions: [action], ...(action === 'launch' && {apps: [input.app]})}]
+  }
+  if (row.id === 'web.read') return [row.id, {host: URL.parse(input.address)?.hostname}]
+  return null
+}
+
 function goodGrant(grant, name, connection) {
   if (!closed(grant, ['id', 'connection', 'covers', 'given', 'digest'])) return false
   const {id, covers: what, given, digest} = grant
@@ -143,11 +165,9 @@ export function nameOf({row}) {
   return ROWS.get(row.id) ?? null
 }
 
-// A dispatch goes to the named provider and machine, on a route that can hold a hard cost cap, under a consent that
-// is not later than the grant.
+// A dispatch goes to the named provider and machine, under a consent that is not later than the grant.
 function dispatch(what, grant, {route, consentedAt}) {
   if (!route || route.provider !== what.provider || route.host !== what.machine) return 'route'
-  if (route.cap !== 'enforced') return 'cap'
   if (!isWhole(consentedAt) || consentedAt > grant.given.at) return 'consent'
   return null
 }
@@ -173,7 +193,8 @@ const EACH = {
     const {row, input, connection, workflow} = call
     if (what.kind === 'task') {
       if (row.id !== 'tasks.run') return 'kind'
-      if (input.provider !== what.provider || input.machine !== what.machine || input.mode !== what.mode) return 'input'
+      if (input.provider !== what.provider || input.machine !== what.machine || (input.mode ?? 'default') !== what.mode)
+        return 'input'
       if (connection.machine !== what.machine) return 'machine'
       return dispatch(what, grant, call)
     }
@@ -205,8 +226,7 @@ const EACH = {
 /** @returns {{ok: true, grant: any} | {ok: false, why: string}} */
 export function covers(call) {
   const no = why => ({ok: /** @type {const} */ (false), why})
-  const {name, connection, origin, gates, now} = call
-  if (gates !== true) return no('gates')
+  const {name, connection, origin, now} = call
   if (connection.door === 'hosted') return no('door')
   if (connection.state !== 'active') return no('state')
   if (NEVER_FROM.includes(origin)) return no('origin')

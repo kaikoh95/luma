@@ -321,7 +321,7 @@ export function workerResult(id,{code,output},configured,streaming=false){
   const report={usage:tokens,reportedCost,execution:snapshot}
   checkFailure(id,providerFailure,report)
   if(code!==0) throw ProviderError.fromReport(off,502,report)
-  if(!success || typeof text!=='string' || !text.trim() || text.length>64000) throw ProviderError.fromReport(invalid,502,report)
+  if(!success || typeof text!=='string' || !text.trim()) throw ProviderError.fromReport(invalid,502,report)
   return {text,...(tokens?{usage:tokens}:{}),...(reportedCost!==undefined?{reportedCost}:{}),...(snapshot?{execution:snapshot}:{})}
 }
 
@@ -406,7 +406,7 @@ function taskStream(id,onProgress,configured){
         onProgress?.('Using a native tool')
       }else if(event.type==='tool_result') onProgress?.('Reviewing tool results')
     }
-    if(typeof text!=='string' || text.length>64000) throw Error()
+    if(typeof text!=='string') throw Error()
   }
   function write(chunk){
     const lines=(tail+decoder.decode(chunk,{stream:!!chunk})).split('\n')
@@ -493,8 +493,7 @@ export function nativeWorkers({find=installation,start=spawn}={}){
   }
   async function nativeTask(key,prompt,signal,choice,onProgress,onReview){
     if(!names.includes(key)) throw new ProviderError(off,503)
-    if(typeof prompt!=='string' || !prompt.trim() || !prompt.isWellFormed() || prompt.includes('\0') ||
-      Buffer.byteLength(prompt)>128*1024) throw new ProviderError('Choose a shorter, valid text request.',400)
+    if(typeof prompt!=='string' || !prompt.trim() || !prompt.isWellFormed() || prompt.includes('\0')) throw new ProviderError('Choose a shorter, valid text request.',400)
     const id=key.slice(7)
     let launched=false
     try{

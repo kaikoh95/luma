@@ -7,11 +7,8 @@ import {canonical, open as openBox, raw, seal} from '../web/workspace-crypto.js'
 import {moveNoteAnchor} from '../web/note-lines.js'
 import {sha} from './engine-identity.js'
 
-// Contract 4G: a piece has 384 KiB, the last one less, and a file has at most 32 MiB.
-export const chunkSize = 384 * 1024,
-  maxFile = 32 * 1024 * 1024
-// Row 18: a take may last two hours, about 55 MiB. An upload that names its sound or its block is a recording.
-export const takeBytes = 57_671_680
+// Contract 4G: a piece has 384 KiB, the last one less. The free disk is the bound of a file.
+export const chunkSize = 384 * 1024
 // The kind and type of an attachment as fileType of hub/files.js says them. That file loads hub/core.js, which the
 // engine's host must not.
 export const mediaTypes = new Set([
@@ -44,14 +41,9 @@ export function fileType(mime, sample) {
   if (!mediaTypes.has(type)) return ['file', 'application/octet-stream']
   return [/^(video|audio)\//.test(type) ? type.split('/')[0] : 'file', type]
 }
-// The limits of today, copied from hub/note-files.js and hub/files.js for the same reason.
-export const maxFiles = 10,
-  maxAccount = 256 * 1024 * 1024
-const unfinished = ['reserved', 'open', 'paused']
-
 // Whether a sound or video file begins as its mime says, and is not cut inside that head. Other files have no head
-// to hold to.
-function readableHead(mime, bytes) {
+// to hold to. bytes is the start of the file, its first piece, and length the whole of it.
+function readableHead(mime, bytes, length) {
   const type = mime.split(';')[0].trim().toLowerCase()
   if (!mediaTypes.has(type) || !/^(video|audio)\//.test(type)) return true
   const has = (text, at = 0) => bytes.toString('latin1', at, at + text.length) === text
@@ -80,7 +72,7 @@ function readableHead(mime, bytes) {
   const short = bytes.readUInt32BE(0)
   if (short === 0) return has('mdat', 4)
   const size = short === 1 ? Number(bytes.readBigUInt64BE(8)) : short
-  return size >= 8 && bytes.length >= size
+  return size >= 8 && length >= size
 }
 
 // A name of one file, never a path.
@@ -129,7 +121,6 @@ function given({
   // All three null reserve the place of a file that is still being made.
   if (!(size === null && digest === null && pieces === null)) {
     if (!Number.isSafeInteger(size) || size < 1 || pieces !== Math.ceil(size / chunkSize)) return null
-    if (size > (sound === null && block === null ? maxFile : takeBytes)) return null
     if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest)) return null
   }
   if (anchor !== null && !(Number.isSafeInteger(anchor) && anchor >= 0)) return null
@@ -267,16 +258,20 @@ export function createUploads({journal, clock, workspace, account, folder, keys,
           )
         )
 
-  // Every piece read back and compared. null where the file is not the one that was announced.
+  // Every piece read back and compared, one at a time. The first piece, or null where the file is not the one that
+  // was announced.
   async function whole(row) {
-    const parts = []
+    const hash = createHash('sha256')
+    let head = null,
+      length = 0
     for (let index = 0; index < row.pieces; index++) {
       const bytes = row.got[index] !== null && (await intact(row.file, index, row.got[index]))
       if (!bytes) return null
-      parts.push(bytes)
+      hash.update(bytes)
+      length += bytes.length
+      head ??= bytes
     }
-    const all = Buffer.concat(parts)
-    return all.length === row.size && (await raw(all)) === row.raw ? all : null
+    return length === row.size && hash.digest('hex') === row.raw ? head : null
   }
 
   // The files that the universes of this workspace list in their bodies.
@@ -310,20 +305,6 @@ export function createUploads({journal, clock, workspace, account, folder, keys,
     for (const each of [dir, chunks, folder]) await flushFolder(each)
   }
 
-  const uploadsUnfinished = except =>
-    view.rows('uploads').filter(row => ours(row) && row.id !== except && unfinished.includes(row.state))
-  // The places of a note that are taken, those of files that have yet to arrive too.
-  const noRoomInNote = (note, upload) =>
-    (note.body.files?.length ?? 0) + uploadsUnfinished(upload).filter(row => row.note === note.id).length >= maxFiles
-  const overAccount = (size, upload) =>
-    size +
-      view
-        .rows('media')
-        .filter(ours)
-        .reduce((sum, {body}) => sum + (body.size ?? 0) + Buffer.byteLength(body.transcript ?? ''), 0) +
-      uploadsUnfinished(upload).reduce((sum, row) => sum + (row.size ?? 0), 0) >
-    maxAccount
-
   // The text that an anchor counts in from here on.
   const keepText = (upload, {text}) => {
     const bytes = Buffer.from(text)
@@ -338,7 +319,6 @@ export function createUploads({journal, clock, workspace, account, folder, keys,
   function fill(stored, note, want) {
     if (!['file', 'note', 'block'].every(name => (stored[name] ?? null) === want[name]))
       return {value: refused('key_reused')}
-    if (overAccount(want.size, stored.id)) return {value: refused('invalid_input')}
     const deleted = note.status === 'deleted' || stored.reason === 'note_deleted'
     const {name, mime, size, raw: digest, pieces} = want
     const row = {
@@ -385,7 +365,7 @@ export function createUploads({journal, clock, workspace, account, folder, keys,
       .reduce((top, row) => Math.max(top, row.n), view.setting('restored')?.ancestry?.at(-1)?.until ?? 0) + 1
 
   // The one append that joins a whole file to its note.
-  function attach(channel, upload, bytes, joins) {
+  function attach(channel, upload, head, joins) {
     const found = find(channel, upload)
     if (found.code) return {value: found}
     const {row, note} = found
@@ -393,14 +373,14 @@ export function createUploads({journal, clock, workspace, account, folder, keys,
     if (row.state !== 'open') return {value: refused('invalid_input')}
     if (note.status === 'deleted')
       return {changes: [change(row, {state: 'paused', reason: 'note_deleted'})], value: refused('invalid_input')}
-    if (!bytes) return {value: refused('invalid_input')}
+    if (!head) return {value: refused('invalid_input')}
     // A device may have chosen this ID for an edit of its own.
     if (view.row('edits', receiptId(upload))) return {value: refused('key_reused')}
     // The owner chose to keep a file whose head is not that of its mime as a plain one.
     const plain = row.reason === 'unreadable_media'
-    if (!plain && !readableHead(row.mime, bytes))
+    if (!plain && !readableHead(row.mime, head, row.size))
       return {changes: [change(row, {state: 'paused', reason: 'unreadable_media'})], value: refused('invalid_input')}
-    const [kind, type] = plain ? ['file', 'application/octet-stream'] : fileType(row.mime, bytes.subarray(0, 24))
+    const [kind, type] = plain ? ['file', 'application/octet-stream'] : fileType(row.mime, head.subarray(0, 24))
     // Only sound and video have something to hear: a file of any other kind is no recording, whatever its row says.
     const heard = kind === 'audio' || kind === 'video'
     const sound = heard ? (row.sound ?? null) : null,
@@ -517,8 +497,6 @@ export function createUploads({journal, clock, workspace, account, folder, keys,
           // A file ID names one upload and one media row for good: its folder is its own.
           if (taken(want.file)) return {value: refused('key_reused')}
           const {upload, ...fields} = want
-          if (noRoomInNote(note, upload) || overAccount(want.size ?? 0, upload))
-            return {value: refused('invalid_input')}
           const deleted = note.status === 'deleted',
             reserved = want.size === null
           const row = {
@@ -546,6 +524,7 @@ export function createUploads({journal, clock, workspace, account, folder, keys,
       return alone(upload, async () => {
         const {row, code} = find(channel, upload)
         if (code) return refused(code)
+        // got is answered as the row has it. status and begin read the pieces back, and finish reads every one.
         if (!Number.isInteger(index) || index < 0 || index >= row.pieces) return refused('invalid_input')
         // Only the last piece is shorter. What the whole adds up to is judged at finish.
         if (index < row.pieces - 1 ? copy.length !== chunkSize : !copy.length || copy.length > chunkSize)
@@ -555,7 +534,7 @@ export function createUploads({journal, clock, workspace, account, folder, keys,
         if (row.got[index] !== null) {
           if (row.got[index] !== digest) return refused('key_reused')
           if (!(await intact(row.file, index, digest))) await writePiece(row.file, index, copy)
-          return {ok: true, got: await named(row)}
+          return {ok: true, got: row.got}
         }
         if (row.state !== 'open') return refused('invalid_input')
         await writePiece(row.file, index, copy)
@@ -566,7 +545,7 @@ export function createUploads({journal, clock, workspace, account, folder, keys,
           const got = now.row.got.with(index, digest)
           return {changes: [change(now.row, {got})], value: {ok: true, got}}
         })
-        return answered.ok ? {ok: true, got: await named({...row, got: answered.got})} : answered
+        return answered
       })
     },
 
@@ -580,16 +559,15 @@ export function createUploads({journal, clock, workspace, account, folder, keys,
         const {row, note, code} = find(channel, upload)
         if (code) return refused(code)
         if (row.state === 'done') return answer(view.row('edits', receiptId(upload)))
-        let bytes = null
+        let head = null
         // A deleted note needs no reading: the upload pauses.
         if (row.state === 'open' && note.status !== 'deleted') {
-          const all = await whole(row)
-          if (!all) return refused('invalid_input')
-          bytes = all
+          head = await whole(row)
+          if (!head) return refused('invalid_input')
         }
         let joined = null
         const answered = await write(() =>
-          attach(channel, upload, bytes, finished => {
+          attach(channel, upload, head, finished => {
             joined = finished
           })
         )
@@ -618,7 +596,6 @@ export function createUploads({journal, clock, workspace, account, folder, keys,
           if (!readable(note, found.via)) return {value: refused('not_found')}
           if (note.status === 'deleted') return {value: refused('invalid_input')}
           const moved = id !== row.note
-          if (moved && noRoomInNote(note, upload)) return {value: refused('invalid_input')}
           const state = row.state === 'reserved' ? 'reserved' : 'open'
           // 'attach' with the same note takes an unreadable file as a plain one.
           const reason = choice === 'attach' && !moved && row.reason === 'unreadable_media' ? 'unreadable_media' : null
@@ -648,7 +625,6 @@ export function createUploads({journal, clock, workspace, account, folder, keys,
     async put({file, name, size, read} = {}) {
       if (!plainId(file) || !plainName(name) || !Number.isSafeInteger(size) || size < 1 || typeof read !== 'function')
         throw coded('invalid_input')
-      if (size > maxFile) throw coded('too_large')
       return alone(file, async () => {
         const dir = join(chunks, file)
         if (taken(file) || (await there(dir))) throw coded('key_reused')
@@ -741,4 +717,18 @@ export function createUploads({journal, clock, workspace, account, folder, keys,
       return {file, size, raw: digest, pieces, got: [...names.get(key)], read}
     }
   })
+}
+
+// The bytes of a finished file, read whole. null where the file is not there or is not the one of its row.
+/** @param {any} uploads @param {string} id @param {AbortSignal} [signal] */
+export async function wholeFile(uploads, id, signal) {
+  const found = await uploads?.pieces(id)
+  if (!found) return null
+  const pieces = []
+  for (let index = 0; index < found.pieces; index++) {
+    if (signal?.aborted) return null
+    pieces.push(await found.read(index))
+  }
+  const bytes = Buffer.concat(pieces)
+  return bytes.length === found.size && createHash('sha256').update(bytes).digest('hex') === found.raw ? bytes : null
 }

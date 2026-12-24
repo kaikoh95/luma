@@ -7,10 +7,17 @@ import {revision} from './connector-tools.js'
 const FORMS = {
   hello: [
     ['label', 'served'],
+    // The name that the program gives itself, where the launcher learnt it.
+    ['label', 'name', 'served'],
     ['capability', 'served']
   ],
   list: [['served']],
-  call: [['tool', 'input']],
+  call: [
+    ['tool', 'input'],
+    ['tool', 'input', 'asks']
+  ],
+  // decision null waits for the question to be answered elsewhere.
+  answer: [['handoff', 'digest', 'decision', 'choice']],
   cancel_wait: [['wait']]
 }
 const isText = value => typeof value === 'string' && value.length > 0
@@ -18,11 +25,17 @@ const isDigest = value => value === null || isText(value)
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const VALID = {
   label: isText,
+  name: isText,
   capability: isText,
   served: isDigest,
   tool: isText,
   input: isObject,
-  wait: Number.isInteger
+  wait: Number.isInteger,
+  asks: value => value === true,
+  handoff: isText,
+  digest: isText,
+  decision: value => value === null || isText(value),
+  choice: value => value === null || isText(value)
 }
 
 const parse = line => {
@@ -50,7 +63,14 @@ const hubOf = contract => {
 
 // carry(tag) -> CARRY|null is asked at the hello of a name with the tag of another Constellation (Contract 5.24).
 // With a CARRY each message is handed on and nothing is stamped here.
-export function serve({contract, stamp, toolCall, carry = null}, {channel, stream, clock}) {
+// ask({channel, label, name}) -> 'asked'|'not_allowed'|null is asked at the hello of a label of this hub. null says
+// that no request of the owner stands behind it, and the stamp judges it.
+// borrowed(capability, peer) -> CARRY|null is asked at the hello of a capability that a coordinator gave this computer.
+// asked is that of hub/connector-asked.js: the questions that the program may show itself. null: it shows none.
+export function serve(
+  {contract, stamp, toolCall, carry = null, borrowed = null, ask = null, asked = null},
+  {channel, stream, clock}
+) {
   const hub = hubOf(contract)
   const self = {connection: null, refused: false}
   const inside = channel.insideRun ?? null
@@ -58,6 +78,8 @@ export function serve({contract, stamp, toolCall, carry = null}, {channel, strea
   let far = null,
     greeting = false
   const waits = new Map()
+  // What this channel was asked, by handoff. No other question can be answered over it.
+  const questions = new Map()
   const greeted = new AbortController()
   let held = null,
     session = null,
@@ -110,30 +132,40 @@ export function serve({contract, stamp, toolCall, carry = null}, {channel, strea
   }
   const codeOf = answer => (Object.hasOwn(codes, answer?.code) ? answer.code : 'coordinator_offline')
 
-  async function greetFar(message, name, way) {
+  async function greetFar(message, way, label, key) {
     greeting = true
-    const answer = await way.hello(name.label, message.served, inside)
+    const answer = await way.hello(label, message.served, inside)
     greeting = false
     if (over) return
     if (answer?.ok !== true) return refuse(message, codeOf(answer))
-    far = {way, label: name.label, served: message.served}
-    begin(message, JSON.stringify(['carried', name.tag, name.label]), true, answer.revision)
+    far = {way, label, served: message.served}
+    begin(message, JSON.stringify(key), true, answer.revision)
   }
 
-  function greet(message) {
+  async function greet(message) {
     greeted.abort()
+    const lent = message.capability ? (borrowed?.(message.capability, channel.peer ?? null) ?? null) : null
+    if (lent) return greetFar(message, lent, null, ['lent', message.capability])
     // A name without a tag, or with the tag of this hub's own Constellation, is a local one. Any other is carried.
     const name = typeof message.label === 'string' ? splitName(message.label) : null
     const own = typeof channel.constellation === 'string' ? homeTag(channel.constellation) : null
     const carried = !!name?.tag && name.tag !== own
     const way = carried ? (carry?.(name.tag) ?? null) : null
-    if (way) return greetFar(message, name, way)
+    if (way) return greetFar(message, way, name.label, ['carried', name.tag, name.label])
     const asked = {
       ...channel,
       label: (carried ? message.label : name?.label) ?? message.label ?? null,
       capability: message.capability ?? null,
       // A capability speaks for its run and for no connection (Contract M).
       ...(message.capability && {via: 'bridge'})
+    }
+    if (ask && !carried && asked.label !== null) {
+      greeting = true
+      const state = await ask({channel, label: asked.label, name: message.name ?? null}).finally(
+        () => (greeting = false)
+      )
+      if (over) return
+      if (state) return refuse(message, state)
     }
     held = asked
     // An unknown label is refused before the rest of its hello is read, so nothing is kept for it. A carried name
@@ -202,7 +234,33 @@ export function serve({contract, stamp, toolCall, carry = null}, {channel, strea
       signal: wait.signal
     })
     waits.delete(message.id)
-    reply(message, {result})
+    const ask = message.asks ? await questionOf(who, result, result.ids.operation) : null
+    reply(message, {result, ...(ask && {ask})})
+  }
+
+  // A fault here leaves the question to the card in Luma.
+  async function questionOf(who, result, operation) {
+    const made = await asked?.question({channel: held, requester: who.requester}, result).catch(() => null)
+    if (!made) return null
+    questions.set(made.handoff, {asked: made, operation})
+    const {handoff, digest, message, options} = made
+    return {handoff, digest, message, options}
+  }
+
+  async function answer(message) {
+    if (session === null || far) return reply(message, {result: refusal('not_connected')})
+    const who = stamped()
+    if (!who.ok) return reply(message, {result: refusal(who.code)})
+    const known = questions.get(message.handoff)
+    if (!known || known.asked.digest !== message.digest) return reply(message, {result: refusal('not_found')})
+    const wait = new AbortController()
+    waits.set(message.id, wait)
+    const {decision, choice} = message
+    const by = {channel: held, requester: who.requester}
+    const result = await asked.answer(by, {...known, decision, choice}, wait.signal)
+    waits.delete(message.id)
+    const ask = await questionOf(who, result, known.operation)
+    reply(message, {result, ...(ask && {ask})})
   }
 
   function receive(line) {
@@ -212,6 +270,7 @@ export function serve({contract, stamp, toolCall, carry = null}, {channel, strea
     if (message.type === 'hello') return session === null && !greeting ? greet(message) : end()
     if (message.type === 'list') return list(message)
     if (message.type === 'call') return call(message)
+    if (message.type === 'answer') return answer(message)
     waits.get(message.wait)?.abort()
     reply(message, {ok: true})
   }
@@ -284,13 +343,19 @@ export function connect({stream, clock}) {
     drop()
   })().catch(drop)
 
+  const held = limits.waitMs.most + limits.helloMs
+  // ask is what the program may show, where the hub says that there is such a question.
+  const resultOf = (answer, onAsk) => {
+    if (answer.ask) onAsk?.(answer.ask)
+    return answer.result ?? answer
+  }
+
   return {
     hello: fields => ask('hello', fields, limits.helloMs),
     list: served => ask('list', {served}, limits.helloMs),
-    call: async (tool, input, signal) => {
-      const answer = await ask('call', {tool, input}, limits.waitMs.most + limits.helloMs, signal)
-      return answer.result ?? answer
-    },
+    call: async (tool, input, signal, onAsk) =>
+      resultOf(await ask('call', {tool, input, ...(onAsk && {asks: true})}, held, signal), onAsk),
+    answer: async (fields, signal, onAsk) => resultOf(await ask('answer', fields, held, signal), onAsk),
     lost: () => lost,
     close() {
       stream.close()

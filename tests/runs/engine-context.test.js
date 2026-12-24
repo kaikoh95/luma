@@ -2,7 +2,7 @@
 // The fixed instructions are compared by length or as a yes or no alone, so that no failed check prints them.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {cacheKey, contextBytes, createContext, discovery, instructions} from '../../hub/engine-context.js'
+import {cacheKey, createContext, discovery, instructions} from '../../hub/engine-context.js'
 import {createIsolation} from '../../hub/engine-isolation.js'
 import {createAccess} from '../../hub/connections.js'
 import {registry} from '../../hub/action-registry.js'
@@ -10,6 +10,9 @@ import {childOf, requester} from '../../hub/engine-contract.js'
 import {canonical, sha} from '../../hub/engine-identity.js'
 import {clock} from '../support/clock.js'
 
+// The room that references and history share in these tests, and a model that leaves exactly that room.
+const contextBytes = 65536
+const sized = text => (contextBytes + Buffer.byteLength(text) + Buffer.byteLength(instructions['reasoning-1'])) / 3
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const account = uuid(1),
   workspace = uuid(2),
@@ -167,7 +170,7 @@ function world({rows = [], runs = [], scopes = [], targets = 'all', hits = {}, t
     context.build(view, {
       run: 'now',
       requester: by,
-      route: {id: 'route', revision: 1, host},
+      route: {id: 'route', revision: 1, host, context: sized(text)},
       purpose: 'turn',
       text,
       references,
@@ -745,4 +748,20 @@ test('A machine run has a trace with the same fields and only the goal counted',
   assert.deepEqual([machine.assembledBytes, machine.tools, machine.ms], [42, 0, 600])
   assert.deepEqual(new Set(Object.values(machine.parts)), new Set([0]))
   assert.ok(!JSON.stringify(machine).includes('SECRET'), 'the trace holds text')
+})
+
+test('A model with a large context gets more than 64 KiB', () => {
+  const made = world({rows: [note('large', {}, 'a'.repeat(300_000))]})
+  const built = made.context.build(made.view, {
+    run: 'now',
+    requester: person,
+    route: {id: 'route', revision: 1, host: A, context: 200_000},
+    purpose: 'turn',
+    text: 'sum it up',
+    references: [ref('note', 'large')],
+    continues: null,
+    localOnly: false
+  })
+  assert.deepEqual(referenced(built), ['large'])
+  assert.deepEqual(built.left, [])
 })

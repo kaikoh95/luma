@@ -18,7 +18,8 @@ import {
   result,
   resultOf,
   turnEnded,
-  whole
+  whole,
+  goneWhole
 } from './engine-contract.js'
 import {canonical, keyed, operationId, sha} from './engine-identity.js'
 import {restriction} from './engine-isolation.js'
@@ -108,16 +109,11 @@ function askFor(row, input, flow) {
   // A workflow is sized by its machine steps, however it was started.
   if (flow) {
     const machineSteps = flow.steps?.filter(s => s.action === 'tasks.run' || s.kind === 'step').length ?? 0
-    return {
-      ...asks.workflow,
-      ...Object.fromEntries(
-        ['dispatches', 'calls', 'wallMs', 'outputBytes'].map(name => [name, asks.workflow[name] * machineSteps])
-      )
-    }
+    return {...asks.workflow, dispatches: asks.workflow.dispatches * machineSteps}
   }
   if (!row) return asks.command
   if (isTypedRead(row)) return null
-  if (row.id === 'luma.ask') return input.local_only ? {...asks.words, localMs: limits.localOnly.askMs} : asks.words
+  if (row.id === 'luma.ask') return asks.words
   if (row.id === 'tasks.run') return asks.dispatch
   if (row.effect === 'draft') return {...asks.draft, draftBytes: Buffer.byteLength(canonical(input))}
   if (row.id === 'web.read') return asks.address
@@ -300,6 +296,8 @@ export function createEngine({ports, parts}) {
     function roll(run, reason = null) {
       const steps = counted(run)
       let to = whole(steps)
+      // A message that went whole to a program is answered by it, and nothing calls that answer unchecked.
+      if (to === 'reported' && goneWhole(view, view.run(run))) to = 'done'
       if ((to === 'done' || to === 'reported') && runOf(run).asked.some(index => !steps.some(s => s.index === index)))
         to = 'running'
       const clean = to === 'done' || to === 'reported' || to === 'running' || to === 'waiting'
@@ -1170,7 +1168,8 @@ export function createEngine({ports, parts}) {
         proofClass: answered.proofClass,
         card: answered.id,
         digest: answered.digest,
-        at: answered.answeredAt
+        at: answered.answeredAt,
+        ...(answered.answeredIn && {answeredIn: answered.answeredIn})
       }
     )
   }
@@ -2340,7 +2339,7 @@ export function createEngine({ports, parts}) {
             return null
           }
           w.add(first.entries, {run, step, operation})
-          return first.call
+          return first.call ?? {whole: first.whole}
         })
       )
       if (!call) return
@@ -2348,7 +2347,9 @@ export function createEngine({ports, parts}) {
     if (closed) return
     let end
     try {
-      end = await parts.turns.run(handle(operation), call)
+      end = await (call.whole
+        ? parts.turns.whole(handle(operation), call.whole)
+        : parts.turns.run(handle(operation), call))
     } catch (error) {
       end = thrown(operation, error)
     }
@@ -2422,7 +2423,10 @@ export function createEngine({ports, parts}) {
               ? {route: card.id, revision: card.revision, effort, mode}
               : {machine, provider, model, effort, mode},
             goal: input.goal,
-            continuity: null,
+            // The program that takes a message whole has not seen the chat.
+            continuity: goneWhole(at, at.run(run))
+              ? parts.context.earlier(at, {run, requester: by, chat: at.run(run).chat, machine})
+              : null,
             references: input.references ?? [],
             needsApprover: checked.needsApprover,
             approver
@@ -2603,7 +2607,8 @@ export function createEngine({ports, parts}) {
     const last = () =>
       append(by, (at, w) => {
         if (!got?.ok) return end(at, w, operation, 'blocked', got?.code ?? 'machine_offline')
-        const data = pageData(got.data).data
+        // A tool server's answer has no pages to read on: the model's own size alone cuts it (engine-turns).
+        const data = row.id === 'connectors.call' ? got.data : pageData(got.data).data
         const kept = sealed(canonical(data), by.author)
         w.changes.push(kept.change)
         w.add([{type: 'read', receipt: got.receipt, data: kept.id, ...restrictedBy(data)}], {run, step, operation})
@@ -3326,7 +3331,8 @@ export function createEngine({ports, parts}) {
                 rights: checked.rights,
                 input: askOn(action, input, ports.machineId),
                 chat,
-                pinned: null
+                pinned: null,
+                drafted: about ? products.item(at, about)?.draftedBy : flow?.draftedBy
               })
             : null
         // Where only the owner's yes to an AI is missing, the message is kept and its card asks for it.
@@ -3342,7 +3348,7 @@ export function createEngine({ports, parts}) {
                 chat: input.chat ?? null
               })
             : null
-        if (first && !first.ok && !ai) return {answer: refusal(first.code)}
+        if (first && !first.ok && !ai) return {answer: first.at ? refusalOf(first) : refusal(first.code)}
         const definition = flow && sealed(canonical(flow.steps), by.author)
         if (definition) w.changes.push(definition.change)
         w.add(
@@ -3385,7 +3391,11 @@ export function createEngine({ports, parts}) {
           return {operation, waits: true}
         }
         if (first) w.add(first.entries, {run, step: 0, operation})
-        return {operation, call: first?.call, standing: words ? checked.standing : null}
+        return {
+          operation,
+          call: first?.call ?? (first?.whole && {whole: first.whole}),
+          standing: words ? checked.standing : null
+        }
       },
       {flush: false}
     )
@@ -3637,7 +3647,8 @@ export function createEngine({ports, parts}) {
     if (no && !prompt) {
       if (ofBridge(at, handoff)) endCard(at, w, handoff, 'denied', 'declined')
       else endWaiting(at, w, handoff.run, 'denied', 'declined')
-      decline(at, w, handoff)
+      // A No in the program's own window is for this question alone: it is not remembered and pauses nothing.
+      if (!channel.answeredIn) decline(at, w, handoff)
       return {shows: handoff.operation}
     }
     w.add(checked.entries, where)

@@ -5,10 +5,9 @@ import {platforms,valid} from './builds.js'
 export const validPairingCode=value=>typeof value==='string' && value.length<=1024 && /^[0-9A-HJKMNP-TV-Z]{24}$/i.test(value.replace(/[\s-]/g,''))
 // Installed machines and browser profiles have independent invitations.
 export function connectionControls({state,button,esc,icon,modal,confirmModal,close,post,api,toast,$,canJoin,copy,createInvite,canMove,move}) {
-  // Change coordinator has this one entry, after everything else of Connections, and only the owner on the
-  // coordinator sees it.
+  // Change coordinator has this one entry, beside Resource settings, and only the owner on the coordinator sees it.
   const moveEntry=()=>canMove?.()?
-    '<div class="row"><button class="btn" data-do="link-move" aria-haspopup="dialog">Change coordinator</button></div>':''
+    '<button class="btn" data-do="link-move" aria-haspopup="dialog">Change coordinator</button>':''
   function render() {
     const {linkedMac:mac,webOrigin}=state()
     return `<section class="machines">

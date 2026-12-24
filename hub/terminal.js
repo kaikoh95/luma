@@ -27,12 +27,11 @@ export function terminalResult(op,result){
   return {ok:true,frame}
 }
 export const terminalRef=value=>typeof value==='string' && /^[0-9a-f]{32}$/.test(value)
-const maxClients=8
 // Absence of terminalRefs identifies a legacy single-client peer. Never
 // promote arbitrary reply fields into a capability or publish another scope.
 export function terminalState(ref,refs){
   const primary=terminalRef(ref)?ref:undefined
-  if(!Array.isArray(refs) || refs.length>maxClients || !refs.every(terminalRef) ||
+  if(!Array.isArray(refs) || !refs.every(terminalRef) ||
      new Set(refs).size!==refs.length || primary && !refs.includes(primary))
     return {terminalRef:primary}
   return {terminalRef:primary??refs.at(-1),terminalRefs:[...refs]}
@@ -112,7 +111,6 @@ export class TerminalSessions {
         return {ok:true}
       }
       requireThat(!this.clients.size || this.currentRef(scope),409,'Another view is using tmux on this computer.')
-      requireThat(this.clients.size<maxClients,409,'Detach a session before attaching another.')
       const list=this.lists.get(scope),row=list?.get(ref)
       requireThat(row?.until>this.now() && !this.clients.has(ref) &&
         ![...this.clients.values()].some(c=>c.id===row.id),409,changed)

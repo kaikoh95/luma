@@ -31,7 +31,8 @@ async function readReply(response,id){
   }
   for await(const bytes of response.body){
     size+=bytes.byteLength
-    if(size>256*1024) throw fail()
+    // Held in memory whole.
+    if(size>64*1024*1024) throw fail()
     buffer+=decoder.decode(bytes,{stream:true})
     if(!sse) continue
     const parts=buffer.split(/\r?\n\r?\n/)
@@ -46,14 +47,17 @@ async function readReply(response,id){
   return unpack(buffer+decoder.decode())
 }
 
+// Finding a server and its tools has this long. A call of a tool has as long as a machine task.
 async function connect(endpoint,work,{fetcher=fetch,signal}={}){
   const url=localConnector(endpoint)
   const timeout=AbortSignal.timeout(12000)
-  const abort=signal?AbortSignal.any([signal,timeout]):timeout
+  const bounded=limit=>signal?AbortSignal.any([signal,limit]):limit
+  const abort=bounded(timeout)
   const headers={'content-type':'application/json',accept:'application/json, text/event-stream'}
   const request=async(method,params,notice=false)=>{
     const id=notice?undefined:randomUUID()
-    const response=await fetcher(url,{method:'POST',redirect:'error',credentials:'omit',headers:{...headers},signal:abort,
+    const response=await fetcher(url,{method:'POST',redirect:'error',credentials:'omit',headers:{...headers},
+      signal:method==='tools/call'?bounded(AbortSignal.timeout(600000)):abort,
       body:JSON.stringify({jsonrpc:'2.0',method,id,params})})
     if(!response.ok){await response.body?.cancel();throw fail()}
     if(notice){await response.body?.cancel();return}
@@ -90,19 +94,19 @@ function describe(entry,tool){
     (schema.required!==undefined && !Array.isArray(schema.required))) return
   const fields=Object.entries(schema.properties||{})
   const types=['boolean','integer','number','string']
-  if(fields.length>12 || fields.some(([key,s])=>!plain.test(key) || ['constructor','__proto__','prototype'].includes(key) ||
+  if(fields.some(([key,s])=>!plain.test(key) || ['constructor','__proto__','prototype'].includes(key) ||
      !types.includes(s?.type) || (s.enum && !Array.isArray(s.enum)))) return
   if((schema.required||[]).some(k=>typeof k!=='string'||!Object.hasOwn(schema.properties||{},k))) return
   const args=fields.map(([k,s])=>k+(schema.required?.includes(k)?'':'?')+':'+s.type).join(',')
   const name=entry.name+' · '+tool.name
   const signature=hash([entry.id,entry.endpoint,tool.name,tool.description,tool.annotations,schema])
-  return {id:'mcp.'+signature,name,description:clean(tool.description,130)+' {'+args+'}',fields,
+  return {id:'mcp.'+signature,name,description:clean(tool.description)+' {'+args+'}',fields,
     required:schema.required||[],method:tool.name,group:'Connectors'}
 }
 async function catalog(entry,request){
-  const all=[],names=new Set()
+  const all=[],names=new Set(),seen=new Set()
   let cursor
-  for(let page=0;page<4 && all.length<24;page++){
+  do{
     const result=await request('tools/list',cursor?{cursor}:{})
     if(!Array.isArray(result.tools)) throw fail()
     for(const t of result.tools){
@@ -110,11 +114,12 @@ async function catalog(entry,request){
       names.add(t?.name)
       const item=describe(entry,t)
       if(item) all.push(item)
-      if(all.length===24) break
     }
     cursor=result.nextCursor
-    if(typeof cursor!=='string' || !cursor || cursor.length>2048) break
-  }
+    // A cursor that came before would go round for ever.
+    if(seen.has(cursor)) break
+    seen.add(cursor)
+  }while(typeof cursor==='string' && cursor)
   return all
 }
 export async function listConnector(entry,options){
@@ -128,13 +133,13 @@ export async function callConnector(entry,id,input,options){
     requireThat(object(input) && def.required.every(k=>Object.hasOwn(input,k)) && Object.entries(input).every(([k,v])=>{
       const spec=fields.get(k)
       return spec && (spec.type==='integer'?Number.isSafeInteger(v):typeof v===spec.type) &&
-        (typeof v!=='number'||Number.isFinite(v)) && (!spec.enum || spec.enum.includes(v)) && (typeof v!=='string'||v.length<=1024)
+        (typeof v!=='number'||Number.isFinite(v)) && (!spec.enum || spec.enum.includes(v))
     }),400,'Use the listed connector fields and their types.')
     const response=await request('tools/call',{name:def.method,arguments:input})
     if(response.isError) throw new Problem(422,'The connector could not complete this request.')
     const text=response.content?.filter(x=>x?.type==='text' && typeof x.text==='string').map(x=>x.text).join('\n') ||
       (object(response.structuredContent)?JSON.stringify(response.structuredContent):'')
-    return {text:text.slice(0,4500)||'The connector returned no text.'}
+    return {text:text||'The connector returned no text.'}
   },options)
 }
 
@@ -174,7 +179,7 @@ export function connectorSettings({hub,fetcher}){
       let url
       try{url=localConnector(endpoint)}catch{throw refused('invalid_input',400)}
       const check=()=>{
-        if(!name||clean(name,50)!==name||entries().length>=6||entries().some(e=>e.endpoint===url||e.name===name))
+        if(!name||clean(name,50)!==name||entries().some(e=>e.endpoint===url||e.name===name))
           throw refused('invalid_input',400)
       }
       check()

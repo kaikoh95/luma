@@ -1,7 +1,7 @@
 // The reader of a chat (Contract 5.13, part 2). Pure over the view. A chat is the turns of its row, which only an
 // import writes, then the runs of view.chat(id). Activity, results and sources are those of hub/chat-cards.js.
 import {createHash} from 'node:crypto'
-import {fromConnection, personTitle} from './engine-contract.js'
+import {fromConnection, personTitle, goneWhole} from './engine-contract.js'
 import {hidden, readMark, turnIdOf} from './chat-marks.js'
 import {parse} from '../web/references.js'
 import {providers} from './usage-view.js'
@@ -65,7 +65,12 @@ function saidIn(view, run) {
   const receipt = view
     .receipts(run.id)
     .findLast(r => r.evidence && (r.evidence.kind === 'report' || r.action === 'luma.ask'))
-  const reply = receipt && view.text(receipt.evidence.ref)
+  let reply = receipt && view.text(receipt.evidence.ref)
+  // What a program said when it failed, where it took the message whole.
+  if (!reply && goneWhole(view, run)) {
+    const report = run.launches.length && view.launch(run.launches.at(-1))?.settled?.report
+    reply = report && view.text(report)
+  }
   return {ask, answer: reply ? {id: reply.id, author: reply.author, text: reply.text} : null}
 }
 
@@ -238,6 +243,11 @@ export function createHistory({local, machine, words = {}, cards}) {
     }
   }
 
+  const checked = activity => ({
+    ...activity,
+    calls: activity.calls.map(call => (call.state === 'reported' ? {...call, state: 'done'} : call))
+  })
+
   function runTurn(view, found, run, commands) {
     // A Save that was pressed later opened a run of its own, which may lie far from its turn.
     const opened = new Map(commands.map(command => [command.id, command]))
@@ -251,7 +261,12 @@ export function createHistory({local, machine, words = {}, cards}) {
     }
     const family = [run, ...opened.values()]
     const said = saidIn(view, run)
-    const steps = family.flatMap(member => view.steps(member.id))
+    const all = family.flatMap(member => view.steps(member.id))
+    // A message that went whole to a program shows no row for that run, and nothing calls it unchecked.
+    const sent = goneWhole(view, run)
+    const steps = sent
+      ? all.filter(step => step.action !== 'tasks.run' || view.operation(step.operation)?.origin === 'bridge')
+      : all
     const about = run.about && {...run.about, title: view.row(run.about.kind + 's', run.about.id)?.title ?? null}
     const parent = run.parent === null ? null : view.run(run.parent)
     return {
@@ -272,7 +287,8 @@ export function createHistory({local, machine, words = {}, cards}) {
       state: run.state,
       reason: run.reason,
       paused: run.paused,
-      machine: otherMachine(steps),
+      ...(run.until && {until: run.until}),
+      machine: otherMachine(all),
       parent: parent && {chat: parent.chat, turn: turnIdOf(parent)},
       steps: steps.map(step => ({
         index: step.index,
@@ -287,7 +303,7 @@ export function createHistory({local, machine, words = {}, cards}) {
       })),
       cards: family.flatMap(member => view.waiting({run: member.id}).map(handoff => handoff.id)),
       learn: run.learn,
-      activity: values().activityOf(view, run.id),
+      activity: sent ? checked(values().activityOf(view, run.id)) : values().activityOf(view, run.id),
       results: values().resultsOf(view, run.id, {words}),
       sources: values().sourcesOf(view, run.id)
     }

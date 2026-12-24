@@ -55,6 +55,8 @@ function stream(pieces, signal) {
 function server(answer = () => [delta('Hi'), completed]) {
   const seen = []
   const fetcher = async (url, options = {}) => {
+    // What a model of Anthropic can write, asked before its first answer.
+    if (String(url).includes('/v1/models/')) return Response.json({})
     seen.push({url: String(url), body: options.body ? JSON.parse(options.body) : null})
     return stream(answer(String(url)), options.signal)
   }

@@ -303,17 +303,17 @@ test('the size and the class of a call come from the row of its tool, a place is
   await w.connect('claude', deviceA)
   const classes = () => w.taken.splice(0).map(call => [call.class, call.action ?? null, call.pairing, call.connection])
 
-  assert.deepEqual(await w.send(sender(deviceA), 'call', {tool: 'luma_status', input: {}}, 16385), {
+  assert.deepEqual(await w.send(sender(deviceA), 'call', {tool: 'luma_status', input: {}}, 550_001), {
     v: 1,
     re: uuid(1),
     code: 'invalid_input'
   })
-  assert.equal((await w.send(sender(deviceA), 'hello', {}, 16385)).code, 'invalid_input')
-  assert.ok((await w.send(sender(deviceA), 'call', {tool: 'files_write', input: {}}, 65536)).result)
-  assert.equal((await w.send(sender(deviceA), 'call', {tool: 'files_write', input: {}}, 65537)).code, 'invalid_input')
-  assert.ok((await w.send(sender(deviceA), 'call', {tool: 'notes_draft', input: {}}, 65536)).result)
-  assert.ok((await w.send(sender(deviceA), 'call', {tool: 'notes_read', input: {}}, 16384)).result)
-  assert.ok((await w.send(sender(deviceA), 'call', {tool: 'no_such_tool', input: {}}, 16384)).result)
+  assert.equal((await w.send(sender(deviceA), 'hello', {}, 550_001)).code, 'invalid_input')
+  assert.ok((await w.send(sender(deviceA), 'call', {tool: 'files_write', input: {}}, 550_000)).result)
+  assert.equal((await w.send(sender(deviceA), 'call', {tool: 'files_write', input: {}}, 550_001)).code, 'invalid_input')
+  assert.ok((await w.send(sender(deviceA), 'call', {tool: 'notes_draft', input: {}}, 550_000)).result)
+  assert.ok((await w.send(sender(deviceA), 'call', {tool: 'notes_read', input: {}}, 550_000)).result)
+  assert.ok((await w.send(sender(deviceA), 'call', {tool: 'no_such_tool', input: {}}, 550_000)).result)
   assert.equal(w.watch.calls, 4)
   assert.deepEqual(classes(), [
     ['control', 'luma.status', deviceA, 'claude'],
@@ -330,7 +330,7 @@ test('the size and the class of a call come from the row of its tool, a place is
   assert.deepEqual(w.paired.waiting(), {read: 0, work: 0, control: 0})
 })
 
-test('a read and the owner’s stop are answered while five calls of work of the same machine wait, and a sixth call of work is busy', async t => {
+test('calls of a machine that wait are not refused as busy, however many', async t => {
   const w = await world(t)
   await w.connect('claude', deviceA)
   let release
@@ -341,16 +341,10 @@ test('a read and the owner’s stop are answered while five calls of work of the
     })
   )
   const work = []
-  for (let n = 0; n < 4; n++) work.push(w.send(sender(deviceA), 'call', {tool: 'files_write', input: {}}))
+  for (let n = 0; n < 12; n++) work.push(w.send(sender(deviceA), 'call', {tool: 'files_write', input: {}}))
   await w.time.advance(0)
-  assert.deepEqual(w.paired.waiting(), {read: 0, work: 4, control: 0})
+  assert.deepEqual(w.paired.waiting(), {read: 0, work: 12, control: 0})
   assert.ok((await w.send(sender(deviceA), 'call', {tool: 'notes_read', input: {}})).result)
-  assert.equal((await w.send(sender(deviceA), 'list')).ok, true)
-  work.push(w.send(sender(deviceA), 'call', {tool: 'files_write', input: {}}))
-  await w.time.advance(0)
-  assert.equal((await w.send(sender(deviceA), 'call', {tool: 'files_write', input: {}})).code, 'busy')
-  assert.equal((await w.send(sender(deviceA), 'call', {tool: 'notes_read', input: {}})).code, 'busy')
-  assert.ok((await w.send(sender(deviceA), 'call', {tool: 'luma_stop', input: {}})).result)
   release()
   for (const answer of await Promise.all(work)) assert.ok(answer.result)
   assert.deepEqual(w.paired.waiting(), {read: 0, work: 0, control: 0})

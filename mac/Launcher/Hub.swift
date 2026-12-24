@@ -60,7 +60,10 @@ final class Hub: PressHub {
         let accessibility: Bool
         let postEvent: Bool
     }
-    typealias Status = (pending: Int, sharing: Bool, setup: SetupStatus, working: Int, waiting: Int)
+    /// A program that asks to use Luma.
+    struct Asking: Decodable, Equatable { let connection, name: String }
+    typealias Status = (pending: Int, sharing: Bool, setup: SetupStatus, working: Int, waiting: Int,
+                        asking: [Asking])
     private final class LoopbackOnly: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         func urlSession(_ session:URLSession, task:URLSessionTask, willPerformHTTPRedirection response:HTTPURLResponse,
                         newRequest request:URLRequest, completionHandler:@escaping @Sendable (URLRequest?) -> Void) {
@@ -294,6 +297,7 @@ final class Hub: PressHub {
             let trustedSession: String?
             let screenRequest: String?
             let screenPaired: Bool?
+            let asking: [Asking]?
         }
         if let status = try? JSONDecoder().decode(Summary.self, from: data) {
             guard status.pending >= 0, status.working >= 0, status.waiting >= 0,
@@ -301,7 +305,7 @@ final class Hub: PressHub {
             let setup = SetupStatus(screenAccounts: status.screenAccounts, agent: status.agent, linked: status.linked,
                                     trustedSession: status.trustedSession, screenRequest: status.screenRequest,
                                     screenPaired: status.screenPaired)
-            return (status.pending, status.sharing, setup, status.working, status.waiting)
+            return (status.pending, status.sharing, setup, status.working, status.waiting, status.asking ?? [])
         }
         // An old snapshot can still describe setup and pending requests, but
         // never infer active work from job or approval status.
@@ -330,7 +334,7 @@ final class Hub: PressHub {
         }
         let setup = SetupStatus(screenAccounts: state.assistance?.available == true ? state.assistance?.accounts?.count : nil,
                                 agent: agent, linked: state.linkedMac != nil)
-        return (requests + (state.linkedMac?.pending ?? 0) + approval, state.assistance?.session?.active == true, setup, 0, 0)
+        return (requests + (state.linkedMac?.pending ?? 0) + approval, state.assistance?.session?.active == true, setup, 0, 0, [])
     }
 
     func stop() {

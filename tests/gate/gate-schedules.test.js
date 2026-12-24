@@ -242,28 +242,6 @@ test('a goal with nothing left: budget_reached. With a rest the ask is the rest'
   refused(attempt(), 'not_found')
 })
 
-test('a goal with tokens spent to its limit is budget_reached with nothing reserved, and with two calls left the ask has two calls and its usual outputBytes', () => {
-  const asked = []
-  const h = harness({
-    limits: {
-      fits: (_, __, ask) => {
-        asked.push(ask)
-        return {ok: true}
-      }
-    }
-  })
-  goal(h, {budget: {calls: 3, input: 100, output: 100}})
-  running(h, 'run_a', 'goal', 'goal_1', {state: 'done', calls: ['c1']})
-  h.view.call = () => ({settled: {usage: {input: 1, output: 1}}})
-  const attempt = () => start(h, {requester: owner, about: about('goal', 'goal_1'), ask: asks.words})
-  assert.equal(attempt().ok, true)
-  assert.deepEqual([asked.at(-1).calls, asked.at(-1).outputBytes], [2, asks.words.outputBytes])
-  h.view.call = () => ({settled: {usage: {input: 100, output: 1}}})
-  const answer = attempt()
-  refused(answer, 'budget_reached')
-  nothingReserved(answer)
-})
-
 test('levels is asked with automations.schedule for a schedule and automations.run for a goal', () => {
   const pressed = {
     ...registry,

@@ -63,7 +63,7 @@ const HITS = {
   unpriced_route: 'No price for a money limit'
 }
 
-function style(document) {
+export function style(document) {
   if (document.querySelector('link[href="/connected-agents.css"]')) return
   const link = document.createElement('link')
   link.rel = 'stylesheet'
@@ -74,6 +74,7 @@ function style(document) {
 function maker(document) {
   return (name, props = {}, ...children) => {
     const node = document.createElement(name)
+    if (name === 'button') node.className = 'btn' // the button of every page
     for (const [key, value] of Object.entries(props)) {
       if (value === undefined || value === null || value === false) continue
       if (key === 'text') node.textContent = value
@@ -106,6 +107,10 @@ const holds = (row, kind, by) => row.holds.some(hold => hold.kind === kind && (b
 
 // The state in words and what to do next.
 function stateWords(row, setting) {
+  if (row.state !== 'ended' && row.asked)
+    return row.asked.refused
+      ? ['Not allowed', 'Press Allow if you change your mind.']
+      : ['Waiting for your answer', 'Nothing of Luma is open to it until you allow it.']
   if (row.state === 'ended') return ['Ended', 'Connect an agent again to give it new access.']
   if (row.state === 'restored') return ['Restored from a backup', 'Resume to confirm it again.']
   if (row.state === 'suspended')
@@ -128,6 +133,14 @@ function stateWords(row, setting) {
   return row.reached
     ? ['Reached', 'Nothing more to do.']
     : ['Waiting for the agent', 'Copy the line below into the agent and start it.']
+}
+
+// Choose… on the card of a program that asks: the form opens for it here, on this page or the next one mounted.
+let chosen = null
+const pages = new Set()
+export function choose(connection) {
+  chosen = connection
+  for (const page of pages) page()
 }
 
 // seed is null in the app. The portal hands {record: {state(), disconnect(workspace, connection)}}, the two ops of
@@ -162,6 +175,7 @@ export function mount(host, SHELL, seed) {
   const notice = h('div', {className: 'luma-agents-notice', role: 'status'})
   const jobBox = h('div', {className: 'luma-agents-job', role: 'status'})
   const formBox = h('div')
+  const addBox = h('div')
   const list = h('ul', {className: 'luma-agents-list'})
   const hint = h('p', {className: 'luma-agents-status'})
   const hostedBox = h('div', {className: 'luma-agents-hosted'})
@@ -186,6 +200,7 @@ export function mount(host, SHELL, seed) {
     notice,
     jobBox,
     formBox,
+    addBox,
     list,
     hostedBox
   )
@@ -385,19 +400,20 @@ export function mount(host, SHELL, seed) {
     h('button', {type: 'button', text, 'data-action': name, 'aria-label': label, onclick: run})
 
   function draw() {
-    const live = data.rows.filter(row => row.state !== 'ended')
-    status.textContent = !data.signedIn
-      ? 'You are not signed in. Sign in to Luma to connect an agent.'
-      : !data.setting
-        ? live.length
-          ? 'Connections is off. No agent can use Luma until you turn it on.'
-          : 'Connections is off. Connect an agent turns it on.'
+    // A request that waits or was refused is no connection yet.
+    const live = data.rows.filter(row => row.state !== 'ended' && !row.asked)
+    // The app connects a program on this computer with nobody signed in. The portal does not.
+    const canConnect = data.signedIn || SHELL.surface === 'app'
+    status.textContent = !canConnect
+      ? 'Sign in to your portal account to connect a program.'
+      : !data.setting && live.length
+        ? 'Connections is off. Turn it on to let these programs reach Luma.'
         : data.rows.length
           ? ''
-          : 'No agent is connected. Connect an agent to begin.'
+          : 'No program is connected yet.'
 
     const buttons = []
-    if (data.signedIn) buttons.push(action('connect', 'Connect an agent', () => openForm(null)))
+    if (canConnect) buttons.push(action('connect', 'Connect an agent', () => openForm(null)))
     if (live.some(row => row.state === 'active'))
       buttons.push(action('pause-all', 'Pause all', () => act(null, 'agents.pause', {connection: 'all'})))
     if (data.setting)
@@ -417,6 +433,24 @@ export function mount(host, SHELL, seed) {
       row => JSON.stringify([row, machineOf(row)?.union, data.sentences, data.setting])
     )
     drawHosted()
+    drawAdd()
+    openChosen()
+  }
+
+  function openChosen() {
+    const row = chosen && data?.rows.find(one => one.connection === chosen)
+    if (!row) return
+    chosen = null
+    openForm(null, row.label)
+  }
+
+  // The line that a person copies into a program, there before any program has connected.
+  function drawAdd() {
+    if (!data.add) return addBox.replaceChildren()
+    const signature = JSON.stringify(data.add)
+    if (addBox.signature === signature) return
+    addBox.signature = signature
+    swap(addBox, [copyLines(data.add, 'Add Luma to…', 'add', !data.rows.length)])
   }
 
   // The hosted door, only where the hub has its option (Contract 5.26). It is off until the owner turns it on.
@@ -529,13 +563,34 @@ export function mount(host, SHELL, seed) {
     ]
     const about = `${row.label} on ${row.machine.name}`
     const buttons = []
-    if (live) {
+    const allowIt = text =>
+      action('allow', text, () => act(row, 'agents.allow', {connection: row.connection}), `${text}: ${about}`)
+    if (live && row.asked) {
+      if (SHELL.surface === 'app') {
+        buttons.push(allowIt('Allow'))
+        if (!row.asked.refused)
+          buttons.push(
+            action('refuse', 'No', () => act(row, 'agents.refuse', {connection: row.connection}), `No to ${about}`)
+          )
+      } else buttons.push(line(`Allow this in the Luma app on ${row.machine.name}`))
+      buttons.push(
+        action(
+          'disconnect',
+          'Remove',
+          () => act(row, 'agents.disconnect', {connection: row.connection}),
+          `Remove ${about}`
+        )
+      )
+    } else if (live) {
+      if (!row.all) buttons.push(allowIt('Allow everything'))
       buttons.push(action('change', 'Change access', () => openForm(row), `Change access of ${about}`))
       if (!holds(row, 'pause', 'owner') && row.state === 'active')
         buttons.push(
           action('pause', 'Pause', () => act(row, 'agents.pause', {connection: row.connection}), `Pause ${about}`)
         )
-      if (['paused', 'suspended', 'restored'].includes(row.state) && row.code !== 'signed_out')
+      // In the app, the owner's press also resumes a program on this computer after a sign-out.
+      const pressLifts = SHELL.surface === 'app' && row.door === 'local'
+      if (['paused', 'suspended', 'restored'].includes(row.state) && (row.code !== 'signed_out' || pressLifts))
         buttons.push(
           action('resume', 'Resume', () => act(row, 'agents.resume', {connection: row.connection}), `Resume ${about}`)
         )
@@ -551,18 +606,18 @@ export function mount(host, SHELL, seed) {
     return [
       h('h3', {text: row.label}),
       ...facts,
-      row.lines && copyLines(row),
+      row.lines && copyLines(row.lines, 'Line to copy', 'lines', !row.reached),
       buttons.length && h('div', {className: 'luma-agents-actions'}, ...buttons)
     ]
   }
 
-  function copyLines(row) {
+  function copyLines(lines, title, part, open) {
     return h(
       'details',
-      {'data-part': 'lines', open: !row.reached},
-      h('summary', {text: 'Line to copy'}),
-      row.lines.note && h('p', {text: row.lines.note}),
-      ...Object.entries(row.lines).map(([kind, text]) => {
+      {'data-part': part, open},
+      h('summary', {text: title}),
+      lines.note && h('p', {text: lines.note}),
+      ...Object.entries(lines).map(([kind, text]) => {
         if (kind === 'note') return null
         const code = h('pre', {text, tabIndex: 0})
         const copy = action('copy-' + kind, `Copy for ${LINE_NAMES[kind] ?? kind}`, async () => {
@@ -609,11 +664,13 @@ export function mount(host, SHELL, seed) {
     }
     await confirm(value, {
       done:
-        entry === 'agents.resume'
-          ? fresh => resumed(row.connection, fresh)
-          : entry === 'agents.hosted'
-            ? 'The hosted door is on.'
-            : 'Connections is on.',
+        entry === 'agents.allow'
+          ? 'Allowed.'
+          : entry === 'agents.resume'
+            ? fresh => resumed(row.connection, fresh)
+            : entry === 'agents.hosted'
+              ? 'The hosted door is on.'
+              : 'Connections is on.',
       row: row?.connection
     })
   }
@@ -857,10 +914,7 @@ export function mount(host, SHELL, seed) {
   function standingPart(row) {
     const all = data.standings ?? []
     if (!all.length || row.door === 'hosted') return null
-    if (all.every(one => !one.possible) && new Set(all.map(one => one.why)).size === 1)
-      return h('p', {text: `Nothing can be allowed without a press here. ${all[0].why}`})
     const problem = h('p', {className: 'luma-agents-problem', role: 'alert'})
-    const cap = all.find(one => one.name === 'reasoning_start' && !one.possible)?.why
     return h(
       'fieldset',
       {},
@@ -868,6 +922,7 @@ export function mount(host, SHELL, seed) {
       h('p', {
         text: 'Each of these is given singly. Every program of this user that can use this label can use it too.'
       }),
+      data.check && h('p', {text: data.check}),
       h(
         'ul',
         {},
@@ -890,7 +945,9 @@ export function mount(host, SHELL, seed) {
           )
         ),
         ...all.map(one => {
-          if (!one.possible) return h('li', {}, h('p', {text: `${one.words}: ${one.why}`}))
+          // Which AI and which model are known on a request: its card gives this one.
+          if (one.name === 'reasoning_start')
+            return h('li', {}, h('p', {text: `${one.words}: press Always allow on its request.`}))
           const fields = standingFields(one.name, problem)
           return h(
             'li',
@@ -911,7 +968,7 @@ export function mount(host, SHELL, seed) {
             })
           )
         }),
-        cap && h('li', {}, h('p', {text: `Run a task with a provider on one machine: ${cap}`}))
+        h('li', {}, h('p', {text: 'Run a task with a provider on one machine: press Always allow on its request.'}))
       ),
       problem
     )
@@ -1010,7 +1067,7 @@ export function mount(host, SHELL, seed) {
     })
   }
 
-  function openForm(row) {
+  function openForm(row, label = '') {
     say()
     const prefix = `luma-agents-${++ids}`
     const machineBox = h(
@@ -1027,6 +1084,7 @@ export function mount(host, SHELL, seed) {
       required: true
     })
     labelBox.spellcheck = false
+    labelBox.value = label
     labelBox.setAttribute('list', `${prefix}-agents`)
     const card = h('dl', {className: 'luma-agents-card'})
     const problem = h('p', {className: 'luma-agents-problem', role: 'alert'})
@@ -1229,7 +1287,7 @@ export function mount(host, SHELL, seed) {
       }
       const before = new Set(data.rows.map(one => one.connection))
       await confirm(value, {
-        done: row ? 'Access changed.' : 'Connected. Now copy the line into the agent.',
+        done: row ? 'Access changed.' : 'Connected. Add Luma to your program with a line to copy below.',
         row: row?.connection,
         onDone: () => {
           if (form?.node === node) {
@@ -1313,6 +1371,11 @@ export function mount(host, SHELL, seed) {
   }
 
   let skeleton = loadingShell(host, {label: 'Loading connected agents', kind: 'compact', document})
+  const showChosen = () => {
+    openChosen()
+    refresh()
+  }
+  pages.add(showChosen)
   refresh()
 
   return {
@@ -1328,6 +1391,7 @@ export function mount(host, SHELL, seed) {
     },
     dispose() {
       disposed = true
+      pages.delete(showChosen)
       job?.abort()
       wait?.abort()
       document.removeEventListener('pointerdown', outside, true)

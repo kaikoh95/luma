@@ -178,7 +178,7 @@ export function mount(host, shell, seed, parts = {}) {
     if (sum.unknown) parts.push(sum.unknown + ' of unknown size')
     if (sum.physical != null) parts.push(sizeText(sum.physical) + ' on this machine')
     const clips = sum.quota?.clips
-    if (clips) parts.push('Clips: ' + clips.used.toLocaleString('en-US') + ' of ' + sizeText(clips.limit))
+    if (clips) parts.push('Clips: ' + sizeText(clips.used))
     usage.textContent = parts.join(' · ')
     status.textContent = total ? '' : query || kind ? 'Nothing matches.' : 'Luma keeps nothing here yet.'
   }

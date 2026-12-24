@@ -189,9 +189,26 @@ function helper() {
 
 // ---------------------------------------------------------------- the engine over both sets of ports
 
+// Every AI thinks in Luma's own loop: none of its routes takes a message whole.
+const thinking = catalogue => ({
+  ...catalogue,
+  routes: machine =>
+    catalogue.routes(machine).map(route => ({...route, holds: route.holds.filter(one => one !== 'machine-run')}))
+})
+
 async function world(
   t,
-  {dir = tempFolder(t), tick = clock({at: START}), lines = [], open = {}, pages = {}, devices, assistance, holds} = {}
+  {
+    thinks = false,
+    dir = tempFolder(t),
+    tick = clock({at: START}),
+    lines = [],
+    open = {},
+    pages = {},
+    devices,
+    assistance,
+    holds
+  } = {}
 ) {
   const browser = fakeTabs()
   const program = programs(dir)
@@ -247,7 +264,7 @@ async function world(
           return made
         },
         models: lines.length ? modelPort(lines, {clock: tick}) : base.models,
-        catalogue: ports.catalogue,
+        catalogue: thinks ? thinking(ports.catalogue) : ports.catalogue,
         products: createProducts({kinds: [...ports.kinds]}),
         web: ports.web,
         clock: tick,
@@ -551,6 +568,7 @@ test('a link that the reader calls gated and that stands open in a tab of the ow
   const says = request => ({text: /Members only/.test(texts(request)) ? 'It says: Members only.' : 'Not read.'})
   const w = await world(t, {
     holds: true,
+    thinks: true,
     pages: {[GATED]: {status: 403, headers: {}}},
     lines: [
       uses(lookTool('web.read'), lookTool('browser.list'), lookTool('browser.read')),

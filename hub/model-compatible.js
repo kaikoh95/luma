@@ -1,11 +1,9 @@
 // Contract 5.9, THE ADAPTERS OVER HTTP, compatible(name): OpenAI by its responses form, and xAI, LM Studio and
 // llama.cpp by chat completions. No word of an error that a provider sends leaves this file.
-import {post, events, names, use, prompt, maxOutput, mostFor} from './model-wire.js'
+import {post, events, names, use, prompt} from './model-wire.js'
 
 // Commercial origins are fixed. A loopback server has the base that open() gives.
 const origins = {openai: 'https://api.openai.com/v1/', xai: 'https://api.x.ai/v1/'}
-// The field in which a chat completions server takes the bound of an answer.
-const limits = {xai: 'max_completion_tokens', lmstudio: 'max_tokens', llamacpp: 'max_tokens'}
 
 const refused = (code, retryAfter = null) => ({type: 'refused', code, retryAfter})
 const invalid = () => new Error('invalid_answer')
@@ -39,7 +37,6 @@ function responsesRequest({route, parts, schema}, tools) {
       ],
       store: false,
       stream: true,
-      max_output_tokens: maxOutput,
       ...(tools.length
         ? {
             tools: tools.map(({name, description, schema}) => ({
@@ -70,7 +67,6 @@ function chatRequest({route, parts, schema}, tools) {
       ],
       stream: true,
       stream_options: {include_usage: true},
-      [limits[route.provider]]: maxOutput,
       ...(tools.length
         ? {
             tools: tools.map(({name, description, schema}) => ({
@@ -198,7 +194,6 @@ export function createCompatible(name, {fetcher, open}) {
         body,
         signal,
         fetcher,
-        most: mostFor(spec.parts),
         headers: {accept: 'text/event-stream', ...(connection.key ? {authorization: 'Bearer ' + connection.key} : {})}
       })
       if (!answer.ok) {

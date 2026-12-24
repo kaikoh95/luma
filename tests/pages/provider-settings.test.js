@@ -168,23 +168,25 @@ test('each choice sends one providers.choose with its whole name and form. A ref
   const at = await page({data, refuse: input => (input.value?.effort === 'high' ? 'not_offered' : null)})
   await at.pick('planner:provider', 'm1/ollama')
   await at.pick('feature:luma.ask:provider', 'm1/claude')
+  // The one list of AIs writes the AI that answers and the AI of tasks: an AI with no tools leaves tasks to Luma.
   assert.deepEqual(at.sent(), [
     {name: 'route.role.reasoning-only', value: pin('m1', 'ollama')},
+    {name: 'route.role.machine-run', value: null},
     {name: 'route.feature.luma.ask', value: pin('m1', 'claude')}
   ])
   await at.pick('planner:effort', 'high')
-  assert.equal(at.sent().length, 3)
+  assert.equal(at.sent().length, 4)
   assert.equal(at.find('planner:effort').value, '')
   assert.match(at.text(), /That choice is not offered/)
 })
 
-test("Planner and Machine agents are set apart. A machine can use its own default, the planner's route or a pin with model, effort and mode", async () => {
+test("The AI of tasks is set apart under Models by feature. A machine can use its own default, the planner's route or a pin with model, effort and mode", async () => {
   const data = listed({
     choices: [choice('route.role.reasoning-only', pin('m1', 'ollama', {model: 'a'})), choice('route.role.machine-run')]
   })
   const at = await page({data})
-  assert.match(at.text(), /Planner/)
-  assert.match(at.text(), /Machine agents/)
+  assert.match(at.text(), /Approved Agent tasks/)
+  assert.doesNotMatch(at.text(), /Planner|Machine agents/)
   await at.pick('agents:provider', 'm1/claude')
   await at.pick('machine:m1:provider', 'planner')
   await at.pick('machine:m1:provider', 'm1/claude')
@@ -222,7 +224,7 @@ test('an external provider is chosen only after the yes that names it and where 
   const at = await page({keyForm: async () => ({})})
   await at.pick('planner:provider', 'm1/openai')
   assert.deepEqual(at.sent(), [])
-  assert.match(at.text(), /Allow OpenAI\?.*from Desk Mac to OpenAI/)
+  assert.match(at.text(), /Which AI may Luma use\?.*OpenAI on Desk Mac.*from Desk Mac to OpenAI/)
   await at.press('consent:no')
   assert.deepEqual(at.sent(), [])
   assert.equal(at.find('planner:provider').value, '')
@@ -230,7 +232,8 @@ test('an external provider is chosen only after the yes that names it and where 
   await at.press('consent:yes')
   assert.deepEqual(at.sent(), [
     {name: 'providers.consent.m1.openai', value: {name: 'OpenAI', to: 'to_openai'}},
-    {name: 'route.role.reasoning-only', value: pin('m1', 'openai')}
+    {name: 'route.role.reasoning-only', value: pin('m1', 'openai')},
+    {name: 'route.role.machine-run', value: null}
   ])
   assert.ok(at.find('keys'))
   const portal = await page({surface: 'portal'})
@@ -381,7 +384,8 @@ test('a changed connection asks for the yes again before the next choice', async
   await at.press('consent:yes')
   assert.deepEqual(at.sent(), [
     {name: 'providers.consent.m1.openai', value: {name: 'OpenAI', to: 'to_openai'}},
-    {name: 'route.role.reasoning-only', value: pin('m1', 'openai', {model: 'a'})}
+    {name: 'route.role.reasoning-only', value: pin('m1', 'openai', {model: 'a'})},
+    {name: 'route.role.machine-run', value: null}
   ])
 })
 
@@ -398,7 +402,7 @@ test('a pin that nobody agreed to shows why and asks for the yes, without saying
   const at = await page({data})
   assert.match(at.text(), /You have not agreed to use this connection\./)
   await at.pick('planner:model', 'a')
-  assert.match(at.text(), /Allow OpenAI\?/)
+  assert.match(at.text(), /Which AI may Luma use\?/)
   assert.doesNotMatch(at.text(), /This connection has changed/)
 })
 
@@ -541,4 +545,22 @@ test('the choice of a step goes back to the step and is kept as no setting', asy
   await at.press('step:apply')
   assert.deepEqual(await given, {choice: {id: 'claude', effort: 'high', permission: 'plan'}})
   assert.deepEqual(at.sent(), [])
+})
+
+test('choosing an AI sets the AI that answers and the AI of tasks, and grants nothing without the same yes', async () => {
+  const data = listed()
+  data.machines[0].providers[1].state.allowed = 'no'
+  const at = await page({data})
+  await at.press('alt:m1/claude')
+  assert.deepEqual(at.sent(), [])
+  await at.press('consent:no')
+  assert.deepEqual(at.sent(), [])
+  await at.press('found:claude')
+  assert.deepEqual(at.sent(), [])
+  await at.press('consent:yes')
+  assert.deepEqual(at.sent(), [
+    {name: 'providers.consent.m1.claude', value: {name: 'Claude Code', to: 'to_claude'}},
+    {name: 'route.role.reasoning-only', value: pin('m1', 'claude')},
+    {name: 'route.role.machine-run', value: pin('m1', 'claude')}
+  ])
 })

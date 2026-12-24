@@ -17,7 +17,6 @@ const places = () => ({
   far: {name: 'Laptop', here: false, online: false}
 })
 const here = {machine: 'mac', name: 'Studio', online: true}
-const limit = 256 * 1024 * 1024
 
 const one = drawing('A box 40 40 132 64 "One"')
 const at = (row, updatedAt) => ({...row, body: {...row.body, updatedAt}})
@@ -162,7 +161,7 @@ test('a recording in a note, on two replicas and named by a chat: one item, its 
     unknown: 0,
     physical: 5000,
     byKind: {recording: {count: 1, logical: 5000}},
-    quota: {clips: {used: 0, limit}}
+    quota: {clips: {used: 0}}
   })
 })
 
@@ -253,7 +252,7 @@ test('a member sees the own items alone, no Universe and no physical size. A wit
     false
   )
   assert.equal(seen.usage.physical, null)
-  assert.deepEqual(seen.usage.quota, {clips: {used: 100, limit}})
+  assert.deepEqual(seen.usage.quota, {clips: {used: 100}})
   assert.deepEqual(ids(w.page()), ['clip:c-owners', 'draft:held', 'draft:owners', 'universe:u1'])
 
   const doors = storageDoors({catalogue: w.catalogue})
@@ -364,7 +363,7 @@ test('each kind has its state, size, place and quota, and a kind, a state and a 
     found.items.map(item => item.open?.kind ?? null),
     [null, 'note', 'file', 'universe', 'automation']
   )
-  assert.deepEqual(found.usage.quota, {clips: {used: 100, limit}})
+  assert.deepEqual(found.usage.quota, {clips: {used: 100}})
   assert.equal(found.usage.physical, 470)
 
   const narrowed = w.page({kinds: ['attachment', 'universe'], query: 'photo'})

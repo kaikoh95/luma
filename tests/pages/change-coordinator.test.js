@@ -94,8 +94,8 @@ test('reviewLines(plan), a pure export of web/host-move.js, gives one line for e
   assert.deepEqual(reviewLines({agents: true}), withAgents)
 })
 
-test('one entry in the whole page of each surface, by its role and name, and none beside Resource settings', () => {
-  // The app: the entry is drawn by connectionControls after the Connections of the People panel.
+test("one entry in the whole page of each surface, by its role and name, the app's beside Resource settings", () => {
+  // The app: connectionControls draws the entry, and the overview of the pool stands it beside Resource settings.
   const document = fakeDocument({markup: true})
   const controls = connectionControls({canMove: () => true, state: () => ({})})
   const host = document.createElement('div')
@@ -105,9 +105,9 @@ test('one entry in the whole page of each surface, by its role and name, and non
   assert.equal(buttons[0].textContent.trim(), 'Change coordinator')
   assert.equal(buttons[0].dataset.do, 'link-move')
   assert.equal(buttons[0].getAttribute('aria-haspopup'), 'dialog')
-  assert.equal(count(app, 'people.render()+connections.moveEntry()'), 1)
+  assert.equal(count(app, 'pool.render(connections.moveEntry())'), 1)
   assert.equal(count(app, 'moveEntry('), 1)
-  // No other way: the overview beside Resource settings has none, and no markup of the app names it.
+  // No other way: no markup of the app names it.
   for (const file of ['pool.js', 'index.html', 'accounts.js', 'constellation.js'])
     assert.equal(count(text(web(file)), 'Change coordinator'), 0, file)
   assert.equal(count(text(web('pool.js')), 'pool-move'), 0)
@@ -184,7 +184,7 @@ test('the last button is red, is not the one with focus, and names the destinati
   assert.equal(count(style, '\n.host-move button.hm-confirm{background:'), 1)
   assert.equal(count(text(web('host-move.js')), '.style.'), 0)
   // The focus goes back to the entry when the dialog closes, on both surfaces.
-  assert.equal(count(body(app, 'async function openHostMove(){'), "$('#pool-members [data-do=link-move]')?.focus("), 1)
+  assert.equal(count(body(app, 'async function openHostMove(){'), "$('#pool-machines [data-do=link-move]')?.focus("), 1)
   assert.equal(count(body(workspace, 'function closeMove(){'), 'old.trigger.focus('), 1)
 })
 

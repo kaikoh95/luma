@@ -2,7 +2,7 @@
 // run.js; the address and card titles go through the whole engine, which is where a press is raised.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {limits as numbers, result} from '../../hub/engine-contract.js'
+import {result} from '../../hub/engine-contract.js'
 import {Halted} from '../../hub/engine.js'
 import {createTurns, repeatSentence} from '../../hub/engine-turns.js'
 import {textRow} from '../support/journal-entries.js'
@@ -334,72 +334,34 @@ test('A key that the model writes into a tool use is taken out before the step',
   await world.close()
 })
 
-test('A turn ends blocked with limit_reached at its bound of calls', async () => {
-  const lines = Array.from({length: numbers.turnCalls + 1}, () => uses(lookTool('notes.search')))
-  const world = await createWorld({lines})
-  const {done} = await ready(world)
-  const end = await done()
-  assert.deepEqual([end.state, end.code], ['blocked', 'limit_reached'])
-  assert.equal(world.models.calls.length, numbers.turnCalls)
-  await world.close()
-})
-
-test('A turn past its time, counted from its first call, ends blocked with limit_reached', async () => {
-  const wall = numbers.dispatch.wallMs
-  const world = await createWorld({
-    lines: [{ms: wall - 1000, use: [lookTool('notes.search')]}, {hold: true}]
-  })
+test('A turn goes on after an hour', async () => {
+  const world = await createWorld({lines: [{ms: 3_600_000, use: [lookTool('notes.search')]}, says('Ok.')]})
   const {go} = await ready(world)
-  let end
-  const running = go().then(value => (end = value))
-  await world.clock.advance(wall - 1000)
-  await world.settle()
+  const running = go()
+  await world.clock.advance(3_600_000)
+  const end = await running
+  assert.notEqual(end.state, 'blocked')
   assert.equal(world.models.calls.length, 2)
-  await world.clock.advance(999)
-  await world.settle()
-  assert.equal(end, undefined)
-  await world.clock.advance(1)
-  await running
-  assert.deepEqual([end.state, end.code], ['blocked', 'limit_reached'])
   await world.close()
 })
 
 const refusal = (more = {}) => ({answer: 'refused', retryAfter: 1000, ...more})
 
-test('A call refused with a wait is tried at most twice more, each after that wait', async () => {
-  const world = await createWorld({lines: [refusal(), refusal(), says('Ok.')]})
-  const {go} = await ready(world)
+test('A call refused with a wait goes on after each wait, however long and however often, and says until when', async () => {
+  const day = 86_400_000
+  const lines = [refusal(), refusal(), refusal(), refusal({retryAfter: day}), says('Ok.')]
+  const world = await createWorld({lines})
+  const {run, go} = await ready(world)
   const running = go()
   await world.settle()
-  for (const tried of [1, 2]) {
-    assert.equal(world.models.calls.length, tried)
-    await world.clock.advance(999)
-    assert.equal(world.models.calls.length, tried)
-    await world.clock.advance(1)
+  for (const [tried, wait] of [1000, 1000, 1000, day].entries()) {
+    assert.equal(world.models.calls.length, tried + 1)
+    assert.deepEqual(run.events.at(-1), {type: 'progress', value: {until: world.clock.now() + wait}})
+    await world.clock.advance(wait)
     await world.settle()
   }
   assert.equal((await running).state, 'done')
-  assert.equal(world.models.calls.length, 3)
-  await world.close()
-})
-
-test('A call that is still refused after two more tries blocks the turn with limit_reached', async () => {
-  const world = await createWorld({lines: [refusal(), refusal(), refusal(), says('Never.')]})
-  const {done} = await ready(world)
-  const end = await done()
-  assert.deepEqual([end.state, end.code], ['blocked', 'limit_reached'])
-  assert.equal(world.models.calls.length, 3)
-  await world.close()
-})
-
-test('A wait of more than two minutes blocks the turn and says until when', async () => {
-  const world = await createWorld({lines: [refusal({retryAfter: 120001}), says('Never.')]})
-  const {run, done} = await ready(world)
-  const now = world.clock.now()
-  const end = await done()
-  assert.deepEqual([end.state, end.code], ['blocked', 'limit_reached'])
-  assert.deepEqual(run.events, [{type: 'progress', value: {until: now + 120001}}])
-  assert.equal(world.models.calls.length, 1)
+  assert.equal(world.models.calls.length, 5)
   await world.close()
 })
 

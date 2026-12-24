@@ -14,7 +14,7 @@ export const workflowDrawingInstructions=[
 // Build the structure and geometry here. The provider can describe steps,
 // never submit UI markup, override access, update a workflow or start a run.
 export function workflowDrawing(steps,machines,options={}){
-  requireThat(Array.isArray(steps) && steps.length && steps.length<=29,400,'Describe one to 29 workflow steps.')
+  requireThat(Array.isArray(steps) && steps.length,400,'Describe one to 29 workflow steps.')
   const nodes=[],edges=[]
   function add(kind,text='',{label='',instructions,handoff}={},machineId){
     for(const value of [label,instructions,handoff]) if(value!==undefined)

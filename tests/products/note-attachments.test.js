@@ -6,9 +6,11 @@ import {todayNote} from '../../hub/import-notes.js'
 import {item} from '../../hub/note-item.js'
 import {createNotesFiles} from '../../hub/notes-files.js'
 import {createTranscripts} from '../../hub/note-transcripts.js'
-import {chunkSize, maxAccount, maxFile, maxFiles} from '../../hub/workspace-uploads.js'
+import {chunkSize} from '../../hub/workspace-uploads.js'
+import {noteDocumentBytes} from '../../web/note-lines.js'
 import {random} from '../support/clock.js'
 import {account, notesWorld, wav} from '../support/notes-world.js'
+import {tempFolder} from '../support/temp.js'
 
 const uuid = number => `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -31,7 +33,8 @@ async function setup(t) {
     view: world.host.view,
     clock: world.clock,
     newId: world.newId,
-    transcripts
+    transcripts,
+    folder: tempFolder(t)
   })
   // A note as a client of today sees it.
   const seen = id => {
@@ -231,40 +234,30 @@ test('safe file names, bounded chunks, cancelled uploads and stale edits leave n
   assert.equal(host.view.rows('uploads').length, 0)
 })
 
-test('at most four files are on their way, and one that is left alone expires', async t => {
+test('a file that is left alone expires', async t => {
   const {note, first, call, of, clock} = await setup(t)
   const saved = await note('n1')
-  const starts = []
-  for (let i = 0; i < 4; i++) {
-    starts.push(first(saved, Buffer.from('ab'), {size: 4}))
-    await call('write', starts[i])
-  }
-  await assert.rejects(call('write', first(saved, Buffer.from('ab'), {size: 4})), refusal(429))
+  const start = first(saved, Buffer.from('ab'), {size: 4})
+  await call('write', start)
   await clock.advance(15 * 60 * 1000 + 1)
-  assert.deepEqual(await call('uploadStatus', of(saved, starts[0].fileId)), {fileId: starts[0].fileId, offset: 0})
-  await call('write', first(saved, Buffer.from('ab'), {size: 4}))
+  assert.deepEqual(await call('uploadStatus', of(saved, start.fileId)), {fileId: start.fileId, offset: 0})
 })
 
-test('ten files, 32 MiB and 256 MiB as today, with todayâ€™s errors', async t => {
-  const {note, first, call, upload, row, put} = await setup(t)
+test('a note takes more than ten files, past the old account size, and five on their way at once', async t => {
+  const {note, first, call, of, upload, row, put} = await setup(t)
   let saved = await note('n1')
-  await assert.rejects(call('write', first(saved, Buffer.from('a'), {size: maxFile + 1})), refusal(413, /32 MiB/))
   let last
-  for (let i = 0; i < maxFiles; i++) {
+  for (let i = 0; i < 11; i++) {
     last = await upload(saved, Buffer.from('file ' + i), {mime: 'text/html'})
     saved = last.saved
   }
-  assert.ok(saved.attachments.every(file => file.mime === 'application/octet-stream'))
-  await assert.rejects(call('write', first(saved, Buffer.from('a'))), refusal(413, /10 files/))
-
+  assert.equal(saved.attachments.length, 11)
   const media = row('media', last.fileId)
-  await put({
-    table: 'media',
-    id: 'large',
-    value: {...media, id: 'large', body: {...media.body, size: maxAccount - 1000}}
-  })
+  await put({table: 'media', id: 'large', value: {...media, id: 'large', body: {...media.body, size: 2 ** 40}}})
   const other = await note('n2')
-  await assert.rejects(call('write', first(other, Buffer.from('a'), {size: 2000})), refusal(413, /256 MiB/))
+  const starts = [1, 2, 3, 4, 5].map(() => first(other, Buffer.from('ab'), {size: 40 * 1024 * 1024}))
+  for (const start of starts) await call('write', start)
+  assert.equal((await call('uploadStatus', of(other, starts[4].fileId))).offset, 2)
 })
 
 test('a new file-only note appears once its first file is whole, with no title in its text', async t => {
@@ -356,7 +349,7 @@ test('recordings keep their sound, duration and separate transcripts, and todayâ
   assert.equal((await call('transcript', of(c.saved, two.fileId, mine))).text, 'second transcript')
   await assert.rejects(call('saveTranscript', of(a, two.fileId, {draft: true, text: 'stale'})), refusal(409))
   await assert.rejects(
-    call('saveTranscript', of(c.saved, two.fileId, {draft: true, text: 'x'.repeat(96_001)})),
+    call('saveTranscript', of(c.saved, two.fileId, {draft: true, text: 'x'.repeat(noteDocumentBytes)})),
     refusal(413)
   )
   assert.equal((await call('cancelSpeech', of(c.saved, two.fileId, {jobId}))).done, false)

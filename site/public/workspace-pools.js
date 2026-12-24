@@ -227,16 +227,11 @@ export async function exchange(target,op,data,id,send,{long}={}){
   const noteWrite=typeof data?.text==='string' && (data.kind==='notes' && ['create','edit'].includes(data.op) ||
     ['insights','previewStart'].includes(data.op))
   const upload=op==='localUniverse' && data?.op==='chunk' || op==='organizer' && (noteWrite && box.length>32768 || data?.op==='attachment' && ['write','saveTranscript'].includes(data.action) && box.length>65536)
-  const longChat=op==='ask' && box.length>32768
-  // A request of the engine goes by its size and by what its caller says about it (Contract 5.2, THE RELAY).
-  const engine=op==='engine', file=long==='file'
-  let way=upload?'noteFile':longChat?'chatMessage':'send'
-  if(engine && box.length>32768){
-    way=file?'noteFile':'chatMessage'
-    if(!(file?box.length<=760000:long===true && box.length<=96*1024))
-      throw Object.assign(new Error('Shorten your request.'),{status:413,code:'too_large'})
-  }
-  if(!engine && box.length>(upload?760000:longChat?96*1024:65536)) throw new Error('Shorten your request.')
+  // What is over the small size of a send goes one at a time, as a long message. A piece of a file goes as one.
+  const piece=upload || op==='engine' && long==='file' && box.length>32768
+  const way=piece?'noteFile':box.length>32768?'chatMessage':'send'
+  if(box.length>760000)
+    throw Object.assign(new Error('This is too much to send at once. Send fewer or smaller things.'),{status:413,code:'too_large'})
   let result
   try{result=await send({op:way,pin,box})}
   catch(error){

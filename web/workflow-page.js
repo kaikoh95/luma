@@ -743,6 +743,11 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
         warn('Write the instructions first.')
         return words.focus()
       }
+      // What one request of the link carries.
+      if (input.drawn?.length > 60000) {
+        warn('This workflow is too large to save. Make it shorter or split it in two.')
+        return
+      }
       busy = true
       paint()
       say('Saving…')
