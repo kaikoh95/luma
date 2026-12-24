@@ -113,7 +113,7 @@ const LINES = [
   ['bytes', 'Size', one],
   ['references', 'Reference', list => list.map(canonical)],
   ['choices', 'Choice', list => list.map(({id, label}) => `${label} (${id})`)],
-  ['limited', 'Source limited to', list => list ?? []],
+  ['limited', 'Source limited to', list => (list?.length === 0 ? ['no single machine'] : (list ?? []))],
   ['files', 'Long text', list => list.map(({name, bytes}) => `${name} (${bytes} bytes)`)],
   ['control', 'Answer', () => ['Approve or decline']]
 ]
