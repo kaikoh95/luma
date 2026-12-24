@@ -1,0 +1,645 @@
+// @ts-check
+// Contract 5.14, part 9: the pages 'chats' and 'chat'. Chats, a chat and the popup are one thing in three frames:
+// one store for a shell, one view of a chat (chatView) that the page and the popup both draw, and one place for
+// each chat that a reload, a move between popup and page and a park hand back as it came. The parts are those of
+// the other files: this one puts them together and draws no turn of its own.
+import {reasonText} from './chat-activity.js'
+import {createCall, createDictate} from './chat-call.js'
+import {composer} from './chat-composer.js'
+import {chatList} from './chat-list.js'
+import {createOutbox} from './chat-outbox.js'
+import {choose, draw, saveToNote, viewer} from './chat-present.js'
+import {createChatStore} from './chat-store.js'
+import {createTranscript} from './chat-transcript.js'
+import {drawTurn} from './chat-turn.js'
+import {pageClock} from './engine-client.js'
+import {loadingShell} from './loading-shell.js'
+import {chip, openSource} from './source-preview.js'
+import {createReader, PACES, pageReaders} from './turn-stream.js'
+import {voiceSession} from './voice-session.js'
+
+// A read of the history that has no answer after this counts as lost, as one of inspect does.
+const NO_ANSWER_MS = 35000
+// How many pages of older turns are read to reach a turn that a route or a kept place names.
+const MOST_PAGES = 20
+const PLACES = 'luma-chat-places',
+  MOST_PLACES = 30
+const DRAWN = ['turn', 'child', 'earlier']
+
+// What a link that is not live means for the person, and what to do.
+const LINKS = {
+  reconnecting: ['Reconnecting.', 'Luma is trying again by itself. What you send is kept and goes once.'],
+  offline: [
+    'Offline. Luma cannot be reached.',
+    'Check the connection of this device and of the machine that runs Luma.'
+  ],
+  ended: ['Access to this chat has ended.', 'Sign in again, or ask the owner for access.']
+}
+const PHASES = {
+  requesting: 'Asking for the microphone',
+  listening: 'Listening',
+  recognised: 'Recognised',
+  sending: 'Sending',
+  waiting: 'Waiting for Luma',
+  speaking: 'Luma is speaking',
+  paused: 'Microphone paused',
+  held: 'On hold',
+  interrupted: 'Interrupted'
+}
+
+const source = {chip, openSource}
+const present = {viewer, choose, draw, saveToNote}
+
+const styled = new WeakSet()
+// One <link> for a document, with the whole address as one string (Contract 5.2).
+function pageStyle(document) {
+  if (styled.has(document)) return
+  styled.add(document)
+  const link = document.createElement('link')
+  link.rel = 'stylesheet'
+  link.href = '/chat-page.css'
+  document.head.append(link)
+}
+
+// What the views of one store share: the place of each chat, the views that stand, the one call, and what the
+// last read of a chat failed with. A store that no session made gets an empty one.
+const kept = new WeakMap()
+/** @returns {any} */
+function recordOf(store) {
+  if (!kept.has(store))
+    kept.set(store, {
+      places: new Map(),
+      views: new Map(),
+      errors: new Map(),
+      fresh: new Set(),
+      call: null,
+      live: 0,
+      save() {}
+    })
+  return kept.get(store)
+}
+
+function storageOf(parts) {
+  if ('storage' in parts) return parts.storage
+  try {
+    return globalThis.sessionStorage ?? null
+  } catch {
+    return null
+  }
+}
+
+// One store, outbox and reader for a shell and a scope of the outbox, shared by every mount and popup of it.
+const sessions = new WeakMap()
+
+/**
+ * @param {any} shell @param {{scope:string, scopes?:string[]|null}} outbox from the shell (Contract 5.14, 1)
+ * @param {any} [parts] for a test: clock, storage, uuid, hidden, outbox {store, crypto} and readers {locks, uuid}
+ * @returns {any} {store, newChat(), retain(), release()}
+ */
+export function chatSession(shell, outbox, parts = {}) {
+  const account = shell.scope()
+  const held = sessions.get(shell)
+  if (held && held.scope === outbox.scope && held.account === account) return held
+  held?.end()
+
+  const clock = parts.clock ?? pageClock
+  const storage = storageOf(parts)
+  const errors = new Map()
+  const engine = () => {
+    if (!shell.engine) throw Object.assign(new Error('closed'), {code: 'closed'})
+    return shell.engine
+  }
+  const client = {call: (entry, input, options) => engine().call(entry, input, options)}
+
+  // One try, and no answer in 35 s is a loss: the store and the reader decide what follows.
+  const read = entry => async (input, signal) => {
+    const control = new AbortController()
+    const stop = () => control.abort()
+    signal?.addEventListener('abort', stop, {once: true})
+    let late = false
+    clock.sleep(NO_ANSWER_MS, control.signal).then(() => {
+      if (control.signal.aborted) return
+      late = true
+      control.abort()
+    })
+    const first = entry === 'chats.page' && !input.before && !input.around
+    try {
+      const value = await client.call(entry, input, {signal: control.signal, once: true})
+      if (first) errors.delete(input.chat)
+      return value
+    } catch (error) {
+      const told = late ? Object.assign(new Error('unreachable'), {code: 'unreachable', status: 0}) : error
+      if (first && !signal?.aborted) errors.set(input.chat, told)
+      throw told
+    } finally {
+      signal?.removeEventListener('abort', stop)
+      control.abort()
+    }
+  }
+  const history = {page: read('chats.page'), list: read('chats.list'), text: read('chats.text')}
+
+  const box = createOutbox({scope: outbox.scope, scopes: outbox.scopes ?? null, ...parts.outbox})
+  const readers = pageReaders(outbox.scope, parts.readers)
+  const reader = createReader({
+    client,
+    history,
+    clock,
+    paces: PACES[shell.surface] ?? PACES.portal,
+    readers,
+    ...(parts.hidden && {hidden: parts.hidden})
+  })
+  const store = createChatStore({shell, outbox: box, reader, history, clock, ...(parts.uuid && {uuid: parts.uuid})})
+
+  const record = recordOf(store)
+  record.errors = errors
+  // The places of this account in this tab, over a reload. Those of another account are dropped unread.
+  try {
+    const stood = JSON.parse(storage?.getItem(PLACES) ?? 'null')
+    if (stood?.scope === account) for (const [chat, place] of stood.places) record.places.set(chat, place)
+    else storage?.removeItem(PLACES)
+  } catch {}
+  record.save = () => {
+    try {
+      const places = [...record.places].slice(-MOST_PLACES)
+      storage?.setItem(PLACES, JSON.stringify({scope: account, places}))
+    } catch {}
+  }
+
+  let uses = 0,
+    over = false
+  const session = {
+    scope: outbox.scope,
+    account,
+    store,
+    newChat() {
+      const id = store.newChat()
+      record.fresh.add(id)
+      return id
+    },
+    retain() {
+      uses++
+      return session
+    },
+    release() {
+      if (--uses <= 0) session.end()
+    },
+    end() {
+      if (over) return
+      over = true
+      if (sessions.get(shell) === session) sessions.delete(shell)
+      record.call?.call.hangUp()
+      record.call = null
+      store.dispose()
+      readers.release()
+    }
+  }
+  sessions.set(shell, session)
+  return session
+}
+
+/**
+ * One chat in a frame: its head, the state of the link, the transcript, the bar of a call and the composer. The
+ * page draws it with frame 'full' and the popup with 'popup', from the same store.
+ * @param {any} host
+ * @param {{store:any, shell:any, chat:string, frame?:'full'|'popup', turn?:string|null, parts?:any}} options
+ */
+export function chatView(host, {store, shell, chat, frame = 'full', turn = null, parts = {}}) {
+  const document = host.ownerDocument
+  pageStyle(document)
+  const clock = parts.clock ?? pageClock
+  const record = recordOf(store)
+  const voice = parts.voice ?? (handlers => voiceSession(handlers))
+  /** @returns {any} */
+  const make = (tag, name, part, text) => {
+    const node = document.createElement(tag)
+    if (name) node.className = name
+    if (part) node.dataset.part = part
+    if (text != null) node.textContent = text
+    return node
+  }
+  const button = (part, text, press) => {
+    const node = make('button', 'luma-chat-button', part, text)
+    node.type = 'button'
+    node.addEventListener('click', press)
+    return node
+  }
+  const write = (node, text) => {
+    if (node.textContent !== text) node.textContent = text
+    node.hidden = !text
+  }
+
+  let disposed = false,
+    paused = false,
+    built = false,
+    wanted = turn,
+    /** @type {any} */ transcript = null,
+    /** @type {any} */ written = null,
+    /** @type {any} */ dictate = null,
+    offStore = () => {},
+    offCall = () => {},
+    offDictate = () => {},
+    shownLink = '',
+    /** @type {any} */ self = null
+
+  // A view of the same chat that stands, in the other frame, knows the place better than what was kept.
+  const others = () => [...(record.views.get(chat) ?? [])].filter(one => one !== self)
+  let place = others()[0]?.place() ?? record.places.get(chat) ?? null
+
+  const root = make('section', 'luma-chat', 'chat')
+  root.dataset.frame = frame
+  root.dataset.chat = chat
+  const head = make('header', 'luma-chat-head')
+  const title = make('h2', 'luma-chat-title', 'title')
+  const agent = make('p', 'luma-chat-agent', 'agent')
+  head.append(title, agent)
+  const link = make('div', 'luma-chat-link', 'link')
+  const linkText = make('p')
+  linkText.setAttribute('role', 'status')
+  const again = button('try-again', 'Try again', () => retry())
+  link.append(linkText, again)
+  link.hidden = true
+  const body = make('div', 'luma-chat-body')
+  const bar = make('section', 'luma-chat-call', 'call')
+  bar.setAttribute('aria-label', 'Voice call')
+  bar.hidden = true
+  const phase = make('strong', '', 'call-phase')
+  const heard = make('small', '', 'call-heard')
+  const told = make('p', '', 'call-message')
+  told.setAttribute('role', 'status')
+  const resume = button('call-resume', 'Resume', () => callHere()?.start())
+  const mic = button('call-mic', 'Pause mic', () => callHere()?.pause(callHere().state().phase !== 'paused'))
+  const end = button('call-end', 'End call', () => endCall())
+  bar.append(phase, heard, told, resume, mic, end)
+  const foot = make('footer', 'luma-chat-foot')
+  const writing = make('div', 'luma-chat-composer')
+  const tools = make('div', 'luma-chat-voice')
+  const speak = button('dictate', 'Dictate', () => (dictate.state().active ? dictate.stop() : dictate.start()))
+  speak.setAttribute('aria-pressed', 'false')
+  const ring = button('call-start', 'Call Luma', () => startCall())
+  const dictated = make('p', '', 'dictate-status')
+  dictated.setAttribute('role', 'status')
+  dictated.hidden = true
+  tools.append(speak, ring, dictated)
+  const own = button('continue', 'Continue in my own chat', () => continueHere())
+  own.hidden = true
+  foot.append(writing, tools, own)
+  root.append(head, link, body, bar, foot)
+
+  // ------------------------------------------------------------ the call and dictation
+  const callHere = () => (record.call?.chat === chat ? record.call.call : null)
+  function startCall() {
+    // A call belongs to the chat it began in: one of another chat ends first.
+    if (record.call && record.call.chat !== chat) record.call.call.hangUp()
+    if (record.call?.chat !== chat) record.call = {chat, call: createCall({voice, store, chat})}
+    bindCall()
+    record.call.call.start()
+    drawCall()
+  }
+  function endCall() {
+    const call = callHere()
+    if (call?.state().active) call.hangUp()
+    else record.call = null
+    drawCall()
+  }
+  function bindCall() {
+    offCall()
+    const call = callHere()
+    offCall = call ? call.on(() => drawCall()) : () => {}
+  }
+  function drawCall() {
+    const now = callHere()?.state()
+    // Ended by the person: nothing is left to say.
+    const shown = Boolean(now && (now.active || (now.message && now.code !== 'hung_up')))
+    bar.hidden = !shown
+    ring.hidden = Boolean(now?.active)
+    if (!shown) return
+    bar.dataset.phase = now.phase ?? ''
+    write(phase, now.active ? (PHASES[now.phase] ?? 'On call') : '')
+    write(heard, now.heard ?? '')
+    write(told, now.message ?? '')
+    resume.hidden = now.phase !== 'interrupted'
+    mic.hidden = !now.active || now.phase === 'interrupted'
+    write(mic, now.phase === 'paused' ? 'Resume mic' : 'Pause mic')
+    write(end, now.active ? 'End call' : 'Dismiss')
+  }
+  function drawDictate(now) {
+    speak.setAttribute('aria-pressed', String(now.active))
+    write(speak, now.active ? 'Stop dictating' : 'Dictate')
+    write(dictated, now.active ? '' : (now.message ?? ''))
+  }
+
+  // ------------------------------------------------------------ the chat
+  // A chat of a connection takes no owner turn: a new chat of the owner's own carries a reference to it.
+  async function continueHere() {
+    own.disabled = true
+    try {
+      const {head: held} = store.chat(chat)
+      const id = store.newChat()
+      record.fresh.add(id)
+      const reference = {
+        v: 1,
+        kind: 'chat',
+        workspace: null,
+        id: chat,
+        universe: null,
+        revision: null,
+        sub: null,
+        label: (held?.title ?? 'Chat').slice(0, 200)
+      }
+      const draft = {text: '', references: [reference], files: [], machine: null, answer_only: false, local_only: false}
+      await store.draft(id, draft)
+      shell.go('chat', id)
+    } catch {
+      shell.toast('That did not work. Try again.', true)
+    }
+    own.disabled = false
+  }
+
+  function setComposer(on) {
+    if (on === Boolean(written)) return
+    if (on) {
+      written = composer(writing, {store, chat, shell, frame, parts: parts.composer})
+      dictate = createDictate({voice, insert: text => written.insert(text)})
+      offDictate = dictate.on(drawDictate)
+    } else {
+      offDictate()
+      dictate.stop()
+      written.dispose()
+      written = dictate = null
+    }
+  }
+
+  function drawLink(snap) {
+    const words = LINKS[snap.link]
+    root.dataset.link = snap.link
+    if (!words) {
+      shownLink = ''
+      link.hidden = true
+      return
+    }
+    // The turn that runs says the state in its own status line. Then this line says only what to do.
+    const said = snap.turns.findLast(live => live.link === snap.link && live.turn.state === 'running')
+    const code = snap.turns.findLast(live => live.link === snap.link)?.code ?? null
+    const text = said ? words[1] : [words[0], reasonText(code), words[1]].filter(Boolean).join(' ')
+    if (text !== shownLink) linkText.textContent = shownLink = text
+    again.hidden = snap.link !== 'offline'
+    link.hidden = false
+  }
+
+  function paint() {
+    if (disposed || !built) return
+    const snap = store.chat(chat)
+    const label = snap.head?.label ?? null
+    write(title, label ?? snap.head?.title ?? 'New chat')
+    write(agent, label == null ? '' : 'This agent can read this chat')
+    setComposer(label == null)
+    writing.hidden = tools.hidden = label != null
+    own.hidden = label == null
+    drawLink(snap)
+    transcript.set(
+      snap.turns.filter(live => DRAWN.includes(live.turn.kind ?? 'turn')),
+      snap.before
+    )
+  }
+
+  async function retry() {
+    again.disabled = true
+    await store.open(chat).catch(() => {})
+    again.disabled = false
+  }
+
+  // Older pages until the turn is there, for a route to a turn and for a place that was kept.
+  async function reach(id) {
+    const there = () => store.chat(chat).turns.some(live => live.turn.id === id || live.turn.key === id)
+    for (let pages = 0; id && !there() && store.chat(chat).before && pages < MOST_PAGES; pages++)
+      await store.older(chat)
+  }
+
+  const row = live => {
+    const element = make('div', 'luma-chat-turn')
+    const drawn = drawTurn(element, live, {store, shell, frame, source, present})
+    return {element, update: drawn.update, dispose: drawn.dispose}
+  }
+
+  function build() {
+    built = true
+    transcript = createTranscript(body, {row, older: () => store.older(chat), clock})
+    offStore = store.on(id => {
+      if (id === null || id === chat) paint()
+    })
+    bindCall()
+    paint()
+    drawCall()
+    if (place) transcript.restore(place)
+    if (wanted) transcript.reveal(wanted)
+    wanted = null
+  }
+
+  // One loading state for the route, then the chat in one step.
+  /** @type {any} */
+  let loading = null
+  async function start() {
+    loading = loadingShell(host, {label: 'Loading chat', rows: 4, clock, document})
+    await store.open(chat).catch(() => {})
+    if (disposed) return
+    const failed = record.errors.get(chat)
+    const snap = store.chat(chat)
+    if (failed && !snap.head) {
+      const known = record.fresh.has(chat) || snap.turns.length || snap.sending.length || (await draftOf())
+      if (disposed) return
+      if (failed.code !== 'not_found' && !known)
+        return loading.fail(
+          failed.status === 401 || failed.status === 403 ? LINKS.ended.join(' ') : 'This chat did not load.',
+          () => start()
+        )
+      if (!known) return loading.empty('This chat is not available.')
+    }
+    await reach(wanted ?? place?.turn).catch(() => {})
+    if (disposed) return
+    loading.ready(root)
+    build()
+  }
+  const draftOf = () =>
+    Promise.resolve(store.draft(chat)).then(
+      draft => Boolean(draft),
+      () => false
+    )
+  function save() {
+    if (!built || disposed) return
+    place = transcript.place()
+    record.places.delete(chat)
+    record.places.set(chat, place)
+    record.save()
+  }
+  const view = document.defaultView
+  view?.addEventListener?.('pagehide', save)
+
+  self = {
+    chat,
+    // A turn that the page does not hold yet is read first.
+    reveal(id) {
+      if (!built) wanted = id
+      else
+        reach(id)
+          .catch(() => {})
+          .then(() => {
+            if (!disposed) transcript.reveal(id)
+          })
+    },
+    // The place that another frame of this chat left when it went.
+    moved(to) {
+      place = to
+      if (built && !paused && !disposed) transcript.restore(to)
+    },
+    place() {
+      if (built && !paused) place = transcript.place()
+      return place
+    },
+    focus: () => written?.focus(),
+    // The nodes still stand in the page: the place is read now, and the reads of the store rest when no view is left.
+    park() {
+      if (paused || disposed) return
+      save()
+      paused = true
+      if (--record.live <= 0) store.park()
+    },
+    // The nodes are back: the chat is read anew and stands where it stood.
+    async resume() {
+      if (!paused || disposed) return
+      paused = false
+      record.live++
+      if (!built) return
+      await store.open(chat).catch(() => {})
+      if (disposed || paused) return
+      // Another frame may have moved on meanwhile: its place and the draft as the device holds it now.
+      place = record.places.get(chat) ?? place
+      if (written) setComposer(false)
+      paint()
+      if (place) transcript.restore(place)
+    },
+    dispose() {
+      if (disposed) return
+      save()
+      disposed = true
+      if (!paused) record.live--
+      view?.removeEventListener?.('pagehide', save)
+      record.views.get(chat)?.delete(self)
+      if (built) for (const other of others()) other.moved(place)
+      offStore()
+      offCall()
+      loading?.cancel()
+      if (written) setComposer(false)
+      transcript?.dispose()
+      root.remove()
+    }
+  }
+  if (!record.views.has(chat)) record.views.set(chat, new Set())
+  record.views.get(chat).add(self)
+  record.live++
+  start()
+  return self
+}
+
+const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+
+/**
+ * The pages 'chats' and 'chat'. seed = {chat|null, turn|null, draft|null, outbox:{scope, scopes}}: without a chat
+ * it is the list, and a draft without a chat opens a new chat with it. No outbox is made while outbox is missing.
+ * @param {any} host @param {any} shell @param {any} seed @param {any} [parts] for a test
+ */
+export function mount(host, shell, seed, parts = {}) {
+  const document = host.ownerDocument
+  pageStyle(document)
+  const clock = parts.clock ?? pageClock
+  let last = seed ?? {},
+    /** @type {any} */ session = null,
+    /** @type {any} */ shown = null,
+    /** @type {any} */ handled = null,
+    /** @type {any} */ listPlace = null,
+    parked = false,
+    disposed = false
+
+  function leave() {
+    if (!shown) return
+    if (shown.list) listPlace = shown.list.place()
+    ;(shown.list ?? shown.view).dispose()
+    shown.stage?.remove()
+    shown = null
+  }
+
+  function showList() {
+    const stage = document.createElement('div')
+    stage.className = 'luma-chats'
+    host.replaceChildren(stage)
+    const {store} = session
+    const list = chatList(stage, {
+      client: {call: (entry, input, options) => shell.engine.call(entry, input, options)},
+      open: id => shell.go('chat', id),
+      archive: (id, archived) => store.archive(id, archived),
+      remove: id => store.remove(id),
+      create: () => shell.go('chat', session.newChat()),
+      ...(parts.clock && {clock}),
+      document
+    })
+    shown = {key: 'list', list, stage}
+    if (listPlace) list.restore(listPlace).catch(() => {})
+  }
+
+  function show() {
+    if (disposed) return
+    const {outbox} = last
+    if (!outbox?.scope) {
+      if (!shown) loadingShell(host, {label: 'Loading chats', rows: 4, clock, document})
+      return
+    }
+    const next = chatSession(shell, outbox, parts)
+    if (next !== session) {
+      leave()
+      session?.release()
+      session = next.retain()
+    }
+    let {chat = null, turn = null, draft = null} = last
+    // A draft that the shell hands over goes into the composer of its chat, once, and into a new chat without one.
+    if (draft && !same(draft, handled?.draft)) {
+      chat ??= session.newChat()
+      handled = {draft, chat}
+      Promise.resolve(session.store.draft(chat, draft)).catch(() => {})
+    } else if (draft) chat ??= handled.chat
+    const key = chat ? 'chat:' + chat : 'list'
+    if (shown?.key === key) {
+      if (turn && turn !== shown.turn) shown.view.reveal(turn)
+      if (shown.view) shown.turn = turn
+      return
+    }
+    leave()
+    if (!chat) return showList()
+    const view = chatView(host, {store: session.store, shell, chat, frame: 'full', turn, parts})
+    shown = {key, view, turn}
+  }
+
+  show()
+  return {
+    update(state, next) {
+      if (next) last = next
+      show()
+      if (!parked) return
+      parked = false
+      shown?.view?.resume()
+      if (shown?.list && listPlace) shown.list.restore(listPlace).catch(() => {})
+    },
+    park() {
+      parked = true
+      shown?.view?.park()
+      if (shown?.list) listPlace = shown.list.place()
+    },
+    dispose() {
+      if (disposed) return
+      disposed = true
+      leave()
+      session?.release()
+      session = null
+    }
+  }
+}
+
+export const load = () => ({mount})

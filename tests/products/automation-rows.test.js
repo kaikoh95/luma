@@ -145,7 +145,7 @@ test('a change of timing, template, automation or provider ends the consent. A t
   const w = world()
   const flow = save(w, {name: 'Flow', prompt: 'Hello'}).row
   const other = save(w, {name: 'Other', prompt: 'Hello'}).row
-  const run = id => ({action: 'automations.run', input: {automation: id, revision: null, input: ''}})
+  const run = id => ({action: 'automations.run', input: {automation: id, revision: null, input: []}})
   for (const input of [
     {timing: {...timing, minutes: 90}},
     {template: {...template, input: {...template.input, text: 'Other words'}}},
@@ -193,7 +193,7 @@ test('op review writes in holds the word that it names, each of connection_ended
   const w = world()
   const flow = save(w, {name: 'Flow', prompt: 'Hello'}).row
   const row = w.create({
-    template: {action: 'automations.run', input: {automation: flow.id, revision: null, input: ''}}
+    template: {action: 'automations.run', input: {automation: flow.id, revision: null, input: []}}
   })
   w.put({...flow, status: 'deleted'})
   const all = w.change(row, {op: 'review', hold: 'automation_deleted'}).row
@@ -223,7 +223,7 @@ test('op review writes reviewed.automation anew only where it names automation_c
   const w = world()
   const flow = save(w, {name: 'Flow', prompt: 'Hello'}).row
   const other = save(w, {name: 'Other', prompt: 'Hello'}).row
-  const uses = id => ({action: 'automations.run', input: {automation: id, revision: null, input: ''}})
+  const uses = id => ({action: 'automations.run', input: {automation: id, revision: null, input: []}})
   let row = w.create({template: uses(flow.id)})
   save(w, {automation: flow.id, name: 'Flow', prompt: 'Changed'}, {base: 1})
   row = w.change(row, {op: 'review', hold: 'automation_changed'}).row

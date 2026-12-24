@@ -1,0 +1,30 @@
+/* The page of goals and schedules of the new shell (Contract 5.18). One column at 320 px, two where there is room. */
+.plan-page{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0;color:var(--ink,inherit);overflow-wrap:anywhere}
+.plan-page [hidden]{display:none}
+.plan-page h1,.plan-page h2,.plan-page h3,.plan-page p,.plan-page ul{margin:0}
+.plan-page h2{font-size:17px}
+.plan-page h3{font-size:14px}
+.pp-body,.pp-section,.pp-open,.pp-form,.pp-hold,.pp-confirm,.pp-ceiling,.pp-waits,.pp-next,.pp-history,.pp-provider,.pp-left,.pp-evidence{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0}
+.pp-body{gap:16px}
+.pp-status,.pp-line,.pp-note,.pp-sub{color:var(--dim,#6d746f);font-size:13px;line-height:1.5}
+.pp-status:empty{display:none}
+.pp-list,.pp-slots,.pp-plain,.pp-attempts{display:grid;gap:6px;padding:0;list-style:none}
+.pp-row{border:1px solid var(--line,#8884);border-radius:14px;background:var(--surface,transparent)}
+.plan-page button.pp-head{display:grid;gap:2px;width:100%;min-height:44px;padding:10px 14px;border:0;border-radius:14px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.pp-head strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pp-state{font-size:13px;font-weight:550}
+.pp-open{padding:0 14px 14px}
+.pp-hold,.pp-confirm,.pp-ceiling,.pp-waits,.pp-form{padding:12px 14px;border:1px solid var(--line,#8884);border-radius:14px}
+.pp-hold,.pp-ceiling{border-color:var(--amber,#b7791f)}
+.pp-slots li,.pp-attempts li{display:grid;gap:4px;padding:8px 0;border-top:1px solid var(--line,#8884)}
+.pp-time{font-size:14px;font-variant-numeric:tabular-nums}
+.pp-missed,.pp-refused,.pp-problem{color:var(--red,#b42318)}
+.pp-exact{font-weight:550}
+.pp-acts{display:flex;flex-wrap:wrap;gap:8px;min-width:0}
+.plan-page button.pp-button{justify-self:start;max-width:100%;min-height:36px;padding:6px 14px;border:1px solid var(--line,#8884);border-radius:10px;background:transparent;color:var(--teal,#087e71);font:inherit;font-size:13px;cursor:pointer}
+.plan-page button:disabled{opacity:.55;cursor:default}
+.pp-field{display:grid;gap:4px;min-width:0;font-size:13px}
+.pp-field input,.pp-field select,.pp-field textarea{width:100%;min-width:0;min-height:36px;padding:6px 10px;border:1px solid var(--line,#8884);border-radius:10px;background:var(--surface,transparent);color:inherit;font:inherit;box-sizing:border-box}
+.plan-page button:focus-visible,.pp-field input:focus-visible,.pp-field select:focus-visible,.pp-field textarea:focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
+@media(min-width:880px){.pp-open{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px;align-items:start}.pp-open>.pp-hold,.pp-open>.pp-confirm,.pp-open>.pp-ceiling,.pp-open>.pp-waits,.pp-open>.pp-acts,.pp-open>.pp-line{grid-column:1/-1}}
+@media(pointer:coarse){.plan-page button.pp-button,.pp-field input,.pp-field select,.pp-field textarea{min-height:44px}}

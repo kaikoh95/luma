@@ -104,6 +104,13 @@ final class MeetingRecorder: NSObject, ObservableObject, MeetingControl, NSWindo
     private var quitting = false
     private var interrupted = false
     private var recordedFile: LocalRecording?
+    // Contract 5.12, THE MAC'S RECORDER: where the take of this setup goes, and the take itself.
+    private var target: NoteTake.Target?
+    @Published private(set) var take: NoteTake.Take?
+    var closeTitle: String { take?.state == .failed ? "Keep on This Mac" : saved ? "Done" : "Cancel" }
+    func retryTake() {
+        if let take { NoteTake.shared.retry(take) }
+    }
 
     init(menu: NSMenu, canUse: @escaping () -> Bool, transcribe: @escaping (URL) -> Void) {
         self.canUse = canUse
@@ -134,10 +141,13 @@ final class MeetingRecorder: NSObject, ObservableObject, MeetingControl, NSWindo
     private(set) var noteMode = false
 
     func openSetup(forNote: Bool) {
+        // The press in the editor named its note and block. It is taken once, also where no new setup opens.
+        let aimed = forNote ? NoteTake.shared.takeTarget() : nil
         if let control { control.orderFrontRegardless(); return }
         guard NSApp.modalWindow == nil else { return }
         if let setup { setup.makeKeyAndOrderFront(nil); return }
         noteMode = forNote
+        target = aimed
         fileName = RecordingDestination.datedName()
         let window = NSWindow(contentViewController: NSHostingController(rootView: MeetingSetup(recorder: self)))
         window.title = "Record Meeting or Screen"
@@ -160,6 +170,9 @@ final class MeetingRecorder: NSObject, ObservableObject, MeetingControl, NSWindo
         resetPicker()
         setup = nil
         recordedFile = nil
+        if let take, take.state == .failed { NoteTake.shared.leave(take) }
+        take = nil
+        target = nil
         options = MeetingOptions()
         saved = false
         needsMic = false
@@ -330,6 +343,12 @@ final class MeetingRecorder: NSObject, ObservableObject, MeetingControl, NSWindo
                 self.sound = sound
             }
             output = pending
+            take = target.flatMap { aimed in
+                NoteTake.shared.open(aimed, media: destination, mime: options.video ? "video/mp4" : "audio/mp4",
+                                     microphone: options.microphone, shared: options.system) { [weak self] now in
+                    if self?.take?.id == now.id { self?.take = now }
+                }
+            }
         } catch {
             warning = (error as? MeetingIssue ?? .start).rawValue
             output = nil
@@ -356,6 +375,7 @@ final class MeetingRecorder: NSObject, ObservableObject, MeetingControl, NSWindo
                 }
                 if error != nil { self.complete(false, issue: .start); return }
                 self.started = Date()
+                if let take = self.take { NoteTake.shared.reserve(take) }
                 if self.clock.started() { self.stopStream() }
                 else { self.watchdog?.cancel() }
             }
@@ -465,6 +485,16 @@ final class MeetingRecorder: NSObject, ObservableObject, MeetingControl, NSWindo
             recordedFile = try? LocalRecording(destination)
         }
         saved = committed != nil
+        if let held = take {
+            if let committed {
+                // The coordinator makes the transcript of a take, and the file leaves this Mac once the note has it.
+                recordedFile = nil
+                NoteTake.shared.stopped(held, file: committed, duration: Date().timeIntervalSince(started))
+            } else {
+                NoteTake.shared.leave(held)
+                take = nil
+            }
+        }
         if !saved {
             let reason = audioOnly && issue == .save ? MeetingIssue.audio : issue
             warning = reason.rawValue + " Check the In progress folders in Movies → Luma Recordings for partial files."
@@ -585,19 +615,31 @@ private struct MeetingSetup: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if recorder.saved {
-                if recorder.noteMode {
+                if recorder.noteMode, recorder.take == nil {
                     Text("In Notes, type /Add saved recording and choose the file from Movies → Luma Recordings. Notes accepts files up to 32 MiB.")
                         .foregroundStyle(.secondary)
                 }
+                if recorder.take?.state == .saved {
+                    Label("Saved to note", systemImage: "checkmark.circle.fill").font(.title2.bold())
+                } else {
                 Label("Recording saved", systemImage: "checkmark.circle.fill").font(.title2.bold())
                 Text(recorder.destination?.lastPathComponent ?? "Saved on this Mac").lineLimit(2)
                 Button("Show in Finder", systemImage: "folder") { recorder.reveal() }
+                }
+                if let take = recorder.take, take.state != .saved {
+                    Text(take.line).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    if take.state == .failed {
+                        Button("Try Again") { recorder.retryTake() }
+                    }
+                }
+                if recorder.take == nil {
                 if #available(macOS 26, *), recorder.canReview {
                     Text("Review the audio on this Mac. Choose a language and confirm permission before transcription.")
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 } else if #available(macOS 26, *), recorder.options.hasAudio {
                     Text("For transcription, choose a local recording up to 64 MB in the Luma menu.")
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
                 }
             } else { settings }
             if let warning = recorder.warning {
@@ -606,7 +648,7 @@ private struct MeetingSetup: View {
             }
             HStack {
                 Spacer()
-                Button(recorder.saved ? "Done" : "Cancel") { recorder.close() }.keyboardShortcut(.cancelAction)
+                Button(recorder.closeTitle) { recorder.close() }.keyboardShortcut(.cancelAction)
                 if recorder.saved {
                     if #available(macOS 26, *), recorder.canReview {
                         Button("Review for Transcription…") { recorder.review() }.buttonStyle(.borderedProminent)

@@ -1,7 +1,8 @@
 // @ts-check
 // The words of the carried connector call, and the pure queue that gives its waiting calls a place.
-// Nothing carries the word yet: the relay, the clients and the paired listener refuse it until they are connected.
+// The name of a connection on a paired machine stands here too (Contract 5.24, 1).
 import {codes, limits as contract} from './engine-contract.js'
+import {sha} from './engine-identity.js'
 
 const freeze = value => {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -19,7 +20,16 @@ export const carried = freeze({
   portal: {perPairing: 50, perCoordinator: 100, places: 6, of: 24},
   bytes: {usual: contract.call.bytes, named: contract.call.large},
   // A name that is no row of the registry yet is skipped. The class of a call comes from its row, never from the caller.
-  named: ['luma.ask', 'files.write', 'notes.draft.new', 'notes.draft.change', 'tasks.run'],
+  named: [
+    'luma.ask',
+    'files.write',
+    'files.edit',
+    'notes.draft.new',
+    'notes.draft.change',
+    'automations.draft',
+    'goals.change',
+    'tasks.run'
+  ],
   heldReadMs: contract.waitMs.most,
   offline: 'refused'
 })
@@ -30,6 +40,23 @@ const CLASSES = ['read', 'work', 'control']
 export function classOf({action, effect}) {
   if (CONTROL.includes(action)) return 'control'
   return effect === 'read' ? 'read' : 'work'
+}
+
+// THE NAME AND ITS HOME. The tag of a Constellation chooses a way and gives no right.
+const DIGEST = 'sha256:'.length
+/** @param {string} constellation */
+export const homeTag = constellation => sha(['luma.home.v1', constellation]).slice(DIGEST, DIGEST + 8)
+
+const NAME = /^([a-z0-9][a-z0-9-]{0,31})(?:\.([0-9a-f]{8}))?$/
+/**
+ * '<label>' or '<label>.<tag>', as the copied line has it after --as.
+ * @param {unknown} text
+ * @returns {{label: string, tag: string | null} | null}
+ */
+export function splitName(text) {
+  // The pattern ends at the end of the text, also before a last line break.
+  const found = typeof text === 'string' && !text.includes('\n') ? NAME.exec(text) : null
+  return found ? {label: found[1], tag: found[2] ?? null} : null
 }
 
 const isText = value => typeof value === 'string' && value.length > 0
