@@ -8,12 +8,14 @@ import {isAbsolute, join, relative, resolve, sep} from 'node:path'
 import * as automations from './import-automations.js'
 import * as chats from './import-chats.js'
 import * as notes from './import-notes.js'
+import * as providers from './import-providers.js'
 import * as universes from './import-universes.js'
+import * as usage from './import-usage.js'
 import {item} from './note-item.js'
 import {readBundle, writeBundle} from './workspace-bundle.js'
 import {open as openBox, seal} from '../web/workspace-crypto.js'
 
-export const importers = [notes, chats, automations, universes]
+export const importers = [notes, chats, automations, universes, usage, providers]
 
 // What stays where it is for v1, and why. What no class names and this does not list stands in unresolved.
 export const kept = {

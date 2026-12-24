@@ -1,0 +1,398 @@
+// @ts-check
+// Contract 5.10, PUT TOGETHER: the one place where the files of providers, models and usage become the ports of the
+// engine. Nothing here is loaded by a hub without the start option.
+import {discoverCLI} from './agent-cli.js'
+import {discoverServers} from './agent-discovery.js'
+import {realClock} from './engine-clock.js'
+import {sha} from './engine-identity.js'
+import {createAnthropic} from './model-anthropic.js'
+import {createApple} from './model-apple.js'
+import {createCompatible} from './model-compatible.js'
+import {createGemini} from './model-gemini.js'
+import {createOllama} from './model-ollama.js'
+import {createPaired} from './model-paired.js'
+import {createModels} from './model-port.js'
+import {createProgram, findProgram, probeProgram} from './model-program.js'
+import {createCatalogue} from './provider-catalogue.js'
+import {takeOver} from './provider-choices.js'
+import {providerDoors} from './provider-doors.js'
+import {providerStore} from './provider-store.js'
+import {listModels} from './providers.js'
+import {codexReader, createLimitsReader} from './usage-limits.js'
+import {createUsageView} from './usage-view.js'
+import {spawn} from 'node:child_process'
+
+const API = ['openai', 'anthropic', 'gemini', 'xai', 'ollama-custom']
+const PROGRAMS = ['codex', 'claude', 'gemini-cli']
+// The servers of this machine, at the addresses of hub/agent-discovery.js.
+const LOCAL = {
+  ollama: 'http://127.0.0.1:11434/api/',
+  lmstudio: 'http://127.0.0.1:1234/v1/',
+  llamacpp: 'http://127.0.0.1:8080/v1/'
+}
+const LIST_MS = 1000
+
+const hex24 = value => sha(value).slice('sha256:'.length, 'sha256:'.length + 24)
+const connectionId = (machine, provider, saved) => 'conn_' + hex24([machine, provider, saved])
+// The BOUND of a saved connection: a new address or key asks again, and neither stands in it in the clear.
+const boundOf = (provider, row) => hex24([provider, row.endpoint ?? null, row.sealed ?? null])
+
+/**
+ * The saved connections, with no key and no address. Without `rates` the prices that the catalogue kept stand.
+ * @param {Record<string, any>} rows the rows of providerStore
+ * @param {any} ai today's hub.ai
+ */
+export function connectionsOf(rows, ai, {rates = true} = {}) {
+  return API.filter(provider => rows[provider]?.model).map(provider => {
+    const row = rows[provider]
+    const variants = Object.fromEntries(
+      (ai?.agentVariants('saved:' + provider) ?? []).map(({id}) => [id, ai.agentModel(id)?.model])
+    )
+    return {
+      provider,
+      id: provider,
+      model: row.model,
+      models: row.discovery?.models ?? [],
+      ...(rates ? {rates: row.rates ?? null} : {}),
+      to: boundOf(provider, row),
+      variants
+    }
+  })
+}
+
+/**
+ * scan of Contract 5.8 over what this machine has.
+ * @param {{states: Record<string, {state(): Promise<any>}>, fetcher: typeof fetch, think: Function|null|undefined,
+ *   connections: () => any[], clients?: () => Promise<any[]>}} parts
+ */
+export function machineScan({states, fetcher, think, connections, clients = discoverCLI}) {
+  async function servers() {
+    const found = await discoverServers(fetcher)
+    if (!found.servers.some(server => server.id === 'ollama' && server.detected)) return found
+    let own
+    try {
+      own = await listModels({provider: 'ollama', local: true}, (url, options) =>
+        fetcher(url, {...options, signal: AbortSignal.any([options?.signal, AbortSignal.timeout(LIST_MS)])})
+      )
+    } catch {
+      // The catalogue keeps the models that it knew.
+      return {
+        servers: found.servers.map(server => (server.id === 'ollama' ? {...server, detected: false} : server)),
+        providers: found.providers.filter(row => row.service !== 'ollama')
+      }
+    }
+    const known = new Set(found.providers.map(row => row.id))
+    const more = own
+      .filter(model => !known.has('local:' + model))
+      .map(model => ({id: 'local:' + model, name: 'Ollama · ' + model, service: 'ollama'}))
+    return {servers: found.servers, providers: [...found.providers, ...more]}
+  }
+  const apple = async () => {
+    if (!think) return []
+    const found = await Promise.resolve(think({}, ['--check'])).catch(() => null)
+    return found?.available ? [{id: 'apple', name: 'Apple Intelligence', service: 'apple'}] : []
+  }
+  return async function scan() {
+    const [programs, seen, local, own] = await Promise.all([
+      Promise.all(PROGRAMS.map(async name => [name, await states[name].state()])),
+      clients().catch(() => []),
+      servers(),
+      apple()
+    ])
+    return {
+      programs: Object.fromEntries(programs),
+      clients: seen,
+      servers: local.servers,
+      models: [...local.providers, ...own],
+      connections: connections()
+    }
+  }
+}
+
+/**
+ * today of Contract 5.8 over today's hub. The coordinator's row goes under the machine ID of the host.
+ * @param {() => {hub: any, own: string}|null} at null before attach
+ */
+export function todayOf(at) {
+  const rows = () => {
+    const now = at()
+    if (!now) return []
+    return now.hub.devices().map(device => ({row: device, id: device.id === 'mac' ? now.own : device.id}))
+  }
+  return {
+    // Picked by name: a device row of the hub holds the digest of its token.
+    devices: () =>
+      rows().map(({row: {name, platform, accountId, shared, online}, id}) => ({
+        id,
+        name,
+        platform,
+        accountId,
+        shared: !!shared,
+        online: !!online
+      })),
+    actions: device => [...(rows().find(each => each.id === device.id)?.row.capabilities ?? [])],
+    inventory(id) {
+      const view = at()?.hub.agent.machines.chatInventory(id)
+      return view ? {providers: view.providers, defaultProvider: view.defaultProvider} : null
+    }
+  }
+}
+
+/** The machine of the limits readers, from the rows of today.devices(). */
+export const limitsMachine = (today, own) => id => {
+  const row = today.devices().find(device => device.id === id)
+  return row ? {own: row.accountId === 'owner' && !row.shared, online: row.online, host: id === own()} : null
+}
+
+/**
+ * The reader of the Codex limits over `programs`, with both guards of today's lookup: a program with no signature or a
+ * wrong one is never started, and its database and its log stay in a folder of this one start.
+ */
+/** @param {{find?: Function, start?: any, probe?: Function, platform?: string}} [programs] */
+export function guardedCodexReader({find = findProgram, start = spawn, probe = probeProgram, platform} = {}) {
+  return codexReader({
+    async find(name) {
+      const entry = await find(name)
+      if (!entry?.signature) return null
+      return (await probe(entry, {start, platform})).signed ? entry : null
+    },
+    start: (file, args, options) =>
+      start(
+        file,
+        [...args, '-c', 'sqlite_home=' + JSON.stringify(options.cwd), '-c', 'log_dir=' + JSON.stringify(options.cwd)],
+        options
+      )
+  })
+}
+
+/**
+ * Every field that is left out is the real one. The caller of start() gives models and catalogue to ENGINE.ports,
+ * doors to ENGINE.doors and attach to ENGINE.attach.
+ * @param {{clock?: any, period?: number, fetcher?: typeof fetch, limits?: boolean, scan?: any, programs?: any,
+ *   names?: {chat(id: string): string|null}}} [options]
+ */
+export function providerPorts({clock = realClock(), period, fetcher, limits = false, scan, programs, names} = {}) {
+  // What attach was handed. Nothing of the person's machine is read before.
+  /** @type {{host: any, made: any}|null} */
+  let at = null
+  // null until a look for installed skills and connectors has ended well.
+  let looked = false
+  // What attach was handed, for the calls that only come after it.
+  const attached = () => /** @type {{host: any, made: any}} */ (at)
+  const own = () => at?.host.machine ?? null
+  const send = (url, options) => (fetcher ?? at?.made.fetcher ?? fetch)(url, options)
+  const rows = () => (at ? providerStore(at.made.dir, at.made.keychain, 'ai').all() : {})
+  const today = todayOf(() => (at ? {hub: at.made.hub, own: at.host.machine} : null))
+
+  // The key is read for this one call. A connection that changed since the yes opens no key.
+  async function open(connection) {
+    const machine = own()
+    for (const [provider, base] of Object.entries(LOCAL))
+      if (connection === connectionId(machine, provider, 'own')) return {key: null, base}
+    const store = providerStore(attached().made.dir, attached().made.keychain, 'ai')
+    const saved = store.all()
+    const provider = API.find(name => saved[name] && connection === connectionId(machine, name, name))
+    if (!provider) throw Error('signed_out')
+    const row = saved[provider]
+    if (attached().host.view.setting(`providers.consent.${machine}.${provider}`)?.to !== boundOf(provider, row)) {
+      catalogue.refresh(machine)
+      throw Error('signed_out')
+    }
+    return {key: (await store.open(provider, row)) ?? null, base: row.endpoint}
+  }
+
+  const programAdapters = Object.fromEntries(PROGRAMS.map(name => [name, createProgram(name, programs)]))
+  const http = {fetcher: send, open}
+  const models = createModels({
+    adapters: {
+      openai: createCompatible('openai', http),
+      xai: createCompatible('xai', http),
+      lmstudio: createCompatible('lmstudio', http),
+      llamacpp: createCompatible('llamacpp', http),
+      anthropic: createAnthropic(http),
+      gemini: createGemini(http),
+      ollama: createOllama(http),
+      'ollama-custom': createOllama(http),
+      apple: {ask: (spec, options) => createApple({helper: at?.made.think, signal: undefined}).ask(spec, options)},
+      ...programAdapters,
+      paired: createPaired({
+        think: (machine, input, signal) => attached().made.hub.agent.machines.think(machine, input, signal)
+      })
+    },
+    own,
+    clock,
+    failed: (route, field) => catalogue.failed(route, field)
+  })
+
+  const connections = () => connectionsOf(rows(), at?.made.hub.ai)
+
+  async function look() {
+    const {agent} = attached().made.hub
+    agent.featureRoutes.discover(await agent.scanInstalled())
+    looked = true
+  }
+
+  async function scanned({asked = false} = {}) {
+    const {made} = attached()
+    const extra = []
+    // It asks no provider and no connector, and a look that fails leaves the rows of before.
+    if (asked || !looked) extra.push(look().catch(() => {}))
+    // The one time that an API connection is asked for its list of models.
+    if (asked) extra.push(Promise.resolve(made.hub.ai?.scanSavedModels?.()).catch(() => {}))
+    await Promise.all(extra)
+    const real =
+      scan ?? machineScan({states: programAdapters, fetcher: fetcher ?? made.fetcher, think: made.think, connections})
+    return real({asked})
+  }
+
+  const catalogue = createCatalogue({clock, scan: scanned, today, period})
+
+  const usage = createUsageView({
+    names: {
+      machine: id => catalogue.machine(id)?.name ?? id,
+      chat: id => names?.chat(id) ?? null
+    },
+    own
+  })
+
+  const reader = createLimitsReader({
+    readers: {codex: guardedCodexReader(programs), machine: limitsMachine(today, own)},
+    clock,
+    on: limits
+  })
+
+  const doors = providerDoors({
+    catalogue,
+    usage,
+    limits: reader,
+    connections: () =>
+      Object.entries(rows())
+        .filter(([provider]) => API.includes(provider))
+        .map(([provider, row]) => ({provider, model: row.model ?? null, hasKey: !!row.sealed})),
+    // hub/provider-doors.js takes it with a default of null, which is all that its type says.
+    detected: /** @type {any} */ (
+      () =>
+        looked
+          ? attached().made.hub.agent.featureRoutes.detected.map(({id, kind, name, via}) => ({id, kind, name, via}))
+          : null
+    )
+  })
+
+  // The door's write is pure, so the scan that a choice asks for is begun here: for a choice that names a route which
+  // is not listed, and for new defaults of a program.
+  const chooses = doors['providers.choose']
+  const choosing = Object.freeze({
+    ...chooses,
+    async run(call) {
+      const made = await chooses.run(call)
+      const {name, value} = call.input
+      return {
+        write(view) {
+          const found = made.write(view)
+          const program = name.startsWith('providers.program.')
+          if (program ? found.ok : found.code === 'not_offered') {
+            const machine = program ? name.split('.')[2] : value.machine
+            queueMicrotask(() => catalogue.refresh(machine))
+          }
+          return found
+        }
+      }
+    }
+  })
+
+  async function attach({host, made}) {
+    at = {host, made}
+    const {machine} = host
+    const {account, workspace} = host.inside
+    const head = () => ({
+      epoch: host.epoch(),
+      workspace,
+      account,
+      run: null,
+      step: null,
+      operation: null,
+      requester: {kind: 'coordinator', id: machine, account, machine, grant: 'none', origin: 'none'}
+    })
+    const written = entries => entries.map(entry => ({...head(), ...entry}))
+    const saved = connectionsOf(rows(), made.hub.ai, {rates: false})
+
+    const taken = await host.parts.journal.transact(
+      view => {
+        const found = takeOver(view, {machine, connections: saved, now: clock.now()})
+        return found ? {entries: written(found.entries), changes: found.changes} : {value: null}
+      },
+      {flush: true, lane: 'owner'}
+    )
+    if (taken?.ok === false) throw Error(taken.code)
+
+    catalogue.attach({
+      own: machine,
+      name: made.hub.devices().find(device => device.id === 'mac')?.name ?? 'This computer',
+      view: host.view,
+      append: async entries => {
+        const done = await host.parts.journal.transact(() => ({entries: written(entries)}), {
+          flush: false,
+          lane: 'background'
+        })
+        if (done?.ok === false) throw Error(done.code)
+      },
+      connections: saved
+    })
+
+    // THE HOST'S OWN CALL for a coordinator: one reasoning call, and no turn, tool, handoff or machine run.
+    async function think(input, signal) {
+      const route = catalogue
+        .routes(machine)
+        .find(
+          each =>
+            each.provider === input.provider &&
+            each.model === input.model &&
+            each.holds.includes('reasoning-only') &&
+            each.allowed === 'yes' &&
+            (input.effort === null || each.efforts?.includes(input.effort))
+        )
+      const events = []
+      if (!route) events.push({type: 'refused', code: 'unsupported', retryAfter: null})
+      else
+        for await (const event of models.call(
+          {
+            call: input.call,
+            purpose: 'reasoning-only',
+            route: {...route, effort: input.effort},
+            instructions: null,
+            parts: input.parts,
+            tools: input.tools,
+            schema: input.schema
+          },
+          signal
+        ))
+          events.push(event)
+      return {v: 1, call: input.call, events}
+    }
+
+    made.hub.providerLink = {
+      rows: catalogue.rows,
+      advert: catalogue.advert,
+      seen: catalogue.seen,
+      think
+    }
+    /** @type {any} */ const meter = made.metrics
+    meter.also = (metrics, self) =>
+      usage.today(host.view, metrics, {
+        // Today's ID of the coordinator is 'mac'.
+        here: requester =>
+          requester.kind === 'coordinator' ? self === 'mac' : requester.kind === 'device' && requester.id === self
+      })
+
+    return {
+      async close() {
+        catalogue.close()
+        models.close()
+        made.hub.providerLink = null
+        meter.also = null
+      }
+    }
+  }
+
+  return Object.freeze({models, catalogue, doors: {...doors, 'providers.choose': choosing}, attach})
+}

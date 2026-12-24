@@ -394,6 +394,7 @@ export class Metrics {
     const total=group?.total||blank()
     const actors=group?.actors||earlier(total)
     const history=timeline(group?.timeline)
-    return {total,actors,sessions,...(history?{timeline:history}:{}),estimated:(total.measured||0)<total.calls,currency:'USD',provider:modelInfo(this.hub,self).model}
+    const shown={total,actors,sessions,...(history?{timeline:history}:{}),estimated:(total.measured||0)<total.calls,currency:'USD',provider:modelInfo(this.hub,self).model}
+    return this.also && this.hub.identity(self).id==='owner' ? this.also(shown,self) : shown
   }
 }
