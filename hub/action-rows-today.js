@@ -30,11 +30,22 @@ const asked=(id,title,line,effect,over={})=>row(id,title,line,effect,
 const onMachine={executors:['machine']}
 const long={timeoutMs:600000,cancel:'relay-stop',limit:'model'}
 
+// Contract R as changed by step 3: the one row of today with an input, so far.
+const chars=maxLength=>({type:'string',maxLength})
+const word=values=>({type:'string',enum:values,maxLength:Math.max(...values.map(value=>value.length))})
+const object=(properties,required)=>({type:'object',properties,required,additionalProperties:false})
+const STEP=object({op:word(['click','type']),role:word(['button','link','checkbox','radio','tab','textbox','searchbox']),
+  name:chars(200),text:chars(2000)},['op','role','name'])
+const TAB_TASK=object({machine:chars(64),tab:chars(64),revision:{type:'integer',minimum:1,maximum:Number.MAX_SAFE_INTEGER},
+  address:chars(2000),goal:chars(2000),steps:{type:'array',items:STEP,minItems:1,maxItems:20},
+  key:chars(64),separate_from:chars(64)},['machine','tab','revision','address','goal','steps','key'])
+
 export const todayRows=deepFreeze([
   asked('agents.delegate','Delegate to agent chats','Give parts of a request to agent chats on machines.','execute',
     {scope:'ask',second:'tasks:run',executors:['provider'],...long}),
   asked('browser.read','Read a browser page','Read the tabs and controls of a browser that the owner granted.','read',{target:'tab'}),
-  asked('browser.act','Act in a browser','Open, move, click and fill in a browser that the owner granted.','execute',{target:'tab'}),
+  asked('browser.act','Act in a browser','Open, move, click and fill in a browser that the owner granted.','execute',
+    {version:2,target:'tab',timeoutMs:60000,input:TAB_TASK,freeText:['goal','steps']}),
   asked('beam.read','Read a Beam tab','Read one tab that the owner shares through Beam.','read',{target:'tab'}),
   asked('beam.act','Act in a Beam tab','Click and fill in one tab that the owner shares through Beam.','execute',{target:'tab'}),
   asked('beam.replay','Replay a Beam workflow','Run a recorded Beam workflow again.','execute',{target:'tab',...long}),

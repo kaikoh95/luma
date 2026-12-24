@@ -44,6 +44,20 @@ const FILES={
   launcher:['luma-mcp','run'],codec:['connector-mcp','createCodec']
 }
 
+// The product files of step 3 that hub/engine-parts.js may leave out, as long as it reaches none of them.
+const SIX=['surfaces','browser','input','press','beam','app'].map(name=>'hub/engine-'+name+'.js')
+const STEP3={
+  surfaces:['engine-surfaces','createSurfaces'],tabs:['engine-browser','createTabs'],input:['engine-input','createInput'],
+  press:['engine-press','createPresence','createPressDoor'],beam:['engine-beam','createBeamTask'],
+  appTask:['engine-app','createAppTask']
+}
+
+// The files that are owed and not reached. Once one of the six is reached, all six are owed.
+function missing(files,reached){
+  const owed=SIX.some(file=>reached.has(file))?[...new Set([...files,...SIX])]:files.filter(file=>!SIX.includes(file))
+  return owed.filter(file=>!reached.has(file))
+}
+
 test('no stand-in is loaded, and the world\'s parts are the parts of hub/engine-parts.js',async()=>{
   for(const [key,[file,name]] of Object.entries(FILES)){
     const module=await import('../hub/'+file+'.js')
@@ -54,7 +68,15 @@ test('no stand-in is loaded, and the world\'s parts are the parts of hub/engine-
   assert.deepEqual({...engineParts.channel},{serve:channel.serve,connect:channel.connect,pair:channel.pair})
   // nothing of the engine is left out, and the list reaches nothing that is not there
   const reached=loadedBy('hub/engine-parts.js')
-  assert.deepEqual(ENGINE.filter(file=>!reached.has(file)),[])
+  assert.deepEqual(missing(ENGINE,reached),[])
+  if(SIX.some(file=>reached.has(file))) for(const [key,[file,...names]] of Object.entries(STEP3)){
+    const module=await import('../hub/'+file+'.js')
+    for(const name of names){
+      const part=names.length>1?engineParts[key]?.[name]:engineParts[key]
+      assert.equal(typeof part,'function',key+' is '+name+' of hub/'+file+'.js')
+      assert.equal(part,module[name],key+' is '+name+' of hub/'+file+'.js')
+    }
+  }
 
   const world=await createWorld({fixture:forEngine('greeting','app')})
   assert.deepEqual(world.open(),[],'no stand-in')
@@ -71,4 +93,18 @@ test('the coordinator loads none of these files',()=>{
   const coordinator=loadedBy('hub/server.js')
   assert.ok(coordinator.has('hub/core.js'),'the walk reaches the coordinator\'s own files')
   assert.deepEqual([...ENGINE,'hub/engine-parts.js'].filter(file=>coordinator.has(file)),[])
+})
+
+test('a new engine file that no list names still fails the parts test',()=>{
+  assert.deepEqual(missing(['hub/engine.js','hub/engine-stray.js'],new Set(['hub/engine.js'])),['hub/engine-stray.js'])
+})
+
+test('the rule of the six files, tried on made-up lists: none reached passes, five reached fails, six reached passes',()=>{
+  const files=['hub/engine.js',...SIX]
+  const rule=reached=>missing(files,new Set(['hub/engine.js',...reached]))
+  assert.deepEqual(rule([]),[])
+  assert.deepEqual(rule(SIX.slice(0,5)),[SIX[5]])
+  assert.deepEqual(rule(SIX),[])
+  // a file that has gone from the folder is still owed once another of the six is reached
+  assert.deepEqual(missing(['hub/engine.js'],new Set(['hub/engine.js',...SIX.slice(1)])),[SIX[0]])
 })

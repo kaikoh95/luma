@@ -1,8 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
 import {createRegistry,rowProblems,toolRows} from '../hub/action-registry.js'
 import {todayRows} from '../hub/action-rows-today.js'
 import {actions} from './simulator/today-actions.js'
+import {answered,createWorld} from './simulator/world.js'
+import {forEngine} from './simulator/fixture-scripts.js'
+import * as shipped from '../hub/connector-tools.js'
 import {effects,scopes,proofs,doors} from '../hub/engine-contract.js'
 
 const rows=[...toolRows,...todayRows]
@@ -119,4 +123,83 @@ const DISPATCHED={
 test('the operations that the dispatchers name are in the closed list',()=>{
   const wanted=Object.entries(DISPATCHED).flatMap(([area,ops])=>ops.map(op=>area+'.'+op))
   assert.deepEqual(wanted.filter(id=>!entry(id)),[])
+})
+
+// Step 3 gives browser.act its fields (Contract R, as changed). The values here are copied from the contract.
+const MACHINE='a11ce000-0000-4000-8000-000000000002'
+const STEP={op:'type',role:'textbox',name:'Name',text:'Ada'}
+const TASK={machine:MACHINE,tab:'tab_1',revision:1,address:'http://127.0.0.1:4000/form',goal:'Send the form.',
+  steps:[{op:'click',role:'textbox',name:'Name'},STEP]}
+const act=()=>full.action('browser.act')
+
+test('browser.act has version 2 and the fields of the contract, and no other row of today changed',()=>{
+  const {input,...row}=act()
+  assert.deepEqual(row,{id:'browser.act',version:2,title:'Act in a browser',
+    line:'Open, move, click and fill in a browser that the owner granted.',result:toolRows[0].result,
+    effect:'execute',scope:'interactive:propose',second:'none',target:'tab',executors:['machine'],
+    review:{connection:'press',owner:'today'},timeoutMs:60000,cancel:'before-effect',retry:'keyed',proof:['dispatched'],
+    size:'usual',limit:'live',exposure:{agent:'through-ask',models:'all',reason:'Reached through luma_ask (plan 12, Inventory).'},
+    door:{local:'yes',paired:'yes',hosted:'no'},family:'none',freeText:['goal','steps']})
+  const chars=maxLength=>({type:'string',maxLength})
+  const word=values=>({type:'string',enum:values,maxLength:Math.max(...values.map(value=>value.length))})
+  assert.deepEqual(input,{type:'object',additionalProperties:false,
+    properties:{machine:chars(64),tab:chars(64),revision:{type:'integer',minimum:1,maximum:Number.MAX_SAFE_INTEGER},
+      address:chars(2000),goal:chars(2000),
+      steps:{type:'array',minItems:1,maxItems:20,items:{type:'object',additionalProperties:false,
+        properties:{op:word(['click','type']),
+          role:word(['button','link','checkbox','radio','tab','textbox','searchbox']),name:chars(200),text:chars(2000)},
+        required:['op','role','name']}},
+      key:chars(64),separate_from:chars(64)},
+    required:['machine','tab','revision','address','goal','steps','key']})
+  assert.deepEqual(full.validate(act(),TASK),{ok:true,input:TASK})
+  // The digest of every other row of today, taken from the step's branch before this change.
+  const others=todayRows.filter(row=>row.id!=='browser.act')
+  assert.equal(createHash('sha256').update(JSON.stringify(others)).digest('hex'),'05c87ae0aa6a35db0786fad8ea2cb6f351746b8a9aac04600b3bdbb55a86775b')
+})
+
+test('its target is the tab with its generation',()=>{
+  assert.deepEqual(full.targetOf(act(),{...TASK,revision:3}),{kind:'tab',id:'tab_1',revision:3})
+})
+
+test('a step with an unknown op, role or field, 21 steps and a missing address are refused with their place',()=>{
+  const at=over=>full.validate(act(),{...TASK,...over})
+  const refused=place=>({ok:false,code:'invalid_input',at:place})
+  const second=over=>at({steps:[TASK.steps[0],{...STEP,...over}]})
+  assert.deepEqual(second({op:'press'}),refused('steps.1.op'))
+  assert.deepEqual(second({role:'slider'}),refused('steps.1.role'))
+  // The name of an unknown field came from outside, so the place is the step that holds it.
+  assert.deepEqual(second({selector:'#name'}),refused('steps.1'))
+  assert.equal(at({steps:Array(20).fill(STEP)}).ok,true)
+  assert.deepEqual(at({steps:Array(21).fill(STEP)}),refused('steps'))
+  const {address,...without}=TASK
+  assert.deepEqual(full.validate(act(),without),refused('address'))
+})
+
+test('a hidden character in the text of a step is refused before a card is made',async()=>{
+  const built=forEngine('greeting','app')
+  const world=await createWorld({fixture:built})
+  const channel={via:'app',account:built.accounts[0],constellation:built.constellation,workspace:built.workspaces[0].id,
+    machine:built.coordinator,deviceClass:'desktop',shares:0,label:null,handle:null,capability:null,
+    peer:{pid:4242,path:'/synthetic'},insideRun:false,proof:'os-prompt'}
+  const {requester}=world.stamp(channel)
+  const answer=await answered(world.clock,world.contract.start({channel,requester,signal:new AbortController().signal,
+    input:{action:'browser.act',input:{...TASK,steps:[{...STEP,text:'Ada\u202e'}]},key:'6b8f0d3c-1111-4222-8333-000000000060',
+      separateFrom:null,wait:0,base:null,deadline:null,minted:false,review:false,tell:'client'}}))
+  assert.equal(answer.problem,'text_not_displayable',JSON.stringify(answer))
+  assert.equal(world.report().cards,0)
+  await world.close()
+})
+
+test('the 36 tool schemas are the same bytes',()=>{
+  assert.equal(shipped.tools.length,36)
+  assert.equal(JSON.stringify(full.toolsFor(everything,'local')),JSON.stringify(shipped.tools))
+  for(const door of doors)
+    assert.equal(JSON.stringify(full.toolsFor(everything,door)),
+      JSON.stringify(createRegistry(toolRows).toolsFor(everything,door)),door)
+})
+
+test('a tab task with no step is refused, and the shipped tool schemas keep their bytes',()=>{
+  assert.deepEqual(full.validate(act(),{...TASK,steps:[]}),{ok:false,code:'invalid_input',at:'steps'})
+  assert.equal(full.validate(act(),{...TASK,steps:[STEP]}).ok,true)
+  assert.equal(JSON.stringify(full.toolsFor(everything,'local')),JSON.stringify(shipped.tools))
 })

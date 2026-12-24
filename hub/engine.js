@@ -731,7 +731,16 @@ export function createEngine({ports,parts}){
   function conclude(at,w,operation,state='done'){
     const stored=at.operation(operation), {run,step}=stored
     const row=registry.action(stored.action), by=requesterFor(stored)
-    w.move(run,step,state,state==='unknown'?'unknown_outcome':null)
+    let reason=state==='unknown'?'unknown_outcome':null
+    // A machine that stopped a command does not say why: what stands now does. With no cause it ended it by itself.
+    const why=state==='stopped'?cause(at,operation):null
+    if(why){
+      state=why.state
+      reason=why.code
+      // moves has no way from unknown to unavailable.
+      if(state==='unavailable' && w.stepsOf(run).find(s=>s.index===step).state==='unknown') state='blocked'
+    }
+    w.move(run,step,state,reason)
     w.add(activity.effect(activityRow(at,stored,state,w.stepsOf(run).find(s=>s.index===step).receipt?.id)).entries,{run,step,operation})
     let next=null
     const stopped=state==='done' && row.effect==='draft' && !fromConnection(by) && !!at.run(run).stop
@@ -827,6 +836,30 @@ export function createEngine({ports,parts}){
   }
 
   // ------------------------------------------------------------------ an operation that may have run
+  const stillOpen=operation=>at=>{
+    const {run,step}=at.operation(operation)
+    return !FINAL.includes(at.run(run).state) && at.intents(operation).findLast(intent=>!intent.settled)
+      && ['running','waiting','unknown'].includes(at.steps(run).find(s=>s.index===step)?.state)
+  }
+  // Tells the machine not to take it any more. Only its 'withdrawn' proves that nothing ran, and then the step ends
+  // blocked with the code. false: it proved nothing.
+  async function withdrawFrom(operation,code){
+    const stored=view.operation(operation), {run,step}=stored, still=stillOpen(operation)
+    const open=view.intents(operation).findLast(intent=>!intent.settled)
+    if(closed || !open) return false
+    const launch=open.type==='launch.intended'?open.body.launch.operation:null
+    const to=launch?open.body.launch.machine:open.body.executor.machine
+    const told=await ports.link.send(to,message('withdraw',{operation:launch??operation})).catch(()=>null)
+    if(told?.state!=='withdrawn') return false
+    await append(requesterFor(stored),(at,w)=>{
+      if(!still(at)) return
+      closePrompts(at,w,operation)
+      w.add([{type:'withdrawn',launch,reason:code}],{run,step,operation})
+      end(at,w,operation,'blocked',code)
+    })
+    return true
+  }
+
   // Gather and settle once. unknown stays where nothing is found, and it holds no place.
   async function settleOpen(operation){
     // gather may ask a machine, and after close() nothing is sent.
@@ -838,29 +871,21 @@ export function createEngine({ports,parts}){
       await endLaunched(operation,true)
       return null
     }
-    const found=await parts.reconcile.gather(view,operation)
+    let found=await parts.reconcile.gather(view,operation)
     const open=view.intents(operation).findLast(intent=>!intent.settled)
     const called=open?.type==='call.intended'
+    // A command has nothing to follow: one that still runs is as unknown as one of which nothing is found.
+    if(found.by==='running' && open?.type!=='launch.intended') found={...found,by:'nothing',state:'unknown'}
     if(found.by==='running'){
       followed(operation,launchOf(view,open.body.launch))
       return null
     }
     // Another may have ended it while the evidence was gathered: then nothing is written.
-    const still=at=>!FINAL.includes(at.run(run).state) && at.intents(operation).findLast(intent=>!intent.settled)
-      && ['running','waiting','unknown'].includes(at.steps(run).find(s=>s.index===step)?.state)
-    // A machine that never heard of it is told not to take it any more. Only that proves that nothing ran.
+    const still=stillOpen(operation)
+    // A machine that never heard of it is told not to take it any more.
     if(found.by==='none' && open){
-      const launch=open.type==='launch.intended'?open.body.launch.operation:null
-      const to=launch?open.body.launch.machine:stored.target.id
       if(closed) return null
-      const told=await ports.link.send(to,message('withdraw',{operation:launch??operation})).catch(()=>null)
-      if(told?.state==='withdrawn') return append(requesterFor(stored),(at,w)=>{
-        if(!still(at)) return null
-        closePrompts(at,w,operation)
-        w.add([{type:'withdrawn',launch,reason:'machine_offline'}],{run,step,operation})
-        end(at,w,operation,'blocked','machine_offline')
-        return null
-      })
+      if(await withdrawFrom(operation,'machine_offline')) return null
     }
     let launched=null
     const next=await append(requesterFor(stored),(at,w)=>{
@@ -1029,10 +1054,10 @@ export function createEngine({ports,parts}){
   }
 
   // ------------------------------------------------------------------ the run handle of a driver
-  function halt(at,run,stored,point,by){
+  function halt(at,run,stored,point,by,{pause=true}={}){
     const running=at.run(run)
     if(running.stop) throw new Halted('stopped',null)
-    if(running.paused) throw new Halted('blocked',null)
+    if(pause && running.paused) throw new Halted('blocked',null)
     const connection=connectionOf(stored.requester)
     if(connection!=='none'){
       const standing=access.stateOf(at,connection)
@@ -1043,6 +1068,29 @@ export function createEngine({ports,parts}){
     const checked=gate.check(at,callOf({point,requester:by,operation:stored.operation,run}))
     if(!checked.ok) throw new Halted('blocked',checked.code)
     return checked.entries
+  }
+  // Why a command that has begun may go no further, or null. A pause of the run is no reason: it goes on.
+  function cause(at,operation){
+    const stored=at.operation(operation)
+    try{ halt(at,stored.run,stored,'handover',requesterFor(stored),{pause:false}) }catch(error){
+      if(error instanceof Halted) return error
+      throw error
+    }
+    return null
+  }
+  // The question of a machine before each input (Contract O). It reads, writes nothing and never throws.
+  function may(operation){
+    const no=(state,code)=>({ok:false,state,code})
+    try{
+      const stored=view.operation(operation)
+      if(!stored || !view.intents(operation).some(i=>i.type==='effect.intended' && !i.settled)) return no('blocked','not_found')
+      if(closed) return no('unavailable','coordinator_offline')
+      if(FINAL.includes(view.run(stored.run).state)) return no('stopped',null)
+      halt(view,stored.run,stored,'handover',requesterFor(stored),{pause:false})
+      return {ok:true}
+    }catch(error){
+      return error instanceof Halted?no(error.state,error.code):no('blocked','not_found')
+    }
   }
   // A driver that starts after a hold was lifted gets a fresh signal. After a stop or close() it starts ended.
   const signalOf=run=>{
@@ -1356,20 +1404,27 @@ export function createEngine({ports,parts}){
   // ------------------------------------------------------------------ a command on another machine
   async function sendCommand(operation){
     const stored=view.operation(operation), {run,step}=stored, by=requesterFor(stored), row=registry.action(stored.action)
+    let machine
     const command=await beforeSending(operation,()=>append(by,(at,w)=>{
       const checked=handover(at,w,operation)
       if(!checked) return null
       const approver=checked.needsApprover?approverOf(at,stored):null
       const deadline=Math.min(clock.now()+row.timeoutMs,stored.deadline??Infinity)
-      const receiptId=newId('rcpt_')
+      const receiptId=newId('rcpt_'), input=inputOf(stored)
+      // The machine of a command: its target, or else the one that its input names.
+      machine=stored.target.kind==='machine'?stored.target.id:input.machine
       w.add([{type:'effect.intended',receiptId,digest:stored.digest,target:stored.target,draft:null,
-        executor:{kind:'machine',machine:stored.target.id},deadline,approver}],{run,step,operation})
+        executor:{kind:'machine',machine},deadline,approver}],{run,step,operation})
       return {v:contractVersion,operation,run,step,action:row.id,version:row.version,target:stored.target,digest:stored.digest,
-        input:inputOf(stored),requester:stored.requester,actor:stored.requester,workspace:stored.workspace,base:stored.base,
+        input,requester:stored.requester,actor:stored.requester,workspace:stored.workspace,base:stored.base,
         policy:stored.admission,epoch:ports.authority.epoch(),deadline,receiptId,attempt:1,needsApprover:!!approver,approver}
     }))
     if(!command || closed) return
-    const answer=await ports.link.send(command.target.id,message('do',command)).catch(()=>null)
+    const answer=await ports.link.send(machine,message('do',command)).catch(()=>null)
+    // A refusal says that nothing was reserved.
+    if(answer?.ok===false && answer.code!=='unknown_outcome'){
+      try{ if(await withdrawFrom(operation,answer.code)) return }catch(error){ unstored(error) }
+    }
     // A receipt that the store did not take is a lost reply too.
     if(answer?.receipt) try{ return await append(by,(at,w)=>{
       w.add([{type:'effect.settled',receipt:answer.receipt}],{run,step,operation})
@@ -2162,7 +2217,7 @@ export function createEngine({ports,parts}){
   }
   return Object.freeze({
     start,steer:given('steer',steer),pause:given('pause',pause),continue:given('continue',carryOn),stop:given('stop',stop),
-    withdraw:given('withdraw',withdraw),answer:given('answer',answer),reconcile,recover,
+    withdraw:given('withdraw',withdraw),answer:given('answer',answer),reconcile,may,recover,
     close(){
       closed=true
       timer?.abort()

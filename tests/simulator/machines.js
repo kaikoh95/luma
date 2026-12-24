@@ -4,7 +4,7 @@ import {createStore} from './store.js'
 
 const noReply=()=>new Error('no_reply')
 
-export function machines(list,{clock,schedule,executor:createExecutor,limits,epoch,bridgeCall}){
+export function machines(list,{clock,schedule,executor:createExecutor,limits,epoch,bridgeCall,may,effects={}}){
   const player=playerOf(schedule), fleet=new Map()
   // nth of a script line counts over all machines: effects by action, provider starts together.
   const effectNth=new Map()
@@ -25,6 +25,12 @@ export function machines(list,{clock,schedule,executor:createExecutor,limits,epo
     const line=one.record.script.effects?.find(line=>line.for.action===command.action && line.for.nth===nth)
     await wait(line?.afterMs)
     return {outcome:line?.outcome??'done',proof:line?.proof??'accepted_by_os',revision:null,evidence:null,data:[]}
+  }
+
+  // The effect of a machine that effects names, counted like a scripted one.
+  async function performOwn(effect,command,port){
+    count('effects',command.operation)
+    return effect.perform(command,port)
   }
 
   function start(one,life,launch,{emit,signal,capability}){
@@ -115,8 +121,10 @@ export function machines(list,{clock,schedule,executor:createExecutor,limits,epo
       modes:id=>route(id)?.permissions??[],
       start:(launch,port)=>start(one,life,launch,port)
     }
+    const own=Object.hasOwn(effects,record.id)?effects[record.id]:null
     life.executor=createExecutor({machine:record.id,store:door,clock,limits,provider,
-      perform:command=>perform(one,command),authority:record.authority})
+      perform:own?(command,port)=>performOwn(own,command,port):command=>perform(one,command),
+      ready:own?.ready,authority:record.authority})
     one.life=life
     record.executor=life.executor
   }
@@ -126,7 +134,8 @@ export function machines(list,{clock,schedule,executor:createExecutor,limits,epo
     const record=structuredClone(machine)
     let top=epoch
     record.store=createStore({clock})
-    record.authority={epoch:()=>top}
+    record.authority={epoch:()=>top,
+      may:command=>may?may(command.operation):{ok:false,state:'blocked',code:'not_found'}}
     const one={record,store:record.store,seen:structuredClone(record.providers),cut:false,held:new Set(),
       raise:brought=>{ if(brought>top) top=brought }}
     boot(one)
