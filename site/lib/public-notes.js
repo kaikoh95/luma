@@ -2,7 +2,7 @@ import {randomBytes} from 'node:crypto'
 import {mkdirSync,readdirSync,readFileSync,renameSync,unlinkSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {noteRows} from '../../web/note-lines.js'
-import {plain as referenceLabels} from '../../web/references.js'
+import {parse as references,plain as referenceLabels} from '../../web/references.js'
 
 export const publicNotePath='/workspace/public/notes/'
 const slugPattern=/^[\w-]{24}$/
@@ -36,6 +36,17 @@ function chunks(text){
 }
 const hideUniverse=text=>text.replace(/@Universe\[(?:system|[a-f0-9-]{36})(?:;[^\]\r\n]*)?\]/gi,'[Universe reference]')
 
+// Under every setting a v1 reference goes out as its label: its address holds private IDs.
+// What parse does not match, or a stored title that was cut short, loses the address alone.
+function withoutForms(text){
+  let out='',at=0
+  for(const {start,end,raw,form} of references(text)){
+    if(form==='today') continue
+    out+=text.slice(at,start)+referenceLabels(raw)
+    at=end
+  }
+  return (out+text.slice(at)).replace(/\]\(luma:ref\/[^)\r\n]*(?:\)|$)/g,']')
+}
 // The switches of Contract 5.11, at today's way. A change of one is Kai's.
 function switches({publicBlocks='today',diagramReader='whole'}={}){
   if(!['today','list'].includes(publicBlocks) || !['whole','labels'].includes(diagramReader)) throw Error('invalid_switch')
@@ -94,12 +105,16 @@ function exported(text,mode){
   }
   return out
 }
-// A snapshot that was made under other switches is cut down again each time it is read.
+// A snapshot that was made under other switches, or that holds a v1 reference, is cut down again each time it is read.
 function served(note,mode){
-  if(!note || !mode.on || note.as===mode.name) return note
-  const parts=note.parts.map(part=>exported(part,mode)),body=parts.join('')
+  if(!note) return note
+  const cut=mode.on && note.as!==mode.name
+  if(!cut && ![note.title,note.description,...note.parts].some(value=>value.includes('](luma:ref/'))) return note
+  const clean=note.parts.map(withoutForms)
+  const parts=cut?clean.map(part=>exported(part,mode)):clean,body=parts.join('')
   // Its title may be a heading that the parts no longer hold.
-  const title=preview(mode.list?hideUniverse(referenceLabels(note.title)):note.title).title
+  const named=withoutForms(note.title)
+  const title=preview(cut && mode.list?hideUniverse(referenceLabels(named)):named).title
   const {description}=preview(preview(body).title===title?body:title+'\n'+body)
   return {...note,title,description,parts}
 }
@@ -117,7 +132,8 @@ export function notesStore(storage,settings){
       }
       const id=slug||randomBytes(18).toString('base64url')
       // A public snapshot includes note text, without private workspace reference IDs.
-      const value=mode.on?exported(mode.list?text:hideUniverse(text),mode):hideUniverse(text)
+      const clean=withoutForms(text)
+      const value=mode.on?exported(mode.list?clean:hideUniverse(clean),mode):hideUniverse(clean)
       const metadata=preview(value)
       const heading=/^#[ \t]+([^\r\n]+)(?:\r\n?|\n|$)/.exec(value)
       const body=heading?.[1].trim()===metadata.title?value.slice(heading[0].length):value

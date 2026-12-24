@@ -12,7 +12,7 @@ const block = (info, body) => fence + info + '\n' + body + '\n' + fence
 
 const universe = '@Universe[11111111-2222-3333-4444-555555555555;Harbour;Work]'
 const note = '@Note[Plan;v=' + 'n'.repeat(43) + ']'
-const link = format({
+const standup = {
   v: 1,
   kind: 'chat',
   workspace: null,
@@ -21,7 +21,8 @@ const link = format({
   revision: null,
   sub: null,
   label: 'Standup'
-})
+}
+const link = format(standup)
 
 // One storage that two stores can share, as when a switch is turned on later.
 function memory() {
@@ -124,7 +125,7 @@ test('a snapshot that was shared before a switch was turned on is cut down when 
 test('with both settings at today the answers hold the note as it was before', () => {
   const storage = memory()
   const store = notesStore(storage)
-  const rest = [drawing(box), block('luma-take', 'kept'), note, link].join('\n')
+  const rest = [drawing(box), block('luma-take', 'kept'), note].join('\n')
   const id = publish(store, '# Name\n' + universe + '\n' + rest)
   const {revision} = storage.rows.get(id)
   assert.equal(
@@ -132,6 +133,40 @@ test('with both settings at today the answers hold the note as it was before', (
     JSON.stringify({text: '[Universe reference]\n' + rest, revision, next: false})
   )
   assert.deepEqual(Object.keys(storage.rows.get(id)), ['title', 'description', 'revision', 'parts'])
+})
+
+test('under every setting a v1 reference goes out as its label, also from a snapshot stored before', () => {
+  const to = label => format({...standup, label})
+  const address = link.slice(link.indexOf('(') + 1, -1)
+  const row = 'A box 10 10 100 50 ' + JSON.stringify(to('Say "hi"'))
+  const text = ['# ' + to('Head'), 'Met at ' + to('Text'), block('js', to('Code')), drawing(row)].join('\n')
+  const out = ['Met at Text', block('js', 'Code'), drawing('A box 10 10 100 50 ' + JSON.stringify('[Say "hi"]'))].join(
+    '\n'
+  )
+  const clean = (store, id) => {
+    assert.equal(read(store, id), out)
+    const page = answer(store, id).body
+    assert.match(page, /<title>Head<\/title>/)
+    for (const body of [page, answer(store, id, 0).body]) {
+      assert.ok(!body.includes('luma:ref/'))
+      assert.ok(!body.includes(address.slice('luma:ref/1/'.length, 40)))
+    }
+  }
+  for (const publicBlocks of ['today', 'list'])
+    for (const diagramReader of ['whole', 'labels']) {
+      const storage = memory()
+      const store = notesStore(storage, {publicBlocks, diagramReader})
+      clean(store, publish(store, text))
+      // As an earlier build stored it: the form in the parts and, cut short, in title and description.
+      const id = 'a'.repeat(24)
+      storage.write(id, 'old', {
+        title: 'Head',
+        description: 'Met at [a\\]b](' + address.slice(0, 60),
+        revision: '0'.repeat(16),
+        parts: [text.slice(text.indexOf('\n') + 1)]
+      })
+      clean(store, id)
+    }
 })
 
 test('a switch with a value that is not named is refused', () => {
