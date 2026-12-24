@@ -128,7 +128,16 @@ function mount(graph = drawing()) {
     const {x, y} = canvas.read().nodes.find(node => node.id === id)
     return {x, y}
   }
-  const zoomTo = scale => on.board().onwheel({ctrlKey: true, clientX: 160, clientY: 180, deltaY: -100 * Math.log(scale / on.view().scale), preventDefault() {}})
+  const zoomTo = scale =>
+    on
+      .board()
+      .onwheel({
+        ctrlKey: true,
+        clientX: 160,
+        clientY: 180,
+        deltaY: -100 * Math.log(scale / on.view().scale),
+        preventDefault() {}
+      })
   const drag = (from, by, kind = 'touch') => {
     on.send('pointerdown', {...from, kind})
     on.send('pointermove', {x: from.x + by.x, y: from.y + by.y, kind})
@@ -138,7 +147,8 @@ function mount(graph = drawing()) {
   return {...on, canvas, writes, item, grip, centre, control, at, zoomTo, drag, host}
 }
 
-const near = (actual, expected, by = 1.5) => assert.ok(Math.abs(actual - expected) <= by, `${actual} is not ${expected}`)
+const near = (actual, expected, by = 1.5) =>
+  assert.ok(Math.abs(actual - expected) <= by, `${actual} is not ${expected}`)
 
 test('a node and a connector handle stay under the finger and land where they are released, one change, one undo', () => {
   const on = mount()

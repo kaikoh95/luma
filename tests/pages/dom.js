@@ -15,7 +15,10 @@ export function fakeDocument() {
       const names = () => this.className.split(' ').filter(Boolean)
       this.classList = {
         add: name => (this.className += ` ${name}`),
-        remove: name => (this.className = names().filter(n => n !== name).join(' ')),
+        remove: name =>
+          (this.className = names()
+            .filter(n => n !== name)
+            .join(' ')),
         contains: name => names().includes(name),
         toggle: (name, on = !names().includes(name)) => {
           this.classList.remove(name)
