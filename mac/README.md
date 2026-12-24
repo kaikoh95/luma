@@ -112,7 +112,9 @@ Quit Luma, replace `/Applications/Luma.app` with `mac/bin/Luma.app` and open it.
 
 This reuses the installed certificate and checks that macOS recognizes both versions of Luma and its helpers as the same code. If it fails, keep the installed app. Avoid alternating local builds and downloaded releases. macOS can still request access again.
 
-For public downloads, use [Developer ID and notarization](../scripts/build-release.md). Never distribute a personal development build. [How Apple identifies updates](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements).
+Without an Apple account, run `./mac/build.sh --bundle --self-signed` each time. It signs with a certificate that this Mac makes once and keeps in `~/.luma/signing`, so macOS keeps the permissions. It has no Apple notarization.
+
+For public downloads, see [signing a release](../scripts/build-release.md). Never distribute a personal development build. [How Apple identifies updates](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements).
 
 ## Share clipboard items
 

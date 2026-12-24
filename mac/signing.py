@@ -5,9 +5,12 @@ Use them as issued. A bundle identifier by itself never establishes continuity.
 """
 import argparse
 import hashlib
+import os
 from pathlib import Path
 import plistlib
 import re
+import secrets
+import ssl
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -16,6 +19,7 @@ CODESIGN = "/usr/bin/codesign"
 APP_ID = "local.luma.mac"
 HELPERS = ("luma-action", "luma-credentials", "luma-intelligence", "luma-peer", "luma-transcribe")
 INSTALLED = Path("/Applications/Luma.app")
+LOCAL_NAME = "Luma Local Signing"
 
 
 def require(ok, message):
@@ -51,6 +55,69 @@ def identity(developer_id, development, listing=None):
     require(len(matches) == 1, "Expected one valid matching Apple signing identity in Keychain. "
             "Check Xcode → Settings → Accounts → Manage Certificates. No ad hoc fallback.")
     return matches.pop()
+
+
+def quiet(*args):
+    # Some of these arguments hold the keychain password, so no error repeats them.
+    try:
+        code = subprocess.run(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120).returncode
+    except subprocess.TimeoutExpired:
+        code = None
+    require(code == 0, "Local signing failed at " + Path(args[0]).name + " " + args[1] + ".")
+
+
+def local_folder():
+    return Path.home() / ".luma/signing"
+
+
+def local_fingerprint(folder):
+    require((folder / "made").is_file(), "No local signing certificate in " + str(folder) + ".")
+    der = ssl.PEM_cert_to_DER_cert((folder / "cert.pem").read_text("ascii").strip())
+    return hashlib.sha1(der).hexdigest().upper()
+
+
+def local_identity(folder):
+    """The keychain that holds this Mac's own certificate, made on first use."""
+    os.umask(0o077)
+    made = folder / "made"
+    new = not made.is_file()
+    if new:
+        require(not os.path.lexists(folder), str(folder) + " is incomplete. If no app was ever signed "
+                "with it, remove that folder and run again.")
+        folder.mkdir(parents=True)
+    # The keychain search list belongs to a home folder. This one has its own, so the
+    # person's login keychain and search list stay as they are.
+    home = folder / "home"
+    (home / "Library/Preferences").mkdir(parents=True, exist_ok=True)
+    os.environ.update(HOME=str(home), CFFIXED_USER_HOME=str(home))
+    keychain, secret = folder / "luma.keychain-db", folder / "password"
+    if new:
+        password = secrets.token_hex(24)
+        secret.write_text(password, "ascii")
+        config, key, archive = folder / "cert.cnf", folder / "key.pem", folder / "id.p12"
+        config.write_text("[req]\ndistinguished_name=d\nx509_extensions=e\nprompt=no\n[d]\nCN=" + LOCAL_NAME +
+                          "\n[e]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\n"
+                          "extendedKeyUsage=critical,codeSigning\n", "ascii")
+        try:
+            quiet("/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "3650",
+                  "-config", str(config), "-keyout", str(key), "-out", str(folder / "cert.pem"))
+            quiet("/usr/bin/openssl", "pkcs12", "-export", "-inkey", str(key), "-in", str(folder / "cert.pem"),
+                  "-out", str(archive), "-passout", "file:" + str(secret), "-name", LOCAL_NAME)
+            quiet("/usr/bin/security", "create-keychain", "-p", password, str(keychain))
+            quiet("/usr/bin/security", "set-keychain-settings", str(keychain))
+            quiet("/usr/bin/security", "unlock-keychain", "-p", password, str(keychain))
+            quiet("/usr/bin/security", "import", str(archive), "-k", str(keychain), "-P", password,
+                  "-T", CODESIGN)
+            quiet("/usr/bin/security", "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:",
+                  "-s", "-k", password, str(keychain))
+        finally:
+            key.unlink(missing_ok=True)
+            archive.unlink(missing_ok=True)
+        made.touch()
+    require(keychain.is_file() and secret.is_file(), str(folder) + " has lost its keychain or password.")
+    quiet("/usr/bin/security", "unlock-keychain", "-p", secret.read_text("ascii"), str(keychain))
+    quiet("/usr/bin/security", "list-keychains", "-d", "user", "-s", str(keychain))
+    return keychain
 
 
 def leaf(path):
@@ -106,6 +173,10 @@ def apple_requirement(identifier, team=None):
     return requirement + " and certificate leaf[field.1.2.840.113635.100.6.1.12] exists"
 
 
+def local_requirement(identifier, fingerprint):
+    return f'identifier "{identifier}" and certificate leaf = H"{fingerprint}"'
+
+
 def verify(path, requirement):
     codesign("--verify", "--strict", "--test-requirement", "=" + requirement, path)
 
@@ -126,7 +197,7 @@ def continuity(previous, current):
         verify(old[identifier], designated(new[identifier]))
 
 
-def check(app, team=None, fingerprint=None, previous=None, before=False):
+def check(app, team=None, fingerprint=None, previous=None, before=False, local=False):
     files = components(app, before)
     # The app before keeps whatever signature its Node came with.
     node = None if before else bundled_node(app)
@@ -136,17 +207,20 @@ def check(app, team=None, fingerprint=None, previous=None, before=False):
     # Helpers and Node under Resources are sealed as data by the outer signature.
     # Check each independently, the new app's Node included.
     for identifier, path in files.items():
-        verify(path, apple_requirement(identifier, team))
+        verify(path, local_requirement(identifier, fingerprint) if local
+               else apple_requirement(identifier, team))
         if fingerprint:
             require(leaf(path) == fingerprint, "Unexpected signing certificate for " + identifier)
     if previous:
         continuity(previous, app)
 
 
-def sign(app, fingerprint, team=None, previous=None):
+def sign(app, fingerprint, team=None, previous=None, keychain=None):
     files = components(app)
     flags = ["--force", "--sign", fingerprint, "--options", "runtime",
              "--timestamp" if team else "--timestamp=none"]
+    if keychain:
+        flags.extend(["--keychain", keychain])
     node = bundled_node(app)
     if node:
         files["node"] = node
@@ -158,7 +232,7 @@ def sign(app, fingerprint, team=None, previous=None):
         elif identifier == "node":
             extra.extend(["--entitlements", Path(__file__).parent / "Launcher/Node.entitlements"])
         codesign(*flags, *extra, path)
-    check(app, team, fingerprint, previous)
+    check(app, team, fingerprint, previous, local=bool(keychain))
 
 
 def main():
@@ -168,6 +242,8 @@ def main():
     choice = parser.add_mutually_exclusive_group(required=True)
     choice.add_argument("--developer-id", metavar="TEAM")
     choice.add_argument("--development", metavar="FINGERPRINT")
+    choice.add_argument("--self-signed", action="store_true",
+                        help="Sign with the certificate this Mac makes once and keeps in ~/.luma/signing")
     choice.add_argument("--local-update", action="store_true",
                         help="Reuse the installed Apple Development identity and check compatibility.")
     parser.add_argument("--previous", type=Path, help="Require mutually compatible designated requirements.")
@@ -178,6 +254,21 @@ def main():
         previous = previous or INSTALLED
         development = leaf(previous)
         check(previous, fingerprint=development, before=True)
+    if options.self_signed:
+        folder, keychain = local_folder(), None
+        if options.action != "verify":
+            keychain = local_identity(folder)
+        fingerprint = local_fingerprint(folder)
+        if options.action == "identity":
+            print(fingerprint)
+            return
+        require(options.app, "Specify a Luma.app bundle.")
+        if options.action == "verify":
+            check(options.app, fingerprint=fingerprint, previous=previous, local=True)
+        else:
+            require(options.app.resolve() != INSTALLED.resolve(), "Build the app somewhere else first.")
+            sign(options.app, fingerprint, previous=previous, keychain=keychain)
+        return
     if options.action == "identity":
         print(identity(options.developer_id, development))
         return

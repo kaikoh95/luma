@@ -7,7 +7,9 @@ Use `scripts/build-release.py` on an Apple silicon Mac to replace the six deskto
 | `SHA256SUMS` | `Luma-macOS-arm64.zip`, `Luma-Windows-x64.zip`, `Luma-Linux-x64.tar.gz`, `Luma-Linux-arm64.tar.gz` |
 | `Luma-Extras-SHA256SUMS` | `Luma-macOS-arm64.dmg`, `Luma-App-Icons.zip` |
 
-The release includes macOS, Windows and Linux desktop builds. The default Mac build is ad hoc signed. Only [Developer ID builds](#developer-id-releases) submit installers to Apple.
+The release includes macOS, Windows and Linux desktop builds. The default Mac build is ad hoc signed, which suits a fork. Only [Developer ID builds](#developer-id-releases) submit installers to Apple.
+
+Add `--self-signed` to sign with a certificate that this Mac makes once and keeps in `~/.luma/signing`, so macOS recognises each later release as the same app and keeps its permissions. It has no Apple notarization. Back that folder up: without it, a release cannot replace a self-signed one.
 
 ## Before you build
 

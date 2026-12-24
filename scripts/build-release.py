@@ -375,7 +375,14 @@ class Distribution(NamedTuple):
     profile: str
 
 
-def distribution(team, profile):
+# This Mac's own certificate: no Apple team and nothing to notarize.
+SELF_SIGNED = Distribution(None, None)
+
+
+def distribution(team, profile, self_signed=False):
+    if self_signed:
+        require(team is None and profile is None, "--self-signed goes without --developer-id and --notary-profile.")
+        return SELF_SIGNED
     if team is None and profile is None:
         return None
     require(team and profile, "Pass --developer-id and --notary-profile together.")
@@ -388,8 +395,9 @@ def distribution(team, profile):
 
 def previous_app(work, signing):
     # Read the previous launcher from the verified release, never from the
-    # development machine's installed app. Only a hash-bound signature can
-    # be replaced by an ad hoc build. Unknown signatures fail closed.
+    # development machine's installed app. A hash-bound (ad hoc) signature
+    # may be replaced by any build, a self-signed one only by the same
+    # certificate. Unknown signatures fail closed.
     archive = ROOT / "releases" / MAC
     launcher = work / "temp" / "previous-Luma"
     with zipfile.ZipFile(archive) as bundle:
@@ -400,7 +408,16 @@ def previous_app(work, signing):
     requirement = command(["/usr/bin/codesign", "--display", "-r-", launcher], ROOT, capture=True)
     if re.fullmatch(rb'(?:# )?designated => cdhash H"[0-9a-fA-F]{40,64}"', requirement.strip()):
         return None
-    require(signing, "The prior release uses a signing identity. Use --developer-id and --notary-profile.")
+    require(signing, "The prior release uses a signing identity. Use --self-signed, "
+            "or --developer-id and --notary-profile, as it did.")
+    if signing == SELF_SIGNED:
+        own = command([sys.executable, "mac/signing.py", "identity", "--self-signed"], ROOT, capture=True)
+        prefix = work / "temp" / "previous-cert"
+        command(["/usr/bin/codesign", "--display", "--extract-certificates=" + str(prefix), launcher], ROOT)
+        certificate = prefix.with_name(prefix.name + "0")
+        require(certificate.is_file() and
+                hashlib.sha1(certificate.read_bytes()).hexdigest().upper() == own.strip().decode("ascii"),
+                "The prior release is signed with another certificate than this Mac's ~/.luma/signing.")
     verify_archive(archive)
     return unpack_app(archive, work / "temp" / "previous")
 
@@ -442,11 +459,13 @@ def build(work, commit, signing=None, *, initial=False):
     source, runtime = snapshot(work, commit)
     stage = work / "release"
     stage.mkdir()
-    flags = ["--developer-id", signing.team] if signing else []
+    flags = []
+    if signing:
+        flags = ["--self-signed"] if signing == SELF_SIGNED else ["--developer-id", signing.team]
     signer = [sys.executable, "mac/signing.py"]
     if signing:
         fingerprint = command([*signer, "identity", *flags], source, capture=True).strip().decode("ascii")
-        require(re.fullmatch(r"[A-Fa-f0-9]{40}", fingerprint), "Expected a Developer ID certificate fingerprint")
+        require(re.fullmatch(r"[A-Fa-f0-9]{40}", fingerprint), "Expected a signing certificate fingerprint")
     else:
         print("Building an ad hoc Mac release without notarization.", flush=True)
     command(["/bin/bash", "mac/build.sh", "--bundle", *flags], source, timeout=900)
@@ -455,18 +474,20 @@ def build(work, commit, signing=None, *, initial=False):
     pack = ["/usr/bin/zip", "-Xqry", archive, app.name]
     command(pack, app.parent, timeout=180)
     if signing:
-        # ZIPs cannot carry a stapled ticket themselves. Staple the contained
-        # app, rebuild the ZIP and validate the copy customers will extract.
         continuity = ["--previous", previous] if previous else []
         command([*signer, "verify", app, *flags, *continuity], source, timeout=300)
         verify_archive(archive, source, runtime)
-        notarize(archive, app, signing.profile)
-        archive.unlink()
-        command(pack, app.parent, timeout=180)
-        verify_archive(archive, source, runtime)
-        extracted = unpack_app(archive, work / "temp" / "stapled")
+        if signing.profile:
+            # ZIPs cannot carry a stapled ticket themselves. Staple the contained
+            # app, rebuild the ZIP and validate the copy customers will extract.
+            notarize(archive, app, signing.profile)
+            archive.unlink()
+            command(pack, app.parent, timeout=180)
+            verify_archive(archive, source, runtime)
+        extracted = unpack_app(archive, work / "temp" / "packed")
         command([*signer, "verify", extracted, *flags, *continuity], source, timeout=300)
-        command(["/usr/bin/xcrun", "stapler", "validate", extracted], ROOT, timeout=300)
+        if signing.profile:
+            command(["/usr/bin/xcrun", "stapler", "validate", extracted], ROOT, timeout=300)
     package_coordinator(source)
     for name in PORTABLE:
         normal(source / "tmp/pool-builds" / name).replace(stage / name)
@@ -475,7 +496,7 @@ def build(work, commit, signing=None, *, initial=False):
     command(["uv", "run", "--python", "3.12", "scripts/package-downloads.py", stage, extras], source, timeout=900)
     for name in EXTRA | {"Luma-Extras-SHA256SUMS"}:
         normal(extras / name).replace(stage / name)
-    if signing:
+    if signing and signing.profile:
         notarize_image(stage, fingerprint, signing.profile)
     staged = verify(stage, source, runtime)
     # Smoke-test this commit before the atomic directory exchange.
@@ -580,8 +601,10 @@ def main():
     parser.add_argument("--developer-id", metavar="TEAMID", help="Sign using the team's Developer ID Application identity")
     parser.add_argument("--notary-profile", metavar="PROFILE",
                         help="Submit the Mac ZIP and DMG to Apple via this notarytool Keychain profile, even with --check-only")
+    parser.add_argument("--self-signed", action="store_true",
+                        help="Sign the Mac app with this Mac's own certificate, without notarization")
     args = parser.parse_args()
-    signing = distribution(args.developer_id, args.notary_profile)
+    signing = distribution(args.developer_id, args.notary_profile, args.self_signed)
     require(not (args.verify_only and signing), "Offline verification does not sign or submit builds.")
     require(sys.platform == "darwin" and platform.machine() == "arm64", "Use an Apple silicon Mac")
     if args.verify_only:
