@@ -1,5 +1,5 @@
 import {createHash,randomUUID} from 'node:crypto'
-import {constants} from 'node:fs'
+import {constants,existsSync} from 'node:fs'
 import {open} from 'node:fs/promises'
 import {dirname,join} from 'node:path'
 import {universeTransfer} from './universe-transfer.js'
@@ -26,6 +26,7 @@ const originalText=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true})
 const privateInvite=new RegExp(groupedCode,'i')
 const sensitive=text=>privateInvite.test(text) ||
   /(?:-----BEGIN [A-Z0-9 ]{0,32}PRIVATE KEY-----|luma:\/\/pair\?|\/#join=|Bearer\s+[A-Za-z0-9._~+/=-]{16,}|(?:sk-|xai-|gh[pousr]_|github_pat_|AIza)[\w-]{10,}|eyJ[\w-]{6,}\.[\w-]{6,}\.[\w-]{6,})/i.test(text)
+export const credentialIn=text=>sensitive(String(text??''))
 const taskText=(text,includeDiagramReferences=false)=>String(text||'').replace(/^```luma-diagram\r?\n[\s\S]*?^```[ \t]*\r?$/gm,block=>{
   if(!includeDiagramReferences) return ''
   const shapes=parseDiagram(block.trimEnd().replaceAll('\r\n','\n'))||[]
@@ -142,35 +143,62 @@ export function recordLesson(graph,value,{theme,tags},row){
   return entry
 }
 
+const binding=scope=>createHash('sha256').update(scope).digest('base64url')
+function linkedStore(input,fetcher){
+  const {jwt,scope,project,expires,dataKey}=input
+  if(typeof scope!=='string' || typeof project?.url!=='string' || !/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(project.url) ||
+    typeof project.publishableKey!=='string' || !/^sb_publishable_[\w-]{8,128}$/.test(project.publishableKey) ||
+    typeof jwt!=='string' || !secureToken.test(jwt) || typeof dataKey!=='string' || dataKey.length!==43 ||
+    !(expires>Date.now())) throw Error()
+  const claims=JSON.parse(Buffer.from(jwt.split('.')[1],'base64url').toString())
+  if(!universeId.test(claims.sub) || claims.iss!==project.url+'/auth/v1' || claims.role!=='authenticated' ||
+    scope!==claims.iss+'/'+claims.sub || !Number.isSafeInteger(expires) || expires>claims.exp*1000) throw Error()
+  return universeSupabase({jwt,subject:claims.sub,project},fetcher)
+}
+// Contract 5.21: the keeper hears of a commit and of each change of access. Nothing waits for it.
+const teller=hub=>origin=>{
+  try{Promise.resolve(hub.adapters?.knowledge?.changed(origin)).catch(()=>{})}catch{}
+}
+const refused=(status,code)=>Object.assign(new Problem(status,code),{code})
+const noticed=(store,tell)=>({...store,write(value){
+  const done=store.write(value)
+  if(done instanceof Promise) return done.then(answer=>{tell();return answer})
+  tell()
+  return done
+}})
+
 export function universeRuntime(hub,cloud,{fetcher=fetch,keychain}={}){
+  const changed=teller(hub)
   const systemPath=join(dirname(hub.file),'universe-system-guidance.txt')
   const vault=providerStore(dirname(hub.file),keychain,'universe')
-  const local=localUniverse(dirname(hub.file),keychain)
+  const own=localUniverse(dirname(hub.file),keychain,{strict:()=>hub.adapters?.knowledge!==undefined})
+  const local={...own,connection:()=>own.connection().then(value=>({...value,store:noticed(value.store,()=>changed('local'))}))}
   const tasks=new WeakMap(),reviewing=new Set(),requests=new Map()
   let revision=0
   const owner=self=>cloud.signedIn && (self===baseId || cloud.pairingOwner(self))
   const allowed=self=>owner(self) && !!hub.data.cloud?.universeAccount
+  const account=()=>(cloud.signedIn && hub.data.cloud?.universeAccount) || null
+  let bound=account()
+  const access=()=>{bound=account();changed('linked')}
+  const watch=()=>{if(account()!==bound) access()}
   const active=self=>{
+    watch()
     if(!allowed(self)) return false
     try{
       const record=vault.all().runtime
       return record?.binding===hub.data.cloud.universeAccount && record.expires>Date.now()
     }catch{return false}
   }
-  const binding=scope=>createHash('sha256').update(scope).digest('base64url')
-  function credentials(input){
-    const {jwt,scope,project,expires,dataKey}=input
-    if(typeof scope!=='string' || typeof project?.url!=='string' || !/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(project.url) ||
-      typeof project.publishableKey!=='string' || !/^sb_publishable_[\w-]{8,128}$/.test(project.publishableKey) ||
-      typeof jwt!=='string' || !secureToken.test(jwt) || typeof dataKey!=='string' || dataKey.length!==43 ||
-      !(expires>Date.now())) throw Error()
-    const claims=JSON.parse(Buffer.from(jwt.split('.')[1],'base64url').toString())
-    if(!universeId.test(claims.sub) || claims.iss!==project.url+'/auth/v1' || claims.role!=='authenticated' ||
-      scope!==claims.iss+'/'+claims.sub || !Number.isSafeInteger(expires) || expires>claims.exp*1000) throw Error()
-    return universeSupabase({jwt,subject:claims.sub,project},fetcher)
-  }
+  const credentials=input=>linkedStore(input,fetcher)
   async function enrollment(self,data){
     if(!owner(self)) throw new Problem(403,'Sign in on this coordinator and link its owner workspace.')
+    watch()
+    if(data.op==='lesson-undo' || data.op==='lesson-choose'){
+      const adapter=hub.adapters?.knowledge
+      if(adapter===undefined) throw refused(404,'not_found')
+      if(!adapter) throw refused(503,'coordinator_offline')
+      return adapter.lesson(data.op,data)
+    }
     if(data.op==='status'){
       const {runtime:saved,paused}=vault.all()
       const expires=saved?.binding===hub.data.cloud.universeAccount?saved?.expires:undefined
@@ -180,6 +208,7 @@ export function universeRuntime(hub,cloud,{fetcher=fetch,keychain}={}){
       requests.clear()
       revision++
       vault.save({paused:true})
+      access()
       return {ok:true,paused:true}
     }
     if(self===baseId) throw new Problem(403,'Use the linked owner workspace to enroll this coordinator.')
@@ -228,10 +257,12 @@ export function universeRuntime(hub,cloud,{fetcher=fetch,keychain}={}){
       }
       vault.save({runtime:{sealed:protectedValue,endpoint:input.scope,binding:account,expires:input.expires}})
       revision++
+      access()
       return {expires:input.expires}
     }catch{throw new Problem(403,'Check the Universe account and try enrolling again.')}
   }
   async function connection(self){
+    watch()
     if(!allowed(self)) throw new Problem(403,installed)
     const account=hub.data.cloud.universeAccount,current=revision
     try{
@@ -245,7 +276,7 @@ export function universeRuntime(hub,cloud,{fetcher=fetch,keychain}={}){
       }
       if(binding(input.scope)!==account) throw Error()
       verify()
-      return {store,verify,dataKey:input.dataKey}
+      return {store:noticed(store,()=>changed('linked')),verify,dataKey:input.dataKey}
     }catch{throw new Problem(503,installed)}
   }
   async function opened(self,useLocal=false){
@@ -464,7 +495,7 @@ export function universeRuntime(hub,cloud,{fetcher=fetch,keychain}={}){
       }
     }
     return result
-  },enrollment,retrieve,classify,review,
+  },enrollment,retrieve,classify,review:(...given)=>hub.adapters?.knowledge===undefined?review(...given):undefined,
     wants:(self,text,parent)=>noteRevisions(text).length>0||active(self)||((self===baseId || owner(self)) && local.exists())||universeReferences(taskText(text)).length>0||tasks.has(parent),
     async prepare(row,text,parent,capabilities){
       const inherited=parent?tasks.get(parent)?.filter(value=>value.instruction && !value.image && !value.media):undefined
@@ -473,4 +504,130 @@ export function universeRuntime(hub,cloud,{fetcher=fetch,keychain}={}){
       return result
     },
     context:row=>tasks.get(row)}
+}
+
+// SOURCES of Contract 5.21. Each call reads the saved record anew, so what today's routes changed is seen at once.
+// Nothing of a first use is made here, neither a key nor a graph nor a file: only connection() of today's routes does.
+export function universeSources({dir,hub,keychain,fetcher=fetch}){
+  const changed=teller(hub)
+  const locked=()=>refused(503,'universe_locked')
+  const record=name=>{
+    try{return providerStore(dir,keychain,name).all()}catch{return null}
+  }
+  // The words of the text originals of an entry, by the types that retrieveGraph reads as text.
+  async function text(store,key,entry){
+    const parts=[]
+    for(const file of [entry.original,...(entry.files||[])].filter(Boolean)){
+      if(/^(image|audio|video)\//.test(file.type) || file.type==='application/pdf') continue
+      let bytes
+      try{bytes=await store.original('GET',file.id)}
+      catch(error){
+        if(error?.status===404) continue
+        throw error
+      }
+      try{
+        const decoded=originalText.decode(await openUniverseBytes(key,'original',file.id,bytes))
+        if(!decoded.includes('\0')) parts.push(decoded)
+      }catch{}
+    }
+    return parts.join('\n\n')
+  }
+  const source=(origin,state,until,open)=>({
+    state,until,
+    async version(){
+      if(state()!=='open' && state()!=='offline') return null
+      const {store,reach}=await open()
+      return (await reach(()=>store.read())).row?.version??null
+    },
+    async read(){
+      const {store,key,reach}=await open()
+      const {scope,row}=await reach(()=>store.read())
+      if(!row) throw locked()
+      let graph
+      try{graph=await openUniverseGraph(key,row)}catch{throw locked()}
+      if(state()!=='open') throw locked()
+      return {scope,version:row.version,graph}
+    },
+    async words(entry){
+      const {store,key,reach}=await open()
+      return reach(()=>text(store,key,entry))
+    },
+    async write({expected,graph}){
+      const {store,key,reach}=await open()
+      const version=randomUUID()
+      const ciphertext=await sealUniverseGraph(key,version,graph)
+      try{await reach(()=>store.write({expected,version,ciphertext}))}
+      catch(error){throw error?.status===409?refused(409,'stale'):error}
+      changed(origin)
+      return {version}
+    }
+  })
+
+  const folder=join(dir,'local-universe'),graphPath=join(folder,'graph.json')
+  function localState(){
+    const saved=record('local-universe')
+    if(!saved) return 'locked'
+    const key=!!saved.local,graph=existsSync(graphPath)
+    if(key && graph) return 'open'
+    // A first use that was cut goes on in connection(): its mark is the file .new (hub/universe-local.js)
+    return !graph && (!key || existsSync(join(folder,'.new')))?'none':'locked'
+  }
+  async function localOpen(){
+    const state=localState()
+    if(state!=='open') throw state==='none'?refused(404,'not_found'):locked()
+    try{
+      const {store,dataKey}=await localUniverse(dir,keychain,{strict:()=>true}).connection()
+      return {store,key:await importUniverseKey(dataKey),reach:async work=>work()}
+    }catch{throw locked()}
+  }
+
+  let failed=null
+  const account=()=>{
+    const cloud=hub.data?.cloud
+    return (cloud?.machineId && !cloud.signedOut && cloud.universeAccount) || null
+  }
+  // The saved access of the account that is bound today, or the state that stands in its place.
+  function linkedAccess(){
+    const saved=record('universe'),bound=account()
+    if(!saved) return 'locked'
+    if(!bound) return 'none'
+    if(saved.paused) return 'paused'
+    return saved.runtime?.binding===bound?saved.runtime:'none'
+  }
+  function linkedState(){
+    const access=linkedAccess()
+    if(typeof access==='string') return access
+    if(!(access.expires>Date.now())) return 'expired'
+    return failed===access.sealed?'offline':'open'
+  }
+  async function linkedOpen(){
+    const state=linkedState(),access=linkedAccess()
+    if(state!=='open' && state!=='offline') throw state==='none'?refused(404,'not_found'):locked()
+    let input,store,key
+    try{
+      input=JSON.parse(await providerStore(dir,keychain,'universe').open('runtime',access))
+      if(binding(input.scope)!==access.binding) throw Error()
+      store=linkedStore(input,fetcher)
+      key=await importUniverseKey(input.dataKey)
+    }catch{throw locked()}
+    // A read that failed leaves 'offline' until one is good again. What the store refuses for its form does not.
+    const reach=async work=>{
+      try{
+        const value=await work()
+        if(failed===access.sealed) failed=null
+        return value
+      }catch(error){
+        if(![400,404,409,413].includes(error?.status)) failed=access.sealed
+        throw error
+      }
+    }
+    return {store,key,reach}
+  }
+  return {
+    local:source('local',localState,()=>null,localOpen),
+    linked:source('linked',linkedState,()=>{
+      const access=linkedAccess()
+      return typeof access==='string'?null:access.expires
+    },linkedOpen)
+  }
 }
