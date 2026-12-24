@@ -2,7 +2,7 @@
 // answers or resolvers. The initial browser task becomes a chat prompt.
 import {randomUUID} from 'node:crypto'
 import {Problem,requireThat} from './core.js'
-import {publicPage,browserPage} from './agent-public-page.js'
+import {publicPage,browserPage} from './page-read.js'
 import {nativeDesktopStep,macConnection} from '../web/desktop-button.js'
 import {baseId} from './coordinator.js'
 import {looksLikeCredential as sensitive} from './engine-workflow.js'
@@ -222,24 +222,6 @@ export class AgentHandoffs {
       if(row.self!==self) return false
       return nativeDesktopStep(prompt) && this.#current(row)===entry
     }
-    return false
-  }
-  // Only the authenticated Mac launcher can claim a chat button. The
-  // request stays live through confirmation, countdown and foreground check.
-  claimLocalButton(id){
-    for(const [row,entry] of this.#pending){
-      const button=entry.prompt.localButton
-      if(entry.id!==id || !button || entry.claimed || this.#current(row)!==entry) continue
-      entry.claimed=true
-      const current=()=>this.#current(row)===entry
-      return {id,action:entry.prompt.action,...button,current,
-        pressed(){if(current()) entry.finish({decision:'pressed'})}}
-    }
-    throw new Problem(409,expired)
-  }
-  desktopReserved(target){
-    for(const [row,entry] of this.#pending)
-      if((entry.prompt.machineId||row.target)===target && ['browser','computer','manual'].includes(entry.kind)) return true
     return false
   }
   has(row){return this.#pending.has(row)}
