@@ -5,7 +5,7 @@ import Security
 // The key that seals a paired machine's link credential. The app alone calls this:
 // a helper would answer every program that asks it.
 enum LinkKey {
-    static func read(profile: URL, keychain: SecKeychain? = nil) -> Data? {
+    static func read(profile: URL, service: String = "io.kaikoh.luma.link", keychain: SecKeychain? = nil) -> Data? {
         // A build without a team loses its item with each rebuild. This stands before
         // every call to a keychain that the caller did not pass.
         if keychain == nil && !signedByTeam() { return nil }
@@ -18,7 +18,7 @@ enum LinkKey {
         context.interactionNotAllowed = true
         let item: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "io.kaikoh.luma.link",
+            kSecAttrService as String: service,
             kSecAttrAccount as String: profile.standardizedFileURL.path,
             kSecAttrSynchronizable as String: false
         ]

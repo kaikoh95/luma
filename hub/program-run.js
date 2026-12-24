@@ -1,0 +1,305 @@
+// The programs that an owner installed, run as the owner's own (Contract 5.19). createPrograms answers the
+// port provider of Contract U. It imports no adapter and no find: a caller hands both in.
+//
+// Each program runs in a process group of its own, and 'stopped' is said only when that group is empty.
+import { spawn as nodeSpawn } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { providerNames } from './provider-catalogue.js';
+
+const LINE_BYTES = 1_048_576;
+const PROMPT_MS = 600_000;
+// After a stop was asked: first the program's own way, then SIGTERM, then SIGKILL.
+const TERM_AFTER = 2000;
+const KILL_AFTER = 5000;
+// How long a program may stay once it has reported.
+const LINGER = 5000;
+// How long the output of a program that exited is still read, where something else holds its pipe.
+const DRAIN = 1000;
+const LOOK_EVERY = 50;
+
+const said = {
+  missing: 'The program could not be found, so nothing was started.',
+  cannotAsk: 'This version cannot ask you, so it was not started in a mode that asks.',
+  start: 'The program could not be started.',
+  noReport: 'The program ended without a report.',
+  tooLong: 'The program wrote more than Luma reads.',
+  noForm: 'The program did not answer in a form that Luma reads.'
+};
+
+// The environment of today's task launch (hub/agent-workers.js), and nothing more.
+function environment(file, home) {
+  const env = { HOME: home, PATH: [dirname(file), join(home, '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin',
+    '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':'), LANG: 'en_US.UTF-8', NO_COLOR: '1' };
+  for (const key of ['USER', 'LOGNAME', 'TMPDIR', 'SHELL', 'LANG', 'LC_ALL', 'TZ'])
+    if (process.env[key]) env[key] = process.env[key];
+  return env;
+}
+
+const isJson = text => {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+export function createPrograms({ machine, catalogue, find, adapters, clock, home, spawn = nodeSpawn, sessions = null }) {
+  const known = new Map(); // id -> what the last find said of asking
+  const runs = new Set();
+  let closed = false;
+
+  const adapterOf = id => Object.hasOwn(adapters, id) ? adapters[id] : null;
+  const routeOf = (id, model) => catalogue.routes(machine).find(route =>
+    route.provider === id && route.model === (model ?? 'undisclosed') && route.holds.includes('machine-run'));
+  const asks = id => known.get(id) ?? null;
+
+  // What find says now, or null. Only the yes or no of asking is kept.
+  async function look(id) {
+    const adapter = adapterOf(id);
+    if (!adapter) return null;
+    let found = null;
+    try {
+      found = await find(id);
+      if (found?.signed === false) found = null;
+      if (found) known.set(id, adapter.asks(found.help) === true);
+    } catch {
+      found = null;
+    }
+    if (!found) known.delete(id);
+    return found;
+  }
+
+  function start(launch, { emit, signal }) {
+    const stopping = new AbortController(); // ends every wait of this run once it is over
+    let child = null;
+    let talk = null;
+    let session = null;
+    let stopAsked = false;
+    let reported = false;
+    let ending = false;
+    let over = false;
+    let finish;
+    const finished = new Promise(resolve => { finish = resolve; });
+    const run = { stop, finished };
+    runs.add(run);
+
+    function tell(event) {
+      try {
+        Promise.resolve(emit(event)).catch(() => {});
+      } catch {}
+    }
+
+    function done() {
+      if (over) return;
+      over = true;
+      stopping.abort();
+      signal?.removeEventListener('abort', stop);
+      child?.stdin.destroy();
+      child?.stdout.destroy();
+      child?.stderr.destroy();
+      runs.delete(run);
+      finish();
+    }
+
+    function stopped() {
+      tell({ type: 'stopped' });
+      session?.end('stopped');
+    }
+
+    const wait = ms => clock.sleep(ms, stopping.signal);
+
+    function write(lines) {
+      if (!child?.stdin.writable) return;
+      for (const line of lines) child.stdin.write(line + '\n');
+    }
+
+    // False once nothing of the program's group is left. A group that is gone is never signalled again.
+    let empty = false;
+    function group(name) {
+      if (empty || !child?.pid) return false;
+      try {
+        process.kill(-child.pid, name);
+        return true;
+      } catch (error) {
+        if (error.code === 'ESRCH') empty = true;
+        return !empty;
+      }
+    }
+
+    async function end() {
+      if (ending || over) return;
+      ending = true;
+      await wait(TERM_AFTER);
+      if (over) return;
+      group('SIGTERM');
+      await wait(KILL_AFTER);
+      if (over) return;
+      group('SIGKILL');
+    }
+
+    // The report comes once. Then the input is closed and the program has LINGER to go.
+    function report(event) {
+      if (reported || over) return;
+      reported = true;
+      tell(event);
+      session?.end(event.outcome);
+      child?.stdin.end();
+      wait(LINGER).then(() => { if (!over) end(); });
+    }
+    const fail = text => report({ type: 'report', text, outcome: 'failed', files: [] });
+
+    function stop() {
+      if (stopAsked || over) return;
+      stopAsked = true;
+      // Before the spawn there is nothing to end.
+      if (!child) {
+        stopped();
+        done();
+        return;
+      }
+      try {
+        write(talk.stop());
+      } catch {}
+      end();
+    }
+
+    let bad = 0;
+    function take(bytes) {
+      if (reported || over) return;
+      if (bytes.length > LINE_BYTES) return fail(said.tooLong);
+      const text = bytes.toString('utf8').replace(/\r$/, '');
+      if (!text.trim()) return;
+      if (!isJson(text)) {
+        if (++bad === 3) fail(said.noForm);
+        return;
+      }
+      let answered;
+      try {
+        answered = talk.line(text);
+        write(answered.write);
+      } catch {
+        return fail(said.noForm);
+      }
+      for (const event of answered.events) {
+        if (reported) return;
+        if (event.type === 'report') report(event);
+        else if (event.type === 'prompt') tell({ ...event, expires: Math.min(clock.now() + PROMPT_MS, launch.deadline) });
+        else {
+          if (event.type === 'progress') session?.say(event.text);
+          tell(event);
+        }
+      }
+      if (answered.done) child.stdin.end();
+    }
+
+    function read(stream) {
+      let parts = [];
+      let size = 0;
+      stream.on('data', chunk => {
+        if (reported) return;
+        let from = 0;
+        for (let at = chunk.indexOf(10); at !== -1; at = chunk.indexOf(10, from)) {
+          take(Buffer.concat([...parts, chunk.subarray(from, at)]));
+          parts = [];
+          size = 0;
+          from = at + 1;
+        }
+        parts.push(chunk.subarray(from));
+        size += chunk.length - from;
+        if (size > LINE_BYTES) {
+          parts = [];
+          size = 0;
+          fail(said.tooLong);
+        }
+      });
+      stream.on('end', () => { if (size) take(Buffer.concat(parts)); });
+    }
+
+    async function exited(drained) {
+      await Promise.race([drained, wait(DRAIN)]);
+      if (over) return;
+      if (!stopAsked) fail(said.noReport);
+      while (!over && group(0)) await wait(LOOK_EVERY);
+      if (over) return;
+      if (stopAsked && !reported) stopped();
+      done();
+    }
+
+    async function begin() {
+      const found = await look(launch.provider);
+      if (over) return;
+      const adapter = adapterOf(launch.provider);
+      const cannot = !found ? said.missing
+        : adapter.asking.includes(launch.mode) && !asks(launch.provider) ? said.cannotAsk : null;
+      if (cannot) {
+        fail(cannot);
+        return done();
+      }
+      try {
+        talk = adapter.open({ launch, help: found.help });
+        session = sessions?.begin({
+          operation: launch.operation, run: launch.run, step: launch.step, account: launch.requester.account,
+          workspace: launch.workspace, kind: 'program',
+          target: { machine, title: providerNames[launch.provider].label, place: null, profile: null },
+          count: 1, asks: asks(launch.provider),
+          hooks: { takeover: null, handback: null, frame: null, input: null, private: null, allowed: null }
+        }) ?? null;
+        child = spawn(found.file, [...(found.script ? [found.script] : []), ...talk.args],
+          { cwd: home, env: environment(found.file, home), stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+      } catch {
+        fail(said.start);
+        return done();
+      }
+      if (!child.pid) {
+        child.on('error', () => {});
+        fail(said.start);
+        return done();
+      }
+      child.on('error', () => {});
+      // A program that closed its input takes no more lines.
+      child.stdin.on('error', () => {});
+      // The error output is read so that the program never waits for it, and nothing of it is kept.
+      child.stderr.resume();
+      const drained = new Promise(resolve => child.stdout.once('close', resolve));
+      read(child.stdout);
+      child.once('exit', () => exited(drained));
+      write(talk.first);
+    }
+
+    function answer(prompt) {
+      if (!talk || over) return;
+      try {
+        write(talk.answer(prompt));
+      } catch {}
+    }
+
+    if (signal?.aborted || closed) stop();
+    else {
+      signal?.addEventListener('abort', stop, { once: true });
+      begin().catch(() => {
+        fail(said.start);
+        done();
+      });
+    }
+    return { stop, answer };
+  }
+
+  return {
+    consented: id => catalogue.consented(machine, id),
+    installed: id => adapterOf(id) ? catalogue.installed(machine, id) : { ok: false, reason: null },
+    revision: (id, model) => routeOf(id, model)?.revision ?? null,
+    // A version that cannot ask offers no mode in which the program would stop for a person.
+    modes: (id, model) => (routeOf(id, model)?.permissions ?? [])
+      .filter(mode => !(asks(id) === false && adapterOf(id)?.asking.includes(mode))),
+    asks,
+    learn: async id => { await look(id); },
+    start,
+    async close() {
+      closed = true;
+      const open = [...runs];
+      for (const run of open) run.stop();
+      await Promise.all(open.map(run => run.finished));
+    }
+  };
+}

@@ -20,8 +20,12 @@ const host=hostname().replace(/\.local$/,'')
 const shared={commit:record=>record.build.commit,machine:record=>record.machine,browser:record=>record.runtime.browser,
   profiles:record=>record.profiles}
 
-// The problems of the record files under root, one line each. A folder of root is one step's passes. A line names a
-// file and what is wrong with it, never a value of it.
+// What a step's exit keeps beside the passes, named by what it is. The form of each is the business of the file that
+// writes and reads it.
+const namedRecords=['crash.json','exit.json','flush.json','proof.json','step.json']
+
+// The problems of the record files under root, one line each. A folder of root holds one step's passes and named
+// records. A line names a file and what is wrong with it, never a value of it.
 function problemsIn(root){
   const problems=[]
   for(const step of existsSync(root)?readdirSync(root):[]){
@@ -32,6 +36,10 @@ function problemsIn(root){
       for(const [shape,what] of privateText) if(shape.test(text)) say('holds '+what)
       // A short host name would be found inside ordinary words.
       if(host.length>3 && text.includes(host)) say('holds the name of this machine')
+      if(namedRecords.includes(name)){
+        try{JSON.parse(text)}catch{say('is not JSON')}
+        continue
+      }
       const [,commit,pass]=/^([0-9a-f]{40})-([1-9]\d*)\.json$/.exec(name)??[]
       if(!commit){say('is not named <commit>-<pass>.json');continue}
       let record
@@ -89,6 +97,23 @@ test('a file is named for the commit and the pass of its record',()=>{
   says(problemsOf({[named(2)]:serialise(made(1))}),'does not fit its name')
   says(problemsOf({[other+'-1.json']:serialise(made(1))}),'does not fit its name')
   says(problemsOf({[commit+'-0.json']:serialise(made(0))}),'is not named')
+})
+
+test('a named record stands beside the passes and is none of them',()=>{
+  const passes={[named(1)]:serialise(made(1)),[named(2)]:serialise(made(2))}
+  for(const name of ['crash.json','exit.json','flush.json','proof.json','step.json']){
+    // a commit of its own, which would differ from the passes' if the record counted among them
+    assert.deepEqual(problemsOf({...passes,[name]:JSON.stringify({build:{commit:other}})}),[],name)
+    assert.deepEqual(problemsOf({[name]:'{}',...passes}),[],name)
+  }
+})
+
+test('a named record holds no private text and is JSON',()=>{
+  says(problemsOf({'proof.json':JSON.stringify({x:'/Users/someone/x'})}),'a home folder path')
+  says(problemsOf({'exit.json':JSON.stringify({x:'someone@example.test'})}),'an email address')
+  if(host.length>3) says(problemsOf({'step.json':JSON.stringify({x:host})}),'the name of this machine')
+  says(problemsOf({'flush.json':'not json'}),'is not JSON')
+  says(problemsOf({'notes.json':'{}'}),'is not named')
 })
 
 test('private text is named whatever the format says of the file',()=>{

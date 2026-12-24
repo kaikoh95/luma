@@ -61,6 +61,10 @@ const CARRIED=['hub/connector-carried.js']
 const DOOR=['route','socket','peer','challenge','proof','gates','gate-results','rows','watch','setup','door']
   .map(name=>'hub/connector-'+name+'.js')
 
+// Once hub/connector-door.js is there, each file of the door is reached from it or from the launcher.
+const ENTRIES=['hub/connector-door.js','hub/luma-mcp.js']
+const unreached=(there,reached)=>there?DOOR.filter(file=>!reached.has(file)):[]
+
 // The files that are owed and not reached. Once one of the six is reached, all six are owed.
 function missing(files,reached){
   const owed=SIX.some(file=>reached.has(file))?[...new Set([...files,...SIX])]:files.filter(file=>!SIX.includes(file))
@@ -137,4 +141,22 @@ test('hub/connector-carried.js is excused in an entry apart from the nine, becau
   assert.ok(!DURABLE.includes(CARRIED[0]))
   assert.deepEqual(missing(['hub/engine.js',...CARRIED],new Set(['hub/engine.js'])),[])
   assert.ok(!loadedBy('hub/engine-parts.js').has(CARRIED[0]) && !loadedBy('hub/server.js').has(CARRIED[0]))
+})
+
+test('the two lists pass with each of the eleven files there or not, and still name any other new hub/connector*.js. Once hub/connector-door.js is there, each of them is reached from it or from hub/luma-mcp.js, and hub/server.js reaches them only through the import() of hub/cutover.js',()=>{
+  const reached=new Set(['hub/engine.js'])
+  assert.equal(DOOR.length,11)
+  assert.deepEqual(missing(['hub/engine.js'],reached),[])
+  assert.deepEqual(missing(['hub/engine.js',...DOOR],reached),[])
+  assert.deepEqual(missing(['hub/engine.js',...DOOR,'hub/connector-stray.js'],reached),['hub/connector-stray.js'])
+
+  assert.deepEqual(unreached(false,new Set()),[])
+  assert.deepEqual(unreached(true,new Set(DOOR.slice(1))),[DOOR[0]])
+  assert.deepEqual(unreached(true,new Set(DOOR)),[])
+  const fromEntries=new Set(ENTRIES.flatMap(entry=>[...loadedBy(entry)]))
+  assert.deepEqual(unreached(existsSync(join(root,ENTRIES[0])),fromEntries),[])
+
+  // The walk does not follow the import(file) of hub/cutover.js, so what it finds is reached some other way
+  const coordinator=loadedBy('hub/server.js')
+  assert.deepEqual(DOOR.filter(file=>coordinator.has(file)),[])
 })

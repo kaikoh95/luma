@@ -6,6 +6,8 @@ const KEPT=16
 const SECRET=/^[A-Za-z0-9_-]{32,128}$/
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const FIELDS=['type','token','proof','instance','linkKey']
+// wrapKey may be left out: a writer of step 4 does not send it.
+const OPTIONAL=['wrapKey']
 const utf8=new TextDecoder('utf-8',{fatal:true})
 const failed=()=>new Error('no_start_line')
 
@@ -18,9 +20,11 @@ function parsed(bytes){
 
 const key=value=>value===null || (typeof value==='string' &&
   Buffer.from(value,'base64').length===32 && Buffer.from(value,'base64').toString('base64')===value)
-const good=line=>Object.keys(line).length===FIELDS.length && FIELDS.every(field=>Object.hasOwn(line,field)) &&
+const good=line=>Object.keys(line).every(field=>FIELDS.includes(field) || OPTIONAL.includes(field)) &&
+  FIELDS.every(field=>Object.hasOwn(line,field)) &&
   typeof line.token==='string' && SECRET.test(line.token) && typeof line.proof==='string' && SECRET.test(line.proof) &&
-  typeof line.instance==='string' && UUID.test(line.instance) && key(line.linkKey)
+  typeof line.instance==='string' && UUID.test(line.instance) && key(line.linkKey) &&
+  key(line.wrapKey??null)
 
 // Hands each line of at most LIMIT bytes to take. A longer one is dropped up to its line feed.
 function reader(take){
@@ -60,7 +64,7 @@ export function parentPipe(stream){
     const line={bytes,value}
     if(value.type==='start'){
       if(start) return
-      start=good(value)?{...line,value:Object.freeze(value)}:{error:true}
+      start=good(value)?{...line,value:Object.freeze({...value,wrapKey:value.wrapKey??null})}:{error:true}
       for(const settle of [...waiting]) settle()
       if(start.error) return
     }

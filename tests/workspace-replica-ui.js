@@ -61,9 +61,10 @@ try{
   })
 
   // A page with a replica over the indexed store. The device keys are kept as a caller would keep them.
-  async function start(){
+  async function start({locks=true}={}){
     const page=await context.newPage()
     page.setDefaultTimeout(8000)
+    if(!locks) await page.addInitScript(()=>Object.defineProperty(navigator,'locks',{value:undefined}))
     page.on('pageerror',error=>errors.push(error.message))
     await page.goto(origin+'/')
     const publicKey=await page.evaluate(async({account,workspace})=>{
@@ -120,6 +121,44 @@ try{
     outbox:0,text:'the '+word+' note'},line)
   assert.deepEqual(sent.map(message=>message.change.fields.text),['the '+word+' note'],line)
   assert.deepEqual(errors,[],line)
+
+  await second.close()
+
+  // Two tabs, once with Web Locks and once without them, where the store alone keeps them apart.
+  const tabs='in the browser: two tabs, and a page closed right after edit resolved'
+  online=false
+  const create=({id,word})=>window.replica.edit({kind:'note',id,change:{op:'create',fields:{text:word+' '+id}}})
+  const waiting=()=>window.replica.outbox().map(entry=>entry.id).sort()
+  const expected=[]
+  for(const locks of [true,false]){
+    const one=await start({locks}),other=await start({locks})
+    const ids=[0,1,2,3].map(i=>(locks?'locked-':'free-')+i)
+    await Promise.all(ids.map((id,i)=>(i%2?other:one).evaluate(create,{id,word})))
+    // Closed as soon as edit has resolved.
+    const last=ids[0]+'-last'
+    await one.evaluate(create,{id:last,word})
+    await one.close()
+    await other.close()
+    expected.push(...ids,last)
+    const third=await start()
+    assert.deepEqual(await third.evaluate(waiting),[...expected].sort(),tabs)
+    await third.close()
+  }
+
+  // The indexed store writes the changed records alone: the row, its entry and the line of the store.
+  const counted=await start()
+  const writes=await counted.evaluate(async()=>{
+    let count=0
+    for(const name of ['put','delete']){
+      const whole=IDBObjectStore.prototype[name]
+      IDBObjectStore.prototype[name]=function(...args){count++; return whole.apply(this,args)}
+    }
+    await window.replica.edit({kind:'note',id:'note-1',change:{op:'edit',fields:{title:'T'}}})
+    return count
+  })
+  assert.equal(writes,3,'the indexed store writes three records for one edit')
+  await counted.close()
+  console.log('ok '+tabs)
 
   await context.close()
   context=undefined

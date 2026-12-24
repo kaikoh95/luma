@@ -32,6 +32,9 @@ const flags=[
 // --max-turns is documented but omitted from some builds' help. An unsupported
 // option fails the call. Never retry with a less restrictive set of flags.
 const required=flags.filter(arg=>arg.startsWith('--') && arg!=='--max-turns')
+// For hub/model-program.js: the flags without --system-prompt and its value.
+export const textFlags=flags.slice(0,-2)
+export {requirement as claudeRequirement}
 
 function promptFor(request){
   try{

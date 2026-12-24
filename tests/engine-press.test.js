@@ -251,8 +251,8 @@ test('there is no card for another handoff, a closed one, another control, or a 
 // ---- one round over the world, with the real engine and this presence
 
 // An agent has asked for a task and its start card is open.
-async function waiting(goal) {
-  const built = forEngine('machine-run', 'agent')
+async function waiting(goal, name = 'machine-run') {
+  const built = forEngine(name, 'agent')
   const presence = createPresence()
   const world = await createWorld({fixture: built,
     modules: {'tests/simulator/web.js': {...webModule, presence: () => presence}}})
@@ -418,11 +418,11 @@ test('pressJob for approve, decline, save, discard, choose and answer: the word,
   })
 
 // The job of the card that waits in a world, for one of the two surfaces.
-async function jobIn(w, via) {
+async function jobIn(w, via, decision = 'approve') {
   const channel = {...w.channel, ...(via === 'portal' && {via, machine: 'none', deviceClass: 'web'})}
   const {contract, stamp} = w.world
   const make = pressJob({contract, stamp, presence: w.presence, sentences: () => []})
-  return answered(w.world.clock, make({channel, input: {handoff: w.handoff, digest: w.card.digest, decision: 'approve',
+  return answered(w.world.clock, make({channel, input: {handoff: w.handoff, digest: w.card.digest, decision,
     choice: null, text: null, shown: w.card.files}, signal: new AbortController().signal}))
 }
 
@@ -433,7 +433,7 @@ test('a commit answers the card with the proof of its job, in the app and in the
       const job = await jobIn(w, via)
       const done = await answered(w.world.clock, job.commit({proofClass}))
       assert.equal(done.ok, true, via)
-      assert.equal(done.value.problem, null, via)
+      assert.deepEqual([done.value.answered, done.value.result.problem], ['approve', null], via)
       const record = w.view.handoff(w.handoff)
       assert.deepEqual([record.state, record.decision, record.surface, record.proofClass],
         ['answered', 'approve', via, proofClass])
@@ -518,4 +518,61 @@ test('the job of a save, a discard, a choice or a typed answer has no line Answe
       assert.deepEqual(await found(control, decision, extra), [], `${control} ${decision}`)
     for (const decision of ['approve', 'decline'])
       assert.deepEqual(await found('press', decision), [answerLine], decision)
+  })
+
+test('a decline, and an approval whose work ends with a problem, each end the job done: value has what was answered, and the result with its problem beside it',
+  async () => {
+    for (const [name, decision, problem] of [['machine-run', 'decline', 'declined'],
+      ['machine-run-lost-packet', 'approve', 'machine_offline']]) {
+      for (const [via, proofClass] of [['app', 'os-prompt'], ['portal', 'passport-session']]) {
+        const w = await waiting(undefined, name)
+        try {
+          const job = await jobIn(w, via, decision)
+          const done = await answered(w.world.clock, job.commit({proofClass}))
+          assert.deepEqual([done.ok, done.value?.answered, done.value?.result.problem], [true, decision, problem],
+            `${via} ${decision}`)
+          assert.deepEqual([w.view.handoff(w.handoff).state, w.view.handoff(w.handoff).decision],
+            ['answered', decision])
+        } finally { await w.world.close() }
+      }
+    }
+  })
+
+// The commit of a job over a stand-in. after is what the card reads as once answered: fields, or null for none.
+async function committed({problem = null, after = {}} = {}) {
+  const item = held(small)
+  let gone = false
+  const s = stood({item, answer: async () => {
+    if (after === null) gone = true
+    else Object.assign(item, after)
+    return {problem}
+  }})
+  const inspect = s.contract.inspect
+  s.contract.inspect = async call => gone ? {data: []} : inspect(call)
+  const make = pressJob({contract: s.contract, stamp: s.stamp, presence: s.presence, sentences: () => []})
+  const job = await make({channel: appChannel, input: {handoff: HANDOFF, digest: DIGEST, decision: 'approve',
+    choice: null, text: null, shown: []}, signal: new AbortController().signal})
+  return job.commit({proofClass: 'os-prompt'})
+}
+
+test('a press that recorded nothing is refused with the code of the result, and one that finds another answer recorded is refused with card_changed',
+  async () => {
+    assert.deepEqual(await committed({problem: 'needs_person'}), {ok: false, code: 'needs_person'})
+    assert.deepEqual(await committed({after: {state: 'answered', decision: 'decline'}}),
+      {ok: false, code: 'card_changed'})
+    assert.deepEqual(await committed(), {ok: false, code: 'card_changed'})
+    // A card that cannot be read says nothing of what was recorded.
+    assert.deepEqual(await committed({after: null, problem: 'expired'}), {ok: false, code: 'expired'})
+    assert.deepEqual(await committed({after: null}), {ok: false, code: 'unknown_outcome'})
+  })
+
+test("a card with limited has one line 'Source limited to' for each machine, and a card without the field has none",
+  async () => {
+    const limited = lines => lines.filter(one => one.label === 'Source limited to')
+    const two = held({...small, limited: ['machine-1', 'machine-2']})
+    const expected = ['machine-1', 'machine-2'].map(value => ({label: 'Source limited to', text: value}))
+    assert.deepEqual(limited((await stood({item: two}).door.card(HANDOFF)).lines), expected)
+    assert.deepEqual(limited((await jobOf({item: two})).lines), expected)
+    for (const card of [small, {...small, limited: null}, {...small, limited: []}])
+      assert.deepEqual(limited((await stood({item: held(card)}).door.card(HANDOFF)).lines), [])
   })

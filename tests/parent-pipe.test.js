@@ -7,6 +7,8 @@ import {createPressDoor,createPresence} from '../hub/engine-press.js'
 
 const START={type:'start',token:'t'.repeat(32),proof:'p'.repeat(128),
   instance:'01234567-89ab-cdef-0123-456789abcdef',linkKey:Buffer.alloc(32,7).toString('base64')}
+// START as the pipe gives it: a field that was left out reads as null.
+const READ={...START,wrapKey:null}
 const PRESS={type:'press',handoff:'hand_abcdefgh',digest:'digest-one',decision:'approve',shown:[]}
 const line=value=>JSON.stringify(value)+'\n'
 const none={message:'no_start_line'}
@@ -32,9 +34,9 @@ test('half a line, two lines in one chunk, a line above 64 KB, a second start, a
   const first=line(START)
   await send(input,first.slice(0,20),first.slice(20)+line({...START,token:'u'.repeat(32)}))
   const got=await starting
-  assert.deepEqual(got,START)
+  assert.deepEqual(got,READ)
   assert.ok(Object.isFrozen(got))
-  assert.deepEqual(await pipe.start(),START)
+  assert.deepEqual(await pipe.start(),READ)
 
   await send(input,line({type:'other'}),'not json\n','[1]\n','null\n',line(PRESS)+line({...PRESS,digest:'two'}))
   assert.deepEqual(seen.map(value=>value.digest),['digest-one','two'])
@@ -88,6 +90,27 @@ test('a bad start line rejects a waiting and a later start',async()=>{
   assert.equal((await pipe.start()).linkKey,null)
 })
 
+test('START with a key, with null and without the field. A wrong form is a bad line',async()=>{
+  const wrapKey=Buffer.alloc(32,9).toString('base64')
+  for(const [value,read] of [[{...START,wrapKey},wrapKey],[{...START,wrapKey:null},null],[START,null]]){
+    const {input,pipe}=open()
+    const chunks=[]
+    pipe.lines('start').on('data',chunk=>chunks.push(chunk))
+    await send(input,line(value))
+    const got=await pipe.start()
+    assert.deepEqual(got,{...START,wrapKey:read})
+    assert.ok(Object.isFrozen(got))
+    assert.equal(Buffer.concat(chunks).toString(),line(value))
+  }
+  const bad=[Buffer.alloc(31).toString('base64'),Buffer.alloc(33).toString('base64'),wrapKey.slice(0,-1),'',7,false,[wrapKey]]
+  for(const value of bad){
+    const {input,pipe}=open()
+    const waiting=assert.rejects(pipe.start(),none)
+    await send(input,line({...START,wrapKey:value}))
+    await waiting
+  }
+})
+
 test('at most 16 lines are kept, and a start line takes no place among them',async()=>{
   const {input,pipe}=open()
   await send(input,line(START))
@@ -95,7 +118,7 @@ test('at most 16 lines are kept, and a start line takes no place among them',asy
   const seen=[]
   pipe.on('press',value=>seen.push(value.n))
   assert.deepEqual(seen,[...Array(16).keys()])
-  assert.deepEqual(await pipe.start(),START)
+  assert.deepEqual(await pipe.start(),READ)
 })
 
 test('a line stream has the original bytes and ends with the input, and ended fires once',async()=>{

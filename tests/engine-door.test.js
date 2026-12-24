@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { start } from '../hub/server.js'
-import { seal, unseal } from '../hub/cloud.js'
+import { cloudExchange, seal, unseal } from '../hub/cloud.js'
 import { MacLink } from '../hub/mac-link.js'
 import { Problem } from '../hub/core.js'
 import { switches } from '../hub/cutover.js'
@@ -127,7 +127,7 @@ async function hubWith (t, options = {}) {
     return { status: message.status, body: message.data }
   }
 
-  return { dir, app, hub, cloud, origin, local, pair, relayed, providerKey, providerFetch }
+  return { dir, app, hub, cloud, origin, local, pair, relayed, send, providerKey, providerFetch }
 }
 
 const ask = (text, more = {}) => ({ entry: 'start', input: { action: 'luma.ask', input: { text }, wait: 25, ...more } })
@@ -472,4 +472,55 @@ test('the card route answers under the native rule of the press, and is 404 wher
   const without = await hubWith(t, mac)
   const headers = { authorization: 'Bearer ' + without.app.token + '.' + proof }
   assert.equal((await without.local('/v1/host/card/' + waiting.handoff, undefined, headers)).status, 404)
+})
+
+test('over the relay, op engine with data that is not an object is 400 invalid_input, as /v1/engine answers', async t => {
+  const f = await hubWith(t, { engine: engineFor() })
+  const owner = await f.pair()
+  const wrong = { status: 400, body: { error: 'invalid_input', code: 'invalid_input' } }
+  for (const data of [null, [], 'describe', 7])
+    assert.deepEqual(await f.relayed(owner, 'engine', data), wrong, JSON.stringify(data))
+})
+
+test('the client of the relay keeps the code of a sealed answer, and engine is no path that it sends', async t => {
+  const f = await hubWith(t)
+  const owner = await f.pair()
+  const exchange = path => cloudExchange(owner, path, Buffer.from('{}'), f.send)
+  for (const code of ['no_key', undefined]) {
+    f.hub.destination = () => { throw Object.assign(new Problem(409, 'Refused.'), code ? { code } : {}) }
+    await assert.rejects(exchange('destinations'),
+      error => error.status === 409 && error.message === 'Refused.' && error.code === code, String(code))
+  }
+  let sent = 0
+  await assert.rejects(cloudExchange(owner, 'engine', Buffer.from('{}'), async () => { sent++ }),
+    error => error.status === 403 && error.code === undefined)
+  assert.equal(sent, 0)
+})
+
+test('a web link of the owner that is in unverifiedChatLinks gets 403 at the door and no field engine', async t => {
+  const f = await hubWith(t, { engine: engineFor() })
+  const owner = await f.pair()
+  assert.ok((await f.relayed(owner, 'state', {})).body.engine)
+  f.hub.data.cloud.unverifiedChatLinks = [owner.id]
+  assert.deepEqual(await f.relayed(owner, 'engine', { entry: 'describe', input: {} }),
+    { status: 403, body: { error: 'not_owner', code: 'not_owner' } })
+  assert.equal('engine' in (await f.relayed(owner, 'state', {})).body, false)
+})
+
+test('a local request that closes fires the signal of a held entry', async t => {
+  const held = gate()
+  let signal
+  const doors = { 'notes.held': entry({ read: true, through: null,
+    run: async given => { signal = given.signal; await held.wait; return null } }) }
+  const f = await hubWith(t, { engine: engineFor({ doors }) })
+  const closing = new AbortController()
+  const request = fetch(f.origin + '/v1/engine', { method: 'POST', signal: closing.signal,
+    headers: { authorization: 'Bearer ' + f.app.token, 'content-type': 'application/json' },
+    body: JSON.stringify({ entry: 'notes.held', input: {} }) })
+  await until(() => signal)
+  assert.equal(signal.aborted, false)
+  closing.abort()
+  await assert.rejects(request, { name: 'AbortError' })
+  await until(() => signal.aborted)
+  held.open()
 })
