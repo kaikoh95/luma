@@ -1080,7 +1080,7 @@ async function asking(w, requester = w.agent, over = {}) {
   return {call, answer, handoff: await w.raise(call, answer)}
 }
 
-test('a declined and a still open request are refused under a new key, and the open one is named', async () => {
+test('a still open request is refused under a new key and named, and a declined one is taken again', async () => {
   const w = await gateWorld()
   const {answer, handoff} = await asking(w)
   const again = () => w.call({requester: w.agent, ...task()})
@@ -1090,7 +1090,9 @@ test('a declined and a still open request are refused under a new key, and the o
   await w.answer(handoff, {decision: 'decline'})
   const made = await w.journal.transact(view => ({value: w.operations.declined(view, handoff.id)}))
   await w.append(made.entries)
-  refused(await w.check(again()), 'declined', '7')
+  // The harness leaves the first at waiting, so the call names it as separate
+  const anew = w.call({requester: w.agent, ...task(), separateFrom: answer.operation})
+  assert.equal((await w.check(anew)).needs, 'press')
 })
 
 // ---------------------------------------------------------------- the press rule

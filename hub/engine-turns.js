@@ -186,7 +186,7 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
       const run = wholeInput(chosen, picked[chosen.why], input, known)
       if (run) return {ok: true, call: null, whole: run, entries: []}
       // The program is not on the computer that the message names, so it takes no message and no picture of it.
-      if (size.over || size.images || size.audio)
+      if (size.over || size.images || size.audio || size.pdf)
         return {ok: false, code: size.over?.code ?? 'unsupported', reason: null, ...(size.over && {at: size.over.at})}
     }
     const built = context.build(view, {
@@ -493,7 +493,10 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
           const wait = Number.isFinite(asked) ? Math.min(Math.max(asked, SHORTEST_WAIT), LONGEST_TIMER) : null
           if (wait === null || usage) {
             if (answer.code === 'limited') return end('blocked', 'limit_reached')
-            return end('failed', WHY[answer.code] ?? 'busy')
+            // With files in the call, a request that the provider does not take is most often the files.
+            const files = !partial && ['too_large', 'invalid_answer'].includes(answer.code)
+            const why = files && spec.parts.some(part => part.file) ? 'files_refused' : WHY[answer.code]
+            return end('failed', why ?? 'busy')
           }
           RUN.event('progress', {until: clock.now() + wait})
           await clock.sleep(wait, stop.signal)

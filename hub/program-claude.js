@@ -17,6 +17,7 @@ import {
   usageEvent,
   word
 } from './program-codex.js'
+import {codes} from './engine-contract.js'
 
 const toolKinds = {
   Bash: 'command',
@@ -86,7 +87,7 @@ function open({launch, help, folder, mcp = null}) {
 
   const respond = response => JSON.stringify({type: 'control_response', response})
   const decide = (requestId, response) => respond({subtype: 'success', request_id: requestId, response})
-  const deny = requestId => decide(requestId, {behavior: 'deny', message: 'Declined.'})
+  const deny = (requestId, message = 'Declined.') => decide(requestId, {behavior: 'deny', message})
   const interrupt = () =>
     asks ? [JSON.stringify({type: 'control_request', request_id: 'luma_stop', request: {subtype: 'interrupt'}})] : []
 
@@ -201,7 +202,7 @@ function open({launch, help, folder, mcp = null}) {
           : decision === 'choose' && held.lasting && lastingChoices.some(one => one.id === choice)
             ? choice
             : null
-      if (!picked) return [deny(held.id)]
+      if (!picked) return [deny(held.id, !expired && decision === 'decline' ? codes.declined.sentence : undefined)]
       return [
         decide(held.id, {
           behavior: 'allow',

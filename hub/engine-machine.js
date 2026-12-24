@@ -443,7 +443,8 @@ export function createMachine({
     } else if (handoff?.state === 'expired' || (!handoff && late)) {
       answer = {decision: 'decline', choice: null, expired: true}
       run.denied = 'expired'
-    } else if (prompt.hidden) answer = {decision: 'decline', choice: null, expired: false}
+    } // Nobody was asked, so the program is not told of a No of the owner.
+    else if (prompt.hidden) answer = {decision: 'decline', choice: null, expired: true}
     else return
     // A stopped or fenced run takes no approval any more. A denial still goes on.
     if (run.stopping && answer.decision !== 'decline') return

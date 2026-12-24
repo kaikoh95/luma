@@ -8,6 +8,8 @@ const MARKS = {signed_out: 'ready', unavailable: 'available'}
 // What ends the wait for an adapter's next event in its place.
 const CUT = Symbol('cut')
 
+import {takesPdf} from './engine-routes.js'
+
 // A file of these types goes as it is, in base64. Every other one goes as text.
 const AS_DATA = /^(?:image|audio|video)\/|^application\/pdf$/
 
@@ -98,7 +100,11 @@ export function createModels({adapters, own, clock, failed, files}) {
       const bytes = await Promise.resolve(files?.(file.id, signal)).catch(() => null)
       if (!bytes || bytes.length !== file.size) return null
       if (AS_DATA.test(file.type)) {
-        if (spec.route.takes?.[file.type.startsWith('image/') ? 'images' : 'audio'] !== true) return null
+        const taken =
+          file.type === 'application/pdf'
+            ? takesPdf(spec.route)
+            : spec.route.takes?.[file.type.startsWith('image/') ? 'images' : 'audio'] === true
+        if (!taken) return null
         parts.push({...part, data: Buffer.from(bytes).toString('base64')})
         continue
       }
