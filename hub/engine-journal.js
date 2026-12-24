@@ -688,11 +688,18 @@ export function openJournal ({store, clock, moves, versions}) {
     for(const watcher of [...watchers]) watcher.fail(error)
   }
 
+  // What stands from a seq on, read from the end: a search for one append does not go over the past.
+  const since = seq => {
+    let i=state.entries.length
+    while(i && state.entries[i-1].seq>=seq) i--
+    return state.entries.slice(i)
+  }
+
   // Only the answer of a failed append may be lost: the store says whether it stands.
   function recover (entries, changes) {
     store.close()
     try { state=openState() } catch(error) { shut(error); throw error }
-    const stored=new Map(state.entries.map(entry=>[entry.seq, JSON.stringify(entry)]))
+    const stored=new Map((entries.length ? since(entries[0].seq) : []).map(entry=>[entry.seq, JSON.stringify(entry)]))
     const stands=entries.length
       ? entries.every(entry=>stored.get(entry.seq)===JSON.stringify(entry))
       : [...new Map(changes.map(change=>[change.table+'/'+change.id, change])).values()]
@@ -717,7 +724,12 @@ export function openJournal ({store, clock, moves, versions}) {
     try {
       await store.append({entries, changes:rows, flush:mustFlush})
     } catch {
-      try { recover(entries, rows) } finally { if(!dead) wake(entries.filter(e=>state.entries.some(s=>s.seq===e.seq))) }
+      try { recover(entries, rows) } finally {
+        if(!dead){
+          const stood=new Set((entries.length ? since(entries[0].seq) : []).map(e=>e.seq))
+          wake(entries.filter(e=>stood.has(e.seq)))
+        }
+      }
       return value
     }
     applyChanges(state, rows)
