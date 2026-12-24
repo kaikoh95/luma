@@ -19,6 +19,85 @@ const validMachine=d=>d?.accountId==='owner' && !d.shared && ['macos','windows',
 const optionID=value=>typeof value==='string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(value)
 const ids=list=>Array.isArray(list)?list.filter(optionID).slice(0,80):[]
 
+// THE PAGED INVENTORY and a reasoning call over the link (Contracts 5.8, 5.9).
+// Both stand behind hub.providerLink, which only a started engine sets.
+const bytes=value=>Buffer.byteLength(JSON.stringify(value))
+const pageBytes=14000,pollBytes=16000,thoughtBytes=13000,maxPages=40,maxRows=400
+const refusals=new Set(['limited','signed_out','too_large','too_long','tool_refused','invalid_answer','unavailable','unsupported'])
+const refusal=code=>({type:'refused',code,retryAfter:null})
+const lost=call=>({v:1,call,events:[{type:'lost'}]})
+
+// Whole rows only. A row that fills more than a page by itself is left out.
+function paginate({revision,routes}){
+  const base=bytes({revision,index:9999,of:9999,routes:[]})
+  const pages=[[]]
+  let size=base
+  for(const route of routes){
+    const length=bytes(route)+1
+    if(base+length>pageBytes) continue
+    if(size+length>pageBytes){
+      pages.push([])
+      size=base
+    }
+    pages.at(-1).push(route)
+    size+=length
+  }
+  return pages.map((routes,index)=>({revision,index,of:pages.length,routes}))
+}
+
+// A paired host is another machine's word: every field of a row is checked.
+const text=value=>typeof value==='string' && value.length<=256 && !/\p{C}/u.test(value) &&
+  // no path and no address
+  !/:\/\/|^(?:[/\\~.]|[A-Za-z]:[/\\])|(?:^|\s)~?\/[^\s/]+\/|\b\d{1,3}(?:\.\d{1,3}){3}\b|\blocalhost\b|\b[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}:\d{2,5}\b/i.test(value)
+const word=value=>text(value) && value.length>0
+const orNone=check=>value=>value===undefined || value===null || check(value)
+const oneOf=(...allowed)=>value=>allowed.includes(value)
+const listOf=check=>value=>Array.isArray(value) && value.length<=80 && value.every(check)
+const bool=value=>typeof value==='boolean'
+const fourValued=oneOf('yes','no','unknown')
+const takes=['images','audio','tools','schema']
+const rowFields={provider:optionID,type:oneOf('api','cli','local'),model:word,effort:orNone(optionID),
+  efforts:orNone(listOf(optionID)),holds:listOf(oneOf('reasoning-only','machine-run')),permissions:listOf(optionID),
+  takes:value=>value && Object.keys(value).length===takes.length && takes.every(key=>bool(value[key])),
+  context:value=>Number.isSafeInteger(value) && value>0,cap:oneOf('enforced','bounded','metered'),
+  bridge:bool,relaysPrompts:bool,reportedMode:orNone(word),revision:word,found:fourValued,ready:fourValued,
+  available:fourValued,reason:orNone(text),to:orNone(word)}
+const goodRow=row=>!!row && typeof row==='object' && !Array.isArray(row) &&
+  Object.keys(row).every(key=>Object.hasOwn(rowFields,key)) &&
+  Object.entries(rowFields).every(([key,check])=>check(row[key]))
+
+// Returns what to answer the poll with, and hands the rows on once all are here.
+function takePage(link,target,host,page){
+  const {revision,index,of,routes}=page||{}
+  if(!word(revision) || !Number.isSafeInteger(of) || of<1 || !Number.isSafeInteger(index) || index<0 ||
+    index>=of || !Array.isArray(routes)) return
+  // Index 0 starts over, as does another revision: what was there is dropped.
+  if(!index || host.pages?.revision!==revision || host.pages.of!==of) host.pages={revision,of,got:new Map()}
+  const {got}=host.pages,wanted=Math.min(of,maxPages)
+  if(index<wanted) got.set(index,routes)
+  let next=0
+  while(next<wanted && got.has(next)) next++
+  if(next<wanted) return {revision,next}
+  if(!host.pages.done){
+    host.pages.done=true
+    const all=Array.from({length:wanted},(_,i)=>got.get(i)).flat()
+    try{link.advert(target,{revision,complete:of<=maxPages && all.length<=maxRows,routes:all.slice(0,maxRows).filter(goodRow)})}
+    catch{ /* The catalogue's trouble never stops today's tasks. */ }
+  }
+  return {revision,next:null}
+}
+
+// THOUGHT in at most 13,000 bytes. A delta is left out where the reply has the text.
+function fitThought(thought,call){
+  if(!Array.isArray(thought?.events)) return lost(call)
+  const whole=thought.events.some(event=>event?.type==='reply')
+  const fit={v:1,call,events:thought.events.filter(event=>!whole || event?.type!=='delta')}
+  if(bytes(fit)<=thoughtBytes) return fit
+  if(!whole) fit.events=fit.events.filter(event=>event?.type!=='delta')
+  if(bytes(fit)<=thoughtBytes) return fit
+  return {v:1,call,events:[...fit.events.filter(event=>event?.type==='usage').slice(-1),refusal('too_large')]}
+}
+
 // Only carry a bounded request. The coordinator resolves the device name.
 // Neither a browser review nor a generic question can answer a native step.
 function nativeReview(h){
@@ -144,7 +223,7 @@ export class PairedAgents {
     const host=this.hosts.get(target)
     if(host) this.expire(target,host)
   }
-  poll(target,{instance,revision,providers,defaultProvider,done,update,chatV1,nativeV1,coordinatorV1,browserV1,browserStartV1,browserInlineV1,browserReturnV1,browserInfoV1,surface}){
+  poll(target,{instance,revision,providers,defaultProvider,done,update,chatV1,nativeV1,coordinatorV1,browserV1,browserStartV1,browserInlineV1,browserReturnV1,browserInfoV1,surface,inventoryV1,thinkV1}){
     const device=this.hub.clipOwner(target)
     requireThat(target!==baseId && validMachine(device),403,'Only a paired owner desktop can host goals.')
     let host=this.hosts.get(target)
@@ -187,9 +266,18 @@ export class PairedAgents {
     host.until=Date.now()+lease
     host.timer=setTimeout(()=>this.expire(target,host),lease)
     host.timer.unref()
+    const link=this.hub.providerLink
+    let answer
+    if(link && inventoryV1!==undefined){
+      if(thinkV1===true) host.think=true
+      answer=takePage(link,target,host,inventoryV1)
+    }
+    try{link?.seen(target)}catch{ /* As above. */ }
     const job=done && host.jobs.get(done.id)
     let retained
-    if(job?.sent && typeof done.reply==='string' && done.reply.trim()){
+    if(job?.think){
+      if(link && job.sent && done.thoughtV1) job.end(done.thoughtV1)
+    }else if(job?.sent && typeof done.reply==='string' && done.reply.trim()){
       if(done.failed===false && job.task.browserReturnV1 && typeof done.browserOrigin==='string' && done.browserOrigin.length<=300)
         retained={origin:done.browserOrigin,instance,previous:done.id}
       const note=!!job.task.notesV1
@@ -205,7 +293,10 @@ export class PairedAgents {
     }
     if(surface) host.jobs.get(surface.id)?.surface?.finish(surface)
     const next=[...host.jobs.values()].find(j=>!j.sent)
-    if(next) next.sent=true
+    if(next){
+      next.sent=true
+      next.lease?.()
+    }
     const answers=[],queries=[]
     let watch=host.chat && !host.jobs.size
     for(const job of host.jobs.values()){
@@ -221,7 +312,43 @@ export class PairedAgents {
     }
     host.ready=false
     return {active:[...host.jobs.keys()],...(watch?{watch:true}:{}),...(retained?{returnTab:retained.previous}:{}),
-      ...(next?{task:next.task}:{}),...(answers.length?{answers}:{}),...(queries.length?{queries}:{})}
+      ...(next?{task:next.task}:{}),...(answers.length?{answers}:{}),...(queries.length?{queries}:{}),
+      ...(answer?{inventoryV1:answer}:{})}
+  }
+  // One reasoning call on a paired machine, delivered once. The call has its own
+  // lease, which the host renews while it holds the call, so a lost reply ends it.
+  think(target,input,signal){
+    const fail=(code,message=code)=>Promise.reject(Object.assign(new Error(message),{code}))
+    if(signal?.aborted) return Promise.reject(signal.reason)
+    const host=this.hosts.get(target)
+    if(!this.hub.providerLink || !host || host.until<=Date.now() || host.device!==this.hub.clipOwner(target) ||
+      !validMachine(host.device)) return fail('unavailable')
+    if(!host.think) return fail('unsupported','Update Luma on '+(host.device.name||'that machine'))
+    return new Promise((resolve,reject)=>{
+      const task={id:randomUUID(),thinkV1:input}
+      let timer
+      const end=thought=>{
+        clearTimeout(timer)
+        signal?.removeEventListener('abort',stop)
+        host.jobs.delete(task.id)
+        if(!thought && job.sent){
+          host.ready=true
+          host.wake?.(true)
+        }
+        if(signal?.aborted) reject(signal.reason)
+        else resolve(thought?.v===1 && thought.call===input.call && bytes(thought)<=thoughtBytes?thought:lost(input.call))
+      }
+      const stop=()=>end()
+      const renew=()=>{
+        clearTimeout(timer)
+        timer=setTimeout(stop,lease)
+        timer.unref()
+      }
+      const job={task,think:true,sent:false,end,lease:renew,update:renew}
+      signal?.addEventListener('abort',stop,{once:true})
+      host.jobs.set(task.id,job)
+      host.wake?.(true)
+    })
   }
   run({target,providerRevision,id,chat,options,notesV1},brief,signal,{ask,native,progress,usage,context,universe,browser,offer,browserStart,browserOnly,returnBrowser,held,coordinator}={}){
     const view=this.inventory(target),host=this.hosts.get(target)
@@ -353,6 +480,7 @@ export class GoalHost {
   }
   stop(id){
     const entry=this.tasks.get(id),row=entry?.row
+    entry?.thinking?.abort()
     entry?.writer?.abort()
     entry?.read?.controller.abort()
     if(entry?.held) void entry.held.close().catch(()=>{})
@@ -366,7 +494,24 @@ export class GoalHost {
     this.advertised=null
     this.cached=null
     this.watching=null
+    this.paging=null
     this.instance=randomUUID()
+  }
+  // A reasoning call of the coordinator. It goes to the provider link alone:
+  // no turn, tool, handoff or machine run starts here.
+  think({id,thinkV1:input}){
+    const link=this.hub.providerLink
+    if(!link || !uuid(id) || this.tasks.has(id) || typeof input?.call!=='string') return
+    const entry={thinking:new AbortController()}
+    this.tasks.set(id,entry)
+    const settle=thought=>{
+      entry.thought=fitThought(thought,input.call)
+      if(this.tasks.get(id)===entry) this.wake?.()
+    }
+    const refuse=code=>({events:[refusals.has(code)?refusal(code):{type:'lost'}]})
+    if(input.v!==1 || bytes(input)>thoughtBytes) return settle(refuse('unsupported'))
+    Promise.resolve().then(()=>link.think(input,entry.thinking.signal))
+      .then(settle,error=>settle(refuse(error?.code)))
   }
   async receive(task,view){
     const {hub}=this
@@ -445,7 +590,11 @@ export class GoalHost {
     }
   }
   receipt(){
-    for(const [id,{row,failed,held,writer,preview,coordinatorAction}] of this.tasks){
+    for(const [id,{row,failed,held,writer,preview,coordinatorAction,thinking,thought}] of this.tasks){
+      if(thinking){
+        if(thought) return {id,thoughtV1:thought}
+        continue
+      }
       if(writer){
         if(preview) return {id,...preview}
         continue
@@ -469,6 +618,8 @@ export class GoalHost {
     const active=[...this.tasks]
     if(!active.length) return
     const [id,entry]=active[(this.cursor=(this.cursor||0)+1)%active.length],{row}=entry
+    // Naming the call renews its lease on the coordinator.
+    if(entry.thinking) return {id}
     if(!row) return
     const {sessions}=this.hub
     const handoff=sessions.handoffs.view(row,true)
@@ -487,6 +638,20 @@ export class GoalHost {
       row.detail==='Using a native tool'?'using':row.detail==='Reviewing tool results'?'reviewing':undefined
     return {id,prompt,...(native?{native}:{}),...(browser?{browser}:{}),...(tab?{tab}:{}),review:!prompt && !!(handoff || row.agent?.pending),stage,
       round:row.agent?.rounds,execution:execution(row.agent?.execution),usage:runUsage(row.agent?.usage)}
+  }
+  // A waiting page goes before an update, and after a page one update goes first.
+  load(data){
+    let table
+    try{table=this.hub.providerLink?.rows()}catch{ /* Today's tasks go on. */ }
+    if(table && this.paging?.revision!==table.revision)
+      this.paging={revision:table.revision,pages:paginate(table),next:0,after:false}
+    const paging=table?this.paging:null
+    const due=!!paging && paging.next!==null
+    const update=!due || paging.after?this.update():undefined
+    const page=due && !update
+    if(paging) paging.after=page
+    if(page) Object.assign(data,{inventoryV1:paging.pages[paging.next],thinkV1:true})
+    else data.update=update
   }
   respond(answers){
     if(!Array.isArray(answers)) return
@@ -570,9 +735,11 @@ export class GoalHost {
       }
       if(!read){
         data.done=this.receipt()
-        if(!data.done) data.update=this.update()
+        if(!data.done) this.load(data)
       }
     }
+    const paging=data.inventoryV1 && this.paging
+    if((data.inventoryV1 || data.done?.thoughtV1) && bytes(data)>pollBytes) delete data.browserInfoV1
     const response=await link.call('agent',data)
     if(read?.parts?.length){
       read.parts.shift()
@@ -583,6 +750,18 @@ export class GoalHost {
     this.timer=setTimeout(()=>this.disconnect(),lease)
     this.timer.unref()
     this.advertised=response.refresh?null:view
+    // After the list, the coordinator may have dropped what it held: from page 0.
+    if(publish){
+      this.paging=null
+      if(this.hub.providerLink && !response.refresh) this.wake?.()
+    }else if(paging && this.paging===paging){
+      // A coordinator of before answers nothing, and gets no further page.
+      const answer=response.inventoryV1
+      const next=answer?.revision===paging.revision && Number.isSafeInteger(answer.next) &&
+        answer.next>=0 && answer.next<paging.pages.length?answer.next:null
+      paging.next=next
+      if(next!==null) this.wake?.()
+    }
     const id=response.returnTab,entry=this.tasks.get(id)
     if(id && id===data.done?.id && entry?.held && !response.active.includes(id) &&
       this.#returning.size<=this.hub.sessions.maxDelegates){
@@ -598,7 +777,9 @@ export class GoalHost {
       const entry=this.tasks.get(q?.id)
       if(entry?.browser) void serveSurface(entry,this.hub.sessions.handoffs,q,this.wake)
     }
-    if(response.task && response.active.includes(response.task.id)){
+    if(response.task?.thinkV1){
+      if(response.active.includes(response.task.id)) this.think(response.task)
+    }else if(response.task && response.active.includes(response.task.id)){
       await this.receive(response.task,view)
       if(current()) this.wake?.()
     }

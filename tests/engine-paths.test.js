@@ -37,7 +37,7 @@ product-save-receipt | journal | luma-agent: owner voice text creates exactly on
 direct-chat | scheduler | cli-preferences: saved CLI model and effort reach Chat and Agent after restart and reset cleanly | engine-turns: a clean greeting makes one call, no read and no probe
 `.trim().split('\n').map(line=>line.split(' | '));
 const LATER={
-  5:['plan-outline','assist-plan','note-insights','note-previews','paired-note-job','provider-check','planner-without-turn','universe-learning','universe-classify','desktop-task','beam-replay','beam-turn','note-transcription','classic-goals','planner-wrapper'],
+  5:['plan-outline','assist-plan','note-insights','note-previews','paired-note-job','provider-check','planner-without-turn','universe-learning','universe-classify','desktop-task','beam-replay','beam-turn','note-transcription','classic-goals','planner-wrapper','paired-think'],
   4:['whole-file-save'],
   3:['device-sequence-runner'],
 };
