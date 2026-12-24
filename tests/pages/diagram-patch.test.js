@@ -113,7 +113,6 @@ test('a wrong edge, shape, label or keep is refused with its place', () => {
   const at = op => patch(release, op).at
   assert.equal(at(split('A')), 'edge')
   assert.equal(at(split('C', {keep: 'both'})), 'keep')
-  assert.equal(at(split('C', {node: {label: 'x', shape: 'circle'}})), 'shape')
   assert.equal(at(split('C', {node: {label: 'x\ny'}})), 'label')
   assert.equal(at({op: 'set-label', node: 'Q', label: ''}), 'node')
   assert.equal(at({op: 'move'}), 'op')
@@ -163,4 +162,19 @@ test('renumber of a drawing with Z99: IDs from A on, and every arrow has its end
     renumber(source),
     drawing('A box 0 0 100 60 "Z99"', 'B box 200 0 100 60 ""', 'C arrow A -> B via 150,90 "Z99"')
   )
+})
+
+test('a split with the shape circle gives a node of 112 by 112 that the grammar reads, 12 away from every node', () => {
+  const made = patch(release, split('C', {node: {label: 'QA', shape: 'circle'}}))
+  assert.equal(made.ok, true)
+  const after = read(made.source)
+  const circle = after.nodes.find(node => node.id === made.made.node)
+  assert.deepEqual([circle.shape, circle.w, circle.h], ['circle', 112, 112])
+  for (const node of after.nodes.filter(node => node !== circle))
+    assert.ok(
+      circle.x + circle.w + 12 <= node.x ||
+        node.x + node.w + 12 <= circle.x ||
+        circle.y + circle.h + 12 <= node.y ||
+        node.y + node.h + 12 <= circle.y
+    )
 })
