@@ -11,15 +11,18 @@ export const account = '11111111-1111-4111-8111-111111111111',
 
 /**
  * @param {import('node:test').TestContext} t
- * @param {{doors?: object, today?: object, dir?: string, at?: number}} [options] dir and at open a host again
+ * @param {{doors?: object, today?: object, classes?: object, dir?: string, at?: number}} [options] dir and at open a host again
  *   over the folder of an earlier one that was closed, at a later time.
  */
-export async function notesWorld(t, {doors = {}, today, dir = tempFolder(t), at = 1_800_000_000_000} = {}) {
+export async function notesWorld(
+  t,
+  {doors = {}, today, classes = {notes: 'v1'}, dir = tempFolder(t), at = 1_800_000_000_000} = {}
+) {
   const clock = scripted({at})
   const opened = await openEngine({
     dir,
     engine: {
-      classes: {notes: 'v1'},
+      classes,
       account,
       workspace,
       program: 'test',
