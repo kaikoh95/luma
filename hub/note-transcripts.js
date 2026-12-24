@@ -299,10 +299,13 @@ export const speechDoors = Object.freeze({
     run: given => {
       const file = fileFor(given)
       const queue = transcriptsOf(given.host)
-      const {action, language = null, again = false, choice} = given.input
+      const {action, language = null, again = false, choice, base, text} = given.input
       if (action === 'request') return queue.request(file, {language, again: again === true})
       if (action === 'cancel') return queue.cancel(file)
       if (action === 'accept') return queue.accept(file, choice)
+      // A person's edit of the page: base is the sha of the text it was made on, null where there was none.
+      if (action === 'edit' && (base === null || typeof base === 'string') && typeof text === 'string')
+        return queue.edited(file, {base, text})
       throw fail('invalid_input', 400)
     }
   })
