@@ -2,6 +2,8 @@
 // Contract 5.6, WATCH: what a sign-out, a sign-in, 90 idle days, a device that is gone and a time without the portal
 // do to the connections. It writes through host.change and host.end alone, so that cards, runs and bridges end in the
 // append that holds the connection.
+import {NO_ACCOUNT} from './connections.js'
+
 const idleMs = 90 * 86400000
 const wakeMs = 2000
 const registered = 'registration:'
@@ -38,6 +40,7 @@ export function createWatch({host, identity, clock, devices = null, tells = true
 
   // What the account says about one connection: the answer of the write, or null where there is nothing to write.
   function account(record, who) {
+    if (record.confirmedBy === NO_ACCOUNT) return null
     const out = holds(record, 'suspension', 'sign-out')
     if (who.signedIn) {
       if (sameOne(record.confirmedBy, who))
