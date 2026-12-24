@@ -71,7 +71,7 @@ function syncProduct(page=view.route()){
   for(const panel of panels) panel.hidden=true
   if(!productHost.isConnected) panels[0].before(productHost)
   enginePage=page
-  void engineShell.mount(page,productHost,product.load,null)
+  void engineShell.mount(page,productHost,product.load,page==='notes'?{references,recordingKey}:null)
   return true
 }
 async function loadEngine(){

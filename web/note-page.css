@@ -1,0 +1,27 @@
+/* The page of notes of v1 (Contract 5.11, 6). What bounds the list is set by note-page.js itself. */
+.note-page-root{gap:12px}
+.note-page-head{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0}
+.note-page-head h1{margin:0;font-size:1.25rem;overflow-wrap:anywhere}
+.note-page-head button{min-height:36px}
+.note-page-note{min-width:0}
+/* The skeleton takes the room of the page at once, so that nothing moves when the content comes. */
+.note-page-loading{box-sizing:border-box;height:100%;min-height:60vh;overflow:hidden}
+.note-page-loading .loading-row{animation:note-page-wait 1.4s ease-in-out infinite alternate}
+.note-page-loading .np-search{max-width:100%}
+.note-page-loading .np-filters{max-width:22rem}
+.note-page-loading .np-header{max-width:28rem}
+.note-page-loading .np-block:nth-child(odd){max-width:92%}
+.note-page-signin{padding:24px 16px;text-align:center}
+.note-page-signin p{margin:0 0 8px}
+.note-page-signin p:first-child{font-weight:600}
+@keyframes note-page-wait{from{opacity:.05}to{opacity:.11}}
+@media(pointer:coarse){
+  .note-page-head button{min-height:44px}
+}
+@media(max-width:640px){
+  .note-page-head h1{font-size:1.1rem}
+  .note-page-loading .np-filters,.note-page-loading .np-header{max-width:100%}
+}
+@media(prefers-reduced-motion:reduce){
+  .note-page-loading .loading-row{animation:none}
+}
