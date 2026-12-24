@@ -188,30 +188,41 @@ test('the process ends before the start, after it and before the mark: one run e
   assert.equal(before.marks(first).pending, null)
   assert.equal(before.marks(first).history[0].what, 'ran')
 
-  // After the start and before the mark.
-  const after = await keeperWorld(t)
-  const second = await after.schedule()
-  const {start} = after.host.contract
-  const {marks} = after.host.workspace
-  let started = null
-  after.host.contract.start = async call => {
-    started = await start(call)
-    after.host.workspace.marks = () => Promise.reject(new Error('the process ended'))
-    return started
+  // After the start and before the mark. The row may be edited or held before the next look: the slot ran all the same.
+  const feed = {...template, input: {...template.input, text: 'Feed the cat'}}
+  const between = {
+    'left as it was': () => {},
+    edited: (k, id) => k.keep('schedules.change', {schedule: id, op: 'edit', template: feed}, k.row(id).revision),
+    held: (k, id) =>
+      k.keep('schedules.change', {schedule: id, op: 'hold', reason: 'connection_paused'}, k.row(id).revision)
   }
-  const lost = after.keeper()
-  await after.advance(hour + 1000)
-  assert.ok(started.ids.operation)
-  assert.notEqual(after.marks(second).pending, null)
-  lost.close()
-  after.host.workspace.marks = marks
-  await after.restart()
-  after.keeper()
-  await after.advance(1000)
-  assert.equal(after.runs(second).length, 1)
-  const [line] = after.marks(second).history
-  assert.deepEqual([line.what, line.operation], ['ran', started.ids.operation])
-  assert.equal(after.marks(second).history.length, 1)
+  for (const [what, change] of Object.entries(between)) {
+    const after = await keeperWorld(t)
+    const second = await after.schedule()
+    const {start} = after.host.contract
+    const {marks} = after.host.workspace
+    let started = null
+    after.host.contract.start = async call => {
+      started = await start(call)
+      after.host.workspace.marks = () => Promise.reject(new Error('the process ended'))
+      return started
+    }
+    const lost = after.keeper()
+    await after.advance(hour + 1000)
+    assert.ok(started.ids.operation, what)
+    assert.notEqual(after.marks(second).pending, null, what)
+    lost.close()
+    after.host.workspace.marks = marks
+    await change(after, second)
+    await after.restart()
+    after.keeper()
+    await after.advance(1000)
+    assert.equal(after.runs(second).length, 1, what)
+    const [line] = after.marks(second).history
+    assert.deepEqual([line.what, line.operation], ['ran', started.ids.operation], what)
+    assert.equal(after.marks(second).history.length, 1, what)
+    assert.equal(after.marks(second).pending, null, what)
+  }
 })
 
 test('a move to a second host with the slot due on both: the old one starts none, the new one gives the first operation again or starts the one', async t => {
@@ -584,4 +595,24 @@ test('a once schedule with missed skip whose slot is over 60 s late gets status 
   await k.advance(hour)
   assert.equal(k.row(id).revision, revision)
   assert.equal(k.w.view.text('timing_' + id).text, text)
+})
+
+test('with drawn handed in, a schedule of a drawn workflow asks it with {automation:<its ID>, revision, digest}', async t => {
+  const k = await keeperWorld(t)
+  const workflow = k.w.view.row('automations', ids.workflow)
+  await k.put({table: 'automations', id: ids.workflow, value: {...workflow, body: {...workflow.body, mode: 'drawn'}}})
+  const run = {action: 'automations.run', input: {automation: ids.workflow, revision: workflow.revision, input: ''}}
+  const id = await k.schedule({template: run})
+  const asked = []
+  k.keeper({
+    drawn: (view, given) => {
+      asked.push(given)
+      return {ok: false, code: 'unsupported'}
+    }
+  })
+  await k.advance(hour + 1000)
+  const {automation} = k.row(id).body
+  assert.equal(automation.id, ids.workflow)
+  assert.deepEqual(asked, [{automation: ids.workflow, revision: automation.revision, digest: automation.digest}])
+  assert.deepEqual(k.history(id), [['refused', 'unsupported', k.row(id).body.timing.firstAt]])
 })

@@ -246,3 +246,49 @@ export function fakeDocument() {
   document.body = new Node('body')
   return document
 }
+
+// A stand-in for the browser's DOMParser, for the markup that tests pass in: tags, attributes in double quotes,
+// comments, the raw text of script and style, and a few entities. A tag, comment or script that the text cuts off
+// is dropped, as a browser does.
+const ENTITIES = {amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: '\u00a0'}
+const decoded = text => text.replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, name) => ENTITIES[name])
+const VOID = ['br', 'img', 'hr', 'input', 'meta', 'link']
+const TOKEN =
+  /<!--[\s\S]*?(?:-->|$)|<(script|style)\b[^>]*>([\s\S]*?)(?:<\/\1>|$)|<(\/?)([\w-]+)((?:"[^"]*"|[^>"])*)>|<[^>]*$|[^<]+|</g
+
+export class FakeParser {
+  parseFromString(markup) {
+    const element = (localName, attributes = {}) => ({
+      nodeType: 1,
+      localName,
+      childNodes: [],
+      getAttribute: name => attributes[name] ?? null,
+      get textContent() {
+        return this.childNodes.map(node => node.textContent).join('')
+      }
+    })
+    const body = element('body'),
+      open = [body]
+    for (const [token, raw, inside, closing, name, rest] of markup.matchAll(TOKEN)) {
+      if (token.startsWith('<!--')) continue
+      if (raw) {
+        const node = element(raw.toLowerCase())
+        node.childNodes.push({nodeType: 3, textContent: inside})
+        open.at(-1).childNodes.push(node)
+      } else if (!name) {
+        if (token === '<' || !token.startsWith('<'))
+          open.at(-1).childNodes.push({nodeType: 3, textContent: decoded(token)})
+      } else if (closing) {
+        const at = open.findLastIndex(node => node.localName === name.toLowerCase())
+        if (at > 0) open.length = at
+      } else {
+        const attributes = {}
+        for (const [, key, value] of rest.matchAll(/([\w-]+)(?:="([^"]*)")?/g)) attributes[key] = decoded(value ?? '')
+        const node = element(name.toLowerCase(), attributes)
+        open.at(-1).childNodes.push(node)
+        if (!VOID.includes(node.localName)) open.push(node)
+      }
+    }
+    return {body}
+  }
+}
