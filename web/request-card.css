@@ -1,6 +1,6 @@
 .luma-card,.luma-card-stack,.luma-reference{box-sizing:border-box;min-width:0;max-width:100%;color:var(--ink,#222724);overflow-wrap:anywhere;font-size:13px;line-height:1.5}
 .luma-card,.luma-reference{background:var(--surface,#fff);border:1px solid var(--line,#e6e9e5);border-radius:17px;padding:14px 16px}
-.luma-card{margin:10px 0}
+.luma-card{margin:10px 0;padding:15px 17px;border-color:#b5d9cf;box-shadow:0 3px 14px #16433409}
 .luma-card :is(h2,h3,h4,p),.luma-card-stack h2,.luma-reference :is(h2,p){margin:0}
 .luma-card h2,.luma-card-stack>h2,.luma-reference h2{font-size:17px;line-height:1.4}
 .luma-card-title{font-weight:600;font-size:15px}
@@ -18,7 +18,12 @@
 .luma-card-controls{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .luma-card-controls>:is(textarea,div){flex:1 0 100%;box-sizing:border-box;min-height:44px;font:inherit;color:inherit;background:var(--surface,#fff);border:1px solid var(--line,#e6e9e5);border-radius:10px}
 .luma-card-controls>div{border:0}
-.luma-card-button{min-height:36px;padding:6px 14px;border:1px solid var(--line,#e6e9e5);border-radius:24px;background:var(--paper,#f7f8f6);color:inherit;font:inherit;font-weight:570;max-width:100%;cursor:pointer;white-space:pre-wrap}
+.luma-card-button{min-height:42px;padding:10px 15px;border:0;border-radius:11px;background:var(--hover,#f1f3f1);color:inherit;font:inherit;font-size:13px;font-weight:510;max-width:100%;cursor:pointer;white-space:pre-wrap}
+.luma-card-button:hover:not(:disabled){filter:brightness(.97)}
+.luma-card-button.primary{background:#222c28;color:#fff}
+.luma-card-button.primary:hover:not(:disabled){background:#0f6257;filter:none}
+:root[data-theme=dark] .luma-card{border-color:var(--edge,#39474a)}
+:root[data-theme=dark] .luma-card-button.primary{background:var(--teal);color:var(--accent-ink,#06211c)}
 .luma-card-button:disabled{opacity:.5;cursor:default}
 .luma-card :focus-visible,.luma-card:focus-visible,.luma-reference :focus-visible,.luma-reference-chip:focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
 .luma-card-status{font-weight:600;margin-top:8px!important}
@@ -33,4 +38,15 @@
 
 .luma-ai-row { margin: 0.75rem 0; }
 .luma-ai-row p { margin: 0.25rem 0 0.5rem; }
-.luma-ai-home > button { background: none; border: 0; padding: 0.25rem 0; opacity: 0.75; cursor: pointer; }
+.luma-ai-choice button { min-height: 42px; margin-right: 8px; padding: 10px 15px; border: 0; border-radius: 11px; background: var(--hover, #f1f3f1); color: inherit; font: inherit; font-size: 13px; font-weight: 510; cursor: pointer; }
+.luma-ai-row button { background: #222c28; color: #fff; }
+:root[data-theme=dark] .luma-ai-row button { background: var(--teal); color: var(--accent-ink, #06211c); }
+/* The line above the message box of Home. */
+.luma-ai-home { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 3px; margin: 0 auto 8px; color: var(--teal, #087e71); }
+.luma-ai-home[hidden] { display: none; }
+.luma-ai-home > button { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 3px 8px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; font-size: 13px; font-weight: 510; line-height: 1.35; cursor: pointer; }
+.luma-ai-home > button:hover { background: var(--mint, #dbf4e9); }
+.luma-ai-home > button + button { color: var(--dim, #6d746f); }
+.luma-ai-home svg { width: 15px; height: 15px; }
+.luma-ai-home > .luma-ai-choice { flex: 1 0 100%; color: var(--ink, #222724); }
+@media (max-height: 595px) { .luma-ai-home { display: none; } }

@@ -478,3 +478,7 @@ body>.la-splash:not([hidden])::after{top:calc(50% + 76px);width:min(36vw,148px);
 
 .tools .la-voice[aria-pressed=true]{box-shadow:0 0 0 2px var(--teal)}
 
+/* The bars of the voice button in the message box of Home. */
+.tools .la-wave{display:inline-flex;align-items:center;justify-content:center;gap:2px;flex:none;width:20px;height:20px}
+.tools .la-wave i{display:block;width:2.2px;height:6px;border-radius:8px;background:currentColor}
+.tools .la-wave i:nth-child(2){height:13px}.tools .la-wave i:nth-child(3){height:19px}.tools .la-wave i:nth-child(4){height:12px}

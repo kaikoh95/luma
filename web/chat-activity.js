@@ -85,13 +85,26 @@ function seconds(ms) {
 }
 const tokens = (value, word) => (known(value) ? `${number(value)} ${word}` : `${word} ${MISSING.toLowerCase()}`)
 
-// Input and output of that turn over all its attempts (decision 5e.7).
-function headline(turn) {
-  const {total, calls = [], partial} = turn.activity ?? {}
-  const input = count(total, calls, 'input'),
-    output = count(total, calls, 'output')
-  if (input === MISSING && output === MISSING) return `Usage ${MISSING.toLowerCase()}`
-  return `Input ${input} · Output ${output}${partial ? ' · so far' : ''}`
+const elapsed = ms => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`)
+
+// Who answered and how long it took, in one line: Luma, the computer, the AI, the model, the time.
+function headline(turn, names) {
+  const calls = turn.activity?.calls ?? []
+  const last = calls.findLast(call => named(call.provider) !== MISSING)
+  const rounds = calls.filter(call => call.kind !== 'provider').length
+  const ms = calls.reduce((sum, call) => sum + (known(call.ms) ? call.ms : 0), 0)
+  return [
+    // A turn that did not simply end says how it stands.
+    turn.state === 'done' ? '' : (STATES[turn.state] ?? named(turn.state)),
+    'Luma',
+    last && names?.machine(last.machine),
+    last && (names?.provider(last.provider, last.machine) ?? last.provider),
+    last && named(last.model) !== MISSING ? last.model : '',
+    rounds ? `${rounds} round${rounds === 1 ? '' : 's'}` : '',
+    ms ? `${elapsed(ms)} elapsed` : ''
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 function accounting(turn) {
@@ -175,17 +188,20 @@ function pairs(document, className, label) {
   }
 }
 
-/** @param {any} host @param {any} turn @param {{open?:boolean, frame?:'full'|'popup'}} [options] */
-export function drawActivity(host, turn, {open = false, frame = 'full'} = {}) {
+/**
+ * @param {any} host @param {any} turn
+ * @param {{open?:boolean, frame?:'full'|'popup', names?:{machine:Function, provider:Function}|null}} [options]
+ */
+export function drawActivity(host, turn, {open = false, frame = 'full', names = null} = {}) {
   const document = host.ownerDocument
   turnStyle(document)
-  const root = element(document, 'details', 'luma-activity')
+  const root = element(document, 'details', 'luma-activity agent-activity')
   root.dataset.part = 'activity'
   root.dataset.frame = frame
   root.open = open
   const summary = element(document, 'summary', 'luma-activity-summary')
-  const line = element(document, 'span', 'luma-activity-headline')
-  summary.append(element(document, 'span', 'luma-activity-name', 'Agent activity'), line)
+  const line = element(document, 'span', 'luma-activity-headline agent-activity-meta')
+  summary.append(element(document, 'strong', 'luma-activity-name', 'Agent activity'), line)
   const body = element(document, 'div', 'luma-activity-body')
   const state = element(document, 'p', 'luma-activity-state')
   const why = element(document, 'p', 'luma-activity-why')
@@ -204,7 +220,7 @@ export function drawActivity(host, turn, {open = false, frame = 'full'} = {}) {
 
   function update(next) {
     const {calls = [], total} = next.activity ?? {}
-    write(line, `${STATES[next.state] ?? named(next.state)} · ${headline(next)}`)
+    write(line, headline(next, names))
     write(state, `State: ${STATES[next.state] ?? named(next.state)}${next.paused ? ', paused' : ''}`)
     // The reason of the turn, a reason of this platform too, stands inside the component.
     write(why, reasonText(next.reason))

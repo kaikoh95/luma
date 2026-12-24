@@ -174,6 +174,15 @@ export function appChats({
       await session.store.send(id, draft)
       return {chat: id, sent: true}
     },
+    /** The voice button of Home: a new chat, and its call begins there. */
+    async call() {
+      const {chatSession} = await page()
+      const session = chatSession(shell, OUTBOX)
+      const id = session.newChat()
+      session.ring(id)
+      navigate('chat', id)
+      return id
+    },
     /** What popup hid comes back, before today's code of the panel draws. */
     release() {
       for (const element of held) element.hidden = false

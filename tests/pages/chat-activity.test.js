@@ -63,19 +63,19 @@ const noZero = text => assert.doesNotMatch(text, /(^|[^\d.,])0([^\d.,]|$)/)
 test('activity: partial that grows, final, a stopped turn with one open attempt, a late figure once, two attempts, a provider without usage. Unavailable stands where a value is missing, and no 0', () => {
   // Partial that grows: the reducer adds the usage events up before a page has named the calls.
   const d = drawn(turn('running', {revision: 3, partial: true, calls: [], total: {input: 100, output: 20}}))
-  assert.equal(d.headline(), 'Running · Input 100 · Output 20 · so far')
+  assert.equal(d.headline(), 'Running · Luma')
   assert.match(d.part('account').textContent, /^Partial\. This turn is still running\./)
   assert.equal(d.value('usage', 'Reasoning'), 'Unavailable')
   assert.equal(d.value('usage', 'Cost'), 'Unavailable')
   assert.equal(d.value('settings', 'Model'), 'Unavailable')
   noZero(d.text())
   d.view.update(turn('running', {revision: 5, partial: true, calls: [], total: {input: 260, output: 75}}))
-  assert.equal(d.headline(), 'Running · Input 260 · Output 75 · so far')
+  assert.equal(d.value('usage', 'Input'), '260')
 
   // Final: the receipt of the coordinator, with the cost as the provider reported it.
   const cost = {amount: 12300, currency: 'USD', basis: 'reported'}
   d.view.update(turn('done', activity([call({usage: usage({cost})})], usage({cost}))))
-  assert.equal(d.headline(), 'Done · Input 120 · Output 40')
+  assert.equal(d.headline(), 'Luma · provider_a · model_a · 1 round · 1.5 s elapsed')
   assert.equal(d.part('account').textContent, 'Final. Revision 7.')
   assert.equal(d.value('usage', 'Cost'), '0.0123 USD, reported by the provider')
   assert.equal(d.value('usage', 'Cached, read'), '30')
@@ -94,7 +94,7 @@ test('activity: partial that grows, final, a stopped turn with one open attempt,
   const stopped = partial =>
     turn('stopped', activity([call(), open], {...usage(), reasoning: 5}, {partial, revision: partial ? 7 : 9}))
   d.view.update(stopped(true))
-  assert.equal(d.headline(), 'Stopped · Input At least 120 · Output At least 40 · so far')
+  assert.equal(d.headline(), 'Stopped · Luma · provider_a · model_a · 2 rounds · 1.5 s elapsed')
   assert.match(d.part('account').textContent, /^Partial\. One attempt is not confirmed/)
   assert.equal(
     d.receipts()[1],
@@ -110,14 +110,14 @@ test('activity: partial that grows, final, a stopped turn with one open attempt,
   assert.equal(d.part('account').textContent, 'Final. Revision 9.')
 
   // Two attempts: the headline is input and output of that turn over all of them (decision 5e.7).
-  assert.equal(d.headline(), 'Stopped · Input 200 · Output 50')
+  assert.equal(d.value('usage', 'Input'), '200')
 
   // A provider without usage: null in every count and no cost.
   const none = {input: null, cacheRead: null, cacheWrite: null, output: null, reasoning: null, cost: null}
   d.view.update(
     turn('done', activity([call({kind: 'provider', model: null, effort: null, permission: null, usage: none})], none))
   )
-  assert.equal(d.headline(), 'Done · Usage unavailable')
+  assert.equal(d.headline(), 'Luma · provider_a · 1.5 s elapsed')
   for (const name of ['Input', 'Cached, read', 'Cached, written', 'Output', 'Reasoning', 'Cost'])
     assert.equal(d.value('usage', name), 'Unavailable')
   assert.equal(d.value('settings', 'Effort'), 'Unavailable')
@@ -140,7 +140,7 @@ test('an old turn that kept its settings alone shows them, and every figure read
     ['model_a', 'medium', 'read']
   )
   assert.equal(d.value('usage', 'Input'), 'Unavailable')
-  assert.equal(d.headline(), 'Done · Usage unavailable')
+  assert.equal(d.headline(), 'Luma · provider_a · model_a · 1 round')
   assert.equal(d.part('account').textContent, 'Final.')
   noZero(d.text())
 })

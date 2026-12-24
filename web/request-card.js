@@ -479,6 +479,8 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
     const bar = make('div', 'luma-card-controls')
     const add = ({decision, word, choice}) => {
       const made = button(document, word, () => answer(decision, choice))
+      // The yes is the dark button, as on today's cards.
+      if (['approve', 'save', 'answer', 'open'].includes(decision) && !choice) made.classList.add('primary')
       buttons.push({made, decision})
       bar.append(made)
     }

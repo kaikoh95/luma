@@ -16,6 +16,7 @@ export function createShell({
   scope,
   online,
   doors,
+  title,
   clock,
   document = globalThis.document,
   uuid
@@ -53,6 +54,7 @@ export function createShell({
     scope,
     online,
     doors,
+    title,
     blocks,
     get engine() {
       return engineOf() && !disposed ? client : null

@@ -7,6 +7,7 @@
 import {drawActivity, reasonText, turnStyle} from './chat-activity.js'
 import {resultCards} from './chat-results.js'
 import {createText} from './chat-text.js'
+import {iconed} from './chat-composer.js'
 import {preview as previewReference} from './reference-card.js'
 import {button, cards as cardStack, element, requestCard} from './request-card.js'
 
@@ -54,11 +55,15 @@ function statusOf(live) {
 
 /**
  * @param {any} host @param {any} live
- * @param {{store:any, shell:any, frame?:'full'|'popup', source?:{chip:Function, openSource:Function}|null, present?:{viewer:Function, choose:Function, draw:Function, saveToNote:Function}|null, mention?:(()=>((name:string)=>unknown)|null)|null}} options
+ * @param {{store:any, shell:any, frame?:'full'|'popup', source?:{chip:Function, openSource:Function}|null, present?:{viewer:Function, choose:Function, draw:Function, saveToNote:Function}|null, mention?:(()=>((name:string)=>unknown)|null)|null, names?:{machine:Function, provider:Function}|null, saveNote?:(()=>((text:string)=>unknown)|null)|null}} options
  * mention gives what Ask Luma of a file does now, or null where this chat has no message box.
  * present is {viewer, choose, draw, saveToNote} of web/chat-present.js. Without it the answer is text alone.
  */
-export function drawTurn(host, live, {store, shell, frame = 'full', source = null, present = null, mention = null}) {
+export function drawTurn(
+  host,
+  live,
+  {store, shell, frame = 'full', source = null, present = null, mention = null, names = null, saveNote = null}
+) {
   const document = host.ownerDocument
   turnStyle(document)
   const make = (tag, name, part) => {
@@ -70,10 +75,15 @@ export function drawTurn(host, live, {store, shell, frame = 'full', source = nul
   root.dataset.frame = frame
   const mascot = make('div', 'mascot')
   mascot.setAttribute('aria-hidden', 'true')
+  // Today's avatar with its face, which the theme draws.
+  const avatar = element(document, 'div', 'luma-chat-avatar')
   const orb = element(document, 'img')
   orb.alt = ''
   orb.src = '/orb.png'
-  mascot.append(orb)
+  const face = element(document, 'div', 'luma-chat-face')
+  face.append(element(document, 'span'), element(document, 'em'), element(document, 'span'))
+  avatar.append(orb, face)
+  mascot.append(avatar)
   const column = make('div', 'column')
   const question = make('div', 'question', 'question')
   const asked = make('p', 'ask')
@@ -82,9 +92,6 @@ export function drawTurn(host, live, {store, shell, frame = 'full', source = nul
   question.append(asked, steers)
   const status = make('p', 'status', 'status')
   status.setAttribute('role', 'status')
-  const jump = make('a', 'jump')
-  jump.href = '#'
-  jump.textContent = 'Go to the request'
   const waiting = make('div', 'waiting', 'waiting')
   waiting.tabIndex = -1
   const orphan = make('p', 'orphan')
@@ -103,16 +110,15 @@ export function drawTurn(host, live, {store, shell, frame = 'full', source = nul
   const activityHost = make('div', 'activity')
   const actions = make('div', 'actions', 'actions')
   const note = make('p', 'note')
-  const fold = button(document, 'Collapse', () => setFolded(!folded))
-  fold.classList.add('luma-turn-fold')
-  // What a folded turn hides. The question, the status line and the link to its request stay.
-  const body = [waiting, before, answer, rest, ...(present ? [views] : []), results, sources, activityHost, actions]
-  column.append(question, status, jump, ...body, fold)
+  // What answered, then the small buttons.
+  const label = make('span', 'label')
+  label.dir = 'auto'
+  const body = [activityHost, status, waiting, before, answer, rest, ...(present ? [views] : []), results, sources, actions]
+  column.append(question, ...body)
   root.append(mascot, column)
   host.append(root)
 
   let current = live,
-    folded = false,
     disposed = false,
     shownSources = ''
   const client = () => shell.engine
@@ -158,7 +164,7 @@ export function drawTurn(host, live, {store, shell, frame = 'full', source = nul
   // Without the source preview a file card offers no Open: those cards then stand in a list that has no preview.
   const fileCards = source ? null : resultCards(results, [], {store, shell})
   const file = card => !source && card.kind === 'artefact'
-  const activity = drawActivity(activityHost, live.turn, {frame})
+  const activity = drawActivity(activityHost, live.turn, {frame, names})
 
   // ------------------------------------------------------------ the waiting card
   // The value of each open handoff, read once. own: a card of the owner's own work, by handoff. stacks: the cards
@@ -215,8 +221,7 @@ export function drawTurn(host, live, {store, shell, frame = 'full', source = nul
     )
     again.hidden = !lone
     waiting.dataset.cards = String(open.length)
-    waiting.hidden = folded || (!open.length && !lone)
-    jump.hidden = !(folded && open.length)
+    waiting.hidden = !open.length && !lone
     write(
       status,
       turn.state === 'waiting'
@@ -244,16 +249,9 @@ export function drawTurn(host, live, {store, shell, frame = 'full', source = nul
     if (!disposed) drawWaiting()
   }
 
-  // The person's own press on the link of a folded turn opens the turn and goes to its request.
-  jump.addEventListener('click', event => {
-    event.preventDefault()
-    setFolded(false)
-    waiting.dispatchEvent(new CustomEvent('chat-reveal', {bubbles: true, detail: {focus: true}}))
-  })
-
   // ------------------------------------------------------------ the actions
   const say = sentenceText => write(note, sentenceText)
-  const act = (word, run) => {
+  const act = (word, icon, run) => {
     const made = button(document, word, async () => {
       made.disabled = true
       try {
@@ -263,30 +261,42 @@ export function drawTurn(host, live, {store, shell, frame = 'full', source = nul
       }
       made.disabled = false
     })
+    iconed(made, icon, word)
     made.hidden = true
     actions.append(made)
     return made
   }
+  const words = () => (current.final && !current.gap ? current.text : '')
   const named = () => current.turn.operation ?? current.turn.key ?? current.turn.id
-  actions.append(note)
-  const hold = act('Pause', () => store.pause(current.turn.operation))
-  const stop = act('Stop', () => store.stop(current.turn.operation))
-  const go = act('Continue', () => store.resume(current.turn.operation))
-  const done = act('I’ve done this · Continue', () => store.stepDone(current.turn.operation))
-  const resend = act('Send again', () => store.sendAgain(named()))
-  const elsewhere = act('Send in a new chat', () => store.sendAgain(named()))
-  const check = act('Check again', () => store.recheck(current.turn.operation))
+  actions.append(note, label)
+  const copy = act('Copy answer', 'Copy', () => document.defaultView.navigator.clipboard.writeText(words()))
+  const keep = act('Save answer as note', 'StickyNote', async () => saveNote?.()?.(words()))
+  // Stopping is in the message box, where it always was.
+  const hold = act('Pause', 'Pause', () => store.pause(current.turn.operation))
+  const go = act('Continue', 'Play', () => store.resume(current.turn.operation))
+  const done = act('I’ve done this · Continue', 'Check', () => store.stepDone(current.turn.operation))
+  const resend = act('Send again', 'RefreshCw', () => store.sendAgain(named()))
+  const elsewhere = act('Send in a new chat', 'SquarePen', () => store.sendAgain(named()))
+  const check = act('Check again', 'CircleHelp', () => store.recheck(current.turn.operation))
 
   function drawActions() {
     const {turn} = current
     const offers = current.offers ?? []
-    stop.hidden = !(turn.operation && (turn.state === 'running' || turn.state === 'waiting'))
     hold.hidden = !(turn.operation && turn.state === 'running' && !turn.paused)
     go.hidden = !offers.includes('continue')
     done.hidden = !offers.includes('step_done')
     resend.hidden = !offers.includes('send_again')
     elsewhere.hidden = !offers.includes('send_new_chat')
     check.hidden = !offers.includes('check_again')
+    copy.hidden = !words()
+    keep.hidden = !words() || !saveNote?.()
+    const last = turn.activity?.calls?.findLast(call => call.provider)
+    write(
+      label,
+      words() && last
+        ? [names?.provider(last.provider, last.machine) ?? last.provider, last.model].filter(Boolean).join(' · ')
+        : ''
+    )
     say(
       !resend.hidden || !elsewhere.hidden
         ? 'This did not run.'
@@ -294,7 +304,7 @@ export function drawTurn(host, live, {store, shell, frame = 'full', source = nul
           ? 'This may have taken effect. Check before you send it again.'
           : ''
     )
-    actions.hidden = folded || [hold, stop, go, done, resend, elsewhere, check].every(one => one.hidden)
+    actions.hidden = [label, copy, keep, hold, go, done, resend, elsewhere, check].every(one => one.hidden)
   }
 
   // ------------------------------------------------------------ the parts
@@ -319,7 +329,7 @@ export function drawTurn(host, live, {store, shell, frame = 'full', source = nul
         })
       )
     }
-    sources.hidden = folded || !list.length
+    sources.hidden = !list.length
   }
 
   // The tables of a whole answer in the form that fits each, by the fixed rule, each with Save to a note.
@@ -356,12 +366,7 @@ export function drawTurn(host, live, {store, shell, frame = 'full', source = nul
         views.append(box)
       }
     }
-    views.hidden = folded || !drawnViews.length
-  }
-
-  function setFolded(next) {
-    folded = next
-    update(current)
+    views.hidden = !drawnViews.length
   }
 
   function update(next) {
@@ -370,7 +375,6 @@ export function drawTurn(host, live, {store, shell, frame = 'full', source = nul
     const {turn} = next
     root.dataset.turn = turn.id
     root.dataset.state = turn.state
-    root.dataset.folded = String(folded)
     root.setAttribute('aria-busy', String(turn.state === 'running' || turn.state === 'sending'))
 
     write(asked, turn.ask ? (turn.ask.text ?? 'Deleted') : '')
@@ -387,24 +391,20 @@ export function drawTurn(host, live, {store, shell, frame = 'full', source = nul
     const dropped = turn.answer && turn.answer.text === null
     if (dropped) text.set('', true), (answer.textContent = 'Deleted')
     else text.set(next.text, next.final && !next.gap)
-    answer.hidden = folded || (!next.text && !dropped)
+    answer.hidden = !next.text && !dropped
     // final with a gap: the answer has ended and its text is still being read. It never shows as whole.
     write(rest, next.gap ? 'The rest of this answer is still being read.' : '')
-    if (folded) rest.hidden = true
     drawViews(next)
 
     const cards = turn.results ?? []
     firstCards.update(cards.filter(session))
     laterCards.update(cards.filter(card => !session(card) && !file(card)))
     fileCards?.update(cards.filter(file))
-    before.hidden = folded || !cards.some(session)
-    results.hidden = folded || !cards.some(card => !session(card))
+    before.hidden = !cards.some(session)
+    results.hidden = !cards.some(card => !session(card))
     drawSources(turn.sources ?? [])
     activity.update(turn)
-    activityHost.hidden = folded
     drawActions()
-    write(fold, folded ? 'Expand' : 'Collapse')
-    fold.setAttribute('aria-expanded', String(!folded))
   }
   update(live)
 
