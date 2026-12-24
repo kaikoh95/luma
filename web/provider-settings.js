@@ -26,17 +26,9 @@ const WORDS = {
 }
 const wordsFor = code => WORDS[code] ?? `That did not save (${code ?? 'unknown'}).`
 
-// Today's form for keys and addresses, the one place that takes a key. The portal does not serve these files.
-async function todaysForm() {
-  const [form, icons] = await Promise.all([import('./model-settings.js'), import('./icons.js')])
-  const icon = (key, cls = '') =>
-    `<svg class="icon ${cls}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" ` +
-    `stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icons.default[key] ?? ''}</svg>`
-  return {modelPicker: options => form.modelPicker({...options, icon})}
-}
-
-/** @param {{clock?: {now(): number, sleep(ms: number): Promise<any>}, keyForm?: () => Promise<any>}} [given] */
-export async function load({clock, keyForm = todaysForm} = {}) {
+/** @param {{clock?: {now(): number, sleep(ms: number): Promise<any>}, keyForm?: (() => Promise<any>) | null}} [given]
+ * keyForm gives today's form for keys and addresses, the one place that takes a key. The app hands it in. */
+export async function load({clock, keyForm = null} = {}) {
   const ports = {
     clock: clock ?? {now: Date.now, sleep: ms => new Promise(done => setTimeout(done, ms))},
     keyForm
@@ -561,7 +553,7 @@ function mount(host, shell, ports) {
     const form = []
     if (shell.surface !== 'app') form.push(node('p', 'ls-hint', `Add keys in Luma on ${own}`))
     else if (keys) form.push(keys.root, button('keys:save', 'Save', saveKeys))
-    else if (data.canConnect) form.push(button('keys', 'Add or change keys', openKeys))
+    else if (data.canConnect && ports.keyForm) form.push(button('keys', 'Add or change keys', openKeys))
     return section('Connections', list, ...form)
   }
 
