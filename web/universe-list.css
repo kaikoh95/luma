@@ -43,8 +43,6 @@
 .universe-list-which small{color:var(--dim,#6d746f)}
 .universe-list-gone p{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
 .universe-list-stage{display:contents}
-/* The one loading state of a graph has the form of the canvas, and that of the list the form of its rows. */
-.loading-shell.universe-list-canvas .loading-row{min-height:min(60vh,480px) !important;border-radius:16px !important}
 @media(pointer:coarse){
   .universe-list button,.universe-list-sheet button{min-height:44px}
 }

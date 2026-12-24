@@ -1,3 +1,4 @@
+import {pageContent} from './loading-shell.js'
 import icons from '/icons.js'
 
 const face='<span class="run-luma" aria-hidden="true"><i></i><b></b><em></em><span class="la-laptop"></span><span class="la-receiver"></span></span>'
@@ -309,7 +310,7 @@ export function mountConductor({chatFrame,navigate,screen=()=>undefined}){
 // Keep the first read and wake on the same opaque backdrop. The caller can
 // restore keyboard focus once the app is visible beneath the dissolve.
 let waking
-export function wakeLuma({immediate=false}={}){
+export function wakeLuma({immediate=false,until}={}){
   // A second snapshot must not bypass a wake that's already in progress.
   if(waking) return waking
   const app=document.querySelector('body > [data-luma-pending]')
@@ -325,10 +326,9 @@ export function wakeLuma({immediate=false}={}){
     splash?.remove()
     document.dispatchEvent(new Event('lumaWorkspaceVisible'))
   }
-  if(immediate || !face || reduced.matches){
+  if(immediate){
     reveal()
-    if(immediate) splash?.remove()
-    else finish()
+    splash?.remove()
     return
   }
 
@@ -369,8 +369,14 @@ export function wakeLuma({immediate=false}={}){
     await delay(130)
     await frame()
   }
-  waking=animate().catch(()=>{}).then(()=>{
+  const still=()=>!face || reduced.matches
+  waking=Promise.resolve(until).then(()=>pageContent()).then(()=>still()?undefined:animate()).catch(()=>{}).then(()=>{
     reveal()
+    if(still()){
+      finish()
+      waking=null
+      return
+    }
     splash.classList.add('la-dissolve')
     void play(['la-wake-out']).catch(()=>{}).finally(finish)
     waking=null

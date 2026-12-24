@@ -39,7 +39,7 @@ const productHost=document.createElement('div')
 productHost.className='page'
 // The names by which a product asks for a page that the portal knows by another.
 const portalPages={home:'overview',notes:'organizer',clipboard:'clips',pool:'machines'}
-const portalNames={clips:'clipboard'}
+const portalNames={clips:'clipboard',organizer:'notes'}
 const sections=page=>document.querySelectorAll('.workspace [data-page="'+page+'"]')
 // Draws the product of this page in place of today's, or leaves the product that was there. True where one is drawn.
 function syncProduct(page=view.route()){
@@ -47,7 +47,8 @@ function syncProduct(page=view.route()){
   const storage=sidebarStorage(!!(latest?.engine && engineShell?.on('storage')))
   if(storage) storage.onclick=()=>view.go('storage')
   if(page!=='universes') universeAsk=null
-  const product=latest?.engine && engineShell && {...pages,...window.lumaPages}[page]
+  const name=portalNames[page]||page
+  const product=latest?.engine && engineShell && {...pages,...window.lumaPages}[name]
   const panels=sections(page)
   // The page chat is a product only with a chat of v1 (Contract 5.14, 9).
   const mounts=!!product && panels.length>0 && engineShell.on(product.class) && (page!=='chat' || !!newChats?.open())
@@ -61,12 +62,12 @@ function syncProduct(page=view.route()){
   if(!mounts) return false
   for(const panel of panels) panel.hidden=true
   if(!productHost.isConnected) panels[0].before(productHost)
-  const seed=seeds.seed(page,enginePage!==page)
+  const seed=seeds.seed(name,enginePage!==page)
   enginePage=page
   // Universes get what a link or an opener asked for and the graphs, Storage the takes of this device.
-  const own=entries.entrySeed(portalNames[page]||page,{go:universeAsk??currentWorkspace().id,graphs,
+  const own=entries.entrySeed(name,{go:universeAsk??currentWorkspace().id,graphs,
     takes:entries.deviceTakes({state:()=>latest,scope:()=>engineShell.shell.scope()})})
-  void engineShell.mount(page,productHost,product.load,page==='notes'?{references,recordingKey,id:seed?.id??null}:own!==undefined?own:newChats?.seed(page)??seed)
+  void engineShell.mount(page,productHost,product.load,name==='notes'?{references,recordingKey,id:seed?.id??null}:own!==undefined?own:newChats?.seed(page)??seed)
   return true
 }
 async function loadEngine(){
@@ -77,16 +78,15 @@ async function loadEngine(){
     products=loaded
     entries=listed
     // Universes, Clipboard and Storage of v1 (Contracts 5.21 and 5.22). The portal knows Clipboard as clips.
-    const {clipboard,...named}=entries.entryPages()
     Object.assign(pages,products.productPages(),chatPages())
-    Object.assign(pages,named,{clips:clipboard})
+    Object.assign(pages,entries.entryPages())
     seeds=pageSeeds()
     const made=createShell({surface:'portal',
       send:paced((entry,input,{signal,long}={})=>task('engine',{entry,input},undefined,signal,{long}),{clock:pageClock}),
       today:(op,data,signal)=>task(op,data,undefined,signal),
       state:()=>latest,
       go:(route,id)=>{
-        seeds.went(portalPages[route]||route,id)
+        seeds.went(route,id)
         if(route==='universes') universeAsk=id||null
         if(route==='chat') return id?showChat(id):view.go('chat')
         if(route==='new') return showChat()
@@ -112,7 +112,9 @@ async function loadEngine(){
     handOver()
     alerts.sync(made.on('chat') && latest?.account?.role==='owner')
     // The page that stands is drawn again, so that today's code of it stops where a product takes its place.
-    if({...pages,...window.lumaPages}[view.route()]) view.go(view.route(),false)
+    // Every page gets the menu of this shell, also one that has no product.
+    if({...pages,...window.lumaPages}[portalNames[view.route()]||view.route()]) view.go(view.route(),false)
+    else syncProduct()
     syncPeople()
   }catch(error){
     if(version===generation) engineLoading=undefined
@@ -391,11 +393,6 @@ function updatePageLoading(){
     !latest && !['settings','account'].includes(initialPage)
   const loader=$('page-loading')
   if(!loader) return
-  if(waiting){
-    const message='Loading '+$('page').textContent+'…'
-    if(loader.firstElementChild.textContent!==message) loader.firstElementChild.textContent=message
-    loader.classList.toggle('welcome-load',initialPage==='chat')
-  }
   const hidden=!waiting
   if(loader.hidden!==hidden) loader.hidden=hidden
 }
@@ -1573,6 +1570,7 @@ function showNotice(said){
   $('desk').hidden=true
   $('connect').hidden=true
   showComputerState(said)
+  void revealWorkspace()
 }
 function render(state){
   if(state.self!==peer.id){
@@ -2054,7 +2052,7 @@ function computerMessage(text,warn=false){
 // A native sign-in can resume after the provider callback. A modal would
 // appear above the loading screen, even while the workspace is still inert.
 async function revealWorkspace(options){
-  await wakeLuma(options)
+  await wakeLuma({...options,until:engineLoading})
   if(startupRequest){
     const request=startupRequest
     startupRequest=undefined

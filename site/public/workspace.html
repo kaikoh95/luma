@@ -179,7 +179,7 @@
     <p>Without a trusted browser or backup, you’ll need to pair again. A new link won’t reopen this link’s protected chat history.</p>
     <div class="row"><button id="backup-save">Save key file</button><button class="minor" id="backup-close">Later</button></div>
   </dialog>
-  <section id="computer-state" role="status" hidden><p></p><a class="primary" hidden>Download Luma</a></section>
+  <section id="computer-state" role="status" hidden><div class="setup-page"><div class="intro"><div class="connect-mark"><img src="/orb.webp" alt="" width="64" height="64"><i data-icon="layers"></i></div><p></p><a class="primary" hidden>Download Luma</a></div></div></section>
   <main id="desk" hidden>
     <button class="veil" aria-label="Close sidebar" tabindex="-1"></button>
     <aside id="rail" aria-label="Workspace sidebar">
@@ -213,7 +213,7 @@
       <form method="dialog" class="row"><button autofocus>Close</button></form>
     </dialog>
     <div class="stage">
-      <div class="luma-skeleton page-load" id="page-loading" role="status" hidden><span class="sr-only"></span></div>
+      <div class="loading-shell" id="page-loading" role="status" hidden><span class="la-sleeper" data-mood="sleeping" aria-hidden="true"><span class="run-luma"><i></i><b></b><em></em></span></span><span>Waking Luma…</span></div>
       <section data-page="chat" id="chat" aria-label="Chat">
         <div id="chat-feed">
           <div id="welcome">

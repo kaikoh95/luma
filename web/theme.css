@@ -653,7 +653,7 @@ button.settings-back svg{width:16px;height:16px}
   background:var(--sk-soft);border:1px solid var(--sk-strong)
 }
 main[data-view] #desktop-loading,main:not([data-view]) #desktop-loading~:is(#controls,#content:empty),
-.workspace:has(:is(#signin,#desk,#connect,#load-failed):not([hidden])) #portal-loading,
+.workspace:has(:is(#signin,#desk,#connect,#load-failed,#computer-state):not([hidden])) #portal-loading,
 .luma-skeleton:has(+ :is(#file-list,#chat-file-list):not([aria-busy=true]:empty)),
 #agent-form:not([aria-busy=true]) .luma-skeleton,#agent-options:not([hidden])+.luma-skeleton,
 #page-loading:not([hidden])~[data-page]{display:none}
