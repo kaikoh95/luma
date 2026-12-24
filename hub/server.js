@@ -1,7 +1,7 @@
 import {manageSession} from './session-manage.js'
 import {TerminalSessions,terminalOp} from './terminal.js'
 import {availableTerminal} from './tmux-client.js'
-import {assertNotMoving,certificate,defaultHome,openDashboard,readiness,recordingKey} from './portable.js'
+import {assertNotMoving,certificate,defaultHome,keepHere,openDashboard,readiness,recordingKey} from './portable.js'
 import {CloudTasks,carriedLines,coded,doorProblem,errorCode,openSend,site} from './cloud.js'
 import {connectorPorts,inOrder,openEngine} from './cutover.js'
 import {engineOf} from './assembly.js'
@@ -39,6 +39,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { join, extname } from 'node:path'
 import QRCode from 'qrcode'
 import { BrowserAccess } from './browsers.js'
+import {pageFiles} from './page-files.js'
 import { LinkedMac } from './linked.js'
 import { downloads } from './distribution.js'
 import { outline } from './outline.js'
@@ -213,6 +214,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     packages=downloads(releaseDir|| (existsSync(join(root,'releases'))?join(root,'releases'):join(dir,'Installers')))
     linked=new LinkedMac(dir,hub)
     await linked.link.load({key:linkKey})
+    // Contract 4I: after the first start the link credential is sealed. Without a key the file stays as it is.
+    await linked.link.seal().catch(()=>console.error('Link: seal_failed'))
     assistance.attach(linked.link)
     assistance.link.isOwnerLink=id=>linked.ownerLink===id
     goals=new Goals(hub,false)
@@ -318,10 +321,9 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
         return res.end(png)
       }
       const filePath=local && page?.page==='install' && !page.guide?'/install-public.html':page?'/'+page.page+'.html':path
-      const assets=['account-methods.js','constellation.js','constellation.css','diagram.js','diagram-export.js','routes.js','pool.js','pool.css','release.js','destinations.js','assist.js','chat-progress.js','agent-files.js','run-stream.js','metrics.js','usage-report.js','tailscale-setup.js','builds.js','local-key.js','peer.html','peer.js','peer.css','favicon.png','install.html','install.css','install.js','app.css','panels.css','appearance.js','appearance.css','sidebar.js','theme.js','theme.css','icons.js','orb.png','inter.woff2','media.js']
       if (get && (path==='/' || /^\/[\w.-]+\.(?:html|css|js|svg|woff2|png|webp)$/.test(filePath))) {
         const name=filePath==='/'?'index.html':filePath.slice(1)
-        requireThat(!browser || assets.includes(name),404,'File not found.')
+        requireThat(!browser || pageFiles.includes(name),404,'File not found.')
         const file=join(root,'web',name)
         requireThat(existsSync(file),404,'File not found.')
         res.writeHead(200,{'Content-Type':types[extname(file)]})
@@ -609,6 +611,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       lanProblem:[...selectedHosts()].some(h=>!networks.has(h))?'A paired address is offline. Reconnect to Wi-Fi or Tailscale, or pair again.':''}:{})}
       const field=local?ENGINEHOST.door.info():null
       if(field) snapshot.engine=field
+      // Contract 6.4, THE OPPOSITE ORDER: a linked computer reads here that this coordinator has v1.
+      if(!local) snapshot.v1=true
       return local?localSnapshot(snapshot,req.headers['x-luma-snapshot']):snapshot
     }
     if (!get && path==='/v1/clipboard') return hub.clipboard(self,data)
@@ -658,6 +662,9 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       return {link,qr,expires}
     }
     if (!get && local && path==='/v1/invite/cancel') { hub.invite=null;cloud.maintain();idle();return {ok:true} }
+    // Contract 6.4, A CALL THAT IS GONE: a paired device with a valid token never hears 401, 403 or 404 here,
+    // because an older Luma gives its link up at those.
+    if(!local) throw Object.assign(new Problem(409,'Update Luma on that computer'),{code:'update_needed'})
     throw new Problem(404,'Unknown endpoint.')
   }
   function listener(local,hostAddress) {
@@ -736,15 +743,28 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   const code=({ttl}={})=>codes.mint({ttl})
   // Contract 6.2: the start page is asked first for every request of the loopback listener.
   const answer=listener(true)
-  let page=()=>false
-  const local=http.createServer((req,res)=>{if(!page(req,res)) answer(req,res)})
+  let page=()=>false,startState=()=>({fault:null})
+  // Contract 6.6, THE OLD MARK: 'This computer stays', from the owner, while the start stands at the fault moved.
+  // The mark of the old move goes and nothing else, and Luma goes on at the next start.
+  function stays(req,res) {
+    const host='127.0.0.1:'+port
+    if(req.method!=='POST' || req.url!=='/v1/start/stays' || startState().fault?.code!=='moved' || req.headers.host!==host ||
+       req.headers.origin && req.headers.origin!=='http://'+host || !isOwner(req.headers.authorization)) return false
+    req.resume()
+    let kept=true
+    try{keepHere(dir)}catch{kept=false}
+    res.writeHead(kept?200:500,{...security,'Content-Type':'application/json'})
+    res.end(JSON.stringify(kept?{ok:true}:{error:'Luma could not answer.'}))
+    return true
+  }
+  const local=http.createServer((req,res)=>{if(!stays(req,res) && !page(req,res)) answer(req,res)})
   let started
   try{
     started=await inOrder({
       // (1) Taken: EADDRINUSE, and the folder is not touched.
       port:async()=>port=await listen(local,port,'127.0.0.1'),
       // (2) /health and the start page.
-      page:status=>{page=startPage({port,instance,codes,status})},
+      page:status=>{startState=status;page=startPage({port,instance,codes,status})},
       // (3) the mark of a move.
       moving(){mkdirSync(dir,{recursive:true,mode:0o700});assertNotMoving(dir)},
       // (4) the first start. The wrapping key goes to the first call of hostSecrets for engine.part/ and for engine/.
