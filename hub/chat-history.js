@@ -11,7 +11,7 @@ const PART_LENGTH = 8000,
   PAGE_LENGTH = 200000,
   LIST = 25,
   LIST_MOST = 50
-const FILTERS = ['open', 'archived', 'waiting', 'running']
+const FILTERS = ['open', 'archived', 'waiting', 'running', 'paused']
 const ATTENTION = ['blocked', 'unavailable', 'unknown', 'failed']
 const BY = {coordinator: 'app', web: 'portal', device: 'device', schedule: 'schedule'}
 
@@ -163,12 +163,19 @@ export function createHistory({local, machine, words = {}, cards}) {
     const newest = newestRun(view, found),
       old = found.olds.at(-1)
     const last = newest?.state ?? old?.state
-    const state = index && index.state !== 'idle' ? index.state : ATTENTION.includes(last) ? 'attention' : 'idle'
+    const state = isPaused(newest)
+      ? 'paused'
+      : index && index.state !== 'idle'
+        ? index.state
+        : ATTENTION.includes(last)
+          ? 'attention'
+          : 'idle'
     return {
       id: found.id,
       title: titleOf(view, found),
       at: index?.at ?? old?.at ?? 0,
       state,
+      last: last ?? null,
       archived: found.mark.archived,
       local: Boolean(withheld(found.id, found.row)),
       label: found.opener ? (view.connection(found.opener)?.label ?? null) : null,
@@ -176,6 +183,9 @@ export function createHistory({local, machine, words = {}, cards}) {
       turns: found.olds.length + found.runs.length
     }
   }
+  // The task that was put off: it waits for the person's Continue.
+  const isPaused = run =>
+    Boolean(run?.paused && !run.stop && ['running', 'waiting', 'blocked', 'unavailable'].includes(run.state))
   const indexOf = (view, chat) => view.chats().find(entry => entry.id === chat)
 
   // ------------------------------------------------------------------ the page
@@ -412,6 +422,8 @@ export function createHistory({local, machine, words = {}, cards}) {
     const times = new Map(view.rows('chats').map(row => [row.id, row.body.turns?.at(-1)?.at ?? 0]))
     for (const {id, at} of indexed.values()) times.set(id, at)
     let order = [...times].map(([id, at]) => ({id, at})).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1))
+    // The counts of the tabs come with the first page, over the chats that this reader may see.
+    const counts = cursor == null ? countsOf(view, requester, order, indexed, terms) : null
     if (cursor != null) {
       const [at, id] = decode(cursor)
       order = order.filter(entry => entry.at < at || (entry.at === at && entry.id > id))
@@ -427,11 +439,12 @@ export function createHistory({local, machine, words = {}, cards}) {
       if (['waiting', 'running'].includes(filter) && index?.state !== filter) continue
       const found = seen(view, requester, id)
       if (!found) continue
+      if (['waiting', 'running', 'paused'].includes(filter) && isPaused(newestRun(view, found)) !== (filter === 'paused'))
+        continue
       let line
       if (terms.length) {
-        const said = [titleOf(view, found), ...saidOf(view, found)]
-        const all = fold(said.join('\n'))
-        if (!terms.every(term => all.includes(term))) continue
+        const said = hits(view, found, terms)
+        if (!said) continue
         line = cut(
           said
             .flatMap(text => text.split('\n'))
@@ -446,7 +459,31 @@ export function createHistory({local, machine, words = {}, cards}) {
         break
       }
     }
-    return {items, next}
+    return {items, next, ...(counts && {counts})}
+  }
+
+  // What the chat says, or null where a word of the search is nowhere in it.
+  function hits(view, found, terms) {
+    const said = [titleOf(view, found), ...saidOf(view, found)]
+    const all = fold(said.join('\n'))
+    return terms.every(term => all.includes(term)) ? said : null
+  }
+
+  // open, running, waiting, paused and archived count what a search finds. total counts every chat, open and archived.
+  function countsOf(view, requester, order, indexed, terms) {
+    const counts = {open: 0, running: 0, waiting: 0, paused: 0, archived: 0, total: {open: 0, archived: 0}}
+    for (const {id} of order) {
+      const found = seen(view, requester, id)
+      if (!found) continue
+      const group = found.mark.archived ? 'archived' : 'open'
+      counts.total[group]++
+      if (terms.length && !hits(view, found, terms)) continue
+      counts[group]++
+      // Running, Waiting and Paused show a chat whether it is archived or not.
+      const state = isPaused(newestRun(view, found)) ? 'paused' : indexed.get(id)?.state
+      if (state && state !== 'idle') counts[state]++
+    }
+    return counts
   }
 
   // ------------------------------------------------------------------ one text
