@@ -21,7 +21,6 @@ const say = {
   query: 'Use up to 120 characters to search notes.',
   draftId: 'Reopen the editor to start a new note.',
   saved: 'This item changed on another device. Check the saved copy before continuing.',
-  op: 'Choose a supported organizer action.',
   gone: 'This item no longer exists. Refresh the organizer.',
   changed: 'This item changed on another device. Refresh and check it before continuing.',
   pinned: 'Choose whether to pin this note.',
