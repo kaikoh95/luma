@@ -31,17 +31,27 @@ export const agent = {
 
 export const registry = createRegistry([...toolRows, ...todayRows])
 
-export function createHarness() {
+// over replaces a port for one test: catalogue, products, routes, limits or registry.
+export function createHarness(over = {}) {
   const clock = {now: () => 1_000_000}
   const rows = {operations: new Map(), texts: new Map(), handoffs: new Map(), runs: new Map()}
+  // Tables of rows, settings, the runs about a schedule or a goal, and drafts, filled by the test.
+  Object.assign(rows, {tables: {}, settings: new Map(), about: new Map(), drafts: new Map()})
+  const reg = over.registry ?? registry
   const view = {
     operation: id => rows.operations.get(id) ?? null,
     text: id => rows.texts.get(id) ?? null,
     handoff: id => rows.handoffs.get(id) ?? null,
     run: id => rows.runs.get(id) ?? null,
     connection: () => ({label: 'Agent', reportedName: 'agent', door: 'local', switches: null, holds: []}),
-    row: () => null,
+    row: (table, id) => rows.tables[table]?.[id] ?? null,
+    setting: name => rows.settings.get(name) ?? null,
+    lastHeld: () => null,
+    runsAbout: (kind, id) => rows.about.get(kind + ':' + id) ?? [],
+    draft: id => rows.drafts.get(id) ?? null,
+    saves: () => [],
     chat: () => null,
+    call: () => null,
     steps: () => [],
     intents: () => [],
     waiting: () => [],
@@ -60,27 +70,29 @@ export function createHarness() {
       may: () => true,
       applying: () => ({changed: [], entries: []}),
       rights: () => ({
-        actions: new Set(registry.actions.map(row => row.id)),
-        scopes: new Set(registry.actions.flatMap(row => [row.scope, row.second])),
+        actions: new Set(reg.actions.map(row => row.id)),
+        scopes: new Set(reg.actions.flatMap(row => [row.scope, row.second])),
         targets: new Map(),
         providers: 'all',
         universes: 'all',
-        automations: 'all'
+        automations: 'all',
+        ...over.rights
       })
     },
     isolation: {mayRead: () => true},
-    registry,
+    registry: reg,
     operations,
     limits: {
       admit: () => ({ok: true}),
       fits: () => ({ok: true}),
-      reserve: () => ({reservation: 'reservation_1', entries: []})
+      reserve: () => ({reservation: 'reservation_1', entries: []}),
+      ...over.limits
     },
     activity: {refused: () => ({entries: []})},
-    cards: createCards({registry, limits}),
-    routes: {},
-    catalogue: {machine: () => ({account}), routes: () => []},
-    products: {item: () => null, precheck: () => ({ok: true})},
+    cards: createCards({registry: reg, limits}),
+    routes: over.routes ?? {},
+    catalogue: {machine: () => ({account}), routes: () => [], ...over.catalogue},
+    products: {item: () => null, precheck: () => ({ok: true}), ...over.products},
     authority: {epoch: () => 7},
     clock,
     machineId: 'coordinator_1'
@@ -88,27 +100,12 @@ export function createHarness() {
 
   let count = 0
   // A step of a luma.ask that the owner pressed: for the owner, or for a connected agent. flagged says that text
-  // from outside came into the turn before the step was asked for.
-  function step(action, input, {requester = owner, flagged = false} = {}) {
-    const run = 'run_' + ++count
-    const ask = {operation: 'op_ask_' + count, action: 'luma.ask', input: 'text_ask_' + count}
-    const connected = requester.origin === 'none' ? 'none' : requester.origin.connection
-    ask.admission = {via: connected === 'none' ? 'app' : 'local', connection: connected, epoch: 7, review: false}
-    rows.operations.set(ask.operation, ask)
-    rows.texts.set(ask.input, {text: JSON.stringify({text: 'Please do the next thing.'})})
-    rows.runs.set(run, {
-      operation: ask.operation,
-      kind: 'turn',
-      restrictedTo: 'none',
-      addresses: [],
-      operations: [],
-      calls: [],
-      launches: [],
-      handoffs: [],
-      review: false,
-      stop: null,
-      chat: null
-    })
+  // from outside came into the turn before the step was asked for. words is what was typed, and run goes on in the
+  // run of an earlier answer. fields are set on a new run, such as restrictedTo, review or about.
+  function step(action, input, {requester = owner, flagged = false, words, run: earlier, fields = {}} = {}) {
+    const run = earlier ?? 'run_' + ++count
+    if (!earlier) opened(run, {requester, words, fields})
+    else count++
     const answer = gate.check(view, {
       point: 'admit',
       channel: null,
@@ -125,7 +122,7 @@ export function createHarness() {
       minted: false,
       review: flagged,
       run,
-      origin: ['step', run, 0],
+      origin: ['step', run, rows.runs.get(run).operations.length],
       operation: null,
       handoff: null,
       admission: null,
@@ -136,12 +133,59 @@ export function createHarness() {
     return {...answer, run}
   }
 
+  // The run of a luma.ask, with the text that was typed.
+  function opened(
+    run,
+    {requester = owner, words = 'Please do the next thing.', action = 'luma.ask', fields = {}} = {}
+  ) {
+    const ask = {operation: 'op_ask_' + run, action, input: 'text_ask_' + run}
+    const connected = requester.origin === 'none' ? 'none' : requester.origin.connection
+    ask.admission = {
+      via: connected === 'none' ? 'app' : 'local',
+      connection: connected,
+      epoch: 7,
+      review: !!fields.review
+    }
+    rows.operations.set(ask.operation, ask)
+    rows.texts.set(ask.input, {
+      text: JSON.stringify(typeof words === 'string' ? {text: words} : words),
+      author: requester.author
+    })
+    rows.runs.set(run, {
+      id: run,
+      operation: ask.operation,
+      kind: 'turn',
+      parent: null,
+      about: null,
+      automation: null,
+      draftedBy: null,
+      requester: actor(requester),
+      restrictedTo: 'none',
+      addresses: [],
+      operations: [],
+      calls: [],
+      launches: [],
+      handoffs: [],
+      steers: [],
+      review: false,
+      state: 'running',
+      reason: null,
+      stop: null,
+      chat: null,
+      ...fields
+    })
+    return run
+  }
+
   // What the journal would hold after the append of a yes.
   function keep(answer, action, requester, run) {
     for (const change of answer.changes) rows[change.table].set(change.id, change.value)
     const reserved = answer.entries.find(entry => entry.type === 'operation.reserved')
+    rows.runs.get(run)?.operations.push(answer.operation)
     rows.operations.set(answer.operation, {
       ...reserved,
+      operation: answer.operation,
+      step: rows.runs.get(run)?.operations.length - 1,
       action,
       requester: actor(requester),
       workspace: requester.workspace,
@@ -154,7 +198,8 @@ export function createHarness() {
 
   // The card of an answer of step, as the handoff that the engine raises from it.
   function raise({raise: raised, operation, run}) {
-    const handoff = {...raised, id: 'hand_' + operation, operation, run, card: null, state: 'open'}
+    rows.texts.set('card_' + operation, {text: JSON.stringify(raised.card)})
+    const handoff = {...raised, id: 'hand_' + operation, operation, run, card: 'card_' + operation, state: 'open'}
     rows.handoffs.set(handoff.id, handoff)
     return handoff
   }
@@ -174,5 +219,5 @@ export function createHarness() {
     return answer
   }
 
-  return {view, gate, step, raise, press}
+  return {view, rows, gate, step, opened, keep, raise, press}
 }

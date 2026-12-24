@@ -55,7 +55,7 @@ const TABLES = {
 }
 const MODEL_OR_CONNECTION = ['connection', 'provider']
 // Each whole address in a text, with and without the punctuation of the sentence that it ends.
-const addressesIn = text =>
+export const addressesIn = text =>
   (text.normalize('NFC').match(/https:\/\/[^\s<>"`]+/g) ?? []).flatMap(found => [
     found,
     found.replace(/[.,;:!?)\]}'。、，）】]+$/, '')
