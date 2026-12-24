@@ -596,3 +596,23 @@ test('a once schedule with missed skip whose slot is over 60 s late gets status 
   assert.equal(k.row(id).revision, revision)
   assert.equal(k.w.view.text('timing_' + id).text, text)
 })
+
+test('with drawn handed in, a schedule of a drawn workflow asks it with {automation:<its ID>, revision, digest}', async t => {
+  const k = await keeperWorld(t)
+  const workflow = k.w.view.row('automations', ids.workflow)
+  await k.put({table: 'automations', id: ids.workflow, value: {...workflow, body: {...workflow.body, mode: 'drawn'}}})
+  const run = {action: 'automations.run', input: {automation: ids.workflow, revision: workflow.revision, input: ''}}
+  const id = await k.schedule({template: run})
+  const asked = []
+  k.keeper({
+    drawn: (view, given) => {
+      asked.push(given)
+      return {ok: false, code: 'unsupported'}
+    }
+  })
+  await k.advance(hour + 1000)
+  const {automation} = k.row(id).body
+  assert.equal(automation.id, ids.workflow)
+  assert.deepEqual(asked, [{automation: ids.workflow, revision: automation.revision, digest: automation.digest}])
+  assert.deepEqual(k.history(id), [['refused', 'unsupported', k.row(id).body.timing.firstAt]])
+})
