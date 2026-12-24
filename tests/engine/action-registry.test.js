@@ -153,7 +153,9 @@ test('every shipped row has a whole version from 1 and only known words for targ
       'universe-entry',
       'address',
       'run',
-      'connection'
+      'connection',
+      'schedule',
+      'goal'
     ],
     executors: ['coordinator', 'machine', 'provider', 'phone'],
     cancel: ['before-effect', 'relay-stop', 'none'],
@@ -659,7 +661,7 @@ test('for a connection, asking, tasks, workflows, saves and web pages wait for a
     'press/when-asked': ['tasks.run', 'automations.run'],
     'press/today': DEVICES.map(type => 'devices.run.' + type),
     'person/today': ['devices.run.note'],
-    'person/none': ['notes.undo'],
+    'person/none': ['notes.undo', 'goals.change'],
     'none/when-asked': ['notes.draft.new', 'notes.draft.change'],
     'none/none': [
       'luma.status',
