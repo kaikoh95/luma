@@ -137,9 +137,16 @@ function hitsOf(entries){
   return [...hits.values()].sort((a,b)=>a.hour-b.hour).slice(-24)
 }
 
-const newActionsOf=record=>unique(record.scopes.flatMap(grant=>registry.actions
-  .filter(row=>(row.scope===grant.scope || row.second===grant.scope) && !grant.actions.includes(row.id))
-  .map(row=>row.id)))
+// The actions of a granted scope that the grant does not record, each with that scope and the registry's words for it,
+// in the order of the scopes. One that two scopes hold stands with the first.
+function newActionsOf(record){
+  const found=new Map()
+  for(const {scope,actions} of record.scopes)
+    for(const row of registry.actions)
+      if((row.scope===scope || row.second===scope) && !actions.includes(row.id) && !found.has(row.id))
+        found.set(row.id,{id:row.id,scope,words:row.title})
+  return [...found.values()]
+}
 
 export function agentRows({view,access,now,machines,served,seen,live,launcher,gates,signedIn,titles}){
   const activity=view.activity().filter(entry=>entry.kind!=='usage' && entry.at>=now-ACTIVITY_KEPT)
