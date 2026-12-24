@@ -950,8 +950,11 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
           const anchor=movedAnchor(upload,earlier,value.body.text)
           if(anchor!==upload.anchor) changes.push({table:'uploads', id:upload.id, value:{...upload, anchor}})
         }
-        changes.push(editRow(view,{operation:command.operation, device:'none', id:value.id,
-          base:before?.revision??null, digest:command.digest, outcome:'applied', revision:value.revision, held:null}))
+        const edit=editRow(view,{operation:command.operation, device:'none', id:value.id,
+          base:before?.revision??null, digest:command.digest, outcome:'applied', revision:value.revision, held:null})
+        // Of the body as the store takes it, so that a save is still known by its text after a file joins the note.
+        edit.value.sha=sha(JSON.parse(JSON.stringify(value.body)))
+        changes.push(edit)
       }
       return {...result, changes}
     }})

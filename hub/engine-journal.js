@@ -201,7 +201,7 @@ const uploadRow = (value, at) => {
 
 // The rows of the other four tables (Contract 4G). Every field is there, and null only where the contract says so.
 const fourRows = {
-  edits:shape({...words('id n workspace account device item digest revision at'), ...maybe('base held'),
+  edits:shape({...words('id n workspace account device item digest revision at'), ...maybe('base held sha'),
     kind:oneOf('note','media'), outcome:oneOf('applied','already','merged','held')}),
   replicas:shape({...words('id workspace account publicKey cursor keyVersion'), via:oneOf('relay','direct'),
     envelope:shape(words('recipient keyVersion ephemeral box')), state:oneOf('active','removed')}),
