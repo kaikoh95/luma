@@ -280,7 +280,7 @@ export function createReader({
   }
   function failed(watch, error) {
     if (error?.status === 429) return slow(watch, error.code ?? 'limit_reached')
-    if (denied(error) || (error?.status < 500 && !gone(error))) {
+    if (denied(error) || (error?.status >= 400 && error.status < 500 && !gone(error))) {
       end(watch, error.code ?? 'denied')
       return null
     }
