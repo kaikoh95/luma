@@ -622,7 +622,6 @@ export const deadDispatch = step =>
 
 // Contract 6.8, APPROVE FOR THIS CHAT. One press on a card allows the further actions of that kind in the chat. The
 // setting chat_approval.<chat> holds {actions: [one action ID], at, by}, and null once it has ended.
-export const chatApprovable = freeze(['notes.save', 'notes.publish'])
 const NOTE_DRAFTS = ['notes.draft.new', 'notes.draft.change']
 const HANDS = ['coordinator', 'web', 'device']
 /** @param {string} chat */
