@@ -37,6 +37,8 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
     // Keys whose request may have reached the coordinator: by this page, or by one before a reload.
     asked = new Set(),
     withdrawn = new Set(),
+    // Keys of items that were to be queued: where one is taken back, the coordinator may hold its row.
+    queuedKeys = new Set(),
     inflight = new Map(),
     // The key of a send by the ID of its turn: the row keeps it.
     keys = new Map(),
@@ -95,7 +97,7 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
     life.abort()
     life = new AbortController()
     for (const c of chats.values()) unwatch(c)
-    for (const held of [chats, asked, withdrawn, inflight, keys, made]) held.clear()
+    for (const held of [chats, asked, withdrawn, queuedKeys, inflight, keys, made]) held.clear()
   }
   // Another scope: nothing of the first is left.
   function check() {
@@ -171,7 +173,9 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
     if (before || !older.length) c.before = page.before
     if (!before) {
       c.head = page.head
-      if (c.puts === puts && (!c.queue || !c.sending.some(item => item.key === c.queue.id))) c.queue = page.queue
+      // A row that the person took back is not shown again while it is being taken out.
+      if (c.puts === puts && (!c.queue || !c.sending.some(item => item.key === c.queue.id)))
+        c.queue = page.queue && !withdrawn.has(page.queue.id) ? page.queue : null
     }
     emit(c)
     return true
@@ -304,10 +308,10 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
       input: flagsOf(item),
       mode
     }
-    let queued = null,
+    let row = null,
       page = /** @type {any} */ (null)
     try {
-      queued = (await call('chats.queue', {op: 'put', item: put}, {once: true})).item
+      row = (await call('chats.queue', {op: 'put', item: put}, {once: true})).item
     } catch (error) {
       // This id stands with another item: the text was not queued and goes back to the composer.
       if (error.code === 'key_reused') return unqueue(c, item)
@@ -316,16 +320,15 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
       page = await history.page({chat: item.chat}, life.signal)
       if (page.queue?.id !== item.key) throw error
     }
+    // Taken back while the put was out: the item stays as it is, and chase takes the row out.
+    if (withdrawn.has(item.key)) return
     // The row is set before the device lets go of the item, so the text is never out of both.
-    if (!withdrawn.has(item.key)) {
-      c.queue = queued ?? page.queue
-      c.puts++
-      if (c.undo?.key === item.key) c.undo.until = bound
-      emit(c)
-    }
+    c.queue = row ?? page.queue
+    c.puts++
+    if (c.undo?.key === item.key) c.undo.until = bound
+    emit(c)
     await outbox.accepted(item.key, {operation: null, turn: null})
     await outbox.draft(QUEUED + item.key, null)
-    if (withdrawn.has(item.key)) return takeBack(c, item.key)
     // The turn it waits for may be over already.
     const behind = c.entries.find(entry => entry.live.turn.operation === bound)
     if (!behind || !running(behind.live.turn)) await follow(c)
@@ -380,6 +383,7 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
   async function post(c, draft, {queued = /** @type {any} */ (null)} = {}) {
     const key = uuid()
     made.add(key)
+    if (queued) queuedKeys.add(key)
     if (queued) await outbox.draft(QUEUED + key, {text: '', references: [], files: [], ...queued})
     const item = await outbox.put({
       key,
@@ -420,10 +424,21 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
     emit(c)
   }
 
-  // A withdrawn item whose request may be out. It is never sent again: it is looked for, and stopped where it is.
+  // A withdrawn item whose request may be out. It is never sent again: it is looked for, and taken out of the queue
+  // or stopped where it is.
   async function chase(c, key, tries = 0) {
     const {signal} = life
     try {
+      // A try under way may still leave a row behind it.
+      await inflight.get(key)
+      if (signal.aborted) return
+      if (queuedKeys.has(key) && (await call('chats.queue', {op: 'take', id: key}, {once: true})).taken) {
+        if (signal.aborted) return
+        if (c.queue?.id === key) c.queue = null
+        c.puts++
+        emit(c)
+        return discarded(c, key)
+      }
       const found = await call('inspect', {key})
       const operation = found.ids?.operation
       if (signal.aborted) return
@@ -438,13 +453,20 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
           entry.undone = {outcome: outcomeOf(found.state), provider: false}
           emit(c)
         }
-        await outbox.drop(key)
-        return sync(c)
+        return discarded(c, key)
       }
     } catch (error) {
       if (signal.aborted || !lost(error)) return
+      // A queued row can still run: it is asked for as long as it takes.
+      if (queuedKeys.has(key)) return later(CHASE_MS, () => chase(c, key, tries))
     }
     if (tries < CHASES) later(CHASE_MS, () => chase(c, key, tries + 1))
+  }
+  // Nothing of a withdrawn item is left at the coordinator, and the device lets go of it.
+  async function discarded(c, key) {
+    await outbox.drop(key)
+    await outbox.draft(QUEUED + key, null)
+    await sync(c)
   }
 
   // An item and its row, where nothing of it is at the coordinator.
@@ -458,6 +480,12 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
   // Before the coordinator has answered: withdrawn is written first, and then it is taken back where it may be.
   async function withdraw(c, key) {
     withdrawn.add(key)
+    if (c.queue?.id === key) c.queue = null
+    // Another tab may have made it and put it: the device says whether it was to be queued.
+    if (!made.has(key) && (await outbox.draft(QUEUED + key))) {
+      queuedKeys.add(key)
+      asked.add(key)
+    }
     await outbox.withdrawn(key)
     const entry = byKey(c, key)
     if (entry) {
@@ -548,6 +576,7 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
       c.sending = [...c.sending.filter(one => one.key !== item.key), item]
       if (!marker && !byKey(c, item.key)) c.entries.push({key: item.key, live: pendingLive(item), stop: null})
       asked.add(item.key)
+      if (marker) queuedKeys.add(item.key)
       if (item.state === 'withdrawn') {
         withdrawn.add(item.key)
         const entry = byKey(c, item.key)
