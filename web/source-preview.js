@@ -587,7 +587,7 @@ export function openSource(source, {client, shell, chat, turn, returnTo = null, 
   }
 
   async function begin() {
-    const skeleton = loadingShell(stage, {label: 'Loading source', document, clock: view.clock})
+    const skeleton = loadingShell(stage, {label: 'Loading source', kind: 'compact', document})
     const stopped = state => {
       skeleton.cancel()
       blocked(state)

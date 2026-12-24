@@ -393,6 +393,11 @@ function updatePageLoading(){
     !latest && !['settings','account'].includes(initialPage)
   const loader=$('page-loading')
   if(!loader) return
+  if(waiting){
+    const message='Loading '+$('page').textContent+'…'
+    if(loader.firstElementChild.textContent!==message) loader.firstElementChild.textContent=message
+    loader.classList.toggle('welcome-load',initialPage==='chat')
+  }
   const hidden=!waiting
   if(loader.hidden!==hidden) loader.hidden=hidden
 }
@@ -2052,7 +2057,7 @@ function computerMessage(text,warn=false){
 // A native sign-in can resume after the provider callback. A modal would
 // appear above the loading screen, even while the workspace is still inert.
 async function revealWorkspace(options){
-  await wakeLuma({...options,until:engineLoading})
+  await wakeLuma(options)
   if(startupRequest){
     const request=startupRequest
     startupRequest=undefined

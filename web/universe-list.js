@@ -146,11 +146,7 @@ export function mount(host, SHELL, seed, parts = {}) {
     root.remove()
     const canvas = kind === 'graph',
       label = canvas ? 'Loading Universe' : 'Loading Universes'
-    loading = loadingShell(host, {label, clock, document})
-    for (const node of /** @type {any[]} */ ([...host.childNodes])) {
-      if (!node.classList?.contains('loading-shell')) continue
-      node.setAttribute('aria-label', label)
-    }
+    loading = loadingShell(host, {label, document})
   }
   // The content takes the place of the skeleton in one step.
   function land(node) {

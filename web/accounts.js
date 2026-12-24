@@ -96,14 +96,14 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
     if(action==='people-add' || action==='people-edit') {
       modal(account?'Edit display name':'Add member',`<p>${account?'This changes the name shown in Constellation.':'Create a local membership for someone you trust. They start without access to your computers.'}</p>
         ${account?'':'<p class="meta">Next, send them a private invitation. They use their own web sign-in. You can share a computer later in Constellation.</p>'}
-        <label for="account-name">Name</label><input id="account-name" maxlength="40" placeholder="Person’s name" value="${esc(account?.name)}">
+        <label for="member-name">Name</label><input id="member-name" maxlength="40" placeholder="Person’s name" value="${esc(account?.name)}">
         <div class="row">${button('people-commit',account?'Save name':'Add member','primary',person)}</div>`)
-      $('#account-name').focus()
+      $('#member-name').focus()
       return
     }
     if(action==='people-pair') return pairForm(person)
     if(action==='people-commit') {
-      const data=await post('accounts',{op:account?'rename':'create',accountId:person,name:$('#account-name').value})
+      const data=await post('accounts',{op:account?'rename':'create',accountId:person,name:$('#member-name').value})
       close()
       if(!account) return pairForm(data.account.id)
       return

@@ -280,59 +280,59 @@ function world({surface = 'app', path = null, notes = [head(one, 1), head(two, 2
   }
 }
 
-test('in both shells through window.lumaPages: a slow module and slow data give one loader, then the content at once', async () => {
+test('in both shells through window.lumaPages: a slow module and slow data give one skeleton, then the content at once', async () => {
   for (const surface of ['app', 'portal']) {
     const page = world({surface})
     page.at.module = gate()
     page.at.heads = gate()
     void page.draw()
     await flush()
-    const [skeleton] = page.named('loading-shell')
-    assert.equal(page.named('loading-shell').length, 1, surface)
+    const [skeleton] = page.named('luma-skeleton')
+    assert.equal(page.named('luma-skeleton').length, 1, surface)
     assert.equal(page.statuses().length, 1, surface)
 
     // The module is there and the data is not: the same element stands.
     page.at.module.open()
     await flush()
     await page.clock.advance(200)
-    assert.deepEqual(page.named('loading-shell'), [skeleton], surface)
+    assert.deepEqual(page.named('luma-skeleton'), [skeleton], surface)
     assert.equal(page.statuses().length, 1, surface)
     assert.equal(page.named('note-list').length, 0, surface)
     assert.equal(page.asked('notes.heads').length, 1, surface)
 
     page.at.heads.open()
     await flush()
-    assert.equal(page.named('loading-shell').length, 0, surface)
+    assert.equal(page.named('luma-skeleton').length, 0, surface)
     assert.deepEqual(
       page.named('nl-card').map(row => row.textContent),
       ['Note 1', 'Note 2'],
       surface
     )
-    // The rows came from the page that was read under the loader.
+    // The rows came from the page that was read under the skeleton.
     assert.equal(page.asked('notes.heads').length, 1, surface)
     page.shell.dispose()
   }
 })
 
-test('a direct route: one loader until that note stands', async () => {
+test('a direct route: one skeleton until that note stands', async () => {
   for (const surface of ['app', 'portal']) {
     const page = world({surface, path: one})
     page.at.open = gate()
     page.at.editor = gate()
     void page.draw()
     await flush()
-    const [skeleton] = page.named('loading-shell')
+    const [skeleton] = page.named('luma-skeleton')
 
     // The note is read and the editor is not loaded yet.
     page.at.open.open()
     await flush()
-    assert.deepEqual(page.named('loading-shell'), [skeleton], surface)
+    assert.deepEqual(page.named('luma-skeleton'), [skeleton], surface)
     assert.equal(page.editors.length, 0, surface)
     assert.equal(page.asked('notes.heads').length, 0, surface)
 
     page.at.editor.open()
     await flush()
-    assert.equal(page.named('loading-shell').length, 0, surface)
+    assert.equal(page.named('luma-skeleton').length, 0, surface)
     assert.equal(page.named('note-page')[0].textContent, text, surface)
     assert.equal(page.editors[0].options.portal, surface === 'portal', surface)
     page.shell.dispose()
@@ -348,7 +348,7 @@ test('a refresh keeps the list. Empty, error and retry each alone. Leaving durin
   await page.draw()
   await flush()
   assert.equal(page.named('nl-card').length, 2)
-  assert.equal(page.named('loading-shell').length, 0)
+  assert.equal(page.named('luma-skeleton').length, 0)
   assert.equal(page.lists.length, 1)
   page.shell.dispose()
 
@@ -357,7 +357,7 @@ test('a refresh keeps the list. Empty, error and retry each alone. Leaving durin
   await flush()
   assert.equal(empty.named('note-list').length, 1)
   assert.equal(empty.named('nl-card').length, 0)
-  assert.equal(empty.named('loading-shell').length, 0)
+  assert.equal(empty.named('luma-skeleton').length, 0)
   assert.equal(empty.all().filter(node => node.getAttribute('role') === 'alert').length, 0)
   empty.shell.dispose()
 
@@ -365,7 +365,7 @@ test('a refresh keeps the list. Empty, error and retry each alone. Leaving durin
   failing.at.failHeads = refused('not_owner', 403)
   await failing.draw()
   await flush()
-  assert.equal(failing.named('loading-shell').length, 0)
+  assert.equal(failing.named('luma-skeleton').length, 0)
   assert.equal(failing.named('note-list').length, 0)
   assert.deepEqual(
     failing
@@ -382,11 +382,11 @@ test('a refresh keeps the list. Empty, error and retry each alone. Leaving durin
     .find(node => node.tag === 'button' && node.textContent === 'Try again')
     .click()
   await flush()
-  assert.equal(failing.named('loading-shell').length, 1)
+  assert.equal(failing.named('luma-skeleton').length, 1)
   assert.equal(failing.all().filter(node => node.getAttribute('role') === 'alert').length, 0)
   failing.at.heads.open()
   await flush()
-  assert.equal(failing.named('loading-shell').length, 0)
+  assert.equal(failing.named('luma-skeleton').length, 0)
   assert.equal(failing.named('nl-card').length, 2)
   failing.shell.dispose()
 
@@ -394,9 +394,9 @@ test('a refresh keeps the list. Empty, error and retry each alone. Leaving durin
   leaving.at.heads = gate()
   void leaving.draw()
   await flush()
-  assert.equal(leaving.named('loading-shell').length, 1)
+  assert.equal(leaving.named('luma-skeleton').length, 1)
   leaving.shell.park('notes')
-  assert.equal(leaving.named('loading-shell').length, 0)
+  assert.equal(leaving.named('luma-skeleton').length, 0)
   leaving.at.heads.open()
   await flush()
   await leaving.clock.advance(1000)
@@ -413,7 +413,7 @@ test('one status and no shift of the page above 1 px', async () => {
   void page.draw()
   await flush()
   const [status] = page.statuses()
-  const box = () => [status.className.includes('loading-shell'), status.parentNode, status.style.visibility]
+  const box = () => [status.className.includes('luma-skeleton'), status.parentNode]
   const steps = [() => page.at.module.open(), () => page.clock.advance(200), () => page.at.open.open()]
   for (const step of steps) {
     await step()
@@ -423,8 +423,7 @@ test('one status and no shift of the page above 1 px', async () => {
     assert.equal(box()[0], true)
     assert.equal(box()[1], status.parentNode)
   }
-  assert.equal(status.style.visibility, '')
-  assert.equal(status.getAttribute('aria-label'), 'Loading')
+  assert.equal(status.getAttribute('aria-label'), 'Loading note')
   page.at.editor.open()
   await flush()
   assert.equal(page.statuses().length, 0)

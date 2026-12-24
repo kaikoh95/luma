@@ -482,14 +482,14 @@ test('empty, loading, offline and stale states, keyboard, 320 px and wide', asyn
   const empty = await page({hold: new Promise(done => (give = done))})
   const waiting = empty
     .all()
-    .filter(node => node.getAttribute('role') === 'status' && node.className === 'loading-shell')
+    .filter(node => node.getAttribute('role') === 'status' && node.className.startsWith('luma-skeleton'))
   assert.deepEqual(
     waiting.map(node => node.getAttribute('aria-label')),
     ['Loading workflows']
   )
   give()
   await flush()
-  assert.equal(empty.one('loading-shell'), undefined)
+  assert.equal(empty.one('luma-skeleton'), undefined)
   assert.equal(empty.one('luma-empty').textContent, 'No workflows yet. Choose New workflow to draw one.')
   assert.equal(empty.one('luma-empty').hidden, false)
 

@@ -455,7 +455,8 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
   /** @type {any} */
   let loading = null
   async function start() {
-    loading = loadingShell(host, {label: 'Loading chat', clock, document})
+    const kind = record.fresh.has(chat) ? 'page-load welcome-load' : 'page-load'
+    loading = loadingShell(host, {label: 'Loading chat', kind, document})
     await store.open(chat).catch(() => {})
     if (disposed) return
     const failed = record.errors.get(chat)
@@ -606,7 +607,7 @@ export function mount(host, shell, seed, parts = {}) {
     if (disposed) return
     const {outbox} = last
     if (!outbox?.scope) {
-      if (!shown) loadingShell(host, {label: 'Loading chats', clock, document})
+      if (!shown) loadingShell(host, {label: 'Loading chats', document})
       return
     }
     const next = chatSession(shell, outbox, parts)

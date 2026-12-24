@@ -152,7 +152,7 @@ async function mounted({
       await flush()
     }
   }
-  const beforeFirst = {shells: all().filter(node => node.className.split(' ').includes('loading-shell'))}
+  const beforeFirst = {shells: all().filter(node => node.className.split(' ').includes('luma-skeleton'))}
   await sized()
   const rows = () => all().filter(node => node.className === 'luma-row')
   const row = n => rows().find(node => node.dataset.key === idOf(n))
@@ -178,7 +178,7 @@ async function mounted({
     button,
     sized,
     words: within => buttons(within).map(node => node.textContent),
-    shells: () => all().filter(node => node.className.split(' ').includes('loading-shell')),
+    shells: () => all().filter(node => node.className.split(' ').includes('luma-skeleton')),
     lists: () => calls.filter(([entry]) => entry === 'knowledge.list').map(([, input]) => input),
     sheet: () => one('universe-list-sheet'),
     note: () => one('universe-list-note')?.textContent ?? '',
@@ -215,7 +215,7 @@ test('500 Universes: bounded rows, pages on demand, and no graph is read for a c
   assert.deepEqual(page.pages, [])
 })
 
-test('one loader for the list, then one for the canvas, and never two', async () => {
+test('one skeleton for the list, then one for the canvas, and never two', async () => {
   const page = await mounted({hold: true})
   // It opens on the list: one loading state like the list, and then the rows.
   assert.equal(page.beforeFirst.shells.length, 1)

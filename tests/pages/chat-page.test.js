@@ -386,7 +386,7 @@ function world(t, {surface = 'app'} = {}) {
       settle,
       nodes,
       seen,
-      skeletons: () => made.filter(node => node.className === 'loading-shell'),
+      skeletons: () => made.filter(node => node.className.startsWith('luma-skeleton')),
       shown: (within = document.body) => nodes(within).filter(seen),
       // The words that a person can read, node by node.
       words: (within = document.body) =>

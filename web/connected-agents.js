@@ -270,7 +270,7 @@ export function mount(host, SHELL, seed) {
           show(offRoot)
         } else if (skeleton) {
           skeleton.fail('Connected agents did not load. ' + wordsFor(failed.code), () => {
-            skeleton = loadingShell(host, {label: 'Loading connected agents', document, clock})
+            skeleton = loadingShell(host, {label: 'Loading connected agents', kind: 'compact', document})
             refresh()
           })
         } else if (!off) status.textContent = 'Could not refresh. This is as last loaded.'
@@ -1312,7 +1312,7 @@ export function mount(host, SHELL, seed) {
     else labelBox.focus()
   }
 
-  let skeleton = loadingShell(host, {label: 'Loading connected agents', document, clock})
+  let skeleton = loadingShell(host, {label: 'Loading connected agents', kind: 'compact', document})
   refresh()
 
   return {

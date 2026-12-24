@@ -229,7 +229,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
       return
     }
     pane.replaceChildren()
-    const loading = loadingShell(pane, {label: 'Loading workflows', ...timed, document})
+    const loading = loadingShell(pane, {label: 'Loading workflows', document})
     try {
       const first = await call('workflows.list', {limit: PAGE})
       if (disposed || turn !== turns) return
@@ -313,7 +313,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
       pane.replaceChildren(editor.element)
       return editor.shown(null)
     }
-    const loading = loadingShell(pane, {label: 'Loading workflow', ...timed, document})
+    const loading = loadingShell(pane, {label: 'Loading workflow', document})
     try {
       const held = await (id.startsWith('draft_') ? readDraft(id) : readSaved(id))
       if (disposed || turn !== turns) return
