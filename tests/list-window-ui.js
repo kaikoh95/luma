@@ -18,7 +18,11 @@ const LINES={
   gone:'refresh after the top row of the view was deleted elsewhere keeps the place at the row below it, and loads until that row is there',
   rejects:'a search that rejects leaves no unhandled rejection and shows nothing for that query',
   deep:'a refresh below page 20 keeps the place: at item-1200 with pages of 50 the key and the offset are the same before and after, and no row was deleted',
-  again:'a refresh holds the focused and the marked row again where they were held before it'
+  again:'a refresh holds the focused and the marked row again where they were held before it',
+  above:'60 new rows above a person on page 25: the place, the focused and the marked row are the same after a refresh',
+  jumped:'a row below that moves to the top is no sign that the top row is gone: the place stays, also where the top row was the last row of its page',
+  deleted:'a focused or a marked row that was deleted ends the search once a row that stood below it is there again',
+  two:'two rows that move to the top, one from above and one from below, are no sign that a row is gone: the place, the focused and the marked row stay'
 }
 const origin='http://list.test',types={js:'text/javascript',css:'text/css'}
 const browser=await chromium.launch()
@@ -388,6 +392,111 @@ try{
     assert(await there(),LINES.again+': '+kind)
     await bounded()
   }
+
+  // Rows that come in above, a row that jumps to the top, and a focused or marked row that was deleted.
+  const held=pages=>page.evaluate(async pages=>{
+    list.dispose()
+    world.make()
+    await list.restore({key:null,offset:0,focus:null,query:''})
+    for(let i=1;i<pages;i++) await list.append()
+  },pages)
+  const atTop=async id=>{
+    await page.evaluate(id=>{list.focus(id);document.activeElement.blur()},id)
+    await page.evaluate(id=>{
+      const row=world.rows().find(node=>node.dataset.key===id)
+      world.scroller().scrollTop+=row.getBoundingClientRect().top-world.scroller().getBoundingClientRect().top+7
+    },id)
+    await frames()
+    assert.equal((await page.evaluate(()=>list.place())).key,id)
+  }
+  const refreshed=async()=>{
+    const pages=await page.evaluate(async()=>{
+      const before=world.requests.length
+      await list.refresh()
+      return world.requests.length-before
+    })
+    await frames()
+    await page.evaluate(()=>{world.source=null})
+    return pages
+  }
+  const marked=id=>page.evaluate(id=>!!world.rows().find(node=>node.dataset.key===id)?.querySelector('[aria-current]'),id)
+
+  await held(25)
+  await atTop('item-1200')
+  // Both rows are far below the view, and the place stays at item-1200.
+  const scrolledTo=await page.evaluate(()=>world.scroller().scrollTop)
+  await page.evaluate(()=>{
+    list.focus('item-1245')
+    document.activeElement.firstElementChild.setAttribute('aria-current','true')
+    list.focus('item-1230')
+  })
+  await scrollTo(scrolledTo)
+  const far=await page.evaluate(()=>list.place())
+  assert.equal(far.focus,'item-1230',LINES.above)
+  await page.evaluate(()=>{
+    world.source=[...Array.from({length:60},(_,i)=>({id:'new-'+i,title:'New '+i,height:40})),...world.all]
+  })
+  assert.equal(await refreshed(),27,LINES.above)
+  assert.deepEqual(await page.evaluate(()=>list.place()),far,LINES.above)
+  assert(await marked('item-1245'),LINES.above)
+
+  await held(8)
+  await atTop('item-249')
+  const last=await page.evaluate(()=>list.place())
+  await page.evaluate(()=>{
+    world.source=[world.all[250],...world.all.slice(0,250),...world.all.slice(251)]
+  })
+  assert.equal(await refreshed(),6,LINES.jumped)
+  assert.deepEqual(await page.evaluate(()=>list.place()),last,LINES.jumped)
+
+  for(const [kind,index] of [['focused',120],['marked',130]]){
+    await held(8)
+    await page.evaluate(([kind,id])=>{
+      list.focus(id)
+      if(kind==='marked'){
+        document.activeElement.firstElementChild.setAttribute('aria-current','true')
+        document.activeElement.blur()
+      }
+    },[kind,'item-'+index])
+    await scrollTo(0)
+    await page.evaluate(index=>{world.source=world.all.filter((_,i)=>i!==index)},index)
+    assert.equal(await refreshed(),3,LINES.deleted+': '+kind)
+    assert.equal((await page.evaluate(()=>list.place())).key,'item-0',LINES.deleted)
+  }
+
+  // Two rows with news since the last refresh, in either order, and a top row that is the last of its page or not.
+  for(const [first,second] of [[100,300],[300,100]]){
+    const move=()=>page.evaluate(([first,second])=>{
+      world.source=[world.all[first],world.all[second],...world.all.filter((_,i)=>i!==first && i!==second)]
+    },[first,second])
+    for(const index of [230,249]){
+      const line=LINES.two+': item-'+index+', item-'+first+' first'
+      await held(8)
+      await atTop('item-'+index)
+      const stays=await page.evaluate(()=>list.place())
+      await move()
+      await refreshed()
+      assert.deepEqual(await page.evaluate(()=>list.place()),stays,line)
+
+      await held(8)
+      await page.evaluate(([focus,mark])=>{
+        list.focus(mark)
+        document.activeElement.firstElementChild.setAttribute('aria-current','true')
+        list.focus(focus)
+      },['item-'+index,'item-'+(index-5)])
+      await scrollTo(0)
+      await move()
+      await refreshed()
+      assert.equal((await page.evaluate(()=>list.place())).focus,'item-'+index,line)
+      assert(await marked('item-'+(index-5)),line)
+    }
+  }
+  // A deleted top row still ends the search on the page where it stood.
+  await held(8)
+  await atTop('item-230')
+  await page.evaluate(()=>{world.source=world.all.filter((_,i)=>i!==230)})
+  assert.equal(await refreshed(),5,LINES.deleted+': the top row')
+  assert.equal((await page.evaluate(()=>list.place())).key,'item-231',LINES.deleted)
 
   // The field.
   const input=page.getByRole('searchbox',{name:'Find'}),clear=page.getByRole('button',{name:'Clear search'})

@@ -309,35 +309,58 @@ export function createList(host,{label,page,key,row,height,overscan=8,empty,docu
     })
   }
 
-  // The nearest row below id that is in held, as far as it can be told yet.
-  const below=(held,id)=>rows.keys.slice(rows.index(id)+1).find(other=>held.index(other)>=0)
+  // The rows of held that are in place: none that held has after them stood above them. A row that moved up is
+  // not, once held has one that it passed. A row that came in new has no old place and counts for nothing.
+  function inPlace(held){
+    const stays=new Set()
+    let least=Infinity
+    for(let i=held.size-1;i>=0;i--){
+      const at=rows.index(held.keys[i])
+      if(at<0 || at>least) continue
+      stays.add(held.keys[i])
+      least=at
+    }
+    return stays
+  }
+  // The nearest row that stood below id and is in place.
+  function below(held,id){
+    const stays=inPlace(held)
+    return rows.keys.slice(rows.index(id)+1).find(other=>stays.has(other))
+  }
+  // Whether an id that held lacks is gone: it would stand before a row below it that is in place. Pages of new
+  // rows may hold nothing yet that shows a row has moved up, so they must also hold more rows of the list as it
+  // was than stood above id.
+  function gone(held,id){
+    if(below(held,id)===undefined) return false
+    return held.keys.filter(other=>rows.index(other)>=0).length>rows.index(id)
+  }
   // Where the row of the place is gone: the row below it, else the one that now follows the nearest above.
   function heir(held,id){
     const next=below(held,id)
     if(next!==undefined) return next
-    const above=rows.keys.slice(0,rows.index(id)).reverse().find(other=>held.index(other)>=0)
-    return above===undefined?null:held.keys[held.index(above)+1]??above
+    const stays=inPlace(held)
+    const over=rows.keys.slice(0,rows.index(id)).findLast(other=>stays.has(other))
+    return over===undefined?null:held.keys[held.index(over)+1]??over
   }
 
   async function refresh(){
     const turn=++turns,asked=query
-    // Never held to fewer pages than the list holds, or a person far down would be moved up.
-    const before=loaded,limit=Math.max(20,before)
-    // The top row is there again, or nothing more is to be done for it.
-    function placed(held,pages){
+    // Never held to fewer pages than the list holds, and a few more, for rows that came in above.
+    const before=loaded,limit=Math.max(20,before+5)
+    // The top row is there again, or it is gone and the rows below its heir fill the view.
+    function placed(held){
       readScroll()
       const {key:top,offset}=anchor
-      if(asked!==shown || pages>=limit || rows.index(top)<0) return true
+      if(rows.index(top)<0) return true
       if(held.index(top)>=0) return fills(held,top,offset)
-      // Gone, once the pages reach past where it was and hold a row that stood below it.
-      const next=held.size>rows.index(top)?below(held,top):undefined
-      return next!==undefined && fills(held,next,0)
+      return gone(held,top) && fills(held,below(held,top),0)
     }
     await load((held,pages)=>{
-      if(!placed(held,pages)) return false
-      // The focused and the marked row, as far as the list held pages: a deleted one costs no more.
+      if(asked!==shown || pages>=limit) return true
+      if(!placed(held)) return false
+      // The focused and the marked row, until each is there again or gone.
       const sought=[activeRow()?.dataset.key,rows.keys[selectedRow()]]
-      return asked!==shown || pages>=before || sought.every(id=>id===undefined || held.index(id)>=0)
+      return sought.every(id=>id===undefined || held.index(id)>=0 || gone(held,id))
     },(same,held)=>{
       if(!same) anchor={key:null,offset:0}
       else if(anchor.key!=null && held.index(anchor.key)<0) anchor={key:heir(held,anchor.key),offset:0}
