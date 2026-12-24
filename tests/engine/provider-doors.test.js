@@ -1,5 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {connectorSettings} from '../../hub/agent-connectors.js'
 import {providerDoors} from '../../hub/provider-doors.js'
 
 // A made-up catalogue with one route of each of three providers, and a view that holds the stored consents.
@@ -46,4 +47,65 @@ test('providers.list says whether a consent stands, has changed or was never giv
     ]
   )
   assert.doesNotMatch(JSON.stringify(found), /Stored label|bound_of_before/)
+})
+
+// A made-up local server with one read-only tool, spoken to through the fetcher alone.
+function served() {
+  const tool = {
+    name: 'lookup',
+    description: 'Looks one up',
+    annotations: {readOnlyHint: true},
+    inputSchema: {type: 'object', properties: {}}
+  }
+  const data = {agentConnectors: [{id: 'srv', name: 'Desk', endpoint: 'http://127.0.0.1:4000/mcp'}]}
+  const fetcher = async (url, options) => {
+    const {id, method} = options.body ? JSON.parse(options.body) : {}
+    if (id === undefined) return new Response(null, {status: 202})
+    const result =
+      method === 'initialize' ? {protocolVersion: '2025-11-25', capabilities: {tools: {}}} : {tools: [tool]}
+    return Response.json({jsonrpc: '2.0', id, result})
+  }
+  const servers = connectorSettings({hub: () => ({data, save() {}}), fetcher})
+  const doors = providerDoors({catalogue: null, usage: null, limits: null, connections: () => [], servers})
+  const call = (entry, input, {kind = 'coordinator', via = 'app', standing = 'owner'} = {}) =>
+    doors[entry].run({requester: {kind, account: {standing}}, channel: {via}, input})
+  return {tool, data, call}
+}
+
+test('a server is added and removed in the app by the owner and by nobody else', async () => {
+  const at = served()
+  const add = {name: 'Other', endpoint: 'http://127.0.0.1:4001/mcp', consent: true}
+  const others = [
+    {kind: 'web', via: 'portal'},
+    {kind: 'device', via: 'device'},
+    {kind: 'connection', via: 'paired'},
+    {kind: 'run'},
+    {standing: 'member'}
+  ]
+  for (const who of others) {
+    await assert.rejects(async () => at.call('providers.connector.add', add, who), {code: 'not_owner'})
+    await assert.rejects(async () => at.call('providers.connector.remove', {id: 'srv'}, who), {code: 'not_owner'})
+  }
+  assert.equal(at.data.agentConnectors.length, 1)
+  await at.call('providers.connector.add', add)
+  await at.call('providers.connector.remove', {id: 'srv'})
+  assert.deepEqual(
+    at.data.agentConnectors.map(entry => entry.name),
+    ['Other']
+  )
+})
+
+test('a tool whose description changed is not allowed until the owner says yes again', async () => {
+  const at = served()
+  const portal = {kind: 'web', via: 'portal'}
+  const [before] = (await at.call('providers.connector.tools', {id: 'srv'}, portal)).tools
+  await at.call('providers.connector.allow', {id: 'srv', tools: [before.id]}, portal)
+  assert.deepEqual(at.data.agentSettings.connectors, {[before.id]: 'srv'})
+  at.tool.description = 'Looks one up and more'
+  const [after] = (await at.call('providers.connector.tools', {id: 'srv'})).tools
+  assert.equal(after.allowed, false)
+  assert.notEqual(after.id, before.id)
+  await assert.rejects(async () => at.call('providers.connector.allow', {id: 'srv', tools: [before.id]}), {
+    code: 'not_offered'
+  })
 })

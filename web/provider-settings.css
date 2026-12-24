@@ -25,3 +25,5 @@
 @media(forced-colors:active){
   .luma-settings :focus-visible{outline-color:Highlight}
 }
+.luma-settings :is(input:not([type=checkbox]),textarea){min-height:36px;width:100%;box-sizing:border-box;padding:6px 10px;border:1px solid var(--line,#e6e9e5);border-radius:8px;background:var(--paper,#f7f8f6);color:inherit;font:inherit}
+.luma-settings textarea{min-height:120px;resize:vertical}
