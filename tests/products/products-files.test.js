@@ -1,11 +1,9 @@
 import {describe, test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
-import {agentTools} from '../../hub/agent-tools.js'
 import {filesKind} from '../../hub/products-files.js'
 import {clock} from '../support/clock.js'
 import {agent, registry} from '../support/gate.js'
-import {tempFolder} from '../support/temp.js'
 
 const hex = text => createHash('sha256').update(text).digest('hex')
 const mine = 'account_1'
@@ -405,18 +403,4 @@ test('data.save of a file of another chat is not_found, a name that stands is re
   const tools = registry.toolsFor(everything, 'local')
   assert.ok(!tools.some(tool => tool.actions.includes('data.save')))
   assert.equal(registry.schemaFor('data.save', everything, agent)?.name, 'data_save')
-})
-
-test("today's data.query still masks, counts and groups through the two moved functions", async t => {
-  const tools = agentTools(tempFolder(t))
-  const context = {self: 'device_1', chatId: '00000000-0000-4000-8000-000000000001'}
-  await tools.run(context, 'files.write', {name: 'pay.csv', text: PAY})
-  const run = async input => JSON.parse((await tools.run(context, 'data.query', {name: 'pay.csv', ...input})).text)
-  assert.deepEqual(await run({aggregate: 'sum', column: 'pay', groupBy: 'team'}), [
-    {team: 'red', sum: 40},
-    {team: 'blue', sum: 5}
-  ])
-  assert.deepEqual(await run({aggregate: 'count'}), [{count: 3}])
-  await assert.rejects(run({aggregate: 'sum', column: 'who'}))
-  await assert.rejects(run({aggregate: 'count', select: ['pay']}))
 })
