@@ -40,7 +40,12 @@ Sign in, check the Constellation and verify a harmless task. Once confirmed, rem
 
 ## Updates and recovery
 
-After initial setup you can [enable tested GitHub deployments](automation.md#optional-portal-deployment) in your own repository. Leave that option off for local updates.
+The repository has no GitHub workflows. Run `npm run check`, then deploy from your own computer. Afterwards compare the live workspace with your build in a fresh browser, with the exact portal origin in `LUMA_PORTAL_ORIGIN`:
+
+```sh
+npm run --prefix site build:cloud
+ORIGIN="$LUMA_PORTAL_ORIGIN" WORKSPACE_SHA="$(shasum -a 256 site/build/cloud/static/workspace.js | cut -d' ' -f1)" node scripts/check-live-portal.js
+```
 
 Run `node site/cloud/deploy.js update "$PRIVATE_DIR"` to deploy code while preserving live sign-in settings. To also apply a change to `supabase.json`, use `node site/cloud/deploy.js configure "$PRIVATE_DIR"`. Both commands keep `PORTAL_SECRET` and SQLite intact. Repeat the session and machine checks.
 
