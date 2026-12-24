@@ -28,6 +28,9 @@ function plus(total,more){
   return total
 }
 const totalOf=list=>list.reduce(plus,none())
+// What the total holds beyond the part, count by count and never below 0.
+const beyond=(total,part)=>Object.fromEntries(Object.entries(total).map(([key,value])=>
+  [key,typeof value==='number'?Math.max(0,value-part[key]):beyond(value,part[key])]))
 function countsOf(row){
   const price=row.price==='unpriced'?null:row.price
   const reported=price?.basis==='reported'
@@ -264,7 +267,9 @@ export function createUsageView({names,own=()=>null}){
       plus(found.get(row.provider),countsOf(row))
     }
     const total=totalOf(rows.map(countsOf))
-    return {total:earlier?plus(total,earlier):total,earlier,days,
+    // 'Earlier usage' is this part alone: the imported sessions are listed by sessions, which is paged.
+    const unlisted=earlier && beyond(earlier,totalOf((old.sessions??[]).map(earlierCounts)))
+    return {total:earlier?plus(total,earlier):total,earlier,unlisted,days,
       machines:[...machines].sort(([a],[b])=>a.localeCompare(b)).map(([id,found])=>({id,name:names.machine(id),
         providers:[...found].sort(([a],[b])=>a.localeCompare(b)).map(([provider,total])=>({provider,total}))}))}
   }
