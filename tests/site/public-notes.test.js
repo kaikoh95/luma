@@ -24,7 +24,7 @@ const standup = {
 }
 const link = format(standup)
 
-// One storage that two stores can share, as when a switch is turned on later.
+// A storage in memory, whose rows a test can also write as an earlier build stored them.
 function memory() {
   const rows = new Map()
   const slugs = new Map()
@@ -53,17 +53,19 @@ function read(store, id) {
   }
 }
 
-test('with publicBlocks list, only what the list names is in the answer', () => {
-  const store = notesStore(memory(), {publicBlocks: 'list'})
+test('what a public reader gets for each kind of block, as written cases', () => {
+  const store = notesStore(memory())
   const table = '| a | b |\n| - | - |\n| 1 | 2 |'
   const text = [
     'Words ' + universe + ' and ' + note + ' and ' + link,
     table,
     block('js', 'run()'),
-    drawing('A box 10 10 100 50 "Start"'),
+    drawing(box),
     block('luma-take', 'HELD recording'),
     block('luma-diagram extra', 'HELD drawing'),
-    'After'
+    drawing(box, 'OWNER ONLY row'),
+    'After',
+    fence + 'luma-diagram\n' + box
   ].join('\n')
   const id = publish(store, text)
   assert.equal(
@@ -73,22 +75,38 @@ test('with publicBlocks list, only what the list names is in the answer', () => 
       table,
       block('js', 'run()'),
       drawing('A box 10 10 100 50 "Start"'),
-      'After'
+      fence + 'luma-diagram\n' + fence,
+      'After',
+      ''
     ].join('\n')
   )
 })
 
-test('title, description and picture come from the export and from nothing else of the note', () => {
-  const store = notesStore(memory(), {publicBlocks: 'list'})
-  const id = publish(store, block('luma-take', 'HELD') + '\nShown ' + note + '\nMore words')
-  assert.equal(
-    answer(store, id).body,
-    '<title>Shown Plan</title><meta content="More words"><link href="' + origin + '/workspace/public/notes/' + id + '">'
-  )
+test('no answer holds a hidden instruction, a fingerprint or an internal ID', () => {
+  const storage = memory()
+  const store = notesStore(storage)
+  const text = ['# Name ' + note, universe + ' ' + link, drawing(box), block('luma-take', 'HELD')].join('\n')
+  const id = publish(store, text)
+  const address = link.slice(link.indexOf('(') + 1, -1)
+  const hidden = ['OWNER ONLY', 'HELD', 'n'.repeat(43), '11111111-2222', 'luma:ref/', address.slice(11, 40)]
+  for (const body of [answer(store, id).body, answer(store, id, 0).body, JSON.stringify(storage.rows.get(id))])
+    for (const word of hidden) assert.ok(!body.includes(word), word)
 })
 
-test('ended: the page and every part answer 404, also a part whose revision was read before', () => {
-  const store = notesStore(memory(), {publicBlocks: 'list'})
+test('a note published before v1 opens at its old address with the same text', () => {
+  const storage = memory()
+  const id = 'a'.repeat(24)
+  const words = 'Met on the quay\n' + block('js', 'run()') + '\n'
+  const row = {title: 'Name', description: 'Met on the quay', revision: '0'.repeat(16)}
+  storage.write(id, 'old', {...row, parts: [words, drawing(box) + '\n' + block('luma-take', 'HELD') + '\n' + note]})
+  const store = notesStore(storage)
+  assert.equal(read(store, id), words + drawing('A box 10 10 100 50 "Start"') + '\nPlan')
+  assert.match(answer(store, id).body, /<title>Name<\/title>/)
+  assert.equal(JSON.parse(answer(store, id, 0, row.revision).body).revision, row.revision)
+})
+
+test('an ended share stays ended', () => {
+  const store = notesStore(memory())
   const id = publish(store, 'Words')
   const {revision} = JSON.parse(answer(store, id, 0).body)
   store.manage('revokePublicNote', 'source')
@@ -96,79 +114,5 @@ test('ended: the page and every part answer 404, also a part whose revision was 
     [answer(store, id).status, answer(store, id, 0).status, answer(store, id, 0, revision).status],
     [404, 404, 404]
   )
-})
-
-test('diagramReader labels: no node text beyond the label and no instruction', () => {
-  const store = notesStore(memory(), {diagramReader: 'labels'})
-  const id = publish(store, drawing(box))
-  const body = JSON.parse(answer(store, id, 0).body)
-  assert.equal(body.text, drawing('A box 10 10 100 50 "Start"'))
-  assert.equal(body.labels, true)
-  assert.doesNotMatch(answer(store, id).body, /OWNER ONLY/)
-})
-
-test('diagramReader labels: a drawing that cannot be read goes out without its rows', () => {
-  const store = notesStore(memory(), {diagramReader: 'labels'})
-  const id = publish(store, 'Words\n' + drawing(box, 'OWNER ONLY row') + '\n' + fence + 'luma-diagram\n' + box)
-  assert.equal(read(store, id), 'Words\n' + fence + 'luma-diagram\n' + fence + '\n')
-})
-
-test('a snapshot that was shared before a switch was turned on is cut down when it is read', () => {
-  const storage = memory()
-  const id = publish(notesStore(storage), '# Name\n' + drawing(box) + '\n' + block('luma-take', 'HELD') + '\n' + note)
-  const store = notesStore(storage, {publicBlocks: 'list', diagramReader: 'labels'})
-  assert.equal(read(store, id), drawing('A box 10 10 100 50 "Start"') + '\nPlan')
-  assert.match(answer(store, id).body, /<title>Name<\/title>/)
-  assert.doesNotMatch(answer(store, id).body, /OWNER ONLY|HELD/)
-})
-
-test('with both settings at today the answers hold the note as it was before', () => {
-  const storage = memory()
-  const store = notesStore(storage)
-  const rest = [drawing(box), block('luma-take', 'kept'), note].join('\n')
-  const id = publish(store, '# Name\n' + universe + '\n' + rest)
-  const {revision} = storage.rows.get(id)
-  assert.equal(
-    answer(store, id, 0).body,
-    JSON.stringify({text: '[Universe reference]\n' + rest, revision, next: false})
-  )
-  assert.deepEqual(Object.keys(storage.rows.get(id)), ['title', 'description', 'revision', 'parts'])
-})
-
-test('under every setting a v1 reference goes out as its label, also from a snapshot stored before', () => {
-  const to = label => format({...standup, label})
-  const address = link.slice(link.indexOf('(') + 1, -1)
-  const row = 'A box 10 10 100 50 ' + JSON.stringify(to('Say "hi"'))
-  const text = ['# ' + to('Head'), 'Met at ' + to('Text'), block('js', to('Code')), drawing(row)].join('\n')
-  const out = ['Met at Text', block('js', 'Code'), drawing('A box 10 10 100 50 ' + JSON.stringify('[Say "hi"]'))].join(
-    '\n'
-  )
-  const clean = (store, id) => {
-    assert.equal(read(store, id), out)
-    const page = answer(store, id).body
-    assert.match(page, /<title>Head<\/title>/)
-    for (const body of [page, answer(store, id, 0).body]) {
-      assert.ok(!body.includes('luma:ref/'))
-      assert.ok(!body.includes(address.slice('luma:ref/1/'.length, 40)))
-    }
-  }
-  for (const publicBlocks of ['today', 'list'])
-    for (const diagramReader of ['whole', 'labels']) {
-      const storage = memory()
-      const store = notesStore(storage, {publicBlocks, diagramReader})
-      clean(store, publish(store, text))
-      // As an earlier build stored it: the form in the parts and, cut short, in title and description.
-      const id = 'a'.repeat(24)
-      storage.write(id, 'old', {
-        title: 'Head',
-        description: 'Met at [a\\]b](' + address.slice(0, 60),
-        revision: '0'.repeat(16),
-        parts: [text.slice(text.indexOf('\n') + 1)]
-      })
-      clean(store, id)
-    }
-})
-
-test('a switch with a value that is not named is refused', () => {
-  assert.throws(() => notesStore(memory(), {publicBlocks: 'all'}), /invalid_switch/)
+  assert.equal(store.manage('publicNoteStatus', 'source').slug, null)
 })
