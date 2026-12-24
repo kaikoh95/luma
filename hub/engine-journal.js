@@ -197,7 +197,7 @@ const launch = shape({
   actor: ref,
   goal: id,
   continuity: nullable(id),
-  inputs: list(shape({...words('id revision sha name'), text: id})),
+  inputs: list(later({...words('id revision sha name'), text: id}, {file: shape(words('type size'))})),
   budget: shape(words('calls wallMs outputBytes hold')),
   approver,
   resultTo: shape({...words('chat'), ...maybe('turn')})

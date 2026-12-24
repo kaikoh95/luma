@@ -6,6 +6,7 @@ import {connectorSettings} from './agent-connectors.js'
 import {discoverServers} from './agent-discovery.js'
 import {realClock} from './engine-clock.js'
 import {sha} from './engine-identity.js'
+import {wholeFile} from './workspace-uploads.js'
 import {createInstalled} from './installed.js'
 import {createAnthropic} from './model-anthropic.js'
 import {createApple} from './model-apple.js'
@@ -26,7 +27,6 @@ import {listModels} from './providers.js'
 import {codexReader, createLimitsReader} from './usage-limits.js'
 import {createUsageView} from './usage-view.js'
 import {spawn} from 'node:child_process'
-import {createHash} from 'node:crypto'
 
 const API = ['openai', 'anthropic', 'gemini', 'xai', 'ollama-custom']
 const PROGRAMS = ['codex', 'claude', 'gemini-cli']
@@ -229,16 +229,7 @@ export function providerPorts({
   // is not the one of its row.
   /** @param {string} id @param {AbortSignal} signal */
   async function files(id, signal) {
-    const found = await at?.host.uploads.pieces(id)
-    if (!found) return null
-    const pieces = []
-    for (let index = 0; index < found.pieces; index++) {
-      if (signal.aborted) return null
-      pieces.push(await found.read(index))
-    }
-    const bytes = Buffer.concat(pieces)
-    const whole = bytes.length === found.size && createHash('sha256').update(bytes).digest('hex') === found.raw
-    return whole ? bytes : null
+    return wholeFile(at?.host.uploads, id, signal)
   }
 
   const programAdapters = Object.fromEntries(PROGRAMS.map(name => [name, createProgram(name, programs)]))

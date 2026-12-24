@@ -3,6 +3,7 @@
 // no flag for it, the program runs one way, as today. The runner puts the program's script before these arguments.
 import {
   chosen,
+  deltas,
   named,
   NOT_TAKEN,
   parsed,
@@ -94,8 +95,9 @@ function words(call) {
   return [kind === 'command' ? 'command' : 'tool', call.title]
 }
 
-function agentProtocol(launch, acp, home) {
+function agentProtocol(launch, args, home) {
   const waiting = prompts()
+  const pieces = deltas()
   let session = null
   let answer = ''
   let stopped = false
@@ -151,12 +153,15 @@ function agentProtocol(launch, acp, home) {
   function permission(got, events, write) {
     const options = got.params?.options
     const of = kind => (Array.isArray(options) ? options.filter(option => option.kind === kind) : [])
-    // Never an option that holds for more than this one thing.
-    const yes = of('allow_once')
+    const once = of('allow_once')
+    const always = of('allow_always')
+    const yes = [...once, ...always]
     const no = of('reject_once')[0]?.optionId ?? null
     const said = got.method === 'session/request_permission' && yes.length && words(got.params.toolCall)
     if (said) {
-      const choices = yes.length > 1 ? yes.map(option => ({id: option.optionId, label: option.name})) : []
+      // A lasting yes is never given to a plain approval: the person picks it by its name.
+      const choices =
+        yes.length > 1 || always.length ? yes.map(option => ({id: option.optionId, label: option.name})) : []
       events.push(
         waiting.add(
           said[0],
@@ -178,16 +183,20 @@ function agentProtocol(launch, acp, home) {
   function update(change, events) {
     if (change?.sessionUpdate === 'agent_message_chunk') {
       const text = change.content?.text
-      if (typeof text === 'string' && !text.startsWith('[MODE_UPDATE]')) answer += text
+      if (typeof text === 'string' && !text.startsWith('[MODE_UPDATE]')) {
+        answer += text
+        events.push(...pieces.of(text))
+      }
     } else if (change?.sessionUpdate === 'tool_call') {
       // What it said before a tool is not the last answer.
       answer = ''
+      pieces.pause()
       events.push(progress(toolKinds[change.kind]))
     }
   }
 
   return {
-    args: argsFor(launch, [acp]),
+    args,
     first: [initialize],
     line(text) {
       const got = parsed(text)
@@ -228,5 +237,11 @@ export const gemini = {
   id: 'gemini-cli',
   asking: ['auto_edit', 'plan'],
   asks: help => flag(help) !== null,
-  open: ({launch, help, home}) => (flag(help) ? agentProtocol(launch, flag(help), home) : oneWay(launch))
+  open({launch, help, home, folder}) {
+    // The folder of the attached files is outside the folder that the program works in.
+    const also = folder && /--include-directories(?![\w-])/.test(help) ? ['--include-directories', folder] : []
+    const acp = flag(help)
+    const talk = acp ? agentProtocol(launch, argsFor(launch, [acp]), home) : oneWay(launch)
+    return {...talk, args: [...talk.args, ...also]}
+  }
 }

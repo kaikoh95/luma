@@ -3,6 +3,7 @@
 // come over the same stream as control requests. Else it runs one way, as today.
 import {
   chosen,
+  deltas,
   named,
   parsed,
   progress,
@@ -54,11 +55,18 @@ function usageOf(result) {
   })
 }
 
-function open({launch, help}) {
+// What a card offers where claude says what would allow this from now on.
+const lastingChoices = [
+  {id: 'once', label: 'Allow once'},
+  {id: 'always', label: 'Always allow'}
+]
+
+function open({launch, help, folder}) {
   const asks = claude.asks(help)
   const waiting = prompts()
   const model = named(launch.model)
   const mode = chosen(launch)
+  const pieces = deltas()
   let answer = ''
   let stopped = false
   let done = false
@@ -84,7 +92,10 @@ function open({launch, help}) {
       typeof request.tool_name === 'string' &&
       !unshown.includes(request.tool_name)
     ) {
-      events.push(waiting.add(...words(request.tool_name, request.input), {id: got.request_id, input: request.input}))
+      const suggested = request.permission_suggestions
+      const lasting = Array.isArray(suggested) && suggested.length ? suggested : null
+      const held = {id: got.request_id, input: request.input, lasting}
+      events.push(waiting.add(...words(request.tool_name, request.input), held, lasting ? lastingChoices : []))
       return
     }
     events.push(unknownRequest())
@@ -105,6 +116,13 @@ function open({launch, help}) {
         write.push(...interrupt())
         events.push(reportEvent(NOT_KEPT, true))
       }
+    } else if (got.type === 'stream_event') {
+      // What a child agent says is not the answer.
+      if (got.parent_tool_use_id) return
+      const event = got.event
+      if (event?.type === 'content_block_start' && event.content_block?.type === 'text') pieces.pause()
+      else if (event?.type === 'content_block_delta' && event.delta?.type === 'text_delta')
+        events.push(...pieces.of(event.delta.text))
     } else if (got.type === 'assistant') {
       const parts = got.message?.content
       if (!Array.isArray(parts)) return
@@ -136,6 +154,8 @@ function open({launch, help}) {
       'stream-json',
       '--verbose',
       '--no-session-persistence',
+      ...(/--include-partial-messages(?![\w-])/.test(help) ? ['--include-partial-messages'] : []),
+      ...(folder && /--add-dir(?![\w-])/.test(help) ? ['--add-dir', folder] : []),
       ...(asks ? ['--permission-prompts', 'host', '--permission-prompt-tool', 'stdio'] : []),
       ...(model ? ['--model', model] : []),
       ...(launch.effort ? ['--effort', launch.effort] : []),
@@ -156,13 +176,23 @@ function open({launch, help}) {
       if (!done) take(got, events, write)
       return {events, write, done}
     },
-    answer({prompt, decision, expired}) {
+    answer({prompt, decision, choice, expired}) {
       const held = waiting.take(prompt)
       if (!held) return []
+      const picked = expired
+        ? null
+        : decision === 'approve' && !held.lasting
+          ? 'once'
+          : decision === 'choose' && held.lasting && lastingChoices.some(one => one.id === choice)
+            ? choice
+            : null
+      if (!picked) return [deny(held.id)]
       return [
-        decision === 'approve' && !expired
-          ? decide(held.id, {behavior: 'allow', updatedInput: held.input})
-          : deny(held.id)
+        decide(held.id, {
+          behavior: 'allow',
+          updatedInput: held.input,
+          ...(picked === 'always' ? {updatedPermissions: held.lasting} : {})
+        })
       ]
     },
     stop() {

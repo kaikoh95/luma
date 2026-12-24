@@ -15,7 +15,7 @@ import {Halted} from './engine.js'
 import {openRecord} from './engine-record.js'
 import {openStore} from './engine-store.js'
 import {openTombstones} from './engine-tombstones.js'
-import {createUploads} from './workspace-uploads.js'
+import {createUploads, wholeFile} from './workspace-uploads.js'
 import {createWorkspace} from './workspace.js'
 
 // The beat with a portal: each minute, and every 5 s where the start waits for the portal or the hosted door is on.
@@ -302,7 +302,8 @@ export async function startHost({
       catalogue: ports.catalogue,
       clock,
       newId,
-      limits
+      limits,
+      files: (id, signal) => wholeFile(uploads, id, signal)
     })
     parts.scheduler = made.scheduler()
     parts.control = made.control({clock, operations: work, handoffs, limits})
