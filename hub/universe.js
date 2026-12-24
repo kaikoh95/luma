@@ -215,7 +215,6 @@ export function universeRuntime(hub,cloud,{fetcher=fetch,keychain}={}){
       if(data.automatic===true && vault.all().paused)
         throw new Problem(409,'Universe sync is paused for this coordinator.')
       for(const [id,row] of requests) if(row.until<=Date.now() || row.self===self) requests.delete(id)
-      if(requests.size>=3) throw new Problem(429,'Wait for the current enrollment.')
       const machine=hub.data.cloud.machineId,startedAt=revision
       const challenge=createHash('sha256').update(randomUUID()).digest('hex')
       const pair=await crypto.subtle.generateKey({name:'RSA-OAEP',modulusLength:2048,

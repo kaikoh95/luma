@@ -138,7 +138,7 @@ test('a box with op connector and no class, and a class with another op: not_con
   assert.deepEqual([far.history, w.hub.saves], [undefined, 0])
 })
 
-test('64 KiB pass on both ways for this class. Every other op keeps its limit, one byte over it is refused as today', async t => {
+test('what one request holds passes on both ways, and one byte over it is refused', async t => {
   const near = device(1),
     far = device(2, {relay: true})
   const made = outwardOf()
@@ -157,23 +157,20 @@ test('64 KiB pass on both ways for this class. Every other op keeps its limit, o
     ]
   )
 
-  // The body of the class: 90,000 bytes on the listener and from the carrying computer.
-  assert.equal((await direct(w, near, sized(2, 90_000))).re, uuid(102))
-  await assert.rejects(direct(w, near, sized(3, 90_001)), {status: 413})
-  assert.equal((await linked.madeLink.connector(sized(4, 90_000), {signal: signal()})).re, uuid(104))
-  await assert.rejects(linked.link.call('connector', sized(5, 90_001)), {status: 413})
+  // The body of every call and op: what one request holds, on the listener, at the coordinator and on the carrying
+  // computer.
+  assert.equal((await direct(w, near, sized(2, 550_000))).re, uuid(102))
+  await assert.rejects(direct(w, near, sized(3, 550_001)), {status: 413})
+  assert.equal((await linked.madeLink.connector(sized(4, 550_000), {signal: signal()})).re, uuid(104))
+  await assert.rejects(linked.link.call('connector', sized(5, 550_001)), {status: 413})
   assert.equal(made.calls.paired.length, 4)
 
-  // Every other op, at the coordinator and on the carrying computer.
   const poll = bytes => ({op: 'machinePoll', pad: 'x'.repeat(bytes - 29)})
   assert.equal(Buffer.byteLength(JSON.stringify(poll(16_384))), 16_384)
   assert.equal((await w.task(far, 'agent', poll(16_384))).status, 200)
-  assert.equal((await w.task(far, 'agent', poll(16_385))).status, 400)
-  assert.equal((await w.task(far, 'agent', poll(16_385), {kind: 'connector'})).status, 400)
-  assert.equal((await w.task(far, 'agent', {op: 'machinePoll', pad: 'x'.repeat(30_000)})).status, 413)
-  assert.equal((await w.task(far, 'connector', sized(6, 30_000))).status, 413)
+  assert.equal((await w.task(far, 'agent', poll(550_001))).status, 413)
   assert.equal((await linked.link.call('agent', poll(16_384))).ok, true)
-  await assert.rejects(linked.link.call('agent', poll(16_385)), {status: 413})
+  await assert.rejects(linked.link.call('agent', poll(550_001)), {status: 413})
   assert.equal(w.ran.length, 2)
 })
 
@@ -186,7 +183,6 @@ test('a flood of the class leaves the 8 of the sender, the 120 change IDs and th
   const flood = Array.from({length: 130}, (_, n) => w.task(far, 'connector', message(n), {kind: 'connector'}))
   await new Promise(setImmediate)
   assert.equal(made.calls.paired.length, 130)
-  assert.equal(w.cloud.queued.size, 0)
   assert.equal(w.cloud.readIds.size, 0)
   assert.deepEqual([far.history, w.hub.saves], [undefined, 0])
   // A change of the same device goes through at once, behind none of them.
@@ -216,7 +212,7 @@ test('while one engineWork is held for 25 s, a machinePoll and a change of the s
   await new Promise(setImmediate)
   assert.equal(made.calls.work.length, 1)
   assert.deepEqual(made.calls.work[0].slice(0, 2), [far.id, workCall])
-  assert.deepEqual([far.history, w.hub.saves, w.cloud.queued.size], [undefined, 0, 0])
+  assert.deepEqual([far.history, w.hub.saves], [undefined, 0])
 
   assert.equal((await w.task(far, 'agent', {op: 'machinePoll'})).status, 200)
   assert.equal((await w.task(far, 'destinations', {name: 'Desk'})).status, 200)

@@ -167,7 +167,7 @@ export function portal({clientId,secret,dir,keys,trustTunnel=false,supabase:opti
         if(Date.now()>reset){byIP.clear();reset=Date.now()+60000}
         if(byIP.size>4096 && !byIP.has(ip)) return fail(429)
         const used=(byIP.get(ip)||0)+1
-        if(used>600) return fail(429)
+        if(used>3000) return fail(429)
         byIP.set(ip,used)
         if(universe){
           req.read=async(limit,type)=>{

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {createRoutes} from '../../hub/engine-routes.js'
+import {claude} from '../../hub/program-claude.js'
 
 const route = (id, x) => ({
   id,
@@ -132,4 +133,16 @@ test('A route in use is compared with its own record and never with a new defaul
   assert.deepEqual(changed(list, {id: 'used', revision: 'r1'}), {same: true, route: list[1]})
   assert.deepEqual(changed(list, {id: 'used', revision: 'r0'}), {same: false, route: list[1]})
   assert.deepEqual(changed(list, {id: 'gone', revision: 'r9'}), {same: false, route: null})
+})
+
+test('A model that no list names reaches the program', () => {
+  const list = [route('a', {type: 'cli', model: 'undisclosed', connection: 'conn_a'})]
+  const explicit = {machine: 'm-1', provider: 'synthetic', model: 'model-nobody-lists', effort: 'max', mode: null}
+  const {ok, route: chosen} = choose(ask(list, {purpose: 'machine-run', explicit}))
+  assert.deepEqual([ok, chosen.model, chosen.effort], [true, 'model-nobody-lists', 'max'])
+  // What a card holds, the ID and the revision alone, still finds it.
+  assert.equal(changed(list, {id: chosen.id, revision: chosen.revision}).same, true)
+  const launch = {model: chosen.model, mode: 'default', goal: 'Do it', inputs: []}
+  const {args} = claude.open({launch, help: ''})
+  assert.equal(args[args.indexOf('--model') + 1], 'model-nobody-lists')
 })

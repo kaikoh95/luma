@@ -197,7 +197,7 @@ const launch = shape({
   actor: ref,
   goal: id,
   continuity: nullable(id),
-  inputs: list(shape({...words('id revision sha name'), text: id})),
+  inputs: list(later({...words('id revision sha name'), text: id}, {file: shape(words('type size'))})),
   approver,
   resultTo: shape({...words('chat'), ...maybe('turn')})
 })
@@ -933,6 +933,8 @@ function applyEntry(state, entry, group) {
       break
     case 'event':
       if (entry.name === 'learn' && entry.value === false) state.learned.add(runId)
+      // Until when the provider asked to wait, for the person to read.
+      if (entry.name === 'progress' && run && entry.value?.until) run.until = entry.value.until
       break
   }
 }

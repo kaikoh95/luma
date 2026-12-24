@@ -15,8 +15,8 @@ import {limits} from './engine-contract.js'
 import {sha} from './engine-identity.js'
 import {bodyAt} from './engine-products.js'
 
-// The limits of a chat, over what is stored.
-const MOST = {files: 16, file: 64 * 1024, chat: 256 * 1024}
+// One file is what one request holds. A chat holds as many as the disk does.
+const MOST = 500_000
 
 const no = (code, more = {}) => ({ok: false, code, ...more})
 class Refused extends Error {
@@ -315,12 +315,10 @@ export function filesKind({clock}) {
     if (broken) refuse('invalid_input', 'content', broken)
     return text
   }
-  // Then the limits count.
-  function kept(mine, {name, asked, row = null}) {
+  // Then the size counts.
+  function kept({name, asked}) {
     const text = formed({name, asked})
-    const others = mine.filter(found => found !== row)
-    const total = others.reduce((sum, found) => sum + size(textOf(found) ?? ''), size(text))
-    if ((!row && mine.length >= MOST.files) || size(text) > MOST.file || total > MOST.chat) refuse('limit_reached')
+    if (size(text) > MOST) refuse('limit_reached', 'content', 'One file holds at most 500 KB. Write several files.')
     return {text, filtered: text !== asked}
   }
 
@@ -346,7 +344,7 @@ export function filesKind({clock}) {
 
   // The new row of files.write and of data.save. What was made from a file is held back as that file is.
   function created(view, command, author, made, {input, source = /** @type {any} */ (null), more = {}}) {
-    const {text, filtered} = kept(made.mine, made)
+    const {text, filtered} = kept(made)
     const hex = sha(command.operation).slice(7)
     const id = [hex.slice(0, 8), hex.slice(8, 12), '4' + hex.slice(13, 16), '8' + hex.slice(17, 20), hex.slice(20, 32)]
     const beside = made.mine[0]
@@ -384,7 +382,7 @@ export function filesKind({clock}) {
     'files.edit'(view, {command, input}) {
       const {target} = command
       const made = edited(view, {input, account: command.actor.account, id: target.id, revision: target.revision})
-      const {text, filtered} = kept(made.mine, made)
+      const {text, filtered} = kept(made)
       const {row} = made
       return stored(
         command,

@@ -31,7 +31,8 @@ async function readReply(response,id){
   }
   for await(const bytes of response.body){
     size+=bytes.byteLength
-    if(size>256*1024) throw fail()
+    // Held in memory whole.
+    if(size>64*1024*1024) throw fail()
     buffer+=decoder.decode(bytes,{stream:true})
     if(!sse) continue
     const parts=buffer.split(/\r?\n\r?\n/)
@@ -90,7 +91,7 @@ function describe(entry,tool){
     (schema.required!==undefined && !Array.isArray(schema.required))) return
   const fields=Object.entries(schema.properties||{})
   const types=['boolean','integer','number','string']
-  if(fields.length>12 || fields.some(([key,s])=>!plain.test(key) || ['constructor','__proto__','prototype'].includes(key) ||
+  if(fields.some(([key,s])=>!plain.test(key) || ['constructor','__proto__','prototype'].includes(key) ||
      !types.includes(s?.type) || (s.enum && !Array.isArray(s.enum)))) return
   if((schema.required||[]).some(k=>typeof k!=='string'||!Object.hasOwn(schema.properties||{},k))) return
   const args=fields.map(([k,s])=>k+(schema.required?.includes(k)?'':'?')+':'+s.type).join(',')
@@ -174,7 +175,7 @@ export function connectorSettings({hub,fetcher}){
       let url
       try{url=localConnector(endpoint)}catch{throw refused('invalid_input',400)}
       const check=()=>{
-        if(!name||clean(name,50)!==name||entries().length>=6||entries().some(e=>e.endpoint===url||e.name===name))
+        if(!name||clean(name,50)!==name||entries().some(e=>e.endpoint===url||e.name===name))
           throw refused('invalid_input',400)
       }
       check()

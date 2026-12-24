@@ -690,7 +690,6 @@ export class Assistance {
       let commands=lines.map(interpret)
       if(commands.some(c=>!c)){
         requireThat(hub.hasAI(self),400,'Use one step per line, for example “Scroll down” or “Press tab”.')
-        requireThat(!hub.thinking,429,'The selected model is already working.')
         const prompt=requestFor({text,capabilities:[],context:'Only propose explicit instructions. Formats are Scroll up, Scroll down, Type [exact requested text], Press [tab, escape, return, left, right, up, down or backspace]. Never infer coordinates or invent content. Return an empty array if unsure.'},'--outline')
         // Contract 6.7: one call through the engine's port.
         const result=await hub.withModel(async()=>{

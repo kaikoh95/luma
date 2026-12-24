@@ -1,4 +1,4 @@
-import {chatRequestBytes} from './reference-payload.js'
+import {requestBytes} from './reference-payload.js'
 // An installed desktop joins another hub as a peer. Credentials stay in this process.
 import {createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID} from 'node:crypto'
 import {chmodSync, closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
@@ -11,8 +11,9 @@ import {site,cloudExchange} from './cloud.js'
 import {pairingSecrets,privatePairing} from './pairing-code.js'
 import {Problem, requireThat} from './core.js'
 import {safeName} from './files.js'
+import {clipTextFits} from './clip-store.js'
+import {pipeline} from 'node:stream/promises'
 
-const maxFile=32*1024*1024
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
 const credential=/^[A-Za-z0-9_-]{43}$/
 const mime=/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i
@@ -58,7 +59,10 @@ async function exchange(peer,path,body,headers={},binary=false,current,send){
   let socket,deadline
   try {
     socket=tls.connect({host:peer.host,port:peer.port,minVersion:'TLSv1.2',rejectUnauthorized:false})
-    deadline=setTimeout(()=>socket.destroy(new Error('Timeout')),binary || body?.length>16384?120000:50000)
+    // A file has no deadline for the whole of it, only for a silence.
+    const file=typeof binary==='function' || !!body?.stream
+    if(file) socket.setTimeout(120000,()=>socket.destroy(new Error('Timeout')))
+    else deadline=setTimeout(()=>socket.destroy(new Error('Timeout')),body?.length>16384?120000:50000)
     const response=await new Promise((resolve,reject)=>{
       socket.once('error',reject)
       socket.once('secureConnect',()=>{
@@ -69,17 +73,18 @@ async function exchange(peer,path,body,headers={},binary=false,current,send){
         const request=https.request({host:peer.host,port:peer.port,createConnection:()=>socket,
           path:'/v1/'+path,method:body?'POST':'GET',headers:{
             ...(peer.token?{Authorization:'Bearer '+peer.token}:{}),
-            ...(body?{'Content-Type':'application/json','Content-Length':body.length,...headers}:{})
+            ...(body?{'Content-Type':'application/json',...(body.length===undefined?{}:{'Content-Length':body.length}),...headers}:{})
           }},resolve)
         request.on('error',reject)
-        request.end(body)
+        if(body?.stream) pipeline(body.stream,request).catch(reject)
+        else request.end(body)
       })
     })
     const status=response.statusCode
     if(status===401) throw new Problem(401,'This machine was unpaired. Pair again to reconnect.')
     requireThat(status<300 || status>=400,502,'The coordinator returned an unexpected redirect.')
-    const bytes=await collect(response,binary && status===200?maxFile:16*1024*1024)
-    if(binary && status===200) return {bytes,headers:response.headers}
+    if(typeof binary==='function' && status===200) return await binary(response)
+    const bytes=await collect(response,16*1024*1024)
     const value=JSON.parse(bytes.toString('utf8'))
     if(status>=400) {
       const message=value?.error
@@ -277,9 +282,9 @@ export class MacLink {
     if(typeof data.text==='string') requireThat(!privatePairing(data.text),400,'Keep pairing invitations out of clipboard history.')
     if(Object.hasOwn(data,'automatic')){
       const valid=()=>this.#captureMatches(data.automatic,'auto')
-      requireThat(valid() && typeof data.text==='string' && data.text.length<=1800 && data.text.trim() &&
+      requireThat(valid() && typeof data.text==='string' && clipTextFits(data.text) && data.text.trim() &&
         Object.keys(data).length===2,409,'Clipboard capture changed. Review the linked account.')
-      return this.#send('clipboard',json({text:data.text}),undefined,false,valid)
+      return this.#send('clipboard',json({text:data.text},requestBytes),undefined,false,valid)
     }
     const {localCapture,...body}=data
     const peer=this.#peer
@@ -326,7 +331,7 @@ export class MacLink {
     const resolve=typeof path==='string' && /^jobs\/[a-f0-9-]{36}\/resolve$/.test(path) && uuid.test(path.split('/')[1])
     requireThat(data===undefined?path==='state':resolve || ['ask','sessions','agent','assist','destinations','shares','goals','schedules','clipboard','resources','placement','unpair','connector'].includes(path),
       400,'Unsupported pool link operation.')
-    const result=await this.#send(path,json(data,path==='connector'?90000:path==='ask'?chatRequestBytes:path==='assist' && data?.op==='host' && data.reply?.result?.image?550000:16384))
+    const result=await this.#send(path,json(data,requestBytes))
     if(path==='unpair') this.forget()
     return result
   }
@@ -338,20 +343,22 @@ export class MacLink {
     requireThat((id===undefined || id===peer.id) && (!allowed || allowed()),409,'Clipboard capture changed.')
     const name=safeName(req.headers['x-luma-filename'])
     const type=(req.headers['content-type']||'').split(';')[0]
-    const bytes=await collect(req,maxFile)
-    requireThat(bytes.length,400,'Choose a nonempty file.')
+    const length=req.headers['content-length']
+    requireThat(length!=='0',400,'Choose a nonempty file.')
     requireThat(peer===this.#peer,409,'The connection changed.')
-    return this.#send('clips',bytes,{'X-Luma-Filename':encodeURIComponent(name),'Content-Type':mime.test(type)?type:'application/octet-stream'},false,allowed)
+    return this.#send('clips',{stream:req,length:length===undefined?undefined:Number(length)},{'X-Luma-Filename':encodeURIComponent(name),'Content-Type':mime.test(type)?type:'application/octet-stream'},false,allowed)
   }
   async download(id,res){
     requireThat(typeof id==='string' && uuid.test(id),400,'Choose an attachment.')
-    const {bytes,headers}=await this.#send('clips/'+id,undefined,undefined,true)
+    await this.#send('clips/'+id,undefined,undefined,async response=>{
+    const {headers}=response
     const type=headers['content-type']
     const disposition=headers['content-disposition']||''
-    res.writeHead(200,{'Content-Length':bytes.length,'Content-Type':mime.test(type)?type:'application/octet-stream',
+    res.writeHead(200,{...(headers['content-length']?{'Content-Length':headers['content-length']}:{}),'Content-Type':mime.test(type)?type:'application/octet-stream',
       'Content-Disposition':/^attachment; filename\*=UTF-8''[\w!%~.\-]+$/i.test(disposition)?disposition:'attachment',
       'X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox"})
-    res.end(bytes)
+    await pipeline(response,res)
+    })
   }
   async unlink(){
     this.stopCapture()

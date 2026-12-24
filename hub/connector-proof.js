@@ -2,8 +2,7 @@
 // an input: only this store says which are there, and it calls commit once, when none is missing. It logs nothing.
 
 const lifetime = 300000,
-  answeredFor = 600000,
-  mostOpen = 8
+  answeredFor = 600000
 const failure = code => Object.assign(new Error('The job was not opened.'), {code, status: 409})
 // An app job always takes the press of its owner, because owner:true rests on it. A portal job can give no press.
 const needsFit = (need, surface) =>
@@ -13,8 +12,7 @@ const needsFit = (need, surface) =>
 
 export function createProofs({challenges, clock, random}) {
   const jobs = new Map()
-  let opening = 0,
-    closed = false
+  let closed = false
 
   function end(job, state, code, value = null) {
     if (job.state !== 'open') return
@@ -80,24 +78,20 @@ export function createProofs({challenges, clock, random}) {
     const lines = spec.lines.map(line => ({label: line.label, text: line.text})),
       need = [...spec.need]
     if (!needsFit(need, surface)) throw failure('invalid_input')
-    const same = job =>
-      job.state === 'open' && job.kind === kind && job.connection === connection && job.digest === digest
-    if ([...jobs.values()].filter(job => job.state === 'open' && !same(job)).length + opening >= mostOpen)
-      throw failure('limit_reached')
     let challenge = null
-    opening++
     try {
       if (need.includes('challenge'))
         challenge = await challenges.open({kind, grant: digest, connection, revision, label, lines})
     } catch (error) {
       throw failure(error.code)
-    } finally {
-      opening--
     }
     if (closed) {
       challenge?.cancel()
       throw failure('busy')
     }
+    // A job for the same thing takes the place of the one that is open.
+    const same = job =>
+      job.state === 'open' && job.kind === kind && job.connection === connection && job.digest === digest
     for (const job of jobs.values()) if (same(job) && !job.committing) end(job, 'cancelled', 'cancelled')
     const job = {
       id: 'press_' + random(16).toString('base64url'),

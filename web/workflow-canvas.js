@@ -12,7 +12,6 @@ const edgeName=e=>e?.kind==='line'?'Line':'Arrow'
 const clamp=(n,min,max)=>Math.min(max,Math.max(n,min))
 const point=n=>Math.round(clamp(n,-8000,8000))
 const arrow=(from,to,label='')=>({id:'e'+crypto.randomUUID(),from,to,label})
-const edgeLimit=48,nodeLimit=32
 const svgNS='http://www.w3.org/2000/svg'
 function el(tag,cls,text){
   const node=document.createElement(tag)
@@ -71,7 +70,7 @@ function layout(graph,width){
 function arranged(graph){
   if(graph.nodes.some(n=>n.w) || graph.edges.some(e=>e.bend)) return false
   const cols=1+Math.max(...graph.nodes.map(n=>n.x))/176
-  if(!Number.isInteger(cols) || cols<2 || cols>nodeLimit) return false
+  if(!Number.isInteger(cols) || cols<2) return false
   const copy=structuredClone(graph)
   layout(copy,cols*176)
   return graph.nodes.every(({x,y},i)=>x===copy.nodes[i].x && y===copy.nodes[i].y)
@@ -299,7 +298,6 @@ export function workflowCanvas(host,{graph,devices=[],configure,references,onCha
     autoFocused=field
   }
   function add(kind,machine){
-    if(data.nodes.length>=nodeLimit){status.textContent='Remove a node before adding another.';return}
     const next=node(kind,machine),picked=taskEdge(edge(selected)) && edge(selected)
     const path=sequence(data)
     let prior=find(selected)
@@ -310,7 +308,6 @@ export function workflowCanvas(host,{graph,devices=[],configure,references,onCha
       (prior?.kind==='result'?e.to===prior.id:e.from===prior?.id))
     const before=link?find(link.from):prior
     const join=step(next) && before && step(before)
-    if(join && data.edges.length>=edgeLimit){status.textContent='Remove an arrow before inserting a node.';return}
     remember()
     data.nodes.push(next)
     if(join){
@@ -358,7 +355,6 @@ export function workflowCanvas(host,{graph,devices=[],configure,references,onCha
       if(connecting.insert){
         const link=edge(id),n=connecting.insert
         if(!canInsert(link)) return
-        if(data.edges.length>=edgeLimit){status.textContent='Remove a connection before inserting a step.';return}
         remember()
         data.edges.push(arrow(n.id,link.to))
         link.to=n.id
@@ -379,7 +375,6 @@ export function workflowCanvas(host,{graph,devices=[],configure,references,onCha
           status.textContent='Choose a different destination.'
           return
         }
-        if(!link && data.edges.length>=edgeLimit){status.textContent='Remove a connection before adding another.';return}
         if(link?.[side]===id){cancelArrow();return}
         remember()
         const next=link||arrow(from,to)

@@ -12,7 +12,7 @@ function displayKind(name,mime){
 }
 const fileName=name=>typeof name==='string' && name.length>0 && name.length<=240 && !/[\\/\p{C}]/u.test(name)
 const valid=c=>c && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(c.id) && typeof c.mime==='string' && displayKind(c.name,c.mime)!=='file' &&
-  fileName(c.name) && Number.isSafeInteger(c.size) && c.size>0 && c.size<=32*1024*1024 && /^[a-f0-9]{64}$/.test(c.fingerprint)
+  fileName(c.name) && Number.isSafeInteger(c.size) && c.size>0 && /^[a-f0-9]{64}$/.test(c.fingerprint)
 const size=n=>n<1024? n+' B':n<1048576?Math.ceil(n/1024)+' KiB':(n/1048576).toFixed(1)+' MiB'
 function el(tag,text,cls){
   const node=document.createElement(tag)

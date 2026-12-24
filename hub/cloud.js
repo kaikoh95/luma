@@ -12,7 +12,7 @@ import {outline} from './outline.js'
 import {handleClips,phoneClips,phoneClipboard} from './remote-clips.js'
 import {workspaceStore,fingerprint} from './workspace-store.js'
 import {workspaceSnapshot} from './state-sync.js'
-import {chatEnvelopeBytes,chatRequestBytes,hasReferences,referenceBytes} from './reference-payload.js'
+import {boxChars,requestBytes,tooMuch} from './reference-payload.js'
 import {Problem,requireThat} from './core.js'
 import {limits} from './engine-contract.js'
 import {appInvitation} from './pairing-code.js'
@@ -89,11 +89,12 @@ export async function cloudExchange(peer,path,body,send=service){
   const pin=peer.pin,key=hash(peer.token||data.code),request=randomUUID()
   const box=seal({op,data,id:job?.[1],request,at:Date.now(),token:peer.token},key,pin,'request')
   const screen=op==='assist' && data.op==='host' && !!data.reply?.result?.image && box.length>32768
-  const clipFile=op==='clipboard' && data.op==='write'
-  const longChat=op==='ask' && box.length>32768
-  requireThat(box.length<=(op==='connector'?131072:screen || clipFile?760000:longChat?chatEnvelopeBytes:hasReferences(op,data)?65536:32768),413,'Shorten your request.')
+  const clipFile=op==='clipboard' && data.op==='write' || op==='agent' && data.op==='machinePoll' && !!data.done && box.length>32768
+  // What is over the small size of a send goes one at a time, as a long message.
+  const long=box.length>32768
+  requireThat(box.length<=boxChars,413,tooMuch)
   try{
-    const res=await send({op:op==='connector'?'connectorSend':clipFile?'clipFile':screen?'screen':longChat?'chatMessage':'send',pin,box})
+    const res=await send({op:op==='connector'?'connectorSend':clipFile?'clipFile':screen?'screen':long?'chatMessage':'send',pin,box})
     const message=unseal(res.box,key,pin,'response')
     requireThat(message.request===request && Number.isInteger(message.status) && message.data && typeof message.data==='object',502,'Unexpected response.')
     if(message.status!==200) throw Object.assign(new Problem(message.status,String(message.data.error||'Request rejected.').slice(0,360)),errorCode(message.data))
@@ -137,7 +138,7 @@ export function carriedLines({hub,outward,account,now=()=>Date.now()}){
       for await(const part of req){
         const bytes=Buffer.from(part)
         size+=bytes.length
-        requireThat(size<=90000,413,'Message too long.')
+        requireThat(size<=requestBytes,413,tooMuch)
         parts.push(bytes)
       }
       let message
@@ -201,7 +202,6 @@ export class CloudTasks {
     this.controller=new AbortController()
     this.work=new Set()
     this.lanes=new Map()
-    this.queued=new Map()
     this.leaving=new Set()
     this.readIds=new Map()
     this.polls=[]
@@ -489,20 +489,14 @@ export class CloudTasks {
       this.hub.sessions.liveRows.some(r=>r.self===self && r.turnId===msg.data.turnId)) return perform()
     const name=traits?traits.lane===null?undefined:self+':'+traits.lane:lane(msg,self)
     if(!name) return perform()
-    const waiting=this.queued.get(self)||0
-    requireThat(waiting<8,429,'Finish a pending task before sending another.')
     const prior=this.lanes.get(name)
     const {promise,resolve}=Promise.withResolvers()
     this.lanes.set(name,promise)
-    this.queued.set(self,waiting+1)
     try{
       if(prior) await prior
       return await perform()
     }finally{
       if(this.lanes.get(name)===promise) this.lanes.delete(name)
-      const left=this.queued.get(self)-1
-      if(left) this.queued.set(self,left)
-      else this.queued.delete(self)
       resolve()
     }
   }
@@ -557,7 +551,7 @@ export class CloudTasks {
   }
   async process(task,key){
     if(task?.storage) return this.storage(task,key)
-    if(!this.current(key) || !task || typeof task.box!=='string' || task.box.length>760000 ||
+    if(!this.current(key) || !task || typeof task.box!=='string' || task.box.length>boxChars ||
        typeof task.pinHash!=='string' || !pinPattern.test(task.pinHash) || typeof task.id!=='string' || task.id.length>64) return
     const received=performance.now()
     const hub=this.hub,i=hub.invite
@@ -577,7 +571,6 @@ export class CloudTasks {
       (recipient.platform!=='web' || Date.parse(recipient.expiresAt)>Date.now())
     try{
       requireThat(Number.isSafeInteger(msg.at) && Math.abs(Date.now()-msg.at)<60000,409,'Request expired. Check your clock.')
-      const screen=msg.op==='assist' && msg.data?.op==='host' && !!msg.data?.reply?.result?.image && peer && peer.platform!=='web'
       const webOwner=peer?.platform==='web' && peer.accountId==='owner'
       let traits
       // Contract 5.24, 3: the class is the relay op. With the op of the box it is a carried call, and alone neither is.
@@ -588,21 +581,15 @@ export class CloudTasks {
         if(!this.engineOwner(peer.id) && !this.engineMember(peer.id)) throw coded(403,'not_owner')
         if(!msg.data || typeof msg.data!=='object' || Array.isArray(msg.data)) throw coded(400,'invalid_input')
         traits=this.engine.door.traits(msg.data)
-        // A body has the usual limit, that of a chat message where it is long, and that of a note's piece for a file.
-        const most=traits.long==='file'?550000:traits.long?chatRequestBytes:16384
-        if(Buffer.byteLength(JSON.stringify(msg.data)??'')>most) throw coded(413,'too_large')
+        if(Buffer.byteLength(JSON.stringify(msg.data)??'')>requestBytes) throw coded(413,'too_large')
       }
-      const chat=!!peer && (msg.op==='ask' || traits?.long===true) && task.box.length<=chatEnvelopeBytes
-      requireThat(!task.chatMessage || chat,400,'Choose a chat message.')
-      const refs=webOwner && task.box.length<=65536 && hasReferences(msg.op,msg.data)
       const upload=traits?.long==='file' ||
         webOwner && msg.op==='localUniverse' && msg.data?.op==='chunk' ||
         webOwner && msg.op==='organizer' && (noteDocumentWrite(msg.data) || notePreviewRequest(msg.data) || noteUpload(msg.data)) ||
         ['ios','android'].includes(peer?.platform) && msg.op==='clipboard' && msg.data?.op==='write'
-      requireThat(task.box.length<=32768 || chat || screen || upload || refs || carriedCall && task.box.length<=131072,413,'Shorten your request.')
-      const frame=msg.op==='sessions' && (msg.data?.op==='phoneFrame' || msg.data?.op==='phoneScreen' && msg.data.action==='frame') && ['ios','android'].includes(peer?.platform)
-      const limit=carriedCall?90000:screen || upload?550000:chat?chatRequestBytes:frame?22000:refs?referenceBytes:msg.op==='organizer' && ['insights','previewStart'].includes(msg.data?.op)?20480:16384
-      requireThat(msg.data && typeof msg.data==='object' && !Array.isArray(msg.data) && Buffer.byteLength(JSON.stringify(msg.data))<=limit,400,'Invalid task data.')
+      const size=msg.data && typeof msg.data==='object' && !Array.isArray(msg.data)?Buffer.byteLength(JSON.stringify(msg.data)):0
+      requireThat(size<=requestBytes,413,tooMuch)
+      requireThat(size>0 && size<=(pending?16384:requestBytes),400,'Invalid task data.')
       if(pending){
         requireThat(!i.browser || i.accountId!=='owner' || !this.signIn,409,'Finish signing in before pairing your workspace.')
         requireThat(msg.op==='pair' && msg.data.code===i.code && (msg.data.platform==='web')===i.browser,403,'Wrong invitation type.')
@@ -660,7 +647,7 @@ export class CloudTasks {
     try{
       if(!live() || (recipient && !leaving && !paired())) return
       let box=seal({request,status,data},secret,pin,'response')
-      if(box.length>760000) box=seal({request,status:413,data:{error:'Task history is too large. Connect directly.'}},secret,pin,'response')
+      if(box.length>boxChars) box=seal({request,status:413,data:{error:'Task history is too large. Connect directly.'}},secret,pin,'response')
       // A lost acknowledgment can be retried with the identical result, never
       // the original command. The relay accepts the first delivery only.
       for(let n=0;n<2;n++){
@@ -863,7 +850,8 @@ export class CloudTasks {
           this.work.delete(job)
           this.wake()
         })
-        this.work.add(job)
+        // A carried call may be held for long, and takes no place from the person's own requests.
+        if(task.class!=='connector') this.work.add(job)
       }
     }catch(e){
       if(signal.aborted || !this.current(key)) return

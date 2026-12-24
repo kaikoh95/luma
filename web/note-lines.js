@@ -1,5 +1,6 @@
-// Size guard for the document transport. Writing previews have their own budget.
-export const noteDocumentBytes=480_000
+// The hub and each page hold a note whole in memory, and the hub keeps its earlier texts too. It crosses in parts,
+// which hub/notes-door.js has room for. Writing previews have their own budget.
+export const noteDocumentBytes=8*1024*1024
 const noteEncoder=new TextEncoder()
 export function noteWireBytes(text){
   return noteEncoder.encode(JSON.stringify(text)).byteLength
@@ -11,7 +12,7 @@ export function fitsNoteDocument(text){
 // Very long documents render in sections. This threshold only controls mounting the visual editor.
 export const longNoteSource=text=>text.length>64_000 || text.split(/\r\n?|\n/,600).length===600
 
-export const noteDocumentMessage='This note is too large to save in one document.'
+export const noteDocumentMessage='This note is over 8 MB. Split it into two notes.'
 export const notePreviewRequest=data=>['insights','previewStart'].includes(data?.op) && typeof data.text==='string'
 export const noteDocumentWrite=data=>data?.kind==='notes' && ['create','edit'].includes(data.op) &&
   typeof data.text==='string'

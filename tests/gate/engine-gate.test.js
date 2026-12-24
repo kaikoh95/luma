@@ -644,10 +644,10 @@ test('a workflow cannot be started by a tool call of a running provider', async 
 })
 
 // ---------------------------------------------------------------- size, shape and what may be read
-test('a request over 16 KiB is refused, and one up to 64 KiB passes where the action allows it', async () => {
+test('a request up to what one call holds passes, and a larger one is refused', async () => {
   const w = await gateWorld()
   const big = length => ({input: {chat: 'chat_1', name: 'a.txt', content: 'x'.repeat(length)}})
-  passed(await w.check(w.call(big(40_000))))
+  passed(await w.check(w.call(big(400_000))))
   refused(await w.check(w.call(big(limits.call.large))), 'invalid_input', '4', 'input')
   const sum = {action: 'math.calculate', input: {expression: '1'.repeat(limits.call.bytes)}, ask: null}
   refused(await w.check(w.call(sum)), 'invalid_input', '4', 'input')

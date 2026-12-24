@@ -1,5 +1,5 @@
 // The rows of the files of a chat. A change of a row raises its version (Contract R).
-import {chars, bytes, id, row, keyed, cursor, revision, position} from './action-row-forms.js'
+import {chars, id, row, keyed, cursor, revision, position, written} from './action-row-forms.js'
 
 export const rows = [
   row('files.list', 'List files', 'List the files of one of your chats.', {chat: id, cursor}, ['chat'], {
@@ -25,7 +25,7 @@ export const rows = [
     'files.write',
     'Save a file',
     'Save a text file in one of your chats.',
-    {chat: id, name: chars(120), content: bytes(61440)},
+    {chat: id, name: chars(120), content: written},
     ['chat', 'name', 'content'],
     {effect: 'commit', target: 'chat', size: 'large', freeText: ['name', 'content']}
   ),
@@ -33,7 +33,7 @@ export const rows = [
     'files.edit',
     'Edit a file',
     'Replace one passage of a file in your chat.',
-    {chat: id, file: id, revision, find: bytes(4096), replace: bytes(12288)},
+    {chat: id, file: id, revision, find: written, replace: written},
     ['chat', 'file', 'revision', 'find', 'replace'],
     {effect: 'commit', target: 'file', size: 'large', freeText: ['find', 'replace']}
   ),

@@ -1,7 +1,6 @@
 // The rows of luma.*. A change of a row raises its version (Contract R).
 import {
   chars,
-  bytes,
   bool,
   id,
   references,
@@ -12,7 +11,8 @@ import {
   keyed,
   cursor,
   position,
-  wait
+  wait,
+  written
 } from './action-row-forms.js'
 
 // The seven luma.* rows are entry points and no steps, so no model is given one. They stay tools.
@@ -49,7 +49,7 @@ export const rows = [
     'luma.ask',
     'Ask Luma',
     'Ask Luma in words, or follow up in a chat.',
-    {text: bytes(61440), chat: id, machine: id, references, answer_only: bool, local_only: bool, wait},
+    {text: written, chat: id, machine: id, references, answer_only: bool, local_only: bool, wait},
     ['text'],
     {
       effect: 'execute',
@@ -68,7 +68,7 @@ export const rows = [
     'luma.steer',
     'Steer',
     'Add guidance to your own run, or choose one listed item. Guidance on a run the owner had to approve is kept and shown, not used.',
-    {operation: id, text: bytes(12288), question: id, choice: id},
+    {operation: id, text: written, question: id, choice: id},
     ['operation'],
     {effect: 'execute', target: 'run', limit: 'model', freeText: ['text'], exposure: CONTROL}
   ),

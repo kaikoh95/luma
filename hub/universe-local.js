@@ -4,7 +4,7 @@ import {join} from 'node:path'
 import {providerStore} from './provider-store.js'
 import {Problem} from './core.js'
 import {newUniverse} from '../web/universe-client.js'
-import {importUniverseKey,sealUniverseGraph,universeGraphLimit,universeId,universeOriginalLimit} from '../web/universe-crypto.js'
+import {importUniverseKey,sealUniverseGraph,universeGraphLimit,universeId} from '../web/universe-crypto.js'
 
 function read(path){
   try{return readFileSync(path)}
@@ -70,7 +70,7 @@ export function localUniverse(dir,keychain){
             catch(error){if(error.code==='ENOENT') throw new Problem(404,'This Universe original is unavailable.');throw error}
             try{
               const {size:end}=fstatSync(fd)
-              if(offset>end || end>universeOriginalLimit+28) throw new Problem(400,'Invalid Universe original.')
+              if(offset>end) throw new Problem(400,'Invalid Universe original.')
               const bytes=Buffer.alloc(Math.min(length,end-offset))
               const size=readSync(fd,bytes,0,bytes.length,offset)
               return {bytes:bytes.subarray(0,size),end}
@@ -80,8 +80,8 @@ export function localUniverse(dir,keychain){
             if(!universeId.test(id)) throw new Problem(400,'Choose a Universe original.')
             const path=join(folder,id+'.box')
             if(method==='PUT'){
-              if(!body || body.byteLength<28 || body.byteLength>universeOriginalLimit+28)
-                throw new Problem(413,'The original is too large.')
+              if(!body || body.byteLength<28)
+                throw new Problem(400,'Invalid Universe original.')
               try{writeFileSync(path,body,{flag:'wx',mode:0o600,flush:true})}
               catch(error){if(error.code==='EEXIST') throw new Problem(409,'This original already exists.');throw error}
             }else if(method==='DELETE'){

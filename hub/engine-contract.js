@@ -205,8 +205,9 @@ export const limits = freeze({
   callsPerMinute: {local: 1200, paired: 1200, hosted: 1200, allLocal: 1200},
   drafts: {days: 7},
   waitMs: {usual: 20000, most: 25000},
-  call: {bytes: 16384, large: 65536},
-  line: 262144,
+  // One call is what one request between a page, the hub and the portal holds (hub/reference-payload.js).
+  call: {bytes: 550_000, large: 550_000},
+  line: 1_048_576,
   channels: {all: 16, label: 4},
   helloMs: 5000,
   cardMs: 86400000,
@@ -930,3 +931,7 @@ for (const fn of [
   fromText
 ])
   freeze(fn)
+
+// True for a turn that went whole to a program of the owner's: it called no model, and the run of its own step is its
+// answer. Said of a run of a luma.ask alone, which has a step of a machine run only this way or by a call's use.
+export const goneWhole = (view, run) => !run.calls.length && view.operation(run.operation)?.action === 'luma.ask'

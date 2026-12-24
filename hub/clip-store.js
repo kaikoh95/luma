@@ -3,11 +3,20 @@
 // clips and in sealed pieces. One store keeps, finds, ends and deletes them.
 import {randomUUID} from 'node:crypto'
 import {realClock} from './engine-clock.js'
-import {chunkSize, maxAccount, maxFile} from './workspace-uploads.js'
+import {chunkSize} from './workspace-uploads.js'
 
-// The limits of today: hub/core.js for a text and a page, hub/files.js for a file and an account.
-export const maxText = 1800,
-  pageSize = 50
+export const pageSize = 50
+// A text travels whole: up in one request of 550,000 bytes and down in one reply of 760,000 through the relay. So
+// one clip, and the texts of one page together, take this many bytes of JSON. A file has the free disk as its bound.
+export const maxTextBytes = 500_000
+const textBytes = text => Buffer.byteLength(JSON.stringify(text))
+export const clipTextFits = text => textBytes(text) <= maxTextBytes
+/** The first clips whose texts go in one reply, one clip at least. @param {any[]} clips */
+export function fitClips(clips) {
+  let room = maxTextBytes
+  const end = clips.findIndex((clip, at) => (room -= clip.kind === 'text' ? textBytes(clip.text) : 0) < 0 && at > 0)
+  return end < 0 ? clips : clips.slice(0, end)
+}
 export const retention = [7, 30, 90, 0]
 const hour = 3_600_000,
   day = 86_400_000
@@ -15,7 +24,7 @@ const kinds = ['text', 'image', 'video', 'audio', 'file']
 // The name that a watcher gives an image, as hub/files.js has it. That file loads hub/core.js.
 const watched = /^Image (?:\d{10}\.(?:png|jpe?g|gif|webp)|\d{4}-\d{2}-\d{2} \d{6}\.png)$/
 const lost = ['writer_held', 'closed', 'not_stored']
-const refusals = ['too_large', 'key_reused', 'invalid_input']
+const refusals = ['key_reused', 'invalid_input']
 const refused = code => ({ok: false, code})
 
 const policyId = account => 'policy_' + account
@@ -124,7 +133,6 @@ export function createClipStore({journal, uploads, clock, workspace, newId}) {
       (latest.name === name || (kind === 'image' && watched.test(latest.name) && watched.test(name)))
     )
       return {ok: true, clip: latest, same: true}
-    if (clips.reduce((sum, clip) => sum + (clip.size ?? 0), size) > maxAccount) return refused('quota')
     const id = newId('clip_')
     // Pieces first, then the row.
     const stored = await uploads.put({file: id, name, size, read})
@@ -152,13 +160,12 @@ export function createClipStore({journal, uploads, clock, workspace, newId}) {
         return Promise.resolve(refused('invalid_input'))
       if (file === null) {
         if (typeof text !== 'string' || !text) return Promise.resolve(refused('invalid_input'))
-        if (text.length > maxText) return Promise.resolve(refused('too_large'))
+        if (!clipTextFits(text)) return Promise.resolve(refused('too_large'))
       } else {
         const {name, mime, size, fingerprint, read} = file
         if ([name, mime, fingerprint].some(each => typeof each !== 'string') || typeof read !== 'function')
           return Promise.resolve(refused('invalid_input'))
         if (!Number.isSafeInteger(size) || size < 1) return Promise.resolve(refused('invalid_input'))
-        if (size > maxFile) return Promise.resolve(refused('too_large'))
       }
       return alone(async () => {
         const answer = await (file === null
@@ -181,10 +188,10 @@ export function createClipStore({journal, uploads, clock, workspace, newId}) {
         if (!from) return refused('cursor_gone')
       }
       const size = Number.isInteger(limit) && limit >= 1 ? Math.min(limit, pageSize) : pageSize
-      const shown = fits.slice(from, from + size)
+      const shown = fitClips(fits.slice(from, from + size))
       return {
         clips: shown,
-        cursor: from + size < fits.length ? shown.at(-1).id : null,
+        cursor: from + shown.length < fits.length ? shown.at(-1).id : null,
         total: fits.length,
         revision: revisionOf(account),
         days: daysOf(view, account)
