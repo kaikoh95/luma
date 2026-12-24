@@ -72,6 +72,15 @@ export function fakeDocument() {
     get previousSibling() {
       return this.parentNode?.childNodes[this.parentNode.childNodes.indexOf(this) - 1] ?? null
     }
+    get nextSibling() {
+      return this.parentNode?.childNodes[this.parentNode.childNodes.indexOf(this) + 1] ?? null
+    }
+    // A height is what a test gave the node, else that of what it holds.
+    getBoundingClientRect() {
+      return {
+        height: this.height ?? this.childNodes.reduce((sum, node) => sum + node.getBoundingClientRect().height, 0)
+      }
+    }
     get options() {
       return this.childNodes.filter(node => node.tag === 'option')
     }
@@ -197,6 +206,7 @@ export function fakeDocument() {
     disconnect() {
       watchers.delete(this)
     }
+    unobserve() {}
   }
 
   const document = {
