@@ -404,15 +404,41 @@ test('a refused drawing names the node and focuses it', async () => {
   )
   assert.equal(other.document.activeElement, missing)
 
-  // A drawing of the page that cannot be saved is not sent: its sentence stands.
-  other.pick(other.item('result')[0])
-  other
+  // A drawing of the page that is not saved yet: the save is sent, nothing is saved, and the refusal names the node.
+  const fresh = await page({
+    items: [head('w3', 'Open end', {mode: 'drawn', steps: 1})],
+    read: {w3: saved('w3', 'Open end')},
+    answers: {'workflows.save': () => refusal('invalid_input', 'p1')}
+  })
+  await fresh.press('Open end')
+  fresh.pick(fresh.item('result')[0])
+  fresh
     .all()
     .find(found => found.title === 'Remove node')
     .click()
-  await other.press('Save')
-  assert.equal(other.one('wp-refused').textContent, 'End the path with one Result.')
-  assert.equal(other.asked().includes('start workflows.save'), false)
+  await fresh.press('Save')
+  const last = fresh.item('phase')[0]
+  assert.equal(fresh.one('wp-refused').textContent, 'End the path with one Result.')
+  assert.equal(fresh.one('wp-at').textContent, 'Look at: ' + last.getAttribute('aria-label'))
+  assert.equal(fresh.document.activeElement, last)
+  assert.equal(fresh.field('Name').value, 'Open end')
+})
+
+test('a drawing that is not saved yet and is refused is named by the host with its node, and nothing is saved', async t => {
+  const w = await graphWorld(t)
+  const on = pageOver(w, 'portal')
+  await on.settle()
+  await draw(on, 'No end')
+  on.pick(on.item('result')[0])
+  on.all()
+    .find(found => found.title === 'Remove node')
+    .click()
+  await on.press('Save')
+  const last = on.item('phase')[2]
+  assert.equal(on.one('wp-refused').textContent, 'End the path with one Result.')
+  assert.equal(on.one('wp-at').textContent, 'Look at: ' + last.getAttribute('aria-label'))
+  assert.equal(on.document.activeElement, last)
+  assert.deepEqual(w.view.rows('automations'), [])
 })
 
 test('a run with a card shows it there, and the answer goes on', async t => {
