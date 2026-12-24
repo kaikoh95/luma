@@ -123,7 +123,7 @@ def common(work):
             raise RuntimeError("Unexpected native module or link in " + str(relative))
         if item.is_file() and not any(p.startswith(".") or p == "coverage" for p in relative.parts):
             files[relative.as_posix()] = item.read_bytes()
-    for pattern in ("hub/*.js", "web/*.js", "web/*.css", "web/*.html", "beam/*.js", "beam/*.css", "beam/*.html", "beam/manifest.json"):
+    for pattern in ("hub/*.js", "hub/*.json", "web/*.js", "web/*.css", "web/*.html", "beam/*.js", "beam/*.css", "beam/*.html", "beam/manifest.json"):
         for item in ROOT.glob(pattern):
             files[item.relative_to(ROOT).as_posix()] = source(item)
     for name in ("web/inter.woff2", "web/orb.png", "web/favicon.png", "web/inter-LICENSE.txt", "web/lucide-LICENSE.txt"):

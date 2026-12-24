@@ -76,8 +76,9 @@ const inApp = run => call => {
   return run(call)
 }
 
-/** @param {{catalogue: any, usage: any, limits: any, connections: () => any, detected?: any, servers?: any}} parts */
-export function providerDoors({catalogue, usage, limits, connections, detected = null, servers = null}) {
+/** @param {{catalogue: any, usage: any, limits: any, connections: () => any, detected?: any, servers?: any,
+ *   tools?: any}} parts */
+export function providerDoors({catalogue, usage, limits, connections, detected = null, servers = null, tools = null}) {
   const nameOf = id => catalogue.machine(id)?.name ?? null
 
   // view answers setting(name), and names are the settings that are set.
@@ -95,7 +96,7 @@ export function providerDoors({catalogue, usage, limits, connections, detected =
     })
   }
 
-  function providersOf(view, id) {
+  function providersOf(view, id, own) {
     const byProvider = Map.groupBy(catalogue.routes(id), route => route.provider)
     return [...byProvider].map(([provider, routes]) => {
       // The state of a provider is that of its best route.
@@ -119,7 +120,9 @@ export function providerDoors({catalogue, usage, limits, connections, detected =
         to,
         // Whether a yes stands, was given for another address or key, or never was. Not what was stored.
         consent: given ? (given.to === to ? 'stands' : 'changed') : null,
-        program: program ? pick(program, ['model', 'effort', 'modes']) : null
+        program: program ? pick(program, ['model', 'effort', 'modes']) : null,
+        // An AI tool of this computer: the file that a yes starts, and what the tool said of itself.
+        ...(id === own && tools?.has(provider) && {tool: tools.info(provider)})
       }
     })
   }
@@ -138,7 +141,7 @@ export function providerDoors({catalogue, usage, limits, connections, detected =
               {
                 id,
                 ...pick(machine, ['name', 'platform', 'online', 'hosts', 'shared', 'seenAt']),
-                providers: providersOf(view, id)
+                providers: providersOf(view, id, own)
               }
             ]
           : []
@@ -264,6 +267,25 @@ export function providerDoors({catalogue, usage, limits, connections, detected =
     'providers.connector.allow': entry(
       {id: text, tools: toolIds},
       ({input}) => servers.allow(input.id, input.tools),
+      writing
+    ),
+    // A tool is added on the computer itself, never through the portal: it names a program that is started.
+    'providers.tool.add': entry(
+      {name: text, file: text, args: toolIds},
+      inApp(async ({input, host}) => {
+        const made = await tools.add(input)
+        catalogue.refresh(host.machine, {asked: true})
+        return made
+      }),
+      writing
+    ),
+    'providers.tool.remove': entry(
+      {id: text},
+      inApp(async ({input, host}) => {
+        await tools.remove(input.id)
+        catalogue.refresh(host.machine, {asked: true})
+        return {}
+      }),
       writing
     ),
     'providers.list': entry({}, list),

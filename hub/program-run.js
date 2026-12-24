@@ -29,7 +29,7 @@ const said = {
 }
 
 // The environment of today's task launch (hub/agent-workers.js), and nothing more.
-function environment(file, home) {
+export function environment(file, home) {
   const env = {
     HOME: home,
     PATH: [
@@ -315,7 +315,7 @@ export function createPrograms({machine, catalogue, find, adapters, clock, home,
           }) ?? null
         child = spawn(found.file, [...(found.script ? [found.script] : []), ...talk.args], {
           cwd: home,
-          env: environment(found.file, home),
+          env: found.env ?? environment(found.file, home),
           stdio: ['pipe', 'pipe', 'pipe'],
           detached: true
         })
