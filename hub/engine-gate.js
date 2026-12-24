@@ -737,6 +737,7 @@ export function createGate(parts) {
     if (about) {
       const body = products.item(view, about)?.body
       picked.saved = (about.kind === 'schedule' ? body?.template.pin : body?.pin) ?? null
+      picked.ofChat = false
     }
     const chosen = routes.choose({
       purpose,
