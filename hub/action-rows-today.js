@@ -390,8 +390,6 @@ export const todayRows = deepFreeze([
     'owner-turns',
     {
       version: 2,
-      // A tool takes as long as it takes, up to what a machine task has.
-      timeoutMs: 600000,
       input: object(
         {
           machine: id,
@@ -407,7 +405,8 @@ export const todayRows = deepFreeze([
       target: 'machine',
       executors: ['machine'],
       freeText: ['arguments'],
-      timeoutMs: 15000
+      // A tool takes as long as it takes, up to what a machine task has.
+      timeoutMs: 600000
     }
   ),
   later(
