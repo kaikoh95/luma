@@ -169,7 +169,7 @@ export class Goals {
       const step=g.steps[g.index]
       if(step.kind==='wait') return !step.until || Date.now()>=step.until
       if (step.jobId) return !hub.data.jobs.some(j=>j.id===step.jobId && ['pending','running'].includes(j.status))
-      return !hub.thinking || step.kind==='action'
+      return true
     }
     // With the new rows this is a copy, and each save hands the whole row back.
     const t=table(hub,'goals',null,pick),goal=t.rows.find(pick)

@@ -23,6 +23,7 @@ export function universeHttp(base='/api/universe',authorized=()=>({})){
     return res
   }
   return {
+    most:base.endsWith('local-universe')?Infinity:universeOriginalLimit,
     read:async signal=>(await request('GET',undefined,undefined,signal)).json(),
     write:(value,signal)=>request('PUT',undefined,JSON.stringify(value),signal),
     original:async(method,id,body,signal)=>{
@@ -50,6 +51,7 @@ export function universeRelay(send){
     }
   }
   return {
+    most:Infinity,
     async read(signal){
       const first=await send({op:'read',offset:0},signal)
       let ciphertext=first.chunk
@@ -337,7 +339,7 @@ export function universeClient(storage,{removedDays=null,now=Date.now}={}){
     const uploaded=[]
     try{
       for(const file of files){
-        if(file.size>universeOriginalLimit) throw Error('Choose an original up to 25 MiB.')
+        if(file.size>(storage.most??universeOriginalLimit)) throw Error('This file is over 25 MB, the most the Universe store takes. Split or shrink it.')
         const item={id:uploaded.length?crypto.randomUUID():id,name:universeName(file.name,220)||'Original',type:file.type}
         const boxed=await sealUniverseBytes(key.key,'original',item.id,await file.arrayBuffer())
         verify(key)

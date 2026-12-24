@@ -15,21 +15,15 @@ const freeze = value => {
 export const carried = freeze({
   op: 'connector',
   path: '/v1/connector',
-  message: {sent: contract.callsPerMinute.paired, perMs: 60000, perConnection: true, perPairing: 50},
+  message: {
+    sent: contract.callsPerMinute.paired,
+    perMs: 60000,
+    perConnection: true,
+    perPairing: contract.callsPerMinute.paired
+  },
   // The portal's buckets are data only.
-  portal: {perPairing: 50, perCoordinator: 100, places: 6, of: 24},
-  bytes: {usual: contract.call.bytes, named: contract.call.large},
-  // A name that is no row of the registry yet is skipped. The class of a call comes from its row, never from the caller.
-  named: [
-    'luma.ask',
-    'files.write',
-    'files.edit',
-    'notes.draft.new',
-    'notes.draft.change',
-    'automations.draft',
-    'goals.change',
-    'tasks.run'
-  ],
+  portal: {perPairing: contract.callsPerMinute.paired, perCoordinator: contract.callsPerMinute.allLocal},
+  bytes: contract.call.bytes,
   heldReadMs: contract.waitMs.most,
   offline: 'refused'
 })
@@ -68,24 +62,53 @@ const refused = problem => {
   return {ok: false, code: problem}
 }
 
-// The connector's waiting calls, counted apart from those of the device. A call gets a place now or is refused:
-// nothing is kept for later. One place is for control only, so a read or work never takes the last one.
+// The capabilities of the runs that a coordinator started on this computer, each while its run goes on. The door here
+// hands such a capability on over the link, and no other.
+export function createLent() {
+  const held = new Set(),
+    watchers = new Set()
+  const tell = () => {
+    for (const watcher of watchers) watcher()
+  }
+  return {
+    /** Answers the way to end it. */
+    add(/** @type {string} */ capability) {
+      held.add(capability)
+      tell()
+      return () => {
+        if (held.delete(capability)) tell()
+      }
+    },
+    has: (/** @type {string} */ capability) => held.has(capability),
+    any: () => held.size > 0,
+    watch(/** @type {() => void} */ watcher) {
+      watchers.add(watcher)
+      return () => {
+        watchers.delete(watcher)
+      }
+    },
+    clear() {
+      if (!held.size) return
+      held.clear()
+      tell()
+    }
+  }
+}
+
+// The connector's waiting calls, counted apart from those of the device. Every call within the rate gets a place.
 export function createCarried({limits = contract} = {}) {
-  const {places} = carried.portal,
-    {perMs, perPairing} = carried.message
+  const {perMs, perPairing} = carried.message
   const held = new Map()
   // The calls that got a place in the last minute.
   let recent = []
 
   return {
-    take({id, connection, pairing, class: lane, bytes, at, action}) {
-      // Only the named actions may send a large message.
-      const most = carried.named.includes(action) ? limits.call.large : limits.call.bytes
+    take({id, connection, pairing, class: lane, bytes, at}) {
       if (
         ![id, connection, pairing].every(isText) ||
         !CLASSES.includes(lane) ||
         !isWhole(bytes) ||
-        bytes > most ||
+        bytes > limits.call.bytes ||
         !isWhole(at)
       )
         return refused('invalid_input')
@@ -99,11 +122,6 @@ export function createCarried({limits = contract} = {}) {
       )
         return refused('limit_reached')
       const calls = [...held.values()]
-      if (
-        calls.length >= places ||
-        (lane !== 'control' && calls.filter(call => call.lane !== 'control').length >= places - 1)
-      )
-        return refused('busy')
       let place = 1
       while (calls.some(call => call.place === place)) place++
       held.set(name, {place, lane})

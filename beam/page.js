@@ -58,7 +58,7 @@ export function pageOperation(op,input){
       }
       let textStep=false
       state.record=event=>{
-        if(!event.isTrusted || privatePage() || state.records.length>=36) return
+        if(!event.isTrusted || privatePage()) return
         if(event.type==='input'){
           if(!textStep) record({op:'manual',label:'Enter text in the browser'})
           textStep=true

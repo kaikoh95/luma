@@ -40,13 +40,8 @@ const agents = (more = {}) => ({
   rows: [row()],
   sentences: [],
   standings: [
-    {
-      name: 'reasoning_start',
-      words: 'Ask a provider',
-      possible: false,
-      why: 'No provider here can hold a hard limit on cost.'
-    },
-    {name: 'own_note_save', words: 'Save notes that it drafted itself', possible: true, why: null}
+    {name: 'reasoning_start', words: 'Ask a provider'},
+    {name: 'own_note_save', words: 'Save notes that it drafted itself'}
   ],
   portal: true,
   hosted: null,
@@ -92,13 +87,13 @@ async function world({surface = 'app', answers = {}, record = null} = {}) {
   return {host, calls, page, press, time, sent: entry => calls.filter(call => call[0] === entry).map(call => call[1])}
 }
 
-test('a standing grant is given singly by its own button, and a dispatch has a sentence and no button', async t => {
+test('a standing grant is given singly by its own button, and asking a provider has a sentence and no button', async t => {
   const done = {id: 'press_1', kind: 'change', state: 'done', waits: [], code: null, approve: null, value: {}}
   const w = await world({answers: {'agents.list': agents(), 'agents.stand': done}})
   t.after(() => w.page.dispose())
   await w.press('change')
   assert.equal(w.host.querySelector('[data-action="stand-reasoning_start"]'), null)
-  assert.match(w.host.textContent, /Ask a provider: No provider here can hold a hard limit on cost\./)
+  assert.match(w.host.textContent, /Ask a provider: press Always allow on its request\./)
   await w.press('stand-own_note_save')
   assert.deepEqual(w.sent('agents.stand'), [{connection: 'conn_a', revision: 3, name: 'own_note_save', covers: {}}])
 })

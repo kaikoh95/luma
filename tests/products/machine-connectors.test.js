@@ -88,3 +88,19 @@ test('a tool that is not allowed, another machine, a changed tool and an address
   assert.equal((await third.run({tool: third.look.id, arguments: query})).outcome, 'failed')
   assert.deepEqual([first.calls, second.calls, third.calls], [[], [], []])
 })
+
+test('a long answer arrives whole, and so does the 25th tool', async () => {
+  const long = 'word '.repeat(20_000)
+  const names = Array.from({length: 25}, (_, i) => `tool_${i}`)
+  const {fetcher} = server(() => names.map(name => tool(name)))
+  const answering = async (url, options) => {
+    if (options.method !== 'POST' || JSON.parse(options.body).method !== 'tools/call') return fetcher(url, options)
+    const {id} = JSON.parse(options.body)
+    const result = {content: [{type: 'text', text: long}]}
+    return new Response(JSON.stringify({jsonrpc: '2.0', id, result}), {headers: {'content-type': 'application/json'}})
+  }
+  const listed = await listConnector(entry, {fetcher: answering})
+  assert.equal(listed.length, 25)
+  const {text} = await callConnector(entry, listed[24].id, {query: 'tea'}, {fetcher: answering})
+  assert.equal(text.length, long.length)
+})

@@ -109,3 +109,16 @@ test('a tool whose description changed is not allowed until the owner says yes a
     code: 'not_offered'
   })
 })
+
+test('providers.check asks the AI for the owner alone and hands on no word of the reply', async () => {
+  let asked = 0
+  const probe = () => ({ok: true, value: 'a reply', usage: {}, asked: asked++})
+  const door = providerDoors({catalogue: null, usage: null, limits: null, connections: () => [], probe})[
+    'providers.check'
+  ]
+  const from = requester => door.run({requester, input: {}, channel: {via: 'app'}})
+  await assert.rejects(from({kind: 'connection', account: {standing: 'owner'}}), {code: 'not_owner'})
+  await assert.rejects(from({kind: 'web', account: {standing: 'member'}}), {code: 'not_owner'})
+  assert.equal(asked, 0)
+  assert.deepEqual(await from({kind: 'coordinator', account: {standing: 'owner'}}), {ok: true})
+})

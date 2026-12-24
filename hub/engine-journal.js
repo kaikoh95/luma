@@ -140,7 +140,7 @@ const admission = goodSwitches(
   ({connection, switches}) => ({id: connection, switches})
 )
 // A person's, or the standing grant that let the call through (Contract 5.25): that one has no surface and no card.
-const personApprover = shape(words('kind id surface proofClass card digest at'))
+const personApprover = later(words('kind id surface proofClass card digest at'), {answeredIn: val})
 const standingApprover = shape({
   ...words('kind id digest at'),
   ...fields('surface proofClass', oneOf('none')),
@@ -189,7 +189,7 @@ const pinned = list((value, at) =>
 )
 const launch = shape({
   ...words(
-    'v operation run step machine provider connection action version digest workspace model mode permission routeRevision epoch deadline lostContactMs needsApprover bridge'
+    'v operation run step machine provider connection action version digest workspace model mode permission routeRevision epoch lostContactMs needsApprover bridge'
   ),
   ...maybe('effort'),
   target,
@@ -197,8 +197,7 @@ const launch = shape({
   actor: ref,
   goal: id,
   continuity: nullable(id),
-  inputs: list(shape({...words('id revision sha name'), text: id})),
-  budget: shape(words('calls wallMs outputBytes hold')),
+  inputs: list(later({...words('id revision sha name'), text: id}, {file: shape(words('type size'))})),
   approver,
   resultTo: shape({...words('chat'), ...maybe('turn')})
 })
@@ -207,18 +206,12 @@ const count = (value, at) => (Number.isFinite(value) ? null : at)
 const counts = names => some(Object.fromEntries(names.split(' ').map(name => [name, count])))
 const caps = some({
   ...Object.fromEntries(
-    'connections raisesPerDay asksPerDay line helloMs cardMs deviceCardMs declineMs declinesToPause keyDays activityDays page inline reportBytes turnCalls childDepth childFanOut clockSkewMs lostContactMs pollMs'
+    'line helloMs cardMs deviceCardMs declineMs declinesToPause keyDays activityDays page inline reportBytes childDepth clockSkewMs lostContactMs pollMs'
       .split(' ')
       .map(name => [name, count])
   ),
   callsPerMinute: counts('local paired hosted allLocal'),
-  runs: counts('each all'),
-  held: counts('each all'),
-  openCards: counts('each all'),
-  drafts: counts('open bytes days'),
-  web: counts('fetches bytes addresses'),
-  localOnly: counts('dayMs askMs'),
-  dispatch: counts('calls wallMs outputBytes'),
+  drafts: counts('days'),
   waitMs: counts('usual most'),
   call: counts('bytes large'),
   channels: counts('all label')
@@ -246,7 +239,12 @@ const connection = goodSwitches(
       holds: list(shape(words('kind by at')))
     },
     // The time without the portal (Contract 5.25). An entry from before it has none, and reads as null.
-    {away: nullable(shape({after: oneOf(900000, 3600000, 86400000), since: count}))}
+    {
+      away: nullable(shape({after: oneOf(900000, 3600000, 86400000), since: count})),
+      // Allow gave all that the owner has. asked is the request of a program that the owner has not allowed.
+      access: oneOf('all', 'chosen'),
+      asked: shape({program: val, path: sc, at: val, refused: val})
+    }
   ),
   record => record
 )
@@ -292,7 +290,6 @@ const bodies = {
   'step.opened': {...words('index action title required'), ...maybe('machine provider inputRevision')},
   'call.intended': {
     ...words('call purpose transportBytes attempt'),
-    caps: shape(words('calls outputBytes wallMs')),
     restrictedTo: (value, at) => (value === 'none' ? null : list(id)(value, at)),
     route: shape({...words('connection provider type model host revision'), ...maybe('effort')}),
     parts: mapOf(val),
@@ -314,7 +311,9 @@ const bodies = {
     ...words('handoff decision digest surface proofClass'),
     ...maybe('choice'),
     by: ref,
-    text: nullable(id)
+    text: nullable(id),
+    // The program in whose own window the owner answered. Left out where Luma's own card was.
+    answeredIn: val
   },
   'handoff.closed': words('handoff how'),
   'effect.intended': {...words('receiptId digest deadline'), ...maybe('draft'), target, executor, approver},
@@ -472,7 +471,7 @@ function checkEntry(entry, at) {
   for (const key of stamped) if (Object.hasOwn(entry, key)) throw refuse('invalid_entry', at + '.' + key)
   // A field of a later step may be left out, as in an entry from before it: a price then reads as unpriced, and
   // about and the range of a read as null. So may restrictedTo of a read or a launch, which then narrows nothing. A call has to say it.
-  const later = ['price', 'about', 'range', ...(entry.type === 'call.intended' ? [] : ['restrictedTo'])]
+  const later = ['price', 'about', 'range', 'answeredIn', ...(entry.type === 'call.intended' ? [] : ['restrictedTo'])]
   const body = Object.fromEntries(
     Object.entries(bodies[entry.type]).filter(([name]) => !later.includes(name) || Object.hasOwn(entry, name))
   )
@@ -797,7 +796,8 @@ function applyEntry(state, entry, group) {
         surface: entry.surface,
         proofClass: entry.proofClass,
         choice: entry.choice,
-        text: entry.text
+        text: entry.text,
+        ...(entry.answeredIn && {answeredIn: entry.answeredIn})
       })
       const row = state.steps.get(stepKey(handoff.run, handoff.step))
       if (row) row.approval = handoff.digest
@@ -941,6 +941,8 @@ function applyEntry(state, entry, group) {
       break
     case 'event':
       if (entry.name === 'learn' && entry.value === false) state.learned.add(runId)
+      // Until when the provider asked to wait, for the person to read.
+      if (entry.name === 'progress' && run && entry.value?.until) run.until = entry.value.until
       break
   }
 }
@@ -1020,7 +1022,6 @@ function viewOf(now) {
             parts: call.parts,
             transportBytes: call.transportBytes,
             restrictedTo: call.restrictedTo,
-            caps: call.caps,
             attempt: call.attempt
           }
         }))

@@ -255,7 +255,7 @@ const list = (max, fields) => ['list', max, fields]
 const revision = int(1)
 const wait = int(0, 25)
 const k = {'key!': 'string', separate_from: 'id'}
-const references = list(16, ['kind', 'id', 'revision'])
+const references = list(undefined, ['kind', 'id', 'revision'])
 const PATCH_OP = ['op', 'edge', 'node', 'keep', 'label', 'from', 'to', 'text']
 const operation = {'operation!': 'id'}
 const paged = {cursor: 'string', limit: int(1, 50)}
@@ -265,7 +265,7 @@ const TABLE = {
   luma_check: {operation: 'id', key: 'string', cursor: 'string', wait, include_text: 'bool'},
   luma_stop: operation,
   luma_ask: {
-    'text!': bytes(61440),
+    'text!': bytes(500_000),
     chat: 'id',
     machine: 'id',
     references,
@@ -274,7 +274,7 @@ const TABLE = {
     wait,
     ...k
   },
-  luma_steer: {...operation, text: bytes(12288), question: 'id', choice: 'id', ...k},
+  luma_steer: {...operation, text: bytes(500_000), question: 'id', choice: 'id', ...k},
   luma_pause: operation,
   luma_continue: operation,
   chats_list: paged,
@@ -282,13 +282,13 @@ const TABLE = {
   files_list: {'chat!': 'id', cursor: 'string'},
   files_read: {'chat!': 'id', 'file!': 'id', ...span},
   files_search: {'chat!': 'id', 'text!': chars(200), cursor: 'string'},
-  files_write: {'chat!': 'id', 'name!': chars(120), 'content!': bytes(61440), ...k},
+  files_write: {'chat!': 'id', 'name!': chars(120), 'content!': bytes(500_000), ...k},
   files_edit: {
     'chat!': 'id',
     'file!': 'id',
     'revision!': revision,
-    'find!': bytes(4096),
-    'replace!': bytes(12288),
+    'find!': bytes(500_000),
+    'replace!': bytes(500_000),
     ...k
   },
   files_verify: {'chat!': 'id', 'file!': 'id', 'sha256!': chars(64)},
@@ -323,7 +323,7 @@ const TABLE = {
   tasks_run: {
     'machine!': 'id',
     'provider!': 'id',
-    'goal!': bytes(61440),
+    'goal!': bytes(500_000),
     references,
     model: 'string',
     effort: 'string',
@@ -347,7 +347,7 @@ const TABLE = {
     note: 'id',
     base_revision: revision,
     title: 'string',
-    content: bytes(61440),
+    content: bytes(500_000),
     changes: list(64, PATCH_OP),
     ...k
   },
@@ -485,7 +485,8 @@ test("every text, list and number in a tool's input has a bound, and no other fi
     const number = types.includes('integer') || types.includes('number')
     if (
       (types.includes('string') && !Number.isInteger(schema.maxLength)) ||
-      (types.includes('array') && !Number.isInteger(schema.maxItems)) ||
+      // A list of references is as long as one call holds.
+      (types.includes('array') && !path.endsWith('.references') && !Number.isInteger(schema.maxItems)) ||
       (number && !(Number.isFinite(schema.minimum) && Number.isFinite(schema.maximum))) ||
       (types.includes('object') && schema.additionalProperties !== false)
     )
@@ -719,8 +720,8 @@ test('an input with an unknown field, a wrong type or a value out of bounds is r
 })
 
 test('a text with too many bytes is refused, also when it has few enough characters', () => {
-  assert.equal(answer('files.write', {...file, content: 'é'.repeat(30720)}).ok, true)
-  assert.deepEqual(answer('files.write', {...file, content: 'é'.repeat(30721)}), refused('content'))
+  assert.equal(answer('files.write', {...file, content: 'é'.repeat(250_000)}).ok, true)
+  assert.deepEqual(answer('files.write', {...file, content: 'é'.repeat(250_001)}), refused('content'))
 })
 
 test('an input that lacks a required field is refused with the name of that field', () => {

@@ -8,10 +8,8 @@ import {chip as referenceChip, mentioned, picker as referencePicker} from './ref
 import {scoped as routeChip} from './provider-settings.js'
 import {sizeText} from './request-card.js'
 
-const MOST = 16,
-  FILE_BYTES = 64 * 1024,
-  FILES_BYTES = 32768
-const LIMIT = 'A message takes at most 16 references and files together.'
+// One file of a chat is what one request holds.
+const FILE_MOST = 500_000
 const NOT_APPROVED = 'Steering is not an approval. Nothing is approved until you answer the request.'
 const QUEUE_FULL = 'One follow-up waits already. Edit or discard it first.'
 const KINDS = /^[\p{L}\p{N}][\p{L}\p{N}\p{M} ._-]*\.(?:txt|md|csv|json)$/iu
@@ -83,10 +81,24 @@ export function iconed(button, name, words) {
   return button
 }
 
+// The bars of the voice button, as the message box of Home draws them.
+export function waved(button, words) {
+  const document = button.ownerDocument
+  // The words stay the button's text; the style shows the bars alone.
+  button.textContent = words
+  button.title = words
+  button.setAttribute('aria-label', words)
+  const wave = document.createElement('span')
+  wave.className = 'la-wave'
+  wave.setAttribute('aria-hidden', 'true')
+  wave.innerHTML = '<i></i>'.repeat(5)
+  button.append(wave)
+  return button
+}
+
 /** @returns {any} */
 const empty = () => ({text: '', references: [], files: [], machine: null, answer_only: false, local_only: false})
 const filled = draft => Boolean(draft.text || draft.references.length || draft.files.length)
-const count = draft => draft.references.length + draft.files.length
 const same = (a, b) => a.kind === b.kind && a.id === b.id && a.sub === b.sub && a.revision === b.revision
 const noteKey = reference => reference.id + ':' + (reference.revision ?? '')
 const busy = turn => ['running', 'waiting', 'sending'].includes(turn.state) || turn.paused === true
@@ -129,6 +141,7 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     dirty = false,
     machines = /** @type {any[]} */ ([]),
     takes = /** @type {any} */ (null),
+    pinned = '',
     // The key of a send that was taken back, whose outcome the turn tells later.
     undone = /** @type {string | null} */ (null)
   const manifests = new Map()
@@ -151,79 +164,165 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     route = node('div', 'route')
   field.rows = 1
   field.setAttribute('aria-label', 'Message')
-  field.placeholder = 'Message Luma'
+  field.placeholder = 'Ask Luma…'
   choose.type = 'file'
   choose.multiple = choose.hidden = true
   choose.accept = '.txt,.md,.csv,.json'
   choose.tabIndex = -1
   machine.setAttribute('aria-label', 'Machine')
-  const anchor = button('reference', 'Add reference', () => {
+  // The menu's entries are drawn as those of Home's message box: an icon, then the words.
+  function entry(act, icon, words, press) {
+    const made = button(act, null, press)
+    iconed(made, icon, words)
+    made.removeAttribute('data-icon')
+    return made
+  }
+  // Two signs of this menu are not in the icon set.
+  function signed(made, drawing) {
+    made.children[0].innerHTML = drawing
+      ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">${drawing}</svg>`
+      : '<b></b>'
+    return made
+  }
+  const anchor = entry('reference', 'Link2', 'Add reference', () => {
     at = -1
     references.open('')
   })
-  iconed(anchor, 'Link2', 'Add reference')
   // The look at a file of this device: its button and the section it fills. Nothing of it reaches the draft.
   const viewer = node('section', 'preview'),
-    look = button('preview', null, previewFile)
+    look = signed(
+      entry('preview', 'Play', 'Preview file', previewFile),
+      '<rect x="3" y="4" width="18" height="16" rx="4"/><path d="m10 9 5 3-5 3Z"/>'
+    )
   viewer.hidden = true
   viewer.setAttribute('aria-label', 'File preview')
   look.setAttribute('aria-expanded', 'false')
-  look.append(node('span', null, 'Preview file'))
+  // The AI and model of this chat stand in a dialog that this entry opens, as Chat settings does on Home.
+  const settings = entry('settings', 'SlidersHorizontal', 'Chat settings', () => shell.modal(route))
+  const chosenName = node('small', 'chosen')
+  settings.append(chosenName)
+  // One flag of the draft as an entry that is ticked or not.
+  function flag(act, icon, words, name) {
+    const made = entry(act, icon, words, () => {
+      draft[name] = !draft[name]
+      changed()
+    })
+    return made
+  }
+  const answerOnly = flag('answer-only', 'MessageCircle', 'Answer only', 'answer_only'),
+    localOnly = flag('local-only', 'LockKeyhole', 'Local only', 'local_only')
+  const steer = entry('steer', 'ArrowUp', 'Send as steering', () => send('steer'))
+  const pause = entry('pause', 'Pause', 'Pause', () => {
+    const operation = pausable()
+    if (operation) act(() => store.pause(operation))
+  })
+  const pausable = () =>
+    snapshot().turns.findLast(live => live.turn.state === 'running' && !live.turn.paused && live.turn.operation)?.turn
+      .operation
+  // The files of this chat: their names, and the text of the one that is pressed.
+  async function showFiles() {
+    const panel = node('div', 'chat-files'),
+      held = node('div', 'chat-files-list'),
+      text = node('pre', 'chat-files-text'),
+      note = node('p', 'chat-files-note', 'Loading files…')
+    text.hidden = true
+    panel.append(node('h2', null, 'Chat files'), note, held, text)
+    shell.modal(panel)
+    const listed = await Promise.resolve(shell.engine?.call('files.list', {chat})).catch(() => null)
+    const items = listed?.data ?? []
+    note.textContent = items.length
+      ? ''
+      : listed?.problem
+        ? 'Luma could not list the files.'
+        : 'No files in this chat yet.'
+    note.hidden = Boolean(items.length)
+    held.append(
+      ...items.map(item =>
+        button('open-file', `${item.value.name} · ${sizeText(item.value.bytes ?? 0)}`, async () => {
+          const read = await Promise.resolve(shell.engine?.call('files.read', {chat, file: item.source.id})).catch(
+            () => null
+          )
+          text.textContent = read?.data?.[0]?.value.text ?? 'This file cannot be shown here.'
+          text.hidden = false
+        })
+      )
+    )
+  }
   // The less used actions stand behind one button, so that the row stays short on a phone.
-  const more = button('more', 'More', () => {
-      offer()
-      menu.toggle()
-    }),
-    list = node('div', 'composer-menu'),
-    desktops = button('desktops', 'Use desktops', () => doors.remotes?.(chat).desktops?.()),
-    browsers = button('browsers', 'Use browsers', () => doors.remotes?.(chat).browsers?.()),
-    beams = button('beams', 'Use Beams', () => doors.remotes?.(chat).beams?.())
-  const fallback = button('default-model', 'Change the default', () => shell.go('agent-setup'))
-  const entries = [look, button('draw', 'Draw a diagram', draw), desktops, browsers, beams, fallback]
+  const more = button('more', 'More', () => menu.toggle()),
+    list = node('div', 'composer-menu')
+  const entries = [
+    steer,
+    pause,
+    settings,
+    entry('attach', 'Paperclip', 'Attach files', () => choose.click()),
+    signed(
+      entry('draw', 'PanelsTopLeft', 'Draw a diagram', draw),
+      '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><path d="M6.5 10v5.5a2 2 0 0 0 2 2H14"/>'
+    ),
+    signed(anchor, ''),
+    entry('chat-files', 'File', 'Chat files', showFiles),
+    look,
+    answerOnly,
+    localOnly
+  ]
   iconed(more, 'Ellipsis', 'More')
+  more.dataset.part = 'more'
   list.id = 'composer-more-' + ++menus
   list.setAttribute('role', 'menu')
   list.setAttribute('aria-label', 'More actions')
-  for (const entry of entries) {
-    entry.tabIndex = -1
-    entry.setAttribute('role', 'menuitem')
+  function item(made, role = 'menuitem') {
+    made.tabIndex = -1
+    made.setAttribute('role', role)
   }
+  for (const one of entries) item(one, one === answerOnly || one === localOnly ? 'menuitemcheckbox' : 'menuitem')
   list.append(...entries)
   more.setAttribute('aria-haspopup', 'menu')
-  function offer() {
-    const can = doors.remotes?.(chat) ?? {}
-    desktops.hidden = !can.desktops
-    browsers.hidden = !can.browsers
-    beams.hidden = !can.beams
-  }
-  offer()
-  // Before the menu's own handler, so that the arrow keys open it with today's entries.
-  more.addEventListener('keydown', offer)
-  const menu = composerMenu(more, list, () => entries.filter(entry => !entry.hidden), {anchor: 'trigger'})
+  const menu = composerMenu(more, list, () => entries.filter(one => !one.hidden), {anchor: 'trigger'})
   // The preview gives the focus back to its button, which stands in a closed menu.
   look.focus = options => more.focus(options)
-  tools.append(
-    anchor,
-    iconed(
-      button('attach', 'Attach files', () => choose.click()),
-      'Paperclip',
-      'Attach files'
-    ),
-    more,
-    list,
-    choose,
-    machine,
-    route
-  )
-  // One row under the text. The page puts its voice buttons into their place in it.
+  // The three chips above the box, as on Home.
+  const remotes = node('div', 'remotes')
+  remotes.setAttribute('role', 'group')
+  remotes.setAttribute('aria-label', 'Chat remotes')
+  const chips3 = [
+    ['desktops', 'Monitor', 'Use desktops'],
+    ['browsers', 'Globe', 'Use browsers'],
+    ['beams', 'Layers3', 'Use Beams']
+  ].map(([name, icon, words]) => {
+    const made = button(name, null, () => doors.remotes?.(chat)[name]?.())
+    iconed(made, icon, words)
+    made.removeAttribute('data-icon')
+    iconed(made.appendChild(node('span', 'onward')), 'ChevronRight', '')
+    return made
+  })
+  remotes.append(...chips3)
+  function offer() {
+    const can = doors.remotes?.(chat) ?? {}
+    for (const made of chips3) made.hidden = !can[made.dataset.act]
+    remotes.hidden = chips3.every(made => made.hidden)
+  }
+  offer()
+  // One box: the text, and beside it the machine, More, the voice button and Send.
+  const picked = node('div', 'target'),
+    mark = node('span', 'target-icon')
+  iconed(mark, 'Laptop', '')
+  const arrow = node('span', 'target-arrow')
+  iconed(arrow, 'ChevronDown', '')
+  picked.append(mark, machine, arrow)
+  tools.append(picked, more, list, choose)
   const bar = node('div', 'composer-bar'),
     voice = node('div', 'composer-voice')
   bar.append(tools, voice, actions)
-  root.append(status, rows, chips, tray, viewer, field, under, bar)
+  const box = node('div', 'composer-box')
+  box.append(chips, tray, viewer, field, bar, under)
+  root.append(rows, remotes, status, box)
   host.append(root)
 
-  const say = text => {
+  // quiet: said to a screen reader alone, because the page shows what happened.
+  const say = (text, quiet = false) => {
     status.textContent = text
+    status.dataset.quiet = String(quiet)
   }
   const snapshot = () => store.chat(chat)
   const references = picker({client: shell.engine, anchor, kinds: undefined, onPick: reference => pick(reference)})
@@ -267,7 +366,6 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
 
   function add(reference) {
     if (draft.references.some(one => same(one, reference))) return say('That reference is there already.')
-    if (count(draft) >= MOST) return say(LIMIT)
     draft.references = [...draft.references, reference]
     if (reference.kind === 'note') manifest(reference)
     changed()
@@ -315,10 +413,6 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
   function tick(reference, item, box) {
     const there = draft.references.find(one => one.kind === 'media' && one.id === item.id)
     if (box.checked && !there) {
-      if (count(draft) >= MOST) {
-        box.checked = false
-        return say(LIMIT)
-      }
       draft.references = [...draft.references, tickOf(reference, item)]
     } else if (!box.checked && there) draft.references = draft.references.filter(one => one !== there)
     changed()
@@ -358,7 +452,12 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
       machines = listed.machines
       const pin = listed.choices.find(choice => choice.name === 'route.chat.' + chat)?.pin
       takes = null
+      pinned = ''
       if (pin) {
+        const provider = machines
+          .find(one => one.id === pin.machine)
+          ?.providers.find(one => one.provider === pin.provider)
+        pinned = [provider?.label ?? pin.provider, pin.model].filter(Boolean).join(' · ')
         const input = {machine: pin.machine, provider: pin.provider, cursor: null, query: pin.model}
         const model = pin.model ?? 'undisclosed'
         takes = (await call('providers.models', input)).items.find(item => item.model === model)?.takes ?? null
@@ -374,11 +473,10 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
   async function addFiles(list) {
     if (!list.length) return
     const batch = [...draft.files.map(file => ({name: file.name, size: file.bytes.length})), ...list]
-    if (count(draft) + list.length > MOST) return say(LIMIT)
     if (list.some(file => file.name.length > 96 || !KINDS.test(file.name)))
       return say('Luma takes .txt, .md, .csv and .json files here.')
-    if (list.some(file => file.size > FILE_BYTES) || batch.reduce((sum, file) => sum + file.size, 0) > FILES_BYTES)
-      return say('The files of one message can hold 32 KB together.')
+    const big = list.find(file => file.size > FILE_MOST)
+    if (big) return say(`${big.name} is over 500 KB, the most one file of a chat holds. Attach it in parts.`)
     if (new Set(batch.map(file => file.name.normalize('NFC').toLowerCase())).size !== batch.length)
       return say('Choose distinct file names.')
     const read = await Promise.all(
@@ -468,16 +566,17 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     if (recovered || stepping || !filled(draft)) return
     const step = doors.screenStep?.(chat, structuredClone(draft))
     if (step) return screenStep(step)
-    if (count(draft) > MOST) return say(LIMIT)
     const queued = running()
     if (queued && snapshot().queue) return say(QUEUE_FULL)
     const message = structuredClone(draft)
     // The composer clears at once, and from here the send is the latest thing to undo.
     draft = empty()
     field.value = ''
+    // The box keeps the focus of a send without its ring.
+    field.dataset.quietFocus = ''
     typed = dirty = false
     kept = undone = null
-    say(queued ? 'Queued. It is sent once when this turn ends.' : 'Sent.')
+    say(queued ? 'Queued. It is sent once when this turn ends.' : 'Sent.', true)
     paint()
     try {
       const answer = queued ? await store.queue(chat, message, mode) : await store.send(chat, message)
@@ -536,7 +635,6 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
   function place(how) {
     const message = recovered
     if (how === 'behind') {
-      if (count(draft) + count(message) > MOST) return say(LIMIT)
       message.text = [draft.text, message.text].filter(Boolean).join('\n\n')
       message.references = [
         ...draft.references,
@@ -603,7 +701,8 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
       queued = running(),
       waits = cardWaits()
     const top = []
-    if (undo) {
+    const inQueue = Boolean(queue) && undo?.kind === 'queued'
+    if (undo && !inQueue) {
       const row = node('div', 'undo')
       row.append(
         node('span', null, undo.kind === 'queued' ? 'Queued just now.' : 'Sent just now.'),
@@ -611,7 +710,11 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
       )
       top.push(row)
     }
-    if (queue) top.push(queueRow(queue, waits))
+    if (queue) {
+      const row = queueRow(queue, waits)
+      if (inQueue) row.append(button('undo', 'Undo', takeBack))
+      top.push(row)
+    }
     if (recovered) {
       const ask = node('div', 'question')
       ask.setAttribute('role', 'group')
@@ -658,12 +761,16 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
       )
     )
 
-    const options = [
-      ['', 'Luma decides', false],
-      ...machines.map(m => [m.id, m.online ? m.name : `${m.name} (offline)`, !m.online])
-    ]
-    if (draft.machine && !machines.some(m => m.id === draft.machine))
-      options.push([draft.machine, draft.machine, false])
+    // One machine: there is nothing to decide, so its name stands there.
+    const alone = machines.length === 1 ? machines[0] : null
+    const options = alone
+      ? [['', alone.name, false]]
+      : [
+          ['', 'Luma decides', false],
+          ...machines.map(m => [m.id, m.online ? m.name : `${m.name} (offline)`, !m.online])
+        ]
+    if (draft.machine && !options.some(([id]) => id === draft.machine))
+      options.push([draft.machine, machines.find(m => m.id === draft.machine)?.name ?? draft.machine, false])
     machine.replaceChildren(
       ...options.map(([id, text, off]) => {
         const option = node('option', null, text)
@@ -674,19 +781,51 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     )
     machine.value = draft.machine ?? ''
 
-    const sendButton = button('send', queued ? 'Queue' : 'Send', () => send('next'))
+    const answered = snapshot()
+      .turns.flatMap(live => live.turn.activity?.calls ?? [])
+      .findLast(call => call.provider)
+    const answeredBy =
+      answered &&
+      [
+        machines.flatMap(one => one.providers ?? []).find(one => one.provider === answered.provider)?.label ??
+          answered.provider,
+        answered.model !== 'unknown' && answered.model
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    chosenName.textContent = pinned || answeredBy || 'Use the default'
+    for (const [made, on] of [
+      [answerOnly, draft.answer_only],
+      [localOnly, draft.local_only]
+    ])
+      made.setAttribute('aria-checked', String(Boolean(on)))
+    offer()
+
+    // While an answer runs: Stop in the place of Send, Queue beside it once there is text, steering under More.
     const blocked = Boolean(recovered) || !filled(draft) || (queued && Boolean(queue))
-    iconed(sendButton, 'ArrowUp', queued ? 'Queue' : 'Send')
+    field.placeholder = queued ? 'Queue a follow-up…' : 'Ask Luma…'
+    const out = []
+    const sendButton = button('send', queued ? 'Queue' : 'Send', () => send('next'))
     sendButton.disabled = blocked
-    const out = [sendButton]
     if (queued) {
-      const steer = button('steer', 'Send as steering', () => send('steer'))
-      steer.disabled = blocked
-      out.push(steer)
-      if (waits) out.push(node('p', 'not-approved', NOT_APPROVED))
-      if (queue) out.push(node('p', 'queue-full', QUEUE_FULL))
+      sendButton.hidden = !filled(draft)
+      const operation = snapshot().turns.findLast(live => busy(live.turn) && live.turn.operation)?.turn.operation
+      const stop = button('stop', 'Stop task', () => act(() => store.stop(operation)))
+      iconed(stop, 'CircleX', 'Stop task')
+      stop.replaceChildren(node('span', 'square'))
+      stop.setAttribute('aria-label', 'Stop task')
+      stop.hidden = !operation
+      out.push(sendButton, stop)
+    } else {
+      iconed(sendButton, 'ArrowUp', 'Send')
+      out.push(sendButton)
     }
+    steer.hidden = !queued
+    pause.hidden = !pausable()
+    steer.disabled = blocked
     actions.replaceChildren(...out)
+    if (queued && waits) rows.append(node('p', 'not-approved', NOT_APPROVED))
+    if (queued && queue && filled(draft)) rows.append(node('p', 'queue-full', QUEUE_FULL))
     paintKept()
   }
 
@@ -720,6 +859,9 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     const before = field.value.slice(0, field.selectionStart ?? field.value.length)
     insert((before && !/\s$/.test(before) ? ' ' : '') + name)
   }
+  field.addEventListener('blur', () => delete field.dataset.quietFocus)
+  // A press into the box shows no ring, as on Home. The keyboard's way in does.
+  field.addEventListener('pointerdown', () => (field.dataset.quietFocus = ''))
   field.addEventListener('compositionstart', () => {
     composing = true
   })
@@ -780,11 +922,20 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
   )
 
   return {
-    focus: () => field.focus(),
+    focus() {
+      field.dataset.quietFocus = ''
+      field.focus()
+    },
     draft: () => structuredClone(draft),
     insert,
     mention,
     voice,
+    // An entry that the page adds under More.
+    adopt(made) {
+      item(made)
+      entries.splice(entries.indexOf(answerOnly), 0, made)
+      answerOnly.before(made)
+    },
     dispose() {
       if (disposed) return
       // A recovered message that still waits for its place goes behind the draft: nothing is lost.

@@ -157,7 +157,8 @@ export async function helperCall({host, account, purpose, input, refs = [], sign
   const chosen = choose(at, {host, account, purpose, input, bytes})
   if (!chosen.ok) return no(chosen.reason === 'context' ? 'too_large' : chosen.code)
   const {route} = chosen
-  if (input.route?.effort && !route.efforts?.includes(input.route.effort)) return no('unsupported')
+  if (input.route?.effort && route.type !== 'cli' && !route.efforts?.includes(input.route.effort))
+    return no('unsupported')
   if (input.image && route.takes.images !== true) return no('unsupported')
 
   const id = at.newId()

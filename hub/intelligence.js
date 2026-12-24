@@ -254,7 +254,7 @@ export function localModels(hub,{fetcher=fetch,keychain,store=providerStore(dirn
   }
   let saving=false
   function idle(){
-    requireThat(!hub.thinking && !plans(hub,'goals').some(g=>g.mode==='write' && g.state==='active'),409,'Wait for the current AI task to finish.')
+    requireThat(!plans(hub,'goals').some(g=>g.mode==='write' && g.state==='active'),409,'Wait for the current AI task to finish.')
   }
   async function settings(data){
     const {op,model,provider='ollama',consent}=data

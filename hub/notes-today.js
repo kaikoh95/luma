@@ -97,7 +97,8 @@ export function notesToday({host}) {
       view,
       clock,
       newId,
-      transcripts: transcriptsOf(host)
+      transcripts: transcriptsOf(host),
+      folder: dir
     }))
 
   const members = new Map()

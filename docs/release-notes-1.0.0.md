@@ -42,4 +42,4 @@ At its first start, Luma brings your data across and shows how far it is. It kee
 - On a self-hosted portal with direct Google sign-in, sign out and in again on your second visit.
 - Linux needs `libatomic`.
 - On a Mac app signed with a Developer ID, your data opens on another computer only by a move, or by a backup and its recovery key.
-- Until this computer's safety checks have passed, a connected program cannot be given standing approval, and Windows has no connection for programs.
+- Windows has no connection for programs until this computer's safety checks have passed.

@@ -208,6 +208,8 @@ export function mount(host, shell, seed, parts = {}) {
     const parts = [total + (total === 1 ? ' item' : ' items'), sizeText(sum.logical)]
     if (sum.unknown) parts.push(sum.unknown + ' of unknown size')
     if (sum.physical != null) parts.push(sizeText(sum.physical) + ' on this machine')
+    const clips = sum.quota?.clips
+    if (clips) parts.push('Clips: ' + sizeText(clips.used))
     usage.textContent = parts.join(' · ')
     // With nothing kept at all the page is the empty page, with no search and no filter over nothing.
     const bare = !total && !query && !kind

@@ -27,7 +27,6 @@ export function deviceSequence(hub,self,text,selected){
     }
     if(index<parts.length-1 && ['note','clipboard','reminder','shortcut','maps'].includes(proposal.action))
       return {error:'Put text or a shortcut in the final step, or send it separately.'}
-    if(route.message.length>1300) return {error:'Keep each device command under 1,301 characters.'}
     const key=JSON.stringify([device.id,proposal.action,proposal.value])
     if(seen.has(key)) return {error:'The same action appears twice on '+device.name+'. Send it separately if you intend to repeat it.'}
     seen.add(key)

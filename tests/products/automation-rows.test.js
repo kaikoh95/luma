@@ -86,7 +86,7 @@ function world() {
 
 const save = (world, input, options) => world.run('workflows.save', input, options)
 
-test('the limits and the refusals of today for name, prompt, number and stale revision', () => {
+test('the refusals of today for name, prompt, number and stale revision', () => {
   const w = world()
   const no = (answer, code, place) => assert.deepEqual(answer, {ok: false, code, at: place})
   no(save(w, {name: 'x'.repeat(61), prompt: 'Hello'}), 'invalid_input', 'name')
@@ -109,14 +109,6 @@ test('the limits and the refusals of today for name, prompt, number and stale re
   no(save(w, {automation: picture.id, prompt: 'Words', drawn: null}, {base: 1}), 'invalid_input', 'drawn')
   const renamed = save(w, {automation: picture.id, name: 'Still a picture'}, {base: 1}).row
   assert.deepEqual(renamed.body.drawn, picture.body.drawn)
-
-  for (let i = 2; i < 100; i++) assert.equal(save(w, {name: 'W' + i, prompt: 'Hi'}).ok, true)
-  no(save(w, {name: 'Over', prompt: 'Hi'}), 'limit_reached', 'automation')
-
-  for (let i = 0; i < 50; i++) w.create()
-  no(w.run('schedules.change', {op: 'create', name: 'One more', timing, template}), 'limit_reached', 'schedule')
-  for (let i = 0; i < 100; i++) assert.equal(w.run('goals.change', {op: 'create', brief: 'Tidy'}).ok, true)
-  no(w.run('goals.change', {op: 'create', brief: 'Tidy'}), 'limit_reached', 'goal')
 })
 
 test('the times of a schedule are judged by the limits of today', () => {
@@ -482,8 +474,8 @@ test('the precheck of a drawing that is refused answers the node in at', () => {
   asked.nodes.splice(4, 0, {id: 'p', kind: 'phase', x: 0, y: 440, text: 'Go on'})
   asked.edges.push({id: 'e5', from: 'p', to: 'd', label: ''})
   no(save(w, {name: 'A', drawn: JSON.stringify(asked)}), 'q')
-  // What names no node: text that is no drawing, and a drawing with too many nodes.
+  // What names no node: text that is no drawing, and a drawing that is too large to send.
   no(save(w, {name: 'A', drawn: '{'}), 'drawn')
-  no(save(w, {name: 'A', drawn: JSON.stringify({nodes: Array(33).fill(drawn.nodes[0]), edges: []})}), 'drawn')
+  no(save(w, {name: 'A', drawn: ' '.repeat(60_001)}), 'drawn')
   assert.equal(w.view.rows('automations').length, 0)
 })

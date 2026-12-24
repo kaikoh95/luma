@@ -129,7 +129,7 @@ async function mounted({items = many(30), surface = 'portal', self = 'device-1',
         unknown: found.length - known.length,
         physical: 786_432,
         byKind: {},
-        quota: {clips: {used: 2048, limit: 268_435_456}}
+        quota: {clips: {used: 2048}}
       }
     }
   }
@@ -470,13 +470,13 @@ test('a clip goes out by SHELL.today and an upload by notes.choose with the devi
   assert.ok(bare.button(bare.row(clip.id), 'Delete'))
 })
 
-test('usage: the total of what fits, the size of each item, what is measured on this machine and the quota of clips', async () => {
+test('usage: the total of what fits, the size of each item, what is measured on this machine and what the clips take', async () => {
   const page = await mounted({items: [item(0, {size: 1536}), item(1, {size: 500}), structuredClone(clip)]})
   const usage = page.one('storage-usage').textContent
   assert.match(usage, /3 items/)
   assert.match(usage, /· 3 KB ·/)
   assert.match(usage, /768 KB on this machine/)
-  assert.doesNotMatch(usage, /Clips:/)
+  assert.match(usage, /Clips: 2 KB/)
   assert.match(page.row(idOf(0)).textContent, /2 KB/)
   assert.match(page.row(idOf(0)).textContent, /Saved/)
   assert.match(page.row(idOf(0)).textContent, /Studio Mac/)

@@ -86,7 +86,27 @@ function words(scope, named, machines, titles) {
   const text = WORDS[scope] ?? scope
   return items.length ? `${text}: ${items.join(', ')}` : text
 }
-const accessOf = (record, machines, titles) => record.scopes.map(grant => words(grant.scope, grant, machines, titles))
+const EVERYTHING = 'Everything you can do in Luma'
+const accessOf = (record, machines, titles) =>
+  record.access === 'all' ? [EVERYTHING] : record.scopes.map(grant => words(grant.scope, grant, machines, titles))
+
+// What a program calls itself, and the labels of the lines that Luma offers, as a person knows the program.
+const PROGRAMS = {
+  'claude-code': 'Claude Code',
+  claude: 'Claude Code',
+  'codex-mcp-client': 'Codex',
+  codex: 'Codex',
+  'gemini-cli-mcp-client': 'Gemini CLI',
+  gemini: 'Gemini CLI'
+}
+export const programName = record => {
+  const given = record.asked?.program ?? record.label
+  return PROGRAMS[given] ?? given
+}
+export const allowWords = name =>
+  'It can do what you can do in Luma, on all your computers: ask, notes, chats, tasks, workflows, Universes, ' +
+  `device actions. ${name} asks you itself before it uses a tool, unless you turned that off there. ` +
+  'Its answers to Luma’s questions count as yours.'
 
 // What rights can do, one text for each scope. Providers, universes and automations stand with their own scope.
 function rightsWords(rights, machines, titles) {
@@ -100,6 +120,7 @@ function rightsWords(rights, machines, titles) {
   // Workflows stand by scope. The owner's are the plain word all, which names none.
   const of = (name, scope) =>
     name === 'automations' && rights[name] !== 'all' ? rights[name].get(scope) : rights[name]
+  if (rights.all) return [EVERYTHING]
   return allScopes
     .filter(scope => rights.scopes.has(scope))
     .map(scope =>
@@ -110,32 +131,6 @@ function rightsWords(rights, machines, titles) {
         titles
       )
     )
-}
-
-function limitsText(record) {
-  const held = record.limits
-  const of = name => ({...usualLimits[name], ...held[name]})
-  const one = name => held[name] ?? usualLimits[name]
-  const calls = of('callsPerMinute'),
-    runs = of('runs'),
-    reads = of('held'),
-    cards = of('openCards'),
-    drafts = of('drafts')
-  const web = of('web'),
-    local = of('localOnly'),
-    dispatch = of('dispatch')
-  return [
-    `${record.door === 'local' ? calls.local : calls[record.door]} calls a minute`,
-    `${runs.each} runs at once`,
-    `${reads.each} held reads`,
-    `${cards.each} open cards`,
-    `${one('raisesPerDay')} cards raised a day`,
-    `${one('asksPerDay')} asks a day`,
-    `${drafts.open} open drafts of ${drafts.bytes} bytes in all`,
-    `${web.fetches} web pages, ${web.addresses} new addresses and ${web.bytes} bytes a day`,
-    `${local.dayMs / 60000} minutes of local work a day and ${local.askMs / 1000} seconds an ask`,
-    `${dispatch.calls} calls, ${dispatch.wallMs / 60000} minutes and ${dispatch.outputBytes} bytes of output in one run`
-  ].join('; ')
 }
 
 // Each standing grant of a record in words (Contract 5.25, SEEN). A record whose switches cannot be read has none.
@@ -168,7 +163,7 @@ export function grantLines(record, {machines, gates, union, titles}) {
     line('Machine', machineOf(record, machines).name),
     line('Door', DOORS[record.door]),
     ...accessOf(record, machines, titles).map(text => line('Access', text)),
-    line('Limits', limitsText(record))
+    line('Limits', 'It runs until it is done. You can stop it at any time.')
   ]
   if (union) {
     const own = accessOf(record, machines, titles)
@@ -181,7 +176,8 @@ export function grantLines(record, {machines, gates, union, titles}) {
     line('Without Luma', OWN_NETWORK)
   )
   if (record.door === 'paired') lines.push(line('Link file', LINK_FILE))
-  if (record.scopes.some(grant => grant.scope === 'tasks:run')) lines.push(line('Shell', SHELL))
+  if (record.access === 'all' || record.scopes.some(grant => grant.scope === 'tasks:run'))
+    lines.push(line('Shell', SHELL))
   lines.push(...gates.sentences().map(text => line('Note', text)))
   // Every standing grant of the record, so the grant steps after a restore name each (Contract 5.25).
   const standing = standingOf(record, machines, titles, 0)
@@ -202,6 +198,15 @@ function copied({node, script}, label) {
   }
 }
 
+// The line of each program that Luma offers before any has connected, each with its own label.
+export const addLines = launcher =>
+  Object.fromEntries(
+    ['claude', 'codex', 'gemini', 'other'].map(kind => [
+      kind,
+      copied(launcher, kind === 'other' ? 'agent' : kind)[kind]
+    ])
+  )
+
 // A hit is a refused row that kept its code: a limit, a budget or a route with no price (Contract L).
 function hitsOf(entries) {
   const hits = new Map()
@@ -217,6 +222,7 @@ function hitsOf(entries) {
 // The actions of a granted scope that the grant does not record, each with that scope and the registry's words for it,
 // in the order of the scopes. One that two scopes hold stands with the first.
 function newActionsOf(record) {
+  if (record.access === 'all') return []
   const found = new Map()
   for (const {scope, actions} of record.scopes)
     for (const row of registry.actions)
@@ -255,7 +261,7 @@ export function agentRows({
     const {state, code} = access.stateOf(view, id)
     // A paired machine has its line with the tag of this Constellation, by the usual places of its system.
     const lines = () => {
-      if (state === 'ended' || record.door === 'hosted') return null
+      if (state === 'ended' || record.door === 'hosted' || record.asked) return null
       if (record.door === 'local') return copied(launcher(), record.label)
       const system = machines.find(machine => machine.id === record.device)?.system
       return {
@@ -274,6 +280,15 @@ export function agentRows({
       code,
       holds: record.holds,
       access: accessOf(record, machines, titles),
+      all: record.access === 'all',
+      asked: record.asked
+        ? {
+            name: programName(record),
+            path: record.asked.path,
+            refused: record.asked.refused,
+            words: allowWords(programName(record))
+          }
+        : null,
       scopes: record.scopes,
       limits: record.limits,
       revision: record.grantRevision,

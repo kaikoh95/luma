@@ -21,7 +21,6 @@ const firstHold = holdOf
 const allHolds = holdsOf
 
 const cadences = ['once', 'interval', 'daily', 'weekdays', 'weekly']
-const limit = {automation: 100, schedule: 50, goal: 100}
 const lifted = ['connection_ended', 'connection_paused', 'machine_removed']
 const holdWords = ['restored', ...lifted, 'automation_changed', 'automation_deleted', 'consent']
 export const emptyMarks = () => ({last: null, from: null, pending: null, cancelled: [], history: [], grant: null})
@@ -49,11 +48,6 @@ function present(view, table, id, at, {account, base}) {
   require(base === row.revision, 'base', 'stale_revision')
   return row
 }
-const room = (view, table, account, at) => {
-  const kind = table.slice(0, -1)
-  require(view.rows(table).filter(row => own(row, account)).length < limit[kind], at, 'limit_reached')
-}
-
 // A row of the next revision. A content change has the saver as author and whoever drafted it as draftedBy. A change of
 // its state alone keeps both, because a hold of a connection goes by draftedBy.
 const next = (was, fields) => ({...was, revision: was.revision + 1, operation: null, digest: null, ...fields})
@@ -139,7 +133,6 @@ function saveWorkflow(view, args) {
     .rows('automations')
     .some(row => own(row, account) && row.id !== was?.id && row.title.toLowerCase() === title.toLowerCase())
   require(title && !taken, 'name')
-  if (!was) room(view, 'automations', account, 'automation')
   const id = was?.id ?? newId('row')
   const revision = (was?.revision ?? 0) + 1
   const mode = drawn ? 'drawn' : 'instructions'
@@ -218,7 +211,6 @@ function classicOne(view, table, id, field, args, isClassic) {
   }
   require(typeof id === 'string' && id.length > 0, field)
   require(args.base === null, 'base', 'stale_revision')
-  room(view, table, args.account, field)
   return null
 }
 
@@ -282,7 +274,6 @@ const missedOf = missed => require(missed === 'latest' || missed === 'skip', 'mi
 function createSchedule(view, args) {
   const {account, input, requester, at, newId, base} = args
   require(base === null, 'base', 'stale_revision')
-  room(view, 'schedules', account, 'schedule')
   const name = nameOf(input.name)
   const timing = timingOf(input.timing, null, at)
   const {template, automation} = templateOf(view, account, input.template)
@@ -508,11 +499,10 @@ function classicGoal(view, args) {
 }
 
 function changeGoal(view, args) {
-  const {account, input, requester, newId, base, at} = args
+  const {input, requester, newId, base, at} = args
   const {op} = input
   if (op === 'create') {
     require(base === null, 'base', 'stale_revision')
-    room(view, 'goals', account, 'goal')
     const empty = {evidence: null, references: [], machine: 'mac', pin: null, budget: null, deadline: null}
     const fields = goalFields(view, args, {...empty, automation: null})
     const body = {

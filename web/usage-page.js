@@ -1,5 +1,6 @@
 // The Usage page of the new shell (Contract 5.10, THE PAGE). The same file runs in the app and in the portal.
-import {createList} from './list-window.js'
+import icons from './icons.js'
+import {currentUsage, conversationUsage} from './metrics.js'
 import {loadingShell} from './loading-shell.js'
 import {searchField} from './search-field.js'
 import {usageChart} from './usage-chart.js'
@@ -7,6 +8,9 @@ import {
   sessionWork,
   hasWorkDetails,
   runReceipt,
+  delegatedUsage,
+  actorTotals,
+  renderUsageInfo,
   money,
   tokens,
   countLabel,
@@ -16,10 +20,14 @@ import {
   missing
 } from './usage-report.js'
 
-const ROW_HEIGHT = 72,
-  LIST_HEIGHT = 480
 const UNSHARED = "This provider doesn't share usage/limits"
 const metricNames = {plan: 'Plan', limits: 'Limits', activity: 'Activity'}
+
+const escape = value =>
+  String(value ?? '').replace(
+    /[&<>"']/g,
+    char => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[char]
+  )
 
 export async function load() {
   return {mount}
@@ -76,7 +84,7 @@ const newestFirst = (a, b) =>
 const signalOf = state =>
   JSON.stringify([state?.metrics?.total ?? null, state?.devices?.map(d => [d.id, d.online]) ?? null])
 
-export function mount(host, shell) {
+export function mount(host, shell, seed) {
   const document = host.ownerDocument,
     view = document.defaultView
   addStyle(document)
@@ -103,7 +111,6 @@ export function mount(host, shell) {
   const closing = new view.AbortController()
   let disposed = false,
     parked = false,
-    place = null,
     seen = signalOf(shell.state())
   let overview = null,
     providers = null
@@ -116,10 +123,23 @@ export function mount(host, shell) {
     turn = 0
   const opened = new Set(),
     drills = new Map()
-  let list = null,
-    field = null,
-    sizes = null,
-    ui = null
+  const rows = new Map()
+  let field = null,
+    ui = null,
+    ready = false,
+    drawn = '',
+    // The chat that was looked at last, where the shell tells it.
+    chat = seed?.chat ?? null
+  const icon = (key, className) => {
+    const holder = node('span')
+    holder.innerHTML =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      icons[key] +
+      '</svg>'
+    const svg = holder.firstElementChild
+    if (className) svg.classList.add(className)
+    return svg
+  }
 
   // ------------------------------------------------------------ one session and its drill-down
   const names = {
@@ -136,7 +156,7 @@ export function mount(host, shell) {
   const titleOf = item => item.title || (item.chat ? 'Chat' : 'Session') + ' · ' + item.id.slice(0, 6)
 
   function drawDrill(details, item, found) {
-    const body = node('div', 'up-drill')
+    const body = node('div', 'usage-detail')
     const traced = hasWorkDetails(found)
     const notes = [
       (!traced || found.work.length > 1) && detail(found),
@@ -144,18 +164,21 @@ export function mount(host, shell) {
       reported(found),
       found.unpriced && missing(found)
     ].filter(Boolean)
-    for (const text of notes) body.append(node('p', null, text))
-    if (item.chat) body.append(button('Open chat', () => shell.go('chat', item.chat), 'up-open'))
-    details.querySelector('.up-drill')?.remove()
-    details.querySelector('.usage-work')?.remove()
+    for (const text of notes) body.append(...(body.firstChild ? [node('br')] : []), text)
+    if (item.chat) {
+      const open = button('Open chat ', () => shell.go('chat', item.chat), 'usage-open')
+      open.append(icon('ArrowRight'))
+      body.append(open)
+    }
+    for (const old of details.querySelectorAll('.usage-detail, .usage-work')) old.remove()
     details.append(body)
     sessionWork(details, found)
   }
   async function drill(details, item) {
     if (drills.has(item.id)) return drawDrill(details, item, drills.get(item.id))
-    const wait = node('p', 'up-drill', 'Loading…')
+    const wait = node('div', 'usage-detail', 'Loading…')
     wait.setAttribute('role', 'status')
-    details.querySelector('.up-drill')?.remove()
+    details.querySelector('.usage-detail')?.remove()
     details.append(wait)
     try {
       const found = await ask('providers.session', {id: item.id}, closing.signal)
@@ -166,7 +189,7 @@ export function mount(host, shell) {
       if (disposed) return
       if (error.code === 'not_found') return forget(item.id)
       wait.textContent = 'This session did not load. '
-      wait.append(button('Try again', () => drill(details, item)))
+      wait.append(button('Try again', () => drill(details, item), 'usage-open'))
     }
   }
   function forget(id) {
@@ -174,27 +197,29 @@ export function mount(host, shell) {
     total = Math.max(0, total - 1)
     opened.delete(id)
     drills.delete(id)
-    list.remove(id)
-    drawStatus()
+    drawRows()
   }
 
   function row(item) {
-    const details = node('details', 'up-session')
+    const details = node('details', 'usage-row')
     const summary = node('summary')
     const sub = [
       names.machine(item.machine),
       names.provider(item.provider),
       item.model,
       when(item.updatedAt),
+      chat && item.chat === chat && 'Current chat',
+      countLabel(item.total.runs, 'request'),
       item.earlier && 'Counted by the earlier version'
     ]
       .filter(Boolean)
       .join(' · ')
-    summary.append(
-      node('strong', null, titleOf(item)),
-      node('span', 'up-sub', sub),
-      node('span', 'up-amount', receipt(item.total))
-    )
+    const title = node('span', 'cut', titleOf(item))
+    title.append(node('small', null, sub))
+    const used = todayOf(item.total)
+    const amount = node('span', null, tokens(used))
+    amount.append(node('small', null, 'tokens · ' + money(used)))
+    summary.append(title, amount, icon('ChevronDown'))
     details.append(summary)
     details.open = opened.has(item.id)
     if (details.open) drill(details, item)
@@ -202,7 +227,7 @@ export function mount(host, shell) {
       // A row that left the list toggles for nobody.
       if (!details.isConnected) return
       if (!details.open) return opened.delete(item.id)
-      if (opened.has(item.id) && details.querySelector('.up-drill')) return
+      if (opened.has(item.id) && details.querySelector('.usage-detail')) return
       opened.add(item.id)
       drill(details, item)
     })
@@ -216,6 +241,29 @@ export function mount(host, shell) {
     return details
   }
 
+  // A row whose session did not change stays where it is, with what it holds open and focused.
+  function drawRows() {
+    const gone = new Set(rows.keys())
+    held.forEach((item, i) => {
+      gone.delete(item.id)
+      let made = rows.get(item.id)
+      const current = !!chat && item.chat === chat
+      if (made?.item !== item || made.current !== current) {
+        const focused = made?.element.contains(document.activeElement)
+        const element = row(item)
+        made?.element.replaceWith(element)
+        rows.set(item.id, (made = {item, current, element}))
+        if (focused) element.querySelector('summary').focus()
+      }
+      if (ui.log.children[i] !== made.element) ui.log.insertBefore(made.element, ui.log.children[i] ?? null)
+    })
+    for (const id of gone) {
+      rows.get(id).element.remove()
+      rows.delete(id)
+    }
+    drawStatus()
+  }
+
   // ------------------------------------------------------------ recent sessions
   const sessions = (input, signal) =>
     ask(
@@ -225,17 +273,11 @@ export function mount(host, shell) {
     )
 
   function drawStatus() {
-    ui.status.textContent = !held.length
-      ? query
-        ? 'No session matches.'
-        : 'No sessions yet.'
-      : 'Showing ' + held.length + ' of ' + countLabel(total, 'session')
+    ui.status.textContent = held.length.toLocaleString() + ' of ' + countLabel(total, 'session')
+    ui.log.hidden = !held.length
+    ui.empty.hidden = !!held.length
+    ui.empty.textContent = query ? 'No sessions match this search.' : 'Send a message to see your first session here.'
     ui.more.hidden = !cursor
-  }
-  function sizeList() {
-    const rows = ui.recent.querySelector('.luma-rows')
-    const tall = parseFloat(rows?.style.height) || held.length * ROW_HEIGHT
-    ui.recent.style.height = Math.min(LIST_HEIGHT, held.length ? tall : 0) + 'px'
   }
   function take(found, asked) {
     turn++
@@ -245,8 +287,9 @@ export function mount(host, shell) {
     total = found.total
     drills.clear()
     opened.clear()
-    drawStatus()
-    sizeList()
+    rows.clear()
+    ui.log.replaceChildren()
+    drawRows()
   }
   async function more() {
     if (!cursor || ui.more.getAttribute('aria-disabled') === 'true') return
@@ -259,12 +302,10 @@ export function mount(host, shell) {
       held = held.concat(found.items.filter(item => !known.has(item.id)))
       cursor = found.next
       total = found.total
-      sizeList()
-      await list.refresh()
       // The button goes with the last page, and where it had the focus the last row takes it.
       const focused = document.activeElement === ui.more
-      drawStatus()
-      if (!cursor && focused) list.focus(held.at(-1).id)
+      drawRows()
+      if (!cursor && focused) ui.log.lastElementChild?.querySelector('summary').focus()
     } catch {
       if (!disposed && mine === turn) ui.status.textContent = 'Load more did not work. Press it again.'
     } finally {
@@ -299,38 +340,47 @@ export function mount(host, shell) {
       if (!same) drills.delete(item.id)
       next.set(item.id, same ? old : item)
     }
-    const rows = [...next.values()].sort(newestFirst)
-    const changed = rows.length !== held.length || rows.some((item, i) => item !== held[i])
+    held = [...next.values()].sort(newestFirst)
     total = found.total
     if (!joins) {
       // A Load more that is still out goes on from the old cursor, so its answer is dropped.
       turn++
       cursor = at
     }
-    if (changed) {
-      held = rows
-      sizeList()
-      await list.refresh()
-    }
-    drawStatus()
+    drawRows()
   }
 
   // ------------------------------------------------------------ totals and the chart
+  // What that chat used, above the figures. A box that was opened stays open while its numbers move.
+  let shown = ''
+  function drawCurrent() {
+    const state = shell.state(),
+      metrics = state?.metrics
+    const row = currentUsage(metrics, chat)
+    const turn = row && state.chatSessions?.find(s => s.chatId === chat)
+    const html = chat && metrics ? conversationUsage(row, turn, escape, delegatedUsage(row, metrics.sessions)) : ''
+    if (html === shown) return
+    shown = html
+    const was = ui.current.querySelector('details')
+    ui.current.innerHTML = html
+    const box = ui.current.querySelector('details')
+    if (box && was) box.open = was.open
+  }
+
+  // The three figures in the words of the earlier version, and its AI work under the chart.
   function drawOverview() {
     const all = todayOf(overview.total)
-    const stat = (label, value) => {
-      const cell = node('div', 'up-stat')
-      cell.append(node('strong', null, value), node('span', null, label))
+    const stat = (value, label) => {
+      const cell = node('div', 'stat')
+      cell.append(node('strong', null, value), label)
       return cell
     }
     ui.totals.replaceChildren(
-      stat('AI calls', all.calls.toLocaleString()),
-      stat('Tokens', tokens(all)),
-      stat('Cost', money(all))
+      stat(tokens(all), 'AI tokens'),
+      stat(all.calls.toLocaleString(), 'Model calls'),
+      stat(money(all), 'API cost · USD')
     )
-    const said = reported(all)
-    ui.reported.textContent = said
-    ui.reported.hidden = !said
+    drawWork(all)
     const days = overview.days
     usageChart(ui.chart, {
       today: days.at(-1).day,
@@ -343,6 +393,21 @@ export function mount(host, shell) {
     // What the total holds and no session does. The imported sessions stand in the list by themselves.
     ui.earlier.hidden = !overview.unlisted
     if (overview.unlisted) ui.earlier.textContent = 'Earlier usage · ' + receipt(overview.unlisted)
+  }
+
+  // Who did the work and with which models, as the state tells it. By machine stands among these, before the way
+  // usage is counted.
+  function drawWork(all) {
+    const {total = all, actors} = shell.state()?.metrics ?? {}
+    const next = JSON.stringify([total, actors])
+    if (next === drawn) return
+    drawn = next
+    const focused = ui.machines.contains(document.activeElement) ? document.activeElement : null
+    renderUsageInfo(ui.info, total)
+    if (actors?.length) ui.info.prepend(actorTotals(actors))
+    const section = ui.info.querySelector('.usage-info')
+    section.insertBefore(ui.machines, section.querySelector('[data-key="usage-method"]'))
+    focused?.focus()
   }
 
   // ------------------------------------------------------------ a tab for each machine and provider
@@ -526,21 +591,17 @@ export function mount(host, shell) {
 
   // ------------------------------------------------------------ the page
   function build() {
-    const section = (title, className) => {
-      const made = node('section', className)
-      made.setAttribute('aria-label', title)
-      made.append(node('h2', null, title))
-      return made
-    }
     ui = {
-      totals: node('div', 'up-totals'),
-      reported: node('p', 'up-sub'),
+      current: node('div'),
+      totals: node('div', 'stats usage-summary'),
       chart: node('div', 'up-chart'),
-      earlier: node('p', 'up-sub'),
-      recent: node('div', 'up-recent'),
-      status: node('p', 'up-sub'),
-      more: button('Load more', more, 'up-more'),
-      machines: section('By machine', 'up-machines'),
+      info: node('div', 'up-info'),
+      earlier: node('p', 'meta'),
+      log: node('section', 'usage-log'),
+      empty: node('p', 'up-empty'),
+      status: node('span'),
+      more: button('Load more', more, 'usage-open up-more'),
+      machines: node('details', 'up-machines'),
       machineStrip: node('div', 'up-tabs'),
       providerStrip: node('div', 'up-tabs'),
       panel: node('div', 'up-panel'),
@@ -559,7 +620,10 @@ export function mount(host, shell) {
     ui.panel.id = 'up-panel'
     ui.panel.setAttribute('role', 'tabpanel')
     ui.panel.append(ui.reading, ui.counted)
-    ui.machines.append(ui.machineStrip, ui.providerStrip, ui.panel)
+    ui.machines.dataset.key = 'usage-machines'
+    ui.machines.append(node('summary', null, 'By machine'), ui.machineStrip, ui.providerStrip, ui.panel)
+    ui.log.id = 'usage-results'
+    ui.log.setAttribute('aria-label', 'Recent sessions')
 
     field = searchField({
       label: 'Search sessions',
@@ -576,21 +640,30 @@ export function mount(host, shell) {
       show(found, asked) {
         if (disposed) return
         take(found, asked)
-        list.search(asked)
       }
     })
-    const recent = section('Recent sessions', 'up-sessions')
-    recent.append(field.element, ui.status, ui.recent, ui.more, ui.earlier)
-
-    ui.recent.addEventListener('keydown', event => {
-      if (!event.target.classList.contains('luma-row') || (event.key !== 'Enter' && event.key !== ' ')) return
-      event.preventDefault()
-      const details = event.target.querySelector('details')
-      details.open = !details.open
+    const box = field.element.querySelector('input')
+    box.placeholder = 'Search chats, machines or models'
+    const clear = button('Clear', () => {
+      field.clear()
+      clear.disabled = true
     })
+    clear.disabled = true
+    field.element.addEventListener('input', () => (clear.disabled = !field.value()))
+    field.element.addEventListener('keyup', () => (clear.disabled = !field.value()))
+    const find = node('div', 'usage-find usage-search')
+    find.append(icon('Search'), field.element, clear)
+    const heading = node('div', 'usage-heading heading')
+    heading.append(node('h3', null, 'Recent sessions'), ui.status)
+    ui.status.setAttribute('aria-atomic', 'true')
+    const recent = node('div', 'usage-sessions')
+    recent.append(heading, find, ui.log, ui.empty, ui.more, ui.earlier)
+
     const head = node('div', 'library-head')
     head.append(node('h1', null, 'Usage'))
-    root.replaceChildren(head, ui.totals, ui.reported, ui.chart, recent, ui.machines)
+    const title = node('div', 'list-title')
+    title.append(node('h2', null, 'Usage'), node('span', 'meta', 'This account · All time'))
+    root.replaceChildren(head, ui.current, title, ui.totals, ui.chart, ui.info, recent)
   }
 
   async function read(signal) {
@@ -618,19 +691,10 @@ export function mount(host, shell) {
     if (disposed) return
     build()
     loading.ready(root)
+    ready = true
+    drawCurrent()
     drawOverview()
     take(first, '')
-    list = createList(ui.recent, {
-      label: 'Recent sessions',
-      document,
-      height: ROW_HEIGHT,
-      page: async () => ({items: held, next: null}),
-      key: item => item.id,
-      row
-    })
-    // The box follows its rows up to its bound, so that five rows leave no hole and many scroll inside it.
-    sizes = new view.MutationObserver(sizeList)
-    sizes.observe(ui.recent.querySelector('.luma-rows'), {attributes: true, attributeFilter: ['style']})
     drawTabs()
   }
 
@@ -638,7 +702,7 @@ export function mount(host, shell) {
   let running = false,
     again = false
   async function refresh() {
-    if (!list) return
+    if (!ready) return
     if (running) {
       again = true
       return
@@ -664,26 +728,27 @@ export function mount(host, shell) {
   start()
 
   return {
-    update(state) {
+    update(state, seed) {
       if (disposed) return
+      if (seed) chat = seed.chat
+      if (ready) {
+        drawCurrent()
+        drawRows()
+      }
       const signal = signalOf(state),
         back = parked,
         changed = signal !== seen
       parked = false
       seen = signal
-      if (back && list && place) list.restore(place).catch(() => {})
       if (back || changed) refresh()
     },
     park() {
       parked = true
-      place = list?.place() ?? null
     },
     dispose() {
       if (disposed) return
       disposed = true
       closing.abort()
-      sizes?.disconnect()
-      list?.dispose()
       field?.dispose()
       root.remove()
     }

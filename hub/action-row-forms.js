@@ -10,6 +10,8 @@ export const object = (properties = {}, required = []) => ({
 })
 export const chars = maxLength => ({type: 'string', maxLength})
 export const bytes = maxLength => ({type: 'string', maxLength, description: 'At most ' + maxLength + ' ' + BYTES})
+// What a person or an AI writes in one field. With the rest of its call it fits one request.
+export const written = bytes(500_000)
 export const oneWord = values => ({
   type: 'string',
   enum: values,
@@ -24,13 +26,13 @@ export const id = chars(64),
   position = int(0, MAX),
   wait = int(0, 25)
 export const value = {type: ['string', 'number', 'boolean'], maxLength: 2000, minimum: -MAX, maximum: MAX}
-export const references = list(
-  object({kind: oneWord(['note', 'draft', 'media', 'universe-entry', 'automation', 'chat', 'file']), id, revision}, [
-    'kind',
-    'id'
-  ]),
-  16
-)
+export const references = {
+  type: 'array',
+  items: object(
+    {kind: oneWord(['note', 'draft', 'media', 'universe-entry', 'automation', 'chat', 'file']), id, revision},
+    ['kind', 'id']
+  )
+}
 // Stands for the whole RESULT of Contract S, whose own validator checks it. So it closes nothing, and it is not published.
 export const result = {type: 'object', properties: {state: chars(16)}, required: ['state']}
 

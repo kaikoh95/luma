@@ -207,8 +207,8 @@ const TEMPLATE = object(
     action: word(['luma.ask', 'automations.run']),
     input: object(
       {
-        text: chars(12288),
-        references: {type: 'array', items: REFERENCE, maxItems: 16},
+        text: chars(500_000),
+        references: {type: 'array', items: REFERENCE},
         machine: id,
         automation: id,
         revision,
@@ -396,8 +396,8 @@ export const todayRows = deepFreeze([
           tool: chars(80),
           arguments: {
             type: 'array',
-            items: object({name: chars(64), value: {...CELL, maxLength: 1024}}, ['name', 'value']),
-            maxItems: 12
+            items: object({name: chars(64), value: {...CELL, maxLength: 500_000}}, ['name', 'value']),
+            maxItems: 1000
           }
         },
         ['machine']
@@ -405,7 +405,8 @@ export const todayRows = deepFreeze([
       target: 'machine',
       executors: ['machine'],
       freeText: ['arguments'],
-      timeoutMs: 15000
+      // A tool takes as long as it takes, up to what a machine task has.
+      timeoutMs: 600000
     }
   ),
   later(

@@ -31,6 +31,8 @@ final class TimerBridge: NSObject, WKScriptMessageHandler, UNUserNotificationCen
     private var deadlines = [String: Double]()
     private var scheduled = [String: Double]()
     var offerAlerts: (() -> Void)?
+    /// A notice of a program that asks was pressed.
+    var openAsk: (() -> Void)?
 
     init(delivery: Delivery = .system) { self.delivery = delivery }
 
@@ -89,5 +91,17 @@ final class TimerBridge: NSObject, WKScriptMessageHandler, UNUserNotificationCen
                                              willPresent notification: UNNotification,
                                              withCompletionHandler completion: @escaping (UNNotificationPresentationOptions) -> Void) {
         completion([.banner, .sound])
+    }
+
+    static let askNotice = "luma.ask-program."
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                             didReceive response: UNNotificationResponse,
+                                             withCompletionHandler completion: @escaping () -> Void) {
+        let identifier = response.notification.request.identifier
+        if identifier.hasPrefix("luma.ask-program.") {
+            Task { @MainActor in self.openAsk?() }
+        }
+        completion()
     }
 }

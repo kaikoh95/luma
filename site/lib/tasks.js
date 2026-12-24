@@ -14,7 +14,7 @@ import {universeSupabase} from '../../hub/universe-store.js'
 const untilRemoved = Date.UTC(9999,11,31)
 const shortLifetime = 5 * 60000
 const maxResult = 768 * 1024
-const maxPools = 16
+const maxPools = 256
 const receiptLifetime = 120000
 const token = () => randomBytes(32).toString('base64url')
 const digest = value => createHash('sha256').update(value).digest('hex')
@@ -91,7 +91,7 @@ function valid(body) {
     if (name === 'id') return identifier(value)
     if (name === 'pin' || name === 'baseHash') return hash(value)
     if (name !== 'box') return /^[A-Za-z0-9_-]{43}$/.test(value)
-    return box(value, {send:65536, connectorSend:131072, chatMessage:96*1024, screen:760000, clipFile:760000, noteFile:760000, result:maxResult, link:4096, saveTranscript:131072}[body.op])
+    return box(value, {send:65536, connectorSend:760000, chatMessage:760000, screen:760000, clipFile:760000, noteFile:760000, result:maxResult, link:4096, saveTranscript:131072}[body.op])
   })
 }
 
@@ -398,7 +398,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
   // request. The queue is bounded, never spooled, and shared with send().
   function deliver(res,item,ms=sendMs){
     let count=0
-    for(const row of pending.values()) if(row.key===item.key) count++
+    for(const row of pending.values()) if(row.key===item.key && !row.connector) count++
     requireThat(pending.size<256 && count<24,429)
     const waiting=wait(res,pending,randomBytes(16).toString('hex'),item,ms)
     receivers.get(item.key)?.finish(true)
@@ -789,12 +789,11 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
       if (connector) {
         requireThat(grant.active)
         try {
-          limit('connector:'+pin, 50)
-          limit('connectorInbox:'+key, 100)
+          limit('connector:'+pin, 1200)
+          limit('connectorInbox:'+key, 1200)
         } catch (error) { throw error.status === 429 ? new Failure(429, 'busy') : error }
-        let places = 0
-        for (const row of pending.values()) if (row.key === key && row.connector) places++
-        if (pending.size >= 256 || places >= 6) throw new Failure(429, 'busy')
+        // The memory of the Worker.
+        if (pending.size >= 256) throw new Failure(429, 'busy')
         const waiting = wait(res, pending, randomBytes(16).toString('hex'),
           {key, pin, connector:true, pinHash:digest(b.pin), box:b.box, expires:Date.now()+sendMs}, sendMs)
         receivers.get(key)?.finish(true)
@@ -877,7 +876,8 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
       return {ok:true}
     }
     if (op === 'result') {
-      limit('result:'+key, 300)
+      // One for each carried call, beside the others.
+      limit('result:'+key, 1500)
       const item = pending.get(b.id)
       requireThat(item?.key === key && item.claimed && !item.operation && available(item))
       item.finish({box:b.box, receipt:receipt(item)})

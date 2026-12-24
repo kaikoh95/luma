@@ -1,6 +1,6 @@
 // Contract 5.9, THE ADAPTERS OVER HTTP, gemini. No word of an error that a provider sends leaves this file.
 import {adapter, count, effortOf} from './model-anthropic.js'
-import {prompt, maxOutput} from './model-wire.js'
+import {prompt} from './model-wire.js'
 
 function request({route, parts, schema}, tools) {
   const {system} = prompt(parts),
@@ -21,7 +21,6 @@ function request({route, parts, schema}, tools) {
         }
       ],
       generationConfig: {
-        maxOutputTokens: maxOutput,
         ...(effort ? {thinkingConfig: {thinkingLevel: effort}} : {}),
         ...(schema ? {responseMimeType: 'application/json', responseJsonSchema: schema} : {})
       },

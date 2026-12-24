@@ -218,19 +218,17 @@ export function createCarrier({call, link, root, load, save, limits = contract, 
     const no = code => ({v: contractVersion, re: id, code})
     const code = await ready()
     if (code) return no(code)
-    // The present link leads to another Constellation than the name's.
-    if (good.home.tag !== tag) return no('not_connected')
+    // The present link leads to another Constellation than the name's. A capability has no name and no tag.
+    if (tag !== null && good.home.tag !== tag) return no('not_connected')
     // The budget before anything leaves.
     const now = clock.now(),
-      {pairing} = good
+      {pairing} = good,
+      name = fields.label ?? fields.capability
     sent = sent.filter(one => now - one.at < perMs)
     const paired = sent.filter(one => one.pairing === pairing)
-    if (
-      paired.length >= perPairing ||
-      paired.filter(one => one.label === fields.label).length >= limits.callsPerMinute.paired
-    )
+    if (paired.length >= perPairing || paired.filter(one => one.name === name).length >= limits.callsPerMinute.paired)
       return no('limit_reached')
-    sent.push({pairing, label: fields.label, at: now})
+    sent.push({pairing, name, at: now})
     try {
       const answer = await call({v: contractVersion, id, type, ...fields}, {signal})
       if (!isObject(answer) || answer.re !== id) throw Object.assign(new Error('no_answer'), {status: 0})
@@ -267,6 +265,21 @@ export function createCarrier({call, link, root, load, save, limits = contract, 
         list: (label, served, inside) => send(tag, 'list', {label, served, inside}),
         call: (label, served, inside, tool, input, signal) =>
           send(tag, 'call', {label, served, inside, tool, input}, signal)
+      }
+    },
+    /**
+     * The way of a run that the coordinator started on this computer: its capability speaks for it, and nothing
+     * else of this computer goes with it but the peer that the door saw.
+     * @param {string} capability
+     * @param {{pid: number, path: string} | null} peer
+     */
+    lend(capability, peer) {
+      if (!link()) return null
+      const of = served => ({capability, served, peer})
+      return {
+        hello: (_label, served) => send(null, 'hello', of(served)),
+        list: (_label, served) => send(null, 'list', of(served)),
+        call: (_label, served, _inside, tool, input, signal) => send(null, 'call', {...of(served), tool, input}, signal)
       }
     },
     // The link was made, moved or lost.

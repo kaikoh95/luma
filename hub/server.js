@@ -14,11 +14,11 @@ import {hostStatus} from './host-status.js'
 import {sessionInventory} from './session-inventory.js'
 import {localSnapshot} from './state-sync.js'
 import http from 'node:http'
-import {chatRequestBytes,hasReferences,referenceBytes} from './reference-payload.js'
+import {requestBytes,tooMuch} from './reference-payload.js'
+import {noteDocumentBytes,noteDocumentWrite} from '../web/note-lines.js'
 import {ChatSessions} from './sessions.js'
 import {createPairedHost} from './model-paired.js'
-import {handleOrganizer,noteUpload} from './organizer.js'
-import {noteDocumentWrite,notePreviewRequest} from '../web/note-lines.js'
+import {handleOrganizer} from './organizer.js'
 import { Assistance } from './assist.js'
 import { localAppTask } from './local-app-task.js'
 import {windowsScreen} from './windows-screen.js'
@@ -46,6 +46,7 @@ import {universeRuntime} from './universe.js'
 import {universeGraphLimit,universeOriginalLimit} from '../web/universe-crypto.js'
 import {Beams} from './beam.js'
 import { Hub, Problem, requireThat, secret } from './core.js'
+import {patientFetch} from './model-wire.js'
 
 const root = fileURLToPath(new URL('../',import.meta.url))
 const nativePath = kind => join(root,'mac/bin/luma-'+kind)
@@ -54,7 +55,9 @@ function helper(kind) {
   if (process.platform!=='darwin' || !existsSync(bin)) return null
   return (payload,args=[],signal) => new Promise((resolve,reject)=>{
     const probe=args[0]==='--permissions'
-    const child=execFile(bin,args,{signal,timeout:probe?2200:kind==='transcribe'?840000:40000,maxBuffer:probe?1024:kind==='transcribe'?196608:args[0]==='--assist'?700000:64000,env:{HOME:homedir(),PATH:'/usr/bin:/bin',LANG:'en_US.UTF-8'}},(err,out)=>{
+    // A recording and an answer of the computer's own model take as long as they take, and come whole.
+    const whole=kind==='transcribe' || kind==='intelligence'
+    const child=execFile(bin,args,{signal,timeout:probe?2200:whole?0:40000,maxBuffer:probe?1024:64*1024*1024,env:{HOME:homedir(),PATH:'/usr/bin:/bin',LANG:'en_US.UTF-8'}},(err,out)=>{
       if(probe && err) return reject(new Error('Permission check failed.'))
       try { resolve(JSON.parse(out)) }
       catch { reject(new Error(err?.killed?'Timed out. Check the device before retrying.':'Native helper unavailable.')) }
@@ -110,29 +113,29 @@ function listen(server,port,host) {
     server.listen(port,host,()=>{server.off('error',fail);resolve(server.address().port)})
   })
 }
-async function body(req,{allowNote=false,chat=false,phone=false,referenceOp,approvalOnly=false,screen=false,door}={}) {
+// A note is longer than one request of the relay holds. From a page it comes whole, at most six bytes a character.
+const noteRequestBytes=noteDocumentBytes*6+16384
+async function body(req,{open=false,note=false,approvalOnly=false,door}={}) {
   const json=approvalOnly?/^application\/json(?:\s*;|$)/i:/^application\/json\b/i
   requireThat(json.test(req.headers['content-type']||''),415,'Please send JSON.')
   let raw='',size=0
+  // Before a sign-in or a pairing a body is small. After it, it is what one request of a page or the portal holds.
+  const most=open?16384:note?noteRequestBytes:requestBytes
   req.setEncoding('utf8')
   for await (const part of req) {
     size+=Buffer.byteLength(part)
-    if(door && size>550000) throw coded(413,'too_large')
-    requireThat(size<=(door || screen || allowNote?550000:chat?chatRequestBytes:phone?22000:referenceOp?referenceBytes:16384),413,'Message too long.')
+    if(size>most) throw door?coded(413,'too_large'):new Problem(413,tooMuch)
     raw+=part
   }
   let value
   try { value=JSON.parse(raw||'{}') } catch { throw door?coded(400,'invalid_input'):new Problem(400,'Invalid JSON.') }
   if(door){
     if(!value || typeof value!=='object' || Array.isArray(value)) throw coded(400,'invalid_input')
-    // The body of the door of the engine has the limit that its entry says.
-    const {long}=door.traits(value)
-    if(size>(long==='file'?550000:long?chatRequestBytes:16384)) throw coded(413,'too_large')
     return value
   }
   requireThat(value && typeof value==='object' && !Array.isArray(value),400,'Expected an object.')
   if(approvalOnly) requireThat(size>0 && (!Object.keys(value).length || Object.keys(value).length===1 && value.scope==='chat'),400,'Review the original request without changes.')
-  requireThat(chat || size<=16384 || (phone && (value.op==='phoneFrame' || value.op==='phoneScreen' && value.action==='frame')) || (screen && value.op==='host' && value.reply?.result?.image) || (allowNote && (noteDocumentWrite(value) || noteUpload(value) || notePreviewRequest(value))) || (referenceOp && size<=referenceBytes && hasReferences(referenceOp,value)),413,'Message too long.')
+  requireThat(size<=requestBytes || noteDocumentWrite(value),413,tooMuch)
   return value
 }
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css',
@@ -144,8 +147,23 @@ const security={
   'Cross-Origin-Resource-Policy':'same-origin'
 }
 
+// Wrong secrets alone are counted: from the 61st of a minute an address is told to wait. A right request is
+// never counted and never held up.
+export function refusals(now=Date.now){
+  let minute=0
+  const counts=new Map()
+  return (address,problem,pairing)=>{
+    if(!(problem instanceof Problem) || !(problem.status===401 || pairing && problem.status===403)) return problem
+    const current=Math.floor(now()/60000)
+    if(current!==minute){minute=current;counts.clear()}
+    const count=(counts.get(address)??0)+1
+    counts.set(address,count)
+    return count>60?new Problem(429,'Please wait a moment.'):problem
+  }
+}
+
 export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatform=platformFor(),sample=systemSampler(dir),cloudSend,discoverOnLaunch=false,
-  providerKey=helper('credentials'),providerFetch=fetch,
+  providerKey=helper('credentials'),providerFetch=patientFetch,
   port=9043,lanPort=9044,browserOrigin,releaseDir,token=secret(),instance=null,permissionsProof,linkKey=null,open=openDashboard,
   hosts=interfaces,execute,assistAdapter,think=helper('intelligence'),catalog,wrapKey=null,press=null}={}) {
   const useInstalledAction=execute===undefined
@@ -232,7 +250,6 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   let scanned=Date.now()
   const networks=new Map()
   const opening=new Map()
-  const limits=new Map()
   let lastHost=null,closed=false
   const selectedHosts=()=>new Set(hub.data.devices.filter(d=>d.platform!=='web'&&!d.cloudPin).map(d=>d.host).filter(Boolean))
   function closeLan(host) {
@@ -329,15 +346,9 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     }
     if(!local){
       if(!browser) requireThat(req.socket.server===networks.get(hostAddress)?.server && !req.headers.origin,403,'Only paired apps can use this endpoint.')
-      const key=browser?'web-'+(req.socket.remoteAddress):req.socket.remoteAddress
-      if (limits.size>1000) limits.clear()
-      const last=limits.get(key)
-      const counter=last && Date.now()<last.end ? last : {n:0,end:Date.now()+60000}
-      limits.set(key,counter)
-      requireThat(++counter.n<=180,429,'Please wait a minute.')
     }
     if(local && path==='/v1/dashboard-key' && req.method==='POST'){
-      const key=codes.redeem((await body(req)).code)
+      const key=codes.redeem((await body(req,{open:true})).code)
       requireThat(key,401,'Open the dashboard again.')
       return {key}
     }
@@ -351,7 +362,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if(local && path==='/v1/dashboard-open' && req.method==='POST'){
       requireThat(hostPlatform!=='macos',404,'Unknown endpoint.')
       requireThat(req.headers.origin==='http://127.0.0.1:'+port,403,'Open the dashboard from its own page.')
-      await body(req)
+      await body(req,{open:true})
       requireThat(!pressing && Date.now()-pressed>=10000,429,'Please wait a moment.')
       pressing=true
       pressed=Date.now()
@@ -391,7 +402,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       if(method==='PUT'){
         const type=id?'application/octet-stream':'application/json'
         requireThat(req.headers['content-type']===type,415,'Check the Universe content type.')
-        const max=id?universeOriginalLimit+28:universeGraphLimit+256
+        // What a person keeps on this computer alone has no bound but its disk and memory.
+        const max=universe[1]==='local-universe'?Infinity:id?universeOriginalLimit+28:universeGraphLimit+256
         let length=0
         const chunks=[]
         for await(const chunk of req){
@@ -490,6 +502,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       if(native) assistance.observeDesktop(req.headers['x-luma-desktop-block'])
       if(native) await assistance.refreshPendingPermissions().catch(()=>{})
       const status=hostStatus(hub,assistance,linked)
+      // The programs that ask to use Luma, so that the app steps forward for them.
+      if(native) status.asking=ENGINEHOST.door?.info()?.agents?.asking??[]
       if(native){
         const current=assistance.session
         const display=req.headers['x-luma-virtual-display']
@@ -510,13 +524,12 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       const op=path.slice('/v1/linked/'.length)
       if(!get && op==='clips') return linked.link.upload(req)
       if(get && /^clips\/[a-f0-9-]{36}$/.test(op)) return linked.link.download(op.split('/')[1],res)
-      return linked.handle(op,get?undefined:await body(req,{chat:op==='ask'}))
+      return linked.handle(op,get?undefined:await body(req))
     }
     if(!get && path==='/v1/clips') return hub.files.upload(hub,self,req)
     if(get && /^\/v1\/clips\/[a-f0-9-]{36}$/.test(path)) return hub.files.download(hub,self,path.split('/')[3],res)
     const approval=local && !get && /^\/v1\/jobs\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/approve$/.exec(path)
-    const data=get?{}:await body(req,{phone:!local && !browser && path==='/v1/sessions',screen:!local && !browser && path==='/v1/assist',allowNote:path==='/v1/organizer',chat:path==='/v1/ask',
-      referenceOp:local && /^\/v1\/(?:ask|goals|schedules|organizer)$/.test(path) && path.slice(4),approvalOnly:!!approval})
+    const data=get?{}:await body(req,{open:!!pair,note:path==='/v1/organizer',approvalOnly:!!approval})
     if(approval) return hub.approveOwn(self,approval[1],{outboundOnly:true,scope:data.scope})
     if (pair) {
       requireThat(!hub.invite?.cloudPin,403,'Create a direct invite first.')
@@ -657,6 +670,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if(!local) throw Object.assign(new Problem(409,'Update Luma on that computer'),{code:'update_needed'})
     throw new Problem(404,'Unknown endpoint.')
   }
+  const refused=refusals()
   function listener(local,hostAddress) {
     return async (req,res)=>{
       for (const [key,value] of Object.entries(security)) res.setHeader(key,value)
@@ -664,7 +678,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       try {
         const response=await route(req,res,local,hostAddress)
         if (!res.headersSent && !res.writableEnded) res.end(JSON.stringify(response))
-      } catch(e) {
+      } catch(thrown) {
+        const e=refused(req.socket.remoteAddress,thrown,req.url==='/v1/pair')
         if (!res.headersSent) {
           res.statusCode=e instanceof Problem?e.status:500
           res.end(JSON.stringify({...errorCode(e),error:e instanceof Problem?e.message:'The hub couldn’t complete that request.'}))

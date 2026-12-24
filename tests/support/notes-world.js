@@ -13,7 +13,7 @@ export const account = '11111111-1111-4111-8111-111111111111',
  * @param {import('node:test').TestContext} t
  * @param {{doors?: object, today?: object, classes?: object, dir?: string, at?: number, ports?: (clock: any) => object}} [options] dir and
  *   at open a host again over the folder of an earlier one that was closed, at a later time. ports(clock) gives ports
- *   of the host beside or in place of the three of this world, such as gates.
+ *   of the host beside or in place of the three of this world.
  */
 export async function notesWorld(
   t,

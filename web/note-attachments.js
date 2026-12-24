@@ -114,7 +114,7 @@ export function noteAttachments(host,{list,request,limits,checkpoint,lock,blocke
     }
   }
   async function verifiedBytes(file){
-    if(!Number.isSafeInteger(file.size) || file.size<=0 || file.size>32*1024*1024) throw Error(invalid)
+    if(!Number.isSafeInteger(file.size) || file.size<=0) throw Error(invalid)
     const data=new Uint8Array(file.size)
     for(let offset=0;offset<data.length;){
       progress(file,offset)
@@ -461,8 +461,7 @@ export function noteAttachments(host,{list,request,limits,checkpoint,lock,blocke
   }
   function add(files,anchor){
     if(!files.length || !limits || busy || blocked()) return
-    const error=list().length+files.length>limits.maxFiles?'Attach up to '+limits.maxFiles+' files per note.':
-      files.some(f=>!f.size || f.size>limits.maxFile)?'Choose non-empty files up to '+size(limits.maxFile)+' each.':''
+    const error=files.some(f=>!f.size)?'Choose files that are not empty.':''
     if(error){
       host.hidden=notice.hidden=false
       cancel.hidden=true

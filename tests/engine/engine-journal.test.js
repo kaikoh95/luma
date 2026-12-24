@@ -1291,10 +1291,7 @@ test('each function of the view answers the fields of the contract and no other'
     view.steps('run_1')[0],
     'index action title required machine provider inputRevision operation state reason approval attempt receipt data range at seq'
   )
-  names(
-    view.call('call_1'),
-    'call run step operation at seq purpose route parts transportBytes caps attempt price settled'
-  )
+  names(view.call('call_1'), 'call run step operation at seq purpose route parts transportBytes attempt price settled')
   names(view.launch('op_launch'), 'launch run step operation at seq attempt label price settled withdrawn')
   names(view.running(null)[0], 'run operation step actor chat at')
   names(view.used(null, 0), 'settled open')
@@ -2054,37 +2051,10 @@ test('a usage row from before cache writes were counted is read with that number
 
 // Contract N, limits, whole.
 const limits = {
-  connections: 10,
-  callsPerMinute: {local: 60, paired: 20, hosted: 20, allLocal: 120},
-  runs: {each: 2, all: 2},
-  held: {each: 2, all: 4},
-  openCards: {each: 3, all: 10},
-  raisesPerDay: 30,
-  asksPerDay: 50,
-  drafts: {open: 20, bytes: 2097152, days: 7},
-  web: {fetches: 200, bytes: 52428800, addresses: 30},
-  localOnly: {dayMs: 600000, askMs: 60000},
-  dispatch: {calls: 8, wallMs: 600000, outputBytes: 262144},
-  waitMs: {usual: 20000, most: 25000},
-  call: {bytes: 16384, large: 65536},
-  line: 262144,
+  callsPerMinute: {local: 1200, paired: 1200, hosted: 1200, allLocal: 1200},
+  drafts: {days: 7},
   channels: {all: 16, label: 4},
-  helloMs: 5000,
-  cardMs: 86400000,
-  deviceCardMs: 900000,
-  declineMs: 86400000,
-  declinesToPause: 3,
-  keyDays: 30,
-  activityDays: 90,
-  page: 20000,
-  inline: 2000,
-  reportBytes: 24000,
-  turnCalls: 6,
-  childDepth: 2,
-  childFanOut: 4,
-  clockSkewMs: 60000,
-  lostContactMs: 35000,
-  pollMs: 1000
+  childDepth: 20
 }
 
 test('a connection is recorded with the limits of the contract, and an unknown limit is refused', async () => {
@@ -2093,7 +2063,7 @@ test('a connection is recorded with the limits of the contract, and an unknown l
   assert.deepEqual(journal.view.connection('conn_a').limits, limits)
   for (const [value, place] of [
     [{...limits, note: 1}, 'note'],
-    [{...limits, runs: {each: 2, more: 1}}, 'runs.more'],
+    [{...limits, drafts: {days: 7, more: 1}}, 'drafts.more'],
     [{...limits, channels: {all: 16, label: 'mine'}}, 'channels.label']
   ])
     await assert.rejects(

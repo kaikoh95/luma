@@ -31,7 +31,7 @@ function copyReferences(source,node){
   if(list.length) node.references=list.map(r=>({...r,revision:null}))
 }
 export function workflowPlan(input){
-  check(Array.isArray(input?.nodes) && input.nodes.length<=32 && Array.isArray(input.edges) && input.edges.length<=48,
+  check(Array.isArray(input?.nodes) && Array.isArray(input.edges),
     'Use up to 32 nodes and 48 arrows.')
   const items=new Map(),ids=new Set()
   const nodes=input.nodes.map(n=>{

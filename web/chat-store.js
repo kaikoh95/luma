@@ -270,9 +270,14 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
   async function filesOf(item) {
     const files = item.draft.files
     if (!files.length) return item.references
-    const items = files.map(file => ({id: file.id, name: file.name, text: new TextDecoder().decode(file.bytes)}))
-    const given = await call('chats.files', {chat: item.chat, items}, {long: true, once: true})
-    return [...item.references, ...given.references]
+    // One call for each file, so that any number of them goes.
+    const references = [...item.references]
+    for (const file of files) {
+      const items = [{id: file.id, name: file.name, text: new TextDecoder().decode(file.bytes)}]
+      const given = await call('chats.files', {chat: item.chat, items}, {long: true, once: true})
+      references.push(...given.references)
+    }
+    return references
   }
 
   async function attempt(c, item) {
