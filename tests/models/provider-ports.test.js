@@ -102,8 +102,7 @@ const savedScan = dir => async () => ({
 async function host(t, {dir = tempFolder(t), fetcher, scan = never, hub = todayHub(), before, tick, ...more} = {}) {
   tick ??= clock({at: START})
   const ports = providerPorts({clock: tick, fetcher, scan, ...more})
-  const metrics = {}
-  const made = {dir, hub, metrics, keychain, fetcher, think: null}
+  const made = {dir, hub, keychain, fetcher, think: null}
   const engine = await openEngine({
     dir,
     made,
@@ -146,7 +145,7 @@ async function host(t, {dir = tempFolder(t), fetcher, scan = never, hub = todayH
     const answered = await call('start', {action: 'luma.ask', input: {text: 'hello'}, key, ...extra})
     return answered.result
   }
-  return {dir, engine, ports, made, metrics, tick, call, own, list, choose, agree, ask}
+  return {dir, engine, ports, made, tick, call, own, list, choose, agree, ask}
 }
 
 const answerOf = result => result.data.find(each => each.kind === 'answer')?.value
@@ -332,7 +331,9 @@ test('the usage answer has the fields that the iPhone, Android and Windows sourc
     call: () => ({route: {host: 'machine-1', provider: 'openai', model: 'm-1', type: 'api'}, at: START})
   }
   const ports = providerPorts({clock: clock({at: START}), fetcher: server().fetcher, scan: emptyScan})
-  const made = {dir: '/nowhere', hub: todayHub(), metrics: {}, keychain}
+  const members = {'tablet-1': 'member-1'}
+  const hub = {...todayHub(), identity: self => ({id: members[self] ?? 'owner'})}
+  const made = {dir: '/nowhere', hub, keychain}
   const closing = await ports.attach({
     made,
     host: {
@@ -343,9 +344,7 @@ test('the usage answer has the fields that the iPhone, Android and Windows sourc
       parts: {journal: {transact: async fn => ({ok: true, value: fn(view).value})}}
     }
   })
-  // hub/metrics.js hands the owner's answer over, whatever it counted itself.
-  const shown = made.metrics.also({total: {calls: 99}, actors: [], sessions: []}, 'phone-1')
-  assert.deepEqual(shown, made.hub.providerLink.usage('phone-1'))
+  const shown = made.hub.providerLink.usage('phone-1')
 
   // The imported five and the engine's one, and no member's nine.
   assert.equal(shown.total.calls, 6)
@@ -387,6 +386,14 @@ test('the usage answer has the fields that the iPhone, Android and Windows sourc
   assert.deepEqual(here('phone-1'), [true, true])
   assert.deepEqual(here('phone-2'), [false, false])
   assert.deepEqual(here('mac'), [false, false])
+
+  // A member reads the member's own figures, never the owner's.
+  const theirs = made.hub.providerLink.usage('tablet-1')
+  assert.equal(theirs.total.calls, 9)
+  assert.equal(
+    theirs.sessions.some(row => ['chat_1', 'chat_old'].includes(row.id)),
+    false
+  )
   await closing.close()
 })
 
@@ -425,7 +432,6 @@ test('close leaves no timer, no process and no open connection', async t => {
   await ended
   assert.equal(tick.timers(), 0)
   assert.equal(h.made.hub.providerLink, null)
-  assert.equal(h.metrics.also, null)
 })
 
 test("attach gives hub.providerLink, its think calls the host's own model once, and close sets it to null", async t => {

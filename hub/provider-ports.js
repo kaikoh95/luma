@@ -430,8 +430,14 @@ export function providerPorts({
       }
     }
     // The usage answer of the phone and Windows apps for the owner, whose device asks under today's ID.
-    const answer = self =>
-      usage.answer(host.view, {account, standing: 'owner', self, provider: state().name ?? 'On-device'})
+    const answer = self => {
+      const id = made.hub.identity(self).id
+      const asking =
+        id === 'owner'
+          ? {account, standing: /** @type {const} */ ('owner')}
+          : {account: id, standing: /** @type {const} */ ('member')}
+      return usage.answer(host.view, {...asking, self, provider: state().name ?? 'On-device'})
+    }
 
     made.hub.providerLink = {
       rows: catalogue.rows,
@@ -442,16 +448,12 @@ export function providerPorts({
       routed,
       usage: answer
     }
-    // Until hub/metrics.js goes, its view hands the owner's answer over to this one.
-    /** @type {any} */ const meter = made.metrics
-    meter.also = (_counted, self) => answer(self)
 
     return {
       async close() {
         catalogue.close()
         models.close()
         made.hub.providerLink = null
-        meter.also = null
       }
     }
   }

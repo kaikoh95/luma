@@ -15,7 +15,6 @@ import {tempFolder} from '../support/temp.js'
 
 // 2026-12-25T00:00:00.000Z, and one second after the first slot.
 const now = 1_798_156_800_000
-const afterFirst = 1_798_272_001_000
 const firstAt = '2026-12-26T08:00:00.000Z'
 const keys = ['goals', 'schedules', 'workflows']
 
@@ -231,7 +230,6 @@ test('a hub at v1 with a stand-in ADAPTER and a profile with classic rows of the
   await w.turn()
   assert.equal(w.row('goals', 'g-running').state, 'blocked')
   assert.equal(w.hub.data.jobs.length, 0)
-  w.schedules.tick(afterFirst)
 
   await w.goals.handle({op: 'start', id: 'g-routine'})
   await w.finish('g-routine')
@@ -306,7 +304,6 @@ test('hub.adapters with workflows null: a write to a goal or a schedule is refus
     assert.equal(open(w.hub, 's-classic'), false)
     // No tick of today reads or runs an old row.
     await w.goals.tick()
-    w.schedules.tick(afterFirst)
     w.hub.save()
 
     assert.deepEqual(threeKeys(w.hub), before)

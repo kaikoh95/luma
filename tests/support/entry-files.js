@@ -12,6 +12,8 @@ export const entryFiles = Object.freeze([
   'site/cloud/worker.js',
   'site/cloud/build.js',
   'site/cloud/deploy.js',
+  // The hosted door: site/connector/wrangler.json names it.
+  'site/connector/worker.js',
   'site/build-auth.js',
   // The pages that a person opens.
   'web/index.html',

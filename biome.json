@@ -52,7 +52,6 @@
       "!hub/local-work.js",
       "!hub/mac-frames.js",
       "!hub/mac-link.js",
-      "!hub/metrics.js",
       "!hub/navigation.js",
       "!hub/note-item.js",
       "!hub/note-previews.js",

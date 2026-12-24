@@ -2,9 +2,7 @@
 // file imports waits with it. The piece that calls a file takes its line out.
 export const notYetCalled = Object.freeze({
   // The paste way of a skill of another program waits for Kai's word (parity register, row 43).
-  'hub/skill-handback.js': 'main',
-  // No task of step 6 names its caller: main says which piece it is.
-  'web/universe-names.js': 'main'
+  'hub/skill-handback.js': 'main'
 })
 
 // Imports of a file that its piece has not merged yet, each with that piece.

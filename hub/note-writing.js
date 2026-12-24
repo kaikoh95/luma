@@ -160,7 +160,7 @@ export function prepareNotePreview(hub,self,data,metrics,{receipt,guard}={}){
     return selected
   }
   const {choice,model}=check(),instruction=modes.get(mode)
-  requireThat(metrics && instruction && data.consent===true &&
+  requireThat(instruction && data.consent===true &&
     Object.keys(data).every(key=>['op','mode','provider','text','revision','instructions','consent','workerConsent','target','model','effort'].includes(key)),
     400,'Choose a writing tool and confirm the selected model.')
   requireThat(choice.kind!=='worker'||data.workerConsent===true,400,'Review and confirm the selected native agent for this preview.')
@@ -190,7 +190,6 @@ export function prepareNotePreview(hub,self,data,metrics,{receipt,guard}={}){
       result=await (()=>{
         if(receipt){
           receipt.signal.throwIfAborted()
-          receipt.usage=metrics.startRun(self,receipt.id,receipt)
         }
         return execute(entries)
       })()
