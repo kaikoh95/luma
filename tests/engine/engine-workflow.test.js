@@ -1,6 +1,8 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {definitionOf} from '../../hub/workflow-definition.js'
 import {linearScheduler} from '../../hub/engine-workflow.js'
+import {workflowPlan} from '../../web/workflow-plan.js'
 
 const scheduler = linearScheduler()
 
@@ -143,4 +145,32 @@ test('person text of a connection’s input stays beside the answer of a person 
 
   const unasked = viewOf(scheduler.compile(line([step('n1')])).steps, {input: [{name: 'answer', value: 'Yes.'}], by})
   assert.equal(goalOf(unasked.next()).answer, null)
+})
+
+test('a reference on a drawn step reaches its task by kind and ID, read anew at each run', () => {
+  const at = (id, kind, y, extra = {}) => ({id, kind, x: 0, y, text: '', ...extra})
+  const reference = {
+    v: 1,
+    kind: 'note',
+    workspace: null,
+    id: 'note_1',
+    universe: null,
+    revision: 3,
+    sub: null,
+    label: 'N'
+  }
+  const nodes = [
+    at('h', 'human', 0),
+    at('l', 'luma', 1),
+    at('p', 'phase', 2, {text: 'Sum it up.', references: [reference]}),
+    at('r', 'result', 3)
+  ]
+  const edges = nodes.slice(1).map((to, i) => ({id: 'e' + i, from: nodes[i].id, to: to.id, label: ''}))
+  const made = definitionOf({id: 'auto_1', revision: 1, name: 'Sum', mode: 'drawn', prompt: '', drawn: {nodes, edges}})
+  assert.equal(made.body.drawn.nodes[2].references[0].id, 'note_1')
+  // A save stores the drawing as workflowPlan gives it, with no revision pinned.
+  assert.equal(workflowPlan({nodes, edges}).graph.nodes[2].references[0].revision, null)
+  const step1 = {...made.body.nodes[0], provider: 'alpha'}
+  const {steps} = scheduler.compile({...made.body, nodes: [step1, ...made.body.nodes.slice(1)]})
+  assert.deepEqual(viewOf(steps).next().do.input.references, [{kind: 'note', id: 'note_1'}])
 })

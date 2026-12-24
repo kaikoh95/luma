@@ -376,6 +376,12 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     const runButton = button('Run', run)
     const scheduleButton = button('Schedule', () => shell.go('schedules'))
     const removeButton = button('Remove', askRemove, 'wp-remove')
+    const given = node('input', 'wp-given')
+    given.type = 'text'
+    given.maxLength = 2000
+    given.dir = 'auto'
+    given.placeholder = 'Input for this run (optional)'
+    given.setAttribute('aria-label', 'Input for this run')
     const wordsOnly = button('Instructions only', () => {
       held.mode = 'instructions'
       canvas?.dispose()
@@ -385,7 +391,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
       paint()
       words.focus()
     })
-    actions.append(checkButton, saveButton, runButton, scheduleButton, removeButton)
+    actions.append(checkButton, saveButton, given, runButton, scheduleButton, removeButton)
     bar.append(back, name, actions)
 
     function paint() {
@@ -405,7 +411,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
         dirty ||
         (runState !== null && ['running', 'waiting'].includes(runState))
       scheduleButton.disabled = held.id === null || !!held.draft || dirty
-      removeButton.hidden = held.id === null || !!held.draft
+      removeButton.hidden = given.hidden = held.id === null || !!held.draft
       wordsOnly.hidden = held.id !== null || !!held.draft || !drawnMode() || redrawn
     }
     const say = text => {
@@ -425,6 +431,27 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     })
 
     // AI settings of one step, for the machine that the arrows lead back to.
+    async function pick(anchor, onPick) {
+      const {picker} = await import('./reference-card.js')
+      const kinds = ['note', 'media', 'universe-entry', 'automation', 'chat', 'file']
+      picker({client: {call}, anchor, kinds, onPick}).open()
+    }
+
+    // Why a blocked run stands, where a step names something that this account can no longer read.
+    async function unread() {
+      const found = []
+      for (const step of held.graph?.nodes ?? [])
+        for (const reference of step.references ?? []) {
+          const {state} = await call('references.resolve', {reference, body: false})
+          if (state === 'ok' || state === 'older') continue
+          const title = step.text.split('\n')[0] || step.instructions?.split('\n')[0] || 'Step'
+          found.push(
+            '“' + title + '” cannot run: “' + (reference.label || reference.kind) + '” is gone or not allowed.'
+          )
+        }
+      return found.join(' ')
+    }
+
     async function configure(graph, id) {
       const target = workflowTarget(graph, id)
       const device = target && devices().find(d => d.id === (target.kind === 'machine' ? target.machineId : 'mac'))
@@ -745,6 +772,10 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
             if (signal.aborted) return
             await drawRunSteps()
             controlsFor(result.state)
+            if (result.state === 'blocked') {
+              const why = await unread()
+              if (why && !signal.aborted) line.textContent = stateWord('blocked') + '. ' + why
+            }
             if (result.state === 'waiting' && result.waiting?.handoff) await drawCard(result.waiting.handoff)
             else {
               card?.dispose()
@@ -774,7 +805,11 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
       try {
         const result = await start(
           'automations.run',
-          {automation: held.id, revision: held.revision, input: []},
+          {
+            automation: held.id,
+            revision: held.revision,
+            input: given.value.trim() ? [{name: 'input', value: given.value.trim()}] : []
+          },
           {wait: 0}
         )
         if (gone) return
@@ -812,6 +847,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
             graph: held.graph,
             devices: devices(),
             configure,
+            references: {pick},
             onChange() {
               redrawn = true
               changed()
