@@ -447,3 +447,31 @@ test('accept beside a run of the goal that goes on is limit_reached, and every o
   w.view.run = () => ({state: 'done'})
   assert.equal(at('active', {op: 'accept'}).row.body.status, 'accepted')
 })
+
+test('the precheck of a drawing that is refused answers the node in at', () => {
+  const w = world()
+  const no = (answer, place) => assert.deepEqual(answer, {ok: false, code: 'invalid_input', at: place})
+  const without = id => ({
+    nodes: drawn.nodes.filter(node => node.id !== id),
+    edges: drawn.edges.filter(edge => edge.from !== id && edge.to !== id)
+  })
+  // No Result at the end: the last step of the path.
+  no(save(w, {name: 'A', drawn: JSON.stringify(without('d'))}), 'c')
+  // No Luma after the person: the step that stands there.
+  const direct = without('b')
+  direct.edges.push({id: 'e9', from: 'a', to: 'c', label: ''})
+  no(save(w, {name: 'A', drawn: JSON.stringify(direct)}), 'c')
+  // A person's step whose words are over the bound, which the plan of the drawing takes.
+  const asked = structuredClone(drawn)
+  asked.nodes.splice(3, 0, {id: 'q', kind: 'human', x: 0, y: 400, text: 'x'.repeat(400), instructions: 'u'.repeat(400)})
+  asked.edges = [...asked.edges.slice(0, 2), {id: 'e3', from: 'c', to: 'q', label: 'y'.repeat(80)}]
+  asked.edges[2].instructions = 'z'.repeat(400)
+  asked.edges.push({id: 'e4', from: 'q', to: 'p', label: 'w'.repeat(80), instructions: 'v'.repeat(400)})
+  asked.nodes.splice(4, 0, {id: 'p', kind: 'phase', x: 0, y: 440, text: 'Go on'})
+  asked.edges.push({id: 'e5', from: 'p', to: 'd', label: ''})
+  no(save(w, {name: 'A', drawn: JSON.stringify(asked)}), 'q')
+  // What names no node: text that is no drawing, and a drawing with too many nodes.
+  no(save(w, {name: 'A', drawn: '{'}), 'drawn')
+  no(save(w, {name: 'A', drawn: JSON.stringify({nodes: Array(33).fill(drawn.nodes[0]), edges: []})}), 'drawn')
+  assert.equal(w.view.rows('automations').length, 0)
+})

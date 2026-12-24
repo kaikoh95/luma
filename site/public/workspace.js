@@ -72,7 +72,7 @@ function syncProduct(page=view.route()){
   if(!productHost.isConnected) panels[0].before(productHost)
   const seed=seeds.seed(page,enginePage!==page)
   enginePage=page
-  void engineShell.mount(page,productHost,product.load,seed)
+  void engineShell.mount(page,productHost,product.load,page==='notes'?{references,recordingKey}:seed)
   return true
 }
 async function loadEngine(){

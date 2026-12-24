@@ -2486,7 +2486,7 @@ function pagePatch(){
     const seed=seeds.seed(view,enginePage!==view),name=enginePage=view
     sections.delete('page')
     if(mountedChat){clearResults();mountedChat=null;rows=new WeakMap()}
-    return ()=>{void engineShell.mount(name,content,product.load,seed)}
+    return ()=>{void engineShell.mount(name,content,product.load,name==='notes'?{references,recordingKey:null}:seed)}
   }
   const names=state.devices.map(d=>[d.id,d.name,d.shared,d.accountName])
   if(view!=='chats') chatIndex=null
