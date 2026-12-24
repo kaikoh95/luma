@@ -97,7 +97,7 @@ export async function graphWorld(
         presence: {check: channel => ({ok: !!channel.proof, proofClass: channel.proof ?? 'none'})}
       },
       secrets: hostSecrets({dir, wrapKey: random('wrap')(32)}),
-      doors: {...notesDoors, ...diagramDoors(), ...createAutomationDoors({clock})},
+      doors: {...notesDoors, ...diagramDoors(), ...createAutomationDoors({clock, drawn})},
       attach: own
     }
   })
