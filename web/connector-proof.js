@@ -6,11 +6,19 @@ const GAP_MS = {app: 1000, portal: 2500}
 // The words of the native prompt that send nothing. Any other word it answers counts as unavailable.
 const NOT_SENT = new Set(['cancelled', 'interrupted', 'busy', 'unavailable'])
 
-export function proofFlow({client, surface, native = globalThis.webkit?.messageHandlers?.lumaPress, clock = pageClock}) {
+export function proofFlow({
+  client,
+  surface,
+  native = globalThis.webkit?.messageHandlers?.lumaPress,
+  clock = pageClock
+}) {
   async function run(state, {on, signal} = {}) {
     const stop = signal ?? new AbortController().signal
     let current = state
-    const tell = next => { current = next; on?.(next) }
+    const tell = next => {
+      current = next
+      on?.(next)
+    }
 
     const poll = async cut => {
       while (current.state === 'open') {
@@ -39,9 +47,15 @@ export function proofFlow({client, surface, native = globalThis.webkit?.messageH
       if (current.waits.includes('os')) {
         // An ordinary browser has no prompt to open.
         if (!native) return await end({code: 'needs_person'})
-        const outcome = await unless(stop, Promise.resolve()
-          .then(() => native.postMessage({press: current.id}))
-          .then(reply => reply?.outcome, () => 'unavailable'))
+        const outcome = await unless(
+          stop,
+          Promise.resolve()
+            .then(() => native.postMessage({press: current.id}))
+            .then(
+              reply => reply?.outcome,
+              () => 'unavailable'
+            )
+        )
         if (outcome !== 'sent') return await end({outcome: NOT_SENT.has(outcome) ? outcome : 'unavailable'})
       }
       return await poll(stop)
@@ -53,7 +67,14 @@ export function proofFlow({client, surface, native = globalThis.webkit?.messageH
 
   async function press(value, decision, {choice = null, text = null, shown: files = []} = {}, {on, signal} = {}) {
     // Not cut by the signal: a job that was opened has to be known, so that run can cancel it.
-    const state = await client.call('agents.press', {handoff: value.handoff, digest: value.digest, decision, choice, text, shown: files})
+    const state = await client.call('agents.press', {
+      handoff: value.handoff,
+      digest: value.digest,
+      decision,
+      choice,
+      text,
+      shown: files
+    })
     return run(state, {on, signal})
   }
 

@@ -2,194 +2,302 @@
 // node's own modules are imported here: the files of the engine are loaded inside openEngine, so that a hub without
 // the option loads none of them.
 import {createHash} from 'node:crypto'
-import {chmod,mkdir} from 'node:fs/promises'
+import {chmod, mkdir} from 'node:fs/promises'
 import {join} from 'node:path'
 import {PassThrough} from 'node:stream'
 
-export const classes=Object.freeze(['references','chat','notes','media','diagrams','workflows','knowledge','clipboard',
-  'storage','providers','browser'])
+export const classes = Object.freeze([
+  'references',
+  'chat',
+  'notes',
+  'media',
+  'diagrams',
+  'workflows',
+  'knowledge',
+  'clipboard',
+  'storage',
+  'providers',
+  'browser'
+])
 
-export function switches(given={}){
-  const known=Object.entries(given).every(([name,value])=>classes.includes(name) && ['today','v1'].includes(value))
-  if(!known) throw new Error('invalid_switch')
-  return Object.freeze(Object.fromEntries(classes.map(name=>[name,given[name]??'today'])))
+export function switches(given = {}) {
+  const known = Object.entries(given).every(
+    ([name, value]) => classes.includes(name) && ['today', 'v1'].includes(value)
+  )
+  if (!known) throw new Error('invalid_switch')
+  return Object.freeze(Object.fromEntries(classes.map(name => [name, given[name] ?? 'today'])))
 }
 
-const reads=['describe','inspect']
-const unqueued=['stop','pause','withdraw','answer']
-const ofRun=['steer','continue','reconcile']
+const reads = ['describe', 'inspect']
+const unqueued = ['stop', 'pause', 'withdraw', 'answer']
+const ofRun = ['steer', 'continue', 'reconcile']
 
 // What the door answers where no host runs: refusal('coordinator_offline') of the engine, held here because the file
 // that builds it may be the one that cannot be loaded.
-const offline=()=>({v:1,state:'unavailable',proof:null,
-  ids:{operation:null,chat:null,receipt:null,cursor:null,omitted:0,run:null},steps:[],waiting:null,
-  problem:'coordinator_offline',next:{who:'nobody',
-    say:'The machine that runs Luma cannot be reached. Nothing was queued. Try later.',retry:'same-key',ids:[]},
-  repeated:null,error:true,data:[]})
+const offline = () => ({
+  v: 1,
+  state: 'unavailable',
+  proof: null,
+  ids: {operation: null, chat: null, receipt: null, cursor: null, omitted: 0, run: null},
+  steps: [],
+  waiting: null,
+  problem: 'coordinator_offline',
+  next: {
+    who: 'nobody',
+    say: 'The machine that runs Luma cannot be reached. Nothing was queued. Try later.',
+    retry: 'same-key',
+    ids: []
+  },
+  repeated: null,
+  error: true,
+  data: []
+})
 
-const refused=(code,status)=>Object.assign(Error(code),{code,status})
-const isObject=value=>value!==null && typeof value==='object' && !Array.isArray(value)
+const refused = (code, status) => Object.assign(Error(code), {code, status})
+const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 
 // The entries beside the ten. An entry that writes names its way: check() and the receipts stand behind contract and
 // submit, notes counts a repeat once in its own rows, and a setting is a choice of the owner that the door appends.
-function table(entries,taken,given,added){
-  for(const name of Object.keys(given)) if(taken.includes(name) || Object.hasOwn(added,name)) throw new Error('kind_taken')
-  const all={...given,...added}
-  for(const {read,through} of Object.values(all))
-    if(read?through!==null:!['contract','submit','notes','setting'].includes(through)) throw refused('invalid_input',400)
+function table(entries, taken, given, added) {
+  for (const name of Object.keys(given))
+    if (taken.includes(name) || Object.hasOwn(added, name)) throw new Error('kind_taken')
+  const all = {...given, ...added}
+  for (const {read, through} of Object.values(all))
+    if (read ? through !== null : !['contract', 'submit', 'notes', 'setting'].includes(through))
+      throw refused('invalid_input', 400)
   return Object.freeze(all)
 }
 
-export async function openEngine({dir,engine,made,log=()=>{}}){
-  if(!engine) return null
-  const on=switches(engine.classes)
-  if(Object.values(on).every(value=>value==='today')) return null
+export async function openEngine({dir, engine, made, log = () => {}}) {
+  if (!engine) return null
+  const on = switches(engine.classes)
+  if (Object.values(on).every(value => value === 'today')) return null
 
   // A file of the engine that cannot be loaded does not stop today's hub: it is the fault of this start.
-  let unloaded=null
-  const load=async file=>{
-    try{ return await import(file) }
-    catch(error){
-      unloaded??=error
+  let unloaded = null
+  const load = async file => {
+    try {
+      return await import(file)
+    } catch (error) {
+      unloaded ??= error
       return {}
     }
   }
-  const {actor,contractVersion=null,entries=[],refusal}=await load('./engine-contract.js')
-  const {canonical}=await load('./engine-identity.js')
-  const {doorEntries}=await load('./references.js')
-  const {startHost}=await load('./engine-host.js')
-  const {createPresence,createPressDoor}=await load('./engine-press.js')
-  const {hostSecrets}=await load('./host-secrets.js')
+  const {actor, contractVersion = null, entries = [], refusal} = await load('./engine-contract.js')
+  const {canonical} = await load('./engine-identity.js')
+  const {doorEntries} = await load('./references.js')
+  const {startHost} = await load('./engine-host.js')
+  const {createPresence, createPressDoor} = await load('./engine-press.js')
+  const {hostSecrets} = await load('./host-secrets.js')
   // A wrong door table is refused all the same.
-  const doors=table({},entries,engine.doors??{},doorEntries?.({more:engine.more})??{})
+  const doors = table({}, entries, engine.doors ?? {}, doorEntries?.({more: engine.more}) ?? {})
 
-  const {account,workspace,program}=engine
+  const {account, workspace, program} = engine
   // Contract Q asks for two distinct IDs. A hub that has no Constellation of its own gets one in the form of an ID,
   // the same after every restart.
-  const constellation=engine.constellation??
-    (canonical?createHash('sha256').update(canonical(['luma.constellation.v1',workspace])).digest('hex').slice(0,32):null)
-  const channelOf=(host,surface,peer)=>{
-    const app=surface==='app'
-    if(!app && (surface!=='portal' || !peer?.id)) throw refused('invalid_input',400)
-    return {via:surface,account:{id:account,standing:'owner'},constellation,workspace,
-      machine:app?host.machine:'none',deviceClass:app?'hub':'web',shares:0,label:null,handle:app?null:peer.id,
-      capability:null,peer:null,insideRun:null,proof:null}
+  const constellation =
+    engine.constellation ??
+    (canonical
+      ? createHash('sha256')
+          .update(canonical(['luma.constellation.v1', workspace]))
+          .digest('hex')
+          .slice(0, 32)
+      : null)
+  const channelOf = (host, surface, peer) => {
+    const app = surface === 'app'
+    if (!app && (surface !== 'portal' || !peer?.id)) throw refused('invalid_input', 400)
+    return {
+      via: surface,
+      account: {id: account, standing: 'owner'},
+      constellation,
+      workspace,
+      machine: app ? host.machine : 'none',
+      deviceClass: app ? 'hub' : 'web',
+      shares: 0,
+      label: null,
+      handle: app ? null : peer.id,
+      capability: null,
+      peer: null,
+      insideRun: null,
+      proof: null
+    }
   }
 
-  const ways=Object.entries(engine.today??{}).filter(([name])=>on[name]==='v1')
-  let adapters=[]
+  const ways = Object.entries(engine.today ?? {}).filter(([name]) => on[name] === 'v1')
+  let adapters = []
 
   // A start that fails does not stop today's hub.
-  let host=null, press=null, attached=null, fault=null
-  try{
-    if(unloaded) throw unloaded
-    const folder=join(dir,'engine')
-    await mkdir(folder,{recursive:true,mode:0o700})
-    await chmod(folder,0o700)
-    const presence=engine.ports.presence??createPresence()
-    host=await startHost({dir:folder,secrets:engine.secrets??hostSecrets({dir:folder}),portal:null,fence:false,
-      root:null,program,account,workspace,ports:{...engine.ports,presence}})
-    press=createPressDoor({contract:host.contract,stamp:host.stamp,channel:channelOf(host,'app',null),presence,
-      input:engine.press??new PassThrough()})
+  let host = null,
+    press = null,
+    attached = null,
+    fault = null
+  try {
+    if (unloaded) throw unloaded
+    const folder = join(dir, 'engine')
+    await mkdir(folder, {recursive: true, mode: 0o700})
+    await chmod(folder, 0o700)
+    const presence = engine.ports.presence ?? createPresence()
+    host = await startHost({
+      dir: folder,
+      secrets: engine.secrets ?? hostSecrets({dir: folder}),
+      portal: null,
+      fence: false,
+      root: null,
+      program,
+      account,
+      workspace,
+      ports: {...engine.ports, presence}
+    })
+    press = createPressDoor({
+      contract: host.contract,
+      stamp: host.stamp,
+      channel: channelOf(host, 'app', null),
+      presence,
+      input: engine.press ?? new PassThrough()
+    })
     // For ports that need the host and what today's hub has made.
-    attached=await engine.attach?.({host,made})
-    adapters=ways.map(([name,make])=>[name,make({host})])
-  }catch(error){
+    attached = await engine.attach?.({host, made})
+    adapters = ways.map(([name, make]) => [name, make({host})])
+  } catch (error) {
     press?.close()
     // The error of the start is the one that is told.
-    try{ await attached?.close() }catch{}
+    try {
+      await attached?.close()
+    } catch {}
     await host?.close()
-    host=press=attached=null
-    fault=error?.message||'host_failed'
-    log(/^[a-z][a-z0-9_]{0,39}$/.test(fault)?fault:error?.code??'host_failed')
+    host = press = attached = null
+    fault = error?.message || 'host_failed'
+    log(/^[a-z][a-z0-9_]{0,39}$/.test(fault) ? fault : (error?.code ?? 'host_failed'))
   }
 
   // The way 'setting': the entry writes nothing itself, and its write is pure. What it gives is appended here, and only
   // while the doors of the host stand open.
-  async function choose(channel,requester,{write}){
-    const head={epoch:host.epoch(),workspace,account,run:null,step:null,operation:null,requester:actor(requester)}
-    const done=await host.parts.journal.transact(view=>{
-      const open=host.stamp(channel)
-      if(!open.ok) return {value:open}
-      const found=write(view)
-      if(!found.ok) return {value:found}
-      const {entries:given=[],changes=[],value}=found
-      if(!given.every(entry=>entry.type==='setting') || !changes.every(change=>change.table==='texts'))
-        return {value:{ok:false,code:'invalid_input'}}
-      return {entries:given.map(entry=>({...entry,...head})),changes,value:{ok:true,value}}
-    },{flush:true,lane:'owner'})
-    if(!done.ok) throw refused(done.code,done.code==='invalid_input'?400:done.code==='coordinator_offline'?503:409)
+  async function choose(channel, requester, {write}) {
+    const head = {
+      epoch: host.epoch(),
+      workspace,
+      account,
+      run: null,
+      step: null,
+      operation: null,
+      requester: actor(requester)
+    }
+    const done = await host.parts.journal.transact(
+      view => {
+        const open = host.stamp(channel)
+        if (!open.ok) return {value: open}
+        const found = write(view)
+        if (!found.ok) return {value: found}
+        const {entries: given = [], changes = [], value} = found
+        if (!given.every(entry => entry.type === 'setting') || !changes.every(change => change.table === 'texts'))
+          return {value: {ok: false, code: 'invalid_input'}}
+        return {entries: given.map(entry => ({...entry, ...head})), changes, value: {ok: true, value}}
+      },
+      {flush: true, lane: 'owner'}
+    )
+    if (!done.ok)
+      throw refused(done.code, done.code === 'invalid_input' ? 400 : done.code === 'coordinator_offline' ? 503 : 409)
     return done.value
   }
 
   // With a fault the way of each class is made too, with no host. One that throws again gives none.
-  if(fault!==null) adapters=ways.flatMap(([name,make])=>{
-    try{ return [[name,make({host:null})]] }
-    catch{ return [] }
-  })
+  if (fault !== null)
+    adapters = ways.flatMap(([name, make]) => {
+      try {
+        return [[name, make({host: null})]]
+      } catch {
+        return []
+      }
+    })
   // Every class at v1 has a key, so that the hub never takes one without an ADAPTER for a class at today.
-  const found=new Map(adapters)
-  const today=Object.freeze(Object.fromEntries(classes.filter(name=>on[name]==='v1')
-    .map(name=>[name,found.get(name)??null])))
+  const found = new Map(adapters)
+  const today = Object.freeze(
+    Object.fromEntries(classes.filter(name => on[name] === 'v1').map(name => [name, found.get(name) ?? null]))
+  )
 
   // Ends every held read at close.
-  const stop=new AbortController()
+  const stop = new AbortController()
 
-  const parsed=body=>{
-    if(!isObject(body) || Object.keys(body).length!==2 || !Object.hasOwn(body,'entry') || !Object.hasOwn(body,'input') ||
+  const parsed = body => {
+    if (
+      !isObject(body) ||
+      Object.keys(body).length !== 2 ||
+      !Object.hasOwn(body, 'entry') ||
+      !Object.hasOwn(body, 'input') ||
       // Without the files that name the entries, any name is answered as offline.
-      !(unloaded?typeof body.entry==='string':entries.includes(body.entry) || Object.hasOwn(doors,body.entry))) throw refused('invalid_input',400)
+      !(unloaded ? typeof body.entry === 'string' : entries.includes(body.entry) || Object.hasOwn(doors, body.entry))
+    )
+      throw refused('invalid_input', 400)
     return body
   }
 
-  const door=Object.freeze({
-    async handle({surface,peer=null,body,signal}){
-      const {entry,input}=parsed(body)
-      if(!host) return {result:offline()}
-      const channel=channelOf(host,surface,peer)
-      const own=!entries.includes(entry)
-      const who=host.stamp(channel)
-      if(!who.ok){
-        if(own) throw refused(who.code,who.code==='coordinator_offline'?503:403)
-        return {result:refusal(who.code)}
+  const door = Object.freeze({
+    async handle({surface, peer = null, body, signal}) {
+      const {entry, input} = parsed(body)
+      if (!host) return {result: offline()}
+      const channel = channelOf(host, surface, peer)
+      const own = !entries.includes(entry)
+      const who = host.stamp(channel)
+      if (!who.ok) {
+        if (own) throw refused(who.code, who.code === 'coordinator_offline' ? 503 : 403)
+        return {result: refusal(who.code)}
       }
-      const {requester}=who
-      const ends=signal?AbortSignal.any([signal,stop.signal]):stop.signal
-      if(!own) return {result:await host.contract[entry]({channel,requester,input,signal:ends})}
-      const ran=await doors[entry].run({view:host.view,host,products:engine.ports.products,channel,requester,input,
-        signal:ends})
-      return {value:doors[entry].through==='setting'?await choose(channel,requester,ran):ran}
+      const {requester} = who
+      const ends = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal
+      if (!own) return {result: await host.contract[entry]({channel, requester, input, signal: ends})}
+      const ran = await doors[entry].run({
+        view: host.view,
+        host,
+        products: engine.ports.products,
+        channel,
+        requester,
+        input,
+        signal: ends
+      })
+      return {value: doors[entry].through === 'setting' ? await choose(channel, requester, ran) : ran}
     },
     // They decide the relay's handling and nothing about rights. hub/cloud.js puts its self+':' before a lane.
-    traits(body){
-      const {entry,input}=body??{}
-      if(Object.hasOwn(doors,entry)){
-        const {read,lane,long}=doors[entry]
+    traits(body) {
+      const {entry, input} = body ?? {}
+      if (Object.hasOwn(doors, entry)) {
+        const {read, lane, long} = doors[entry]
         // hub/cloud.js may ask before handle has looked at the body: an entry's lane never reads a missing input.
-        return {read,lane:read || !isObject(input)?null:lane(input)??null,long}
+        return {read, lane: read || !isObject(input) ? null : (lane(input) ?? null), long}
       }
-      if(!entries.includes(entry)) return {read:false,lane:null,long:false}
-      const read=reads.includes(entry)
-      const asked=entry==='start' && input?.action==='luma.ask'
-      const chat=asked?input.input?.chat:undefined
-      const lane=read || unqueued.includes(entry)?null
-        :ofRun.includes(entry)?'run:'+input?.operation
-        :chat?'chat:'+chat:'engine'
-      return {read,lane,long:asked}
+      if (!entries.includes(entry)) return {read: false, lane: null, long: false}
+      const read = reads.includes(entry)
+      const asked = entry === 'start' && input?.action === 'luma.ask'
+      const chat = asked ? input.input?.chat : undefined
+      const lane =
+        read || unqueued.includes(entry)
+          ? null
+          : ofRun.includes(entry)
+            ? 'run:' + input?.operation
+            : chat
+              ? 'chat:' + chat
+              : 'engine'
+      return {read, lane, long: asked}
     },
-    info:()=>({contract:contractVersion,classes:on})
+    info: () => ({contract: contractVersion, classes: on})
   })
 
-  let closing=null
+  let closing = null
   return {
-    fault,host,door,constellation,today,
-    card:async handoff=>press?press.card(handoff):null,
-    close(){
-      closing??=(async()=>{
+    fault,
+    host,
+    door,
+    constellation,
+    today,
+    card: async handoff => (press ? press.card(handoff) : null),
+    close() {
+      closing ??= (async () => {
         press?.close()
         stop.abort()
-        try{ await attached?.close() }
-        finally{ await host?.close() }
+        try {
+          await attached?.close()
+        } finally {
+          await host?.close()
+        }
       })()
       return closing
     }
