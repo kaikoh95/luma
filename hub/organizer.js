@@ -1,7 +1,7 @@
 import {item} from './note-item.js'
 import {randomUUID} from 'node:crypto'
 import {handleNotePreviews} from './note-previews.js'
-import {noteWriter,previewNote,selectNoteWriter} from './note-writing.js'
+import {noteWriter,previewNote} from './note-writing.js'
 import {notesRefused,requireThat} from './core.js'
 import {canAttach,editableNote,noteFileLimits,replaceNoteText} from './note-files.js'
 import {markLocalNote,visibleNotes} from './local-work.js'
@@ -165,7 +165,7 @@ export function handleOrganizer(hub,self,data,metrics){
   if(!owner){
     requireThat(account.role==='member' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(account.id) &&
       !Object.hasOwn(data,'accountId') && (kind===undefined || kind==='notes') &&
-      !['selectWriter','insights'].includes(op),403,'Use your own notebook in this Constellation.')
+      op!=='insights',403,'Use your own notebook in this Constellation.')
   }
   const adapter=hub.adapters?.notes
   if(adapter!==undefined && handlesNotes(data)){
@@ -213,7 +213,6 @@ export function handleOrganizer(hub,self,data,metrics){
     requireThat(note,404,'This note is no longer available.')
     return hub.noteFiles.handle(hub,self,note,data,project)
   }
-  if(op==='selectWriter') return selectNoteWriter(hub,self,data)
   if(op==='insights') return previewNote(hub,self,data,metrics)
   if(['previewStart','previewHistory','previewRead','previewDelete'].includes(op)){
     return previewsOf(hub,self,data,metrics,project)
