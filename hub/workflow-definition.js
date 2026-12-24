@@ -45,10 +45,12 @@ export function definitionOf({id, revision, name, mode, prompt, drawn}) {
     if (human && instructions.length > HUMAN_CHARS)
       return refused([s.id], 'Keep a question for a person and its labels to 1,000 characters.')
     const own = drawn.nodes.find(n => n.id === s.id).text.trim()
+    const {references} = plan.graph.nodes.find(n => n.id === s.id)
     nodes.push(
       form(s.id, human ? 'human' : 'step', human ? first(s.text) : own || first(s.text), instructions, {
         place: s.index,
         needs: nodes.length ? [nodes.at(-1).id] : [],
+        ...(references && {references}),
         // A phone stays the machine here. The engine, which knows the devices, moves it to device.
         ...(human
           ? {}

@@ -80,6 +80,8 @@ function compile(definition) {
     revision: definition.revision,
     steps: route.map((node, index) => {
       const {kind, title, instructions, machine, provider, model, mode, effort, machineText, device} = node
+      // By kind and ID alone, so that each run reads what stands then.
+      const references = node.references?.map(({kind, id}) => ({kind, id}))
       const whole = {
         ...(index === 0 && given({shared: definition.shared, skeleton: drawn?.map(other => other.kind)})),
         ...(drawn && {place: drawn.findIndex(other => other.id === node.id) + 1})
@@ -95,7 +97,7 @@ function compile(definition) {
             provider,
             model,
             mode,
-            ...given({effort, machineText, device}),
+            ...given({effort, machineText, device, references}),
             ...whole
           }
     })
@@ -169,7 +171,7 @@ function next(view, id) {
 
     if (previous && (Buffer.byteLength(previous.text) > limits.reportBytes || looksLikeCredential(previous.text)))
       return ending(view, id, rows, 'invalid_input')
-    const {machine, provider, model, effort, mode, instructions, machineText = null, device} = step
+    const {machine, provider, model, effort, mode, instructions, machineText = null, device, references} = step
     const {shared = null, skeleton = steps.map(other => other.kind)} = steps[0]
     const goal = canonical({
       skeleton,
@@ -182,7 +184,12 @@ function next(view, id) {
       answer,
       previous
     })
-    const chosen = {...(model && {model}), ...(effort && {effort}), ...(mode && {mode})}
+    const chosen = {
+      ...(model && {model}),
+      ...(effort && {effort}),
+      ...(mode && {mode}),
+      ...(references && {references})
+    }
     return {do: {index, action: step.action, input: {machine, provider, goal, ...chosen}}}
   }
   return ending(view, id, rows)

@@ -10,7 +10,7 @@
 .wp-list{height:min(60vh,520px);min-width:0}
 .wp-row{display:grid;gap:2px;padding:6px 0}
 .wp-meta,.wp-steps small,.wp-item,.wp-status{color:var(--dim,#6d746f);font-size:13px;line-height:1.5}
-.wp-name{flex:1 1 180px;min-width:0;min-height:36px;padding:6px 10px;border:1px solid var(--line,#8884);border-radius:10px;background:transparent;color:inherit;font:inherit}
+.wp-name,.wp-given{flex:1 1 180px;min-width:0;min-height:36px;padding:6px 10px;border:1px solid var(--line,#8884);border-radius:10px;background:transparent;color:inherit;font:inherit}
 .wp-words{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--line,#8884);border-radius:10px;background:transparent;color:inherit;font:inherit;resize:vertical}
 .workflow-page button{min-height:36px;padding:6px 14px;border:1px solid var(--line,#8884);border-radius:10px;background:transparent;color:var(--teal,#087e71);font:inherit;font-size:13px;cursor:pointer}
 .workflow-page button:disabled{opacity:.5;cursor:default}
@@ -28,5 +28,5 @@
 .wp-offline{padding:8px 12px;border-radius:10px;background:var(--mint,#8882);font-size:13px}
 .workflow-page button:focus-visible,.workflow-page input:focus-visible,.workflow-page textarea:focus-visible,.wp-run h3:focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
 @media(max-width:480px){.wp-actions{width:100%}.wp-actions button{flex:1 1 auto}.wp-canvas{height:min(64vh,460px)}}
-@media(pointer:coarse){.workflow-page button,.wp-name{min-height:44px}}
+@media(pointer:coarse){.workflow-page button,.wp-name,.wp-given{min-height:44px}}
 @media(forced-colors:active){.workflow-page button:focus-visible,.workflow-page input:focus-visible,.workflow-page textarea:focus-visible{outline-color:Highlight}}

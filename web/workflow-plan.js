@@ -1,3 +1,5 @@
+import {isReference} from './references.js'
+
 // Shared by the editor and coordinator. A shape becomes a step only when
 // given explicit instructions. Layout and plain lines never determine order.
 const annotations=new Set(['text','rectangle','diamond','ellipse','circle'])
@@ -18,6 +20,16 @@ function copyInstructions(source,item){
   check(plain(source.instructions,400),'Use up to 400 characters of instructions per node or connector.')
   if(source.instructions.trim()) item.instructions=source.instructions
 }
+// A step names what it reads and holds none of its text. The kinds are those that a task takes.
+const referable=new Set(['note','media','universe-entry','automation','chat','file'])
+function copyReferences(source,node){
+  if(source.references===undefined) return
+  const list=source.references
+  check((['luma','phase','result'].includes(node.kind) || workflowAnnotation(node) && workflowStep(node)) &&
+    Array.isArray(list) && list.length<=16 && list.every(r=>isReference(r) && referable.has(r.kind) && r.id),
+    'A reference of this drawing cannot be saved.')
+  if(list.length) node.references=list.map(r=>({...r,revision:null}))
+}
 export function workflowPlan(input){
   check(Array.isArray(input?.nodes) && input.nodes.length<=32 && Array.isArray(input.edges) && input.edges.length<=48,
     'Use up to 32 nodes and 48 arrows.')
@@ -28,6 +40,7 @@ export function workflowPlan(input){
     const {kind,x,y,text}=n
     const node={id:n.id,kind,x,y,text}
     copyInstructions(n,node)
+    copyReferences(n,node)
     if(n.w!==undefined || n.h!==undefined){
       check(workflowAnnotation(n) && [n.w,n.h].every(d=>Number.isFinite(d) && d>=workflowSize.min && d<=workflowSize.max) &&
         (kind!=='circle' || n.w===n.h),'Resize the shape within the workflow canvas limits.')
@@ -107,6 +120,7 @@ export function workflowPlan(input){
         needsPhase=true
       }
     }
+    check(text || !n.references,'Add instructions to the step that has references.')
     if(n.kind==='machine' || (n.kind==='luma' || n.kind==='result') && !text) continue
     if(n.kind==='human') check(text,'Give the Human a question and connect a step after it.')
     if(n.kind==='phase' || workflowAnnotation(n)) needsPhase=false

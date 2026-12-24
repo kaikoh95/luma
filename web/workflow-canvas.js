@@ -1,4 +1,3 @@
-import {instructionMentions} from '/workflows.js'
 import {constellationArt} from '/constellation.js'
 import {workflowTarget,workflowAnnotation as note,workflowStep as step,workflowShapeSize as shapeSize,workflowSize} from '/workflow-plan.js'
 import icons from '/icons.js'
@@ -470,6 +469,13 @@ export function workflowCanvas(host,{graph,devices=[],configure,references,onCha
     ai.lastChild.append(el('span','summary',description))
     return ai
   }
+  function refer(n,list){
+    remember()
+    if(list.length) n.references=list
+    else delete n.references
+    inspect()
+    changed()
+  }
   function editText(field,row,key,refresh){
     field.dir='auto'
     field.maxLength=key==='label'?80:400
@@ -484,7 +490,10 @@ export function workflowCanvas(host,{graph,devices=[],configure,references,onCha
       if(key==='instructions' && !field.value.trim()) delete row.instructions
       else row[key]=field.value
       if(note(row) && wasStep!==step(row)){
-        if(!step(row)) delete row.choice
+        if(!step(row)){
+          delete row.choice
+          delete row.references
+        }
         for(const e of data.edges) if(e.to===row.id || e.from===row.id)
           paths.get(e.id).classList.toggle('wc-dashed',!taskEdge(e))
         refresh?.()
@@ -494,9 +503,7 @@ export function workflowCanvas(host,{graph,devices=[],configure,references,onCha
       changed()
     }
   }
-  let mentions
   function inspect(){
-    mentions?.dispose()
     inspector.replaceChildren()
     const n=find(selected),link=edge(selected)
     if(!n && !link){
@@ -543,7 +550,10 @@ export function workflowCanvas(host,{graph,devices=[],configure,references,onCha
     instructions.setAttribute('aria-label','Instructions')
     instructions.placeholder='Add instructions (optional)'
     extra.append(el('span',null,'Instructions'),instructions,context)
+    // The references of one step stand on its node. What they name is read only at a run.
+    const refs=references && n && el('div','step-actions')
     fields.append(label,extra)
+    if(refs) fields.append(refs)
     inspector.append(fields,actions)
     const guidance={
       human:'Include these details in the question for the person.',
@@ -571,12 +581,23 @@ export function workflowCanvas(host,{graph,devices=[],configure,references,onCha
       }
       if(configure && (['machine','luma','phase','result'].includes(n?.kind) || shape && step(n) && workflowTarget(data,n.id)))
         actions.append(settings(n))
+      refreshReferences()
+    }
+    function refreshReferences(){
+      if(!refs) return
+      refs.replaceChildren()
+      refs.hidden=!(step(n) && (note(n) || ['luma','phase','result'].includes(n.kind)))
+      if(refs.hidden) return
+      for(const held of n.references||[])
+        refs.append(button('Remove '+(held.label||held.kind),'Trash2',()=>refer(n,n.references.filter(r=>r!==held)),true))
+      const add=button('Add reference','M12 5v14M5 12h14',()=>references.pick(add,picked=>{
+        const had=n.references||[]
+        if(find(n.id)!==n || had.length>=16 || had.some(r=>r.kind===picked.kind && r.id===picked.id)) return
+        refer(n,[...had,{...picked,revision:null}])
+      }),true)
+      refs.append(add)
     }
     editText(instructions,link||n,'instructions',refreshActions)
-    if(references){
-      mentions=instructionMentions(instructions,references)
-      extra.append(mentions.element)
-    }
     refreshActions()
     if(link?.bend) inspector.append(button('Straighten '+edgeName(link).toLowerCase(),'M4 20L20 4',()=>{
       remember()
@@ -981,5 +1002,5 @@ export function workflowCanvas(host,{graph,devices=[],configure,references,onCha
     },
     zoom:({scale:next,at})=>zoom(next,at.x*scale+offsetX,at.y*scale+offsetY),
     tap:target=>{tapped={target}}})
-  return {read,dispose(){gestures.dispose();mentions?.dispose();resize.disconnect();root.remove()}}
+  return {read,dispose(){gestures.dispose();resize.disconnect();root.remove()}}
 }
