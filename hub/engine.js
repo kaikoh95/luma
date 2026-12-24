@@ -3541,7 +3541,8 @@ export function createEngine({ports, parts}) {
   function decline(at, w, handoff) {
     const {entries, pause} = operations.declined(at, handoff.id)
     w.add(entries, {run: handoff.run, step: handoff.step, operation: handoff.operation})
-    if (!pause) return
+    // A program that the owner allowed everything is not paused for its No's.
+    if (!pause || at.connection(pause)?.access === 'all') return
     const change = access.change(at, {
       op: 'pause',
       id: pause,

@@ -475,7 +475,7 @@ test('A prompt that cannot be displayed is declined', async t => {
   await tick(world, 3000)
   assert.equal(world.view.run(run.id).handoffs.length, 0)
   assert.deepEqual(world.machines.launches[0].answers, [
-    {prompt: 'p1', decision: 'decline', choice: null, expired: false}
+    {prompt: 'p1', decision: 'decline', choice: null, expired: true}
   ])
 })
 
