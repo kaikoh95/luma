@@ -23,6 +23,12 @@ const asidePrefixes=['previews_','shared_','timing_']
 // Kept sealed boxes of rows that a feed gave in part.
 const keptPerReplica=4, keptInAll=16, keptFor=10*60*1000
 const emptyBody=()=>({text:'', diagrams:[], published:null, files:[]})
+// The verdict with the proposal of an engine taken from the media row, also where the row already says what was asked.
+const unproposed=(verdict,row)=>{
+  if(!row.body.speech?.proposal) return verdict
+  const target=verdict.row??row
+  return {...verdict, row:{...target, body:{...target.body, speech:{...target.body.speech, proposal:null}}}}
+}
 
 const no=code=>({ok:false, code})
 const encoder=new TextEncoder()
@@ -47,14 +53,15 @@ function validField(name,value){
 }
 function changeOf(kind,change){
   if(!isObject(change) || !ops.includes(change.op)) return null
+  if(change.op==='resolve')
+    // A recording cannot be made again from its words, so it has no choice new.
+    return isName(change.held) && choices.includes(change.choice) && !(kind==='media' && change.choice==='new')
+      ? {op:change.op, held:change.held, choice:change.choice} : null
   if(kind==='media'){
     const entries=Object.entries(isObject(change.fields) ? change.fields : {})
     return change.op==='edit' && entries.length===1 && mediaNames.includes(entries[0][0]) && validField(...entries[0])
       ? {op:'edit', fields:change.fields} : null
   }
-  if(change.op==='resolve')
-    return isName(change.held) && choices.includes(change.choice)
-      ? {op:change.op, held:change.held, choice:change.choice} : null
   const fields=change.fields??{}
   if(!isObject(fields) || !Object.entries(fields).every(([name,value])=>fieldNames.includes(name) && validField(name,value)))
     return null
@@ -394,9 +401,7 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
     // A media edit that is not held takes a proposal of an engine away, also where it says what stands.
     const judged=(change,on)=>{
       const verdict=settle(change.op,judge(change,on,row,context),row)
-      if(!media || verdict.outcome==='held' || !row?.body.speech?.proposal) return verdict
-      const target=verdict.row??row
-      return {...verdict, row:{...target, body:{...target.body, speech:{...target.body.speech, proposal:null}}}}
+      return media && row && verdict.outcome!=='held' ? unproposed(verdict,row) : verdict
     }
     const edit={change,on}
     const open=view.rows('held').filter(held=>mine(held) && held.item===id && !held.closed)
@@ -464,7 +469,7 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
       }
     }
     const alone=judged(change,on)
-    // Held rows of a media edit have no resolve, so a later edit of this device that is not held ends them.
+    // A later media edit of this device that is not held ends its held rows. From another device a resolve ends them.
     if(media && clean(alone)) for(const held of own.filter(held=>!disjoint(change,held.change))) close(held)
     if(media && clean(alone)) return answer(alone.outcome,{revision:commit(alone), changes:written})
     if(clean(alone)){
@@ -486,14 +491,16 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
   }
 
   // 8. It closes a held row once.
-  function resolve(view,replica,{operation,id,change,on},digest,row,answer){
+  function resolve(view,replica,{operation,kind,id,change,on},digest,row,answer){
+    const media=kind==='media'
     const held=view.row('held',change.held)
     if(!held || held.item!==id || !heldShown(view,replica,held)) return {value:no('not_found')}
     const target=held.id
     if(held.closed) return answer('already',{held:target})
     const written=[heldClosed(held,change.choice)]
     const commit=(before,next)=>{
-      const made=noteChanges(view,before,next,{operation, digest, unpublishing:held.change.op==='unpublish'})
+      const made=media ? mediaChanges(view,before,next,{operation,digest})
+        : noteChanges(view,before,next,{operation, digest, unpublishing:held.change.op==='unpublish'})
       written.push(...made.changes)
       return made.next.revision
     }
@@ -505,10 +512,11 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
       const revision=commit(null,newNote(fresh,{...row && standing(view,row), ...named},row))
       return answer('applied',{item:fresh, revision, held:target, changes:written})
     }
-    const wanted={op:held.change.op==='delete' ? 'delete' : 'restore', fields:held.change.fields??{}}
+    // A held recording is laid over its row as an edit, which never brings a deleted one back.
+    const wanted={op:media ? 'edit' : held.change.op==='delete' ? 'delete' : 'restore', fields:held.change.fields??{}}
     const again=()=>answer('held',{held:target})
     if(!row){
-      if(on!==null) return again()
+      if(media || on!==null) return again()
       if(wanted.op==='delete') return answer('already',{held:target, changes:written})
       const revision=commit(null,newNote(id,wanted.fields))
       return answer('applied',{revision, held:target, changes:written})
@@ -517,9 +525,10 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
     if(!has(on,'status') || on.status!==row.status) return again()
     if(Object.entries(wanted.fields).some(([name,value])=>has(on,name) && same(value,on[name]) && !same(value,get(row,name))))
       return again()
-    const verdict=settle(held.change.op,judge(wanted,on,row,
+    let verdict=settle(held.change.op,judge(wanted,on,row,
       {otherLine:false, id, make:newNote, before:beforeDeletion(view,row), answered:true}),row)
     if(!clean(verdict)) return again()
+    if(media) verdict=unproposed(verdict,row)
     const revision=verdict.row ? commit(row,verdict.row) : row.revision
     return answer(verdict.outcome,{revision, held:target, changes:written})
   }
