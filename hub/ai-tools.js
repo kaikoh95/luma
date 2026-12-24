@@ -9,7 +9,7 @@ import {isAbsolute, join} from 'node:path'
 import list from './ai-tools.json' with {type: 'json'}
 import {realClock} from './engine-clock.js'
 import {acp, initialize} from './program-acp.js'
-import {inspected} from './program-places.js'
+import {inspected, places} from './program-places.js'
 import {environment} from './program-run.js'
 import {nameTool, programTo} from './provider-catalogue.js'
 
@@ -86,15 +86,16 @@ export function createTools({
     return made
   }
 
-  const launchOf = (id, found) => ({
-    file: found.file,
-    args: entryOf(id).args,
-    env: {...environment(found.file, home), ...entryOf(id).env}
-  })
+  // A package manager's tool is a script that asks for node by name, and its folder is one of the places.
+  async function launchOf(id, found) {
+    const env = environment(found.file, home)
+    env.PATH = [env.PATH, ...(await places({platform, home}))].join(':')
+    return {file: found.file, args: entryOf(id).args, env: {...env, ...entryOf(id).env}}
+  }
 
   // initialize, and nothing after it: no session, no goal and no sign-in.
-  function ask(id, found) {
-    const {file, args, env} = launchOf(id, found)
+  async function ask(id, found) {
+    const {file, args, env} = await launchOf(id, found)
     return new Promise(resolve => {
       const over = new AbortController()
       /** @type {any} */
@@ -163,7 +164,7 @@ export function createTools({
     /** What a run starts, or null: also where it is no longer what the yes named. */
     async program(id, to) {
       const found = await look(id)
-      return found && found.to === to ? {...launchOf(id, found), script: null, help: ''} : null
+      return found && found.to === to ? {...(await launchOf(id, found)), script: null, help: ''} : null
     },
     /** After the yes: the tool's own word of its name, its version and how one signs in. Asked once. */
     async introduce(id, to) {
