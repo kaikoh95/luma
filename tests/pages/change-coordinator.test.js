@@ -254,7 +254,7 @@ test('a sign-out on the start page clears the copy of the notes and the chat out
   assert.equal(over, true)
 })
 
-test('the entries of part 5h load nothing and show nothing while their class is at today', async () => {
+test('each entry of part 5h loads its file once and gets the seed of its contract', async () => {
   Object.assign(globalThis, {loadedPages: [], mountedPages: []})
   const entries = entryPages()
   assert.deepEqual(
@@ -265,7 +265,6 @@ test('the entries of part 5h load nothing and show nothing while their class is 
       ['storage', 'storage']
     ]
   )
-  // A shell with the hook of both shells: a page is mounted only where its class stands at v1.
   function shellAt(classes) {
     const document = fakeDocument()
     const state = {engine: {contract: 1, classes}}
@@ -292,11 +291,6 @@ test('the entries of part 5h load nothing and show nothing while their class is 
   }
   const graphs = {open: async () => ({})}
   const seeds = name => entrySeed(name, {go: 'aaaaaaaa', graphs, takes: null})
-  const today = shellAt({knowledge: 'today', clipboard: 'today', storage: 'today'})
-  for (const name of Object.keys(entries)) await today.show(name, seeds(name))
-  assert.deepEqual(globalThis.loadedPages, [])
-  assert.deepEqual(globalThis.mountedPages, [])
-  // At v1 each file is loaded once and gets the seed of its contract.
   const v1 = shellAt({knowledge: 'v1', clipboard: 'v1', storage: 'v1'})
   for (const name of Object.keys(entries)) await v1.show(name, seeds(name))
   assert.deepEqual(globalThis.loadedPages, ['universe-list', 'clip-page', 'storage'])

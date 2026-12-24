@@ -67,7 +67,11 @@ function world(t, {lists, folder = tempFolder(t), adapters} = {}) {
   const goals = new Goals(hub, false)
   hub.goalRunner = goals
   const schedules = new Schedules(hub, false)
-  hub.adapters = adapters ?? {workflows: way}
+  // The engine's model, which writes the steps of a write goal.
+  hub.helper = async () => ({ok: true, value: 'A short greeting.'})
+  // The notes rows, where the last step of a write goal saves what it wrote.
+  const notes = {save: async () => {}, localWork: async () => {}}
+  hub.adapters = adapters ?? {workflows: way, notes}
   const row = (kind, id) => way.held[kind].find(one => one.id === id)
   // The owner says yes to what waits on this Mac, as the page does.
   const turn = async () => {

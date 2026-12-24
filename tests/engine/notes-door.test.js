@@ -426,7 +426,7 @@ test('open gives the first 64,000 characters at a block. A media note names its 
     manifest.items.map(item => [item.kind, item.sends]),
     [
       ['text', 'text'],
-      ['recording', 'nothing'],
+      ['recording', 'when picked'],
       ['transcript', 'text']
     ]
   )

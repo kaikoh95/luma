@@ -312,6 +312,8 @@ test('signed out, through the page of before: one new chat and one older one tha
 test('Clear local history empties the list of the app, and leaves a running chat, a chat with turns of the portal and the chats of a phone. A removed phone: its chats leave every list, are counted, keep their texts, and answer nothing to its old ID', async t => {
   const world = await todayWorld(t, {lines: [says('Done'), says('Mixed'), says('Portal'), says('Phone'), holds, holds]})
   const {hub, sessions, view, adapter, turn, op, pair, link, asked} = world
+  // No rows of workflows, goals or schedules here: today's lists stand in, so a device can be removed.
+  hub.adapters = {...hub.adapters, workflows: undefined}
   const web = link(),
     phone = pair('ios')
   const done = turn(uuid(1)),
@@ -439,6 +441,8 @@ test('hub.adapters with chat null: ask, sessions, clear and watch are refused wi
 test('gone is true for a deleted chat and for one whose device was removed, and false for a chat with files and no turn, for one that nobody knows, and with a fault', async t => {
   const world = await todayWorld(t, {lines: [says('One'), says('Two')]})
   const {hub, sessions, adapter, turn, op, pair, asked} = world
+  // No rows of workflows, goals or schedules here: today's lists stand in, so a device can be removed.
+  hub.adapters = {...hub.adapters, workflows: undefined}
   const phone = pair('ios')
   await asked(baseId, turn(uuid(1)))
   await asked(phone, turn(uuid(2)))

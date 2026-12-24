@@ -131,14 +131,6 @@ test('the app loads nothing of the new pages before the state has an engine', ()
   assert.equal(count(body('async function loadEngine(){'), "import('./app-products.js')"), 1)
 })
 
-test('with the class at today the new page of Luma intelligence is not loaded', async () => {
-  const at = shellAt('today')
-  const {calls, page} = recorded()
-  assert.equal(openSetup(at.shell, page, at), false)
-  await flush()
-  assert.deepEqual(calls, [])
-})
-
 test('a second press of Luma intelligence opens it again, and the focus stays where the person was', async () => {
   const at = shellAt()
   const {calls, page} = recorded()

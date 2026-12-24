@@ -83,7 +83,7 @@ async function setup(t, {attach = true, adapters = null} = {}) {
     const attached = await clipsAttach({host: world.host, made: {}, clock: world.clock, newId: () => uuid(++made)})
     t.after(() => attached.close())
   }
-  const hub = newHub(t, adapters ?? world.today, world.clock.now())
+  const hub = newHub(t, adapters ?? {...world.today, workflows: undefined}, world.clock.now())
   const pass = async ms => {
     await world.clock.advance(ms)
     t.mock.timers.setTime(world.clock.now())
@@ -416,7 +416,10 @@ test('host in fault: 503, and data.clips, its revisions, its days and the old fi
     again: () => hub.clipboard(baseId, {text: 'another'}),
     clear: () => hub.clipboard(baseId, {clear: true}),
     unpair: () => hub.unpair(win),
-    remove: () => hub.manage({op: 'remove', accountId: member})
+    remove: () => {
+      hub.adapters = {...hub.adapters, notes: {forget: async () => {}, localWork: async () => {}}}
+      return hub.manage({op: 'remove', accountId: member})
+    }
   }
   for (const [name, call] of Object.entries(calls)) {
     await call()

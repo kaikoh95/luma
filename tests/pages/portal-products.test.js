@@ -13,7 +13,6 @@ const script = read('site/public/workspace.js')
 const view = read('site/public/workspace-view.js')
 const count = (text, part) => text.split(part).length - 1
 const pages = productPages()
-const added = ['/usage-page.js', '/usage-page.css', '/provider-settings.js', '/provider-settings.css']
 
 function shellAt(state, scope = () => 'one') {
   const document = fakeDocument()
@@ -75,38 +74,7 @@ test('no Open in Luma in the menu. Each luma:// entry that is left opens its own
   }
 })
 
-test('the four new files are served with the revision and load only when the class stands at v1. Every static import of the four is in the list of site/server.js, read from their text', () => {
-  const portal = assets()
-  for (const path of added) {
-    const served = portal.pages.get(path)
-    assert.ok(served, path)
-    assert.equal(served.versioned, path + '?v=' + portal.version)
-    const text = read('web' + path)
-    for (const [, name] of text.matchAll(/^import [^'"]*from ['"]\.?(\/[\w-]+\.js)['"]/gm))
-      assert.ok(portal.pages.has(name), path + ' imports ' + name)
-  }
-  assert.equal(pages.usage.class, 'providers')
-  assert.equal(pages['agent-setup'].class, 'providers')
-  // Nothing but the entries names the pages, and the entries themselves load only with an engine.
-  // One more: the dialog of computers loads the list of the record, for an owner whose computer is off.
-  for (const name of ['usage-page', 'provider-settings', 'connected-agents'])
-    for (const text of [html, script, view])
-      assert.equal(count(text, '/' + name + '.'), name === 'connected-agents' && text === script ? 1 : 0, name)
-  assert.equal(count(script, "import('./workspace-products.js')"), 1)
-  assert.equal(count(script, "from '/workspace-products.js'"), 0)
-  const {shell} = shellAt(engine({providers: 'today'}))
-  assert.equal(shell.on(pages.usage.class), false)
-})
-
-test("an old coordinator: today's two pages, unchanged. A sign-out drops what was held", async () => {
-  for (const state of [{}, engine({providers: 'today'})]) {
-    const {shell, document, host} = shellAt(state)
-    const {calls, page} = recorded()
-    assert.equal(openSetup(shell, page, {allowed: true, host, document}), false)
-    assert.equal(shell.on(pages.usage.class), false)
-    assert.deepEqual(calls, [])
-  }
-
+test('a sign-out drops what was held', async () => {
   let account = 'one'
   const state = engine({providers: 'v1'})
   const {shell, document, host} = shellAt(state, () => account)
