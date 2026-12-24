@@ -32,7 +32,7 @@ const UNKNOWN={type:'progress',text:'It asked for something that Luma cannot sho
 async function pipe(t,who,scene,{env={},fields={},help=who.fake.help}={}){
   const dir=await mkdtemp(join(tmpdir(),'luma-adapters-'))
   const marker=join(dir,'marker')
-  const talk=who.adapter.open({launch:launchOf(fields),help})
+  const talk=who.adapter.open({launch:launchOf(fields),help,home:dir})
   const child=spawn(process.execPath,[fileURLToPath(new URL('simulator/'+who.file,import.meta.url)),...talk.args],
     {cwd:dir,env:{FAKE_SCENE:scene,FAKE_MARKER:marker,...env},stdio:['pipe','pipe','inherit']})
   const exited=new Promise(resolve=>child.once('close',resolve))
@@ -301,6 +301,12 @@ test('codex gives cacheWrite where the program counts it, claude gives cacheWrit
   assert.deepEqual(cost(0.0000001),{currency:'USD',amount:1})
   assert.deepEqual(cost(0),{currency:'USD',amount:0})
   for(const bad of [-1,1_000_001,'1',null]) assert.equal(cost(bad),undefined)
+})
+
+test('gemini sends the folder that it was handed as the folder of its session',async t=>{
+  const talk=gemini.open({launch:launchOf(),help:fakeGemini.help,home:'/made/home'})
+  const {write}=talk.line(JSON.stringify({id:1,result:{protocolVersion:1}}))
+  assert.equal(JSON.parse(write[0]).params.cwd,'/made/home')
 })
 
 test('the mode that the program reports',async t=>{

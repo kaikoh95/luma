@@ -305,3 +305,50 @@ test('a run whose adapter does not ask gets its input ended after first, and a r
     assert.equal(children[0].stdin.writableEnded,ended,told)
   }
 })
+
+// A made adapter whose one line from the program gives several events at once.
+const telling=(world,events,opened=[])=>{
+  const made=madeAdapter('deaf',world.marker)
+  return {...made,open(given){
+    opened.push(given)
+    return {...made.open(given),line:()=>({events,write:[],done:false})}
+  }}
+}
+const step=text=>({type:'progress',text})
+
+async function tellingPrograms(t,events){
+  const world=await madeWorld()
+  const clock=quickClock()
+  const opened=[]
+  const programs=createPrograms({machine:MACHINE,clock,home:world.home,find:world.find,spawn:world.spawn,
+    catalogue:{routes:()=>[route('undisclosed','r1')],consented:()=>true,installed:()=>({ok:true,reason:null})},
+    adapters:{codex:telling(world,events,opened)}})
+  t.after(async()=>{ await programs.close(); await world.remove() })
+  return {world,clock,programs,opened}
+}
+
+test('open gets the folder in which the program starts',async t=>{
+  const {world,programs,opened}=await tellingPrograms(t,[step('one')])
+  await begin(programs).has('progress')
+  assert.equal(opened[0].home,world.home)
+})
+
+test('three progress within a second give two tellings, the first and the newest',async t=>{
+  const {programs}=await tellingPrograms(t,[step('one'),step('two'),step('three')])
+  const run=begin(programs)
+  await run.has('progress')
+  assert.deepEqual(run.of('progress').map(one=>one.text),['one'])
+  await until(()=>run.of('progress').length===2,'the kept progress')
+  await pause(250)
+  assert.deepEqual(run.of('progress').map(one=>one.text),['one','three'])
+})
+
+test('a run that ends within the second tells one progress and leaves no timer',async t=>{
+  const {clock,programs}=await tellingPrograms(t,[step('one'),step('two'),{type:'report',text:'done',outcome:'reported',files:[]}])
+  const run=begin(programs)
+  await run.has('report')
+  await programs.close()
+  await pause(250)
+  assert.deepEqual(run.events.map(one=>one.type),['progress','report'])
+  assert.equal(clock.live(),0)
+})

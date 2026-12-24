@@ -65,7 +65,7 @@ function words(call) {
   return [kind === 'command' ? 'command' : 'tool', call.title];
 }
 
-function agentProtocol(launch, acp) {
+function agentProtocol(launch, acp, home) {
   const waiting = prompts();
   let session = null;
   let answer = '';
@@ -87,8 +87,7 @@ function agentProtocol(launch, acp) {
       events.push(usageEvent(), reportEvent(answer, true));
       done = true;
     } else if (got.id === 1) {
-      // '.' is the program's own folder, which the runner sets to the home.
-      write.push(request('session/new', { cwd: '.', mcpServers: [] }));
+      write.push(request('session/new', { cwd: home, mcpServers: [] }));
     } else if (got.id === 2) {
       session = got.result?.sessionId;
       const said = word(got.result?.modes?.currentModeId);
@@ -170,5 +169,5 @@ export const gemini = {
   id: 'gemini-cli',
   asking: ['auto_edit', 'plan'],
   asks: help => flag(help) !== null,
-  open: ({ launch, help }) => flag(help) ? agentProtocol(launch, flag(help)) : oneWay(launch)
+  open: ({ launch, help, home }) => flag(help) ? agentProtocol(launch, flag(help), home) : oneWay(launch)
 };

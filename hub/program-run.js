@@ -16,6 +16,8 @@ const LINGER = 5000;
 // How long the output of a program that exited is still read, where something else holds its pipe.
 const DRAIN = 1000;
 const LOOK_EVERY = 50;
+// At most one progress is told in this time.
+const PROGRESS_MS = 1000;
 
 const said = {
   missing: 'The program could not be found, so nothing was started.',
@@ -84,7 +86,40 @@ export function createPrograms({ machine, catalogue, find, adapters, clock, home
     const run = { stop, finished };
     runs.add(run);
 
+    // While `quiet` runs, the newest progress is kept, and told when the second is over.
+    let quiet = null;
+    let kept = null;
+
+    function dropProgress() {
+      quiet?.abort();
+      quiet = null;
+      kept = null;
+    }
+
+    function tellProgress(event) {
+      if (quiet) {
+        kept = event;
+        return;
+      }
+      const second = quiet = new AbortController();
+      session?.say(event.text);
+      send(event);
+      clock.sleep(PROGRESS_MS, second.signal).then(() => {
+        if (second.signal.aborted) return;
+        quiet = null;
+        const next = kept;
+        kept = null;
+        if (next) tellProgress(next);
+      });
+    }
+
+    // Anything else that is told comes after what was kept would have, so what was kept is dropped.
     function tell(event) {
+      dropProgress();
+      send(event);
+    }
+
+    function send(event) {
       try {
         Promise.resolve(emit(event)).catch(() => {});
       } catch {}
@@ -93,6 +128,7 @@ export function createPrograms({ machine, catalogue, find, adapters, clock, home
     function done() {
       if (over) return;
       over = true;
+      dropProgress();
       stopping.abort();
       signal?.removeEventListener('abort', stop);
       child?.stdin.destroy();
@@ -185,10 +221,8 @@ export function createPrograms({ machine, catalogue, find, adapters, clock, home
         if (reported) return;
         if (event.type === 'report') report(event);
         else if (event.type === 'prompt') tell({ ...event, expires: Math.min(clock.now() + PROMPT_MS, launch.deadline) });
-        else {
-          if (event.type === 'progress') session?.say(event.text);
-          tell(event);
-        }
+        else if (event.type === 'progress') tellProgress(event);
+        else tell(event);
       }
       if (answered.done) child.stdin.end();
     }
@@ -237,7 +271,7 @@ export function createPrograms({ machine, catalogue, find, adapters, clock, home
         return done();
       }
       try {
-        talk = adapter.open({ launch, help: found.help });
+        talk = adapter.open({ launch, help: found.help, home });
         session = sessions?.begin({
           operation: launch.operation, run: launch.run, step: launch.step, account: launch.requester.account,
           workspace: launch.workspace, kind: 'program',
