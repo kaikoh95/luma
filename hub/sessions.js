@@ -32,6 +32,11 @@ const current=state=>busy(state)||state==='waiting'
 const stamp=(at=Date.now())=>new Date(at).toISOString()
 const stopped='Stopped. Actions already running on a machine may still finish.'
 const paused='Paused by you. Review the verified work before continuing.'
+// What today says to a client, by name: hub/chat-today.js answers in the same words (Contract 5.13, 7).
+const sentences=Object.freeze({stopped,paused,request:'Choose a chat and enter a message.',retired:'This turn has left chat history. Check History before sending a new request.',resume:'This checkpoint changed. Reopen the original chat and check its machine.',steer:'The task changed. Check its result before steering.',busy:'This chat is working. Steer it or stop the current turn.',forget:'Stop active work in this chat before deleting it.',pause:'Pause is available between verified steps. Check the latest progress or use Stop.',control:'Choose the exact turn to stop or pause.',watch:'Choose a turn and progress cursor.'})
+// A class at v1 whose adapter is not there cannot be reached, and today's code never runs in its place.
+const engineOffline=()=>Object.assign(new Problem(503,'coordinator_offline'),{code:'coordinator_offline'})
+const newestFirst=(a,b)=>a.updatedAt<b.updatedAt?1:a.updatedAt>b.updatedAt?-1:0
 // A device supplies its own receipt text. Only these coordinator labels can
 // enter a later model request, never that text or the device action payload.
 function actionDetail(job){
@@ -87,6 +92,7 @@ export class ChatSessions {
   #manual=new Set()
   #closedBrowsers=new Map()
   get maxDelegates(){return maxConcurrent-1}
+  get sentences(){return sentences}
   get inTurn(){return !!this.scope.getStore()?.row}
   constructor(hub,metrics,{grace=320}={}){
     this.hub=hub
@@ -253,9 +259,25 @@ export class ChatSessions {
     try{return await fn(controller.signal)}finally{this.goals.delete(goal.id)}
   }
   stopWriting(goalId){this.goals.get(goalId)?.abort()}
+  // Contract 5.18, 8: the goals of today come from the adapter of the workflows where there is one.
+  goalRows(self){
+    const way=this.hub.adapters?.workflows
+    return way===undefined?this.hub.data.goals:way?way.rows(this.hub,'goals',self):[]
+  }
+  // A new row, or one in place of was. With the adapter it answers a Promise.
+  putGoal(row,was){
+    const way=this.hub.adapters?.workflows
+    if(way===undefined){
+      if(was) Object.assign(was,row)
+      else this.hub.data.goals.unshift(row)
+      return
+    }
+    if(!way) throw engineOffline()
+    return way.put(this.hub,'goals',row,was)
+  }
   references(row){
     const job=row.jobId && this.hub.data.jobs.find(j=>j.id===row.jobId && j.from===row.self)
-    const goal=row.goalId && this.hub.data.goals.find(g=>g.id===row.goalId && (g.owner||baseId)===row.self)
+    const goal=row.goalId && this.goalRows(row.self).find(g=>g.id===row.goalId && (g.owner||baseId)===row.self)
     return {job,goal}
   }
   children(row){
@@ -427,13 +449,15 @@ export class ChatSessions {
       ...(row.requestedTarget && row.requestedTarget!==target?{requestedTarget:row.requestedTarget}:{}),updatedAt,jobId,goalId,detail:String(detail||'').slice(0,140)}
   }
   list(self){
+    const way=this.hub.adapters?.chat
+    if(way===null) return []
     const seen=new Set(),result=[],history=this.executionHistory(self)
     for(const row of this.rows){
       if(row.self!==self || seen.has(row.chatId)) continue
       seen.add(row.chatId)
       result.push(this.summary(row,result.length>=12 && !busy(row.state),history))
     }
-    return result
+    return way?[...way.list(this.hub,self),...result].sort(newestFirst):result
   }
   publicTurn(row){
     return this.summary(row,false,this.executionHistory(row.self,row.chatId))
@@ -476,7 +500,7 @@ export class ChatSessions {
   }
   pause(row){
     if(row.state==='stopped' && row.agent?.paused) return
-    requireThat(this.canPause(row),409,'Pause is available between verified steps. Check the latest progress or use Stop.')
+    requireThat(this.canPause(row),409,sentences.pause)
     this.hub.agent.authorize(row.self)
     // No await between checking the boundary, marking the exact turn and
     // signalling its worker. Late decisions must fail check() before dispatch.
@@ -526,6 +550,8 @@ export class ChatSessions {
     }
   }
   clearHistory(self){
+    const way=this.hub.adapters?.chat
+    if(way===null) return Promise.reject(engineOffline())
     this.handoffs.clearApprovals(self)
     forgetArchive(this.hub,self)
     const old=this.rows
@@ -533,6 +559,7 @@ export class ChatSessions {
     // Active turns remain controllable after clearing, but must never be republished.
     for(const row of this.rows) if(row.self===self) row.historyCleared=true
     this.prune(old)
+    if(way) return way.clear(this.hub,self)
   }
   remove(self){
     this.phonePreviews.clear(self)
@@ -547,6 +574,9 @@ export class ChatSessions {
     const old=this.rows
     this.hub.data.chatRuns=this.rows.filter(r=>r.self!==self)
     this.prune(old,false)
+    // What the device asked of the engine: stopped, and its chats kept and hidden.
+    const way=this.hub.adapters?.chat
+    if(way!==undefined) return way?way.forget(this.hub,self):Promise.reject(engineOffline())
   }
   close(){
     this.closed=true
@@ -573,6 +603,11 @@ export class ChatSessions {
     return {status:receipt.job.status}
   }
   handle(self,data,{signal}={}){
+    const way=this.hub.adapters?.chat
+    if(way!==undefined){
+      if(!way) return Promise.reject(engineOffline())
+      if(way.handles(this.hub,self,data.op,data)) return way.handle(this.hub,self,data,signal)
+    }
     const {chatId,turnId,op,after}=data
     if(data.linked!==undefined){
       const {linked,handoffId,decision,answer,browserMode,input,previewId,controlId}=data
@@ -619,7 +654,7 @@ export class ChatSessions {
       return this.openSite(self,data)
     }
     if(op==='watch'){
-      requireThat(valid(chatId) && valid(turnId) && Number.isSafeInteger(after) && after>=0,400,'Choose a turn and progress cursor.')
+      requireThat(valid(chatId) && valid(turnId) && Number.isSafeInteger(after) && after>=0,400,sentences.watch)
       return this.events.watch(self,chatId,turnId,after,signal)
     }
     this.hub.maintain()
@@ -631,7 +666,7 @@ export class ChatSessions {
     requireThat((valid(chatId) || op==='forget' && archiveId(chatId)) && (turnId===undefined||valid(turnId)),400,'Choose a chat session.')
     const matches=r=>r.self===self && r.account===account && r.chatId===chatId
     if(op==='forget'){
-      requireThat(!this.liveRows.some(r=>matches(r) && current(this.summary(r).state)),409,'Stop active work in this chat before deleting it.')
+      requireThat(!this.liveRows.some(r=>matches(r) && current(this.summary(r).state)),409,sentences.forget)
       this.handoffs.clearApprovals(self,chatId)
       forgetArchive(this.hub,self,chatId)
       const discarded=this.rows.filter(matches)
@@ -674,7 +709,7 @@ export class ChatSessions {
       requireThat(turnId===row.turnId && valid(data.handoffId),400,'Choose the exact turn and request.')
       return this.handoffs.respond(row,data)
     }
-    requireThat(op==='status' || ((op==='stop'||op==='pause') && turnId===row.turnId),400,'Choose the exact turn to stop or pause.')
+    requireThat(op==='status' || ((op==='stop'||op==='pause') && turnId===row.turnId),400,sentences.control)
     if(op==='pause'){
       requireThat(row===this.rows.find(matches),409,'This chat has moved on. Check the current turn.')
       this.pause(row)
@@ -738,6 +773,14 @@ export class ChatSessions {
       .catch(()=>held.close?.()).catch(()=>{})
   }
   async ask(self,input,scheduled,agentGoal,parent,goalSelection,continuation){
+    // Contract 5.13, 7: a chat of the owner goes to the engine. The hub's own asks stay.
+    const way=this.hub.adapters?.chat
+    if(way!==undefined && !scheduled && !agentGoal && !parent && !goalSelection && !continuation &&
+      input.workflow===undefined && input.browserStart===undefined){
+      if(!way) throw engineOffline()
+      if(way.handles(this.hub,self,'ask',input)) return way.ask(this.hub,self,input)
+    }
+    if(agentGoal && this.hub.adapters?.workflows===null) throw engineOffline()
     const {chatId,background,turnId=randomUUID(),steer,previousTurnId,resumeTurnId,text,luma=false,target=luma?baseId:self}=input
     requireThat((background===undefined || typeof background==='boolean') &&
       (steer===undefined || typeof steer==='boolean'),400,'Choose a valid turn mode.')
@@ -793,7 +836,7 @@ export class ChatSessions {
     requireThat(input.agent===undefined || typeof input.agent==='boolean',400,'Choose a valid agent mode.')
     if(!valid(chatId) && !background && !steer && !agent)
       return this.metrics.track(self,chatId,'Chat',()=>this.hub.ask(self,input),{directPhone})
-    requireThat(valid(chatId) && valid(turnId) && typeof text==='string' && text.trim() && text.isWellFormed(),400,'Choose a chat and enter a message.')
+    requireThat(valid(chatId) && valid(turnId) && typeof text==='string' && text.trim() && text.isWellFormed(),400,sentences.request)
     this.hub.maintain()
     const account=this.hub.identity(self).id
     const prev=this.liveRows.filter(r=>r.self===self && r.account===account)
@@ -814,7 +857,7 @@ export class ChatSessions {
     if(!scheduled && !agentGoal && !parent) checkLinkedTurn(this,self,chatId,turnId,retiredId,linkedPrior)
     const proof=retiredId(self,turnId)
     requireThat(!this.hub.data.retiredTurns?.some(([id,until])=>id===proof && until>Date.now()),
-      409,'This turn has left chat history. Check History before sending a new request.')
+      409,sentences.retired)
     const phoneChoice=!directPhone && typeof agentChoice?.id==='string' && agentChoice.id.startsWith('phone:')?
       this.hub.agent.chatSelection(self,target,agentChoice):undefined
     let allowed
@@ -868,11 +911,11 @@ export class ChatSessions {
     // latest stopped-at-a-checkpoint turn in this sender's chat can resume.
     if(resumeTurnId) requireThat(prior && prior.turnId===resumeTurnId &&
       (prior.requestedTarget||prior.target)===target && this.summary(prior).agent?.resume,
-      409,'This checkpoint changed. Reopen the original chat and check its machine.')
+      409,sentences.resume)
     let manualContext,linkedHistory,beamSteer
     if(steer===true){
       requireThat(!prior?.browserStart,409,'Use the browser handoff or stop this task before sending a new request.')
-      requireThat(prior && previousTurnId===prior.turnId && current(this.summary(prior).state),409,'The task changed. Check its result before steering.')
+      requireThat(prior && previousTurnId===prior.turnId && current(this.summary(prior).state),409,sentences.steer)
       if(previousHandoffId){
         // Recheck the exact owner request immediately before interrupting.
         // A reply queued for a manual step must never cancel a newer review.
@@ -893,7 +936,7 @@ export class ChatSessions {
       }
       if(!linkedPrior && agent && luma && target===baseId) beamSteer=this.hub.beams?.steering(chatId,prior.turnId)
       this.stop(prior)
-    }else requireThat(!prior || !(background?current(this.summary(prior).state):busy(prior.state)),409,'This chat is working. Steer it or stop the current turn.')
+    }else requireThat(!prior || !(background?current(this.summary(prior).state):busy(prior.state)),409,sentences.busy)
     requireThat(this.hasCapacity(self),429,'Finish one of your active turns first.')
     const row={chatId,turnId,self,account,target,requestedTarget:target,signature:proofOfInput,text,updatedAt:stamp(),state:'running',detail:'Working on your request'}
     if(luma) row.luma=true
@@ -918,13 +961,14 @@ export class ChatSessions {
     if(goalSelection) row.goalSelection=goalSelection
     if(agentGoal){
       row.agentGoalId=agentGoal.id
-      this.hub.data.goals.unshift(agentGoal)
+      const put=this.putGoal(agentGoal,null)
+      if(put) await put
     }
     else if(agent && prior?.agentGoalId && (steer || resumeTurnId)){
-      const goal=this.hub.data.goals.find(g=>g.id===prior.agentGoalId && g.owner===self && g.chatId===chatId && g.turnId===prior.turnId)
+      const goal=this.goalRows(self).find(g=>g.id===prior.agentGoalId && g.owner===self && g.chatId===chatId && g.turnId===prior.turnId)
       if(goal){
-        goal.turnId=turnId
-        goal.currentTarget=target
+        const moved=this.putGoal({...goal,turnId,currentTarget:target},goal)
+        if(moved) await moved
         row.agentGoalId=goal.id
         if(prior.goalSelection) row.goalSelection=prior.goalSelection
         updateAgentGoal(this.hub,row)
