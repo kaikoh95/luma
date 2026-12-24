@@ -42,7 +42,17 @@ function nearest(spans, seconds) {
   return best
 }
 
+const styled = new WeakSet()
+
 export function createPlayer({kind, label, source, duration = null, onTime}) {
+  // Whoever draws a player gets its style, in the app and in the portal.
+  if (!styled.has(document)) {
+    styled.add(document)
+    const style = document.createElement('link')
+    style.rel = 'stylesheet'
+    style.href = '/media-player.css'
+    document.head?.append(style)
+  }
   const element = document.createElement('div')
   element.className = 'luma-player'
   element.dataset.kind = kind

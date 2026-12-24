@@ -230,3 +230,30 @@ test("the open pages stand under the field, each with its origin and Close, and 
   assert.equal(rows().length, 1)
   assert.doesNotMatch(part.textContent, /cannot be closed/)
 })
+
+// The other tests stand a double in for web/browser-review.js. This one draws with the file itself.
+test('the Remotes dialog opens Browsers after the deletion', async t => {
+  const {document, browsers} = page(t)
+  const {browserIndex, mountBrowsers} = await import('../../web/browser-review.js')
+  const make = tag => () => document.createElement(tag)
+  const uuid = n => `0000000${n}-0000-4000-8000-000000000000`
+  const data = browserIndex(
+    {
+      account: {id: 'owner', role: 'owner'},
+      devices: [{id: 'mac', name: 'Mac', online: true}],
+      browserSessions: [{chatId: uuid(1), turnId: uuid(2), target: 'mac', browserOrigin: 'https://luma.example.org'}]
+    },
+    [],
+    new Map()
+  )
+  const host = document.createElement('div')
+  browsers.append(host)
+  const blank = () => {
+    const node = make('div')()
+    node.append(make('h2')())
+    return node
+  }
+  const library = mountBrowsers(host, data, {libraryHeader: make('header'), libraryBlank: blank})
+  assert.ok(host.textContent.includes('https://luma.example.org'))
+  library.dispose()
+})

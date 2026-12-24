@@ -1,14 +1,143 @@
 // @ts-check
-// Today's settings and learning proposals of the Universe page (Contract 5.21, THE PAGE), as they stood in
-// web/universe-page.js. Where a SHELL was handed in, the settings of a linked graph also show until when the
-// coordinator holds access, with Pause sync and Resume sync as far as the runtime of that surface has them.
+// The sheets of the Universe page that are not the dialogs of one item (web/universe-dialog.js): its settings, the
+// review of a learning proposal and the sheet of a machine, with the small helpers the page shares with them.
+// Where a SHELL was handed in, the settings of a linked graph also show until when the coordinator holds access,
+// with Pause sync and Resume sync as far as the runtime of that surface has them.
+import icons from './icons.js'
 import {universeName} from './universe-client.js'
-import {button, control, el} from './universe-forms.js'
 
-/** @param {any} page @param {any} forms */
-export function universeSettings(page, forms) {
-  const {runtime, devices, load} = page
-  const {close, modal, action, withForm, membership, edit} = forms
+/** @returns {any} */
+export function el(tag, text = '', attrs = {}) {
+  const node = document.createElement(tag)
+  node.textContent = text
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value)
+  return node
+}
+/** @returns {any} */
+export function button(name, run) {
+  const node = el('button', name, {type: 'button'})
+  node.onclick = run
+  return node
+}
+/** @returns {any} */
+export function control(title, field) {
+  const label = el('label')
+  label.append(el('span', title), field)
+  field.setAttribute('aria-label', title)
+  return label
+}
+// The window, with what the two shells put on it.
+/** @returns {any} */
+const shell = () => window
+/** @param {any} button @param {string} name */
+export function addIcon(button, name) {
+  const icon = el('span', '', {'aria-hidden': 'true'})
+  icon.innerHTML =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">' +
+    icons[name] +
+    '</svg>'
+  button.prepend(icon)
+}
+
+/** @param {any} page */
+export function universeSettings(page) {
+  const {root, runtime, devices, navigate, load, perform, availableMachines} = page
+  function close() {
+    if (page.dialog?.open) page.dialog.close()
+    page.dialog?.remove()
+    page.dialog = undefined
+  }
+  function modal(title, cancel) {
+    close()
+    const element = (page.dialog = el('dialog', '', {class: 'universe-modal', 'aria-label': title}))
+    shell().LumaModal.header(element, title)
+    element.addEventListener(
+      'close',
+      () => {
+        if (page.dialog !== element) return
+        page.dialog = undefined
+        element.remove()
+        if (cancel) cancel()
+      },
+      {once: true}
+    )
+    root.append(element)
+    element.showModal()
+    return element
+  }
+  function action(title, run) {
+    const control = button(title, perform(run))
+    return control
+  }
+  function editMachine(id) {
+    const machine = page.graph.machines.find(m => m.id === id)
+    const sheet = modal(machine?.name || 'Unavailable machine')
+    sheet.append(el('p', 'These entries apply only to tasks on this machine.'))
+    for (const entry of page.graph.entries.filter(e => e.machine === id))
+      sheet.append(button(entry.title, () => navigate(entry.id)))
+    if (page.mode !== 'view' && availableMachines().some(m => m.id === id))
+      sheet.append(
+        button('Add entry', () => {
+          close()
+          page.addEntry(id)
+        })
+      )
+  }
+  function withForm(title, fields, save) {
+    const sheet = modal(title),
+      form = el('form'),
+      issue = el('p', '', {role: 'alert'})
+    const submit = el('button', 'Save', {type: 'submit', class: 'universe-primary'})
+    const actions = el('footer', '', {class: 'universe-form-actions'})
+    const cancel = button('Cancel', () => sheet.close())
+    cancel.className = 'universe-secondary'
+    actions.append(cancel, submit)
+    form.append(...fields, issue, actions)
+    // An unsaved field: what dirty() of the mount answers for.
+    for (const type of ['input', 'change'])
+      form.addEventListener(type, () => {
+        sheet.touched = true
+      })
+    form.onsubmit = async event => {
+      event.preventDefault()
+      if (submit.disabled) return
+      submit.disabled = true
+      issue.textContent = ''
+      try {
+        await save()
+        if (page.dialog === sheet) close()
+      } catch (err) {
+        issue.textContent = err.message
+      } finally {
+        submit.disabled = false
+      }
+    }
+    sheet.append(form)
+    return sheet
+  }
+  function membership(members) {
+    const group = el('fieldset', '', {class: 'universe-members'})
+    group.append(
+      el('legend', 'Machines'),
+      el('small', 'Luma uses this Universe for tasks and learning on the selected machines.')
+    )
+    const choices = devices().map(device => {
+      const box = el('input', '', {type: 'checkbox'})
+      box.checked = !members || members.includes(device.id)
+      const label = control(device.name, box)
+      label.className = 'universe-toggle'
+      group.append(label)
+      return {id: device.id, box}
+    })
+    return {
+      group,
+      read() {
+        const ids = choices.filter(item => item.box.checked).map(item => item.id)
+        if (!ids.length) throw Error('Choose at least one paired machine.')
+        return [...ids, ...(members || []).filter(id => !choices.some(item => item.id === id))]
+      }
+    }
+  }
   function settings() {
     const machines = runtime?.local && devices().length ? membership(page.graph.members) : null
     const name = el('input', '', {maxlength: '120'})
@@ -141,7 +270,10 @@ export function universeSettings(page, forms) {
     if (row.theme) sheet.append(el('p', 'Suggested theme · ' + row.theme))
     if (page.mode === 'view') return
     sheet.append(
-      button('Review and edit', () => edit(undefined, row)),
+      button('Review and edit', () => {
+        close()
+        page.review(row.id)
+      }),
       action('Dismiss', async () => {
         await page.client.change(current => {
           current.proposals = current.proposals.filter(p => p.id !== row.id)
@@ -151,5 +283,5 @@ export function universeSettings(page, forms) {
       })
     )
   }
-  return {settings, proposal}
+  return {close, modal, settings, proposal, editMachine}
 }
