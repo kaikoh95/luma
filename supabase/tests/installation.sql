@@ -64,6 +64,8 @@ select set_config('request.jwt.claims',
 insert into luma.universe (version, ciphertext)
 values ('00000000-0000-4000-8000-000000000301', repeat('A', 40));
 update luma.universe set version = '00000000-0000-4000-8000-000000000302';
+-- The row above was written without names. Sealed names are one more column of the same row.
+update luma.universe set names = repeat('A', 40);
 insert into storage.objects (bucket_id, name)
 values ('luma-universe', '00000000-0000-4000-8000-000000000101/00000000-0000-4000-8000-000000000401');
 
@@ -75,6 +77,21 @@ begin
      or has_table_privilege('anon','luma.universe','select') then
     raise exception 'Universe owner permissions failed';
   end if;
+  if not has_column_privilege('authenticated', 'luma.universe', 'names', 'insert')
+     or not has_column_privilege('authenticated', 'luma.universe', 'names', 'update')
+     or not exists (select 1 from luma.universe where names = repeat('A', 40)) then
+    raise exception 'Sealed Universe names cannot be written';
+  end if;
+  begin
+    update luma.universe set names = 'not sealed';
+    raise exception 'Malformed Universe names allowed';
+  exception when check_violation then null;
+  end;
+  begin
+    update luma.universe set names = repeat('A', 65537);
+    raise exception 'Oversized Universe names allowed';
+  exception when check_violation then null;
+  end;
   begin
     insert into storage.objects (bucket_id, name)
     values ('luma-universe', '00000000-0000-4000-8000-000000000102/00000000-0000-4000-8000-000000000401');

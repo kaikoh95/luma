@@ -79,7 +79,68 @@ export function universeRelay(send){
   }
 }
 
-export function universeClient(storage){
+// Contract 5.21, THE PAGE: what a line between two ends means, by the Relationship contract of plan 11.
+const endKind=id=>typeof id!=='string'?'':id==='intelligence' || id==='system'?id:
+  id.startsWith('theme:')?(universeId.test(id.slice(6))?'theme':''):id.startsWith('machine:')?(id.length>8?'machine':''):
+  universeId.test(id)?'entry':''
+const pairMeaning={
+  'entry theme':'Membership: the entry belongs to this theme.',
+  'entry machine':'Applicability: the entry is for tasks on this machine. It does not enrol, replicate or authorise the machine.',
+  'machine theme':'Applicability: the entries of this theme are for tasks on this machine. It does not enrol, replicate or authorise the machine.',
+  'entry intelligence':'Discovery: Luma Intelligence may find this entry when it is relevant.',
+  'intelligence theme':'Discovery: Luma Intelligence may find the entries of this theme when they are relevant.',
+  'entry entry':'Related evidence: neither an instruction nor permission to use tools.'}
+function checkEnds({from,to}){
+  const kinds=[endKind(from),endKind(to)].sort(),pair=kinds.join(' ')
+  const refuse=says=>({ok:false,says})
+  if(kinds.includes('')) return refuse('A line joins entries, themes, machines and Luma Intelligence only.')
+  if(from===to) return refuse('A line needs two different ends.')
+  if(kinds.includes('system')) return refuse('System is core guidance for every Universe. No line leads to it.')
+  if(pairMeaning[pair]) return {ok:true,says:pairMeaning[pair]}
+  if(pair==='theme theme') return refuse('Only an entry becomes a member of a theme.')
+  return refuse('A machine takes an entry or a theme, and nothing else.')
+}
+
+// Who may read each entry, as the rows of hub/universe-rows.js say it: the intersection of the machines of its
+// Universe, its own machine, the lines with scope at it and at its themes, and what was kept. 'none': not narrowed.
+function restrictions(root){
+  const found=new Map()
+  for(const space of [root,...(root.universes||[])]){
+    const scoped=new Map()
+    for(const edge of space.edges||[]) if(edge.kind==='line' && edge.scope===true)
+      for(const [point,other] of [[edge.from,edge.to],[edge.to,edge.from]])
+        if(String(other).startsWith('machine:')) scoped.set(point,[...(scoped.get(point)||[]),other.slice(8)])
+    for(const entry of space.entries){
+      const parts=[]
+      if(space.members) parts.push(space.members)
+      if(entry.machine) parts.push([entry.machine])
+      for(const point of [entry.id,...(entry.themes||[]).map(theme=>'theme:'+theme)]) if(scoped.has(point)) parts.push(scoped.get(point))
+      if(entry.kept) parts.push(entry.kept)
+      found.set(entry.id,parts.length?[...new Set(parts[0])].filter(id=>parts.every(part=>part.includes(id))).sort():'none')
+    }
+  }
+  return found
+}
+// A write never widens by itself: an entry that more machines could read after it keeps its former set in kept,
+// in the same write, until confirmWider.
+function keepNarrow(root,before){
+  const after=restrictions(root)
+  for(const space of [root,...(root.universes||[])]) for(const entry of space.entries){
+    const was=before.get(entry.id),now=after.get(entry.id)
+    if(was && was!=='none' && (now==='none' || now.some(id=>!was.includes(id)))) entry.kept=was
+  }
+}
+const originalsOf=graph=>[...(graph.garbage||[]),...(graph.entries||[]).flatMap(entry=>[entry.original?.id,...(entry.files||[]).map(file=>file.id)])].filter(Boolean)
+// The ID of the first graph of a document, which has none of its own (Contract 5.21, IDS).
+async function firstUniverseId(scope){
+  if(scope.startsWith('luma-local:')) return scope.slice(11)
+  const hex=[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(scope)))].map(byte=>byte.toString(16).padStart(2,'0')).join('')
+  return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20,32)].join('-')
+}
+const dayMs=86_400_000
+
+// removedDays is null for every caller: a removed Universe stays until it is restored. Only a test hands in a number.
+export function universeClient(storage,{removedDays=null,now=Date.now}={}){
   let active,epoch=0
   const queue={tail:Promise.resolve()}
   function serial(fn){
@@ -131,15 +192,135 @@ export function universeClient(storage){
     if(!graph) throw Error('This Universe is no longer available.')
     return graph
   }
-  function change(update){
+  // One write. guard keeps what would widen (keepNarrow), and whole hands the update the document in place of
+  // the one Universe of this client.
+  function commit(update,{whole=false,guard=true}={}){
     const key=active
     return serial(async()=>{
       verify(key)
       const {graph,version,entry}=await read()
-      const value=update(project(graph))
+      const before=guard && restrictions(graph)
+      const value=update(whole?graph:project(graph))
+      if(guard) keepNarrow(graph,before)
+      if(removedDays!==null && graph.removed){
+        const old=graph.removed.filter(item=>Date.parse(item.at)<now()-removedDays*dayMs)
+        for(const item of old) graph.garbage.push(...originalsOf(item.graph))
+        graph.removed=graph.removed.filter(item=>!old.includes(item))
+        if(!graph.removed.length) delete graph.removed
+      }
       await persist(entry,version,graph)
       return value
     })
+  }
+  const change=update=>commit(update)
+  // The edits of a line, each as the update of one write. effect runs the same update and writes nothing.
+  function present(graph,id){
+    const kind=endKind(id)
+    if(kind==='entry'?!graph.entries.some(entry=>entry.id===id):kind==='theme' && !graph.themes.some(theme=>'theme:'+theme.id===id))
+      throw Error('That end is no longer in this Universe.')
+  }
+  const holds=(from,to)=>{
+    const kinds=[endKind(from),endKind(to)]
+    return kinds.includes('machine') && (kinds.includes('entry') || kinds.includes('theme'))
+  }
+  const member=(from,to)=>[endKind(from),endKind(to)].sort().join(' ')==='entry theme'
+  const lineEdits={
+    line:({from,to,label,scope})=>graph=>{
+      const {ok,says}=checkEnds({from,to})
+      if(!ok) throw Error(says)
+      present(graph,from)
+      present(graph,to)
+      if(scope && !holds(from,to)) throw Error('Only a line to a machine holds an entry or a theme to it.')
+      if(member(from,to)){
+        if(label) throw Error('A membership line has no label.')
+        const [id,theme]=endKind(from)==='entry'?[from,to.slice(6)]:[to,from.slice(6)]
+        const entry=graph.entries.find(row=>row.id===id)
+        if(entry.themes.includes(theme)) throw Error('This entry is in that theme already.')
+        entry.themes=[...entry.themes,theme]
+        return {from,to,kind:'membership'}
+      }
+      if(graph.edges?.some(edge=>edge.kind==='line' && (edge.from===from && edge.to===to || edge.from===to && edge.to===from)))
+        throw Error('That line is there already.')
+      const name=universeName(label,80)
+      const edge={id:crypto.randomUUID(),from,to,kind:'line',...(name?{label:name}:{}),...(scope?{scope:true}:{})}
+      graph.edges=[...(graph.edges||[]),edge]
+      return edge
+    },
+    moveLine:([id,end,to])=>graph=>{
+      const edge=graph.edges?.find(row=>row.id===id)
+      if(!edge || end!=='from' && end!=='to') throw Error('That line is no longer in this Universe.')
+      const next={...edge,[end]:to}
+      const {ok,says}=checkEnds(next)
+      if(!ok) throw Error(says)
+      present(graph,to)
+      if(edge.kind==='line' && member(next.from,next.to)) throw Error('A line between an entry and a theme is membership. Add the entry to the theme.')
+      edge[end]=to
+      if(edge.scope && !holds(edge.from,edge.to)) delete edge.scope
+      return edge
+    },
+    removeLine:id=>graph=>{
+      if(!graph.edges?.some(edge=>edge.id===id)) throw Error('That line is no longer in this Universe.')
+      graph.edges=graph.edges.filter(edge=>edge.id!==id)
+    }
+  }
+  // effect(change): change is an update as change takes it, or {line:{from,to,label,scope}}, {moveLine:[edge ID,end,id]}
+  // or {removeLine:edge ID}. after is what the entry would have once the owner has confirmed.
+  async function effect(change){
+    const {graph}=await read()
+    const before=restrictions(graph),[name]=typeof change==='function'?[]:Object.keys(change)
+    ;(name?lineEdits[name](change[name]):change)(project(graph))
+    const after=restrictions(graph),changed={}
+    for(const [id,was] of before){
+      const now=after.get(id)
+      if(now!==undefined && JSON.stringify(was)!==JSON.stringify(now)) changed[id]={before:was,after:now}
+    }
+    return changed
+  }
+  const confirmWider=ids=>commit(graph=>{for(const entry of graph.entries) if(ids.includes(entry.id)) delete entry.kept},{guard:false})
+  // A removed Universe lies whole in root.removed. The first one, which has no ID in the document, leaves an empty one.
+  async function removeUniverse(id){
+    const first=await firstUniverseId(verify(active).scope)
+    return commit(root=>{
+      const at=new Date(now()).toISOString()
+      if(!id || id===first){
+        const {universes,removed,...graph}=root
+        for(const key of Object.keys(graph)) delete root[key]
+        Object.assign(root,newUniverse(),{removed:[...(removed||[]),{at,id:null,name:graph.name||'',graph}]})
+        return
+      }
+      const space=root.universes?.find(item=>item.id===id)
+      if(!space) throw Error('That Universe is no longer here.')
+      root.universes=root.universes.filter(item=>item!==space)
+      root.removed=[...(root.removed||[]),{at,id,name:space.name||'',graph:space}]
+    },{whole:true})
+  }
+  // further: it came back as one more Universe under a new ID, because nothing that exists is replaced.
+  async function restoreUniverse(id,at){
+    const first=await firstUniverseId(verify(active).scope)
+    return commit(root=>{
+      const own=!id || id===first
+      const item=root.removed?.find(row=>row.at===at && (own?row.id===null:row.id===id))
+      if(!item) throw Error('That removed Universe is no longer here.')
+      const removed=root.removed.filter(row=>row!==item)
+      if(removed.length) root.removed=removed
+      else delete root.removed
+      if(own && !root.entries.length && !root.themes.length){
+        const {universes,garbage}=root
+        for(const key of Object.keys(root)) if(key!=='removed') delete root[key]
+        Object.assign(root,item.graph,{garbage:[...(item.graph.garbage||[]),...garbage]},universes?{universes}:{})
+        return {id:first,further:false}
+      }
+      const further=own || !!root.universes?.some(space=>space.id===id)
+      const space={...item.graph,id:further?crypto.randomUUID():id,...(own?{name:item.name}:{})}
+      root.universes=[...(root.universes||[]),space]
+      return {id:space.id,further}
+    },{whole:true})
+  }
+  async function removed(){
+    const {graph,entry}=await read()
+    const first=await firstUniverseId(entry.scope)
+    return (graph.removed||[]).map(({id,name,at})=>({id:id??first,name,at,
+      until:removedDays===null?null:new Date(Date.parse(at)+removedDays*dayMs).toISOString()}))
   }
   async function withOriginal(file,id,update){
     const key=verify(active)
@@ -241,6 +422,8 @@ export function universeClient(storage){
     }finally{if(active?.raw!==raw) raw.fill(0)}
   }
   return {scoped,unlock,unlockWithDataKey,add,edit,change,original,clean,createRecovery:createUniverseRecovery,
+    line:input=>commit(lineEdits.line(input)),moveLine:(...input)=>commit(lineEdits.moveLine(input)),
+    removeLine:id=>commit(lineEdits.removeLine(id)),check:checkEnds,effect,confirmWider,removeUniverse,restoreUniverse,removed,
     snapshot:signal=>read(signal).then(({graph})=>project(graph)),
     status:async()=>({exists:!!(await storage.read()).row}),
     unlocked:()=>!!active,
