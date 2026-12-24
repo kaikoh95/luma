@@ -227,6 +227,8 @@ export function clipsToday({host}) {
 }
 
 const pages = new WeakMap()
+// The kinds that the door filters by: those of the filter of today's panel.
+const KINDS = ['text', 'image', 'audio', 'video', 'file']
 const refusedAt = (code, status) => Object.assign(Error(code), {code, status})
 
 /** The door entry clipboard.page: a read of the page of the store, for whom today's clipboard answers. */
@@ -243,8 +245,9 @@ export function clipDoors() {
         const text = value =>
           value === undefined || value === null || (typeof value === 'string' && value.length <= 240)
         if (
-          !fields?.every(name => ['query', 'before', 'limit'].includes(name)) ||
+          !fields?.every(name => ['query', 'kind', 'before', 'limit'].includes(name)) ||
           !text(input.query) ||
+          !(input.kind === undefined || input.kind === null || KINDS.includes(input.kind)) ||
           !text(input.before) ||
           !(input.limit === undefined || Number.isInteger(input.limit))
         )
@@ -252,8 +255,8 @@ export function clipDoors() {
         const hub = hubs.get(host),
           page = pages.get(host)
         if (!hub || !page || !clipsOf(host)) throw refusedAt('coordinator_offline', 503)
-        const {query = null, before = null, limit} = input
-        return page(hub, requester, {query, before, limit})
+        const {query = null, kind = null, before = null, limit} = input
+        return page(hub, requester, {query, kind, before, limit})
       }
     })
   })
