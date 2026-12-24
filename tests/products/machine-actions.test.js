@@ -34,7 +34,7 @@ describe('device actions over a counting act: one call, a no of may gives none, 
     const {seen, actions} = counting()
     const done = await actions.perform(command('launch', {app: 'Numbers'}), {may: yes})
     assert.deepEqual(done, {outcome: 'done', proof: 'dispatched', revision: null, evidence: null, data: []})
-    assert.deepEqual(seen, [{machine, action: 'launch', app: 'Numbers'}])
+    assert.deepEqual(seen, [{machine, action: 'launch', app: 'Numbers', operation: 'op_1'}])
   })
 
   test('a no of may gives no call', async () => {
@@ -81,7 +81,7 @@ describe('open_url names no browser. browse with a browser that is not there nam
   test('open_url names no browser', async () => {
     const {seen, actions} = counting()
     await actions.perform(command('open_url', {address}), {may: yes})
-    assert.deepEqual(seen, [{machine, action: 'open_url', address}])
+    assert.deepEqual(seen, [{machine, action: 'open_url', address, operation: 'op_1'}])
   })
 
   test('browse with a browser that is not there names it and opens nothing', async () => {
@@ -99,7 +99,7 @@ test('browse hands on the browser that was named, Safari too, and no other', asy
   for (const app of ['Safari', 'Firefox']) {
     const {seen, actions} = counting()
     await actions.perform(command('browse', {app, address}), {may: yes})
-    assert.deepEqual(seen, [{machine, action: 'browse', app, address}])
+    assert.deepEqual(seen, [{machine, action: 'browse', app, address, operation: 'op_1'}])
   }
 })
 
