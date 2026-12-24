@@ -233,8 +233,8 @@ test('children and bridge calls inherit account, origin and grant revision', () 
   })
 })
 
-test('each of the 33 codes has one sentence, one who and one retry', () => {
-  assert.equal(Object.keys(codes).length, 33)
+test('each of the 34 codes has one sentence, one who and one retry', () => {
+  assert.equal(Object.keys(codes).length, 34)
   const sentences = new Set()
   for (const [name, code] of Object.entries(codes)) {
     assert.deepEqual(Object.keys(code), ['check', 'sentence', 'who', 'retry'], name)
@@ -1106,7 +1106,13 @@ const CODE_TABLE = [
     'owner',
     'no'
   ],
-  ['declined', 'gate 7', 'The owner declined this. Do not send it again today.', 'nobody', 'no'],
+  [
+    'declined',
+    'gate 7',
+    'The owner said no to this. Do not repeat it by yourself. If they ask for it again, send it.',
+    'owner',
+    'new-key'
+  ],
   [
     'expired',
     'cards, gate 5, executor, machine',
@@ -1196,6 +1202,8 @@ const CODE_TABLE = [
     'owner',
     'new-key'
   ],
+  ['files_refused', 'model port', 'The AI did not accept the files in this message.', 'owner', 'new-key'],
+  ['files_refused', 'model port', 'The AI did not accept the files in this message.', 'owner', 'new-key'],
   ['answer_unreadable', 'model port', 'Luma could not read the answer of the AI. Ask again.', 'agent', 'new-key'],
   ['unsupported', 'gate 4, machine', 'This cannot be done here.', 'nobody', 'no'],
   ['update_needed', 'carrying app', 'Luma on the other machine is too old for this. Update it.', 'owner', 'same-key'],
@@ -1216,8 +1224,8 @@ const CODE_TABLE = [
   ]
 ]
 
-test("each of the 33 codes has the contract's own sentence, actor, retry and place where it is raised", () => {
-  assert.equal(CODE_TABLE.length, 33)
+test("each of the 34 codes has the contract's own sentence, actor, retry and place where it is raised", () => {
+  assert.equal(CODE_TABLE.length, 34)
   assert.deepEqual(
     codes,
     Object.fromEntries(CODE_TABLE.map(([name, check, sentence, who, retry]) => [name, {check, sentence, who, retry}]))

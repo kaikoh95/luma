@@ -3,6 +3,7 @@
 // program, so it is added and removed in the app on that computer alone.
 
 import {createHash} from 'node:crypto'
+import {takesPdf} from './engine-routes.js'
 import {noteOf, providerNames} from './provider-catalogue.js'
 import {choiceOf, choose, explain, features} from './provider-choices.js'
 
@@ -198,7 +199,7 @@ export function providerDoors({
         label: route.model === 'undisclosed' ? 'Agent default' : route.model,
         efforts: route.efforts ?? [],
         // What a chat can send: a program takes a screen picture, and no picture that a person picked.
-        takes: route.type === 'cli' ? {...route.takes, images: false} : route.takes,
+        takes: {...route.takes, ...(route.type === 'cli' && {images: false}), pdf: takesPdf(route)},
         context: route.context,
         price: route.price,
         available: route.available,

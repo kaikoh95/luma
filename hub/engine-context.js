@@ -3,7 +3,7 @@
 import {actorKey, fromConnection, limits} from './engine-contract.js'
 import {canonical, sha} from './engine-identity.js'
 import {turnReaders} from './engine-isolation.js'
-import {picks, sendsAs} from './engine-routes.js'
+import {picks, sendsAs, takesPdf} from './engine-routes.js'
 
 const deepFreeze = value => {
   if (value && typeof value === 'object') {
@@ -519,7 +519,8 @@ export function createContext({isolation, access, registry, products, clock, mac
           const whole =
             as === 'text' ||
             (as === 'image' && route.takes?.images === true) ||
-            (as === 'audio' && route.takes?.audio === true)
+            (as === 'audio' && route.takes?.audio === true) ||
+            (as === 'pdf' && takesPdf(route))
           if (whole) {
             const {type, name = null, size} = item.body
             const source = {kind, id, revision: item.revision, sha: sha(item.body)}
