@@ -136,6 +136,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     turns = 0,
     wanted = seed?.id ?? null
   const online = () => shell.online() !== false && !!shell.engine
+  offline.hidden = online()
 
   // ---------------------------------------------------------------- the library
   function makeLibrary(first) {

@@ -210,21 +210,16 @@ async function loadEngine(){
       scope:()=>scopeOf(state),
       online:()=>online,
       doors:{remotes:chat=>chatDoors.remotes(chat),screenStep:(chat,draft)=>chatDoors.screenStep(chat,draft)}})
-    // Chats (Contract 5.14, 9): nothing of them is loaded while the class chat stands at today.
-    const chatsOn=()=>engineShell.on('chat')
-    if(chatsOn()){
-      const made=await import('./app-chats.js')
-      Object.assign(pages,made.chatPages())
-      chats=made.appChats({shell:engineShell.shell,on:chatsOn,navigate,storage:localStorage,list:()=>JSON.parse(localChats())})
-    }
-    // Work on a machine (Contract 5.20): nothing of it is loaded while the class browser stands at today.
-    if(engineShell.on('browser')){
-      const made=await import('./app-machines.js')
-      await made.sessionBlocks(engineShell.shell,engineShell.on)
-      pageDoors=made.pageDoors(engineShell.shell)
-      $('#chat-browsers').prepend(openPageForm)
-      machineWork=made
-    }
+    // Chats (Contract 5.14, 9).
+    const made=await import('./app-chats.js')
+    Object.assign(pages,made.chatPages())
+    chats=made.appChats({shell:engineShell.shell,on:()=>engineShell.on('chat'),navigate,storage:localStorage,list:()=>JSON.parse(localChats())})
+    // Work on a machine (Contract 5.20).
+    const work=await import('./app-machines.js')
+    await work.sessionBlocks(engineShell.shell,engineShell.on)
+    pageDoors=work.pageDoors(engineShell.shell)
+    $('#chat-browsers').prepend(openPageForm)
+    machineWork=work
   }catch(error){console.error(error)}
 }
 // One state read per window. If a mutation finishes mid-read, wait for a
@@ -264,8 +259,6 @@ async function readState() {
   try {
     const updated=await readDashboardSnapshot(headers=>api('state',undefined,AbortSignal.timeout(15000),headers))
     if(reread) return
-    if(updated.engine && !engineShell) await loadEngine()
-    if(reread) return
     online=true
     const activeGoals=new Set(state.goals.filter(g=>g.state==='active').map(g=>g.id))
     const finished=updated.goals.some(g=>g.state==='review' && activeGoals.has(g.id))
@@ -277,6 +270,8 @@ async function readState() {
     if(state.cloud?.machineId!==updated.cloud?.machineId || state.cloud?.signedIn!==updated.cloud?.signedIn) linkedUniverse?.lock()
     const previousDraft=firstDraft()
     state=updated
+    // After the state is stored: the shell and every part it loads read the engine from it.
+    if(state.engine && !engineShell) await loadEngine()
     if(previousDraft===screenDraft && firstDraft()===homeDraft && view==='home' &&
       !input.value && !uploads.pending && drafts.has(homeDraft)) restoreFirstDraft()
     if(finished) celebrate()
@@ -326,6 +321,7 @@ async function readState() {
     online=false
     previews?.close()
     assist.status()
+    engineShell?.update(state)
     if([401,403].includes(e.status) && (pairingSession || invite || workspacePanel)) close(false)
     renderConnection()
     if(waitingBanner.isConnected || outboundReview || view==='pool' || view==='advanced' ||

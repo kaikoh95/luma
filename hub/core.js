@@ -118,8 +118,14 @@ export class Hub {
     this.catalog=catalog
     this.execute = execute
     this.seen = new Map()
-    this.data = existsSync(this.file) ? JSON.parse(readFileSync(this.file,'utf8')) :
-      { devices:[], jobs:[], timers:[], profile:{ name }, network:null }
+    // The first start may have written the file with nothing but its own mark: what it does not hold gets its first value.
+    this.data = existsSync(this.file) ? JSON.parse(readFileSync(this.file,'utf8')) : {}
+    this.data.devices ??= []
+    this.data.jobs ??= []
+    this.data.timers ??= []
+    this.data.profile ??= {}
+    this.data.profile.name ??= name
+    this.data.network ??= null
     this.data.accounts ??= [{id:'owner',role:'owner',name:this.data.profile.name||'Owner'}]
     this.data.shares ??= []
     this.data.destinations ??= []
