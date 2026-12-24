@@ -16,6 +16,9 @@ function stage({view = 600, height = id => 80 + ((Number(id.slice(1)) * 37) % 14
   const document = fakeDocument(),
     window = document.defaultView
   window.ResizeObserver = window.IntersectionObserver
+  // A row is as high as the test says, and a node that was given no height is as high as what it holds.
+  const tall = node => node.height ?? node.childNodes.reduce((sum, child) => sum + tall(child), 0)
+  document.box = node => ({top: node.top ?? 0, height: tall(node)})
   window.requestAnimationFrame = run => run()
   const host = document.createElement('div')
   document.body.append(host)
