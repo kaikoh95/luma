@@ -2,7 +2,7 @@ import {workflowsFor} from './agent-goals.js'
 import {proposedDraft} from './agent-drafts.js'
 import {baseId,platformFor,defaultName} from './coordinator.js'
 import {markLocalNote,markWritten,notesOffline,plans,plansOffline} from './local-work.js'
-import {linkedWork} from './linked-history.js'
+import {requestText} from '../web/workflows.js'
 import { randomBytes, randomUUID, createHash } from 'node:crypto'
 import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -16,6 +16,53 @@ import {observe,readIntent,sessionCheck} from './observations.js'
 import {inferenceMode} from './intelligence.js'
 import {modelNavigation,wantsNavigation} from './navigation.js'
 import { desktop, windowsActions, phoneActions, phoneAI, devicePrompt, plan, validate, routeCommand, windowsApps, delayStep } from './planner.js'
+
+// One enrolled coordinator and its bound owner workspace see each other's goals and schedules by title.
+const enrolled=id=>typeof id==='string' && /^[0-9a-f]{32}$/.test(id)
+const uuid=id=>typeof id==='string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)
+function binding(hub,self){
+  const {cloud,devices}=hub.data
+  if(!enrolled(cloud?.machineId) || cloud.signedOut || !(cloud.expires>Date.now()) ||
+    !hub.workspaceOwner || !hub.workspacePool) return
+  const candidates=devices.filter(d=>d.accountId==='owner' && d.platform==='web' && d.cloudPin &&
+    Date.parse(d.expiresAt)>Date.now() && hub.workspaceOwner(d.id))
+  if(candidates.length!==1) return
+  const {id,cloudPin}=candidates[0]
+  if(!uuid(id) || self!==baseId && self!==id || cloud.removals?.includes(cloudPin) || cloud.unverifiedChatLinks?.includes(id)) return
+  const pool=hub.workspacePool(id)
+  if(!enrolled(pool) || hub.identity(self).role!=='owner') return
+  return {other:self===baseId?id:baseId,scope:[self,id,pool,cloud.machineId]}
+}
+
+// Linked plans never become local goals or timers. A title is the first
+// line only, without the embedded copies or note names from a reference.
+function workTitle(value,fallback){
+  if(typeof value!=='string') return fallback
+  const title=requestText(value).split(/[\r\n]/,1)[0]
+    .replace(/@(Workflow|Goal|Schedule|Note|Machine|Tool|Diagram)\[[^\]]*\]/gu,'@$1')
+    .replace(/[\p{C}\s]+/gu,' ').trim()
+  return Array.from(title).slice(0,80).join('')||fallback
+}
+export function linkedWork(hub,self){
+  const link=binding(hub,self)
+  if(!link) return
+  const {other}=link,{cloud,goals,schedules}=hub.data
+  const heldGoals=new Set(cloud.localWork?.goalIds),heldSchedules=new Set(cloud.localWork?.scheduleIds)
+  return {
+    goals:goals.filter(g=>(g.owner||baseId)===other && !g.scheduleId && uuid(g.id) && !heldGoals.has(g.id) &&
+      ['planned','active','blocked','review','complete','cancelled'].includes(g.state)).map(g=>{
+      // A routine's brief can be the entire body of a note command.
+      const title=g.steps?.some(step=>step.action==='note')?'Note routine':workTitle(g.brief,'Goal')
+      return {id:g.id,title,state:g.state}
+    }),
+    schedules:schedules.filter(s=>s.owner===other && uuid(s.id) && !heldSchedules.has(s.id) &&
+      ['active','paused','finished'].includes(s.status)).map(s=>{
+      const next=typeof s.nextAt==='string'?Date.parse(s.nextAt):NaN
+      return {id:s.id,title:workTitle(s.name,'Schedule'),status:s.status,
+        ...(Number.isFinite(next)?{nextAt:new Date(next).toISOString()}:{})}
+    })
+  }
+}
 
 export class Problem extends Error {
   constructor(status,message) { super(message); this.status = status }

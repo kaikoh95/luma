@@ -9,10 +9,9 @@ import {createLocal} from './chat-local.js'
 import * as marks from './chat-marks.js'
 import {inputReferences} from './chat-queue.js'
 import {baseId} from './coordinator.js'
-import {Problem} from './core.js'
+import {linkedWork, Problem} from './core.js'
 import {codes, fromConnection, personTitle} from './engine-contract.js'
 import {canonical, sha} from './engine-identity.js'
-import {linkedWork} from './linked-history.js'
 
 const valid = value => typeof value === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
 const archiveId = id => typeof id === 'string' && /^[\w-]{1,128}$/.test(id)

@@ -4,10 +4,30 @@ import {Problem,requireThat} from './core.js'
 import {baseId} from './coordinator.js'
 import {validate} from './planner.js'
 import {browserPage} from './agent-public-page.js'
-import {runUsage,agentHost} from './metrics.js'
 import {execution} from '../web/usage-report.js'
 import {AgentHandoffs} from './agent-handoffs.js'
 import {PhonePreviews} from './phone-previews.js'
+
+export const blank=()=>({requests:0,calls:0,input:0,output:0,cost:0,failed:0,ms:0,measured:0,
+  cached:0,cacheWrite:0,external:0,unpriced:0,missingUsage:0,unavailable:0,reportedCosts:0,reportedUSD:0})
+export const counters=Object.keys(blank())
+// A new object for each API response, including when a turn is still
+// running. Expose counters only, never a provider response or sender ID.
+export function runUsage(source){
+  if(!source) return
+  const view=blank()
+  for(const key of counters){
+    const n=source[key]
+    if(typeof n==='number' && n>=0 && Number.isFinite(n)) view[key]=n
+  }
+  return view
+}
+// The destination receives actions. A coordinator can supply its AI even
+// when the destination is a different machine. Capture this once per turn.
+export function agentHost(turn){
+  const selection=turn?.chatSelection||turn?.goalSelection
+  return selection?.host||selection?.target||baseId
+}
 
 const busy=state=>state==='queued'||state==='running'
 const current=state=>busy(state)||state==='waiting'
