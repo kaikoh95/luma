@@ -1,5 +1,7 @@
+// @ts-check
 // The words of the engine: names, codes, limits, the requester and the one result shape.
 // It imports no Luma file and every value it exports is frozen. Other engine files take these words from here.
+/** @import {Code, Item, Requester, RequesterRef, Result, Retry, Who} from '../types/engine.js' */
 
 const freeze=value=>{
   if(value && (typeof value==='object' || typeof value==='function') && !Object.isFrozen(value)){
@@ -97,6 +99,10 @@ export const moves=freeze({
 });
 
 export class Refusal extends Error{
+  /**
+   * @param {string} problem
+   * @param {{check?: string, at?: string | null}} [options]
+   */
   constructor(problem,{check,at=null}={}){
     super(problem);
     this.code=problem;
@@ -136,6 +142,7 @@ const checkAuthor=(author,at)=>{
   need(isText(author.label),`${at}.label`);
 };
 
+/** @returns {Requester} */
 export function requester(value){
   need(isObject(value),'requester');
   // An unknown kind is refused first, so that nothing else is looked at for it.
@@ -162,6 +169,7 @@ export function requester(value){
 
 const accountId=r=>typeof r.account==='string'?r.account:r.account.id;
 
+/** @returns {RequesterRef} */
 export function actor(r){
   const named=r.origin==='none'?{kind:r.kind,id:r.id,grant:r.grant}:{kind:'connection',id:r.origin.connection,grant:r.origin.grant};
   return freeze({kind:named.kind,id:named.id,account:accountId(r),machine:r.machine,grant:named.grant,origin:r.origin==='none'?'none':{...r.origin}});
@@ -195,6 +203,7 @@ const SENTENCES=new Set([...Object.values(codes).map(c=>c.sentence),...Object.va
 const oneOrNull=(value,list,at)=>need(value===null || list.includes(value),at);
 const problemOf=reason=>reason && own(codes,reason)?reason:null;
 
+/** @returns {Result} */
 export function result(parts){
   need(isObject(parts),'result');
   if(own(parts,'v')) need(parts.v===contractVersion,'v');
@@ -241,6 +250,11 @@ export function result(parts){
   return freeze(structuredClone({v:contractVersion,...fields}));
 }
 
+/**
+ * @param {Code} problem
+ * @param {{ids?: Partial<Result['ids']>, data?: Item[], say?: string}} [options]
+ * @returns {Result}
+ */
 export function refusal(problem,{ids={},data=[],say}={}){
   need(typeof problem==='string' && own(codes,problem),'code');
   const state=problem==='budget_reached'?'blocked':['machine_offline','coordinator_offline'].includes(problem)?'unavailable':'denied';
@@ -266,6 +280,7 @@ const WAITS={start:'waiting',approval:'waiting','private-step':'waiting',save:'s
 const SINGLE=['step','bridge','commit'];
 // Contract I: a draft takes the 32 characters of the operation that staged it.
 const draftIdOf=operation=>`draft_${operation.slice(3)}`;
+/** @returns {Item} */
 const item=(kind,author,at,value,source,sources=[])=>({kind,author,at,value,source,restrictedTo:'none',partial:false,omitted:0,sources});
 const parsed=(view,textId)=>{
   const text=textId?view.text(textId)?.text:null;
@@ -316,6 +331,7 @@ function workflowSteps(view,run,steps){
   }));
 }
 
+/** @returns {Result | null} */
 export function resultOf(view,operation,{includeText=true}={}){
   const op=view.operation(operation);
   if(!op) return null;
@@ -341,6 +357,7 @@ export function resultOf(view,operation,{includeText=true}={}){
   let problem=problemOf(reason);
   if(state==='unknown') problem??='unknown_outcome';
 
+  /** @type {any} */
   let open=null;
   if(state==='waiting'){
     const held=view.waiting({run:op.run}).filter(h=>!single || h.step===op.step);
@@ -365,7 +382,9 @@ export function resultOf(view,operation,{includeText=true}={}){
     return run.operations.findLast(id=>view.operation(id)?.origin==='commit' && receipts.some(r=>r.operation===id && r.outcome==='done'))??null;
   };
 
+  /** @type {(who: Who, sentence: string, retry?: Retry, id?: string) => NonNullable<Result['next']>} */
   const say=(who,sentence,retry='no',id=operation)=>({who,say:sentence,retry,ids:[id]});
+  /** @type {Result['next']} */
   let next=null;
   if(problem) next=say(codes[problem].who,codes[problem].sentence,codes[problem].retry);
   else if(state==='waiting'){
@@ -382,7 +401,7 @@ export function resultOf(view,operation,{includeText=true}={}){
   }
 
   // Contract F: a workflow that stopped before a handover also names the run of that step.
-  if(run.kind==='workflow' && state==='blocked' && ['invalid_input','not_found'].includes(problem)) next={...next,ids:[operation,op.run]};
+  if(run.kind==='workflow' && state==='blocked' && ['invalid_input','not_found'].includes(problem)) next={.../** @type {NonNullable<Result['next']>} */ (next),ids:[operation,op.run]};
 
   let data;
   if(open?.candidates) data=parsed(view,open.candidates)??[];

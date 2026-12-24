@@ -1,0 +1,29 @@
+{
+  "compilerOptions": {
+    "target": "esnext",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "lib": ["esnext", "dom", "dom.iterable"],
+    "types": ["node"],
+    "rootDir": ".",
+    "paths": { "/*": ["./web/*"] },
+    "allowJs": true,
+    "checkJs": false,
+    "noEmit": true,
+    "strict": true,
+    "noImplicitAny": false,
+    "useUnknownInCatchVariables": false,
+    "skipLibCheck": true,
+    "pretty": false
+  },
+  "include": [
+    "types/**/*.d.ts",
+    "hub/**/*.js",
+    "web/**/*.js",
+    "tests/**/*.js",
+    "site/connector/**/*.js",
+    "site/lib/**/*.js",
+    "site/public/approve.js",
+    "scripts/action-tools.js"
+  ]
+}

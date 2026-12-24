@@ -1,0 +1,156 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
+  "files": {
+    "includes": [
+      "hub/**/*.js", "web/**/*.js", "tests/**/*.js", "types/**/*.d.ts",
+      "site/connector/**/*.js", "site/lib/**/*.js", "site/public/approve.js", "scripts/action-tools.js",
+      "!hub/agent-actions.js", "!hub/agent-browser.js", "!hub/agent-checks.js", "!hub/agent-cli.js",
+      "!hub/agent-connectors.js", "!hub/agent-discovery.js", "!hub/agent-drafts.js", "!hub/agent-goals.js",
+      "!hub/agent-handoffs.js", "!hub/agent-installations.js", "!hub/agent-live.js", "!hub/agent-public-page.js",
+      "!hub/agent-results.js", "!hub/agent-schedules.js", "!hub/agent-timing.js", "!hub/agent-tools.js",
+      "!hub/agent-workers.js", "!hub/agent.js", "!hub/assist.js", "!hub/beam-host.js", "!hub/beam-turn.js", "!hub/beam.js",
+      "!hub/browser-controls.js", "!hub/browser-frame.js", "!hub/browser-network.js", "!hub/browser-window.js",
+      "!hub/browsers.js", "!hub/cli-preferences.js", "!hub/cloud.js", "!hub/codex-defaults.js", "!hub/codex-task.js",
+      "!hub/coordinator.js", "!hub/core.js", "!hub/desktop-task.js", "!hub/destinations.js", "!hub/distribution.js",
+      "!hub/feature-routes.js", "!hub/files.js", "!hub/goals.js", "!hub/host-status.js", "!hub/installed-routes.js",
+      "!hub/intelligence.js", "!hub/linked-history.js", "!hub/linked.js", "!hub/linux-screen.js", "!hub/live-browser.js",
+      "!hub/local-app-task.js", "!hub/local-work.js", "!hub/luma-agent.js", "!hub/mac-frames.js", "!hub/mac-link.js",
+      "!hub/metrics.js", "!hub/move-coordinator.js", "!hub/native-outcome.js", "!hub/native-review.js", "!hub/navigation.js",
+      "!hub/note-files.js", "!hub/note-item.js", "!hub/note-previews.js", "!hub/note-references.js", "!hub/note-writing.js",
+      "!hub/observations.js", "!hub/organizer.js", "!hub/outline.js", "!hub/paired-agents.js", "!hub/paired-browser.js",
+      "!hub/paired-terminal.js", "!hub/pairing-code.js", "!hub/phone-previews.js", "!hub/planner.js", "!hub/pool.js",
+      "!hub/portable.js", "!hub/provider-store.js", "!hub/providers.js", "!hub/reader-tabs.js", "!hub/reference-payload.js",
+      "!hub/remote-clips.js", "!hub/requests.js", "!hub/resources.js", "!hub/run-events.js", "!hub/run-history.js",
+      "!hub/schedules.js", "!hub/screen-interruption.js", "!hub/screen-link.js", "!hub/screen-pointer.js", "!hub/server.js",
+      "!hub/session-inventory.js", "!hub/session-manage.js", "!hub/sessions.js", "!hub/state-sync.js", "!hub/terminal.js",
+      "!hub/tmux-client.js", "!hub/universe-local.js", "!hub/universe-store.js", "!hub/universe-transfer.js",
+      "!hub/universe.js", "!hub/windows-screen.js", "!hub/workflow-drawing.js", "!hub/workflow-run.js",
+      "!hub/workspace-store.js", "!hub/workspace-terminal.js", "!hub/connector-tools.js",
+      "!web/account-methods.js", "!web/accounts.js", "!web/agent-files.js", "!web/agent-routing.js", "!web/agent.js",
+      "!web/app.js", "!web/appearance.js", "!web/assist.js", "!web/beam-view.js", "!web/browser-review.js",
+      "!web/browser-surface.js", "!web/builds.js", "!web/chat-history.js", "!web/chat-progress.js", "!web/chat-remotes.js",
+      "!web/chat-rich.js", "!web/conductor.js", "!web/constellation.js", "!web/desktop-button.js", "!web/destinations.js",
+      "!web/diagram-export.js", "!web/diagram.js", "!web/host-move.js", "!web/host-plan.js", "!web/icons.js",
+      "!web/install-page.js", "!web/install.js", "!web/links.js", "!web/live-sessions.js", "!web/local-snapshot.js",
+      "!web/media.js", "!web/metrics.js", "!web/model-settings.js", "!web/note-attachments.js", "!web/note-editor.js",
+      "!web/note-library.js", "!web/note-lines.js", "!web/note-passages.js", "!web/note-previews.js",
+      "!web/note-recorder.js", "!web/note-rich.js", "!web/note-source.js", "!web/peer.js", "!web/phone-preview.js",
+      "!web/pool.js", "!web/release.js", "!web/routes.js", "!web/run-stream.js", "!web/schedule-time.js",
+      "!web/schedules.js", "!web/session-view.js", "!web/sidebar.js", "!web/table-data.js", "!web/table-preview.js",
+      "!web/tailscale-setup.js", "!web/theme.js", "!web/tmux-card.js", "!web/universe-client.js", "!web/universe-crypto.js",
+      "!web/universe-map.js", "!web/universe-page.js", "!web/usage-chart.js", "!web/usage-report.js", "!web/usage-search.js",
+      "!web/voice-session.js", "!web/work-preview.js", "!web/workflow-canvas.js", "!web/workflow-plan.js",
+      "!web/workflows.js", "!web/workspace-clips.js",
+      "!site/lib/acl.js", "!site/lib/auth.js", "!site/lib/headers.js", "!site/lib/history.js", "!site/lib/public-notes.js",
+      "!site/lib/tasks.js", "!site/lib/universe.js"
+    ]
+  },
+  "assist": { "enabled": false },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 120,
+    "lineEnding": "lf"
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single",
+      "semicolons": "asNeeded",
+      "arrowParentheses": "asNeeded",
+      "bracketSpacing": false,
+      "trailingCommas": "none"
+    }
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "none",
+      "correctness": {
+        "noConstAssign": "error",
+        "noInvalidBuiltinInstantiation": "error",
+        "noSelfAssign": "error",
+        "noUndeclaredVariables": "error",
+        "noUnreachable": "error",
+        "noUnsafeFinally": "error",
+        "noUnsafeOptionalChaining": "error",
+        "noUnusedImports": "error",
+        "noUnusedVariables": { "level": "error", "options": { "ignoreRestSiblings": true } },
+        "useIsNan": "error",
+        "useValidTypeof": "error"
+      },
+      "style": {
+        "useNodejsImportProtocol": "error"
+      },
+      "suspicious": {
+        "noAsyncPromiseExecutor": "error",
+        "noCompareNegZero": "error",
+        "noConstantBinaryExpressions": "error",
+        "noDebugger": "error",
+        "noDoubleEquals": "error",
+        "noDuplicateCase": "error",
+        "noDuplicateObjectKeys": "error",
+        "noDuplicateParameters": "error",
+        "noFallthroughSwitchClause": "error",
+        "noFocusedTests": "error",
+        "noGlobalAssign": "error",
+        "noImportAssign": "error",
+        "noRedeclare": "error",
+        "noSelfCompare": "error",
+        "noSkippedTests": "error",
+        "noTsIgnore": "error",
+        "noUnsafeNegation": "error",
+        "noVar": "error"
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["tests/**/*.js", "!tests/release/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "Date": "Use the scripted clock and plain numbers or ISO strings.",
+                  "performance": "A deterministic test measures no time.",
+                  "setTimeout": "Use the scripted clock or mock.timers.",
+                  "setInterval": "Use the scripted clock or mock.timers.",
+                  "fetch": "Hand in a scripted answer.",
+                  "WebSocket": "Hand in a scripted channel."
+                }
+              }
+            },
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "node:child_process": "No child process in a deterministic test.",
+                  "node:worker_threads": "No worker thread in a deterministic test.",
+                  "node:net": "No network in a deterministic test.",
+                  "node:tls": "No network in a deterministic test.",
+                  "node:dgram": "No network in a deterministic test.",
+                  "node:dns": "No network in a deterministic test.",
+                  "node:http": "No network in a deterministic test.",
+                  "node:https": "No network in a deterministic test.",
+                  "node:http2": "No network in a deterministic test.",
+                  "node:timers": "Use the scripted clock.",
+                  "node:timers/promises": "Use the scripted clock.",
+                  "playwright": "Browser checks belong in tests/release.",
+                  "playwright-core": "Browser checks belong in tests/release.",
+                  "miniflare": "Worker checks belong in tests/release.",
+                  "node:crypto": {
+                    "importNames": ["randomBytes", "randomInt", "randomUUID"],
+                    "message": "Use random(seed) from tests/support/clock.js."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

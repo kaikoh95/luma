@@ -1,3 +1,4 @@
+// @ts-check
 // Writes hub/connector-tools.js, the tool list of a grant that holds everything (Contract R).
 // Run it after any change of a row: node scripts/action-tools.js
 import {writeFileSync} from 'node:fs'
