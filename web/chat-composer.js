@@ -2,6 +2,7 @@
 // Contract 5.14, part 7: the composer of one chat. Writing, sending, queueing, steering and taking back happen here.
 // What a send does is the store's. The draft is kept on the device at every change, and a recovered message never
 // takes the place of other text without a question. Every text of a person is written with textContent alone.
+import {composerMenu} from './agent-files.js'
 import {chip as referenceChip, picker as referencePicker} from './reference-card.js'
 import {scoped as routeChip} from './provider-settings.js'
 import {sizeText} from './request-card.js'
@@ -66,6 +67,8 @@ const OUTCOMES = {
   unknown: 'It is not known whether the turn ran.'
 }
 
+let menus = 0
+
 /** @returns {any} */
 const empty = () => ({text: '', references: [], files: [], machine: null, answer_only: false, local_only: false})
 const filled = draft => Boolean(draft.text || draft.references.length || draft.files.length)
@@ -81,6 +84,9 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
   // Both load at the first press alone.
   const {drawing = () => import('./diagram.js'), viewing = () => import('./work-preview.js')} = parts
   const call = (entry, input) => shell.engine.call(entry, input)
+  // What the shell alone can do for a chat. remotes(chat) holds {desktops, beams} that this account may open now.
+  // screenStep(chat, draft) is null for a message to Luma, else a promise of whether the words are done with.
+  const doors = shell.doors ?? {}
 
   /** @returns {any} */
   function node(tag, part, text) {
@@ -145,11 +151,40 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
   viewer.setAttribute('aria-label', 'File preview')
   look.setAttribute('aria-expanded', 'false')
   look.append(node('span', null, 'Preview file'))
+  // The less used actions stand behind one button, so that the row stays short on a phone.
+  const more = button('more', 'More', () => {
+      offer()
+      menu.toggle()
+    }),
+    list = node('div', 'composer-menu'),
+    desktops = button('desktops', 'Use desktops', () => doors.remotes?.(chat).desktops?.()),
+    beams = button('beams', 'Use Beams', () => doors.remotes?.(chat).beams?.())
+  const entries = [look, button('draw', 'Draw a diagram', draw), desktops, beams]
+  list.id = 'composer-more-' + ++menus
+  list.setAttribute('role', 'menu')
+  list.setAttribute('aria-label', 'More actions')
+  for (const entry of entries) {
+    entry.tabIndex = -1
+    entry.setAttribute('role', 'menuitem')
+  }
+  list.append(...entries)
+  more.setAttribute('aria-haspopup', 'menu')
+  function offer() {
+    const can = doors.remotes?.(chat) ?? {}
+    desktops.hidden = !can.desktops
+    beams.hidden = !can.beams
+  }
+  offer()
+  // Before the menu's own handler, so that the arrow keys open it with today's entries.
+  more.addEventListener('keydown', offer)
+  const menu = composerMenu(more, list, () => entries.filter(entry => !entry.hidden), {anchor: 'trigger'})
+  // The preview gives the focus back to its button, which stands in a closed menu.
+  look.focus = options => more.focus(options)
   tools.append(
     anchor,
     button('attach', 'Attach files', () => choose.click()),
-    look,
-    button('draw', 'Draw a diagram', draw),
+    more,
+    list,
     choose,
     machine,
     route
@@ -369,8 +404,27 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     field.focus()
   }
 
+  let stepping = false
+  // A typed screen step goes to the shared screen and never into the chat.
+  async function screenStep(step) {
+    stepping = true
+    const text = draft.text
+    try {
+      const done = await step
+      if (!disposed && done && draft.text === text) {
+        draft.text = field.value = ''
+        changed()
+      }
+    } catch (error) {
+      if (!disposed) say(error.message)
+    }
+    stepping = false
+  }
+
   async function send(mode) {
-    if (recovered || !filled(draft)) return
+    if (recovered || stepping || !filled(draft)) return
+    const step = doors.screenStep?.(chat, structuredClone(draft))
+    if (step) return screenStep(step)
     if (count(draft) > MOST) return say(LIMIT)
     const queued = running()
     if (queued && snapshot().queue) return say(QUEUE_FULL)
@@ -685,6 +739,7 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
       }
       disposed = true
       leaving.abort()
+      menu.close()
       preview?.dispose()
       off()
       references.close()

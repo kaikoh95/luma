@@ -191,7 +191,7 @@ function storeDouble({holdUndo = false, where = 'device'} = {}) {
 // The composer in a document, over a client that records what it is asked. The picker hands over `next`.
 async function page(
   t,
-  {frame = 'full', store = storeDouble(), chat = 'c1', choices = [], models, coarse = false, parts = {}} = {}
+  {frame = 'full', store = storeDouble(), chat = 'c1', choices = [], models, coarse = false, parts = {}, doors} = {}
 ) {
   const document = fakeDocument()
   document.defaultView.matchMedia = () => ({matches: coarse})
@@ -201,6 +201,7 @@ async function page(
   const calls = []
   const shell = {
     surface: 'app',
+    doors,
     engine: {
       async call(entry, input) {
         calls.push([entry, input])
@@ -543,7 +544,8 @@ test('IME composition, paste of a file, 320 px, touch, a status that is announce
   assert.deepEqual(at.made.draft().files, [])
 
   // 320 px and touch: every control is a native one, so it wraps, takes a finger and a key, and has no width of its own.
-  const acting = at.nodes().filter(node => Object.keys(node.listeners).length)
+  // The menu's container listens too, for a press on one of its buttons, and is no control of its own.
+  const acting = at.nodes().filter(node => Object.keys(node.listeners).length && node.dataset.part !== 'composer-menu')
   assert.ok(acting.length > 5)
   for (const node of acting) assert.match(node.tag, /^(button|textarea|input|select)$/)
   for (const node of at.part('composer').all()) assert.equal(node.style.width, undefined)
@@ -796,4 +798,38 @@ test('Preview file shows a file of this device and neither sends nor keeps anyth
   assert.deepEqual(at.store.of('c1').draft, kept)
   assert.equal(at.store.calls.length, stored)
   assert.equal(at.calls.length, asked)
+})
+
+test('a typed screen step goes to the shell and stays out of the chat', async t => {
+  const steps = []
+  const doors = {
+    screenStep(chat, draft) {
+      if (!draft.text.startsWith('Agent:')) return null
+      steps.push([chat, draft.text])
+      return Promise.resolve(true)
+    }
+  }
+  const at = await page(t, {doors})
+  await at.type('Agent: scroll down then press tab')
+  await at.press('send')
+  assert.deepEqual(steps, [['c1', 'Agent: scroll down then press tab']])
+  assert.deepEqual(at.store.asked('send'), [])
+  assert.equal(at.field.value, '')
+
+  await at.type('Hello')
+  await at.press('send')
+  assert.equal(at.store.asked('send')[0][1].text, 'Hello')
+})
+
+test('Use desktops and Use Beams are offered to the owner and not to a member', async t => {
+  const opened = []
+  const owner = {remotes: chat => ({desktops: () => opened.push(chat), beams: () => opened.push(chat)})}
+  for (const [doors, hidden] of [
+    [owner, false],
+    [{remotes: () => ({})}, true]
+  ]) {
+    const at = await page(t, {doors})
+    assert.equal(at.act('desktops').hidden, hidden)
+    assert.equal(at.act('beams').hidden, hidden)
+  }
 })
