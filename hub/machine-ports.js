@@ -354,7 +354,15 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
         createActions({act: open.act ?? act, clock}),
         lazy(['screens.control'], () => {
           const assist = assistance()
-          return assist && connectWork({assist, sessions, sleep: ms => clock.sleep(ms)})
+          return (
+            assist &&
+            connectWork({
+              assist,
+              sessions,
+              account: () => at?.host.inside.account ?? null,
+              sleep: ms => clock.sleep(ms)
+            })
+          )
         })
       ]
     })

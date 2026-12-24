@@ -781,7 +781,7 @@ export class Assistance {
 // Connect as a command (screens.control, Contract 3D). It runs on the machine that is to be opened, so that machine
 // is this one. It connects under a grant that is there already, or takes the live session that this viewer opened.
 // It makes no grant and widens none, and it calls no model. sleep is handed in by a test alone.
-export function connectWork({assist,sessions,sleep=ms=>new Promise(done=>setTimeout(done,ms))}){
+export function connectWork({assist,sessions,account:hostAccount=()=>null,sleep=ms=>new Promise(done=>setTimeout(done,ms))}){
   const answer=(outcome,code,id)=>({outcome,proof:id?'read_back':null,revision:null,
     evidence:id?{kind:'observation',ref:id,sha:'sha256:'+createHash('sha256').update(id).digest('hex')}:null,
     data:[],...(code?{code}:{})})
@@ -789,7 +789,7 @@ export function connectWork({assist,sessions,sleep=ms=>new Promise(done=>setTime
   const viewer=requester=>requester.kind==='coordinator'?baseId:['web','device'].includes(requester.kind)?requester.id:null
   const account=self=>{try{return assist.hub.identity(self).id}catch{return null}}
   // At this Mac's own app the person sits at the desktop: the grant is the owner's screen access, and no pairing.
-  const granted=(self,owner)=>self===baseId?owner==='owner' && assist.hub.data.assistAccounts.includes('owner'):
+  const granted=(self,owner)=>self===baseId?owner!=null && owner===hostAccount() && assist.hub.data.assistAccounts.includes('owner'):
     !!self && account(self)===owner && assist.allowed(self)
   function ready(command){
     return command.action==='screens.control' && assist.adapter && !assist.desktopIssue()?null:'unsupported'
