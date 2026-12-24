@@ -681,7 +681,7 @@ main[data-view] #desktop-loading,main:not([data-view]) #desktop-loading~:is(#con
   :root[data-pointer-focus] :is(button,a,summary,[role=button]):focus,
   :root[data-pointer-focus] :is(dialog[open],[role=dialog],[role=alertdialog]) :focus,
   :root[data-pointer-focus] details:has(>summary:focus),
-  :root[data-pointer-focus] :is(.nl-search,.picker):has(:focus){outline:none!important}
+  :root[data-pointer-focus] :is(.nl-search,.picker,.luma-search):has(:focus){outline:none!important}
 }
 
 /* Single-value fields keep their native value, focus and touch picker.
