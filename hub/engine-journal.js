@@ -199,10 +199,11 @@ const uploadRow = (value, at) => {
   return wrong ? at+'.'+wrong : null
 }
 
-// The rows of the other four tables (Contract 4G). Every field is there, and null only where the contract says so.
+// The rows of the other four tables (Contract 4G). Every field is there, and null only where the contract says so. The
+// sha of an edits row alone may be left out: only a save by the engine has one.
 const fourRows = {
-  edits:shape({...words('id n workspace account device item digest revision at'), ...maybe('base held sha'),
-    kind:oneOf('note','media'), outcome:oneOf('applied','already','merged','held')}),
+  edits:later({...words('id n workspace account device item digest revision at'), ...maybe('base held'),
+    kind:oneOf('note','media'), outcome:oneOf('applied','already','merged','held')}, words('sha')),
   replicas:shape({...words('id workspace account publicKey cursor keyVersion'), via:oneOf('relay','direct'),
     envelope:shape(words('recipient keyVersion ephemeral box')), state:oneOf('active','removed')}),
   uploads:uploadRow,
