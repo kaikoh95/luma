@@ -154,30 +154,21 @@ export function connectorSettings({hub,fetcher}){
     if(!found) throw refused('not_found',404)
     return found
   }
-  const settings=()=>opened().data.agentSettings??{}
   const offered=async entry=>{
     try{return await listConnector(entry,{fetcher})}catch{throw refused('unreachable',502)}
   }
-  // The stored tools and their servers, without those of one server.
-  const without=id=>{
-    const {tools=[],connectors={}}=settings()
-    return {
-      tools:tools.filter(tool=>connectors[tool]!==id),
-      connectors:Object.fromEntries(Object.entries(connectors).filter(([,server])=>server!==id))
-    }
-  }
-  const store=(tools,connectors)=>{
+  // The tools that the owner allowed of a server stand on its entry.
+  const store=next=>{
     const found=opened()
-    found.data.agentSettings={...found.data.agentSettings,tools,connectors}
+    found.data.agentConnectors=next
     found.save()
   }
   return Object.freeze({
     list:()=>entries().map(({id,name})=>({id,name})),
     async tools(id){
       const catalog=await offered(entryOf(id))
-      const {tools=[],connectors={}}=settings()
-      return {tools:catalog.map(({id:tool,name,description})=>(
-        {id:tool,name,description,allowed:tools.includes(tool)&&connectors[tool]===id}))}
+      const allowed=entryOf(id).tools??[]
+      return {tools:catalog.map(({id:tool,name,description})=>({id:tool,name,description,allowed:allowed.includes(tool)}))}
     },
     async add({name,endpoint}){
       let url
@@ -197,10 +188,7 @@ export function connectorSettings({hub,fetcher}){
     },
     remove(id){
       entryOf(id)
-      const found=opened()
-      found.data.agentConnectors=entries().filter(entry=>entry.id!==id)
-      const {tools,connectors}=without(id)
-      store(tools,connectors)
+      store(entries().filter(entry=>entry.id!==id))
       return {removed:true}
     },
     // The whole choice of one server. An ID is made of the tool's description, so a changed tool is not among
@@ -209,9 +197,8 @@ export function connectorSettings({hub,fetcher}){
       const known=new Set((await offered(entryOf(id))).map(tool=>tool.id))
       if(!chosen.every(tool=>known.has(tool))) throw refused('not_offered',409)
       entryOf(id)
-      const {tools,connectors}=without(id)
       const mine=[...new Set(chosen)]
-      store([...tools,...mine],{...connectors,...Object.fromEntries(mine.map(tool=>[tool,id]))})
+      store(entries().map(entry=>entry.id===id?{...entry,tools:mine}:entry))
       return {allowed:mine.length}
     }
   })

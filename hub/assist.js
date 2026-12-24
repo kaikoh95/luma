@@ -9,6 +9,8 @@ import {LinkedScreen,ScreenRelay} from './screen-link.js'
 import {DesktopTask,permittedLabel} from './desktop-task.js'
 import {localTaskReady} from './local-app-task.js'
 import {Problem,requireThat} from './core.js'
+import {hubHelper} from './helper-calls.js'
+import {parseAnswer,requestFor} from './intelligence.js'
 
 const point=n=>Number.isFinite(n) && n>=0 && n<=1
 const keys=['return','escape','tab','backspace','left','right','up','down']
@@ -689,7 +691,13 @@ export class Assistance {
       if(commands.some(c=>!c)){
         requireThat(hub.hasAI(self),400,'Use one step per line, for example “Scroll down” or “Press tab”.')
         requireThat(!hub.thinking,429,'The selected model is already working.')
-        const result=await hub.withModel(()=>hub.think({text,capabilities:[],context:'Only propose explicit instructions. Formats are Scroll up, Scroll down, Type [exact requested text], Press [tab, escape, return, left, right, up, down or backspace]. Never infer coordinates or invent content. Return an empty array if unsure.'},['--outline'],s.cancel.signal,self))
+        const prompt=requestFor({text,capabilities:[],context:'Only propose explicit instructions. Formats are Scroll up, Scroll down, Type [exact requested text], Press [tab, escape, return, left, right, up, down or backspace]. Never infer coordinates or invent content. Return an empty array if unsure.'},'--outline')
+        // Contract 6.7: one call through the engine's port.
+        const result=await hub.withModel(async()=>{
+          const made=await hubHelper(hub,{self,purpose:'outline',signal:s.cancel.signal,
+            input:{system:prompt.system||null,user:prompt.user,schema:prompt.format??null}})
+          try{return made.ok?parseAnswer(made.value,prompt.format):null}catch{return null}
+        })
         recheck()
         commands=Array.isArray(result?.commands)?result.commands.map(x=>typeof x==='string'&&interpret(x)):[]
       }

@@ -168,11 +168,10 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       try { if (!(await think({},['--check'])).available) think=null } catch { think=null }
     }
     const installedCatalog=await installed()
-    hub=new Hub(dir,{hostPlatform,execute,think,catalog:installedCatalog,name:/^[a-z]{1,20}$/i.test(name)?name[0].toUpperCase()+name.slice(1):''})
+    hub=new Hub(dir,{hostPlatform,execute,catalog:installedCatalog,name:/^[a-z]{1,20}$/i.test(name)?name[0].toUpperCase()+name.slice(1):''})
     pool=hub.pool=new MachinePool(hub,{sample})
     if(process.platform==='darwin' && Number.parseInt(release())>=25) hub.transcribe=helper('transcribe')
-    ai=hub.ai=localModels(hub,think,{keychain:providerKey,fetcher:providerFetch})
-    hub.think=ai.engine()
+    ai=hub.ai=localModels(hub,{keychain:providerKey,fetcher:providerFetch})
     nativeMac=hostPlatform==='macos' && !!instance && typeof permissionsProof==='string' && permissionsProof.length>=32
     if(assistAdapter===undefined){
       if(execute){
@@ -596,7 +595,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       return hub.universe.enrollment(baseId,data)
     if(!get && path==='/v1/beam') return hub.beams.handle(self,data,{local})
     if (get && path==='/v1/state'){
-      const snapshot={...hub.state(self),...hub.beams.summary(self),intelligence:ai.info(self),pool:pool.state(self),metrics:hub.providerLink?.usage(self),assistance:assistance.status(self),...(local?{cloud:cloud.status,linkedMac:linked.info,webOrigin:browsers.origin,unattended:[...unattended],addresses:hosts(),network:networks.has(lastHost)?lastHost:null,activeNetworks:[...networks.keys()],
+      const snapshot={...hub.state(self),...hub.beams.summary(self),intelligence:hub.intelligence(self),pool:pool.state(self),metrics:hub.providerLink?.usage(self),assistance:assistance.status(self),...(local?{cloud:cloud.status,linkedMac:linked.info,webOrigin:browsers.origin,unattended:[...unattended],addresses:hosts(),network:networks.has(lastHost)?lastHost:null,activeNetworks:[...networks.keys()],
       lanProblem:[...selectedHosts()].some(h=>!networks.has(h))?'A paired address is offline. Reconnect to Wi-Fi or Tailscale, or pair again.':''}:{})}
       const field=local?ENGINEHOST.door.info():null
       if(field) snapshot.engine=field

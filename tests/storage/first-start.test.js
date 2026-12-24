@@ -615,3 +615,21 @@ test('a new folder that is cut before its engine stands starts as new again and 
   assert.deepEqual(tree(join(third, 'engine')), engine)
   assert.equal((await start(third)).state, 'open')
 })
+
+test('the tools that the owner approved still stand with their server after the first start and after a second one', async t => {
+  const server = {id: 'server-1', name: 'Shelves', endpoint: 'http://127.0.0.1:4100/mcp'}
+  const dir = await profile(t, value => ({
+    ...value,
+    agentConnectors: [server],
+    agentSettings: {
+      tools: ['mcp.kept', 'mcp.gone'],
+      connectors: {'mcp.kept': 'server-1', 'mcp.gone': 'server-removed', 'mcp.not-approved': 'server-1'}
+    }
+  }))
+  const expected = [{...server, tools: ['mcp.kept']}]
+  await start(dir)
+  assert.deepEqual(json(join(dir, 'luma.json')).agentConnectors, expected)
+  const next = again(t, dir)
+  await start(next)
+  assert.deepEqual(json(join(next, 'luma.json')).agentConnectors, expected)
+})

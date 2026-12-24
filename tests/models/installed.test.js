@@ -67,8 +67,8 @@ test('a scan reads names only and grants no tool, and a tool whose description c
   const [tool] = await installed.list(entry)
 
   // The owner approves that tool. It is used under its ID.
-  hub.data.agentSettings = {tools: [tool.id], connectors: {[tool.id]: entry.id}}
-  assert.deepEqual(installed.connectors(), {[tool.id]: entry})
+  hub.data.agentConnectors = [{...entry, tools: [tool.id]}]
+  assert.deepEqual(installed.connectors(), {[tool.id]: {...entry, tools: [tool.id]}})
   assert.deepEqual(await installed.call(entry, tool.id, {shelf: 'a'}), {text: 'three'})
   assert.equal(server.calls, 1)
 

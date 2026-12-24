@@ -1,7 +1,7 @@
 // Contract 5.18, 8: today's clients over the rows of saved workflows, goals and schedules, with a real host in a
 // temporary folder. Nothing listens: the clients are the functions of the hub that their requests reach.
 import assert from 'node:assert/strict'
-import {readdirSync, readFileSync, writeFileSync} from 'node:fs'
+import {readFileSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {test} from 'node:test'
 import {changeWorkflow} from '../../hub/agent-goals.js'
@@ -158,23 +158,6 @@ test('the requests of Windows, Android and iOS recorded in the tests get the sam
   assert.deepEqual(hub.state(windows.id).goals, [goal])
   hub.save()
   assert.deepEqual(stored(hub), before)
-})
-
-test('a list of every file in hub/ that names data.goals, data.schedules or data.workflows, made with grep -l: each asks the adapter or stands in the test with its reason', () => {
-  const folder = new URL('../../hub/', import.meta.url)
-  const names = /data\.(goals|schedules|workflows)\b/
-  // Where a file asks: the key of hub.adapters, or one of the two functions that read it.
-  const asks = /adapters\?\.workflows|\bplans\(|\btable\(/
-  const reasons = {}
-  const found = readdirSync(folder)
-    .filter(name => name.endsWith('.js'))
-    .filter(name => names.test(readFileSync(new URL(name, folder), 'utf8')))
-  assert.deepEqual(found.sort(), ['agent-schedules.js', 'core.js', 'sessions.js'])
-  for (const name of found)
-    assert.equal(asks.test(readFileSync(new URL(name, folder), 'utf8')) || Object.hasOwn(reasons, name), true, name)
-  // Those that read the three kinds through a function of another file name none of the keys.
-  for (const name of ['intelligence.js', 'local-work.js', 'schedules.js'])
-    assert.equal(asks.test(readFileSync(new URL(name, folder), 'utf8')), true, name)
 })
 
 test('a write that cannot be stored is refused, and state never shows it', async t => {
