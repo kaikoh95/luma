@@ -56,6 +56,8 @@ function routeOf(reference, item) {
   if (reference.kind === 'note') return ['notes', reference.id]
   if (reference.kind === 'automation') return ['workflows', reference.id]
   if (reference.kind === 'universe') return ['universes', reference.id + '/']
+  // A file of a chat is opened in the chat that made it.
+  if (reference.kind === 'file') return item?.from?.kind === 'chat' ? ['chat', item.from.id] : null
   if (reference.kind === 'diagram') {
     // The row of a diagram is its note: 'diagram:<note ID>:<diagram ID>'.
     const note = item?.from?.kind === 'note' ? item.from.id : String(item?.id ?? '').split(':')[1]
