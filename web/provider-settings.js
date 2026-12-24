@@ -471,12 +471,6 @@ function mount(host, shell, ports) {
   async function saveKeys() {
     const changes = await keys?.picker.save()
     if (!changes) return
-    if (changes.intelligence !== undefined)
-      await shell.today('edit', {
-        kind: 'profile',
-        name: shell.state()?.profile?.name ?? '',
-        intelligence: changes.intelligence
-      })
     closeKeys()
     ui.forget()
     ui.say('Saved.')

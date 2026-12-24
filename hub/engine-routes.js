@@ -25,15 +25,8 @@ const FILTERS = [
     (route, {purpose, rights}) =>
       purpose !== 'machine-run' || rights.providers === 'all' || rights.providers.has(route.host + '/' + route.provider)
   ],
-  // Contract 6.5, MODELS: a member's turn never goes to an installed program or to another computer, and to a
-  // connected model only where the owner allows it for members.
-  [
-    'member',
-    (route, {rights}) =>
-      !rights.models ||
-      (route.host === rights.models.host &&
-        (route.type === 'local' || (route.type === 'api' && rights.models.connected)))
-  ],
+  // Contract 6.5, MODELS: a member's turn goes to a local model of this computer alone.
+  ['member', (route, {rights}) => !rights.models || (route.host === rights.models.host && route.type === 'local')],
   ['data-class', (route, {dataClass}) => dataClass !== 'local-only' || route.type === 'local'],
   [
     'modality',

@@ -423,7 +423,7 @@ export function providerPorts({
         ...levels(host.view, {action, chat: null, automation: null, machine: null, purpose: 'reasoning-only'}),
         rights: {
           providers: 'all',
-          ...(member && {models: {host: machine, connected: host.view.setting('providers.members') === true}})
+          ...(member && {models: {host: machine}})
         },
         dataClass: 'usual',
         size: {bytes: 0, images: 0, audio: 0},

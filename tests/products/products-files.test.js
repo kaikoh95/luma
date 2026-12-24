@@ -131,6 +131,23 @@ describe('files: a list by pages, read by range, search, verify against the stor
     }
   })
 
+  test('a malformed .json or .csv save is refused with its reason and leaves the version before', () => {
+    const rows = [file('f_1', 'data.json', '[1]'), file('f_2', 'data.csv', 'a,b\n1,2\n')]
+    const {view, change, precheck} = setup(rows)
+    for (const [id, find, replace, say] of [
+      ['f_1', ']', '', 'badJson'],
+      ['f_2', '1,2', '1', 'badCsv'],
+      ['f_2', '1', '"1', 'badCsv']
+    ]) {
+      const input = {file: id, revision: 1, find, replace}
+      const on = {kind: 'file', id, revision: 1}
+      assert.equal(precheck('files.edit', input, on).say, say)
+      assert.equal(change('files.edit', input, on).ok, false)
+    }
+    assert.equal(precheck('files.write', {name: 'new.json', content: '{"a":'}, {kind: 'chat', id: chat}).say, 'badJson')
+    assert.equal(view.row('files', 'f_1').body.text, '[1]')
+  })
+
   test('no path of the disk is ever opened', async () => {
     const {readFileSync} = await import('node:fs')
     const source = readFileSync(new URL('../../hub/products-files.js', import.meta.url), 'utf8')

@@ -121,7 +121,7 @@ test('a People grant allows exactly its actions on its device, and a revoked one
   assert.equal(w.access.may(member, 'configure'), false)
 })
 
-test("a member's turn goes to a connected model and never to an installed program or a paired computer", async () => {
+test("a member's turn goes to a local model and never to a connected one, a program or a paired computer", async () => {
   const {w, member} = await memberWorld()
   // The route of a turn is chosen with the rights that the gate answered for its requester.
   const goes = (catalogue, requester = member) => {
@@ -138,11 +138,7 @@ test("a member's turn goes to a connected model and never to an installed progra
   assert.equal(goes([route({type: 'local'})]), 'route_1')
   assert.equal(goes([route({type: 'cli'})]), 'member')
   assert.equal(goes([route({type: 'local', host: other})]), 'member')
-  // A connected model only where the owner allows it for members.
   assert.equal(goes([route({type: 'api'})]), 'member')
-  await w.set('providers.members', true)
-  assert.equal(goes([route({type: 'api'})]), 'route_1')
-  assert.equal(goes([route({type: 'cli'}), route({id: 'route_2', type: 'api', host: other})]), 'member')
   // The owner's own turn is as before.
   assert.equal(goes([route({type: 'cli'})], w.owner), 'route_1')
 })

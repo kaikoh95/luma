@@ -208,7 +208,7 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
   }
 
   // Contract 6.5, RIGHTS. devices says which action is granted on which device, and models where a member's turn may
-  // go: a model on this machine that is no installed program, and a connected one only where the owner allows it.
+  // go: a local model on this machine.
   const memberRights = (view, account) => {
     const rights = nothing(registry.revision)
     for (const [scope, actions] of Object.entries(MEMBER)) {
@@ -225,7 +225,7 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
       for (const action of held) rights.actions.add(action)
     }
     rights.targets.set(LENT, new Set(rights.devices.keys()))
-    rights.models = {host: machineId, connected: view.setting('providers.members') === true}
+    rights.models = {host: machineId}
     return rights
   }
 

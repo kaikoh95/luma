@@ -19,17 +19,16 @@ import {channel, machine, other} from '../support/gate.js'
 import {models} from '../support/models.js'
 import {tempFolder} from '../support/temp.js'
 import {notesToday} from '../../hub/notes-today.js'
-import {account, allowModels, chatRow, old, settle, shapeOf, textRow, todayWorld, uuid} from '../support/today-chats.js'
+import {account, chatRow, old, settle, shapeOf, textRow, todayWorld, uuid} from '../support/today-chats.js'
 
 const MEMBER = 'a11ce000-0000-4000-8000-0000000000b1'
 const says = text => ({text})
 const refused = code => error => error.code === code
 
 test("the ask of a member's phone is answered in the owner's fields, and neither reaches the other's chat", async t => {
-  const world = await todayWorld(t, {lines: [says('For the owner'), says('For the member')]})
+  const world = await todayWorld(t, {lines: [says('For the owner'), says('For the member')], model: {type: 'local'}})
   const {hub, pair, sessions, turn, view} = world
   const sam = hub.manage({op: 'create', name: 'Sam'}).account.id
-  await allowModels(world)
   const phone = pair('ios'),
     theirs = pair('ios', sam)
   const ask = async (self, chat) => {
@@ -280,9 +279,11 @@ test('a member answers the own card and not one of another account, and reaches 
 })
 
 test("removing a member empties that member's chats, the hidden ones too, and removing a device empties none", async t => {
-  const world = await todayWorld(t, {lines: [says('For the owner'), says('For Sam'), says('For Kim')]})
+  const world = await todayWorld(t, {
+    lines: [says('For the owner'), says('For Sam'), says('For Kim')],
+    model: {type: 'local'}
+  })
   const {hub, pair, sessions, turn, view, put, host, adapter} = world
-  await allowModels(world)
   hub.adapters = {chat: adapter, notes: notesToday({host}), workflows: automationsToday({host})}
   const sam = hub.manage({op: 'create', name: 'Sam'}).account.id,
     kim = hub.manage({op: 'create', name: 'Kim'}).account.id

@@ -1497,7 +1497,10 @@ test('every fixed next sentence that Luma has today is word for word that of the
     undo: 'This was saved. The owner can undo it in Luma.',
     cut: 'Luma lost this while it ran. Some of it may have happened. Look before you ask for it again.',
     savedMachine: 'Send this again with the machine named here, or tell the person if they named another one.',
-    whichMachine: 'Ask the person which of these machines to use, then send this again with that one.'
+    whichMachine: 'Ask the person which of these machines to use, then send this again with that one.',
+    badJson: 'Nothing was saved. A .json file has to be one complete JSON value. Repair the text and save it again.',
+    badCsv:
+      'Nothing was saved. A .csv file needs closed quotes and rows of one width. Repair the text and save it again.'
   })
 })
 

@@ -78,7 +78,8 @@ export const chatRow = (id, turns, more = {}) => ({
  * @param {import('node:test').TestContext} t
  * @param {{dir?: string, today?: object, lines?: any[], secrets?: any, clock?: any, kinds?: any[], doors?: object,
  *   attach?: Function, made?: object, web?: object}} [options] secrets that fail give a start with a fault. clock,
- *   kinds, doors, attach, made and web are for a test that puts parts of its own into the host
+ *   kinds, doors, attach, made and web are for a test that puts parts of its own into the host. model
+ *   changes the route of the one model: a member reaches a local one alone
  */
 export async function engineOf(
   t,
@@ -92,7 +93,8 @@ export async function engineOf(
     doors,
     attach,
     made,
-    web = {}
+    web = {},
+    model: answers = {}
   } = {}
 ) {
   const model = models(lines, {clock})
@@ -112,7 +114,7 @@ export async function engineOf(
         models: model,
         web,
         catalogue: {
-          routes: () => (host ? [route({host: host.machine, connection: 'none'})] : []),
+          routes: () => (host ? [route({host: host.machine, connection: 'none', ...answers})] : []),
           list: () => [],
           machine: id => ({id, account}),
           refresh: async () => {}
@@ -249,29 +251,6 @@ export async function card(host, run) {
   assert.equal(made.ok, true)
   return made.handoff
 }
-
-/** The owner allows the connected model of the world for members (Contract 6.5, MODELS). */
-export const allowModels = ({host}) =>
-  host.parts.journal.transact(
-    () => ({
-      entries: [
-        {
-          type: 'setting',
-          name: 'providers.members',
-          value: true,
-          epoch: host.epoch(),
-          workspace,
-          account,
-          run: null,
-          step: null,
-          operation: null,
-          requester: {kind: 'coordinator', id: MACHINE, account, machine: MACHINE, grant: 'none', origin: 'none'}
-        }
-      ],
-      value: true
-    }),
-    {lane: 'owner', flush: true}
-  )
 
 /** Lets what was started go on until nothing is under way. */
 export const settle = async () => {

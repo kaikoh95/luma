@@ -159,7 +159,7 @@ When a turn can go on from verified work, **Continue** appears on it. Check the 
 
 Attach a UTF-8 TXT, Markdown, CSV or JSON file to a message with **Attach files**, up to 16 KiB each and 32 KiB combined. There is no model call until you send. The files of your chats are also listed in **Storage**.
 
-The name of a saved file can include spaces. Saving never overwrites a file of the same name, and a refused edit leaves the file as it was. Luma does not check that a saved JSON or CSV file is well formed, so look at it before you use it.
+The name of a saved file can include spaces. Saving never overwrites a file of the same name, and a refused edit leaves the file as it was. Luma checks a `.json` or `.csv` file that a turn saves: JSON has to be one complete value, and CSV needs closed quotes and rows of one width. A file that fails is not saved, the version before stays, and the model is told why so it can repair it. A file that you attach is not checked.
 
 **Preview file** in the message box shows a file of this device without sending or keeping it. **Draw a diagram** puts a diagram into your message. A file in a reply opens in a viewer with **Download** and, for text, **Copy**. In a chat, **Ask Luma** there puts the file’s name into the message box and sends nothing.
 
@@ -201,7 +201,7 @@ In **Usage → Daily activity**, choose **7 days** or **30 days**, then **Export
 
 ## Find the conversation behind a charge
 
-In **Usage → Recent sessions**, search by words from a chat’s title, a machine name, a provider or a model. Every word has to match, and a session is found by its newest model. Open a row to see its breakdown, and **Open chat** to return to the conversation. Opening it sends nothing.
+In **Usage → Recent sessions**, search by words from a chat’s title, the title of the chat that handed it the work, the category (such as `Provider check`), a machine name, a provider or a model. Every word has to match, and a session that used more than one model is found by any of them. Open a row to see its breakdown, and **Open chat** to return to the conversation. Opening it sends nothing.
 
 ## Read the usage for one run
 
