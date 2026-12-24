@@ -50,6 +50,6 @@ export const gemini = {
   id: 'gemini-cli',
   asking: ['auto_edit', 'plan'],
   asks: help => flag(help) !== null,
-  open: ({launch, help, home}) =>
-    flag(help) ? agentProtocol(launch, argsFor(launch, [flag(help)]), home) : oneWay(launch)
+  open: ({launch, help, home, mcp = null}) =>
+    flag(help) ? agentProtocol(launch, argsFor(launch, [flag(help)]), home, mcp) : oneWay(launch)
 }

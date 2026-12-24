@@ -156,7 +156,10 @@ export function createTools({
         await Promise.all(
           this.ids().map(async id => {
             const found = await look(id)
-            return [id, found ? {found: true, ready: 'unknown', holds: true, note: found.note} : {found: false}]
+            return [
+              id,
+              found ? {found: true, ready: 'unknown', holds: true, bridge: true, note: found.note} : {found: false}
+            ]
           })
         )
       )

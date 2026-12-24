@@ -187,7 +187,7 @@ function record(machine, provider, fields, {to, connection = 'own'}) {
     context: fields.context ?? CONTEXT[type],
     price,
     cap: capOf(type, price),
-    bridge: false,
+    bridge: fields.bridge ?? false,
     relaysPrompts: false,
     reportedMode: null,
     found: 'yes',
@@ -313,6 +313,7 @@ function programRecords(machine, found) {
           permissions: unique(['default', ...modes]),
           takes: {...takesOf('cli'), images: state.images === true},
           holds: state.holds === true ? [...HOLDS] : ['machine-run'],
+          bridge: state.bridge === true,
           ready,
           reason: reason ?? (ready === 'no' ? SIGNED_OUT : null)
         },
