@@ -290,7 +290,7 @@ test('not_connected enrols once more and the outbox is still there. A second one
   const database = fresh(),
     door = coordinator(),
     shell = shellOf()
-  const {replica, dispose} = await open(door, database, shell)
+  const {replica, signedOut, dispose} = await open(door, database, shell)
   await create(replica, 'note_1', 'waits')
   let refusals = 1
   door.handlers['notes.submit'] = () => {
@@ -301,10 +301,12 @@ test('not_connected enrols once more and the outbox is still there. A second one
   assert.equal(door.of('notes.enrol').length, 2)
   assert.equal(replica.outbox().length, 1)
   assert.deepEqual(shell.toasts, [])
+  assert.equal(signedOut(), false)
 
   refusals = Infinity
   await replica.sync()
   assert.deepEqual(shell.toasts, ['Sign in again'])
+  assert.equal(signedOut(), true)
   assert.equal(replica.outbox().length, 1)
   const asked = door.calls.length
   await replica.sync()
@@ -484,5 +486,31 @@ test('a new pairing that could not enrol at open sends under its own device and 
   await replica.sync()
   assert.equal(door.of('notes.enrol').at(-1).input.device, 'pairing_2')
   assert.deepEqual(replica.outbox(), [])
+  dispose()
+})
+
+test('signedOut() is true after the second not_connected also where the clear fails, and there is one toast', async () => {
+  const database = fresh(),
+    door = coordinator(),
+    shell = shellOf()
+  const {replica, signedOut, dispose} = await open(door, database, shell)
+  await create(replica, 'note_1', 'waits')
+  door.handlers['notes.submit'] = () => {
+    throw refusal('not_connected', 403)
+  }
+  assert.equal(signedOut(), false)
+  const error = console.error,
+    logged = []
+  console.error = code => logged.push(code)
+  try {
+    idb.fail(`${database}/${JSON.stringify(['account_1', 'workspace_1'])}`)
+    await replica.sync()
+    await replica.sync()
+  } finally {
+    console.error = error
+  }
+  assert.deepEqual(logged, ['notes_clear_failed'])
+  assert.equal(signedOut(), true)
+  assert.deepEqual(shell.toasts, ['Sign in again'])
   dispose()
 })
