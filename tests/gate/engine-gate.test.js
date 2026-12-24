@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {createRegistry, toolRows} from '../../hub/action-registry.js'
+import {todayRows} from '../../hub/action-rows-today.js'
 import {consentSha, grantOf} from '../../hub/automation-holds.js'
 import {actor, asks, limits} from '../../hub/engine-contract.js'
 import {sha} from '../../hub/engine-identity.js'
@@ -2296,4 +2297,40 @@ test("a workflow continued from a busy person's step takes a run place, and none
       runs
     )
   }
+})
+
+test('the removal of a workflow is answered as done to the one who asked, and another call on it is not_found', async () => {
+  // The save of a workflow is a row of an action of today, which takes these fields once its product stands.
+  const input = {
+    type: 'object',
+    properties: {automation: {type: 'string', maxLength: 64}, remove: {type: 'boolean'}},
+    required: [],
+    additionalProperties: false
+  }
+  const rows = [...toolRows, ...todayRows].map(row => (row.id === 'workflows.save' ? {...row, input} : row))
+  const w = await gateWorld({registry: createRegistry(rows)})
+  await w.put('automation', 'flow_1')
+  const remove = () => w.call({action: 'workflows.save', input: {automation: 'flow_1', remove: true}})
+  const call = remove()
+  const answer = await w.admit(call)
+  const other = remove()
+  const second = await w.admit(other, {step: 0})
+  passed(await w.check(w.later(call, answer, 'send')))
+  // What the commit leaves: the row as a tombstone that carries the operation.
+  await w.put('automation', 'flow_1', {status: 'deleted', operation: answer.operation})
+  passed(await w.check(w.later(call, answer, 'send')))
+  refused(await w.check(w.later(other, second, 'send')), 'not_found', '5')
+  refused(await w.check(remove()), 'not_found', '5')
+})
+
+test('automations.draft of the owner raises its card without a review, and a Save pressed on that card is unsupported', async () => {
+  const w = await gateWorld()
+  const steps = [{title: 'Look', instructions: 'Look at it.', machine, provider: 'synthetic'}]
+  const call = w.call({action: 'automations.draft', input: {name: 'Tidy', steps}, ask: asks.draft})
+  const answer = await w.admit(call)
+  assert.equal(answer.admission.review, true)
+  assert.deepEqual([answer.raise?.class, answer.raise?.control], ['save', 'save-discard'])
+  const handoff = await w.raise(call, answer)
+  refused(await w.press(handoff, {decision: 'save'}), 'unsupported', 'press')
+  passed(await w.press(handoff, {decision: 'discard'}))
 })

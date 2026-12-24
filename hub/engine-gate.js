@@ -429,7 +429,8 @@ export function createGate(parts) {
     return run.calls.length ? [view.call(run.calls.at(-1)).route.host] : []
   }
 
-  function read5(view, requester, row, input, target, to, pinned = []) {
+  // operation: the one that is judged, null before it is known.
+  function read5(view, requester, row, input, target, to, pinned = [], operation = null) {
     // The target is judged under the scope of the row, also where a card pinned it, and so is the note that a draft's
     // card pins for its draft. A reference has its reading scope.
     const isTarget = ({kind, id}) => kind === target.kind && id === target.id
@@ -446,15 +447,11 @@ export function createGate(parts) {
         if (fromConnection(requester) && actorKey(requester) !== actorKey(draft.requester)) no('not_found', '5')
         continue
       }
-      if (
-        isolation.mayRead(
-          view,
-          requester,
-          products.item(view, {kind, id}),
-          to,
-          ref === target || scoped.has(ref) ? row.scope : null
-        ) !== true
-      )
+      let item = products.item(view, {kind, id})
+      // The tombstone that a removal left is still the item that this removal is about.
+      if (ref === target && operation !== null && item?.status === 'deleted' && item.operation === operation)
+        item = {...item, status: 'known'}
+      if (isolation.mayRead(view, requester, item, to, ref === target || scoped.has(ref) ? row.scope : null) !== true)
         no('not_found', '5')
     }
   }
@@ -836,6 +833,8 @@ export function createGate(parts) {
       (view.run(call.run)?.restrictedTo ?? 'none') !== 'none'
     )
       admission.review = true
+    // A workflow's draft is always shown (Contract 5.18, 4).
+    if (row.id === 'automations.draft') admission.review = true
     offered4(row, requester, asStep)
     const rights = access.rights(view, requester)
     scope4(row, rights)
@@ -1128,7 +1127,7 @@ export function createGate(parts) {
       scope4(row, rights)
       target4(view, row, rights, requester, input, stored.target)
       ceiling4(view, row, input, doorOf(view, admission, requester), stored.run, false)
-      read5(view, requester, row, input, stored.target, [])
+      read5(view, requester, row, input, stored.target, [], [], stored.operation)
     }
     if (entry === 'steer') {
       const row = registry.action('luma.steer')
@@ -1262,7 +1261,8 @@ export function createGate(parts) {
     target4(view, row, rights, requester, input, dispatch.target)
     ceiling4(view, row, input, doorOf(view, dispatch.admission, requester), stored.run, false)
     if (STEPS.includes(dispatch.origin)) within4j(view, stored.run, row, input)
-    read5(view, requester, row, input, dispatch.target, readers(view, row, input, stored.run, null))
+    const readBy = readers(view, row, input, stored.run, null)
+    read5(view, requester, row, input, dispatch.target, readBy, [], dispatch.operation)
     fresh5(view, input)
     precheck5(view, row, input, dispatch.target, requester, dispatch.operation)
     const owed = dispatch.admission.review || restrictedStep(view, stored.run, row, input)
@@ -1339,7 +1339,7 @@ export function createGate(parts) {
     const approvalOf = commitStep ? staged?.operation : stored?.operation
     const approved = approvalOf ? view.answered(approvalOf, ['start', 'approval', 'save']) : null
     const to = readers(view, row, input, runId, asStep ? origin : null)
-    read5(view, requester, row, input, target, to, approved?.pinned)
+    read5(view, requester, row, input, target, to, approved?.pinned, stored?.operation ?? null)
     if (point === 'effect' && stored) {
       // What an approved card pins is judged below, as card_changed.
       if (!approved?.pinned) fresh5(view, input)
@@ -1458,6 +1458,8 @@ export function createGate(parts) {
     const known = {operation: raised.operation, digest: raised.digest, keySha: raised.keySha, target: raised.target}
     if (['decline', 'discard'].includes(input.decision))
       return yes(ctx, {...known, admission: raised.admission, rights: access.rights(view, presser)})
+    // The draft of a workflow is saved by workflows.save from its page, and notes.save refuses it always.
+    if (handoff.class === 'save' && raised.target.kind === 'automation') no('unsupported', 'press')
 
     // On a draft's card the connection is judged only while its notes_save waits there and it is active.
     let save = null,
@@ -1493,7 +1495,7 @@ export function createGate(parts) {
     target4(view, row, rights, judged, args, target)
     ceiling4(view, row, args, doorOf(view, admission, judged), handoff.run, asStep)
     const to = readers(view, row, args, handoff.run, asStep ? raised.origin : null)
-    read5(view, judged, row, args, target, to, handoff.pinned)
+    read5(view, judged, row, args, target, to, handoff.pinned, raised.operation)
     let moved = null
     if (draft && input.decision === 'save') {
       precheck5(view, row, args, target, judged, raised.operation)
