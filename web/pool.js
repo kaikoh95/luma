@@ -245,7 +245,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
         <div class="row"><b>${online} of ${p.machines.length} online</b>${limited?`<span class="pool-status">${limited} busy</span>`:''}${storage?`<span class="pool-status">${storage} low on storage</span>`:''}</div>
         <p>${storage?'Low storage alone doesn’t stop tasks. Check free space before saving large files.':owner&&!p.configured?'This is your coordinator. Add another computer to run tasks there or invite someone under People.':'When CPU or memory use is high, Luma can suggest another authorized machine. You choose where to send it.'}</p>
         <div class="pool-reserve">Reserves · CPU ${p.reserve.cpu}% · Memory ${p.reserve.memory}% · Storage warning at ${p.reserve.disk}% free</div>
-        ${owner?`<div class="row">${button('pool-config',icon('SlidersHorizontal')+'Resource settings')}${button('pool-move','Change coordinator')}</div>`:''}
+        ${owner?`<div class="row">${button('pool-config',icon('SlidersHorizontal')+'Resource settings')}</div>`:''}
       </section>
       ${p.offers.map(o=>choice(o.id)).join('')}
       ${p.machines.map(card).join('')||'<p>No shared machines yet. Ask an owner to allow specific actions.</p>'}

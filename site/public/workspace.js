@@ -2183,17 +2183,17 @@ function closeMove(){
   old.trigger.removeAttribute('aria-busy')
   old.panel?.dispose()
   if(moveDialog.open) moveDialog.close()
+  // The focus goes back to the entry.
+  if(!old.trigger.hidden) old.trigger.focus({preventScroll:true})
 }
 function syncMove(){
   const options=moveOptions()
-  for(const id of ['move-coordinator','move-portal']){
-    const hidden=!options
-    if($(id).hidden!==hidden) $(id).hidden=hidden
-  }
+  // Change coordinator has this one entry, and only the owner sees it.
+  if($('move-coordinator').hidden!==!options) $('move-coordinator').hidden=!options
   if(move && (!options || !move.valid(options))) closeMove()
 }
-async function openMove(kind,trigger){
-  const options=moveOptions(),page=kind==='portal'?'settings':'machines'
+async function openMove(trigger){
+  const options=moveOptions(),page='machines'
   if(!options || move || document.hidden || paused || recheck || view.route()!==page ||
     trigger.hidden || document.querySelector('dialog[open]')) return
   const stamp=JSON.stringify(options),scope=generation,source=peer,bound=binding
@@ -2205,7 +2205,7 @@ async function openMove(kind,trigger){
     if(move!==entry) return
     if(!entry.valid(moveOptions()) || document.hidden || paused || recheck || document.querySelector('dialog[open]'))
       return closeMove()
-    entry.panel=hostMove($('move-panel'),{...options,kind,portalOrigin:location.origin,close:closeMove})
+    entry.panel=hostMove($('move-panel'),{...options,agents:!!latest.engine?.agents,portalOrigin:location.origin,close:closeMove})
     trigger.removeAttribute('aria-busy')
     moveDialog.showModal()
     moveDialog.querySelector('[aria-selected=true]').focus({preventScroll:true})
@@ -2215,10 +2215,7 @@ async function openMove(kind,trigger){
     status('Couldn’t load the move guide. Refresh and try again.',true)
   }
 }
-for(const kind of ['coordinator','portal']){
-  const trigger=$('move-'+kind)
-  trigger.onclick=()=>openMove(kind,trigger)
-}
+$('move-coordinator').onclick=event=>openMove(event.currentTarget)
 $('move-dismiss').onclick=closeMove
 moveDialog.oncancel=event=>{event.preventDefault();closeMove()}
 moveDialog.onclose=()=>{if(!moveDialog.open) closeMove()}

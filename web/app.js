@@ -2591,7 +2591,7 @@ function pagePatch(){
         }else board.replaceChildren(template.content)
       }
       chartView($('#pool-machines [data-constellation]'),state)
-      if(mount || accessChanged) $('#pool-members').innerHTML=people.render()
+      if(mount || accessChanged) $('#pool-members').innerHTML=people.render()+connections.moveEntry()
       if(mount) media.prune()
     }
   }
@@ -3979,10 +3979,11 @@ window.addEventListener('pagehide',()=>{
   clearHandoff()
   if(workspacePanel || invite || pairingSession || picker || validateResume || outboundReview || agent.hasFilesOpen() || $('#schedule-agent[data-chat]')) close(false)
 })
+// Who may change the coordinator: the owner, on the coordinator itself. The entry and the dialog ask the same.
+const movable=()=>online && state.self==='mac' && state.account?.id==='owner' && state.account.role==='owner'
 async function openHostMove(){
   const scope=scopeOf(state)
-  const valid=()=>view==='pool' && online && scope===scopeOf(state) && state.self==='mac' &&
-    state.account?.id==='owner' && state.account.role==='owner' && !dialog.open
+  const valid=()=>view==='pool' && scope===scopeOf(state) && movable() && !dialog.open
   if(!valid()) return
   const {hostMove}=await import('/host-move.js')
   if(!valid()) return
@@ -3990,8 +3991,9 @@ async function openHostMove(){
   const machines=own.filter(d=>d.id!==state.self).map(({id,name})=>({id,name}))
   modal('Move Luma','<div id="host-move"></div>')
   const panel=hostMove($('#host-move'),{current:own.find(d=>d.id===state.self)?.name,machines,
-    portalOrigin:new URL(workspaceURL).origin,local:true,close:()=>close(),status:()=>api('host/move')})
-  dialog.addEventListener('close',()=>panel.dispose(),{once:true})
+    portalOrigin:new URL(workspaceURL).origin,local:true,agents:!!state.engine?.agents,close:()=>close(),status:()=>api('host/move')})
+  // The focus goes back to the entry.
+  dialog.addEventListener('close',()=>{panel.dispose();$('#pool-members [data-do=link-move]')?.focus({preventScroll:true})},{once:true})
   $('#host-move [aria-selected=true]').focus({preventScroll:true})
 }
 function modal(title,html){
@@ -4472,7 +4474,6 @@ async function command(action,id='',checkpointId,pointer=false){
   }
   if(action==='cloud-off') return confirmModal('Disconnect sync?','This signs this computer out of Luma sync. All cloud-linked apps and browsers will be unpaired. Their pending requests, goals and schedules will be removed. Local pairings stay connected.','cloud-confirm','Disconnect')
   if(action==='cloud-confirm'){await post('cloud',{disable:true});return close()}
-  if(action==='pool-move') return openHostMove()
   if(action.startsWith('pool-')) return pool.command(action,id)
   if(action.startsWith('people-')) return people.command(action,id)
   if(action.startsWith('sched-')) return schedules.command(action,id)
@@ -4828,7 +4829,7 @@ function fileDraft(thread,name){
 }
 const agent=agentPanel({...ui,api,copy,fileDraft,chat:()=>view==='chat'?current:null,scope:()=>scopeOf(state),online:()=>online})
 const destinationCommand=destinations({...ui,api})
-const connections=connectionControls({...ui,api,copy,createInvite,
+const connections=connectionControls({...ui,api,copy,createInvite,canMove:movable,move:openHostMove,
   canJoin:()=>online && ownerRow({}) && pairingSession===pairingIdentity()})
 const people=accountsPanel({...ui,connections}),schedules=schedulesPanel({...ui,api,references,openScheduled,ownerRow,
   scope:()=>scopeOf(state),online:()=>online}),media=mediaPanel({...ui,api,token:key})
