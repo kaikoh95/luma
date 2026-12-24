@@ -1,0 +1,566 @@
+// Contract E: the shipped context part over the shipped access and isolation and a view made of plain data.
+// The fixed instructions are compared by length or as a yes or no alone, so that no failed check prints them.
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {cacheKey, contextBytes, createContext, discovery, instructions} from '../../hub/engine-context.js'
+import {createIsolation} from '../../hub/engine-isolation.js'
+import {createAccess} from '../../hub/connections.js'
+import {registry} from '../../hub/action-registry.js'
+import {childOf, requester} from '../../hub/engine-contract.js'
+import {canonical, sha} from '../../hub/engine-identity.js'
+import {clock} from '../support/clock.js'
+
+const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const account = uuid(1),
+  workspace = uuid(2),
+  constellation = uuid(3),
+  A = uuid(10),
+  B = uuid(11),
+  C = uuid(12)
+const owner = {kind: 'owner', id: account, label: 'none'}
+const agentAuthor = {kind: 'connection', id: 'agent', label: 'none'}
+const outside = {kind: 'external', id: 'none', label: 'none'}
+
+const rowOf = (kind, id, body, more = {}) => ({
+  kind,
+  id,
+  revision: 1,
+  title: id,
+  account,
+  workspace,
+  author: owner,
+  draftedBy: null,
+  withheld: false,
+  restrictedTo: 'none',
+  draftOf: 'none',
+  ownerOfChat: 'none',
+  universe: 'none',
+  status: 'known',
+  body,
+  ...more
+})
+const note = (id, more = {}, text = `words of ${id}`) =>
+  rowOf('note', id, {text, diagrams: [], published: null, files: []}, more)
+const universe = (id, guidance, more = {}) => rowOf('universe', id, {guidance}, more)
+
+const person = requester({
+  kind: 'coordinator',
+  id: A,
+  account: {id: account, standing: 'owner'},
+  constellation,
+  workspace,
+  machine: A,
+  grant: 'none',
+  origin: 'none',
+  author: owner
+})
+const agent = requester({
+  kind: 'connection',
+  id: 'agent',
+  account: {id: account, standing: 'owner'},
+  constellation,
+  workspace,
+  machine: A,
+  grant: 1,
+  origin: {connection: 'agent', grant: 1},
+  author: agentAuthor
+})
+
+const record = (scopes, targets) => ({
+  id: 'agent',
+  account,
+  door: 'local',
+  device: A,
+  label: 'agent',
+  base: 'active',
+  holds: [],
+  switches: {
+    version: 1,
+    reasoning_start: 'press',
+    task_and_workflow_start: 'press',
+    device_action: 'press',
+    own_note_save: 'press',
+    web_address: 'press'
+  },
+  scopes: scopes.map(([scope, action]) => ({
+    scope,
+    actions: [action],
+    targets,
+    providers: 'none',
+    universes: 'none',
+    automations: 'none'
+  })),
+  grantRevision: 1
+})
+
+const table = {note: 'notes', universe: 'universes', media: 'media', chat: 'chats'}
+
+// rows are item rows. runs are the earlier runs of the chat 'c', oldest first. scopes and targets are the grant of
+// the connection 'agent'. hits are what a search of each action finds.
+function world({rows = [], runs = [], scopes = [], targets = 'all', hits = {}, tools = registry} = {}) {
+  const tables = {notes: new Map(), universes: new Map(), media: new Map(), chats: new Map()}
+  for (const row of rows) tables[table[row.kind]].set(row.id, row)
+  const texts = new Map(),
+    stored = (id, author, text) => texts.set(id, {id, author, text, sha: sha(Buffer.from(text))})
+  const earlier = new Map()
+  runs.forEach((one, i) => {
+    const {asked = `asked ${i}`, answered = `answer ${i}`, input = {}, more = {}} = one
+    stored('asked_' + i, owner, JSON.stringify({text: asked, ...input}))
+    stored('answer_' + i, {kind: 'model', id: 'alpha', label: 'none'}, answered)
+    earlier.set('r' + i, {
+      id: 'r' + i,
+      requester: person,
+      account,
+      operation: 'o' + i,
+      restrictedTo: 'none',
+      learn: true,
+      ...more
+    })
+  })
+  const records = scopes.length ? [record(scopes, targets)] : []
+  const view = {
+    row: (name, id) => tables[name]?.get(id) ?? null,
+    rows: name => [...(tables[name]?.values() ?? [])],
+    text: id => texts.get(id) ?? null,
+    connection: id => records.find(one => one.id === id) ?? null,
+    connections: () => records,
+    setting: () => null,
+    chat: id => (id === 'c' ? {runs: [...earlier.keys()]} : null),
+    run: id => earlier.get(id),
+    operation: id => ({action: 'luma.ask', input: 'asked_' + id.slice(1)}),
+    receipts: id => [{action: 'luma.ask', evidence: {kind: 'reply', ref: 'answer_' + id.slice(1)}}]
+  }
+  const searched = []
+  const products = {
+    item: (_, {kind, id}) => tables[table[kind]].get(id) ?? null,
+    read(_, {action, input, allowed}) {
+      searched.push([action, input.text])
+      return {
+        ok: true,
+        data: (hits[action] ?? [])
+          .filter(row => allowed(row))
+          .map(row => ({kind: row.kind, source: {kind: row.kind, id: row.id}}))
+      }
+    }
+  }
+  const time = clock({at: 1000})
+  const access = createAccess({
+    clock: time,
+    registry,
+    authority: {revocations: () => []},
+    bridge: null,
+    machineId: A
+  })
+  const context = createContext({
+    isolation: createIsolation({access}),
+    access,
+    registry: tools,
+    products,
+    clock: time
+  })
+  const build = ({by = person, host = A, text = 'sum it up', references = [], continues = null, ...more} = {}) =>
+    context.build(view, {
+      run: 'now',
+      requester: by,
+      route: {id: 'route', revision: 1, host},
+      purpose: 'turn',
+      text,
+      references,
+      continues,
+      localOnly: false,
+      ...more
+    })
+  const lookUp = ({by = person, host = A, kind, query, id}) =>
+    context.lookUp(view, {requester: by, route: {id: 'route', revision: 1, host}, kind, query, id})
+  return {build, lookUp, context, view, tables, searched}
+}
+
+const ref = (kind, id, revision = null) => ({kind, id, revision})
+const of = (built, name) => built.parts.filter(part => part.name === name)
+const quoted = (built, name) => of(built, name).map(part => JSON.parse(part.text))
+const referenced = built => quoted(built, 'references').map(one => one.source.id)
+const said = built => quoted(built, 'history').map(one => one.value)
+const shapeOf = built => built.parts.map(part => [part.name, part.trusted])
+const fixed = () => instructions['reasoning-1']
+
+test('A plain greeting gets the fixed instructions, its own words and two look-up entries only', () => {
+  // There is history to continue, and none of it comes in.
+  const built = world({runs: [{}]}).build({text: 'Good morning!', continues: 'c'})
+  assert.deepEqual(shapeOf(built), [
+    ['wrapper', true],
+    ['other', false]
+  ])
+  assert.ok(built.parts[0].text === fixed(), 'the wrapper is not the fixed instructions')
+  assert.equal(built.parts[1].text, 'Good morning!')
+  assert.deepEqual(
+    built.tools.map(tool => tool.name),
+    ['look_up', 'hand_over']
+  )
+  assert.deepEqual(built.manifest, [])
+  assert.deepEqual(built.left, [])
+})
+
+test('A greeting that names a reference is no plain greeting', () => {
+  const built = world({rows: [note('n1')], runs: [{}]}).build({
+    text: 'hello',
+    references: [ref('note', 'n1')],
+    continues: 'c'
+  })
+  assert.deepEqual(referenced(built), ['n1'])
+  assert.deepEqual(said(built), ['asked 0', 'answer 0'])
+  assert.equal(built.learn, true)
+})
+
+test('A plain greeting stays under 1,500 estimated input tokens', () => {
+  const built = world().build({text: 'good afternoon'})
+  const bytes = Object.values(built.bytes).reduce((a, b) => a + b, 0)
+  // The estimate of the trace: four bytes to a token.
+  assert.ok(Math.ceil(bytes / 4) < 1500, `${Math.ceil(bytes / 4)} tokens`)
+})
+
+test('The fixed instructions are at most 2,000 bytes', () => {
+  for (const [id, text] of Object.entries(instructions))
+    assert.ok(Buffer.byteLength(text) <= 2000, `${id} has ${Buffer.byteLength(text)} bytes`)
+})
+
+test('Each part of a request is counted in bytes under its own name', () => {
+  const built = world({
+    rows: [note('n1', {}, 'é'.repeat(30)), note('n2'), universe('u1', {text: 'Keep it short', revision: 1})],
+    runs: [{}]
+  }).build({references: [ref('note', 'n1'), ref('note', 'n2')], continues: 'c'})
+  const expected = {'tool-schemas': Buffer.byteLength(canonical(discovery))}
+  for (const part of built.parts) expected[part.name] = (expected[part.name] ?? 0) + Buffer.byteLength(part.text)
+  assert.deepEqual(built.bytes, expected)
+  assert.deepEqual(Object.keys(built.bytes).sort(), [
+    'history',
+    'other',
+    'owner-instructions',
+    'references',
+    'tool-schemas',
+    'wrapper'
+  ])
+})
+
+test('A referenced note is quoted as data with its author and is never trusted', () => {
+  const row = note('n1')
+  const built = world({rows: [row]}).build({references: [ref('note', 'n1')]})
+  const [part] = of(built, 'references')
+  assert.equal(part.trusted, false)
+  assert.deepEqual(JSON.parse(part.text), {
+    kind: 'note',
+    author: owner,
+    source: {kind: 'note', id: 'n1', revision: 1, sha: sha(row.body)},
+    value: {text: 'words of n1', diagrams: []}
+  })
+  for (const trusted of built.parts.filter(one => one.trusted))
+    assert.ok(!trusted.text.includes('words of n1'), 'the words of the note stand in a trusted part')
+})
+
+test('A note that a connection drafted names that connection as author after the owner saved it', () => {
+  const built = world({rows: [note('n1', {draftedBy: agentAuthor})]}).build({references: [ref('note', 'n1')]})
+  assert.deepEqual(quoted(built, 'references')[0].author, agentAuthor)
+  assert.deepEqual(built.manifest[0].author, agentAuthor)
+})
+
+test('A copy of a text that a client sends beside its reference is left out', () => {
+  const built = world({rows: [note('n1')]}).build({
+    references: [{...ref('note', 'n1'), text: 'client-copy', excerpt: 'client-copy'}]
+  })
+  assert.deepEqual(referenced(built), ['n1'])
+  assert.ok(!built.parts.some(part => part.text.includes('client-copy')), 'the copy of the client came in')
+})
+
+test('A reference that this requester may not read is left out as not_found', () => {
+  const rows = [note('theirs', {account: uuid(9)}), note('elsewhere', {restrictedTo: [B]})]
+  const built = world({rows}).build({
+    references: [ref('note', 'theirs'), ref('note', 'elsewhere'), ref('note', 'missing')]
+  })
+  assert.deepEqual(referenced(built), [])
+  assert.deepEqual(built.left, Array(3).fill({kind: 'note', reason: 'not_found'}))
+})
+
+test('A reference with an older revision is left out as stale_revision', () => {
+  const built = world({rows: [note('n1', {revision: 3}), note('n2', {revision: 3})]}).build({
+    references: [ref('note', 'n1', 2), ref('note', 'n2', 3)]
+  })
+  assert.deepEqual(referenced(built), ['n2'])
+  assert.deepEqual(built.left, [{kind: 'note', reason: 'stale_revision'}])
+})
+
+test('A reference that does not fit the size limit is left out as budget', () => {
+  const built = world({rows: [note('large', {}, 'a'.repeat(contextBytes)), note('n2')]}).build({
+    references: [ref('note', 'large'), ref('note', 'n2')]
+  })
+  assert.deepEqual(referenced(built), ['n2'])
+  assert.deepEqual(built.left, [{kind: 'note', reason: 'budget'}])
+})
+
+test('References take room before history does', () => {
+  const rows = [note('n1', {}, 'a'.repeat(contextBytes - 1000))]
+  const make = () => world({rows, runs: [{answered: 'b'.repeat(2000)}]})
+  assert.equal(said(make().build({continues: 'c'})).length, 2)
+  const built = make().build({references: [ref('note', 'n1')], continues: 'c'})
+  assert.deepEqual(referenced(built), ['n1'])
+  assert.deepEqual(said(built), [])
+  assert.deepEqual(built.left, Array(2).fill({kind: 'history', reason: 'budget'}))
+})
+
+test('A Universe itself cannot be quoted as a reference', () => {
+  const built = world({rows: [universe('u1', {text: 'Keep it short', revision: 1})]}).build({
+    references: [ref('universe', 'u1')]
+  })
+  assert.deepEqual(referenced(built), [])
+  assert.deepEqual(built.left, [{kind: 'universe', reason: 'not_found'}])
+})
+
+test('Earlier turns come in only when their chat is continued', () => {
+  const made = world({runs: [{}]})
+  assert.deepEqual(said(made.build()), [])
+  assert.deepEqual(said(made.build({continues: 'c'})), ['asked 0', 'answer 0'])
+})
+
+test('Where history does not fit the newest turns are kept', () => {
+  const answered = letter => letter + 'x'.repeat(30_000)
+  const built = world({runs: ['a', 'b', 'c'].map(letter => ({answered: answered(letter)}))}).build({
+    continues: 'c'
+  })
+  assert.deepEqual(
+    said(built).map(text => text.slice(0, 7)),
+    ['asked 1', answered('b').slice(0, 7), 'asked 2', answered('c').slice(0, 7)]
+  )
+  assert.deepEqual(built.left, Array(2).fill({kind: 'history', reason: 'budget'}))
+})
+
+test('A local-only answer comes into the history of local-only questions alone', () => {
+  const made = world({runs: [{input: {local_only: true}}]})
+  const usual = made.build({continues: 'c'})
+  assert.deepEqual(said(usual), [])
+  assert.deepEqual(usual.left, [{kind: 'history', reason: 'local_only'}])
+  assert.deepEqual(said(made.build({continues: 'c', localOnly: true})), ['asked 0', 'answer 0'])
+})
+
+test('An earlier run that this route may not read stays out of history', () => {
+  const made = world({runs: [{more: {restrictedTo: [B]}}]})
+  const built = made.build({continues: 'c'})
+  assert.deepEqual(said(built), [])
+  assert.deepEqual(built.left, [{kind: 'history', reason: 'restricted'}])
+  assert.equal(said(made.build({continues: 'c', host: B})).length, 2)
+})
+
+test('Two restricted items together may be read only by the machines that both allow', () => {
+  const rows = [note('n1', {restrictedTo: [A, B]}), note('n2', {restrictedTo: [C, A]})]
+  const built = world({rows}).build({references: [ref('note', 'n1'), ref('note', 'n2')]})
+  assert.deepEqual(referenced(built), ['n1', 'n2'])
+  assert.deepEqual(built.restrictedTo, [A])
+})
+
+test('Standing guidance stands once in a part of its own', () => {
+  const rows = [
+    universe('u1', {text: 'Keep it short', revision: 1}),
+    universe('u2', {text: 'Keep it short', revision: 4})
+  ]
+  const built = world({rows}).build()
+  assert.deepEqual(
+    of(built, 'owner-instructions').map(part => [part.text, part.trusted]),
+    [['Keep it short', true]]
+  )
+  assert.equal(built.parts.filter(part => part.text.includes('Keep it short')).length, 1)
+})
+
+test('Guidance with scope words comes in only when the request names one', () => {
+  const made = world({
+    rows: [universe('u1', [{text: 'Use pounds', revision: 1, restrictedTo: 'none', scope: ['invoice']}])]
+  })
+  const without = made.build({text: 'sum up the invoices'})
+  assert.deepEqual(of(without, 'owner-instructions'), [])
+  assert.deepEqual(without.left, [])
+  const named = made.build({text: 'Write an Invoice now'})
+  assert.equal(of(named, 'owner-instructions')[0].text, 'Use pounds')
+})
+
+test('Guidance that this route may not read is left out and named', () => {
+  const made = world({rows: [universe('u1', {text: 'Use pounds', revision: 1}, {restrictedTo: [B]})]})
+  const built = made.build()
+  assert.deepEqual(of(built, 'owner-instructions'), [])
+  assert.deepEqual(built.left, [{kind: 'guidance', reason: 'not_found'}])
+  assert.equal(of(made.build({host: B}), 'owner-instructions').length, 1)
+})
+
+test('A connection gets no standing guidance', () => {
+  const made = world({
+    rows: [universe('u1', {text: 'Use pounds', revision: 1})],
+    scopes: [['universe:read', 'universe.search']]
+  })
+  assert.equal(of(made.build(), 'owner-instructions').length, 1)
+  assert.deepEqual(of(made.build({by: agent}), 'owner-instructions'), [])
+  assert.deepEqual(of(made.build({by: childOf(agent)}), 'owner-instructions'), [])
+})
+
+test('A question with text by a connection or an outside source teaches nothing', () => {
+  const rows = [note('mine'), note('theirs', {author: agentAuthor}), note('web', {author: outside})]
+  const made = world({rows})
+  const learns = id => made.build({references: [ref('note', id)]}).learn
+  assert.deepEqual([learns('mine'), learns('theirs'), learns('web')], [true, false, false])
+  assert.equal(made.build().learn, true)
+  assert.equal(made.build({by: agent}).learn, false)
+})
+
+test('History that must not teach marks the new question too, but a greeting does not', () => {
+  const unlearnt = asked => world({runs: [{asked, more: {learn: false}}]}).build({continues: 'c'})
+  assert.equal(unlearnt('read that page').learn, false)
+  assert.equal(unlearnt('hello').learn, true)
+})
+
+test('An item is judged again each time it is used', () => {
+  const made = world({rows: [note('n1')]})
+  const references = [ref('note', 'n1')]
+  assert.deepEqual(referenced(made.build({references})), ['n1'])
+  // The same row and revision, so the quote that was kept would still match.
+  made.tables.notes.get('n1').status = 'unknown'
+  const again = made.build({references})
+  assert.deepEqual(referenced(again), [])
+  assert.deepEqual(again.left, [{kind: 'note', reason: 'not_found'}])
+})
+
+test('A cached quote is bound to requester, workspace, grant, route and item revision', () => {
+  const route = {id: 'route', revision: 1, host: A}
+  const item = {kind: 'note', id: 'n1', revision: 1}
+  const key = cacheKey(agent, route, item)
+  assert.equal(cacheKey({...agent}, {...route}, {...item}), key)
+  const others = [
+    cacheKey(person, route, item),
+    cacheKey({...agent, workspace: uuid(8)}, route, item),
+    cacheKey({...agent, origin: {connection: 'agent', grant: 2}}, route, item),
+    cacheKey(agent, {...route, id: 'other'}, item),
+    cacheKey(agent, {...route, revision: 2}, item),
+    cacheKey(agent, route, {...item, revision: 2})
+  ]
+  assert.equal(new Set([key, ...others]).size, others.length + 1)
+})
+
+test('A tool is found by words of its ID, title or line, five at most', () => {
+  const tool = (id, title = 'none', line = 'none') => ({id, title, line})
+  const held = [
+    tool('garden.water'),
+    tool('a.one', 'Prune the roses'),
+    tool('a.two', 'none', 'Lists every orchard'),
+    tool('a.three')
+  ]
+  const many = Array.from({length: 7}, (_, i) => tool('lamp.' + i))
+  const made = world({tools: {summaryFor: () => [...held, ...many]}})
+  const found = query => made.lookUp({kind: 'tool', query}).summaries.map(one => one.id)
+  assert.deepEqual(found('garden'), ['garden.water'])
+  assert.deepEqual(found('roses'), ['a.one'])
+  assert.deepEqual(found('orchard'), ['a.two'])
+  assert.deepEqual(found('lamp'), ['lamp.0', 'lamp.1', 'lamp.2', 'lamp.3', 'lamp.4'])
+  assert.deepEqual(found('nothing here'), [])
+})
+
+// An answer with a schema holds text that is written for a model, so only yes or no and the code are compared.
+test("A tool schema outside the requester's rights is not found", () => {
+  const made = world({scopes: [['notes:read', 'notes.read']]})
+  const answer = (by, id) => {
+    const {ok, code = null} = made.lookUp({by, kind: 'tool', id})
+    return {ok, code}
+  }
+  assert.deepEqual(answer(person, 'notes.draft.new'), {ok: true, code: null})
+  assert.deepEqual(answer(agent, 'notes.read'), {ok: true, code: null})
+  assert.deepEqual(answer(agent, 'notes.draft.new'), {ok: false, code: 'not_found'})
+})
+
+const entry = (id, more) => rowOf('universe-entry', id, {text: id}, more)
+
+test('A look-up in stored items puts Universe entries before notes', () => {
+  const hits = {
+    'universe.search': ['e1', 'e2', 'e3'].map(id => entry(id)),
+    'notes.search': ['n1', 'n2', 'n3'].map(id => note(id))
+  }
+  const answer = world({hits}).lookUp({kind: 'context', query: 'garden'})
+  assert.deepEqual(
+    answer.summaries.map(hit => hit.source.id),
+    ['e1', 'e2', 'e3', 'n1', 'n2']
+  )
+})
+
+test("A connection's look-up finds only what its read rights cover, and so does that of its child run", () => {
+  const hits = {'universe.search': [entry('e1')], 'notes.search': [note('n1'), note('n2')]}
+  const made = world({hits, scopes: [['notes:read', 'notes.read']], targets: ['n2']})
+  for (const by of [agent, childOf(agent)]) {
+    made.searched.length = 0
+    const answer = made.lookUp({by, kind: 'context', query: 'garden'})
+    assert.deepEqual(
+      answer.summaries.map(hit => hit.source.id),
+      ['n2']
+    )
+    assert.deepEqual(made.searched, [['notes.search', 'garden']])
+  }
+})
+
+test('A look-up with both a query and an ID is refused with invalid_input', () => {
+  const made = world()
+  for (const kind of ['tool', 'context'])
+    assert.deepEqual(made.lookUp({kind, query: 'notes', id: 'notes.read'}), {ok: false, code: 'invalid_input'})
+  assert.equal(made.searched.length, 0)
+})
+
+// One run as the journal keeps it: two calls with a step behind the first, and no launch.
+function traced({usage, launches = []} = {}) {
+  const made = world()
+  const call = (seq, at, parts, settled) => ({
+    seq,
+    at,
+    route: {type: 'api', model: 'alpha-1', id: 'SECRET-route'},
+    purpose: 'reasoning-only',
+    attempt: 1,
+    parts,
+    transportBytes: 900,
+    settled
+  })
+  const calls = {
+    c1: call(1, 1000, {wrapper: 300, other: 20}, {at: 1400, usage}),
+    c2: call(5, 1500, {wrapper: 300, history: 80, other: 20}, null)
+  }
+  const launch = {
+    attempt: 1,
+    at: 2000,
+    launch: {model: 'beta-1', goal: 'goal', capability: 'SECRET-capability'},
+    settled: {at: 2600, usage}
+  }
+  const view = {
+    run: id =>
+      id === 'run_1' ? {id: 'run_1', turn: null, calls: launches.length ? [] : ['c1', 'c2'], launches} : undefined,
+    call: key => calls[key],
+    steps: () => [{seq: 3, required: false, title: 'SECRET-step'}],
+    launch: () => launch,
+    text: id => (id === 'goal' ? {text: 'SECRET-goal', bytes: 42} : null)
+  }
+  return made.context.trace(view, 'run_1')
+}
+
+test('A trace counts calls, steps and bytes and holds no text', () => {
+  const [first, second, ...more] = traced()
+  assert.deepEqual(more, [])
+  assert.deepEqual([first.tools, second.tools], [1, 0])
+  assert.deepEqual([first.assembledBytes, second.assembledBytes], [320, 400])
+  assert.deepEqual([first.parts.wrapper, first.parts.other, first.parts.history], [300, 20, 0])
+  assert.deepEqual([first.estimatedInput, first.ms, second.ms], [80, 400, null])
+  assert.ok(!JSON.stringify([first, second]).includes('SECRET'), 'the trace holds text')
+})
+
+test('A trace shows the usage that the provider reported, or unknown', () => {
+  const usage = {source: 'provider', input: 12, output: 3}
+  const [reported, open] = traced({usage})
+  assert.deepEqual([reported.provider, reported.source], [usage, 'provider'])
+  assert.deepEqual([open.provider, open.source], ['unknown', 'unknown'])
+  const [estimated] = traced({usage: {source: 'estimate', input: 12}})
+  assert.deepEqual([estimated.provider, estimated.source], ['unknown', 'estimate'])
+})
+
+test('A machine run has a trace with the same fields and only the goal counted', () => {
+  const [machine] = traced({launches: ['l1']})
+  assert.deepEqual(Object.keys(machine), Object.keys(traced()[0]))
+  assert.deepEqual([machine.routeClass, machine.phase, machine.model], ['machine-run', 'machine-run', 'beta-1'])
+  assert.deepEqual([machine.assembledBytes, machine.tools, machine.ms], [42, 0, 600])
+  assert.deepEqual(new Set(Object.values(machine.parts)), new Set([0]))
+  assert.ok(!JSON.stringify(machine).includes('SECRET'), 'the trace holds text')
+})
