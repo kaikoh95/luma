@@ -1,10 +1,6 @@
 // Contract 6.3, THE LISTS: built files that wait for a caller, each with the piece that will call it. What such a
 // file imports waits with it. The piece that calls a file takes its line out.
 export const notYetCalled = Object.freeze({
-  'hub/assembly.js': 's6-switch',
-  'hub/start-page.js': 's6-switch',
-  'web/start.html': 's6-switch',
-  'web/start.js': 's6-switch',
   'hub/engine-transfer.js': 's6-backup',
   'hub/workspace-bundle.js': 's6-backup',
   'hub/universe-carry.js': 's6-backup',

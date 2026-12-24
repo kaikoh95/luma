@@ -1,6 +1,6 @@
-// Contract 5.1: the host of the engine beside today's hub, behind one start option, and the one door for a page. Only
-// node's own modules are imported here: the files of the engine are loaded inside openEngine, so that a hub without
-// the option loads none of them.
+// Contracts 5.1, 6.2 and 6.3: the order in which the hub starts, the host of the one engine and the one door for a
+// page. The files of the engine are loaded inside openEngine, so that one that cannot be loaded is the fault of the
+// start and the start page can name it.
 import {createHash} from 'node:crypto'
 import {chmod, mkdir} from 'node:fs/promises'
 import {join} from 'node:path'
@@ -20,13 +20,9 @@ export const classes = Object.freeze([
   'browser'
 ])
 
-export function switches(given = {}) {
-  const known = Object.entries(given).every(
-    ([name, value]) => classes.includes(name) && ['today', 'v1'].includes(value)
-  )
-  if (!known) throw new Error('invalid_switch')
-  return Object.freeze(Object.fromEntries(classes.map(name => [name, given[name] ?? 'today'])))
-}
+// What a state tells a page beside the contract: every class runs on the engine. The pages of the products read a
+// name of it, so the field stays in the state until they ask on() of their shell alone.
+const everyClass = Object.freeze(Object.fromEntries(classes.map(name => [name, 'v1'])))
 
 const reads = ['describe', 'inspect']
 const unqueued = ['stop', 'pause', 'withdraw', 'answer']
@@ -77,18 +73,6 @@ function table(entries, taken, given, added) {
   return Object.freeze(all)
 }
 
-// The class that a row of a product belongs to, by the first word of its ID. Every other row is the engine's own.
-const products = {
-  chats: 'chat',
-  files: 'chat',
-  notes: 'notes',
-  diagrams: 'diagrams',
-  media: 'media',
-  automations: 'workflows',
-  universe: 'knowledge',
-  web: 'browser'
-}
-
 // What the door for agents gets from today's hub: the coordinator's key is put into each body as it stands at that
 // call, and nothing of an address is told.
 export function connectorPorts({cloud, data, site}) {
@@ -113,12 +97,45 @@ export function connectorPorts({cloud, data, site}) {
 const desktops = ['macos', 'windows', 'linux']
 const codeOf = (error, other) => [error?.message, error?.code].find(one => /^[a-z][a-z0-9_]{0,39}$/.test(one)) ?? other
 
-export async function openEngine({dir, engine, made, log = () => {}}) {
-  if (!engine) return null
-  const on = switches(engine.classes)
-  if (Object.values(on).every(value => value === 'today')) return null
+// Contract 6.2, THE ORDER. Each part is a function of start() in hub/server.js, and a test hands in scripted ones.
+// It answers as soon as the port is taken and the start page stands. ready ends when the clocks run, or with the
+// fault that the start page names. After a fault no later part runs, so nothing is opened to a device and nothing
+// is written. status is what the start page asks.
+const later = ['hub', 'engine', 'adapters', 'outside', 'clocks']
+// The steps that an import tells (Contract 6.1).
+const importSteps = 15
+export async function inOrder({port, page, moving, first, ended = () => false, ...parts}) {
+  const taken = await port()
+  const state = {step: null, done: 0, of: later.length, fault: null, ready: false}
+  page(() => state)
+  const ready = (async () => {
+    try {
+      moving()
+      const start = await first(name => {
+        state.of = importSteps + later.length
+        state.step = name
+        state.done = Math.min(state.done + 1, importSteps)
+      })
+      state.done = state.of - later.length
+      for (const name of later) {
+        if (ended()) throw new Error('closed')
+        state.step = 'start.' + name
+        await parts[name](start)
+        state.done++
+      }
+      state.ready = true
+    } catch (error) {
+      state.fault = {code: codeOf(error, 'unknown'), needed: error?.needed, free: error?.free}
+      throw error
+    }
+  })()
+  // The caller may never ask: the start page tells the fault.
+  ready.catch(() => {})
+  return {port: taken, ready}
+}
 
-  // A file of the engine that cannot be loaded does not stop today's hub: it is the fault of this start.
+export async function openEngine({dir, engine, made, log = () => {}}) {
+  // A file of the engine that cannot be loaded is the fault of this start.
   let unloaded = null
   const load = async file => {
     try {
@@ -168,7 +185,7 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
     }
   }
 
-  const ways = Object.entries(engine.today ?? {}).filter(([name]) => on[name] === 'v1')
+  const ways = Object.entries(engine.today ?? {}).filter(([name]) => classes.includes(name))
   let adapters = []
 
   // Contract 5.6: the devices of today's hub with their share rows, read anew at each call. A device of the owner has
@@ -191,7 +208,7 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
       .map(device => device.id)
   const link = made?.link ?? null
 
-  // A start that fails does not stop today's hub.
+  // A start that fails is told as fault, and every call is then refused.
   let host = null,
     press = null,
     attached = null,
@@ -287,10 +304,8 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
     await mkdir(folder, {recursive: true, mode: 0o700})
     await chmod(folder, 0o700)
     const presence = engine.ports.presence ?? createPresence()
-    const moved = row => {
-      const kind = products[row.id.split('.')[0]]
-      return !kind || on[kind] === 'v1'
-    }
+    // Every product runs on the engine. s6-moved takes the port out.
+    const moved = () => true
     clock = engine.ports.clock ?? (await import('./engine-clock.js')).realClock()
     // The portal's record: the port that was handed in, or with true the one over the send of the connector. The same
     // send asks for the portal's public key, which the carrying end of a link needs.
@@ -451,11 +466,9 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
         return []
       }
     })
-  // Every class at v1 has a key, so that the hub never takes one without an ADAPTER for a class at today.
+  // Every class has a key, so that the hub never writes another store where a class has no ADAPTER.
   const found = new Map(adapters)
-  const today = Object.freeze(
-    Object.fromEntries(classes.filter(name => on[name] === 'v1').map(name => [name, found.get(name) ?? null]))
-  )
+  const today = Object.freeze(Object.fromEntries(classes.map(name => [name, found.get(name) ?? null])))
 
   const parsed = body => {
     if (
@@ -520,7 +533,7 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
     },
     info: () => ({
       contract: contractVersion,
-      classes: on,
+      classes: everyClass,
       machine: host.machine,
       ...(connector ? {agents: connector.info()} : {})
     })

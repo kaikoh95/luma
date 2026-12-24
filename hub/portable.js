@@ -171,7 +171,8 @@ function launchDirectory(dir,create=false){
       return rel && !rel.startsWith('..') && !win32.isAbsolute(rel)
     })) return
   }
-  const path=join(dir,'.launcher')
+  // Contract 6.2: a folder of v1's own. A Luma of before does not answer there, so its status is never an answer.
+  const path=join(dir,'.launcher-v1')
   if(!privateEntry(dir,true)) return
   if(create) mkdirSync(path,{mode:0o700,recursive:true})
   if(privateEntry(path,true)) return path
@@ -287,7 +288,8 @@ export async function launchCoordinator({dir,port=9043,start,open=openDashboard,
   try {stop=listenForOpen(dir,show)}catch{}
   const close=()=>{stop?.();app.close()}
   if(!await show()) {close();return {status:'failed'}}
-  return {status:'started',close,canReopen:Boolean(stop)}
+  // The page is open while the hub still prepares: ready ends when it stands, or with the fault of the start.
+  return {status:'started',close,canReopen:Boolean(stop),ready:app.ready}
 }
 
 // What a move has to find at rest, and the marks that a move leaves in a folder (Contract 6.6).

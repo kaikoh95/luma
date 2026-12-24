@@ -1,9 +1,12 @@
 import {manageSession} from './session-manage.js'
 import {TerminalSessions,terminalOp} from './terminal.js'
 import {availableTerminal} from './tmux-client.js'
-import {certificate,defaultHome,openDashboard} from './portable.js'
+import {assertNotMoving,certificate,defaultHome,openDashboard,readiness,recordingKey} from './portable.js'
 import {CloudTasks,carriedLines,coded,doorProblem,errorCode,openSend,site} from './cloud.js'
-import {connectorPorts,openEngine} from './cutover.js'
+import {connectorPorts,inOrder,openEngine} from './cutover.js'
+import {engineOf} from './assembly.js'
+import {firstStart} from './first-start.js'
+import {startPage} from './start-page.js'
 import {MachinePool} from './pool.js'
 import {systemSampler} from './resources.js'
 import {baseId,platformFor} from './coordinator.js'
@@ -15,8 +18,6 @@ import {AgentRuntime} from './agent.js'
 import {chatRequestBytes,hasReferences,referenceBytes} from './reference-payload.js'
 import {importBodyLimit} from './agent-tools.js'
 import {ChatSessions} from './sessions.js'
-import {retireOwnerPlans} from './agent-goals.js'
-import {assertNotMoving,readiness,recordingKey} from './move-coordinator.js'
 import {handleOrganizer} from './organizer.js'
 import {noteUpload} from './note-files.js'
 import {noteDocumentWrite,notePreviewRequest} from '../web/note-lines.js'
@@ -149,14 +150,9 @@ const security={
 export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatform=platformFor(),sample=systemSampler(dir),cloudSend,discoverOnLaunch=false,
   providerKey=helper('credentials'),providerFetch=fetch,agentOptions,
   port=9043,lanPort=9044,browserOrigin,releaseDir,token=secret(),instance=null,permissionsProof,linkKey=null,open=openDashboard,
-  hosts=interfaces,execute,assistAdapter,think=helper('intelligence'),catalog,engine=null}={}) {
+  hosts=interfaces,execute,assistAdapter,think=helper('intelligence'),catalog,wrapKey=null}={}) {
   const useInstalledAction=execute===undefined
   if(useInstalledAction) execute=helper('action')
-  mkdirSync(dir,{recursive:true,mode:0o700})
-  assertNotMoving(dir)
-  if (think) {
-    try { if (!(await think({},['--check'])).available) think=null } catch { think=null }
-  }
   const name=userInfo().username
   async function installed() {
     if(!execute || catalog) return catalog
@@ -165,73 +161,80 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       if(Array.isArray(result.apps) && Array.isArray(result.browsers)) return result
     } catch { /* unavailable without a native helper */ }
   }
-  const installedCatalog=await installed()
-  assertNotMoving(dir)
-  const hub=new Hub(dir,{hostPlatform,execute,think,catalog:installedCatalog,name:/^[a-z]{1,20}$/i.test(name)?name[0].toUpperCase()+name.slice(1):''})
-  const pool=hub.pool=new MachinePool(hub,{sample})
-  if(process.platform==='darwin' && Number.parseInt(release())>=25) hub.noteFiles.transcribe=helper('transcribe')
-  const ai=hub.ai=localModels(hub,think,{keychain:providerKey,fetcher:providerFetch})
-  hub.think=ai.engine()
-  const metrics=new Metrics(hub)
-  const nativeMac=hostPlatform==='macos' && !!instance && typeof permissionsProof==='string' && permissionsProof.length>=32
-  if(assistAdapter===undefined){
-    if(execute){
-      const frames=nativeMac && useInstalledAction && macFrames(nativePath('action'),{
-        onIdleExit:signal=>{
-          if(hub.assistance?.session?.cancel.signal===signal) assistAdapter.onStop?.('capture')
-        }
-      })
-      assistAdapter=Object.assign((command,args,signal)=>
-        frames && command.op==='frame' ? frames(signal) : execute(command,args,signal),
-        {automation:hostPlatform==='macos'})
-      if(nativeMac){
-        assistAdapter.checkAccess=async signal=>{
-          try{
-            const {screenRecording,accessibility,postEvent}=await screenPermissions(execute,signal)
-            return !signal.aborted && screenRecording && accessibility && postEvent
-          }catch{return false}
-        }
-        assistAdapter.begin=async(_,signal)=>{
-          const ok=await assistAdapter.checkAccess(signal)
-          return {ok,permissionRequired:!ok}
+  // Contract 6.2: what the parts of the start make. Each stands from its part on, and no request reaches a route
+  // before the last part has ended.
+  let hub,pool,ai,metrics,nativeMac,assistance,packages,linked,goals,sessions,schedules,cloud,ENGINEHOST,lines,browsers
+  const timers=[]
+  // (5) new Hub, and what stands on it. Nothing here is opened to a device.
+  async function makeHub() {
+    if (think) {
+      try { if (!(await think({},['--check'])).available) think=null } catch { think=null }
+    }
+    const installedCatalog=await installed()
+    hub=new Hub(dir,{hostPlatform,execute,think,catalog:installedCatalog,name:/^[a-z]{1,20}$/i.test(name)?name[0].toUpperCase()+name.slice(1):''})
+    pool=hub.pool=new MachinePool(hub,{sample})
+    if(process.platform==='darwin' && Number.parseInt(release())>=25) hub.noteFiles.transcribe=helper('transcribe')
+    ai=hub.ai=localModels(hub,think,{keychain:providerKey,fetcher:providerFetch})
+    hub.think=ai.engine()
+    metrics=new Metrics(hub)
+    nativeMac=hostPlatform==='macos' && !!instance && typeof permissionsProof==='string' && permissionsProof.length>=32
+    if(assistAdapter===undefined){
+      if(execute){
+        const frames=nativeMac && useInstalledAction && macFrames(nativePath('action'),{
+          onIdleExit:signal=>{
+            if(hub.assistance?.session?.cancel.signal===signal) assistAdapter.onStop?.('capture')
+          }
+        })
+        assistAdapter=Object.assign((command,args,signal)=>
+          frames && command.op==='frame' ? frames(signal) : execute(command,args,signal),
+          {automation:hostPlatform==='macos'})
+        if(nativeMac){
+          assistAdapter.checkAccess=async signal=>{
+            try{
+              const {screenRecording,accessibility,postEvent}=await screenPermissions(execute,signal)
+              return !signal.aborted && screenRecording && accessibility && postEvent
+            }catch{return false}
+          }
+          assistAdapter.begin=async(_,signal)=>{
+            const ok=await assistAdapter.checkAccess(signal)
+            return {ok,permissionRequired:!ok}
+          }
         }
       }
+      else if(process.platform==='win32' && hostPlatform==='windows') assistAdapter=windowsScreen()
+      else if(process.platform==='linux' && hostPlatform==='linux' && discoverOnLaunch){
+        const {linuxScreen}=await import('./linux-screen.js')
+        assistAdapter=await linuxScreen()
+      }
     }
-    else if(process.platform==='win32' && hostPlatform==='windows') assistAdapter=windowsScreen()
-    else if(process.platform==='linux' && hostPlatform==='linux' && discoverOnLaunch){
-      const {linuxScreen}=await import('./linux-screen.js')
-      assistAdapter=await linuxScreen()
-    }
+    if((nativeMac || hostPlatform==='linux' && discoverOnLaunch) && availableTerminal(hostPlatform))
+      hub.terminal=new TerminalSessions(hostPlatform)
+    assistance=hub.assistance=new Assistance(hub,assistAdapter)
+    packages=downloads(releaseDir|| (existsSync(join(root,'releases'))?join(root,'releases'):join(dir,'Installers')))
+    linked=new LinkedMac(dir,hub)
+    await linked.link.load({key:linkKey})
+    assistance.attach(linked.link)
+    assistance.link.isOwnerLink=id=>linked.ownerLink===id
+    goals=new Goals(hub,false)
+    hub.goalRunner=goals
+    hub.agent=new AgentRuntime(hub,metrics,{...(discoverOnLaunch?{scanInstalled:installedRoutes}:{}),...agentOptions})
+    sessions=hub.sessions=new ChatSessions(hub,metrics)
+    schedules=new Schedules(hub,false)
+    cloud=new CloudTasks(hub,{metrics,goals,schedules,assistance},cloudSend)
+    hub.publicNotes=cloud
+    hub.universe=universeRuntime(hub,cloud,{keychain:providerKey})
+    hub.workspaceOwner=id=>cloud.pairingOwner(id)
+    hub.workspacePool=id=>cloud.workspace.pool(hub.clipOwner(id))
+    if(nativeMac && assistAdapter?.begin) assistance.trustEligible=d=>
+      d.platform==='web'?cloud.active && cloud.workspace.bound(d):['macos','linux','windows'].includes(d.platform) &&
+        (!d.cloudPin || cloud.active)
+    lastHost=hub.data.network
   }
-  if((nativeMac || hostPlatform==='linux' && discoverOnLaunch) && availableTerminal(hostPlatform))
-    hub.terminal=new TerminalSessions(hostPlatform)
-  const assistance=hub.assistance=new Assistance(hub,assistAdapter)
-  const packages=downloads(releaseDir|| (existsSync(join(root,'releases'))?join(root,'releases'):join(dir,'Installers')))
-  const linked=new LinkedMac(dir,hub)
-  await linked.link.load({key:linkKey})
-  assistance.attach(linked.link)
-  assistance.link.isOwnerLink=id=>linked.ownerLink===id
-  // At v1 nothing of today's start changes a goal or a schedule: the rows of today stay as they are (Contract 5.18, 8).
-  const classicStart=engine?.classes?.workflows!=='v1'
-  if(classicStart) retireOwnerPlans(hub)
-  const goals=new Goals(hub,classicStart)
-  hub.goalRunner=goals
-  hub.agent=new AgentRuntime(hub,metrics,{...(discoverOnLaunch?{scanInstalled:installedRoutes}:{}),...agentOptions})
-  const sessions=hub.sessions=new ChatSessions(hub,metrics)
-  const schedules=new Schedules(hub,classicStart)
-  const cloud=new CloudTasks(hub,{metrics,goals,schedules,assistance},cloudSend)
-  hub.publicNotes=cloud
-  hub.universe=universeRuntime(hub,cloud,{keychain:providerKey})
-  hub.workspaceOwner=id=>cloud.pairingOwner(id)
-  hub.workspacePool=id=>cloud.workspace.pool(hub.clipOwner(id))
-  if(nativeMac && assistAdapter?.begin) assistance.trustEligible=d=>
-    d.platform==='web'?cloud.active && cloud.workspace.bound(d):['macos','linux','windows'].includes(d.platform) &&
-      (!d.cloudPin || cloud.active)
   let scanned=Date.now()
   const networks=new Map()
   const opening=new Map()
   const limits=new Map()
-  let lastHost=hub.data.network,closed=false
+  let lastHost=null,closed=false
   const selectedHosts=()=>new Set(hub.data.devices.filter(d=>d.platform!=='web'&&!d.cloudPin).map(d=>d.host).filter(Boolean))
   function closeLan(host) {
     const server=networks.get(host)?.server
@@ -432,12 +435,10 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     const card=local && /^\/v1\/host\/card\/([\w-]+)$/.exec(path)
     if(card){
       const native=nativeMac && req.headers.origin===undefined && auth==='Bearer '+token+'.'+permissionsProof
-      if(ENGINEHOST || native){
-        requireThat(native,403,'Open the Luma app.')
-        const found=get && await ENGINEHOST?.card(card[1])
-        requireThat(found,404,'Unknown endpoint.')
-        return found
-      }
+      requireThat(native,403,'Open the Luma app.')
+      const found=get && await ENGINEHOST.card(card[1])
+      requireThat(found,404,'Unknown endpoint.')
+      return found
     }
     if(local && ['/v1/host/permissions','/v1/host/trust','/v1/host/indicator','/v1/host/display-ready','/v1/host/app-task','/v1/host/dashboard-code'].includes(path)){
       requireThat(nativeMac && req.headers.origin===undefined && auth==='Bearer '+token+'.'+permissionsProof,
@@ -475,7 +476,6 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       finally{res.off('close',end)}
     }
     if(!get && path==='/v1/engine'){
-      if(!ENGINEHOST) throw coded(404,'engine_off')
       if(!local) throw coded(403,'not_owner')
       const sent=await body(req,{door:ENGINEHOST.door})
       // A request that closes ends a wait and nothing else.
@@ -607,7 +607,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if (get && path==='/v1/state'){
       const snapshot={...hub.state(self),...hub.beams.summary(self),intelligence:ai.info(self),pool:pool.state(self),metrics:metrics.view(self),assistance:assistance.status(self),...(local?{cloud:cloud.status,linkedMac:linked.info,webOrigin:browsers.origin,unattended:[...unattended],addresses:hosts(),network:networks.has(lastHost)?lastHost:null,activeNetworks:[...networks.keys()],
       lanProblem:[...selectedHosts()].some(h=>!networks.has(h))?'A paired address is offline. Reconnect to Wi-Fi or Tailscale, or pair again.':''}:{})}
-      const field=local && ENGINEHOST && ENGINEHOST.fault===null?ENGINEHOST.door.info():null
+      const field=local?ENGINEHOST.door.info():null
       if(field) snapshot.engine=field
       return local?localSnapshot(snapshot,req.headers['x-luma-snapshot']):snapshot
     }
@@ -675,64 +675,105 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       }
     }
   }
-  // Contract 5.1: the engine beside today's hub. No installed app sets the option, and without it nothing is opened.
-  // The door for agents gets its way to the portal and the identity from today's hub. A caller's own field stands.
-  const ports=connectorPorts({cloud,data:()=>hub.data.cloud,site})
-  // With open true the send puts no key in and needs none (Contract 5.27, recordRoot).
-  const connector=engine?.connector&&{...ports,send:openSend(cloud,ports.send),
-    ...(engine.connector===true?{}:engine.connector)}
-  const ENGINEHOST=engine?await openEngine({dir,engine:connector?{...engine,connector}:engine,made:{dir,hub,metrics,think,keychain:providerKey,fetcher:providerFetch,link:linked.madeLink},
-    log:code=>console.error('Engine: '+code)}):null
-  hub.adapters=ENGINEHOST?.today??null
-  if(ENGINEHOST) cloud.engine={door:ENGINEHOST.door,state:()=>ENGINEHOST.fault===null?ENGINEHOST.door.info():null}
-  // Contract 5.24, 6: the carried call and the work of a second machine. Without outward both are refused as today.
-  const lines=ENGINEHOST?.outward?carriedLines({hub,outward:ENGINEHOST.outward,account:engine.account}):null
-  cloud.carried=lines
-  linked.outward=ENGINEHOST?.outward??null
-  const browsers=new BrowserAccess({hub,listener,listen,loopback:browserOrigin==='loopback',hosts,isTailscaleIPv4})
-  const local=http.createServer(listener(true))
+  // (6) Contract 6.3: the one engine over the folder. The door for agents gets its way to the portal and the
+  // identity from the hub, and with open true the send puts no key in and needs none (Contract 5.27, recordRoot).
+  async function openHost(first) {
+    const ports=connectorPorts({cloud,data:()=>hub.data.cloud,site})
+    const made={dir,hub,metrics,think,keychain:providerKey,fetcher:providerFetch,link:linked.madeLink}
+    const engine=engineOf({hub,dir,start:first,made,wrapKey})
+    ENGINEHOST=await openEngine({dir,engine:{...engine,connector:{...ports,send:openSend(cloud,ports.send)}},made,
+      log:code=>console.error('Engine: '+code)})
+    // An engine that did not open: the start page names the fault, each call of its door is refused, and nothing
+    // of the hub is opened to a device or written.
+    if(ENGINEHOST.fault!==null) throw new Error(ENGINEHOST.fault)
+  }
+  // (7) the adapters, and the carried call and the work of a second machine (Contract 5.24, 6).
+  function adapt(first) {
+    hub.adapters=ENGINEHOST.today
+    cloud.engine={door:ENGINEHOST.door,state:()=>ENGINEHOST.door.info()}
+    lines=ENGINEHOST.outward?carriedLines({hub,outward:ENGINEHOST.outward,account:first.account}):null
+    cloud.carried=lines
+    linked.outward=ENGINEHOST.outward??null
+  }
+  // (8) the home network, the portal and linked computers. Nothing of it runs earlier, so no device sees an empty Luma.
+  async function goOutside() {
+    browsers=new BrowserAccess({hub,listener,listen,loopback:browserOrigin==='loopback',hosts,isTailscaleIPv4})
+    hub.beams=new Beams(hub,dir)
+    await hub.beams.start().catch(()=>console.error('Unable to start the optional Beam service.'))
+    await reconcile()
+    if(browserOrigin==='loopback') await browsers.open()
+    linked.poll()
+    cloud.start()
+    // Real application launches warm the local model catalogue in parallel
+    // with first paint. Neither a credential nor a prompt is required.
+    if(discoverOnLaunch) void hub.agent.browser.refresh?.()
+    if(discoverOnLaunch) void hub.agent.scan().catch(()=>{})
+  }
+  // (8) the clocks, last.
+  function runClocks() {
+    const sampling=setInterval(()=>pool.refresh(),5000)
+    sampling.unref()
+    const watchPeer=setInterval(()=>linked.poll(),4500)
+    watchPeer.unref()
+    const worker=setInterval(()=>{
+      assistance.expire()
+      cloud.maintain()
+      try { schedules.tick() } catch { console.error('Unable to update scheduled runs.') }
+      goals.tick().catch(()=>console.error('Unable to persist goal progress.'))
+    },1000)
+    worker.unref()
+    const cleanup=setInterval(reconcile,10000)
+    cleanup.unref()
+    timers.push(sampling,watchPeer,worker,cleanup)
+  }
+  // Everything that was made, whichever part the start reached.
+  function shut() {
+    hub?.beams?.close();hub?.noteFiles.close();hub?.terminal?.close();assistance?.close();sessions?.close();cloud?.close();browsers?.close()
+    for(const timer of timers) clearInterval(timer)
+    for(const host of networks.keys()) closeLan(host)
+    return ENGINEHOST?.close()
+  }
+  const code=({ttl}={})=>codes.mint({ttl})
+  // Contract 6.2: the start page is asked first for every request of the loopback listener.
+  const answer=listener(true)
+  let page=()=>false
+  const local=http.createServer((req,res)=>{if(!page(req,res)) answer(req,res)})
+  let started
   try{
-    port=await listen(local,port,'127.0.0.1')
-    assertNotMoving(dir)
+    started=await inOrder({
+      // (1) Taken: EADDRINUSE, and the folder is not touched.
+      port:async()=>port=await listen(local,port,'127.0.0.1'),
+      // (2) /health and the start page.
+      page:status=>{page=startPage({port,instance,codes,status})},
+      // (3) the mark of a move.
+      moving(){mkdirSync(dir,{recursive:true,mode:0o700});assertNotMoving(dir)},
+      // (4) the first start. The wrapping key goes to the first call of hostSecrets for engine.part/ and for engine/.
+      first:onStep=>firstStart({dir,wrapKey,onStep}),
+      hub:makeHub,engine:openHost,adapters:adapt,outside:goOutside,clocks:runClocks,
+      ended:()=>closed
+    })
   }catch(error){
     local.close()
-    await ENGINEHOST?.close()
+    codes.close()
     throw error
   }
-  hub.beams=new Beams(hub,dir)
-  await hub.beams.start().catch(()=>console.error('Unable to start the optional Beam service.'))
-  await reconcile()
-  if(browserOrigin==='loopback') await browsers.open()
-
-  linked.poll()
-  const sampling=setInterval(()=>pool.refresh(),5000)
-  sampling.unref()
-  const watchPeer=setInterval(()=>linked.poll(),4500)
-  watchPeer.unref()
-  const worker=setInterval(()=>{
-    assistance.expire()
-    cloud.maintain()
-    try { schedules.tick() } catch { console.error('Unable to update scheduled runs.') }
-    goals.tick().catch(()=>console.error('Unable to persist goal progress.'))
-  },1000)
-  worker.unref()
-  cloud.start()
-  // Real application launches warm the local model catalogue in parallel
-  // with first paint. Neither a credential nor a prompt is required.
-  if(discoverOnLaunch) void hub.agent.browser.refresh?.()
-  if(discoverOnLaunch) void hub.agent.scan().catch(()=>{})
-  const cleanup=setInterval(reconcile,10000)
-  cleanup.unref()
-  return {hub,port,token,cloud,code:({ttl}={})=>codes.mint({ttl}),get browserURL(){return browsers.origin},close(){codes.close();hub.beams.close();hub.noteFiles.close();hub.terminal?.close();assistance.close();sessions.close();cloud.close();browsers.close();clearInterval(sampling);clearInterval(watchPeer);clearInterval(worker);clearInterval(cleanup);closed=true;for(const host of networks.keys())closeLan(host);local.close();local.closeIdleConnections();return ENGINEHOST?.close()}}
+  // A part that runs is not cut: no later one begins, and what was made is closed when it has ended.
+  let closing
+  const close=()=>closing??=(closed=true,codes.close(),local.close(),local.closeIdleConnections(),started.ready.catch(()=>{}).then(shut))
+  const ready=started.ready.then(()=>({hub,port,token,cloud,code,get browserURL(){return browsers.origin},close}))
+  ready.catch(()=>{})
+  return {port,token,code,ready,close}
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
   process.umask(0o077)
   const mac=process.env.LUMA_MAC==='1'
   const desktop=!mac && process.argv.includes('--open')
-  const busy='Local port 9043 is busy. Return to your existing Luma window or close the app using this port before retrying.'
+  const busy='Another Luma is still running, perhaps from before the update. End it or restart the computer, then open Luma again'
   const failed='Luma could not open the dashboard. Check the default browser and try again.'
   const running='Luma is running. Keep this terminal open to coordinate your machines.'
+  // A fault of the start is on the start page. The log gets its code alone, and the hub stays up.
+  const told=ready=>ready.catch(e=>console.error('Luma could not open: '+(/^[a-z][a-z0-9_]{0,39}$/.test(e?.message)?e.message:'unknown')))
   try {
     let stop
     if(desktop && ['win32','linux'].includes(process.platform)){
@@ -740,6 +781,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
       const result=await launchCoordinator({dir:process.env.LUMA_HOME||defaultHome(),start:options=>start({...options,discoverOnLaunch:true}),open:openDashboard})
       if(result.status==='started'){
         stop=result.close
+        told(result.ready)
         console.log(running)
         if(!result.canReopen) console.warn('Automatic reopening is unavailable. Keep your dashboard tab open.')
       }else if(result.status==='reopened') console.log('Reopened your running Luma dashboard.')
@@ -750,14 +792,16 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
     }else if(mac){
       // The bearer and the proof come over the pipe that the app holds: no other program can read them there.
       const pipe=parentPipe(process.stdin)
-      const {token,proof,instance,linkKey}=await pipe.start()
+      const {token,proof,instance,linkKey,wrapKey}=await pipe.start()
       const app=await start({discoverOnLaunch:true,token,instance,permissionsProof:proof,
-        linkKey:linkKey && Buffer.from(linkKey,'base64')})
+        linkKey:linkKey && Buffer.from(linkKey,'base64'),wrapKey})
       stop=()=>app.close()
+      told(app.ready)
       pipe.ended(()=>{app.close();process.exit(0)})
     }else{
       const app=await start({discoverOnLaunch:true})
       stop=()=>app.close()
+      told(app.ready)
       const address=options=>'http://127.0.0.1:'+app.port+'/#code='+app.code(options)
       // A log or a redirected output keeps what it is given, so only a terminal is shown a code.
       if(!desktop) console.log(process.stdout.isTTY?'Open Luma once within 10 minutes: '+address({ttl:600000})
