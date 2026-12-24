@@ -4,11 +4,17 @@ import {Problem} from './core.js'
 // arbitrary text as a reason for ending a session.
 const reasons=new Map([
   ['locked','Unlock the sharing computer, then request sharing again.'],
-  ['secure-input','Secure Input is active on the Mac. Finish or leave the secure entry before reconnecting.'],
   ['console','The shared login session is unavailable. Return to that session before reconnecting.'],
   ['display','Check that the sharing computer still has its display connected and available. Then request sharing again.'],
   ['asleep','Wake the display on the sharing computer and request sharing again.'],
   ['capture','The sharing computer stopped providing frames. Check its display and screen permissions, then request sharing again.']
+])
+// The inputs of a person or of Luma that may be refused one at a time, and the fixed words with which a computer at
+// the other end of a relay says why. A picture is none of them.
+export const inputOps=new Set(['click','rightClick','doubleClick','move','drag','scroll','type','key'])
+export const refusals=new Map([
+  ['secure_input','Secure Input is on for that computer.'],
+  ['refused','That computer did not accept it.']
 ])
 export function screenIssue(reason){
   const message=reasons.get(reason)

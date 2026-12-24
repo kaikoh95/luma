@@ -1,5 +1,5 @@
 import {screenPointer} from './screen-pointer.js'
-import {screenIssue} from './screen-interruption.js'
+import {screenIssue,inputOps,refusals} from './screen-interruption.js'
 import {directOwner} from './paired-terminal.js'
 import {inventoryOwner} from './session-inventory.js'
 import {terminalOp,terminalRef,terminalState,terminalInput,terminalResult} from './terminal.js'
@@ -45,6 +45,11 @@ function display(c){
   if(c.op==='key') return 'Press '+c.key
   return 'Type “'+c.text+'”'
 }
+const operations={click:'click',rightClick:'right click',doubleClick:'double click',move:'pointer move',drag:'drag',
+  scroll:'scroll',type:'typing',key:'key press',pressLabel:'button press'}
+const refused=(op,reason)=>Object.assign(new Problem(409,'The '+(operations[op]||'input')+' was not sent. '+reason),{refused:true})
+// A screenReason ends the share, save that of Secure Input, which only says why this one input was not made.
+const oneInput=result=>result?.ok===false && (!result.screenReason || result.screenReason==='secure-input')
 // Only the grants persist. A live session, frames, control events and plans
 // never enter a job, receipt, history file, scheduler or model context.
 export class Assistance {
@@ -200,7 +205,8 @@ export class Assistance {
     if(s.upstream) this.link.end(s,issue?.screenReason)
   }
   observeDesktop(reason){
-    if(reason==='ready'){
+    // Secure Input guards the keyboard alone, so a report of it names no block and clears an older one.
+    if(reason==='ready' || reason==='secure-input'){
       this.desktopBlock=undefined
       return
     }
@@ -404,6 +410,9 @@ export class Assistance {
       taskControl && s.taskCheckedAt && this.now()-s.taskCheckedAt<6000,409,'Wait for a fresh screen.')
     const result=await this.dispatch(s,command)
     if(this.link.current===s && (op==='inspect' || op==='activate') && !result?.ok) return {ok:false}
+    // One refused input goes back as a reply, so that the share goes on at both ends.
+    if(this.link.current===s && inputOps.has(op) && oneInput(result))
+      return {ok:false,code:result.screenReason?'secure_input':'refused'}
     requireThat(result?.ok && this.link.current===s,409,'Screen input unavailable.')
     if(op==='frame'){
       requireThat(typeof result.image==='string' && result.image.length<=530000 &&
@@ -727,6 +736,13 @@ export class Assistance {
         if(checkOnly) s.pendingCheck=call.then(()=>{},()=>{})
         const result=await call
         recheck()
+        // The helper answered no to this one input: it was not made. The share and everything else stay.
+        if(!capture){
+          // From another computer only one of the fixed words is taken.
+          const reason=s.remote?result?.ok===false && inputOps.has(command.op) && refusals.get(result.code):
+            oneInput(result) && (result.error||(result.screenReason?'Secure Input is on for this Mac.':'This computer did not accept it.'))
+          if(reason) throw refused(command.op,reason)
+        }
         requireThat(result?.ok,409,(!s.remote && result?.error)||'Check screen access on the sharing computer.')
         if(checkOnly) return {ok:true}
         if(op==='frame'){
@@ -756,8 +772,110 @@ export class Assistance {
       }
       return {ok:true}
     } catch(error){
-      if(this.session===s) this.stop()
+      if(this.session===s && !error.refused) this.stop()
       throw error
     } finally{this.busy=false;s.pendingCheck=null;s.controlling=s.runningPlan=false}
   }
+}
+
+// Connect as a command (screens.control, Contract 3D). It runs on the machine that is to be opened, so that machine
+// is this one. It connects under a grant that is there already, or takes the live session that this viewer opened.
+// It makes no grant and widens none, and it calls no model. sleep is handed in by a test alone.
+export function connectWork({assist,sessions,sleep=ms=>new Promise(done=>setTimeout(done,ms))}){
+  const answer=(outcome,code,id)=>({outcome,proof:id?'read_back':null,revision:null,
+    evidence:id?{kind:'observation',ref:id,sha:'sha256:'+createHash('sha256').update(id).digest('hex')}:null,
+    data:[],...(code?{code}:{})})
+  // Who asked: the app of this Mac, or one paired page or device. Nothing else has a screen to look from.
+  const viewer=requester=>requester.kind==='coordinator'?baseId:['web','device'].includes(requester.kind)?requester.id:null
+  const account=self=>{try{return assist.hub.identity(self).id}catch{return null}}
+  // At this Mac's own app the person sits at the desktop: the grant is the owner's screen access, and no pairing.
+  const granted=(self,owner)=>self===baseId?owner==='owner' && assist.hub.data.assistAccounts.includes('owner'):
+    !!self && account(self)===owner && assist.allowed(self)
+  function ready(command){
+    return command.action==='screens.control' && assist.adapter && !assist.desktopIssue()?null:'unsupported'
+  }
+  async function permitted(){
+    if(!assist.adapter.checkAccess) return true
+    try{return await assist.adapter.checkAccess(new AbortController().signal)===true}catch{return false}
+  }
+  // The share of this machine that a viewer of this account has. One of another machine or account is not looked at.
+  function found(owner){
+    assist.expire()
+    const s=assist.session
+    return s && !s.nativeTask && !s.remote && !s.upstream && s.target===baseId && account(s.sender)===owner?s:null
+  }
+  // Approval alone is not a sign of life: the indicator of this Mac or a picture has to be heard from after it.
+  const live=s=>s.active && (s.host>s.started || !!s.frameAt)
+
+  async function perform(command,{may}){
+    if(ready(command)) return answer('failed','unsupported')
+    const self=viewer(command.requester), owner=command.requester.account
+    if(granted(self,owner) && !await permitted()) return answer('failed','unsupported')
+    const session=sessions.begin({operation:command.operation,run:command.run,step:command.step,account:owner,
+      workspace:command.workspace,kind:'screen',count:1,asks:true,
+      target:{machine:command.input.machine,title:assist.hub.data.pool?.name||assist.hub.allDevices()[0].name},
+      hooks:{takeover:null,frame:null,input:null,private:null,
+        handback:by=>granted(by.viewer==='app'?baseId:by.viewer,owner)?{ok:true}:{ok:false,code:'target_not_granted'},
+        allowed:by=>granted(by.viewer==='app'?baseId:by.viewer,owner)?null:'target_not_granted'}})
+    session.at(1)
+    // asked: the request of this operation, so that a person who declines it is not asked again.
+    let asked=null, taken=null, other=null, outcome='stopped'
+    const end=result=>{
+      outcome=result.code==='target_not_granted'?'expired':result.outcome
+      return result
+    }
+    try{
+      for(;;){
+        const over=assist.now()>=command.deadline
+        if(over && !granted(self,owner)) return end(answer('failed','target_not_granted'))
+        if(!may().ok){
+          if(over) outcome='expired'
+          return answer('stopped')
+        }
+        if(assist.desktopIssue()) return end(answer('failed','unsupported'))
+        // No picture of the desktop the person sits at, and no share: a fresh answer of the helper is the live sign.
+        if(self===baseId && granted(self,owner)){
+          if(!await permitted()) return end(answer('failed','unsupported'))
+          if(!may().ok) return answer('stopped')
+          return end(answer('done',undefined,command.input.machine))
+        }
+        if(self===baseId || !self){
+          session.hold('person_step')
+          await sleep(500)
+          continue
+        }
+        let s=found(owner)
+        const allowed=granted(self,owner)
+        // Continue on 'other_session' is the person's word to use that connection.
+        if(other && session.turn()==='agent'){taken=other;other=null}
+        if(!s && !assist.session && !asked && allowed){
+          if(!await permitted()) return end(answer('failed','unsupported'))
+          try{
+            const request=assist.handle(self,{op:'request',target:baseId})
+            asked=assist.session?.sender===self?assist.session.id:true
+            await request
+          }catch{asked??=true}
+          continue
+        }
+        if(s && allowed && (s.sender===self || s.id===taken)){
+          if(s.permissionRequired) return end(answer('failed','unsupported'))
+          if(live(s)) return end(answer('done',undefined,s.id))
+          // The person has yet to confirm on the Mac. Under a trusted pairing the app confirms by itself.
+          if(!s.active && !s.trusted) session.hold('person_step')
+        }else if(s && allowed){
+          other=s.id
+          session.hold('other_session')
+        }else{
+          other=null
+          session.hold('person_step')
+        }
+        await sleep(500)
+      }
+    }finally{
+      // A request of this operation that nobody confirmed does not stay on the screen of the Mac.
+      if(assist.session && assist.session.id===asked && !assist.session.active) assist.stop()
+      session.end(outcome)
+    }
+  }
+  return Object.freeze({actions:Object.freeze(['screens.control']),ready,perform})
 }
