@@ -353,7 +353,12 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
               : 'engine'
       return {read, lane, long: asked}
     },
-    info: () => ({contract: contractVersion, classes: on, ...(connector ? {agents: connector.info()} : {})})
+    info: () => ({
+      contract: contractVersion,
+      classes: on,
+      machine: host.machine,
+      ...(connector ? {agents: connector.info()} : {})
+    })
   })
 
   let closing = null
