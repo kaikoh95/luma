@@ -1,7 +1,8 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
-import {readdirSync, readFileSync} from 'node:fs'
+import {readdirSync, readFileSync, writeFileSync} from 'node:fs'
+import {join} from 'node:path'
 import {pair, serve} from '../../hub/connector-channel.js'
 import {dataFolder} from '../../hub/connector-route.js'
 import * as shipped from '../../hub/connector-tools.js'
@@ -161,6 +162,56 @@ test('the list is answered before the hub takes the connection', async t => {
   const client = await launcher(t, {connect: () => dialled})
   assert.deepEqual(namesOf(await client.list()), every)
   take({send() {}, async *lines() {}, close() {}})
+})
+
+test('--as label.tag: the name goes to the hub whole, and the names file is read under it', async t => {
+  const folder = tempFolder(t)
+  writeFileSync(
+    join(folder, 'connector-names.json'),
+    JSON.stringify({v: 1, labels: {claude: [every[0]], 'claude.abcd1234': [every[1]]}}),
+    {mode: 0o600}
+  )
+  const argv = ['--as', 'claude.abcd1234']
+  const greeted = []
+  const parts = {
+    contract: {describe: async () => ({problem: null, data: []})},
+    stamp: channel => {
+      greeted.push(channel.label)
+      return {ok: false, code: 'not_connected'}
+    },
+    toolCall: async () => refusal('not_found')
+  }
+  const connect = async () => {
+    const [near, far] = pair({peerA: null, peerB: null})
+    serve(parts, {channel: {via: 'local', machine: 'hub'}, stream: far, clock: clock({at: 0})})
+    return near
+  }
+  // With Luma closed the list is that of the name with its tag, and never that of the bare label.
+  const cold = await launcher(t, {...realPorts(argv, folder), connect: closed, argv})
+  assert.deepEqual(namesOf(await cold.list()), [every[1]])
+  const client = await launcher(t, {...realPorts(argv, folder), connect, argv})
+  assert.deepEqual(await client.call('luma_check'), refusal('not_connected'))
+  assert.ok(greeted.length > 0 && greeted.every(label => label === 'claude.abcd1234'))
+})
+
+test('a name of another form after --as ends the launcher with 2', async () => {
+  const none = () => {
+    throw new Error('not reached')
+  }
+  for (const name of ['claude.ABCD1234', 'claude.abcd123', 'claude.abcd1234.x', '.abcd1234'])
+    assert.equal(
+      await run({
+        argv: ['--as', name],
+        env: {},
+        stdin: [],
+        stdout: {write: none},
+        connect: none,
+        clock: clock({at: 0}),
+        tools: shipped
+      }),
+      2,
+      name
+    )
 })
 
 test('the real file imports nothing that reaches hub/beam-host.js or a store, and writes no file', () => {
