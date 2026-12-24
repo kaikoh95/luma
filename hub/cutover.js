@@ -379,11 +379,19 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
     // the link function, with the may that the host gives.
     const own = engine.ports.link
     const linking =
-      engine.far && typeof own === 'function'
+      typeof own === 'function'
         ? async given => {
+            // A paired device that today's hub of this computer alone reaches: a phone, a PC with the Windows app, and
+            // any other that is no linked machine. A web page does nothing, and this computer is not carried.
+            const carries = id => {
+              const device = devices().find(one => one.id === id)
+              if (!device || id === given.machine || id === 'mac' || device.platform === 'web') return false
+              return device.platform === 'windows' || !linked().includes(id)
+            }
+            if (!engine.far) return own({...given, carries})
             const {createFar} = await import('./machine-far.js')
             far = createFar({clock, may: given.may, machines: linked})
-            return own({...given, other: far.link})
+            return own({...given, carries, other: far.link})
           }
         : own
     host = await startHost({

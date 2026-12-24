@@ -38,13 +38,15 @@ export function works({parts}) {
 /**
  * The link port of one home. A message and its reply are copies, as between two machines.
  *
- * @param {{machine: string, receive: (message: any) => Promise<any>,
+ * carries(id) says that this computer's executor does the commands of that device: one that today's hub alone reaches.
+ *
+ * @param {{machine: string, receive: (message: any) => Promise<any>, carries?: (id: string) => boolean,
  *   other?: {send: (machine: string, message: any, signal?: AbortSignal) => Promise<any>} | null}} options
  */
-export function machineLink({machine, receive, other = null}) {
+export function machineLink({machine, receive, carries = (/** @type {string} */ _id) => false, other = null}) {
   return {
     async send(to, message, signal) {
-      if (to !== machine) {
+      if (to !== machine && !carries(to)) {
         if (!other) throw noReply()
         return other.send(to, message, signal)
       }
@@ -78,7 +80,8 @@ const intendedAt = (view, operation) =>
  *
  * @param {{dir: string, machine: string, secret: (name: string) => Promise<Buffer>, program: string,
  *   made: boolean, view: () => any, clock: any, limits: any, provider: any, work: ReturnType<typeof works>,
- *   epoch: () => number, may: (operation: string, command: any) => any, file?: string}} options
+ *   epoch: () => number, may: (operation: string, command: any) => any, file?: string,
+ *   carries?: (id: string) => boolean}} options
  */
 export async function machineExecutor({
   dir,
@@ -93,6 +96,7 @@ export async function machineExecutor({
   work,
   epoch,
   may,
+  carries,
   file = 'machine.db'
 }) {
   const folder = join(dir, 'engine')
@@ -125,6 +129,7 @@ export async function machineExecutor({
     perform: work.perform,
     ready: work.ready,
     provider,
+    carries,
     // The command goes with it: the far end of a second machine reads the epoch of it (Contract 5.24, 5).
     authority: {epoch, may: command => may(command.operation, command)}
   })

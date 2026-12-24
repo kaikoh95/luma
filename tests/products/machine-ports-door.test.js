@@ -691,3 +691,59 @@ test('a beam.act before hub.beams is there is refused with unsupported and reser
   assert.deepEqual(outcome(late), ['done', 'dispatched', null])
   assert.deepEqual(extension.sent, [{tab: 'beamtab_1', op: 'click', ref: 'ref_buy', value: undefined}])
 })
+
+// ---------------------------------------------------------------- a paired phone, which today's hub alone reaches
+
+const POCKET = {
+  id: 'device_phone',
+  name: 'Pocket',
+  platform: 'ios',
+  accountId: 'owner',
+  shared: false,
+  online: true,
+  capabilities: ['open_url', 'ask_ai', 'volume'],
+  mobileAI: {apple: true}
+}
+
+// The phone takes a job at once and answers it with the words of the test.
+async function withPhone(t, words = 'Opened.') {
+  const jobs = []
+  const w = await world(t, {devices: [POCKET], open: {act: undefined}})
+  // The paired devices, as the hub keeps them.
+  w.made.hub.data.devices.push(POCKET)
+  Object.assign(w.made.hub, {
+    device: id => (id === POCKET.id ? POCKET : w.made.hub.devices()[0]),
+    enqueue(_self, device, _message, proposal) {
+      const job = {id: 'job_' + jobs.length, target: device.id, ...proposal, status: 'pending', result: ''}
+      jobs.push(job)
+      return {job}
+    },
+    async runAuthorized(_self, _device, job) {
+      Object.assign(job, {status: 'done', result: words})
+    }
+  })
+  return {w, jobs}
+}
+
+test('open_url on a paired phone ends done after its receipt, and a second do of the operation sends nothing', async t => {
+  const {w, jobs} = await withPhone(t)
+  const machine = POCKET.id
+  const done = await w.start('devices.run.open_url', {machine, action: 'open_url', address: 'https://example.com/a'})
+  assert.deepEqual(outcome(done), ['done', 'dispatched', null])
+  const again = await w.start(
+    'devices.run.open_url',
+    {machine, action: 'open_url', address: 'https://example.com/a'},
+    {
+      key: '4e700000-0000-4000-8000-000000000001'
+    }
+  )
+  assert.equal(again.ids.operation, done.ids.operation)
+  assert.equal(jobs.length, 1)
+})
+
+test("ask_ai on a paired phone brings the phone's words into the step", async t => {
+  const {w} = await withPhone(t, 'Paris.')
+  const done = await w.start('devices.run.ask_ai', {machine: POCKET.id, action: 'ask_ai', text: 'capital of France'})
+  assert.equal(done.state, 'done', done.problem)
+  assert.deepEqual(values(done), [{text: 'Paris.'}])
+})

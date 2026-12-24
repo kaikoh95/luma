@@ -418,7 +418,7 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
   // ------------------------------------------------------------------ the link, made by the host in its step 4
 
   /** @param {any} given */
-  async function link({machine, program, secret, epoch, made, may, other = null}) {
+  async function link({machine, program, secret, epoch, made, may, other = null, carries}) {
     const tabs = createTabs({
       start: open.browser ?? (() => startChromium()),
       surfaces,
@@ -494,14 +494,15 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
         work,
         // The host tells the epoch that its record held at the start, which a restart never raises.
         epoch: () => at?.host.epoch() ?? epoch,
-        may
+        may,
+        carries
       })
     } catch (error) {
       await end()
       here = null
       throw error
     }
-    const port = machineLink({machine, receive: executor.receive, other})
+    const port = machineLink({machine, receive: executor.receive, carries, other})
     return {
       send: port.send,
       async close() {

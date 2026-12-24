@@ -63,7 +63,7 @@ function home(t) {
     performed: 0,
     /** @type {any} */
     view: null,
-    async open({made = false, parts} = {}) {
+    async open({made = false, parts, carries = undefined} = {}) {
       const work = works({
         parts: parts ?? [
           {
@@ -87,6 +87,7 @@ function home(t) {
         limits,
         provider,
         work,
+        carries,
         epoch: () => 1,
         may: () => ({ok: true})
       })
@@ -231,4 +232,32 @@ test('machine.db is deleted by its exact path between two starts of an engine th
   it.view = null
   const third = await it.open()
   assert.equal(await found(third, 'op_old'), 'reserved')
+})
+
+test('a carried device gets device actions alone: no other command and no launch. A linked machine gets its own message', async t => {
+  const carries = id => id === 'phone-1'
+  const it = home(t)
+  const run = {actions: ['devices.run.timer', 'browser.act'], ready: () => null, perform: async () => done()}
+  const executor = await it.open({parts: [run], carries})
+  const passed = []
+  const link = machineLink({
+    machine,
+    receive: executor.receive,
+    carries,
+    other: {
+      send: async to => {
+        passed.push(to)
+        return {ok: true}
+      }
+    }
+  })
+  const target = {kind: 'machine', id: 'phone-1', revision: null}
+  const timer = command({action: 'devices.run.timer', target})
+  assert.equal((await link.send('phone-1', message('do', timer))).ok, true)
+  const other = command({operation: 'op_2', target})
+  assert.equal((await link.send('phone-1', message('do', other))).code, 'not_found')
+  const launch = make.launch({operation: 'launch_1', machine: 'phone-1'})
+  assert.equal((await link.send('phone-1', message('launch', {launch}))).code, 'not_found')
+  await link.send('m-2', message('do', command({operation: 'op_3'})))
+  assert.deepEqual(passed, ['m-2'])
 })
