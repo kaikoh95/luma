@@ -117,7 +117,16 @@ async function claim(challenge, {kind, grant, connection, revision}) {
   try { response = await post({op:'claimGrant', challenge, kind, grant, connection, revision}) } catch {}
   if (response?.ok) return close('Approved. Return to Luma.')
   if (response?.status === 404) { forget(); return close(unknown) }
-  if (response?.status === 409) return close('This request can no longer be approved. Start again in Luma.')
+  // A claim counts once, so a 409 also follows one that was accepted and whose answer was lost.
+  if (response?.status === 409) {
+    let entry
+    try {
+      const read = await post({op:'readGrant', challenge})
+      if (read.status === 404) { forget(); return close(unknown) }
+      if (read.ok) entry = await read.json()
+    } catch {}
+    if (entry) return close(entry.claimed ? 'Approved. Return to Luma.' : 'This request can no longer be approved. Start again in Luma.')
+  }
   if (response?.status === 401) return signInAgain('Sign in again to approve.')
   button.disabled = false
   say('Could not approve. Try again.')

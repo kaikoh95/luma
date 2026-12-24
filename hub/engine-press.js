@@ -87,6 +87,7 @@ const LINES=[
   ['bytes','Size',one],
   ['references','Reference',list=>list.map(canonical)],
   ['choices','Choice',list=>list.map(({id,label})=>`${label} (${id})`)],
+  ['limited','Source limited to',list=>list??[]],
   ['files','Long text',list=>list.map(({name,bytes})=>`${name} (${bytes} bytes)`)],
   ['control','Answer',()=>['Approve or decline']]
 ]
@@ -142,7 +143,15 @@ export function pressJob({contract,stamp,presence,sentences}){
       try{
         const result=await contract.answer({channel:{...channel,proof:proofClass},requester:now.requester,
           input:{handoff,digest,decision,choice,text,shown},signal:new AbortController().signal})
-        return result.problem?{ok:false,code:result.problem}:{ok:true,value:result}
+        // The job reports the press. A decline, and work that failed behind a recorded answer, have a problem too.
+        const after=await inspected(contract,{channel,requester:now.requester,handoff,
+          signal:new AbortController().signal}).catch(()=>null)
+        // The word is the answer that stands: the other surface may have chosen or typed another one.
+        const stands=after?.state==='answered' && after.decision===decision &&
+          (decision!=='choose' || after.choice===choice) && (decision!=='answer' || after.text===text)
+        if(stands)
+          return {ok:true,value:{answered:decision,result}}
+        return {ok:false,code:result.problem??(after?'card_changed':'unknown_outcome')}
       }finally{ release() }
     }
 

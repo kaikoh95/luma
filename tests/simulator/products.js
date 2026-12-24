@@ -384,7 +384,9 @@ export function products({clock}){
       const end=to?body.text.indexOf(to,start):-1
       if(end<0) refuse('invalid_input','to')
       body.text=body.text.slice(0,start)+text+body.text.slice(end+to.length)
-    }
+    },
+    // Text behind the end of a note is a rule of patchText, which these products do not have.
+    append(){ refuse('unsupported') }
   }
   function patched(body,{content,changes}){
     const made=structuredClone(body)

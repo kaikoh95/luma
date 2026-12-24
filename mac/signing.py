@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 
 CODESIGN = "/usr/bin/codesign"
 APP_ID = "local.luma.mac"
-HELPERS = ("luma-action", "luma-credentials", "luma-intelligence", "luma-transcribe")
+HELPERS = ("luma-action", "luma-credentials", "luma-intelligence", "luma-peer", "luma-transcribe")
 INSTALLED = Path("/Applications/Luma.app")
 
 
@@ -64,7 +64,7 @@ def leaf(path):
         return hashlib.sha1(der.read_bytes()).hexdigest().upper()
 
 
-def components(app):
+def components(app, before=False):
     info = app / "Contents/Info.plist"
     helpers = app / "Contents/Resources/mac/bin"
     require(app.is_dir() and not app.is_symlink() and info.is_file() and not info.is_symlink(),
@@ -77,13 +77,23 @@ def components(app):
     files = {}
     for name in HELPERS:
         path = helpers / name
-        if name in ("luma-intelligence", "luma-transcribe") and not path.exists() and not path.is_symlink():
+        optional = ("luma-intelligence", "luma-transcribe") + (("luma-peer",) if before else ())
+        if name in optional and not path.exists() and not path.is_symlink():
             continue
         require(path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(app.resolve()),
                 "Missing or linked " + name)
         files[name] = path
     files[APP_ID] = app
     return files
+
+
+def bundled_node(app):
+    path = app / "Contents/Resources/node"
+    if not path.exists() and not path.is_symlink():
+        return None
+    require(path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(app.resolve()),
+            "Missing or linked node")
+    return path
 
 
 def apple_requirement(identifier, team=None):
@@ -108,7 +118,7 @@ def designated(path):
 
 
 def continuity(previous, current):
-    old = components(previous)
+    old = components(previous, before=True)
     new = components(current)
     for identifier in old.keys() & new.keys():
         # Ask macOS to evaluate each requirement against the other version.
@@ -116,11 +126,15 @@ def continuity(previous, current):
         verify(old[identifier], designated(new[identifier]))
 
 
-def check(app, team=None, fingerprint=None, previous=None):
-    files = components(app)
+def check(app, team=None, fingerprint=None, previous=None, before=False):
+    files = components(app, before)
+    # The app before keeps whatever signature its Node came with.
+    node = None if before else bundled_node(app)
+    if node:
+        files["node"] = node
     codesign("--verify", "--strict", "--deep", app)
-    # Helpers under Resources are sealed as data by the outer signature.
-    # Check each independently. Keep Node's upstream signature and entitlements.
+    # Helpers and Node under Resources are sealed as data by the outer signature.
+    # Check each independently, the new app's Node included.
     for identifier, path in files.items():
         verify(path, apple_requirement(identifier, team))
         if fingerprint:
@@ -133,10 +147,16 @@ def sign(app, fingerprint, team=None, previous=None):
     files = components(app)
     flags = ["--force", "--sign", fingerprint, "--options", "runtime",
              "--timestamp" if team else "--timestamp=none"]
+    node = bundled_node(app)
+    if node:
+        files["node"] = node
+        files[APP_ID] = files.pop(APP_ID)  # Node is sealed by the app, so it is signed first.
     for identifier, path in files.items():
         extra = ["--identifier", identifier]
         if identifier == APP_ID:
             extra.extend(["--entitlements", Path(__file__).parent / "Launcher/Luma.entitlements"])
+        elif identifier == "node":
+            extra.extend(["--entitlements", Path(__file__).parent / "Launcher/Node.entitlements"])
         codesign(*flags, *extra, path)
     check(app, team, fingerprint, previous)
 
@@ -157,7 +177,7 @@ def main():
     if options.local_update:
         previous = previous or INSTALLED
         development = leaf(previous)
-        check(previous, fingerprint=development)
+        check(previous, fingerprint=development, before=True)
     if options.action == "identity":
         print(identity(options.developer_id, development))
         return

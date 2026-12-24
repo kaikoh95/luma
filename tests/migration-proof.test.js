@@ -370,3 +370,67 @@ test('where the source holds one ID twice, the second row is excused and the not
     assert.ok(losses(result, 'way-back').some(place=>place.id===id && place.what===what), name)
   }
 })
+
+test('a list of plain values that write gives back whole is accounted for, and one that lost a value fails and names its key', async t => {
+  const {root, from}=await profile(t)
+  const whole=broken({write:written(out=>({...out,
+    data:{...out.data, retiredNotePreviews:[...out.data.retiredNotePreviews]}}))})
+  const good=await prove(root, from, [whole], 'whole')
+  assert.equal(good.ok, true, JSON.stringify(good.proofs))
+
+  const short=broken({write:written(out=>({...out, data:{...out.data, sharedNoteIds:out.data.sharedNoteIds.slice(1)}}))})
+  const bad=await prove(root, from, [short], 'short')
+  assert.equal(bad.ok, false)
+  for(const name of ['way-back', 'unresolved'])
+    assert.deepEqual(losses(bad, name).map(place=>place.table), ['sharedNoteIds'], name)
+
+  // What read could not take in excuses its key, as for every other thing.
+  const told=broken({write:short.write, read:async args=>{
+    const got=await notes.read(args)
+    return {...got, unresolved:[...got.unresolved,
+      {table:'texts', id:null, place:'luma.json/sharedNoteIds/0', code:'invalid_input'}]}
+  }})
+  const excused=await prove(root, from, [told], 'told')
+  assert.equal(excused.ok, true, JSON.stringify(excused.proofs))
+})
+
+// A key that is an object with two lists: rows with an id in one, plain values in the other.
+const routeRow = id => ({id, kind:'connector', name:'Made up '+id, via:'Elsewhere', detail:'', origin:'custom', enabled:false})
+async function routes (t, enabled, more={}) {
+  const {root, from}=await small(t, {featureRoutes:{custom:[routeRow('made-up-row'), routeRow('made-up-other')], enabled},
+    devices:[], jobs:[], notes:[], timers:[], profile:{name:'Sample Owner', intelligence:true}, network:null})
+  const row=value=>({table:'texts', id:'text_routes', revision:0, text:JSON.stringify({id:'text_routes', value})})
+  const valueOf=rows=>JSON.parse(rows.find(each=>each.id==='text_routes').text).value
+  const importer={name:'routes', keys:['featureRoutes'], folders:[],
+    read:async({data})=>({rows:[row(data.featureRoutes)], files:[], unresolved:[]}),
+    write:({rows})=>({data:{featureRoutes:valueOf(rows)}, files:[], unresolved:[]}),
+    change:({rows})=>{
+      const value=valueOf(rows)
+      return {changes:[{table:'texts', id:'text_routes', value:{id:'text_routes',
+        value:{...value, custom:value.custom.map((each, i)=>i?each:{...each, name:'Made up anew'})}}}],
+      edited:'text_routes', added:null, removed:null}
+    }, ...more}
+  return {root, from, importer}
+}
+
+test('an object with several lists is looked at list by list, so a row beside a plain value passes all four proofs, and so does one beside an empty list', async t => {
+  for(const enabled of [['installed-made-up'], []]){
+    const {root, from, importer}=await routes(t, enabled)
+    const result=await prove(root, from, [importer])
+    assert.equal(result.ok, true, JSON.stringify(result.proofs))
+  }
+})
+
+test('a planted loss in each list of such a key is still found', async t => {
+  const losing = (list, keep) => ({write:({rows})=>{
+    const {value}=JSON.parse(rows.find(each=>each.id==='text_routes').text)
+    return {data:{featureRoutes:{...value, [list]:keep(value[list])}}, files:[], unresolved:[]}
+  }})
+  for(const [list, id] of [['custom', 'made-up-other'], ['enabled', null]]){
+    const {root, from, importer}=await routes(t, ['installed-made-up', 'installed-also'], losing(list, all=>all.slice(0, 1)))
+    const result=await prove(root, from, [importer])
+    for(const name of ['way-back', 'unresolved'])
+      assert.ok(losses(result, name).some(place=>place.table==='featureRoutes' && place.id===id), list+' '+name+
+        ' '+JSON.stringify(result.proofs))
+  }
+})

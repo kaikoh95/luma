@@ -58,8 +58,14 @@ async function portal({value = request(), fresh = true, user = 'owner@example.in
       const body = req.postDataJSON()
       state.posted.push({body,binding:req.headers()['x-luma-binding']})
       const failure = body.op === 'readGrant' ? read : claim
+      // The portal takes the claim and its answer is lost. A claim counts once.
+      if (body.op === 'claimGrant' && failure === 'lost') {
+        if (state.claimed) return route.fulfill({status:409,json:{error:'Task unavailable.'}})
+        state.claimed = true
+        return route.abort()
+      }
       if (failure) return route.fulfill({status:failure,json:{error:'Task unavailable.'}})
-      if (body.op === 'readGrant') return route.fulfill({json:{...state.value.grant,expires:Date.now() + 240000,fresh:state.fresh,claimed:false}})
+      if (body.op === 'readGrant') return route.fulfill({json:{...state.value.grant,expires:Date.now() + 240000,fresh:state.fresh,claimed:!!state.claimed}})
       return route.fulfill({json:{ok:true}})
     }
     if (url.pathname === '/auth-client.js') return route.fulfill({contentType:'text/javascript',body:`
@@ -309,4 +315,24 @@ test('on a portal with direct Google sign-in a standing session that is not fres
   await run.page.waitForURL(origin + '/')
   assert.deepEqual(run.state.sessions.map(call => call.method),['DELETE'])
   await done(run)
+})
+
+test('a claim whose answer was lost says approved at the second press, and one that was refused does not', {timeout:60000}, async () => {
+  const run = await portal({claim:'lost'})
+  await open(run)
+  await enabled(run.page)
+  await buttons(run.page).click()
+  await status(run.page).getByText('Could not approve. Try again.').waitFor()
+  await buttons(run.page).click()
+  await status(run.page).getByText(approved,{exact:true}).waitFor()
+  assert.equal(await buttons(run.page).count(),0)
+  assert.deepEqual(run.state.posted.map(post => post.body.op),['readGrant','claimGrant','claimGrant','readGrant'])
+  await done(run)
+  const refused = await portal({claim:409})
+  await open(refused)
+  await enabled(refused.page)
+  await buttons(refused.page).click()
+  await status(refused.page).getByText('This request can no longer be approved. Start again in Luma.').waitFor()
+  assert.equal(await buttons(refused.page).count(),0)
+  await done(refused)
 })

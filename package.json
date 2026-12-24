@@ -15,6 +15,7 @@
     "test:site": "node --test site/*.test.js",
     "baseline": "node tests/baseline/run.js",
     "test:baseline": "node tests/baseline-stage-ui.js && node tests/baseline-first-output-ui.js && node tests/baseline-notes-ui.js",
+    "test:real-tab": "node tests/real-tab-ui.js",
     "assets": "node scripts/assets.js",
     "mac": "bash mac/build.sh",
     "setup:export": "node scripts/export-setup.js"

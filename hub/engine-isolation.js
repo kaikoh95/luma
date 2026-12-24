@@ -43,7 +43,8 @@ const isOwn=(item,connection)=>item.draftOf===connection ||
 function granted(rights,scope,item){
   if(!scope || scope==='ask' || !rights.scopes.has(scope)) return false
   if(item.kind==='universe' || item.kind==='universe-entry') return true
-  if(item.kind==='automation') return rights.automations==='all' || rights.automations.has(sha(item.body))
+  if(item.kind==='automation')
+    return rights.automations==='all' || Boolean(rights.automations.get(scope)?.has(sha(item.body)))
   const named=rights.targets.get(scope)
   // A draft is judged by its note.
   return named==='all' || Boolean(named?.has(item.kind==='draft'?item.body.note:item.id))

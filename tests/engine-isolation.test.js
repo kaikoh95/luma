@@ -190,8 +190,8 @@ test('a connection reads only what its grant covers, and the owner reads as befo
   assert.equal(reads(one,note,'notes:draft'),false)
   assert.equal(reads(granted(['ask','notes:read']),note,'ask'),false)
   // an automation by the digest of its body
-  assert.equal(reads(granted(['automation:read'],{automations:new Set([identity.sha(automation.body)])}),automation),true)
-  assert.equal(reads(granted(['automation:read'],{automations:new Set()}),automation),false)
+  assert.equal(reads(granted(['automation:read'],{automations:new Map([['automation:read',new Set([identity.sha(automation.body)])]])}),automation),true)
+  assert.equal(reads(granted(['automation:read'],{automations:new Map()}),automation),false)
 })
 
 // Over the real parts. A connection that holds ask alone, and one whose notes:read names one note.

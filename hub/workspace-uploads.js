@@ -104,7 +104,8 @@ async function flushFolder (path) {
   finally { await handle?.close() }
 }
 
-export function createUploads ({journal, clock, workspace, account, folder, keys}) {
+// member: the notebook of a member, as createWorkspace takes it. A file that is finished there is the member's.
+export function createUploads ({journal, clock, workspace, account, folder, keys, member=false}) {
   const view=journal.view
   const chunks=join(folder, 'chunks')
   const place=(file, index, version)=>[account, workspace, 'chunk', file, index, version]
@@ -265,15 +266,18 @@ export function createUploads ({journal, clock, workspace, account, folder, keys
     const plain=row.reason==='unreadable_media'
     if(!plain && !readableHead(row.mime, bytes))
       return {changes:[change(row, {state:'paused', reason:'unreadable_media'})], value:refused('invalid_input')}
-    const sound=plain ? null : row.sound??null, block=row.block??null
+    const [kind, type]=plain ? ['file','application/octet-stream'] : fileType(row.mime, bytes.subarray(0, 24))
+    // Only sound and video have something to hear: a file of any other kind is no recording, whatever its row says.
+    const heard=kind==='audio' || kind==='video'
+    const sound=heard ? row.sound??null : null, duration=heard ? row.duration??null : null, block=row.block??null
     const before=view.text(beforeId(upload))?.text
     const anchor=row.anchor===null || typeof before!=='string' ? null : moveNoteAnchor(row.anchor, before, note.body.text)??null
-    const [kind, type]=plain ? ['file','application/octet-stream'] : fileType(row.mime, bytes.subarray(0, 24))
-    const media={kind:'media', id:row.file, revision:1, title:row.name, account, workspace, author, draftedBy:null,
+    const media={kind:'media', id:row.file, revision:1, title:row.name, account, workspace,
+      author:member ? {kind:'member', id:account, label:'none'} : author, draftedBy:null,
       withheld:note.withheld, restrictedTo:note.restrictedTo, draftOf:'none', ownerOfChat:'none', universe:'none',
       status:'known', operation:null, digest:null,
       body:{type, transcript:null, sha:row.raw, name:row.name, kind, size:row.size, raw:row.raw, pieces:row.pieces,
-        note:row.note, anchor, sound, duration:plain ? null : row.duration??null, was:null,
+        note:row.note, anchor, sound, duration, was:null,
         ...block===null ? {} : {block},
         // Queued in this same append, so that no end of the process loses the job (Contract 5.12).
         ...sound===null ? {} : {speech:{source:'engine', engine:null, language:null, key:null,

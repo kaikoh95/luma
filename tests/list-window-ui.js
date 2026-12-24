@@ -16,7 +16,9 @@ const LINES={
   lastOfPage:'restore brings back a place whose top row is the last of its page, for every row of three pages',
   parked:'a list that was out of the document for some frames and whose page answers at once keeps its place on restore, append and refresh',
   gone:'refresh after the top row of the view was deleted elsewhere keeps the place at the row below it, and loads until that row is there',
-  rejects:'a search that rejects leaves no unhandled rejection and shows nothing for that query'
+  rejects:'a search that rejects leaves no unhandled rejection and shows nothing for that query',
+  deep:'a refresh below page 20 keeps the place: at item-1200 with pages of 50 the key and the offset are the same before and after, and no row was deleted',
+  again:'a refresh holds the focused and the marked row again where they were held before it'
 }
 const origin='http://list.test',types={js:'text/javascript',css:'text/css'}
 const browser=await chromium.launch()
@@ -343,6 +345,49 @@ try{
   await frames()
   await sameTop({key:'item-50',offset:0},LINES.gone)
   await page.evaluate(()=>{world.source=null})
+
+  // Below page 20: reached by the pages a person scrolls through, not by restore.
+  await page.evaluate(async()=>{
+    list.dispose()
+    world.make()
+    await list.restore({key:'item-990',offset:0,focus:null,query:''})
+    for(let i=0;i<6;i++) await list.append()
+    list.focus('item-1200')
+    document.activeElement.blur()
+  })
+  await page.evaluate(()=>{
+    const row=world.rows().find(node=>node.dataset.key==='item-1200')
+    world.scroller().scrollTop+=row.getBoundingClientRect().top-world.scroller().getBoundingClientRect().top+7
+  })
+  await frames()
+  const deep=await page.evaluate(()=>list.place())
+  assert.equal(deep.key,'item-1200',LINES.deep)
+  await page.evaluate(()=>list.refresh())
+  await frames()
+  assert.deepEqual(await page.evaluate(()=>list.place()),deep,LINES.deep)
+  await sameTop({key:'item-1200',offset:deep.offset},LINES.deep)
+
+  // A focused row and a marked row far below the view.
+  for(const [kind,index] of [['focused',280],['marked',320]]){
+    await page.evaluate(async([kind,index])=>{
+      list.dispose()
+      world.make()
+      await list.restore({key:'item-'+index,offset:0,focus:null,query:''})
+      const row=world.rows().find(node=>node.dataset.key==='item-'+index)
+      if(kind==='focused') row.focus()
+      else row.firstElementChild.setAttribute('aria-current','true')
+    },[kind,index])
+    await scrollTo(0)
+    const there=()=>page.evaluate(([kind,index])=>{
+      const row=world.rows().find(node=>node.dataset.key==='item-'+index)
+      return !!row && (kind==='focused'?document.activeElement===row:!!row.querySelector('[aria-current]'))
+    },[kind,index])
+    assert(await there(),LINES.again+': '+kind+' before')
+    await page.evaluate(()=>list.refresh())
+    await frames()
+    assert(await there(),LINES.again+': '+kind)
+    await bounded()
+  }
 
   // The field.
   const input=page.getByRole('searchbox',{name:'Find'}),clear=page.getByRole('button',{name:'Clear search'})

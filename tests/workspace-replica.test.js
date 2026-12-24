@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as vault from '../web/workspace-crypto.js'
-import {createReplica,memoryStore} from '../web/workspace-replica.js'
+import {createReplica,join,memoryStore} from '../web/workspace-replica.js'
 
 const account='0b8e6c1a-2f4d-4a7b-9c11-5d2e8f3a6b01'
 const workspace='7c1d9e2f-8a3b-4c5d-9e6f-1a2b3c4d5e6f'
@@ -768,4 +768,217 @@ test('no resolve is taken while an entry of that item that is no resolve waits i
   await replica.edit(choice)
   await replica.edit(choice)
   assert.equal(replica.outbox().length,2)
+})
+
+// One answer of the feed as pages in which every page but the last ends inside a box, in the form of PAGES.
+function cutPages({rows,...answer}){
+  if(!rows.length) return [{...answer,rows,more:null}]
+  const pages=[]
+  let page=[]
+  for(const row of [...rows].sort((a,b)=>a.table<b.table?-1:a.table>b.table?1:a.id<b.id?-1:1)){
+    const half=Math.ceil(row.box.length/2),of=row.box.length
+    page.push({...row,slice:{at:0,of},box:row.box.slice(0,half)})
+    pages.push({...answer,rows:page,more:{next:answer.next,after:[row.table,row.id],at:half,revision:row.revision}})
+    page=[{...row,slice:{at:half,of},box:row.box.slice(half)}]
+  }
+  return [...pages,{...answer,rows:page,more:null}]
+}
+
+// The feed of the stand-in in such pages. A request without more makes the answer anew. spoil may change its pages.
+function inPages(world,spoil=pages=>pages){
+  const feed=world.feed,asked=[]
+  let pages=[],at=0
+  world.feed=async request=>{
+    asked.push(structuredClone(request))
+    if(!request.more){pages=spoil(cutPages(await feed(request))); at=0}
+    else at=pages.findIndex(page=>page.more && JSON.stringify(page.more)===JSON.stringify(request.more))+1
+    return structuredClone(pages[at])
+  }
+  return asked
+}
+
+test('a feed in pages with a cut after each page: nothing or all of it is in the copy',async()=>{
+  const {replica,store,world}=await synced('a','b')
+  world.write('a','a of the next feed')
+  world.write('b','b of the next feed')
+  world.write('c','c of the next feed')
+  const before=await store.load(),feed=world.feed
+  inPages(world)
+  const paged=world.feed
+  for(let given=1;given<4;given++){
+    let calls=0
+    world.feed=async request=>{
+      if(request.more && ++calls>=given) throw Error('lost')
+      return paged(request)
+    }
+    await replica.sync()
+    assert.deepEqual(await store.load(),before)
+    assert.equal(textOf(replica,'a'),'one')
+    assert.equal(textOf(replica,'c'),undefined)
+  }
+  world.feed=paged
+  await replica.sync()
+  assert.deepEqual(['a','b','c'].map(id=>textOf(replica,id)),
+    ['a of the next feed','b of the next feed','c of the next feed'])
+  assert.equal((await store.load()).cursor,world.n)
+  world.feed=feed
+})
+
+test('join of this file: a page that is missing, sent twice or from another revision gives nothing. The comparison with hub/workspace-pages.js is s5d-link\'s',()=>{
+  const row=(id,box)=>({table:'notes',id,revision:1,n:1,line:'first',box})
+  const rows=[row('a','aaaaaaaa'),row('b','bbbbbbbb'),row('c','cccccccc')]
+  const pages=cutPages({ok:true,line:'first',next:9,keyVersion:1,rows})
+  const through=sent=>{
+    const joiner=join()
+    return sent.map(page=>joiner.add(structuredClone(page))).filter(Boolean)
+  }
+  assert.deepEqual(through(pages),[rows])
+  assert.equal(pages.length,4)
+  for(let i=0;i<pages.length;i++){
+    assert.deepEqual(through(pages.toSpliced(i,1)),[],'without page '+i)
+    // A first page sent twice reads as its box begun again at 0, which PAGES allows. A last page sent twice comes
+    // after the join has given its rows. Both give the same rows, once.
+    assert.deepEqual(through(pages.toSpliced(i,0,pages[i])),i===0 || i===pages.length-1?[rows]:[],'twice page '+i)
+  }
+  const changed=structuredClone(pages)
+  changed[1].rows[0].revision=2
+  assert.deepEqual(through(changed),[])
+  for(const other of [{line:'second'},{next:10},{keyVersion:2}]){
+    assert.deepEqual(through(pages.with(2,{...pages[2],...other})),[])
+  }
+})
+
+test('a joined box that does not open commits nothing and begins the feed again, once in one sync',async()=>{
+  const {replica,store,world}=await synced('a')
+  world.write('a','theirs')
+  const before=await store.load(),feed=world.feed
+  let broken=1
+  // The last part of a box is that of another sealing, as after a restart of the coordinator.
+  const spoil=pages=>{
+    if(broken-->0){
+      const last=pages.at(-1).rows[0]
+      last.box=[...last.box].reverse().join('')
+    }
+    return pages
+  }
+  let asked=inPages(world,spoil)
+  await replica.sync()
+  assert.equal(textOf(replica,'a'),'theirs')
+  assert.deepEqual(asked.filter(request=>!request.more).map(request=>request.cursor).slice(0,2),
+    [before.cursor,before.cursor])
+
+  world.write('a','theirs again')
+  const held=await store.load()
+  world.feed=feed
+  broken=Infinity
+  asked=inPages(world,spoil)
+  await replica.sync()
+  assert.equal(asked.filter(request=>!request.more).length,2)
+  assert.deepEqual(await store.load(),held)
+  broken=0
+  await replica.sync()
+  assert.equal(textOf(replica,'a'),'theirs again')
+})
+
+test('two copies over one database: an edit in each, both in the outbox, none lost',async()=>{
+  const {store,make}=await setup()
+  // No turn that the two share, as in two tabs without Web Locks.
+  const bare={load:store.load,commit:store.commit}
+  const first=make({store:bare}),second=make({store:bare})
+  await first.open()
+  await second.open()
+  await Promise.all([first.edit(create('a','one')),second.edit(create('b','two'))])
+  const third=make()
+  await third.open()
+  assert.deepEqual(third.outbox().map(entry=>entry.id).sort(),['a','b'])
+  assert.deepEqual(third.rows().map(row=>row.id).sort(),['a','b'])
+})
+
+test('one edit in 1,000 notes writes at most three records',async()=>{
+  const {store,world,make}=await setup()
+  for(let i=0;i<1000;i++) world.write('n'+i,'text '+i)
+  const replica=make()
+  await replica.open()
+  await replica.sync()
+  assert.equal(replica.rows().length,1000)
+  await replica.edit(change('n500','changed'))
+  assert.ok(store.written>0 && store.written<=3,'records written: '+store.written)
+  assert.equal(textOf(replica,'n500'),'changed')
+})
+
+test('a refused entry holds back its item alone and stands in outbox() with its code. drop as in step 4 takes it alone. With following true it takes what waits behind it too and gives all of them, in one commit with cursor 0',async()=>{
+  for(const following of [false,true]){
+    const {replica,store,world}=await synced('a','b')
+    const first=await replica.edit(change('a','two'))
+    await replica.edit(change('a','three'))
+    await replica.edit(change('b','other'))
+    await replica.edit(change('a','four'))
+    world.refused.set(first.operation,'key_reused')
+    await replica.sync()
+    assert.deepEqual(world.messages.map(message=>message.id),['a','b'])
+    assert.equal(replica.outbox()[0].refused,'key_reused')
+    assert.equal(replica.state('b'),'on your coordinator')
+    await replica.edit(change('b','waits'))
+    const waiting=replica.outbox()
+    let commits=0
+    const commit=store.commit
+    store.commit=(...state)=>{commits++; return commit(...state)}
+    const answer=await replica.drop(first.operation,{following})
+    store.commit=commit
+    assert.equal(commits,1)
+    assert.equal((await store.load()).cursor,0)
+    if(following){
+      assert.deepEqual(answer,{ok:true,entries:waiting.filter(entry=>entry.id==='a')})
+      assert.deepEqual(replica.outbox().map(entry=>entry.id),['b'])
+    }else{
+      assert.deepEqual(answer,{ok:true})
+      assert.deepEqual(replica.outbox().map(entry=>entry.change.fields.text),['three','four','waits'])
+    }
+  }
+})
+
+test('take puts one row into the copy without cursor or line, and not over a waiting edit or a newer row',async()=>{
+  const {replica,store,world}=await synced('a','b')
+  const {cursor,line}=await store.load()
+  const rowOf=(id,revision,text)=>({...world.notes.get(id),revision,body:{...world.notes.get(id).body,text}})
+  await replica.take(rowOf('a',5,'opened'))
+  await replica.take({...rowOf('a',1,'new'),id:'c'})
+  assert.equal(textOf(replica,'a'),'opened')
+  assert.equal(textOf(replica,'c'),'new')
+  await replica.take(rowOf('a',4,'older'))
+  assert.equal(textOf(replica,'a'),'opened')
+  await replica.edit(change('b','mine'))
+  await replica.take(rowOf('b',9,'theirs'))
+  assert.equal(textOf(replica,'b'),'mine')
+  assert.equal(replica.outbox().length,1)
+  const after=await store.load()
+  assert.deepEqual([after.cursor,after.line],[cursor,line])
+})
+
+test('publish, unpublish and an edit that brings draft lie over the row of the copy, and published is null after publish',async()=>{
+  const {replica,world}=await synced('a')
+  world.write('a',{published:{revision:1}})
+  await replica.sync()
+  const body=()=>replica.rows()[0].row.body
+  await replica.edit({kind:'note',id:'a',change:{op:'edit',fields:{draft:true}}})
+  assert.equal(body().draft,true)
+  await replica.edit({kind:'note',id:'a',change:{op:'publish',fields:{text:'seen',draft:false}}})
+  assert.deepEqual([body().text,body().draft,body().published],['seen',false,null])
+  await replica.edit({kind:'note',id:'a',change:{op:'unpublish',fields:{draft:true}}})
+  assert.equal(body().draft,true)
+  assert.deepEqual(replica.outbox().map(entry=>entry.on),
+    [{draft:false},{text:'one',draft:true},{draft:false}])
+})
+
+test('a new device ID and key keep the outbox and the rows',async()=>{
+  const {replica,store}=await synced('a')
+  await replica.edit(change('a','waits'))
+  const keys=await vault.deviceKeys({extractable:false})
+  const world=await coordinator(keys.publicKey)
+  const again=createReplica({store,link:world,device:{id:'device-2',...keys},account,workspace,newId:()=>'new-1'})
+  await again.open()
+  assert.equal(textOf(again,'a'),'waits')
+  assert.deepEqual(again.outbox(),replica.outbox())
+  await again.sync()
+  assert.deepEqual(world.messages.map(message=>message.change.fields.text),['waits'])
 })

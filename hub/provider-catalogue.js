@@ -360,7 +360,7 @@ export function createCatalogue({clock,scan,today,period=900_000}){
   // The record as it stands now: its age and what a call found, and no consent yet.
   function current(id,{route}){
     const one=machines.get(id)
-    let now={...route, ...overlay.get(route.id), seenAt:one.seenAt ?? 0}
+    let now={...route, ...overlay.get(route.id), seenAt:one.seenAt ?? 0, expires:one.expires}
     if(clock.now()>one.expires){
       now=id===attached.own ? {...now, ready:'unknown', available:'unknown'}
         : {...now, available:'no', reason:OFFLINE}
@@ -371,8 +371,8 @@ export function createCatalogue({clock,scan,today,period=900_000}){
   const matches=(route,pin)=>!!pin && route.host===pin.machine && route.provider===pin.provider &&
     (pin.model===null || route.model!=='undisclosed' && route.model===pin.model)
 
-  function read(id,each){
-    const {view,own}=attached
+  function read(id,each,view){
+    const {own}=attached
     const route=current(id,each)
     const free=id===own && route.type==='local'
     const given=free ? null : view.setting(`providers.consent.${id}.${route.provider}`)
@@ -388,10 +388,11 @@ export function createCatalogue({clock,scan,today,period=900_000}){
   }
 
   const recordsOf=id=>machines.get(id)?.records ?? []
-  function routes(id){
+  // view is the one that consent and the switch are judged by: the live one, or one as a write will leave it.
+  function routes(id,view=attached?.view){
     const known=ids()
     const some=id===null ? known : known.filter(each=>each===id)
-    return some.flatMap(machine=>recordsOf(machine).map(each=>read(machine,each)))
+    return some.flatMap(machine=>recordsOf(machine).map(each=>read(machine,each,view)))
   }
 
   function machine(id){
@@ -410,7 +411,7 @@ export function createCatalogue({clock,scan,today,period=900_000}){
   function rows(){
     if(!attached) return {revision:hex24([]), routes:[]}
     const made=recordsOf(attached.own).map(each=>{
-      const {id,host,connection,allowed,seenAt,price,...row}=current(attached.own,each)
+      const {id,host,connection,allowed,seenAt,expires,price,...row}=current(attached.own,each)
       return structuredClone({...row, to:each.to})
     })
     return {revision:hex24(made), routes:made}

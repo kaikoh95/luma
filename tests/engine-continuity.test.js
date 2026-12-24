@@ -402,10 +402,42 @@ test('with applying given, endConnection and removeMachine write no transaction 
   assert.deepEqual(happened,[['tombstones',['c_local']],['appended',['ended']],['portal','c_local']])
 
   happened.length=0
-  const {ended}=await w.remove(PHONE,ports)
+  // The one transaction of removeMachine is the mark of the machine, which applying cannot add.
+  const marking={get view(){ return w.view },transact:(fn,options)=>w.journal.transact(view=>{
+    const made=fn(view)
+    assert.deepEqual(made.entries.map(entry=>entry.type),['setting'])
+    return made
+  },options)}
+  const {ended}=await w.remove(PHONE,{...ports,journal:marking})
   assert.deepEqual(ended.slice().sort(),['c_paired','c_paused','c_provider','c_target'])
   assert.deepEqual(happened.slice(0,2),[['tombstones',['c_local',...ended].sort()],['appended',ended.map(()=>'ended')]])
   assert.deepEqual(happened.slice(2),ended.map(id=>['portal',id]))
 
   assert.deepEqual(await w.end('c_nobody',ports),{ok:false,code:'not_connected'})
+})
+
+test('removeMachine marks the machine before a connection of it is ended, leaves the mark at a second removal, writes it anew for a machine that was paired again, and takes its time from the clock it is given',async t=>{
+  const w=await setup(t)
+  const mark=id=>w.view.setting('machine_removed.'+id)
+  const seen=[]
+  const applying=async first=>w.journal.transact(view=>{
+    seen.push(view.setting('machine_removed.'+PHONE))
+    const value=first(view)
+    return {entries:w.access.applying(view).entries.map(entry=>({...head,...entry})),value}
+  },{flush:true,lane:'owner'})
+  const later={now:()=>AT+5000}
+  await w.remove(PHONE,{applying,clock:later})
+  assert.deepEqual(seen,[{at:AT+5000}])
+
+  await w.remove(PHONE,{clock:{now:()=>AT+6000}})
+  assert.deepEqual(mark(PHONE),{at:AT+5000})
+
+  await w.write([{...head,type:'connection',record:record('c_again','again',{door:'paired',device:PHONE})}])
+  await w.remove(PHONE,{clock:{now:()=>AT+7000}})
+  assert.deepEqual(mark(PHONE),{at:AT+7000})
+
+  // A machine that had no connection is marked all the same.
+  assert.equal(mark(NEW),null)
+  assert.deepEqual(await w.remove(NEW,{clock:later}),{ended:[]})
+  assert.deepEqual(mark(NEW),{at:AT+5000})
 })

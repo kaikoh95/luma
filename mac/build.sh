@@ -38,6 +38,7 @@ compiler=(xcrun swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -O
     -file-prefix-map "$(cd .. && pwd -P)=.")
 "${compiler[@]}" ProviderKey.swift -o "$stage/luma-credentials"
 "${compiler[@]}" Action/*.swift Launcher/ShareDisplay.swift -o "$stage/luma-action"
+xcrun clang -target "$(uname -m)-apple-macos14.0" -O2 Peer/peer.c -o "$stage/luma-peer"
 xcrun clang -target "$(uname -m)-apple-macos14.0" -fobjc-arc -O2 -c VirtualMonitor.m -o "$stage/VirtualMonitor.o"
 "${compiler[@]}" -D LUMA_VIRTUAL_DISPLAY -import-objc-header VirtualMonitor.h \
     Launcher/*.swift "$stage/VirtualMonitor.o" -o "$contents/MacOS/Luma"
@@ -123,6 +124,9 @@ if (( $# )); then
     /usr/bin/python3 -B signing.py sign "$app" "$@"
 else
     echo "Ad hoc build. macOS may require fresh permissions after an update." >&2
+    if [[ -e "$resources/node" ]]; then
+        codesign --force --sign - --timestamp=none --options runtime --identifier node --entitlements Launcher/Node.entitlements "$resources/node"
+    fi
     codesign --force --sign - --timestamp=none --entitlements Launcher/Luma.entitlements "$app"
 fi
 codesign --verify --deep --strict "$app"

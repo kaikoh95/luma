@@ -457,3 +457,23 @@ test('an Ollama model of the own machine with an address-like name, hf.co/user/m
   at.catalogue.advert(other,null)
   assert.deepEqual(models('ollama',other),['fine'])
 })
+
+test('what the catalogue lists carries the expires that it keeps, for the own machine and for a paired one',async()=>{
+  const at=await rig({inventory:{[other]:{providers:[{id:'apple'}]}}}).attach()
+  const listed=machine=>at.catalogue.routes(machine)
+  assert.ok(listed(own).length && listed(other).length)
+  assert.ok(listed(own).every(route=>route.expires===route.seenAt+3*PERIOD))
+  assert.ok(listed(other).every(route=>route.expires===route.seenAt+35_000))
+  // A paired host is told its routes as before.
+  assert.ok(at.catalogue.rows().routes.every(row=>!('expires' in row)))
+})
+
+test('a view that is handed in is the one that allowed and reason are judged by, and the live one where none is',async()=>{
+  const at=await rig().attach()
+  const api=routes=>routes.find(route=>route.host===own && route.provider==='openai')
+  const given={name:'Synthetic', to:at.catalogue.bound(own,'openai'), at:1}
+  const view={setting:name=>name===`providers.consent.${own}.openai` ? given : undefined}
+  assert.equal(api(at.catalogue.routes(null,view)).allowed,'yes')
+  assert.equal(api(at.catalogue.routes(own,view)).reason,null)
+  assert.equal(api(at.catalogue.routes(null)).allowed,'no')
+})
