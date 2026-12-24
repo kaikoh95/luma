@@ -214,7 +214,7 @@ test('a chat that moves up during paging shows once. A deleted or withdrawn one 
   assert.equal(page.held(), 29)
 
   // Withdrawn: the door no longer knows it for this reader.
-  await page.press(page.row(2), 'Archive')
+  await page.press(page.row(2), 'Archive chat')
   assert.deepEqual(page.did.at(-1), ['archive', idOf(2), true])
   assert.equal(page.row(2), undefined)
   assert.equal(page.held(), 28)
@@ -300,20 +300,21 @@ test('the filter Waiting asks the door for the chats that wait, and the row says
   const page = await mounted({chats: [head(0), head(1, {state: 'waiting'}), head(2, {state: 'running'})]})
   const filters = page.one('chat-list-filters')
   assert.deepEqual(
-    filters.childNodes.map(node => [node.textContent, node.getAttribute('aria-pressed')]),
+    filters.childNodes.map(node => [node.textContent.replace(/\d+$/, ''), node.getAttribute('aria-pressed')]),
     [
-      ['Open', 'true'],
-      ['Waiting', 'false'],
+      ['All', 'true'],
       ['Running', 'false'],
+      ['Needs you', 'false'],
+      ['Paused', 'false'],
       ['Archived', 'false']
     ]
   )
-  await page.press(filters, 'Waiting')
+  await page.press(filters, 'Needs you0')
   assert.deepEqual(page.lists()[1], {limit: 25, filter: 'waiting'})
   assert.deepEqual(page.keys(), [idOf(1)])
   assert.equal(page.row(1).firstChild.dataset.state, 'waiting')
-  assert.match(page.row(1).textContent, /Waiting for you/)
-  assert.equal(page.button(filters, 'Waiting').getAttribute('aria-pressed'), 'true')
+  assert.match(page.row(1).textContent, /Needs you/)
+  assert.equal(page.button(filters, 'Needs you0').getAttribute('aria-pressed'), 'true')
 })
 
 test('a new title goes to chats.rename once, and the row shows it', async () => {
@@ -336,7 +337,7 @@ test('a new title goes to chats.rename once, and the row shows it', async () => 
 
 test('an archived chat leaves Open, and a list that did not load says so and loads again', async () => {
   const page = await mounted({chats: [head(0), head(1)]})
-  await page.press(page.row(0), 'Archive')
+  await page.press(page.row(0), 'Archive chat')
   assert.deepEqual(page.did, [['archive', idOf(0), true]])
   assert.deepEqual(page.keys(), [idOf(1)])
 

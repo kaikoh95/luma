@@ -85,11 +85,13 @@ export function createMapLines({client, say, ask, changed, name}) {
     allowed: (from, to) => client.check({from, to}).ok === true,
 
     // A new line. One that ends at a machine holds its other end to that machine.
-    /** @param {{from: string, to: string}} ends */
-    async add({from, to}) {
-      const {ok, says} = client.check({from, to})
+    /** @param {{from: string, to: string, arrow?: boolean}} ends */
+    async add({from, to, arrow = false}) {
+      const {ok, says} = client.check({from, to, arrow})
       if (!ok) return refuse(says)
-      const line = {from, to, ...([from, to].some(id => id.startsWith('machine:')) ? {scope: true} : {})}
+      const line = arrow
+        ? {from, to, arrow}
+        : {from, to, ...([from, to].some(id => id.startsWith('machine:')) ? {scope: true} : {})}
       return commit(says, {line}, () => client.line(line))
     },
 

@@ -1,8 +1,8 @@
-import icons from '/icons.js'
+import icons from './icons.js'
 
 // Invoke the same controls as a pointer, so draft, dialog, and handoff
 // protections apply equally to native menu shortcuts and browser shortcuts.
-const rail=document.querySelector('#rail, #app > aside')
+const rail=globalThis.document?.querySelector('#rail, #app > aside')
 // The coordinator dashboard and the linked workspace use the same layout,
 // order and shortcuts. Legacy portal routes keep existing bookmarks usable.
 const pages=[
@@ -299,8 +299,8 @@ export function inputQueue(button){
   }
 }
 
-function createButton(key,create,first=false){
-  const button=document.createElement('button')
+export function createButton(key,create,first=false,doc=document){
+  const button=doc.createElement('button')
   button.type='button'
   button.className='library-create'
   button.innerHTML=icon('Plus')
@@ -310,17 +310,18 @@ function createButton(key,create,first=false){
   else if(create) button.dataset.do=create
   return button
 }
-export function libraryHeader(key,create){
-  const header=document.createElement('div'),heading=document.createElement('h1')
+export function libraryHeader(key,create,doc=document){
+  const header=doc.createElement('div'),heading=doc.createElement('h1')
   header.className='library-head'
   heading.textContent=key==='timers'?'Notes':titles[key]
   header.append(heading)
-  if(create) header.append(createButton(key,create))
+  if(create) header.append(createButton(key,create,false,doc))
   return header
 }
 // These are ordinary destinations, so copy link, history and opening in
 // another tab work. Following a URL never initiates a control request.
 const remoteDescriptions={
+  browsers:'Open a page, then ask Luma in the chat to use it.',
   desktops:'Control a paired desktop or hand an app task to Luma. Either person can stop sharing.',
   beams:'Connect the Beam browser extension on the machine you choose. Use its tabs yourself or hand them to Luma.'
 }
@@ -330,7 +331,7 @@ export function remoteHeader(key,create,go){
   const links=document.createElement('nav')
   links.className='remote-tabs'
   links.setAttribute('aria-label','Remotes')
-  for(const [id,label,glyph] of [['desktops','Desktops','Monitor'],['beams','Beams','Layers3']]){
+  for(const [id,label,glyph] of [['browsers','Browsers','Globe'],['desktops','Desktops','Monitor'],['beams','Beams','Layers3']]){
     const link=document.createElement('a')
     link.href=(rail?.id==='rail'?'/workspace':'')+'/remotes/'+id
     link.innerHTML=icon(glyph)+label
@@ -526,15 +527,15 @@ export function openingNotePage(host){
     if(document.activeElement===document.body && focus?.isConnected) focus.focus({preventScroll:true})
   }
 }
-export function libraryBlank(key,create){
-  const root=document.createElement('div'),title=document.createElement('h2'),detail=document.createElement('p')
+export function libraryBlank(key,create,doc=document){
+  const root=doc.createElement('div'),title=doc.createElement('h2'),detail=doc.createElement('p')
   root.className='library-blank'
   const symbol=key==='timers'?'Clock3':pages.find(([id])=>id===key)[2]
   root.innerHTML=icon(symbol)
   title.textContent='No '+key+' yet'
   detail.textContent=libraryCopy[key][2]
   root.append(title,detail)
-  if(create) root.append(createButton(key,create,true))
+  if(create) root.append(createButton(key,create,true,doc))
   return root
 }
 

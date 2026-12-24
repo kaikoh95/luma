@@ -24,6 +24,7 @@ import {createCatalogue, providerNames, withNamed} from './provider-catalogue.js
 import {choiceOf, takeOver} from './provider-choices.js'
 import {levels} from './engine-levels.js'
 import {providerDoors} from './provider-doors.js'
+import {helperCall} from './helper-calls.js'
 import {providerStore} from './provider-store.js'
 import {listModels} from './providers.js'
 import {codexReader, createLimitsReader} from './usage-limits.js'
@@ -319,7 +320,19 @@ export function providerPorts({
     // hub/provider-doors.js takes it with a default of null, which is all that its type says.
     detected: /** @type {any} */ (installed.detected),
     servers: connectorSettings({hub: () => at?.made.hub ?? null, fetcher}),
-    tools
+    tools,
+    // The route, its consent and its usage row are those of any small call for a command.
+    probe: () => {
+      // A door is called after the attach, so the host stands.
+      const {host} = /** @type {any} */ (at)
+      return helperCall({
+        host,
+        account: host.inside.account,
+        purpose: 'command',
+        input: {user: 'Reply with OK.'},
+        signal: AbortSignal.timeout(20_000)
+      })
+    }
   })
 
   // The door's write is pure, so the scan that a choice asks for is begun here: for a choice that names a route which

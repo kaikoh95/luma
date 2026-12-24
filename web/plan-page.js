@@ -1,11 +1,13 @@
 // @ts-check
 // The page of goals and schedules of the new shell (Contract 5.18). The same file runs in the app and in the portal,
 // once for each of the two routes. It reads through the door of Contract 5.18, 7 and saves with start and the action.
+import icons from './icons.js'
 import {loadingShell} from './loading-shell.js'
 import {scoped} from './provider-settings.js'
 import {chip as referenceChip, picker as referencePicker} from './reference-card.js'
 import {requestCard} from './request-card.js'
 import {calendar, occurrences, wallTime} from './schedule-time.js'
+import {libraryBlank, libraryHeader} from './sidebar.js'
 
 const PAGE = 50
 const HOLDS = {
@@ -30,21 +32,26 @@ const CODES = {
 }
 const HISTORY = {ran: 'Ran', skipped: 'Skipped', missed: 'Missed', refused: 'Refused'}
 const RUNS = {
-  running: 'Running',
+  running: 'In progress',
   waiting: 'Waits for you',
-  done: 'Ready to accept',
+  done: 'Ready to review',
   failed: 'Failed',
-  blocked: 'Blocked',
+  blocked: 'Needs help',
   stopped: 'Stopped'
 }
-const GOALS = {planned: 'Not started', stopped: 'Stopped', accepted: 'Accepted', cancelled: 'Cancelled'}
+const GOALS = {planned: 'Ready to start', stopped: 'Stopped', accepted: 'Complete', cancelled: 'Cancelled'}
 const CADENCES = [
   ['once', 'Once'],
   ['interval', 'Every few minutes'],
   ['daily', 'Every day'],
-  ['weekdays', 'Every weekday'],
+  ['weekdays', 'Weekdays'],
   ['weekly', 'Every week']
 ]
+// The order of the choice of repeats in the form.
+const REPEATS = [...CADENCES.filter(([id]) => id !== 'interval'), ['interval', 'At an interval']]
+const INFO = 'Keep the coordinator running. After sleep, Luma catches up once and skips overlapping runs.'
+const glyph = name =>
+  `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">${icons[name]}</svg>`
 const LEVELS = {
   saved: 'Chosen for this one.',
   feature: 'Follows the choice for ',
@@ -117,10 +124,10 @@ function mount(host, shell, options, seed) {
   const status = node('p', 'pp-status')
   status.setAttribute('role', 'status')
   const body = node('div', 'pp-body')
-  const head = node('div', 'library-head'),
-    heading = node('h1', null, goals ? 'Goals' : 'Schedules')
-  head.append(heading)
-  root.append(head, status, body)
+  const head = libraryHeader(route, null, document)
+  const info = node('p', 'library-info')
+  info.hidden = true
+  root.append(head, info, status, body)
 
   let disposed = false,
     parked = false,
@@ -130,15 +137,20 @@ function mount(host, shell, options, seed) {
   let items = []
   /** @type {any} */
   let form = null
-  /** @type {{id: string, what: 'activate' | 'remove'} | null} */
+  /** @type {{id: string, what: 'activate' | 'remove' | 'skip', slot?: string, following?: string} | null} */
   let asking = null
   const opened = new Set()
+  // The row whose "…" menu is open.
+  let menu = null
   // What an open row asked for: its next slots, the card it waits on and the level of its provider.
   const details = new Map()
   // A picker and a card keep their nodes from one draw to the next.
   const pickers = new Map(),
     cards = new Map()
   let built = new Map()
+  // The dialog of the shell that holds the form or a question, while one is open.
+  /** @type {any} */
+  let sheet = null
 
   const say = text => {
     status.textContent = text
@@ -152,8 +164,14 @@ function mount(host, shell, options, seed) {
     built.set(key, made)
     return made
   }
-  function button(key, text, press, className = 'pp-button') {
-    const made = keyed(node('button', className, text), key)
+  /** @param {string} key @param {string | null} text @param {() => unknown} press @param {string} [className]
+   *  @param {string | null} [icon] */
+  function button(key, text, press, className = 'btn', icon = null) {
+    const made = keyed(node('button', className, icon ? null : text), key)
+    if (icon) {
+      made.innerHTML = glyph(icon)
+      if (text) made.append(text)
+    }
     made.type = 'button'
     made.disabled = busy
     made.addEventListener('click', press)
@@ -182,8 +200,20 @@ function mount(host, shell, options, seed) {
       return String(iso)
     }
   }
+  // The shell knows the devices, and a row may name a machine as the providers do.
+  const names = new Map()
   const machineName = id =>
-    shell.state()?.devices?.find(device => device.id === id)?.name ?? (id === 'mac' ? 'the coordinator' : id)
+    shell.state()?.devices?.find(device => device.id === id)?.name ??
+    names.get(id) ??
+    (id === 'mac' ? 'the coordinator' : id)
+  function nameMachines() {
+    ask('providers.list', {})
+      .then(({machines}) => {
+        for (const machine of machines) names.set(machine.id, machine.name)
+        draw()
+      })
+      .catch(() => {})
+  }
   const cadenceOf = timing =>
     timing.cadence === 'interval'
       ? `Every ${timing.minutes} minutes`
@@ -279,6 +309,7 @@ function mount(host, shell, options, seed) {
         const next = await read()
         if (disposed) return
         items = next
+        if (items.length && !names.size) nameMachines()
         for (const id of [...opened]) {
           const item = items.find(found => found.id === id)
           if (item) loadDetail(item)
@@ -352,14 +383,18 @@ function mount(host, shell, options, seed) {
       item.hold === 'restored'
         ? `${HOLDS.restored}${date ? ' of ' + when(date) : ''}. It waits until you have looked at it.`
         : (HOLDS[item.hold] ?? 'It waits for you.')
-    const box = group('pp-hold', node('p', 'pp-line', 'On hold. ' + text))
+    const box = group('pp-hold schedule-grant', node('p', 'pp-line', 'On hold. ' + text))
     box.setAttribute('role', 'group')
     // Consent is given by activating, every other hold by a review of its own.
-    if (item.hold === 'consent') box.append(button('activate:' + item.id, 'Activate', () => confirm(item, 'activate')))
+    if (item.hold === 'consent')
+      box.append(button('activate:' + item.id, 'Activate', () => confirm(item, 'activate'), 'btn primary'))
     else
       box.append(
-        button('review:' + item.id, 'Review', () =>
-          change(item, {op: 'review', hold: item.hold}, 'Reviewed. It can run again.')
+        button(
+          'review:' + item.id,
+          'Review',
+          () => change(item, {op: 'review', hold: item.hold}, 'Reviewed. It can run again.'),
+          'btn primary'
         )
       )
     return box
@@ -416,7 +451,7 @@ function mount(host, shell, options, seed) {
   }
 
   // What a yes allows, said before the press.
-  function allowed(item) {
+  function allowed(item, level = details.get(item.id)?.level) {
     const {timing, template, exact} = item.body
     const asks =
       template.action === 'luma.ask'
@@ -427,7 +462,7 @@ function mount(host, shell, options, seed) {
     return lines(
       `${cadenceOf(timing)}, by the clock of ${timing.timeZone}. It runs by itself, also when you are away.`,
       ...asks,
-      levelLine(details.get(item.id)?.level),
+      levelLine(level),
       'It can use everything Luma can use now, with the providers that are allowed now. When that changes, it waits for you again.',
       exact
         ? 'It keeps running its exact command without asking you.'
@@ -436,41 +471,105 @@ function mount(host, shell, options, seed) {
   }
   function confirm(item, what) {
     asking = {id: item.id, what}
+    if (what === 'skip') {
+      // The slot that is shown is the one that the press skips.
+      const held = /** @type {any} */ ({id: item.id, what, slot: item.next})
+      asking = held
+      ask('workflows.slots', {timing: item.body.timing, count: 5})
+        .then(({slots}) => {
+          if (disposed || asking !== held) return
+          held.following = slots.find(slot => Date.parse(slot) > Date.parse(held.slot))
+          draw()
+        })
+        .catch(() => {})
+    }
     draw()
-    built.get((what === 'activate' ? 'on:' : 'remove-yes:') + item.id)?.focus()
+    const yes = {activate: 'on:', remove: 'remove-yes:', skip: 'skip-yes:'}[what]
+    built.get(yes + item.id)?.focus()
   }
   const activate = item =>
     act(
       () => start('workflows.activate', {schedule: item.id, on: true}, item.revision),
       'It is on. Nothing runs for the time before now.'
     )
+  // The two slots of Skip next, in the time of the schedule, of this device and of UTC.
+  function skipSlots(zone, slot, following) {
+    const list = node('dl', 'skip-slots')
+    const local = localZone()
+    for (const [label, iso] of [
+      ['Skip this slot', slot],
+      ['Following slot', following]
+    ]) {
+      if (!iso) continue
+      const time = node('time', 'slot-time', `${shortTime(iso, zone)} · ${zone}`)
+      if (local !== zone) time.append(node('span', 'meta', `${shortTime(iso, local)} · ${local} (local)`))
+      const value = node('dd')
+      value.append(time, node('span', 'meta', iso.slice(0, 16).replace('T', ' ') + ' UTC'))
+      list.append(node('dt', null, label), value)
+    }
+    return list
+  }
   function confirmBox(item) {
-    if (!asking || asking.id !== item.id) return null
-    const {what} = asking
+    const {what, slot, following} = /** @type {any} */ (asking)
     const cancel = button('cancel:' + item.id, 'Cancel', () => {
       asking = null
       draw()
     })
+    if (what === 'skip') {
+      const yes = button(
+        'skip-yes:' + item.id,
+        'Skip next',
+        () => {
+          asking = null
+          return change(item, {op: 'skip', slot}, 'Skipped.')
+        },
+        'btn primary'
+      )
+      const box = group(
+        'pp-confirm',
+        node('p', 'skip-title', item.title),
+        skipSlots(item.body.timing.timeZone, slot, following),
+        node('p', 'pp-line', 'Work already in progress will continue. The schedule stays active for future runs.'),
+        group('row', yes, cancel)
+      )
+      box.setAttribute('role', 'group')
+      return box
+    }
     const box =
       what === 'activate'
         ? group(
             'pp-confirm',
-            node('h3', null, 'Turn it on?'),
             ...allowed(item),
-            button('on:' + item.id, 'Turn on', () => {
-              asking = null
-              return activate(item)
-            }),
-            cancel
+            group(
+              'row',
+              button(
+                'on:' + item.id,
+                'Turn on',
+                () => {
+                  asking = null
+                  return activate(item)
+                },
+                'btn primary'
+              ),
+              cancel
+            )
           )
         : group(
             'pp-confirm',
-            node('p', 'pp-line', `Delete this ${one}? Its earlier runs stay.`),
-            button('remove-yes:' + item.id, 'Delete', () => {
-              asking = null
-              return change(item, {op: 'remove'}, 'Deleted.')
-            }),
-            cancel
+            node('p', 'pp-line', 'Its earlier runs stay.'),
+            group(
+              'row',
+              button(
+                'remove-yes:' + item.id,
+                'Remove',
+                () => {
+                  asking = null
+                  return change(item, {op: 'remove'}, 'Deleted.')
+                },
+                'btn primary'
+              ),
+              cancel
+            )
           )
     box.setAttribute('role', 'group')
     return box
@@ -480,7 +579,7 @@ function mount(host, shell, options, seed) {
     const {ceiling, exact} = item.body
     const out = []
     if (ceiling) {
-      const box = group('pp-ceiling', node('p', 'pp-line', 'Uses what it could use before the update.'))
+      const box = group('pp-ceiling schedule-grant', node('p', 'pp-line', 'Uses what it could use before the update.'))
       box.setAttribute('role', 'group')
       if (ceiling.left.length) {
         box.append(node('p', 'pp-line', 'These tools of before are not in this version, and give it nothing:'))
@@ -495,10 +594,14 @@ function mount(host, shell, options, seed) {
         )
       out.push(box)
     }
-    if (exact) out.push(node('p', 'pp-line pp-exact', 'Runs this exact command without asking you.'))
+    if (exact) out.push(node('p', 'meta pp-exact', 'Runs this exact command without asking you.'))
     return out
   }
 
+  const noteOf = note =>
+    note.change === 'forward'
+      ? `The clocks go forward that day, so it runs at ${note.wall}.`
+      : `${note.wall} comes twice that day. It runs the first time.`
   function slotList(item, found, notes, title) {
     const {timing, status} = item.body
     const cancelled = new Set((item.marks?.cancelled ?? []).map(slot => Date.parse(slot)))
@@ -507,21 +610,12 @@ function mount(host, shell, options, seed) {
       const row = node('li')
       const note = notes.find(one => one.slot === slot)
       row.append(node('span', 'pp-time', when(slot, timing.timeZone)))
-      if (note)
-        row.append(
-          node(
-            'span',
-            'pp-note',
-            note.change === 'forward'
-              ? `The clocks go forward that day, so it runs at ${note.wall}.`
-              : `${note.wall} comes twice that day. It runs the first time.`
-          )
-        )
+      if (note) row.append(node('span', 'meta', noteOf(note)))
       if (!item.id || item.kept) {
         // A preview in the form, or a row that cannot be started.
       } else if (cancelled.has(Date.parse(slot)))
         row.append(
-          node('span', 'pp-note', 'Skipped.'),
+          node('span', 'meta', 'Skipped.'),
           button(`unskip:${item.id}:${slot}`, 'Undo skip', () =>
             change(item, {op: 'unskip', slot}, 'That run is back.')
           )
@@ -557,47 +651,50 @@ function mount(host, shell, options, seed) {
     return group('pp-history', node('h3', null, 'Earlier runs'), list)
   }
 
-  // ------------------------------------------------------------ a schedule
-  function scheduleBody(item) {
-    const {status, template, removed} = item.body
-    const detail = details.get(item.id)
-    const classic = template.action === 'classic'
-    const out = []
-    if (item.kept) {
-      out.push(
-        ...lines(
-          `Kept from ${machineName(removed.device)}, which was removed on ${when(removed.at)}. It cannot be started.`
-        ),
-        ...ceilingBox(item),
-        history(item)
-      )
-      return out
+  // ------------------------------------------------------------ a card
+  const localZone = () => ownZone ?? new Intl.DateTimeFormat().resolvedOptions().timeZone
+  function shortTime(iso, timeZone) {
+    try {
+      return new Intl.DateTimeFormat(locale, {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+        timeZone
+      }).format(new Date(iso))
+    } catch {
+      return String(iso)
     }
-    out.push(holdBox(item), confirmBox(item), ...ceilingBox(item), cardsOf(item))
-    if (detail?.slots)
-      out.push(slotList(item, detail.slots, detail.notes, status === 'active' ? 'Next runs' : 'Would run'))
-    out.push(history(item), picker(item))
-    const acts = group('pp-acts')
-    if (status === 'active')
-      acts.append(
-        button('pause:' + item.id, 'Pause', () =>
-          act(() => start('workflows.activate', {schedule: item.id, on: false}, item.revision), 'Paused.')
-        )
-      )
-    else if (!item.hold) acts.append(button('activate:' + item.id, 'Activate', () => confirm(item, 'activate')))
-    if (!classic && !item.hold)
-      acts.append(
-        button('now:' + item.id, 'Run now', () =>
-          act(() => ask('workflows.now', {schedule: item.id, key: uuid()}), 'Started. It moves no planned run.')
-        )
-      )
-    acts.append(button('edit:' + item.id, 'Edit', () => openForm(item)))
-    acts.append(button('remove:' + item.id, 'Delete', () => confirm(item, 'remove')))
-    out.push(acts)
-    return out
   }
-  function scheduleHead(item) {
-    const {status, timing} = item.body
+  const badge = (text, muted) => node('span', muted ? 'badge muted' : 'badge', text)
+  // The head of a card: its state, what it is, and at the right what takes it away.
+  function top(state, muted, meta, ...after) {
+    const made = group('row', badge(state, muted), node('span', 'meta', meta))
+    if (after.some(Boolean)) made.append(node('div', 'flex'), ...after.filter(Boolean))
+    return made
+  }
+  const keptLine = ({removed}) =>
+    node(
+      'p',
+      'meta',
+      `Kept from ${machineName(removed.device)}, which was removed on ${when(removed.at)}. It cannot be started.`
+    )
+  // What the card opens: the button says how much there is, and the parts below it are read when it is open.
+  function disclosure(item, text, parts) {
+    const open = opened.has(item.id)
+    const press = button('open:' + item.id, text, () => toggle(item), 'pp-disclose')
+    press.disabled = false
+    press.setAttribute('aria-expanded', String(open))
+    const made = group('schedule-details', press)
+    if (open) made.append(group('pp-open', ...parts()))
+    return made
+  }
+
+  // ------------------------------------------------------------ a schedule
+  function scheduleCard(item) {
+    const {status, template, timing} = item.body
     const state = item.kept
       ? 'Kept'
       : item.hold
@@ -607,8 +704,84 @@ function mount(host, shell, options, seed) {
           : status === 'done'
             ? 'No further runs'
             : 'Paused'
-    const next = item.next ? 'Next ' + when(item.next, timing.timeZone) : cadenceOf(timing)
-    return [state, next]
+    const trash = !item.kept && button('remove:' + item.id, null, () => confirm(item, 'remove'), 'icon', 'Trash2')
+    if (trash) {
+      trash.setAttribute('aria-label', 'Remove schedule')
+      trash.title = 'Remove schedule'
+    }
+    const out = [
+      top(state, state !== 'Active', `${cadenceOf(timing)} · ${timing.timeZone}`, trash),
+      node('h3', null, item.title || 'Untitled schedule')
+    ]
+    if (item.next && !item.kept) out.push(nextRun(item.next, timing.timeZone))
+    const asked = template.action === 'luma.ask' ? template.input : null
+    const what = asked ? 'Luma' : template.action === 'automations.run' ? 'Workflow' : 'Command'
+    const on = asked?.machine ?? template.today?.target
+    const meta = node('div', 'scheduled-agent-meta')
+    meta.innerHTML = glyph('Layers3')
+    meta.append(node('bdi', null, what))
+    if (on) meta.append(' · ' + machineName(on))
+    out.push(meta)
+    if (asked) {
+      const prompt = node('p', 'scheduled-prompt', asked.text)
+      prompt.dir = 'auto'
+      out.push(prompt)
+    }
+    if (item.kept) out.push(keptLine(item.body), ...ceilingBox(item))
+    else out.push(holdBox(item), ...ceilingBox(item))
+    const past = item.marks.history.length
+    out.push(
+      disclosure(item, `Task and history · ${past} recent ${past === 1 ? 'run' : 'runs'}`, () => {
+        if (item.kept) return [history(item)]
+        const detail = details.get(item.id)
+        return [
+          cardsOf(item),
+          detail?.slots
+            ? slotList(item, detail.slots, detail.notes, status === 'active' ? 'Next runs' : 'Would run')
+            : null,
+          history(item),
+          picker(item)
+        ]
+      })
+    )
+    if (!item.kept) out.push(scheduleActs(item))
+    return article(item, 'goal scheduled', out)
+  }
+  function nextRun(iso, timeZone) {
+    const made = node('div', 'next-run')
+    made.innerHTML = glyph('Clock3')
+    const text = node('span', null, `Next run · ${shortTime(iso, timeZone)} · ${timeZone}`)
+    const local = localZone()
+    if (local !== timeZone) text.append(node('span', 'meta', `${shortTime(iso, local)} · ${local} (local)`))
+    made.append(text)
+    return made
+  }
+  function scheduleActs(item) {
+    const {status, template} = item.body
+    const acts = group('row')
+    if (template.action !== 'classic' && !item.hold)
+      acts.append(
+        button(
+          'now:' + item.id,
+          'Run now',
+          () => act(() => ask('workflows.now', {schedule: item.id, key: uuid()}), 'Started. It moves no planned run.'),
+          'btn',
+          'Play'
+        )
+      )
+    if (status === 'active') {
+      const next = item.next
+      const skipped = (item.marks.cancelled ?? []).some(slot => Date.parse(slot) === Date.parse(next))
+      if (next && !item.hold && !skipped && item.body.timing.cadence !== 'once')
+        acts.append(button('skipnext:' + item.id, 'Skip next', () => confirm(item, 'skip')))
+      acts.append(
+        button('pause:' + item.id, 'Pause', () =>
+          act(() => start('workflows.activate', {schedule: item.id, on: false}, item.revision), 'Paused.')
+        )
+      )
+    } else if (!item.hold) acts.append(button('activate:' + item.id, 'Activate', () => confirm(item, 'activate')))
+    acts.append(button('edit:' + item.id, 'Edit', () => openForm(item)))
+    return acts
   }
 
   // ------------------------------------------------------------ a goal
@@ -622,18 +795,68 @@ function mount(host, shell, options, seed) {
       .join(', ')
   const final = state => !['running', 'waiting'].includes(state)
 
-  function goalBody(item) {
-    const {status, budget, evidence, deadline, removed, classic} = item.body
-    const {attempts, left} = item.state
+  // A goal holds no time of its own making: the review that its save wrote does, until a later one replaced it.
+  const madeAt = ({was, classic, reviewed}) =>
+    was?.createdAt ?? classic?.createdAt ?? (reviewed?.holds?.length === 0 ? reviewed.at : null)
+  const madeWhen = at => {
+    try {
+      return new Intl.DateTimeFormat(locale, {
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        timeZone: ownZone
+      }).format(new Date(at))
+    } catch {
+      return null
+    }
+  }
+  // A new one from this one: what was asked, where, and what it was limited to.
+  const draftOf = ({brief, references, machine, evidence, budget}) => ({
+    text: brief,
+    references,
+    machine,
+    evidence,
+    budget
+  })
+
+  function goalCard(item) {
+    const {status, evidence, brief, machine} = item.body
+    const {attempts} = item.state
     const last = attempts.at(-1) ?? null
-    const out = lines(item.body.brief, evidence && 'Evidence asked for: ' + evidence)
-    if (item.kept)
-      out.push(
-        ...lines(
-          `Kept from ${machineName(removed.device)}, which was removed on ${when(removed.at)}. It cannot be started.`
-        )
-      )
-    else out.push(holdBox(item), confirmBox(item), cardsOf(item))
+    const state = item.kept
+      ? 'Kept'
+      : item.hold
+        ? 'On hold'
+        : status === 'active'
+          ? (RUNS[last?.state] ?? 'In progress')
+          : GOALS[status]
+    const made = madeAt(item.body)
+    const meta = [
+      machine && machineName(machine),
+      made && madeWhen(made),
+      attempts.length > 1 && `Attempt ${attempts.length}`
+    ]
+    const title = item.title || 'Untitled goal'
+    const out = [
+      top(state, item.kept || ['cancelled', 'accepted'].includes(status), meta.filter(Boolean).join(' · ')),
+      node('h3', null, title)
+    ]
+    if (brief && brief !== title) out.push(node('p', 'scheduled-prompt', brief))
+    if (evidence) out.push(node('p', 'meta', 'Evidence asked for: ' + evidence))
+    if (item.kept) out.push(keptLine(item.body))
+    else out.push(holdBox(item))
+    const count = attempts.length
+    out.push(
+      disclosure(item, `Task and history · ${count} ${count === 1 ? 'attempt' : 'attempts'}`, () => goalParts(item))
+    )
+    if (!item.kept) out.push(goalActs(item, last))
+    return article(item, 'goal', out)
+  }
+  function goalParts(item) {
+    const {budget, deadline} = item.body
+    const {attempts, left} = item.state
+    const out = item.kept ? [] : [cardsOf(item)]
     if (budget) {
       const tokens = budget.input != null || budget.output != null
       out.push(
@@ -655,7 +878,7 @@ function mount(host, shell, options, seed) {
         const row = node('li')
         row.append(
           node('strong', null, `Attempt ${attempt.attempt}`),
-          node('span', 'pp-note', `${RUNS[attempt.state] ?? attempt.state}. Used ${figures(attempt.spent)}.`)
+          node('span', 'meta', `${RUNS[attempt.state] ?? attempt.state}. Used ${figures(attempt.spent)}.`)
         )
         const proof = node('ul', 'pp-plain')
         for (const receipt of attempt.evidence)
@@ -668,65 +891,123 @@ function mount(host, shell, options, seed) {
                 .join(' · ')
             )
           )
-        row.append(attempt.evidence.length ? proof : node('span', 'pp-note', 'No evidence yet.'))
+        row.append(attempt.evidence.length ? proof : node('span', 'meta', 'No evidence yet.'))
         row.append(...[openChat(item, attempt)].filter(Boolean))
         list.append(row)
       }
       out.push(group('pp-evidence', node('h3', null, 'Attempts and their evidence'), list))
     }
-    if (item.kept) return out
-    out.push(picker(item))
-    const acts = group('pp-acts')
-    const go = (op, done) => act(() => ask('workflows.goal', {goal: item.id, op}), done)
-    const idle = !last || final(last.state)
-    if (status === 'planned' && !item.hold)
-      acts.append(button('start:' + item.id, 'Start', () => go('start', 'Started.')))
-    if (status === 'active' && !idle)
-      acts.append(
-        button('stop:' + item.id, 'Stop', () =>
-          act(async () => {
-            const result = await start('goals.change', {goal: item.id, op: 'stop'}, item.revision)
-            if (!refused(result)) await ask('stop', {operation: last.operation})
-            return result
-          }, 'Stopped.')
-        )
-      )
-    if ((status === 'stopped' || (status === 'active' && idle && last)) && !item.hold)
-      acts.append(button('resume:' + item.id, 'Resume', () => go('resume', 'A new attempt has started.')))
-    if (['active', 'stopped'].includes(status) && idle)
-      acts.append(button('accept:' + item.id, 'Accept', () => change(item, {op: 'accept'}, 'Accepted.')))
-    if (['planned', 'active', 'stopped'].includes(status)) {
-      if (!classic) acts.append(button('edit:' + item.id, 'Edit', () => openForm(item)))
-      acts.append(button('end:' + item.id, 'Cancel this goal', () => change(item, {op: 'cancel'}, 'Cancelled.')))
-    } else acts.append(button('remove:' + item.id, 'Delete', () => confirm(item, 'remove')))
-    out.push(acts)
+    if (!item.kept) out.push(picker(item))
     return out
   }
-  function goalHead(item) {
-    const {status} = item.body
-    const last = item.state.attempts.at(-1)
-    const state = item.kept
-      ? 'Kept'
-      : item.hold
-        ? 'On hold'
-        : status === 'active'
-          ? (RUNS[last?.state] ?? 'Active')
-          : GOALS[status]
-    return [state, item.state.attempts.length ? `Attempt ${item.state.attempts.length}` : null]
+  // What fits the state comes first. A row holds four buttons: where there are more, the fourth is "…".
+  function goalActs(item, last) {
+    const {status, classic} = item.body
+    const acts = []
+    const add = (key, text, press, icon = '') => acts.push({key: key + ':' + item.id, text, press, icon})
+    const go = (op, done) => act(() => ask('workflows.goal', {goal: item.id, op}), done)
+    const idle = !last || final(last.state)
+    const over = !['planned', 'active', 'stopped'].includes(status)
+    if (last?.chat) add('view', 'View chat', () => shell.go('chat', last.chat), 'MessageSquareText')
+    if (status === 'planned' && !item.hold) add('start', 'Start', () => go('start', 'Started.'))
+    if (status === 'active' && !idle)
+      add('stop', 'Stop', () =>
+        act(async () => {
+          const result = await start('goals.change', {goal: item.id, op: 'stop'}, item.revision)
+          if (!refused(result)) await ask('stop', {operation: last.operation})
+          return result
+        }, 'Stopped.')
+      )
+    if ((status === 'stopped' || (status === 'active' && idle && last)) && !item.hold)
+      add('resume', 'Resume', () => go('resume', 'A new attempt has started.'))
+    if (['active', 'stopped'].includes(status) && idle)
+      add('accept', 'Accept', () => change(item, {op: 'accept'}, 'Accepted.'))
+    if (!over && !classic) add('edit', 'Edit', () => openForm(item))
+    add('use', 'Use again', () => openForm(null, draftOf(item.body)))
+    add('schedule', 'Schedule', () => shell.go('schedules', {draft: draftOf(item.body)}), 'CalendarClock')
+    if (over) add('remove', 'Remove', () => confirm(item, 'remove'))
+    else add('end', 'Cancel this goal', () => change(item, {op: 'cancel'}, 'Cancelled.'))
+    const shown = acts.length > 4 ? 3 : acts.length
+    const row = group('row')
+    row.append(
+      ...acts.slice(0, shown).map((one, n) => button(one.key, one.text, one.press, n ? 'btn' : 'btn primary', one.icon))
+    )
+    if (acts.length > shown) row.append(more(item, acts.slice(shown)))
+    return row
+  }
+  function more(item, acts) {
+    const details = node('details', 'chat-list-more')
+    details.open = menu === item.id
+    const summary = keyed(node('summary'), 'more:' + item.id)
+    summary.innerHTML = glyph('Ellipsis')
+    summary.title = 'More'
+    summary.setAttribute('aria-label', 'More · ' + item.title)
+    const list = node('div', 'chat-list-menu')
+    list.append(
+      ...acts.map(one =>
+        button(
+          one.key,
+          one.text,
+          () => {
+            menu = null
+            details.open = false
+            return one.press()
+          },
+          '',
+          one.icon
+        )
+      )
+    )
+    details.append(summary, list)
+    details.addEventListener('toggle', () => {
+      if (details.open) {
+        const other = menu !== item.id && menu
+        menu = item.id
+        if (other) draw()
+      } else if (menu === item.id) menu = null
+    })
+    details.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || !details.open) return
+      event.preventDefault()
+      menu = null
+      details.open = false
+      summary.focus()
+    })
+    return details
+  }
+  // A press outside the open menu shuts it.
+  const outside = event => {
+    if (!menu) return
+    const open = root.querySelector('.chat-list-more[open]')
+    if (open && !open.contains(event.target)) {
+      menu = null
+      open.open = false
+    }
+  }
+  document.addEventListener?.('pointerdown', outside)
+
+  function article(item, className, parts) {
+    const made = node('article', className)
+    made.id = `${one}-${item.id}`
+    made.append(...parts.filter(Boolean))
+    return made
   }
 
   // ------------------------------------------------------------ the form
   function field(name, label, made, more = {}) {
     const wrap = node('label', 'pp-field')
+    if (made.tagName === 'TEXTAREA') made.dir = 'auto'
     keyed(made, 'f:' + name)
     Object.assign(made, more)
     made.value = form.values[name] ?? ''
     const keep = () => {
       form.values[name] = made.value
+      fillYes()
     }
     made.addEventListener('input', keep)
     made.addEventListener('change', () => {
       keep()
+      if (['first', 'cadence', 'zone', 'minutes'].includes(name)) preview()
       // A choice can change which fields stand.
       if (made.tagName === 'SELECT') draw()
     })
@@ -760,16 +1041,22 @@ function mount(host, shell, options, seed) {
       references: (draft?.references ?? stored ?? []).map(full),
       changed: !item,
       add: null,
-      picker: null
+      picker: null,
+      more: false,
+      yes: node('div', 'schedule-grant'),
+      level: undefined,
+      box: node('div')
     }
+    form.box.id = 'schedule-preview'
+    form.box.setAttribute('role', 'status')
     if (goals)
       form.values = {
         brief: was?.brief ?? draft?.text ?? '',
-        machine: was?.machine ?? 'mac',
-        evidence: was?.evidence ?? '',
-        calls: was?.budget?.calls ?? '',
-        input: was?.budget?.input ?? '',
-        output: was?.budget?.output ?? '',
+        machine: was?.machine ?? draft?.machine ?? 'mac',
+        evidence: was?.evidence ?? draft?.evidence ?? '',
+        calls: (was ?? draft)?.budget?.calls ?? '',
+        input: (was ?? draft)?.budget?.input ?? '',
+        output: (was ?? draft)?.budget?.output ?? '',
         workflow: was?.automation?.id ?? ''
       }
     else {
@@ -778,9 +1065,9 @@ function mount(host, shell, options, seed) {
         name: item?.title ?? '',
         what: was?.template.action === 'automations.run' ? was.template.input.automation : '',
         text: was?.template.action === 'luma.ask' ? was.template.input.text : (draft?.text ?? ''),
-        machine: was?.template.input?.machine ?? 'mac',
-        cadence: was?.timing.cadence ?? 'daily',
-        first: was ? wallTime(was.timing.firstAt, zone) : '',
+        machine: was?.template.input?.machine ?? draft?.machine ?? 'mac',
+        cadence: was?.timing.cadence ?? 'once',
+        first: wallTime(was ? was.timing.firstAt : new Date((clock?.now?.() ?? Date.now()) + 3600000), zone),
         zone,
         minutes: was?.timing.minutes ?? 60,
         missed: was?.missed ?? 'latest'
@@ -797,21 +1084,25 @@ function mount(host, shell, options, seed) {
         })
         .catch(() => {})
     if (!form.classic) {
-      readMachines(form)
+      readMachines(form, draft?.machine)
       nameReferences(form)
     }
+    if (!goals) preview()
     draw()
-    built.get(goals ? 'f:brief' : 'f:name')?.focus()
+    built.get(focusKey())?.focus()
   }
+  // The field that takes the focus: what is asked, and the name where nothing is asked.
+  const focusKey = () => (goals ? 'f:brief' : built.has('f:text') ? 'f:text' : 'f:name')
 
   // The machines of the message box of the chat, with this computer first. A new one is set to the first.
-  function readMachines(held) {
+  function readMachines(held, chosen) {
     const before = held.values.machine
     ask('providers.list', {})
-      .then(({machines, own}) => {
+      .then(({machines, own, choices}) => {
         if (disposed || form !== held) return
+        held.level = levelOf(choices, null)
         held.machines = [...machines].sort((a, b) => Number(b.id === own) - Number(a.id === own))
-        if (!held.item && held.values.machine === before && held.machines.length)
+        if (!held.item && !chosen && held.values.machine === before && held.machines.length)
           held.values.machine = held.machines[0].id
         draw()
       })
@@ -856,10 +1147,17 @@ function mount(host, shell, options, seed) {
     const held = form
     // The button keeps its node: the picker closes when the element it was opened from leaves the page.
     if (!held.add) {
-      held.add = button('ref-add', 'Add reference', () => {
-        held.mention = null
-        held.picker.open('')
-      })
+      held.add = button(
+        'ref-add',
+        '@ Reference',
+        () => {
+          held.mention = null
+          held.picker.open('')
+        },
+        'lm-trigger'
+      )
+      held.add.title = 'Add a reference'
+      held.add.setAttribute('aria-label', 'Add reference')
       held.picker = makePicker({
         client: shell.engine,
         anchor: held.add,
@@ -935,25 +1233,115 @@ function mount(host, shell, options, seed) {
     return {name: values.name, timing: timingOf(), template, missed: values.missed}
   }
 
+  // The next runs of what the form says, in its own box, so that the fields keep their nodes and their focus.
   async function preview() {
+    const held = form
+    let timing, found, problem
     try {
-      const timing = timingOf()
-      const found = await ask('workflows.slots', {timing, count: 5})
-      if (!form) return
-      form.preview = {timing, ...found}
-      form.error = null
+      timing = timingOf()
+      found = await ask('workflows.slots', {timing, count: 3})
     } catch (error) {
-      if (!form) return
-      form.preview = null
-      form.error = error.code
-        ? 'Luma cannot work out these times. Check the first run and the time zone.'
-        : error.message
+      problem = error.code ? 'Luma cannot work out these times. Check the first run and the time zone.' : error.message
     }
-    draw()
+    if (disposed || form !== held) return
+    held.box.className = problem ? 'invalid' : ''
+    held.box.replaceChildren(problem ? node('p', 'pp-line', problem) : previewTable(timing, found))
   }
-  async function save() {
+  function previewTable(timing, {slots, notes}) {
+    if (!slots.length) return node('p', 'pp-line', 'No further run.')
+    const local = localZone()
+    const zones = local === timing.timeZone ? [local] : [timing.timeZone, local]
+    const table = node('table')
+    const head = node('tr')
+    head.append(...zones.map(zone => node('th', null, zone === local ? zone + ' · Local' : zone)))
+    const body = node('tbody')
+    for (const slot of slots) {
+      const row = node('tr')
+      row.append(...zones.map(zone => node('td', null, shortTime(slot, zone))))
+      body.append(row)
+      const note = notes.find(one => one.slot === slot)
+      if (note) {
+        const line = node('tr')
+        const cell = node('td', 'meta', noteOf(note))
+        cell.colSpan = zones.length
+        line.append(cell)
+        body.append(line)
+      }
+    }
+    const title = node('thead')
+    title.append(head)
+    table.append(node('caption', null, slots.length === 1 ? 'Next run' : `Next ${slots.length} runs`), title, body)
+    return table
+  }
+  // What the yes of a new schedule allows, in the words of Turn it on, from what the press will send.
+  function fillYes() {
+    if (goals || !form || form.item) return
+    let lines = []
+    try {
+      const {timing, template} = /** @type {any} */ (inputOf())
+      lines = allowed({body: {timing, template, exact: null}}, template.action === 'luma.ask' ? form.level : undefined)
+    } catch {
+      // There is no time to say yet, and a press says why.
+    }
+    form.yes.replaceChildren(...lines)
+  }
+
+  // The row that a save has just made. Its whole content is compared, so that a press starts what was shown and
+  // nothing else.
+  function isMade(row, input) {
+    const {body} = row
+    const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+    const refs = list => (list ?? []).map(slim)
+    if (goals)
+      return (
+        body.status === 'planned' &&
+        body.brief.trim() === input.brief.trim() &&
+        same(body.evidence || null, input.evidence || null) &&
+        body.machine === input.machine &&
+        same(body.automation?.id, input.automation || null) &&
+        same(refs(body.references), refs(input.references)) &&
+        ['calls', 'input', 'output'].every(name => same(body.budget?.[name], input.budget[name]))
+      )
+    const {timing, template} = input
+    const made = body.template
+    return (
+      made.action === template.action &&
+      ['cadence', 'firstAt', 'timeZone', 'minutes'].every(name => same(body.timing[name], timing[name])) &&
+      body.missed === input.missed &&
+      same(made.input.automation, template.input.automation) &&
+      same(made.input.text, template.input.text) &&
+      same(made.input.machine, template.input.machine) &&
+      same(refs(made.input.references), refs(template.input.references))
+    )
+  }
+  // -> null where it has started, or the words of why it has not.
+  async function startMade(before, input) {
+    try {
+      const row = (await read()).find(
+        row => !before.has(row.id) && row.revision === 1 && !row.kept && !row.draftedBy && isMade(row, input)
+      )
+      if (!row) return 'It was not found again.'
+      if (!goals) return refused(await start('workflows.activate', {schedule: row.id, on: true}, row.revision))
+      const result = await ask('workflows.goal', {goal: row.id, op: 'start'})
+      return result?.problem ? wordsOf(result.problem) : null
+    } catch (error) {
+      return wordsOf(error.code)
+    }
+  }
+
+  async function save(go = false) {
     let input
     try {
+      // A schedule without a name takes it from what is asked, or from the workflow that it starts.
+      if (!goals && !form.values.name.trim())
+        form.values.name = (
+          form.values.what
+            ? (form.workflows?.find(flow => flow.id === form.values.what)?.title ?? '')
+            : form.values.text
+        )
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 60)
       input = inputOf()
     } catch (error) {
       form.error = error.message
@@ -965,14 +1353,27 @@ function mount(host, shell, options, seed) {
         ? 'Saved.'
         : 'Saved. It is paused until you activate it again.'
       : goals
-        ? 'Saved. It starts when you press Start.'
-        : 'Saved. It is paused until you activate it.'
+        ? go
+          ? 'Started.'
+          : 'Saved. It starts when you press Start.'
+        : go
+          ? 'It is on. Nothing runs for the time before now.'
+          : 'Saved. It is paused until you activate it.'
     const sent = item ? {[one]: item.id, op: 'edit', ...input} : {op: 'create', ...input}
     const held = form
+    const before = new Set(items.map(row => row.id))
+    let why = null
     form = null
-    const ok = await act(() => start(goals ? 'goals.change' : 'schedules.change', sent, item?.revision ?? null), done)
+    const ok = await act(async () => {
+      const result = await start(goals ? 'goals.change' : 'schedules.change', sent, item?.revision ?? null)
+      // What was saved stays, whatever becomes of its start.
+      if (go && !refused(result)) why = await startMade(before, input)
+      return result
+    }, done)
+    if (ok && why && !disposed) say(`Saved, but it was not ${goals ? 'started' : 'turned on'}. ${why}`)
     // What was written stays in the form where Luma did not take it.
     if (!ok && !disposed) {
+      held.error = status.textContent
       form = held
       draw()
     }
@@ -990,79 +1391,136 @@ function mount(host, shell, options, seed) {
     )
   }
 
+  const formTitle = () => (form.item ? `Edit ${one}` : `New ${one}`)
+  // A part of the form that stays closed until it is asked for.
+  function folded(text, ...parts) {
+    const made = node('details', 'schedule-details')
+    made.open = form.more
+    const held = form
+    made.addEventListener('toggle', () => (held.more = made.open))
+    made.append(node('summary', null, text), ...parts.filter(Boolean))
+    return made
+  }
   function formBox() {
     const box = node('form', 'pp-form')
-    box.setAttribute('aria-label', form.item ? `Edit this ${one}` : `New ${one}`)
+    box.setAttribute('aria-label', formTitle())
     box.addEventListener('submit', event => {
       event.preventDefault()
-      save()
+      // Enter never says yes: only the edit of one that exists is saved by it.
+      if (form?.item) save()
     })
-    box.append(node('h2', null, form.item ? `Edit this ${one}` : `New ${one}`))
     const flows = (form.workflows ?? []).map(flow => [flow.id, flow.title])
+    const hint = () => node('p', 'meta', 'Leave out secrets and passwords.')
+    const number = (name, label) => field(name, label, node('input'), {type: 'number', min: '0', inputMode: 'numeric'})
+    const grant = []
     if (goals) {
       box.append(
-        mentions('brief', field('brief', 'What should be reached', node('textarea'), {rows: 4, maxLength: 12288})),
-        field('evidence', 'What shows that it is reached', node('textarea'), {rows: 2}),
-        field('calls', 'Budget: calls', node('input'), {type: 'number', min: '0', inputMode: 'numeric'}),
-        field('input', 'Budget: input tokens', node('input'), {type: 'number', min: '0', inputMode: 'numeric'}),
-        field('output', 'Budget: output tokens', node('input'), {type: 'number', min: '0', inputMode: 'numeric'}),
-        ...lines(TOKENS),
+        mentions(
+          'brief',
+          field('brief', 'What should Luma achieve?', node('textarea'), {
+            rows: 3,
+            maxLength: 12288,
+            placeholder: 'Compare my meeting notes and identify open decisions.'
+          })
+        ),
+        referenceBox(),
+        hint(),
         machineField(),
-        referenceBox()
+        folded(
+          'More options',
+          field('evidence', 'What shows that it is reached', node('textarea'), {rows: 2}),
+          flows.length ? select('workflow', 'Workflow', [['', 'None: ask Luma'], ...flows]) : null,
+          number('calls', 'Budget: calls'),
+          number('input', 'Budget: input tokens'),
+          number('output', 'Budget: output tokens'),
+          ...lines(TOKENS)
+        )
       )
-      if (flows.length) box.append(select('workflow', 'Workflow', [['', 'None: ask Luma'], ...flows]))
     } else {
-      box.append(field('name', 'Name', node('input'), {type: 'text', maxLength: 60}))
       if (form.classic) box.append(commandBox(form.item.body.template.today))
       else {
         if (drawn && flows.length) box.append(select('what', 'What it starts', [['', 'A request to Luma'], ...flows]))
         if (!form.values.what)
           box.append(
-            mentions('text', field('text', 'What Luma is asked', node('textarea'), {rows: 4, maxLength: 12288})),
-            machineField(),
-            referenceBox()
+            mentions(
+              'text',
+              field('text', 'What should Luma do?', node('textarea'), {
+                rows: 2,
+                maxLength: 12288,
+                placeholder: 'Summarize this week’s notes and draft a short update.'
+              })
+            ),
+            referenceBox(),
+            hint()
           )
       }
-      box.append(
-        select('cadence', 'Repeats', CADENCES),
-        field('first', 'First run', node('input'), {type: 'datetime-local'}),
-        field('zone', 'Time zone', node('input'), {type: 'text', maxLength: 80})
+      const times = group(
+        'schedule-fields',
+        group(null, field('first', 'Start on or after', node('input'), {type: 'datetime-local'})),
+        group(null, select('cadence', 'Repeat', REPEATS))
       )
       if (form.values.cadence === 'interval')
-        box.append(field('minutes', 'Minutes between runs', node('input'), {type: 'number', min: '5', max: '10080'}))
-      if (!form.classic)
-        box.append(
-          select('missed', 'When a run was missed', [
-            ['latest', 'Run the newest missed one'],
-            ['skip', 'Skip it']
-          ])
+        times.append(
+          group(null, field('minutes', 'Minutes between runs', node('input'), {type: 'number', min: '5', max: '10080'}))
         )
-      box.append(button('preview', 'Show the next runs', preview))
-      if (form.preview)
-        box.append(slotList({body: {timing: form.preview.timing}}, form.preview.slots, form.preview.notes, 'Would run'))
-      if (form.item?.body.exact)
-        box.append(
-          ...lines(
-            'Until now it runs its exact command without asking you. After this save it asks you before it does.'
-          )
-        )
+      const zones = new Set([form.values.zone, localZone(), 'UTC', ...(Intl.supportedValuesOf?.('timeZone') ?? [])])
+      const name = field('name', 'Schedule name', node('input'), {
+        type: 'text',
+        maxLength: 60,
+        placeholder: 'Use the task title'
+      })
+      const zone = select(
+        'zone',
+        'Time zone',
+        [...zones].map(id => [id, id === localZone() ? id + ' · Local' : id])
+      )
+      const asks = !form.classic && !form.values.what
       box.append(
-        ...lines(
-          form.item?.body.consent
+        times,
+        form.box,
+        folded(
+          asks ? `Run on ${machineName(form.values.machine)} · More options` : 'More options',
+          asks ? machineField() : null,
+          group('schedule-destination', group(null, name), group(null, zone)),
+          form.classic
+            ? null
+            : select('missed', 'When a run was missed', [
+                ['latest', 'Run the newest missed one'],
+                ['skip', 'Skip it']
+              ])
+        )
+      )
+      if (form.item?.body.exact)
+        grant.push(
+          'Until now it runs its exact command without asking you. After this save it asks you before it does.'
+        )
+      if (form.item)
+        grant.push(
+          form.item.body.consent
             ? 'A save ends your consent: it is paused until you activate it again.'
             : 'It is saved paused. Nothing runs until you activate it.'
         )
-      )
+    }
+    if (grant.length) box.append(group('schedule-grant', ...lines(...grant)))
+    if (!goals && !form.item) {
+      fillYes()
+      box.append(form.yes, node('p', 'meta', 'Save draft keeps it paused: nothing runs until you activate it.'))
     }
     if (form.error) {
-      const problem = node('p', 'pp-problem', form.error)
+      const problem = node('p', 'error', form.error)
       problem.setAttribute('role', 'alert')
       box.append(problem)
     }
     box.append(
       group(
-        'pp-acts',
-        button('save', 'Save', save),
+        'row',
+        button(
+          'save',
+          form.item ? 'Save changes' : goals ? 'Start goal' : 'Create schedule',
+          () => save(!form.item),
+          'btn primary'
+        ),
+        form.item ? null : button('draft', 'Save draft', () => save()),
         button('cancel', 'Cancel', () => {
           const back = form.item ? 'open:' + form.item.id : 'new'
           form = null
@@ -1074,54 +1532,86 @@ function mount(host, shell, options, seed) {
     return box
   }
 
-  // ------------------------------------------------------------ the page
-  function rowOf(item) {
-    const open = opened.has(item.id)
-    const row = node('li', 'pp-row')
-    const [state, sub] = goals ? goalHead(item) : scheduleHead(item)
-    const head = button('open:' + item.id, null, () => toggle(item), 'pp-head')
-    head.disabled = false
-    head.setAttribute('aria-expanded', String(open))
-    head.append(
-      node('strong', null, item.title || `Untitled ${one}`),
-      node('span', 'pp-state', state),
-      node('span', 'pp-sub', sub)
-    )
-    row.append(head)
-    if (open) row.append(group('pp-open', ...(goals ? goalBody(item) : scheduleBody(item))))
-    return row
+  // ------------------------------------------------------------ the dialog
+  function showSheet(title, content) {
+    if (!sheet) {
+      const holder = node('div', 'pp-sheet')
+      const close = shell.modal(holder)
+      const dialog = holder.closest?.('dialog')
+      // Its own cross and Escape close it too. A close of the one before arrives late, while this one is open.
+      const gone = () => {
+        if (dialog.open || sheet?.holder !== holder) return
+        sheet = null
+        form = null
+        asking = null
+        draw()
+      }
+      dialog?.addEventListener('close', gone)
+      sheet = {holder, close, dialog, gone}
+    }
+    sheet.holder.replaceChildren(content)
+    const heading = sheet.holder.closest?.('#modal')?.querySelector('h2')
+    if (heading) heading.textContent = title
   }
-  function listOf(title, found) {
-    const list = node('ul', 'pp-list')
-    list.append(...found.map(rowOf))
+  function hideSheet() {
+    if (!sheet) return
+    const held = sheet
+    sheet = null
+    held.dialog?.removeEventListener('close', held.gone)
+    held.close()
+  }
+
+  // ------------------------------------------------------------ the page
+  function listOf(title, found, heading) {
     const made = node('section', 'pp-section')
     made.setAttribute('aria-label', title)
-    made.append(node('h2', null, title), list)
+    if (heading) made.append(node('h2', null, title))
+    made.append(...found.map(goals ? goalCard : scheduleCard))
+    return made
+  }
+  const fresh = () => openForm(null)
+  function creation(made, key) {
+    const press = made.lastElementChild
+    keyed(press, key).disabled = busy
     return made
   }
 
   function draw() {
     if (disposed) return
     const active = document.activeElement,
-      held = active && root.contains(active) ? active.dataset?.key : null
+      inside = active && (root.contains(active) || sheet?.holder.contains(active)),
+      held = inside ? active.dataset?.key : null
     built = new Map()
     const live = items.filter(item => !item.kept),
       kept = items.filter(item => item.kept)
-    const out = []
-    // The button stands at the right of the heading, and goes while the form is open.
-    const create = form
-      ? null
-      : button('new', goals ? 'New goal' : 'New schedule', () => openForm(null), 'library-create')
-    head.replaceChildren(...[heading, create].filter(Boolean))
-    if (form) out.push(formBox())
-    out.push(
+    head.replaceChildren(...creation(libraryHeader(route, fresh, document), 'new').childNodes)
+    if (!goals) {
+      info.hidden = !items.length
+      const running = live.filter(item => item.body.status === 'active').length
+      info.replaceChildren(
+        ...[live.length ? node('strong', null, running + ' active · ') : null, node('span', null, INFO)].filter(Boolean)
+      )
+    }
+    const out = [
       live.length
         ? listOf(goals ? 'Your goals' : 'Your schedules', live)
-        : node('p', 'pp-line', goals ? 'No goals yet.' : 'No schedules yet.')
-    )
+        : creation(libraryBlank(route, fresh, document), 'first')
+    ]
     // Rows of a removed device cannot be started, and stand apart.
-    if (kept.length) out.push(listOf('Kept from a removed device', kept))
+    if (kept.length) out.push(listOf('Kept from a removed device', kept, true))
     body.replaceChildren(...out)
+    const question = asking
+    const about = question && items.find(item => item.id === question.id)
+    if (parked) hideSheet()
+    else if (form) showSheet(formTitle(), formBox())
+    else if (about)
+      showSheet(
+        {activate: 'Turn it on?', remove: `Remove this ${one}?`, skip: 'Skip the next run?'}[
+          question?.what ?? 'remove'
+        ],
+        confirmBox(about)
+      )
+    else hideSheet()
     if (held) built.get(held)?.focus()
   }
 
@@ -1147,9 +1637,10 @@ function mount(host, shell, options, seed) {
     if (disposed) return
     ready = true
     if (!take(seed)) draw()
+    if (items.length) nameMachines()
     loading.ready(root)
     // The form of a seed stood in no page yet when it took the focus.
-    if (form) built.get(goals ? 'f:brief' : 'f:name')?.focus()
+    if (form) built.get(focusKey())?.focus()
   }
   let ready = false
   begin()
@@ -1165,16 +1656,20 @@ function mount(host, shell, options, seed) {
       if (!back) return
       // Back to the same place: the rows that were open, and the control that had the focus.
       if (place && !seeded) built.get(place)?.focus()
+      if (form || asking) draw()
       refresh()
     },
     park() {
       parked = true
       const active = document.activeElement
       place = active && root.contains(active) ? (active.dataset?.key ?? null) : null
+      hideSheet()
     },
     dispose() {
       if (disposed) return
       disposed = true
+      document.removeEventListener?.('pointerdown', outside)
+      hideSheet()
       for (const held of pickers.values()) held.handle.dispose()
       for (const held of cards.values()) held.handle.dispose()
       root.remove()

@@ -1,4 +1,4 @@
-export const discoveryStep='Open Settings → Luma intelligence → Scan again, in the app or the web workspace.'
+export const discoveryStep='On the coordinator, open Settings → Luma intelligence → Scan this computer. In the web workspace, use Settings → Luma intelligence → Models by feature → Scan coordinator.'
 export const permissionStep='Review permissions on each device. On a Mac, choose Luma → Mac permissions… for notifications, Accessibility and Screen Recording. Pairing does not grant these permissions.'
 const assistantSetup=[
   discoveryStep,

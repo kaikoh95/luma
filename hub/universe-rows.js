@@ -217,7 +217,7 @@ export function projectGraph({graph, version, origin, scope, account, workspace,
     row({
       kind: 'universe',
       id: universe,
-      title: text(space.name).trim() || 'Linked Universe',
+      title: text(space.name).trim() || (origin === 'local' ? 'My Universe' : 'Linked Universe'),
       universe: 'none',
       restrictedTo: members || 'none',
       body: {

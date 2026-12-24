@@ -277,6 +277,7 @@ export function createNoteStore({
       const attached = (body.files ?? []).map(id => media.get(id)).filter(file => file && file.status !== 'deleted')
       const recordings = attached.filter(file => (file.body.sound ?? null) !== null).length
       if (filter.pinned && body.pinned !== true) continue
+      if (filter.tasks && ![...noteRows(text ?? '')].some(({task}) => task && !task.checked)) continue
       if (filter.drafts && body.draft !== true) continue
       if (tagged && !tagged(text ?? '')) continue
       if (filter.files && !attached.length) continue
@@ -751,6 +752,8 @@ export function createNoteStore({
       open_()
       const asked = signal ?? ending.signal
       const input = {device, query, filter, cursor, limit: 60}
+      // The coordinator has no filter of open tasks: the copy of this device answers it.
+      if (filter.tasks) return headsOfCopy(query, filter)
       try {
         return await client.call('notes.heads', input, {signal: asked, once: true})
       } catch (error) {
@@ -764,6 +767,21 @@ export function createNoteStore({
       }
     },
     open,
+    // How many notes each filter holds, as far as the copy of this device knows them. Open tasks counts the tasks.
+    counts() {
+      open_()
+      const found = which => headsOfCopy('', which)
+      const all = found({}).items
+      return {
+        all: all.length,
+        drafts: all.filter(head => head.draft).length,
+        pinned: all.filter(head => head.pinned).length,
+        tasks: all.reduce((sum, head) => sum + (head.tasks?.open ?? 0), 0),
+        files: all.filter(head => head.files).length,
+        recordings: all.filter(head => head.recordings).length,
+        deleted: found({deleted: true}).items.length
+      }
+    },
     on(listener) {
       if (alive()) listeners.add(listener)
       return () => listeners.delete(listener)

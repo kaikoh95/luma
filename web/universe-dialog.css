@@ -18,12 +18,15 @@ dialog.universe-dialog[data-under] {
 dialog.universe-dialog::backdrop {
   background: #06151980;
 }
-/* A line only where content lies under the head or over the actions. */
-dialog.universe-dialog > .luma-modal-head {
-  border-bottom: 1px solid transparent;
+/* The entry editor is as wide as today's, and its note editor shows no head and no foot of its own. */
+dialog.universe-dialog[data-entry] {
+  width: min(820px, calc(100vw - 24px));
 }
-dialog.universe-dialog[data-above] > .luma-modal-head {
-  border-bottom-color: var(--line);
+.universe-dialog-writeup :is(.ne-head, .ne-foot) {
+  display: none;
+}
+dialog.universe-dialog > .luma-modal-head {
+  border-bottom: 1px solid var(--line);
 }
 .universe-dialog-frame {
   display: flex;
@@ -44,6 +47,12 @@ dialog.universe-dialog[data-above] > .luma-modal-head {
   gap: 6px 12px;
   color: var(--dim);
   font-size: 13px;
+}
+.universe-dialog-content > .universe-dialog-meta {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding-inline: 0;
 }
 .universe-dialog-meta:empty,
 .universe-dialog-frame > [role='alert']:empty,
@@ -94,8 +103,7 @@ dialog.universe-dialog[data-above] > .luma-modal-head {
 .universe-dialog label {
   display: grid;
   gap: 6px;
-  font-size: 13px;
-  color: var(--dim);
+  color: var(--ink);
 }
 .universe-dialog :is(input:not([type='checkbox']), select) {
   width: 100%;
@@ -137,7 +145,19 @@ dialog.universe-dialog[data-above] > .luma-modal-head {
 .universe-dialog-heading {
   justify-content: space-between;
 }
-.universe-dialog-topics button[aria-pressed='true'] {
+/* Themes and what stands beside the text are today's pills; Suggest theme is its tinted one. */
+dialog.universe-dialog :is(.universe-dialog-topics, .universe-dialog-beside, .universe-dialog-files) button.luma-modal-action:not(.link) {
+  color: inherit;
+  background: var(--paper);
+  border-color: var(--line);
+  border-radius: 12px;
+}
+dialog.universe-dialog .universe-dialog-heading button.luma-modal-action {
+  color: var(--teal);
+  background: var(--mint);
+  border-color: transparent;
+}
+dialog.universe-dialog .universe-dialog-topics button.luma-modal-action[aria-pressed='true'] {
   color: var(--teal);
   background: var(--mint);
 }
@@ -157,11 +177,9 @@ dialog.universe-dialog[data-above] > .luma-modal-head {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  padding: 12px var(--modal-pad) 14px;
-  border-top: 1px solid transparent;
-}
-dialog.universe-dialog[data-below] .universe-dialog-actions {
-  border-top-color: var(--line);
+  padding: 14px 0 16px;
+  margin-inline: var(--modal-pad);
+  border-top: 1px solid var(--line);
 }
 dialog.universe-dialog button.luma-modal-action {
   min-width: 0;
@@ -177,14 +195,33 @@ dialog.universe-dialog button.luma-modal-action.primary {
   color: #0d342e;
   background: #83dfc5;
 }
-/* The app's destructive variant, one form everywhere. */
+dialog.universe-dialog .universe-dialog-actions button.luma-modal-action:not(.primary, .danger) {
+  color: inherit;
+}
+/* The destructive action is plain words at the start, tinted under the pointer. */
 dialog.universe-dialog button.luma-modal-action.danger {
   margin-inline-end: auto;
-  color: var(--red, #c04234);
-  background: color-mix(in srgb, currentColor 10%, transparent);
+  color: var(--red, #b93838);
+  background: transparent;
   border-color: transparent;
 }
+:root[data-theme='dark'] dialog.universe-dialog button.luma-modal-action.danger {
+  color: #ffa99c;
+}
+dialog.universe-dialog button.luma-modal-action.danger:hover {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+dialog.universe-dialog button.luma-modal-action svg {
+  width: 16px;
+  height: 16px;
+  vertical-align: -3px;
+  stroke-width: 1.8;
+}
 dialog.universe-dialog button.luma-modal-action.link {
+  min-height: 0;
+  padding: 0;
+  color: LinkText;
+  background: transparent;
   border-color: transparent;
   text-decoration: underline;
 }

@@ -480,7 +480,8 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
 // Contract 5.21, THE PAGE: the map of one Universe under the one rule for a drag (web/canvas-gestures.js). It is
 // today's board without today's pointer code. A press, a drag and a tap come through createGestures alone, and what
 // a drop means is asked of web/universe-lines.js at the release. What that refuses goes back to where it was.
-export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,changed}){
+// stand(view, tools), where the page gives it, stands the view and line controls in the page's own toolbar.
+export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,changed,stand}){
   const edit=mode!=='view'
   if(!document.querySelector('link[href="/universe-map.css"]')){
     const link=element('link','')
@@ -490,16 +491,21 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
   }
   const bar=element('div','universe-tools universe-map-bar')
   const tools=element('div','universe-draw')
-  const lineTool=element('button','cs-control','Line'),removeTool=element('button','cs-control','Remove line')
-  for(const control of [lineTool,removeTool]) control.type='button'
-  lineTool.setAttribute('aria-pressed','false')
-  removeTool.disabled=true
-  tools.append(lineTool,removeTool)
+  const arrowTool=element('button','cs-control','Arrow'),lineTool=element('button','cs-control','Line')
+  for(const [control,shape] of [[arrowTool,'M5 12h14m-7-7 7 7-7 7'],[lineTool,'M4 20 20 4']]){
+    control.type='button'
+    const graphic=svg('svg',{viewBox:'0 0 24 24',width:17,height:17,stroke:'currentColor','stroke-width':1.8,fill:'none','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'})
+    graphic.append(svg('path',{d:shape}))
+    control.setAttribute('aria-label',control.textContent)
+    control.setAttribute('aria-pressed','false')
+    control.prepend(graphic)
+  }
+  tools.append(arrowTool,lineTool)
 
   let graph,inner,parts,gestures,rows=[],ends=[],preview
   // held: a graph that came while a drag or a write ran. stale: something was written and the page reads again.
   let held=null,stale=false,pending=0,disposed=false,queue=Promise.resolve()
-  // picking: the Line tool ({from}) or an end that the keyboard moves ({row,end}). chosen: the key of one line.
+  // picking: the Arrow or the Line tool ({from,arrow}) or an end that the keyboard moves ({row,end}). chosen: the key of one line.
   let picking=null,chosen=null,active=null,under=null,hint=''
   const selected=new Set()
   const back=[],forward=[]
@@ -854,7 +860,6 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
     const row=lineOf(key)
     chosen=row?key:null
     for(const one of rows) one.line.classList.toggle('selected',one===row)
-    removeTool.disabled=!row
     if(row){
       for(const handle of ends) handle.dataset.line=key
       row.hit.after(...ends)
@@ -867,21 +872,24 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
   }
   function stopPicking(){
     picking=null
-    lineTool.setAttribute('aria-pressed','false')
+    for(const tool of [arrowTool,lineTool]) tool.setAttribute('aria-pressed','false')
     mark(null)
   }
   function pick(id){
-    const {row,end,from}=picking
+    const {row,end,from,arrow}=picking
     if(row){
       stopPicking()
       dropEnd(row,end,id)
     }else if(!from){
       picking.from=id
       mark(id)
-      tell('Choose where the line ends.')
+      tell('Choose where the '+(picking.arrow?'arrow':'line')+' ends.')
     }else{
       stopPicking()
-      if(from!==id) asked(()=>lines.add({from,to:id}))
+      const there=arrow && rows.find(one=>one.edge?.kind==='arrow' && one.edge.from===from && one.edge.to===id)
+      // As today, an arrow that is there already is opened and not drawn twice.
+      if(there) open('line',there.edge.id)
+      else if(from!==id) asked(()=>lines.add({from,to:id,arrow}))
     }
   }
   function removeChosen(){
@@ -903,13 +911,10 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
     }else if(kind==='edge'){
       const row=lineOf(id)
       if(!row) return
-      if(!edit || chosen===id){
-        if(row.edge) open('line',id)
-        return
-      }
-      choose(id)
-      tell(row.edge?'Drag an end to another item or the line to bend it. Choose it again to edit it.':
-        'Drag its end to another theme, or remove the line.')
+      if(edit) choose(id)
+      // As today, a line opens at once. Its two ends stand on it for a drag after that.
+      if(edit) tell(row.edge?'Drag an end to another item or the line to bend it.':'Drag the end to another theme, or drag the entry out of this one.')
+      if(row.edge) open('line',id)
     }else if(picking) pick(id)
     else if(event?.shiftKey && edit){
       if(selected.has(id)) selected.delete(id)
@@ -919,14 +924,14 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
       if(under?.closest?.('.universe-cluster-title')) open('theme',id.slice(6))
     }else if(!id.startsWith('machine:')) open('entry',id)
   }
-  lineTool.onclick=()=>{
-    const on=!picking
+  for(const tool of [arrowTool,lineTool]) tool.onclick=()=>{
+    const arrow=tool===arrowTool
+    const on=!picking || !!picking.arrow!==arrow
     stopPicking()
-    if(on) picking={from:null}
-    lineTool.setAttribute('aria-pressed',String(on))
-    tell(on?'Choose where the line starts, then where it ends.':'')
+    if(on) picking={from:null,arrow}
+    tool.setAttribute('aria-pressed',String(on))
+    tell(!on?'':arrow?'Choose where the arrow starts.':'Choose where the line starts, then where it ends.')
   }
-  removeTool.onclick=removeChosen
 
   // Only what is in view is drawn. What is being dragged or has the focus stays.
   function cull(points,bounds){
@@ -982,10 +987,10 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
     graph=next
     active=picking=null
     selected.clear()
-    lineTool.setAttribute('aria-pressed','false')
+    for(const tool of [arrowTool,lineTool]) tool.setAttribute('aria-pressed','false')
     inner=universeMap({graph,node,history,rule:{cull,drawn},
       editTheme:theme=>open('theme',theme.id),editEdge:edge=>act({kind:'edge',id:edge.id}),editMachine(){},
-      create:()=>{if(edit) open('new-entry')},duplicate(){},change:update=>{if(edit) write(update)}})
+      create:()=>{if(edit) open('new-entry')},duplicate:entry=>{if(edit) open('duplicate',entry.id)},change:update=>{if(edit) write(update)}})
     parts=inner.parts
     const titles=new Map([...graph.entries.map(entry=>[entry.id,entry.title]),...graph.themes.map(theme=>['theme:'+theme.id,theme.title])])
     rows=parts.paths
@@ -1032,8 +1037,13 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
         removeChosen()
       }
     })
-    bar.replaceChildren(inner.controls,...(edit?[tools]:[]))
-    host.replaceChildren(bar,inner.board)
+    if(stand){
+      stand(inner.controls,edit?tools:null)
+      host.replaceChildren(inner.board)
+    }else{
+      bar.replaceChildren(inner.controls,...(edit?[tools]:[]))
+      host.replaceChildren(bar,inner.board)
+    }
     inner.board.setAttribute('aria-busy','false')
     gestures=createGestures({element:parts.viewport,hit,view,begin,move,commit,cancel,
       pan({dx,dy}){

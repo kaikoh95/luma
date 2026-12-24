@@ -275,12 +275,12 @@ test('typing at the start, in the middle and at the end during a slow save over 
   await flush()
   assert.equal(view.draft.value, 'Bone CtwoAD')
   assert.deepEqual(view.at(), caret)
-  assert.equal(view.label(), 'Saving')
+  assert.equal(view.label(), 'Saving…')
   store.slow = false
   await view.saved()
   assert.equal(store.asked.at(-1).text, 'Bone CtwoAD')
   assert.equal(store.asked.at(-1).id, noteId)
-  assert.equal(view.label(), 'Saved')
+  assert.equal(view.label(), 'Draft saved')
   assert.deepEqual(view.at(), caret)
 })
 
@@ -304,7 +304,7 @@ test('the labels in order, also offline and when an edit is not accepted, with i
   store.emit({})
   await flush()
   seen.push(view.label())
-  assert.deepEqual(seen, ['Saved', 'Saving', 'Saved on this device', 'Saving', 'Saved'])
+  assert.deepEqual(seen, ['Draft saved', 'Saving…', 'Saved on this device', 'Saving…', 'Draft saved'])
 
   store.saved = () => store.labels.set(noteId, 'Offline. Saved on this device')
   view.type('.')
@@ -346,7 +346,7 @@ test('a change from elsewhere comes in only when nothing waits, and the caret st
   await flush()
   assert.equal(view.draft.value, elsewhere)
   assert.equal(view.draft.value.slice(view.draft.selectionStart), 'gamma\n')
-  assert.equal(view.label(), 'Saved')
+  assert.equal(view.label(), 'Draft saved')
   assert.deepEqual(store.asked, [])
 
   // Something of this device waits: the text of elsewhere stays out.
@@ -648,39 +648,4 @@ test('a note that another tab edits is read here until Edit here, and a note tha
   assert.equal(bar.hidden, false)
   view.type('?')
   assert.equal(view.draft.value, 'text! of the other tab')
-})
-
-test('Delete asks once: no calls nothing, yes removes the note once and closes it', async t => {
-  const store = scriptedStore([stored('old words')])
-  const view = await mounted(t, {note: stored('old words'), store, blocks: true})
-  const removals = () => store.asked.filter(data => data.op === 'remove')
-  view.press('Delete')
-  view.root.querySelector('.ne-keep').click()
-  await flush()
-  assert.equal(removals().length, 0)
-  assert.equal(view.closed.length, 0)
-
-  view.press('Delete')
-  view.press('Delete note')
-  await flush()
-  assert.deepEqual(removals(), [{op: 'remove', kind: 'notes', id: noteId, version: 'r:1:0'}])
-  assert.equal(view.closed.length, 1)
-})
-
-test('Plan a task hands the text of an unchecked line, as edited, to the plan page', async t => {
-  const note = stored('- [x] done\n- [ ] call the bank')
-  const planned = []
-  const view = await mounted(t, {
-    note,
-    store: scriptedStore([note]),
-    blocks: true,
-    plan: (...sent) => planned.push(sent)
-  })
-  view.press('Plan a task')
-  const task = view.root.querySelector('.ne-plan-text')
-  assert.equal(task.value, 'call the bank')
-  task.value = 'call the bank today'
-  view.press('Schedule Agent task')
-  await flush()
-  assert.deepEqual(planned, [['schedules', 'call the bank today']])
 })

@@ -1,9 +1,9 @@
 import {explicitButton} from '/desktop-button.js'
-import {chatBeams,chatRemotes} from '/chat-remotes.js'
+import {chatBeams,chatRemotes,browsersPage} from '/chat-remotes.js'
 import {bindReferenceNavigation,referenceSource,universeReferences} from '/workflows.js'
 import {mountConductor,wakeLuma} from '/conductor.js'
 import {workspaceAccounts} from '/workspace-accounts.js'
-import {sidebarStorage,phoneSummary,remoteDesktops,desktopControl,bannerStack,profileName} from '/sidebar.js'
+import {sidebarStorage,phoneSummary,remoteHeader,remoteDesktops,desktopControl,bannerStack,profileName} from '/sidebar.js'
 import {loadSessionView} from '/tmux-card.js'
 import {view} from '/workspace-view.js'
 import {currentWorkspace} from '/workspace-routes.js'
@@ -95,7 +95,7 @@ async function loadEngine(){
       },
       toast:(text,warn)=>status(text,warn),
       modal:element=>{
-        modal('Luma','')
+        modal(element.classList?.contains('luma-settings')?element.getAttribute('aria-label'):'Luma','')
         $('screen-dialog-content').append(element)
         return ()=>{if(element.isConnected && dialog.open) closeDialog()}
       },
@@ -259,12 +259,14 @@ $('screen-notice').before(screenAnchor)
 const assistAnchor=document.createComment('Shared screen in chat')
 assisted.before(assistAnchor)
 function closeDesktops(){
+  closeBrowsers()
   if(!updateDesktops) return
   assistAnchor.after(assisted)
   $('desktops').replaceChildren()
   updateDesktops=null
 }
 function showDesktops(){
+  showBrowsers()
   const host=$('desktops')
   if(!peer || !latest || latest.self!==peer.id || !host || host.hidden || view.route()!=='desktops') return
   if(!updateDesktops){
@@ -308,6 +310,22 @@ function desktopCards(source='desktops'){
   })
 }
 const beamSend=data=>task('beam',data)
+const remoteDoors=pageDoors(()=>engineShell?.on('browser') && owns()?engineShell.shell:null)
+// The tab Browsers of Remotes: the same page as in the app.
+let browserPage
+function closeBrowsers(){
+  browserPage?.dispose()
+  browserPage=undefined
+}
+function showBrowsers(){
+  const host=$('browsers')
+  if(!peer || !latest || latest.self!==peer.id || !host || host.hidden || view.route()!=='browsers') return
+  const door=!!engineShell?.on('browser') && owns()
+  if(browserPage?.door===door) return
+  closeBrowsers()
+  browserPage=browsersPage(host,{doors:door?remoteDoors:null,header:remoteHeader('browsers',null,page=>view.go(page))})
+  browserPage.door=door
+}
 // The opened chat whose desktops or Beams stand, while the page it was opened from stands.
 let remoteFor=null
 const owns=()=>latest?.account?.id==='owner' && latest.account.role==='owner' && latest.engine?.role!=='member'
@@ -324,7 +342,7 @@ const remotes=chatRemotes({
   },
   desktopCards:()=>desktopCards('chat'),desktopTarget:screenDestination,screen:()=>screen,
   go:page=>view.go(page==='pool'?'machines':page),
-  ...pageDoors(()=>engineShell?.on('browser') && owns()?engineShell.shell:null)
+  ...remoteDoors
 })
 function syncRemotes(){
   const viewer=$('live-assist')
@@ -404,8 +422,7 @@ function updatePageLoading(){
 document.querySelector('.workspace').addEventListener('workspacepage',({detail})=>{
   initialPage=detail
   if(detail==='account') void unsent.ask()
-  // The isolated browser of before is gone, and a member has no page of the owner.
-  if(detail==='browsers') return void queueMicrotask(()=>view.go('desktops'))
+  // A member has no page of the owner.
   if(latest?.engine?.role==='member' && MEMBER_HIDDEN.includes(detail)) return void queueMicrotask(()=>view.go('overview'))
   // A page that a product draws is no page of today's: none of its code runs below.
   if(syncProduct(detail)) detail=''
@@ -420,6 +437,7 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
   updatePageLoading()
   if(detail==='desktops') showDesktops()
   else closeDesktops()
+  if(detail==='browsers') showBrowsers()
   screen?.status()
   if(detail==='beams' && !beamPage){
     const host=$('beams')
@@ -1562,9 +1580,9 @@ function showComputerState(said){
   link.hidden=!said?.download
   if(said?.download) link.href=releasePage
 }
-// A member's menu has no entry of the owner, and nobody's has the isolated browser of before.
+// A member's menu has no entry of the owner.
 function syncMember(member){
-  for(const page of MEMBER_HIDDEN) for(const item of document.querySelectorAll('.workspace [data-nav="'+page+'"]')) item.hidden=member||page==='browsers'
+  for(const page of MEMBER_HIDDEN) for(const item of document.querySelectorAll('.workspace [data-nav="'+page+'"]')) item.hidden=member
   $('agent-setup').hidden=member
 }
 function showNotice(said){

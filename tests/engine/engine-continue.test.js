@@ -3,7 +3,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {join} from 'node:path'
-import {createContext, contextBytes} from '../../hub/engine-context.js'
+import {createContext, instructions} from '../../hub/engine-context.js'
 import {createIsolation} from '../../hub/engine-isolation.js'
 import {openJournal} from '../../hub/engine-journal.js'
 import {openStore} from '../../hub/engine-store.js'
@@ -14,6 +14,9 @@ import {sha} from '../../hub/engine-identity.js'
 import {clock} from '../support/clock.js'
 import {tempFolder} from '../support/temp.js'
 
+// The room that references and history share in these tests, and a model that leaves exactly that room.
+const contextBytes = 65536
+const sized = text => (contextBytes + Buffer.byteLength(text) + Buffer.byteLength(instructions['reasoning-1'])) / 3
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const account = uuid(1),
   workspace = uuid(2),
@@ -133,7 +136,7 @@ function world({items = [], settings = {}} = {}) {
       context.build(view, {
         run: 'now',
         requester: by,
-        route: {id: 'route', revision: 1, host},
+        route: {id: 'route', revision: 1, host, context: sized(text)},
         purpose: 'turn',
         text,
         references,

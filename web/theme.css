@@ -288,7 +288,7 @@ main:is([data-page=overview],[data-page=chats],[data-page=browsers],[data-page=d
 /* One height for every heading, so that it stands at one place with or without a button beside it. */
 .library-head>h1{display:flex;align-items:center;min-height:44px}
 /* These pages space their parts themselves. */
-:is(.plan-page,.usage-page,.storage-page,.clip-page,.wp-library)>.library-head{margin:0}
+:is(.plan-page,.storage-page,.clip-page,.wp-library)>.library-head{margin:0}
 :root[data-theme=dark] :is(.remote-tabs,.remote-desktops,.remote-actions){--rail-accent:var(--teal)}
 .remote-tabs{
   order:2;flex:1 0 100%;display:flex;gap:6px;margin-top:8px;border-bottom:1px solid var(--line)
@@ -559,17 +559,14 @@ button.veil:not(:disabled):active{transform:none}
 .page:has(>.settings-back),#workspace-account:has(>.settings-back){--settings-breadcrumb-gap:6px}
 .settings-back+.library-head,.settings-back+#install-page{margin-top:var(--settings-breadcrumb-gap,6px)}
 .library-head #usage-sync{font-size:13px;color:var(--library-copy)}
-#account-name{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;margin-top:16px}
-#account-name label{grid-column:1/-1;font-size:13px;font-weight:550;color:var(--ink)}
-#account-name input{min-width:0;min-height:44px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface,#fff);color:var(--ink);font:inherit}
-#account-name .btn{min-height:44px}
-@media(max-width:760px){#account-name input{font-size:16px}}
 .workspace-profile{display:flex;align-items:center;gap:14px;padding:18px 16px;background:var(--surface,#fff);border:1px solid var(--line);border-radius:17px;overflow-wrap:anywhere}
 .workspace-profile .account-avatar{display:grid;place-items:center;flex:none;width:48px;height:48px;border-radius:50%;background:var(--mint);color:var(--rail-accent,#0b6052);font-size:17px;font-weight:620}
 .workspace-profile strong{font-size:18px;font-weight:560;color:var(--ink)}
 .workspace-profile small{display:block;color:var(--copy,#536059);font-size:13px;margin-top:4px;line-height:1.5}
 :root[data-theme=dark] .workspace-profile .account-avatar{color:var(--teal)}
 :root[data-theme=dark] .workspace-profile small{color:var(--dim)}
+/* Settings and the pages behind it have no button beside their heading, which stands as tall as its words. */
+:is(#settings-index,#workspace-account,main:is([data-page=activity],[data-page=install]) #content) .library-head>h1{min-height:0}
 .settings-links [data-setup-only]{display:none}
 .settings-links a{text-decoration:none}
 .settings-links{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:12px;margin:18px 0 26px}
@@ -681,7 +678,7 @@ main[data-view] #desktop-loading,main:not([data-view]) #desktop-loading~:is(#con
   :root[data-pointer-focus] :is(button,a,summary,[role=button]):focus,
   :root[data-pointer-focus] :is(dialog[open],[role=dialog],[role=alertdialog]) :focus,
   :root[data-pointer-focus] details:has(>summary:focus),
-  :root[data-pointer-focus] :is(.nl-search,.picker):has(:focus){outline:none!important}
+  :root[data-pointer-focus] :is(.nl-search,.picker,.luma-search):has(:focus){outline:none!important}
 }
 
 /* Single-value fields keep their native value, focus and touch picker.
