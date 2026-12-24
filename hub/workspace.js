@@ -1,5 +1,7 @@
 // Contract 4G: the coordinator takes edits from devices. An edit is no engine run. Everything is written through
 // journal.transact, so there is one writer, and each rule is judged inside the transaction that writes its answer.
+import {command as commandOf, marksChange} from './automation-rows.js'
+import {findSource, sourceSha} from './diagram-source.js'
 import {sha} from './engine-identity.js'
 import {publishedCopy} from './import-notes.js'
 import {pageOf} from './workspace-pages.js'
@@ -218,7 +220,7 @@ function settle(op, verdict, row) {
 
 // ---------------------------------------------------------------- the blocks of a new text
 // Block IDs come from the operation, so that the caller's newId counts items and held rows alone.
-function indexed(id, operation, prior, text, revision) {
+function indexed(id, operation, prior, text, revision, find) {
   let made = 0
   const newId = () => 'b_' + sha(Buffer.from(id + '\0' + operation + '\0' + made++)).slice(7, 29)
   let index
@@ -227,7 +229,7 @@ function indexed(id, operation, prior, text, revision) {
       openIndex(prior.body.text, prior.body.blocks) ?? indexBlocks(prior.body.text, {newId, revision: prior.revision})
     index = reindex(before, prior.body.text, text, {newId, revision})
   } else index = indexBlocks(text, {newId, revision})
-  return {blocks: stored(index), diagrams: diagramsOf(text, index)}
+  return {blocks: stored(index), diagrams: diagramsOf(text, index, prior?.body.diagrams, find)}
 }
 
 // ---------------------------------------------------------------- FOLLOWS
@@ -334,7 +336,7 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
     }
   })
 
-  const keep = (operation, author, text) => ({
+  const keptText = (operation, author, text) => ({
     table: 'texts',
     id: 'prev_' + operation,
     value: {id: 'prev_' + operation, author, text, bytes: Buffer.byteLength(text), sha: sha(Buffer.from(text))}
@@ -382,7 +384,8 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
 
   // The rows of a note that changes: the row, the text before it, the published copy that a first draft edit keeps,
   // and what the uploads need.
-  function noteChanges(view, before, row, {operation, digest, unpublishing = false}) {
+  // mayRead says which rows the writer of this change reads, so that a copy names nothing that it may not see.
+  function noteChanges(view, before, row, {operation, digest, unpublishing = false, mayRead}) {
     const revision = (before?.revision ?? 0) + 1
     const deleted = row.status === 'deleted'
     // Before a restore the text is the one from before the deletion.
@@ -403,7 +406,9 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
     if (changed)
       Object.assign(
         next.body,
-        indexed(next.id, operation, typeof prior?.body.text === 'string' ? prior : null, text, revision)
+        indexed(next.id, operation, typeof prior?.body.text === 'string' ? prior : null, text, revision, source =>
+          findSource(view, {account, sha: sourceSha(source), mayRead})
+        )
       )
     // For a note that comes back, the body before the edit is the one from before the deletion, one revision earlier.
     if (
@@ -563,7 +568,12 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
       if (!verdict.row) return row?.revision ?? 0
       const {next, changes} = media
         ? mediaChanges(view, row, verdict.row, {operation, digest})
-        : noteChanges(view, row, verdict.row, {operation, digest, unpublishing: op === 'unpublish'})
+        : noteChanges(view, row, verdict.row, {
+            operation,
+            digest,
+            unpublishing: op === 'unpublish',
+            mayRead: other => readable(other, replica)
+          })
       written.push(...changes)
       if (row?.status === 'deleted' && next.status !== 'deleted') restoredRow = next
       return next.revision
@@ -671,7 +681,12 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
     const commit = (before, next) => {
       const made = media
         ? mediaChanges(view, before, next, {operation, digest})
-        : noteChanges(view, before, next, {operation, digest, unpublishing: held.change.op === 'unpublish'})
+        : noteChanges(view, before, next, {
+            operation,
+            digest,
+            unpublishing: held.change.op === 'unpublish',
+            mayRead: other => readable(other, replica)
+          })
       written.push(...made.changes)
       return made.next.revision
     }
@@ -808,6 +823,16 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
             touched.push({kind, row: value})
           }
         }
+      // A replica holds none of these three kinds, so the field changes and no row of edits tells of it.
+      for (const table of ['automations', 'schedules', 'goals'])
+        for (const [ids, withheld] of [
+          [held, true],
+          [free, false]
+        ])
+          for (const id of new Set(ids)) {
+            const row = view.row(table, id)
+            if (row && mine(row) && row.withheld !== withheld) changes.push({table, id, value: {...row, withheld}})
+          }
       return {changes: [...changes, ...markRows(view, touched, 0)], value: {ok: true}}
     })
   }
@@ -835,13 +860,65 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
     return answer.text
   }
 
+  // The one way of a change to a workflow, a goal or a schedule that is no run of the engine: the row, its receipt and
+  // the marks of a schedule in one append. command.operation names it, so that the same call again is answered from
+  // its row of edits.
+  async function keep({account: of, self = null, command}) {
+    const {operation, action, input, base = null, withheld = false} = command
+    if (!isName(operation)) return no('invalid_input')
+    // The time and the new IDs of a repeat are others, so they do not count.
+    const digest = sha(JSON.parse(JSON.stringify({of, action, input, base})))
+    return transact(view => {
+      if (of !== account || command.account !== account) return {value: no('not_found')}
+      const known = view.row('edits', operation)
+      if (known) {
+        if (!mine(known)) return {value: no('not_found')}
+        if (known.digest !== digest) return {value: no('key_reused')}
+        return {value: {ok: true, outcome: 'already', id: known.item, revision: known.revision}}
+      }
+      const made = commandOf(view, {...command, base, newId: command.newId ?? newId})
+      if (!made.ok) return {value: no(made.code)}
+      const {was} = made
+      const row = withheld ? {...made.row, withheld: true} : made.row
+      // A skipped slot is a mark alone.
+      const changes = made.row === was ? [] : [{table: row.kind + 's', id: row.id, value: row}]
+      const marked = made.marks && marksChange(view, {account, schedule: row.id, change: made.marks})
+      if (marked) changes.push(marked)
+      changes.push(
+        editRow(view, {
+          operation,
+          device: isName(self) ? self : 'none',
+          kind: row.kind,
+          id: row.id,
+          base: was?.revision ?? null,
+          digest,
+          outcome: 'applied',
+          revision: row.revision,
+          held: null
+        })
+      )
+      return {changes, value: {ok: true, outcome: 'applied', id: row.id, revision: row.revision}}
+    })
+  }
+
+  // The marks of a schedule are no revision of it, so a tick ends no consent. A schedule that has no row has none.
+  async function marks({schedule, change}) {
+    await must(view => {
+      const row = view.row('schedules', schedule)
+      if (!row || !mine(row)) return {value: {ok: true}}
+      const marked = marksChange(view, {account, schedule, change})
+      return {changes: marked ? [marked] : [], value: {ok: true}}
+    })
+  }
+
   // The rows of a member who is removed, with their texts.
   async function forget(member) {
     if (member === account || !isName(member)) throw new Error('invalid_input')
     await must(view => {
       const theirs = table => view.rows(table).filter(row => row.account === member && row.workspace === workspace)
       const rows = {}
-      for (const table of ['notes', 'media', 'held', 'edits', 'uploads', 'replicas']) rows[table] = theirs(table)
+      const tables = ['notes', 'media', 'held', 'edits', 'uploads', 'replicas', 'automations', 'schedules', 'goals']
+      for (const table of tables) rows[table] = theirs(table)
       const texts = new Set()
       for (const edit of rows.edits) texts.add('prev_' + edit.id).add('prev_' + edit.id.replace(/^op_/, ''))
       for (const note of rows.notes) {
@@ -850,6 +927,7 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
       }
       for (const media of rows.media) if (media.body.speech?.proposal) texts.add(media.body.speech.proposal.text)
       for (const upload of rows.uploads) texts.add('upload_' + upload.id)
+      for (const schedule of rows.schedules) texts.add('timing_' + schedule.id)
       const changes = Object.entries(rows).flatMap(([table, found]) =>
         found.map(row => ({table, id: row.id, value: null}))
       )
@@ -924,6 +1002,8 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
   function brought(view, edit, heldOf) {
     const items = []
     const item = (table, id) => items.push([table, id])
+    // A replica holds no row of a workflow, a goal or a schedule.
+    if (edit.kind !== 'note' && edit.kind !== 'media') return items
     if (edit.kind === 'media') {
       item('media', edit.item)
       const note = view.row('media', edit.item)?.body.note
@@ -1230,12 +1310,29 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
         const {command} = args
         const changes = [...result.changes]
         for (const {table, value} of result.changes) {
-          if (table !== 'notes' || !value || !mine(value)) continue
+          if (!value || !mine(value)) continue
+          // A workflow, a goal or a schedule gets its row of edits alone: no replica holds one.
+          if (['automations', 'schedules', 'goals'].includes(table)) {
+            const edit = editRow(view, {
+              operation: command.operation,
+              device: 'none',
+              kind: value.kind,
+              id: value.id,
+              base: view.row(table, value.id)?.revision ?? null,
+              digest: command.digest,
+              outcome: 'applied',
+              revision: value.revision,
+              held: null
+            })
+            edit.value.sha = sha(JSON.parse(JSON.stringify(value.body)))
+            changes.push(edit)
+          }
+          if (table !== 'notes') continue
           const before = view.row('notes', value.id)
           // The products of step 2 name the kept text without the prefix of the operation.
           const prev = command.operation.replace(/^op_/, '')
           if (before && !changes.some(change => change.table === 'texts' && change.id === 'prev_' + prev))
-            changes.push(keep(prev, before.author, JSON.stringify(before.body)))
+            changes.push(keptText(prev, before.author, JSON.stringify(before.body)))
           // A note that comes back is compared with its text from before the deletion.
           const earlier = before?.status === 'deleted' ? beforeDeletion(view, before)().text : before?.body.text
           if (typeof earlier === 'string' && value.status !== 'deleted')
@@ -1268,6 +1365,8 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
     transcribed,
     withhold,
     aside,
+    keep,
+    marks,
     forget,
     feed,
     acknowledge,

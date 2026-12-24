@@ -46,7 +46,9 @@ const head=id=>linkedSession(latest,chats?.linkedTurn(id))||turns.get(id)
 let popup
 // Where a product of v1 takes the place of a page of today (Contract 5.2): <page>:{class,load}.
 const pages={}
-let engineShell,engineLoading,enginePage
+let engineShell,engineLoading,enginePage,products
+// The shell draws Luma intelligence in a dialog, so its host is no part of the page.
+const setupHost=document.createElement('div')
 const productHost=document.createElement('div')
 productHost.className='page'
 // The names by which a product asks for a page that the portal knows by another.
@@ -74,8 +76,10 @@ function syncProduct(page=view.route()){
 async function loadEngine(){
   const version=generation
   try{
-    const {createShell}=await import('./engine-shell.js')
+    const [{createShell},loaded]=await Promise.all([import('./engine-shell.js'),import('./workspace-products.js')])
     if(version!==generation) return
+    products=loaded
+    Object.assign(pages,products.productPages())
     engineShell=createShell({surface:'portal',
       send:(entry,input,{signal,long}={})=>task('engine',{entry,input},undefined,signal,{long}),
       today:(op,data,signal)=>task(op,data,undefined,signal),
@@ -83,6 +87,7 @@ async function loadEngine(){
       go:(route,id)=>{
         if(route==='chat') return id?showChat(id):view.go('chat')
         if(route==='new') return showChat()
+        if(route==='agent-setup') return $('agent-setup').click()
         view.go(portalPages[route]||route,true,id)
       },
       toast:(text,warn)=>status(text,warn),
@@ -95,10 +100,16 @@ async function loadEngine(){
       online:()=>online})
     // The page that stands is drawn again, so that today's code of it stops where a product takes its place.
     if({...pages,...window.lumaPages}[view.route()]) view.go(view.route(),false)
+    syncPeople()
   }catch(error){
     if(version===generation) engineLoading=undefined
     console.error(error)
   }
+}
+// Where Usage of v1 stands in place of today's, today's numbers and sessions are not drawn.
+const usageIsProduct=()=>!!(latest?.engine && engineShell?.on('providers'))
+function syncPeople(){
+  if(engineShell) products.peopleAgents(engineShell,{engine:latest?.engine,element:$('connected-agents')})
 }
 // Nothing of one account or computer is seen by the next, and no held answer of it is kept.
 function dropEngine(){
@@ -719,6 +730,11 @@ const agentPreferences=agentSettings({task,session,run,status,
     if(chats) drawProgress(chats.list())
   }
 })
+const todaySetup=$('agent-setup').onclick
+$('agent-setup').onclick=event=>{
+  const allowed=latest?.agent?.canConfigure
+  if(!products?.openSetup(engineShell,pages['agent-setup'],{allowed,host:setupHost})) todaySetup.call($('agent-setup'),event)
+}
 const automation=automations({...options,references,openScheduled}),clipboard=clipboardPanel(options)
 let browserPage,updateDesktops
 // The same authorized screen follows the viewer between Desktops and
@@ -1037,6 +1053,7 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
   initialPage=detail
   // A page that a product draws is no page of today's: none of its code runs below.
   if(syncProduct(detail)) detail=''
+  syncPeople()
   if(detail!=='settings') $('workspace-preferences').close()
   if(!peer && account && detail!=='universes'){
     $('desk').hidden=true
@@ -2982,6 +2999,7 @@ function render(state){
   if(state.engine) engineLoading??=loadEngine()
   engineShell?.update(state)
   syncProduct()
+  syncPeople()
   renderSettings(state,devices,name)
   if(enginePage!=='workflows') workflowPage.render(state.account?.role==='owner'?state.workflows:undefined,
     JSON.stringify([generation,state.self,state.account?.id]),state.agent?.enabled,state)
@@ -3102,7 +3120,7 @@ function render(state){
   else latestAccess=state.assistance
   renderAdvanced()
   drawChats()
-  view.render(state,{chatId,name:account.name||state.account.name})
+  view.render(state,{chatId,name:account.name||state.account.name,todayUsage:!usageIsProduct()})
   if(firstSnapshot) sizeEditor()
   if(section && focusLabel && !focused.isConnected){
     const same=[...section.querySelectorAll('button,summary,article[tabindex]')].find(el=>
@@ -4029,7 +4047,7 @@ function drawChats(){
     const exact=permitted && turn?.chatId===chatId && turn?.turnId &&
       (!turn.self || turn.self===peer.id) && (!turn.accountId || turn.accountId===latest.account.id) &&
       (source.atTurn(chatId,turn.turnId,false) || source.atTurn(chatId,turn.turnId,true))
-    view.sessions(latest.metrics?.sessions,permitted?threads:[],chatId,id=>openUsageChat(source,id),
+    if(!usageIsProduct()) view.sessions(latest.metrics?.sessions,permitted?threads:[],chatId,id=>openUsageChat(source,id),
       exact?turn:null,threads.some(t=>t.id===chatId))
   }
   view.chat(transcriptMessages(chatId),portalActivity(chatId))
@@ -4170,7 +4188,7 @@ function showChat(id,page='chat'){
   if(assistance) screenChoice()
   $('reply').textContent=''
   drawChats()
-  if(latest) view.render(latest,{chatId,name:account.name||latest.account.name})
+  if(latest) view.render(latest,{chatId,name:account.name||latest.account.name,todayUsage:!usageIsProduct()})
   if(page) view.go(page)
   loadDraft()
   if(page==='chat') focusEditor()

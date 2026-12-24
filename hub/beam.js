@@ -33,6 +33,10 @@ const safeWrite=(file,data,mode=0o600)=>{
 }
 const shell=value=>"'"+value.replaceAll("'","'\"'\"'")+"'"
 const integer=value=>Number.isSafeInteger(value) && value>=0
+// A test run opens nothing on the person's screen.
+const openApp=app=>{
+  if(!process.env.NODE_TEST_CONTEXT) execFile('/usr/bin/open',['-a',app],{timeout:5000},()=>{})
+}
 
 function view(value){
   if(value?.private) return {private:true,controls:[],headings:[]}
@@ -49,9 +53,14 @@ function view(value){
 }
 
 export class Beams {
-  constructor(hub,dir,{home=homedir(),platform=process.platform,location='/Applications'}={}){
-    Object.assign(this,{hub,dir,home,platform,location,links:new Map(),tabs:new Map(),queues:new Map(),
-      chats:new Map(),recordings:new Map()})
+  constructor(hub,dir,{home=homedir(),platform=process.platform,location='/Applications',now=Date.now,launch=openApp}={}){
+    Object.assign(this,{hub,dir,home,platform,location,now,launch,links:new Map(),tabs:new Map(),queues:new Map(),
+      chats:new Map(),recordings:new Map(),running:new Map()})
+  }
+  // The one store of recordings. It is taken at each use, and Beams keeps none of its own.
+  get flows(){
+    if(this.hub.beamFlows) return this.hub.beamFlows
+    throw Object.assign(new Problem(409,'The workflows of Beam are not available yet.'),{code:'coordinator_offline'})
   }
   get profiles(){return this.hub.data.beams??={}}
   detected(){
@@ -74,9 +83,31 @@ export class Beams {
     this.route=route
     safeWrite(join(this.dir,'beam-route'),route+'\n')
   }
-  install(browser){
+  compatible(browser){
     const entry=browserLocations.find(b=>b.id===browser && this.detected().some(d=>d.id===browser && d.supported))
     requireThat(entry && this.route,409,'Install a supported browser on this Mac first.')
+    return entry
+  }
+  // waiting and expired are about the code. connected wins: a profile was accepted with it.
+  enrollmentState(){
+    const offer=this.enrollment
+    if(!offer) return null
+    const state=offer.connected?'connected':offer.expires>this.now() && offer.attempts<12?'waiting':'expired'
+    return {browser:offer.browser,state,expires:offer.expires}
+  }
+  // A pending enrolment belongs to the browser that the person chose.
+  chosen(browser){
+    const state=this.enrollmentState()
+    if(!state || state.state==='connected' || state.browser===browser) return
+    const name=browserLocations.find(b=>b.id===state.browser).name
+    throw new Problem(409,'This setup is for '+name+'. Use that browser, or start the setup again.')
+  }
+  offered(){
+    const {browser,code,expires}=this.enrollment
+    return {browser:browserLocations.find(b=>b.id===browser).name,code,expires,folder:fileURLToPath(new URL('../beam/',import.meta.url))}
+  }
+  install(browser){
+    const entry=this.compatible(browser)
     const hostDir=join(this.home,'Library','Application Support',entry.folder,'NativeMessagingHosts')
     mkdirSync(hostDir,{recursive:true,mode:0o700})
     const launcher=join(this.dir,'beam-native-host')
@@ -84,8 +115,25 @@ export class Beams {
     safeWrite(launcher,'#!/bin/sh\nexec '+shell(process.execPath)+' '+shell(module)+' '+shell(join(this.dir,'beam-route'))+' "$@"\n',0o700)
     safeWrite(join(hostDir,beamHost+'.json'),JSON.stringify({name:beamHost,description:'Luma Beam native connection',
       path:launcher,type:'stdio',allowed_origins:[beamOrigin]}))
-    this.enrollment={browser,code:String(randomInt(0,100000000)).padStart(8,'0'),expires:Date.now()+300000,attempts:0}
-    return {browser:entry.name,code:this.enrollment.code,expires:this.enrollment.expires,folder:fileURLToPath(new URL('../beam/',import.meta.url))}
+    const present=this.enrollmentState()
+    if(present?.state!=='waiting' || present.browser!==browser)
+      this.enrollment={browser,code:String(randomInt(0,100000000)).padStart(8,'0'),expires:this.now()+300000,attempts:0}
+    return this.offered()
+  }
+  refresh(browser){
+    this.compatible(browser)
+    this.chosen(browser)
+    const present=this.enrollmentState()
+    if(present?.state==='waiting')
+      throw Object.assign(new Problem(409,'The present code is still valid.'),{code:'code_valid',expires:present.expires})
+    return this.install(browser)
+  }
+  openBrowser(browser){
+    const entry=this.compatible(browser)
+    this.chosen(browser)
+    const app=[this.location,join(this.home,'Applications')].map(path=>join(path,entry.app)).find(path=>existsSync(path))
+    this.launch(app)
+    return {ok:true}
   }
   accept(socket){
     const timer=setTimeout(()=>socket.destroy(),4500)
@@ -100,13 +148,13 @@ export class Beams {
           let known=this.profiles[profile]
           if(!known){
             const offer=this.enrollment
-            requireThat(offer && offer.expires>Date.now() && ++offer.attempts<=12 &&
+            requireThat(offer && !offer.connected && offer.expires>this.now() && ++offer.attempts<=12 &&
               typeof message.code==='string' && message.code===offer.code,403,'Enter a fresh code from Remotes → Beams.')
             requireThat(Object.keys(this.profiles).length<20,409,'Revoke an old Beam before connecting another.')
             known={browser:offer.browser,name:clean(message.name,40)||'Browser profile'}
             this.profiles[profile]=known
             this.hub.save()
-            delete this.enrollment
+            offer.connected=true
           }
           this.links.get(profile)?.socket.destroy()
           link={profile,socket,pending:new Map()}
@@ -203,7 +251,7 @@ export class Beams {
   summary(self){
     if(this.hub.identity(self).id!=='owner') return {}
     return {beams:[...this.links.keys()].map(id=>({id,name:this.profiles[id]?.name})),
-      beamWorkflowCount:Object.keys(this.hub.data.beamWorkflows||{}).length,beamSetup:this.detected().some(browser=>browser.supported),beamChats:[...this.tabs.values()].filter(t=>this.links.has(t.beam)).map(t=>t.chat)}
+      beamWorkflowCount:this.hub.beamFlows?.list().length??0,beamSetup:this.detected().some(browser=>browser.supported),beamChats:[...this.tabs.values()].filter(t=>this.links.has(t.beam)).map(t=>t.chat)}
   }
   inventory(self,chat,preferred){
     this.owner(self)
@@ -212,7 +260,7 @@ export class Beams {
         connected:this.links.has(id),default:id===this.hub.data.beamDefault})),
       browsers:this.detected(),preferredBrowser:preferred,
       tabs:[...this.tabs.values()].filter(tab=>!chat || tab.chat===chat).map(t=>this.publicTab(t)),
-      workflows:Object.values(this.hub.data.beamWorkflows||{}).map(({id,name,revision})=>({id,name,revision}))}
+      workflows:(this.hub.beamFlows?.list()??[]).map(({id,name,revision})=>({id,name,revision}))}
   }
   publicTab(tab){
     return {key:tab.key,beam:tab.beam,chat:tab.chat,run:tab.run,agent:tab.agent,controller:tab.controller,private:tab.private,
@@ -258,12 +306,19 @@ export class Beams {
     return this.queue(tab.key,owner,async()=>{
       data.check?.()
       requireThat(!tab.private && (tab.controller===owner || tab.controller==='agent' && owner===tab.chat),409,hold)
-      if(data.op==='inspect') return this.inspect(tab)
+      // before runs after every refusal of Beams itself, with nothing awaited between it and the packet.
+      const last=()=>{
+        if(!data.before) return
+        requireThat(this.links.has(tab.beam),409,offline)
+        data.before()
+      }
+      if(data.op==='inspect'){last();return this.inspect(tab)}
       requireThat(!tab.uncertain && tab.view?.revision && data.revision===tab.view.revision,409,stale)
       const item=tab.view?.controls.find(c=>c.ref===data.ref)
       requireThat(item?.op===data.op,409,stale)
       const value=data.op==='fill'?data.value:undefined
       if(data.op==='fill') requireThat(typeof value==='string' && value===clean(value,180) && value.length>0,400,'Enter short public text, or take over for private input.')
+      last()
       delete tab.frame
       delete tab.view
       tab.inFlight=true
@@ -309,15 +364,11 @@ export class Beams {
     const {op,key,chat,beam}=data
     if(op==='list'){
       const {preferred}=this.platform==='darwin' && !chat?await browserSupport.refresh():{}
-      return this.inventory(self,chat,preferred)
+      return {...this.inventory(self,chat,preferred),enrollment:this.enrollmentState()}
     }
-    if(op==='install'){
+    if(['install','refresh','openBrowser'].includes(op)){
       requireThat(local && self===baseId,403,'Set up Beam from the Luma app on its Mac.')
-      const result=this.install(data.browser)
-      const entry=browserLocations.find(browser=>browser.id===data.browser)
-      const app=[this.location,join(this.home,'Applications')].map(path=>join(path,entry.app)).find(path=>existsSync(path))
-      if(app && !process.env.NODE_TEST_CONTEXT) execFile('/usr/bin/open',['-a',app],{timeout:5000},()=>{})
-      return result
+      return this[op](data.browser)
     }
     if(op==='open') return this.publicTab(await this.open({chat,url:data.url,wanted:beam}))
     if(op==='default'){
@@ -342,6 +393,7 @@ export class Beams {
     if(op==='workflow') return this.workflow(data.id)
     if(op==='replay') return this.replay(data)
     if(op==='saveWorkflow') return this.saveWorkflow(data)
+    if(op==='delete') return this.delete(data)
     const tab=this.tabs.get(key)
     requireThat(tab,404,'Choose an open Beam tab.')
     if(op==='state') return {tab:this.publicTab(tab),
@@ -378,43 +430,79 @@ export class Beams {
     throw new Problem(400,'Choose a Beam action.')
   }
   workflow(id){
-    const workflow=this.hub.data.beamWorkflows?.[id]
+    const workflow=this.flows.get(id)
     requireThat(workflow,404,'Choose a saved Beam workflow.')
     return {workflow}
   }
-  saveWorkflow({id,name,url,steps,revision}){
+  async saveWorkflow({id,name,url,steps,revision}){
     name=clean(name,80).trim()
     url=beamURL(url)
-    const list=this.hub.data.beamWorkflows??={}
-    const prior=id && list[id]
+    const flows=this.flows
+    const prior=id && flows.get(id)
     requireThat(!id || prior && revision===prior.revision,409,'Reload the current workflow before saving changes.')
     requireThat(name && url && Array.isArray(steps) && steps.length>0 && steps.length<=36,400,'Name the workflow and include a starting URL and steps.')
     const checked=steps.map(workflowStep)
     requireThat(checked.every(Boolean),400,'Check the workflow steps and remove private input.')
-    requireThat(prior || Object.keys(list).length<100,409,'Remove an old Beam workflow before adding another.')
+    requireThat(prior || flows.list().length<100,409,'Remove an old Beam workflow before adding another.')
     const row={id:id||randomUUID(),name,url,steps:checked,revision:(prior?.revision||0)+1}
-    list[row.id]=row
-    this.hub.save()
+    await flows.save(row)
     return {workflow:row}
   }
-  async replay({id,chat,beam,key,verified}){
+  // An unknown ID is answered as deleted, so that a lost reply may be sent again.
+  async delete({id,revision}){
+    const flows=this.flows
+    const prior=flows.get(id)
+    if(!prior) return {deleted:id}
+    requireThat(prior.revision===revision,409,'This workflow changed. Open it again.')
+    requireThat(!this.running.has(id),409,'This workflow is running.')
+    await flows.remove(id,revision)
+    return {deleted:id}
+  }
+  async replay(data){
+    const {id}=data
+    this.running.set(id,(this.running.get(id)||0)+1)
+    try{return await this.steps(data)}
+    finally{
+      const left=this.running.get(id)-1
+      if(left) this.running.set(id,left)
+      else this.running.delete(id)
+    }
+  }
+  async steps({id,chat,beam,key,verified,again,from,before}){
+    requireThat(!(verified && again),400,'Choose to try the step again or to take it as made.')
     const current=this.workflow(id).workflow
+    const start=key?0:from??0
+    requireThat(integer(start) && start<current.steps.length,400,'Choose a step of this workflow.')
     const tab=key?this.tabs.get(key):await this.open({chat,url:current.url,wanted:beam,agent:'Beam workflow',controller:'agent'})
     requireThat(tab && (!key || tab.replay?.id===id && tab.replay.revision===current.revision),409,'Choose the current replay tab.')
     requireThat(tab.controller==='agent' && !tab.private && !tab.active,409,hold)
-    const replay=tab.replay??={id,revision:current.revision,index:0}
+    const replay=tab.replay??={id,revision:current.revision,index:start}
+    // The mark of a click that went out stays, so the same click never goes out twice.
+    requireThat(!again || replay.uncertain!==replay.index,409,'This step may have been made. Check the page, then continue.')
     tab.active=true
+    let refused
+    const gate=before && (()=>{
+      try{before()}
+      catch(error){refused={error};throw error}
+    })
     try{
       for(;replay.index<current.steps.length;replay.index++){
         const step=current.steps[replay.index]
-        let state
+        let state,sent=false
         try{
           state=await this.action(tab,tab.chat,{op:'inspect'})
           if(replay.waiting){
-            requireThat(verified===true,409,'Verify the correction to resume this step.')
+            if(!again){
+              requireThat(verified===true && (step.op==='manual' || replay.private || replay.uncertain===replay.index),409,'Verify the correction to resume this step.')
+              delete replay.waiting
+              delete replay.private
+              delete replay.uncertain
+              verified=false
+              continue
+            }
+            again=false
             delete replay.waiting
-            verified=false
-            continue
+            delete replay.private
           }
           if(step.op==='manual') throw new Problem(409,step.label)
           if(step.op==='check'){
@@ -424,12 +512,20 @@ export class Beams {
           }else{
             const matches=state.controls.filter(c=>c.op==='click' && c.role===step.role && c.label===step.label)
             requireThat(matches.length===1,409,'The expected control changed.')
-            await this.action(tab,tab.chat,{op:'click',ref:matches[0].ref,revision:state.revision})
+            await this.action(tab,tab.chat,{op:'click',ref:matches[0].ref,revision:state.revision,before:()=>{
+              gate?.()
+              sent=true
+            }})
           }
         }catch(error){
+          // What before threw goes up as it is: nothing is paused and nothing was sent.
+          if(refused) throw refused.error
           replay.waiting=true
+          if(tab.private || state?.private) replay.private=true
+          if(sent) replay.uncertain=replay.index
           tab.controller='human'
-          return {tab:this.publicTab(tab),index:replay.index,paused:true,message:error instanceof Problem?error.message:stale}
+          return {tab:this.publicTab(tab),index:replay.index,paused:true,...(replay.uncertain===replay.index?{uncertain:true}:{}),
+            message:error instanceof Problem?error.message:stale}
         }
       }
       delete tab.replay

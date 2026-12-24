@@ -414,7 +414,7 @@ const fourRows = {
     {
       ...words('id n workspace account device item digest revision at'),
       ...maybe('base held'),
-      kind: oneOf('note', 'media'),
+      kind: oneOf('note', 'media', 'automation', 'schedule', 'goal'),
       outcome: oneOf('applied', 'already', 'merged', 'held')
     },
     words('sha')
