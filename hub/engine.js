@@ -839,7 +839,7 @@ export function createEngine({ports, parts}) {
     w.move(handoff.run, handoff.step, 'running')
     // A turn's own step that waited beside the card after the launch goes on with it. In a command or a workflow step 0
     // is a step like any other.
-    if (isTurn(at.run(handoff.run)) && w.stepsOf(handoff.run).find(s => s.index === 0)?.state === 'waiting')
+    if (isTurn(w.runOf(handoff.run)) && w.stepsOf(handoff.run).find(s => s.index === 0)?.state === 'waiting')
       w.move(handoff.run, 0, 'running')
     w.roll(handoff.run)
   }
