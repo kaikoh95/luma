@@ -6,13 +6,7 @@ export function productPages() {
   return {
     usage: {class: 'providers', load: () => import('/usage-page.js').then(page => page.load())},
     // No form for keys is handed in: a key is typed on the coordinator alone.
-    'agent-setup': {class: 'providers', load: () => import('/provider-settings.js').then(page => page.load())},
-    organizer: {
-      class: 'notes',
-      // The file is not there yet. In two parts, so that no served script names a file that the portal does not serve.
-      // Whoever adds it writes one address, which the portal then stamps with the version.
-      load: () => import(/** @type {string} */ ('/note-page' + '.js'))
-    }
+    'agent-setup': {class: 'providers', load: () => import('/provider-settings.js').then(page => page.load())}
   }
 }
 

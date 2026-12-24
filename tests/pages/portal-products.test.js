@@ -1,6 +1,6 @@
 // What the portal does with the pages of v1. Failures give counts and names, and print no source.
 import assert from 'node:assert/strict'
-import {existsSync, readFileSync} from 'node:fs'
+import {readFileSync} from 'node:fs'
 import test from 'node:test'
 import {assets} from '../../site/server.js'
 import {openSetup, peopleAgents, productPages} from '../../site/public/workspace-products.js'
@@ -34,10 +34,10 @@ function shellAt(state, scope = () => 'one') {
 
 const engine = (classes, more) => ({engine: {contract: 1, classes, ...more}})
 
-function recorded(name = 'providers') {
+function recorded() {
   const calls = []
   const page = {
-    class: name,
+    class: 'providers',
     load: async () => {
       calls.push('load')
       return {
@@ -88,7 +88,7 @@ test('the four new files are served with the revision and load only when the cla
   assert.equal(pages.usage.class, 'providers')
   assert.equal(pages['agent-setup'].class, 'providers')
   // Nothing but the entries names the pages, and the entries themselves load only with an engine.
-  for (const name of ['usage-page', 'provider-settings', 'note-page', 'connected-agents'])
+  for (const name of ['usage-page', 'provider-settings', 'connected-agents'])
     for (const text of [html, script, view]) assert.equal(count(text, '/' + name + '.'), 0, name)
   assert.equal(count(script, "import('./workspace-products.js')"), 1)
   assert.equal(count(script, "from '/workspace-products.js'"), 0)
@@ -134,7 +134,7 @@ test('each setting has one entry: the chat dialog holds help, alerts, destinatio
   assert.equal(count(read('site/public/workspace-products.js'), 'keyForm'), 0)
 })
 
-test('with agents in the state the People page mounts connected-agents and parks it when it is left, and with notes at v1 the page of notes loads note-page.js. Without them neither file is requested. Each name in site/server.js has its file', async () => {
+test('with agents in the state the People page mounts connected-agents and parks it when it is left. Without them the file is not requested. Each name in site/server.js has its file', async () => {
   const calls = []
   const shell = {
     mount: (name, host, load) => calls.push(['mount', name, load]),
@@ -154,15 +154,7 @@ test('with agents in the state the People page mounts connected-agents and parks
   )
   assert.ok(String(calls[0][2]).includes('/connected-agents.js'))
 
-  assert.equal(pages.organizer.class, 'notes')
-  assert.ok(String(pages.organizer.load).includes('/note-page'))
-  const {calls: requested, page} = recorded('notes')
-  const {shell: today, host} = shellAt(engine({notes: 'today'}))
-  if (today.on(page.class)) await today.mount('organizer', host, page.load, null)
-  assert.deepEqual(requested, [])
-
   // assets() reads every listed file, so a name without its file throws here.
   const portal = assets()
   assert.ok(portal.pages.has('/workspace-products.js'))
-  assert.equal(portal.pages.has('/note-page.js'), existsSync(new URL('../../web/note-page.js', import.meta.url)))
 })
