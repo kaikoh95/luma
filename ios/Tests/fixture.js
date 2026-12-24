@@ -1,6 +1,6 @@
 // These tests exercise the configured model path. Injecting a fake
 // availability check alone no longer opts the coordinator into using it.
-import {start as coordinator} from '../hub/server.js'
+import {start as coordinator} from '../../hub/server.js'
 
 export async function start(options){
   const app=await coordinator(options)

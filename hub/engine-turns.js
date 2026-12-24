@@ -84,7 +84,7 @@ const validReply=(reply,loaded)=>typeof reply.text==='string' && Array.isArray(r
 export const repeatSentence='This was already asked for. Luma did not run it again. This is how it stands.'
 export function createTurns({context,routes,limits,models,catalogue,newId,clock}){
   function first(view,request){
-    const {run,requester,rights,input,chat,pinned}=request
+    const {run,requester,rights,input,pinned}=request
     const local=input.local_only===true
     const budget=local?{...asks.words,localMs:numbers.localOnly.askMs}:asks.words
     const known=catalogue.routes(null)
