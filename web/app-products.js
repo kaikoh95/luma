@@ -16,6 +16,11 @@ export function appPages({icon, modelPicker}) {
       class: 'providers',
       load: () => import('./provider-settings.js').then(page => page.load({keyForm: keyForm(modelPicker, icon)}))
     },
+    goals: {class: 'workflows', load: () => import('./plan-page.js').then(page => page.load({route: 'goals'}))},
+    schedules: {
+      class: 'workflows',
+      load: () => import('./plan-page.js').then(page => page.load({route: 'schedules'}))
+    },
     notes: {
       class: 'notes',
       // Another part adds this file, so the type check does not follow the address.
