@@ -1252,7 +1252,16 @@ test('each function of the view answers the fields of the contract and no other'
     view = journal.view
   assert.deepEqual(
     Object.keys(view).sort(),
-    [...Object.keys(finds), ...Object.keys(lists), 'used', 'decline', 'activitySeq'].sort()
+    [
+      ...Object.keys(finds),
+      ...Object.keys(lists),
+      'used',
+      'decline',
+      'activitySeq',
+      'step',
+      'receiptsOf',
+      'stepRows'
+    ].sort()
   )
   const zero = make.amounts(),
     amounts = Object.keys(zero).join(' ')
