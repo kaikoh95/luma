@@ -15,6 +15,11 @@ const chosen = value => {
   return named && optional(effort) && optional(mode) ? value : null
 }
 
+// Contract O, AN ASK THAT NAMES 'mac': whoever reads the input of an ask reads the own machine in place of the word.
+// What is stored, and its digest, keep the word.
+export const askOn = (action, input, own) =>
+  action === 'luma.ask' && input?.machine === 'mac' ? {...input, machine: own} : input
+
 export function levels(view, {action, chat, automation, machine, purpose}) {
   const read = (level, name) => (isText(name) ? chosen(view.setting('route.' + level + '.' + name)) : null)
   return {

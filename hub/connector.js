@@ -318,6 +318,7 @@ export function createContract({engine, parts, ports}) {
   function operationByKey(view, {channel, requester}, key) {
     const {kind, id, account, workspace} = requester
     if (kind === 'connection') return operationId(ports.secret, ['connection', id, key])
+    if (kind === 'schedule') return operationId(ports.secret, ['schedule', id, key])
     if (kind === 'run') {
       // The launch that the capability was made for: two open launches of a run may use the same key.
       const {launch} = parts.bridge.find(channel.capability, channel.peer)

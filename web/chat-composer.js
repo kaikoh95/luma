@@ -1,0 +1,649 @@
+// @ts-check
+// Contract 5.14, part 7: the composer of one chat. Writing, sending, queueing, steering and taking back happen here.
+// What a send does is the store's. The draft is kept on the device at every change, and a recovered message never
+// takes the place of other text without a question. Every text of a person is written with textContent alone.
+import {chip as referenceChip, picker as referencePicker} from './reference-card.js'
+import {scoped as routeChip} from './provider-settings.js'
+import {sizeText} from './request-card.js'
+
+const MOST = 16,
+  FILE_BYTES = 64 * 1024,
+  FILES_BYTES = 32768
+const LIMIT = 'A message takes at most 16 references and files together.'
+const NOT_APPROVED = 'Steering is not an approval. Nothing is approved until you answer the request.'
+const QUEUE_FULL = 'One follow-up waits already. Edit or discard it first.'
+const KINDS = /^[\p{L}\p{N}][\p{L}\p{N}\p{M} ._-]*\.(?:txt|md|csv|json)$/iu
+
+// One sentence for each reason of a held follow-up (Contract 5.13, 4, REASONS): its own, then the codes of Contract N.
+export const REASONS = Object.freeze({
+  stopped: 'You stopped the turn before this one. Send this when you are ready.',
+  unknown: 'It is not known whether the turn before this one took effect. Sending this retries nothing.',
+  machine_changed: 'The machine changed since this was queued. Check where it goes, then send.',
+  provider_changed: 'The model changed since this was queued. Check it, then send.',
+  permission_changed: 'The permission changed since this was queued. Check it, then send.',
+  link_ended: 'The link this was queued from has ended. Send it from here.',
+  not_stored: 'Luma could not keep this follow-up. The text is still here.',
+  stale_card: 'The request this was meant for is closed or has changed. The text is kept.',
+  not_connected: 'Luma does not know this connection. The owner can add it in Luma.',
+  luma_not_running: 'Luma is not open on this machine. Open Luma, then call again.',
+  signed_out: 'The owner is signed out of Luma. Sign in again to go on.',
+  paused: 'This connection is paused. The owner can resume it in Luma.',
+  ended: 'This connection has ended. The owner can add a new one.',
+  restored: 'This connection came back from a backup. The owner must confirm it.',
+  scope_needed: 'This connection was not given this action. The owner can change that in Luma.',
+  target_not_granted: 'This connection was not given this machine or provider. The owner can change that in Luma.',
+  needs_person: "Only the owner can do this, in the Luma app or the owner's portal.",
+  declined: 'The owner declined this. Do not send it again today.',
+  expired: 'The time for this ran out. Check what stands, and send it again if it is still wanted.',
+  key_required: 'This needs a key: a UUID or at least 22 random characters. Make one and keep it for repeats.',
+  key_reused: 'This key was used for something else. Make a new key.',
+  key_expired: 'This key is more than 30 days old. Make a new key if it is still wanted.',
+  possible_repeat:
+    'The same request is still open as this request. Check it, or name it in separate_from to run a second one.',
+  stale_revision: 'The item changed since it was read. Read it again, then send the change.',
+  card_changed: 'What was shown has changed. Look at the new card.',
+  text_not_displayable: 'The text holds characters that cannot be shown to the owner. Remove them.',
+  ambiguous: 'More than one item fits. Choose one from the list.',
+  invalid_input: 'The input does not fit this tool. Correct the named field.',
+  coordinator_offline: 'The machine that runs Luma cannot be reached. Nothing was queued. Try later.',
+  machine_offline: 'The chosen machine cannot be reached. Nothing ran on it.',
+  busy: 'Luma could not take this now. Try again shortly.',
+  limit_reached: 'The limit for this connection is reached. Try later.',
+  budget_reached: 'What is left of the budget does not cover this.',
+  unpriced_route: 'This provider has no known price, so it cannot run under a money limit.',
+  unsupported: 'This cannot be done here.',
+  not_migrated: 'This part of Luma is not open to agents yet.',
+  update_needed: 'Luma on the other machine is too old for this. Update it.',
+  inside_a_run: 'This call came from inside a Luma run. Use the tools that the run was given.',
+  not_found: 'No such item is available here.',
+  unknown_outcome: 'It is not known whether this took effect. It was not sent again. Check this request.'
+})
+const reasonOf = code => REASONS[code] ?? `This is held (${code ?? 'unknown'}).`
+
+const OUTCOMES = {
+  withdrawn: 'It was taken back before it was sent.',
+  stopped: 'The turn was stopped.',
+  completed: 'The turn had completed already.',
+  unknown: 'It is not known whether the turn ran.'
+}
+
+/** @returns {any} */
+const empty = () => ({text: '', references: [], files: [], machine: null, answer_only: false, local_only: false})
+const filled = draft => Boolean(draft.text || draft.references.length || draft.files.length)
+const count = draft => draft.references.length + draft.files.length
+const same = (a, b) => a.kind === b.kind && a.id === b.id && a.sub === b.sub && a.revision === b.revision
+const noteKey = reference => reference.id + ':' + (reference.revision ?? '')
+const busy = turn => ['running', 'waiting', 'sending'].includes(turn.state) || turn.paused === true
+
+/** @param {any} host @param {any} options parts is for a test: the picker, the chip and the route chip. */
+export function composer(host, {store, chat, shell, frame = 'full', parts = {}}) {
+  const document = host.ownerDocument
+  const {picker = referencePicker, chip = referenceChip, scoped = routeChip} = parts
+  const call = (entry, input) => shell.engine.call(entry, input)
+
+  /** @returns {any} */
+  function node(tag, part, text) {
+    const made = document.createElement(tag)
+    if (part) made.dataset.part = part
+    if (text != null) made.textContent = text
+    return made
+  }
+  function button(act, text, press) {
+    const made = node('button', null, text)
+    made.type = 'button'
+    made.dataset.act = act
+    made.addEventListener('click', press)
+    return made
+  }
+
+  let draft = empty(),
+    // A message that came back while other text stood here, until the person has said where it goes.
+    recovered = /** @type {any} */ (null),
+    // Whether the person has changed the draft since the last send: then Cmd+Z is the browser's own.
+    typed = false,
+    composing = false,
+    disposed = false,
+    kept = /** @type {string | null} */ (null),
+    saving = false,
+    dirty = false,
+    machines = /** @type {any[]} */ ([]),
+    takes = /** @type {any} */ (null),
+    // The key of a send that was taken back, whose outcome the turn tells later.
+    undone = /** @type {string | null} */ (null)
+  const manifests = new Map()
+
+  const root = node('div', 'composer')
+  root.className = 'luma-composer'
+  root.dataset.frame = frame
+  const status = node('p', 'composer-status')
+  status.setAttribute('role', 'status')
+  status.setAttribute('aria-live', 'polite')
+  const rows = node('div', 'composer-rows'),
+    chips = node('div', 'references'),
+    tray = node('div', 'files'),
+    field = node('textarea', 'text'),
+    under = node('p', 'kept'),
+    tools = node('div', 'composer-tools'),
+    actions = node('div', 'composer-actions'),
+    choose = node('input'),
+    machine = node('select', 'machine'),
+    route = node('div', 'route')
+  field.rows = 1
+  field.setAttribute('aria-label', 'Message')
+  field.placeholder = 'Message Luma'
+  choose.type = 'file'
+  choose.multiple = choose.hidden = true
+  choose.accept = '.txt,.md,.csv,.json'
+  choose.tabIndex = -1
+  machine.setAttribute('aria-label', 'Machine')
+  const anchor = button('reference', 'Add reference', () => references.open(''))
+  tools.append(
+    anchor,
+    button('attach', 'Attach files', () => choose.click()),
+    choose,
+    machine,
+    route
+  )
+  root.append(status, rows, chips, tray, field, under, tools, actions)
+  host.append(root)
+
+  const say = text => {
+    status.textContent = text
+  }
+  const snapshot = () => store.chat(chat)
+  const references = picker({client: shell.engine, anchor, kinds: undefined, onPick: reference => add(reference)})
+  const chosen = scoped(route, {level: 'chat', name: 'route.chat.' + chat, shell})
+
+  // The draft is written at every change, one write at a time, and the last one stands.
+  async function save() {
+    dirty = true
+    if (saving) return
+    saving = true
+    while (dirty && !disposed) {
+      dirty = false
+      try {
+        kept = await store.draft(chat, filled(draft) ? structuredClone(draft) : null)
+      } catch {
+        kept = null
+        say('This draft could not be kept on this device.')
+      }
+      paintKept()
+    }
+    saving = false
+  }
+  // A change by the person.
+  function changed() {
+    typed = true
+    paint()
+    save()
+  }
+  function set(next) {
+    draft = {...empty(), ...structuredClone(next)}
+    field.value = draft.text
+    for (const reference of draft.references) if (reference.kind === 'note') manifest(reference)
+    paint()
+  }
+
+  // References, and under a note what it hands over
+
+  function add(reference) {
+    if (draft.references.some(one => same(one, reference))) return say('That reference is there already.')
+    if (count(draft) >= MOST) return say(LIMIT)
+    draft.references = [...draft.references, reference]
+    if (reference.kind === 'note') manifest(reference)
+    changed()
+    field.focus()
+  }
+  function takeOut(reference) {
+    // A note takes its ticks with it.
+    const items = reference.kind === 'note' ? (manifests.get(noteKey(reference))?.items ?? []) : []
+    const ticks = new Set(items.map(item => item.id))
+    draft.references = draft.references.filter(one => one !== reference && !(one.kind === 'media' && ticks.has(one.id)))
+    changed()
+  }
+  async function manifest(reference) {
+    const key = noteKey(reference)
+    if (manifests.has(key)) return
+    manifests.set(key, {items: null, bytes: 0})
+    try {
+      const found = await call('notes.manifest', {note: reference.id, revision: reference.revision})
+      manifests.set(key, found)
+      if (found.items.some(item => item.sends === 'when picked')) await readRoute()
+    } catch {
+      manifests.delete(key)
+    }
+    if (!disposed) paint()
+  }
+  const tickOf = (reference, item) => ({
+    v: 1,
+    kind: 'media',
+    workspace: reference.workspace,
+    id: item.id,
+    universe: null,
+    revision: null,
+    sub: null,
+    label: item.name
+  })
+  function tick(reference, item, box) {
+    const there = draft.references.find(one => one.kind === 'media' && one.id === item.id)
+    if (box.checked && !there) {
+      if (count(draft) >= MOST) {
+        box.checked = false
+        return say(LIMIT)
+      }
+      draft.references = [...draft.references, tickOf(reference, item)]
+    } else if (!box.checked && there) draft.references = draft.references.filter(one => one !== there)
+    changed()
+  }
+  function manifestRows(reference) {
+    const found = manifests.get(noteKey(reference))
+    if (!found?.items) return []
+    const list = node('ul', 'manifest')
+    for (const item of found.items) {
+      const row = node('li')
+      row.dataset.item = item.id
+      const name = `${item.name} · ${sizeText(item.bytes)}`
+      if (item.sends !== 'when picked') {
+        row.textContent = `${name} · ${item.sends === 'text' ? 'Goes as text' : 'Does not go'}`
+      } else {
+        const label = node('label'),
+          box = node('input')
+        box.type = 'checkbox'
+        box.checked = draft.references.some(one => one.kind === 'media' && one.id === item.id)
+        box.addEventListener('change', () => tick(reference, item, box))
+        label.append(box, node('span', null, `${name} · Send this file`))
+        row.append(label)
+        if (item.kind === 'image' && takes?.images === false)
+          row.append(node('span', 'takes', 'This model takes no pictures'))
+        if ((item.kind === 'recording' || item.kind === 'video') && takes?.audio === false)
+          row.append(node('span', 'takes', 'Only the transcript goes to this model'))
+      }
+      list.append(row)
+    }
+    return [list]
+  }
+
+  // The machines, and what the route of this chat takes.
+  async function readRoute() {
+    try {
+      const listed = await call('providers.list', {})
+      machines = listed.machines
+      const pin = listed.choices.find(choice => choice.name === 'route.chat.' + chat)?.pin
+      takes = null
+      if (pin) {
+        const input = {machine: pin.machine, provider: pin.provider, cursor: null, query: pin.model}
+        const model = pin.model ?? 'undisclosed'
+        takes = (await call('providers.models', input)).items.find(item => item.model === model)?.takes ?? null
+      }
+    } catch {
+      takes = null
+    }
+    if (!disposed) paint()
+  }
+
+  // Files, of today's kinds and limits
+
+  async function addFiles(list) {
+    if (!list.length) return
+    const batch = [...draft.files.map(file => ({name: file.name, size: file.bytes.length})), ...list]
+    if (count(draft) + list.length > MOST) return say(LIMIT)
+    if (list.some(file => file.name.length > 96 || !KINDS.test(file.name)))
+      return say('Luma takes .txt, .md, .csv and .json files here.')
+    if (list.some(file => file.size > FILE_BYTES) || batch.reduce((sum, file) => sum + file.size, 0) > FILES_BYTES)
+      return say('The files of one message can hold 32 KB together.')
+    if (new Set(batch.map(file => file.name.normalize('NFC').toLowerCase())).size !== batch.length)
+      return say('Choose distinct file names.')
+    const read = await Promise.all(
+      list.map(async file => ({
+        name: file.name,
+        mime: file.type || 'text/plain',
+        bytes: new Uint8Array(await file.arrayBuffer())
+      }))
+    )
+    if (disposed) return
+    draft.files = [...draft.files, ...read]
+    say(read.length === 1 ? `${read[0].name} is attached.` : `${read.length} files are attached.`)
+    changed()
+  }
+
+  // Sending, queueing and steering
+
+  const running = () => snapshot().turns.some(live => busy(live.turn))
+  const cardWaits = () => snapshot().turns.some(live => live.turn.state === 'waiting' && live.turn.cards?.length)
+
+  // A message that comes back: into an empty composer at once, else the person says where.
+  function back(message, words) {
+    if (filled(draft)) {
+      recovered = message
+      say('The composer holds other text. Choose where the recovered message goes.')
+      return paint()
+    }
+    set(message)
+    typed = false
+    save()
+    say(words)
+    field.focus()
+  }
+
+  async function send(mode) {
+    if (recovered || !filled(draft)) return
+    if (count(draft) > MOST) return say(LIMIT)
+    const queued = running()
+    if (queued && snapshot().queue) return say(QUEUE_FULL)
+    const message = structuredClone(draft)
+    // The composer clears at once, and from here the send is the latest thing to undo.
+    draft = empty()
+    field.value = ''
+    typed = dirty = false
+    kept = undone = null
+    say(queued ? 'Queued. It is sent once when this turn ends.' : 'Sent.')
+    paint()
+    try {
+      const answer = queued ? await store.queue(chat, message, mode) : await store.send(chat, message)
+      if (disposed || !answer?.code) return
+      say(answer.code === 'unreachable' ? 'Luma did not answer. This is sent when it does.' : reasonOf(answer.code))
+      // A text that was not taken may stand as the draft again.
+      if (filled(draft)) return
+      const stands = await store.draft(chat)
+      if (stands && !filled(draft) && !disposed) set(stands)
+    } catch (error) {
+      if (disposed) return
+      back(message, 'That was not sent. The message is in the composer again.')
+      say(`That was not sent. ${reasonOf(error.code)}`)
+    }
+  }
+
+  async function takeBack() {
+    const last = snapshot().undo
+    if (!last || recovered) return
+    let message
+    try {
+      message = await store.undo(chat)
+    } catch (error) {
+      return say(`That could not be taken back. ${reasonOf(error.code)}`)
+    }
+    if (disposed) return
+    if (!message) return say('There is nothing to take back.')
+    undone = last.key
+    back(
+      message,
+      last.kind === 'queued'
+        ? 'Taken out of the queue. The message is in the composer again.'
+        : 'Taken back. The message is in the composer again.'
+    )
+  }
+
+  async function act(work, words) {
+    try {
+      await work()
+      if (!disposed && words) say(words)
+    } catch (error) {
+      if (!disposed) say(reasonOf(error.code))
+    }
+  }
+  async function edit() {
+    try {
+      const message = await store.take(chat)
+      if (disposed) return
+      if (!message) return say('It was sent already.')
+      back(message, 'The follow-up is in the composer again.')
+    } catch (error) {
+      if (!disposed) say(reasonOf(error.code))
+    }
+  }
+
+  function place(how) {
+    const message = recovered
+    if (how === 'behind') {
+      if (count(draft) + count(message) > MOST) return say(LIMIT)
+      message.text = [draft.text, message.text].filter(Boolean).join('\n\n')
+      message.references = [
+        ...draft.references,
+        ...message.references.filter(one => !draft.references.some(two => same(one, two)))
+      ]
+      message.files = [...draft.files, ...message.files]
+      message.machine = draft.machine ?? message.machine
+    }
+    recovered = null
+    if (how !== 'keep') {
+      draft = empty()
+      set(message)
+      typed = true
+      save()
+    }
+    say(
+      how === 'keep'
+        ? 'Your text stays. The recovered message was let go.'
+        : 'The recovered message is in the composer.'
+    )
+    paint()
+    field.focus()
+  }
+
+  // Drawing. The text field is never drawn anew: only what stands around it.
+
+  function paintKept() {
+    under.textContent = kept === 'tab' && filled(draft) ? 'Kept in this tab only' : ''
+    under.hidden = !under.textContent
+  }
+
+  function queueRow(queue, waits) {
+    const row = node('div', 'queue')
+    row.setAttribute('role', 'group')
+    row.setAttribute('aria-label', 'Queued follow-up')
+    row.append(node('p', 'queue-text', queue.text))
+    const buttons = []
+    if (queue.state === 'sent') row.append(node('p', 'queue-reason', 'Sending…'))
+    else {
+      if (queue.state === 'waiting')
+        row.append(node('p', 'queue-reason', 'Waits for this turn to end, then sends once.'))
+      else {
+        row.append(node('p', 'queue-reason', reasonOf(queue.reason)))
+        buttons.push(button('queue-send', 'Send', () => act(() => store.sendQueued(chat), 'Sent.')))
+      }
+      buttons.push(
+        button('queue-edit', 'Edit', edit),
+        button('queue-discard', 'Discard', () => act(() => store.discard(chat), 'The follow-up was discarded.'))
+      )
+      if (waits) {
+        buttons.push(
+          button('queue-steer', 'Send as steering', () => act(() => store.steer(chat, queue.text), 'Sent as steering.'))
+        )
+        row.append(node('p', 'not-approved', NOT_APPROVED))
+      }
+    }
+    row.append(...buttons)
+    return row
+  }
+
+  function paint() {
+    if (disposed) return
+    const {queue, undo} = snapshot(),
+      queued = running(),
+      waits = cardWaits()
+    const top = []
+    if (undo) {
+      const row = node('div', 'undo')
+      row.append(
+        node('span', null, undo.kind === 'queued' ? 'Queued just now.' : 'Sent just now.'),
+        button('undo', 'Undo', takeBack)
+      )
+      top.push(row)
+    }
+    if (queue) top.push(queueRow(queue, waits))
+    if (recovered) {
+      const ask = node('div', 'question')
+      ask.setAttribute('role', 'group')
+      ask.append(
+        node('p', null, 'The composer holds other text. Where should the recovered message go?'),
+        node('p', 'question-text', recovered.text),
+        button('replace', 'Replace', () => place('replace')),
+        button('behind', 'Put behind', () => place('behind')),
+        button('keep', 'Keep mine', () => place('keep'))
+      )
+      top.push(ask)
+    }
+    rows.replaceChildren(...top)
+
+    // A tick shows at its note. Every other reference has a chip of its own.
+    const ticked = new Set()
+    for (const reference of draft.references)
+      if (reference.kind === 'note')
+        for (const item of manifests.get(noteKey(reference))?.items ?? []) ticked.add(item.id)
+    chips.replaceChildren(
+      ...draft.references
+        .filter(reference => !(reference.kind === 'media' && ticked.has(reference.id)))
+        .map(reference => {
+          const box = node('div', 'reference')
+          const name = reference.label ?? reference.kind
+          box.append(
+            chip(reference, {client: shell.engine, go: undefined}),
+            button('remove-reference', `Remove ${name}`, () => takeOut(reference)),
+            ...(reference.kind === 'note' ? manifestRows(reference) : [])
+          )
+          return box
+        })
+    )
+    tray.replaceChildren(
+      ...draft.files.map(file =>
+        button('remove-file', `Remove ${file.name}`, () => {
+          draft.files = draft.files.filter(one => one !== file)
+          changed()
+        })
+      )
+    )
+
+    const options = [
+      ['', 'Luma decides', false],
+      ...machines.map(m => [m.id, m.online ? m.name : `${m.name} (offline)`, !m.online])
+    ]
+    if (draft.machine && !machines.some(m => m.id === draft.machine))
+      options.push([draft.machine, draft.machine, false])
+    machine.replaceChildren(
+      ...options.map(([id, text, off]) => {
+        const option = node('option', null, text)
+        option.value = id
+        option.disabled = off
+        return option
+      })
+    )
+    machine.value = draft.machine ?? ''
+
+    const sendButton = button('send', queued ? 'Queue' : 'Send', () => send('next'))
+    const blocked = Boolean(recovered) || !filled(draft) || (queued && Boolean(queue))
+    sendButton.disabled = blocked
+    const out = [sendButton]
+    if (queued) {
+      const steer = button('steer', 'Send as steering', () => send('steer'))
+      steer.disabled = blocked
+      out.push(steer)
+      if (waits) out.push(node('p', 'not-approved', NOT_APPROVED))
+      if (queue) out.push(node('p', 'queue-full', QUEUE_FULL))
+    }
+    actions.replaceChildren(...out)
+    paintKept()
+  }
+
+  // The person
+
+  const typedIn = () => {
+    draft.text = field.value
+    changed()
+  }
+  field.addEventListener('input', typedIn)
+  // Text from outside, such as dictation, as the person's own change. insertText puts it into the text undo of the
+  // browser and tells the field itself. Where a browser refuses it, the text is put in at the caret by hand.
+  function insert(text) {
+    if (disposed || !text) return
+    field.focus()
+    if (document.execCommand?.('insertText', false, text)) return
+    const start = field.selectionStart ?? field.value.length,
+      end = field.selectionEnd ?? start
+    field.value = field.value.slice(0, start) + text + field.value.slice(end)
+    field.selectionStart = field.selectionEnd = start + text.length
+    typedIn()
+  }
+  field.addEventListener('compositionstart', () => {
+    composing = true
+  })
+  field.addEventListener('compositionend', () => {
+    composing = false
+  })
+  field.addEventListener('keydown', event => {
+    const key = String(event.key).toLowerCase()
+    if (key === 'z' && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey) {
+      // The first one after a send takes the send back. Once the person has typed it is the browser's text undo.
+      if (typed || recovered || !snapshot().undo) return
+      event.preventDefault()
+      return takeBack()
+    }
+    if (key !== 'enter' || event.shiftKey || composing || event.isComposing || event.keyCode === 229) return
+    // On a touch keyboard Enter is a new line, and the button sends.
+    if (document.defaultView?.matchMedia?.('(pointer: coarse)').matches) return
+    event.preventDefault()
+    send('next')
+  })
+  field.addEventListener('paste', event => {
+    const files = [...(event.clipboardData?.files ?? [])]
+    if (!files.length) return
+    event.preventDefault()
+    addFiles(files)
+  })
+  choose.addEventListener('change', () => {
+    const files = [...(choose.files ?? [])]
+    choose.value = ''
+    addFiles(files)
+  })
+  machine.addEventListener('change', () => {
+    draft.machine = machine.value || null
+    changed()
+  })
+
+  const off = store.on(id => {
+    if (disposed || (id !== null && id !== chat)) return
+    if (undone) {
+      const turn = snapshot().turns.find(live => live.turn.key === undone)
+      if (turn?.undone) {
+        const words = OUTCOMES[turn.undone.outcome] ?? OUTCOMES.unknown
+        say(`Taken back. ${words}${turn.undone.provider ? ' The provider had the message.' : ''}`)
+      }
+    }
+    paint()
+  })
+
+  paint()
+  readRoute()
+  Promise.resolve(store.draft(chat)).then(
+    stands => {
+      if (disposed || !stands || typed || filled(draft)) return
+      set(stands)
+      typed = true
+    },
+    () => {}
+  )
+
+  return {
+    focus: () => field.focus(),
+    draft: () => structuredClone(draft),
+    insert,
+    dispose() {
+      if (disposed) return
+      // A recovered message that still waits for its place goes behind the draft: nothing is lost.
+      if (recovered) {
+        const text = [draft.text, recovered.text].filter(Boolean).join('\n\n')
+        const merged = {
+          ...draft,
+          text,
+          references: [...draft.references, ...recovered.references],
+          files: [...draft.files, ...recovered.files]
+        }
+        Promise.resolve(store.draft(chat, merged)).catch(() => {})
+      }
+      disposed = true
+      off()
+      references.close()
+      chosen.dispose()
+      root.remove()
+    }
+  }
+}
