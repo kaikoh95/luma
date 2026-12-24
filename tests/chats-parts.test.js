@@ -135,7 +135,8 @@ const typed = (action, input) => ({
   tell: 'client'
 })
 
-test('a file of a chat that is held back: the portal finds it neither in a search nor by a reference, the app does. After Share both do', async t => {
+// A chat that the signed-out app keeps on this machine, with one file in it.
+async function keptFile(t) {
   const w = await world(t, {lines: [says('Kept.')]})
   const link = w.link()
   const inPortal = w.portal(link)
@@ -150,6 +151,19 @@ test('a file of a chat that is held back: the portal finds it neither in a searc
   const file = {id: 'file_' + 'x'.repeat(32), name: 'plan.txt', text: 'the harbour plan'}
   const {references} = await w.inApp('chats.files', {chat, items: [file]})
   assert.deepEqual(w.hub.data.cloud.localWork.chatIds, [chat])
+  return {w, inPortal, chat, references}
+}
+
+test('references.search from the portal does not find a file of a chat that is held back, and finds it from the app', async t => {
+  const {w, inPortal} = await keptFile(t)
+  const names = async ask =>
+    (await ask('references.search', {query: 'plan', kinds: ['file']})).items.map(hit => hit.title)
+  assert.deepEqual(await names(w.inApp), ['plan.txt'])
+  assert.deepEqual(await names(inPortal), [])
+})
+
+test('a file of a chat that is held back: the portal finds it neither in a search nor by a reference, the app does. After Share both do', async t => {
+  const {w, inPortal, chat, references} = await keptFile(t)
 
   const found = async ask => {
     const byReference = await ask('references.resolve', {reference: references[0]})
