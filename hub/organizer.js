@@ -2,7 +2,7 @@ import {item} from './note-item.js'
 import {randomUUID} from 'node:crypto'
 import {handleNotePreviews} from './note-previews.js'
 import {noteWriter,previewNote,selectNoteWriter} from './note-writing.js'
-import {requireThat} from './core.js'
+import {notesRefused,requireThat} from './core.js'
 import {canAttach,editableNote,noteFileLimits,replaceNoteText} from './note-files.js'
 import {markLocalNote,visibleNotes} from './local-work.js'
 import {fitsNoteDocument,noteDocumentMessage,noteRows,noteSearch} from '../web/note-lines.js'
@@ -26,7 +26,7 @@ function pageIndex(value){
   requireThat(value===undefined || (Number.isSafeInteger(value) && value>=0),400,'Choose a valid page.')
   return value??0
 }
-function page(rows,index,kind){
+export function page(rows,index,kind){
   const n=Math.min(index,Math.max(0,Math.ceil(rows.length/size)-1))
   return {index:n,items:rows.slice(n*size,(n+1)*size).map(row=>item(kind,row))}
 }
@@ -90,6 +90,72 @@ function toggle(row,{line,checked},now){
   row.updatedAt=new Date(now).toISOString()
 }
 
+const noteOps=new Set(['list','create','edit','remove','pin','toggle','draft','publish','published','attachment',
+  'publicNoteStatus','sharePublicNote','revokePublicNote','previewStart','previewHistory','previewRead','previewDelete'])
+export const handlesNotes=({kind,op})=>(kind===undefined || kind==='notes') && noteOps.has(op)
+export function mustAttach(files,data){
+  const {kind}=data
+  requireThat(files && !Object.hasOwn(data,'accountId') && (kind===undefined || kind==='notes'),403,'Use the local app or your linked owner workspace.')
+}
+export function previewsOf(hub,self,data,metrics,project){
+  const owner=hub.identity(self).id==='owner'
+  requireThat(owner && !Object.hasOwn(data,'accountId'),403,'Use the owner workspace to review writing previews.')
+  return handleNotePreviews(hub,self,data,metrics,project)
+}
+function notSharing(hub,id){
+  requireThat(!shareChanges.get(hub)?.has(id),409,'Sharing is being updated. Try again in a moment.')
+}
+// A shared note is taken back from the public before it goes.
+export async function removeShared(hub,self,id,marks,remove){
+  notSharing(hub,id)
+  if(!await marks.has(id)) return remove()
+  return withShareChange(hub,id,async()=>{
+    await hub.publicNotes.publicNote(self,'revokePublicNote',id)
+    await marks.drop(id)
+    return remove()
+  })
+}
+const todayMarks=hub=>({
+  has:id=>hub.data.sharedNoteIds?.includes(id),
+  add(id){
+    hub.data.sharedNoteIds??=[]
+    hub.data.sharedNoteIds.push(id)
+    try{hub.save()}catch(error){hub.data.sharedNoteIds.pop();throw error}
+  },
+  drop(id){
+    const tracked=hub.data.sharedNoteIds
+    hub.data.sharedNoteIds=tracked.filter(value=>value!==id)
+    try{hub.save()}catch{hub.data.sharedNoteIds=tracked}
+  }
+})
+
+// The share actions of a note, over the notes and the marks of either store.
+export function shareNote(hub,self,data,{readable,project,marks,shows}){
+  const {op,id,version}=data
+  requireThat(hub.identity(self).id==='owner' && hub.publicNotes?.signedIn,403,'Sign in on the coordinator to share a note.')
+  requireThat(!Object.hasOwn(data,'text') && typeof id==='string',400,'Choose a saved note.')
+  const note=readable().find(row=>row.id===id)
+  requireThat(note,404,'This note is no longer available.')
+  if(op==='publicNoteStatus') return hub.publicNotes.publicNote(self,op,id)
+  return withShareChange(hub,id,async()=>{
+    const current=readable().find(row=>row.id===id)
+    requireThat(current,404,'This note is no longer available.')
+    const newShare=op==='sharePublicNote' && !await marks.has(id)
+    if(op==='sharePublicNote'){
+      requireThat(version===project(current).version && shows(current).trim(),409,'Save the latest note before sharing.')
+      if(newShare) await marks.add(id)
+    }
+    try{
+      return await hub.publicNotes.publicNote(self,op,id,op==='sharePublicNote'?shows(current):undefined)
+    }catch(error){
+      if(newShare && error.definitelyUnpublished){
+        try{await marks.drop(id)}catch{}
+      }
+      throw error
+    }
+  })
+}
+
 export function handleOrganizer(hub,self,data,metrics){
   const account=hub.identity(self),owner=account.id==='owner'
   requireThat(data && typeof data==='object' && !Array.isArray(data),400,'Choose an organizer action.')
@@ -101,42 +167,19 @@ export function handleOrganizer(hub,self,data,metrics){
       !Object.hasOwn(data,'accountId') && (kind===undefined || kind==='notes') &&
       !['selectWriter','insights'].includes(op),403,'Use your own notebook in this Constellation.')
   }
+  const adapter=hub.adapters?.notes
+  if(adapter!==undefined && handlesNotes(data)){
+    if(!adapter) throw notesRefused()
+    return adapter.handle(hub,self,data,metrics)
+  }
   const notebook=owner?hub.data.notes:hub.data.memberNotes?.[account.id]??[]
   const readable=()=>owner?visibleNotes(hub,self):notebook
   const writing=()=>owner?noteWriter(hub,self):{enabled:false}
   const publicShareV1=owner && hub.publicNotes?.signedIn===true
   const files=owner && !!hub.noteFiles && canAttach(hub,self)
   const project=row=>item('notes',row,files)
-  if(['publicNoteStatus','sharePublicNote','revokePublicNote'].includes(op)){
-    requireThat(owner && hub.publicNotes?.signedIn,403,'Sign in on the coordinator to share a note.')
-    requireThat(!Object.hasOwn(data,'text') && typeof id==='string',400,'Choose a saved note.')
-    const note=readable().find(row=>row.id===id)
-    requireThat(note,404,'This note is no longer available.')
-    if(op==='publicNoteStatus') return hub.publicNotes.publicNote(self,op,id)
-    return withShareChange(hub,id,async()=>{
-      const current=readable().find(row=>row.id===id)
-      requireThat(current,404,'This note is no longer available.')
-      const newShare=op==='sharePublicNote' && !hub.data.sharedNoteIds?.includes(id)
-      if(op==='sharePublicNote'){
-        requireThat(version===project(current).version && current.text.trim(),409,'Save the latest note before sharing.')
-        hub.data.sharedNoteIds??=[]
-        if(newShare){
-          hub.data.sharedNoteIds.push(id)
-          try{hub.save()}catch(error){hub.data.sharedNoteIds.pop();throw error}
-        }
-      }
-      try{
-        return await hub.publicNotes.publicNote(self,op,id,op==='sharePublicNote'?current.text:undefined)
-      }catch(error){
-        if(newShare && error.definitelyUnpublished){
-          const tracked=hub.data.sharedNoteIds
-          hub.data.sharedNoteIds=tracked.filter(value=>value!==id)
-          try{hub.save()}catch{hub.data.sharedNoteIds=tracked}
-        }
-        throw error
-      }
-    })
-  }
+  if(['publicNoteStatus','sharePublicNote','revokePublicNote'].includes(op))
+    return shareNote(hub,self,data,{readable,project,marks:todayMarks(hub),shows:note=>note.text})
   if(op==='published' || op==='publish'){
     requireThat(!Object.hasOwn(data,'accountId'),403,'Use your own notebook in this Constellation.')
     if(op==='published'){
@@ -148,7 +191,7 @@ export function handleOrganizer(hub,self,data,metrics){
     }
   }
   if(op==='attachment'){
-    requireThat(files && !Object.hasOwn(data,'accountId') && (kind===undefined || kind==='notes'),403,'Use the local app or your linked owner workspace.')
+    mustAttach(files,data)
     // File-only drafts become real notes only once their first upload is
     // complete. A cancelled transfer must never leave a blank note behind.
     if(data.draftId!==undefined){
@@ -173,8 +216,7 @@ export function handleOrganizer(hub,self,data,metrics){
   if(op==='selectWriter') return selectNoteWriter(hub,self,data)
   if(op==='insights') return previewNote(hub,self,data,metrics)
   if(['previewStart','previewHistory','previewRead','previewDelete'].includes(op)){
-    requireThat(owner && !Object.hasOwn(data,'accountId'),403,'Use the owner workspace to review writing previews.')
-    return handleNotePreviews(hub,self,data,metrics,project)
+    return previewsOf(hub,self,data,metrics,project)
   }
   if(op==='draft'){
     const note=id!==undefined && readable().find(row=>row.id===id)
@@ -224,7 +266,7 @@ export function handleOrganizer(hub,self,data,metrics){
       if(checkpoint && rows[index].text===text && typeof version==='string') return {saved:project(rows[index])}
       requireThat(version===item(kind,rows[index]).version,409,'This item changed on another device. Refresh and check it before continuing.')
     }
-    if(op==='remove' && kind==='notes' && owner) requireThat(!shareChanges.get(hub)?.has(id),409,'Sharing is being updated. Try again in a moment.')
+    if(op==='remove' && kind==='notes' && owner) notSharing(hub,id)
     if(op==='remove' && kind==='notes' && owner && hub.data.sharedNoteIds?.includes(id)){
       return withShareChange(hub,id,async()=>{
         await hub.publicNotes.publicNote(self,'revokePublicNote',id)
