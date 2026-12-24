@@ -8,12 +8,9 @@ import {universeId} from './universe-crypto.js'
 
 /** @param {string[]} names */
 const list = names => (names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names.at(-1))
-/** @param {Readers} readers */
-const where = readers =>
-  readers === 'none' ? 'on every machine' : readers.length ? 'on ' + list(readers) : 'on no machine'
-/** @param {{before: Readers, after: Readers}} change */
+/** @param {{before: Readers, after: Readers}} change the machines that could read it and could not before */
 const added = ({before, after}) =>
-  before === 'none' ? [] : after === 'none' ? ['every machine'] : after.filter(id => !before.includes(id))
+  before === 'none' ? [] : after === 'none' ? ['*'] : after.filter(id => !before.includes(id))
 /** @param {unknown} id */
 const bare = id => (typeof id === 'string' && id.startsWith('theme:') ? id.slice(6) : id || null)
 /** @param {any} error */
@@ -25,9 +22,16 @@ const oneLine = error =>
 const some = (parts, rest) => [...parts, ...(rest > 0 ? [rest + ' more'] : [])]
 
 /**
- * @param {{client: any, say: (text: string) => void, ask: (text: string) => Promise<boolean>, changed: () => void}} ports
+ * @param {{client: any, say: (text: string) => void, ask: (text: string) => Promise<boolean>, changed: () => void, name?: (machineId: string) => string}} ports
  */
-export function createMapLines({client, say, ask, changed}) {
+export function createMapLines({client, say, ask, changed, name}) {
+  // A machine is named by name(id), and by its ID where no name is handed in or it knows none.
+  /** @param {string[]} machines */
+  const named = machines => list(machines.map(id => (id === '*' ? 'every machine' : name?.(id) || id)))
+  /** @param {Readers} readers */
+  const where = readers =>
+    readers === 'none' ? 'on every machine' : readers.length ? 'on ' + named(readers) : 'on no machine'
+
   /** @param {string} text */
   const refuse = text => {
     say(text)
@@ -59,7 +63,7 @@ export function createMapLines({client, say, ask, changed}) {
       )
       if (wider.length) {
         const more = some(
-          wider.slice(0, 3).map(id => title(id) + ' also on ' + list(added(effect[id]))),
+          wider.slice(0, 3).map(id => title(id) + ' also on ' + named(added(effect[id]))),
           wider.length - 3
         )
         if (!(await ask('This widens where entries can be used: ' + more.join('; ') + '. Allow it?'))) return false

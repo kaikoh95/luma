@@ -64,7 +64,7 @@ const graphOf = () => ({
 
 // The lines over the real client. The storage is one sealed document in memory, and events holds, in their order,
 // what was said, what was asked and each write.
-async function world(graph = graphOf(), {answer = true} = {}) {
+async function world(graph = graphOf(), {answer = true, name} = {}) {
   const events = []
   const store = {
     versions: ['70000000-0000-4000-8000-000000000001'],
@@ -90,7 +90,8 @@ async function world(graph = graphOf(), {answer = true} = {}) {
       events.push('ask: ' + text)
       return answer
     },
-    changed: () => events.push('changed')
+    changed: () => events.push('changed'),
+    name
   })
   const said = () => events.filter(event => event.startsWith('say: ')).map(event => event.slice(5))
   return {lines, store, events, said, document: () => openUniverseGraph(key, store.row)}
@@ -184,4 +185,18 @@ test('a write that fails gives false and one line of words', async () => {
   assert.equal(said()[1], 'Universe could not be saved.')
   assert.equal(events.includes('changed'), false)
   assert.equal((await document()).edges.length, 5)
+})
+
+test('a machine is named in say and ask by name(id), and by its ID where no name is handed in', async () => {
+  const drop = {entry: ids.a, from: 'theme:' + ids.narrow, to: null}
+  const named = await world(graphOf(), {answer: false, name: id => ({desk: 'Studio Mac', laptop: 'Air'})[id]})
+  assert.equal(await named.lines.join(drop), false)
+  assert.match(named.events[0], /^say: .*Shared.* on Studio Mac and Air\./)
+  assert.match(named.events[1], /^ask: .*Shared.* also on Studio Mac\./)
+  assert.doesNotMatch(named.events.join(' '), /desk|laptop/)
+
+  const plain = await world(graphOf(), {answer: false})
+  assert.equal(await plain.lines.join(drop), false)
+  assert.match(plain.events[0], /^say: .* on desk and laptop\./)
+  assert.match(plain.events[1], /^ask: .* also on desk\./)
 })
