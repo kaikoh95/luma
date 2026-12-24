@@ -20,6 +20,7 @@ import {channelOf as peerChannel, openPipeDoor, openSocket} from './connector-so
 import {revision} from './connector-tools.js'
 import {createWatch} from './connector-watch.js'
 import {createOver} from './connector.js'
+import {createAsked} from './connector-asked.js'
 import {realClock} from './engine-clock.js'
 import {canonical, sha} from './engine-identity.js'
 import {pressJob} from './engine-press.js'
@@ -115,6 +116,26 @@ export async function openConnector({
     random
   })
 
+  // QUESTIONS that a program at the local door shows in its own window. Its answer goes in as the owner's.
+  const asked = createAsked({
+    contract: host.contract,
+    view,
+    stamp: host.stamp,
+    owner: {
+      via: 'app',
+      account: {id: engine.account, standing: 'owner'},
+      constellation: engine.constellation,
+      workspace: engine.workspace,
+      machine: host.machine,
+      deviceClass: 'hub',
+      shares: 0,
+      label: null,
+      handle: null,
+      capability: null
+    },
+    clock
+  })
+
   // CHANNELS. served and seen are kept under the ID of the connection that a hello was given.
   const open = new Set()
   const served = new Map(),
@@ -160,7 +181,7 @@ export async function openConnector({
     const borrowed = (capability, seenPeer) =>
       lent.has(capability) ? (carrier?.lend(capability, seenPeer) ?? null) : null
     handle = serveChannel(
-      {contract: host.contract, stamp, toolCall: host.toolCall, carry: byName, borrowed, ask: requests.ask},
+      {contract: host.contract, stamp, toolCall: host.toolCall, carry: byName, borrowed, ask: requests.ask, asked},
       {channel, stream: watched, clock}
     )
     // With every place taken the channel is closed at once, and is not one to keep.

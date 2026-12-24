@@ -40,7 +40,9 @@ const CHANNEL = new Set([
   'capability',
   'peer',
   'insideRun',
-  'proof'
+  'proof',
+  // Set by hub/connector-asked.js alone, on the owner's answer that was given in a program's own window.
+  'answeredIn'
 ])
 const SETTINGS = ['connections', 'hosted']
 // CONFIRMED BY of a connection that a press alone confirmed, with nobody signed in: no sign-out touches it.

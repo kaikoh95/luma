@@ -78,6 +78,20 @@ const nameIn = line => {
   }
 }
 
+// What the client's reply says to a question, or null where it says nothing. To close it or to refuse it is a No.
+function decided({options}, reply) {
+  if (reply?.action === 'decline' || reply?.action === 'cancel') return {decision: 'decline', choice: null}
+  if (reply?.action !== 'accept') return null
+  const said = reply.content?.answer
+  if (!options) {
+    if (typeof said === 'string' && said) return {decision: 'answer', choice: said}
+    return {decision: 'decline', choice: null}
+  }
+  const {decision = 'decline', choice = null} = options.find(option => option.label === said) ?? {}
+  return {decision, choice}
+}
+const shown = ({message, options}) => ({message, options: options?.map(option => option.label) ?? null})
+
 // The launcher's side of the hub: the one session, what the hub said of it, and the list the client was served.
 function session({identity, inRun, connect, clock, tools}) {
   const all = tools.tools.map(tool => tool.name)
@@ -90,7 +104,7 @@ function session({identity, inRun, connect, clock, tools}) {
     opening = null,
     greeted = false,
     unknown = false,
-    asking = false,
+    asksOwner = false,
     live = null,
     served = null,
     closed = false
@@ -124,14 +138,14 @@ function session({identity, inRun, connect, clock, tools}) {
         if (closed) hub.close()
       }
       const answer = await hub.hello({...identity, served})
-      asking = answer.code === 'asked'
+      asksOwner = answer.code === 'asked'
       if (answer.ok) {
         greeted = true
         unknown = false
         return null
       }
       if (answer.code === 'not_connected' || answer.code === 'not_allowed') unknown = true
-      else if (!asking) hub.close()
+      else if (!asksOwner) hub.close()
       return answer.code
     } catch {
       return 'luma_not_running'
@@ -153,14 +167,73 @@ function session({identity, inRun, connect, clock, tools}) {
     if (answer.tools) live = answer.tools
   }
 
+  // What was put to a client that answers with its next call, by handoff.
+  const put = new Map()
+
+  // One message of the answer: the result, and the question that stands behind it where there is one.
+  async function said({handoff, digest}, {decision, choice}, signal) {
+    let ask = null
+    const result = await hub.answer({handoff, digest, decision, choice}, signal, next => (ask = next))
+    return {result, ask}
+  }
+
+  // Until the card was answered somewhere else.
+  async function elsewhere(question, signal) {
+    for (;;) {
+      const found = await said(question, {decision: null, choice: null}, signal)
+      if (signal.aborted || found.ask?.handoff !== question.handoff) return found
+    }
+  }
+
+  // The client's window and the card in Luma stand side by side: the first answer counts, and the other closes.
+  async function follow(result, question, person, signal) {
+    while (question && !signal.aborted) {
+      const stop = new AbortController()
+      const end = () => stop.abort()
+      signal.addEventListener('abort', end, {once: true})
+      const first = await Promise.race([
+        person.ask(shown(question), stop.signal).then(reply => ({reply})),
+        elsewhere(question, stop.signal).then(found => ({found}))
+      ])
+      stop.abort()
+      signal.removeEventListener('abort', end)
+      if (first.found) ({result, ask: question} = first.found)
+      else {
+        const answer = decided(question, first.reply)
+        if (!answer) return result
+        ;({result, ask: question} = await said(question, answer, signal))
+      }
+    }
+    return result
+  }
+
+  // The call of a tool where the client can be asked. A client with no request of ours is asked in the result.
+  async function asking(tool, input, signal, person) {
+    let result, question
+    if (person.resume) {
+      const before = put.get(person.resume.state)
+      // Nothing is called again for an answer to a question that is not known here.
+      if (!before) return refusal('card_changed')
+      const answer = decided(before, person.resume.reply)
+      if (!answer) return refusal('invalid_input')
+      put.delete(person.resume.state)
+      ;({result, ask: question} = await said(before, answer, signal))
+    } else result = await hub.call(tool, input, signal, ask => (question = ask))
+    if (result.code) return result
+    if (person.ask) return follow(result, question, person, signal)
+    if (!question) return result
+    put.set(question.handoff, question)
+    return {question: shown(question), state: question.handoff}
+  }
+
   async function names() {
     if (tools.off) return []
     // A label is answered before the hub is, but a run is only ever shown what its grants cover.
-    if (inRun || unknown || asking) await open()
+    if (inRun || unknown || asksOwner) await open()
     if (inRun && greeted && !live) await report()
     if (inRun) return greeted ? (live ?? []) : []
     // A client keeps the first list, so while Luma asks it is given every tool. None works before the Allow.
-    if (asking) return all
+    if (asksOwner) return all
     return unknown ? ['luma_status'] : (live ?? cached())
   }
 
@@ -174,7 +247,7 @@ function session({identity, inRun, connect, clock, tools}) {
       if (!unknown) report().catch(() => {})
       return listed
     },
-    async call(tool, input, signal) {
+    async call(tool, input, signal, person) {
       if (!identity || tools.off) return refusal('not_connected')
       let code = await open()
       const patient = PATIENT.includes(identity.name)
@@ -186,7 +259,8 @@ function session({identity, inRun, connect, clock, tools}) {
       if (code === 'not_allowed') code = 'not_connected'
       if (code === 'not_connected' && !inRun && tool === 'luma_status') return noState()
       if (code) return refusal(code)
-      const answer = await hub.call(tool, input, signal)
+      // A run's program is asked nothing: its questions go to the connection that started it, or to the card.
+      const answer = await (person && !inRun ? asking(tool, input, signal, person) : hub.call(tool, input, signal))
       return answer.code ? refusal(answer.code) : answer
     },
     close() {
@@ -225,7 +299,13 @@ export async function run({argv, env, stdin, stdout, readFile, readDescriptor, u
   // A run with no capability has nobody to speak for, so it never reaches for the hub.
   const identity = mode.run ? capability && {capability} : {label: mode.label}
   const hub = session({identity, inRun: !!mode.run, connect, clock, tools})
-  const codec = createCodec({tools: tools.tools, instructions: tools.instructions, call: hub.call, list: hub.list})
+  const codec = createCodec({
+    tools: tools.tools,
+    instructions: tools.instructions,
+    call: hub.call,
+    list: hub.list,
+    send: message => stdout.write(JSON.stringify(message) + '\n')
+  })
   // A run's hello goes at once. A label's waits for the first line, which holds the name of the program.
   let greeting = identity && mode.run ? hub.open() : null
   const answering = new Set()
@@ -243,6 +323,7 @@ export async function run({argv, env, stdin, stdout, readFile, readDescriptor, u
     reply.finally(() => answering.delete(reply))
   }
   // The client has gone. Its waits end with the stream.
+  codec.close()
   await greeting
   hub.close()
   await Promise.all(answering)
