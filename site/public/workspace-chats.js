@@ -45,11 +45,12 @@ function tabStorage() {
  * @param {any} given.engine what createShell of web/engine-shell.js gave
  * @param {() => {pool:string, pools:string[]}|null} given.link the Constellation whose link is open and those of
  *   every link in the list, or null while the list has not come or none is open
+ * @param {any} [given.alerts] agentAlerts of workspace-alerts.js
  * @param {any} [given.storage] of the tab: the open chat of each Constellation, by ID alone
  * @param {() => Promise<any>} [given.load] web/chat-page.js
  * @param {() => Promise<any>} [given.popupOf] web/chat-popup.js
  */
-export function portalChats({engine, link, storage = tabStorage(), load = pageFile, popupOf = popupFile}) {
+export function portalChats({engine, link, alerts, storage = tabStorage(), load = pageFile, popupOf = popupFile}) {
   /** @type {{chat:string, turn:string|null, fresh?:boolean}|null} */
   let open = null,
     /** @type {any} */ session = null,
@@ -99,18 +100,24 @@ export function portalChats({engine, link, storage = tabStorage(), load = pageFi
     if (!box || disposed) return null
     const {chatSession} = await load()
     if (disposed) return null
-    const next = chatSession(engine.shell, box)
+    // With alerts on, the read of a turn goes on while the tab is hidden.
+    const next = chatSession(engine.shell, box, alerts && {hidden: alerts.hidden})
     if (next === session) return session
     drop()
     session = next.retain()
+    const unwatch = alerts?.watch(next.store)
     // A new chat has nothing but its ID. Once something of it stands, a reload opens it as any other.
-    off = next.store.on(id => {
+    const unkeep = next.store.on(id => {
       if (!open?.fresh || (id !== null && id !== open.chat)) return
       const now = next.store.chat(open.chat)
       if (!now.head && !now.turns.length && !now.sending.length) return
       open = {chat: open.chat, turn: open.turn}
       keep()
     })
+    off = () => {
+      unkeep()
+      unwatch?.()
+    }
     return session
   }
 
