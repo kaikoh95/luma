@@ -92,12 +92,14 @@ const pairMeaning={
   'entry intelligence':'Discovery: Luma Intelligence may find this entry when it is relevant.',
   'intelligence theme':'Discovery: Luma Intelligence may find the entries of this theme when they are relevant.',
   'entry entry':'Related evidence: neither an instruction nor permission to use tools.'}
-function checkEnds({from,to}){
+// arrow: today's arrow, which says a direction and narrows nobody. It starts anywhere but at a machine.
+function checkEnds({from,to,arrow}){
   const kinds=[endKind(from),endKind(to)].sort(),pair=kinds.join(' ')
   const refuse=says=>({ok:false,says})
   if(kinds.includes('')) return refuse('A line joins entries, themes, machines and Luma Intelligence only.')
   if(from===to) return refuse('A line needs two different ends.')
   if(kinds.includes('system')) return refuse('System is core guidance for every Universe. No line leads to it.')
+  if(arrow) return String(from).startsWith('machine:')?refuse('An arrow cannot start at a machine.'):{ok:true,says:''}
   if(pairMeaning[pair]) return {ok:true,says:pairMeaning[pair]}
   if(pair==='theme theme') return refuse('Only an entry becomes a member of a theme.')
   return refuse('A machine takes an entry or a theme, and nothing else.')
@@ -227,11 +229,18 @@ export function universeClient(storage,{removedDays=null,now=Date.now}={}){
   }
   const member=(from,to)=>[endKind(from),endKind(to)].sort().join(' ')==='entry theme'
   const lineEdits={
-    line:({from,to,label,scope})=>graph=>{
-      const {ok,says}=checkEnds({from,to})
+    line:({from,to,label,scope,arrow})=>graph=>{
+      const {ok,says}=checkEnds({from,to,arrow})
       if(!ok) throw Error(says)
       present(graph,from)
       present(graph,to)
+      if(arrow){
+        if(graph.edges?.some(edge=>edge.kind==='arrow' && edge.from===from && edge.to===to))
+          throw Error('That arrow is there already.')
+        const edge={id:crypto.randomUUID(),from,to,kind:'arrow'}
+        graph.edges=[...(graph.edges||[]),edge]
+        return edge
+      }
       if(scope && !holds(from,to)) throw Error('Only a line to a machine holds an entry or a theme to it.')
       if(member(from,to)){
         if(label) throw Error('A membership line has no label.')

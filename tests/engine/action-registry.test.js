@@ -254,7 +254,7 @@ const int = (min, max) => ['int', min, max]
 const list = (max, fields) => ['list', max, fields]
 const revision = int(1)
 const wait = int(0, 25)
-const k = {'key!': 'string', separate_from: 'id'}
+const k = {key: 'string', separate_from: 'id'}
 const references = list(undefined, ['kind', 'id', 'revision'])
 const PATCH_OP = ['op', 'edge', 'node', 'keep', 'label', 'from', 'to', 'text']
 const operation = {'operation!': 'id'}
@@ -512,9 +512,9 @@ const KEYED = [
   'automations_run'
 ]
 
-test('a tool whose action needs a key requires it and offers separate_from, and no other tool requires a key', () => {
+test('a tool whose action needs a key offers it with separate_from, and no tool requires a key', () => {
   assert.deepEqual(names(tools.filter(tool => tool.actions.some(id => registry.action(id).retry === 'keyed'))), KEYED)
-  assert.deepEqual(names(tools.filter(tool => tool.inputSchema.required.includes('key'))), KEYED)
+  assert.deepEqual(names(tools.filter(tool => tool.inputSchema.required.includes('key'))), [])
   assert.deepEqual(names(tools.filter(tool => 'separate_from' in tool.inputSchema.properties)), KEYED)
 })
 

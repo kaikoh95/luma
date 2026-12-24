@@ -5,7 +5,8 @@ import {loadingShell} from './loading-shell.js'
 import {addIcon,button,control,el,universeSettings} from './universe-settings.js'
 
 // The page of one graph. given is an OPENED of Contract 5.21, tools the map and the dialogs it is drawn with.
-function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,onClose}){
+// picker is the strip of Universes and below what stands under the map: both are the list's (web/universe-list.js).
+function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,below,onCreate,onDraw,onDelete,onDisconnect}){
   let {client}=given
   const {runtime,recordingKey,identity,devices=()=>[],deviceScope=()=>'',references=()=>[],mentionReferences,classify,destination}=given
   const navigate=id=>show(id)
@@ -58,6 +59,8 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,onClose
   addIcon(add,'Plus')
   addIcon(preferences,'SlidersHorizontal')
   root.append(header,status,main)
+  if(picker) main.before(picker)
+  if(below) root.append(below)
   host.replaceChildren(root)
   let graph,pending,dialog,opened,revision=0,disposed=false,needsSync=false,checkedSync=false
   async function syncCoordinator(){
@@ -86,6 +89,7 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,onClose
   const page={root,navigate,runtime,devices,load,perform,availableMachines,mode,SHELL,
     review:id=>fresh.open('proposal',id,add),addEntry:id=>fresh.open('new-entry',id,add),
     get graph(){return graph},get client(){return client},get dialog(){return dialog},set dialog(value){dialog=value},
+    remove:onDelete,disconnect:onDisconnect,
     get disposed(){return disposed}}
   const {close,modal,settings,proposal,editMachine}=universeSettings(page)
   const say=text=>{status.textContent=text}
@@ -111,11 +115,20 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,onClose
     }catch(err){error(err)}
   }
   function updateTitle(){
-    header.replaceChildren()
-    if(!onClose) return
-    const back=button('Back to Universes',()=>onClose())
-    back.className='universe-secondary'
-    header.append(back)
+    header.replaceChildren(el('h1','Universes',{id:'universes-title'}))
+    if(!onCreate) return
+    const create=button('Create Universe',()=>onCreate(create))
+    create.className='universe-secondary'
+    addIcon(create,'Plus')
+    header.append(create)
+  }
+  let drawnControls
+  // Today's toolbar: the line tools stand before Settings, the view controls at the end.
+  function stand(view,lineTools){
+    drawnControls?.remove()
+    drawnControls=view
+    toolbar.append(view)
+    if(lineTools && lineTools.parentNode!==controls) controls.insertBefore(lineTools,preferences)
   }
   function paint(){
     if(!graph || parked) return
@@ -123,6 +136,8 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,onClose
     const name=graph.name||'My Universe'
     const code=selected?.slice(0,8)||identity
     nameplate.textContent=name+(code?' · '+code:'')
+    nameplate.hidden=!!picker && !picker.hidden
+    onDraw?.(graph)
     if(!toolbar.parentNode){
       if(mode!=='view') controls.append(add,preferences)
       togglePalette(false)
@@ -133,9 +148,10 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,onClose
     if(!drawing){
       const mapHost=el('div')
       surface.append(mapHost)
-      drawing=tools.map({host:mapHost,client,universe,mode,devices,open:openItem,say,ask,changed})
+      drawing=tools.map({host:mapHost,client,universe,mode,devices,open:openItem,say,ask,changed,stand})
     }
     drawing.draw(graph)
+    if(picker && surface.firstChild!==picker) surface.prepend(picker)
     const content=[surface]
     if(graph.proposals.length){
       const proposals=el('section','',{class:'universe-proposals'})
@@ -257,7 +273,7 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,onClose
 }
 
 // The list of Contract 5.21 opens one Universe of a graph that was opened by View or Edit.
-export function mountUniverse(host,{opened,universe,mode,entry,SHELL,tools,onClose}){
-  const view=universeView(host,opened,{universe,mode,entry,SHELL,tools,onClose})
+export function mountUniverse(host,{opened,...options}){
+  const view=universeView(host,opened,options)
   return {update:view.update,park:view.park,dispose:view.dispose,dirty:view.dirty}
 }

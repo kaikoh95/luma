@@ -212,6 +212,19 @@ export function universeSettings(page) {
         await load()
       }
     )
+    // What acts on the whole Universe stands at the start of the row, as today's destructive actions do.
+    for (const [word, run] of [
+      ['Delete Universe', page.remove],
+      ['Disconnect', page.disconnect]
+    ]) {
+      if (!run) continue
+      const away = button(word, () => {
+        close()
+        run(null)
+      })
+      away.className = 'universe-danger'
+      sheet.querySelector('footer').prepend(away)
+    }
     if (page.SHELL && runtime?.status) {
       const sync = el('section', '', {class: 'universe-sync'})
       sheet.querySelector('[role=alert]').before(sync)

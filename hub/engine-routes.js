@@ -51,8 +51,11 @@ const FILTERS = [
       ((!(request.size.images > 0) || (route.takes.images === true && route.type !== 'cli')) &&
         (!(request.size.audio > 0) || route.takes.audio === true))
   ],
-  // A context that is not a number compares false, so an unknown one never fits.
-  ['context', (route, request) => wholly(route, request) || request.size.bytes / 4 <= route.context],
+  // A size that nobody reports refuses nothing: the provider says if it is too much.
+  [
+    'context',
+    (route, request) => wholly(route, request) || route.guessed === true || request.size.bytes / 4 <= route.context
+  ],
   ['budget', (route, {budget}) => budget.money === null || priced(route.price)]
 ]
 

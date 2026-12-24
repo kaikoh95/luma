@@ -81,14 +81,24 @@ function statusOf(live, names) {
 
 /**
  * @param {any} host @param {any} live
- * @param {{store:any, shell:any, frame?:'full'|'popup', source?:{chip:Function, openSource:Function}|null, present?:{viewer:Function, choose:Function, draw:Function, saveToNote:Function}|null, mention?:(()=>((name:string)=>unknown)|null)|null, names?:{machine:Function, provider:Function}|null, saveNote?:(()=>((text:string)=>unknown)|null)|null}} options
+ * @param {{store:any, shell:any, frame?:'full'|'popup', source?:{chip:Function, openSource:Function}|null, present?:{viewer:Function, choose:Function, draw:Function, saveToNote:Function}|null, mention?:(()=>((name:string)=>unknown)|null)|null, names?:{machine:Function, provider:Function}|null, saveNote?:(()=>((text:string)=>unknown)|null)|null, files?:((references:any[])=>any)|null}} options
  * mention gives what Ask Luma of a file does now, or null where this chat has no message box.
  * present is {viewer, choose, draw, saveToNote} of web/chat-present.js. Without it the answer is text alone.
  */
 export function drawTurn(
   host,
   live,
-  {store, shell, frame = 'full', source = null, present = null, mention = null, names = null, saveNote = null}
+  {
+    store,
+    shell,
+    frame = 'full',
+    source = null,
+    present = null,
+    mention = null,
+    names = null,
+    saveNote = null,
+    files = null
+  }
 ) {
   const document = host.ownerDocument
   turnStyle(document)
@@ -115,7 +125,9 @@ export function drawTurn(
   const asked = make('p', 'ask')
   const steers = make('ul', 'steers')
   steers.setAttribute('aria-label', 'Added while it ran')
-  question.append(asked, steers)
+  const sent = make('div', 'sent')
+  let listed = ''
+  question.append(asked, sent, steers)
   const status = make('p', 'status', 'status')
   status.setAttribute('role', 'status')
   const waiting = make('div', 'waiting', 'waiting')
@@ -413,6 +425,12 @@ export function drawTurn(
     root.setAttribute('aria-busy', String(turn.state === 'running' || turn.state === 'sending'))
 
     write(asked, turn.ask ? (turn.ask.text ?? 'Deleted') : '')
+    const references = turn.ask?.references ?? []
+    const key = references.map(one => one.id).join(' ')
+    if (files && listed !== key) {
+      listed = key
+      sent.replaceChildren(...(references.length ? [files(references)] : []))
+    }
     const added = (turn.steers ?? []).map(steer => steer.text?.text ?? 'Deleted')
     if (steers.textContent !== added.join(' '))
       steers.replaceChildren(...added.map(t => element(document, 'li', '', t)))

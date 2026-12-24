@@ -11,6 +11,7 @@ import {inputReferences} from './chat-queue.js'
 import {baseId} from './coordinator.js'
 import {fromConnection} from './engine-contract.js'
 import {canonical, sha} from './engine-identity.js'
+import {notebookOf} from './notes-door.js'
 
 const refused = (code, status) => Object.assign(Error(code), {code, status})
 const invalid = () => refused('invalid_input', 400)
@@ -48,6 +49,9 @@ const OWNER = false,
   MEMBER = true
 
 const laneOfChat = chat => (chat ? 'chat:' + chat : 'engine')
+// A member's files are sealed for the member, so the member's own store reads and drops them.
+const uploadsOf = (host, {account}) =>
+  account.standing === 'member' ? notebookOf(host, account.id).uploads : host.uploads
 const reading = (run, member = OWNER) =>
   Object.freeze({
     read: true,
@@ -417,6 +421,24 @@ export function chatDoors({history, sources, local, queue, now = Date.now}) {
     }
   }
 
+  // The files of a chat that came in pieces, as this surface may see them.
+  function attachedTo(view, requester, chat) {
+    if (!sendable(view, requester, chat)) throw missing()
+    return view
+      .rows('media')
+      .filter(row => row.body.chat === chat && row.account === requester.account.id && row.status !== 'deleted')
+  }
+
+  async function piece({view, host, requester, input}) {
+    const {chat, file, index} = fields(input, ['chat', 'file', 'index'])
+    need(isChat(chat), isString(file), isCount(index))
+    if (!attachedTo(view, requester, chat).some(row => row.id === file)) throw missing()
+    const found = await uploadsOf(host, requester).pieces(file)
+    if (!found || index >= found.pieces) throw missing()
+    const bytes = await found.read(index)
+    return {index, pieces: found.pieces, raw: found.raw, data: Buffer.from(bytes).toString('base64')}
+  }
+
   const ops = {put, take, send: release}
 
   return Object.freeze({
@@ -447,6 +469,19 @@ export function chatDoors({history, sources, local, queue, now = Date.now}) {
     'chats.artefact': reading(({view, host, requester, input}) =>
       sources.artefact(view, requester, sourceInput(input), [host.machine])
     ),
+    'chats.attached': reading(({view, requester, input}) => {
+      const {chat} = fields(input, ['chat'])
+      need(isChat(chat))
+      return {
+        items: attachedTo(view, requester, chat).map(({id, body}) => ({
+          id,
+          name: body.name,
+          size: body.size,
+          type: body.type
+        }))
+      }
+    }, MEMBER),
+    'chats.file': reading(piece, MEMBER),
     'chats.send': writing('contract', input => laneOfChat(input.chat), send, {long: true}),
     'chats.steer': writing('history', input => laneOfChat(input.chat), steer),
     'chats.files': writing('history', input => laneOfChat(input.chat), files, {long: true, member: MEMBER}),
@@ -455,10 +490,13 @@ export function chatDoors({history, sources, local, queue, now = Date.now}) {
     'chats.remove': writing(
       'history',
       input => laneOfChat(input.chat),
-      ({input, requester}) => {
+      ({host, input, requester}) => {
         fields(input, ['chat'])
         need(isChat(input.chat))
-        return {write: view => removal(view, requester, input.chat)}
+        return {
+          write: view => removal(view, requester, input.chat),
+          after: () => uploadsOf(host, requester).forget()
+        }
       },
       {member: MEMBER}
     ),

@@ -275,19 +275,17 @@ test('the offline page: a linked graph that cannot be reached names the linked w
   assert.deepEqual(client.held.writes, [])
 })
 
-test('the Universe that was named is the one that opens, and Back asks onClose', async () => {
+test('the Universe that was named is the one that opens', async () => {
   const host = start()
   const second = {...graphOf({name: 'Orchard', entries: [entry(E2, 'Pears')], themes: [], edges: []}), id: U2}
   const client = clientOf(graphOf({universes: [second]}))
-  let closed = 0
   mountUniverse(host, {
     opened: opened(client, {runtime: {local: true}}),
     universe: U2,
     mode: 'edit',
     entry: null,
     SHELL,
-    tools: tools(),
-    onClose: () => closed++
+    tools: tools()
   })
   await flush()
   assert.deepEqual(client.held.scoped, [U2])
@@ -296,8 +294,6 @@ test('the Universe that was named is the one that opens, and Back asks onClose',
     ['Pears']
   )
   assert.equal(host.querySelector('.universe-name').textContent, 'Orchard · ' + U2.slice(0, 8))
-  named(host, 'Back to Universes').click()
-  assert.equal(closed, 1)
 })
 
 test('the page is drawn with the map and the dialogs that were handed in', async () => {
@@ -337,6 +333,7 @@ test('the page is drawn with the map and the dialogs that were handed in', async
     'mode',
     'open',
     'say',
+    'stand',
     'universe'
   ])
   assert.ok(seen.map.host.isConnected)

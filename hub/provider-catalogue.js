@@ -32,7 +32,6 @@ export function nameTool(id, label) {
 
 const PAIRED_AGE = 35_000
 const LONGEST_WAIT = 6 * 3_600_000
-const MODELS = 80
 const ROWS = 400
 const CONTEXT = {api: 32_768, cli: 32_768, local: 4_096, paired: 125_000}
 const HOLDS = ['reasoning-only', 'machine-run']
@@ -108,7 +107,7 @@ const ownOllamaName = value => savedName(value) && !NOT_LOCAL.test(value)
 const NAMES = {api: savedName, local: localName, cli: listedName}
 const effortName = value => typeof value === 'string' && /^[a-z]{1,16}$/.test(value)
 const modeName = value => typeof value === 'string' && /^[A-Za-z][A-Za-z_-]{0,31}$/.test(value)
-const names = values => unique(list(values).filter(listedName)).slice(0, MODELS)
+const names = values => unique(list(values).filter(listedName))
 
 const NO_TAKES = {images: false, audio: false, tools: false, schema: false}
 // Whether a saved connection takes pictures: yes, but where today's supportsImageInput (hub/providers.js) says no.
@@ -129,8 +128,7 @@ const takesOf = (type, source, provider) =>
           tools: source?.tools === true,
           schema: source?.schema === true
         }
-const contextOf = (source, type) =>
-  Number.isSafeInteger(source?.context) && source.context > 0 ? source.context : CONTEXT[type]
+const contextOf = source => (Number.isSafeInteger(source?.context) && source.context > 0 ? source.context : undefined)
 
 const money = (currency, source, at, input, output, cacheRead, cacheWrite) => ({
   currency,
@@ -185,6 +183,8 @@ function record(machine, provider, fields, {to, connection = 'own'}) {
     permissions: fields.permissions ?? ['default'],
     takes: fields.takes ?? takesOf(type, null, provider),
     context: fields.context ?? CONTEXT[type],
+    // Nobody reports this model's size: the number above only shapes what is packed, and refuses nothing.
+    ...(fields.context === undefined ? {guessed: true} : {}),
     price,
     cap: capOf(type, price),
     bridge: fields.bridge ?? false,
@@ -228,7 +228,7 @@ function localRecords(machine, found, before, now) {
       if (model !== null && (model === 'undisclosed' || named(model)) && !models.has(model)) models.set(model, row)
     }
     if (!models.size) return [detected(machine, provider, NO_MODEL, to)]
-    return [...models].slice(0, MODELS).map(([model, row]) =>
+    return [...models].map(([model, row]) =>
       record(
         machine,
         provider,
@@ -236,7 +236,7 @@ function localRecords(machine, found, before, now) {
           model,
           holds: ['reasoning-only'],
           takes: provider === 'apple' ? NO_TAKES : takesOf('local', row),
-          context: contextOf(row, 'local'),
+          context: contextOf(row),
           price: priceOf('local', null, old.find(each => each.route.model === model)?.route.price.at ?? now)
         },
         {to}
@@ -258,30 +258,28 @@ function apiRecords(machine, connections, before, now, state) {
       )
       const own = savedName(connection.model) ? [connection.model] : []
       const others = names([...listed.keys(), ...Object.values(connection.variants ?? {})])
-      return unique([...own, ...others])
-        .slice(0, MODELS)
-        .map(model => {
-          const old = before.find(each => each.route.provider === provider && each.route.model === model)?.route.price
-          let price = model === connection.model ? priceOf('api', connection.rates, now) : 'unpriced'
-          // At a start the connections carry no rates, and the price that was kept stands until the scan.
-          if (old && old !== 'unpriced') {
-            if (connection.rates === undefined) price = old
-            else if (price !== 'unpriced' && sha(amounts(price)) === sha(amounts(old))) price = old
-          }
-          return record(
-            machine,
-            provider,
-            {
-              model,
-              holds: ['reasoning-only'],
-              takes: takesOf('api', connection, provider),
-              price,
-              context: contextOf(listed.get(model), 'api'),
-              ...state
-            },
-            {to: connection.to, connection: connection.id ?? provider}
-          )
-        })
+      return unique([...own, ...others]).map(model => {
+        const old = before.find(each => each.route.provider === provider && each.route.model === model)?.route.price
+        let price = model === connection.model ? priceOf('api', connection.rates, now) : 'unpriced'
+        // At a start the connections carry no rates, and the price that was kept stands until the scan.
+        if (old && old !== 'unpriced') {
+          if (connection.rates === undefined) price = old
+          else if (price !== 'unpriced' && sha(amounts(price)) === sha(amounts(old))) price = old
+        }
+        return record(
+          machine,
+          provider,
+          {
+            model,
+            holds: ['reasoning-only'],
+            takes: takesOf('api', connection, provider),
+            price,
+            context: contextOf(listed.get(model)),
+            ...state
+          },
+          {to: connection.to, connection: connection.id ?? provider}
+        )
+      })
     })
 }
 
@@ -301,7 +299,7 @@ function programRecords(machine, found) {
     const modes = list(state.modes)
       .map(mode => (typeof mode === 'string' ? mode : mode?.id))
       .filter(modeName)
-    return ['undisclosed', ...names(state.models)].slice(0, MODELS + 1).map(model => {
+    return ['undisclosed', ...names(state.models)].map(model => {
       const own =
         state.byModel && Object.hasOwn(state.byModel, model) ? list(state.byModel[model]).filter(effortName) : null
       return record(
@@ -371,7 +369,7 @@ const ROW = [
 
 function advertised(machine, row, name) {
   if (!row || typeof row !== 'object') return null
-  const keys = Object.keys(row).filter(key => key !== 'efforts')
+  const keys = Object.keys(row).filter(key => key !== 'efforts' && key !== 'guessed')
   if (keys.length !== ROW.length || !ROW.every(key => keys.includes(key))) return null
   const {
     provider,
@@ -429,7 +427,7 @@ function advertised(machine, row, name) {
       available,
       takes: {...NO_TAKES, tools: takes.tools, schema: takes.schema},
       bridge,
-      context: Math.min(context, CONTEXT.paired),
+      context: row.guessed === true ? undefined : Math.min(context, CONTEXT.paired),
       reason: KNOWN.includes(reason) || reason === UPDATE + name ? reason : null
     },
     {to}
