@@ -371,9 +371,10 @@ export async function gateWorld({registry = shipped, connect = true} = {}) {
   const clock = scripted({at: start})
   const bytes = random('gate')
   const newId = prefix => prefix + bytes(16).toString('hex')
-  const journal = openJournal({store: createStore({clock}), clock, moves, versions: [1, 0]})
+  const store = createStore({clock})
+  const journal = openJournal({store, clock, moves, versions: [1, 0]})
   const view = journal.view
-  const w = {clock, journal, view, newId, registry, epoch: 7, revocations: [], found: null, routes: [route()]}
+  const w = {clock, store, journal, view, newId, registry, epoch: 7, revocations: [], found: null, routes: [route()]}
 
   w.authority = {epoch: () => w.epoch, revocations: () => w.revocations}
   w.bridge = {find: () => (w.found ? {ok: true, ...w.found} : {ok: false, code: 'not_connected'})}
