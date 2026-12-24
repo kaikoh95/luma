@@ -21,7 +21,8 @@ const LINES={
   again:'a refresh holds the focused and the marked row again where they were held before it',
   above:'60 new rows above a person on page 25: the place, the focused and the marked row are the same after a refresh',
   jumped:'a row below that moves to the top is no sign that the top row is gone: the place stays, also where the top row was the last row of its page',
-  deleted:'a focused or a marked row that was deleted ends the search once a row that stood below it is there again'
+  deleted:'a focused or a marked row that was deleted ends the search once a row that stood below it is there again',
+  two:'two rows that move to the top, one from above and one from below, are no sign that a row is gone: the place, the focused and the marked row stay'
 }
 const origin='http://list.test',types={js:'text/javascript',css:'text/css'}
 const browser=await chromium.launch()
@@ -462,6 +463,40 @@ try{
     assert.equal(await refreshed(),3,LINES.deleted+': '+kind)
     assert.equal((await page.evaluate(()=>list.place())).key,'item-0',LINES.deleted)
   }
+
+  // Two rows with news since the last refresh, in either order, and a top row that is the last of its page or not.
+  for(const [first,second] of [[100,300],[300,100]]){
+    const move=()=>page.evaluate(([first,second])=>{
+      world.source=[world.all[first],world.all[second],...world.all.filter((_,i)=>i!==first && i!==second)]
+    },[first,second])
+    for(const index of [230,249]){
+      const line=LINES.two+': item-'+index+', item-'+first+' first'
+      await held(8)
+      await atTop('item-'+index)
+      const stays=await page.evaluate(()=>list.place())
+      await move()
+      await refreshed()
+      assert.deepEqual(await page.evaluate(()=>list.place()),stays,line)
+
+      await held(8)
+      await page.evaluate(([focus,mark])=>{
+        list.focus(mark)
+        document.activeElement.firstElementChild.setAttribute('aria-current','true')
+        list.focus(focus)
+      },['item-'+index,'item-'+(index-5)])
+      await scrollTo(0)
+      await move()
+      await refreshed()
+      assert.equal((await page.evaluate(()=>list.place())).focus,'item-'+index,line)
+      assert(await marked('item-'+(index-5)),line)
+    }
+  }
+  // A deleted top row still ends the search on the page where it stood.
+  await held(8)
+  await atTop('item-230')
+  await page.evaluate(()=>{world.source=world.all.filter((_,i)=>i!==230)})
+  assert.equal(await refreshed(),5,LINES.deleted+': the top row')
+  assert.equal((await page.evaluate(()=>list.place())).key,'item-231',LINES.deleted)
 
   // The field.
   const input=page.getByRole('searchbox',{name:'Find'}),clear=page.getByRole('button',{name:'Clear search'})

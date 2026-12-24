@@ -309,19 +309,31 @@ export function createList(host,{label,page,key,row,height,overscan=8,empty,docu
     })
   }
 
-  // The nearest row that stood above id and is in held.
-  const above=(held,id)=>rows.keys.slice(0,rows.index(id)).findLast(other=>held.index(other)>=0)
-  // The nearest row that stood below id and that held has below that one. A row that only moved to the top
-  // is not one. While there is none, id may still be further on.
+  // The rows of held that are in place: none that held has after them stood above them. A row that moved up is
+  // not, once held has one that it passed. A row that came in new has no old place and counts for nothing.
+  function inPlace(held){
+    const stays=new Set()
+    let least=Infinity
+    for(let i=held.size-1;i>=0;i--){
+      const at=rows.index(held.keys[i])
+      if(at<0 || at>least) continue
+      stays.add(held.keys[i])
+      least=at
+    }
+    return stays
+  }
+  // The nearest row that stood below id and is in place. With one, an id that held lacks is gone: it would
+  // stand before that row.
   function below(held,id){
-    const over=above(held,id),floor=over===undefined?-1:held.index(over)
-    return rows.keys.slice(rows.index(id)+1).find(other=>held.index(other)>floor)
+    const stays=inPlace(held)
+    return rows.keys.slice(rows.index(id)+1).find(other=>stays.has(other))
   }
   // Where the row of the place is gone: the row below it, else the one that now follows the nearest above.
   function heir(held,id){
     const next=below(held,id)
     if(next!==undefined) return next
-    const over=above(held,id)
+    const stays=inPlace(held)
+    const over=rows.keys.slice(0,rows.index(id)).findLast(other=>stays.has(other))
     return over===undefined?null:held.keys[held.index(over)+1]??over
   }
 
