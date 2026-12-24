@@ -343,7 +343,7 @@ async function api(path,data,signal,headers,again) {
 }
 // Where a product of v1 takes the place of a page of today (Contract 5.2): <page>:{class,load}.
 const pages={}
-let engineShell,enginePage,products
+let engineShell,enginePage,products,machineWork,pageDoors,thisMac=null,openingMac=false
 // The shell draws Luma intelligence in a dialog, so its host is no part of the page.
 const setupHost=document.createElement('div')
 async function loadEngine(){
@@ -355,7 +355,7 @@ async function loadEngine(){
       send:(entry,input,{signal}={})=>api('engine',{entry,input},signal),
       today:(op,data,signal)=>api(op,data,signal),
       state:()=>state,
-      go:(route,id)=>{if(route==='agent-setup') void openSetupEntry(); else if(route==='chat' || route==='new' || ownerScreens.includes(route)) navigate(route,id)},
+      go:(route,id)=>{if(route==='agent-setup') void openSetupEntry(); else if(route==='beams' && machineWork) machineWork.goBeams($('#use-beams'),navigate); else if(route==='chat' || route==='new' || ownerScreens.includes(route)) navigate(route,id)},
       toast,
       modal:element=>{
         modal('Luma','')
@@ -364,6 +364,14 @@ async function loadEngine(){
       },
       scope:()=>scopeOf(state),
       online:()=>online})
+    // Work on a machine (Contract 5.20): nothing of it is loaded while the class browser stands at today.
+    if(engineShell.on('browser')){
+      const made=await import('./app-machines.js')
+      await made.sessionBlocks(engineShell.shell,engineShell.on)
+      pageDoors=made.pageDoors(engineShell.shell)
+      $('#chat-browsers').prepend(openPageForm)
+      machineWork=made
+    }
   }catch(error){console.error(error)}
 }
 // One state read per window. If a mutation finishes mid-read, wait for a
@@ -2364,6 +2372,30 @@ async function desktopQueueAction(session,op,chatId,before){
   catch(error){toast(error.message)}
   finally{void refresh(true)}
 }
+// A card that a draft holds back says why (plan 04, Blocked navigation).
+function heldDesktop(id,card){
+  return machineWork?machineWork.heldCard(card,remotes.showing('desktops') && reviewTarget()!==id && !popup && !!(input.value || uploads.pending)):card
+}
+// This Mac opens from its own card: one screens.control, with no session and no picture (Contract 3D).
+function localDesktop(a,card){
+  if(!machineWork) return card
+  const said=thisMac && thisMac.view===view && thisMac.current===current?thisMac:null
+  return machineWork.localCard(card,{online:card.online,busy:!!(card.session || a?.session),system:!!(a?.hostAvailable??a?.available),
+    grant:!!a?.accounts?.includes(state.account.id),said,pending:openingMac,
+    async open(){
+      if(openingMac) return
+      const at={view,current}
+      openingMac=true
+      render()
+      try{thisMac={...at,...await machineWork.openDesktop(engineShell.shell)}}
+      finally{openingMac=false;render()}
+    },
+    back(){
+      thisMac=null
+      if(remotes.showing('desktops')) remotes.close()
+      else history.back()
+    }})
+}
 function desktopCards(){
   const a=state.assistance
   if(!ownerRow({}) || state.account.role!=='owner') return []
@@ -2371,7 +2403,7 @@ function desktopCards(){
     const access=advancedAccess(d.id)
     const device={...d,online:!!(online && d.online)}
     const session=assist.sessionFor(d.id)
-    if(!access.local) return desktopControl(device,{
+    if(!access.local) return heldDesktop(d.id,desktopControl(device,{
       session,queueAction:desktopQueueAction,chatTitle:id=>historyList.find(chat=>chat.id===id)?.title,ready:!requestingDesktop && (!remotes.showing('desktops') || reviewTarget()===d.id ||
         !popup && !(input.value || uploads.pending || visibleTurn() || input.dataset.reviewTarget)),
       available:access.screen,occupied:!!a?.session || remotes.showing('desktops') && !!handoffRequest()?.device,
@@ -2387,7 +2419,7 @@ function desktopCards(){
       },
       view:id=>assist.command('assist-view',id),
       stop:id=>assist.command('assist-stop',id).catch(e=>toast(e.message))
-    })
+    }))
     const actions=[]
     const add=(action,text,id='',kind='primary')=>actions.push({key:action+'-'+id,text,kind,
       run:()=>command(action,id).catch(e=>toast(e.message))})
@@ -2415,7 +2447,7 @@ function desktopCards(){
       else if(state.cloud) add('cloud-info','Connect workspace')
       add('assist-access','Manage access',state.account.id,'soft')
     }
-    return {...device,local:true,message,actions,session,queueAction:desktopQueueAction,chatTitle:id=>historyList.find(chat=>chat.id===id)?.title}
+    return localDesktop(a,{...device,local:true,message,actions,session,queueAction:desktopQueueAction,chatTitle:id=>historyList.find(chat=>chat.id===id)?.title})
   })
 }
 function useWorkflow(kind,brief,diagram){
@@ -4753,8 +4785,13 @@ const beamChat=chatBeams({send:beamSend,go:navigate,context:()=>{
 const remotes=chatRemotes({
   context:()=>(popup || ['chat','home'].includes(view)) && state?.self && JSON.stringify([scopeOf(state),reviewChat()?.id||screenChatID,popup?.target]),
   screen:()=>assist,go:navigate,desktopCards,desktopTarget:reviewTarget,browserActions,
+  openPage:address=>pageDoors.openPage(address),openPages:async()=>pageDoors?pageDoors.openPages():[],closePage:tab=>pageDoors.closePage(tab),
   browserData:()=>({...browserData(),chatId:reviewChat()?.id})
 })
+// The field and the list of open pages stand in the dialog only where the class browser is at v1.
+const openPageForm=$('#chat-browsers .cr-open-page')
+openPageForm.remove()
+$('#chat-remote-dialog').addEventListener('close',()=>{thisMac=null})
 function fileDraft(thread,name){
   if(view!=='chat' || current!==thread || !online || !state.agent?.enabled || chatBusy(thread))
     return 'Wait until this chat is ready and try again.'

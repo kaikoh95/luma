@@ -198,6 +198,13 @@ export function fakeDocument({markup = false} = {}) {
     get previousSibling() {
       return this.parentNode?.childNodes[this.parentNode.childNodes.indexOf(this) - 1] ?? null
     }
+    get nextSibling() {
+      return this.parentNode?.childNodes[this.parentNode.childNodes.indexOf(this) + 1] ?? null
+    }
+    // A box is what document.box(node) says it is, for a list that measures its rows.
+    getBoundingClientRect() {
+      return {top: 0, left: 0, width: 0, height: 0, ...document.box?.(this)}
+    }
     get options() {
       return this.childNodes.filter(node => node.tag === 'option')
     }
@@ -333,6 +340,13 @@ export function fakeDocument({markup = false} = {}) {
     }
   }
 
+  // A watch of sizes that never fires: a test sets the sizes and sends the scroll itself.
+  class Sizes {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+
   const document = {
     hidden: false,
     activeElement: null,
@@ -353,7 +367,11 @@ export function fakeDocument({markup = false} = {}) {
     dispatch(type) {
       for (const run of this.listeners[type] ?? []) run({})
     },
-    defaultView: {IntersectionObserver: Observer},
+    defaultView: {
+      IntersectionObserver: Observer,
+      ResizeObserver: Sizes,
+      requestAnimationFrame: run => (queueMicrotask(run), 0)
+    },
     view() {
       for (const watcher of [...watchers]) watcher.run([{isIntersecting: true}])
     }
