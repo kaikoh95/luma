@@ -104,6 +104,30 @@ export function hostMove(host,{kind='coordinator',current='',machines=[],portalO
   bring.onclick=()=>{if(disposed) return;stage='bring';update()}
   reopen.onclick=()=>{if(disposed) return;stage='open';update()}
 
+  // Each device that came by name, with the paired devices of the same account that it may be.
+  const again=node('div','again')
+  function drawWaiting(answer){
+    if(disposed) return
+    again.replaceChildren()
+    if(!answer?.waiting?.length) return
+    again.append(node('h3',null,'Devices to pair again'),node('p',null,'Pair each one, then say which it is. It gets its rights back.'))
+    for(const was of answer.waiting){
+      const paired=answer.devices.filter(d=>d.accountId===was.accountId)
+      const pick=node('select','pick'),title=node('label','label',was.name),told=node('p','told')
+      pick.id=title.htmlFor=id+'was-'+was.id
+      told.setAttribute('role','status')
+      for(const d of paired) pick.add(new Option(d.name,d.id))
+      const give=node('button','match','This is it')
+      give.disabled=!paired.length
+      give.onclick=async()=>{
+        try{ drawWaiting(await call('move.match',{device:pick.value,was:was.id})) }
+        catch{ if(!disposed) told.textContent=FAILED }
+      }
+      again.append(title,pick,give,told)
+    }
+  }
+  if(local && call) Promise.resolve(call('move.waiting',{})).then(drawWaiting,()=>{})
+
   const field=(name,text)=>{
     const input=node('input',name),title=node('label','label',text)
     input.id=title.htmlFor=id+name
@@ -210,7 +234,7 @@ export function hostMove(host,{kind='coordinator',current='',machines=[],portalO
   const fallback=node('pre','prompt')
   fallback.tabIndex=0
   fallback.hidden=true
-  panel.append(intro,source,chosen,picker,review,question,warning,act,elsewhere,tools,allFeedback,fallback,steps,footer)
+  panel.append(intro,source,chosen,picker,review,question,warning,act,elsewhere,again,tools,allFeedback,fallback,steps,footer)
   root.append(tabs,panel)
   host.replaceChildren(root)
 
@@ -256,7 +280,7 @@ export function hostMove(host,{kind='coordinator',current='',machines=[],portalO
     next.hidden=at!=='review'
     cancel.hidden=portal || acting
     done.hidden=!portal && !acting
-    elsewhere.hidden=at!=='review' || !local || !call
+    elsewhere.hidden=again.hidden=at!=='review' || !local || !call
     act.hidden=!acting
     warning.hidden=tools.hidden=steps.hidden=!portal
     custom.hidden=customLabel.hidden=!!machine.value

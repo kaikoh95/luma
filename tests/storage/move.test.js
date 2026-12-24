@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {cpSync, existsSync, readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {test} from 'node:test'
-import {engineOf} from '../../hub/assembly.js'
+import {engineOf, waitingDevices} from '../../hub/assembly.js'
 import {openEngine} from '../../hub/cutover.js'
 import {leftBehind} from '../../hub/engine-continuity.js'
 import {chatApprovalName} from '../../hub/engine-contract.js'
@@ -154,4 +154,29 @@ test('a move ends Approve for this chat', async () => {
   assert.ok(w.view.setting(name))
   await leftBehind({journal: w.journal, access: w.access, head, as: 'move', fence: true, from: machine, epoch: 8})
   assert.equal(w.view.setting(name), null)
+})
+
+test('a device that pairs again gets its People grants back only by the match, and only for its own account', () => {
+  let saved = 0
+  const member = 'member1'
+  const hub = {
+    save: () => saved++,
+    data: {
+      accounts: [{id: 'owner'}, {id: member}],
+      devices: [
+        {id: 'new1', accountId: 'owner', name: 'Phone', capabilities: ['say']},
+        {id: 'other', accountId: member, name: 'Theirs', capabilities: ['say']}
+      ],
+      shares: [],
+      household: {
+        devices: [{id: 'old1', accountId: 'owner', name: 'Phone', shares: [{accountId: member, capabilities: ['say']}]}]
+      }
+    }
+  }
+  const waiting = waitingDevices(hub)
+  assert.equal(waiting.match({device: 'other', was: 'old1'}), false)
+  assert.deepEqual([hub.data.shares, saved], [[], 0])
+  assert.equal(waiting.match({device: 'new1', was: 'old1'}), true)
+  assert.deepEqual(hub.data.shares, [{deviceId: 'new1', accountId: member, capabilities: ['say']}])
+  assert.deepEqual([waiting.list().waiting, saved], [[], 1])
 })

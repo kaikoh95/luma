@@ -80,6 +80,7 @@
 }
 .host-move .hm-act button{margin:9px 9px 0 0}
 .host-move .hm-elsewhere{display:flex;flex-wrap:wrap;gap:7px;margin:11px 0}
+.host-move .hm-pick{font:inherit;min-height:42px;margin:0 9px 7px 0;max-width:100%}
 .host-move .hm-told{font-size:13px;color:var(--hm-copy)}
 .host-move .hm-told:empty{display:none}
 @container (max-width:380px){

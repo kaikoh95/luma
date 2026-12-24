@@ -766,6 +766,7 @@ export function createMoveDoors({
   portal,
   backups,
   open,
+  devices = null,
   carry = null,
   clock = realClock()
 }) {
@@ -832,6 +833,14 @@ export function createMoveDoors({
     return {ok: true}
   }
 
+  // Devices of the earlier computer that wait for the owner to say which paired one each is. devices is that of the
+  // assembly, over today's hub: list() and match({device, was}).
+  const waiting = () => ({ok: true, ...(devices?.list() ?? {waiting: [], devices: []})})
+  function matched({input}) {
+    if (!word(input.device) || !word(input.was) || !devices?.match(input)) throw refusedBy('invalid_input')
+    return waiting()
+  }
+
   const entry = (fields, run) =>
     Object.freeze({
       read: true,
@@ -851,6 +860,8 @@ export function createMoveDoors({
     'move.prepare': entry('code,folder', prepare),
     'move.accept': entry('folder', acceptHere),
     'move.retire': entry('', retire),
+    'move.waiting': entry('', waiting),
+    'move.match': entry('device,was', matched),
     'backup.open': entry('from,secret', openHere)
   })
 }

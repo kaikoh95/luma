@@ -25,7 +25,7 @@ import {speechDoors} from './note-transcripts.js'
 import {createNotesDoors} from './notes-door.js'
 import {notesToday} from './notes-today.js'
 import {createPortal} from './portal-port.js'
-import {assertNotMoving, householdOf, incomingFolder, keepHere} from './portable.js'
+import {assertNotMoving, householdOf, incomingFolder, keepHere, matchDevice} from './portable.js'
 import {automationsKind} from './products-automations.js'
 import {diagramKind, noteDiagram} from './products-diagrams.js'
 import {notesKind} from './products-notes.js'
@@ -96,7 +96,9 @@ const late = Object.freeze({
   'move.offer': false,
   'move.prepare': false,
   'move.accept': false,
-  'move.retire': false
+  'move.retire': false,
+  'move.waiting': false,
+  'move.match': false
 })
 function lateDoors(made) {
   return Object.fromEntries(
@@ -115,6 +117,23 @@ function lateDoors(made) {
       })
     ])
   )
+}
+
+// The devices that a move or a backup brought by name (Contract 6.6, HOUSEHOLD). A device gets its rights back only
+// by the owner's match, over today's hub, which saves it.
+export function waitingDevices(hub) {
+  const named = ({id, name, accountId}) => ({id, name, accountId})
+  return {
+    list: () => ({
+      waiting: (hub.data.household?.devices ?? []).map(named),
+      devices: hub.data.household?.devices?.length ? (hub.data.devices ?? []).map(named) : []
+    }),
+    match(asked) {
+      if (!matchDevice(hub.data, asked)) return false
+      hub.save()
+      return true
+    }
+  }
 }
 
 // What the start page answers to 'Choose which computer stays' (Contract 6.6). answer is 'this' or 'other'. For the
@@ -249,6 +268,7 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
       portal: () => (made.hub.data.cloud?.key ? host.inside.portal : null),
       backups,
       open: openBackup,
+      devices: waitingDevices(made.hub),
       carry,
       clock
     })
