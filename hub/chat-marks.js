@@ -21,11 +21,12 @@ export function readMark(view, chat) {
 // A chat that was deleted, or whose device was removed, is there for nobody.
 export const hidden = (mark, row) => Boolean(mark.deleted || mark.gone || row?.status === 'deleted')
 
-// The chat that a change may be made to, or null.
-function standing(view, chat) {
+// The chat that a change may be made to, or null. gone takes a chat too that the removal of its device has hidden.
+function standing(view, chat, gone = false) {
   const held = view.chat(chat)
   if (!held) return null
-  const mark = readMark(view, chat),
+  const {gone: left, ...rest} = readMark(view, chat),
+    mark = gone || !left ? rest : {...rest, gone: left},
     row = view.row('chats', chat)
   return hidden(mark, row) ? null : {mark, row, runs: held.runs}
 }
@@ -92,8 +93,8 @@ function namedElsewhere(view, chat) {
   return named
 }
 
-export function remove(view, {chat, now}) {
-  const found = standing(view, chat)
+export function remove(view, {chat, now, gone = false}) {
+  const found = standing(view, chat, gone)
   if (!found) return refuse('not_found')
   const {mark, row} = found
   const runs = found.runs.map(id => view.run(id))

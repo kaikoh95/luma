@@ -67,20 +67,18 @@ const textChange = (id, text) => {
   return {table: 'texts', id, value: {id, author: system, text, bytes: bytes.length, sha: sha(bytes)}}
 }
 
-/** @param {any} hub @param {string} self */
-const isOwner = (hub, self) => hub.identity(self).id === 'owner'
-
 function offline() {
   const refused = () => Promise.reject(refusal())
   return Object.freeze({
-    /** @param {any} hub @param {string} self @param {string} op */
-    handles: (hub, self, op) => isOwner(hub, self) && !SCREEN.has(op),
+    /** @param {any} _hub @param {string} _self @param {string} op */
+    handles: (_hub, _self, op) => !SCREEN.has(op),
     ask: refused,
     handle: refused,
     list: () => [],
     watch: refused,
     clear: refused,
     forget: refused,
+    forgetMember: refused,
     localChats: () => null,
     gone: () => false
   })
@@ -99,6 +97,13 @@ export function chatToday({host}) {
     .slice(0, 32)
 
   // ---------------------------------------------------------------- who asks
+  // Contract 6.5: the account of a sender, the owner's or a member's. hub.identity refuses every other one.
+  /** @param {any} hub @param {string} self */
+  function accountOf(hub, self) {
+    const {id} = hub.identity(self)
+    return id === 'owner' ? account : id
+  }
+
   // The other one of the linked pair, the app's dashboard and the one bound web workspace, or null.
   /** @param {any} hub @param {string} self */
   function pairOf(hub, self) {
@@ -115,14 +120,16 @@ export function chatToday({host}) {
     }
   }
 
-  /** @param {any} hub @param {string} self */
-  function caller(hub, self) {
-    const pair = pairOf(hub, self)
+  /** @param {any} hub @param {string} self @param {string} [of] the account, for a device that is gone */
+  function caller(hub, self, of = accountOf(hub, self)) {
+    const member = of !== account
+    // A member has no linked pair: a page of a member is a device of its own here.
+    const pair = member ? null : pairOf(hub, self)
     const via = self === baseId ? 'app' : pair ? 'portal' : 'device'
     const platform = via === 'device' ? hub.clipOwner(self)?.platform : null
     const channel = {
       via,
-      account: {id: account, standing: 'owner'},
+      account: {id: of, standing: member ? 'member' : 'owner'},
       constellation,
       workspace,
       machine: via === 'app' ? host.machine : via === 'portal' ? 'none' : self,
@@ -146,7 +153,7 @@ export function chatToday({host}) {
     }
     const stamped = host.stamp(channel)
     if (!stamped.ok) throw refusedBy(stamped.code)
-    return {hub, self, via, pair, channel, requester: stamped.requester, local: createLocal(hub)}
+    return {hub, self, account: of, via, pair, channel, requester: stamped.requester, local: createLocal(hub)}
   }
   /** @typedef {ReturnType<typeof caller>} Who */
 
@@ -179,17 +186,18 @@ export function chatToday({host}) {
   const chatIds = () => [...new Set([...view.chats().map(chat => chat.id), ...view.rows('chats').map(row => row.id)])]
 
   // The chat as a client of today may meet it, with every turn and who asked for it. null where it is not there,
-  // deleted, gone, a member's or of another account.
-  /** @param {unknown} id */
-  function chatOf(id) {
+  // deleted, gone or of another account than of.
+  /** @param {unknown} id @param {string} of */
+  function chatOf(id, of) {
     if (typeof id !== 'string') return null
     const held = view.chat(id)
     if (!held) return null
     const row = view.row('chats', id),
       mark = marks.readMark(view, id)
     if (marks.hidden(mark, row)) return null
-    const runs = held.runs.map(run => view.run(run))
-    if ((row?.account ?? runs[0]?.account) !== account || row?.author.kind === 'member') return null
+    const all = held.runs.map(run => view.run(run))
+    if ((row?.account ?? all[0]?.account) !== of || (of === account && row?.author.kind === 'member')) return null
+    const runs = all.filter(run => run.account === of)
     const olds = (row?.body.turns ?? []).map(old => ({
       chat: id,
       id: old.turn,
@@ -220,7 +228,7 @@ export function chatToday({host}) {
   const heldBack = (who, chat) => who.local.has(chat) && who.local.away(who.requester)
   /** @param {Who} who @param {unknown} id */
   const seen = (who, id) => {
-    const chat = chatOf(id)
+    const chat = chatOf(id, who.account)
     return chat && !heldBack(who, chat.id) ? chat : null
   }
   // The newest turn of the conversation, which a new one follows.
@@ -471,14 +479,9 @@ export function chatToday({host}) {
   }
 
   // ---------------------------------------------------------------- the ADAPTER
-  /** @param {any} hub @param {string} self @param {string} op @param {any} data */
-  function handles(hub, self, op, data) {
-    if (!isOwner(hub, self) || SCREEN.has(op)) return false
-    const chat = data?.chatId
-    if (typeof chat !== 'string' || known(chat)) return true
-    // A turn that stands in today's store and not in the new one goes on as today.
-    const pair = pairOf(hub, self)
-    return !hub.sessions?.liveRows.some(row => row.chatId === chat && (row.self === self || row.self === pair))
+  /** @param {any} _hub @param {string} _self @param {string} op */
+  function handles(_hub, _self, op) {
+    return !SCREEN.has(op)
   }
 
   /** @param {any} hub @param {string} self @param {any} input @param {AbortSignal} [signal] */
@@ -509,7 +512,7 @@ export function chatToday({host}) {
       target: null,
       key: turnId,
       fresh: null,
-      origin: ['client', account, workspace, turnId]
+      origin: ['client', who.account, workspace, turnId]
     })
     if (!identified.ok) throw new Problem(400, said.request)
     const {operation} = identified
@@ -524,10 +527,10 @@ export function chatToday({host}) {
       return answered(turn)
     }
 
-    // A turn that today retired is not taken again.
+    // A turn that today retired is not taken again, however old its pair is (Contract 6.5, IMPORT).
     const pairs = JSON.parse(view.text('chatretired')?.text ?? '{"pairs":[]}').pairs
     const proofs = [self, who.pair].filter(Boolean).map(sender => retiredId(sender, turnId))
-    if (pairs.some(([id, until]) => proofs.includes(id) && until > Date.now())) throw new Problem(409, said.retired)
+    if (pairs.some(([id]) => proofs.includes(id))) throw new Problem(409, said.retired)
     // An engine turn never offers agent.resume.
     if (resumeTurnId !== undefined) throw new Problem(409, said.resume)
 
@@ -568,7 +571,8 @@ export function chatToday({host}) {
       text,
       references: inputReferences(view, written.value.references),
       chat: chatId,
-      ...(target === baseId ? {} : {machine: target}),
+      // A member's turn names no machine: the gate refuses one, the member's own phone too.
+      ...(target === baseId || who.account !== account ? {} : {machine: target}),
       answer_only: false,
       local_only: false
     }
@@ -641,7 +645,6 @@ export function chatToday({host}) {
 
   /** @param {any} hub @param {string} self */
   function list(hub, self) {
-    if (!isOwner(hub, self)) return []
     const who = caller(hub, self)
     const turns = chatIds()
       .map(id => seen(who, id)?.turns.findLast(turn => turn.main && isOwn(who, turn)))
@@ -715,7 +718,7 @@ export function chatToday({host}) {
   async function clear(hub, self) {
     const who = caller(hub, self)
     const all = id => {
-      const chat = chatOf(id)
+      const chat = chatOf(id, who.account)
       return !!chat?.turns.length && chat.turns.every(turn => isOwn(who, turn))
     }
     for (const id of chatIds().filter(all))
@@ -723,15 +726,17 @@ export function chatToday({host}) {
   }
 
   // The removal of a device: what it still runs is stopped, and each chat whose turns were all its own is kept and
-  // seen by nobody. Its old ID reaches nothing.
+  // seen by nobody. Its old ID reaches nothing. The hub has let the device go by now, so each chat says whose it is.
   /** @param {any} hub @param {string} self */
   async function forget(hub, self) {
     const app = caller(hub, baseId)
     for (const id of chatIds()) {
-      const chat = chatOf(id),
+      const of = view.row('chats', id)?.account ?? view.run(view.chat(id)?.runs[0])?.account
+      const chat = of ? chatOf(id, of) : null,
         own = chat?.turns.filter(turn => turn.self === self) ?? []
       if (!chat || !own.length) continue
-      for (const {run} of own) if (run && isCurrent(run)) await stop(app, run)
+      const asker = of === account ? app : caller(hub, self, of)
+      for (const {run} of own) if (run && isCurrent(run)) await stop(asker, run)
       if (own.length !== chat.turns.length) continue
       await write(app, at => {
         const mark = marks.readMark(at, id)
@@ -742,12 +747,31 @@ export function chatToday({host}) {
     }
   }
 
+  // Contract 6.5, LEAVING: the removal of a member's account empties every chat of that account, one that the removal
+  // of a device has hidden too. What still runs is stopped first. A chat that cannot be emptied is told to the owner.
+  /** @param {any} hub @param {string} member */
+  async function forgetMember(hub, member) {
+    if (typeof member !== 'string' || !member || member === account || member === 'owner')
+      throw new Problem(400, 'Unknown account action.')
+    const theirs = caller(hub, baseId, member)
+    for (const id of chatIds()) {
+      if ((view.row('chats', id)?.account ?? view.run(view.chat(id)?.runs[0])?.account) !== member) continue
+      for (const run of (view.chat(id)?.runs ?? []).map(run => view.run(run))) await stop(theirs, run)
+      const done = await write(theirs, at => {
+        const mark = marks.readMark(at, id)
+        if (mark.deleted || at.row('chats', id)?.status === 'deleted') return {ok: true, changes: []}
+        return marks.remove(at, {chat: id, now: Date.now(), gone: true})
+      })
+      if (!done.ok) throw refusedBy(done.code)
+    }
+  }
+
   // The chats with a turn that the app's dashboard asked for and no goal, schedule, workflow or parent behind it.
   function localChats() {
     try {
       const chats = []
       for (const id of chatIds()) {
-        const turns = (chatOf(id)?.turns ?? []).filter(({self, main, run, old}) => {
+        const turns = (chatOf(id, account)?.turns ?? []).filter(({self, main, run, old}) => {
           if (self !== baseId || !main) return false
           if (run) return run.about === null && view.operation(run.operation)?.action === 'luma.ask'
           const was = old.was ?? {}
@@ -772,5 +796,5 @@ export function chatToday({host}) {
     }
   }
 
-  return Object.freeze({handles, ask, handle, list, watch, clear, forget, localChats, gone})
+  return Object.freeze({handles, ask, handle, list, watch, clear, forget, forgetMember, localChats, gone})
 }

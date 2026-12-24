@@ -86,9 +86,11 @@ test('the app and the verified portal are served, and a phone, a member and a li
   const asked = who => ({view: w.view, host: w.host, products: w.products, channel, requester: who, input: {}})
   const phone = {...requester, kind: 'device'}
   const member = {...requester, account: {...requester.account, standing: 'member'}}
+  // A member reads the own goals and schedules (Contract 6.5).
   for (const name of names)
     for (const who of [phone, member])
-      await assert.rejects(automationDoors[name].run(asked(who)), refusedWith('not_owner'), name)
+      if (who !== member || !['workflows.goals', 'workflows.schedules'].includes(name))
+        await assert.rejects(automationDoors[name].run(asked(who)), refusedWith('not_owner'), name)
 })
 
 test('workflows.run gives each step’s result whole or says where the rest is, and one that the caller may not read is left out with its reason', async t => {

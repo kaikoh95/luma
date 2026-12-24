@@ -211,7 +211,7 @@ test('each entry through the door of 5a with a real host in a temporary folder, 
   await rejects(w.inApp('notes.piece', {...piece, data: '!!'}), 'invalid_input')
 })
 
-test('another device in the input, a member and a removed device are refused', async t => {
+test('another device in the input and a removed device are refused', async t => {
   const w = await world(t)
   await enrolled(w, {device: pairing, ask: w.inPortal})
   await submit(w, create('n1', 'x'), pairing, w.inPortal)
@@ -222,19 +222,6 @@ test('another device in the input, a member and a removed device are refused', a
     ['notes.heads', {device: 'pair_2', query: ''}]
   ])
     await rejects(w.inPortal(entry, input), 'invalid_input')
-
-  const member = {
-    via: 'portal',
-    account: {id: '33333333-3333-4333-8333-333333333333', standing: 'member'},
-    workspace,
-    handle: pairing
-  }
-  for (const [name, entry] of Object.entries(notesDoors))
-    await assert.rejects(
-      async () => entry.run({view: w.host.view, host: w.host, channel: member, input: {}}),
-      error => error.code === 'not_owner',
-      name
-    )
 
   await w.host.workspace.remove(pairing)
   const gone = {ok: false, code: 'not_connected'}

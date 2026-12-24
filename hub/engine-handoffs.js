@@ -98,6 +98,9 @@ export function createHandoffs({clock, access, presence, newId}) {
     return by.kind === 'device' && by.id === id && !fromConnection(by) && !fromConnection(asked.requester)
   }
 
+  // Contract 6.5: a member answers from the own web workspace a card of the own account.
+  const memberSurface = r => r.kind === 'web' && r.account.standing === 'member' && r.origin === 'none'
+
   // Who may answer this record: needs_person or not_found, else null.
   function refusedFor(view, record, asked, {requester, channel, decision}) {
     if (requester.kind === 'connection') {
@@ -112,7 +115,7 @@ export function createHandoffs({clock, access, presence, newId}) {
     const surface =
       requester.kind === 'device'
         ? channel.via === 'device' && ownRun(view, record, asked, requester)
-        : ownerSurface(requester) && surfaces[requester.kind].via === channel.via
+        : (ownerSurface(requester) || memberSurface(requester)) && surfaces[requester.kind].via === channel.via
     return surface && requester.account.id === asked.account && access.may(requester, 'answer') ? null : 'needs_person'
   }
 

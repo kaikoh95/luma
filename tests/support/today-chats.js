@@ -251,6 +251,29 @@ export async function card(host, run) {
   return made.handoff
 }
 
+/** The owner allows the connected model of the world for members (Contract 6.5, MODELS). */
+export const allowModels = ({host}) =>
+  host.parts.journal.transact(
+    () => ({
+      entries: [
+        {
+          type: 'setting',
+          name: 'providers.members',
+          value: true,
+          epoch: host.epoch(),
+          workspace,
+          account,
+          run: null,
+          step: null,
+          operation: null,
+          requester: {kind: 'coordinator', id: MACHINE, account, machine: MACHINE, grant: 'none', origin: 'none'}
+        }
+      ],
+      value: true
+    }),
+    {lane: 'owner', flush: true}
+  )
+
 /** Lets what was started go on until nothing is under way. */
 export const settle = async () => {
   for (let i = 0; i < 50; i++) await new Promise(setImmediate)

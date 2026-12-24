@@ -9,6 +9,7 @@ import {baseId} from '../hub/coordinator.js'
 import {Goals} from '../hub/goals.js'
 import {canonical} from '../hub/engine-identity.js'
 import {
+  allowModels,
   account,
   chatRow,
   engineOf,
@@ -76,7 +77,9 @@ test('one turnId sent three times: one run. The session, status and the list bea
   assert.deepEqual(await op(baseId, 'forget', input), {ok: true})
   await assert.rejects(sessions.ask(baseId, turn(uuid(1))), retired)
   await assert.rejects(sessions.ask(baseId, input), retired)
-  // A pair whose time has passed holds nothing back.
+  // A pair whose time has passed refuses too (Contract 6.5, IMPORT).
+  await assert.rejects(sessions.ask(baseId, past), retired)
+  past.turnId = uuid(998)
   assert.equal((await world.asked(baseId, past)).session.turnId, past.turnId)
   assert.equal(view.chat(uuid(3)), null)
 
@@ -194,7 +197,7 @@ test("a phone stops, archives, deletes and answers its own. A second phone and t
   assert.equal((await op(web, 'status', ofPortal)).session.turnId, ofPortal.turnId)
 })
 
-test("luma.json gets no chat turn, archive or retired ID for the owner. A member's turn goes on in it as today", async t => {
+test("luma.json gets no chat turn, archive or retired ID for the owner. A member's turn runs on the engine", async t => {
   const world = await todayWorld(t, {lines: [says('One'), says('Two')]})
   const {hub, sessions, view, turn, op, pair, asked} = world
   const phone = pair('ios')
@@ -211,18 +214,14 @@ test("luma.json gets no chat turn, archive or retired ID for the owner. A member
   assert.equal(file.retiredTurns, undefined)
 
   const member = hub.manage({op: 'create', name: 'Sam'}).account.id
+  await allowModels(world)
   const device = pair('ios', member)
   const theirs = turn(uuid(3), 'Hello there', {target: device})
   const answer = await asked(device, theirs)
   assert.equal(answer.session.turnId, theirs.turnId)
-  assert.equal(view.chat(uuid(3)), null)
+  assert.equal(view.run(view.chat(uuid(3)).runs[0]).account, member)
   hub.save()
-  const rows = JSON.parse(stored(hub)).chatRuns
-  assert.deepEqual(
-    rows.map(row => [row.self, row.chatId, row.turnId]),
-    [[device, uuid(3), theirs.turnId]]
-  )
-  assert.equal((await op(device, 'status', theirs)).session.turnId, theirs.turnId)
+  assert.deepEqual(JSON.parse(stored(hub)).chatRuns, [])
   assert.deepEqual(
     sessions.list(device).map(session => session.chatId),
     [uuid(3)]
@@ -293,8 +292,8 @@ test('chat at v1 and workflows at today: a goal, a schedule, a delegate, a workf
     ['goals', uuid(50)]
   ])
   assert.deepEqual(hub.data.goals, [])
-  // Its turn is answered from today's store.
-  assert.equal((await op(baseId, 'status', goal)).session.agentGoalId, uuid(50))
+  // Contract 6.5: the adapter takes every turn, and one of today's store is not there for it.
+  await assert.rejects(async () => op(baseId, 'status', goal), notThere)
   assert.deepEqual(asks, ['handles status'])
 
   const clients = [baseId, pair('ios'), pair('android'), pair('windows'), pair('macos'), link()]
@@ -477,7 +476,7 @@ const failing = () =>
 test('with a fault of the engine: 503 for a request, an empty list, and the rest of the state goes on', async t => {
   const engine = await engineOf(t, {secrets: failing()})
   assert.equal(engine.opened.fault, 'host_failed')
-  const {hub, sessions, pair} = hubOf(t, engine.opened.today)
+  const {hub, sessions} = hubOf(t, engine.opened.today)
   const input = {chatId: uuid(1), turnId: uuid(2), text: 'A question', target: baseId, background: true}
   await assert.rejects(sessions.ask(baseId, input), offline)
   for (const op of ['status', 'stop', 'forget'])
@@ -490,13 +489,6 @@ test('with a fault of the engine: 503 for a request, an empty list, and the rest
   const state = hub.state(baseId)
   assert.deepEqual(state.chatSessions, [])
   assert.ok(state.devices.length > 0)
-  // A member's chat is in today's store, and goes on.
-  const member = hub.manage({op: 'create', name: 'Sam'}).account.id
-  const device = pair('ios', member)
-  const theirs = {chatId: uuid(3), turnId: uuid(4), text: 'Hello there', target: device, background: true}
-  assert.equal((await sessions.ask(device, theirs)).session.turnId, uuid(4))
-  await settle()
-  assert.equal(sessions.handle(device, {op: 'status', chatId: uuid(3), turnId: uuid(4)}).session.state, 'complete')
 })
 
 test('hub.adapters with chat null: ask, sessions, clear and watch are refused with 503 coordinator_offline and the list is empty. With workflows null a goal is refused in the same way. luma.json keeps its bytes both times', async t => {
