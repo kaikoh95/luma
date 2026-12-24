@@ -1,12 +1,12 @@
 // The page's state of its chats, against a scripted door: the real client, outbox and reader, a database in memory
-// and the scripted clock.
+// and the scripted clock. Nothing runs off the event loop, so the order of a test is the same on every machine.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {createChatStore} from '../../web/chat-store.js'
 import {createOutbox, indexedStore} from '../../web/chat-outbox.js'
 import {createClient} from '../../web/engine-client.js'
 import {createReader, PACES} from '../../web/turn-stream.js'
-import {clock as scripted} from '../support/clock.js'
+import {clock as scripted, random} from '../support/clock.js'
 import {fakeIndexedDB} from '../support/indexed-db.js'
 
 const RUNS = ['running', 'waiting']
@@ -144,6 +144,23 @@ function door(time) {
   return self
 }
 
+// WebCrypto ends on a thread of its own, when that thread is ready. These answer at once and seal nothing: the
+// outbox's own tests seal.
+const copy = async (algorithm, key, bytes) => new Uint8Array(bytes).slice().buffer
+function unsealed() {
+  const bytes = random('chat-store')
+  return {
+    getRandomValues: array => (array.set(bytes(array.length)), array),
+    subtle: {generateKey: async () => ({}), encrypt: copy, decrypt: copy}
+  }
+}
+
+// Ends when the event loop has nothing left to run. A sleep on the scripted clock is not such a thing.
+async function quiet() {
+  do await new Promise(setImmediate)
+  while (process.getActiveResourcesInfo().includes('Immediate'))
+}
+
 let scopes = 0
 function world() {
   const time = scripted({at: 1000})
@@ -152,6 +169,7 @@ function world() {
   const scope = 'scope' + ++scopes
   let drawn = 0
   const uuid = () => `00000000-0000-4000-8000-${String(++drawn).padStart(12, '0')}`
+  const crypto = unsealed()
   // One page of the browser. A reload is another one over the same database.
   function page({shellScope = () => 'one'} = {}) {
     const engine = createClient({send: host.send, surface: 'app', clock: time, uuid})
@@ -160,25 +178,22 @@ function world() {
       list: (input, signal) => engine.call('chats.list', input, {signal}),
       text: (input, signal) => engine.call('chats.text', input, {signal})
     }
-    const outbox = createOutbox({scope, store: indexedStore(factory), clock: time, uuid})
+    const outbox = createOutbox({scope, store: indexedStore(factory), crypto, clock: time, uuid})
     const reader = createReader({client: engine, history, clock: time, paces: PACES.app, hidden: () => false})
     const shell = {surface: 'app', engine, scope: shellScope}
     const store = createChatStore({shell, outbox, reader, history, clock: time, uuid})
     return {store, outbox}
   }
-  // Lets the database, the sealing and the scripted time run until the condition holds.
+  // The scripted time moves only when nothing else can happen.
   async function until(holds, step = 500) {
-    for (let i = 0; i < 4000; i++) {
+    for (let i = 0; i < 200; i++) {
+      await quiet()
       if (await holds()) return
-      for (let j = 0; j < 10; j++) await new Promise(setImmediate)
-      if (i % 20 === 19) await time.advance(step)
+      await time.advance(step)
     }
     assert.fail('the condition never held')
   }
-  const rest = async () => {
-    for (let j = 0; j < 500; j++) await new Promise(setImmediate)
-  }
-  return {time, host, page, until, rest}
+  return {time, host, page, until}
 }
 
 const draft = (text, files = []) => ({
@@ -226,7 +241,7 @@ test('against a scripted door: a lost answer at each request, a reload at each s
     assert.equal(new Set(host.of('chats.send').map(c => c.input.key)).size, 1)
   }
   // Two tabs over one database.
-  const {host, page, until, rest} = world()
+  const {host, page, until} = world()
   const one = page(),
     two = page()
   const chat = one.store.newChat()
@@ -235,7 +250,7 @@ test('against a scripted door: a lost answer at each request, a reload at each s
   await until(() => host.of('chats.send').length === 1)
   const key = rows(one.store, chat)[0].turn.key
   await two.store.open(chat)
-  await rest()
+  await quiet()
   release()
   await until(() => rows(one.store, chat)[0].turn.operation)
   assert.equal(host.turns.length, 1)
@@ -266,7 +281,7 @@ test('undo at every moment: queued, not sent yet, on its way, accepted, after a 
   }
   {
     // not sent yet
-    const {host, page, until, rest} = world()
+    const {host, page, until} = world()
     const {store, outbox} = page()
     const chat = store.newChat()
     const release = host.hold('chats.files')
@@ -275,13 +290,13 @@ test('undo at every moment: queued, not sent yet, on its way, accepted, after a 
     back(await store.undo(chat), 'unsent')
     release()
     await until(async () => (await outbox.all(chat)).length === 0)
-    await rest()
+    await quiet()
     assert.equal(host.of('chats.send').length, 0)
     assert.equal(rows(store, chat)[0].undone.outcome, 'withdrawn')
   }
   for (const gate of ['hold', 'holdReply']) {
     // on its way: the undo comes before the coordinator took it, and after it did but before its answer
-    const {host, page, until, rest} = world()
+    const {host, page, until} = world()
     const {store, outbox} = page()
     const chat = store.newChat()
     const release = host[gate]('chats.send')
@@ -291,12 +306,12 @@ test('undo at every moment: queued, not sent yet, on its way, accepted, after a 
     release()
     await until(() => host.turns[0]?.state === 'stopped')
     await until(async () => (await outbox.all(chat)).length === 0)
-    await rest()
+    await quiet()
     assert.equal(host.of('chats.send').length, 1)
     assert.equal(host.turns.length, 1)
     assert.deepEqual([...new Set(host.of('stop').map(c => c.input.operation))], ['op_1'])
     await until(() => rows(store, chat)[0].undone?.outcome === 'stopped')
-    await rest()
+    await quiet()
     assert.equal(rows(store, chat).length, 1)
   }
   for (const [made, effect] of [
@@ -329,7 +344,7 @@ test('undo at every moment: queued, not sent yet, on its way, accepted, after a 
   }
   {
     // undo after a reload: the withdrawn item is never sent again
-    const {host, page, until, rest} = world()
+    const {host, page, until} = world()
     const first = page()
     const chat = first.store.newChat()
     const release = host.hold('chats.send')
@@ -339,7 +354,7 @@ test('undo at every moment: queued, not sent yet, on its way, accepted, after a 
     first.store.dispose()
     const second = page()
     await second.store.open(chat)
-    await rest()
+    await quiet()
     release()
     await until(() => host.turns[0]?.state === 'stopped')
     assert.equal(host.of('chats.send').length, 1)
@@ -413,7 +428,7 @@ test('another scope: nothing of the first is left. Page and popup read the same 
 })
 
 test('a chat that runs in the background is asked by the list every 15 s, and one held read is open at most', async () => {
-  const {time, host, page, rest} = world()
+  const {time, host, page} = world()
   // A held read is open until it is answered or given up.
   const open = new Set()
   let most = 0
@@ -435,17 +450,17 @@ test('a chat that runs in the background is asked by the list every 15 s, and on
   await store.send(two, draft('two'))
   await store.open(one)
   await store.open(two)
-  await rest()
+  await quiet()
   const asked = host.of('chats.list').length
   await time.advance(15000)
-  await rest()
+  await quiet()
   await time.advance(15000)
-  await rest()
+  await quiet()
   assert.equal(host.of('chats.list').length, asked + 2)
   assert.equal(most, 1)
   host.turns[0].state = 'done'
   await time.advance(15000)
-  await rest()
+  await quiet()
   assert.equal(rows(store, one)[0].turn.state, 'done')
   store.dispose()
 })
@@ -515,19 +530,76 @@ test('a turn that waits resumes by its own operation and starts no second run', 
 })
 
 test('a put sends the seven fields and no other, and a lost answer ends with one queue row on the page', async () => {
-  const {host, page, until} = world()
+  const {time, host, page} = world()
   const {store} = page()
   const chat = store.newChat()
   await store.send(chat, draft('before'))
+  const first = host.holdReply('chats.queue')
   host.lose('chats.queue')
   store.queue(chat, draft('next'))
-  await until(() => host.of('chats.queue').length === 2 && store.chat(chat).sending.length === 0)
-  const [first, second] = host.of('chats.queue').map(c => c.input.item)
-  assert.deepEqual(Object.keys(first).sort(), ['bound', 'chat', 'id', 'input', 'mode', 'references', 'text'])
-  assert.deepEqual(Object.keys(first.input).sort(), ['answer_only', 'local_only', 'machine'])
-  assert.deepEqual(second, first)
+  await quiet()
+  assert.equal(host.of('chats.queue').length, 1)
+  first()
+  await quiet()
+  assert.equal(store.chat(chat).link, 'reconnecting')
+  assert.equal(store.chat(chat).sending.length, 1)
+  assert.equal(store.chat(chat).queue, null)
+  const second = host.holdReply('chats.queue')
+  await time.advance(500)
+  await quiet()
+  assert.equal(host.of('chats.queue').length, 2)
+  assert.equal(store.chat(chat).sending.length, 1)
+  second()
+  await quiet()
+  const [one, two] = host.of('chats.queue').map(c => c.input.item)
+  assert.deepEqual(Object.keys(one).sort(), ['bound', 'chat', 'id', 'input', 'mode', 'references', 'text'])
+  assert.deepEqual(Object.keys(one.input).sort(), ['answer_only', 'local_only', 'machine'])
+  assert.deepEqual(two, one)
   assert.equal(host.queues.size, 1)
-  assert.equal(store.chat(chat).queue.id, first.id)
+  assert.deepEqual(store.chat(chat).sending, [])
+  assert.equal(store.chat(chat).queue.id, one.id)
+})
+
+test('a queued text stands in exactly one place, sending or queue, at every moment the page can see', async () => {
+  for (const read of [false, true]) {
+    const {time, host, page} = world()
+    const {store} = page()
+    const chat = store.newChat()
+    await store.send(chat, draft('before'))
+    const places = () => {
+      const {sending, queue} = store.chat(chat)
+      return sending.filter(item => item.text === 'next').length + Number(queue?.text === 'next')
+    }
+    const seen = []
+    store.on(() => seen.push(places()))
+    host.lose('chats.queue')
+    await store.queue(chat, draft('next'))
+    if (read) {
+      // The coordinator holds it and the page has no answer: a read of the chat shows the same text.
+      await store.open(chat)
+      seen.push(places())
+    }
+    await time.advance(500)
+    await quiet()
+    seen.push(places())
+    assert.deepEqual(store.chat(chat).sending, [])
+    assert.deepEqual([...new Set(seen.slice(seen.indexOf(1)))], [1])
+  }
+})
+
+test('a read of the chat that was asked before a put was answered does not take the queued text away', async () => {
+  const {host, page} = world()
+  const {store} = page()
+  const chat = store.newChat()
+  await store.send(chat, draft('before'))
+  const release = host.holdReply('chats.page')
+  const opened = store.open(chat)
+  await quiet()
+  await store.queue(chat, draft('next'))
+  assert.equal(store.chat(chat).queue.text, 'next')
+  release()
+  await opened
+  assert.equal(store.chat(chat).queue?.text, 'next')
 })
 
 test('a put that answers key_reused leaves the text as not queued, with the composer holding it', async () => {

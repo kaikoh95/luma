@@ -64,6 +64,8 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
         entries: [],
         before: null,
         queue: null,
+        // How many puts of this page were answered: a page that was asked before one has the older queue.
+        puts: 0,
         sending: [],
         undo: null,
         lost: new Set(),
@@ -143,7 +145,8 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
 
   // The newest page, or the one before a cursor. A turn that is here keeps its row.
   async function refresh(c, before) {
-    const {signal} = life
+    const {signal} = life,
+      {puts} = c
     let page
     try {
       page = await history.page(before ? {chat: c.id, before} : {chat: c.id}, signal)
@@ -168,7 +171,7 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
     if (before || !older.length) c.before = page.before
     if (!before) {
       c.head = page.head
-      if (!c.queue || !c.sending.some(item => item.key === c.queue.id)) c.queue = page.queue
+      if (c.puts === puts && (!c.queue || !c.sending.some(item => item.key === c.queue.id))) c.queue = page.queue
     }
     emit(c)
     return true
@@ -313,12 +316,16 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
       page = await history.page({chat: item.chat}, life.signal)
       if (page.queue?.id !== item.key) throw error
     }
+    // The row is set before the device lets go of the item, so the text is never out of both.
+    if (!withdrawn.has(item.key)) {
+      c.queue = queued ?? page.queue
+      c.puts++
+      if (c.undo?.key === item.key) c.undo.until = bound
+      emit(c)
+    }
     await outbox.accepted(item.key, {operation: null, turn: null})
     await outbox.draft(QUEUED + item.key, null)
     if (withdrawn.has(item.key)) return takeBack(c, item.key)
-    c.queue = queued ?? page.queue
-    if (c.undo?.key === item.key) c.undo.until = bound
-    emit(c)
     // The turn it waits for may be over already.
     const behind = c.entries.find(entry => entry.live.turn.operation === bound)
     if (!behind || !running(behind.live.turn)) await follow(c)
@@ -601,7 +608,8 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
       before: c.before,
       queue: c.queue,
       link: c.lost.size ? 'reconnecting' : (last?.live.link ?? 'live'),
-      sending: c.sending,
+      // What the queue row shows is not also on its way, whatever the device still holds.
+      sending: c.sending.filter(item => item.key !== c.queue?.id),
       undo: undone
     }
   }
