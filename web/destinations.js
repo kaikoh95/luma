@@ -1,6 +1,6 @@
 // Per-sender rules only apply to effective capabilities supplied by the hub.
 export const machines=state=>state.devices.filter(d=>d.platform!=='web')
-const labels={note:'Save a note',timer:'Start a timer',launch:'Open an app',browse:'Use a browser',open_url:'Open a link',clipboard:'Copy text',maps:'Search Maps',window:'Position a window',volume:'Change volume',reminder:'Add a reminder',shortcut:'Run a Shortcut'}
+export const labels={note:'Save a note',timer:'Start a timer',launch:'Open an app',browse:'Use a browser',open_url:'Open a link',clipboard:'Copy text',maps:'Search Maps',window:'Position a window',volume:'Change volume',reminder:'Add a reminder',shortcut:'Run a Shortcut'}
 export function destinations({state,api,refresh,button,esc,icon,modal,$,toast,close}){
   const caption=d=>esc((d.shared?d.accountName+' · ':'')+d.name+' · '+(d.online?'Online':'Offline'))
   function show(action){
