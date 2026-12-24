@@ -21,6 +21,7 @@ import {createChats} from '/workspace-chat.js'
 import {followUps,linkedSession,linkedChildTurn,linkedProgress,linkedChatFeed,mergeLinkedTurns,screenTaskTurn} from '/chat-history.js'
 import {workspacePath,currentWorkspace} from '/workspace-routes.js'
 import * as poolAPI from '/workspace-pools.js'
+import {paced,pageDoors,sessionBlocks,showOpenPage,terminalAccess,waitsOn} from '/workspace-machines.js'
 
 const {accountKey,openPools,exchange,linkPool,invitation,legacyAccess,removeLegacy}=poolAPI
 let startupRequest=poolAPI.takeComputerRequest?.(true)
@@ -76,12 +77,12 @@ function syncProduct(page=view.route()){
 async function loadEngine(){
   const version=generation
   try{
-    const [{createShell},loaded]=await Promise.all([import('./engine-shell.js'),import('./workspace-products.js')])
+    const [{createShell},loaded,{pageClock}]=await Promise.all([import('./engine-shell.js'),import('./workspace-products.js'),import('./engine-client.js')])
     if(version!==generation) return
     products=loaded
     Object.assign(pages,products.productPages())
     engineShell=createShell({surface:'portal',
-      send:(entry,input,{signal,long}={})=>task('engine',{entry,input},undefined,signal,{long}),
+      send:paced((entry,input,{signal,long}={})=>task('engine',{entry,input},undefined,signal,{long}),{clock:pageClock}),
       today:(op,data,signal)=>task(op,data,undefined,signal),
       state:()=>latest,
       go:(route,id)=>{
@@ -109,8 +110,12 @@ async function loadEngine(){
 // Where Usage of v1 stands in place of today's, today's numbers and sessions are not drawn.
 const usageIsProduct=()=>!!(latest?.engine && engineShell?.on('providers'))
 function syncPeople(){
-  if(engineShell) products.peopleAgents(engineShell,{engine:latest?.engine,element:$('connected-agents')})
+  if(!engineShell) return
+  sessionBlocks(engineShell)
+  products.peopleAgents(engineShell,{engine:latest?.engine,element:$('connected-agents')})
 }
+// The shell, where this page has the doors of Luma's browser and of a live session (Contract 5.20).
+const browserShell=()=>latest?.engine && engineShell?.on('browser')?engineShell.shell:null
 // Nothing of one account or computer is seen by the next, and no held answer of it is kept.
 function dropEngine(){
   engineShell?.dispose()
@@ -873,8 +878,10 @@ const remotes=chatRemotes({
   context:()=>(popup || !feed.hidden) && peer && chats && latest?.self===peer.id &&
     JSON.stringify([generation,peer.id,activeChat(),popup?.target]),
   desktopCards,desktopTarget:screenDestination,screen:()=>screen,go:page=>view.go(page==='pool'?'machines':page),
-  browserActions,browserData:()=>({...browserData(),chatId:activeChat()})
+  browserActions,browserData:()=>({...browserData(),chatId:activeChat()}),
+  ...pageDoors(browserShell)
 })
+const openPagePart=$('chat-browsers').querySelector('.cr-open-page')
 // The current page keeps its own draft, machine and route. A verified
 // floating conversation borrows the single set of live controls.
 function popupChat({row,host,remoteTools,target}={}){
@@ -903,6 +910,7 @@ function popupChat({row,host,remoteTools,target}={}){
   syncRemotes()
 }
 function syncRemotes(){
+  showOpenPage($('chat-browsers'),openPagePart,!!browserShell())
   const viewer=$('live-assist')
   if(viewer) remotes.place(viewer,screenAnchor)
   remotes.sync()
@@ -1147,7 +1155,7 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
   handoff.sync()
   if(outbound && outbound.page!==detail) outbound.close()
   if(detail!=='advanced') $('advanced-tmux').open=false
-  if(inventory && !inventory.active()) clearInventory()
+  if(inventory && !inventory.active() && !inventory.kept()) clearInventory()
   if(detail!=='chat') agent.closeFiles()
   // One set of review controls, reachable from chat and Constellation.
   if(detail==='machines'){
@@ -1311,7 +1319,7 @@ function health(){
   if(browserPage) showBrowsers()
   if(!online || failures || !(peer?.expires>Date.now()) || !(Date.parse(latest?.browserSession?.expiresAt)>Date.now()))
     syncMove()
-  if(inventory && (!online || failures || !inventory.active())) clearInventory()
+  if(inventory && !inventory.active() && !inventory.kept()) clearInventory()
   clearTimeout(healthTimer)
   if(live && !watchedTurn()) followRun()
   handoff.sync()
@@ -1777,8 +1785,9 @@ async function terminalCommand(op,live,ref,active,input,signal){
     if(result?.ok!==true || generation!==scope || terminalScreen(target)?.id!==id || !active() ||
        (!change && !eligible())) throw Error()
     if(read) return result.frame
-  }catch{
-    throw Error(read?'Terminal unavailable. Check your screen access.':'Change not confirmed. Check the shared screen before trying again.')
+  }catch(error){
+    // The status says whether the grant was taken away or only the link was lost.
+    throw Object.assign(Error(read?'Terminal unavailable. Check your screen access.':'Change not confirmed. Check the shared screen before trying again.'),{status:error?.status})
   }finally{
     if(!read && terminalWrite===live) terminalWrite=undefined
     if(change && scope===generation && assistance?.session?.id===id){
@@ -1801,7 +1810,7 @@ function canRequestAccess(target,source,thread){
       source==='pool'?!$('machines').closest('[data-page]').hidden:
       !advancedPage.hidden && target===advancedTarget && $('advanced-machine').value===target) &&
     latest.devices.find(d=>d.id===target)?.online!==false &&
-    screenTarget(latest.assistance,target)?.canRequest===true && !screenTarget(latest.assistance,target)?.blocked &&
+    screenTarget(latest.assistance,target)?.canRequest===true && !desktopBlocked(screenTarget(latest.assistance,target)?.blocked) &&
     screenTarget(assistance,target)?.canRequest===true && !assistance.session && !latest.assistance.session && !handoff.manual() &&
     !document.querySelector(source==='chat'?'dialog[open]:not(#chat-remote-dialog)':'dialog[open]')
 }
@@ -1867,7 +1876,7 @@ function renderAdvanced(){
     current && latest.assistance?.session?.terminalV1?'Finish Agent work and any handoff before attaching.':
     current?.active?'Browsing only. Ask for tmux access with your next screen request.':'')
   $('advanced-attach').classList.toggle('terminal-ready',!!live)
-  if(inventory && !inventory.active()) clearInventory()
+  if(inventory && !inventory.active() && !inventory.kept()) clearInventory()
   if(inventory) inventory.view?.sync()
   else if(browse) void mountInventory(device,live)
 }
@@ -1927,20 +1936,25 @@ async function requestControl(target,source='advanced',trustedOnly=false){
   if(blocked) return notice(blocked)
   if(assistance?.session?.target===target && assistance.session.id===initiatedScreen) return viewScreen()
   if(!canRequestAccess(target,source)) return
+  // A run of the open chat that waits for this very desktop is not left for a
+  // blank chat: the chat, its draft and its target stay (plan 04).
+  const scope=generation
+  const waits=source!=='chat' && inFlight(head(chatId)) && await waitsOn(browserShell,target)
+  if(scope!==generation || working || accessRequest || !canRequestAccess(target,source)) return
   // A standalone connection has its own composer, even on the same machine.
   // Keep the previous draft and its destination together in the chat list.
-  const scope=generation,thread=source==='chat'?activeChat():blankChat()
+  const thread=source==='chat'?activeChat():waits?chatId:blankChat()
   if(source==='chat'){
     if(target!==screenDestination()){
       if(popup || editor.value || inFlight(head(chatId)) || continuation || ![...$('target').options].some(o=>o.value===target)) return
       $('target').value=target
       $('target').dispatchEvent(new Event('change'))
     }
-  }else{
+  }else if(!waits){
     destinations.set(thread,target)
     showChat(thread,null)
   }
-  const current=()=>canRequestAccess(target,source,thread) &&
+  const current=()=>canRequestAccess(target,source,waits?undefined:thread) &&
     (!trustedOnly || screenTarget(assistance,target)?.trusted===true)
   if(!current()) return
   accessRequest=target
@@ -2028,7 +2042,15 @@ async function mountInventory(device,live){
     }
     return result
   }
-  inventory={controller,active,async release(){
+  // While its computer is away or its grant has ended the view stays, so
+  // that each row can say why. It reads nothing then: load asks active().
+  const kept=()=>inventory?.controller===controller && sameAccount() && tmuxPanel.open && !advancedPage.hidden &&
+    device.id===advancedTarget && $('advanced-machine').value===device.id &&
+    (terminalScreen(device.id)?.id ?? live?.id)===live?.id
+  const access=()=>terminalAccess({browserOnline:online,device:latest?.devices.find(d=>d.id===device.id),
+    live:terminalScreen(device.id),had:!!live,
+    session:assistance?.session?.target===device.id && assistance.session.id===initiatedScreen?assistance.session:null})
+  inventory={controller,active,kept,async release(){
     if(!client) return
     // Release only this view's direct clients. A pending attach may already
     // have reached the host. Never continue a cleanup under another login.
@@ -2060,9 +2082,11 @@ async function mountInventory(device,live){
       }finally{if(op==='terminalAttach') attaching=undefined}
     }
     const grant=()=>active()?(client?owned:assistance.session):undefined
-    const terminal=live?{remote:true,attach:ref=>command('terminalAttach',ref),detach:ref=>command('terminalDetach',ref),
+    const told={remote:true,online:()=>access().online,grant:()=>access().grant,
+      ...(screenTarget(assistance,device.id)?.canRequest?{request:()=>requestControl(device.id)}:{})}
+    const terminal=live?{...told,attach:ref=>command('terminalAttach',ref),detach:ref=>command('terminalDetach',ref),
       attached:()=>grant()?.terminalRef,refs:()=>grant()?.terminalRefs,
-      frame:ref=>command('terminalFrame',ref),input:(ref,input)=>command('terminalInput',ref,input)}:undefined
+      frame:ref=>command('terminalFrame',ref),input:(ref,input)=>command('terminalInput',ref,input)}:told
     const manageSession=async change=>{
       if(!active() || attaching || owned.terminalRef || owned.terminalRefs?.length) throw Error('Detach before changing sessions.')
       const result=await task('workspaceTerminal',{op:'sessionManage',target:device.id,client,...change},undefined,controller.signal)
@@ -2094,7 +2118,7 @@ function clearScreen(){
   assistance=null
   if(wasLive){
     if($('screen-notice').classList.contains('confirmed')) notice()
-    if(inventory && !inventory.active()) clearInventory()
+    if(inventory && !inventory.active() && !inventory.kept()) clearInventory()
     renderAdvanced()
   }
   if(wasLive) refreshComposer()
@@ -2337,7 +2361,7 @@ function screenChoice(){
     const live=assistance?.session?.target===id && assistance.session.id===initiatedScreen
     const target=screenTarget(assistance,id)
     labelScreenControl(button,target,live)
-    button.disabled=!screen || !!accessRequest || !target?.canRequest || !!target?.blocked ||
+    button.disabled=!screen || !!accessRequest || !target?.canRequest || !!desktopBlocked(target?.blocked) ||
       !live && !!(assistance?.session || latest?.assistance?.session || handoff.manual())
   }
 }
@@ -3340,7 +3364,7 @@ function agentHandoff(){
     return guided(item) && item.details?.canRequestScreen===true &&
       (!returning(item) || (item.target==='mac' && computerDevice(latest,item.target)?.name===item.details.machine)) &&
       selected(item) && screen && !sharing() && screenTarget()?.canRequest===true &&
-      screenTarget(latest.assistance)?.canRequest===true && !screenTarget(latest.assistance,item.target)?.blocked &&
+      screenTarget(latest.assistance)?.canRequest===true && !desktopBlocked(screenTarget(latest.assistance,item.target)?.blocked) &&
       ['macos','windows','linux'].includes(computerDevice(latest,item.target)?.platform)
   }
   // Consumed synchronously by the existing assist request. Recheck the same
