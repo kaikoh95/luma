@@ -13,7 +13,9 @@ import {
   replacedBy,
   counted,
   turnEnded,
-  deadDispatch
+  deadDispatch,
+  chatApprovalName,
+  chatApprovalOf
 } from './engine-contract.js'
 import {canonical, sha, patchDigest, checkKey} from './engine-identity.js'
 import {exactCall, holdOf, leftOf, withinCeiling} from './automation-holds.js'
@@ -516,6 +518,35 @@ export function createGate(parts) {
     return rule === 'today' || rule === 'person' || (rule === 'when-asked' && !!review)
   }
 
+  // ---------------------------------------------------------------- Approve for this chat (Contract 6.8)
+  // The owner's press on one card allowed this action for the rest of the chat: for a step of the owner's own turn in
+  // that chat and for nobody else. It has ended with a null setting (Stop, taken back, a move, a sign-out), with the
+  // chat, and with a restore of a backup that held it.
+  function chatApproved(view, row, requester, runId, origin) {
+    if (origin !== 'step' || requester.account.standing !== 'owner') return false
+    const action = chatApprovalOf(view, {action: row.id, requester, run: runId})
+    if (!action) return false
+    const {chat} = view.run(runId)
+    const given = view.setting(chatApprovalName(chat))
+    if (!given?.actions.includes(action) || given.by.account !== requester.account.id) return false
+    const mark = view.text('chatmark_' + chat)
+    const {deleted = null, gone = null} = mark ? JSON.parse(mark.text) : {}
+    const restored = view.setting('restored')
+    return deleted === null && gone === null && !(restored && restored.backupAt >= given.at)
+  }
+  // A draft of a note stands for its Save. What a restricted source or an imported schedule gave keeps its card.
+  const savedForChat = (view, row, requester, runId, origin) =>
+    NOTE_DRAFTS.includes(row.id) &&
+    view.run(runId)?.restrictedTo === 'none' &&
+    !underCeiling(view, runId) &&
+    chatApproved(view, row, requester, runId, origin)
+  // Stop ends it at once: the entry that takes the setting away, for a run of a chat that has one.
+  function chatApprovalEnd(view, runId) {
+    const chat = view.run(runId)?.chat
+    const name = chat ? chatApprovalName(chat) : null
+    return name && view.setting(name) != null ? [{type: 'setting', name, value: null}] : []
+  }
+
   // ---------------------------------------------------------------- the two ways round a press on a device
   const askedInRun = (view, runId, action) =>
     !!view
@@ -793,6 +824,7 @@ export function createGate(parts) {
       references,
       chat: stands,
       limited: limitedOf(view, row, input, requester, review, runId, operation),
+      forChat: candidates.length ? null : chatApprovalOf(view, {action: row.id, requester, run: runId}),
       expires
     })
     if (!made.ok) no(made.code, '7')
@@ -1042,6 +1074,9 @@ export function createGate(parts) {
     if (asStep && row.id === 'notes.draft.new' && underCeiling(view, call.run)) admission.review = true
     const exact = origin?.[0] === 'step' && exactAtAdmit(view, call.run, row, input)
     if (exact && row.effect === 'draft') admission.review = false
+    // Approve for this chat: the draft is saved by the order of an owner without review, as if none was asked for.
+    if (admission.review && savedForChat(view, row, requester, call.run, origin?.[0])) admission.review = false
+    const allowed = row.effect !== 'draft' && chatApproved(view, row, requester, call.run, origin?.[0])
     const unpressed =
       exact ||
       ((origin?.[0] === 'step' || (!origin && call.entry === 'start')) &&
@@ -1057,7 +1092,7 @@ export function createGate(parts) {
         }))
     let needs = candidates
       ? 'choice'
-      : !unpressed && pressNeeded(view, row, requester, input, admission.review, call.run, flagged)
+      : !unpressed && !allowed && pressNeeded(view, row, requester, input, admission.review, call.run, flagged)
         ? 'press'
         : 'none'
     // NEEDS A PRESS: asked here, once, and nowhere else at this point.
@@ -1266,6 +1301,9 @@ export function createGate(parts) {
       if (back) return yes(ctx, {...answer, ...back})
       if (ownerSurface(requester)) return yes(ctx, {...answer, ...attempt(view, stored)})
     }
+    // Contract 6.8: the owner's Stop of a run ends the approval of its chat.
+    if (['stop', 'withdraw'].includes(entry) && stored && ownersHand(requester))
+      return yes(ctx, {...answer, entries: chatApprovalEnd(view, stored.run)})
     return yes(ctx, answer)
   }
 

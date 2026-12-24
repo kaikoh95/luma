@@ -620,6 +620,37 @@ export function turnEnded(steps) {
 export const deadDispatch = step =>
   step.action === 'tasks.run' && (step.state === 'unavailable' || (step.state === 'blocked' && !!step.reason))
 
+// Contract 6.8, APPROVE FOR THIS CHAT. One press on a card allows the further actions of that kind in the chat. The
+// setting chat_approval.<chat> holds {actions: [one action ID], at, by}, and null once it has ended.
+export const chatApprovable = freeze(['notes.save', 'notes.publish'])
+const NOTE_DRAFTS = ['notes.draft.new', 'notes.draft.change']
+const HANDS = ['coordinator', 'web', 'device']
+/** @param {string} chat */
+export const chatApprovalName = chat => 'chat_approval.' + chat
+
+// The action that a press on the card of this call can allow for the rest of its chat, else null. The call is a step
+// of the owner's own turn in a chat: asked in words by the owner's own hand, with no connection, schedule, goal,
+// member or delegated run behind it. A draft of a note stands for its Save.
+/** @param {any} view @param {{action: string, requester: any, run: string | null}} call */
+export function chatApprovalOf(view, {action, requester, run: runId}) {
+  const allows = NOTE_DRAFTS.includes(action) ? 'notes.save' : action === 'notes.publish' ? action : null
+  const run = allows && runId ? view.run(runId) : null
+  if (!run?.chat || run.kind !== 'turn' || run.parent || run.automation || run.draftedBy || run.about) return null
+  if (!HANDS.includes(requester.kind) || requester.origin !== 'none') return null
+  if (!HANDS.includes(run.requester.kind) || run.requester.origin !== 'none') return null
+  const asked = view.operation(run.operation)
+  return asked?.action === 'luma.ask' && asked.admission.standing === 'owner' ? allows : null
+}
+
+// What ends every approval of this kind that stands: for a move, a restore, a sign-out and the owner who takes one
+// back. chats names the chats, and without it all of them are meant.
+/** @param {any} view @param {string[]} [chats] */
+export const chatApprovalsEnded = (view, chats = view.chats().map((/** @type {any} */ chat) => chat.id)) =>
+  chats
+    .map(chatApprovalName)
+    .filter(name => view.setting(name) != null)
+    .map(name => ({type: 'setting', name, value: null}))
+
 // limits.page is counted over the data as asText writes it. The longest text is cut first, then items go from the end.
 export function pageData(data) {
   const fits = list => line(list).length <= limits.page
@@ -884,6 +915,9 @@ for (const fn of [
   counted,
   turnEnded,
   deadDispatch,
+  chatApprovalName,
+  chatApprovalOf,
+  chatApprovalsEnded,
   asText,
   fromText
 ])
