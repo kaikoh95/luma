@@ -135,6 +135,8 @@ export function fakeDocument({markup = false} = {}) {
     }
     // What a script sends: to the node's handler and listeners, and upwards where it bubbles.
     dispatchEvent(event) {
+      // An event that was made by a script has no target until it is sent.
+      if (event.target == null) Object.defineProperty(event, 'target', {value: this, configurable: true})
       this['on' + event.type]?.(event)
       for (let node = this; node; node = event.bubbles ? node.parentNode : null) {
         for (const run of node.listeners[event.type] ?? []) run(event)
@@ -338,6 +340,7 @@ export function fakeDocument({markup = false} = {}) {
     disconnect() {
       watchers.delete(this)
     }
+    unobserve() {}
   }
 
   // A watch of sizes that never fires: a test sets the sizes and sends the scroll itself.

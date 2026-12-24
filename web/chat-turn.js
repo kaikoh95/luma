@@ -223,8 +223,7 @@ export function drawTurn(host, live, {store, shell, frame = 'full', source = nul
   jump.addEventListener('click', event => {
     event.preventDefault()
     setFolded(false)
-    waiting.scrollIntoView({block: 'nearest'})
-    waiting.focus({preventScroll: true})
+    waiting.dispatchEvent(new CustomEvent('chat-reveal', {bubbles: true, detail: {focus: true}}))
   })
 
   // ------------------------------------------------------------ the actions
