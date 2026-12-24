@@ -30,10 +30,11 @@ export function openSetup(shell, page, {allowed, host, document = globalThis.doc
   return true
 }
 
-// The People page draws the element of connected agents. It is shown while the page around it is.
+// The People page draws the element of connected agents. It is shown while the page around it is, also with the
+// last state of a computer that went off: the element goes with the state.
 // record is the portal's own way to the connections of the record, which also answers while the computer is off.
-export function peopleAgents(shell, {engine, element, record = null}) {
-  if (engine?.agents && element && !element.closest('[data-page]')?.hidden)
+export function peopleAgents(shell, {element, record = null}) {
+  if (element && !element.closest('[data-page]')?.hidden)
     void shell.mount('connected-agents', element, () => import('/connected-agents.js'), record && {record})
   else shell.park('connected-agents')
 }

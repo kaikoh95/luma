@@ -88,8 +88,10 @@ test('the four new files are served with the revision and load only when the cla
   assert.equal(pages.usage.class, 'providers')
   assert.equal(pages['agent-setup'].class, 'providers')
   // Nothing but the entries names the pages, and the entries themselves load only with an engine.
+  // One more: the dialog of computers loads the list of the record, for an owner whose computer is off.
   for (const name of ['usage-page', 'provider-settings', 'connected-agents'])
-    for (const text of [html, script, view]) assert.equal(count(text, '/' + name + '.'), 0, name)
+    for (const text of [html, script, view])
+      assert.equal(count(text, '/' + name + '.'), name === 'connected-agents' && text === script ? 1 : 0, name)
   assert.equal(count(script, "import('./workspace-products.js')"), 1)
   assert.equal(count(script, "from '/workspace-products.js'"), 0)
   const {shell} = shellAt(engine({providers: 'today'}))
@@ -150,7 +152,7 @@ test('with agents in the state the People page mounts connected-agents and parks
   peopleAgents(shell, {engine: {agents: {}}, element: null})
   assert.deepEqual(
     calls.map(([what, name]) => what + ' ' + name),
-    ['mount connected-agents', 'park connected-agents', 'park connected-agents', 'park connected-agents']
+    ['mount connected-agents', 'park connected-agents', 'mount connected-agents', 'park connected-agents']
   )
   assert.ok(String(calls[0][2]).includes('/connected-agents.js'))
 
