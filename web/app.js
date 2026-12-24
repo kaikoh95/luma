@@ -208,7 +208,8 @@ async function loadEngine(){
         return ()=>{if(element.isConnected && dialog.open) close(false)}
       },
       scope:()=>scopeOf(state),
-      online:()=>online})
+      online:()=>online,
+      doors:{remotes:chat=>chatDoors.remotes(chat),screenStep:(chat,draft)=>chatDoors.screenStep(chat,draft)}})
     // Chats (Contract 5.14, 9): nothing of them is loaded while the class chat stands at today.
     const chatsOn=()=>engineShell.on('chat')
     if(chatsOn()){
@@ -1418,6 +1419,29 @@ function celebrate(){
   $('#app').classList.add('celebrate')
   setTimeout(()=>$('#app').classList.remove('celebrate'),1200)
 }
+// Whether typed words are a step for a screen: a named press on this Mac, or a step for the screen that is viewed.
+function screenWords(text,button,share){
+  return !!(button && !share && target===state.self && window.webkit?.messageHandlers?.lumaAppTask) ||
+    share?.hosting===false && !!(button || /^(?:agent|control mac)\s*:/i.test(text))
+}
+// Hands a screen step to its review. It answers true where the words are done with: nothing is pressed here.
+async function pressOnScreen(text,button,share,{pending,watch}){
+  if(button && !share && target===state.self && window.webkit?.messageHandlers?.lumaAppTask){
+    if(pending) return toast('Remove attachments before sending a screen command.')
+    if(!assistant.reviewLocalClick(text)) return toast('Finish the current task or draft in Work on screen first.')
+    return true
+  }
+  if(share?.hosting===false && (button || /^(?:agent|control mac)\s*:/i.test(text))){
+    if(share.target!==target) return toast('Select the shared computer to review a screen action.')
+    try{
+      if(pending) return toast('Remove attachments before sending a screen command.')
+      if(share.active && share.agent && !share.manual && true) watch()
+      const message=await assist.chat(button?'Agent: Click “'+button+'”':text)
+      if(message) toast(message)
+      return assist.reviewing
+    }catch(error){toast(error.message)}
+  }
+}
 async function ask(message){
   let text=message.trim()
   if(!text) return
@@ -1437,21 +1461,9 @@ async function ask(message){
     }
   }catch(e){return toast(e.message)}
   if(input.dataset.reviewTarget || !targetDevice(target)) return
-  if(button && !share && target===state.self && window.webkit?.messageHandlers?.lumaAppTask){
-    if(uploads.pending) return toast('Remove attachments before sending a screen command.')
-    if(!assistant.reviewLocalClick(text)) return toast('Finish the current task or draft in Work on screen first.')
-    if(input.value.trim()===text){input.value='';adjust()}
-    return
-  }
-  if(share?.hosting===false && (button || /^(?:agent|control mac)\s*:/i.test(text))){
-    if(share.target!==target) return toast('Select the shared computer to review a screen action.')
-    try{
-      if(uploads.pending) return toast('Remove attachments before sending a screen command.')
-      if(share.active && share.agent && !share.manual && true) remotes.open('desktops')
-      const message=await assist.chat(button?'Agent: Click “'+button+'”':text)
-      if(message) toast(message)
-      if(input.value.trim()===text && assist.reviewing){input.value='';adjust()}
-    }catch(error){toast(error.message)}
+  if(screenWords(text,button,share)){
+    const taken=await pressOnScreen(text,button,share,{pending:!!uploads.pending,watch:()=>remotes.open('desktops')})
+    if(taken===true && input.value.trim()===text){input.value='';adjust()}
     return
   }
   // Home (Contract 5.14, 9): a new chat with this draft, sent.
@@ -2162,7 +2174,8 @@ const assist=assistancePanel({...ui,api,explicitButton,owner:true,before:$('#con
   state:()=>state,
   canReconnect:()=>true,
   selected:()=>online && !input.dataset.reviewTarget && target!=='mac' && target!==state.self && !!targetDevice(target)?.online,
-  machineName:()=>targetDevice(target)?.name||'Selected computer',chatId:()=>screenChatID})
+  machineName:()=>targetDevice(target)?.name||'Selected computer',
+  chatId:()=>doorChat() || (view==='chat' && chats?.opened()?.chat) || screenChatID})
 // Preserve the one live viewer, its toolbar and stop button when switching
 // between the desktop page and the compact chat view.
 const liveScreen=$('#live-assist'),screenAnchor=document.createComment('Shared desktop')
@@ -2173,11 +2186,42 @@ function placeScreen(){
     if(list && liveScreen.nextSibling!==list) list.before(liveScreen)
   }else remotes.place(liveScreen,screenAnchor)
 }
+// The opened chat whose desktops or Beams stand, while the page it was opened from stands.
+let remoteFor=null
+const doorChat=()=>remoteFor && remoteFor.view===view && remoteFor.opened===chats?.opened()?.chat?remoteFor.chat:null
+const owns=()=>online && state.account?.id==='owner' && state.account.role==='owner' && state.engine?.role!=='member'
+function openDesktops(chat){
+  remoteFor={chat,view,opened:chats?.opened()?.chat}
+  remotes.open('desktops')
+  if(!remotes.showing('desktops')) remoteFor=null
+  placeScreen()
+  if(remotes.showing('desktops')) void desktopCards().find(device=>device.id===reviewTarget())?.connect?.()
+}
+function openBeams(chat){
+  remoteFor={chat,view,opened:chats?.opened()?.chat}
+  beamChat.sync()
+  $('#use-beams').click()
+}
+const chatDoors={
+  remotes:chat=>owns()?{desktops:()=>openDesktops(chat),beams:()=>openBeams(chat)}:{},
+  screenStep(chat,draft){
+    const text=draft.text.trim(),button=explicitButton(text),share=state.assistance?.session
+    if(!screenWords(text,button,share)) return null
+    return pressOnScreen(text,button,share,{pending:!!(draft.files.length || draft.references.length),
+      watch:()=>openDesktops(chat)}).then(taken=>taken===true)
+  }
+}
 const beamSend=data=>api('beam',data)
-const beamChat=chatBeams({send:beamSend,go:navigate,context:()=>({chat:screenChatID,scope:scopeOf(state),target:target||'mac',
-  enabled:!!(online && state.account?.id==='owner' && view==='home'),active:state.beamChats?.includes(screenChatID)})})
+const beamChat=chatBeams({send:beamSend,go:navigate,context:()=>{
+  const opened=doorChat(),chat=opened||screenChatID
+  return {chat,scope:scopeOf(state),target:opened?'mac':target||'mac',
+    enabled:!!(online && state.account?.id==='owner' && (opened || view==='home')),active:state.beamChats?.includes(chat)}
+}})
 const remotes=chatRemotes({
-  context:()=>view==='home' && state?.self && JSON.stringify([scopeOf(state),screenChatID]),
+  context:()=>{
+    const chat=doorChat() || (view==='home'?screenChatID:null)
+    return !!chat && !!state?.self && JSON.stringify([scopeOf(state),chat])
+  },
   screen:()=>assist,go:navigate,desktopCards,desktopTarget:reviewTarget,browserActions,
   openPage:address=>pageDoors.openPage(address),openPages:async()=>pageDoors?pageDoors.openPages():[],closePage:tab=>pageDoors.closePage(tab),
   browserData:()=>({...browserIndex(state,[],new Map(),online?'':'Reconnect to start a browser.')})
@@ -2185,7 +2229,10 @@ const remotes=chatRemotes({
 // The field and the list of open pages stand in the dialog only where the class browser is at v1.
 const openPageForm=$('#chat-browsers .cr-open-page')
 openPageForm.remove()
-$('#chat-remote-dialog').addEventListener('close',()=>{thisMac=null})
+$('#chat-remote-dialog').addEventListener('close',()=>{
+  thisMac=null
+  if(!$('#chat-remote-dialog').open) remoteFor=null
+})
 const destinationCommand=destinations({...ui,api})
 const connections=connectionControls({...ui,api,copy,createInvite,canMove:movable,move:openHostMove,
   canJoin:()=>online && ownerRow({}) && pairingSession===pairingIdentity()})

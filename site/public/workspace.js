@@ -99,7 +99,8 @@ async function loadEngine(){
         return ()=>{if(element.isConnected && dialog.open) closeDialog()}
       },
       scope:()=>JSON.stringify([generation,latest?.self,latest?.account?.id]),
-      online:()=>online})
+      online:()=>online,
+      doors:chatDoors})
     // The outbox has a scope only once the list of links has come and one of them is open (Contract 5.14, 1).
     const chatsNow=portalChats({engine:made,alerts,
       link:()=>peer && pools.some(p=>p.pool===peer.pool)?{pool:peer.pool,pools:pools.map(p=>p.pool)}:null})
@@ -223,7 +224,7 @@ function workspaceScope(){
 const assistant=mountConductor({discover,settings,references,
   submit:async()=>{throw Error('Open the chat to continue.')},
   stop:async()=>{},open:id=>showChat(id),navigate:({page}={})=>{if(page) view.go(page)},
-  popupChat:()=>{},chatFrame:()=>newChats?.on()?newChats:null})
+  popupChat:()=>{},chatFrame:()=>newChats?.on()?newChats:null,screen:()=>screen?.appTask()})
 function syncLuma(){
   const scope=latest?.engine && !computerNotice({state:latest,release:releaseTag})?workspaceScope():''
   assistant.sync({scope,agent:latest?.agent,devices:latest?.devices,available:!!scope,sessions:[],
@@ -232,8 +233,11 @@ function syncLuma(){
 function showChat(id,page='chat'){
   // Every way to a chat leads to the page of v1, and with no ID to a new chat.
   if(newChats?.on()){
+    const was=newChats.open()?.chat
     void newChats.show(id).then(shown=>{
       if(!shown) return
+      // A screen review belongs to the chat it was typed in.
+      if(newChats.open()?.chat!==was) screen?.changeChat()
       if(page) view.go(page)
       else syncProduct()
     },console.error)
@@ -294,13 +298,75 @@ function desktopCards(source='desktops'){
       occupied:!!(assistance?.session || latest.assistance?.session),
       pending:accessRequest===d.id,
       request:(trustedOnly)=>requestControl(d.id,source,trustedOnly),
-      reconnect:previousDesktop(d.id)?()=>reconnectDesktop(d.id):undefined,
+      reconnect:source==='desktops' && previousDesktop(d.id)?()=>reconnectDesktop(d.id):undefined,
       view:id=>screen.command('assist-view',id),
       stop:id=>screen.command('assist-stop',id).catch(()=>notice('Could not confirm the end of sharing. Check the selected computer.'))
     })
   })
 }
 const beamSend=data=>task('beam',data)
+// The opened chat whose desktops or Beams stand, while the page it was opened from stands.
+let remoteFor=null
+const owns=()=>latest?.account?.id==='owner' && latest.account.role==='owner' && latest.engine?.role!=='member'
+const doorChat=()=>remoteFor && owns() && remoteFor.route===view.route() && remoteFor.chat===newChats?.open()?.chat &&
+  workspaceScope()?remoteFor.chat:null
+const beamChat=chatBeams({send:beamSend,portal:true,go:page=>view.go(page),context:()=>{
+  const chat=doorChat()
+  return {chat,scope:peer?.id,target:'mac',enabled:!!chat,active:latest?.beamChats?.includes(chat)}
+}})
+const remotes=chatRemotes({
+  context:()=>{
+    const chat=doorChat()
+    return !!chat && JSON.stringify([workspaceScope(),chat])
+  },
+  desktopCards:()=>desktopCards('chat'),desktopTarget:screenDestination,screen:()=>screen,
+  go:page=>view.go(page==='pool'?'machines':page)
+})
+function syncRemotes(){
+  const viewer=$('live-assist')
+  if(viewer) remotes.place(viewer,screenAnchor)
+  remotes.sync()
+  beamChat.sync()
+}
+function openDesktops(chat){
+  remoteFor={chat,route:view.route()}
+  remotes.open('desktops')
+  if(!remotes.showing('desktops')) remoteFor=null
+  syncRemotes()
+}
+const chatDoors={
+  remotes:chat=>owns()?{
+    desktops:()=>{
+      openDesktops(chat)
+      if(remotes.showing('desktops')) void desktopCards('chat').find(device=>device.id===screenDestination())?.connect?.()
+    },
+    beams:()=>{
+      remoteFor={chat,route:view.route()}
+      beamChat.sync()
+      $('use-beams').click()
+    }
+  }:{},
+  // The same check as in the app. Without a viewed screen the words go to Luma as any message.
+  screenStep(chat,draft){
+    const text=draft.text.trim(),button=explicitButton(text),share=assistance?.session
+    if(!screen || !owns() || !share || share.hosting || !(button || /^(?:agent|control mac)\s*:/i.test(text))) return null
+    return (async()=>{
+      if(draft.files.length || draft.references.length){
+        notice('Remove the attachments to type a screen step.')
+        return false
+      }
+      if(share.active && share.agent && !share.manual) openDesktops(chat)
+      const message=await screen.chat(button?'Agent: Click “'+button+'”':text)
+      if(message) notice(message)
+      return screen.reviewing
+    })()
+  }
+}
+$('chat-remote-dialog').addEventListener('close',()=>{
+  if($('chat-remote-dialog').open) return
+  remoteFor=null
+  syncRemotes()
+})
 let beamPage
 async function recordingKey(){
   const p=peer
@@ -333,6 +399,7 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
   if(latest?.engine?.role==='member' && MEMBER_HIDDEN.includes(detail)) return void queueMicrotask(()=>view.go('overview'))
   // A page that a product draws is no page of today's: none of its code runs below.
   if(syncProduct(detail)) detail=''
+  syncRemotes()
   syncPeople()
   if(detail!=='settings') $('workspace-preferences').close()
   if(!peer && account){
@@ -845,12 +912,14 @@ const advancedReady=()=>screenReady() && !advancedPage.hidden
 // visible machine and the current account again after sign-in verification.
 function canRequestAccess(target,source){
   return screenReady() && !working && !!screen &&
-    (source==='desktops'?view.route()==='desktops' && !$('desktops').hidden:
+    (source==='chat'?!!remotes.showing('desktops'):
+      source==='desktops'?view.route()==='desktops' && !$('desktops').hidden:
       source==='pool'?!$('machines').closest('[data-page]').hidden:
       !advancedPage.hidden && target===advancedTarget && $('advanced-machine').value===target) &&
     latest.devices.find(d=>d.id===target)?.online!==false &&
     screenTarget(latest.assistance,target)?.canRequest===true && !desktopBlocked(screenTarget(latest.assistance,target)?.blocked) &&
-    screenTarget(assistance,target)?.canRequest===true && !assistance.session && !latest.assistance.session && !dialogs()
+    screenTarget(assistance,target)?.canRequest===true && !assistance.session && !latest.assistance.session &&
+    !document.querySelector(source==='chat'?'dialog[open]:not(#chat-remote-dialog)':'dialog[open]')
 }
 let desktopGuide,desktopBlocked=()=>''
 function renderAdvanced(){
@@ -1256,6 +1325,7 @@ function screenChoice(){
     button.disabled=!screen || !!accessRequest || !target?.canRequest || !!desktopBlocked(target?.blocked) ||
       !live && !!(assistance?.session || latest?.assistance?.session)
   }
+  syncRemotes()
 }
 function addScreenControl(card,id,access){
   const target=screenTarget(access,id)
@@ -1399,7 +1469,7 @@ import('/assist.js').then(({assistancePanel,desktopGuide:guide,desktopBlocked:bl
     openScreenChat:()=>{},
     state:()=>({assistance,self:peer?.id}),destination:screenDestination,selected:screenSelected,machineName:screenName,api:screenAPI,refresh:refreshState,button:screenButton,esc,modal,
     before:$('screen-notice'),$:selector=>document.querySelector(selector),
-    toast:notice,close:closeDialog,chatId:()=>null,
+    toast:notice,close:closeDialog,chatId:()=>newChats?.open()?.chat??null,
     terminal:{
       open(live){openInventory(live)},
       async detach(live){
@@ -1909,7 +1979,6 @@ async function run(fn,refresh=true){
   const controls=[...document.querySelectorAll('#issue,#join button,#send,#disconnect,#pool-picker,#new-chat,#session-stop,#session-queue,#session-pause,#session-steer,#legacy-link button,#refresh')]
     .filter(el=>!el.disabled)
   controls.forEach(el=>el.disabled=true)
-  $('ask').setAttribute('aria-busy','true')
   try{
     await session()
     if(!available) throw new Error('Cross-network sync is not enabled. Open Luma on a paired computer.')
@@ -1932,7 +2001,6 @@ async function run(fn,refresh=true){
     working=false
     if(accountCheckQueued) checkAccount()
     controls.forEach(el=>el.disabled=false)
-    $('ask').removeAttribute('aria-busy')
     health()
     if(wakeQueued){wakeQueued=false;wake()}
     else schedule()
