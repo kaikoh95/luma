@@ -8,7 +8,7 @@
 4. [Find the AI tools already on your computer](#discover-ai-on-this-computer) and choose a provider.
 5. To work from another computer or phone, [connect it](#connect-another-device). Keep the coordinator awake with Luma running for remote and scheduled work.
 
-Already set up? [Return to your workspace](#return-to-your-web-workspace) or [move your coordinator](move-coordinator.md).
+Already set up? [Update to 1.0.0](#update-to-luma-100), [back up Luma](#back-up-luma), [return to your workspace](#return-to-your-web-workspace) or [move your coordinator](move-coordinator.md).
 
 ## Choose your package
 
@@ -16,7 +16,7 @@ Open [Install Luma](https://luma.kaikoh.io/install) or choose **Settings → Ins
 
 The [latest release](https://github.com/kaikoh95/luma/releases/latest) includes the required runtimes. Downloads need no login or VPN.
 
-**Remotes → Browsers** opens public HTTPS links in the selected machine’s default browser when it supports opening links. The tab stays in your usual browser. Use **Beams** to connect a supported profile for Luma controls. Choose **Inside Luma** for a temporary profile with a remote preview and **Hand to Luma**. Some sites limit access from temporary browsers.
+**Use browsers**, above the message box on Home, opens public HTTPS links on a selected machine. Use **Beams** to connect a supported browser profile for Luma controls. [Work in a live tab](agent.md#work-in-a-live-tab)
 
 | Device | Download or source | Requirements |
 | --- | --- | --- |
@@ -28,6 +28,73 @@ The [latest release](https://github.com/kaikoh95/luma/releases/latest) includes 
 | [Android](mobile.md) | [Android project](../android/) | Android 8+, Android Studio or Gradle and the Android SDK |
 
 Linux requires kernel 4.18+, glibc 2.28+, the `libatomic` runtime library and `xdg-open` for automatic browser launch. The library’s package is `libatomic1` on Debian and Ubuntu and `libatomic` on Fedora and RHEL.
+
+## Update to Luma 1.0.0
+
+Update the main computer first, then your other computers and phones. Luma 1.0.0 has no way back to an earlier app.
+
+1. **Stop the old Luma.**
+   - **Mac** — If you use the [login helper](mac-login.md), pause it. Choose **Luma → Quit Luma** (⌘Q). Closing the window leaves Luma running.
+   - **Windows** — Closing the window or browser leaves the coordinator running. Restart the computer, or sign out and in, and do not start the old Luma again.
+   - **Linux** — Press **Ctrl+C** in the terminal that runs `./Luma.sh`. Stop any service you set up to restart it.
+2. **Keep a copy.** Copy the whole Luma folder to another disk, or check that a Time Machine backup has ended.
+
+   | System | Luma folder |
+   | --- | --- |
+   | Mac | `~/Library/Application Support/Luma` |
+   | Windows | `%LOCALAPPDATA%\Luma\Hub` |
+   | Linux | `$XDG_DATA_HOME/luma` when that is set to an absolute path, otherwise `~/.local/share/luma` |
+
+   If you set `LUMA_HOME`, copy that folder.
+3. **Install 1.0.0** from the [same release and checksum list](#verify-the-download).
+   - **Mac** — Replace Luma in Applications and open it. Check **Settings → Mac permissions**. An ad hoc build can require new approval. If you build locally, [reuse your signing identity](../mac/README.md#keep-mac-permissions-across-local-builds).
+   - **Windows** — Extract the ZIP into a new folder, open `Luma.exe` and choose **Start coordinator**. If you turned on [screen links](../windows/README.md#optional-screen-links), choose **Disable links** in the old app first.
+   - **Linux** — Extract the new archive and run `./Luma.sh`.
+   - **iPhone and Android** — [Build and install the app again](mobile.md#update-the-phone-app) from the 1.0.0 source.
+4. **Do not open an old app on this folder again.**
+
+If Luma says another Luma is still running, end it or restart the computer, then open Luma again.
+
+### The first start
+
+Luma brings your notes, chats, workflows, keys, settings and sign-ins into 1.0.0. A page titled **Luma is getting ready** shows how far it is, then opens Home. Closing Luma in the meantime loses nothing. Paired devices are told to wait.
+
+If it cannot finish, the page says why and what to do next. For example, it says how much free space it needs. If the data is damaged or the file of the earlier version cannot be read, put your copy of the Luma folder back, or [open a backup](#open-a-backup).
+
+Afterwards, open **Storage → From before the update**. It shows what came across, what stayed behind and why. If a browser holds web chats of its own, open Luma in that browser. It asks before it brings locked chats across.
+
+### The folder from before
+
+The first start over earlier data makes a folder named `before-v1-` and the date inside the Luma folder, for example `before-v1-2026-12-29`. A later folder of the same day ends in `-2`. It keeps the earlier data as it stood: `keys.json`, the earlier folders, and `report.json` with the counts. Sign-in credentials, provider keys and device keys are not copied there. They stay in place. Things that you delete later are still in this folder, and an item that Luma could not bring across exists only there. Luma never deletes it.
+
+To put it back, quit Luma, open a terminal in the runtime folder and run the command for your system with your folder’s name.
+
+| System | Runtime folder | Command |
+| --- | --- | --- |
+| Mac | `/Applications/Luma.app/Contents/Resources` | `./node hub/first-start.js --put-back "$HOME/Library/Application Support/Luma/before-v1-2026-12-29"` |
+| Windows (PowerShell) | `coordinator`, beside `Luma.exe` | `.\node.exe hub\first-start.js --put-back "$env:LOCALAPPDATA\Luma\Hub\before-v1-2026-12-29"` |
+| Linux | `coordinator`, beside `Luma.sh` | `./node hub/first-start.js --put-back "$HOME/.local/share/luma/before-v1-2026-12-29"` |
+
+This repairs an import. It does not take you back to an old app. It moves the 1.0.0 data to `engine-aside-` and the date without deleting it, and puts the earlier keys and folders back. The next start of Luma imports them again, so work done since the first start is not in the new import.
+
+## Back up Luma
+
+Backups are off until you switch them on. In the Luma app or local dashboard, open **Storage → Backups**, enter the full path of a folder, preferably on another disk, and choose **Use this folder**. Luma shows a **recovery key** once. Keep it somewhere safe, away from the backups. Without it a backup cannot be opened.
+
+While Luma runs, it makes one backup a day and keeps the last seven that it made. **Back up now** makes one at once, **Check the last backup** opens the newest one with your key and writes nothing, and **New recovery key** replaces the key. Backups made before keep opening with the earlier key.
+
+A backup holds your Luma data, files, local Universe and household settings. It does not hold provider sign-ins, system permissions, device pairings or anything done after it was made.
+
+### Open a backup
+
+Only an empty Luma, with no notes, chats, workflows, goals, schedules or Universes of its own, can open a backup.
+
+1. If the Luma you have cannot open, quit it and rename its [Luma folder](#update-to-luma-100). Do not delete it. Then open Luma, which starts empty.
+2. Open **Constellation → Change coordinator** and choose **Open a backup here**.
+3. Enter the full path of the backup, or of the folder that holds your backups, and the recovery key. Choose **Open the backup**.
+4. Quit Luma and open it again. It uses the backup from this start.
+
+Then pair your devices again, sign in to your AI providers and grant system permissions. Connections wait for your approval.
 
 ## Verify the download
 
@@ -60,7 +127,7 @@ Compare all 64 hexadecimal characters with the entry for your file. **Stop if th
 
 ## Start your coordinator
 
-**Updating a Mac?** Keep Luma in Applications. Check **Settings → Mac permissions** before changing an existing grant. Ad hoc builds can require new approval. If you build locally, [reuse your signing identity](../mac/README.md#keep-mac-permissions-across-local-builds).
+**Updating?** Follow [Update to Luma 1.0.0](#update-to-luma-100). Keep Luma in Applications on a Mac.
 
 - **Mac** — Open the DMG, drag Luma to Applications and eject the image. For the ZIP, extract it and move Luma to Applications. Open Luma. Closing its window keeps it running. Click its Dock icon to return.
 - **Windows** — Extract the entire ZIP, keeping `coordinator` beside `Luma.exe`. Open `Luma.exe` and choose **Start coordinator**. To receive Windows app actions or sync the PC clipboard, [pair the Windows app](#open-the-receiving-app) separately.
@@ -91,7 +158,7 @@ Pair only trusted devices. **Invitations are single-use and expire in five minut
 1. In the coordinator’s sidebar profile menu, choose **Sign in or create account**. Check the account and compare the code in your browser.
 2. Choose **Pair this workspace** on the computer and confirm in your browser. Keep **Require a browser key** checked and choose **Save key file**. Store the encrypted `.lumakey` file privately. Signing in alone grants no machine access.
 3. For your own computer, open **Constellation → Add a computer → My computer** in the app or linked owner portal. The **+** beside **Machines** opens the same dialog.
-4. [Enter the pairing code](#open-the-receiving-app) on the new computer. The private link works too, including when an older version shows only a link. Both redeem the same invitation.
+4. [Enter the pairing code](#open-the-receiving-app) on the new computer. The private link works too. Both redeem the same invitation.
 
 **My computer grants owner access**, including shared clipboard history. For another person, [add a member under People](sharing.md#pair-then-grant-access) and create a separate invitation for each app or web workspace.
 
@@ -123,27 +190,22 @@ Sign in with the same verified identity. In a new browser, open the locked Const
 If you have multiple Constellations, select one from the sidebar profile menu. Choose a machine under **Run on**. A matching email through another sign-in provider can represent a different account.
 
 - Open **Chats** to continue a recent conversation on your signed-in coordinator or linked owner portal. Keep the coordinator online. For earlier local work, choose **Manage Luma sync → Sync to my account** on the coordinator.
-- Bookmark [History](https://luma.kaikoh.io/workspace/history), [Usage](https://luma.kaikoh.io/workspace/usage) or [Schedules](https://luma.kaikoh.io/workspace/schedules). Check the Constellation before starting work.
+- Bookmark [Usage](https://luma.kaikoh.io/workspace/usage) or [Schedules](https://luma.kaikoh.io/workspace/schedules). Check the Constellation before starting work.
 - **Sign out** ends this login. **Settings → Remove Constellation access for this account** revokes the link across browsers. If the coordinator is offline, ask its owner to remove the pairing under **Constellation → People** too.
 
-New web pairings use a browser key by default. Existing links keep their settings. The coordinator stores encrypted access details and web chats. The portal keeps account and routing records and serves the workspace code. Use one you trust. For standard links, the portal operator can decrypt access details and web chats. [Account privacy and older pairings](portal-accounts.md)
+New web pairings use a browser key by default. Existing links keep their settings. The coordinator stores encrypted access details and web chats. The portal keeps account and routing records and serves the workspace code. Use one you trust. For standard links, the portal operator can decrypt access details and web chats. [Account privacy](portal-accounts.md)
 
 ## Discover AI on this computer
 
-Open **Settings → Luma intelligence** on your main computer or in your linked workspace.
+Open **Settings → Luma intelligence** on your main computer or in your linked workspace. **Scan again** looks for the tools on your machines. Choose the **Planner** and **Machine agents**, set choices under **Models by feature** or **For each machine**, and set each program’s permission mode. Add or change provider keys under **Connections** in Luma on the main computer. Luma asks you to **Allow** a provider before it uses one that receives your content.
 
-| Where | Choose | Review |
-| --- | --- | --- |
-| Main computer | **Scan this computer** | **On this computer** |
-| Web workspace | **Models by feature → Scan coordinator** | **On the coordinator** |
-
-Choose a provider, then review the available models, effort and permissions. A scan does not install tools, sign you in or grant access. Your provider’s rates and limits still apply. **Check connection** sends a test request. [Set up Luma intelligence](agent.md#choose-the-model-and-tools)
+A scan does not install tools, sign you in or grant access. Your provider’s rates and limits still apply. [Set up Luma intelligence](agent.md#choose-the-model-and-tools)
 
 ## Choose a local model
 
 Choose an available model before you send your first message. To use Ollama, LM Studio or llama.cpp, start its server, load a model and scan again. Apple Intelligence is optional on supported Macs.
 
-Choose the agent provider in **Settings → Luma intelligence**. Set a fallback under **Models by feature**. For Notes, open **Writing tools**. In **New goal**, choose the machine first, then use its default provider or choose another one for this goal. [Host goals on a paired computer](agent.md#workflows-and-goals). A local server may forward requests externally. [Providers, privacy and costs](ai.md)
+In **Settings → Luma intelligence**, choose the model for each feature. In a chat, pick its model below the message box. A local server may forward requests externally. [Providers, privacy and costs](ai.md)
 
 ## Permissions and approvals
 
@@ -189,6 +251,14 @@ Use an installed app to add or delete items. [Paired phones](mobile.md#sync-copi
 ### Check an incoming copy
 
 Enable automatic text sharing on the sending computer, then copy a new harmless phrase. On Windows, select an older item with **Windows + V** to make it current. A linked Mac captures new copies only while its linked view is open. Check **Clipboard** in the same Constellation.
+
+## Known limits
+
+- **A reloaded dashboard tab** in a browser asks you to open the dashboard again. Open it from Luma.
+- **System proxy:** a tab that Luma opens for a task loads no pages on a network that needs a system proxy.
+- **Self-hosted portal with direct Google sign-in:** an owner who is signed in must sign out and in again on the second visit.
+- **Linux** needs the `libatomic` library. Install `libatomic1` on Debian and Ubuntu, or `libatomic` on Fedora and RHEL.
+- **A Developer ID Mac build** keeps the key of your data in the Mac’s Keychain. That data opens on another computer only by a [move](move-coordinator.md), or by a [backup](#back-up-luma) and its recovery key. A copied folder alone does not open there.
 
 ## Ask an AI assistant for help
 

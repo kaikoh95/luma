@@ -73,11 +73,11 @@ The display exists while Luma runs. Use the same menu to remove it. This experim
 
 Use an **Open URLs** action in Shortcuts with a link such as `luma://open/goals` or `luma://open/clipboard`. The Mac app brings its window forward and waits for the dashboard to load. If several links arrive during startup, the latest valid destination wins.
 
-The supported screen names are `chats`, `browsers`, `workflows`, `advanced`, `home`, `overview`, `pool`, `goals`, `clipboard`, `schedules`, `activity`, `notes`, `usage`, `settings`, `install`, `tailscale`, `pair` and `join`. Older `accounts` links open Machine pool. These links only open screens. The launcher ignores query strings, fragments, pairing invitations and extra path segments by rejecting the entire link. Enter a private invitation inside Luma when pairing.
+The supported screen names are `chats`, `browsers`, `workflows`, `advanced`, `home`, `overview`, `pool`, `goals`, `clipboard`, `schedules`, `activity`, `notes`, `usage`, `settings`, `install`, `tailscale`, `pair` and `join`. These links only open screens. The launcher ignores query strings, fragments, pairing invitations and extra path segments by rejecting the entire link. Enter a private invitation inside Luma when pairing.
 
 ## Build and open
 
-Use macOS 14 or newer, the Xcode developer tools, and Node.js 22.18 or newer. For the optional on-device model helper use the macOS 26 SDK. Run these commands from the project root.
+Use macOS 14 or newer, the Xcode developer tools, and Node.js 26 or newer. For the optional on-device model helper use the macOS 26 SDK. Run these commands from the project root.
 
 ```sh
 npm ci
@@ -88,6 +88,10 @@ open mac/bin/Luma.app
 The development build uses your current Node executable and the live `hub/` and `web/` directories. Keep the app in `mac/bin`. Quit an existing instance or terminal hub before opening another copy. The dashboard uses loopback port 9043. Pairing and device requests use port 9044 on the selected Wi-Fi or Tailscale interface.
 
 For a movable app on the same architecture, run `./mac/build.sh --bundle`. Set `LUMA_NODE` to select a standalone Node distribution. A build without a signing option is ad hoc and has no Apple notarization. An update can require fresh approval.
+
+## Your data
+
+The Luma folder is `~/Library/Application Support/Luma`. Before you [update to 1.0.0](../docs/install.md#update-to-luma-100), quit Luma and copy that folder, or check that a Time Machine backup has ended. Switch on [backups](../docs/install.md#back-up-luma) under **Storage**. A Developer ID build keeps the key of this data in the Keychain, so it opens on another computer only by a [move](../docs/move-coordinator.md), or by a backup and its recovery key.
 
 ## Keep Mac permissions across local builds
 
@@ -140,7 +144,7 @@ Apple Shortcuts may request additional permissions. A Shortcut still waiting aft
 
 In the Mac app’s local coordinator dashboard, choose **Advanced** and select this Mac to see its tmux sessions. Use tmux 3.4 or later on the default server under the same macOS user as Luma. **Attach** shows the active pane inside Luma. Local attachment requires no screen sharing or permission to automate Terminal. Choose **Detach** before sharing your screen.
 
-To allow ongoing owner access on a linked Mac, open **Machine pool → Linked pool · tmux access**. No screen is shared. For temporary access during a screen session, **Allow tmux attachment** lets the pool owner see and type in an existing session, even when the pane is off screen. A linked owner web workspace with **Full control** can receive this access without another prompt on the Mac coordinator. **Stop Sharing** disconnects the remote client. See [terminal controls and limits](../docs/install.md#attach-to-an-existing-tmux-session).
+To allow ongoing owner access on a linked Mac, open **Constellation → People → Linked account · tmux access**. No screen is shared. For temporary access during a screen session, **Allow tmux attachment** lets the Constellation owner see and type in an existing session, even when the pane is off screen. A linked owner web workspace with **Full control** can receive this access without another prompt on the Mac coordinator. **Stop Sharing** disconnects the remote client. See [terminal controls and limits](../docs/install.md#attach-to-an-existing-tmux-session).
 
 ## Screen sharing
 

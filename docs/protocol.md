@@ -1,6 +1,23 @@
 # Luma device API v1
 
-[Pairing](#direct-client-connections) · [Access](#authorization-and-claims) · [Agent](#agent-tasks) · [Clipboard](#shared-clipboard) · [Portal](#encrypted-web-workspace) · [tmux](#tmux-inventory-and-human-input)
+[Native apps](#operations-of-the-native-apps) · [Pairing](#direct-client-connections) · [Access](#authorization-and-claims) · [Agent](#agent-tasks) · [Clipboard](#shared-clipboard) · [Portal](#encrypted-web-workspace) · [tmux](#tmux-inventory-and-human-input)
+
+## Operations of the native apps
+
+The iPhone, Android and Windows apps, a linked computer's window and a directly paired browser speak these operations. They run on the same engine as the dashboard.
+
+| Operation | Direct HTTPS | Through the portal |
+| --- | --- | --- |
+| State, including usage in `metrics` | `GET /v1/state` | `state` |
+| Send a message | `POST /v1/ask` | `ask` |
+| Follow and control a turn | `POST /v1/sessions` | `sessions` |
+| Goals and schedules | `POST /v1/goals`, `/v1/schedules` | `goals`, `schedules` |
+| Clipboard | `POST /v1/clipboard` | `clipboard`, `clips` |
+| Jobs | `POST /v1/jobs/{id}/resolve` | `resolve`, `approve` |
+
+A linked computer uses the same operations under `/v1/linked/`. None of these clients uses the dashboard's `/v1/engine` door, which answers 403 `not_owner` to a paired device. The portal's own pages use the `engine` operation, for the owner and for members.
+
+A request with a valid device token for an operation that does not exist gets HTTP 409 with code `update_needed` and the text `Update Luma on that computer`. It never gets 401, 403 or 404 for that, because a client may drop its pairing at those. 401 means that the token is not valid. State sent to a paired client carries `v1:true`. A linked computer that reads a state without it shows `Update Luma on your main computer`, keeps its link and its data, and sends no write.
 
 ## Phone capabilities
 
@@ -10,15 +27,11 @@ The phone returns its answer as text. A supported action suggested by that model
 
 ## Live owner requests
 
-Agent descriptions expose an optional `interactive` list. An active owner turn can include `session.agent.handoff` with `id` and `kind` in state and watch results. Send `{op:"status",chatId,turnId}` to the sessions endpoint from the original workspace to get the live message and optional action, origin and machine. A browser request may include a canonical public HTTPS `website` matching its exact origin. Offer this address only as a user-activated external link. Returning from that site never submits a decision. Recheck this exact request before submission. Render all values as text.
+A turn that waits for you carries `session.agent.handoff` with `id` and `kind`, which is `approval` or `question`, in state, list and watch results. Send `{op:"status",chatId,turnId}` to the sessions endpoint to get the `message` of that exact turn. Render it as text.
 
-Send `{op:"respond",chatId,turnId,handoffId,decision}` with `answer` and a plain-text answer field for a question, `approve` for an approval or `continue` for a browser or computer handoff. Use `decline` to stop any request. Only the question response may include an answer field of 1 to 1,000 characters. Never retry a response automatically. Acknowledgement confirms receipt only. Read the final turn for the outcome.
+Send `{op:"respond",chatId,turnId,handoffId,decision}` with `answer` and a plain-text `answer` field for a question, or `approve` for an approval. Use `decline` to refuse. Never retry a response automatically. Read the final turn for the outcome. A paired device can answer only a turn that it asked for itself. Other cards are answered on the computer: these requests, and `takeover`, get 409.
 
-For `computer`, exact status includes `machineId`, `machine`, `action` and `canRequestScreen`. Recheck the requested, selected and actual target against the original account and online device before presenting an action. A screen request has its own permission and approval. A manual viewer grant for the exact requester and machine may remain open during `continue`. Other active sessions and pending requests must end first. Never submit credentials, screen data or the manual outcome as an answer.
-
-Requests are in memory, bound to the active owner, original sender, target, turn and model revision. The general stream carries no prompt or answer. Response handling bypasses the chat queue so a pending foreground request can be answered. No new permission is added to scheduled grants.
-
-The optional integer `session.agent.inputWaitMs` counts time spent waiting for a live response. Lists and watches carry completed waits. An exact active status can include the current wait. The coordinator keeps total elapsed time and model time separate. Pending waits have no durable start time and cannot accrue downtime on restart.
+Use `{op:"pause"}` or `{op:"stop"}` with the exact `chatId` and `turnId`. `session.agent.canPause` says when a turn can pause.
 
 ## Direct client connections
 
@@ -26,7 +39,7 @@ The coordinator dashboard creates a one-use QR/paste string, valid for 5 minutes
 
 * POST /v1/pair with {"code":"…","name":"Office PC","platform":"windows","capabilities":["note","timer","open_url","maps","clipboard"]}. Native platforms are `macos`, `windows` and `linux`. Returns {"token":"…","deviceId":"…"}.
 * Other direct native API calls require the `Authorization: Bearer <token>` header. GET /v1/state returns {"self":"id","devices":[{"id":"mac","name":"Mac","platform":"macos","online":true,"capabilities":["note",…]}],"jobs":[Job,…]}. Includes recent jobs to/from caller and active jobs, newest first. Poll every ~3s in foreground. Devices are online for ~12s after last poll. The coordinator keeps the ID `mac` across platforms. Use its `platform` and `capabilities` fields to identify available actions.
-* POST /v1/ask {"text":"set a 5 minute timer","target":"id"} returns {"reply":"…","job":Job or null}. Target defaults to self if omitted. A request can return one job, an answer, an offer or a planned goal. A job targeting the coordinator can already have a final receipt when the response arrives.
+* POST /v1/ask {"chatId":"uuid","turnId":"uuid","text":"set a 5 minute timer","target":"id"} returns {"reply":"…","job":null,"session":…} for a finished turn and {"session":…,"background":true} for one that goes on. `chatId` is required. Target defaults to self if omitted.
 * POST /v1/jobs/{id}/resolve {"status":"running"} to claim before execution. Only target may claim a pending job. On successful claim response {"job":Job} execute once, then resolve with {"status":"done","result":"…"} or status failed. To reject pending directly use status declined. Sender can cancel pending via status cancelled. All return {"job":Job}. Follow the authorization rules below and never replay an already claimed job. Surface handoff to another app honestly.
 * POST /v1/unpair {} removes caller and returns {"ok":true}.
 * Job shape {"id":"…","from":"id","target":"id","text":"original request","action":"timer","value":"300","summary":"Start a 5 minute timer","status":"pending","result":"","createdAt":"2026-12-15T01:34:22.000Z"}. These example fields are strings. Status pending/running/done/failed/declined/cancelled/expired. Treat unknown fields as optional.
@@ -48,11 +61,7 @@ A restart clears pending automatic approvals. An expired approval leaves the job
 
 ## Agent tasks
 
-Use `agent` with `{op:"goalProviders",target}` to read an online machine’s available providers, default ID and revision. Send that revision as `providerRevision` on `goals.createAgent` alongside the coordinator settings revision. Omit `provider` for the machine default. A stale choice needs a refresh.
-
 A desktop hosting owner goals polls over its existing authenticated pairing. Each delivery has a unique ID and is sent once. The host resolves provider settings locally. It returns a text receipt and usage counters. Disconnecting or losing the lease stops the outstanding run. Work already performed can persist.
-
-The owner’s `agent` settings descriptor may include a display-only `coordinatorVersion`. Keep using the opaque `revision` when saving. A version string is never evidence of access. Use the authenticated `describe` operation to inspect the current provider and grants.
 
 See the [Agent guide](agent.md) for setup and examples. The coordinator authenticates every call. Only clients on its owner account receive `state.agent` and can start an Agent turn. Treat an absent object or `enabled:false` as unavailable. When present it contains `enabled`, `provider`, `name`, `external`, `modelLed:true`, `autoSteps:true`, `startInAgent` and the available built-ins plus approved connector IDs in `tools`. Show the provider and external-processing notice before sending. Only the coordinator and linked owner workspace can configure these settings.
 
@@ -74,7 +83,7 @@ Local MCP uses Streamable HTTP POST with JSON-RPC 2.0 and JSON or SSE responses.
 
 ### Submit and recover a turn
 
-Send free text to `/v1/ask` with `modelFirst:true` and the session fields. Set `agent:true` for a multi-step Agent task. Omit it for one Chat decision. Older command clients omit `modelFirst` to keep literal commands local. A leading `Agent: ` in the message also selects this mode. Use fresh UUIDs for a new chat and turn. The encrypted sync operation is `ask`.
+Send free text to `/v1/ask`. Use fresh UUIDs for a new chat and turn, and add `background:true` to get an answer at once. The encrypted sync operation is `ask`. A turn can add `attachments` with `luma:true`. Send the `runRevision` from `state.agent` as `agentRevision`: a change in who would read the request is then refused with 409. A chat with a running turn refuses a second one. To replace it, send `steer:true` with `previousTurnId` and a fresh `turnId`.
 
 ```json
 {
@@ -82,25 +91,17 @@ Send free text to `/v1/ask` with `modelFirst:true` and the session fields. Set `
   "turnId": "b86f1ac7-4b42-4842-8aa0-615fe8664efd",
   "target": "mac",
   "background": true,
-  "modelFirst": true,
-  "agent": true,
-  "text": "Use the calculator to find 18% of 120."
+  "text": "Set a 5 minute timer"
 }
 ```
 
-Use `state.chatSessions` for progress and POST `/v1/sessions` with `op:"status"`, `chatId` and `turnId` for a specific turn. An Agent session includes `agent.provider` (display name), `agent.modelLed`, `agent.rounds`, `agent.stepCount`, `agent.steps`, `agent.files` and optional `agent.pending` (job ID). Steps contain `title`, `detail`, `state` (`running`, `done` or `failed`) and optional `target` and `jobId`. Older summaries can omit file metadata and include only the last step. Request full status before displaying an older turn. The visible tool list can be shorter than the number of model decisions.
+Use `state.chatSessions` for progress and POST `/v1/sessions` with `op:"status"`, `chatId` and `turnId` for a specific turn. A session includes `agent.provider` (display name, when known), `agent.rounds`, `agent.stepCount`, `agent.steps` and `agent.serial`. Steps contain `title`, `detail`, `state` (`running`, `done` or `failed`) and an optional `target`. Request the exact status before displaying an older turn.
 
-For a turn advertising `agent.live`, a client can send `{"op":"watch","chatId":"…","turnId":"…","after":0}` to the same sessions endpoint. Start at zero and use the returned `cursor` on the next read. A response includes the authorized session summary, public progress events, the cursor and `ended`. A current read waits up to nine seconds. A heartbeat may contain no events. Only the latest 32 progress events live in memory on the coordinator. Discard packets for the wrong conversation, turn or account. A changed coordinator can reset the cursor. Recover from the ordinary session summary. Use the existing status request for the authoritative final reply.
+For a turn advertising `agent.live`, a client can send `{"op":"watch","chatId":"…","turnId":"…","after":0}` to the same sessions endpoint. Start at zero and use the returned `cursor` on the next read. A response includes the authorized session summary, up to 32 progress events, the cursor and `ended`. A current read waits up to nine seconds. Progress events hold labels of the coordinator and never the answer. Discard packets for the wrong conversation, turn or account. Use the status request for the authoritative final reply.
 
 The owner dashboard can POST an empty JSON object to `/v1/jobs/{id}/approve` for a different machine when the original outgoing request has `canReview`. The portal uses its encrypted approve operation. Neither accepts replacement arguments. A successful handoff still needs a receipt.
 
-An Agent turn can stay `running` during device review. Match a pending job by its ID, sender and status. Reuse the normal review and receipt flow. Supported explicit same-account actions may run immediately. Generated actions outside the interactive controls listed above require review, as do actions from scheduled Agent turns. The coordinator checks saved destinations and waits up to four minutes for a receipt after handoff. Luma permits an unapproved job to wait for a reviewer until normal job expiry, up to 24 hours. No grant duration changes. A failed or interrupted Agent turn withdraws pending work. A claimed action may still finish. A restart marks interrupted Agent work failed without replaying it.
-
-When an owner client opens a resumable task for review, request `status` with both `chatId` and `turnId`. Only that sender’s latest resumable turn includes `session.agent.goal`. Display it as plain text. The coordinator omits it from state lists and event streams. A paired client can send the current `state.agent.runRevision` as `agentRevision` with a continuation to reject a change in settings. This value does not grant configuration access.
-
-A completed Agent turn may expose `session.scheduleDraft:true`. Request exact status before review. A draft uses `result.timing.mode:"agent"` with the task in `brief`, previously resolved `target` and timing fields. Keep the machine fixed. Submit the ordinary reviewed `createAgent` request with `draft:{chatId,turnId}` to save it. The server checks the authenticated sender, latest turn, target, owner scope, current configuration and consent. It removes the draft in the same save as the new schedule. After a lost response, read schedules before retrying. Scheduling a task and executing an occurrence are separate operations.
-
-Use the same exact-turn Stop and Steer calls as other background chats. To continue with Agent when steering, include `agent:true` or the prefix again. An idempotent retry must preserve the sender, chat ID, turn ID, text, target and Agent mode. A conflict returns 409.
+A retry must keep the sender, `chatId`, `turnId` and text. The same turn ID with other text returns 409.
 
 ### Read a chat workspace
 
@@ -122,7 +123,7 @@ Windows pairs with platform windows and can advertise any of note, clipboard, ti
 
 ## Goal lifecycle
 
-POST `/v1/goals` uses the same bearer identity as requests. The caller owns the goal and is the only client identity that can read or edit it. The local app and coordinator dashboard share an identity. The coordinator stores goal data. Unpairing removes a peer’s goals. GET `/v1/state` returns `goals` and `canThink`. On peers this boolean includes the owner’s AI setting. The dashboard also checks `profile.intelligence`.
+POST `/v1/goals` uses the same bearer identity as requests. The coordinator's own screens and the owner's signed-in browser make goals and schedules in their pages, so `create` and `fromJob` answer 409 to them. `createAgent` answers 409 `update_needed`. The caller owns the goal and is the only client identity that can read or edit it. The local app and coordinator dashboard share an identity. The coordinator stores goal data. Unpairing removes a peer’s goals. GET `/v1/state` returns `goals` and `canThink`. On peers this boolean includes the owner’s AI setting. The dashboard also checks `profile.intelligence`.
 
 ```json
 {"op":"create","mode":"routine","target":"mac","brief":"Open Calendar\nSet a 5 minute timer"}
@@ -148,7 +149,7 @@ POST `/v1/outline` on loopback takes a brief and a target, proposes plain-text c
 
 A sender can also create a new plan with `op:"fromJob"` and the id of its own completed request. Full round-trip validation of the stored arguments occurs before a plan is saved. A wait step has kind `wait`, a duration in seconds encoded as a string in `value`, and a UTC millisecond timestamp in `until` once started. The hub resumes it after a restart. No OS action or remote approval is required to wait.
 
-A Chat or Agent model can suggest a schedule draft. The timing proposal uses the hub’s local zone and includes cadence, optional firstAt and minutes. If needsTime is true the dashboard requests a start time. No schedule is created until the user reviews and submits it. A named-browser command uses action `browse` and a stringified JSON value containing an installed browser and HTTPS URL. The helper rediscovers available apps before launching.
+A named-browser command uses action `browse` and a stringified JSON value containing an installed browser and HTTPS URL. The helper rediscovers available apps before launching.
 
 ## Storage and operation
 
@@ -192,17 +193,17 @@ The [portal account](portal-accounts.md) links one verified identity to a browse
 * With `clipFilesV1`, send `op:"begin"` with a filename in `name`, `mime` and byte `size`. Use the returned `id` for sequential `op:"write"` requests with the expected byte `offset` and up to 384 KiB of unpadded base64url-encoded `bytes`. Only writes use the native `clipFile` relay envelope. The final reply includes the saved clip. Check its SHA-256. Use `op:"cancel"` with the upload ID to discard a partial file. Incomplete transfers expire after two minutes without progress. For `op:"read"`, use the published clip ID and offset. Verify the complete file before use.
 * The `organizer` operation selects the notebook from the authenticated pairing. Members use their own notebook. Timers and the host’s writing provider remain owner-only. Use `list` for pages of ten notes and timers, or `create`, `edit` and `remove` for a specific `kind` of `notes` or `timers`. Edits and removals require the current `id` and `version`. A stale version returns 409. Restarting a timer gives it a new ID.
 * The web-only `catalog` request returns application names and browser names for an online machine on the requesting account that allows those actions. A grant to a different account excludes the catalog. Web `approve` requires the original sender, a pending job ID with an empty body, an online eligible destination in the same account and the current routing rule. It dispatches the saved action once. It cannot change parameters, approve a Shortcut or start a screen session.
-* The workspace uses `goals`, `schedules`, `outline`, `destinations` and `ask` under the current pairing. The browser can request screen assistance on eligible Macs with separate local consent.
+* The browser can request screen assistance on eligible Macs with separate local consent.
 
 ### Efficient refresh and recovery
 
-Linked web clients opt into incremental `state` responses with `snapshotV1: {}`. Save the returned tags in memory with their exact sections and send those tags back on the next request. The coordinator builds the authorized view for each request. An unchanged, tagged section may be omitted from the response. Only `jobs`, `goals`, `schedules`, `chatSessions` and `metrics` qualify. The browser uses the base captured by that request and rejects an unknown reference, account or pairing. Clear the base on access loss. A full snapshot remains the default for earlier clients.
+Linked web clients opt into incremental `state` responses with `snapshotV1: {}`. Save the returned tags in memory with their exact sections and send those tags back on the next request. The coordinator builds the authorized view for each request. An unchanged, tagged section may be omitted from the response. Only `jobs`, `goals`, `schedules`, `workflows`, `chatSessions`, `metrics` and, with `linkedWorkV1`, `linkedWork` qualify. The browser uses the base captured by that request and rejects an unknown reference, account or pairing. Clear the base on access loss. A full snapshot is the default.
 
 A client that supports streaming decompression can also send `gzipV1: true`. The coordinator can compress a large changed snapshot before encryption. After authenticating the envelope, decode `gzipV1` as base64url, gunzip it to exactly `size` bytes and parse the UTF-8 JSON. Reject invalid sizes and output exceeding 24 MiB. The relay still enforces its encrypted response size limit. Very large or poorly compressible histories may require a direct connection.
 
 For encrypted browser history, `transcript` can send the current `revision` and the lowercase hex SHA-256 `baseHash` of the encoded ciphertext. The portal checks the grant first. When both values match, it returns the revision, hash and `unchanged: true`. A conditional `saveTranscript` supplies that base plus the new encrypted box. On a 409, reload the transcript and merge by stable IDs before retrying.
 
-Status requests can finish while a model is working. After losing a chat acknowledgement, look up the same `chatId` and `turnId` before retrying. Never assign a new turn ID to a retry. After clearing, forgetting or evicting a turn the coordinator keeps a hash of its sender and turn ID with an expiration time. Delayed retries matching that record return 409. The limit is 1,024 records or 24 hours, whichever comes first. A pending machine choice exposes `offerId` in the sender’s session summary. Resolve it against the current pool offers and let the coordinator recheck the destination at decision time.
+Status requests can finish while a model is working. After losing a chat acknowledgement, look up the same `chatId` and `turnId` before retrying. Never assign a new turn ID to a retry. A turn ID that was cleared or forgotten is refused with 409 for good. A pending machine choice exposes `offerId` in the sender’s session summary. Resolve it against the current pool offers and let the coordinator recheck the destination at decision time.
 
 ## Browser profiles and installation
 
@@ -220,21 +221,17 @@ A second Mac uses a native invitation. POST `/v1/linked/pair` is available only 
 
 A paired browser sends actions to installed machines. POST `/v1/destinations` saves an action and target for the authenticated sender. An empty target clears it. The server checks the current account, allowed actions, target presence and any pinned destination. A share is required for another account. Screen permission is distinct.
 
-POST `/v1/ask` accepts an optional UUID `chatId`. The server derives the account and sender from authentication. `state.metrics` returns that account’s totals and up to 250 recent sessions. Counts persist on the hub. Reported provider token counts take precedence when available. External calls without a price are counted in `unpriced`. The numeric `cost` is the known USD subtotal. `reportedCosts` counts provider price reports and `reportedUSD` is the portion of that subtotal they supplied. Missing fields on older versions indicate unavailable provenance. For the latest retained turn use `session.usage` for Chat or `session.agent.usage` for Agent. Neither should be added to the conversation total. Refreshing a stopped turn may return updated counters as outstanding requests finish. Other counts are estimates based on serialized input and output sizes. Local inference has zero external API cost.
+POST `/v1/ask` accepts an optional UUID `chatId`. The server derives the account and sender from authentication. `state.metrics` returns that account’s totals and up to 250 recent sessions. Counts persist on the hub. Reported provider token counts take precedence when available. External calls without a price are counted in `unpriced`. The numeric `cost` is the known USD subtotal. `reportedCosts` counts provider price reports and `reportedUSD` is the portion of that subtotal they supplied. A missing field means unknown. For the latest retained turn use `session.usage` for Chat or `session.agent.usage` for Agent. Neither should be added to the conversation total. Refreshing a stopped turn may return updated counters as outstanding requests finish. Other counts are estimates based on serialized input and output sizes. Local inference has zero external API cost.
 
 `metrics.actors` groups all-time usage by Luma, machine agents, delegated tasks, other AI work and earlier usage. Each session’s optional `work` array groups recent calls by role, task type, destination, AI host, provider and settings. The server resolves `target` and `host` to machine names visible to the caller. `parentChatId` is available only to the original sender. A delegated session counts separately from its parent. These breakdowns are already included in account totals.
 
-Paired agents report cumulative counters on progress updates and completion. The coordinator records each positive change once per task. Earlier clients may send only a final report. A missing report cannot establish zero usage.
+Paired agents report cumulative counters on progress updates and completion. The coordinator records each positive change once per task. A missing report cannot establish zero usage.
 
 Clients with `state.chatSessions` can submit a UUID `chatId`, unique UUID `turnId`, `background:true`, message `text` and a machine `target` to `/v1/ask`. Short requests return their result and session immediately. A background acknowledgment contains the session. Match by sender, chat and turn. Reuse the exact ID to recover a retained turn, never to submit another instruction.
 
-POST `/v1/sessions` with `op:"status"`, `chatId` and `turnId` for a summary and any result. The states are queued, running, waiting, review, complete, stopped and failed. Use `op:"stop"` with both IDs to abort generation and withdraw queued work. To replace current instructions send a new ask with `steer:true`, `previousTurnId` and a fresh `turnId`. Stale updates are rejected. An action already running may still complete. Use `op:"forget"` with a chat ID to drop inactive conversation memory. The sync operations are `ask` and `sessions`. Relay encryption and existing pairing checks apply.
+POST `/v1/sessions` with `op:"status"`, `chatId` and `turnId` for a summary and any result. The states are running, waiting, complete, stopped and failed. Use `op:"stop"` with both IDs to abort generation and withdraw queued work. To replace current instructions send a new ask with `steer:true`, `previousTurnId` and a fresh `turnId`. Stale updates are rejected. An action already running may still complete. Use `op:"forget"` with a chat ID to drop inactive conversation memory. The sync operations are `ask` and `sessions`. Relay encryption and existing pairing checks apply.
 
-A verified coordinator and its single linked owner workspace may receive `linkedControl:true` on the latest active turn in shared history. Only offer controls when this flag is present. Send `{op:"stop",linked:true,chatId,turnId}` to `/v1/sessions` for an acknowledgment, then refresh history. Unless `linkedStopOnly:true`, a replacement ask may instead include `linked:true`, `steer:true`, `background:true`, the same `chatId`, the exact `previousTurnId` and a fresh `turnId`. The coordinator verifies the link and current turn again. The new turn belongs to the requester. The coordinator rebuilds recent context from up to four shared turns. Private files, tool results and checkpoints stay with the original sender.
-
-Match a live entry in `linkedChatSessions` to the same authorized `chatId` and `turnId`. Its activity labels and usage can change without a new history revision. For a supported handoff, fetch the prompt with `{op:"status",linked:true,chatId,turnId,handoffId}`. Respond with the same IDs, `linked:true`, `op:"respond"` and the appropriate `decision`. Include `answer` only with the answer decision. A `linkedReview:true` step needs the original workspace. Never infer permission from a transcript or live description.
-
-For a follow-up from the original sender or an authorized linked owner during a native manual wait, include `previousHandoffId` with `steer:true`, `previousTurnId`, `background:true` and a fresh `turnId`. The coordinator checks the sender, live manual request, target, agent selection and permissions before interrupting the old turn. Replaying the identical request recovers its receipt. A changed step requires review. Sending text never records approval, decline or completion.
+The coordinator and its single linked owner workspace can work on each other's turns. Send `linked:true` with `status`, `stop` or `respond` and the exact `chatId` and `turnId`. A linked status returns `linkedControl:true`. To steer, send an ask on the same `chatId` with `steer:true`, the exact `previousTurnId` and a fresh `turnId`. The new turn belongs to the requester. `state.linkedWork` lists the other side's work.
 
 POST `/v1/intelligence` on the coordinator dashboard accepts `op:"list"` to query locally installed Ollama models. With `op:"set"`, supply `model` and `enabled`. An empty model clears the selection. Apple Intelligence is optional on supported Macs and requires an explicit selection. All clients can check `state.intelligence`. For other providers, the local settings API also accepts `op:"describe"` and `op:"remove"`. Pass `provider` as openai, anthropic, gemini, xai or ollama-custom, with an API key and an endpoint only for custom Ollama. Saving a remote model requires `consent:true`. Optional rates are USD per million tokens for input, output, cached and cacheWrite. See [the model guide](ai.md) for connection rules. These operations are unavailable to paired clients, including browsers.
 
@@ -243,10 +240,6 @@ When polling `frame`, the viewer may echo the random `frameTag` of the last disp
 POST `/v1/assist` lets a permitted account ask to control the hub’s main display. Every account starts off. A request lasts one minute. Approval occurs locally. Active sharing continues while the host and viewer stay connected and authorized. An unanswered host heartbeat ends sharing after nine seconds, a missing viewer after fifteen. An authorized viewer on another workspace page can issue a scoped `heartbeat` without receiving an image. Returning to the viewer requires a fresh frame for input. Agent steps need an additional opt-in and plan review. The sender’s identity and current permission are checked on every operation. The service keeps session data, images and inputs out of persistent action history. Receiving clients do not accept screen commands as scheduled jobs. A named button review includes a normalized preview marker. The signature that binds a button to its window stays on the coordinator. The requester must use the original plan, session and chat within 30 seconds. Discarding a review invalidates that specific plan.
 
 For an approved desktop app task, `session.vision:true` advertises a provider connection that accepts images. Display `visionName` when offering screenshot sharing. Only send `vision:true` on `goal` after an explicit choice for that task. A running visual task can send the entire shared screen with each decision, including when the viewer is closed. `takeover` pauses those requests. Indicate screenshot sharing before `resumeGoal`. The coordinator still validates the foreground window and control before pressing a button. Manual handoffs, named button commands and phone previews do not accept this option.
-
-A native worker may propose one foreground app button by application and exact label. For a local Mac review, the handoff includes `localButton`. The launcher must claim the current handoff through the local app task bridge. A chat approval alone cannot trigger a press. Luma rechecks the foreground app, window and button, consumes the request once and resumes only on a verified result or a manual response. A missing receipt never triggers an automatic retry.
-
-An assist request opened from a native manual card also includes the verified `handoffId`. The hub checks the current request, requester, desktop and existing screen grant. The session allows manual input only. A phone-only step has no desktop action. A native worker can propose one ordinary named button on a live desktop with app tasks enabled. The hub binds the review to the app, window, button and session for up to 30 seconds. Only an explicit approval can trigger a second inspection and a single press. A changed or uncertain result returns the task to the person without retrying.
 
 ## tmux inventory and human input
 

@@ -4,7 +4,7 @@
 
 ## Local and linked Universes
 
-The desktop app opens an encrypted local Universe without signing in. A linked owner workspace can use that same graph while the coordinator is online. If a linked account has its own Universe, the map shows both with separate identifiers. Use **Copy to another Universe** to copy an entry and its original into the other graph. Copied entries start as reference material.
+The desktop app opens an encrypted local Universe without signing in. A linked owner workspace can use that same graph while the coordinator is online. If a linked account has its own Universe, the map shows both with separate identifiers. Use **Copy to another Universe** to copy an entry and its original into the other graph. Copied entries start as reference material. A move to another coordinator and a [backup](move-coordinator.md) carry the local Universe with its key.
 
 ## Key and coordinator access
 
@@ -18,7 +18,9 @@ Universe settings show when the coordinator’s session expires. Opening an unlo
 
 An original of up to 25 MiB is preserved byte for byte in private Storage. Download it from its entry on another authorized surface. Originals in the linked Universe remain available when the source machine is offline. The local Universe serves originals from its coordinator. Explicit references and automatic matches can include a full UTF-8 original within the run's 16,000-byte Universe context budget. A coordinator Agent with an image-capable model can use one full JPEG up to 475 KiB. Other binary originals remain downloadable. A run that cannot use an explicitly selected original reports the limitation.
 
-Luma selects a discovered small model on the selected compatible provider when one is available. Universe settings allow choosing a discovered AI provider, model and effort override. Supported reasoning adapters apply the effort setting. Suggestions use a bounded excerpt and reviewable tags or a theme. Self-improvement is enabled initially and reviews the overall Luma run once. Review, edit or dismiss a proposal in Universe. Only the owner can save a proposal or entry as standing instructions. Turning Self-improvement off stops automated retrospectives.
+Luma selects a discovered small model on the selected compatible provider when one is available. Universe settings allow choosing a discovered AI provider, model and effort override. Supported reasoning adapters apply the effort setting. Suggestions use a bounded excerpt and reviewable tags or a theme. Only the owner can use an entry as a standing instruction.
+
+With **Self-improvement** on, Luma can file a lesson from a proven outcome as reference material, listed as **Learned by Luma**. You can edit or delete it, or undo the lesson. In 1.0.0 this goes on only in a Universe where Self-improvement had already run. Elsewhere, including a new Universe, nothing is learned. Turning it off stops it.
 
 The System node explains how to ask about Luma Intelligence. Mention `@System` to include a short guide to what Luma can do. A coordinator can supplement this guide with its owner-only `universe-system-guidance.txt` beside its data file. Set the file to mode `0600`. Luma reads it as runtime guidance when System is explicitly mentioned. The System panel, reference catalogue, and public notes do not display the file or internal product prompts.
 

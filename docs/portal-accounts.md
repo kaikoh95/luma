@@ -10,7 +10,7 @@ Open your profile at the bottom of the sidebar for **Settings** and **Sign out**
 
 To revoke access across browsers, open **Constellation → People** on the main computer and disconnect the portal for that person. Each portal link represents an account. Browsers do not count as computers.
 
-**Sign-in methods.** On hosted Luma, open **Settings → Account** to check your passkey, email and password, and Google sign-in. Choose a method to set it up or manage it on kaikoh.io. Web pages check the current browser session. The desktop app shows the status from the last confirmed sign-in on this computer. Choose **Refresh status** and confirm the matching code in your browser to update it. Earlier installations show **Not checked** until you do this. Signing out clears the local account details.
+**Sign-in methods.** On hosted Luma, open **Settings → Account** to check your passkey, email and password, and Google sign-in. Choose a method to set it up or manage it on kaikoh.io. Web pages check the current browser session. The desktop app shows the status from the last confirmed sign-in on this computer. Choose **Refresh status** and confirm the matching code in your browser to update it. Signing out clears the local account details.
 
 **Your computer.** Select **Local** in the desktop header or **Sign in** in the account menu. Check the account and compare the code in your browser. The computer appears under **Signed-in computers**. Choose **Pair this workspace** on the computer and confirm in the browser to use its machines. Already paired through a setup code? Sign in on the computer with the same verified account to keep the existing link.
 
@@ -20,29 +20,23 @@ Setup codes and invitations last five minutes. Owners can still choose **Connect
 
 New web pairings [require a browser key](#require-a-browser-key) by default. To use another browser, sign in and open your saved key file there. Existing links keep their settings. With a standard link, every browser signed in to the same verified account can use its authorized machines and read recent web chats. Luma checks the provider, project where applicable and user ID. An email match alone cannot transfer access.
 
-Keep the coordinator online. It stores encrypted access details and recent web chats in its local `web-workspaces` directory. The portal relays encrypted messages in memory and keeps account, routing and permission records. For standard links, the portal operator can decrypt access details and web chats. Use a [portal you trust](self-hosting.md) because it supplies the code your browser runs.
+Keep the coordinator online. It keeps your chats, notes and workflows, and the encrypted access details of each link. The portal relays encrypted messages in memory and keeps account, routing and permission records. For standard links, the portal operator can decrypt access details and web chats. Use a [portal you trust](self-hosting.md) because it supplies the code your browser runs.
 
 When an agent is connected to Luma, the portal also keeps a record for each workspace. It holds a workspace ID, the opaque account ID of its owner, the opaque hash by which the portal already knows the computer, an epoch that goes up each time another computer becomes the coordinator, that coordinator's public host key, and the handles of agent connections: those the owner has ended, and those that are live while they are live. A handle is a random ID. The record holds no name, label, address, token, permission or content. With it, a connection that the owner ends at the portal stays ended while the computer is off, and a computer that comes back obeys the record before it answers an agent.
 
 A Node portal keeps this record in `workspaces.json` in its data folder, beside `tasks.json`. A Cloudflare portal keeps it in tables of its own in the same Durable Object. Neither changes a file or a table that the portal already had. [Moving a Node portal to Cloudflare](cloud-hosting.md) does not take the record along, so `deploy.js migrate` and `deploy.js check` refuse a portal that holds one and move nothing.
 
-Each Constellation link holds up to 128 KiB of encoded encrypted messages across all threads. A verified owner link also shows recent interactive conversations from the signed-in coordinator. The other side reads these in memory over the encrypted connection. Only messages sent from the browser enter its saved transcript. Delete messages where they were sent. This recent view is not a backup.
-
-The coordinator and its verified owner workspace can **Stop** or **Steer** the latest active task in a shared chat from either side. Browser tasks offer **Stop** only. Approvals stay with the original sender. The coordinator retains up to 80 recent turns per sender plus active work. Closing a tab or signing out leaves that work running. The coordinator must be online to delete its copy. Usage, receipts and separate goals remain. See [AI and background chats](ai.md) for model access and external processing.
+A signed-in workspace draws the same pages as your computer and reads your chats, notes and workflows from it over the encrypted connection. A member sees only their own chats and notes and the actions you granted.
 
 **A linked workspace can authorize work.** A signed-in browser can send supported direct commands to the linked Luma account’s own machines. Other accounts’ devices require an explicit grant and review. The workspace can start eligible routines, manage its schedules and request supervised Mac screen access with separate consent. Only a link to the coordinator owner’s Luma account can manage coordinator notes and timers or list tmux sessions on a Mac or Linux coordinator.
 
 In **Advanced**, a linked owner workspace can also list sessions on a linked Mac or Linux desktop during approved screen sharing. [Attaching to tmux](install.md#attach-to-an-existing-tmux-session) lets the viewer type in existing sessions, even off screen. Granting the workspace **Full control** on a Mac coordinator extends this access to every browser that can open that link.
 
-Choose a machine under **Run on** and describe the task in chat. In **History**, you can review an eligible proposal you sent to one of your own machines and confirm its exact action from the portal. Completed requests can become schedules.
-
-Opening a chat restores its draft and selection in that tab. A new conversation with unsent text appears as **Unsent draft** in that tab. Reloading the page or signing out discards unsent drafts. Other browsers see the synchronized conversation once messages have been sent.
-
-**History → Scheduled work** shows blocked runs first. Open one to inspect the exact step, including a draft you reopened from an earlier run. A pending approval stays available even after ten newer results arrive. Selecting an approval opens the request for review. Confirm it only after checking its device and contents.
+Describe a task in chat, naming the machine if it matters. A step that needs you shows as a card in the chat. A completed request does not become a schedule. You make a schedule in **Workflows**. You can also [connect another program](connector.md) from the portal.
 
 **Clipboard** retrieves that Luma account’s shared clips directly from the coordinator through encrypted tasks. Senders must be installed devices with clipboard sync enabled. The browser can copy text and download attachments. Add or delete clips in the installed app, including [paired phones](mobile.md#sync-copied-items). See the [workspace guide](install.md#use-clipboard-across-devices).
 
-Sign-out ends the current login. **Remove Constellation access for this account** revokes the selected link across browsers and removes older copies on the portal. If the coordinator is offline, ask its owner to remove the web pairing under **Constellation → People** and check active work. Web pairings remain until revoked or disconnected. Update the coordinator and portal together to renew active links from older versions. Expired links require a new invitation.
+Sign-out ends the current login. **Remove Constellation access for this account** revokes the selected link across browsers and removes older copies on the portal. If the coordinator is offline, ask its owner to remove the web pairing under **Constellation → People** and check active work. Web pairings remain until revoked or disconnected. Expired links require a new invitation.
 
 ## Require a browser key
 
@@ -54,9 +48,9 @@ Signing out keeps the local copy. Clearing site data can erase it. If you lose e
 
 Your browser creates an extra key for this link and its web chats. It stores an encrypted copy locally and checks the backup file on your device. The account key alone cannot unlock these records. The coordinator still reads your requests to do the work.
 
-## Upgrade from an earlier portal
+## When a computer is not ready
 
-Update both the portal and coordinator to 0.6.29 or later. Old encrypted access records and transcript files on the portal are read-only. The connected coordinator automatically saves them locally and reads them back before confirming the transfer. The portal then removes its copies. A failed transfer can retry without overwriting different local work. Revocation or expiry also removes the old records. A link to an older coordinator may still open existing history, but cannot sync new messages until the coordinator is updated.
+The portal draws no product page until the computer runs Luma 1.0.0 or later. It says in one sentence what to do, such as updating Luma on your computer or waiting while it gets ready. It sends no write and clears nothing in your browser. Chats that only this browser holds are kept. The portal moves them to your computer only after you say yes.
 
 ## Database access checks
 

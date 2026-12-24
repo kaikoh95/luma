@@ -2,7 +2,7 @@
 
 [Editor commands](#commands-while-writing) · [Record](#record-with-permission) · [Recover](#recover-an-interrupted-recording) · [Transcribe](#use-a-transcript) · [Writing tools](#use-the-writing-tools)
 
-Open **Notes** on your coordinator or in the linked owner web workspace. Choose **New note** or **Edit** on a saved note. You can type while recording, paste a transcript or write without a microphone. Saving text updates the coordinator. A note can hold 5,000 characters.
+Open **Notes** on your coordinator or in the linked owner web workspace. Choose **New note** or **Edit** on a saved note. You can type while recording, paste a transcript or write without a microphone. Saving text updates the coordinator. A note holds up to 480,000 bytes of text, about 480,000 plain letters. The list shows only the start of a long note. A device that opens Notes keeps an encrypted copy, so saved edits wait there until the coordinator can be reached. Each member has a separate notebook.
 
 If another device saves an edit first, your draft stays open and Luma refuses to overwrite the newer version. Choose **Save a copy** to retain both versions.
 
@@ -20,14 +20,14 @@ Type `/` on a new line or after a space. Keep typing to narrow the menu, move wi
 - **Workflow** opens the saved prompt picker in Writing tools. Type `/workflow` or use the toolbar.
 - **Ask AI** opens the writing tools when a writer is available. Review the model and prompt before generating a preview. You can also select text and choose **Ask AI about selection**.
 - **Record audio** and **Record screen** open recording setup. Available inputs depend on your browser and operating system. Recording begins after you approve the sources.
-- **Attach files** adds images, audio, video or other files to the note. Use the paperclip in the formatting toolbar, drop files or paste an image. The file card appears after the current line. In the reading view, choose **Preview** to load supported media. Files added with earlier versions appear at the end. Owners can attach up to 10 files per note, 32 MiB per file and 256 MiB across the notebook. The coordinator stores files separately. Writing tools receive only the text you choose. Clearing the text keeps your files. To remove one, select **Remove** and confirm.
+- **Attach files** adds images, audio, video or other files to the note. Use the paperclip in the formatting toolbar, drop files or paste an image. The file card appears after the current line. In the reading view, choose **Preview** to load supported media. Owners can attach up to 10 files per note, 32 MiB per file and 256 MiB across the notebook. The coordinator stores files separately. Writing tools receive only the text you choose. Clearing the text keeps your files. To remove one, select **Remove** and confirm.
 - **Insert text file** reads UTF-8 text, Markdown or CSV locally. The inserted text becomes part of the saved note. The original file stays on this device. For a longer transcript, use **Review transcript** and select a passage.
 
 ## Find a note
 
 Search across the coordinator’s notes by word, phrase or tag. Try `#Atlas budget` to find notes with the complete tag `#Atlas` and the word "budget". Terms can appear in any order. Search ignores case and accents. Select a tag in a note to search for it. Press Escape in the search field to clear it.
 
-Pin a note to keep it above the other results. **Pinned** shows your pinned notes. **Open tasks** shows notes with at least one unchecked item. The number beside **Open tasks** counts individual unfinished items across all notes. Search narrows the displayed notes. Clear it and choose **All** if a new or edited note does not match your current view.
+Pin a note to keep it above the other results. The list can show **All**, **Drafts**, **Pinned**, **Files**, **Recordings** or **Deleted** notes. A note with a checklist shows how many items are open. **Restore** brings a deleted note back. Search narrows the displayed notes. Clear it and choose **All** if a new or edited note does not match your current view.
 
 ## Keep a checklist
 
@@ -49,28 +49,18 @@ If the note changes on another device while you choose a line, refresh before co
 ## Record with permission
 
 1. Tell everyone how the recording and any transcript will be used. Proceed only with their permission.
-2. Choose **Record audio** for your microphone. On a supported browser, choose **Record screen** for a tab, window or display. Pick any supported combination of screen video, shared audio and microphone. To capture a meeting without video, turn off screen video and choose shared audio. Enable audio in the browser picker too. A tab or system source can capture playback even with headphones. Availability depends on the operating system, browser and selected source. Confirm permission, then start recording.
-3. Choose **Insert timestamp** to mark a point in the note. You can also pause and resume. Capture can continue while using another app or tab, but a browser or device may suspend it.
-4. Choose **Stop recording** and review playback. In the owner notebook, **Add to note** saves a recording at the insertion point with its draft transcript. Choose **Download** or **Save recording** for a separate copy. If saving fails, keep the review open and retry. Luma checks how much arrived before continuing.
-5. Move the caret and use **/Record audio** or **/Record screen** again. Each recording has separate playback, download, transcript and removal controls. You can attach up to 10 files per note, 32 MiB each.
+2. Choose **Record audio** for your microphone. On a supported browser, choose **Record screen** for a tab, window or display, and tick **Also record my microphone** if you want it. Enable audio in the browser picker too. Confirm permission, then start recording.
+3. You can pause and resume. Capture can continue while using another app or tab, but a browser or device may suspend it.
+4. Choose **Stop**. Luma keeps the recording on this device while it records, then saves it to the note. Each recording shows its state and has playback, **Export a copy** and **Delete**.
+5. A note holds up to 10 files. A recording can last up to two hours, about 55 MiB. Other files can be up to 32 MiB each.
 
 If a phone browser lacks screen capture, use its system screen recorder, then **/Add saved recording**. In the Mac app, **/Record screen** opens the entire display picker. After stopping, use **/Add saved recording** to choose the file in **Movies → Luma Recordings**.
 
-For longer meetings, **Choose save file** in a supported browser streams to a new, empty file as you record. Pick a local folder outside cloud sync. Wait for confirmation after stopping. For recording directly into Notes, capture stops near the attachment limit. Longer files can stay on disk. Video can reach that limit within minutes. Both modes stop after two hours or earlier if storage runs low.
-
-During playback, select an inserted timestamp and choose **Jump**. Use **Back 10 seconds** to replay a detail or adjust **Speed**. Seeking depends on the playable range of the recording. Playback never starts automatically. The marker list belongs to this take and clears when you discard it. Any timestamps inserted into saved note text remain as text.
-
 ### Recover an interrupted recording
 
-With your permission, Luma saves each chunk supplied by the browser in encrypted storage on the recording device. Choosing **Add to note** sends the recording and its transcript to the coordinator. Once confirmed, Luma clears the temporary recovery copy. Referencing a note in a chat can send its recordings and saved transcripts to the selected provider. The live transcript draft disappears when you leave.
+Luma keeps each part of a recording in encrypted storage on the recording device until the note has it. If saving could not finish, open a note in the same owner workspace on that device. The recording is listed with its state. Where it failed, Luma offers what you can do, such as restoring a deleted note, attaching it to another note or keeping it on the device. An interrupted recording is kept for seven days.
 
-1. On that device, return to the same browser profile or Mac app and open a note in the same owner workspace. Select **Recover recording**.
-2. Choose the recording by date and size. Select **Review recording**, then download and check playback. Larger recordings offer **Save recovered file**. Interruptions can leave the last few seconds missing or the file unplayable.
-3. Once you have a good file, choose **Remove copy** and confirm, or **Discard** in review. Downloaded files stay in place. A confirmed Mac save or a completed direct file save clears the temporary recovery copy. Browsers cannot confirm ordinary downloads.
-
-Recovery is available for seven days, subject to browser storage and available space. Luma clears expired chunks the next time this owner uses recording or recovery. Clearing site data, changing domains, losing access to the original pairing or closing a private browser session can make recovery unavailable. Older workspaces without encrypted recovery require **Choose save file** and a clean stop.
-
-Moving the portal to another host leaves your files on the original recording device. Keep the same hostname and workspace access for browser recovery. Verify a downloaded copy before moving hosts or changing accounts.
+Recordings that an earlier version kept on a device can be played and exported there. Clearing site data, changing domains, losing access to the original pairing or closing a private browser session can make a copy on the device unavailable.
 
 ### Record in the Mac app
 
@@ -82,7 +72,7 @@ Open **Transcript** under a saved recording. Enter text manually or choose **Tra
 
 Choose **Import transcript** for a UTF-8 TXT, WebVTT, SRT or supported JSON export up to 2 MiB and 160,000 characters. A labelled transcript can retain speaker labels and source times. The importer does not infer identities from voices. Review names and edit mistakes. **Undo import** restores the previous text before further edits.
 
-- The optional **Live transcript on this device** setting requires a supported browser and an installed speech language pack. Luma uses local processing only. An unavailable pack or a failed recognition request leaves recording and typing available. Review the text, select the section you want and choose **Insert transcript**.
+- The optional live transcript while recording requires a supported browser and an installed speech language pack. Luma uses local processing only. It is a draft that is not saved with the recording. Choose **Ask AI about transcript** to use it, or transcribe the saved recording.
 - On macOS 26 or later, choose **File → Transcribe Recording…** in Luma. Select local audio or an MP4 with sound, up to 2 hours and 64 MB. You can also choose **Review for Transcription** after saving a supported Mac recording. Choose the language and confirm you have permission to transcribe everyone. Review the text before copying the part you want into a note. This depends on the Mac’s speech support and the format of the recording. Luma does not install language packs automatically.
 - In any supported browser, you can paste text from a transcript you already have.
 
@@ -90,23 +80,27 @@ Choose **Import transcript** for a UTF-8 TXT, WebVTT, SRT or supported JSON expo
 
 1. Keep the original in a file you control. On supported Macs, use **Save Text…** in the transcription window to save the edited transcript to a new local UTF-8 file.
 2. In a note, type `/transcript`, choose **Review transcript** and paste up to 160,000 characters. This is a temporary working copy. It disappears when you leave the editor. Some emoji count as multiple characters.
-3. Browse passages or highlight up to 4,500 characters. Compare the excerpt with the original. Choose **Insert into note** to add the exact text. The note still has a 5,000-character limit.
+3. Browse passages or highlight up to 4,500 characters. Compare the excerpt with the original. Choose **Insert into note** to add the exact text.
 4. For an AI preview, choose **Ask AI about excerpt** or **Review in Writing tools**. Check the displayed excerpt, model and processing location. Select a tool and choose **Generate preview**. Only that passage goes into this request. The model cannot know what happened in the rest of the meeting.
 5. Review the suggestion, add any useful text and save the note. Choose **Use note instead** to return to full-note previews.
 
 Changing the transcript clears your staged excerpt. Keep names and dates in the passage if the model needs them. Check any proposed action or decision against its source before relying on it.
+
+## Use a note in a chat
+
+A reference to a whole note in a chat sends its text and saved transcripts to the selected provider. A picture, recording, video or file goes only when you tick it.
 
 ## Ask about part of a note
 
 Highlight a passage and choose **Ask AI about selection**, or use **Ask AI** on a diagram or file. If your selection spans several items, tick the ones you want to include. Check the preview before sending. The original items stay in the note.
 
 - Diagrams include the shapes, labels and connections. You can ask who hands a task to whom.
-- For text files and PDFs with selectable text, trim the excerpt to 5,000 characters or fewer. The reader opens up to 64,000 characters and the first 100 PDF pages. Other file types show details only. Add a description or paste a transcript if the content matters.
+- For text files and PDFs with selectable text, trim the excerpt to what you need. The reader opens up to 64,000 characters and the first 100 PDF pages. Other file types show details only. Add a description or paste a transcript if the content matters.
 - After recording, highlight part of the draft transcript and choose **Ask AI about selection**, or ask about the whole transcript. If there is no transcript, type or paste one. On a supported Mac, **File → Transcribe Recording…** can prepare text locally. Luma leaves the audio and video out of the request.
 
 ## Use the writing tools
 
-Expand **Writing tools**. Choose the machine and provider for this preview. Select a model and effort level when the provider supports them. Leave the defaults to follow the settings on that machine. Update Luma on older paired computers if they cannot run previews. **Scan for models** refreshes the coordinator’s list. **Make default for Notes** saves your coordinator provider preference. **Follow Agent** restores automatic preference. External providers and native CLI accounts can incur charges.
+Expand **Writing tools**. A preview runs through the model that **Settings → Luma intelligence → Models by feature** sets for **Notes**. External providers and native CLI accounts can incur charges.
 
 | Tool | What to review |
 | --- | --- |
@@ -127,4 +121,4 @@ Open **AI previews** in the note to check progress or reopen a result. The coord
 
 Switching pages inside the workspace keeps an active upload, recording or transcript open. Choose **Return to note** in the banner to resume editing. Stop a recording from the banner or the editor. Keep the tab open while recording, transferring a file or reviewing an unsaved transcript.
 
-Once the coordinator accepts the request you can leave Notes or close the workspace. Keep the coordinator and selected machine running. If the coordinator restarts, interrupted work is marked and never automatically resubmitted. A changed note can still receive text from an earlier preview by insertion or copy.
+Once the coordinator accepts the request you can leave Notes or close the workspace. Keep the coordinator running. If the coordinator restarts, interrupted work is marked and never automatically resubmitted. A changed note can still receive text from an earlier preview by insertion or copy.
