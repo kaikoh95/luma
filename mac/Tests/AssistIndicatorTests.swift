@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 // Test the revocation policy without a GUI, console queries, a running
 // coordinator, real screen changes, or permission requests.
@@ -137,8 +137,54 @@ enum AssistIndicatorTests {
         print("PASS Menu bar Stop Sharing · visible placement, notch, overflow and menu bar hiding")
     }
 
+    @MainActor static func oneSign() {
+        let cases: [(AssistSign,[String],[String])] = [
+            (AssistSign(sharing:true),["Stop Sharing"],["sharing"]),
+            (AssistSign(recording:true),["Stop Recording"],["recording"]),
+            (AssistSign(sharing:true,recording:true),["Stop Sharing","Stop Recording"],["sharing","recording"])
+        ]
+        for (sign,menu,words) in cases {
+            precondition(sign.active && sign.title.isEmpty && AssistSign.length == NSStatusItem.squareLength)
+            precondition(sign.stops.map(\.rawValue) == menu && words.allSatisfy(sign.label.contains))
+        }
+        precondition(!AssistSign(sharing:true).label.contains("recording"))
+        precondition(!AssistSign(recording:true).label.contains("sharing"))
+        precondition(!AssistSign().active && AssistSign().stops.isEmpty)
+        print("sharing, recording and both: one sign of the width of an icon, with a label and a menu that name which")
+    }
+
+    @MainActor static func exposedStop() {
+        let display = CGRect(x:0,y:0,width:1512,height:982)
+        let safeArea = CGRect(x:848,y:950,width:664,height:32)
+        let sign = CGRect(x:1200,y:949,width:24,height:33)
+        let parked = CGRect(x:0,y:-33,width:24,height:33)
+        func ends(_ frame: CGRect, menu: Bool = true, clear: Bool = true, settling: Bool = false) -> Bool {
+            AssistIndicator.shareMustEnd(available:true,settling:settling,exposed:AssistIndicator.stopExposed(
+                frame:frame,display:display,rightArea:safeArea,menuVisible:menu,unobscured:clear))
+        }
+        precondition(!ends(sign))
+        precondition(ends(sign.offsetBy(dx:-400,dy:0))) // a notch: the sign lies under it
+        precondition(ends(sign,menu:false) && ends(sign.offsetBy(dx:0,dy:33))) // a full screen: the bar is away
+        precondition(ends(parked) && ends(.zero) && ends(sign,clear:false)) // a full bar: no room for the sign
+        // A place that comes back: the bar parks a new sign off the screen while it settles.
+        precondition(!ends(parked,settling:true) && !ends(sign))
+        precondition(AssistIndicator.shareMustEnd(available:false,settling:true,exposed:true))
+        print("the check of an exposed Stop with made-up places: a notch, a full screen and a full bar each end the share where no Stop can be reached. A place that comes back does not")
+    }
+
+    @MainActor static func stopWords() {
+        for sign in [AssistSign(sharing:true), AssistSign(sharing:true,recording:true)] {
+            precondition(sign.stops.contains { $0.rawValue == "Stop Sharing" } && sign.label.contains("Stop Sharing"))
+            precondition(!sign.title.contains("Stop Sharing") && sign.title.isEmpty)
+        }
+        print("the words Stop Sharing stand in the menu and for a screen reader, and not in the bar")
+    }
+
     @MainActor static func main() async throws {
         stopPlacement()
+        oneSign()
+        exposedStop()
+        stopWords()
         try await holdingPower()
         try await displayPower()
         for reason in [AssistPresence.Reason.console, .sleep, .display, .protection] {
