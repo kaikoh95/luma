@@ -100,6 +100,22 @@ struct AssistPresence {
     }
 }
 
+/// One red sign for what is shared or recorded. It takes the room of an
+/// icon: the words stand in its menu and for a screen reader, never in the bar.
+struct AssistSign: Equatable {
+    enum Stop: String { case sharing = "Stop Sharing", recording = "Stop Recording" }
+    @MainActor static var length: CGFloat { NSStatusItem.squareLength }
+    var sharing = false, recording = false
+    var active: Bool { sharing || recording }
+    var title: String { "" }
+    var stops: [Stop] { (sharing ? [.sharing] : []) + (recording ? [.recording] : []) }
+    var label: String {
+        guard active else { return "" }
+        let state = sharing && recording ? "sharing this screen and recording" : sharing ? "sharing this screen" : "recording"
+        return "Luma is \(state). " + stops.map(\.rawValue).joined(separator:", ")
+    }
+}
+
 /// The dashboard can mirror an approved session, never approve a trusted
 /// pairing. Only the native host can attest to an exposed Stop Sharing button.
 @MainActor
@@ -113,8 +129,10 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
     private var requestPanel: NSPanel?
     var onReview: (() -> Void)?
     private var presence = AssistPresence()
-    private let menuItem = NSMenuItem(title: "Stop Sharing", action: nil, keyEquivalent: "")
+    private let menuItem = NSMenuItem(title: AssistSign.Stop.sharing.rawValue, action: nil, keyEquivalent: "")
     var active: Bool { !menuItem.isHidden }
+    private var sign = AssistSign()
+    var onStopRecording: (() -> Void)?
     let power = SharingPower()
     let displayPower = SharingDisplayPower()
     private var displayStandby = false
@@ -142,11 +160,16 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
         guard let rightArea else { return true }
         return frame.minX >= rightArea.minX && frame.maxX <= rightArea.maxX
     }
+    // The share ends where no Stop can be reached. A new sign is parked off
+    // the screen while the bar settles: that alone ends nothing.
+    static func shareMustEnd(available: Bool, settling: Bool, exposed: Bool) -> Bool {
+        !available || (!settling && !exposed)
+    }
     private var visibleStop: Bool {
         guard active, stopTask == nil, stopLayout == nil,
               let item = stopItem, item.isVisible, let button = item.button,
               button.isEnabled, !button.isHiddenOrHasHiddenAncestor, button.alphaValue > 0,
-              button.target === self, button.action == #selector(stop),
+              item.menu?.items.contains(where: { $0.target === self && $0.action == #selector(stop) && !$0.isHidden }) == true,
               !button.bounds.isEmpty, button.visibleRect.contains(button.bounds.insetBy(dx:1,dy:1)),
               let window = button.window, window.isVisible, window.alphaValue > 0, !window.ignoresMouseEvents,
               let screen = NSScreen.screens.first, window.screen == screen else { return false }
@@ -163,7 +186,7 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
         menuItem.isHidden = true
         menuItem.image = NSImage(systemSymbolName: "stop.circle.fill", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(paletteColors: [.systemRed]))
-        menuItem.attributedTitle = NSAttributedString(string: "Stop Sharing", attributes: [.foregroundColor: NSColor.systemRed])
+        menuItem.attributedTitle = NSAttributedString(string: AssistSign.Stop.sharing.rawValue, attributes: [.foregroundColor: NSColor.systemRed])
         menu.insertItem(menuItem, at: 0)
         // Protected-data availability is one signal, not a lock-state API.
         NotificationCenter.default.addObserver(self, selector:#selector(displaysChanged(_:)),
@@ -185,7 +208,9 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
     }
 
     private func checkStop() {
-        if active && (!available || (stopLayout == nil && !visibleStop)) { endSharing(issue:issue ?? .inactive) }
+        if active && Self.shareMustEnd(available:available,settling:stopLayout != nil,exposed:visibleStop) {
+            endSharing(issue:issue ?? .inactive)
+        }
     }
 
     @objc private func presenceChanged(_ notification: Notification) {
@@ -397,20 +422,12 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
 
     private func show() {
         dismissRequest()
-        guard stopItem == nil else { return }
+        guard !sign.sharing else { return }
         onStart?()
         menuItem.isHidden = false
         displayID = CGMainDisplayID()
-        let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
-        stopItem = item
-        guard let button = item.button, let window = button.window else { endSharing(issue:.inactive); return }
-        button.title = "Stop Sharing"
-        button.image = menuItem.image
-        button.imagePosition = .imageLeading
-        button.target = self
-        button.action = #selector(stop)
-        button.setAccessibilityLabel("Stop sharing this Mac’s screen and controls")
-        button.toolTip = "Stop sharing this Mac with Luma"
+        sign.sharing = true
+        guard drawSign() else { endSharing(issue:.inactive); return }
         // AppKit first parks the item offscreen and may report several
         // intermediate frames. Withhold acknowledgements until it settles.
         // Also check dashboard-initiated sharing without waiting for a poll.
@@ -419,10 +436,6 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
             guard let self, !Task.isCancelled else { return }
             self.stopLayout = nil
             self.checkStop()
-        }
-        for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didMoveNotification,
-                     NSWindow.didChangeScreenNotification, NSWindow.didResizeNotification] {
-            NotificationCenter.default.addObserver(self,selector:#selector(displaysChanged(_:)),name:name,object:window)
         }
     }
 
@@ -438,13 +451,55 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
         menuItem.isHidden = true
         stopLayout?.cancel()
         stopLayout = nil
-        if let item = stopItem {
-            if let window = item.button?.window {
-                NotificationCenter.default.removeObserver(self,name:nil,object:window)
+        sign.sharing = false
+        drawSign()
+    }
+
+    /// The app says when a recording runs. Its Stop stands in the same sign.
+    func setRecording(_ on: Bool) {
+        guard sign.recording != on else { return }
+        sign.recording = on
+        drawSign()
+    }
+
+    @objc private func stopRecording() {
+        onStopRecording?()
+    }
+
+    // Make, redraw or remove the one status item for what is active now.
+    @discardableResult private func drawSign() -> Bool {
+        guard sign.active else {
+            if let item = stopItem {
+                if let window = item.button?.window {
+                    NotificationCenter.default.removeObserver(self,name:nil,object:window)
+                }
+                NSStatusBar.system.removeStatusItem(item)
+                stopItem = nil
             }
-            NSStatusBar.system.removeStatusItem(item)
-            stopItem = nil
+            return true
         }
+        let fresh = stopItem == nil
+        let item = stopItem ?? NSStatusBar.system.statusItem(withLength:AssistSign.length)
+        stopItem = item
+        guard let button = item.button, let window = button.window else { return false }
+        button.title = sign.title
+        button.image = menuItem.image
+        button.imagePosition = .imageOnly
+        button.setAccessibilityLabel(sign.label)
+        button.toolTip = sign.label
+        let menu = NSMenu()
+        for entry in sign.stops {
+            let row = menu.addItem(withTitle:entry.rawValue,
+                                   action:entry == .sharing ? #selector(stop) : #selector(stopRecording),keyEquivalent:"")
+            row.target = self
+        }
+        item.menu = menu
+        guard fresh else { return true }
+        for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didMoveNotification,
+                     NSWindow.didChangeScreenNotification, NSWindow.didResizeNotification] {
+            NotificationCenter.default.addObserver(self,selector:#selector(displaysChanged(_:)),name:name,object:window)
+        }
+        return true
     }
 
     @objc private func stop() {
