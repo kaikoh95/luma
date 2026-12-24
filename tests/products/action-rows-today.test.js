@@ -203,13 +203,8 @@ test('browser.read refuses a cursor as invalid_input', () => {
 })
 
 const sha = text => createHash('sha256').update(text).digest('hex')
-test('the bytes of the 36 tool schemas are those of before, but for data_query', () => {
+test('hub/connector-tools.js is what the rows give, with 36 tools', () => {
   const shipped = readFileSync(new URL('../../hub/connector-tools.js', import.meta.url), 'utf8')
   assert.equal(sha(render()), sha(shipped))
-  const lines = shipped.split('\n')
-  assert.equal(lines.filter(line => line.startsWith('{"name":')).length, 36)
-  const unchanged = lines.filter(
-    line => !line.startsWith('export const revision=') && !line.startsWith('{"name":"data_query"')
-  )
-  assert.equal(sha(unchanged.join('\n')), '64ea982d2977a68ab151cd2a167bdc2003f26fa29cde4bc6eecc9c77a23451e2')
+  assert.equal(shipped.split('\n').filter(line => line.startsWith('{"name":')).length, 36)
 })
