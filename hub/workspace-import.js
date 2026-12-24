@@ -8,6 +8,7 @@ import {isAbsolute, join, relative, resolve, sep} from 'node:path'
 import * as automations from './import-automations.js'
 import * as beam from './import-beam.js'
 import * as chats from './import-chats.js'
+import * as clips from './import-clips.js'
 import * as notes from './import-notes.js'
 import * as providers from './import-providers.js'
 import * as universes from './import-universes.js'
@@ -16,7 +17,7 @@ import {item} from './note-item.js'
 import {readBundle, writeBundle} from './workspace-bundle.js'
 import {open as openBox, seal} from '../web/workspace-crypto.js'
 
-export const importers = [notes, chats, automations, universes, usage, providers, beam]
+export const importers = [notes, chats, automations, universes, usage, providers, beam, clips]
 
 // What stays where it is for v1, and why. What no class names and this does not list stands in unresolved.
 export const kept = {
@@ -50,7 +51,12 @@ export const kept = {
     '.recording-local': 'recording key',
     'coordinator-move.json': 'move mark',
     '.move-source': 'move mark',
-    engine: 'the folder of the host'
+    engine: 'the folder of the host',
+    // Every edit of a graph goes on into this folder, and its key travels by Contract 5.21.
+    'local-universe': 'the sealed graph, as it stands',
+    'universe-system-guidance.txt': "the owner's own guidance",
+    'secrets/universe-*': 'keys of a Universe',
+    'secrets/local-universe-*': 'keys of the local Universe'
   }
 }
 
@@ -229,7 +235,8 @@ async function unnamed(dir, folders) {
   return found
 }
 
-// A key or a folder has one class.
+// A key or a folder has one class. A folder names the files that lie directly in it, so a deeper folder that another
+// importer names is that one's: attachments of the clips and attachments/notes of the notes stand beside each other.
 function claimed(list, field) {
   const all = list.flatMap(importer => importer[field])
   if (new Set(all).size !== all.length) throw Error('class_taken')
