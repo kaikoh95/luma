@@ -240,3 +240,44 @@ test('what narrows a run narrows the run that opened it, and the one before that
   for (const id of ['run_a', 'run_b', 'run_c']) assert.deepEqual(h.run(id).restrictedTo, ['machine_1'])
   assert.equal(h.run('run_d').restrictedTo, 'none')
 })
+
+test('a read may say the range that was read, and its step shows it, or null', async t => {
+  const h = host(t)
+  const step = index => ({
+    ...head,
+    type: 'step.opened',
+    run: 'run_a',
+    step: index,
+    index,
+    action: 'notes.read',
+    title: 'Read a note',
+    required: true,
+    machine: null,
+    provider: null,
+    inputRevision: null
+  })
+  const readAt = (index, more) => ({...read('run_a', ['machine_1'], more), step: index})
+  await h.write({entries: [opened('run_a', null)]})
+  await h.write({entries: [step(0), step(1), step(2)]})
+  await h.write({entries: [readAt(0, {range: {from: 0, to: 40}}), readAt(1, {range: {from: 7, to: null}})]})
+  await h.write({entries: [readAt(2)]})
+  assert.deepEqual(
+    h.steps('run_a').map(row => row.range),
+    [{from: 0, to: 40}, {from: 7, to: null}, null]
+  )
+})
+
+test('a range with a field too many or too few, or a number that is not whole and from 0, is refused', async t => {
+  const h = host(t)
+  await h.write({entries: [opened('run_a', null)]})
+  const refused = [
+    [{from: 0, to: 1, extra: 2}, 'entries.0.range.extra'],
+    [{from: 0}, 'entries.0.range.to'],
+    [{from: -1, to: 1}, 'entries.0.range.from'],
+    [{from: null, to: 1}, 'entries.0.range.from'],
+    [{from: 0, to: 1.5}, 'entries.0.range.to'],
+    [null, 'entries.0.range']
+  ]
+  for (const [range, at] of refused)
+    await assert.rejects(h.write({entries: [read('run_a', ['machine_1'], {range})]}), {code: 'invalid_entry', at})
+})
