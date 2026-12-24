@@ -147,7 +147,9 @@ function settingsOf(old,shown){
 
   const planner=pinOf(plannerId,'planner')
   if(planner) settings[PLANNER]=planner
-  const writer=old.noteWriterPreference?.provider
+  // A writer set to 'current' is the profile's own model, as the agent's 'current' is.
+  const writerId=old.noteWriterPreference?.provider
+  const writer=writerId==='current' ? own : writerId
   const chosen={chat:chatId, notes:writer ?? plannerId, goals:plannerId, schedules:plannerId, desktop:plannerId}
   const set={chat:!!chat, notes:!!writer}
   for(const {feature} of features){
@@ -262,25 +264,35 @@ export function write({rows}){
   // The agent. providers.on is its switch.
   const agent=()=>data.agentSettings??={enabled:settings['providers.on']!==false, provider:'current', name:named(own),
     tools:[], connectors:{}}
-  if(moved('providers.on')){
-    const on=settings['providers.on']!==false
-    agent().enabled=on
-    if(on && profile.intelligence===false) profile.intelligence=true
+  // Whether v1 holds a yes for what an ID runs. A local model needs none.
+  const machineOf=each=>each.split('.')[2]
+  const consented=id=>{
+    const provider=read1(id,old.profile ?? {})?.provider
+    return !provider || providerNames[provider].type==='local' || Object.keys(settings).some(each=>
+      each.startsWith('providers.consent.') && each.endsWith('.'+provider) && here({machine:machineOf(each)}))
   }
+  const on=settings['providers.on']!==false
+  const switched=moved('providers.on') && on
+  if(moved('providers.on') && !on) agent().enabled=false
+  // Switched on, today's row has to say what the Planner says, also where the Planner itself did not change.
   const agentBefore=old.agentSettings?.provider ?? 'current'
-  if(moved(PLANNER)){
+  if(moved(PLANNER) || switched){
+    const setting=switched ? 'providers.on' : PLANNER
     const pin=settings[PLANNER]
     const id=pin ? idOf(pin,agentBefore==='current' ? own : agentBefore) : 'current'
-    if(id===null) refuse(PLANNER)
+    if(id===null || !consented(id==='current' ? own : id)) refuse(setting)
     else{
       agent().provider=id
       agent().name=named(id==='current' ? own : id)
       if(Object.hasOwn(workerNames,id)) agent().workerConsent=true
       else delete agent().workerConsent
+      if(switched){
+        agent().enabled=true
+        // With intelligence on, today runs the profile's own model without asking.
+        if(profile.intelligence===false && consented(own)) profile.intelligence=true
+      }
     }
   }
-  // The machine agents have no key of their own today: they are the agent's worker.
-  if(moved(AGENTS) && settings[AGENTS] && !same(settings[AGENTS],settings[PLANNER])) refuse(AGENTS)
 
   // Chat and notes.
   for(const [feature,key] of [['chat','chatRoute'],['notes','noteWriterPreference']]){
@@ -309,7 +321,6 @@ export function write({rows}){
 
   // Programs keep one model and one effort for each ID, and a mode for each feature.
   const preferences=()=>data.workerPreferences??={}
-  const machineOf=each=>each.split('.')[2]
   for(const each of changed.filter(each=>each.startsWith('providers.program.')))
     if(!here({machine:machineOf(each)})) refuse(each)
   for(const program of Object.keys(CLI)){
@@ -328,13 +339,14 @@ export function write({rows}){
   const chatId=data.chatRoute?.id ?? own
   const agentId=data.agentSettings?.provider ?? 'current'
   const plannerId=data.agentSettings?.enabled===false ? chatId : agentId==='current' ? own : agentId
-  const runs={planner:plannerId, chat:chatId, notes:data.noteWriterPreference?.provider ?? plannerId,
+  const writer=data.noteWriterPreference?.provider
+  const runs={planner:plannerId, chat:chatId, notes:writer==='current' ? own : writer ?? plannerId,
     goals:plannerId, schedules:plannerId, desktop:plannerId}
   const settingOf=place=>place==='planner' ? PLANNER : featureName(place)
   const pinAt=place=>settings[settingOf(place)] ?? settings[PLANNER]
   for(const place of Object.keys(SCOPE)){
     const setting=settingOf(place)
-    if(!moved(setting) || unresolved.some(each=>each.id===setting)) continue
+    if(!(moved(setting) || switched) || unresolved.some(each=>each.id===setting)) continue
     const pin=pinAt(place), id=runs[place]
     if(!pin) continue
     // A feature with no key of its own today follows the Planner's provider.
@@ -378,6 +390,17 @@ export function write({rows}){
     }
     data.workerPreferences[id]={...saved, permissions:{...saved.permissions, [scope]:pin.mode}}
   }
+  // Today has one field for the Planner and the machine agents. Where it holds something else, that is said.
+  const agents=settings[AGENTS]
+  const row=data.agentSettings, id=row?.provider
+  const worker=Object.hasOwn(workerNames,id ?? '') && row.workerConsent===true
+  const saved=data.workerPreferences?.[id]
+  const held=agents ? worker && here(agents) && read1(id,old.profile ?? {}).provider===agents.provider &&
+    (saved?.model || null)===agents.model && (saved?.effort || null)===agents.effort &&
+    (saved?.permissions?.default || null)===agents.mode
+    // One that was taken away in v1 is still there in today's row.
+    : !(moved(AGENTS) && worker && row.enabled)
+  if(!held && !unresolved.some(each=>each.id===AGENTS)) refuse(AGENTS)
   // Other choices have no form today.
   for(const each of changed){
     if(/^route\.(chat|machine|automation)\./.test(each) && settings[each]) refuse(each)

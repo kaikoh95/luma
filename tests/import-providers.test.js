@@ -508,3 +508,55 @@ test('a choice for a program on a paired machine is named and changes nothing of
   assert.deepEqual(gone.unresolved.map(entry=>[entry.id, entry.code]), [[`providers.program.${other}.claude`, 'no_old_form']])
   assert.equal(canonical(gone.data.workerPreferences), canonical(data.workerPreferences))
 })
+
+// ---------------------------------------------------------------- the findings of verdict 0453
+
+// A profile on a local model, with the agent on another provider.
+const onLocal=(more={}, settings={})=>({profile:{name:'Sample Owner', intelligence:true, ollama:'synthetic-local'},
+  accounts:[], devices:[], notes:[], jobs:[], agentSettings:agentSettings('worker:codex', settings), ...more})
+const namedIn=result=>result.unresolved.map(entry=>[entry.id, entry.code])
+const switchOn=async world=>assert.equal((await world.set('providers.on', true)).ok, true)
+
+test('a note writer that is set to current is the profile\'s own model beside an agent on another provider, and goes back as current', async t => {
+  const writer={provider:'current', name:'Ollama · synthetic-local', external:false}
+  const data=onLocal({noteWriterPreference:writer})
+  const same=await back(t, data)
+  const pin=same.world.view.setting('route.feature.notes.draft')
+  assert.deepEqual([pin?.provider, pin?.model], ['ollama', 'synthetic-local'])
+  assert.equal(same.world.chooses('notes').route.provider, 'ollama')
+  assert.deepEqual(same.data.noteWriterPreference, writer)
+  assert.deepEqual(same.unresolved, [])
+
+  const on=await back(t, onLocal({noteWriterPreference:writer}, {enabled:false}), switchOn)
+  assert.deepEqual(on.data.noteWriterPreference, writer)
+  assert.deepEqual(on.unresolved, [])
+})
+
+test('intelligence switched on in v1 gives today\'s agent what the Planner says, and never a provider whose consent v1 does not hold', async t => {
+  const gone=await back(t, onLocal({}, {enabled:false}), switchOn)
+  assert.equal(gone.world.view.setting(`providers.consent.${own}.codex`), null)
+  assert.equal(gone.data.agentSettings.enabled, true)
+  assert.equal(gone.data.agentSettings.provider, 'local:synthetic-local')
+  assert.equal(gone.data.agentSettings.workerConsent, undefined)
+  assert.deepEqual(gone.unresolved, [])
+  const hub=todayWorld(gone.data)
+  for(const feature of ['goals','schedules','desktop']) assert.equal(todayChoice(hub, feature).provider, 'ollama', feature)
+
+  // The Planner is an API connection that nobody said yes to.
+  const data={...onLocal({}, {enabled:false}), profile:{name:'Sample Owner', intelligence:false, aiProvider:'openai',
+    aiModel:'synthetic-api'}}
+  const none=await back(t, data, switchOn)
+  assert.equal(none.data.agentSettings.enabled, false)
+  assert.equal(none.data.profile.intelligence, false)
+  assert.deepEqual(namedIn(none), [['providers.on', 'no_old_form']])
+})
+
+test('a machine agent that today\'s one field no longer holds is named, also where it was not changed', async t => {
+  const gone=await back(t, onLocal(), async world=>{
+    assert.equal((await world.set('route.role.reasoning-only',
+      {machine:own, provider:'ollama', model:'synthetic-local', effort:null, mode:null})).ok, true)
+  })
+  assert.equal(gone.world.view.setting('route.role.machine-run').provider, 'codex')
+  assert.equal(gone.data.agentSettings.provider, 'local:synthetic-local')
+  assert.deepEqual(namedIn(gone), [['route.role.machine-run', 'no_old_form']])
+})
