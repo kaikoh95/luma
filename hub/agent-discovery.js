@@ -11,7 +11,7 @@ const services=[
   {id:'llamacpp',name:'llama.cpp',port:8080}
 ]
 const endpoint=service=>'http://127.0.0.1:'+service.port+(service.id==='ollama'?'/api/':'/v1/')
-const maxModels=60,maxResponse=512*1024
+const maxResponse=512*1024
 const waiting='Start the server on this computer, then scan again.'
 const unavailable='This model is unavailable. Check the server and scan again.'
 const baseFetch=fetch
@@ -99,7 +99,6 @@ async function listCompatible(service,fetcher,signal){
     if(row.id.length>256) continue
     const id=compatibleId(service,row)
     if(id) ids.set(id,{model:row.id,vision:ids.has(id)?false:imageCapability(row)})
-    if(ids.size>=maxModels) break
   }
   return ids
 }
@@ -124,7 +123,7 @@ export async function discoverServers(fetcher=baseFetch){
       const compatible=local?undefined:await listCompatible(service,send,timeout)
       const ids=local?(await listModels({provider:'ollama',local:true},
         (url,options)=>send(url,{...options,signal:AbortSignal.any([timeout,options.signal])})))
-        .filter(textName).slice(0,maxModels):[...compatible.keys()]
+        .filter(textName):[...compatible.keys()]
       const count=ids.length
       const detail=count?count+(count===1?' model':' models')+' available.':
         'Server found. Load a text model with a simple name, then scan again.'

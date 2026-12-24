@@ -159,7 +159,9 @@ export function createMachine({
     const no = code => ({ok: false, code, at: null, entries: []})
     const held = view.operation(operation)
     if (!held) return no('not_found')
-    const owned = !needsApprover && !fromConnection(requester) && requester.account.standing === 'owner'
+    // A program that the owner allowed all counts as the owner's own, as mayGoWhole has it (engine-routes).
+    const own = !fromConnection(requester) || rights.all === true
+    const owned = !needsApprover && own && requester.account.standing === 'owner'
     if (!approver && !owned) return no('needs_person')
 
     const list = catalogue.routes(null)
