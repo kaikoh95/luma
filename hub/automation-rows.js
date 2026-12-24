@@ -96,7 +96,12 @@ function parsed(drawn) {
     return workflowPlan(graph).graph
   } catch {
     // Text that is no drawing names no node.
-    return refuse('invalid_input', graph === undefined ? 'drawn' : nodeOf(definitionOf({mode: 'drawn', drawn: graph})))
+    return refuse(
+      'invalid_input',
+      graph === undefined
+        ? 'drawn'
+        : nodeOf(definitionOf({id: '', revision: 0, name: '', mode: 'drawn', prompt: '', drawn: graph}))
+    )
   }
 }
 // Where a drawing is refused: the first node that definitionOf names, and 'drawn' where it names none.

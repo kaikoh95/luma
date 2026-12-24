@@ -506,7 +506,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     }
 
     // ------------------------------------------------------------ save
-    // sentence: what the drawing of the page was refused for, where it was.
+    /** @param {any} result @param {string | null} [sentence] what the drawing of the page was refused for */
     function refusedSave(result, sentence = null) {
       const at = result.data?.find(item => item.kind === 'field')?.value
       // A drawing that is refused comes back with its node, or with 'drawn' where no node is named.
