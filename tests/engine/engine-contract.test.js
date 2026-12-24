@@ -1495,7 +1495,9 @@ test('every fixed next sentence that Luma has today is word for word that of the
     draft: 'The draft is not saved. Save it with notes_save, or let the owner decide.',
     noteDraft: 'Luma does not save device notes for an agent. Write the note with notes_draft.',
     undo: 'This was saved. The owner can undo it in Luma.',
-    cut: 'Luma lost this while it ran. Some of it may have happened. Look before you ask for it again.'
+    cut: 'Luma lost this while it ran. Some of it may have happened. Look before you ask for it again.',
+    savedMachine: 'Send this again with the machine named here, or tell the person if they named another one.',
+    whichMachine: 'Ask the person which of these machines to use, then send this again with that one.'
   })
 })
 

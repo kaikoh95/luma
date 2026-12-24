@@ -502,6 +502,45 @@ export function createGate(parts) {
     no(found.code, '5', {candidates: found.code === 'ambiguous' ? found.candidates : [], at: found.at ?? null})
   }
 
+  // A turn's step on a device follows the saved destination of whoever asked, and is offered a machine with room once.
+  // A plan or a schedule stays on its machine. The refusal names the machines as data.
+  function elsewhere5(view, row, input, rights, requester, runId) {
+    const run = row.id.startsWith(DEVICE_RUN) ? view.run(runId) : null
+    if (run?.kind !== 'turn' || !['coordinator', 'web', 'device'].includes(run.requester.kind)) return
+    const may = machine => {
+      const other = {...input, machine}
+      try {
+        target4(view, row, rights, requester, other, targetFrom(row, other))
+        return true
+      } catch (error) {
+        if (error instanceof No) return false
+        throw error
+      }
+    }
+    const found = catalogue.elsewhere?.({
+      sender: run.requester,
+      machine: input.machine,
+      action: row.id,
+      input,
+      chosen: !!inputOf(view, view.operation(run.operation)).machine,
+      chat: run.chat ?? run.id,
+      may
+    })
+    if (!found) return
+    const candidates = found.machines.map(({id, name}) => ({
+      kind: 'machine',
+      author: {kind: 'luma', id: 'none', label: 'none'},
+      at: clock.now(),
+      value: {machine: id, name, ...(found.note && {note: found.note})},
+      source: null,
+      restrictedTo: 'none',
+      partial: false,
+      omitted: 0,
+      sources: []
+    }))
+    no(found.code, '5', {candidates, say: found.say})
+  }
+
   // ---------------------------------------------------------------- the press rule and the card
   // flagged: text from outside came into the owner's turn before this step was asked for. 'address' says that the model
   // composed the address of the page.
@@ -1064,6 +1103,7 @@ export function createGate(parts) {
       requester,
       operation
     )
+    elsewhere5(view, row, input, rights, requester, call.run)
 
     // A read on a machine is judged like web.read, whatever its retry says.
     const reads = row.effect === 'read' && row.retry !== 'keyed' && !onMachine(row)
