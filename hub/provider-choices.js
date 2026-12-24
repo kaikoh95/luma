@@ -3,22 +3,11 @@
 
 import {sensitive} from './agent-handoffs.js'
 import {canonical, machineId, sha} from './engine-identity.js'
+import {providerNames} from './provider-catalogue.js'
 
-// The closed list of providers and their types. The catalogue says the same under providerNames.
-const TYPES = {
-  openai: 'api',
-  anthropic: 'api',
-  gemini: 'api',
-  xai: 'api',
-  'ollama-custom': 'api',
-  ollama: 'local',
-  lmstudio: 'local',
-  llamacpp: 'local',
-  apple: 'local',
-  codex: 'cli',
-  claude: 'cli',
-  'gemini-cli': 'cli'
-}
+// The providers and their types are those of the catalogue. A phone's own AI is no setting's provider.
+const typeOf = provider =>
+  provider !== 'phone' && Object.hasOwn(providerNames, provider) ? providerNames[provider].type : null
 const PURPOSES = ['reasoning-only', 'machine-run']
 const LEVELS = ['saved', 'feature', 'role', 'machineOverride']
 
@@ -71,8 +60,8 @@ function parse(name) {
     return Object.hasOwn(ROUTES, group) && ROUTES[group](tail) ? {kind: 'route', group, id: tail} : null
   if (head !== 'providers' || !['consent', 'program'].includes(group) || rest.length !== 2) return null
   const [machine, provider] = rest
-  if (!machineId(machine).ok || !Object.hasOwn(TYPES, provider)) return null
-  if (group === 'program' && TYPES[provider] !== 'cli') return null
+  if (!machineId(machine).ok || !typeOf(provider)) return null
+  if (group === 'program' && typeOf(provider) !== 'cli') return null
   return {kind: group, machine, provider}
 }
 
@@ -314,7 +303,7 @@ export function takeOver(view, {machine, connections, now}) {
       }
     } else if (parts[1] === 'consent') {
       const provider = parts[3]
-      const to = TYPES[provider] === 'cli' ? hex24(['program', provider]) : connectionOf(provider)?.to
+      const to = typeOf(provider) === 'cli' ? hex24(['program', provider]) : connectionOf(provider)?.to
       // A consent whose connection is gone is left out.
       if (to) settings[name] = {at: value.at ?? now, name: value.name, to}
     } else settings[name] = value

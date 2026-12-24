@@ -103,7 +103,8 @@ const isObject = value => value !== null && typeof value === 'object' && !Array.
 // they act on what is open on this machine, or on today's own data, and write nothing into a store.
 const live = [
   ...['browser.control', 'browser.input', 'browser.open', 'browser.close'],
-  ...['providers.connector.add', 'providers.connector.remove', 'providers.connector.allow']
+  ...['providers.connector.add', 'providers.connector.remove', 'providers.connector.allow'],
+  ...['providers.tool.add', 'providers.tool.remove']
 ]
 function table(entries, taken, given, added) {
   for (const name of Object.keys(given))

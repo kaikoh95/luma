@@ -528,7 +528,8 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
   }
 
   const inspect = async () =>
-    (await options.client.call('inspect', {handoff: value.handoff})).data?.find(item => item.kind === 'card')?.value
+    (await options.client.call('inspect', {handoff: value.handoff, wait: 0})).data?.find(item => item.kind === 'card')
+      ?.value
 
   async function redraw(next) {
     if (disposed) return

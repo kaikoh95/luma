@@ -97,6 +97,9 @@ export async function openConnector({
     return registry.toolsFor(rights, record.door).map(tool => tool.name)
   }
 
+  // SOCKET OF THE CARRYING COMPUTER: the door stays on for a name with a tag while the last good HOME said open.
+  const forAll = () => access.settings(view).connections === true || carrier?.open() === true
+
   // CHANNELS. served and seen are kept under the ID of the connection that a hello was given.
   const open = new Set()
   const served = new Map(),
@@ -131,6 +134,8 @@ export async function openConnector({
       }
     }
     const stamp = asked => {
+      // A door that is open for a run alone is open to that run alone.
+      if (asked.via !== 'bridge' && !forAll()) return {ok: false, code: 'not_connected'}
       const who = host.stamp(asked)
       if (who.ok) stamped = who.requester.id
       return who
@@ -222,10 +227,9 @@ export async function openConnector({
   // THE ROUTE AND THE NAMES FILE. Written where they differ from what was last written, and at each change of setup.
   let written = null
   async function sync({force = true} = {}) {
-    // THE SOCKET OF THE CARRYING COMPUTER: the door stays on for a name with a tag while the last good HOME said open.
-    const carrying = carrier?.open() === true
-    const on = gates.door() && (access.settings(view).connections === true || carrying)
-    if (!carrying) carriedNames.clear()
+    // Also with Connections off while a run of Luma goes on that may come back to it.
+    const on = gates.door() && (forAll() || host.parts.bridge.any())
+    if (carrier?.open() !== true) carriedNames.clear()
     const names = Object.fromEntries([
       ...view
         .connections()
@@ -333,9 +337,12 @@ export async function openConnector({
     return beating
   }
   const stopBeat = clock.every(beatMs, beat)
+  // A run opens the door at once, and its end shuts it.
+  const unwatch = host.parts.bridge.watch(() => sync({force: false}).catch(report))
   // The polls: the beat and the questions of the carrying end.
   const stop = () => {
     stopBeat()
+    unwatch()
     carrier?.close()
   }
 

@@ -56,6 +56,14 @@ Your explicit **Chat settings** take priority over saved provider choices. Leavi
 
 The provider can receive the request, conversation context and information the agent reads while working. Provider fees may apply. Luma shows progress and the final answer. Check the actual result before repeating interrupted work.
 
+## Other AI tools
+
+Luma also finds tools that speak the [Agent Client Protocol](https://agentclientprotocol.com), such as OpenCode, Goose or Cline, on Mac and Linux. `hub/ai-tools.json` names them and the command that starts each. Luma looks for those commands in the folders where programs are usually installed (`hub/program-places.js`), without reading your shell’s `PATH`. It downloads and installs nothing, and a scan starts no program.
+
+A tool that was found appears under **AI tools** in Luma intelligence with the file Luma would start. **Allow** is the consent for that tool. Luma then asks it for its name, version and ways to sign in. Sign in on that computer yourself. A tool keeps its own settings, tools and permission mode. Where it asks before it acts, Luma shows the request as a card.
+
+To add a tool that is not listed, open Luma on the computer itself, give a name, the program file and the arguments that start its protocol, and choose **Add an AI tool**.
+
 ## Using Claude Code for text only
 
 Choose **Claude Code** under **Command-line tools** for text generation. Claude Code can also run machine tasks on Mac and Linux.

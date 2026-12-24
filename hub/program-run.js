@@ -3,6 +3,9 @@
 //
 // Each program runs in a process group of its own, and 'stopped' is said only when that group is empty.
 import {spawn as nodeSpawn} from 'node:child_process'
+import {randomBytes} from 'node:crypto'
+import {mkdtempSync, rmdirSync, rmSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
 import {dirname, join} from 'node:path'
 import {providerNames} from './provider-catalogue.js'
 
@@ -30,7 +33,7 @@ const said = {
 }
 
 // The environment of today's task launch (hub/agent-workers.js), and nothing more.
-function environment(file, home) {
+export function environment(file, home) {
   const env = {
     HOME: home,
     PATH: [
@@ -60,7 +63,20 @@ const isJson = text => {
   }
 }
 
-export function createPrograms({machine, catalogue, find, adapters, clock, home, spawn = nodeSpawn, sessions = null}) {
+// launcher is {node, script, data}: Luma's own tools for a program in a run (hub/luma-mcp.js), with the folder of the
+// hub. Without one no program is given them.
+export function createPrograms({
+  machine,
+  catalogue,
+  find,
+  adapters,
+  clock,
+  home,
+  spawn = nodeSpawn,
+  sessions = null,
+  launcher = null,
+  temp = tmpdir()
+}) {
   const known = new Map() // id -> what the last find said of asking
   const runs = new Set()
   let closed = false
@@ -90,7 +106,7 @@ export function createPrograms({machine, catalogue, find, adapters, clock, home,
     return found
   }
 
-  function start(launch, {emit, signal}) {
+  function start(launch, {emit, signal, capability = null}) {
     const stopping = new AbortController() // ends every wait of this run once it is over
     let child = null
     let talk = null
@@ -99,6 +115,7 @@ export function createPrograms({machine, catalogue, find, adapters, clock, home,
     let reported = false
     let ending = false
     let over = false
+    let held = null // the folder of the capability's file, while there is one
     let finish
     const finished = new Promise(resolve => {
       finish = resolve
@@ -146,9 +163,35 @@ export function createPrograms({machine, catalogue, find, adapters, clock, home,
       } catch {}
     }
 
+    // The capability goes by a file that only the person can read, never by the environment or the arguments. The
+    // launcher removes it once it has read it, and the end of the run removes what is left.
+    function toolServer() {
+      if (!capability || !launcher) return null
+      held = mkdtempSync(join(temp, 'luma-run-'))
+      const file = join(held, 'capability')
+      writeFileSync(file, capability, {mode: 0o600, flag: 'wx'})
+      return {
+        // A person may have connected the same program to Luma under 'luma'.
+        name: 'luma_run_' + randomBytes(4).toString('hex'),
+        command: launcher.node,
+        args: [launcher.script, '--run'],
+        env: {LUMA_RUN_FILE: file, LUMA_HOME: launcher.data}
+      }
+    }
+
+    function dropFile() {
+      if (!held) return
+      try {
+        rmSync(join(held, 'capability'), {force: true})
+        rmdirSync(held)
+      } catch {}
+      held = null
+    }
+
     function done() {
       if (over) return
       over = true
+      dropFile()
       dropProgress()
       stopping.abort()
       signal?.removeEventListener('abort', stop)
@@ -299,7 +342,7 @@ export function createPrograms({machine, catalogue, find, adapters, clock, home,
         return done()
       }
       try {
-        talk = adapter.open({launch, help: found.help, home})
+        talk = adapter.open({launch, help: found.help, home, mcp: toolServer()})
         session =
           sessions?.begin({
             operation: launch.operation,
@@ -315,7 +358,7 @@ export function createPrograms({machine, catalogue, find, adapters, clock, home,
           }) ?? null
         child = spawn(found.file, [...(found.script ? [found.script] : []), ...talk.args], {
           cwd: home,
-          env: environment(found.file, home),
+          env: found.env ?? environment(found.file, home),
           stdio: ['pipe', 'pipe', 'pipe'],
           detached: true
         })

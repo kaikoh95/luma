@@ -1,0 +1,371 @@
+[
+  {
+    "id": "amp-acp",
+    "name": "Amp",
+    "website": "https://github.com/tao12345666333/amp-acp",
+    "command": "amp-acp",
+    "args": []
+  },
+  {
+    "id": "antigravity-acp",
+    "name": "Google Antigravity",
+    "website": "https://antigravity.google/docs/ide/extensions",
+    "command": "antigravity",
+    "args": [
+      "acp",
+      "--process-per-session"
+    ]
+  },
+  {
+    "id": "auggie",
+    "name": "Auggie CLI",
+    "website": "https://www.augmentcode.com/",
+    "command": "auggie",
+    "args": [
+      "--acp"
+    ]
+  },
+  {
+    "id": "autohand",
+    "name": "Autohand Code",
+    "website": "https://github.com/autohandai/code-cli/blob/main/docs/guides/ACP.md",
+    "command": "autohand",
+    "args": [
+      "--acp"
+    ]
+  },
+  {
+    "id": "bob",
+    "name": "Bob",
+    "website": "https://bob.ibm.com",
+    "command": "bob",
+    "args": [
+      "acp"
+    ]
+  },
+  {
+    "id": "cline",
+    "name": "Cline",
+    "website": "https://cline.bot/cli",
+    "command": "cline",
+    "args": [
+      "--acp"
+    ]
+  },
+  {
+    "id": "codebuddy-code",
+    "name": "Codebuddy Code",
+    "website": "https://www.codebuddy.cn/cli/",
+    "command": "codebuddy",
+    "args": [
+      "--acp"
+    ]
+  },
+  {
+    "id": "cortex-code",
+    "name": "Cortex Code",
+    "website": "https://docs.snowflake.com/en/user-guide/cortex-code/cortex-code",
+    "command": "cortex",
+    "args": [
+      "acp",
+      "serve"
+    ]
+  },
+  {
+    "id": "corust-agent",
+    "name": "Corust Agent",
+    "website": "https://corust.ai/",
+    "command": "corust-agent-acp",
+    "args": []
+  },
+  {
+    "id": "crow-cli",
+    "name": "crow-cli",
+    "website": "https://crow-ai.dev",
+    "command": "crow-cli",
+    "args": [
+      "acp"
+    ]
+  },
+  {
+    "id": "cursor",
+    "name": "Cursor",
+    "website": "https://cursor.com/docs/cli/acp",
+    "command": "cursor-agent",
+    "args": [
+      "acp"
+    ]
+  },
+  {
+    "id": "deepagents",
+    "name": "DeepAgents",
+    "website": "https://docs.langchain.com/oss/javascript/deepagents/overview",
+    "command": "deepagents-acp",
+    "args": []
+  },
+  {
+    "id": "devin",
+    "name": "Devin",
+    "website": "https://docs.devin.ai/cli",
+    "command": "devin",
+    "args": [
+      "acp"
+    ]
+  },
+  {
+    "id": "dimcode",
+    "name": "DimCode",
+    "website": "https://dimagent.cn/",
+    "command": "dimcode",
+    "args": [
+      "acp"
+    ]
+  },
+  {
+    "id": "dirac",
+    "name": "Dirac",
+    "website": "https://dirac.run",
+    "command": "dirac",
+    "args": [
+      "--acp"
+    ]
+  },
+  {
+    "id": "factory-droid",
+    "name": "Factory Droid",
+    "website": "https://factory.ai/product/cli",
+    "command": "droid",
+    "args": [
+      "exec",
+      "--output-format",
+      "acp-daemon"
+    ]
+  },
+  {
+    "id": "fast-agent",
+    "name": "fast-agent",
+    "website": "https://fast-agent.ai",
+    "command": "fast-agent-acp",
+    "args": [
+      "-x"
+    ]
+  },
+  {
+    "id": "github-copilot-cli",
+    "name": "GitHub Copilot",
+    "website": "https://github.com/features/copilot/cli/",
+    "command": "copilot",
+    "args": [
+      "--acp"
+    ]
+  },
+  {
+    "id": "gitlab-duo",
+    "name": "GitLab Duo",
+    "website": "https://docs.gitlab.com/user/gitlab_duo_cli/use/#use-the-gitlab-duo-cli-in-an-acp-client",
+    "command": "duo",
+    "args": [
+      "acp"
+    ]
+  },
+  {
+    "id": "glm-acp-agent",
+    "name": "GLM Agent",
+    "website": "https://github.com/stefandevo/glm-acp-agent",
+    "command": "glm-acp-agent",
+    "args": []
+  },
+  {
+    "id": "goose",
+    "name": "goose",
+    "website": "https://block.github.io/goose/",
+    "command": "goose",
+    "args": [
+      "acp"
+    ]
+  },
+  {
+    "id": "grok-build",
+    "name": "Grok Build",
+    "website": "https://x.ai/cli",
+    "command": "grok",
+    "args": [
+      "agent",
+      "stdio"
+    ]
+  },
+  {
+    "id": "harn",
+    "name": "Harn",
+    "website": "https://harnlang.com",
+    "command": "harn",
+    "args": [
+      "serve",
+      "acp"
+    ]
+  },
+  {
+    "id": "junie",
+    "name": "Junie",
+    "website": "https://junie.jetbrains.com",
+    "command": "junie",
+    "args": [
+      "--acp=true"
+    ]
+  },
+  {
+    "id": "kilo",
+    "name": "Kilo",
+    "website": "https://kilo.ai/",
+    "command": "kilo",
+    "args": [
+      "acp"
+    ]
+  },
+  {
+    "id": "kimchi",
+    "name": "Kimchi",
+    "website": "https://kimchi.dev",
+    "command": "kimchi",
+    "args": [
+      "--mode",
+      "acp"
+    ]
+  },
+  {
+    "id": "kimi-code",
+    "name": "Kimi Code",
+    "website": "https://moonshotai.github.io/kimi-code/",
+    "command": "kimi",
+    "args": [
+      "acp"
+    ]
+  },
+  {
+    "id": "kiro",
+    "name": "Kiro CLI",
+    "website": "https://kiro.dev/docs/cli/acp/",
+    "command": "kiro-cli",
+    "args": [
+      "acp"
+    ]
+  },
+  {
+    "id": "minimax-code",
+    "name": "MiniMax Code",
+    "website": "https://agent.minimax.io",
+    "command": "code-acp",
+    "args": [
+      "acp"
+    ]
+  },
+  {
+    "id": "minion-code",
+    "name": "Minion Code",
+    "website": "https://github.com/femto/minion-code",
+    "command": "minion-code",
+    "args": [
+      "acp"
+    ]
+  },
+  {
+    "id": "mistral-vibe",
+    "name": "Mistral Vibe",
+    "website": "https://mistral.ai/products/vibe",
+    "command": "vibe-acp",
+    "args": []
+  },
+  {
+    "id": "muse-code",
+    "name": "Muse Code",
+    "website": "https://dev.meta.ai/docs/muse-code",
+    "command": "muse",
+    "args": [
+      "acp"
+    ],
+    "env": {
+      "MUSE_EXPERIMENTAL_ACP": "on"
+    }
+  },
+  {
+    "id": "nova",
+    "name": "Nova",
+    "website": "https://www.compassap.ai/portfolio/nova.html",
+    "command": "nova",
+    "args": [
+      "acp"
+    ]
+  },
+  {
+    "id": "opencode",
+    "name": "OpenCode",
+    "website": "https://opencode.ai",
+    "command": "opencode",
+    "args": [
+      "acp"
+    ]
+  },
+  {
+    "id": "pi-acp",
+    "name": "pi ACP",
+    "website": "https://github.com/svkozak/pi-acp",
+    "command": "pi-acp",
+    "args": []
+  },
+  {
+    "id": "poolside",
+    "name": "Poolside",
+    "website": "https://poolside.ai",
+    "command": "pool",
+    "args": [
+      "acp"
+    ]
+  },
+  {
+    "id": "qoder",
+    "name": "Qoder CLI",
+    "website": "https://qoder.com",
+    "command": "qodercli",
+    "args": [
+      "--acp"
+    ]
+  },
+  {
+    "id": "qwen-code",
+    "name": "Qwen Code",
+    "website": "https://qwenlm.github.io/qwen-code-docs/en/users/overview",
+    "command": "qwen",
+    "args": [
+      "--acp"
+    ]
+  },
+  {
+    "id": "sigit",
+    "name": "siGit Code",
+    "website": "https://github.com/getsigit/sigit",
+    "command": "sigit",
+    "args": []
+  },
+  {
+    "id": "stakpak",
+    "name": "Stakpak",
+    "website": "https://stakpak.dev",
+    "command": "stakpak",
+    "args": [
+      "acp"
+    ]
+  },
+  {
+    "id": "vtcode",
+    "name": "VT Code",
+    "website": "https://github.com/vinhnx/VTCode/blob/main/docs/guides/zed-acp.md",
+    "command": "vtcode",
+    "args": [
+      "acp"
+    ],
+    "env": {
+      "VT_ACP_ENABLED": "1",
+      "VT_ACP_ZED_ENABLED": "1"
+    }
+  }
+]

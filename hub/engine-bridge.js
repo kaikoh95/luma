@@ -4,12 +4,30 @@
 // it: a process that holds it longer is nobody, whatever else of its run goes on.
 export function createBridge({random}) {
   const open = new Map() // capability -> {run, launch, epoch, connection, peer: null until the first one presents it}
+  const watchers = new Set()
+  // A watcher that fails changes nothing of the engine.
+  const tell = () => {
+    for (const watcher of watchers)
+      try {
+        watcher()
+      } catch {}
+  }
 
   return {
     open({run, launch, epoch, connection}) {
       const capability = random(32).toString('base64url')
       open.set(capability, {run, launch, epoch, connection, peer: null})
+      tell()
       return {capability}
+    },
+    // Whether a run goes on that may come back.
+    any: () => open.size > 0,
+    // Told after a capability was opened or closed. Answers the way to stop being told.
+    watch(/** @type {() => void} */ watcher) {
+      watchers.add(watcher)
+      return () => {
+        watchers.delete(watcher)
+      }
     },
     find(capability, peer) {
       const held = open.get(capability)
@@ -35,6 +53,7 @@ export function createBridge({random}) {
           open.delete(capability)
           runs.add(held.run)
         }
+      if (runs.size) tell()
       return [...runs]
     }
   }
