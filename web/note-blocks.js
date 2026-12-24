@@ -143,6 +143,9 @@ function firstIndex(items, past) {
   return low
 }
 
+// The source of a drawing: its block without the line end behind the closing fence.
+const drawingAt = (text, {start, length}) => text.slice(start, start + length).replace(/(\r\n?|\n)$/, '')
+
 // Where the new text differs, cut into blocks again from two blocks before the
 // change until a boundary of the old index comes up behind it.
 function resegment(blocks, before, after) {
@@ -244,10 +247,23 @@ function carry(index, before, after, revision) {
   )
   const made = new Array(fresh.length),
     kept = new Set()
-  for (const [i, j] of pairs) {
+  const keep = (i, j) => {
     made[j] = {...fresh[j], id: old[i].id, revision: old[i].revision}
     kept.add(i)
   }
+  for (const [i, j] of pairs) keep(i, j)
+  // A drawing that is gone here and new there with the same source has moved. Two of a kind pair in order.
+  const gone = new Map()
+  old.forEach((block, i) => {
+    if (kept.has(i) || block.kind !== 'diagram') return
+    const source = drawingAt(before, block)
+    gone.has(source) ? gone.get(source).push(i) : gone.set(source, [i])
+  })
+  fresh.forEach((block, j) => {
+    if (made[j] || block.kind !== 'diagram') return
+    const i = gone.get(drawingAt(after, block))?.shift()
+    if (i !== undefined) keep(i, j)
+  })
   const rest = old.filter((_, i) => !kept.has(i))
   let taken = 0
   for (let j = 0; j < fresh.length; j++) made[j] ??= {...fresh[j], id: rest[taken++]?.id, revision}
@@ -324,9 +340,31 @@ export function units(text, offset, from, to) {
   return at[to]
 }
 
-// The source of a drawing holds no title.
-export const diagrams = (text, index) =>
-  index.blocks.filter(block => block.kind === 'diagram').map(block => ({id: block.id, title: ''}))
+// The highest rank of an ID that stands in front of a row, where A is 1 and A0 is 27.
+function markOf(source) {
+  let mark = 0
+  for (const [, letter, number] of source.matchAll(/^([A-Z])([0-9]{0,2}) /gm))
+    mark = Math.max(mark, 26 * (number ? Number(number) + 1 : 0) + letter.charCodeAt(0) - 64)
+  return mark
+}
+
+// The source of a drawing holds no title. Its mark never goes down, and where it came from is found once, when its
+// block is new. find gets the source: this file has no hash.
+export function diagrams(text, index, before = [], find = null) {
+  const known = new Map(before.map(diagram => [diagram.id, diagram]))
+  return index.blocks
+    .filter(block => block.kind === 'diagram')
+    .map(block => {
+      const source = drawingAt(text, block),
+        held = known.get(block.id)
+      return {
+        id: block.id,
+        title: '',
+        mark: Math.max(held?.mark ?? 0, markOf(source)),
+        from: (held ? held.from : find?.(source)) ?? null
+      }
+    })
+}
 
 const refused = (at, code = 'invalid_input') => ({ok: false, code, at})
 
@@ -360,7 +398,28 @@ function append(text, {text: added}) {
   return {ok: true, text: made + added}
 }
 
-export function patchText(text, index, ops, {diagram}) {
+// A split or a label goes to the one drawing that the op names, by the part of the ID before the point or else by
+// the one drawing of the note that has the ID.
+function changeDrawing(text, blocks, op, marks, diagram) {
+  const at = op.op === 'split-edge' ? 'edge' : 'node'
+  const name = String(op[at])
+  const point = name.lastIndexOf('.')
+  const row = new RegExp('^' + name.replace(/[^A-Za-z0-9]/g, '') + ' ', 'm')
+  const found = blocks.filter(
+    block =>
+      block.kind === 'diagram' && (point < 0 ? row.test(drawingAt(text, block)) : block.id === name.slice(0, point))
+  )
+  if (found.length !== 1) return refused(at)
+  const [{id, revision, start, length}] = found
+  const source = text.slice(start, start + length)
+  const made = diagram({source, id, revision, mark: marks.get(id) ?? 0}, op)
+  if (!made.ok) return made
+  marks.set(id, made.mark)
+  return {ok: true, text: text.slice(0, start) + made.source + text.slice(start + length)}
+}
+
+export function patchText(text, index, ops, {diagram, diagrams = []}) {
+  const marks = new Map(diagrams.map(held => [held.id, held.mark]))
   let result = text
   for (const op of ops) {
     let made
@@ -368,7 +427,7 @@ export function patchText(text, index, ops, {diagram}) {
     else if (op?.op === 'append') made = append(result, op)
     else if (op?.op !== 'split-edge' && op?.op !== 'set-label') return refused('op')
     else if (!diagram) return refused('op', 'unsupported')
-    else made = diagram(result, op)
+    else made = changeDrawing(result, carry(index, text, result, null), op, marks, diagram)
     if (!made.ok) return refused(made.at ?? 'op', made.code ?? 'invalid_input')
     result = made.text
   }
