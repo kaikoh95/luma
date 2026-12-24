@@ -429,7 +429,10 @@ test('pause, pause all, disconnect and off each give a report with what was stop
   const free = await w.connect('other', [grant('ask'), tasks(w.host.machine)])
   const at = await w.agentStarts('other', 'tasks.run', {machine: w.host.machine, provider: 'codex', goal: 'y'})
   assert.equal(at.state, 'waiting', free)
-  await w.run('agents.setting', {on: false})
+  const last = await w.run('agents.setting', {on: false})
+  // Its card still waits, so the report names none as withdrawn.
+  assert.equal(w.host.view.waiting({connection: free}).length, 1)
+  assert.deepEqual(last.reports.find(each => each.connection === free).withdrawn, [])
   const next = await w.agentStarts('other', 'tasks.run', {machine: w.host.machine, provider: 'codex', goal: 'z'})
   assert.equal(next.code ?? next.problem, 'not_connected')
 })

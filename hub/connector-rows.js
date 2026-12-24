@@ -267,7 +267,7 @@ export function reportOf({before, after, connection, answer}) {
         ({type, body}) =>
           type === 'effect.intended' || (type === 'launch.intended' && !after.launch(body.launch.operation)?.withdrawn)
       )
-  const still = new Set(after.waiting({connection}).map(card => card.handoff))
+  const still = new Set(after.waiting({connection}).map(card => card.id))
 
   const runs = new Set(before.operations.map(row => row.run))
   const calls = new Map()
@@ -290,7 +290,7 @@ export function reportOf({before, after, connection, answer}) {
               ? 'paused'
               : 'active',
     stopped: names(before.operations.filter(row => !handedOver(row))),
-    withdrawn: before.waiting.map(card => card.handoff).filter(id => !still.has(id)),
+    withdrawn: before.waiting.map(card => card.id).filter(id => !still.has(id)),
     delivered: names(before.operations.filter(handedOver)),
     spent: {calls: calls.size, input: sum('input'), output: sum('output')},
     drafts: after.drafts(actorKey({kind: 'connection', id: connection})).map(row => row.draft),
