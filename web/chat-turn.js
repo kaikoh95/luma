@@ -54,9 +54,10 @@ function statusOf(live) {
 
 /**
  * @param {any} host @param {any} live
- * @param {{store:any, shell:any, frame?:'full'|'popup', source?:{chip:Function, openSource:Function}|null}} options
+ * @param {{store:any, shell:any, frame?:'full'|'popup', source?:{chip:Function, openSource:Function}|null, present?:{viewer:Function, choose:Function, draw:Function, saveToNote:Function}|null}} options
+ * present is {viewer, choose, draw, saveToNote} of web/chat-present.js. Without it the answer is text alone.
  */
-export function drawTurn(host, live, {store, shell, frame = 'full', source = null}) {
+export function drawTurn(host, live, {store, shell, frame = 'full', source = null, present = null}) {
   const document = host.ownerDocument
   turnStyle(document)
   const make = (tag, name, part) => {
@@ -92,6 +93,7 @@ export function drawTurn(host, live, {store, shell, frame = 'full', source = nul
   const before = make('div', 'before', 'session')
   const answer = make('div', 'answer', 'answer')
   const rest = make('p', 'rest')
+  const views = make('div', 'views', 'views')
   const results = make('div', 'results', 'results')
   const sources = make('div', 'sources', 'sources')
   const sourceList = element(document, 'ol')
@@ -103,7 +105,7 @@ export function drawTurn(host, live, {store, shell, frame = 'full', source = nul
   const fold = button(document, 'Collapse', () => setFolded(!folded))
   fold.classList.add('luma-turn-fold')
   // What a folded turn hides. The question, the status line and the link to its request stay.
-  const body = [waiting, before, answer, rest, results, sources, activityHost, actions]
+  const body = [waiting, before, answer, rest, ...(present ? [views] : []), results, sources, activityHost, actions]
   column.append(question, status, jump, ...body, fold)
   root.append(mascot, column)
   host.append(root)
@@ -113,8 +115,24 @@ export function drawTurn(host, live, {store, shell, frame = 'full', source = nul
     disposed = false,
     shownSources = ''
   const client = () => shell.engine
-  const text = createText(answer)
   const context = () => ({client: client(), shell, chat: current.turn.chat, turn: current.turn.id})
+  // A source that a result names opens as its chip does.
+  const cited = source ? one => source.openSource(one, {...context(), returnTo: document.activeElement}) : undefined
+  // Each closed fence of luma-view is checked against the turn as it stands then, and drawn in its own panel.
+  const fences = []
+  const view = (panel, proposal) => {
+    const {results: cards, sources: list} = current.turn
+    const made = /** @type {any} */ (present).viewer({
+      answer: current.text,
+      results: cards,
+      sources: list,
+      shell,
+      preview: cited
+    })
+    fences.push(made)
+    made.view(panel, proposal)
+  }
+  const text = createText(answer, present ? {view} : {})
 
   // Open file goes to the source preview, the three other cards to the preview of a reference (Contract 5.15, 2).
   function preview(card) {
@@ -293,6 +311,43 @@ export function drawTurn(host, live, {store, shell, frame = 'full', source = nul
     sources.hidden = folded || !list.length
   }
 
+  // The tables of a whole answer in the form that fits each, by the fixed rule, each with Save to a note.
+  /** @type {string|null} */
+  let shownViews = null
+  const drawnViews = []
+  function drawViews(next) {
+    if (!present) return
+    const whole = next.final && !next.gap
+    const list = next.turn.sources ?? []
+    const key = whole ? JSON.stringify([next.text, list.map(one => one.id)]) : ''
+    if (key !== shownViews) {
+      shownViews = key
+      for (const one of drawnViews.splice(0)) one.dispose()
+      views.replaceChildren()
+      const found = whole ? present.choose(next.text, {results: next.turn.results, sources: list}) : []
+      for (const value of found.filter(one => one.component !== 'text')) {
+        const box = make('div', 'view')
+        drawnViews.push(present.draw(box, value, {shell, preview: cited, sources: list}))
+        const said = make('p', 'saved')
+        said.setAttribute('role', 'status')
+        const save = button(document, 'Save to a note', async () => {
+          save.disabled = true
+          try {
+            await present.saveToNote({client: client(), note: null, presentation: value, turn: context()})
+            write(said, 'Saved as a new note')
+          } catch {
+            write(said, 'This was not saved. Try again.')
+            save.disabled = false
+          }
+        })
+        said.hidden = true
+        box.append(save, said)
+        views.append(box)
+      }
+    }
+    views.hidden = folded || !drawnViews.length
+  }
+
   function setFolded(next) {
     folded = next
     update(current)
@@ -325,6 +380,7 @@ export function drawTurn(host, live, {store, shell, frame = 'full', source = nul
     // final with a gap: the answer has ended and its text is still being read. It never shows as whole.
     write(rest, next.gap ? 'The rest of this answer is still being read.' : '')
     if (folded) rest.hidden = true
+    drawViews(next)
 
     const cards = turn.results ?? []
     firstCards.update(cards.filter(session))
@@ -346,6 +402,7 @@ export function drawTurn(host, live, {store, shell, frame = 'full', source = nul
     dispose() {
       disposed = true
       text.dispose()
+      for (const one of [...fences, ...drawnViews]) one.dispose()
       for (const card of own.values()) card.dispose()
       for (const stack of stacks.values()) stack.dispose()
       firstCards.dispose()

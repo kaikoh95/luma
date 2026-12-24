@@ -327,6 +327,7 @@ export function providerPorts({clock = realClock(), period, fetcher, limits = fa
 
     catalogue.attach({
       own: machine,
+      account: host.inside.account,
       name: made.hub.devices().find(device => device.id === 'mac')?.name ?? 'This computer',
       view: host.view,
       append: async entries => {

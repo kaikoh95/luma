@@ -226,9 +226,16 @@ export function createReferences({products, isolation, readers, more = {}}) {
       (kind !== 'universe' && kind !== 'universe-entry') ||
       universes.includes(kind === 'universe' ? row.id : row.universe)
     const byIdentity = (a, b) => (idOf(a.thing) < idOf(b.thing) ? -1 : idOf(a.thing) > idOf(b.thing) ? 1 : 0)
+    // Each row is judged as products.item gives it, as resolve does: the kind file says what is withheld.
+    const asItem = thing => {
+      if (thing.kind === 'universe' || thing.kind === 'universe-entry') return [thing]
+      const row = products.item(view, {kind: thing.kind, id: idOf(thing)})
+      return row ? [{...thing, row}] : []
+    }
     const readableThings = rowKinds
       .filter(kind => kinds.includes(kind))
       .flatMap(kind => things(view, kind))
+      .flatMap(asItem)
       .filter(thing => within(thing) && readable(view, requester, thing.row))
     // A query without a word narrows by title alone and lists the newest first, so that a picker shows something at once.
     const fits = words.length
