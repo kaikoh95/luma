@@ -1,6 +1,6 @@
 // Contract 5.9, THE ADAPTERS OVER HTTP, anthropic. hub/model-gemini.js takes adapter() and count() from here.
 // No word of an error that a provider sends leaves this file.
-import {post, events, names, use, prompt, maxOutput} from './model-wire.js'
+import {post, events, names, use, prompt, maxOutput, mostFor} from './model-wire.js'
 
 const refused = (code, retryAfter = null) => ({type: 'refused', code, retryAfter})
 const invalid = () => new Error('invalid_answer')
@@ -30,6 +30,7 @@ export function adapter({request, read}, {fetcher, open}) {
         body,
         signal,
         fetcher,
+        most: mostFor(spec.parts),
         headers: {accept: 'text/event-stream', ...headers(connection.key)}
       })
       if (!answer.ok) {
@@ -109,7 +110,16 @@ function request({route, parts, schema}, tools) {
       model: route.model,
       ...(system ? {system: [{type: 'text', text: system}]} : {}),
       messages: [
-        {role: 'user', content: parts.filter(part => part.trusted !== true).map(({text}) => ({type: 'text', text}))}
+        {
+          role: 'user',
+          // A picked picture stands behind the part that names it.
+          content: parts
+            .filter(part => part.trusted !== true)
+            .flatMap(({text, file, data}) => [
+              {type: 'text', text},
+              ...(data ? [{type: 'image', source: {type: 'base64', media_type: file.type, data}}] : [])
+            ])
+        }
       ],
       max_tokens: maxOutput,
       stream: true,

@@ -32,10 +32,20 @@ function codeOf(status, wait) {
 // lines: the chunks of the answer as they arrive, for events() or records(). Reading them throws
 // 'invalid_answer' over a bound, 'unavailable' when the connection ends before a first byte and 'lost'
 // after one. A signal of the caller that ends rejects with its reason, here and there.
-export async function post({url, headers, body, signal, fetcher = fetch, connectMs = 30000, whole = 300000}) {
+// most: the bound of the body, which only a call that carries a picked file raises.
+export async function post({
+  url,
+  headers,
+  body,
+  signal,
+  fetcher = fetch,
+  connectMs = 30000,
+  whole = 300000,
+  most = maxRequest
+}) {
   signal?.throwIfAborted()
   const sent = typeof body === 'string' ? body : JSON.stringify(body)
-  if (Buffer.byteLength(sent) > maxRequest) return no('too_large')
+  if (Buffer.byteLength(sent) > most) return no('too_large')
   const end = new AbortController()
   const connecting = setTimeout(() => end.abort(), connectMs)
   const all = setTimeout(() => end.abort(), whole)
@@ -198,3 +208,6 @@ export function prompt(parts) {
       .join('\n\n')
   return {system: joined(true), user: joined(false)}
 }
+
+// THE PICKED FILES: the bound of the body for a call that carries a file, and undefined, the usual one, for every other.
+export const mostFor = parts => (parts.some(part => part.data) ? 17 * 1024 * 1024 : undefined)

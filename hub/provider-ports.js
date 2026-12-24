@@ -21,6 +21,7 @@ import {listModels} from './providers.js'
 import {codexReader, createLimitsReader} from './usage-limits.js'
 import {createUsageView} from './usage-view.js'
 import {spawn} from 'node:child_process'
+import {createHash} from 'node:crypto'
 
 const API = ['openai', 'anthropic', 'gemini', 'xai', 'ollama-custom']
 const PROGRAMS = ['codex', 'claude', 'gemini-cli']
@@ -53,6 +54,8 @@ export function connectionsOf(rows, ai, {rates = true} = {}) {
       id: provider,
       model: row.model,
       models: row.discovery?.models ?? [],
+      ...(row.imageInput === undefined ? {} : {imageInput: row.imageInput}),
+      ...(row.inputModalities === undefined ? {} : {inputModalities: row.inputModalities}),
       ...(rates ? {rates: row.rates ?? null} : {}),
       to: boundOf(provider, row),
       variants
@@ -201,6 +204,22 @@ export function providerPorts({clock = realClock(), period, fetcher, limits = fa
     return {key: (await store.open(provider, row)) ?? null, base: row.endpoint}
   }
 
+  // THE PICKED FILES: the bytes of a finished file of a note, read at the call. null where the file is not there or
+  // is not the one of its row.
+  /** @param {string} id @param {AbortSignal} signal */
+  async function files(id, signal) {
+    const found = await at?.host.uploads.pieces(id)
+    if (!found) return null
+    const pieces = []
+    for (let index = 0; index < found.pieces; index++) {
+      if (signal.aborted) return null
+      pieces.push(await found.read(index))
+    }
+    const bytes = Buffer.concat(pieces)
+    const whole = bytes.length === found.size && createHash('sha256').update(bytes).digest('hex') === found.raw
+    return whole ? bytes : null
+  }
+
   const programAdapters = Object.fromEntries(PROGRAMS.map(name => [name, createProgram(name, programs)]))
   const http = {fetcher: send, open}
   const models = createModels({
@@ -221,7 +240,8 @@ export function providerPorts({clock = realClock(), period, fetcher, limits = fa
     },
     own,
     clock,
-    failed: (route, field) => catalogue.failed(route, field)
+    failed: (route, field) => catalogue.failed(route, field),
+    files
   })
 
   const connections = () => connectionsOf(rows(), at?.made.hub.ai)

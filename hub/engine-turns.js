@@ -135,6 +135,8 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
     if (pinned && !routes.changed(known, {id: pinned.route, revision: pinned.revision}).same)
       return {ok: false, code: 'stale_revision', reason: null}
     // The pin holds no effort and no mode. They are those of the card that was pressed, and are stored nowhere else.
+    const size = routes.size(view, {input, requester})
+    if (size.ok === false) return {ok: false, code: size.code, reason: null}
     const opened = view.run(run)
     const card = pinned && opened && view.answered(opened.operation, ['start'])
     const shown = card ? JSON.parse(view.text(card.card).text) : null
@@ -152,7 +154,7 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
       }),
       rights,
       dataClass: local ? 'local-only' : 'usual',
-      size: {bytes: bytesOf(input), images: 0, audio: 0},
+      size,
       budget,
       catalogue: local ? known.filter(route => route.type === 'local') : known
     })

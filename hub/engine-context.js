@@ -3,6 +3,7 @@
 import {actorKey, fromConnection, limits} from './engine-contract.js'
 import {canonical, sha} from './engine-identity.js'
 import {turnReaders} from './engine-isolation.js'
+import {picks, sendsAs} from './engine-routes.js'
 
 const deepFreeze = value => {
   if (value && typeof value === 'object') {
@@ -440,9 +441,10 @@ export function createContext({isolation, access, registry, products, clock, mac
     if (open) room -= Buffer.byteLength(open)
 
     // What a part of references leaves behind, besides the part.
-    const giveReference = (item, given) => {
+    // file: what the port reads at the call (THE PICKED FILES). No byte stands in a part.
+    const giveReference = (item, given, file = null) => {
       const {kind, id, revision} = item
-      parts.push({name: 'references', text: given, trusted: false})
+      parts.push({name: 'references', text: given, trusted: false, ...(file && {file})})
       restrict(restrictionOf(view, item))
       manifest.push({
         kind,
@@ -489,7 +491,21 @@ export function createContext({isolation, access, registry, products, clock, mac
               ? 'stale_revision'
               : null
         if (!reason && kind === 'media') {
-          named.set(id, item)
+          // THE PICKED FILES: a person's pick goes as the file where this route takes it. A recording that it does
+          // not take goes as its transcript, as for every other requester.
+          const as = picks(requester) ? sendsAs(item.body.type) : null
+          const whole =
+            as === 'text' ||
+            (as === 'image' && route.takes?.images === true) ||
+            (as === 'audio' && route.takes?.audio === true)
+          if (whole) {
+            const {type, name = null, size} = item.body
+            const source = {kind, id, revision: item.revision, sha: sha(item.body)}
+            const given = quote('media', authorOf(item), source, {type, name})
+            if (fits(given)) giveReference(item, given, {id, type, size})
+            else left.push({kind, reason: 'budget'})
+          } else if (as && !item.body.transcript) left.push({kind, reason: 'unsupported'})
+          else named.set(id, item)
           continue
         }
         if (!reason && kind === 'chat') {
