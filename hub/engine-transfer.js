@@ -26,12 +26,14 @@ const listed = row => row.body?.files ?? []
 const documentId = derived('local-universe')
 const hostRow = (id, value) => ({table: 'host', id, revision: 0, text: JSON.stringify(value)})
 
-const rowsOf = ({log, items}, secret, tombstones, pack) => [
+const rowsOf = ({log, items}, secret, tombstones, pack, household) => [
   ...log.map(({seq, text}) => ({table: 'log', id: String(seq), revision: 0, text})),
   ...items.map(({table, id, text}) => ({table, id, revision: JSON.parse(text).revision ?? 0, text})),
   hostRow('operation', secret.toString('base64')),
   ...(pack ? [hostRow('universe', pack.envelopes)] : []),
-  ...(tombstones ? [hostRow('tombstones', tombstones)] : [])
+  ...(tombstones ? [hostRow('tombstones', tombstones)] : []),
+  // Contract 6.6, HOUSEHOLD: what hub/portable.js householdOf names, and nothing of WHAT IT NEVER HOLDS.
+  ...(household ? [hostRow('household', household)] : [])
 ]
 
 // The IDs of the rows of universes that come from a linked graph: its Universes and their entries.
@@ -124,7 +126,7 @@ async function* piecesOf(files, uploads, pack) {
 }
 
 // One snapshot and the pieces that it names, sealed under the key that the record holds now.
-async function write({out, bundle, purpose, record, snapshot, uploads, recipients, tombstones, universe}) {
+async function write({out, bundle, purpose, record, snapshot, uploads, recipients, tombstones, universe, household}) {
   const {version, key} = record.keys.current()
   const last = snapshot.log.at(-1)
   const pack = (await universe?.pack({workspace: record.workspace, recipients})) ?? null
@@ -133,7 +135,7 @@ async function write({out, bundle, purpose, record, snapshot, uploads, recipient
   return writeBundle({
     dir: out,
     head: {bundle, workspace: record.workspace, account: record.account, keyVersion: version, purpose},
-    rows: rowsOf(carried, record.secret('operation'), tombstones, pack),
+    rows: rowsOf(carried, record.secret('operation'), tombstones, pack, household),
     files: piecesOf(filesOf(carried, pack), uploads, pack),
     unresolved: [],
     key,
@@ -142,7 +144,8 @@ async function write({out, bundle, purpose, record, snapshot, uploads, recipient
   })
 }
 
-export async function backup({host, out, recipients, universe = null}) {
+// household is the HOUSEHOLD of Contract 6.6. A host that the assembly made gives its own.
+export async function backup({host, out, recipients, universe = null, household = host.household?.() ?? null}) {
   const {record, store} = host.inside
   if (existsSync(out)) throw new Error('bundle_exists')
   for (let count = 1; ; count++) {
@@ -154,7 +157,8 @@ export async function backup({host, out, recipients, universe = null}) {
         snapshot: store.snapshot(),
         uploads: host.uploads,
         recipients,
-        universe
+        universe,
+        household
       })
       const at = made.inventory.madeAt
       record.update({backups: [...record.backups, {bundle: made.bundle, at, checked: null}]})
@@ -190,6 +194,23 @@ async function keepKeys(record, bundle) {
   const operation = bundle.rows().find(row => row.table === 'host' && row.id === 'operation')
   await record.keep('operation', Buffer.from(JSON.parse(operation.text), 'base64'))
   record.update({keyVersion: version})
+}
+
+// The HOUSEHOLD of a bundle waits in the folder of the new host as household.json, flushed, until the next start of
+// Luma takes it into luma.json (hub/portable.js, takeOver). It holds no key and no credential.
+async function keepHousehold(dir, bundle) {
+  const row = bundle.rows().find(row => row.table === 'host' && row.id === 'household')
+  if (!row) return
+  const path = join(dir, 'household.json')
+  const handle = await open(path + '.part', 'w', 0o600)
+  try {
+    await handle.writeFile(row.text)
+    await handle.sync()
+  } finally {
+    await handle.close()
+  }
+  await rename(path + '.part', path)
+  flushFolder(dir)
 }
 
 // The pieces in the form of a host's folder, then the store's rows and the pieces are read back and compared. A
@@ -417,6 +438,7 @@ export async function restore({dir, from, recovery, secrets, portal = null, fenc
 
   // 6
   await fill({dir, record, program, bundle})
+  await keepHousehold(dir, bundle)
   if (pack) {
     const unpacked = await universe.unpack({
       pack,
@@ -457,7 +479,7 @@ function lockedAt(rows, universe) {
 }
 
 // The bundle bears the ID of its transfer, so that one which stands already is known to be of this move.
-async function moveBundle({dir, record, out, universe}) {
+async function moveBundle({dir, record, out, universe, household}) {
   const {transfer} = record
   const head = join(out, 'head.json')
   if (existsSync(head) && JSON.parse(readFileSync(head, 'utf8')).bundle === transfer.id) return
@@ -497,7 +519,8 @@ async function moveBundle({dir, record, out, universe}) {
           uploads,
           recipients: [transfer.destination.transport],
           tombstones: ended,
-          universe
+          universe,
+          household
         })
         break
       } catch (error) {
@@ -540,17 +563,27 @@ async function openMove({record, portal}) {
   return no(said.code)
 }
 
-async function finishBundle({dir, record, out, step, universe}) {
+async function finishBundle({dir, record, out, step, universe, household}) {
   // A beat may have retired the source until its host was closed: then it makes no bundle.
   if (record.phase === 'retired') return no('host_retired')
-  await moveBundle({dir, record, out, universe})
+  await moveBundle({dir, record, out, universe, household})
   const transfer = {...record.transfer, bundle: record.transfer.id}
   record.update({transfer})
   await step('bundle')
   return {transfer}
 }
 
-export async function prepareMove({host, destination, dir, secrets, portal, out, onStep, universe = null}) {
+export async function prepareMove({
+  host,
+  destination,
+  dir,
+  secrets,
+  portal,
+  out,
+  onStep,
+  universe = null,
+  household = host?.household?.() ?? null
+}) {
   const step = name => onStep?.('move.' + name)
   // A crash after moving: every value is that of the record.
   if (!host) {
@@ -560,7 +593,7 @@ export async function prepareMove({host, destination, dir, secrets, portal, out,
     const refused = await openMove({record, portal})
     if (refused) return refused
     await step('open')
-    return finishBundle({dir, record, out, step, universe})
+    return finishBundle({dir, record, out, step, universe, household})
   }
 
   const {inside} = host
@@ -597,7 +630,7 @@ export async function prepareMove({host, destination, dir, secrets, portal, out,
   }
   await step('open')
   await host.close()
-  return finishBundle({dir: inside.dir, record, out, step, universe})
+  return finishBundle({dir: inside.dir, record, out, step, universe, household})
 }
 
 export async function accept({dir, secrets, from, transfer, portal, onStep, universe = null}) {
@@ -619,6 +652,7 @@ export async function accept({dir, secrets, from, transfer, portal, onStep, univ
 
   const {program} = record
   await fill({dir, record, program, bundle})
+  await keepHousehold(dir, bundle)
   const ended = bundle.rows().find(row => row.table === 'host' && row.id === 'tombstones')
   const tombstones = openTombstones({file: join(dir, 'tombstones')})
   tombstones.add(ended ? JSON.parse(ended.text) : [])
