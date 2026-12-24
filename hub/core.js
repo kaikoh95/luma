@@ -100,8 +100,8 @@ export class Hub {
       }
     }
     for (const c of this.data.clips) c.accountId ??= 'owner'
-    this.files=new ClipStorage(dir,this.data.clips)
-    this.noteFiles=new NoteFiles(this.files.root,this.data.notes)
+    this.files=new ClipStorage(dir)
+    this.noteFiles=new NoteFiles(this.files.root)
     this.invite = null
     // Approval is a short-lived handoff, never a durable instruction to replay.
     let expired=!!this.data.pool && Object.hasOwn(this.data.pool,'autoRun')
@@ -121,8 +121,6 @@ export class Hub {
     const tmp=this.file+'.next'
     writeFileSync(tmp,JSON.stringify(this.data),{mode:0o600})
     renameSync(tmp,this.file)
-    this.files.prune(this.data.clips)
-    this.noteFiles.prune(this.data.notes)
     this.agent?.receiptsChanged?.()
     this.sessions?.events?.saved()
     // What the owner holds back, or lets go, reaches the rows of notes.
@@ -148,7 +146,7 @@ export class Hub {
     }
   }
   maintain() {
-    let dirty = false
+    let dirty = false,gone=[]
     if(this.data.retiredTurns?.[0]?.[1]<=Date.now()){
       this.data.retiredTurns=this.data.retiredTurns.filter(([,until])=>until>Date.now())
       if(!this.data.retiredTurns.length) delete this.data.retiredTurns
@@ -169,7 +167,7 @@ export class Hub {
       const current = this.data.clips.filter(c=>Date.parse(c.createdAt)>cutoffs.get(c.accountId))
       if (current.length!==this.data.clips.length) {
         const expired=new Set(this.data.clips.filter(c=>!(Date.parse(c.createdAt)>cutoffs.get(c.accountId))).map(c=>c.accountId))
-        this.data.clips=current
+        gone=this.takeClips(c=>!(Date.parse(c.createdAt)>cutoffs.get(c.accountId)))
         for(const id of expired) if(cutoffs.has(id)) this.clipsChanged(id)
         dirty=true
       }
@@ -186,6 +184,14 @@ export class Hub {
       }
     }
     if (dirty) this.save()
+    this.files.remove(gone)
+  }
+  // Clips leave the old list here. Their files go by the IDs this hands back, once the save stands: nothing goes
+  // because luma.json does not name it (Contract 6.3).
+  takeClips(leaves) {
+    const gone=this.data.clips.filter(leaves)
+    this.data.clips=this.data.clips.filter(c=>!leaves(c))
+    return gone.map(c=>c.id)
   }
   account(id) {
     const account=this.data.accounts.find(a=>a.id===id)
@@ -211,13 +217,14 @@ export class Hub {
         this.unpair(device.id,false)
       this.data.accounts=accounts.filter(a=>a.id!==accountId)
       this.data.shares=this.data.shares.filter(s=>s.accountId!==accountId)
+      const gone=clips===undefined?this.takeClips(c=>c.accountId===accountId):[]
       if(clips===undefined){
-        this.data.clips=this.data.clips.filter(c=>c.accountId!==accountId)
         delete this.data.clipRevisions?.[accountId]
         delete this.data.clipRetention?.[accountId]
       }
       delete this.data.memberNotes?.[accountId]
       this.save()
+      this.files.remove(gone)
       // The rows of the member go, and a failure is told.
       const ways=[adapter,this.adapters?.workflows,clips].filter(Boolean)
       if(ways.length) return ways.reduce((before,way)=>before.then(()=>way.forget(this,accountId)),Promise.resolve()).then(()=>({ok:true}))
@@ -499,7 +506,7 @@ export class Hub {
   clipboard(self,data) {
     this.maintain()
     const way=clipWay(this)
-    let done
+    let done,gone=[]
     const accountId=this.identity(self).id
     const owner=this.clipOwner(self)
     if(Object.hasOwn(data,'before')){
@@ -534,9 +541,9 @@ export class Hub {
     } else {
       requireThat(owner.clipSync,403,'Enable clipboard sync on this device first.')
       if (data.delete && way) done=way.remove(this,self,data.delete)
-      else if (data.delete) this.data.clips=this.data.clips.filter(c=>c.id!==data.delete || c.accountId!==accountId)
+      else if (data.delete) gone=this.takeClips(c=>c.id===data.delete && c.accountId===accountId)
       else if (self===baseId && data.clear===true && way) done=way.clear(this,self)
-      else if (self===baseId && data.clear===true) this.data.clips=this.data.clips.filter(c=>c.accountId!==accountId)
+      else if (self===baseId && data.clear===true) gone=this.takeClips(c=>c.accountId===accountId)
       else if (self===baseId && typeof data.autoMedia==='boolean') owner.autoMedia=data.autoMedia
       else if (self===baseId && typeof data.auto==='boolean') owner.autoClip=data.auto
       else {
@@ -554,6 +561,7 @@ export class Hub {
     }
     if(way===undefined) this.clipsChanged(accountId)
     this.save()
+    this.files.remove(gone)
     return done?done.then(()=>({ok:true})):{ok:true}
   }
   async ask(self,input,universeContext) {

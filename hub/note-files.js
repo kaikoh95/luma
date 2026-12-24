@@ -130,30 +130,27 @@ export class NoteFiles {
     job.controller.abort()
     this.job=null
   }
-  constructor(parent,notes){
+  constructor(parent){
     this.parent=parent
     this.root=join(parent,'notes')
     const names=this.ready()?readdirSync(this.root):[]
     this.saved=new Set(names.filter(name=>idPattern.test(name.replace(/\.part$/,''))))
-    this.prune(notes)
   }
   ready(){
     return lstatSync(this.parent,{throwIfNoEntry:false})?.isDirectory() &&
       lstatSync(this.root,{throwIfNoEntry:false})?.isDirectory()
   }
-  prune(notes){
-    if(!this.saved.size && !this.pending.size) return
-    for(const [id,upload] of this.pending){
-      if(upload.note?!notes.includes(upload.note):notes.some(row=>row.id===upload.draftId)) this.cancel(id)
-    }
+  // The deletion of a file takes it from the disk, where no revision of a note names it any more. Nothing goes
+  // because luma.json does not name it (Contract 6.3).
+  drop(notes,ids){
     const keep=retainedFiles(notes)
-    if(this.job && !keep.has(this.job.fileId)) this.stopSpeech(this.job)
-    for(const id of this.saved) if(!keep.has(id)){
+    for(const id of ids) if(this.saved.has(id) && !keep.has(id)){
+      if(this.job?.fileId===id) this.stopSpeech(this.job)
       try{
         if(!this.ready()) return
         rmSync(join(this.root,id),{force:true})
         this.saved.delete(id)
-      }catch{ /* retry on the next save */ }
+      }catch{ /* the file stays */ }
     }
   }
   cancel(id){
@@ -208,7 +205,7 @@ export class NoteFiles {
       try{
         const next=attachments.map(item=>item===file?{...item,transcript}:item)
         return {saved:project(persist(hub,self,note,next,data))}
-      }finally{this.prune(hub.data.notes)}
+      }finally{this.drop(hub.data.notes,[transcript?.id,file.transcript?.id])}
     }
     let upload=this.pending.get(fileId)
     requireThat(!upload || (upload.self===self && upload.note===note && upload.draftId===data.draftId),404,unavailable)
@@ -226,7 +223,9 @@ export class NoteFiles {
     if(note) requireThat(version===project(note).version,409,stale)
     if(action==='remove'){
       requireThat(file,404,unavailable)
-      return {saved:project(persist(hub,self,note,attachments.filter(f=>f!==file),data))}
+      const saved=project(persist(hub,self,note,attachments.filter(f=>f!==file),data))
+      this.drop(hub.data.notes,[file.id,file.transcript?.id])
+      return {saved}
     }
     requireThat(attachments.length<maxFiles,413,'A note can hold up to 10 files.')
     requireThat(typeof bytes==='string' && bytes.length && bytes.length<=chunkSize*4/3,400,'Invalid attachment chunk.')
@@ -239,6 +238,7 @@ export class NoteFiles {
       upload=this.begin(hub,self,note,data)
       if(data.recording) upload.recording=data.recording
     }
+    let transcript
     try{
       requireThat(upload.version===version,409,stale)
       requireThat(this.ready(),404,unavailable)
@@ -265,7 +265,7 @@ export class NoteFiles {
         requireThat(['audio','video'].includes(kind) && typeof sound==='boolean' &&
           Number.isSafeInteger(duration) && duration>=0 && duration<=86400,400,'Invalid recording details.')
         Object.assign(added,{sound,duration})
-        if(text) added.transcript=this.saveTranscript(hub.data.notes,text)
+        if(text) added.transcript=transcript=this.saveTranscript(hub.data.notes,text)
       }
       if(upload.anchor!==undefined) added.anchor=upload.anchor
       renameSync(temp,path)
@@ -275,7 +275,7 @@ export class NoteFiles {
       return {fileId,offset:upload.offset,saved}
     }catch(error){
       this.cancel(fileId)
-      this.prune(hub.data.notes)
+      this.drop(hub.data.notes,[fileId,transcript?.id])
       throw error
     }
   }

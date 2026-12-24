@@ -54,18 +54,16 @@ export function readChunk(files,item,offset){
 }
 
 export class ClipStorage {
-  constructor(dir,items) {
+  constructor(dir) {
     this.root=join(dir,'attachments')
     mkdirSync(this.root,{recursive:true,mode:0o700})
     this.saved=new Set(readdirSync(this.root).filter(id=>knownBlob.test(id)))
-    this.prune(items)
     this.active=0
   }
-  prune(items) {
-    if(!this.saved.size) return
-    const keep=new Set(items.map(c=>c.id))
-    for(const id of this.saved) if(!keep.has(id)){
-      try {rmSync(join(this.root,id),{force:true});this.saved.delete(id)} catch { /* retry on next save */ }
+  // The deletion of a clip takes its file. Nothing goes because luma.json does not name it (Contract 6.3).
+  remove(ids) {
+    for(const id of ids) if(this.saved.has(id)){
+      try {rmSync(join(this.root,id),{force:true});this.saved.delete(id)} catch { /* the file stays */ }
     }
   }
   access(hub,self) {
@@ -129,7 +127,7 @@ export class ClipStorage {
     const previous=hub.data.clips
     hub.data.clips=[clip,...previous]
     hub.clipsChanged(accountId)
-    try {hub.save()} catch(e) {hub.data.clips=previous;this.prune(previous);throw e}
+    try {hub.save()} catch(e) {hub.data.clips=previous;this.remove([id]);throw e}
     return {ok:true,clip}
   }
 
