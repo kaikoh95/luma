@@ -1085,6 +1085,7 @@ export function createEngine({ports,parts}){
       const stored=view.operation(operation)
       if(!stored || !view.intents(operation).some(i=>i.type==='effect.intended' && !i.settled)) return no('blocked','not_found')
       if(closed) return no('unavailable','coordinator_offline')
+      if(FINAL.includes(view.run(stored.run).state)) return no('stopped',null)
       halt(view,stored.run,stored,'handover',requesterFor(stored),{pause:false})
       return {ok:true}
     }catch(error){
