@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {setTimeout as delay} from 'node:timers/promises'
 import {site} from '../hub/cloud.js'
 import {portalFixture} from './portal-outbound-ui.js'
+import {withKey} from './dashboard-key.js'
 
 await portalFixture(async({hub,page,web,local,pair,settled})=>{
   const desktop=await page.context().browser().newPage({reducedMotion:'reduce',serviceWorkers:'block'})
@@ -11,6 +12,7 @@ await portalFixture(async({hub,page,web,local,pair,settled})=>{
   desktop.setDefaultTimeout(7000)
   desktop.on('pageerror',e=>errors.push(e.message))
   await desktop.route('**/*',r=>new URL(r.request().url()).origin===local.origin?r.continue():r.abort())
+  await withKey(desktop,local.token)
   hub.data.agentSettings={enabled:false,provider:'current',name:'No coordinator model'}
   let phone
   const wait=async condition=>{
@@ -43,7 +45,7 @@ await portalFixture(async({hub,page,web,local,pair,settled})=>{
       await view.locator('aside .new').click()
       await view.selectOption('#target',phone.id)
     }else{
-      await view.goto(local.origin+'/#token='+local.token)
+      await view.goto(local.origin+'/')
       await view.click('#target')
       await view.click('#target-menu [data-id="'+phone.id+'"]')
     }

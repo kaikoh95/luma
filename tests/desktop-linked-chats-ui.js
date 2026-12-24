@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {chromium} from 'playwright'
 import {start} from './apple-fixture.js'
+import {withKey} from './dashboard-key.js'
 
 const dir=mkdtempSync(join(tmpdir(),'luma-desktop-linked-'))
 const hex=()=>randomBytes(16).toString('hex'),none=async()=>[]
@@ -68,7 +69,8 @@ try{
     for(const row of runs) assert(!raw.includes(row.turnId) && !raw.includes(row.text))
     return local
   }
-  await page.goto(origin+'/#token='+app.token)
+  await withKey(page,app.token)
+  await page.goto(origin+'/')
   await page.locator('.workspace-home').getByText(ready.text).waitFor()
   assert.equal((await assertPrivate()).length,0)
   await page.locator('aside [data-do=chats]').click()

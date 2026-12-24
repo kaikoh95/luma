@@ -7,6 +7,7 @@ import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
 import {start} from './apple-fixture.js'
+import {withKey} from './dashboard-key.js'
 
 const dir=mkdtempSync(join(tmpdir(),'luma-workflow-'))
 const app=await start({dir,port:0,lanPort:0,hosts:()=>[],providerKey:null,execute:null,
@@ -54,7 +55,8 @@ try{
       runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}
     })).violations.map(v=>[v.id,v.nodes.map(n=>n.target)])),[],name)
   }
-  await page.goto('http://127.0.0.1:'+app.port+'/workflows#token='+app.token)
+  await withKey(page,app.token)
+  await page.goto('http://127.0.0.1:'+app.port+'/workflows')
   await button(library,'New workflow').waitFor()
   await page.keyboard.press('Control+,')
   await page.click('#settings-links [data-do=account-page]')
