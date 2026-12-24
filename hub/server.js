@@ -3,7 +3,7 @@ import {TerminalSessions,terminalOp} from './terminal.js'
 import {availableTerminal} from './tmux-client.js'
 import {certificate,defaultHome,openDashboard} from './portable.js'
 import {CloudTasks,coded,doorProblem,errorCode,site} from './cloud.js'
-import {openEngine} from './cutover.js'
+import {connectorPorts,openEngine} from './cutover.js'
 import {MachinePool} from './pool.js'
 import {systemSampler} from './resources.js'
 import {baseId,platformFor} from './coordinator.js'
@@ -663,7 +663,10 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     }
   }
   // Contract 5.1: the engine beside today's hub. No installed app sets the option, and without it nothing is opened.
-  const ENGINEHOST=engine?await openEngine({dir,engine,made:{dir,hub,metrics,think,keychain:providerKey,fetcher:providerFetch},
+  // The door for agents gets its way to the portal and the identity from today's hub. A caller's own field stands.
+  const connector=engine?.connector&&{...connectorPorts({cloud,data:()=>hub.data.cloud,site}),
+    ...(engine.connector===true?{}:engine.connector)}
+  const ENGINEHOST=engine?await openEngine({dir,engine:connector?{...engine,connector}:engine,made:{dir,hub,metrics,think,keychain:providerKey,fetcher:providerFetch},
     log:code=>console.error('Engine: '+code)}):null
   hub.adapters=ENGINEHOST?.today??null
   if(ENGINEHOST) cloud.engine={door:ENGINEHOST.door,state:()=>ENGINEHOST.fault===null?ENGINEHOST.door.info():null}
