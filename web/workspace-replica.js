@@ -66,6 +66,14 @@ const loaded=({meta,rows,outbox})=>{
   return {rows:rows.map(([,box])=>box),outbox:outbox.map(([,box])=>box),cursor,key,line,own,number}
 }
 
+// What clear leaves: how many entries wait, and the meta that they still need, null where none does.
+function cleared(kept){
+  const left=kept.outbox.length
+  if(!left) return {left,meta:null}
+  const {line,own,next,number}=kept.meta
+  return {left,meta:{cursor:0,key:null,line,own,number:number+1,next}}
+}
+
 export function memoryStore(initial={}){
   const {rows,outbox,...meta}=structuredClone({...empty(),...initial})
   const kept={meta:{...meta,number:0,next:rows.length+outbox.length+1},
@@ -90,6 +98,17 @@ export function memoryStore(initial={}){
         kept.meta=writes.meta
         store.written=1+lists.reduce((sum,list)=>sum+writes[list].puts.length+writes[list].gone.length,0)
         return true
+      })
+    },
+    clear(){
+      const born=life
+      return store.exclusive(async()=>{
+        if(born!==life) throw Error('crashed')
+        const {left,meta}=cleared(kept)
+        kept.rows=[]
+        if(!left) kept.outbox=[]
+        kept.meta=meta
+        return {left}
       })
     },
     // Loses what was not committed.
@@ -131,6 +150,8 @@ export function indexedStore(name){
     })
   }
   const inTurn=queue()
+  // Two tabs of one browser must not write over each other's outbox.
+  const exclusive=fn=>navigator.locks?navigator.locks.request('luma.replica.'+name,fn):inTurn(fn)
   return {
     load:()=>run('readonly',loaded),
     commit:(state,from)=>run('readwrite',(kept,tx)=>{
@@ -144,8 +165,17 @@ export function indexedStore(name){
       tx.objectStore('meta').put(writes.meta,'meta')
       return true
     }),
-    // Two tabs of one browser must not write over each other's outbox.
-    exclusive:fn=>navigator.locks?navigator.locks.request('luma.replica.'+name,fn):inTurn(fn)
+    clear:()=>exclusive(()=>run('readwrite',(kept,tx)=>{
+      const {left,meta}=cleared(kept)
+      tx.objectStore('rows').clear()
+      if(meta) tx.objectStore('meta').put(meta,'meta')
+      else {
+        tx.objectStore('outbox').clear()
+        tx.objectStore('meta').delete('meta')
+      }
+      return {left}
+    })),
+    exclusive
   }
 }
 
@@ -302,6 +332,8 @@ export function createReplica({store,link,device,account,workspace,newId}){
   const transact=fn=>exclusive(async()=>{
     for(;;){
       const kept=await store.load()
+      // No key is kept: none was yet, or clear took it, and what was sealed under it is of no use.
+      if(!kept.own){boxes=new WeakMap(); opened.clear()}
       key=kept.own??await derive()
       const state={...kept,own:key,
         rows:await Promise.all(kept.rows.map(box=>unsealed('rows',box))),
@@ -354,7 +386,8 @@ export function createReplica({store,link,device,account,workspace,newId}){
         let row=old?.row
         if(change.op==='create') row={kind,id,revision:0,account,workspace,status:'known',body:{}}
         else if(!row) throw Error('not_found')
-        const record={table,id,revision:old?.revision??0,row:changed(row,change),seen:old?.seen??null}
+        const record={table,id,revision:old?.revision??0,row:changed(row,change),seen:old?.seen??null,
+        ...old?.least!==undefined && {least:old.least}}
         if(change.op==='delete') record.kept=!deleted || holds
         if(change.op==='restore' && deleted && !holds && change.fields?.text===undefined){
           delete record.row.body.text
@@ -384,11 +417,14 @@ export function createReplica({store,link,device,account,workspace,newId}){
   }
 
   // A receipt removes its entry and leaves the row. The cursor steps back so that the feed brings the present row.
+  // least is the revision that a row of the item has at least from now on. It never falls below the copy's own: the
+  // receipt of a resolve with new gives the revision of the other note.
   const answered=(operation,answer)=>transact(state=>{
     const entry=state.outbox.find(other=>other.operation===operation)
     if(!entry) return false
     state.outbox=state.outbox.filter(other=>other!==entry)
-    state.rows=state.rows.map(row=>isItem(row) && row.id===entry.id && row.seen?{...row,seen:null}:row)
+    state.rows=state.rows.map(row=>isItem(row) && row.id===entry.id
+      ?{...row,seen:null,least:Math.max(row.least??row.revision,answer.revision)}:row)
     if(answer.line===state.line && state.cursor>=answer.n) state.cursor=answer.n-1
     // So that a restore before the first feed of a new device is seen as another line.
     state.line??=answer.line
@@ -433,7 +469,7 @@ export function createReplica({store,link,device,account,workspace,newId}){
       if(state.outbox.some(entry=>entry.id===row.id)) return false
       const at=state.rows.findIndex(other=>other.table==='notes' && other.id===row.id)
       const old=state.rows[at]
-      if(old && old.revision>row.revision) return false
+      if(old && (old.least??old.revision)>row.revision) return false
       const record={table:'notes',id:row.id,revision:row.revision,row:structuredClone(row),
         seen:old?.revision===row.revision?old.seen:null}
       state.rows=old?state.rows.with(at,record):[...state.rows,record]
