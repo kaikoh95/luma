@@ -1,23 +1,21 @@
-// Contract 5.9, THE ADAPTERS OVER HTTP, ollama: the Ollama on this machine and a saved address, both by api/chat.
+// Contract 5.9, THE ADAPTERS OVER HTTP, ollama: the Ollama on this machine and a saved address, by api/chat. A saved
+// address that ends in /v1/ is called by chat completions, as today, and the compatible adapter does that.
 // No list of models is asked for before a call. No word of an error that a server sends leaves this file.
 import {post,records,names,use,prompt,maxOutput} from './model-wire.js'
 import {count} from './model-anthropic.js'
+import {createCompatible} from './model-compatible.js'
 
 const refused=(code,retryAfter=null)=>({type:'refused',code,retryAfter})
 const invalid=()=>new Error('invalid_answer')
 
 const loopback=host=>host==='localhost' || host==='[::1]' || /^127(\.\d+){3}$/.test(host)
 
-// The address that a call goes to, or null where this route may not use it. The Ollama of this machine is on
-// loopback. A saved address was checked when it was saved, and its key goes over HTTPS or loopback alone.
-// A saved address that ends in /v1/ speaks another form than api/chat, so it gets no call.
-function addressOf(provider,{base,key}){
-  const url=URL.parse(base??'')
-  if(!url || url.pathname.endsWith('/v1/')) return null
+// Whether this route may use the address that open() gave. The Ollama of this machine is on loopback and by api/chat.
+// A saved address was checked when it was saved, and its key goes over HTTPS or loopback alone.
+function allowed(provider,{key},url){
   const near=loopback(url.hostname)
-  if(provider!=='ollama-custom') return near?base+'chat':null
-  if(url.protocol!=='https:' && key && !near) return null
-  return base+'chat'
+  if(provider!=='ollama-custom') return near && !url.pathname.endsWith('/v1/')
+  return url.protocol==='https:' || !key || near
 }
 
 function request({route,parts,schema},tools){
@@ -38,6 +36,11 @@ function usageOf(record){
 }
 
 export function createOllama({fetcher,open}){
+  // Chat completions, for a saved address that ends in /v1/. The connection is the one read for this call. The name
+  // is that of the server whose request has today's form: max_tokens.
+  const chat=(spec,connection,signal)=>createCompatible('llamacpp',{fetcher,open:async()=>connection})
+    .ask({...spec,route:{...spec.route,provider:'llamacpp'}},{signal})
+
   async function* ask(spec,{signal}){
     const {route}=spec
     let connection
@@ -48,15 +51,20 @@ export function createOllama({fetcher,open}){
       return
     }
     if(signal.aborted) return
-    const url=addressOf(route.provider,connection)
-    if(!url){
+    const url=URL.parse(connection.base??'')
+    if(!url || !allowed(route.provider,connection,url)){
       yield refused('unsupported')
       return
     }
-    const tools=names(route.takes?.tools===true?spec.tools:[])
+    const offered=route.takes?.tools===true?spec.tools:[]
+    if(url.pathname.endsWith('/v1/')){
+      yield* chat({...spec,tools:offered},connection,signal)
+      return
+    }
+    const tools=names(offered)
     let answer
     try{
-      answer=await post({url,body:request(spec,tools.out),signal,fetcher,
+      answer=await post({url:connection.base+'chat',body:request(spec,tools.out),signal,fetcher,
         headers:{accept:'application/x-ndjson',
           ...(route.provider==='ollama-custom' && connection.key?{authorization:'Bearer '+connection.key}:{})}})
       if(!answer.ok){
