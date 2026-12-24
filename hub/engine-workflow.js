@@ -201,7 +201,7 @@ function child(view, {run: id, rights, budget, expiry, scopes}) {
   const run = view.run(id)
   let depth = 0
   for (let above = run; above.kind === 'child'; above = view.run(above.parent)) depth++
-  if (depth >= limits.childDepth || run.children.length >= limits.childFanOut) return refused('limit_reached')
+  if (depth >= limits.childDepth) return refused('limit_reached')
   if (scopes.some(scope => !rights.scopes.has(scope))) return refused('scope_needed')
   const reserved = view.reservations(run.operation)
   const ask = Object.fromEntries(

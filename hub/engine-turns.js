@@ -1,5 +1,5 @@
 // Contract E, the reasoning turn: first() makes the one call of a plain request, run() drives the turn.
-import {asks, asText, codes, fromConnection, limits as numbers} from './engine-contract.js'
+import {asks, asText, codes, fromConnection} from './engine-contract.js'
 import {canonical} from './engine-identity.js'
 import {levels} from './engine-levels.js'
 import {mayGoWhole, runsWhole} from './engine-routes.js'
@@ -96,7 +96,6 @@ const intended = (spec, restrictedTo, attempt) => {
     parts: spec.bytes,
     transportBytes: bytesOf(requestOf(spec)),
     restrictedTo,
-    caps: spec.caps,
     attempt,
     price: spec.route.price ?? 'unpriced'
   }
@@ -133,7 +132,6 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
   function first(view, request) {
     const {run, requester, rights, input, chat, pinned} = request
     const local = input.local_only === true
-    const budget = local ? {...asks.words, localMs: numbers.localOnly.askMs} : asks.words
     const known = catalogue.routes(null)
     // The route that a pressed card showed must still be that one. No other is chosen in its place.
     if (pinned && !routes.changed(known, {id: pinned.route, revision: pinned.revision}).same)
@@ -165,7 +163,7 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
       whole,
       dataClass: local ? 'local-only' : 'usual',
       size,
-      budget,
+      budget: asks.words,
       catalogue: local ? known.filter(route => route.type === 'local') : known
     })
     if (!chosen.ok) return {ok: false, code: chosen.code, reason: chosen.reason, ...(chosen.at && {at: chosen.at})}
@@ -198,11 +196,6 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
         parts: built.parts,
         tools: built.tools,
         schema: null,
-        caps: {
-          calls: budget.calls,
-          outputBytes: budget.outputBytes,
-          wallMs: local ? numbers.localOnly.askMs : budget.wallMs
-        },
         manifest: built.manifest,
         bytes: built.bytes,
         learn: built.learn
@@ -363,8 +356,7 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
       recorded = true,
       unwritten = null,
       attempt = 1
-    let tainted = false,
-      late = false
+    let tainted = false
     const loaded = new Map()
     let reach = opened.restrictedTo
     const owners = !fromConnection(RUN.requester),
@@ -406,21 +398,13 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
       given.add(steer.text)
     }
 
-    const stop = new AbortController(),
-      timer = new AbortController()
+    const stop = new AbortController()
     const abort = () => stop.abort()
     if (RUN.signal.aborted) abort()
     else RUN.signal.addEventListener('abort', abort, {once: true})
-    const since = view().call(opened.calls[0])?.at ?? clock.now()
-    clock.sleep(Math.max(0, since + CALLSPEC.caps.wallMs - clock.now()), timer.signal).then(() => {
-      if (timer.signal.aborted) return
-      late = true
-      abort()
-    })
-
     const cut = () => {
       if (recorded && !unwritten) unwritten = settled('cancelled')
-      return late ? end('blocked', 'limit_reached') : end('stopped', null)
+      return end('stopped', null)
     }
     // A wait that the signal ends answers null.
     const waited = async wait => {
@@ -442,7 +426,6 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
       release = await waited(limits.turn(opened.chat, stop.signal))
       for (;;) {
         if (stop.signal.aborted) return cut()
-        if (!recorded && view().run(RUN.id).calls.length >= CALLSPEC.caps.calls) return end('blocked', 'limit_reached')
 
         const give = await waited(limits.enter(spec.route.connection, lane, stop.signal))
         let answer
@@ -620,7 +603,6 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
       if (error?.name === 'Halted' || error?.constructor?.name === 'Halted') return end(error.state, error.code)
       throw error
     } finally {
-      timer.abort()
       RUN.signal.removeEventListener('abort', abort)
       release?.()
     }

@@ -277,8 +277,7 @@ export async function startHost({
       products,
       authority,
       clock,
-      machineId: record.machine,
-      gates: ports.gates
+      machineId: record.machine
     })
     parts.turns = made.turns({
       context: parts.context,

@@ -84,7 +84,6 @@ function ask(which, over = {}, {what = COVERS[which][1], at} = {}) {
     union: [],
     workflow: null,
     hop: null,
-    gates: true,
     now: NOW,
     steered: null,
     ...call,
@@ -159,7 +158,7 @@ test('nameOf gives one of the five names, and null where the press stays', () =>
     assert.equal(named(id), null, id)
 })
 
-test('each line of NEVER has a case that would be a yes without it: gates false, hosted, step, schedule, launch, bridge, child, steer to a machine task, another route, not active, given later', () => {
+test('each line of NEVER has a case that would be a yes without it: hosted, step, schedule, launch, bridge, child, steer to a machine task, another route, not active, given later', () => {
   const steer = {
     row: {id: 'luma.steer'},
     input: {operation: 'op_1', text: 'go on'},
@@ -172,7 +171,6 @@ test('each line of NEVER has a case that would be a yes without it: gates false,
   no(ask('ask', {...steer, steered: null}), 'nothing known of the run')
 
   for (const which of Object.keys(COVERS)) {
-    no(ask(which, {gates: false}), 'gates false')
     no(ask(which, {connection: {id: CONNECTION, door: 'hosted', state: 'active', machine: MACHINE}}), 'hosted')
     // A child of an asked run is a step that Luma takes, so its origin is 'step'.
     for (const origin of ['step', 'schedule', 'launch', 'bridge']) no(ask(which, {origin}), origin)
@@ -184,10 +182,9 @@ test('each line of NEVER has a case that would be a yes without it: gates false,
   for (const which of DISPATCHES) no(ask(which, {route: {...route, provider: 'claude'}}), 'another route')
 })
 
-test('a route with cap bounded or metered is a no for both dispatches. A made-up route with cap enforced is a yes. A consent after the grant is a no', () => {
+test('a consent after the grant is a no for both dispatches', () => {
   for (const which of DISPATCHES) {
-    yes(ask(which), 'enforced')
-    for (const cap of ['bounded', 'metered']) no(ask(which, {route: {...route, cap}}), cap)
+    yes(ask(which), 'consent before the grant')
     no(ask(which, {consentedAt: GIVEN + 1}), 'consent after the grant')
   }
 })

@@ -17,7 +17,6 @@ const KNOWN = new Set([
   'model',
   'effort',
   'mode',
-  'ceiling',
   'bytes',
   'patch',
   'text',
@@ -31,7 +30,8 @@ const KNOWN = new Set([
   'expires',
   'limited',
   'forChat',
-  'ai'
+  'ai',
+  'always'
 ])
 const WORDS = {
   press: [
@@ -44,6 +44,14 @@ const WORDS = {
   ],
   answer: [['answer', 'Send']],
   open: [['open', 'Open']]
+}
+// What Always allow covers, for each standing yes, in the words of this card.
+const ALWAYS = {
+  reasoning_start: 'asking this AI, with this model, on this computer',
+  task_and_workflow_start: 'starting this again: tasks with this program on this computer, or this workflow as it is',
+  device_action: 'this action on this computer, for a year',
+  own_note_save: 'saving notes that it drafted itself',
+  web_address: 'reading addresses on this site'
 }
 // The decision that Approve for this chat sends with the choice 'chat'.
 const FOR_CHAT = {press: 'approve', 'save-discard': 'save'}
@@ -95,6 +103,9 @@ export const controlButtons = card => {
   // Contract 6.8: the same Save or Approve, and with it the further ones of this kind in the chat.
   if (card.forChat && FOR_CHAT[card.control])
     made.splice(1, 0, {decision: FOR_CHAT[card.control], word: 'Approve for this chat', choice: 'chat'})
+  // Beside Approve on the card of a connected program.
+  if (card.always && FOR_CHAT[card.control] && !draftedFlow)
+    made.splice(1, 0, {decision: FOR_CHAT[card.control], word: 'Always allow', choice: 'always'})
   return made
 }
 export async function press(value, decision, {client, open, choice = null, text = null, shown = []}) {
@@ -415,14 +426,9 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
     row('Who reads the result', card.reads)
     const size = part('Size', make('p', '', `Size of the request: ${sizeText(card.bytes)}`))
     if (referenceSize) size.append(referenceSize)
-    const {calls, wallMs, outputBytes, hold} = card.ceiling
-    if (calls || wallMs || outputBytes || hold !== 'none') {
-      row(
-        'Limits',
-        `${calls} calls, ${(wallMs / 1000).toLocaleString('en-US')} seconds, ${sizeText(outputBytes)} of output per call, ${hold} limit`
-      )
-    }
-    row(null, `Expires ${new Date(card.expires).toLocaleString()}`)
+    if (card.provider != null) row(null, 'It runs until it is done. You can stop it at any time.')
+    // A question of a program waits until it is answered: its time, the end of the year 9999, says nothing.
+    if (card.expires < 253402214400000) row(null, `Expires ${new Date(card.expires).toLocaleString()}`)
     // A card with a connection behind it says what holds on this computer, and Approve waits until that was in view.
     if (card.label != null && !over) guard(part(null), mine)
 
@@ -497,6 +503,14 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
         add({...item, word: `Choose ${number}`})
       } else add(item)
     }
+    if (card.always)
+      content.append(
+        make(
+          'p',
+          '',
+          `Always allow also covers, from now on, ${ALWAYS[card.always.name]}. Take it back on the Connected agents page.`
+        )
+      )
     content.append(bar)
   }
 

@@ -109,16 +109,11 @@ function askFor(row, input, flow) {
   // A workflow is sized by its machine steps, however it was started.
   if (flow) {
     const machineSteps = flow.steps?.filter(s => s.action === 'tasks.run' || s.kind === 'step').length ?? 0
-    return {
-      ...asks.workflow,
-      ...Object.fromEntries(
-        ['dispatches', 'calls', 'wallMs', 'outputBytes'].map(name => [name, asks.workflow[name] * machineSteps])
-      )
-    }
+    return {...asks.workflow, dispatches: asks.workflow.dispatches * machineSteps}
   }
   if (!row) return asks.command
   if (isTypedRead(row)) return null
-  if (row.id === 'luma.ask') return input.local_only ? {...asks.words, localMs: limits.localOnly.askMs} : asks.words
+  if (row.id === 'luma.ask') return asks.words
   if (row.id === 'tasks.run') return asks.dispatch
   if (row.effect === 'draft') return {...asks.draft, draftBytes: Buffer.byteLength(canonical(input))}
   if (row.id === 'web.read') return asks.address

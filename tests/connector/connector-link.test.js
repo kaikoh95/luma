@@ -116,8 +116,8 @@ test('/v1/connector on the loopback listener, from a browser page, a phone, a we
   assert.deepEqual((await w.task(web, 'connector', message(7), {kind: 'connector'})).data, no(uuid(107)))
   assert.equal(made.calls.paired.length, 0)
 
-  // The bucket of a device: 50 a minute, apart from every other device.
-  for (let n = 0; n < 49; n++) await direct(w, phone, message(8))
+  // The bucket of a device, apart from every other device: a guard against a program that runs wild.
+  for (let n = 0; n < 1199; n++) await direct(w, phone, message(8))
   await assert.rejects(direct(w, phone, message(8)), {status: 429})
   assert.equal((await direct(w, near, message(9))).ok, true)
   w.tick(60_000)

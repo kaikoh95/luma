@@ -470,8 +470,7 @@ test('A launch passes the same machine, coordinator, deadline and approver check
 
 test('A launch that lacks a bound value is refused with invalid_input', async () => {
   const it = world()
-  const whole = order()
-  for (const x of [{goal: undefined}, {model: null}, {budget: {...whole.budget, hold: undefined}}, {resultTo: {}}])
+  for (const x of [{goal: undefined}, {model: null}, {resultTo: {}}])
     assert.deepEqual(await it.executor.launch(launching(x)), no('invalid_input'))
   assert.equal(it.state.runs.length, 0)
   assert.equal(it.store.counts().appends, 0)
@@ -725,15 +724,6 @@ test('A stop of an unknown launch answers none, and of one that has ended answer
   await run.emit(report())
   assert.deepEqual(await it.executor.stop({operation: op}), {ok: true, state: 'ended'})
   assert.equal(run.stops, 0)
-})
-
-test('A provider past its deadline is told to stop', async () => {
-  const {it, run} = await launched()
-  await it.clock.advance(600_000 + skew)
-  assert.equal(run.stops, 0)
-  await it.clock.advance(1)
-  await it.executor.lookup({operation: op})
-  assert.equal(run.stops, 1)
 })
 
 test('A withdrawn command is refused when it arrives late', async () => {

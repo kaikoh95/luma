@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {consentSha, grantOf} from '../../hub/automation-holds.js'
-import {actor, limits} from '../../hub/engine-contract.js'
+import {actor} from '../../hub/engine-contract.js'
 import {done, engineWorld, FLOW, flow, human, settle, tool, useFlow} from '../support/engine.js'
 import {channel, machine, other, route} from '../support/gate.js'
 
@@ -49,18 +49,6 @@ test('a workflow as a step of an ask has the chat of the ask, the operation of t
   assert.equal(view.steps(ask).find(s => s.operation === operation).state, 'done')
   assert.equal(view.run(ask).state, 'done')
   assert.equal(view.reservations(operation).length, 0)
-})
-
-test('an ask that opened as many runs as it may gets limit_reached for the next workflow, and nothing is reserved', async () => {
-  const answers = []
-  const {view, ask} = await asked(flow(human('a')), {}, async RUN => {
-    for (let n = 0; n <= limits.childFanOut; n++)
-      answers.push(await useFlow(RUN, n, {automation: FLOW, revision: 1, input: [{name: 'n', value: String(n)}]}))
-    return done
-  })
-  assert.equal(view.run(ask).children.length, limits.childFanOut)
-  assert.equal(answers.at(-1).problem, 'limit_reached')
-  assert.equal(view.run(ask).operations.length, limits.childFanOut + 1)
 })
 
 test('draftedBy stands in run.opened: that of the automation, else that of the schedule, else null', async () => {

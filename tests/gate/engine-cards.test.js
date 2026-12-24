@@ -43,14 +43,12 @@ const face = (x, view) => {
 }
 const task = (goal, x) =>
   spec({class: 'start', action: 'tasks.run', input: {machine, provider: 'synthetic', goal}, ...x})
-const budget = hold => ({calls: 8, wallMs: 600_000, outputBytes: 4096, hold})
 const launch = x => ({
   machine,
   provider: 'synthetic',
   model: 'model-1',
   effort: 'high',
   mode: 'default',
-  budget: budget('soft'),
   ...x
 })
 const note = x => ({title: 'Shopping', author: {kind: 'owner'}, revision: 4, body: {}, restrictedTo: 'none', ...x})
@@ -130,19 +128,12 @@ test('an address over 2,000 characters is named as a file too', () => {
   assert.deepEqual(card.files, [{name: 'addresses.0.txt', bytes: address.length, sha: sha(Buffer.from(address))}])
 })
 
-test('a start card shows machine, provider, model, effort, mode and ceiling', () => {
+test('a start card shows machine, provider, model, effort and mode', () => {
   const card = made(task('Tidy up', {launch: launch()})).card
   assert.deepEqual(
     [card.machine, card.provider, card.model, card.effort, card.mode],
     [machine, 'synthetic', 'model-1', 'high', 'default']
   )
-  assert.deepEqual(card.ceiling, budget('soft'))
-})
-
-test('the ceiling on a card says whether it is hard, soft or none', () => {
-  for (const hold of ['hard', 'soft', 'none'])
-    assert.equal(made(task('Tidy up', {launch: launch({budget: budget(hold)})})).card.ceiling.hold, hold)
-  assert.deepEqual(face().ceiling, {calls: 0, wallMs: 0, outputBytes: 0, hold: 'none'})
 })
 
 test('each class of card offers its own way to answer: press, save or discard, choose, or answer', () => {
@@ -302,7 +293,6 @@ test('the content that a decline remembers holds no label, connection, chat, key
   const two = made({...ask('c2'), expires: EXPIRES + 1, requester: owner}, view('desk'))
   assert.deepEqual(Object.keys(one.shown).sort(), [
     'addresses',
-    'ceiling',
     'effort',
     'fields',
     'files',
@@ -324,14 +314,13 @@ test('two cards that differ only in their expiry have one digest', () => {
   assert.equal(one.digest, two.digest)
 })
 
-test('another machine, provider, ceiling, reference or text gives the card another digest', () => {
+test('another machine, provider, reference or text gives the card another digest', () => {
   const reference = revision => ({references: [{kind: 'note', id: 'note-1', revision, sha: 's'}]})
   const digest = (goal, x, y) => made(task(goal, {launch: launch(x), ...y})).digest
   const digests = [
     digest('Tidy up'),
     digest('Tidy up', {machine: 'machine-2'}),
     digest('Tidy up', {provider: 'other'}),
-    digest('Tidy up', {budget: budget('hard')}),
     digest('Tidy up', {}, reference(1)),
     digest('Tidy up', {}, reference(2)),
     digest('Tidy more')

@@ -28,12 +28,6 @@ const systems = {darwin: 'macos', win32: 'windows', linux: 'linux'}
 const optionsOf = connector => (connector === true ? {} : connector)
 const mine = device => device.native === true && device.shares === 0
 
-// The gates of this system, for the door and for the host alike: a standing grant asks the same ones.
-export function gatesOf(connector) {
-  const {system = systems[process.platform], results} = optionsOf(connector)
-  return createGates({system, results})
-}
-
 // What the hosted side sends to its Worker, where the caller of start() hands in no post of its own.
 const postTo =
   address =>
