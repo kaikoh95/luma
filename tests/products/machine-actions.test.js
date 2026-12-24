@@ -103,11 +103,10 @@ test('browse hands on the browser that was named, Safari too, and no other', asy
   }
 })
 
-test('the work holds the device actions of a machine and no action of a phone alone', () => {
+test('the work holds the device actions of a machine and of a phone', () => {
   const {actions} = counting()
-  for (const type of ['open_url', 'browse', 'shortcut', 'session'])
+  for (const type of ['open_url', 'browse', 'shortcut', 'session', 'reminder', 'ask_ai'])
     assert.ok(actions.actions.includes('devices.run.' + type), type)
-  for (const type of ['reminder', 'ask_ai']) assert.ok(!actions.actions.includes('devices.run.' + type), type)
   assert.equal(actions.ready(command('launch', {app: 'Numbers'})), null)
   assert.equal(actions.ready({...command('launch', {app: 'Numbers'}), action: 'browser.act'}), 'unsupported')
 })
