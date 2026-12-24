@@ -15,7 +15,7 @@ jobs:
       (github.repository == 'kaikoh95/luma' || vars.LUMA_RETIRE_OLD_DOWNLOADS == 'true') &&
       ((github.event_name == 'release' && !github.event.release.prerelease && !github.event.release.draft) ||
        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.repository == 'kaikoh95/luma' && 'luma-runner' || 'ubuntu-latest' }}
     timeout-minutes: 25
     permissions:
       contents: write
@@ -24,6 +24,10 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '26.13.0'
+          package-manager-cache: false
       - name: Verify the latest release and retire older uploads
         env:
           GH_TOKEN: ${{ github.token }}

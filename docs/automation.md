@@ -6,6 +6,8 @@ Each installation uses its own repository, domain, Cloudflare account and Supaba
 
 Enable Actions on your fork. **Luma checks** runs on pull requests, on pushes to main and v1, and by manual dispatch. It installs locked dependencies, runs `npm run check`, builds the portal and bundles the Worker in dry-run mode. **Luma database** installs the database migrations in a fresh local database. It runs on pull requests and pushes to main that change `supabase/` or its workflow, and by manual dispatch. Neither check needs production credentials.
 
+In this repository every job runs on the maintainer's own Mac, a self-hosted runner with the label `luma-runner`. A fork runs the same jobs on GitHub's machines. To use a runner of your own, change the `runs-on` lines. One Mac is enough. It needs Apple silicon, Xcode, the GitHub CLI and, for the database check, Docker. On a public repository, let only collaborators open pull requests: a pull request can run its own code on your runner.
+
 ## Optional portal deployment
 
 1. Follow the [domain and repository setup](self-hosting.md#clone-and-set-the-exact-origin). Commit your reviewed source settings on main. Verify the repository URL points at your own fork.
