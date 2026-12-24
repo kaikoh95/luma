@@ -88,11 +88,21 @@ function unpack(block){
   return content
 }
 
+// Contract 5.13, 5: the ID that chats.files takes for a file.
+const fileId=crypto=>'file_'+btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(24))))
+  .replaceAll('+','-').replaceAll('/','_')
+
 export function createOutbox({scope,store=indexedStore(),crypto=globalThis.crypto,clock={now:Date.now},
   uuid=()=>crypto.randomUUID()}){
   // What the device would not take lives here, as long as the page.
   const tab=new Map(),listeners=new Set()
-  let last=Promise.resolve(),others
+  let last=Promise.resolve(),others,answered=false
+  // Every call of the store goes through here, so that clear knows whether there ever was a database.
+  const disk=Object.fromEntries(['read','update','clear','keepOnly'].map(name=>[name,async(...args)=>{
+    const result=await store[name](...args)
+    answered=true
+    return result
+  }]))
   const inTurn=work=>{
     const next=last.then(work)
     last=next.catch(()=>{})
@@ -100,20 +110,20 @@ export function createOutbox({scope,store=indexedStore(),crypto=globalThis.crypt
   }
   const emit=event=>{for(const listener of listeners) listener(event)}
   // Another scope than the one before: what that one left is cleared, its key with it.
-  const ready=()=>others??=Promise.resolve().then(()=>store.keepOnly(scope)).catch(()=>{})
+  const ready=()=>others??=Promise.resolve().then(()=>disk.keepOnly(scope)).catch(()=>{})
   const data=(name,iv)=>({name:'AES-GCM',iv,additionalData:encoder.encode(JSON.stringify([scope,name]))})
 
   async function seal(name,content){
     const made=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt'])
     // Two tabs that make the first key at once both take the one that was written first.
-    const key=await store.update(scope,'key',held=>held??made)
+    const key=await disk.update(scope,'key',held=>held??made)
     const iv=crypto.getRandomValues(new Uint8Array(12))
     return {iv,box:await crypto.subtle.encrypt(data(name,iv),key,pack(content))}
   }
   // The records of the device whose name starts so, opened. One that does not open is as if it were not there.
   async function device(prefix){
     await ready()
-    const records=new Map(await store.read(scope).catch(()=>[]))
+    const records=new Map(await disk.read(scope).catch(()=>[]))
     const found=new Map()
     for(const [name,record] of records){
       if(!name.startsWith(prefix) || !records.has('key')) continue
@@ -142,11 +152,11 @@ export function createOutbox({scope,store=indexedStore(),crypto=globalThis.crypt
     const item=structuredClone({key,chat:input.chat,text:input.text,references:input.references??[],
       machine:input.machine??null,answer_only:!!input.answer_only,local_only:!!input.local_only,
       at:input.at??clock.now(),state:'sending',code:null,
-      draft:{files:(input.draft?.files??[]).map(file=>({...file,id:file.id??uuid()}))},kept:'device'})
+      draft:{files:(input.draft?.files??[]).map(file=>({...file,id:file.id??fileId(crypto)}))},kept:'device'})
     try{
       const {key:_,text,references,draft,kept,...clear}=item
       const sealed=await seal(name,{text,references,files:draft.files})
-      await store.update(scope,name,()=>({...clear,n,...sealed}))
+      await disk.update(scope,name,()=>({...clear,n,...sealed}))
     }catch{
       item.kept='tab'
       tab.set(name,{n,item})
@@ -166,11 +176,11 @@ export function createOutbox({scope,store=indexedStore(),crypto=globalThis.crypt
       else tab.delete(name)
     }else{
       try{
-        await store.update(scope,name,record=>patch && record?{...record,...patch}:undefined)
+        await disk.update(scope,name,record=>patch && record?{...record,...patch}:undefined)
       }catch(error){
         if(!patch) throw error
         // The device still says sending and would send again after a reload. It goes, and the tab keeps the item.
-        await store.update(scope,name,()=>undefined)
+        await disk.update(scope,name,()=>undefined)
         tab.set(name,{n:found.n,item:{...item,...patch,kept:'tab'}})
       }
     }
@@ -181,12 +191,12 @@ export function createOutbox({scope,store=indexedStore(),crypto=globalThis.crypt
     const name='draft:'+chat
     await ready()
     tab.delete(name)
-    const remove=()=>store.update(scope,name,()=>undefined).catch(()=>{})
+    const remove=()=>disk.update(scope,name,()=>undefined).catch(()=>{})
     if(draft){
       const {text,references,files,...clear}=draft
       try{
         const sealed=await seal(name,{text,references,files})
-        await store.update(scope,name,()=>({...clear,...sealed}))
+        await disk.update(scope,name,()=>({...clear,...sealed}))
       }catch{
         await remove()
         tab.set(name,structuredClone(draft))
@@ -204,10 +214,11 @@ export function createOutbox({scope,store=indexedStore(),crypto=globalThis.crypt
   async function clear(){
     await ready()
     tab.clear()
-    try{await store.clear(scope)}
+    try{await disk.clear(scope)}
     catch(error){
-      // A device that never took anything has nothing to clear.
-      if((await store.read(scope).catch(()=>[])).length) throw error
+      // A sign-out is told of records that stay, or may stay. Where there is no database there is nothing to clear.
+      const left=await disk.read(scope).catch(()=>null)
+      if(left?left.length:answered) throw error
     }
     emit({type:'cleared'})
   }

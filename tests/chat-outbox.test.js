@@ -113,8 +113,10 @@ test('the items come in the order they were put, one chat or all, and each file 
   const store=memory(),first=outbox(store)
   const one=await first.put(item('z',{chat:'chat-2'}))
   await first.put(item('y'))
-  assert.ok(one.draft.files[0].id)
-  assert.deepEqual((await first.all(null)).map(found=>found.key),['z','y'])
+  assert.match(one.draft.files[0].id,/^file_[\w-]{32}$/)
+  const given=await first.put(item('x',{chat:'chat-3',draft:{files:[{id:'file_given',name:'a',mime:'x/y',bytes:new Uint8Array()}]}}))
+  assert.equal(given.draft.files[0].id,'file_given')
+  assert.deepEqual((await first.all(null)).map(found=>found.key),['z','y','x'])
   assert.deepEqual((await first.all('chat-2')).map(found=>found.draft.files[0].id),[one.draft.files[0].id])
 })
 
@@ -128,4 +130,13 @@ test('another scope finds nothing of the one before, and clear leaves no record'
   await other.put(item('b'))
   await other.clear()
   assert.equal(store.scopes.get('scope-b').size,0)
+})
+
+test('clear rejects where a store that took records fails to clear and cannot be read, and resolves without a database',async()=>{
+  const store=memory(),tab=outbox(store)
+  await tab.put(item('k'))
+  const fault=new DOMException('gone for now','UnknownError')
+  store.clear=store.read=async()=>{throw fault}
+  await assert.rejects(tab.clear(),error=>error===fault)
+  await outbox(undefined).clear()
 })
