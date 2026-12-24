@@ -3,6 +3,7 @@
 // device, shows the list or the note that the route names under one loading state, hands the editor of today the
 // store of the copy, and calls sync.
 import {pageClock} from './engine-client.js'
+import icons from './icons.js'
 import {loadingShell} from './loading-shell.js'
 import {openNotes} from './note-link.js'
 import {noteList} from './note-list.js'
@@ -41,6 +42,17 @@ function style(document) {
   link.href = '/note-page.css'
   document.head.append(link)
 }
+
+const referenceTo = (id, name) => ({
+  v: 1,
+  kind: 'note',
+  workspace: null,
+  id,
+  universe: null,
+  revision: null,
+  sub: null,
+  label: Array.from(name).slice(0, 200).join('')
+})
 
 // Today's routes of a note (web/note-editor.js, noteRoute): the page reads them before the editor is loaded.
 function routeOf(portal, view) {
@@ -96,8 +108,11 @@ export function mount(host, shell, seed, parts = {}) {
     noteBox = make('div', 'note-page-note'),
     listHost = make('div', 'note-page-rows'),
     head = make('div', 'note-page-head library-head')
-  const create = /** @type {HTMLButtonElement} */ (make('button', 'library-create', 'New note'))
+  const create = /** @type {HTMLButtonElement} */ (make('button', 'library-create'))
   create.type = 'button'
+  create.innerHTML =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">' + icons.Plus + '</svg>'
+  create.append('New note')
   create.addEventListener('click', () => openNote('new'))
   head.append(make('h1', '', 'Notes'), create)
   // The list fills what the page leaves it: set here, so that it holds before the style has loaded.
@@ -300,14 +315,14 @@ export function mount(host, shell, seed, parts = {}) {
       place = null
       return
     }
-    const load = begin('list')
+    const under = begin('list')
     try {
       await ready()
       if (turn !== turns) return
       // The first page is read under the loader, so that the list stands with its rows at once.
       let first = await store.heads({query: '', filter: {}, cursor: null, signal})
       if (turn !== turns) return
-      land(load, listBox)
+      land(under, listBox)
       list = makeList(listHost, {
         store: {
           ...store,
@@ -320,6 +335,12 @@ export function mount(host, shell, seed, parts = {}) {
         },
         open: id => openNote(id),
         preview: {status: (text, warn) => shell.toast(text, warn)},
+        create: () => openNote('new'),
+        // The plan page of goals or of schedules opens its form with this text and the note as its reference.
+        async plan(to, text, note) {
+          const made = await load('./references.js')
+          shell.go(to, {draft: {text, references: [referenceTo(note.id, made.noteName(note.text ?? ''))]}})
+        },
         ...(parts.clock && {clock}),
         document
       })
@@ -328,7 +349,7 @@ export function mount(host, shell, seed, parts = {}) {
       at = null
       if (error?.code === 'not_connected') return signIn()
       console.error(error?.code ?? 'notes_not_loaded')
-      load.state.fail('Notes did not load.', () => void showList())
+      under.state.fail('Notes did not load.', () => void showList())
     }
   }
 
@@ -457,37 +478,17 @@ export function mount(host, shell, seed, parts = {}) {
         }),
         request: (options, endpoint = 'organizer') => shell.today(endpoint, options),
         refresh: () => void list?.refresh().catch(() => {}),
-        // The plan page of goals or of schedules opens its form with this text and the note as its reference.
-        plan(page, text) {
-          const reference = {
-            v: 1,
-            kind: 'note',
-            workspace: null,
-            id: mine.id,
-            universe: null,
-            revision: null,
-            sub: null,
-            label: Array.from(made.noteName(mine.text ?? ''))
-              .slice(0, 200)
-              .join('')
-          }
-          shell.go(page, {draft: {text, references: [reference]}})
-        },
         reopen() {
           returning = mine
           shell.go('notes')
           if (shown) settle()
         },
-        closed(next, saved, published, removed) {
+        closed(next, saved, published) {
           background.delete(mine)
           if (handle !== mine) return
           handle = null
           at = null
-          // The list is read again, so that a deleted note is not put back in its place.
-          if (removed) {
-            place = null
-            shell.toast('Note deleted. Restore is in the list under Deleted.')
-          } else if (saved)
+          if (saved)
             shell.toast(
               published ? 'Published in your notebook.' : published === false ? 'Draft saved.' : 'Note saved.'
             )

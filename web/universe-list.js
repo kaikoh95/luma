@@ -1,21 +1,11 @@
 // @ts-check
-// Universes as a list (Contract 5.21, THE PAGE; plan 11, Universe list). The rows come from the entry
-// knowledge.list, which opens no graph. A graph is asked for at View, at Edit and at an action of one Universe,
-// and then today's page draws it (mountUniverse of web/universe-page.js).
-import {createList} from './list-window.js'
+// The page of Universes (Contract 5.21, THE PAGE). It opens on the map of the Universe that was used last. The
+// entry knowledge.list, which opens no graph, names what the strip above the map offers, and today's page draws the
+// chosen one (mountUniverse of web/universe-page.js).
 import {loadingShell} from './loading-shell.js'
-import {searchField} from './search-field.js'
 
-const PAGE = 50,
-  ROW_HEIGHT = 64
+const PAGE = 50
 const STATES = {locked: 'Locked', paused: 'Sync paused', expired: 'Access ended', offline: 'Not reachable'}
-// What an empty list says and offers, by the state of the linked graph.
-const EMPTY = {
-  none: ['No Universe is connected here.', 'Connect'],
-  locked: ['The linked Universe is locked.', 'Unlock']
-}
-const RECOVER = ['The linked Universe cannot be read here.', 'Recover']
-
 const count = (n, one, many) => n + ' ' + (n === 1 ? one : many)
 const nothing = () => {}
 const is = value => typeof value === 'function'
@@ -61,7 +51,6 @@ function storageOf(parts) {
  */
 export function mount(host, SHELL, seed, parts = {}) {
   const document = parts.document ?? globalThis.document
-  const clock = parts.clock
   const pageOf = parts.page ?? graphPage
   const storage = storageOf(parts)
   const storageKey = 'luma.universes.' + SHELL.scope()
@@ -89,98 +78,147 @@ export function mount(host, SHELL, seed, parts = {}) {
   }
   const goKey = go => (go ? JSON.stringify([go.universe ?? null, go.entry ?? null]) : null)
 
-  // The list fills what the page leaves it: set here, so that it holds before the style has loaded.
   const root = make('div', 'universe-list')
-  Object.assign(root.style, {display: 'flex', flexDirection: 'column', height: '100%', minHeight: '0'})
-  const top = make('div', 'universe-list-head library-head')
-  top.append(make('h1', '', 'Universes'))
   const note = make('p', 'universe-list-note')
   note.setAttribute('role', 'status')
+  const holder = make('div', 'universe-list-holder')
+  root.append(note, holder)
+  // The strip of Universes and what stands under the map: the page of one graph puts both in their places.
+  const picker = make('div', 'universe-origins')
+  picker.setAttribute('role', 'group')
+  picker.setAttribute('aria-label', 'Active Universe')
+  picker.hidden = true
+  const below = make('div', 'universe-list-below')
   const learned = make('section', 'universe-list-lessons')
   learned.setAttribute('aria-label', 'Learned by Luma')
   learned.hidden = true
-  const none = make('div', 'universe-list-none')
-  none.hidden = true
-  const box = make('div', 'universe-list-rows')
-  Object.assign(box.style, {flex: '1 1 0', minHeight: '0'})
   const foot = make('div', 'universe-list-foot')
-  root.append(top, note, learned, none, box, foot)
+  foot.append(button('universe-list-deleted', 'Deleted Universes', from => deleted(from)))
+  below.append(learned, foot)
 
   let graphs = seed?.graphs,
     went = goKey(seed?.go),
     disposed = false,
     parked = false,
-    turn = 0,
-    again = false,
-    // What the host shows or is about to show.
-    at = 'list'
-  /** @type {any} */
-  let list = null
-  /** @type {any} */
-  let field = null
-  /** @type {any} */
-  let place = null
+    turn = 0
+  /** @type {any[]} the Universes that the strip offers */
+  let items = []
   /** @type {any} */
   let loading = null
-  /** @type {any} the open graph: {item, mode, entry, view, parked} */
+  /** @type {any} the open graph: {item, entry, view, parked} */
   let current = null
   /** @type {any} the dialog that is open: {close()} */
   let sheet = null
-  /** @type {Promise<void>|null} */
-  let running = null
-  /** @type {string|null} the event of the lesson a Universe is being chosen for */
-  let choosing = null
-  /** @type {string|null} the Universe that was opened last */
-  let marked = null
-  let linked = {state: 'none', until: null}
-  // What the OPENED of an origin turned out not to have: it has no button.
+  // What the OPENED of an origin turned out not to have: it is not offered.
   const lacks = {local: new Set(), linked: new Set()}
   const openOrigins = new Set()
-  const held = new Map()
 
   const say = (text, ...more) => note.replaceChildren(text, ...more.filter(Boolean))
 
-  // ---------------------------------------------------------------- one loading state
-  // A second call takes the first over, so that a link which opens a graph shows one shell and never two.
-  function begin(kind) {
+  // ---------------------------------------------------------------- loading
+  function begin() {
     root.remove()
-    const canvas = kind === 'graph',
-      label = canvas ? 'Loading Universe' : 'Loading Universes'
-    loading = loadingShell(host, {label, document})
+    loading = loadingShell(host, {label: 'Loading Universe', document})
   }
   // The content takes the place of the skeleton in one step.
-  function land(node) {
+  function land() {
     loading?.cancel()
     loading = null
-    host.replaceChildren(node)
+    if (root.parentNode !== host) host.replaceChildren(root)
   }
 
   function save() {
-    if (disposed) return
-    if (list && root.parentNode) place = list.place()
-    const open = current && {...current.item, mode: current.mode, entry: current.entry}
+    if (disposed || !current) return
     try {
-      storage?.setItem(storageKey, JSON.stringify({place, open: open || null}))
+      storage?.setItem(storageKey, JSON.stringify({open: {...current.item, entry: current.entry}}))
     } catch {}
   }
   function kept() {
     try {
-      const value = JSON.parse(storage?.getItem(storageKey) ?? 'null')
-      return value && typeof value === 'object' ? value : null
+      return JSON.parse(storage?.getItem(storageKey) ?? 'null')?.open ?? null
     } catch {
       return null
     }
   }
 
-  // ---------------------------------------------------------------- a new Universe of the local graph
-  // Only an owner's list loads (Contract 5.21), so the button is drawn with the first page. It does not wait for
-  // a local row: a graph that was never used has none until it is unlocked.
-  const create = button('universe-list-new', 'New Universe', from => newOne(from))
-  create.hidden = true
+  // ---------------------------------------------------------------- what there is to choose
+  async function fetchItems() {
+    const found = []
+    let cursor = null
+    do {
+      const got = await client.call('knowledge.list', {query: null, cursor, limit: PAGE})
+      found.push(...got.items)
+      cursor = got.cursor
+    } while (cursor && found.length < 500 && !disposed)
+    for (const item of found) if (item.state === 'open') openOrigins.add(item.origin)
+    items = found
+    // The own Universe of this computer is there from the start, listed or not: opening its graph makes it, as
+    // today, and writes into nothing that a person has.
+    if (!items.some(one => one.origin === 'local')) {
+      try {
+        const opened = await graph('local')
+        if (opened.client?.unlocked?.() !== false) {
+          openOrigins.add('local')
+          items = [
+            {id: null, origin: 'local', name: null, short: '', state: 'open', can: {view: true, edit: true}},
+            ...items
+          ]
+        }
+      } catch {}
+    }
+    drawStrip()
+  }
 
+  // What was chosen, after something was made, removed or restored.
+  async function reload() {
+    await fetchItems()
+    if (disposed || parked) return
+    const same = current && items.find(one => one.id === current.item.id && one.origin === current.item.origin)
+    if (same) {
+      current.item = same
+      drawStrip()
+      return
+    }
+    current?.view.dispose()
+    current = null
+    await open(first())
+  }
+
+  // The one that was used last, else the first of this computer. With none at all the linked page says why.
+  function first(used = kept()) {
+    return (
+      (used && items.find(one => one.id === used.id && one.origin === used.origin)) ||
+      items.find(one => one.origin === 'local') ||
+      items[0] || {id: null, origin: 'linked', name: null, short: '', state: 'none'}
+    )
+  }
+
+  const isCurrent = item => !!current && current.item.id === item.id && current.item.origin === item.origin
+  function drawStrip() {
+    picker.hidden = items.length < 2
+    picker.replaceChildren(
+      ...items.map(item => {
+        const one = button('universe-list-choice', '', () => {
+          if (!isCurrent(item)) open(item)
+        })
+        one.setAttribute('aria-pressed', String(isCurrent(item)))
+        const sun = make('span', 'universe-sun')
+        sun.setAttribute('aria-hidden', 'true')
+        const facts = [
+          item.short,
+          STATES[item.state],
+          item.problems ? count(item.problems, 'problem', 'problems') : null
+        ]
+        one.append(sun, make('strong', '', nameOf(item)), make('small', '', facts.filter(Boolean).join(' · ')))
+        return one
+      })
+    )
+  }
+
+  // ---------------------------------------------------------------- a new Universe of the local graph
   async function newOne(from) {
     const mine = turn
-    create.disabled = true
+    if (from) from.disabled = true
     let opened, client
     try {
       ;[opened, client] = await Promise.all([graph('local'), import('./universe-client.js')])
@@ -189,7 +227,7 @@ export function mount(host, SHELL, seed, parts = {}) {
       if (!disposed) say('The local Universe is not reachable.')
       return
     } finally {
-      create.disabled = false
+      if (from) from.disabled = false
     }
     if (disposed || parked || mine !== turn) return
     newForm(opened, client, from)
@@ -225,13 +263,16 @@ export function mount(host, SHELL, seed, parts = {}) {
     issue.setAttribute('role', 'alert')
     const submit = /** @type {HTMLButtonElement} */ (make('button', '', 'Create Universe'))
     submit.type = 'submit'
+    submit.className = 'universe-list-primary'
     form.append(
       field('Universe name', name),
       machines,
       make('p', '', 'Selected machines share this knowledge. Your existing Universes stay separate.'),
       issue,
-      submit,
-      button('', 'Cancel', () => asked.close())
+      actionsOf(
+        button('', 'Cancel', () => asked.close()),
+        submit
+      )
     )
     form.addEventListener('submit', async event => {
       event.preventDefault()
@@ -258,180 +299,15 @@ export function mount(host, SHELL, seed, parts = {}) {
       }
       if (disposed) return
       // Closed while it was written: the list shows it, and nothing is opened over what the person does now.
-      if (sheet !== asked) return void refresh().catch(nothing)
+      if (sheet !== asked) return void reload().catch(nothing)
       asked.close()
-      open({id, origin: 'local', name: title, short: id.slice(0, 8)}, 'edit')
+      await fetchItems().catch(nothing)
+      const made = items.find(one => one.id === id)
+      open(made ?? {id, origin: 'local', name: title, short: id.slice(0, 8), state: 'open', can: {edit: true}})
     })
     asked.box.append(form)
     name.focus()
   }
-
-  // ---------------------------------------------------------------- the list
-  function showList() {
-    at = 'list'
-    if (list) {
-      land(root)
-      mark()
-      refresh().catch(nothing)
-      if (marked) list.focus(marked)
-      return
-    }
-    begin('list')
-    field = searchField({
-      label: 'Search Universes',
-      search: query => list.search(query),
-      show: nothing,
-      ...(clock && {clock}),
-      document
-    })
-    top.append(field.element, create)
-    foot.append(button('universe-list-deleted', 'Deleted Universes', deleted))
-    list = createList(box, {
-      label: 'Universes',
-      page,
-      key: item => item.id,
-      row,
-      height: ROW_HEIGHT,
-      empty: '',
-      document
-    })
-    if (place) list.restore(place).catch(nothing)
-  }
-
-  async function page({cursor, query, signal}) {
-    let found
-    try {
-      found = await client.call('knowledge.list', {query: query || null, cursor: cursor ?? null, limit: PAGE}, {signal})
-    } catch (error) {
-      if (!signal.aborted && !disposed) failed()
-      throw error
-    }
-    if (!signal.aborted && !disposed) {
-      if (cursor == null) {
-        create.hidden = false
-        held.clear()
-        linked = found.linked ?? linked
-        drawNone(found, query)
-      }
-      for (const item of found.items) {
-        held.set(item.id, item)
-        if (item.state === 'open') openOrigins.add(item.origin)
-      }
-      if (cursor == null && at === 'list' && !root.parentNode) {
-        land(root)
-        lessons().catch(nothing)
-      }
-    }
-    return {items: found.items, next: found.cursor}
-  }
-
-  function failed() {
-    const retry = () => list.search(field.value()).catch(nothing)
-    if (at !== 'list') return
-    if (root.parentNode) {
-      none.hidden = false
-      none.replaceChildren(make('p', '', 'Universes did not load.'), button('', 'Try again', retry))
-    } else
-      loading?.fail('Universes did not load.', () => {
-        begin('list')
-        retry()
-      })
-  }
-
-  // No Universe: what is the case, and the one way on from it. The page of that graph holds the rest.
-  function drawNone(found, query) {
-    none.hidden = found.items.length > 0
-    if (found.items.length) return
-    if (query) return none.replaceChildren(make('p', '', 'No Universe matches this search.'))
-    const [text, word] = EMPTY[linked.state] ?? RECOVER
-    const way = button('universe-list-way', word, () =>
-      open({id: null, origin: 'linked', name: null, short: ''}, 'view')
-    )
-    none.replaceChildren(make('p', '', text), way)
-  }
-
-  // One refresh at a time: a burst of changes asks once more after the one that runs.
-  function refresh() {
-    if (!list) return Promise.resolve()
-    if (running) {
-      again = true
-      return running
-    }
-    running = (async () => {
-      try {
-        do {
-          again = false
-          await list.refresh()
-        } while (again && !disposed)
-      } finally {
-        running = null
-      }
-    })()
-    return running
-  }
-
-  // The row of the Universe that was opened last carries the mark, so that the list keeps it mounted.
-  function mark() {
-    for (const node of /** @type {any[]} */ ([...box.querySelectorAll('.universe-list-row')])) {
-      if (node.dataset.universe === marked) node.setAttribute('aria-current', 'true')
-      else node.removeAttribute('aria-current')
-    }
-  }
-  function drawButtons() {
-    for (const node of /** @type {any[]} */ ([...box.querySelectorAll('button')])) {
-      const {action, origin} = node.dataset
-      if (action === 'choose') node.hidden = !choosing
-      else if (lacks[origin]?.has(action)) node.hidden = true
-    }
-  }
-
-  function row(item) {
-    const node = make('div', 'universe-list-row')
-    node.dataset.universe = item.id
-    node.dataset.state = item.state
-    if (marked === item.id) node.setAttribute('aria-current', 'true')
-    const text = make('div', 'universe-list-text')
-    const facts = [
-      item.place,
-      STATES[item.state],
-      item.entries == null ? null : count(item.entries, 'entry', 'entries'),
-      item.problems ? count(item.problems, 'problem', 'problems') : null
-    ]
-    text.append(
-      make('strong', 'universe-list-name', nameOf(item)),
-      make('code', 'universe-list-short', item.short),
-      make('small', 'universe-list-place', facts.filter(Boolean).join(' · '))
-    )
-    const actions = make('div', 'universe-list-actions')
-    actions.setAttribute('role', 'group')
-    actions.setAttribute('aria-label', 'Actions for ' + titleOf(item))
-    const add = (word, action, run) => {
-      const one = button('universe-list-' + action, word, run)
-      one.setAttribute('aria-label', word + ' · ' + titleOf(item))
-      one.dataset.action = action
-      one.dataset.origin = item.origin
-      one.hidden = action === 'choose' ? !choosing : lacks[item.origin]?.has(action)
-      actions.append(one)
-    }
-    const {can = {}} = item
-    if (can.edit) add('Keep the lesson here', 'choose', () => choose(item))
-    if (can.view) add('View', 'view', () => open(item, 'view'))
-    if (can.edit) add('Edit', 'edit', () => open(item, 'edit'))
-    if (item.state === 'locked') add('Unlock', 'unlock', () => open(item, 'view'))
-    if (can.remove) add('Delete', 'remove', from => askDelete(item, from))
-    if (can.disconnect) add('Disconnect', 'disconnect', from => askDisconnect(item, from))
-    node.append(text, actions)
-    return node
-  }
-  // Enter on a row is View, where View can say yes. A button in a row keeps its own keys.
-  box.addEventListener('keydown', event => {
-    const from = /** @type {HTMLElement} */ (event.target)
-    if (event.key !== 'Enter' || !from.classList.contains('luma-row')) return
-    const item = held.get(from.dataset.key)
-    if (!item?.can?.view) return
-    event.preventDefault()
-    open(item, 'view')
-  })
 
   // ---------------------------------------------------------------- one graph
   // The only place that asks graphs.open. What the OPENED does not have loses its button.
@@ -439,7 +315,6 @@ export function mount(host, SHELL, seed, parts = {}) {
     const opened = await graphs.open(origin)
     if (!is(opened?.client?.removeUniverse) || !is(opened.client.restoreUniverse)) lacks[origin].add('remove')
     if (!is(opened?.runtime?.remove)) lacks[origin].add('disconnect')
-    drawButtons()
     // Unlocked here, so that the page draws its canvas at once and no second loading state.
     if (is(opened?.client?.unlocked) && !opened.client.unlocked() && opened.runtime?.unlock) {
       try {
@@ -449,49 +324,56 @@ export function mount(host, SHELL, seed, parts = {}) {
     return opened
   }
 
-  async function open(item, mode, entry = null) {
+  async function open(item, entry = null) {
+    if (current?.view.dirty()) return void SHELL.toast('Save or discard the open entry first.', true)
     const mine = ++turn
     sheet?.close()
-    if (list && root.parentNode) place = list.place()
-    at = 'graph'
-    begin('graph')
     const stage = make('div', 'universe-list-stage')
-    let view
+    let mounted, opened
     try {
-      const [{mountUniverse, tools}, opened] = await Promise.all([pageOf(), graph(item.origin)])
+      ;[mounted, opened] = await Promise.all([pageOf(), graph(item.origin)])
       if (mine !== turn || disposed) return
-      view = mountUniverse(stage, {opened, universe: item.id, mode, entry, SHELL, tools, onClose: back})
+      const before = current
+      before?.view.dispose()
+      current = {item, entry, view: null, parked: false}
+      drawStrip()
+      const can = item.can ?? {}
+      current.view = mounted.mountUniverse(stage, {
+        opened,
+        universe: item.id,
+        // A graph that cannot be written now is shown and not changed.
+        mode: ['open', 'locked'].includes(item.state ?? 'open') ? 'edit' : 'view',
+        entry,
+        SHELL,
+        tools: mounted.tools,
+        picker,
+        below,
+        onCreate: from => newOne(from),
+        onDraw: named,
+        onDelete: item.id && can.remove && !lacks[item.origin].has('remove') ? from => askDelete(item, from) : null,
+        onDisconnect: can.disconnect && !lacks[item.origin].has('disconnect') ? from => askDisconnect(item, from) : null
+      })
     } catch {
       if (mine !== turn || disposed) return
+      current = null
       say('The Universe did not open. Try again.')
-      showList()
+      land()
       return
     }
-    current = {
-      item: {id: item.id, origin: item.origin, name: item.name, short: item.short},
-      mode,
-      entry,
-      view,
-      parked: false
-    }
-    marked = item.id
-    land(stage)
+    holder.replaceChildren(stage)
+    land()
     if (parked) {
-      view.park()
+      current.view.park()
       current.parked = true
     }
     save()
   }
 
-  // 'Back to Universes' of the mounted page. An editor with unsaved text keeps the page open.
-  function back() {
-    if (!current || disposed) return
-    if (current.view.dirty()) return void SHELL.toast('Save or discard the open entry first.', true)
-    current.view.dispose()
-    current = null
-    turn++
-    showList()
-    save()
+  // A new name of the drawn graph stands in the strip at once.
+  function named(graphDrawn) {
+    if (!current || !graphDrawn.name || graphDrawn.name === current.item.name) return
+    current.item.name = graphDrawn.name
+    drawStrip()
   }
 
   // ---------------------------------------------------------------- a link
@@ -505,8 +387,7 @@ export function mount(host, SHELL, seed, parts = {}) {
   // A full ID opens its Universe, a short one too where it fits one, and where it fits more the person is asked.
   async function follow(go) {
     const mine = ++turn
-    at = 'link'
-    begin('list')
+    if (!current) begin()
     let found = []
     try {
       if (go.universe) found = await rowsFor(go.universe)
@@ -528,15 +409,17 @@ export function mount(host, SHELL, seed, parts = {}) {
       }
     } catch {}
     if (mine !== turn || disposed) return
-    if (found.length === 1) return open(found[0], 'view', go.entry ?? null)
-    showList()
+    await fetchItems().catch(nothing)
+    if (disposed) return
+    if (found.length === 1) return open(found[0], go.entry ?? null)
+    if (!current) await open(first())
     if (!found.length) return say('This Universe is not available here.')
     const asked = ask('Which Universe?', null)
     asked.box.append(make('p', '', 'This link fits more than one Universe.'))
     for (const item of found) {
       const one = button('universe-list-which', titleOf(item), () => {
         asked.close()
-        open(item, 'view', go.entry ?? null)
+        open(item, go.entry ?? null)
       })
       one.append(make('small', '', item.place))
       asked.box.append(one)
@@ -546,11 +429,22 @@ export function mount(host, SHELL, seed, parts = {}) {
 
   // ---------------------------------------------------------------- the confirmation
   // The shell's own dialog. One at a time, and the focus goes back to where it was asked from.
+  /** @param {...HTMLElement} buttons */
+  const actionsOf = (...buttons) => {
+    const row = make('div', 'universe-list-end')
+    row.append(...buttons)
+    return row
+  }
   function ask(title, from) {
     sheet?.close()
     const inner = make('div', 'universe-list-sheet')
     inner.append(make('h2', '', title))
     let shut = SHELL.modal(inner)
+    const head = inner.closest?.('dialog')?.querySelector?.('.luma-modal-head h2')
+    if (head) {
+      head.textContent = title
+      inner.classList.add('universe-list-titled')
+    }
     const mine = {
       box: inner,
       close() {
@@ -606,13 +500,15 @@ export function mount(host, SHELL, seed, parts = {}) {
         'Deleted “' + titleOf(item) + '”. ',
         gone && button('universe-list-restore', 'Restore', () => restore(opened.client, {...gone, name: nameOf(item)}))
       )
-      refresh().catch(nothing)
+      reload().catch(nothing)
     })
     asked.box.append(
       text,
       more,
-      yes,
-      button('', 'Cancel', () => asked.close())
+      actionsOf(
+        yes,
+        button('', 'Cancel', () => asked.close())
+      )
     )
   }
 
@@ -633,7 +529,7 @@ export function mount(host, SHELL, seed, parts = {}) {
     } catch {
       if (!disposed) say('“' + name + '” was not restored. Try again.')
     }
-    refresh().catch(nothing)
+    reload().catch(nothing)
   }
 
   // What was deleted stands inside the graphs, so they are opened here, on this press alone.
@@ -641,10 +537,7 @@ export function mount(host, SHELL, seed, parts = {}) {
     const asked = ask('Deleted Universes', from)
     const lines = make('div', 'universe-list-gone')
     lines.append(make('p', '', 'Looking'))
-    asked.box.append(
-      lines,
-      button('', 'Close', () => asked.close())
-    )
+    asked.box.append(lines, actionsOf(button('', 'Close', () => asked.close())))
     const rows = []
     for (const origin of ['local', 'linked'].filter(one => openOrigins.has(one))) {
       try {
@@ -700,12 +593,14 @@ export function mount(host, SHELL, seed, parts = {}) {
       if (disposed) return
       asked.close()
       say('Disconnected. The linked Universes stay in the account.')
-      refresh().catch(nothing)
+      reload().catch(nothing)
     })
     asked.box.append(
       text,
-      yes,
-      button('', 'Cancel', () => asked.close())
+      actionsOf(
+        yes,
+        button('', 'Cancel', () => asked.close())
+      )
     )
   }
 
@@ -744,7 +639,7 @@ export function mount(host, SHELL, seed, parts = {}) {
       if (disposed) return
       undo.disabled = false
       lessons().catch(nothing)
-      refresh().catch(nothing)
+      reload().catch(nothing)
     })
     if (one.state === 'pending') {
       const until = day(one.until)
@@ -755,18 +650,7 @@ export function mount(host, SHELL, seed, parts = {}) {
           'universe-list-reason',
           'More than one Universe could keep it, so Luma asks.' + (until ? ' It waits until ' + until + '.' : '')
         ),
-        button('universe-list-pick', 'Choose a Universe', () => {
-          choosing = one.event
-          drawButtons()
-          say(
-            'Choose the Universe that keeps this lesson. ',
-            button('', 'Cancel', () => {
-              choosing = null
-              drawButtons()
-              say('')
-            })
-          )
-        })
+        button('universe-list-pick', 'Choose a Universe', from => choose(one.event, from))
       )
       return card
     }
@@ -781,35 +665,42 @@ export function mount(host, SHELL, seed, parts = {}) {
     return card
   }
 
-  async function choose(item) {
-    const event = choosing
-    if (!event) return
-    choosing = null
-    drawButtons()
-    try {
-      await SHELL.today('universe', {op: 'lesson-choose', event, universe: item.id})
-      if (!disposed) say('The lesson goes to “' + nameOf(item) + '”.')
-    } catch {
-      if (!disposed) say('The lesson was not kept. Try again.')
-    }
-    if (!disposed) lessons().catch(nothing)
+  // A lesson that waits: the person names the Universe that keeps it.
+  function choose(event, from) {
+    const asked = ask('Which Universe?', from)
+    for (const item of items.filter(one => one.id && one.can?.edit))
+      asked.box.append(
+        button('universe-list-which', titleOf(item), async () => {
+          asked.close()
+          try {
+            await SHELL.today('universe', {op: 'lesson-choose', event, universe: item.id})
+            if (!disposed) say('The lesson goes to “' + nameOf(item) + '”.')
+          } catch {
+            if (!disposed) say('The lesson was not kept. Try again.')
+          }
+          if (!disposed) lessons().catch(nothing)
+        })
+      )
+    asked.box.append(actionsOf(button('', 'Cancel', () => asked.close())))
   }
 
   // ---------------------------------------------------------------- start
+  async function start() {
+    begin()
+    try {
+      await fetchItems()
+    } catch {
+      if (!disposed) loading?.fail('Universes did not load.', () => start())
+      return
+    }
+    if (disposed) return
+    await open(first())
+    lessons().catch(nothing)
+  }
   const view = /** @type {any} */ (document.defaultView)
   view?.addEventListener?.('pagehide', save)
-  const before = kept()
-  if (before?.place && typeof before.place === 'object') place = before.place
-  const reopen = before?.open
-  if (seed?.go) follow(seed.go)
-  else if (
-    reopen &&
-    typeof reopen.id === 'string' &&
-    ['local', 'linked'].includes(reopen.origin) &&
-    ['view', 'edit'].includes(reopen.mode)
-  )
-    open(reopen, reopen.mode, typeof reopen.entry === 'string' ? reopen.entry : null)
-  else showList()
+  if (seed?.go) follow(seed.go).then(() => lessons().catch(nothing))
+  else start()
 
   return {
     update(_state, next) {
@@ -821,8 +712,6 @@ export function mount(host, SHELL, seed, parts = {}) {
       if (go && go !== went) {
         if (current?.view.dirty()) return void SHELL.toast('Save or discard the open entry first.', true)
         went = go
-        current?.view.dispose()
-        current = null
         follow(next.go)
         return
       }
@@ -831,7 +720,8 @@ export function mount(host, SHELL, seed, parts = {}) {
       if (current?.parked) {
         current.parked = false
         current.view.update()
-      } else if (!current && list && root.parentNode && place) list.restore(place).catch(nothing)
+      }
+      fetchItems().catch(nothing)
     },
     park() {
       if (disposed || parked) return
@@ -852,8 +742,6 @@ export function mount(host, SHELL, seed, parts = {}) {
       view?.removeEventListener?.('pagehide', save)
       loading?.cancel()
       current?.view.dispose()
-      field?.dispose()
-      list?.dispose()
       host.replaceChildren()
     }
   }

@@ -408,7 +408,8 @@ test('an entry in two themes drops one and moves to a third on the map. The new 
       .map(node => node.dataset.edge),
     ['membership']
   )
-  await on.drawn(() => on.control('Remove line').onclick())
+  const gone = {key: 'Delete', target: on.hitOf(member), preventDefault() {}}
+  await on.drawn(() => on.host.querySelector('.universe-graph').listeners.keydown[0](gone))
   assert.deepEqual((await on.stored()).entries[1].themes, [ids.two])
   assert.equal(on.events.filter(event => event.startsWith('ask: ')).length, 0)
   assert.equal(on.count('write'), 1)

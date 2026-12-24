@@ -1,30 +1,51 @@
-/* The Storage page of the new shell (Contract 5.22). The list and the search field keep their own styles. */
-.storage-page{gap:12px;min-width:0;color:var(--ink,inherit);overflow-wrap:anywhere}
+/* The Storage page (Contract 5.22), made of the parts of Clipboard and of the shared head and empty page. The list and
+   the search field keep their own styles. */
+.storage-page{gap:14px;min-width:0;color:var(--ink,inherit);overflow-wrap:anywhere}
 .storage-page [hidden]{display:none}
 .storage-page h1,.storage-page h2,.storage-page p,.storage-page ul{margin:0}
 .storage-page h2{font-size:14px}
-.storage-usage,.storage-status,.storage-facts{color:var(--dim,#6d746f);font-size:13px;line-height:1.5;font-variant-numeric:tabular-nums}
+.storage-usage,.storage-status,.storage-facts{color:var(--dim,#6d746f);font-size:12.5px;line-height:1.45;font-variant-numeric:tabular-nums}
 .storage-status:empty{display:none}
+.storage-page .storage-status.library-blank{color:var(--library-copy)}
+.storage-page .library-blank h2{font-size:20px}
+.storage-blank{display:grid;place-items:center;width:63px;height:63px;margin:0 0 9px;border-radius:22px;background:var(--mint);color:var(--teal)}
+.storage-blank svg{width:29px;height:29px}
 .storage-takes{display:grid;gap:8px;padding:12px 14px;border:1px solid var(--line,#8884);border-radius:14px;background:var(--surface,transparent)}
 .storage-takes ul{display:grid;gap:6px;padding:0;list-style:none}
 .storage-takes li{display:grid;gap:2px;min-width:0}
+.storage-page .luma-search{flex:none;gap:11px;min-height:48px;padding:0 12px 0 16px;border-color:var(--line,#dde4de);border-radius:16px;background:var(--surface,#fafbfa)}
+.storage-page .luma-search input{font-size:16px}
+.storage-glass{display:grid;flex:none;color:var(--dim)}
+.storage-glass svg{width:16px;height:16px}
 .storage-filters{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
-.storage-filters button{max-width:100%;min-height:36px;padding:6px 14px;border:1px solid var(--line,#8884);border-radius:18px;background:transparent;color:var(--dim,#6d746f);font:inherit;font-size:13px;cursor:pointer}
-.storage-filters button[aria-pressed=true]{border-color:var(--teal,#087e71);background:var(--mint,transparent);color:var(--teal,#087e71);font-weight:600}
+.storage-filters button{display:inline-flex;align-items:center;justify-content:center;max-width:100%;min-height:36px;padding:8px 10px;border:0;border-radius:20px;background:transparent;color:var(--ink,inherit);font:inherit;font-size:13px;cursor:pointer}
+.storage-filters button[aria-pressed=true]{background:var(--mint,transparent);font-weight:600}
 .storage-rows{min-height:240px}
-.storage-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:10px 4px;border-bottom:1px solid var(--line,#8884)}
-.storage-main{display:grid;gap:2px;flex:1 1 200px;min-width:0}
-.storage-title{font-size:14px}
-.storage-acts{display:flex;flex-wrap:wrap;gap:6px}
-.storage-acts button,.storage-takes button,.storage-status button,.storage-question button{justify-self:start;min-height:36px;padding:6px 14px;border:1px solid var(--line,#8884);border-radius:10px;background:transparent;color:var(--teal,#087e71);font:inherit;font-size:13px;cursor:pointer}
-.storage-acts button.storage-delete,.storage-question button.storage-confirm{color:var(--ink,inherit)}
+.storage-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px 15px;align-items:center;padding:10px 0;border-top:1px solid var(--line,#8884)}
+.storage-type{display:grid;place-items:center;width:44px;height:44px;border-radius:15px;background:#edf2ff;color:#415d9d}
+.storage-type svg{width:21px;height:21px}
+.storage-row[data-kind=attachment] .storage-type,.storage-row[data-kind='chat file'] .storage-type{background:#f8f1df;color:#896523}
+.storage-row[data-kind=recording] .storage-type{background:#f2ebff;color:#77459e}
+.storage-row[data-kind=diagram] .storage-type,.storage-row[data-kind=universe] .storage-type{background:#e4f6ed;color:#167457}
+.storage-main{display:grid;gap:5px;min-width:0}
+.storage-title{font-size:14.5px;font-weight:520;line-height:1.5}
+.storage-acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+.storage-acts button,.storage-takes button,.storage-status button,.storage-question button{justify-self:start;min-height:38px;padding:9px 11px;border:0;border-radius:12px;background:var(--paper,#f4f7f5);color:var(--ink,inherit);font:inherit;font-size:13px;cursor:pointer}
+.storage-acts button.storage-open,.storage-question button.storage-confirm{background:var(--mint,#dbf4e9)}
 .storage-question{max-width:min(420px,calc(100vw - 32px));padding:16px;border:1px solid var(--line,#8884);border-radius:14px;background:var(--surface,Canvas);color:var(--ink,CanvasText)}
 .storage-question p{margin:0 0 12px}
 .storage-question button{margin-right:8px}
 .storage-page button:focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
 .storage-page button:disabled{opacity:.5;cursor:default}
+@media(max-width:670px),(min-width:801px) and (max-width:945px){
+  .storage-row{grid-template-columns:auto minmax(0,1fr);gap:12px}
+  .storage-type{align-self:start}
+  .storage-acts{grid-column:1/-1;justify-content:flex-start}
+  .storage-filters{gap:3px}
+  .storage-filters button{min-height:40px;padding:9px 11px}
+}
 @media(pointer:coarse){.storage-page button{min-height:44px}}
 @media(forced-colors:active){
-  .storage-filters button[aria-pressed=true]{border-color:Highlight}
+  .storage-filters button[aria-pressed=true]{border:1px solid Highlight}
   .storage-page button:focus-visible{outline-color:Highlight}
 }
