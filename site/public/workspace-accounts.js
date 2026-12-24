@@ -192,6 +192,7 @@ export function workspaceAccounts({host,send,link,computers,report}){
     reset(){
       clear()
       context=stamp=null
+      $('connected-agents')?.remove()
       for(const id of ['wa-list','wa-guide','grants']) $(id).replaceChildren()
       for(const b of triggers) b.hidden=true
     },
@@ -213,6 +214,14 @@ export function workspaceAccounts({host,send,link,computers,report}){
             report(added?added.name+' is now in Machines.':'Pairing closed. Check your Constellation for shared computers.')
           }
         }
+      }
+      // Connected agents draws itself into this element, only where the engine offers it.
+      const agents=$('connected-agents')
+      if(!state.engine?.agents) agents?.remove()
+      else if(!agents){
+        const place=document.createElement('div')
+        place.id='connected-agents'
+        host.append(place)
       }
       if(stamp===key) return
       stamp=key
