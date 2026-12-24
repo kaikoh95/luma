@@ -633,7 +633,10 @@ export function createTakeFlow({journal, link, clock}) {
         if (now.state !== 'saved') {
           try {
             await ask(() => link.choose({upload: now.upload, choice: 'discard'}))
-            if (now.made) await ask(() => link.drop({note: now.note}))
+          } catch {}
+          // The store of the page removes a note offline too, so this does not hang on the coordinator.
+          try {
+            if (now.made) await link.drop({note: now.note})
           } catch {}
         }
         await journal.remove(now)
