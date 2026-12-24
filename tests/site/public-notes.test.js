@@ -4,14 +4,13 @@ import {notesStore, publicNoteResponse} from '../../site/lib/public-notes.js'
 import {format} from '../../web/references.js'
 
 const fence = '```'
-const slug = 'a'.repeat(24)
 const origin = 'https://example.invalid'
 const template = '<title>__TITLE__</title><meta content="__DESCRIPTION__"><link href="__URL__">'
 const drawing = (...rows) => [fence + 'luma-diagram', 'canvas 960 600', ...rows, fence].join('\n')
 const box = 'A box 10 10 100 50 "Start" instructions "OWNER ONLY"'
 const block = (info, body) => fence + info + '\n' + body + '\n' + fence
 
-const universe = '@Universe[11111111-2222-3333-4444-555555555555;Harbour]'
+const universe = '@Universe[11111111-2222-3333-4444-555555555555;Harbour;Work]'
 const note = '@Note[Plan;v=' + 'n'.repeat(43) + ']'
 const link = format({
   v: 1,
