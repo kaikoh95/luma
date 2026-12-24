@@ -101,8 +101,8 @@ export function mount(host, shell, seed, parts = {}) {
     listBox = make('div', 'note-page-list'),
     noteBox = make('div', 'note-page-note'),
     listHost = make('div', 'note-page-rows'),
-    head = make('header', 'note-page-head')
-  const create = /** @type {HTMLButtonElement} */ (make('button', 'primary', 'New note'))
+    head = make('div', 'note-page-head library-head')
+  const create = /** @type {HTMLButtonElement} */ (make('button', 'library-create', 'New note'))
   create.type = 'button'
   create.addEventListener('click', () => openNote('new'))
   head.append(make('h1', '', 'Notes'), create)

@@ -48,7 +48,7 @@ export function noteList(host, {store, open, preview = {}, clock, document = glo
   }
 
   // The list fills what the page leaves it: set here, so that it holds before a style has loaded.
-  const root = make('div', 'note-list')
+  const root = make('div', 'note-list note-library')
   Object.assign(root.style, {display: 'flex', flexDirection: 'column', height: '100%', minHeight: '0'})
   const filters = make('div', 'nl-filters')
   filters.setAttribute('role', 'group')

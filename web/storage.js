@@ -357,7 +357,9 @@ export function mount(host, shell, seed, parts = {}) {
       tabs.push(tab)
       filters.append(tab)
     }
-    root.append(make('h1', '', 'Storage'), usage)
+    const head = make('div', 'library-head')
+    head.append(make('h1', '', 'Storage'))
+    root.append(head, usage)
     if (backups) root.append(backups.element)
     root.append(before.element)
     if (drawTakes(takes)) root.append(local)

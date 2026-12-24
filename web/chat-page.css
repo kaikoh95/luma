@@ -1,6 +1,6 @@
 /* Chats, a chat and the popup (Contract 5.14, 9). One view in two frames: the full page fills its host, the popup
    is a bounded box. Every width is fluid down to 320 px, and the colours are those of the theme. */
-.luma-chats{display:flex;flex-direction:column;box-sizing:border-box;width:100%;height:100%;min-width:0;min-height:0;padding:12px;color:var(--ink,#222724)}
+.luma-chats{display:flex;flex-direction:column;box-sizing:border-box;width:100%;height:100%;min-width:0;min-height:0;color:var(--ink,#222724)}
 .luma-chat{display:flex;flex-direction:column;box-sizing:border-box;width:100%;height:100%;min-width:0;min-height:0;color:var(--ink,#222724);font-size:14px;line-height:1.5}
 .luma-chat [hidden]{display:none}
 .luma-chat-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;padding:10px 12px 6px;min-width:0}
@@ -39,3 +39,8 @@
 @media (max-width:420px){.luma-chat-head,.luma-chat-foot{padding-left:8px;padding-right:8px}.luma-chat-link,.luma-chat-call{margin-left:8px;margin-right:8px}}
 @media (pointer:coarse){.luma-chat-button,.luma-chat-body .chat-jump{min-height:44px}}
 @media (prefers-reduced-motion:reduce){.luma-chat *,.luma-chat-popup *{animation:none;transition:none;scroll-behavior:auto}}
+.chat-list-filters{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.chat-list-filters button{min-height:36px;padding:6px 14px;border:1px solid var(--line,#e6e9e5);border-radius:18px;background:transparent;color:var(--dim,#6d746f);font:inherit;font-size:13px;cursor:pointer}
+.chat-list-filters button[aria-pressed=true]{border-color:var(--teal,#087e71);background:var(--mint,transparent);color:var(--teal,#087e71);font-weight:600}
+@media(pointer:coarse){.chat-list-filters button{min-height:44px}}
+@media(forced-colors:active){.chat-list-filters button[aria-pressed=true]{border-color:Highlight}}

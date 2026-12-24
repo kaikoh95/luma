@@ -275,19 +275,20 @@ aside .rail-bottom::before,aside>button.settings[data-do=usage]::before{content:
 .linked-automation bdi{font-weight:550;min-width:0}
 :root{--library-top:24px;--library-copy:#53635d}
 :root[data-theme=dark]{--library-copy:#b5c6c2}
-main:is([data-page=overview],[data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=beams],[data-page=notes],[data-page=goals],[data-page=schedules],[data-page=workflows],[data-page=universes],[data-page=clipboard],[data-page=advanced],[data-page=usage],[data-page=activity],[data-page=install]) #content{
+main:is([data-page=overview],[data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=beams],[data-page=notes],[data-page=goals],[data-page=schedules],[data-page=workflows],[data-page=universes],[data-page=clipboard],[data-page=storage],[data-page=advanced],[data-page=usage],[data-page=activity],[data-page=install]) #content{
   padding-block:var(--library-top) 32px
 }
-.page:is([data-page=overview],[data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=beams],[data-page=organizer],[data-page=goals],[data-page=schedules],[data-page=workflows],[data-page=universes],[data-page=clips],[data-page=advanced],[data-page=usage],[data-page=activity],[data-page=install],[data-page=settings],[data-page=account]){
+.page:is([data-page=overview],[data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=beams],[data-page=organizer],[data-page=goals],[data-page=schedules],[data-page=workflows],[data-page=universes],[data-page=clips],[data-page=storage],[data-page=advanced],[data-page=usage],[data-page=activity],[data-page=install],[data-page=settings],[data-page=account]){
   margin-block:var(--library-top) 32px
 }
 .library-head{
   display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;
   min-width:0;margin:0 0 20px
 }
-:is(main[data-page=clipboard] #content,.page[data-page=clips])>.library-head{min-height:42px}
-/* Keep the title and tab strip aligned with or without New browser. */
-.library-head:has(>.remote-tabs)>h1{display:flex;align-items:center;min-height:44px}
+/* One height for every heading, so that it stands at one place with or without a button beside it. */
+.library-head>h1{display:flex;align-items:center;min-height:44px}
+/* These pages space their parts themselves. */
+:is(.plan-page,.usage-page,.storage-page,.clip-page,.wp-library)>.library-head{margin:0}
 :root[data-theme=dark] :is(.remote-tabs,.remote-desktops,.remote-actions){--rail-accent:var(--teal)}
 .remote-tabs{
   order:2;flex:1 0 100%;display:flex;gap:6px;margin-top:8px;border-bottom:1px solid var(--line)
@@ -413,7 +414,6 @@ main:is([data-page=overview],[data-page=chats],[data-page=browsers],[data-page=d
 @media(max-width:800px){
   :root{--gutter:16px;--library-top:16px}
   .library-head{margin-bottom:16px}
-  :is(main[data-page=clipboard] #content,.page[data-page=clips])>.library-head{min-height:44px}
   :is(.library-head,.library-blank) button.library-create{min-height:44px;font-size:13.5px;padding-inline:13px;gap:6px}
   .chat-library input.cl-search{font-size:16px}
   .chat-library .cl-bar button{min-height:40px;padding:6px 9px;font-size:12.5px}
@@ -586,6 +586,11 @@ button.veil:not(:disabled):active{transform:none}
 .page:has(>.settings-back),#workspace-account:has(>.settings-back){--settings-breadcrumb-gap:6px}
 .settings-back+.library-head,.settings-back+#install-page{margin-top:var(--settings-breadcrumb-gap,6px)}
 .library-head #usage-sync{font-size:13px;color:var(--library-copy)}
+#account-name{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;margin-top:16px}
+#account-name label{grid-column:1/-1;font-size:13px;font-weight:550;color:var(--ink)}
+#account-name input{min-width:0;min-height:44px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface,#fff);color:var(--ink);font:inherit}
+#account-name .btn{min-height:44px}
+@media(max-width:760px){#account-name input{font-size:16px}}
 .workspace-profile{display:flex;align-items:center;gap:14px;padding:18px 16px;background:var(--surface,#fff);border:1px solid var(--line);border-radius:17px;overflow-wrap:anywhere}
 .workspace-profile .account-avatar{display:grid;place-items:center;flex:none;width:48px;height:48px;border-radius:50%;background:var(--mint);color:var(--rail-accent,#0b6052);font-size:17px;font-weight:620}
 .workspace-profile strong{font-size:18px;font-weight:560;color:var(--ink)}

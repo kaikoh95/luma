@@ -92,7 +92,7 @@ export function mount(host, SHELL, seed, parts = {}) {
   // The list fills what the page leaves it: set here, so that it holds before the style has loaded.
   const root = make('div', 'universe-list')
   Object.assign(root.style, {display: 'flex', flexDirection: 'column', height: '100%', minHeight: '0'})
-  const top = make('div', 'universe-list-head')
+  const top = make('div', 'universe-list-head library-head')
   top.append(make('h1', '', 'Universes'))
   const note = make('p', 'universe-list-note')
   note.setAttribute('role', 'status')

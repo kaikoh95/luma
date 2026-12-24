@@ -117,7 +117,10 @@ function mount(host, shell, options, seed) {
   const status = node('p', 'pp-status')
   status.setAttribute('role', 'status')
   const body = node('div', 'pp-body')
-  root.append(node('h1', null, goals ? 'Goals' : 'Schedules'), status, body)
+  const head = node('div', 'library-head'),
+    heading = node('h1', null, goals ? 'Goals' : 'Schedules')
+  head.append(heading)
+  root.append(head, status, body)
 
   let disposed = false,
     parked = false,
@@ -1105,8 +1108,12 @@ function mount(host, shell, options, seed) {
     const live = items.filter(item => !item.kept),
       kept = items.filter(item => item.kept)
     const out = []
+    // The button stands at the right of the heading, and goes while the form is open.
+    const create = form
+      ? null
+      : button('new', goals ? 'New goal' : 'New schedule', () => openForm(null), 'library-create')
+    head.replaceChildren(...[heading, create].filter(Boolean))
     if (form) out.push(formBox())
-    else out.push(button('new', goals ? 'New goal' : 'New schedule', () => openForm(null)))
     out.push(
       live.length
         ? listOf(goals ? 'Your goals' : 'Your schedules', live)
