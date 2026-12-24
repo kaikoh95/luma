@@ -7,6 +7,7 @@ const W = 960,
   H = 600,
   NODE_W = 132,
   NODE_H = 64,
+  CIRCLE = 112,
   GAP = 12,
   ROWS = 80,
   LENGTH = 8000,
@@ -107,22 +108,21 @@ function bend(from, to, nodes) {
 }
 
 // The first free place in rings of 20 around the middle, the nearest of a ring first.
-function place([mx, my], nodes) {
-  const left = Math.round(mx - NODE_W / 2),
-    top = Math.round(my - NODE_H / 2)
+function place([mx, my], w, h, nodes) {
+  const left = Math.round(mx - w / 2),
+    top = Math.round(my - h / 2)
   const free = (x, y) =>
     x >= 0 &&
     y >= 0 &&
-    x + NODE_W <= W &&
-    y + NODE_H <= H &&
-    nodes.every(n => x + NODE_W + GAP <= n.x || n.x + n.w + GAP <= x || y + NODE_H + GAP <= n.y || n.y + n.h + GAP <= y)
+    x + w <= W &&
+    y + h <= H &&
+    nodes.every(n => x + w + GAP <= n.x || n.x + n.w + GAP <= x || y + h + GAP <= n.y || n.y + n.h + GAP <= y)
   for (let ring = 0; ring <= W / 20 + 1; ring++) {
     const steps = []
     for (let i = -ring; i <= ring; i++)
       for (let j = -ring; j <= ring; j++) if (Math.max(Math.abs(i), Math.abs(j)) === ring) steps.push([i * 20, j * 20])
     steps.sort((a, b) => Math.hypot(...a) - Math.hypot(...b) || b[1] - a[1] || b[0] - a[0])
-    for (const [dx, dy] of steps)
-      if (free(left + dx, top + dy)) return {x: left + dx, y: top + dy, w: NODE_W, h: NODE_H}
+    for (const [dx, dy] of steps) if (free(left + dx, top + dy)) return {x: left + dx, y: top + dy, w, h}
   }
   return null
 }
@@ -158,8 +158,7 @@ function splitEdge(source, projection, op, mark) {
   const edge = projection.edges.find(found => found.own === own)
   if (edge?.kind !== 'arrow' || edge.from.node === null || edge.to.node === null) return refused('edge')
   const shape = op.node?.shape ?? 'box'
-  // the grammar holds a circle as wide as it is high, which the new node is not
-  if (!shapes.includes(shape) || shape === 'circle') return refused('shape')
+  if (!shapes.includes(shape)) return refused('shape')
   const label = op.node?.label
   if (!validLabel(label)) return refused('label')
   if (op.keep !== 'first' && op.keep !== 'second') return refused('keep')
@@ -177,7 +176,9 @@ function splitEdge(source, projection, op, mark) {
   const a = anchor(from),
     b = anchor(to),
     old = edge.via
-  const box = place(old ?? [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], projection.nodes)
+  // the grammar holds a circle as wide as it is high
+  const [width, height] = shape === 'circle' ? [CIRCLE, CIRCLE] : [NODE_W, NODE_H]
+  const box = place(old ?? [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], width, height, projection.nodes)
   if (!box) return refused('space')
   const added = {kind: shape, ...box}
   const nodes = [...projection.nodes, added]
