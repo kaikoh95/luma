@@ -511,6 +511,12 @@ export class ChatSessions {
     this.active.get(row).abort()
     this.hub.save()
   }
+  // With the adapter of the workflows the answer is a Promise (Contract 5.18, 8). Nobody waits for it here, so a
+  // refusal is told and rejects nothing.
+  async cancelGoal(goal,self){
+    try{await this.hub.goalRunner.handle({op:'cancel',id:goal.id},self)}
+    catch(error){console.error('Goals: '+(error.code||'cancel_failed'))}
+  }
   stop(row){
     this.handoffs.clearApprovals(row.self,row.chatId)
     if(!current(this.summary(row).state)) return
@@ -520,9 +526,10 @@ export class ChatSessions {
     this.active.get(row)?.abort()
     for(const child of this.children(row)) this.stop(child)
     if(job?.status==='pending') Object.assign(job,{status:'cancelled',result:'Stopped from chat.'})
-    if(goal?.state==='active') this.hub.goalRunner.handle({op:'cancel',id:goal.id},row.self)
+    const cancelled=goal?.state==='active'?this.cancelGoal(goal,row.self):undefined
     if(row.offerId) this.hub.pool?.offers.delete(row.offerId)
     this.hub.save()
+    return cancelled
   }
   // A delayed client retry can arrive after deletion or history eviction.
   // Store only the opaque proof and its expiry with the history update.
