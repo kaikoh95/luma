@@ -17,6 +17,8 @@ export const entryFiles = Object.freeze([
   'site/build-auth.js',
   // The pages that a person opens.
   'web/index.html',
+  // The page while the hub prepares: hub/start-page.js reads it from the disk.
+  'web/start.html',
   'web/install.html',
   'web/install-public.html',
   'web/peer.html',
