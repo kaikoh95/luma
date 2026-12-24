@@ -127,6 +127,8 @@ function world({rows = [], runs = [], scopes = [], targets = 'all', hits = {}, t
     setting: () => null,
     chat: id => (id === 'c' ? {runs: [...earlier.keys()]} : null),
     run: id => earlier.get(id),
+    // The earlier turns ended well, so their chat has nothing open.
+    steps: () => [],
     operation: id => ({action: 'luma.ask', input: 'asked_' + id.slice(1)}),
     receipts: id => [{action: 'luma.ask', evidence: {kind: 'reply', ref: 'answer_' + id.slice(1)}}]
   }
@@ -302,7 +304,8 @@ test('References take room before history does', () => {
   const built = make().build({references: [ref('note', 'n1')], continues: 'c'})
   assert.deepEqual(referenced(built), ['n1'])
   assert.deepEqual(said(built), [])
-  assert.deepEqual(built.left, Array(2).fill({kind: 'history', reason: 'budget'}))
+  // What no longer fits, and all that is older, stands as one row.
+  assert.deepEqual(built.left, [{kind: 'history', reason: 'budget'}])
 })
 
 test('A Universe itself cannot be quoted as a reference', () => {
@@ -328,7 +331,8 @@ test('Where history does not fit the newest turns are kept', () => {
     said(built).map(text => text.slice(0, 7)),
     ['asked 1', answered('b').slice(0, 7), 'asked 2', answered('c').slice(0, 7)]
   )
-  assert.deepEqual(built.left, Array(2).fill({kind: 'history', reason: 'budget'}))
+  // What no longer fits, and all that is older, stands as one row.
+  assert.deepEqual(built.left, [{kind: 'history', reason: 'budget'}])
 })
 
 test('A local-only answer comes into the history of local-only questions alone', () => {
