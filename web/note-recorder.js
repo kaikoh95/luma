@@ -682,6 +682,7 @@ function takeRecorder(host,{take,announce,ask,onActivity,recordingKey}){
   return controls
 }
 
+// Without take this is the recorder of the Universe dialogs, the one way to record a voice note there.
 export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onActivity,attachRecording}){
   mounted.get(host)?.dispose()
   if(arguments[1].take) return takeRecorder(host,arguments[1])
