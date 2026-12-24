@@ -61,6 +61,8 @@ function syncProduct(page=view.route()){
   }
   if(!mounts) return false
   for(const panel of panels) panel.hidden=true
+  // The sheet gives the page of a product the place of its heading by this name.
+  productHost.dataset.product=name
   if(!productHost.isConnected) panels[0].before(productHost)
   const seed=seeds.seed(name,enginePage!==page)
   enginePage=page
@@ -94,6 +96,7 @@ async function loadEngine(){
         view.go(portalPages[route]||route,true,id)
       },
       toast:(text,warn)=>status(text,warn),
+      title:text=>{if(view.route()==='chat') $('page').textContent=text==='New chat'?'Chat':text},
       modal:element=>{
         modal(element.classList?.contains('luma-settings')?element.getAttribute('aria-label'):'Luma','')
         $('screen-dialog-content').append(element)
@@ -233,11 +236,11 @@ function syncLuma(){
   assistant.sync({scope,agent:latest?.agent,devices:latest?.devices,available:!!scope,sessions:[],
     archivedChatIds:latest?.archivedChatIds})
 }
-function showChat(id,page='chat',text){
+function showChat(id,page='chat',text,machine){
   // Every way to a chat leads to the page of v1, and with no ID to a new chat.
   if(newChats?.on()){
     const was=newChats.open()?.chat
-    void newChats.show(id,text).then(shown=>{
+    void newChats.show(id,text,machine).then(shown=>{
       if(!shown) return
       // A screen review belongs to the chat it was typed in.
       if(newChats.open()?.chat!==was) screen?.changeChat()
@@ -358,6 +361,7 @@ function openDesktops(chat){
   syncRemotes()
 }
 const chatDoors={
+  welcome:()=>$('welcome'),
   remotes:chat=>owns()?{
     desktops:()=>{
       openDesktops(chat)
@@ -1624,6 +1628,11 @@ function render(state){
   showComputerState(null)
   $('desk').hidden=false
   syncMember(state.engine.role==='member')
+  const agent=state.account.id==='owner' && state.account.role==='owner' && state.agent?.canConfigure===true?state.agent:null
+  $('agent-management').hidden=!agent
+  const summary=!agent?'':(agent.enabled && [agent.name,agent.external?'External':''].filter(Boolean).join(' · ')) ||
+    'Choose an AI account, API connection or local model on your coordinator.'
+  if($('agent-summary').textContent!==summary) $('agent-summary').textContent=summary
   accountView.render(state,account.email,generation,online && peer.expires>Date.now())
   syncMove()
   const devices=state.devices.filter(d=>d.platform!=='web')
@@ -1649,6 +1658,16 @@ function render(state){
       state.canAutoRun?'Your machine · Direct actions run without another prompt':'Review on the destination'))
     const phone=phoneSummary(d)
     if(phone) card.append(node('small',phone))
+    if(d.online && d.capabilities.length){
+      const chat=node('button','Chat on '+d.name)
+      chat.className='minor'
+      // The computer that answers has another ID in the list of the chat.
+      chat.onclick=async()=>{
+        const listed=d.id==='mac' && await engineShell?.shell.engine?.call('providers.list',{}).catch(()=>null)
+        showChat(undefined,'chat',undefined,d.id==='mac'?listed?.own:d.id)
+      }
+      card.append(chat)
+    }
     if(d.online) addScreenControl(card,d.id,state.assistance)
     machineNodes.push(card)
   }

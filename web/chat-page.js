@@ -5,7 +5,7 @@
 // the other files: this one puts them together and draws no turn of its own.
 import {reasonText} from './chat-activity.js'
 import {createCall, createDictate} from './chat-call.js'
-import {composer, iconed, waved} from './chat-composer.js'
+import {composer, iconed, ownNames, waved} from './chat-composer.js'
 import {chatList} from './chat-list.js'
 import {createOutbox} from './chat-outbox.js'
 import {choose, draw, saveToNote, viewer} from './chat-present.js'
@@ -234,7 +234,20 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
     node.hidden = !text
   }
 
+  // A chat with nothing in it yet shows the greeting of the shell, where the shell has one.
+  const welcome = frame === 'full' ? (shell.doors?.welcome?.() ?? null) : null
+  const welcomeHome = welcome?.parentNode ?? null
+  const welcomeNext = welcome?.nextSibling ?? null
+  function greet(on) {
+    if (!welcome || !welcomeHome) return
+    if (on) {
+      if (welcome.parentNode !== body) body.append(welcome)
+    } else if (welcome.parentNode === body)
+      welcomeHome.insertBefore(welcome, welcomeNext?.parentNode === welcomeHome ? welcomeNext : null)
+  }
+
   let disposed = false,
+    heading = '',
     paused = false,
     built = false,
     wanted = turn,
@@ -423,9 +436,10 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
     write(title, name)
     // The page says the title in the top bar, where it has one. The popup has none.
     if (frame === 'full' && shell.title) {
-      shell.title(name)
+      shell.title((heading = name))
       title.hidden = true
     }
+    greet(!paused && label == null && !snap.turns.length && !snap.sending.length)
     write(agent, label == null ? '' : 'This agent can read this chat')
     setComposer(label == null)
     writing.hidden = tools.hidden = label != null
@@ -484,7 +498,7 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
   Promise.resolve(shell.engine?.call('providers.list', {})).then(
     listed => {
       if (disposed || !listed) return
-      machines = listed.machines ?? []
+      machines = ownNames(shell, listed)
       record.own = listed.own
       paint()
     },
@@ -577,6 +591,10 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
 
   self = {
     chat,
+    // The shell writes its own title when the page is gone to again.
+    retitle() {
+      if (built && !paused && !disposed && heading) shell.title?.(heading)
+    },
     // A turn that the page does not hold yet is read first.
     reveal(id) {
       if (!built) wanted = id
@@ -602,6 +620,7 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
       if (paused || disposed) return
       save()
       paused = true
+      greet(false)
       if (--record.live <= 0) store.park()
     },
     // The nodes are back: the chat is read anew and stands where it stood.
@@ -623,6 +642,7 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
       save()
       feel('idle')
       disposed = true
+      greet(false)
       if (!paused) record.live--
       view?.removeEventListener?.('pagehide', save)
       record.views.get(chat)?.delete(self)
@@ -713,6 +733,7 @@ export function mount(host, shell, seed, parts = {}) {
     if (shown?.key === key) {
       if (turn && turn !== shown.turn) shown.view.reveal(turn)
       if (shown.view) shown.turn = turn
+      shown.view?.retitle()
       return
     }
     leave()

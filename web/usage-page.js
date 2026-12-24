@@ -663,7 +663,9 @@ export function mount(host, shell, seed) {
     head.append(node('h1', null, 'Usage'))
     const title = node('div', 'list-title')
     title.append(node('h2', null, 'Usage'), node('span', 'meta', 'This account · All time'))
-    root.replaceChildren(head, ui.current, title, ui.totals, ui.chart, ui.info, recent)
+    // The portal says it in one line under its head, where "Usage" stands once.
+    const totals = shell.surface === 'portal' ? node('h2', 'account-total', 'Account totals · All time') : title
+    root.replaceChildren(head, ui.current, totals, ui.totals, ui.chart, ui.info, recent)
   }
 
   async function read(signal) {
