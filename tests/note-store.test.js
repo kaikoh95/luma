@@ -666,3 +666,56 @@ test('offline, heads gives the notes of the copy that the filter and the query t
   const {id, line, tags, tasks, deleted: isDeleted} = deleted.items[0]
   assert.deepEqual([id, line, tags, tasks, isDeleted], ['d', null, null, null, true])
 })
+
+test('restore of a deleted note sends the change restore on the whole deleted row and answers the note, also for a tombstone that the copy did not hold', async () => {
+  // Deleted on this device: the copy holds the row and its text.
+  const w = await world()
+  await w.have('a', 'start')
+  const note = await open(w, 'a')
+  await w.request({op: 'remove', id: 'a', version: note.version})
+  await assert.rejects(open(w, 'a'), {status: 404})
+  const {saved} = await w.request({op: 'restore', id: 'a'})
+  assert.deepEqual(w.state.edits.at(-1), {
+    kind: 'note',
+    id: 'a',
+    change: {op: 'restore'},
+    on: {status: 'deleted', title: null, text: 'start', files: []}
+  })
+  assert.deepEqual(
+    w.server.submitted.map(entry => entry.change.op),
+    ['delete', 'restore']
+  )
+  assert.equal(saved.id, 'a')
+  assert.equal(saved.text, 'start')
+  assert.equal((await open(w, 'a')).text, 'start')
+
+  // A tombstone that the copy never held: the door gives it, and after the receipt the note as it stands.
+  let deleted = true
+  const v = await world({
+    door: {
+      'notes.open': () => ({
+        head: {id: 'b', revision: deleted ? 4 : 5, title: null, author: {kind: 'owner'}, draftedBy: null, deleted},
+        body: {files: []},
+        files: [],
+        from: 0,
+        to: 4,
+        length: 4,
+        text: 'back'
+      })
+    }
+  })
+  v.server.answer = () => {
+    deleted = false
+    return {revision: 5}
+  }
+  const back = await v.request({op: 'restore', id: 'b'})
+  assert.deepEqual(v.state.edits.at(-1), {
+    kind: 'note',
+    id: 'b',
+    change: {op: 'restore'},
+    on: {status: 'deleted', title: null, files: [], text: 'back'}
+  })
+  assert.equal(v.server.submitted.length, 1)
+  assert.equal(back.saved.id, 'b')
+  assert.equal(back.saved.text, 'back')
+})
