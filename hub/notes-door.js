@@ -256,7 +256,7 @@ function manifest({view, channel, input, device}) {
   for (const media of filesOf(view, channel, body)) {
     const {kind, name, size, transcript} = media.body
     const item = itemKinds[kind] ?? 'file'
-    items.push({kind: item, id: media.id, name, bytes: size, sends: item === 'file' ? 'nothing' : 'when picked'})
+    items.push({kind: item, id: media.id, name, bytes: size, sends: 'nothing'})
     if (transcript)
       items.push({kind: 'transcript', id: media.id, name, bytes: Buffer.byteLength(transcript), sends: 'text'})
   }
