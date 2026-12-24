@@ -2,9 +2,146 @@ import icons from '/icons.js'
 import {libraryHeader,libraryBlank,remoteDesktops} from '/sidebar.js'
 import {mountBrowsers,publicStart} from '/browser-review.js'
 
+const glyph=name=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">'+icons[name]+'</svg>'
+// The one style sheet of what these dialogs add, linked once.
+export function remoteStyles(){
+  if(document.getElementById('beam-style')) return
+  const sheet=document.createElement('link')
+  sheet.id='beam-style'
+  sheet.rel='stylesheet'
+  sheet.href='/beam.css'
+  document.head.append(sheet)
+}
+
+const shells=new WeakMap()
+// The one Remotes dialog: its title row, close icon, scroll and focus. What
+// opens in it says what to undo when it closes.
+export function remotesShell(dialog=document.getElementById('chat-remote-dialog')){
+  if(shells.has(dialog)) return shells.get(dialog)
+  const title=dialog.querySelector('#chat-remote-title')
+  const body=dialog.querySelector('.cr-body')
+  const back=dialog.querySelector('.cr-back')
+  let leave
+  function dismiss(){
+    const run=leave
+    leave=undefined
+    run?.()
+  }
+  function close(){
+    if(dialog.open) dialog.close()
+    dismiss()
+  }
+  back.replaceChildren()
+  back.insertAdjacentHTML('beforeend',glyph('X'))
+  back.setAttribute('aria-label','Close')
+  back.title='Close'
+  back.onclick=close
+  dialog.addEventListener('cancel',event=>{
+    if(event.defaultPrevented) return
+    event.preventDefault()
+    close()
+  })
+  dialog.addEventListener('close',()=>{if(!dialog.open) dismiss()})
+  const shell={dialog,body,close,open(name,label,onLeave){
+    if(dialog.open || document.querySelector('dialog[open]')) return false
+    leave=onLeave
+    title.innerHTML=glyph(name)+label
+    remoteStyles()
+    dialog.showModal()
+    body.scrollTop=0
+    return true
+  }}
+  shells.set(dialog,shell)
+  return shell
+}
+
+// The owner opens a tab of the browser that Luma runs, and closes one. The
+// page says how. The open pages are asked for, never polled.
+function openPageForm({openPage,openPages,closePage}){
+  const element=document.createElement('section'),form=document.createElement('form')
+  const heading=document.createElement('h3'),field=document.createElement('input')
+  const send=document.createElement('button'),status=document.createElement('p')
+  const list=document.createElement('ul')
+  element.className='cr-open-page'
+  heading.textContent='Open a page for Luma'
+  field.type='url'
+  field.required=true
+  field.placeholder='https://example.com'
+  field.setAttribute('aria-label','Address of the page')
+  send.type='submit'
+  send.className='btn'
+  send.textContent='Open'
+  status.className='meta'
+  status.setAttribute('role','status')
+  list.setAttribute('aria-label','Open pages')
+  form.append(heading,field,send,status)
+  element.append(form,list)
+  // Why a close was refused, by tab.
+  const reasons=new Map()
+  let visit=0,asked=0,busy=false
+  async function load(){
+    const mine=++asked
+    let pages
+    try{pages=await openPages()}
+    catch(error){
+      if(mine===asked) status.textContent=error?.message||'The open pages could not be read.'
+      return
+    }
+    if(mine!==asked) return
+    list.replaceChildren(...pages.map(({tab,origin,working})=>{
+      const row=document.createElement('li'),where=document.createElement('span')
+      const shut=document.createElement('button')
+      where.textContent=origin
+      shut.type='button'
+      shut.className='btn'
+      shut.textContent=working?'Close and stop this work':'Close'
+      shut.onclick=()=>void close(tab,shut)
+      row.append(where,shut)
+      if(reasons.has(tab)){
+        const why=document.createElement('p')
+        why.className='meta'
+        why.textContent=reasons.get(tab)
+        row.append(why)
+      }
+      return row
+    }))
+  }
+  // closed:false is a page that is gone already: the new list says so.
+  async function close(tab,control){
+    const mine=visit
+    control.disabled=true
+    reasons.delete(tab)
+    try{await closePage(tab)}
+    catch(error){reasons.set(tab,error?.message||'The page could not be closed.')}
+    if(mine===visit) await load()
+  }
+  form.onsubmit=async event=>{
+    event.preventDefault()
+    if(busy) return
+    const mine=visit
+    busy=send.disabled=true
+    status.textContent='Opening the page…'
+    let said='Open. Ask Luma in the chat to use it.'
+    try{await openPage(field.value.trim())}
+    catch(error){said=error?.message||'The page could not be opened.'}
+    if(mine!==visit) return
+    busy=send.disabled=false
+    status.textContent=said
+    await load()
+  }
+  return {element,show:load,reset(){
+    visit++
+    asked++
+    reasons.clear()
+    list.replaceChildren()
+    busy=send.disabled=element.hidden=false
+    field.value=status.textContent=''
+  }}
+}
+
 // The chat owns the remote entry points. A session outlives its viewer. Only
 // the open viewer may fetch pixels, and only for its original chat scope.
-export function chatRemotes({context,desktopCards,desktopTarget,screen,go,browserData,browserActions}){
+export function chatRemotes({context,desktopCards,desktopTarget,screen,go,browserData,browserActions,openPage,openPages,closePage}){
   const dialog=document.getElementById('chat-remote-dialog')
   const tools=document.getElementById('chat-remote-tools')
   const buttons=tools.querySelectorAll('[data-chat-remote]')
@@ -21,6 +158,7 @@ export function chatRemotes({context,desktopCards,desktopTarget,screen,go,browse
   const find=selector=>dialog.querySelector(selector)
   const machines=find('.cr-machines'),tabs=find('.cr-tabs'),current=find('.cr-current')
   const slot=find('.cr-screen'),desktops=find('#chat-desktops'),browsers=find('#chat-browsers')
+  const shell=remotesShell(dialog)
   const link=document.createElement('label'),address=document.createElement('input')
   link.className='cr-desktop-link'
   link.hidden=true
@@ -29,10 +167,10 @@ export function chatRemotes({context,desktopCards,desktopTarget,screen,go,browse
   address.addEventListener('focus',()=>address.select())
   link.append('Open this address in the machine’s browser, then return to chat.',address)
   desktops.prepend(link)
-  const title=find('#chat-remote-title')
-  const glyph=name=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">'+icons[name]+'</svg>'
   const icon={desktops:glyph('Monitor'),browsers:glyph('Globe')}
   let key,kind,library,updateMachines
+  const page=openPage && openPageForm({openPage,openPages,closePage})
+  if(page) browsers.prepend(page.element)
   const showing=name=>dialog.open && kind===name && key===context()
   function dispose(){
     kind=key=undefined
@@ -44,19 +182,12 @@ export function chatRemotes({context,desktopCards,desktopTarget,screen,go,browse
     link.hidden=true
     current.hidden=false
     desktops.hidden=browsers.hidden=true
+    page?.reset()
     screen()?.status()
   }
   function close(){
-    if(dialog.open) dialog.close()
-    if(kind) dispose()
+    shell.close()
   }
-  dialog.addEventListener('cancel',event=>{
-    if(event.defaultPrevented) return
-    event.preventDefault()
-    close()
-  })
-  dialog.addEventListener('close',()=>{if(!dialog.open && kind) dispose()})
-  find('.cr-back').onclick=close
   function navigate(page){
     close()
     go(page)
@@ -105,6 +236,7 @@ export function chatRemotes({context,desktopCards,desktopTarget,screen,go,browse
         settings:()=>navigate('settings'),
         activeTab:active=>{
           current.hidden=active
+          if(page) page.element.hidden=active
           find('.cr-body').scrollTop=0
         }
       })
@@ -120,9 +252,8 @@ export function chatRemotes({context,desktopCards,desktopTarget,screen,go,browse
       address.value=website
       link.hidden=false
     }
-    title.innerHTML=icon[name]+(desktops.hidden?'Browsers':'Desktops')
-    dialog.showModal()
-    find('.cr-body').scrollTop=0
+    if(!shell.open(name==='desktops'?'Monitor':'Globe',name==='desktops'?'Desktops':'Browsers',dispose)) return
+    if(name==='browsers') void page?.show()
     sync()
     if(name==='desktops') screen()?.status()
   }
@@ -163,6 +294,7 @@ export function chatBeams(options){
   trigger.insertAdjacentHTML('afterbegin',glyph('Layers3'))
   trigger.insertAdjacentHTML('beforeend',glyph('ChevronRight'))
   let dialog
+  trigger.setAttribute('aria-controls','chat-remote-dialog')
   trigger.onclick=async()=>{
     if(!options.context()?.enabled || document.querySelector('dialog[open]')) return
     if(!dialog){

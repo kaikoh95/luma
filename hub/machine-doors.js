@@ -116,11 +116,18 @@ export function machineDoors({sessions, tabs}) {
       only(given.input, [])
       const found = open(),
         account = given.requester.account.id
+      // A session names its tab: two tabs can have one origin.
+      const busy = new Set(
+        sessions
+          .list(by(given), {run: null})
+          .filter(view => view.state !== 'ended')
+          .map(view => view.target.tab)
+      )
       return {
         tabs: found
           .list()
           .filter(({tab}) => found.held(tab)?.actor.account === account)
-          .map(({tab, revision, origin, live}) => ({tab, revision, origin, live}))
+          .map(({tab, revision, origin}) => ({tab, revision, origin, working: busy.has(tab)}))
       }
     })
   })

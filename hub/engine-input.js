@@ -229,7 +229,13 @@ export function createInput({
       account: command.requester.account,
       workspace: command.workspace,
       kind: 'tab',
-      target: {machine: command.input.machine, title: 'Luma browser', place: work.origin, profile: null},
+      target: {
+        machine: command.input.machine,
+        title: 'Luma browser',
+        place: work.origin,
+        profile: null,
+        tab: command.input.tab
+      },
       count: command.input.steps.length,
       asks: true,
       hooks: hooks(work)

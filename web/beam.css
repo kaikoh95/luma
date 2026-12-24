@@ -1,12 +1,21 @@
-.beam-dialog{width:min(720px,calc(100vw - 24px));max-height:calc(100dvh - 30px);overflow:auto;padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink)}
-.beam-dialog::backdrop{background:#0008}
+#chat-beams,.cr-open-page{width:min(100%,1024px);margin:0 auto;padding:18px;box-sizing:border-box}
+.cr-open-page{padding-bottom:0}
+.cr-open-page :is(form,li){display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.cr-open-page ul{display:grid;gap:8px;margin:12px 0 0;padding:0}
+.cr-open-page li span{flex:1;min-width:0;overflow-wrap:anywhere}
+.cr-open-page[hidden]{display:none}
+.cr-open-page :is(h3,p){flex-basis:100%;margin:0}
+.cr-open-page input{flex:1;min-width:min(100%,14rem);font:inherit;padding:6px}
+@media(max-width:540px){#chat-beams,.cr-open-page{padding:12px}}
+.beam-setup .remote-actions+.meta{margin:12px 0 0}
+.beam-connect:not(:empty){margin-top:12px}
 .beam-list,.beam-viewer{display:grid;gap:12px}
 .beam-card,.beam-viewer:not(:empty){padding:clamp(14px,2vw,22px);background:var(--surface,#fff);border:1px solid var(--line);border-radius:18px}
 .beam-viewer:not(:empty){margin-top:12px}
 .beam-card h2,.beam-viewer h2{margin:0 0 8px;font-size:17px}
 .beam-card form,.beam-card label{display:grid;gap:6px}
 .beam-card :is(input,select,textarea),.beam-viewer input{max-width:100%;font:inherit;padding:6px}
-.beam-card :is(input,select,textarea){margin:4px}
+.beam-card :is(input,select,textarea){margin:4px;max-width:calc(100% - 8px);min-width:0}
 .beam-setup-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:12px;margin:12px 0}
 .beam-setup-fields label{min-width:0;font-weight:550}
 .beam-setup-fields select{width:100%;margin:0}
