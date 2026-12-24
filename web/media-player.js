@@ -70,6 +70,7 @@ export function createPlayer({kind,label,source,duration=null,onTime}){
   let hint=length(duration)
   let wanted=null       // a time asked for before it could be reached
   let probe='idle'      // 'idle' | 'reading' | 'done'
+  let held=false        // a press of Play that waits for the length to be read
   let failed=false,scrubbing=false,disposed=false
 
   // iOS keeps the volume to the device's buttons.
@@ -79,12 +80,13 @@ export function createPlayer({kind,label,source,duration=null,onTime}){
 
   const total=()=>length(media.duration)??hint
   const spans=()=>media.readyState && !failed?spansOf(media.seekable,length(media.duration)):[]
-  const now=()=>wanted??(probe==='reading'?0:media.currentTime||0)
+  // While it plays, the only true time is that of the element.
+  const now=()=>media.paused?wanted??(probe==='reading'?0:media.currentTime||0):media.currentTime||0
+  const playing=()=>held || !media.paused && !media.ended
   const say=text=>{if(status.textContent!==text) status.textContent=text}
 
   function paintToggle(){
-    const playing=!media.paused && !media.ended
-    const name=playing?'Pause':'Play'
+    const name=playing()?'Pause':'Play'
     if(toggle.getAttribute('aria-label')===name) return
     toggle.setAttribute('aria-label',name)
     toggle.title=name
@@ -145,6 +147,7 @@ export function createPlayer({kind,label,source,duration=null,onTime}){
     wanted=null
     if(spans().length) move(target)
     else {media.currentTime=0;wanted=target||null}
+    resume()
   }
 
   function startProbe(){
@@ -157,6 +160,7 @@ export function createPlayer({kind,label,source,duration=null,onTime}){
   function fail(){
     if(!url) return
     failed=true
+    held=false
     probe='done'
     wanted=null
     say('This '+(kind==='video'?'video':'recording')+' can’t be played here.')
@@ -171,7 +175,7 @@ export function createPlayer({kind,label,source,duration=null,onTime}){
     own=next instanceof Blob?URL.createObjectURL(next):null
     url=own??(next||null)
     probe='idle'
-    failed=scrubbing=false
+    held=failed=scrubbing=false
     wanted=null
     exported.hidden=true
     if(url){
@@ -189,17 +193,34 @@ export function createPlayer({kind,label,source,duration=null,onTime}){
     media.defaultPlaybackRate=media.playbackRate=rate
   }
 
+  const start=()=>media.play().catch(error=>{
+    // A pause or a new source may overtake a press. That is no fault.
+    if(error.name!=='AbortError' && !failed) say('Playback did not start. Press play again.')
+  }).then(paint)
+
+  // Starts a held press, once the element knows its length, at the time asked for.
+  function resume(){
+    if(!held || disposed || probe==='reading' || !media.readyState) return
+    held=false
+    settle()
+    // A time that cannot be reached is given up, so that playback never jumps to it later.
+    if(wanted!==null){wanted=null;say('That time can’t be reached here.')}
+    return start()
+  }
+
   function play(){
     if(disposed || failed || !url) return Promise.resolve()
-    if(probe==='reading') finishProbe()
-    return media.play().catch(error=>{
-      // A pause or a new source may overtake a press. That is no fault.
-      if(error.name!=='AbortError' && !failed) say('Playback did not start. Press play again.')
-    }).then(paint)
+    held=true
+    if(media.readyState && probe!=='reading') return resume()
+    // Some browsers let only an element that was started by a press start later.
+    media.play().catch(()=>{})
+    media.pause()
+    paint()
+    return Promise.resolve()
   }
-  const pause=()=>{media.pause();paint()}
+  const pause=()=>{held=false;media.pause();paint()}
 
-  media.addEventListener('loadedmetadata',()=>{startProbe();settle();paint()})
+  media.addEventListener('loadedmetadata',()=>{startProbe();settle();resume();paint()})
   media.addEventListener('durationchange',()=>{if(length(media.duration)) finishProbe();settle();paint()})
   media.addEventListener('seeked',()=>{
     if(probe==='reading') finishProbe()
@@ -208,15 +229,15 @@ export function createPlayer({kind,label,source,duration=null,onTime}){
   })
   media.addEventListener('timeupdate',()=>{
     settle()
-    if(probe!=='reading' && !disposed && media.readyState) onTime?.(media.currentTime)
+    if(probe!=='reading' && !held && !disposed && media.readyState) onTime?.(media.currentTime)
     paint()
   })
   for(const name of ['progress','canplay','play','pause','ended','volumechange','emptied']) media.addEventListener(name,()=>{settle();paint()})
-  // A press that came before the length was known leaves the reading for the next pause.
+  // Playback that the system started before the length was known leaves the read for the next pause.
   media.addEventListener('pause',()=>{if(media.readyState) startProbe()})
   media.addEventListener('error',fail)
 
-  toggle.addEventListener('click',()=>media.paused || media.ended?play():pause())
+  toggle.addEventListener('click',()=>playing()?pause():play())
   scrub.addEventListener('input',()=>{scrubbing=true;seek(Number(scrub.value))})
   const release=()=>{
     if(!scrubbing) return
@@ -255,12 +276,14 @@ export function createPlayer({kind,label,source,duration=null,onTime}){
       if(disposed) return
       hint=length(duration)
       // The same source again keeps its place, unless it failed before.
-      if(source!==given || failed) load(source)
+      // A call that brings no source changes the duration alone.
+      if(source!==undefined && (source!==given || failed)) load(source)
       paint()
     },
     dispose(){
       if(disposed) return
       disposed=true
+      held=false
       media.pause()
       media.removeAttribute('src')
       media.load()
