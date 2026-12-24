@@ -1,0 +1,174 @@
+// The ADAPTER of gemini-cli (Contract 5.19): its agent protocol (ACP, JSON-RPC over stdio). Where the help lists
+// no flag for it, the program runs one way, as today. The runner puts the program's script before these arguments.
+import { chosen, named, parsed, progress, prompts, modeSaid, reportEvent, textLines, texts, unknownRequest,
+  usageEvent, word } from './program-codex.js';
+
+const toolKinds = { execute: 'command', edit: 'files', delete: 'files', move: 'files', read: 'read', search: 'read',
+  fetch: 'web' };
+const count = n => Number.isSafeInteger(n) && n >= 0;
+const flag = help => /--acp(?![\w-])/.test(help) ? '--acp'
+  : /--experimental-acp(?![\w-])/.test(help) ? '--experimental-acp' : null;
+
+const argsFor = (launch, first) => {
+  const model = named(launch.model);
+  const mode = chosen(launch);
+  return [...first, ...(model ? ['--model', model] : []), ...(mode ? ['--approval-mode', mode] : [])];
+};
+
+// stream-json: the goal on the input, which the runner then ends.
+function oneWay(launch) {
+  let answer = '';
+  return {
+    args: argsFor(launch, ['--output-format', 'stream-json']),
+    first: textLines(launch),
+    line(text) {
+      const got = parsed(text);
+      const events = [];
+      let done = false;
+      if (got.type === 'message' && got.role === 'assistant' && typeof got.content === 'string')
+        answer = got.delta ? answer + got.content : got.content;
+      else if (got.type === 'tool_use') {
+        answer = '';
+        events.push(progress(got.tool_name === 'run_shell_command' ? 'command' : 'tool'));
+      } else if (got.type === 'result') {
+        const s = got.stats;
+        events.push(usageEvent({ input: s?.input_tokens, output: s?.output_tokens, cached: s?.cached }),
+          reportEvent(answer, got.status !== 'success'));
+        done = true;
+      }
+      return { events, write: [], done };
+    },
+    answer: () => [],
+    stop: () => []
+  };
+}
+
+// Output includes the thoughts once.
+function usageOf(result) {
+  const u = result?.usage;
+  const quota = result?._meta?.quota?.token_count;
+  const input = u?.inputTokens ?? quota?.input_tokens;
+  let output = u?.outputTokens ?? quota?.output_tokens;
+  if (count(u?.thoughtTokens) && u.totalTokens === input + output + u.thoughtTokens) output += u.thoughtTokens;
+  return usageEvent({ input, output, cached: u?.cachedReadTokens });
+}
+
+// The files or the words of what is asked, whole.
+function words(call) {
+  const kind = toolKinds[call?.kind];
+  if (kind === 'files') {
+    const paths = [...(call.locations ?? []), ...(call.content ?? []).filter(part => part.type === 'diff')]
+      .map(part => part.path).filter(path => typeof path === 'string');
+    if (paths.length) return ['files', [...new Set(paths)].join('\n')];
+  }
+  if (typeof call?.title !== 'string' || !call.title) return null;
+  return [kind === 'command' ? 'command' : 'tool', call.title];
+}
+
+function agentProtocol(launch, acp) {
+  const waiting = prompts();
+  let session = null;
+  let answer = '';
+  let stopped = false;
+  let done = false;
+  let id = 0;
+  const send = body => JSON.stringify({ jsonrpc: '2.0', ...body });
+  const request = (method, params) => send({ id: ++id, method, params });
+  const selected = (to, optionId) => send({ id: to, result: { outcome: optionId
+    ? { outcome: 'selected', optionId } : { outcome: 'cancelled' } } });
+
+  const initialize = request('initialize', { protocolVersion: 1,
+    clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+    clientInfo: { name: 'luma', version: '1' } });
+
+  function response(got, events, write) {
+    if (got.id > 3) return;
+    if (got.error) {
+      events.push(usageEvent(), reportEvent(answer, true));
+      done = true;
+    } else if (got.id === 1) {
+      // '.' is the program's own folder, which the runner sets to the home.
+      write.push(request('session/new', { cwd: '.', mcpServers: [] }));
+    } else if (got.id === 2) {
+      session = got.result?.sessionId;
+      const said = word(got.result?.modes?.currentModeId);
+      if (said) events.push(modeSaid('it runs in the mode ' + said));
+      write.push(request('session/prompt', { sessionId: session,
+        prompt: texts(launch).map(text => ({ type: 'text', text })) }));
+    } else if (got.id === 3) {
+      done = true;
+      waiting.all();
+      const reason = got.result?.stopReason;
+      events.push(usageOf(got.result));
+      // A turn that our own stop ended has no report: the runner says 'stopped'.
+      if (!(stopped && reason === 'cancelled')) events.push(reportEvent(answer, reason !== 'end_turn'));
+    }
+  }
+
+  function permission(got, events, write) {
+    const options = got.params?.options;
+    const of = kind => Array.isArray(options) ? options.filter(option => option.kind === kind) : [];
+    // Never an option that holds for more than this one thing.
+    const yes = of('allow_once');
+    const no = of('reject_once')[0]?.optionId ?? null;
+    const said = got.method === 'session/request_permission' && yes.length && words(got.params.toolCall);
+    if (said) {
+      const choices = yes.length > 1 ? yes.map(option => ({ id: option.optionId, label: option.name })) : [];
+      events.push(waiting.add(said[0], said[1],
+        { id: got.id, yes: yes.map(option => option.optionId), no, choices: choices.length > 0 }, choices));
+      return;
+    }
+    events.push(unknownRequest());
+    write.push(got.method === 'session/request_permission' ? selected(got.id, no)
+      : send({ id: got.id, error: { code: -32601, message: 'Not supported' } }));
+  }
+
+  function update(change, events) {
+    if (change?.sessionUpdate === 'agent_message_chunk') {
+      const text = change.content?.text;
+      if (typeof text === 'string' && !text.startsWith('[MODE_UPDATE]')) answer += text;
+    } else if (change?.sessionUpdate === 'tool_call') {
+      // What it said before a tool is not the last answer.
+      answer = '';
+      events.push(progress(toolKinds[change.kind]));
+    }
+  }
+
+  return {
+    args: argsFor(launch, [acp]),
+    first: [initialize],
+    line(text) {
+      const got = parsed(text);
+      const events = [];
+      const write = [];
+      if (!done) {
+        if (!got.method) response(got, events, write);
+        else if (got.id != null) permission(got, events, write);
+        else if (got.method === 'session/update') update(got.params?.update, events);
+      }
+      return { events, write, done };
+    },
+    answer({ prompt, decision, choice, expired }) {
+      const held = waiting.take(prompt);
+      if (!held) return [];
+      const picked = expired ? null
+        : decision === 'approve' && !held.choices ? held.yes[0]
+          : decision === 'choose' && held.yes.includes(choice) ? choice : null;
+      return [selected(held.id, picked ?? held.no)];
+    },
+    stop() {
+      stopped = true;
+      if (!session || done) return [];
+      // The protocol wants every open question answered as cancelled.
+      return [send({ method: 'session/cancel', params: { sessionId: session } }),
+        ...waiting.all().map(held => selected(held.id, null))];
+    }
+  };
+}
+
+export const gemini = {
+  id: 'gemini-cli',
+  asking: ['auto_edit', 'plan'],
+  asks: help => flag(help) !== null,
+  open: ({ launch, help }) => flag(help) ? agentProtocol(launch, flag(help)) : oneWay(launch)
+};

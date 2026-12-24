@@ -265,6 +265,8 @@ export function createPrograms({ machine, catalogue, find, adapters, clock, home
       read(child.stdout);
       child.once('exit', () => exited(drained));
       write(talk.first);
+      // A program that cannot ask runs one way: it reads its input to the end before it starts.
+      if (adapter.asks(found.help) !== true) child.stdin.end();
     }
 
     function answer(prompt) {

@@ -288,3 +288,20 @@ test('a session of kind program follows the run and ends with the last event',as
     hooks:{takeover:null,handback:null,frame:null,input:null,private:null,allowed:null}})
   assert.deepEqual(rest,[['say','at work'],['end','stopped']])
 })
+
+test('a run whose adapter does not ask gets its input ended after first, and a run whose adapter asks keeps it open',async t=>{
+  for(const [told,ended] of [['Usage: made [options]\n',true],[help,false]]){
+    const world=await madeWorld()
+    const found=await world.answer('codex')
+    world.answer=async()=>({...found,help:told})
+    const children=[]
+    const programs=createPrograms({machine:MACHINE,clock:quickClock(),home:world.home,find:world.find,
+      catalogue:{routes:()=>[route('undisclosed','r1')],consented:()=>true,installed:()=>({ok:true,reason:null})},
+      adapters:{codex:madeAdapter('deaf',world.marker)},
+      spawn:(...args)=>{ const child=world.spawn(...args); children.push(child); return child }})
+    t.after(async()=>{ await programs.close(); await world.remove() })
+    const run=begin(programs)
+    await run.has('progress')
+    assert.equal(children[0].stdin.writableEnded,ended,told)
+  }
+})
