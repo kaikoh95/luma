@@ -187,7 +187,7 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,onClose
       const card=el('section','',{class:'universe-setup'})
       const recovery=el('input','',{type:'password',autocomplete:'off','aria-label':'Universe recovery key',spellcheck:'false'})
       recovery.maxLength=43
-      const unlock=action('Unlock',async()=>{await client.unlock(recovery.value.trim());await load()})
+      const unlock=button('Unlock',perform(async()=>{await client.unlock(recovery.value.trim());await load()}))
       recovery.onkeydown=event=>{if(event.key==='Enter') unlock.click()}
       card.append(el('h2','Unlock Universe'),control('Recovery key',recovery),unlock)
       main.replaceChildren(card)
