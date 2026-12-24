@@ -80,16 +80,11 @@ export function assets(supabase){
     if(path==='/workspace'){
       bytes=Buffer.from(bytes.toString('utf8').replace('</head>',workspaceHints(source)+'\n</head>'))
     }
-    // A script names its neighbours as './x.js'. Give each that is served the address an absolute import gets, so a
-    // page holds one instance of a module and no cache keeps an old one.
-    if(type==='js' && !entry.pdf)
-      bytes=Buffer.from(bytes.toString('utf8').replace(/(["'])\.(\/[a-z-]+\.(?:js|css))\1/g,
+    // Every script and page names a served script or style, as './x.js' or '/x.js', with the version: a page holds
+    // one instance of a module and no cache keeps an old one. Pages are served at the root, so both are one address.
+    if((type==='html'||type==='js') && !entry.pdf)
+      bytes=Buffer.from(bytes.toString('utf8').replace(/(["'])\.?(\/[a-z-]+\.(?:js|css))\1/g,
         (original,quote,url)=>source.has(url)?quote+url+'?v='+version+quote:original))
-    if(type==='html'||path==='/list-window.js'||path==='/request-card.js'||path==='/connected-agents.js'||path==='/universe-page.js'||path==='/universe-client.js'||path==='/phone-preview.js'||path==='/chat-remotes.js'||path==='/beam-view.js'||path==='/browser-review.js'||path==='/browser-surface.js'||path==='/install-page.js'||path==='/release.js'||path==='/sidebar.js'||path==='/conductor.js'||path==='/voice-session.js'||path==='/tmux-card.js'||path==='/diagram.js'||path==='/diagram-export.js'||path==='/workflow-canvas.js'||path==='/workflows.js'||path==='/chat-rich.js'||path==='/host-move.js'||path==='/work-preview.js'||path==='/workspace-organizer.js'||path==='/note-editor.js'||path==='/note-rich.js'||path==='/public-note.js'||path==='/note-attachments.js'||path==='/workspace-agent-settings.js'||path==='/note-source.js'||path==='/note-library.js'||path==='/site.js'||path==='/signin-loading.js'||path==='/workspace.js'||path==='/workspace-view.js'||path==='/workspace-agent.js'||path==='/workspace-automations.js'||path==='/usage-chart.js'||path==='/agent-files.js'||path==='/table-preview.js'){
-      const text=bytes.toString('utf8').replace(/(["'])(\/[a-z-]+\.(?:js|css))\1/g,
-        (original,quote,url)=>source.has(url)?quote+url+'?v='+version+quote:original)
-      bytes=Buffer.from(text)
-    }
     const files={identity:bytes}
     if(entry.pdf) files.gzip=gzipSync(bytes,{level:3})
     else if(bytes.length>800 && !['png','webp','woff2','ico'].includes(type)){
