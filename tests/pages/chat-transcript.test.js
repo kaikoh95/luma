@@ -208,7 +208,7 @@ test('scrolled up: 50 polls, a growing answer, a resize, 20 older turns above, a
   assert.equal(s.first().id, at.id)
 })
 
-test('at the tail it follows. Scrolled up it stays and one button jumps. A new card is announced once, takes no focus and does not scroll, also at 100 repeated polls', async () => {
+test('at the tail it follows. Scrolled up it stays and one button jumps. A new card is announced once, takes no focus and, on the newest turn, is scrolled to, also at 100 repeated polls', async () => {
   const s = stage()
   let list = turns(0, 60)
   await s.set(list)
@@ -245,13 +245,8 @@ test('at the tail it follows. Scrolled up it stays and one button jumps. A new c
   assert.equal(s.seen.said, 1, 'announced once')
   assert.equal(s.status.getAttribute('role'), 'status')
   assert.equal(s.document.activeElement, field, 'the caret stays in the draft')
-  assert.equal(s.seen.writes, 0, 'it does not scroll')
-  near(s.first().px, at.px)
-  assert.equal(s.button().textContent, 'Jump to the request')
-
-  s.button().click()
+  assert.equal(s.scroller.scrollTop, s.most(), 'it scrolls to it')
   assert.ok(s.node('t62'), 'the request is in view')
-  assert.equal(s.document.activeElement, field)
   s.scroll(0)
   assert.equal(s.button().textContent, 'Jump to latest')
   s.button().click()

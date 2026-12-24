@@ -36,7 +36,25 @@ function write(node, text) {
   node.hidden = !text
 }
 
-function statusOf(live) {
+// What a program says it does, as the page says it.
+const DOING = {
+  'It is running a command.': 'Running a command',
+  'It is changing files.': 'Changing files',
+  'It is reading.': 'Reading a file',
+  'It is searching the web.': 'Searching the web',
+  'It is using a tool.': 'Using a tool'
+}
+// The line while an AI answers: the step of Luma's own AI, or the program and what it says it does.
+function working(turn, names) {
+  const calls = turn.activity?.calls ?? []
+  const last = calls.at(-1)
+  if (turn.doing || (last && names?.program?.(last.provider, last.machine))) {
+    const who = last && names?.provider(last.provider, last.machine)
+    return DOING[turn.doing] ?? `${who ?? 'The program'} is working`
+  }
+  return `Planning step ${calls.filter(call => call.kind !== 'provider').length || 1}`
+}
+function statusOf(live, names) {
   const {turn} = live
   const why = reasonText(turn.reason)
   if (turn.paused) return sentence('Paused.', why)
@@ -45,7 +63,11 @@ function statusOf(live) {
     const at = new Date(turn.until).toLocaleString([], {weekday: 'short', hour: 'numeric', minute: '2-digit'})
     return `The AI provider asked to wait. Luma goes on by itself at ${at}.`
   }
-  if (turn.state === 'running') return turn.steps?.findLast(step => step.state === 'running')?.title ?? WORDS.running
+  if (turn.state === 'running') {
+    const step = turn.steps?.findLast(one => one.state === 'running')
+    if (step && step.action !== 'luma.ask' && step.title !== 'Ask Luma') return step.title
+    return step || turn.doing ? working(turn, names) : WORDS.running
+  }
   if (turn.state === 'stopped') {
     // What is left to do: the asked steps that have not ended.
     const left = (turn.results ?? []).filter(card => card.kind === 'left').map(card => card.title)
@@ -117,7 +139,18 @@ export function drawTurn(
   // What answered, then the small buttons.
   const label = make('span', 'label')
   label.dir = 'auto'
-  const body = [activityHost, status, waiting, before, answer, rest, ...(present ? [views] : []), results, sources, actions]
+  const body = [
+    activityHost,
+    status,
+    before,
+    answer,
+    rest,
+    ...(present ? [views] : []),
+    results,
+    sources,
+    waiting,
+    actions
+  ]
   column.append(question, ...body)
   root.append(mascot, column)
   host.append(root)
@@ -234,7 +267,7 @@ export function drawTurn(
           : reading
             ? 'Reading the request'
             : ''
-        : statusOf(current)
+        : statusOf(current, names)
     )
   }
 
@@ -276,7 +309,6 @@ export function drawTurn(
   const copy = act('Copy answer', 'Copy', () => document.defaultView.navigator.clipboard.writeText(words()))
   const keep = act('Save answer as note', 'StickyNote', async () => saveNote?.()?.(words()))
   // Stopping is in the message box, where it always was.
-  const hold = act('Pause', 'Pause', () => store.pause(current.turn.operation))
   const go = act('Continue', 'Play', () => store.resume(current.turn.operation))
   const done = act('I’ve done this · Continue', 'Check', () => store.stepDone(current.turn.operation))
   const resend = act('Send again', 'RefreshCw', () => store.sendAgain(named()))
@@ -286,7 +318,6 @@ export function drawTurn(
   function drawActions() {
     const {turn} = current
     const offers = current.offers ?? []
-    hold.hidden = !(turn.operation && turn.state === 'running' && !turn.paused)
     go.hidden = !offers.includes('continue')
     done.hidden = !offers.includes('step_done')
     resend.hidden = !offers.includes('send_again')
@@ -308,7 +339,7 @@ export function drawTurn(
           ? 'This may have taken effect. Check before you send it again.'
           : ''
     )
-    actions.hidden = [label, copy, keep, hold, go, done, resend, elsewhere, check].every(one => one.hidden)
+    actions.hidden = [label, copy, keep, go, done, resend, elsewhere, check].every(one => one.hidden)
   }
 
   // ------------------------------------------------------------ the parts

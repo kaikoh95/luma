@@ -210,6 +210,7 @@ async function loadEngine(){
       scope:()=>scopeOf(state),
       online:()=>online,
       title:text=>{chatTitle=text;if(view==='chat') $('#page').textContent=text},
+      mood:value=>{chats?.stand(value);assistant.redraw()},
       doors:{remotes:chat=>chatDoors.remotes(chat),screenStep:(chat,draft)=>chatDoors.screenStep(chat,draft)}})
     // Chats (Contract 5.14, 9).
     const made=await import('./app-chats.js')

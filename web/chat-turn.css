@@ -40,3 +40,14 @@ details.luma-activity.agent-activity{box-sizing:border-box;width:100%;max-width:
 .luma-activity-body dd{margin:0}
 .luma-activity-account{color:var(--dim,#6d746f)}
 @media (pointer:coarse){.luma-turn .luma-turn-actions button{width:44px;height:44px}}
+.luma-turn .luma-activity-run{margin-top:12px;padding-top:2px;border-top:1px solid var(--line,#e6e9e5);font-size:12px;font-variant-numeric:tabular-nums}
+.luma-turn .luma-activity-run summary{display:grid;grid-template-columns:auto 1fr 15px;align-items:center;gap:5px 12px;min-height:36px;margin:0 0 -6px;list-style:none;cursor:pointer;border-radius:7px}
+.luma-turn .luma-activity-run summary::-webkit-details-marker{display:none}
+.luma-turn .luma-activity-run-name{color:var(--teal,#087e71);font-weight:560}
+.luma-turn .luma-activity-figures{text-align:right;color:var(--dim,#6d746f)}
+.luma-turn .luma-activity-arrow{width:6px;height:6px;margin-top:-4px;justify-self:center;border:solid var(--dim,#6d746f);border-width:0 1.5px 1.5px 0;rotate:45deg}
+.luma-turn .luma-activity-run[open] .luma-activity-arrow{margin-top:2px;rotate:225deg}
+@media (max-width:600px){.luma-turn .luma-activity-run summary{grid-template-columns:1fr 15px;gap:2px 7px;padding:8px 0}
+.luma-turn .luma-activity-figures{grid-column:1/-1;grid-row:2;text-align:left}
+.luma-turn .luma-activity-arrow{grid-column:2;grid-row:1}}
+.luma-turn[data-state="running"] .luma-turn-status{background:linear-gradient(90deg,color-mix(in oklab,var(--mint,#dbf4e9) 30%,transparent),transparent 55%)}

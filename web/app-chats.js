@@ -57,6 +57,8 @@ export function appChats({
   /** @type {any} */
   let showing = null
   const held = new Set()
+  // What the chat of the page does, as it tells it.
+  let standing = 'idle'
   /** @type {Promise<void>|null} */
   let handing = null
   let handed = false,
@@ -221,7 +223,14 @@ export function appChats({
       return true
     },
     /** What the chat of the popup does: 'waiting' for the person, 'working' or 'idle'. */
-    mood: () => (on() && shell.scope() === account && showing?.mood) || 'idle',
+    mood() {
+      if (!on() || shell.scope() !== account) return 'idle'
+      return showing?.mood && showing.mood !== 'idle' ? showing.mood : standing
+    },
+    /** @param {string} mood */
+    stand(mood) {
+      standing = mood
+    },
     /** A page of chats stands: the list of today's store goes to the coordinator, once and in the background. */
     stood() {
       if (!on() || handed || handing || clock.now() < after) return

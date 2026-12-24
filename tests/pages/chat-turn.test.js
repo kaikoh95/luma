@@ -11,7 +11,7 @@ globalThis.requestAnimationFrame = run => frames.push(run)
 globalThis.cancelAnimationFrame = () => {}
 const frame = () => frames.splice(0).forEach(run => run())
 
-const ORDER = ['question', 'activity', 'status', 'waiting', 'before', 'answer', 'rest', 'results', 'sources', 'actions']
+const ORDER = ['question', 'activity', 'status', 'before', 'answer', 'rest', 'results', 'sources', 'waiting', 'actions']
 const WEAKER = 'On this computer a press stops only an agent that stays inside its tools.'
 const counts = {input: 120, cacheRead: 30, cacheWrite: 10, output: 40, reasoning: 5, cost: null}
 const none = {
@@ -266,7 +266,7 @@ test('one seeded turn in each state (live, waiting, stopped, failed, done, histo
     )
   }
   const of = async name => shown(await drawn(STATES[name](), {cards: {hand_a: cardValue('hand_a')}}))
-  assert.deepEqual(await of('live'), ['question', 'activity', 'status', 'answer', 'actions'])
+  assert.deepEqual(await of('live'), ['question', 'activity', 'status', 'answer'])
   assert.deepEqual(await of('waiting'), ['question', 'activity', 'status', 'waiting'])
   assert.deepEqual(await of('stopped'), ['question', 'activity', 'status', 'results'])
   assert.deepEqual(await of('failed'), ['question', 'activity', 'status'])
@@ -283,9 +283,9 @@ test('the marks of a turn: data-turn, data-part=answer and data-part=status, and
   assert.equal(d.part('status').textContent, 'Stopped. Left to do: Save the note')
   const failed = await drawn(STATES.failed())
   assert.equal(failed.part('status').textContent, 'This did not work. The machine cannot be reached.')
-  // A settings-alone turn leaves no place empty: every figure reads Unavailable.
+  // A figure that is not known has no row.
   const old = await drawn(STATES['settings alone']())
-  assert.ok(old.part('activity').textContent.includes('Unavailable'))
+  assert.ok(!old.part('activity').textContent.includes('Unavailable'))
 })
 
 test('a waiting run has one card in its turn. With no open card it says blocked or out of date with Check again, and the client double sees reads alone', async () => {
@@ -435,15 +435,4 @@ test('the actions are those the store offers: no Stop here, Send again with the 
   await flush()
   assert.deepEqual(unknown.asked, [['recheck', 'op_1']])
   assert.equal(unknown.button('Regenerate answer'), undefined)
-})
-
-test('Pause stands under the answer while the turn runs, pauses that turn, and is gone once it is paused', async () => {
-  const running = await drawn(STATES.live())
-  running.button('Pause').click()
-  await flush()
-  assert.deepEqual(running.asked, [['pause', 'op_1']])
-
-  const paused = await drawn(live({state: 'running', paused: true}, {offers: ['continue']}))
-  assert.equal(paused.button('Pause').hidden, true)
-  assert.equal(paused.button('Continue').hidden, false)
 })

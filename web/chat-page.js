@@ -420,6 +420,13 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
     writing.hidden = tools.hidden = label != null
     own.hidden = label == null
     drawLink(snap)
+    feel(
+      snap.turns.some(live => live.turn.state === 'waiting')
+        ? 'waiting'
+        : snap.turns.some(live => live.turn.state === 'running' && !live.turn.paused)
+          ? 'working'
+          : 'idle'
+    )
     transcript.set(
       snap.turns.filter(live => DRAWN.includes(live.turn.kind ?? 'turn')),
       snap.before
@@ -451,7 +458,17 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
   const names = {
     machine: id => machines.find(one => one.id === (id ?? record.own))?.name ?? null,
     provider: (id, machine) =>
-      machines.find(one => one.id === (machine ?? record.own))?.providers?.find(one => one.provider === id)?.label ?? id
+      machines.find(one => one.id === (machine ?? record.own))?.providers?.find(one => one.provider === id)?.label ??
+      id,
+    program: (id, machine) =>
+      machines.find(one => one.id === (machine ?? record.own))?.providers?.find(one => one.provider === id)?.type ===
+      'cli'
+  }
+  let mood = 'idle'
+  const feel = next => {
+    if (frame !== 'full' || next === mood) return
+    mood = next
+    shell.mood?.(mood)
   }
   Promise.resolve(shell.engine?.call('providers.list', {})).then(
     listed => {
@@ -590,6 +607,7 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
     dispose() {
       if (disposed) return
       save()
+      feel('idle')
       disposed = true
       if (!paused) record.live--
       view?.removeEventListener?.('pagehide', save)

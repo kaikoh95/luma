@@ -114,7 +114,7 @@
 .luma-chat .composer-menu,.luma-chat [data-part="composer-menu"]{position:fixed;inset:auto;margin:0;display:grid;grid-auto-rows:max-content;align-content:start;gap:2px;box-sizing:border-box;width:min(246px,calc(100vw - 24px));height:max-content;padding:6px;overflow:auto;overscroll-behavior:contain;border:1px solid var(--line,#e6e9e5);border-radius:18px;background:var(--surface,#fff);color:var(--ink,#222724);box-shadow:0 24px 72px #0a2e2a25,0 4px 12px #0b302a12;z-index:1100}
 .luma-chat [data-part="composer-menu"][hidden]{display:none}
 .luma-chat [data-part="composer-menu"]{max-height:calc(100dvh - 24px)!important}
-.luma-chat [data-part="composer-menu"] button{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:0 12px;width:100%;min-height:42px;margin:0;padding:8px 12px;border:0;border-radius:12px;background:transparent;color:inherit;font:inherit;font-size:14px;font-weight:550;line-height:1.35;text-align:left;cursor:pointer}
+.luma-chat [data-part="composer-menu"] button{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:0 12px;width:100%;min-height:44px;margin:0;padding:9px 12px;border:0;border-radius:12px;background:transparent;color:inherit;font:inherit;font-size:14px;font-weight:550;line-height:1.35;text-align:left;cursor:pointer}
 .luma-chat [data-part="composer-menu"] button:hover{background:var(--mint,#dbf4e9);color:var(--teal,#087e71)}
 .luma-chat [data-part="composer-menu"] button>span{display:flex}
 .luma-chat [data-part="composer-menu"] svg{flex:none;width:19px;height:19px;color:var(--teal,#087e71)}
@@ -160,3 +160,10 @@
 .luma-composer .la-wave{display:inline-flex;align-items:center;justify-content:center;gap:2px;width:20px;height:20px}
 .luma-composer .la-wave i{display:block;width:2.2px;height:6px;border-radius:8px;background:currentColor}
 .luma-composer .la-wave i:nth-child(2){height:13px}.luma-composer .la-wave i:nth-child(3){height:19px}.luma-composer .la-wave i:nth-child(4){height:12px}
+.luma-chat [data-part="composer-menu"] [data-act="reference"]>span b{display:block;width:19px;color:var(--teal,#087e71);font-size:18px;font-weight:500;line-height:19px;text-align:center}
+.luma-chat [data-part="composer-menu"] [data-act="reference"]>span b::before{content:"@"}
+[data-part="chat-files-list"]{display:grid;gap:4px}
+[data-part="chat-files-list"] button{justify-content:flex-start;text-align:left}
+[data-part="chat-files-text"]{max-height:50vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.luma-composer [data-part="target"]{box-sizing:border-box;height:32px;align-self:center}
+.luma-composer [data-part="target-icon"],.luma-composer [data-part="target-arrow"]{align-items:center;line-height:0}

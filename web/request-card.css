@@ -50,3 +50,5 @@
 .luma-ai-home svg { width: 15px; height: 15px; }
 .luma-ai-home > .luma-ai-choice { flex: 1 0 100%; color: var(--ink, #222724); }
 @media (max-height: 595px) { .luma-ai-home { display: none; } }
+.luma-card-details summary{cursor:pointer;width:fit-content;color:var(--muted,#66756f);font-size:13px}
+.luma-card-details[open] summary{margin-bottom:8px}

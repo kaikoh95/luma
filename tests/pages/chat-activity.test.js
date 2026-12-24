@@ -45,145 +45,46 @@ function drawn(first, options) {
   const root = document.body.querySelector('.luma-activity')
   const part = name => root.querySelector(`.luma-activity-${name}`)
   return {
-    document,
     view,
     root,
     part,
     text: () => root.textContent,
-    headline: () => part('headline').textContent,
-    receipts: () => part('receipts').children.map(node => node.textContent),
+    lines: name => part(name).children.map(node => node.textContent),
+    // The value of a row of Run usage, or null where the row is not shown.
     value(list, name) {
       const nodes = part(list).children
-      return nodes[nodes.findIndex(node => node.tag === 'dt' && node.textContent === name) + 1].textContent
+      const at = nodes.findIndex(node => node.tag === 'dt' && node.textContent === name)
+      return at < 0 || nodes[at].hidden ? null : nodes[at + 1].textContent
     }
   }
 }
-const noZero = text => assert.doesNotMatch(text, /(^|[^\d.,])0([^\d.,]|$)/)
 
-test('activity: partial that grows, final, a stopped turn with one open attempt, a late figure once, two attempts, a provider without usage. Unavailable stands where a value is missing, and no 0', () => {
-  // Partial that grows: the reducer adds the usage events up before a page has named the calls.
-  const d = drawn(turn('running', {revision: 3, partial: true, calls: [], total: {input: 100, output: 20}}))
-  assert.equal(d.headline(), 'Running · Luma')
-  assert.match(d.part('account').textContent, /^Partial\. This turn is still running\./)
-  assert.equal(d.value('usage', 'Reasoning'), 'Unavailable')
-  assert.equal(d.value('usage', 'Cost'), 'Unavailable')
-  assert.equal(d.value('settings', 'Model'), 'Unavailable')
-  noZero(d.text())
-  d.view.update(turn('running', {revision: 5, partial: true, calls: [], total: {input: 260, output: 75}}))
-  assert.equal(d.value('usage', 'Input'), '260')
-
-  // Final: the receipt of the coordinator, with the cost as the provider reported it.
+test('the steps and calls stand one line each, and the rest behind Run usage', () => {
+  const steps = [
+    {index: 0, action: 'luma.ask', title: 'Ask Luma', state: 'done', reason: null, say: null},
+    {index: 1, action: 'notes.read', title: 'Read the note', state: 'blocked', reason: 'unsupported', say: null}
+  ]
   const cost = {amount: 12300, currency: 'USD', basis: 'reported'}
-  d.view.update(turn('done', activity([call({usage: usage({cost})})], usage({cost}))))
-  assert.equal(d.headline(), 'Luma · provider_a · model_a · 1 round · 1.5 s elapsed')
-  assert.equal(d.part('account').textContent, 'Final. Revision 7.')
-  assert.equal(d.value('usage', 'Cost'), '0.0123 USD, reported by the provider')
-  assert.equal(d.value('usage', 'Cached, read'), '30')
-  assert.deepEqual(d.receipts(), ['Attempt 1 · Model call · provider_a model_a · Done · 1.5 s · 120 in · 40 out'])
+  const d = drawn(turn('done', activity([call({usage: usage({cost})})], usage({cost})), {steps}))
+  assert.equal(d.root.open, false)
+  assert.deepEqual(d.lines('steps'), ['Read the note · Blocked · This cannot be done here.'])
+  assert.deepEqual(d.lines('receipts'), ['provider_a model_a · 1.5 s'])
+  assert.equal(d.part('figures').textContent, '160 tokens · $0.01 · 1.5 s model time')
+  assert.equal(d.part('run').tag, 'details')
+  assert.ok(!d.part('run').open)
+  assert.equal(d.value('usage', 'Cost'), '$0.01, reported by the provider')
+})
 
-  // A stopped turn with one open attempt: the subtotal is labelled, and 'at least' stands for what is not known.
-  const lost = {
-    input: 'unknown',
-    cacheRead: 'unknown',
-    cacheWrite: 'unknown',
-    output: 'unknown',
-    reasoning: 'unknown',
-    cost: null
-  }
-  const open = call({call: 'call_2', attempt: 2, state: 'unknown', ms: null, usage: lost})
-  const stopped = partial =>
-    turn('stopped', activity([call(), open], {...usage(), reasoning: 5}, {partial, revision: partial ? 7 : 9}))
-  d.view.update(stopped(true))
-  assert.equal(d.headline(), 'Stopped · Luma · provider_a · model_a · 2 rounds · 1.5 s elapsed')
-  assert.match(d.part('account').textContent, /^Partial\. One attempt is not confirmed/)
-  assert.equal(
-    d.receipts()[1],
-    'Attempt 2 · Model call · provider_a model_a · Not known · Time unavailable · in unavailable · out unavailable'
-  )
-  noZero(d.text())
-
-  // A late figure, once: the entry of the same call takes the place of the first, and no row is added.
-  const late = call({call: 'call_2', attempt: 2, ms: 900, usage: usage({input: 80, output: 10})})
-  d.view.update(turn('stopped', activity([call(), late], usage({input: 200, output: 50}), {revision: 9})))
-  assert.equal(d.receipts().length, 2)
-  assert.equal(d.receipts()[1], 'Attempt 2 · Model call · provider_a model_a · Done · 0.9 s · 80 in · 10 out')
-  assert.equal(d.part('account').textContent, 'Final. Revision 9.')
-
-  // Two attempts: the headline is input and output of that turn over all of them (decision 5e.7).
-  assert.equal(d.value('usage', 'Input'), '200')
-
-  // A provider without usage: null in every count and no cost.
+test('a value that is not known has no row, and no figure is made up', () => {
   const none = {input: null, cacheRead: null, cacheWrite: null, output: null, reasoning: null, cost: null}
-  d.view.update(
+  const d = drawn(
     turn('done', activity([call({kind: 'provider', model: null, effort: null, permission: null, usage: none})], none))
   )
-  assert.equal(d.headline(), 'Luma · provider_a · 1.5 s elapsed')
-  for (const name of ['Input', 'Cached, read', 'Cached, written', 'Output', 'Reasoning', 'Cost'])
-    assert.equal(d.value('usage', name), 'Unavailable')
-  assert.equal(d.value('settings', 'Effort'), 'Unavailable')
-  noZero(d.text())
-})
-
-test('an old turn that kept its settings alone shows them, and every figure reads Unavailable', () => {
-  const kept = {
-    input: 'unknown',
-    cacheRead: 'unknown',
-    cacheWrite: 'unknown',
-    output: 'unknown',
-    reasoning: 'unknown',
-    cost: null
-  }
-  const old = call({call: 'old:t', phase: 'unknown', attempt: 'unknown', state: 'unknown', ms: 'unknown', usage: kept})
-  const d = drawn(turn('done', {revision: 0, partial: false, calls: [old], total: kept}, {kind: 'earlier'}))
-  assert.deepEqual(
-    ['Model', 'Effort', 'Permissions'].map(name => d.value('settings', name)),
-    ['model_a', 'medium', 'read']
-  )
-  assert.equal(d.value('usage', 'Input'), 'Unavailable')
-  assert.equal(d.headline(), 'Luma · provider_a · model_a · 1 round')
-  assert.equal(d.part('account').textContent, 'Final.')
-  noZero(d.text())
-})
-
-test('one component in one order: summary, state, steps, model, effort and permission, receipts, usage. Folded it is one line', () => {
-  const steps = [{index: 0, title: 'Read the note', state: 'blocked', reason: 'unsupported', say: null}]
-  const d = drawn(turn('blocked', activity([call()], usage()), {reason: 'unsupported', steps}))
-  assert.equal(d.root.tag, 'details')
-  assert.equal(d.root.open, false)
-  assert.deepEqual(
-    d.root.children.map(node => node.tag),
-    ['summary', 'div']
-  )
-  assert.deepEqual(
-    d.root.children[1].children.map(node => node.className),
-    [
-      'luma-activity-state',
-      'luma-activity-why',
-      'luma-activity-steps',
-      'luma-activity-settings',
-      'luma-activity-receipts',
-      'luma-activity-usage',
-      'luma-activity-account'
-    ]
-  )
-  // A reason of the platform stands inside it.
-  assert.equal(d.part('why').textContent, 'This cannot be done here.')
-  assert.equal(d.part('steps').textContent, 'Read the note · Blocked · This cannot be done here.')
-  // The provider's quota is not here.
-  assert.doesNotMatch(d.text(), /quota|limit/i)
-})
-
-test('both frames draw the same nodes with the same words, and details that arrive are written into the nodes that stand', () => {
-  const first = turn('running', activity([call({state: 'running', ms: null})], usage(), {partial: true}))
-  const full = drawn(first, {open: true, frame: 'full'}),
-    popup = drawn(first, {open: true, frame: 'popup'})
-  const tree = d =>
-    d.root.all().map(node => [node.tag, node.className, node.hidden, node.childNodes.length ? '' : node.textContent])
-  assert.deepEqual(tree(full), tree(popup))
-  const before = full.root.all()
-  full.view.update(
-    turn('running', activity([call({state: 'running', ms: null})], usage({output: 90}), {partial: true}))
-  )
-  assert.deepEqual(full.root.all(), before)
-  assert.equal(full.value('usage', 'Output'), '90')
+  assert.doesNotMatch(d.text(), /Unavailable/)
+  assert.equal(d.value('usage', 'Input'), null)
+  assert.equal(d.value('settings', 'Effort'), null)
+  assert.equal(d.part('figures').textContent, 'Tokens unknown · 1.5 s model time')
+  // A figure that arrives later takes its row.
+  d.view.update(turn('done', activity([call()], usage())))
+  assert.equal(d.value('usage', 'Input'), '120')
 })

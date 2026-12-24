@@ -95,6 +95,7 @@ export function apply(live, input) {
           steps: turn.steps.map((one, i) => (i === at ? {...one, state: value.to, reason: value.reason} : one))
         }
     }
+    if (type === 'progress' && typeof value.text === 'string') turn = {...turn, doing: value.text}
     if (type === 'handoff' && !turn.cards.includes(value.handoff))
       turn = {...turn, cards: [...turn.cards, value.handoff]}
     if (type === 'usage') turn = {...turn, activity: added(turn.activity, value, seq)}

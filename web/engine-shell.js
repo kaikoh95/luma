@@ -17,6 +17,7 @@ export function createShell({
   online,
   doors,
   title,
+  mood,
   clock,
   document = globalThis.document,
   uuid
@@ -55,6 +56,7 @@ export function createShell({
     online,
     doors,
     title,
+    mood,
     blocks,
     get engine() {
       return engineOf() && !disposed ? client : null

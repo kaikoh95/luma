@@ -177,13 +177,23 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     made.removeAttribute('data-icon')
     return made
   }
+  // Two signs of this menu are not in the icon set.
+  function signed(made, drawing) {
+    made.children[0].innerHTML = drawing
+      ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">${drawing}</svg>`
+      : '<b></b>'
+    return made
+  }
   const anchor = entry('reference', 'Link2', 'Add reference', () => {
     at = -1
     references.open('')
   })
   // The look at a file of this device: its button and the section it fills. Nothing of it reaches the draft.
   const viewer = node('section', 'preview'),
-    look = entry('preview', 'Play', 'Preview file', previewFile)
+    look = signed(
+      entry('preview', 'Play', 'Preview file', previewFile),
+      '<rect x="3" y="4" width="18" height="16" rx="4"/><path d="m10 9 5 3-5 3Z"/>'
+    )
   viewer.hidden = true
   viewer.setAttribute('aria-label', 'File preview')
   look.setAttribute('aria-expanded', 'false')
@@ -202,15 +212,56 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
   const answerOnly = flag('answer-only', 'MessageCircle', 'Answer only', 'answer_only'),
     localOnly = flag('local-only', 'LockKeyhole', 'Local only', 'local_only')
   const steer = entry('steer', 'ArrowUp', 'Send as steering', () => send('steer'))
+  const pause = entry('pause', 'Pause', 'Pause', () => {
+    const operation = pausable()
+    if (operation) act(() => store.pause(operation))
+  })
+  const pausable = () =>
+    snapshot().turns.findLast(live => live.turn.state === 'running' && !live.turn.paused && live.turn.operation)?.turn
+      .operation
+  // The files of this chat: their names, and the text of the one that is pressed.
+  async function showFiles() {
+    const panel = node('div', 'chat-files'),
+      held = node('div', 'chat-files-list'),
+      text = node('pre', 'chat-files-text'),
+      note = node('p', 'chat-files-note', 'Loading files…')
+    text.hidden = true
+    panel.append(node('h2', null, 'Chat files'), note, held, text)
+    shell.modal(panel)
+    const listed = await Promise.resolve(shell.engine?.call('files.list', {chat})).catch(() => null)
+    const items = listed?.data ?? []
+    note.textContent = items.length
+      ? ''
+      : listed?.problem
+        ? 'Luma could not list the files.'
+        : 'No files in this chat yet.'
+    note.hidden = Boolean(items.length)
+    held.append(
+      ...items.map(item =>
+        button('open-file', `${item.value.name} · ${sizeText(item.value.bytes ?? 0)}`, async () => {
+          const read = await Promise.resolve(shell.engine?.call('files.read', {chat, file: item.source.id})).catch(
+            () => null
+          )
+          text.textContent = read?.data?.[0]?.value.text ?? 'This file cannot be shown here.'
+          text.hidden = false
+        })
+      )
+    )
+  }
   // The less used actions stand behind one button, so that the row stays short on a phone.
   const more = button('more', 'More', () => menu.toggle()),
     list = node('div', 'composer-menu')
   const entries = [
     steer,
+    pause,
     settings,
     entry('attach', 'Paperclip', 'Attach files', () => choose.click()),
-    entry('draw', 'PanelsTopLeft', 'Draw a diagram', draw),
-    anchor,
+    signed(
+      entry('draw', 'PanelsTopLeft', 'Draw a diagram', draw),
+      '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><path d="M6.5 10v5.5a2 2 0 0 0 2 2H14"/>'
+    ),
+    signed(anchor, ''),
+    entry('chat-files', 'File', 'Chat files', showFiles),
     look,
     answerOnly,
     localOnly
@@ -730,7 +781,19 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     )
     machine.value = draft.machine ?? ''
 
-    chosenName.textContent = pinned || 'Use the default'
+    const answered = snapshot()
+      .turns.flatMap(live => live.turn.activity?.calls ?? [])
+      .findLast(call => call.provider)
+    const answeredBy =
+      answered &&
+      [
+        machines.flatMap(one => one.providers ?? []).find(one => one.provider === answered.provider)?.label ??
+          answered.provider,
+        answered.model !== 'unknown' && answered.model
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    chosenName.textContent = pinned || answeredBy || 'Use the default'
     for (const [made, on] of [
       [answerOnly, draft.answer_only],
       [localOnly, draft.local_only]
@@ -758,6 +821,7 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
       out.push(sendButton)
     }
     steer.hidden = !queued
+    pause.hidden = !pausable()
     steer.disabled = blocked
     actions.replaceChildren(...out)
     if (queued && waits) rows.append(node('p', 'not-approved', NOT_APPROVED))
