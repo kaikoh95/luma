@@ -2,7 +2,7 @@
 // import writes, then the runs of view.chat(id). Activity, results and sources are those of hub/chat-cards.js.
 import {createHash} from 'node:crypto'
 import {fromConnection, personTitle, goneWhole} from './engine-contract.js'
-import {hidden, readMark, turnIdOf} from './chat-marks.js'
+import {hidden, modelName, readMark, turnIdOf} from './chat-marks.js'
 import {parse} from '../web/references.js'
 import {providers} from './usage-view.js'
 
@@ -197,16 +197,17 @@ export function createHistory({local, machine, words = {}, cards}) {
       const run = view.run(found.runs[i])
       if (folded(run, runs) || !saidIn(view, run).answer) continue
       const asked = run.calls.length ? view.call(run.calls.at(-1)).route : null
-      const launched = !asked && run.launches.length ? view.launch(run.launches.at(-1)).launch : null
-      const name = nameOf(asked ?? launched)
+      const launched = !asked && run.launches.length ? view.launch(run.launches.at(-1)) : null
+      const settled = asked ? view.call(run.calls.at(-1)).settled : launched?.settled
+      const name = nameOf(asked ?? launched?.launch, settled?.usage?.model)
       if (name) return name
     }
     const old = found.olds.findLast(turn => turn.answer && nameOf(turn.execution))
     return old ? nameOf(old.execution) : null
   }
-  const nameOf = used => {
+  const nameOf = (used, said) => {
     if (!used?.provider || ['none', 'unknown', 'commands'].includes(used.provider)) return null
-    const model = used.model && used.model !== 'unknown' ? used.model : ''
+    const model = modelName(said, used.model)
     return [providers[used.provider] ?? used.provider, model].filter(Boolean).join(' · ')
   }
   // The task that was put off: it waits for the person's Continue.

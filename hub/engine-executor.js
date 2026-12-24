@@ -67,7 +67,7 @@ const eventFields = {
   stopped: []
 }
 // What a provider may leave out of an event. What it left out stands nowhere, not even as undefined.
-const optionalFields = {usage: ['cacheWrite', 'cost']}
+const optionalFields = {usage: ['cacheWrite', 'cost', 'model']}
 // The longest a poll is held, and the longest while an event of its operation could not be stored yet.
 const holdMostMs = 25000
 const unstoredHoldMs = 250

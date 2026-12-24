@@ -493,7 +493,8 @@ export function createMachine({
             output: found.usage.output,
             reasoning: 'unknown',
             source: found.usage.source,
-            ...(found.usage.cost && {cost: found.usage.cost})
+            ...(found.usage.cost && {cost: found.usage.cost}),
+            ...(found.usage.model && {model: found.usage.model})
           }
           const confirmed = stopAsked ? [{type: 'stop.confirmed', ...headOf(run), by: 'provider'}] : []
           return {

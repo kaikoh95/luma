@@ -10,9 +10,11 @@ const ASKS = {
   'Use a tool': 'wants to use a tool'
 }
 const PROGRAMS = {codex: 'Codex CLI', claude: 'Claude Code', 'gemini-cli': 'Gemini CLI'}
-// What a program on this computer or another of the owner's asks during its own run, or null.
-export const programQuestion = card => {
-  if (!card || card.label != null || card.action != null || card.provider == null || card.text == null) return null
+// What a program on this computer or another of the owner's asks during its own run, or null. The card of such a
+// question names the run's action as a start card does, so the class of its handoff tells the two apart.
+export const programQuestion = (card, held = null) => {
+  if (!card || card.label != null || card.provider == null || card.text == null) return null
+  if (card.action != null && held !== 'provider-prompt') return null
   const at = card.text.indexOf('\n')
   const kind = card.text.slice(0, at)
   return at > 0 && Object.hasOwn(ASKS, kind) ? {kind, words: card.text.slice(at + 1)} : null
@@ -117,7 +119,7 @@ export const approveOn = (card, {ended, seen}) =>
 export const shownList = (card, seen) => [
   ...new Set(card.files.filter(file => seen.has(file.name)).map(file => file.sha))
 ]
-export const controlButtons = card => {
+export const controlButtons = (card, held = null) => {
   if (card.control === 'choose')
     return [
       ...card.choices.map(choice => ({decision: 'choose', word: choice.label, choice: choice.id})),
@@ -127,9 +129,9 @@ export const controlButtons = card => {
   // The draft of a workflow is saved from its page, which Open leads to (Contract 5.2).
   const draftedFlow = card.control === 'save-discard' && card.target?.kind === 'automation'
   // A card that asks for a yes to an AI has an Allow in each row, so only the refusal stands below it.
-  const offered = card.ai ? WORDS.press.slice(1) : (WORDS[card.control] ?? [])
+  const offered = card.ai ? [['decline', 'No']] : (WORDS[card.control] ?? [])
   const words = draftedFlow ? [...WORDS.open, ['discard', 'Discard']] : offered
-  const asked = programQuestion(card)
+  const asked = programQuestion(card, held)
   const said = asked ? {approve: 'Allow once', decline: 'No'} : {}
   const made = words.map(([decision, word]) => ({decision, word: said[decision] ?? word}))
   // Contract 6.8: the same Save or Approve, and with it the further ones of this kind in the chat.
@@ -249,6 +251,7 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
     disposed = false,
     turn = 0
   let buttons = [],
+    aiFoot = null,
     watchers = [],
     answerText = null,
     drawn = null
@@ -401,7 +404,7 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
       if (details) details.append(section)
       else content.append(section)
     }
-    const asked = programQuestion(card)
+    const asked = programQuestion(card, value.class)
     if (asked) {
       const who = options.label?.('provider', card.provider) ?? PROGRAMS[card.provider] ?? card.provider
       const several = asked.kind === 'Change files' && asked.words.includes('\n')
@@ -425,7 +428,7 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
     }
     aside('Machine', named('machine', card.machine))
     aside('Provider', named('provider', card.provider))
-    aside('Model', card.model)
+    aside('Model', card.model === 'undisclosed' ? null : card.model)
     aside('Effort', card.effort)
     aside('Mode', card.mode)
     if (card.addresses.length)
@@ -515,6 +518,7 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
     if (!over) for (const made of drawnRows.buttons) buttons.push({made, decision: 'approve'})
     else for (const made of drawnRows.buttons) made.remove()
     content.append(drawnRows.node)
+    aiFoot = drawnRows.foot
   }
 
   function guard(box, mine) {
@@ -541,14 +545,15 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
   }
 
   function controls(card, quote) {
-    const bar = make('div', 'luma-card-controls')
+    const bar = card.ai ? aiFoot : make('div', 'luma-card-controls')
     const add = ({decision, word, choice}) => {
       const made = button(document, word, () => answer(decision, choice))
       // The yes is the dark button, as on today's cards.
       const first = decision === 'choose' && choice === card.choices[0]?.id
       if (first || (['approve', 'save', 'answer', 'open'].includes(decision) && !choice)) made.classList.add('primary')
       // The short question of an AI program has the green main button, as the card that asks for its connection.
-      if (decision === 'approve' && !choice && programQuestion(card)) made.classList.add('program')
+      if (((decision === 'approve' && !choice) || first) && programQuestion(card, value.class))
+        made.classList.add('program')
       buttons.push({made, decision})
       bar.append(made)
     }
@@ -559,7 +564,7 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
       bar.append(answerText)
     }
     let number = 0
-    for (const item of controlButtons(card)) {
+    for (const item of controlButtons(card, value.class)) {
       number++
       // A choice too long for a button is read above it.
       if (item.choice !== undefined && card.files.some(file => file.name === `choices.${item.choice}.txt`)) {
@@ -575,7 +580,7 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
           `Always allow also covers, from now on, ${ALWAYS[card.always.name]}. Take it back on the Connected agents page.`
         )
       )
-    content.append(bar)
+    if (!card.ai) content.append(bar)
   }
 
   const finish = text => {

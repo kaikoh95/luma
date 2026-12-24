@@ -17,6 +17,7 @@ import {
 } from './agent-workers.js'
 import {cliFlags, cliOptions} from './cli-preferences.js'
 import {claudeCodeReport, desktopJPEG} from './providers.js'
+import {modelSaid} from './program-codex.js'
 
 const cannotHold = "This version can't keep its own tools off"
 const unreadable = 'This program could not be checked'
@@ -152,7 +153,7 @@ const foreign = /tool|hook|mcp|approval|permission|command|exec|control/i
 // One reader for each program. line() answers true where the program did
 // something of its own, and keeps the answer, the usage and the end mark.
 function reader(name, schema) {
-  const state = {text: '', usage: null, done: false, failure: null}
+  const state = {text: '', usage: null, done: false, failure: null, model: null}
   const fail = (code, text) => {
     state.failure = failureCode(text) || code
   }
@@ -162,6 +163,7 @@ function reader(name, schema) {
       const own = part => part?.type?.endsWith('tool_use') && !(schema && part.name === 'StructuredOutput')
       if (event.type === 'system') {
         if (event.subtype !== 'init') return foreign.test(event.subtype)
+        state.model = modelSaid(event.model)
         return !!event.mcp_servers?.length || !!event.tools?.some(tool => !(schema && tool === 'StructuredOutput'))
       }
       if (event.type === 'assistant') return !!event.parent_tool_use_id || !!event.message?.content?.some(own)
@@ -170,7 +172,8 @@ function reader(name, schema) {
       if (event.permission_denials?.length || Object.values(event.usage?.server_tool_use || {}).some(Boolean))
         return true
       state.done = true
-      state.usage = claudeUsage(event)
+      const usage = claudeUsage(event)
+      state.usage = usage && state.model ? {...usage, model: state.model} : usage
       state.text = schema && event.structured_output ? JSON.stringify(event.structured_output) : event.result
       if (event.stop_reason === 'max_tokens') fail('too_long')
       else if (event.subtype !== 'success' || event.is_error !== false) fail('invalid_answer', event.result)

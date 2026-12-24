@@ -9,7 +9,9 @@ import {chip as referenceChip, mentioned, picker as referencePicker} from './ref
 import {scoped as routeChip} from './provider-settings.js'
 import {sizeText} from './request-card.js'
 
-const NOT_APPROVED = 'Steering is not an approval. Nothing is approved until you answer the request.'
+const NOT_APPROVED = 'This message does not answer the question above.'
+// How long the line that offers to take a send back stands.
+const UNDO_SHOWN_MS = 10000
 const QUEUE_FULL = 'One follow-up waits already. Edit or discard it first.'
 // A small file of these kinds is stored as text, which the tools of a chat read and change. Every other file goes in
 // pieces (web/chat-files.js).
@@ -146,6 +148,10 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     pinned = '',
     // The key of a send that was taken back, whose outcome the turn tells later.
     undone = /** @type {string | null} */ (null)
+  // The send whose Undo line stands, its timer, and the sends whose line has had its time.
+  let timed = /** @type {string | null} */ (null),
+    fading = /** @type {any} */ (null)
+  const faded = new Set()
   const manifests = new Map()
   // The files that are on their way up: {id, name, size, part}. One that is taken out of this list ends.
   let going = /** @type {any[]} */ ([])
@@ -760,7 +766,16 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
       waits = cardWaits()
     const top = []
     const inQueue = Boolean(queue) && undo?.kind === 'queued'
-    if (undo && !inQueue) {
+    if (undo && !inQueue && !faded.has(undo.key)) {
+      if (timed !== undo.key) {
+        clearTimeout(fading)
+        timed = undo.key
+        fading = setTimeout(() => {
+          faded.add(timed)
+          paint()
+        }, UNDO_SHOWN_MS)
+        fading.unref?.()
+      }
       const row = node('div', 'undo')
       row.append(
         node('span', null, undo.kind === 'queued' ? 'Queued just now.' : 'Sent just now.'),
@@ -904,7 +919,8 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     pause.hidden = !pausable()
     steer.disabled = blocked
     actions.replaceChildren(...out)
-    if (queued && waits) rows.append(node('p', 'not-approved', NOT_APPROVED))
+    // Only a message that is being written: a queued one has the words in its own row.
+    if (queued && waits && !queue && filled(draft)) rows.append(node('p', 'not-approved', NOT_APPROVED))
     if (queued && queue && filled(draft)) rows.append(node('p', 'queue-full', QUEUE_FULL))
     paintKept()
   }
@@ -1035,6 +1051,7 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
         Promise.resolve(store.draft(chat, merged)).catch(() => {})
       }
       disposed = true
+      clearTimeout(fading)
       leaving.abort()
       menu.close()
       preview?.dispose()

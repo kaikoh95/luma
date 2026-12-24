@@ -9,6 +9,7 @@ import {
   progress,
   prompts,
   modeSaid,
+  modelSaid,
   reportEvent,
   textLines,
   texts,
@@ -36,12 +37,13 @@ const NOT_KEPT = 'The program did not keep the chosen mode. Work may have begun.
 const count = n => Number.isSafeInteger(n) && n >= 0
 
 // Input holds what was read from and written to a cache. cost is that of the whole launch.
-function usageOf(result) {
+function usageOf(result, ran) {
   const u = result.usage
   const read = u?.cache_read_input_tokens
   const written = u?.cache_creation_input_tokens
   const usd = result.total_cost_usd
   return usageEvent({
+    model: ran,
     input: count(u?.input_tokens)
       ? u.input_tokens + (count(read) ? read : 0) + (count(written) ? written : 0)
       : undefined,
@@ -78,6 +80,7 @@ function open({launch, help, folder, mcp = null}) {
   const mode = chosen(launch)
   const pieces = deltas()
   let answer = ''
+  let ran = /** @type {string | null} */ (null)
   let stopped = false
   let done = false
 
@@ -118,6 +121,7 @@ function open({launch, help, folder, mcp = null}) {
 
   function take(got, events, write) {
     if (got.type === 'system' && got.subtype === 'init') {
+      ran = modelSaid(got.model)
       const said = word(got.permissionMode)
       if (said) events.push(modeSaid('it runs in the mode ' + said))
       // The goal is out by now, so a mode that was not kept is stopped here.
@@ -149,7 +153,7 @@ function open({launch, help, folder, mcp = null}) {
       done = true
       waiting.all()
       const failed = got.subtype !== 'success' || got.is_error !== false
-      events.push(usageOf(got))
+      events.push(usageOf(got, ran))
       // A failed result carries the program's diagnostic, which may name keys and paths. It is not the answer.
       if (!(stopped && failed)) events.push(reportEvent(failed ? answer : got.result, failed))
     }
