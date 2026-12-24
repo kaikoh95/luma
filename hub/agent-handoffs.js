@@ -5,7 +5,6 @@ import {Problem,requireThat} from './core.js'
 import {publicPage,browserPage} from './agent-public-page.js'
 import {nativeDesktopStep,macConnection} from '../web/desktop-button.js'
 import {baseId} from './coordinator.js'
-import {linkedManualScreen,linkedViewer} from './linked-history.js'
 import {looksLikeCredential as sensitive} from './engine-workflow.js'
 import {browserErrorStatus,validFrame} from './browser-frame.js'
 
@@ -101,8 +100,8 @@ export class AgentHandoffs {
       row.self===self && row.account==='owner' && row.chatId===chatId && row.turnId===turnId &&
       liveRows.find(r=>r.self===self && r.chatId===chatId)===row,409,expired)
     requireThat(sender===hub.clipOwner(self) && hub.identity(self).id==='owner' &&
-      hub.agent.canConfigure(self),403,restricted)
-    const current=hub.agent.state(self)
+      hub.canConfigure(self),403,restricted)
+    const current=hub.agentState(self)
     requireThat(current?.enabled && current.runRevision===revision && current.provider===provider &&
       current.name===name && row.agent.provider===turn.selected,409,expired)
     const target=hub.device(row.target,self)
@@ -208,7 +207,7 @@ export class AgentHandoffs {
   screenMode(self,target){
     let mode
     for(const [row,entry] of this.#pending){
-      if(row.target!==target || row.self!==self && !linkedViewer(this.sessions,self,row)) continue
+      if(row.target!==target || row.self!==self) continue
       if(entry.kind==='browser'){
         if(!entry.screenCheck?.()) return 'private'
         mode='manual'
@@ -220,7 +219,7 @@ export class AgentHandoffs {
     for(const [row,entry] of this.#pending){
       if(entry.id!==id || row.target!==target || entry.kind!=='manual' || entry.prompt.machineId!==target) continue
       const prompt={kind:entry.kind,...entry.prompt}
-      if(row.self!==self && !linkedManualScreen(this.sessions,self,row,prompt)) return false
+      if(row.self!==self) return false
       return nativeDesktopStep(prompt) && this.#current(row)===entry
     }
     return false
@@ -520,7 +519,7 @@ export class AgentHandoffs {
       assistance?.expire()
       const share=assistance?.session
       if(share?.target===(entry.prompt.machineId||baseId)){
-        requireThat(share.active && share.manual && (share.sender===row.self || linkedViewer(this.sessions,share.sender,row)) && !share.upstream && !share.nativeTask &&
+        requireThat(share.active && share.manual && share.sender===row.self && !share.upstream && !share.nativeTask &&
           (entry.kind==='computer' || entry.kind==='manual' || entry.screenCheck?.()),409,'End the screen request or sharing session before continuing.')
         requireThat(!share.controlling && !share.terminalBusy && !share.pendingAction,409,'Wait for the current screen action to finish.')
       }

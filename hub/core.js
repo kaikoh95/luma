@@ -1,8 +1,7 @@
 import {workflowsFor} from './agent-goals.js'
-import {proposedDraft} from './agent-drafts.js'
 import {baseId,platformFor,defaultName} from './coordinator.js'
 import {markLocalNote,markWritten,notesOffline,plans,plansOffline} from './local-work.js'
-import {linkedWork} from './linked-history.js'
+import {requestText} from '../web/workflows.js'
 import { randomBytes, randomUUID, createHash } from 'node:crypto'
 import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -16,6 +15,54 @@ import {observe,readIntent,sessionCheck} from './observations.js'
 import {inferenceMode} from './intelligence.js'
 import {modelNavigation,wantsNavigation} from './navigation.js'
 import { desktop, windowsActions, phoneActions, phoneAI, devicePrompt, plan, validate, routeCommand, windowsApps, delayStep } from './planner.js'
+import {sha} from './engine-identity.js'
+
+// One enrolled coordinator and its bound owner workspace see each other's goals and schedules by title.
+const enrolled=id=>typeof id==='string' && /^[0-9a-f]{32}$/.test(id)
+const uuid=id=>typeof id==='string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)
+function binding(hub,self){
+  const {cloud,devices}=hub.data
+  if(!enrolled(cloud?.machineId) || cloud.signedOut || !(cloud.expires>Date.now()) ||
+    !hub.workspaceOwner || !hub.workspacePool) return
+  const candidates=devices.filter(d=>d.accountId==='owner' && d.platform==='web' && d.cloudPin &&
+    Date.parse(d.expiresAt)>Date.now() && hub.workspaceOwner(d.id))
+  if(candidates.length!==1) return
+  const {id,cloudPin}=candidates[0]
+  if(!uuid(id) || self!==baseId && self!==id || cloud.removals?.includes(cloudPin) || cloud.unverifiedChatLinks?.includes(id)) return
+  const pool=hub.workspacePool(id)
+  if(!enrolled(pool) || hub.identity(self).role!=='owner') return
+  return {other:self===baseId?id:baseId,scope:[self,id,pool,cloud.machineId]}
+}
+
+// Linked plans never become local goals or timers. A title is the first
+// line only, without the embedded copies or note names from a reference.
+function workTitle(value,fallback){
+  if(typeof value!=='string') return fallback
+  const title=requestText(value).split(/[\r\n]/,1)[0]
+    .replace(/@(Workflow|Goal|Schedule|Note|Machine|Tool|Diagram)\[[^\]]*\]/gu,'@$1')
+    .replace(/[\p{C}\s]+/gu,' ').trim()
+  return Array.from(title).slice(0,80).join('')||fallback
+}
+export function linkedWork(hub,self){
+  const link=binding(hub,self)
+  if(!link) return
+  const {other}=link,{cloud,goals,schedules}=hub.data
+  const heldGoals=new Set(cloud.localWork?.goalIds),heldSchedules=new Set(cloud.localWork?.scheduleIds)
+  return {
+    goals:goals.filter(g=>(g.owner||baseId)===other && !g.scheduleId && uuid(g.id) && !heldGoals.has(g.id) &&
+      ['planned','active','blocked','review','complete','cancelled'].includes(g.state)).map(g=>{
+      // A routine's brief can be the entire body of a note command.
+      const title=g.steps?.some(step=>step.action==='note')?'Note routine':workTitle(g.brief,'Goal')
+      return {id:g.id,title,state:g.state}
+    }),
+    schedules:schedules.filter(s=>s.owner===other && uuid(s.id) && !heldSchedules.has(s.id) &&
+      ['active','paused','finished'].includes(s.status)).map(s=>{
+      const next=typeof s.nextAt==='string'?Date.parse(s.nextAt):NaN
+      return {id:s.id,title:workTitle(s.name,'Schedule'),status:s.status,
+        ...(Number.isFinite(next)?{nextAt:new Date(next).toISOString()}:{})}
+    })
+  }
+}
 
 export class Problem extends Error {
   constructor(status,message) { super(message); this.status = status }
@@ -55,6 +102,9 @@ const plainName = v => {
   requireThat(!/[\p{C}]/u.test(value),400,'Please use a name without control characters.')
   return value
 }
+
+// An operation that v1 has no more. A paired computer keeps its link at this, unlike at 401 or 403 (Contract 6.4).
+export const updateNeeded=()=>Object.assign(new Problem(409,'Update Luma on that computer'),{code:'update_needed'})
 
 export class Hub {
   thinking=false
@@ -114,7 +164,7 @@ export class Hub {
     const tmp=this.file+'.next'
     writeFileSync(tmp,JSON.stringify(this.data),{mode:0o600})
     renameSync(tmp,this.file)
-    this.agent?.receiptsChanged?.()
+    
     // What the owner holds back, or lets go, reaches the rows of notes.
     const adapter=this.adapters?.notes
     const held=adapter && JSON.stringify(this.data.cloud?.localWork?.noteIds??[])
@@ -184,6 +234,36 @@ export class Hub {
     const account=this.data.accounts.find(a=>a.id===id)
     requireThat(account,404,'No such Luma account.')
     return account
+  }
+  ownerDevice(self){
+    return this.identity(self).id==='owner' && (self===baseId || this.data.devices.some(d=>d.id===self &&
+      (d.platform!=='web'||Date.parse(d.expiresAt)>Date.now())))
+  }
+  // Who may change settings and run what only the owner runs: this computer, and the owner's signed-in browser.
+  canConfigure(self){
+    if(self===baseId) return true
+    const peer=this.clipOwner(self)
+    return !!(peer?.platform==='web' && peer.cloudPin && peer.accountId==='owner' &&
+      Date.parse(peer.expiresAt)>Date.now() && this.ownerDevice(self))
+  }
+  // Agent mode as the phone, Windows and Mac apps read it. Every ask goes to the engine, so the apps show the words
+  // of the provider that the action gets, and runRevision changes with that choice. It has the form of a UUID because
+  // the Mac app and hub/local-app-task.js take nothing else.
+  agentState(self,action='luma.ask'){
+    if(!this.canConfigure(self)) return null
+    const enabled=this.providerLink?.state().on===true
+    const route=this.providerLink?.routed?.(action)??null
+    const hex=sha([enabled,route?.name??null,route?.external??null,route?.choice??null]).slice(7,39)
+    return {canConfigure:true,canSchedule:true,visualWorkflows:true,enabled,startInAgent:enabled,
+      ...(route?{name:route.name,external:route.external}:{}),
+      runRevision:hex.replace(/^(.{8})(.{4})(.{4})(.{4})/,'$1-$2-$3-$4-')}
+  }
+  // /v1/agent: a paired computer polls its work here. Every other operation is gone (Contract 6.4).
+  agentRequest(self,data,{signal}={}){
+    requireThat(this.ownerDevice(self),403,'Agent access is limited to the owner account.')
+    if(data.op==='machinePoll') return this.pairedMachines.poll(self,data)
+    if(data.op==='machineWatch') return this.pairedMachines.watch(self,data,signal)
+    throw updateNeeded()
   }
   identity(self) {
     if(self===baseId) return this.account('owner')
@@ -391,7 +471,7 @@ export class Hub {
     this.data.destinations=this.data.destinations.filter(d=>d.sender!==id)
     this.files.cancelUploads(id)
     const told=[this.sessions?.remove(id)]
-    this.agent?.machines?.remove?.(id)
+    this.pairedMachines?.remove?.(id)
     this.seen.delete(id)
     if(way===undefined){
       for (const goal of this.data.goals) if(goal.owner===id) goal.state='cancelled'
@@ -432,7 +512,7 @@ export class Hub {
     return {self,account,accounts:this.data.accounts,devices,...(phoneScreen?{phoneScreen}:{}),destinations:destinations(this,self),
       ...(this.sessions?{chatSessions:this.sessions.list(self),browserSessions:this.sessions.browsers(self)}:{}),
       ...(work?{linkedWork:work}:{}),
-      ...(this.agent?{agent:this.agent.state(self)}:{}),
+      agent:this.agentState(self),
       unattended:[...unattended],canAutoRun:true,canSkipNext:true,
       shares:this.data.shares.filter(s=>devices.some(d=>d.id===s.deviceId && !d.shared)),
       clipSync,clipRetentionDays:shared?shared.days:clipDays(this.data.clipRetention?.[account.id]),clipRevision:shared?shared.revision:this.data.clipRevisions?.[account.id]||0,
@@ -562,7 +642,7 @@ export class Hub {
     const {createTerminalSession,sessionName}=await import('./session-manage.js')
     this.sessions.check()
     const device=this.device(target,self)
-    requireThat(this.agent?.canConfigure(self) && !device.shared && ['macos','linux'].includes(device.platform),
+    requireThat(this.canConfigure(self) && !device.shared && ['macos','linux'].includes(device.platform),
       403,'Choose a Mac or Linux desktop on your own account.')
     const engine={type:'observation',name:'tmux'}
     if(name!==undefined && name!=='' && !sessionName(name))
@@ -583,14 +663,13 @@ export class Hub {
   async conversation(self,{text:raw,target=self,context='',advise,inventorySession},universeContext){
     const message=text(raw,Infinity)
     const device=this.device(target,self)
-    const setup=this.agent?.state(self)?.enabled?'Switch to Agent to use the configured assistant, or choose a Chat model in Settings → Luma intelligence.':
-      this.agent?.canConfigure(self)?'Choose a model in Settings → Luma intelligence to start chatting.':'Ask the coordinator owner to enable a Chat model for this account.'
+    const setup=this.agentState(self)?.enabled?'Switch to Agent to use the configured assistant, or choose a Chat model in Settings → Luma intelligence.':
+      this.canConfigure(self)?'Choose a model in Settings → Luma intelligence to start chatting.':'Ask the coordinator owner to enable a Chat model for this account.'
     if(!this.hasAI(self) || !this.think) return {reply:setup,job:null,failed:true}
     const route=routing(this,self,device)
     const capabilities=[...route.planner.capabilities]
-    if(this.agent?.canConfigure(self) && !device.shared && ['macos','linux'].includes(device.platform))
+    if(this.canConfigure(self) && !device.shared && ['macos','linux'].includes(device.platform))
       capabilities.push('tmux','tmux_create')
-    if(this.agent?.canConfigure(self) && !device.shared && device.platform!=='web') capabilities.push('schedule')
     const query={text:message,context:typeof context==='string'?context.slice(-1300):'',capabilities,
       browsers:route.planner.browsers,modelFirst:true,...(universeContext?{universeContext}:{})}
     const engine={type:'model',name:this.ai?.info(self).name||'Chat'}
@@ -610,14 +689,6 @@ export class Hub {
       return {reply:'The model returned an unsupported response. Review your model in Luma intelligence.',job:null,engine,failed:true}
     if(result.action==='tmux') return sessionCheck(this,self,current,{filter:result.value||'all',countOnly:true,inventorySession})
     if(result.action==='tmux_create') return this.createEmptySession(self,target,result.value)
-    if(result.action==='schedule'){
-      requireThat(this.agent?.canConfigure(self),403,'Open Schedules from the owner account.')
-      let input
-      try{input=JSON.parse(result.value)}catch{}
-      const draft=proposedDraft(this,self,input||{},target,engine)
-      if(draft.timing) draft.timing.mode='prompt'
-      return draft
-    }
     // Resolve saved action preferences only after the model has selected an
     // action, and re-check both the pin and the live destination before use.
     const chosen=this.device(route.choose(result.action).id,self)
@@ -648,7 +719,7 @@ export class Hub {
     const request=timing?.message||original
     // The owner's interactive Chat must never create a retired fixed plan
     // or silently send a prompt to an external provider.
-    const promptOnly=this.agent?.canConfigure?.(self)
+    const promptOnly=this.canConfigure(self)
     if(timing && promptOnly){
       const {message,...when}=timing
       const route=routeCommand(message,this.devices(self),target===self?baseId:target)

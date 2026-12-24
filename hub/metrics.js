@@ -5,12 +5,11 @@ import {randomUUID} from 'node:crypto'
 import {execution} from '../web/usage-report.js'
 import {activeOptions} from './cli-preferences.js'
 import {workerNames} from './agent-workers.js'
+import {agentHost,blank,counters,runUsage} from './sessions.js'
+export {agentHost,runUsage} from './sessions.js'
 
 // Keep the legacy numeric cost field as the known subtotal. It is a complete
 // estimate only when unpriced === 0. Counts and prices never include payloads.
-const blank=()=>({requests:0,calls:0,input:0,output:0,cost:0,failed:0,ms:0,measured:0,
-  cached:0,cacheWrite:0,external:0,unpriced:0,missingUsage:0,unavailable:0,reportedCosts:0,reportedUSD:0})
-const counters=Object.keys(blank())
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 const providers={apple:'Apple Intelligence',ollama:'Ollama',lmstudio:'LM Studio',llamacpp:'llama.cpp',commands:'Built-in commands',
   codex:'Codex CLI',claude:'Claude Code',geminiCLI:'Gemini CLI',openai:'OpenAI',anthropic:'Claude',gemini:'Gemini',xai:'Grok','ollama-custom':'Ollama endpoint'}
@@ -56,23 +55,6 @@ function timeline(log){
   if(log.since>today) return
   return {today,since:log.since,days:log.days.filter(d=>d.date>=from && d.date<=today)
     .map(d=>({date:d.date,...runUsage(d)}))}
-}
-// A new object for each API response, including when a turn is still
-// running. Expose counters only, never a provider response or sender ID.
-export function runUsage(source){
-  if(!source) return
-  const view=blank()
-  for(const key of counters){
-    const n=source[key]
-    if(typeof n==='number' && n>=0 && Number.isFinite(n)) view[key]=n
-  }
-  return view
-}
-// The destination receives actions. A coordinator can supply its AI even
-// when the destination is a different machine. Capture this once per turn.
-export function agentHost(turn){
-  const selection=turn?.chatSelection||turn?.goalSelection
-  return selection?.host||selection?.target||baseId
 }
 function route(category,{turn,agent,desktop,directPhone}){
   const host=agentHost(turn)

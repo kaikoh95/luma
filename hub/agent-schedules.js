@@ -32,41 +32,6 @@ export function invalidateSchedules(hub){
   if(t.way) return t.puts().catch(told)
 }
 
-function configuration(hub,owner){
-  const current=hub.agent?.state(owner)
-  requireThat(current?.canSchedule && current.canConfigure && hub.sessions && !hub.sessions.closed,
-    403,'Only the owner can schedule Agent tasks from this coordinator or a linked workspace.')
-  requireThat(current.enabled,409,'Choose a provider in Luma intelligence first.')
-  const {name,external,autoSteps,modelLed,tools}=current
-  requireThat(autoSteps===true && modelLed===true && Array.isArray(tools) && tools.length && tools.every(id=>typeof id==='string' && id) &&
-    new Set(tools).size===tools.length,409,review)
-  return {revision:current.revision,agent:{name,external,autoSteps,modelLed,tools:[...tools]}}
-}
-
-// Automatic grants never used the old slider value. Compare the exact set
-// of tools, including connector IDs, without changing the reviewed snapshot.
-// A manual limit or a different tool set always needs a fresh decision.
-function sameGrant(saved,current){
-  if(saved?.autoSteps!==true || !Array.isArray(saved.tools)) return false
-  const normalize=({maxSteps,modelLed=true,tools,...grant})=>({...grant,modelLed,tools:[...tools].sort()})
-  return isDeepStrictEqual(normalize(saved),normalize(current))
-}
-
-// Surface incompatible grants before their next due time. A migration
-// never rewrites the reviewed permissions, shifts an occurrence or runs it.
-export function reconcileAgentSchedules(hub){
-  let changed=false
-  for(const s of hub.data.schedules){
-    if(s.template?.mode!=='agent' || s.needsConsent && s.status!=='active') continue
-    try{
-      if(!s.needsConsent && !s.autoRun && sameGrant(s.template.agent,configuration(hub,s.owner).agent)) continue
-    }catch{ /* This owner or model is no longer available. */ }
-    pauseForReview(s)
-    changed=true
-  }
-  if(changed) hub.save()
-}
-
 export function checkDestination(hub,owner,template){
   const {target,brief}=template
   const device=hub.device(target,owner)
@@ -81,26 +46,10 @@ export function checkDestination(hub,owner,template){
   return device
 }
 
-export function agentTemplate(hub,owner,input,existing){
-  const {revision,agent}=configuration(hub,owner)
-  requireThat(input.revision===revision && revision && input.consent===true && !input.autoRun,409,review)
-  requireThat(!existing || ((input.target===undefined || input.target===existing.target) &&
-    (input.prompt===undefined || input.prompt===existing.brief)),409,'Create a new schedule to change the task or machine.')
-  const brief=existing?.brief??input.prompt,target=existing?.target??input.target
-  requireThat(typeof brief==='string' && brief.trim() && brief.length<=promptLimit(brief) &&
-    !/^agent:/i.test(brief.trim()) && !brief.includes('\0'),400,'Enter up to 2,000 characters without the Agent prefix.')
-  const template={mode:'agent',brief:brief.trim(),target,steps:[],agent}
-  if(input.useDevicePolicy===true) template.useDevicePolicy=true
-  const current=hub.agent.state(owner)
-  if(target===baseId && template.useDevicePolicy && current.nativeTasks) template.nativeSchedule=current.provider
-  checkDestination(hub,owner,template)
-  return template
-}
-
 export function checkAgentSchedule(hub,schedule){
   const {owner,template,needsConsent}=schedule
-  const {agent}=configuration(hub,owner)
-  requireThat(!needsConsent && !schedule.autoRun && sameGrant(template.agent,agent),409,review)
+  requireThat(hub.agentState?.(owner)?.enabled && hub.sessions && !hub.sessions.closed,409,review)
+  requireThat(!needsConsent && !schedule.autoRun,409,review)
   return checkDestination(hub,owner,template)
 }
 

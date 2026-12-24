@@ -91,8 +91,8 @@ import assert from 'node:assert/strict'
 import {start} from './hub/server.js'
 const app=await start({dir:process.argv[1],port:0,lanPort:0,catalog:{apps:[],browsers:[]},hosts:()=>[],
   sample:()=>({cores:2}),execute:null,think:null,providerKey:null,
-  providerFetch:async()=>Response.json({models:[],object:'list',data:[]}),
-  agentOptions:{scanApps:async()=>[],scanCLI:async()=>[]}})
+  providerFetch:async()=>Response.json({models:[],object:'list',data:[]})
+  })
 try{
   const base='http://127.0.0.1:'+app.port
   for(const file of ['/health','/','/app.js','/conductor.js','/local-snapshot.js','/engine-shell.js','/engine-client.js',

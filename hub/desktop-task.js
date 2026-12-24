@@ -4,7 +4,6 @@ import {Problem,requireThat} from './core.js'
 import {desktopJPEG} from './providers.js'
 import {sensitive} from './agent-handoffs.js'
 import {explicitButton} from '../web/desktop-button.js'
-import {linkedViewer} from './linked-history.js'
 import {hubHelper} from './helper-calls.js'
 
 const hash=v=>typeof v==='string' && /^[a-f0-9]{64}$/.test(v)
@@ -103,140 +102,6 @@ function desktopInput(service,s,guard,signal,observed){
   }
 }
 
-// Reuse the window-scoped controls of the owner's live Remotes session.
-// The model sees only ordinary labels and ephemeral indices from its read.
-export function desktopControls(service,row,revision,signal){
-  let grant,approvedWindow,view,inspectedAt,unconfirmed,lease,inspectionRevision
-  const uncertainActions=new Set()
-  const release=()=>{view=undefined;lease?.release();lease=undefined}
-  const current=()=>{
-    service?.expire()
-    const s=service?.session
-    if(!s || signal.aborted || s.sender!==row.self && !linkedViewer(service.hub.sessions,s.sender,row) ||
-      s.target!==row.target || row.account!=='owner' ||
-      s.providerRevision!==revision || !s.active || !s.agent || !s.automation || s.upstream || s.nativeTask || s.manual ||
-      !s.frameAt || s.terminalBusy || service.attached(s) || s.inventory?.delivered ||
-      s.plan || s.review || s.controlling || service.locating) return
-    return s
-  }
-  const display=({application,controls})=>({application,controls:controls.map(({label,role,checked},index)=>
-    ({ref:index+1,label,role,checked}))})
-  return {
-    available:()=>!!current(),release,
-    async run(tool,input){
-      const s=current()
-      requireThat(s,400,'Open the selected desktop in Remotes and enable app tasks for this screen.')
-      if(tool==='desktop.inspect') requireThat(!Object.keys(input).length,400,'Inspect takes no arguments.')
-      if(tool==='desktop.inspect' && !lease){
-        s.task??=new DesktopTask(service,s)
-        lease=await s.task.acquire(row.chatId,AbortSignal.any([signal,s.cancel.signal]))
-      }
-      if(lease?.paused) await lease.resume.promise
-      const revision=lease?.revision
-      const guard=()=>requireThat(current()===s && lease && lease===s.chatControl &&
-        !lease.paused && lease.revision===revision,400,expired)
-      guard()
-      const active=AbortSignal.any([signal,s.cancel.signal])
-      const request=desktopInput(service,s,guard,active)
-      let checkedAt=0
-      const read=async()=>{
-        if(service.now()-Math.max(s.frameAt,checkedAt)>=4000){
-          const checked=await request(s.remote?{op:'frame',checkOnly:true,taskOnly:true,vision:false}:{op:'frame'})
-          requireThat(checked?.ok && (!s.remote || checked.taskOnly===true),400,'Wait for a fresh screen.')
-          checkedAt=service.now()
-        }
-        const state=await request({op:'inspect'})
-        const approved=grant===s?approvedWindow:undefined
-        return {application:state?.application,scope:state?.scope,
-          controls:validControls(state,approved?.scope,approved?.application)}
-      }
-      if(tool==='desktop.inspect'){
-        view=undefined
-        try{view=await read()}catch{throw new Problem(400,'The current app controls could not be read. Check the sharing desktop.')}
-        if(unconfirmed && (unconfirmed.grant!==s || unconfirmed.scope!==view.scope)){
-          view=undefined
-          throw new Problem(400,'Return to the original window to verify the previous input.')
-        }
-        unconfirmed=undefined
-        grant=s
-        approvedWindow={scope:view.scope,application:view.application}
-        inspectedAt=service.now()
-        inspectionRevision=revision
-        return {text:JSON.stringify(display(view)),detail:'Read the current app controls'}
-      }
-      const target=view?.controls[input.ref-1]
-      requireThat(Object.keys(input).length===1 && Number.isSafeInteger(input.ref) && target && grant===s && revision===inspectionRevision &&
-        service.now()-inspectedAt<6000,400,'Inspect the current app and use one of its displayed control references.')
-      const before=view
-      const key=JSON.stringify([s.id,before.scope,target.role,target.label])
-      requireThat(!uncertainActions.has(key),400,'This action might already have reached the window. Verify the outcome without repeating it.')
-      view=undefined
-      const sameWindow=async()=>{
-        const fresh=await read()
-        requireThat(fresh.scope===before.scope && fresh.application===before.application,409,expired)
-        return fresh.controls
-      }
-      try{requireThat(sameView(before.controls,await sameWindow()),409,expired)}
-      catch{throw new Problem(400,'The window changed. Inspect again before attempting input.')}
-      try{
-        const result=await request({op:'activate',scope:before.scope,signature:target.signature})
-        if(result?.ok===true){
-          const verified=await verifyPress(sameWindow,before.controls,target,active)
-          if(verified) return {text:JSON.stringify({outcome:verified.detail,...display({...before,controls:verified.controls})}),detail:verified.detail}
-        }
-      }catch{ /* The native input may already have reached the window. */ }
-      uncertainActions.add(key)
-      unconfirmed={grant:s,scope:before.scope}
-      return {uncertain:true,text:'The input outcome is uncertain. Inspect the current app before choosing your next step.',detail:'Input outcome unconfirmed'}
-    }
-  }
-}
-
-// A worker can propose a title, never a control ID or screen coordinates.
-// Resolve it against an already approved, visible app-task session. Keep
-// the window and button identities inside the hub for this one review.
-export async function prepareDesktopButton(service,row,button,signal){
-  const s=service?.session
-  if(!s || !button || !permittedLabel(button.label) || !permittedLabel(button.application)) return
-  const until=service.now()+30000
-  const current=()=>{
-    service.expire()
-    return !signal.aborted && service.session===s && s.sender===row.self && s.target===row.target &&
-      row.account==='owner' && !row.parentChatId && !row.scheduleId && !row.agentGoalId &&
-      !s.upstream && !s.nativeTask && !s.manual && s.active && s.automation && s.agent &&
-      s.providerRevision && service.hub.agentState?.(row.self)?.runRevision===s.providerRevision &&
-      !s.terminalBusy && !s.chatControl && !service.attached(s) && !s.inventory?.delivered && !s.task?.running &&
-      s.task?.status()?.stage!=='waiting' && !s.plan && !service.locating &&
-      s.frameAt && service.now()-s.frameAt<6000 && service.now()<until
-  }
-  if(!current() || s.review) return
-  const ticket=s.review=Symbol('button')
-  const guard=()=>requireThat(current() && s.review===ticket,409,expired)
-  const release=()=>{if(s.review===ticket) s.review=null}
-  const active=AbortSignal.any([signal,s.cancel.signal])
-  const request=desktopInput(service,s,guard,active)
-  try{
-    const first=await request({op:'inspect'})
-    const [match]=validControls(first,undefined,button.application,button.label)
-    requireThat(match,409,expired)
-    let used=false
-    return {release,async press(){
-      if(used) return false
-      used=true
-      try{
-        const state=await request({op:'inspect'})
-        const [fresh]=validControls(state,first.scope,button.application,button.label)
-        const before=validControls(state)
-        requireThat(fresh && sameView(validControls(first),before) && fresh.signature===match.signature,409,expired)
-        const result=await request({op:'activate',scope:first.scope,signature:match.signature})
-        return result?.ok===true && !!await verifyPress(async()=>validControls(await request({op:'inspect'}),
-          first.scope,button.application),before,fresh,active)
-      }catch{return false}
-      finally{release()}
-    }}
-  }catch{release()}
-}
-
 // Transient work only. A takeover aborts the planner and invalidates all its
 // pending references. Handback starts with a new native inspection.
 class DesktopRun {
@@ -296,7 +161,7 @@ class DesktopRun {
     const {hub}=service
     // The task stays with the provider that the person was shown.
     const pinned=()=>{
-      const state=hub.agentState?.(s.sender)
+      const state=hub.agentState?.(s.sender,'desktop.task')
       return !!state?.enabled && !!s.providerRevision && state.runRevision===s.providerRevision
     }
     requireThat(pinned(),403,expired)

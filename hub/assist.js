@@ -541,7 +541,7 @@ export class Assistance {
       if(guided) requireThat(hub.sessions.handoffs.manualScreen(self,target,data.handoffId),
         409,'That request changed. Check the current step before opening the desktop.')
       const manual=mode==='manual' || guided
-      const agent=hub.agentState?.(self)
+      const agent=hub.agentState?.(self,'desktop.task')
       const revision=agent?.runRevision
       const canAutomate=!!(!manual && d.accountId==='owner' && revision && (remote||this.adapter).automation===true)
       const terminalOffer=!manual && !!(remote?remote.terminalInline:hub.terminal) && inventoryOwner(hub,self)
@@ -559,7 +559,7 @@ export class Assistance {
       // Check that the trusted pairing still has macOS permissions.
       await this.checkPermissions(offer)
       if(images && this.session===offer && !offer.manual &&
-          hub.agentState?.(self)?.runRevision===revision){
+          hub.agentState?.(self,'desktop.task')?.runRevision===revision){
         offer.vision=true
         offer.visionName=agent.name
       }
