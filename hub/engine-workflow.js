@@ -102,8 +102,7 @@ function compile(definition) {
   }
 }
 
-// Kept as today's rule has it (hub/agent-handoffs.js:32-39, hub/pairing-code.js:25-26): an engine part imports
-// neither file.
+// Keeps a credential out of what one step or card hands on. Best effort only.
 export function looksLikeCredential(text) {
   const value = text.normalize('NFKC').replace(/\p{Cf}/gu, '')
   return (
