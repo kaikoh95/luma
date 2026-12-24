@@ -5,7 +5,8 @@ import assert from 'node:assert/strict'
 import {existsSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {PassThrough} from 'node:stream'
-import {connect, pair} from '../../hub/connector-channel.js'
+import {createAsked} from '../../hub/connector-asked.js'
+import {connect, pair, serve} from '../../hub/connector-channel.js'
 import * as shipped from '../../hub/connector-tools.js'
 import {openEngine} from '../../hub/cutover.js'
 import {limits} from '../../hub/engine-contract.js'
@@ -190,7 +191,7 @@ async function world(t, {socket = sockets(), dir = tempFolder(t), signedIn = tru
 }
 
 // The launcher under run(), with its client's lines in memory.
-async function launcher(t, w, label) {
+async function launcher(t, w, label, {capabilities = {}, answer = null, dial = w.dial} = {}) {
   const lines = [],
     replies = new Map()
   let wake = () => {},
@@ -206,10 +207,18 @@ async function launcher(t, w, label) {
         })
     }
   }
+  const told = []
   const stdout = {
     write(line) {
       const message = JSON.parse(line)
-      replies.get(message.id)?.(message)
+      if (message.method === 'elicitation/create') {
+        // No reply of answer: the person has not answered in the program.
+        const result = answer(message.params)
+        if (result === undefined) return
+        lines.push(JSON.stringify({jsonrpc: '2.0', id: message.id, result}) + '\n')
+        wake()
+      } else if (message.method) told.push(message.method)
+      else replies.get(message.id)?.(message)
     }
   }
   const request = (method, params = {}) =>
@@ -229,7 +238,7 @@ async function launcher(t, w, label) {
     readFile: unused,
     readDescriptor: unused,
     unlink: unused,
-    connect: async () => w.dial(),
+    connect: async () => dial(),
     clock: w.time,
     tools: {
       ...shipped,
@@ -245,10 +254,12 @@ async function launcher(t, w, label) {
     wake()
     await exit
   })
-  await request('initialize', {protocolVersion: '2025-11-25'})
+  await request('initialize', {protocolVersion: '2025-11-25', capabilities})
   return {
+    told,
+    request,
     list: async () => (await request('tools/list')).result.tools.map(tool => tool.name),
-    call: async name => (await request('tools/call', {name, arguments: {}})).result.structuredContent
+    call: async (name, input = {}) => (await request('tools/call', {name, arguments: input})).result.structuredContent
   }
 }
 
@@ -283,7 +294,8 @@ test('watch has run before the socket opens, before a hello and before a call: s
 
 test('the setting goes on: the route and the socket are there. Off: the route says off and open channels are closed', async t => {
   const w = await world(t)
-  assert.equal(w.socket.syncs.at(-1).on, false)
+  // Open before the first connection, so that a program can ask.
+  assert.equal(w.socket.syncs.at(-1).on, true)
   await w.connectAgent('claude')
   assert.equal(w.socket.syncs.at(-1).on, true)
   const client = await w.agent('claude')
@@ -311,21 +323,19 @@ test('with Connections off the door is open while a run may come back, to no lab
   assert.equal(w.socket.syncs.at(-1).on, false)
 })
 
-test('an unknown label: luma_status without any state, one admission bucket, no card', async t => {
+test('a program that was not allowed: luma_status without any state, no other tool, no card', async t => {
   const w = await world(t)
   await w.connectAgent('claude')
-  const one = await launcher(t, w, 'nobody'),
-    two = await launcher(t, w, 'somebody')
+  await w.agent('nobody')
+  const row = (await w.ask('agents.list')).rows.find(one => one.asked)
+  await w.ask('agents.refuse', {connection: row.connection})
+  const one = await launcher(t, w, 'nobody')
   const status = await one.call('luma_status')
-  await two.call('luma_status')
   assert.deepEqual(status.data, [])
   assert.equal(status.ids.operation, null)
   assert.deepEqual(await one.list(), ['luma_status'])
   assert.equal((await one.call('luma_pause')).problem, 'not_connected')
   await w.settle()
-  // Both labels count into the one row of the day.
-  const owner = w.host.stamp(w.appChannel()).requester
-  assert.equal(w.host.parts.activity.list(w.host.view, owner).filter(row => row.connection === 'none').length, 1)
   assert.deepEqual(w.host.view.waiting({}), [])
 })
 
@@ -560,4 +570,148 @@ test('close ends the door before the host: while the first hub holds the folder 
   const after = await world(t, {dir, socket: second})
   assert.equal(after.opened.fault, null)
   assert.match(route(), /second/)
+})
+
+const cards = (w, id) => w.host.view.waiting({connection: id})
+
+test('an unknown program raises one request and gets nothing until Allow, then acts with no card', async t => {
+  const w = await world(t)
+  const first = await w.agent('claude')
+  const second = await w.agent('claude')
+  assert.equal(first.hello.code, 'asked')
+  assert.equal(second.hello.code, 'asked')
+  const [row, ...more] = (await w.ask('agents.list')).rows
+  assert.equal(more.length, 0)
+  assert.equal(row.asked.refused, false)
+  assert.equal((await first.call('tasks_run', {})).problem, 'not_connected')
+
+  const ended = await w.prove(await w.ask('agents.allow', {connection: row.connection}))
+  assert.equal(ended.state, 'done', ended.code)
+  assert.equal(w.host.view.connection(row.connection).access, 'all')
+  const allowed = await w.agent('claude')
+  assert.equal(allowed.hello.ok, true)
+  const task = {goal: 'List the folder', machine: w.host.machine, provider: 'codex'}
+  const result = await allowed.call('tasks_run', task)
+  assert.equal(result.waiting, null, result.problem)
+  assert.deepEqual(cards(w, row.connection), [])
+})
+
+test('a No is kept: the program is not asked about again and gets nothing', async t => {
+  const w = await world(t)
+  await w.agent('claude')
+  const [row] = (await w.ask('agents.list')).rows
+  await w.ask('agents.refuse', {connection: row.connection})
+  const again = await w.agent('claude')
+  assert.equal(again.hello.code, 'not_allowed')
+  assert.equal((await again.call('luma_status')).problem, 'not_connected')
+  assert.equal((await w.ask('agents.list')).rows.length, 1)
+  assert.deepEqual(
+    w.host.parts.access.rights(w.host.view, {account: {id: account}, origin: {connection: row.connection}}).actions,
+    new Set()
+  )
+})
+
+test('the launcher holds a call while Luma asks, and goes on with it after Allow', async t => {
+  const w = await world(t)
+  const client = await launcher(t, w, 'claude')
+  const held = client.call('luma_status')
+  await w.settle()
+  const [row] = (await w.ask('agents.list')).rows
+  await w.prove(await w.ask('agents.allow', {connection: row.connection}))
+  for (let turn = 0; turn < 3; turn++) await w.time.advance(1000)
+  assert.equal((await held).problem, null)
+})
+
+// What the program shows in its own window (mender-77).
+const forms = {elicitation: {}}
+const taskOf = (w, key) => ({machine: w.host.machine, provider: 'codex', goal: 'Tidy up', key: key.repeat(22)})
+// The door's own parts, over a view in which the record has access 'all' (hub/connections.js of mender-75 writes it).
+const allowAll = w => () => {
+  const {host, time} = w
+  const channel = w.socket.channelOf(peer)
+  const view = {connection: id => ({...host.view.connection(id), access: 'all'})}
+  const owner = {
+    via: 'app',
+    account: channel.account,
+    constellation: channel.constellation,
+    workspace: channel.workspace,
+    machine: host.machine,
+    shares: 0
+  }
+  const asked = createAsked({contract: host.contract, view, stamp: host.stamp, owner, clock: time})
+  const [hub, client] = pair({peerA: null, peerB: peer})
+  serve(
+    {contract: host.contract, stamp: host.stamp, toolCall: host.toolCall, asked},
+    {channel, stream: hub, clock: time}
+  )
+  return client
+}
+const tasksOnly = w =>
+  w.connectAgent('claude', [grant('tasks:run', {providers: [{machine: w.host.machine, provider: 'codex'}]})])
+
+test('a connection that the owner limited is asked nothing for a press, and can answer no card it was not asked', async t => {
+  const w = await world(t)
+  await tasksOnly(w)
+  const asked = []
+  const client = await launcher(t, w, 'claude', {capabilities: forms, answer: params => asked.push(params)})
+  const task = await client.call('tasks_run', taskOf(w, 'd'))
+  assert.equal(task.state, 'waiting', task.problem)
+  const [handoff] = w.host.view.waiting({})
+  const other = await w.agent('claude')
+  const tried = await other.answer({handoff: handoff.id, digest: handoff.digest, decision: 'approve', choice: null})
+  assert.equal(tried.problem, 'not_found')
+  assert.equal(asked.length, 0)
+  assert.equal(w.host.view.handoff(handoff.id).state, 'open')
+})
+
+test('with all allowed the card is asked in the program, and the No there closes it, is recorded and is not remembered', async t => {
+  const w = await world(t)
+  const id = await tasksOnly(w)
+  const asked = []
+  const answer = params => (asked.push(params), {action: 'decline'})
+  const client = await launcher(t, w, 'claude', {capabilities: forms, answer, dial: allowAll(w)})
+  const task = await client.call('tasks_run', taskOf(w, 'e'))
+  assert.equal(task.state, 'denied', task.problem)
+  assert.deepEqual(asked[0].requestedSchema.properties.answer.enum, ['Allow once', 'No'])
+  assert.equal(w.host.view.waiting({}).length, 0)
+  assert.equal(w.host.view.connection(id).base, 'active')
+  // The same content again is asked again: no decline is kept from the program's window.
+  assert.equal((await client.call('tasks_run', taskOf(w, 'f'))).state, 'denied')
+  assert.equal(asked.length, 2)
+})
+
+test('a client of 2026-07-28 gets the question in the result, and its yes there is the owner’s', async t => {
+  const w = await world(t)
+  await tasksOnly(w)
+  const client = await launcher(t, w, 'claude', {dial: allowAll(w)})
+  const meta = {
+    'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+    'io.modelcontextprotocol/clientCapabilities': forms
+  }
+  const params = {name: 'tasks_run', arguments: taskOf(w, 'g'), _meta: meta}
+  const first = (await client.request('tools/call', params)).result
+  assert.equal(first.resultType, 'input_required')
+  const [handoff] = w.host.view.waiting({})
+  const inputResponses = {luma: {action: 'accept', content: {answer: 'Allow once'}}}
+  await client.request('tools/call', {...params, requestState: first.requestState, inputResponses})
+  const answered = w.host.view.handoff(handoff.id)
+  assert.equal(answered.decision, 'approve')
+  assert.equal(answered.answeredIn, 'Claude Code')
+})
+
+test('the card answered in Luma first takes the question in the program back, and the call goes on', async t => {
+  const w = await world(t)
+  await tasksOnly(w)
+  let put
+  const shown = new Promise(resolve => {
+    put = resolve
+  })
+  const answer = () => put()
+  const client = await launcher(t, w, 'claude', {capabilities: forms, answer, dial: allowAll(w)})
+  const call = client.call('tasks_run', taskOf(w, 'h'))
+  await shown
+  const [handoff] = w.host.view.waiting({})
+  await w.prove(await w.ask('agents.press', press(handoff, 'decline')))
+  assert.equal((await call).state, 'denied')
+  assert.deepEqual(client.told, ['notifications/cancelled'])
 })

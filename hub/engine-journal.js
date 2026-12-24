@@ -140,7 +140,7 @@ const admission = goodSwitches(
   ({connection, switches}) => ({id: connection, switches})
 )
 // A person's, or the standing grant that let the call through (Contract 5.25): that one has no surface and no card.
-const personApprover = shape(words('kind id surface proofClass card digest at'))
+const personApprover = later(words('kind id surface proofClass card digest at'), {answeredIn: val})
 const standingApprover = shape({
   ...words('kind id digest at'),
   ...fields('surface proofClass', oneOf('none')),
@@ -239,7 +239,12 @@ const connection = goodSwitches(
       holds: list(shape(words('kind by at')))
     },
     // The time without the portal (Contract 5.25). An entry from before it has none, and reads as null.
-    {away: nullable(shape({after: oneOf(900000, 3600000, 86400000), since: count}))}
+    {
+      away: nullable(shape({after: oneOf(900000, 3600000, 86400000), since: count})),
+      // Allow gave all that the owner has. asked is the request of a program that the owner has not allowed.
+      access: oneOf('all', 'chosen'),
+      asked: shape({program: val, path: sc, at: val, refused: val})
+    }
   ),
   record => record
 )
@@ -306,7 +311,9 @@ const bodies = {
     ...words('handoff decision digest surface proofClass'),
     ...maybe('choice'),
     by: ref,
-    text: nullable(id)
+    text: nullable(id),
+    // The program in whose own window the owner answered. Left out where Luma's own card was.
+    answeredIn: val
   },
   'handoff.closed': words('handoff how'),
   'effect.intended': {...words('receiptId digest deadline'), ...maybe('draft'), target, executor, approver},
@@ -464,7 +471,7 @@ function checkEntry(entry, at) {
   for (const key of stamped) if (Object.hasOwn(entry, key)) throw refuse('invalid_entry', at + '.' + key)
   // A field of a later step may be left out, as in an entry from before it: a price then reads as unpriced, and
   // about and the range of a read as null. So may restrictedTo of a read or a launch, which then narrows nothing. A call has to say it.
-  const later = ['price', 'about', 'range', ...(entry.type === 'call.intended' ? [] : ['restrictedTo'])]
+  const later = ['price', 'about', 'range', 'answeredIn', ...(entry.type === 'call.intended' ? [] : ['restrictedTo'])]
   const body = Object.fromEntries(
     Object.entries(bodies[entry.type]).filter(([name]) => !later.includes(name) || Object.hasOwn(entry, name))
   )
@@ -789,7 +796,8 @@ function applyEntry(state, entry, group) {
         surface: entry.surface,
         proofClass: entry.proofClass,
         choice: entry.choice,
-        text: entry.text
+        text: entry.text,
+        ...(entry.answeredIn && {answeredIn: entry.answeredIn})
       })
       const row = state.steps.get(stepKey(handoff.run, handoff.step))
       if (row) row.approval = handoff.digest

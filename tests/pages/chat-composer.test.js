@@ -159,6 +159,9 @@ function storeDouble({holdUndo = false, where = 'device'} = {}) {
       emit(id)
       return row && {...row.input, text: row.text, references: row.references, files: []}
     },
+    async stop(operation) {
+      calls.push(['stop', operation])
+    },
     async discard(id) {
       calls.push(['discard', id])
       of(id).queue = null
@@ -213,6 +216,7 @@ async function page(
       }
     },
     go: (...route) => calls.push(['go', route]),
+    modal: element => calls.push(['modal', element]),
     scope: () => 'app',
     state: () => ({}),
     toast() {}
@@ -446,11 +450,13 @@ test('each reason of Contract 5.13 has its sentence, with Send, Edit and Discard
   const run = await page(t, {store: busy})
   assert.equal(run.act('send').textContent, 'Queue')
   assert.ok(run.act('steer'))
+  await run.press('stop')
+  assert.deepEqual(busy.asked('stop'), [['op_1']])
   assert.doesNotMatch(run.part('composer').textContent, /Nothing is approved/)
   // While a card waits, the words stand beside it, and the steering goes as a queued one of mode steer.
   busy.of('c1').turns = [turn('waiting', {cards: ['hand_1']})]
   busy.emit('c1')
-  assert.match(run.part('composer-actions').textContent, /Steering is not an approval\. Nothing is approved/)
+  assert.match(run.part('composer-rows').textContent, /Steering is not an approval\. Nothing is approved/)
   await run.type('Do it for me')
   await run.press('steer')
   assert.equal(busy.asked('queue')[0][2], 'steer')
@@ -470,7 +476,8 @@ test('each reason of Contract 5.13 has its sentence, with Send, Edit and Discard
 
 test('the route chip writes through providers.choose with the name route.chat.<chat> and names the way to the default', async t => {
   const at = await page(t, {chat: 'c42'})
-  const chosen = at.part('route').all()
+  await at.press('settings')
+  const chosen = at.asked('modal')[0].all()
   const select = chosen.find(node => node.dataset.key === 'scoped:provider')
   select.value = 'm1/ollama'
   select.dispatch('change')
