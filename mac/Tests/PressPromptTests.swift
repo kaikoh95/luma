@@ -16,6 +16,7 @@ private final class FakeHub: PressHub {
 }
 
 private let id = "hand_abcdefgh12345678"
+private let jobID = "press_abcdefgh12345678"
 private let card1 = PressCard(handoff: id, digest: "digest-1", title: "Press a button", label: "Desk agent",
                               lines: [.init(label: "Goal", text: "Line text that only the card holds")],
                               files: ["sha-one", "sha-two"])
@@ -282,7 +283,7 @@ struct PressPromptTests {
             precondition(parts("Short").0.buttons[1].isEnabled, "A text that fits is in view at once")
         }
 
-        try await test("an interruption between ask and the answer cancels, posted in the test's own NotificationCenter") {
+        try await test("an interruption between ask and the answer is told, posted in the test's own NotificationCenter") {
             let center = NotificationCenter(), name = Notification.Name("test.locked")
             let hub = FakeHub()
             let asking = prompt(hub)
@@ -298,7 +299,7 @@ struct PressPromptTests {
             try await until("macOS asked") { reached }
             center.post(name: name, object: nil)
             let duringPrompt = await task.value
-            precondition(duringSheet == .cancelled && duringPrompt == .cancelled && cancelled.set)
+            precondition(duringSheet == .interrupted && duringPrompt == .interrupted && cancelled.set)
             precondition(hub.sent.isEmpty)
             // An interruption that is over before the next open does not count against it.
             center.post(name: name, object: nil)
@@ -353,6 +354,90 @@ struct PressPromptTests {
                 precondition(found.paragraph.baseWritingDirection == .leftToRight, text)
             }
             precondition(string.contains(long), "Every long text is whole")
+        }
+
+        try await test("a job card with each word: the button and the reason carry it, and there is no Decline beside it. A card of step 3 is as before") {
+            for word in ["Approve", "Decline", "Save", "Discard", "Choose", "Send"] {
+                let job = PressCard(handoff: jobID, digest: "d", title: "T", label: "L", lines: card1.lines,
+                                    files: [], yes: word)
+                precondition(PressPrompt.alert(job).buttons.map(\.title) == ["Cancel", word], word)
+                let hub = FakeHub()
+                hub.card = job
+                var reasons: [String] = []
+                let press = prompt(hub)
+                press.authenticate = { reasons.append($0); return true }
+                let outcome = await press.open(jobID)
+                precondition(outcome == .sent && reasons == ["\(word) \"T\" for L"], "\(word) \(reasons)")
+                precondition(hub.sent.map { $0.1 } == [true])
+            }
+            precondition(PressPrompt.alert(card1).buttons.map(\.title) == ["Cancel", "Approve", "Decline"])
+        }
+
+        try await test("with a made-up authenticate: cancel and 120 s give cancelled. A lock while the sheet is up, then the button, and a lock while macOS asks give interrupted, and nothing is sent") {
+            let center = NotificationCenter(), name = Notification.Name("test.lock")
+            let hub = FakeHub()
+            @MainActor func watched(_ choice: PressPrompt.Choice = .approve) -> PressPrompt {
+                let press = prompt(hub, choice: choice)
+                press.interruptions = [(center, name)]
+                return press
+            }
+            let cancelling = watched()
+            cancelling.authenticate = { _ in throw CancellationError() }
+            let cancel = await cancelling.open(id)
+            let late = watched()
+            precondition(late.limit == 120)
+            late.limit = 0
+            let flag = Flag()
+            late.authenticate = { _ in await never(flag) }
+            let limit = await late.open(id)
+            precondition(cancel == .cancelled && limit == .cancelled)
+            let atSheet = watched()
+            atSheet.ask = { _ in center.post(name: name, object: nil); return .approve }
+            atSheet.authenticate = { _ in preconditionFailure("Nothing can be sent, so macOS is not asked") }
+            let sheet = await atSheet.open(id)
+            let dropped = watched(.cancel)
+            dropped.ask = { _ in center.post(name: name, object: nil); return .cancel }
+            let stays = await dropped.open(id)
+            let asking = watched()
+            asking.authenticate = { _ in center.post(name: name, object: nil); return true }
+            let during = await asking.open(id)
+            precondition(sheet == .interrupted && during == .interrupted && stays == .cancelled)
+            precondition(hub.sent.isEmpty)
+        }
+
+        try await test("Escape and Return, each as a key event on the sheet, close it as Cancel") {
+            // The sheet is built and never presented, so nothing comes on the screen. Each button's action is
+            // replaced, to record which one a key reaches. The first button of a sheet is what it answers as Cancel.
+            final class Pressed: NSObject {
+                var titles: [String] = []
+                @objc func press(_ button: NSButton) { titles.append(button.title) }
+            }
+            for card in [card1, PressCard(handoff: jobID, digest: "d", title: "T", label: nil,
+                                          lines: card1.lines, files: [], yes: "Send")] {
+                for (characters, code) in [("\u{1b}", UInt16(53)), ("\r", UInt16(36))] {
+                    let alert = PressPrompt.alert(card), pressed = Pressed()
+                    for button in alert.buttons {
+                        button.target = pressed
+                        button.action = #selector(Pressed.press)
+                    }
+                    let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                                 windowNumber: alert.window.windowNumber, context: nil,
+                                                 characters: characters, charactersIgnoringModifiers: characters,
+                                                 isARepeat: false, keyCode: code)!
+                    precondition(alert.window.performKeyEquivalent(with: event), "Key \(code) is taken")
+                    precondition(pressed.titles == ["Cancel"], "\(code) \(pressed.titles)")
+                    precondition(!alert.window.isVisible)
+                }
+            }
+        }
+
+        try await test("a job card for a decline: after the owner's yes the message answers sent, and nothing in the app calls it refused") {
+            let hub = FakeHub()
+            hub.card = PressCard(handoff: jobID, digest: "d", title: "T", label: nil, lines: [], files: [],
+                                 yes: "Decline")
+            let outcome = await prompt(hub).open(jobID)
+            // The message answers with the outcome's own name.
+            precondition("\(outcome)" == "sent" && hub.sent.map { $0.1 } == [true])
         }
 
         print("PressPrompt tests passed")

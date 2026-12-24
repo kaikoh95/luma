@@ -68,7 +68,7 @@ enum WebSmoke {
                     })()
                     """)
                 guard check as? Bool == true else {throw StartupError("Dashboard menu and file capture preference check failed.")}
-                print("Offscreen WebKit loaded state, native bridges, Schedules, Clipboard and the default-off media option. Private fragment cleared.")
+                print("Offscreen WebKit loaded state, native bridges, Schedules, Clipboard and the default-off media option.")
                 return
             }
         }

@@ -5,7 +5,7 @@ test_app_is_current() {
     local app=bin/Luma.app/Contents resource=bin/Luma.app/Contents/Resources
     local src key expected sdk
     [[ -x "$app/MacOS/Luma" && -x bin/luma-action && -x bin/luma-credentials ]] || return 1
-    for src in build.sh signing.py VirtualMonitor.m VirtualMonitor.h Launcher Launcher/Info.plist Launcher/Luma.entitlements Launcher/*.swift; do
+    for src in build.sh signing.py VirtualMonitor.m VirtualMonitor.h Launcher Launcher/Info.plist Launcher/Luma.entitlements Launcher/*.swift Peer/peer.c Launcher/Node.entitlements; do
         [[ ! "$src" -nt "$app/MacOS/Luma" ]] || return 1
     done
     for src in Action Action/*.swift Launcher/ShareDisplay.swift; do
@@ -82,8 +82,9 @@ fi
 "$tmp/permission-tests"
 "${compiler[@]}" Launcher/Hub.swift Launcher/ShareDisplay.swift Launcher/PressPrompt.swift Tests/PressPromptTests.swift -o "$tmp/press-prompt-tests"
 "$tmp/press-prompt-tests"
+"${compiler[@]}" Launcher/Hub.swift Launcher/ShareDisplay.swift Launcher/ClipboardBridge.swift Launcher/MediaBridge.swift Launcher/Dashboard.swift Launcher/TimerBridge.swift Tests/HubTests.swift Tests/WebSmoke.swift -o "$tmp/hub-tests"
+"$tmp/hub-tests" --press
 codesign --verify --deep --strict bin/Luma.app
 if [[ ${1:-} == --hub || ${1:-} == --web ]]; then
-    "${compiler[@]}" Launcher/Hub.swift Launcher/ShareDisplay.swift Launcher/ClipboardBridge.swift Launcher/MediaBridge.swift Launcher/Dashboard.swift Launcher/TimerBridge.swift Tests/HubTests.swift Tests/WebSmoke.swift -o "$tmp/hub-tests"
     LUMA_HOME="$tmp/test-home" "$tmp/hub-tests" "$1"
 fi
