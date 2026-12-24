@@ -462,6 +462,45 @@ test('a connection: not_found for clipboard.page', async t => {
   await assert.rejects(run({host: world.host, requester: app, input: {}}), {code: 'forbidden', status: 403})
 })
 
+test('clipboard.page with a kind answers the clips of that kind alone, with total and cursor of that kind', async t => {
+  const {hub, world, pass} = await setup(t)
+  const {run} = clipDoors()['clipboard.page']
+  const app = {kind: 'coordinator', id: 'mac', account: {id: world.host.inside.account, standing: 'owner'}}
+  const ask = input => run({host: world.host, requester: app, input})
+  await hub.clipboard(baseId, {text: 'one'})
+  await pass(1000)
+  await hub.files.upload(hub, win, request(png, 'chart.png', 'image/png'))
+  for (const text of ['two', 'three']) {
+    await pass(1000)
+    await hub.clipboard(baseId, {text})
+  }
+  const shown = page => page.clips.map(clip => clip.text ?? clip.name)
+
+  const top = await ask({kind: 'text', limit: 2})
+  assert.deepEqual(shown(top), ['three', 'two'])
+  assert.equal(top.total, 3)
+  assert.equal(top.cursor, top.clips[1].id)
+  const rest = await ask({kind: 'text', limit: 2, before: top.cursor})
+  assert.deepEqual([shown(rest), rest.total, rest.cursor], [['one'], 3, null])
+
+  const images = await ask({kind: 'image'})
+  assert.deepEqual([shown(images), images.total, images.cursor], [['chart.png'], 1, null])
+  const audio = await ask({kind: 'audio'})
+  assert.deepEqual([shown(audio), audio.total, audio.cursor], [[], 0, null])
+  // With a search the kind still holds.
+  assert.deepEqual(shown(await ask({kind: 'text', query: 'T'})), ['three', 'two'])
+  // null and left out: all.
+  for (const input of [{kind: null}, {}]) {
+    const all = await ask(input)
+    assert.deepEqual([shown(all), all.total], [['three', 'two', 'chart.png', 'one'], 4])
+  }
+  // A before that is not of the kind is gone, as an unknown one is.
+  assert.deepEqual(await ask({kind: 'image', before: top.cursor}), {ok: false, code: 'cursor_gone'})
+  assert.deepEqual(await ask({kind: 'text', before: 'not-there'}), {ok: false, code: 'cursor_gone'})
+  for (const kind of ['photo', 'Text', '', 5, ['text']])
+    await assert.rejects(ask({kind}), {code: 'invalid_input', status: 400}, String(kind))
+})
+
 test('Clear, a text that is a private pairing, the same text from a browser and from a second device within five seconds and after it: as today', async t => {
   const {hub, pass, texts} = await setup(t)
   assert.throws(

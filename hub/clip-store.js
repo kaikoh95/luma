@@ -169,8 +169,9 @@ export function createClipStore({journal, uploads, clock, workspace, newId}) {
       })
     },
 
-    page(view, account, {query = null, before = null, limit = pageSize} = /** @type {any} */ ({})) {
-      const clips = live(view, account)
+    page(view, account, {query = null, kind = null, before = null, limit = pageSize} = /** @type {any} */ ({})) {
+      const every = live(view, account)
+      const clips = kind === null ? every : every.filter(clip => clip.kind === kind)
       const asked = typeof query === 'string' && query ? query.toLowerCase() : null
       const has = value => typeof value === 'string' && value.toLowerCase().includes(asked ?? '')
       const fits = asked === null ? clips : clips.filter(clip => has(clip.text) || has(clip.name))
