@@ -1,4 +1,4 @@
-import {executionSummary,lastCallSummary,delegatedUsage,workSummary,hasWorkDetails,sessionWork,usageInfo,number,money,countLabel,tokens,counts,detail,missing,reported,split} from './usage-report.js'
+import {executionSummary,lastCallSummary,delegatedUsage,workSummary,hasWorkDetails,usageInfo,number,money,countLabel,tokens,counts,detail,missing,reported,split} from './usage-report.js'
 export const currentUsage=(metrics,id)=>id && metrics?.sessions?.find(row=>
   row.here===true && row.id===id && (!row.category || row.category==='Chat'))
 export function conversationUsage(row,turn,esc,delegated=''){
@@ -41,69 +41,6 @@ function sessionRow(row,key,label,active,esc,icon,action=''){
   </details>`
 }
 
-// The desktop keeps the field, selection and expanded disclosures mounted while
-// filtering. The caller supplies a fresh search index only when a row changes.
-export function sessionPanel(host,{esc,icon,open}){
-  host.innerHTML=`<div class="usage-heading heading"><h3>Recent sessions</h3><span role="status" aria-atomic="true"></span></div>
-    <div class="usage-find">${icon('Search')}<input type="search" id="usage-search" aria-label="Search sessions" placeholder="Search chats, machines or models"
-      maxlength="180" autocomplete="off" spellcheck="false" aria-controls="usage-results">
-      <button type="button">Clear</button></div>
-    <section class="usage-log" id="usage-results" aria-label="Recent sessions"></section><p class="meta"></p>`
-  const search=host.querySelector('input'),clear=host.querySelector('button'),log=host.querySelector('.usage-log')
-  const count=host.querySelector('[role=status]'),empty=host.querySelector('p')
-  let entries=[]
-  function filter(){
-    let visible=0
-    for(const {match,node} of entries){
-      const show=match(search.value)
-      if(show) visible++
-      if(node.hidden===show) node.hidden=!show
-    }
-    const status=number(visible)+' of '+countLabel(entries.length,'session')
-    if(count.textContent!==status) count.textContent=status
-    clear.disabled=!search.value
-    log.hidden=!visible
-    empty.hidden=!!visible
-    if(!visible) empty.textContent=entries.length || search.value?'No sessions match this search.':'Send a message to see your first session here.'
-  }
-  function reset(){
-    search.value=''
-    filter()
-    search.focus()
-  }
-  clear.onclick=reset
-  search.oninput=filter
-  search.onkeydown=e=>{
-    if(e.key==='Escape' && search.value && !e.isComposing){
-      e.preventDefault()
-      e.stopPropagation()
-      reset()
-    }
-  }
-  return (rows,id)=>{
-    const focused=log.contains(document.activeElement)?document.activeElement.closest('details')?.dataset.key:null
-    const opening=focused && document.activeElement.matches('.usage-open')
-    log.innerHTML=rows.map(({row,key,title,parent})=>{
-      const label=title||((row.category||'Session')+' · '+row.id.slice(0,6))
-      const source=parent?`<button type="button" class="usage-open usage-parent" id="usage-parent-${esc(key)}">Open parent chat ${icon('ArrowRight')}</button>`:''
-      const action=title?`<button type="button" class="usage-open" id="usage-open-${esc(key)}" aria-label="Open chat · ${esc(title)}">Open chat ${icon('ArrowRight')}</button>`:''
-      return sessionRow(row,'usage-'+key,label,title && row.id===id,esc,icon,action+source)
-    }).join('')
-    entries=rows.map((entry,i)=>{
-      const node=log.children[i]
-      sessionWork(node,entry.row,entry.parent)
-      const visit=target=>()=>{
-        if(node.isConnected && node.open && !node.hidden) open(target)
-      }
-      if(entry.title) node.querySelector('.usage-open').onclick=visit(entry)
-      if(entry.parent) node.querySelector('.usage-parent').onclick=visit(entry.parent)
-      return {node,match:entry.match}
-    })
-    filter()
-    if(focused && !entries.some(({node})=>node.dataset.key===focused && !node.hidden &&
-      (!opening || node.querySelector('button')))) search.focus()
-  }
-}
 export function usageSessions({metrics,id,esc,icon,history=[]}){
   const sessions=metrics?.sessions||[]
   const titles=new Map(history.map(chat=>[chat.id,chat.title]))

@@ -102,15 +102,6 @@ export function linkedChildTurn(child,parent){
 
 // The original sender owns the long poll. Other clients receive coordinator
 // updates with each state snapshot, without a second stream.
-export function linkedProgress(session){
-  const {agent}=session
-  const events=(agent.steps||[]).slice(-3).filter(s=>s.title).map((step,seq)=>
-    ({seq,kind:'tool',text:step.title,target:step.target}))
-  const text=session.detail || events.at(-1)?.text || 'Working on your request'
-  if(events.at(-1)?.text!==text) events.push({seq:events.length,kind:'progress',text,target:session.target})
-  return {session,cursor:agent.serial,events}
-}
-
 // Keep explicit follow-ups local to this page. A poll, navigation or repeated
 // receipt can claim a draft only once. An exact manual wait can also
 // accept a follow-up as a new turn. It never counts as a handback.

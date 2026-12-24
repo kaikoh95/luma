@@ -16,9 +16,7 @@ const served = {
     field.value = options.text
     host.append(field)
     return {busy: false, get value() { return field.value }, dispose() {}}
-  }`),
-  // The map of the page test: it keeps what the page handed it.
-  'universe-map.js': double('export const universeMap = () => { throw Error("the new map is handed in") }')
+  }`)
 }
 registerHooks({
   resolve: (specifier, context, next) => next(served[specifier.split('/').at(-1)] ?? specifier, context)
@@ -185,12 +183,12 @@ async function stored(graph, scope) {
   return {store, client, document: () => openUniverseGraph(key, store.row)}
 }
 
-async function world({mode = 'edit', more = {}, references = () => []} = {}) {
+async function world({mode = 'edit', more = {}, references = () => [], graph: start = graphOf()} = {}) {
   globalThis.document = fakeDocument({markup: true})
   viewport.height = 568
   viewport.listeners.clear()
   pending.clear()
-  const {store, client, document: saved} = await stored(graphOf(), 'luma-local:' + id(1, 0))
+  const {store, client, document: saved} = await stored(start, 'luma-local:' + id(1, 0))
   const events = []
   const went = []
   const SHELL = {
@@ -274,7 +272,7 @@ const escape = async dialog => {
   return sent
 }
 
-test('every field and action of today is there, read off web/universe-forms.js: copy, attachments, duplicate, Suggest theme, Download, Restore previous text', async t => {
+test('every field and action of today is there, for an entry: copy, attachments, duplicate, Suggest theme, Download, Restore previous text', async t => {
   t.mock.timers.enable({apis: ['setTimeout']})
   const made = t.mock.method(URL, 'createObjectURL', () => 'blob:luma-test')
   const {show, saved, store} = await world({
@@ -716,4 +714,21 @@ test('an entry that the person closed is not opened again by the next change, an
   assert.equal(mount.dirty(), true)
   mount.dispose()
   assert.equal(sheets().length, 0)
+})
+
+test('a learning proposal becomes an entry only by Save, and then leaves the list', async () => {
+  const {show, saved} = await world({
+    graph: {...graphOf(), proposals: [{id: 'p1', title: 'Cut late', text: 'Cut after the frost', theme: 'Pruning'}]}
+  })
+  const review = await show('proposal', 'p1')
+  assert.equal(titleOf(review), 'Review lesson')
+  assert.equal(labelled(review, 'Title').value, 'Cut late')
+  assert.equal(labelled(review, 'New theme').value, 'Pruning')
+  assert.equal((await saved()).proposals.length, 1)
+  await submit(review)
+  const graph = await saved()
+  assert.deepEqual(graph.proposals, [])
+  assert.equal(graph.entries.at(-1).title, 'Cut late')
+  assert.equal(graph.entries.at(-1).text, 'Cut after the frost')
+  assert.equal(graph.themes.at(-1).title, 'Pruning')
 })
