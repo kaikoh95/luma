@@ -122,8 +122,10 @@ const SENTENCES = {
     says: 'Your data could not be brought in whole. Nothing was changed.',
     next: 'Try again, and keep this message if it comes back'
   },
-  // The contract gives this one no next step: a question for main is filed.
-  old_data_unreadable: {says: 'Luma cannot read the file of the earlier version. It was left as it is', next: null},
+  old_data_unreadable: {
+    says: 'Luma cannot read the file of the earlier version. It was left as it is.',
+    next: 'Open a backup, or put an earlier copy of the file back (docs/install.md)'
+  },
   store_damaged: {
     says: "Luma's data is damaged and was left untouched.",
     next: 'Open a backup, or put the earlier data back (docs/install.md)'
@@ -147,8 +149,8 @@ test('each fault of Contract 6.2 has its sentence and one next step. keys_locked
     assert.equal(alert.querySelector('.fault-says').textContent, says, code)
     const steps = alert.querySelectorAll('.fault-next')
     assert.equal(steps.length, 1, code)
-    if (next) assert.equal(steps[0].textContent, next, code)
-    else assert.equal(steps[0].hidden, true, code)
+    assert.equal(steps[0].textContent, next, code)
+    assert.equal(steps[0].hidden, false, code)
   }
   // The two codes of the host's secrets are told as keys_locked, and that says that the data is whole.
   for (const code of ['keys_locked', 'secrets_locked', 'store_key']) {

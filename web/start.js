@@ -10,7 +10,10 @@ const FAULTS = {
     says: 'Your data could not be brought in whole. Nothing was changed.',
     next: 'Try again, and keep this message if it comes back'
   },
-  old_data_unreadable: {says: 'Luma cannot read the file of the earlier version. It was left as it is', next: ''},
+  old_data_unreadable: {
+    says: 'Luma cannot read the file of the earlier version. It was left as it is.',
+    next: 'Open a backup, or put an earlier copy of the file back (docs/install.md)'
+  },
   store_damaged: {
     says: "Luma's data is damaged and was left untouched.",
     next: 'Open a backup, or put the earlier data back (docs/install.md)'
