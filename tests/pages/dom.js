@@ -236,6 +236,12 @@ export function fakeDocument({markup = false} = {}) {
     get firstElementChild() {
       return this.childNodes.find(node => node.nodeType === 1) ?? null
     }
+    get lastElementChild() {
+      return this.childNodes.findLast(node => node.nodeType === 1) ?? null
+    }
+    get childElementCount() {
+      return this.childNodes.filter(node => node.nodeType === 1).length
+    }
     // Markup is kept as written and not parsed.
     insertAdjacentHTML() {}
     // A dialog, as far as opening and closing it goes.
