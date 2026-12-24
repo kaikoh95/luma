@@ -3,7 +3,7 @@ import {previewHistory} from '/note-previews.js'
 import {bufferDraft,keptNote,noteRich,notePreview} from '/note-rich.js'
 import {noteSource} from '/note-source.js'
 import {noteRecorder} from '/note-recorder.js'
-import {fitsNoteDocument,noteDocumentBytes,noteDocumentMessage,noteRows,longNoteSource,moveNoteAnchor} from '/note-lines.js'
+import {fitsNoteDocument,noteDocumentBytes,noteDocumentMessage,noteLines,noteRows,longNoteSource,moveNoteAnchor} from '/note-lines.js'
 import {mentionField,promptLimit} from '/workflows.js'
 import {writingOptions} from '/agent-routing.js'
 
@@ -123,7 +123,7 @@ export function noteRoute(portal=false){
   return {read,show,list}
 }
 
-export function notePage(host,{recordingKey,note,autosave,publishV1,previewHistoryV1,attachmentsV1,publicShareV1,writing,references,portal=false,pointer,request,filters,refresh,closed,reopen,store,blocks,take,player,workspace,speech,engine}){
+export function notePage(host,{recordingKey,note,autosave,publishV1,previewHistoryV1,attachmentsV1,publicShareV1,writing,references,portal=false,pointer,request,filters,refresh,closed,reopen,store,blocks,take,player,workspace,speech,engine,plan}){
   const page=document.createElement('section')
   page.className='note-page'
   page.setAttribute('aria-label',note?'Edit note':'New note')
@@ -131,7 +131,7 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
   const prev=document.activeElement
   const scroll=portal?host.closest('.stage'):host
   const top=scroll?.scrollTop||0
-  let row=note,editor,didSave=false,closedPage=false,copyId
+  let row=note,editor,didSave=false,removed=false,closedPage=false,copyId
   const active=()=>!closedPage && page.isConnected
   // Contract 5.11, 6: with the option store every request of a note is answered from the copy of this device.
   const ask=store?(data,...more)=>more.length?request(data,...more):store.request(data):request
@@ -262,7 +262,7 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
     window.removeEventListener('beforeunload',guard)
     if(leaving) return
     route.list()
-    closed(row?.id,didSave,publishV1?!!row && !row.draft:undefined)
+    closed(row?.id,didSave,publishV1?!!row && !row.draft:undefined,removed)
     if(prev?.isConnected) prev.focus({preventScroll:true})
     if(scroll) scroll.scrollTop=top
   }
@@ -323,6 +323,11 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
       return ask({...data,op:'previewStart',id:row.id,version:row.version})
     }
   }:undefined
+  const remove=store?async()=>{
+    if(!active() || !row) throw Error('Reopen Notes before deleting.')
+    await ask({op:'remove',kind:'notes',id:row.id,version:row.version})
+    removed=true
+  }:undefined
   host.append(page)
   const body=document.createElement('div')
   page.append(body)
@@ -336,7 +341,7 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
       return result
     }:undefined
     editor=noteEditor(body,{recordingKey,onActivity,publicShare,existing:!!note,text:note?.text||'',writing,references,autosave:!!autosave,save,close,publish,runs,isDraft:()=>row?.draft,
-      store,blocks,take,player,workspace,speech,engine,link:store || take?{arrive:()=>arrive(true),id:()=>row?.id,note:()=>row?.id||(copyId??=crypto.randomUUID()),placed,
+      store,blocks,take,player,workspace,speech,engine,remove,plan,link:store || take?{arrive:()=>arrive(true),id:()=>row?.id,note:()=>row?.id||(copyId??=crypto.randomUUID()),placed,
         byline:()=>[row?.author?.label,row?.draftedBy?.label],editHere:()=>claim(true)}:undefined,
       files:autosave && attachmentsV1?{
         limits:attachmentsV1,list:()=>row?.attachments||[],
@@ -384,13 +389,13 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
     }
   }catch(e){close(true);throw e}
   return {requestClose:back,park,resume,get parked(){return parked},dispose:()=>close(true),get dirty(){return editor.dirty},
-    get id(){return row?.id||'new'},get busy(){return editor.busy},restore:()=>route.show(row?.id,true),
+    get id(){return row?.id||'new'},get text(){return row?.text||''},get busy(){return editor.busy},restore:()=>route.show(row?.id,true),
     // For the page of v1: the save that a switch waits for, the note and the place of a take, and a time link.
     flush:()=>editor.flush(),note:async()=>{if(!row) await editor.make();return row?.id},anchor:()=>placed(editor.caret),
     open:reference=>editor.open(reference)}
 }
 
-export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,text='',existing=!!text,writing,references,save,close,generate,configure,files,publish,runs,isDraft,publicShare,autosave=false,store,blocks,take,player,workspace,speech,link,engine}){
+export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,text='',existing=!!text,writing,references,save,close,generate,configure,files,publish,runs,isDraft,publicShare,autosave=false,store,blocks,take,player,workspace,speech,link,engine,remove,plan}){
   editors.get(host)?.dispose()
   const root=document.createElement('div')
   root.className='note-editor'
@@ -543,8 +548,104 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
     status.textContent=message
     if(error && !confirming) status.scrollIntoView({block:'nearest'})
   }
+  // Delete and Plan a task stand beside Share note. Each shows only where it can be done.
+  const tool=(label,run)=>{
+    const button=document.createElement('button')
+    button.type='button'
+    button.className='ne-btn'
+    button.textContent=label
+    button.hidden=true
+    button.onclick=run
+    return button
+  }
+  const deleteButton=tool('Delete',()=>{
+    if(blocked()) return
+    if(fileBusy() || recorder.busy || generating || transcript.reading) return announce('Finish what is running first.')
+    closePlan()
+    ask('delete')
+  })
+  const planButton=tool('Plan a task',()=>openPlan())
+  // The note is saved first, so that Restore brings back what was typed.
+  async function erase(){
+    if(!current() || saving) return
+    saving=true
+    confirming=null
+    review.hidden=true
+    body.inert=true
+    paint()
+    announce('Deleting…')
+    try{
+      await saver?.flush()
+      if(draft.value!==original) throw Error('The note was not saved, so it was not deleted.')
+      await remove()
+    }catch(error){
+      if(!current()) return
+      body.inert=false
+      saving=false
+      paint()
+      return announce(error?.message||'The note was not deleted.',true)
+    }
+    if(current()) finish()
+  }
+  let planBox
+  function closePlan(){
+    planBox?.remove()
+    planBox=undefined
+  }
+  // The task text is the person's to change. Nothing of it is saved until the form that opens is saved.
+  function openPlan(){
+    if(planBox) return closePlan()
+    if(blocked()) return
+    const open=noteLines(draft.value).filter(line=>!line.checked)
+    if(!open.length) return announce('This note has no unchecked line.')
+    const element=(tag,name,text='')=>{
+      const node=document.createElement(tag)
+      node.className=name
+      node.textContent=text
+      return node
+    }
+    const box=planBox=element('div','ne-plan')
+    box.setAttribute('role','group')
+    box.setAttribute('aria-label','Plan a task')
+    const pick=element('select','ne-plan-line'),text=element('textarea','ne-plan-text')
+    pick.setAttribute('aria-label','Open task')
+    text.setAttribute('aria-label','Task text')
+    for(const task of open) pick.append(new Option('Line '+(task.line+1)+' · '+task.text,String(task.line)))
+    pick.hidden=open.length<2
+    Object.assign(text,{rows:3,maxLength:1500,dir:'auto',value:open[0].text.slice(0,1500)})
+    pick.onchange=()=>{
+      text.value=open.find(task=>String(task.line)===pick.value)?.text.slice(0,1500)??text.value
+    }
+    const send=page=>async()=>{
+      const value=text.value.trim()
+      if(blocked() || !value) return
+      try{
+        await make()
+        if(!current() || planBox!==box) return
+        if(draft.value!==original) throw Error('Save the note before planning a task.')
+        closePlan()
+        plan(page,value)
+      }catch(error){if(current()) announce(error?.message||'The task was not planned.',true)}
+    }
+    const row=element('div','ne-buttons')
+    row.append(tool('Review goal',send('goals')),tool('Schedule Agent task',send('schedules')),tool('Cancel',closePlan))
+    for(const button of row.children) button.hidden=false
+    box.append(pick,text,row)
+    box.onkeydown=event=>{
+      event.stopPropagation()
+      if(event.key==='Escape' && !event.isComposing){
+        event.preventDefault()
+        closePlan()
+        planButton.focus()
+      }
+    }
+    body.append(box)
+    text.focus()
+  }
   const stalePreview=()=>!!reviewed && runs.row()?.version!==reviewed.version
   function paint(){
+    deleteButton.hidden=!remove || !existing
+    planButton.hidden=!plan || !/\[ \]/.test(draft.value)
     find('count').textContent=draft.value.length.toLocaleString()+' characters'
     undo.hidden=!addition
     find('copy-note').disabled=!valid()
@@ -1366,7 +1467,12 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
       hasPreview()?'Preview text you haven’t added will be lost.':'',
       generating?'The preview request may still finish. Its result won’t be kept.':''
     ].filter(Boolean).join(' ')
-    find('accept').textContent=action==='discard'?'Discard and close':publish?(saveOnly?'Publish and close':'Close editor'):saveOnly?(audio?'Save note and close':'Save note only'):'Discard and close'
+    find('accept').textContent=action==='delete'?'Delete note':action==='discard'?'Discard and close':publish?(saveOnly?'Publish and close':'Close editor'):saveOnly?(audio?'Save note and close':'Save note only'):'Discard and close'
+    if(action==='delete'){
+      review.setAttribute('aria-label','Delete this note?')
+      find('confirm .ne-title').textContent='Delete this note?'
+      find('confirm p').textContent='You can restore it from the list under Deleted.'
+    }
     body.inert=true
     review.hidden=false
     find('keep').focus()
@@ -1433,6 +1539,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
     if(!current() || saving) return
     if(confirming==='discard'){finish();afterConfirm?.()}
     else if(confirming==='save') void commit()
+    else if(confirming==='delete') void erase()
     else if(confirming==='close'){
       if((publish || flushes && canSave()) && (saver?.pending || draft.value!==original)) void commit(false,true,afterConfirm)
       else{finish();afterConfirm?.()}
@@ -1466,6 +1573,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
   }
   const shareButton=find('share-note')
   shareButton.hidden=!publicShare
+  shareButton.after(planButton,deleteButton)
   shareButton.onclick=async()=>{
     if(blocked() || sharing) return
     const {openNoteShare}=await import('/note-library.js')
