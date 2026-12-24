@@ -46,16 +46,14 @@ export function flowOf(view, id) {
   return row?.text ? JSON.parse(row.text) : null
 }
 
-// input is the FLOW under its new revision, with the account that saves it where the caller knows it.
+// input is the FLOW under its new revision and the account that saves it.
 export function saveFlow(view, input) {
   const flow = flowOfInput(input)
-  if (!flow || flow.steps.length > 36) return refused('invalid_input')
+  if (!flow || !filled(input.account) || flow.steps.length > 36) return refused('invalid_input')
   const prior = flowOf(view, flow.id)
   if (flow.revision !== (prior?.revision ?? 0) + 1) return refused('stale_revision')
   if (!prior && flowsOf(view).length >= 100) return refused('limit_reached')
-  const author = input.account
-    ? {kind: 'owner', id: input.account, label: 'none'}
-    : (view.row('texts', prefix + flow.id)?.author ?? {kind: 'luma', id: 'none', label: 'none'})
+  const author = {kind: 'owner', id: input.account, label: 'none'}
   return done([{table: 'texts', id: prefix + flow.id, value: flowRow(flow, author)}], flow)
 }
 
