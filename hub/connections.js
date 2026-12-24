@@ -43,6 +43,8 @@ const CHANNEL = new Set([
   'proof'
 ])
 const SETTINGS = ['connections', 'hosted']
+// CONFIRMED BY of a connection that a press alone confirmed, with nobody signed in: no sign-out touches it.
+export const NO_ACCOUNT = 'local'
 const LABEL = /^[a-z0-9][a-z0-9-]{0,31}$/
 const RIGHTS_OF_A_RECORD = ['scopes', 'actions', 'targets', 'providers', 'universes', 'automations']
 // Contract 6.5, RIGHTS: what a member holds beside the device actions of the People grant. Each row is judged by its
@@ -458,13 +460,14 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
     )
 
   const limitsChanged = (record, next) => JSON.stringify(record.limits) !== JSON.stringify(next.limits)
-  const passed = confirmed => confirmed?.passport === true && confirmed?.owner === true
+  // At the local door the owner's press is the whole proof. Elsewhere a fresh sign-in goes with it.
+  const passed = (confirmed, door) => confirmed?.owner === true && (door === 'local' || confirmed.passport === true)
 
   const sinceNow = away => (away ? {after: away.after, since: clock.now()} : null)
 
   function change(view, {op, id, record, by, confirmed}) {
     if (op === 'make') {
-      if (!passed(confirmed)) return no('needs_person')
+      if (!passed(confirmed, record.door)) return no('needs_person')
       if (record.id !== id || view.connection(id)) return no('invalid_input', 'id')
       if (!DOORS.includes(record.door)) return no('invalid_input', 'door')
       const held = read(record)
@@ -495,7 +498,7 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
       next.away ??= null
       if (!goodAway(next.away)) return no('invalid_input', 'away')
       const needs = op !== 'narrow' || anyWider(now, next) || limitsChanged(now, next)
-      if (needs && !passed(confirmed)) return no('needs_person')
+      if (needs && !passed(confirmed, now.door)) return no('needs_person')
       if (!read(next).ok) return no('invalid_input', 'switches')
       // since is the time at which after was set: a time that stays keeps it.
       next.away = next.away?.after === now.away?.after ? (now.away ?? null) : sinceNow(next.away)
@@ -504,7 +507,12 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
       next.grantRevision = now.grantRevision + 1
       if (op === 'regrant') {
         next.base = 'active'
-        next.holds = next.holds.filter(hold => !GRANT_STEPS.includes(hold.by))
+        next.holds = next.holds.filter(
+          // A press that took the account off a local connection lifts the hold of its sign-out too.
+          hold =>
+            !GRANT_STEPS.includes(hold.by) &&
+            !(hold.by === 'sign-out' && next.door === 'local' && next.confirmedBy === NO_ACCOUNT)
+        )
         // A local connection runs on the machine of this access, which a move may have changed.
         if (next.door === 'local' && machineId !== null) next.device = machineId
         // After the grant steps a full time without the portal begins.

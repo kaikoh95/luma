@@ -89,7 +89,7 @@ export async function cloudExchange(peer,path,body,send=service){
   const pin=peer.pin,key=hash(peer.token||data.code),request=randomUUID()
   const box=seal({op,data,id:job?.[1],request,at:Date.now(),token:peer.token},key,pin,'request')
   const screen=op==='assist' && data.op==='host' && !!data.reply?.result?.image && box.length>32768
-  const clipFile=op==='clipboard' && data.op==='write'
+  const clipFile=op==='clipboard' && data.op==='write' || op==='agent' && data.op==='machinePoll' && !!data.done && box.length>32768
   // What is over the small size of a send goes one at a time, as a long message.
   const long=box.length>32768
   requireThat(box.length<=boxChars,413,tooMuch)
@@ -202,7 +202,6 @@ export class CloudTasks {
     this.controller=new AbortController()
     this.work=new Set()
     this.lanes=new Map()
-    this.queued=new Map()
     this.leaving=new Set()
     this.readIds=new Map()
     this.polls=[]
@@ -490,20 +489,14 @@ export class CloudTasks {
       this.hub.sessions.liveRows.some(r=>r.self===self && r.turnId===msg.data.turnId)) return perform()
     const name=traits?traits.lane===null?undefined:self+':'+traits.lane:lane(msg,self)
     if(!name) return perform()
-    const waiting=this.queued.get(self)||0
-    requireThat(waiting<8,429,'Finish a pending task before sending another.')
     const prior=this.lanes.get(name)
     const {promise,resolve}=Promise.withResolvers()
     this.lanes.set(name,promise)
-    this.queued.set(self,waiting+1)
     try{
       if(prior) await prior
       return await perform()
     }finally{
       if(this.lanes.get(name)===promise) this.lanes.delete(name)
-      const left=this.queued.get(self)-1
-      if(left) this.queued.set(self,left)
-      else this.queued.delete(self)
       resolve()
     }
   }
@@ -857,7 +850,8 @@ export class CloudTasks {
           this.work.delete(job)
           this.wake()
         })
-        this.work.add(job)
+        // A carried call may be held for long, and takes no place from the person's own requests.
+        if(task.class!=='connector') this.work.add(job)
       }
     }catch(e){
       if(signal.aborted || !this.current(key)) return

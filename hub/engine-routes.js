@@ -1,8 +1,20 @@
 // Which model a call may use (Contract E). Pure and synchronous: it reads what it is given and writes nothing.
 import {fromConnection} from './engine-contract.js'
 import {canonical} from './engine-identity.js'
+import {withNamed} from './provider-catalogue.js'
 
 const LEVELS = ['explicit', 'saved', 'feature', 'role', 'machineOverride']
+// A message of the owner's own goes to their own program whole, as when they use it themselves: not where they chose
+// Answer only or local only, and never a connected program's or a member's.
+export const mayGoWhole = ({requester, input}) =>
+  !fromConnection(requester) &&
+  requester.account.standing === 'owner' &&
+  input.answer_only !== true &&
+  input.local_only !== true
+export const runsWhole = route => route.type === 'cli' && route.holds.includes('machine-run')
+// What the program takes, the program takes: no size or kind of Luma's stands before it.
+const wholly = (route, {whole}) => whole === true && runsWhole(route)
+
 const priced = price => price !== null && price !== undefined && price !== 'unpriced' && price !== 'unknown'
 
 // The filters, in their order. The name is the reason of a refusal.
@@ -28,15 +40,17 @@ const FILTERS = [
   // Contract 6.5, MODELS: a member's turn goes to a local model of this computer alone.
   ['member', (route, {rights}) => !rights.models || (route.host === rights.models.host && route.type === 'local')],
   ['data-class', (route, {dataClass}) => dataClass !== 'local-only' || route.type === 'local'],
+  ['picked', (route, request) => !request.size.over || wholly(route, request)],
   [
     'modality',
-    (route, {size}) =>
-      // size.images counts the pictures that a person picked. A program takes a screen picture alone, never these.
-      (!(size.images > 0) || (route.takes.images === true && route.type !== 'cli')) &&
-      (!(size.audio > 0) || route.takes.audio === true)
+    (route, request) =>
+      // size.images counts the pictures that a person picked. A call takes none of them to a program.
+      wholly(route, request) ||
+      ((!(request.size.images > 0) || (route.takes.images === true && route.type !== 'cli')) &&
+        (!(request.size.audio > 0) || route.takes.audio === true))
   ],
   // A context that is not a number compares false, so an unknown one never fits.
-  ['context', (route, {size}) => size.bytes / 4 <= route.context],
+  ['context', (route, request) => wholly(route, request) || request.size.bytes / 4 <= route.context],
   ['budget', (route, {budget}) => budget.money === null || priced(route.price)]
 ]
 
@@ -67,7 +81,7 @@ export function createRoutes() {
     choose(request) {
       const level = LEVELS.find(name => request[name] != null) // left out counts as null
       const pin = level && request[level]
-      let left = pin ? request.catalogue.filter(route => matches(route, pin)) : request.catalogue
+      let left = pin ? withNamed(request.catalogue, pin).filter(route => matches(route, pin)) : request.catalogue
       // A card pins a revision: the same route under another one is not what was shown.
       if (pin?.route !== undefined && left.some(route => route.revision !== pin.revision))
         return refused(null, 'stale_revision')
@@ -79,7 +93,10 @@ export function createRoutes() {
         if (!left.length) reason = name
       }
       const [route] = left
-      if (!route) return refused(reason)
+      if (!route)
+        return reason === 'picked'
+          ? {...refused(reason, request.size.over.code), at: request.size.over.at}
+          : refused(reason)
       const effort = pin?.effort ?? null
       return {ok: true, route: effort === null ? route : {...route, effort}, why: level ?? 'first'}
     },
@@ -87,6 +104,7 @@ export function createRoutes() {
     size(view, {input, requester}) {
       const size = {bytes: Buffer.byteLength(canonical(input)), images: 0, audio: 0}
       if (!picks(requester)) return size
+      const free = mayGoWhole({requester, input})
       const seen = new Set()
       let all = 0,
         text = 0
@@ -99,10 +117,12 @@ export function createRoutes() {
         // What is held back on this machine does not go out through the portal, as at the door of notes.
         if (requester.kind === 'web' && row.withheld !== false) return no('not_found')
         const as = sendsAs(row.body.type)
-        if (as === null) return no('unsupported')
         all += row.body.size
         if (as === 'text') text += row.body.size
-        if (all > PICKED.bytes || text > PICKED.text) return no('invalid_input')
+        // For a program that takes the message whole these are no refusal: size.over keeps them for every other route.
+        const over = as === null ? 'unsupported' : all > PICKED.bytes || text > PICKED.text ? 'invalid_input' : null
+        if (over && !free) return no(over)
+        if (over) size.over ??= {code: over, at: 'references.' + index}
         if (as === 'image') size.images++
         // A recording with a transcript can go to every route: as its transcript where the route takes no sound.
         else if (as === 'audio' && !row.body.transcript) size.audio++
@@ -111,7 +131,7 @@ export function createRoutes() {
     },
     // An open run keeps the route it holds. Only that route's own record says whether it moved, never a default.
     changed(catalogue, route) {
-      const now = catalogue.find(found => found.id === route.id) ?? null
+      const now = withNamed(catalogue, {route: route.id}).find(found => found.id === route.id) ?? null
       const same = now?.revision === route.revision
       return {same, route: now}
     }

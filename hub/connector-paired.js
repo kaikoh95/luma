@@ -5,6 +5,7 @@ import {registry} from './action-registry.js'
 import {classOf} from './connector-carried.js'
 import {revision} from './connector-tools.js'
 import {contractVersion} from './engine-contract.js'
+import {sha} from './engine-identity.js'
 
 // The fields of each message besides v, id and type.
 const FORMS = {
@@ -13,6 +14,12 @@ const FORMS = {
   list: ['label', 'served', 'inside'],
   call: ['label', 'served', 'inside', 'tool', 'input']
 }
+// Those of a run that this coordinator started on the sender: its capability in the place of a name.
+const LENT = {
+  hello: ['capability', 'served', 'peer'],
+  list: ['capability', 'served', 'peer'],
+  call: ['capability', 'served', 'peer', 'tool', 'input']
+}
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const isText = value => typeof value === 'string' && value.length > 0
 // input is left out: it is read only after the stamp.
@@ -20,7 +27,9 @@ const VALID = {
   label: isText,
   served: value => value === null || isText(value),
   inside: value => value === null || typeof value === 'boolean',
-  tool: isText
+  tool: isText,
+  capability: isText,
+  peer: value => value === null || (isObject(value) && Number.isInteger(value.pid) && typeof value.path === 'string')
 }
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 
@@ -71,8 +80,10 @@ export function createPaired({host, home, prove, watch, carried, clock, constell
 
     // The form. The keys are counted and input is not read.
     const fields = isObject(message) ? Object.keys(message).filter(name => !['v', 'id', 'type'].includes(name)) : []
+    const lent = fields.includes('capability')
+    const forms = lent ? LENT : FORMS
     const form =
-      re !== null && message.v === contractVersion && Object.hasOwn(FORMS, message.type) ? FORMS[message.type] : null
+      re !== null && message.v === contractVersion && Object.hasOwn(forms, message.type) ? forms[message.type] : null
     if (
       !form ||
       fields.length !== form.length ||
@@ -94,7 +105,7 @@ export function createPaired({host, home, prove, watch, carried, clock, constell
     const place = call ? placeOf(message.tool) : {action: undefined, class: 'read'}
     const taken = carried.take({
       id: re,
-      connection: message.label,
+      connection: lent ? sha(message.capability) : message.label,
       pairing: sender.id,
       class: place.class,
       action: place.action,
@@ -105,9 +116,10 @@ export function createPaired({host, home, prove, watch, carried, clock, constell
     try {
       // 4. The watch first, so that a device that was removed or an account that ended counts before this message.
       await watch()
-      // A caller that may stand inside a run of Luma is not connected on this door.
-      if (message.inside !== false) return no()
-      const channel = {
+      // A caller that may stand inside a run of Luma is not connected on this door by a name. A run's capability is
+      // judged as one that came to the door of this computer (Contract M).
+      if (!lent && message.inside !== false) return no()
+      const named = {
         via: 'paired',
         account: {id: sender.accountId, standing: sender.standing},
         constellation,
@@ -122,17 +134,30 @@ export function createPaired({host, home, prove, watch, carried, clock, constell
         insideRun: message.inside,
         proof: null
       }
+      // The first peer that presents a capability holds it, so the peer of another computer says which one it is.
+      const run = lent && {
+        ...named,
+        via: 'bridge',
+        machine: host.machine,
+        deviceClass: 'hub',
+        shares: 0,
+        label: null,
+        capability: message.capability,
+        peer: message.peer && {pid: message.peer.pid, path: sender.id + ':' + message.peer.path},
+        insideRun: true
+      }
+      const channel = run || named
       const who = host.stamp(channel)
       if (!who.ok) return no()
       const connection = who.requester.id
       // The stamp finds an ended connection by its label too. It has no door any more.
-      if (host.view.connection(connection)?.base !== 'active') return no()
+      if (!lent && host.view.connection(connection)?.base !== 'active') return no()
 
       if (!call) {
-        if (message.served !== null) served.set(connection, message.served)
+        if (!lent && message.served !== null) served.set(connection, message.served)
         const described = await host.contract.describe({channel, requester: who.requester, input: {}, signal})
         if (described.problem !== null) return answer({code: described.problem})
-        if (message.type === 'hello') seen.add(connection)
+        if (!lent && message.type === 'hello') seen.add(connection)
         const tools = described.data.find(item => item.kind === 'tools')?.value ?? []
         return answer({ok: true, revision, tools: tools.map(tool => tool.name)})
       }

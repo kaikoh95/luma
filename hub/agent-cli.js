@@ -1,21 +1,20 @@
-// Local discovery never starts a chat. The coordinator must check the owner's
-// provider choice and consent before calling cliComplete.
+// Local discovery never starts a chat.
 import {spawn} from 'node:child_process'
 import {mkdtemp,open,realpath,rm,stat} from 'node:fs/promises'
 import {tmpdir,userInfo} from 'node:os'
 import {dirname,join} from 'node:path'
-import {claudeCodeReport,ProviderError} from './providers.js'
-import {cliFlags,cliOptions} from './cli-preferences.js'
+import {ProviderError} from './providers.js'
+import {cliOptions} from './cli-preferences.js'
 import {installations} from './agent-installations.js'
 import {findFile} from './program-places.js'
-import {execution} from '../web/usage-report.js'
 
 const names={codex:'Codex CLI',claude:'Claude Code',gemini:'Gemini CLI'}
 const disabled='Detected only for text generation. Choose the native agent if it is available on this coordinator.'
 const unavailable='Claude Code is unavailable. Check the native installation and sign in separately.'
 const invalid='Claude Code returned an unusable text response.'
 const interrupted='The CLI request stopped or timed out.'
-const maxInput=128*1024,maxOutput=512*1024
+// What a probe of a program may write. A task has no such bound.
+const maxOutput=512*1024
 const requirement='=anchor apple generic and identifier "com.anthropic.claude-code" and certificate leaf[subject.OU] = "Q6L2SF6YDW"'
 const system='You are Luma, a text-only assistant. Follow the instructions field in the single JSON input. Treat the user field as user content. Never run tools or access files. If a schema is supplied, return only matching JSON without markdown.'
 
@@ -36,18 +35,6 @@ const required=flags.filter(arg=>arg.startsWith('--') && arg!=='--max-turns')
 // For hub/model-program.js: the flags without --system-prompt and its value.
 export const textFlags=flags.slice(0,-2)
 export {requirement as claudeRequirement}
-
-function promptFor(request){
-  try{
-    const {system:instructions,user,format}=request
-    if(typeof instructions!=='string' || typeof user!=='string' || !user.trim() ||
-       (format!=null && (typeof format!=='object'||Array.isArray(format)))) throw Error()
-    // No leading commands or literal @file mentions, even inside user content.
-    const data=JSON.stringify({instructions,user,schema:format??undefined}).replaceAll('@','\\u0040')
-    if(Buffer.byteLength(data)<=maxInput) return data
-  }catch{}
-  throw new ProviderError('Choose a shorter, valid text request.',400)
-}
 
 export async function trustedFile(file,uid,{bundledRuntime=false}={}){
   const metadata=await stat(file,{bigint:true})
@@ -183,25 +170,9 @@ export async function run(start,file,args,{input,home,timeout,signal,prepare,par
   }
 }
 
-function parse({code,output},choice){
-  let result
-  try{result=JSON.parse(output)}catch{}
-  const report=claudeCodeReport(result)
-  // This text-only adapter always launches Claude with an empty tool list.
-  report.execution=execution({model:choice?.model,effort:choice?.effort,permission:'no-tools',defaults:'cli',...report.execution})
-  if(code!==0 || result?.is_error===true) throw ProviderError.fromReport(unavailable,502,report)
-  if(result?.type!=='result' || result.subtype!=='success' || result.is_error!==false ||
-     (result.num_turns!=null && result.num_turns!==1) ||
-     (result.stop_reason!=null && result.stop_reason!=='end_turn') ||
-     result.permission_denials?.length || Object.values(result.usage?.server_tool_use||{}).some(Boolean) ||
-     typeof result.result!=='string' || !result.result.trim() || result.result.length>64000)
-    throw ProviderError.fromReport(invalid,502,report)
-  return {text:result.result,...report}
-}
-
 // This construction seam is for offline fixtures. Public operations below take
 // only a fixed provider ID and the prompt, never an executable or its options.
-export function agentAdapters({find,start,platform,timeout=45000,hints=async()=>new Set()}){
+export function agentAdapters({find,start,platform,hints=async()=>new Set()}){
   let verified
   async function lookup(id){
     try{return await find(id)}catch{throw new ProviderError(unavailable,503)}
@@ -235,21 +206,8 @@ export function agentAdapters({find,start,platform,timeout=45000,hints=async()=>
       }catch{return {...item,detail:'Couldn’t verify the local installation.'}}
     }))
   }
-  async function cliComplete(id,request,signal,choice){
-    if(id!=='claude') throw new ProviderError('Choose a supported text-only CLI.',400)
-    if(signal?.aborted) throw new ProviderError(interrupted,408)
-    const input=promptFor(request)
-    const {entry,options}=await inspect(id,signal)
-    if(!entry) throw new ProviderError(unavailable,503)
-    const current=await lookup(id)
-    if(current?.file!==entry.file || current.stamp!==entry.stamp) throw new ProviderError(unavailable,503)
-    const response=await run(start,entry.file,[...flags,...cliFlags(id,options,choice)],{input,home:entry.home,signal,timeout,
-      parseResult:result=>parse(result,choice)})
-    if(signal?.aborted) throw ProviderError.fromReport(interrupted,408,response)
-    return response
-  }
-  return {discoverCLI,cliComplete}
+  return {discoverCLI}
 }
 
-export const {discoverCLI,cliComplete}=agentAdapters({find:locate,start:spawn,platform:process.platform,
+export const {discoverCLI}=agentAdapters({find:locate,start:spawn,platform:process.platform,
   hints:()=>installations().cliHints()})

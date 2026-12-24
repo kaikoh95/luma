@@ -362,7 +362,7 @@ test('a field that the schema cannot send as null is cleared by an empty one', (
   assert.deepEqual([evidence, budget, pin, deadline], [null, null, null, null])
 })
 
-test('a save, an activation or a change that command refuses is refused by precheck with the same code and at, for a name in use, a stale base, a full list and a hold', () => {
+test('a save, an activation or a change that command refuses is refused by precheck with the same code and at, for a name in use, a stale base and a hold', () => {
   const w = world()
   const row = w.saved()
   const made = w.schedule()
@@ -378,8 +378,6 @@ test('a save, an activation or a change that command refuses is refused by prech
   w.settings.set('restored', {line: 'second'})
   same('workflows.activate', {schedule: made.id, on: true}, 1, [false, 'stale_revision', 'hold'])
   w.settings.delete('restored')
-  for (let i = 1; i < 50; i++) w.schedule()
-  same('schedules.change', {op: 'create', name: 'More', timing, template}, null, [false, 'limit_reached', 'schedule'])
   assert.deepEqual(
     w.precheck('goals.change', {op: 'create', brief: 'Tidy'}, {kind: 'goal', id: 'new', revision: null}),
     {

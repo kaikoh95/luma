@@ -2,7 +2,7 @@
 // address that ends in /v1/ is called by chat completions, as today, and the compatible adapter does that.
 // The Ollama of this machine is asked for its list before each call, and a saved address is not. No word of an error
 // that a server sends leaves this file.
-import {post, records, names, use, prompt, maxOutput, mostFor} from './model-wire.js'
+import {post, records, names, use, prompt, patientFetch} from './model-wire.js'
 import {count} from './model-anthropic.js'
 import {createCompatible} from './model-compatible.js'
 
@@ -76,7 +76,6 @@ function request({route, parts, schema}, tools) {
     ],
     stream: true,
     think: false,
-    options: {num_predict: maxOutput},
     ...(tools.length
       ? {
           tools: tools.map(({name, description, schema}) => ({
@@ -101,7 +100,7 @@ function usageOf(record) {
   return Object.values(usage).some(Number.isSafeInteger) ? {type: 'usage', ...usage, source: 'provider'} : null
 }
 
-export function createOllama({fetcher = fetch, open}) {
+export function createOllama({fetcher = patientFetch, open}) {
   // Chat completions, for a saved address that ends in /v1/. The connection is the one read for this call. The name
   // is that of the server whose request has today's form: max_tokens.
   const chat = (spec, connection, signal) =>
@@ -148,7 +147,6 @@ export function createOllama({fetcher = fetch, open}) {
         body: request(spec, tools.out),
         signal,
         fetcher,
-        most: mostFor(spec.parts),
         headers: {
           accept: 'application/x-ndjson',
           ...(route.provider === 'ollama-custom' && connection.key ? {authorization: 'Bearer ' + connection.key} : {})

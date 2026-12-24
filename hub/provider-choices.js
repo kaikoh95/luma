@@ -3,7 +3,7 @@
 
 import {sensitive} from './agent-handoffs.js'
 import {canonical, machineId, sha} from './engine-identity.js'
-import {providerNames} from './provider-catalogue.js'
+import {providerNames, withNamed} from './provider-catalogue.js'
 
 // The providers and their types are those of the catalogue. A phone's own AI is no setting's provider.
 const typeOf = provider =>
@@ -102,7 +102,9 @@ const fits = (route, pin) =>
   (pin.model === null || (route.model !== 'undisclosed' && route.model === pin.model))
 // A route without a list of efforts offers none.
 const offers = (route, {effort, mode}) =>
-  (effort === null || route.efforts?.includes(effort) === true) && (mode === null || route.permissions.includes(mode))
+  // A program takes what it takes: it alone says that it does not know an effort.
+  (effort === null || route.type === 'cli' || route.efforts?.includes(effort) === true) &&
+  (mode === null || route.permissions.includes(mode))
 
 // ---------------------------------------------------------------- providers.shown
 
@@ -173,7 +175,7 @@ export function choiceOf(view, {feature, chat, automation, machine, purpose}) {
 export function explain(view, pin, routes, nameOf) {
   const no = (reason, route = null) => ({available: false, reason, route})
   if (!pin) return {available: true, reason: null, route: null}
-  const there = routes.filter(route => fits(route, pin))
+  const there = withNamed(routes, pin).filter(route => fits(route, pin))
   if (!there.length)
     return no(`This model is no longer offered on ${nameOf?.(pin.machine) ?? 'that machine'}. Choose another.`)
   const offered = there.filter(route => offers(route, pin))
@@ -212,7 +214,7 @@ const FORMS = {
   shown: value => (shown(value) ? null : 'invalid_input'),
   route(value, _, view, {routes, bound}) {
     if (!isPin(value)) return 'invalid_input'
-    const there = routes.filter(route => fits(route, value))
+    const there = withNamed(routes, value).filter(route => fits(route, value))
     if (!there.some(route => offers(route, value))) return 'not_offered'
     if (!there.some(route => route.type !== 'local')) return null
     const given = view.setting(`providers.consent.${value.machine}.${value.provider}`)
@@ -227,7 +229,8 @@ const FORMS = {
     if (!isProgram(value)) return 'invalid_input'
     const modes = Object.values(value.modes)
     if (value.model === null && value.effort === null && !modes.length) return null
-    const there = routes.filter(route => fits(route, {machine, provider, model: value.model}))
+    const pin = {machine, provider, model: value.model}
+    const there = withNamed(routes, pin).filter(route => fits(route, pin))
     return (modes.length ? modes : [null]).every(mode =>
       there.some(route => offers(route, {effort: value.effort, mode}))
     )

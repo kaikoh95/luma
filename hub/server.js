@@ -46,6 +46,7 @@ import {universeRuntime} from './universe.js'
 import {universeGraphLimit,universeOriginalLimit} from '../web/universe-crypto.js'
 import {Beams} from './beam.js'
 import { Hub, Problem, requireThat, secret } from './core.js'
+import {patientFetch} from './model-wire.js'
 
 const root = fileURLToPath(new URL('../',import.meta.url))
 const nativePath = kind => join(root,'mac/bin/luma-'+kind)
@@ -131,6 +132,7 @@ async function body(req,{open=false,note=false,approvalOnly=false,door}={}) {
     return value
   }
   requireThat(value && typeof value==='object' && !Array.isArray(value),400,'Expected an object.')
+  if(approvalOnly) requireThat(size>0 && (!Object.keys(value).length || Object.keys(value).length===1 && value.scope==='chat'),400,'Review the original request without changes.')
   requireThat(size<=requestBytes || noteDocumentWrite(value),413,tooMuch)
   return value
 }
@@ -144,7 +146,7 @@ const security={
 }
 
 export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatform=platformFor(),sample=systemSampler(dir),cloudSend,discoverOnLaunch=false,
-  providerKey=helper('credentials'),providerFetch=fetch,
+  providerKey=helper('credentials'),providerFetch=patientFetch,
   port=9043,lanPort=9044,browserOrigin,releaseDir,token=secret(),instance=null,permissionsProof,linkKey=null,open=openDashboard,
   hosts=interfaces,execute,assistAdapter,think=helper('intelligence'),catalog,wrapKey=null,press=null}={}) {
   const useInstalledAction=execute===undefined
@@ -231,7 +233,6 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   let scanned=Date.now()
   const networks=new Map()
   const opening=new Map()
-  const limits=new Map()
   let lastHost=null,closed=false
   const selectedHosts=()=>new Set(hub.data.devices.filter(d=>d.platform!=='web'&&!d.cloudPin).map(d=>d.host).filter(Boolean))
   function closeLan(host) {
@@ -328,12 +329,6 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     }
     if(!local){
       if(!browser) requireThat(req.socket.server===networks.get(hostAddress)?.server && !req.headers.origin,403,'Only paired apps can use this endpoint.')
-      const key=browser?'web-'+(req.socket.remoteAddress):req.socket.remoteAddress
-      if (limits.size>1000) limits.clear()
-      const last=limits.get(key)
-      const counter=last && Date.now()<last.end ? last : {n:0,end:Date.now()+60000}
-      limits.set(key,counter)
-      requireThat(++counter.n<=180,429,'Please wait a minute.')
     }
     if(local && path==='/v1/dashboard-key' && req.method==='POST'){
       const key=codes.redeem((await body(req,{open:true})).code)

@@ -386,18 +386,18 @@ export function mount(host, SHELL, seed) {
 
   function draw() {
     const live = data.rows.filter(row => row.state !== 'ended')
-    status.textContent = !data.signedIn
-      ? 'You are not signed in. Sign in to Luma to connect an agent.'
-      : !data.setting
-        ? live.length
-          ? 'Connections is off. No agent can use Luma until you turn it on.'
-          : 'Connections is off. Connect an agent turns it on.'
+    // The app connects a program on this computer with nobody signed in. The portal does not.
+    const canConnect = data.signedIn || SHELL.surface === 'app'
+    status.textContent = !canConnect
+      ? 'Sign in to your portal account to connect a program.'
+      : !data.setting && live.length
+        ? 'Connections is off. Turn it on to let these programs reach Luma.'
         : data.rows.length
           ? ''
-          : 'No agent is connected. Connect an agent to begin.'
+          : 'No program is connected yet.'
 
     const buttons = []
-    if (data.signedIn) buttons.push(action('connect', 'Connect an agent', () => openForm(null)))
+    if (canConnect) buttons.push(action('connect', 'Connect an agent', () => openForm(null)))
     if (live.some(row => row.state === 'active'))
       buttons.push(action('pause-all', 'Pause all', () => act(null, 'agents.pause', {connection: 'all'})))
     if (data.setting)
@@ -535,7 +535,9 @@ export function mount(host, SHELL, seed) {
         buttons.push(
           action('pause', 'Pause', () => act(row, 'agents.pause', {connection: row.connection}), `Pause ${about}`)
         )
-      if (['paused', 'suspended', 'restored'].includes(row.state) && row.code !== 'signed_out')
+      // In the app, the owner's press also resumes a program on this computer after a sign-out.
+      const pressLifts = SHELL.surface === 'app' && row.door === 'local'
+      if (['paused', 'suspended', 'restored'].includes(row.state) && (row.code !== 'signed_out' || pressLifts))
         buttons.push(
           action('resume', 'Resume', () => act(row, 'agents.resume', {connection: row.connection}), `Resume ${about}`)
         )
@@ -1229,7 +1231,7 @@ export function mount(host, SHELL, seed) {
       }
       const before = new Set(data.rows.map(one => one.connection))
       await confirm(value, {
-        done: row ? 'Access changed.' : 'Connected. Now copy the line into the agent.',
+        done: row ? 'Access changed.' : 'Connected. Add Luma to your program with a line to copy below.',
         row: row?.connection,
         onDone: () => {
           if (form?.node === node) {

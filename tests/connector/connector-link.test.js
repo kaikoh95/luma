@@ -183,7 +183,6 @@ test('a flood of the class leaves the 8 of the sender, the 120 change IDs and th
   const flood = Array.from({length: 130}, (_, n) => w.task(far, 'connector', message(n), {kind: 'connector'}))
   await new Promise(setImmediate)
   assert.equal(made.calls.paired.length, 130)
-  assert.equal(w.cloud.queued.size, 0)
   assert.equal(w.cloud.readIds.size, 0)
   assert.deepEqual([far.history, w.hub.saves], [undefined, 0])
   // A change of the same device goes through at once, behind none of them.
@@ -213,7 +212,7 @@ test('while one engineWork is held for 25 s, a machinePoll and a change of the s
   await new Promise(setImmediate)
   assert.equal(made.calls.work.length, 1)
   assert.deepEqual(made.calls.work[0].slice(0, 2), [far.id, workCall])
-  assert.deepEqual([far.history, w.hub.saves, w.cloud.queued.size], [undefined, 0, 0])
+  assert.deepEqual([far.history, w.hub.saves], [undefined, 0])
 
   assert.equal((await w.task(far, 'agent', {op: 'machinePoll'})).status, 200)
   assert.equal((await w.task(far, 'destinations', {name: 'Desk'})).status, 200)

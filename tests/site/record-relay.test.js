@@ -276,7 +276,7 @@ test('a record that cannot be read answers 503 for every op of the record, and l
   assert.deepEqual(await p.call({op: 'leave', id: linkOf('1')}, owner), {status: 200, text: '{"ok":true}', body: yes})
 })
 
-test('50 and 100 a minute, 6 of 24 places, 760,000 characters, by the clock. A full class leaves send its 150, 300 and 18 places, and full sends leave the class its 6', async t => {
+test('1,200 a minute and 760,000 characters, by the clock. A full class leaves send its 150, 300 and 24 places', async t => {
   const key = keyOf('1'),
     box = boxOf('A')
   const p = portal(t, {
@@ -292,9 +292,8 @@ test('50 and 100 a minute, 6 of 24 places, 760,000 characters, by the clock. A f
     assert.deepEqual([answer.status, answer.body], [429, body])
   }
 
-  await through('connectorSend', 'a', 50)
+  await through('connectorSend', 'a', 1200)
   await refused('connectorSend', 'a', busy)
-  await through('connectorSend', 'b', 50)
   await refused('connectorSend', 'c', busy)
   // The class is full for this minute, and send has all of its own.
   await through('send', 'a', 150)
@@ -308,7 +307,7 @@ test('50 and 100 a minute, 6 of 24 places, 760,000 characters, by the clock. A f
   await through('connectorSend', 'c', 1)
   await through('send', 'c', 1)
 
-  // Places. Six of the class wait, then send has 18 of the 24.
+  // Places. Calls of the class wait in any number, and send has its 24 all the same.
   const waiting = []
   const wait = async (op, letter, times) => {
     for (let n = 0; n < times; n++) waiting.push(p.start({op, pin: pinOf(letter), box}))
@@ -321,16 +320,9 @@ test('50 and 100 a minute, 6 of 24 places, 760,000 characters, by the clock. A f
   const leave = async () => {
     for (const call of waiting.splice(0)) assert.equal((await call.close()).status, 504)
   }
-  await wait('connectorSend', 'a', 6)
-  await refused('connectorSend', 'b', busy)
-  await wait('send', 'a', 18)
-  await refused('send', 'b', unavailable)
-  await leave()
-  // 24 sends wait, and the class still has its six and no more.
+  await wait('connectorSend', 'a', 30)
   await wait('send', 'a', 24)
   await refused('send', 'b', unavailable)
-  await wait('connectorSend', 'a', 6)
-  await refused('connectorSend', 'b', busy)
   await leave()
 
   // The size of the box, in characters.

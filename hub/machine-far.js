@@ -140,12 +140,12 @@ const isAnswer = answer =>
 
 /**
  * The coordinator's side. link is the LINK PORT of Contract U for the machines that are linked here, and work
- * answers the call that such a machine keeps waiting.
+ * answers the call that such a machine keeps waiting. lost is told of a machine that is not there any more.
  *
  * @param {{clock: import('../types/engine.d.ts').Clock, may: (operation: string) => any,
- *   machines: () => string[]}} options
+ *   machines: () => string[], lost?: (machine: string) => void}} options
  */
-export function createFar({clock, may, machines}) {
+export function createFar({clock, may, machines, lost = () => {}}) {
   // One for each machine that has a call waiting, or had one in the last 35 s.
   const states = new Map()
   let closed = false,
@@ -168,6 +168,7 @@ export function createFar({clock, may, machines}) {
     const state = states.get(id)
     if (!state) return
     states.delete(id)
+    lost(id)
     state.lapse?.abort()
     for (const sent of [...state.pending.keys()]) fail(state, sent)
     state.held?.end()

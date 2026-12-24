@@ -33,7 +33,7 @@ function oneWay(launch) {
         const s = got.stats
         events.push(usageEvent({input: s?.input_tokens, output: s?.output_tokens, cached: s?.cached}))
         const failed = got.status !== 'success'
-        if (!(stopped && failed)) events.push(reportEvent(answer, failed))
+        if (!(stopped && failed)) events.push(reportEvent(answer || got.error?.message, failed))
         done = true
       }
       return {events, write: [], done}
@@ -50,6 +50,11 @@ export const gemini = {
   id: 'gemini-cli',
   asking: ['auto_edit', 'plan'],
   asks: help => flag(help) !== null,
-  open: ({launch, help, home, mcp = null}) =>
-    flag(help) ? agentProtocol(launch, argsFor(launch, [flag(help)]), home, mcp) : oneWay(launch)
+  open({launch, help, home, folder, mcp = null}) {
+    // The folder of the attached files is outside the folder that the program works in.
+    const also = folder && /--include-directories(?![\w-])/.test(help) ? ['--include-directories', folder] : []
+    const acp = flag(help)
+    const talk = acp ? agentProtocol(launch, argsFor(launch, [acp]), home, mcp, {flagged: true}) : oneWay(launch)
+    return {...talk, args: [...talk.args, ...also]}
+  }
 }

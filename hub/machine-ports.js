@@ -530,12 +530,14 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
   /**
    * Contract 5.24, 6: the executor for the work that the coordinator of this machine's link sends, over far.db and
    * with the provider and the works of this computer. machine is the device of the link, may and epoch are those of
-   * the far end, and open and closed are its two around each perform, so that the first input finds a word.
+   * the far end, and open and closed are its two around each perform, so that the first input finds a word. lent holds
+   * the capability of each run for as long as its program goes on.
    *
    * @param {{machine: string, may: (command: any) => any, epoch: () => number,
-   *   open: (operation: string) => Promise<void>, closed: (operation: string) => void}} given
+   *   open: (operation: string) => Promise<void>, closed: (operation: string) => void,
+   *   lent?: {add(capability: string): () => void}}} given
    */
-  async function far({machine, may, epoch, open: opened, closed}) {
+  async function far({machine, may, epoch, open: opened, closed, lent}) {
     if (!here) throw new Error('no_link')
     const {programs, work, secret, program} = here
     return machineExecutor({
@@ -548,7 +550,15 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
       view: () => null,
       clock,
       limits,
-      provider: programs,
+      provider: {
+        ...programs,
+        start(launch, given) {
+          const end = given.capability ? lent?.add(given.capability) : null
+          const run = programs.start(launch, given)
+          if (end) run.over.then(end)
+          return run
+        }
+      },
       work: {
         ready: work.ready,
         async perform(command, tools) {

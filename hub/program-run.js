@@ -6,8 +6,8 @@ import {spawn as nodeSpawn} from 'node:child_process'
 import {randomBytes} from 'node:crypto'
 import {mkdtempSync, rmdirSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {dirname, join} from 'node:path'
-import {providerNames} from './provider-catalogue.js'
+import {dirname, extname, join} from 'node:path'
+import {providerNames, withNamed} from './provider-catalogue.js'
 
 const LINE_BYTES = 1_048_576
 // A question of a program waits until the person answers or the run is stopped. This is the end of the year 9999.
@@ -22,11 +22,14 @@ const DRAIN = 1000
 const LOOK_EVERY = 50
 // At most one progress is told in this time.
 const PROGRESS_MS = 1000
+// The words that come within this time are told as one piece, as each event is a stored row.
+const DELTA_MS = 250
 
 const said = {
   missing: 'The program could not be found, so nothing was started.',
   cannotAsk: 'This version cannot ask you, so it was not started in a mode that asks.',
   start: 'The program could not be started.',
+  attach: 'An attached file could not be saved on this computer, so nothing was started.',
   noReport: 'The program ended without a report.',
   tooLong: 'The program wrote more than Luma reads.',
   noForm: 'The program did not answer in a form that Luma reads.'
@@ -63,6 +66,22 @@ const isJson = text => {
   }
 }
 
+// A plain base name that no other file of the run has, also where case does not tell two names apart.
+function fileName(name, taken) {
+  const plain = String(name)
+    .split(/[/\\]/)
+    .at(-1)
+    .replace(/\p{Cc}/gu, '')
+    .trim()
+  const base = plain && plain !== '.' && plain !== '..' ? plain : 'file'
+  const end = extname(base)
+  let free = base
+  for (let n = 2; taken.has(free.normalize().toLowerCase()); n++)
+    free = base.slice(0, base.length - end.length) + ' (' + n + ')' + end
+  taken.add(free.normalize().toLowerCase())
+  return free
+}
+
 // launcher is {node, script, data}: Luma's own tools for a program in a run (hub/luma-mcp.js), with the folder of the
 // hub. Without one no program is given them.
 export function createPrograms({
@@ -83,12 +102,9 @@ export function createPrograms({
 
   const adapterOf = id => (Object.hasOwn(adapters, id) ? adapters[id] : null)
   const routeOf = (id, model) =>
-    catalogue
-      .routes(machine)
-      .find(
-        route =>
-          route.provider === id && route.model === (model ?? 'undisclosed') && route.holds.includes('machine-run')
-      )
+    withNamed(catalogue.routes(machine), {machine, provider: id, model}).find(
+      route => route.provider === id && route.model === (model ?? 'undisclosed') && route.holds.includes('machine-run')
+    )
   const asks = id => known.get(id) ?? null
 
   // What find says now, or null. Only the yes or no of asking is kept.
@@ -115,6 +131,7 @@ export function createPrograms({
     let reported = false
     let ending = false
     let over = false
+    let folder = null // the attached files of this run
     let held = null // the folder of the capability's file, while there is one
     let finish
     const finished = new Promise(resolve => {
@@ -131,6 +148,37 @@ export function createPrograms({
       quiet?.abort()
       quiet = null
       kept = null
+    }
+
+    // The first piece of an answer is told at once. What follows within DELTA_MS is joined.
+    let joining = null
+    let joined = ''
+
+    function flushDelta() {
+      if (!joined) return
+      const text = joined
+      joined = ''
+      send({type: 'delta', text})
+    }
+
+    function tellDelta(event) {
+      if (joining) {
+        joined += event.text
+        return
+      }
+      send(event)
+      pace()
+    }
+
+    function pace() {
+      const beat = (joining = new AbortController())
+      clock.sleep(DELTA_MS, beat.signal).then(() => {
+        if (beat.signal.aborted) return
+        joining = null
+        if (!joined) return
+        flushDelta()
+        pace()
+      })
     }
 
     function tellProgress(event) {
@@ -157,7 +205,9 @@ export function createPrograms({
       send(event)
     }
 
+    // Words that wait go out before whatever follows them.
     function send(event) {
+      if (event.type !== 'delta') flushDelta()
       try {
         Promise.resolve(emit(event)).catch(() => {})
       } catch {}
@@ -193,11 +243,15 @@ export function createPrograms({
       over = true
       dropFile()
       dropProgress()
+      joining?.abort()
       stopping.abort()
       signal?.removeEventListener('abort', stop)
       child?.stdin?.destroy()
       child?.stdout?.destroy()
       child?.stderr?.destroy()
+      try {
+        if (folder) rmSync(folder, {recursive: true, force: true})
+      } catch {}
       runs.delete(run)
       finish()
     }
@@ -288,6 +342,7 @@ export function createPrograms({
         if (event.type === 'report') report(event)
         else if (event.type === 'prompt') tell({...event, expires: NEVER})
         else if (event.type === 'progress') tellProgress(event)
+        else if (event.type === 'delta') tellDelta(event)
         else tell(event)
       }
       if (answered.done) child.stdin.end()
@@ -328,6 +383,18 @@ export function createPrograms({
       done()
     }
 
+    // Each binary input is written for the program to read, and named by its path in place of its text.
+    function attached() {
+      const taken = new Set()
+      return launch.inputs.map(input => {
+        if (typeof input.data !== 'string') return input
+        folder ??= mkdtempSync(join(temp, 'luma-run-'))
+        const saved = join(folder, fileName(input.name, taken))
+        writeFileSync(saved, Buffer.from(input.data, 'base64'), {flag: 'wx', mode: 0o600})
+        return {...input, saved}
+      })
+    }
+
     async function begin() {
       const found = await look(launch.provider)
       if (over) return
@@ -341,8 +408,16 @@ export function createPrograms({
         fail(cannot)
         return done()
       }
+      let inputs
       try {
-        talk = adapter.open({launch, help: found.help, home, mcp: toolServer()})
+        inputs = attached()
+      } catch {
+        fail(said.attach)
+        return done()
+      }
+      try {
+        const mcp = toolServer()
+        talk = adapter.open({launch: {...launch, inputs}, help: found.help, home, folder, mcp})
         session =
           sessions?.begin({
             operation: launch.operation,
@@ -399,7 +474,7 @@ export function createPrograms({
         done()
       })
     }
-    return {stop, answer}
+    return {stop, answer, over: finished}
   }
 
   return {

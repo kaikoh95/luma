@@ -40,6 +40,10 @@ function statusOf(live) {
   const why = reasonText(turn.reason)
   if (turn.paused) return sentence('Paused.', why)
   if (turn.state === 'running' && LINKS[live.link]) return sentence(LINKS[live.link], reasonText(live.code))
+  if (turn.state === 'running' && turn.until > Date.now()) {
+    const at = new Date(turn.until).toLocaleString([], {weekday: 'short', hour: 'numeric', minute: '2-digit'})
+    return `The AI provider asked to wait. Luma goes on by itself at ${at}.`
+  }
   if (turn.state === 'running') return turn.steps?.findLast(step => step.state === 'running')?.title ?? WORDS.running
   if (turn.state === 'stopped') {
     // What is left to do: the asked steps that have not ended.

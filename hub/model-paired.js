@@ -6,7 +6,9 @@ import {randomUUID} from 'node:crypto'
 import {baseId} from './coordinator.js'
 import {requireThat} from './core.js'
 
-const limit = 13000
+// What the link to another computer carries in one message, the request class of an upload there: an input to think
+// about and a thought, each way.
+export const thoughtBytes = 500 * 1024
 const codes = new Set([
   'limited',
   'signed_out',
@@ -56,7 +58,7 @@ export function createPaired({think}) {
         tools: tools ?? [],
         schema: schema ?? null
       }
-      if (Buffer.byteLength(JSON.stringify(input)) > limit) {
+      if (Buffer.byteLength(JSON.stringify(input)) > thoughtBytes) {
         yield refused('too_large')
         return
       }
@@ -82,8 +84,7 @@ export function createPaired({think}) {
 // A call is delivered once. It has its own lease, which the machine renews while it holds the call, so a lost reply
 // ends it. A thought that was taken is never asked for again.
 const lease = 35000
-const thoughtBytes = 13000,
-  pageBytes = 14000,
+const pageBytes = 14000,
   maxPages = 40,
   maxRows = 400
 const bytes = (/** @type {unknown} */ value) => Buffer.byteLength(JSON.stringify(value))
@@ -341,7 +342,7 @@ export function createPairedHost(hub) {
   })
 }
 
-/** THOUGHT in at most 13,000 bytes. A delta is left out where the reply has the text. */
+/** THOUGHT in at most thoughtBytes. A delta is left out where the reply has the text. */
 /** @param {any} thought @param {string} call */
 function fitThought(thought, call) {
   if (!Array.isArray(thought?.events)) return lost(call)
