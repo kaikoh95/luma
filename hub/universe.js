@@ -264,7 +264,7 @@ export function universeRuntime(hub,cloud,{fetcher=fetch,keychain}={}){
   }
   async function retrieve(self,text,inherited=[],options={}){
     const revisions=noteRevisions(text)
-    const notes=revisions.length?readNoteReferences(hub,self,revisions):[]
+    const notes=revisions.length?await readNoteReferences(hub,self,revisions):[]
     const knowledge=await retrieveGraph(self,text,inherited,options)
     return notes.length?[...knowledge,...notes]:knowledge
   }
