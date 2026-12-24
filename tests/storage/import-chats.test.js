@@ -7,7 +7,9 @@ import test from 'node:test'
 import * as chats from '../../hub/import-chats.js'
 import {canonical} from '../../hub/engine-identity.js'
 import {createIsolation} from '../../hub/engine-isolation.js'
+import {retiredProof} from '../../hub/chat-history.js'
 import {readToday} from '../../hub/workspace-import.js'
+import {chatsHost} from '../support/chats-profile.js'
 import {tempFolder} from '../support/temp.js'
 
 const sha = value => createHash('sha256').update(value).digest('hex')
@@ -258,4 +260,59 @@ test("an imported chat of a phone, of the portal and of a removed device is not_
       [true, 'not_found', 'not_found', 'not_found']
     )
   }
+})
+
+test("a member's chats and goals go to that member alone, and no archive of one account moves a chat of another", async t => {
+  const MEMBER = uuid(950),
+    WEB = uuid(951)
+  const mine = {self: WEB, account: MEMBER}
+  const got = await imported(t, {
+    devices: [...devices, {id: WEB, platform: 'web', accountId: MEMBER, cloudPin: sha('pin 2')}],
+    chatRuns: [turn(4, 4, {account: 7}), turn(3, 3, {...mine, goalId: uuid(70)}), turn(2, 2, mine), turn(1, 1)],
+    chatArchives: {[WEB]: [uuid(1), uuid(2), uuid(88)]}
+  })
+  assert.deepEqual(
+    values(got, 'chats').map(row => [row.id, row.account, row.author.kind, row.author.id, row.ownerOfChat.account]),
+    [
+      [uuid(1), 'owner', 'owner', 'owner', undefined],
+      [uuid(2), MEMBER, 'member', MEMBER, MEMBER],
+      [uuid(3), MEMBER, 'member', MEMBER, MEMBER]
+    ]
+  )
+  assert.deepEqual(
+    values(got, 'texts').map(row => row.id),
+    ['chatmark_' + uuid(2)]
+  )
+  assert.deepEqual(
+    got.unresolved.map(row => [row.place, row.code]),
+    [['luma.json/chatRuns/0', 'invalid_input']]
+  )
+})
+
+test('a retired turn ID is refused for good, by the import and by the hand-over of a browser', async t => {
+  const pairs = [
+    [retiredProof(PHONE, uuid(2)), 1],
+    [retiredProof('mac', uuid(3)), 1]
+  ]
+  const got = await imported(t, {chatRuns: [turn(2, 1, {self: PHONE}), turn(1, 1)], retiredTurns: pairs})
+  assert.deepEqual(
+    chatOf(got, 1).body.turns.map(old => old.turn),
+    [uuid(1)]
+  )
+  assert.deepEqual(got.unresolved, [{table: 'chats', id: uuid(2), place: 'luma.json/chatRuns/0', code: 'deleted'}])
+  assert.equal(textOf(got, 'chatretired').text, canonical({v: 1, pairs}))
+
+  const h = await chatsHost(t)
+  await h.fill(got.rows.filter(row => row.table === 'texts'))
+  const old = n => ({turn: uuid(n), at: n, ask: {text: 'Question ' + n, cut: false}, answer: null, state: 'done'})
+  const batch = {source: 'app', chat: uuid(1), title: null, archived: null, turns: [old(3), old(5)]}
+  const answer = await h.door.handle({
+    surface: 'app',
+    body: {entry: 'chats.handover', input: {source: 'app', box: null, batch, last: true}}
+  })
+  assert.deepEqual(answer.value.refused, [{turn: uuid(3), code: 'deleted'}])
+  assert.deepEqual(
+    h.view.row('chats', uuid(1)).body.turns.map(turn => turn.turn),
+    [uuid(5)]
+  )
 })

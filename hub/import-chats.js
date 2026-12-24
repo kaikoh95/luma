@@ -1,8 +1,9 @@
 // @ts-check
 // Contract 5.13, part 9: the chats of today, their marks and files, and the boxes that only a browser can read.
-// Nothing goes back into today's form before v1.
+// Each chat comes to its own account, the owner's and a member's alike (Contract 6.5, IMPORT).
 import {join as path} from 'node:path'
 import {execution} from '../web/usage-report.js'
+import {retiredProof} from './chat-history.js'
 import {join} from './chat-join.js'
 import {baseId} from './coordinator.js'
 import {canonical} from './engine-identity.js'
@@ -12,8 +13,6 @@ import {addItem, addRow, derived, isId, isObject, names, renamed, sha, textSha, 
 export const name = 'chats'
 export const keys = ['chatRuns', 'chatArchives', 'retiredTurns']
 export const folders = ['agent-workspaces', 'web-workspaces']
-export const write = null
-export const change = null
 
 // Today cuts a reply at this length.
 const REPLY_LIMIT = 10000
@@ -72,6 +71,17 @@ export async function read({dir, data, machine, take, account, workspace}) {
     return empty
   }
 
+  // A turn that today retired is refused for good, whatever the expiry of its pair.
+  const retiredIds = new Set(
+    (Array.isArray(data.retiredTurns) ? data.retiredTurns : []).filter(Array.isArray).map(pair => pair[0])
+  )
+  // The account of a sender of today: the owner's for the app's own dashboard and for a device that nobody knows.
+  const devices = new Map((Array.isArray(data.devices) ? data.devices : []).map(device => [device?.id, device]))
+  const accountOf = self => {
+    const of = devices.get(self)?.accountId
+    return typeof of !== 'string' || of === 'owner' ? account : of
+  }
+
   // The turns that come over, newest first as today keeps them, and the account of each chat.
   const taken = new Set(),
     accounts = new Map(),
@@ -83,6 +93,10 @@ export async function read({dir, data, machine, take, account, workspace}) {
       refuse('invalid_input')
       continue
     }
+    if (row.account !== undefined && (typeof row.account !== 'string' || !row.account)) {
+      refuse('invalid_input')
+      continue
+    }
     const owner = row.account === undefined || row.account === 'owner' ? account : row.account
     // One chat is of one account, and one turn stands once.
     if (taken.has(row.turnId) || (accounts.get(row.chatId) ?? owner) !== owner) {
@@ -91,7 +105,7 @@ export async function read({dir, data, machine, take, account, workspace}) {
     }
     taken.add(row.turnId)
     // What the person cleared from the history does not come back. It is named, so that it is not lost.
-    if (row.historyCleared) {
+    if (row.historyCleared || retiredIds.has(retiredProof(String(row.self), row.turnId))) {
       refuse('deleted')
       continue
     }
@@ -145,7 +159,6 @@ export async function read({dir, data, machine, take, account, workspace}) {
     files.get(chat).push(...list.map(file => ({id: derived(record, file.name), name: file.name, text: file.text})))
   }
 
-  const devices = new Map((data.devices ?? []).map(device => [device.id, device]))
   const portal = id => devices.get(id)?.platform === 'web' && !!devices.get(id)?.cloudPin
   const own = id => id === baseId || id === machine
   const held = new Set(data.cloud?.localWork?.chatIds)
@@ -198,6 +211,7 @@ export async function read({dir, data, machine, take, account, workspace}) {
 
   // Archived where the app's dashboard or the web workspace has it, also with no turn here: a browser can bring some.
   // Another sender's archive counts where every turn of the chat is its own, as an archive by a device moves no other.
+  // No sender archives a chat of another account, and only an owner's surface one that has no turn here.
   const archived = new Set()
   for (const [self, list] of Object.entries(formed('chatArchives', isObject, {}))) {
     const place = 'luma.json/chatArchives/' + self
@@ -208,6 +222,7 @@ export async function read({dir, data, machine, take, account, workspace}) {
     for (const [i, chat] of list.entries()) {
       if (typeof chat !== 'string' || !CHAT_ID.test(chat))
         left.nameRow('chats', null, place + '/' + i, 'invalid_input', chat)
+      else if ((accounts.get(chat) ?? account) !== accountOf(self)) continue
       else if (own(self) || portal(self) || chats.get(chat)?.every(row => row.self === self)) archived.add(chat)
     }
   }

@@ -1,11 +1,11 @@
 // Local, stopped-profile maintenance only. There is no remote write route,
 // file transport or credential export. The owner restores a private backup.
-import {createHash,randomBytes,randomUUID} from 'node:crypto'
+import {createHash,randomUUID} from 'node:crypto'
 import {createServer} from 'node:net'
 import {openSync,closeSync,readSync,lstatSync,mkdirSync,readFileSync,writeFileSync,renameSync,unlinkSync,readdirSync} from 'node:fs'
 import {join} from 'node:path'
 import {pathToFileURL} from 'node:url'
-import {defaultHome} from './portable.js'
+import {defaultHome,assertNotMoving,readiness,recordingKey} from './portable.js'
 import {baseId} from './coordinator.js'
 import {site} from './cloud.js'
 
@@ -14,43 +14,8 @@ const optional=['attachments','agent-workspaces','web-workspaces']
 const tls=['hub.key','hub.pem']
 const required=['luma.json',...tls]
 const files=[...required,...optional]
-const describe=(checks)=>({ready:checks.every(c=>c.ok),checks})
-
-export function readiness(data,{sharing=false,terminal=false,invite=false,hub=null}={}){
-  const checks=[]
-  function add(ok,label){checks.push({ok,label})}
-  const count=(list,fn)=>(list||[]).filter(fn).length
-  const jobs=count(data.jobs,r=>['running','pending'].includes(r.status))
-  const chats=count(data.chatRuns,r=>['queued','running','waiting'].includes(r.state))
-  // Contract 5.18, 8: with the new rows the lists of luma.json stand still, and the rows are counted.
-  const way=hub?.adapters?.workflows
-  const rows=kind=>way===undefined?data[kind]:way && !way.offline?way.rows(hub,kind,null):[]
-  const goals=count(rows('goals'),r=>r.state==='active')
-  const schedules=count(rows('schedules'),r=>r.status==='active')
-  const timers=count(data.timers,r=>r.endsAt>Date.now())
-  add(!jobs && !chats && !goals,jobs+chats+goals?'Finish active chats, requests and goals.':'No unfinished work')
-  add(!schedules,schedules?'Pause active schedules ('+schedules+').':'Schedules paused or complete')
-  add(!timers,timers?'Finish or cancel active timers ('+timers+').':'No active timers')
-  add(!sharing && !terminal,sharing || terminal?'End screen sharing and detach terminals.':'Screen and terminal idle')
-  add(!invite,invite?'Cancel the open pairing invitation or let it expire.':'No open pairing invitations')
-  return describe(checks)
-}
-
-export function assertNotMoving(dir){
-  if(info(join(dir,marker))) throw new Error('Coordinator move in progress. Finish the move or cancel it on the original computer.')
-}
-
-// Never include this machine-local key in a coordinator transfer. It is
-// readable only in the native owner's authenticated local Notes draft.
-export function recordingKey(dir){
-  const path=join(dir,'.recording-local')
-  try{
-    if(!info(path)) writeFileSync(path,randomBytes(32),{mode:0o600,flag:'wx',flush:true})
-    const stat=info(path)
-    if(!stat.isFile() || stat.nlink!==1 || stat.size!==32 || !privateToUser(stat)) return
-    return readFileSync(path).toString('base64url')
-  }catch{ return undefined }
-}
+// These three stand in hub/portable.js (Contract 6.6). They are handed on from here until this file goes.
+export {assertNotMoving,readiness,recordingKey}
 
 const info=file=>lstatSync(file,{throwIfNoEntry:false})
 const privateToUser=stat=>process.platform==='win32'||(stat.uid===process.getuid() && !(stat.mode & 0o077))

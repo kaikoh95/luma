@@ -30,6 +30,7 @@ CORE = {MAC} | PORTABLE
 EXTRA = {"Luma-App-Icons.zip", DMG}
 MANIFESTS = {"SHA256SUMS": CORE, "Luma-Extras-SHA256SUMS": EXTRA}
 WINDOWS_INPUTS = {"Luma.exe", "README.md", "Desktop-LICENSE.txt", "Runtime-LICENSE.txt", "Third-party-notices.txt"}
+LINUX_PEERS = ("luma-peer-x64", "luma-peer-arm64")
 ASSETS = {"web/inter.woff2", "web/orb.png", "web/favicon.png", "web/inter-LICENSE.txt", "web/lucide-LICENSE.txt"}
 SOURCES = ASSETS | {"LICENSE", "package.json", "package-lock.json", "mac/build.sh", "mac/signing.py", "mac/ProviderKey.swift",
                     "mac/Transcribe.swift", "mac/VirtualMonitor.h", "mac/VirtualMonitor.m",
@@ -254,6 +255,11 @@ def snapshot(work, commit):
     windows.mkdir(parents=True)
     for name in WINDOWS_INPUTS:
         shutil.copyfile(normal(ROOT / "windows/build/release" / name), windows / name)
+    # The Linux helper is built on a Linux machine. A package without it still builds.
+    for name in LINUX_PEERS:
+        if (ROOT / "linux/bin" / name).exists():
+            (source / "linux/bin").mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(normal(ROOT / "linux/bin" / name), source / "linux/bin" / name)
     return source, runtime
 
 

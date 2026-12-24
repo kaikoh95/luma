@@ -305,6 +305,9 @@ test('the entries of part 5h load nothing and show nothing while their class is 
     ['storage', {takes: null}]
   ])
   assert.equal(entrySeed('notes', {go: null, graphs, takes: null}), undefined)
+  // The app hands the clip page today's ways to the bytes of a file, and the portal none.
+  const files = {download: async () => {}}
+  assert.deepEqual(entrySeed('clipboard', {go: null, graphs, takes: null, files}), {files})
 
   // What a link or an opener asked for: one ID is an entry, full or short, and '<universe>/<entry>' names both.
   assert.equal(universeGo(null), null)

@@ -289,3 +289,57 @@ export async function launchCoordinator({dir,port=9043,start,open=openDashboard,
   if(!await show()) {close();return {status:'failed'}}
   return {status:'started',close,canReopen:Boolean(stop)}
 }
+
+// What a move has to find at rest, and the marks that a move leaves in a folder (Contract 6.6).
+const describe=(checks)=>({ready:checks.every(c=>c.ok),checks})
+export function readiness(data,{sharing=false,terminal=false,invite=false,hub=null}={}){
+  const checks=[]
+  function add(ok,label){checks.push({ok,label})}
+  const count=(list,fn)=>(list||[]).filter(fn).length
+  const jobs=count(data.jobs,r=>['running','pending'].includes(r.status))
+  const chats=count(data.chatRuns,r=>['queued','running','waiting'].includes(r.state))
+  // Contract 5.18, 8: with the new rows the lists of luma.json stand still, and the rows are counted.
+  const way=hub?.adapters?.workflows
+  const rows=kind=>way===undefined?data[kind]:way && !way.offline?way.rows(hub,kind,null):[]
+  const goals=count(rows('goals'),r=>r.state==='active')
+  const schedules=count(rows('schedules'),r=>r.status==='active')
+  const timers=count(data.timers,r=>r.endsAt>Date.now())
+  add(!jobs && !chats && !goals,jobs+chats+goals?'Finish active chats, requests and goals.':'No unfinished work')
+  add(!schedules,schedules?'Pause active schedules ('+schedules+').':'Schedules paused or complete')
+  add(!timers,timers?'Finish or cancel active timers ('+timers+').':'No active timers')
+  add(!sharing && !terminal,sharing || terminal?'End screen sharing and detach terminals.':'Screen and terminal idle')
+  add(!invite,invite?'Cancel the open pairing invitation or let it expire.':'No open pairing invitations')
+  return describe(checks)
+}
+
+const moveMark='{"v1":true}'
+const entry=file=>lstatSync(file,{throwIfNoEntry:false})
+// A mark that cannot be read is not v1's own.
+const ownMark=file=>{try{return readFileSync(file,'utf8')===moveMark}catch{return false}}
+const ownEntry=stat=>process.platform==='win32'||(stat.uid===process.getuid() && !(stat.mode & 0o077))
+
+// v1 passes over its own mark. Every other content, and .move-source, is a move of the earlier version, and the
+// start stops before it reads anything else (Contract 6.1, THE OLD APP).
+export function assertNotMoving(dir){
+  const mark=join(dir,'coordinator-move.json'),stat=entry(mark)
+  if(entry(join(dir,'.move-source')) || stat && !ownMark(mark)) throw new Error('moved')
+}
+
+// 'This computer stays' (Contract 6.6, THE OLD MARK): the mark of an old move goes, and nothing else. v1's own stays.
+export function keepHere(dir){
+  const mark=join(dir,'coordinator-move.json'),stat=entry(mark)
+  if(stat && !ownMark(mark)) rmSync(mark)
+  rmSync(join(dir,'.move-source'),{force:true})
+}
+
+// Never include this machine-local key in a coordinator transfer. It is
+// readable only in the native owner's authenticated local Notes draft.
+export function recordingKey(dir){
+  const path=join(dir,'.recording-local')
+  try{
+    if(!entry(path)) writeFileSync(path,randomBytes(32),{mode:0o600,flag:'wx',flush:true})
+    const stat=entry(path)
+    if(!stat.isFile() || stat.nlink!==1 || stat.size!==32 || !ownEntry(stat)) return
+    return readFileSync(path).toString('base64url')
+  }catch{ return undefined }
+}

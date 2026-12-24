@@ -1,0 +1,47 @@
+/* Universes as a list (Contract 5.21, THE PAGE). Every width is fluid down to 320 px, and the colours are those of
+   the theme, so light and dark follow it. */
+.universe-list{box-sizing:border-box;width:100%;min-width:0;padding:12px;color:var(--ink,#222724);font-size:14px;line-height:1.5}
+.universe-list [hidden]{display:none}
+.universe-list-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;min-width:0;padding-bottom:8px}
+.universe-list-head h1{flex:1 1 140px;margin:0;min-width:0;font-size:20px;font-weight:600}
+.universe-list-head .luma-search{flex:1 1 200px;max-width:360px}
+.universe-list-note{margin:0;min-height:0;color:var(--dim,#6d746f);overflow-wrap:anywhere}
+.universe-list-note:empty{display:none}
+.universe-list-none{padding:24px 12px;color:var(--dim,#6d746f);text-align:center}
+.universe-list-none p{margin:0 0 12px}
+.universe-list-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;box-sizing:border-box;min-width:0;min-height:64px;padding:8px 4px;border-bottom:1px solid var(--line,#e6e9e5)}
+.universe-list-row[aria-current="true"]{background:var(--paper,#f7f8f6)}
+.universe-list-text{display:flex;flex:1 1 180px;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-width:0}
+.universe-list-name{min-width:0;font-weight:600;overflow-wrap:anywhere}
+.universe-list-short{color:var(--dim,#6d746f);font-size:12px}
+.universe-list-place{flex:1 0 100%;color:var(--dim,#6d746f);font-size:13px;overflow-wrap:anywhere}
+/* The actions stand at the right, and wrap under the name where the row is narrow. */
+.universe-list-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-inline-start:auto}
+.universe-list button,.universe-list-sheet button{min-height:36px;padding:6px 12px;border:1px solid var(--line,#e6e9e5);border-radius:18px;background:var(--surface,#fff);color:inherit;font:inherit;cursor:pointer}
+.universe-list button:disabled,.universe-list-sheet button:disabled{opacity:.55;cursor:default}
+.universe-list .luma-search button{min-height:0;border:0;border-radius:8px;padding:0;background:transparent}
+.universe-list-remove,.universe-list-disconnect,.universe-list-sheet .universe-list-confirm{color:var(--danger,#b3261e)}
+.universe-list-choose{border-color:var(--teal,#087e71);color:var(--teal,#087e71)}
+.universe-list :is(a,button,[tabindex]):focus-visible,.universe-list-sheet button:focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
+.universe-list-foot{display:flex;justify-content:flex-end;padding-top:8px}
+.universe-list-lessons{display:flex;flex-direction:column;gap:6px;padding:8px 0;max-height:40%;overflow:auto}
+.universe-list-lessons h2{margin:0;font-size:14px;font-weight:600}
+.universe-list-lesson{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:8px 12px;border:1px solid var(--line,#e6e9e5);border-radius:12px;background:var(--paper,#f7f8f6)}
+.universe-list-lesson-title{min-width:0;overflow-wrap:anywhere}
+.universe-list-reason{flex:1 1 200px;margin:0;min-width:0;color:var(--dim,#6d746f);font-size:13px}
+.universe-list-sheet{display:flex;flex-direction:column;gap:10px;box-sizing:border-box;width:min(440px,100%);min-width:0;color:var(--ink,#222724);overflow-wrap:anywhere}
+.universe-list-sheet h2{margin:0;font-size:16px;font-weight:600}
+.universe-list-sheet p{margin:0}
+.universe-list-sheet p:empty{display:none}
+.universe-list-which{display:flex;flex-direction:column;align-items:flex-start;border-radius:12px;text-align:start}
+.universe-list-which small{color:var(--dim,#6d746f)}
+.universe-list-gone p{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
+.universe-list-stage{display:contents}
+/* The one loading state of a graph has the form of the canvas, and that of the list the form of its rows. */
+.loading-shell.universe-list-canvas .loading-row{min-height:min(60vh,480px) !important;border-radius:16px !important}
+@media(pointer:coarse){
+  .universe-list button,.universe-list-sheet button{min-height:44px}
+}
+@media(forced-colors:active){
+  .universe-list :is(a,button,[tabindex]):focus-visible,.universe-list-sheet button:focus-visible{outline-color:Highlight}
+}

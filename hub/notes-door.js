@@ -2,6 +2,7 @@
 // Contract 5.11, 3: the entries of notes at the door of Contract 5.1. They ask host.workspace, host.uploads and the
 // view alone. The door makes the channel and has stamped it: what is left here is whose device it is, what that
 // surface may see, and the two forms in which an edit crosses (SPAN and parts).
+import {sendsAs} from './engine-routes.js'
 import {fromSpan, textAt} from './workspace-texts.js'
 import {indexBlocks, open as openIndex, ranges} from '../web/note-blocks.js'
 import {noteRows, noteSearch, noteTags} from '../web/note-lines.js'
@@ -254,9 +255,10 @@ function manifest({view, channel, input, device}) {
   const name = row.title ?? lineOf(view, channel, body)
   const items = [{kind: 'text', id: row.id, name, bytes: Buffer.byteLength(body.text), sends: 'text'}]
   for (const media of filesOf(view, channel, body)) {
-    const {kind, name, size, transcript} = media.body
+    const {kind, name, size, transcript, type} = media.body
     const item = itemKinds[kind] ?? 'file'
-    items.push({kind: item, id: media.id, name, bytes: size, sends: 'nothing'})
+    // A file goes only when a person picks it, and only a type that THE PICKED FILES of Contract E can send.
+    items.push({kind: item, id: media.id, name, bytes: size, sends: sendsAs(type) === null ? 'nothing' : 'when picked'})
     if (transcript)
       items.push({kind: 'transcript', id: media.id, name, bytes: Buffer.byteLength(transcript), sends: 'text'})
   }

@@ -1,4 +1,6 @@
 // Which model a call may use (Contract E). Pure and synchronous: it reads what it is given and writes nothing.
+import {fromConnection} from './engine-contract.js'
+import {canonical} from './engine-identity.js'
 
 const LEVELS = ['explicit', 'saved', 'feature', 'role', 'machineOverride']
 const priced = price => price !== null && price !== undefined && price !== 'unpriced' && price !== 'unknown'
@@ -38,6 +40,18 @@ const matches = (route, pin) =>
 
 const refused = (reason, code = 'unsupported') => ({ok: false, code, reason})
 
+// THE PICKED FILES of Contract E. How a file of this type can go: as a picture, as sound (a video and a PDF count
+// with it, because the same providers take the three), as quoted text, or not at all (null).
+const PICTURES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
+const HEARD = /^(?:audio\/(?:mpeg|mp4|wav|webm|ogg|aac)|video\/(?:mp4|webm|quicktime)|application\/pdf)$/
+export const sendsAs = type =>
+  PICTURES.includes(type) ? 'image' : HEARD.test(type) ? 'audio' : /^(?:image|audio|video)\//.test(type) ? null : 'text'
+// A reference to a file is a person's pick only in an ask by the app, the portal or a device.
+export const picks = requester =>
+  !fromConnection(requester) && ['coordinator', 'web', 'device'].includes(requester.kind)
+const MIB = 1024 * 1024
+const PICKED = {bytes: 12 * MIB, text: MIB}
+
 export function createRoutes() {
   return {
     choose(request) {
@@ -58,6 +72,32 @@ export function createRoutes() {
       if (!route) return refused(reason)
       const effort = pin?.effort ?? null
       return {ok: true, route: effort === null ? route : {...route, effort}, why: level ?? 'first'}
+    },
+    // The one place that counts picked files. A row that is not there is left to the gate, which says not_found.
+    size(view, {input, requester}) {
+      const size = {bytes: Buffer.byteLength(canonical(input)), images: 0, audio: 0}
+      if (!picks(requester)) return size
+      const seen = new Set()
+      let all = 0,
+        text = 0
+      for (const [index, {kind, id}] of (input.references ?? []).entries()) {
+        if (kind !== 'media' || seen.has(id)) continue
+        seen.add(id)
+        const row = view.row('media', id)
+        if (!row || row.status === 'deleted') continue
+        const no = code => ({ok: false, code, at: 'references.' + index})
+        // What is held back on this machine does not go out through the portal, as at the door of notes.
+        if (requester.kind === 'web' && row.withheld !== false) return no('not_found')
+        const as = sendsAs(row.body.type)
+        if (as === null) return no('unsupported')
+        all += row.body.size
+        if (as === 'text') text += row.body.size
+        if (all > PICKED.bytes || text > PICKED.text) return no('invalid_input')
+        if (as === 'image') size.images++
+        // A recording with a transcript can go to every route: as its transcript where the route takes no sound.
+        else if (as === 'audio' && !row.body.transcript) size.audio++
+      }
+      return size
     },
     // An open run keeps the route it holds. Only that route's own record says whether it moved, never a default.
     changed(catalogue, route) {

@@ -1,6 +1,6 @@
 # Package the portable coordinator
 
-Run these commands from the repository root on an Apple silicon Mac. Use Python 3.9 or newer with LZMA, curl, Node 22.18 or newer, and npm.
+Run these commands from the repository root on an Apple silicon Mac. Use Python 3.9 or newer with LZMA, curl, Node 26 or newer, and npm.
 
 ```sh
 ./windows/build-mac.sh --test
@@ -9,6 +9,8 @@ python3 scripts/package-coordinator.py
 ```
 
 Rerun just the Python command after a web or hub update. The script takes the Windows executable, README and three .NET notices from `windows/build/release`. It builds a fresh production dependency tree in an isolated directory, checks package notices and imports the staged server with the build machine’s Node. It verifies the target binaries’ architectures without executing them.
+
+A Linux archive carries `luma-peer`, the helper behind the local door for agents, when its build is present. Run `linux/build.sh` on a Linux machine of each architecture and copy the result to `linux/bin/luma-peer-x64` and `linux/bin/luma-peer-arm64` in this checkout. Without a file that archive still builds, and Luma on that computer has no door for agents.
 
 The first run downloads the [Node.js 26.13.0 archives](https://nodejs.org/en/download/archive/v26.13.0) to `tmp/pool-node`. The script checks every archive against pinned SHA-256 values on each run. When updating Node, verify its [signed release checksums](https://nodejs.org/dist/v26.13.0/SHASUMS256.txt.asc) and update the version and all three pins together.
 

@@ -2521,9 +2521,13 @@ function pagePatch(){
     // once one of them stands.
     // Universes get what a link or an opener asked for and the graphs, Storage the takes of this device.
     const own=entries.entrySeed(name,{go:universeAsk??universeNodePathId(location.pathname),graphs,
-      takes:entries.deviceTakes({state:()=>state,scope:()=>scopeOf(state)})})
+      takes:entries.deviceTakes({state:()=>state,scope:()=>scopeOf(state)}),files:clipFiles})
     const given=name==='notes'?{references,recordingKey:null,id:seed?.id??null}:own!==undefined?own:chats?.seed(name)??seed
-    return ()=>{void engineShell.mount(name,content,product.load,given).then(made=>{if(made && (name==='chat' || name==='chats')) chats?.stood()})}
+    return ()=>{
+      const host=name==='clipboard'?clipPlace():content
+      if(!host) return engineShell.park(name)
+      void engineShell.mount(name,host,product.load,given).then(made=>{if(made && (name==='chat' || name==='chats')) chats?.stood()})
+    }
   }
   const names=state.devices.map(d=>[d.id,d.name,d.shared,d.accountName])
   if(view!=='chats') chatIndex=null
@@ -2772,6 +2776,21 @@ function pagePatch(){
     if(view==='clipboard') media.search()
     if(view==='notes') void mountLibrary($('#note-library'))
   }
+}
+// At v1 the clipboard of the app is today's page without its rows (Contract 5.22): today's sender and the way to
+// the switches of the device stay, and the page of v1 stands in the place of today's list. Null where sharing is
+// off: today's page then says so and nothing is mounted.
+let clipDrawn
+function clipPlace(){
+  if(clipDrawn!==content.firstChild || !$('#clip-results')!==!state.clipSync){
+    content.innerHTML=media.render()
+    clipDrawn=content.firstChild
+    content.querySelector('.filter-bar')?.remove()
+    $('#clip-summary')?.replaceChildren()
+    const more=$('#clip-more')
+    if(more) more.hidden=true
+  }
+  return $('#clip-results')
 }
 function recoverFocus(node){
   if(!node || node.isConnected || dialog.open) return
@@ -4671,7 +4690,7 @@ document.addEventListener('click',async event=>{
 })
 document.addEventListener('input',e=>{
   if(e.target.id==='input'){bindScreenCommand();adjust()}
-  if(e.target.id==='search') media.search()
+  if(e.target.id==='search' && enginePage!=='clipboard') media.search()
   if(e.target.id==='enabled') for(const field of $$('#automatic, #automatic-media')) field.disabled=!e.target.checked
 })
 document.addEventListener('change',e=>{
@@ -4860,6 +4879,19 @@ const connections=connectionControls({...ui,api,copy,createInvite,canMove:movabl
   canJoin:()=>online && ownerRow({}) && pairingSession===pairingIdentity()})
 const people=accountsPanel({...ui,connections}),schedules=schedulesPanel({...ui,api,references,openScheduled,ownerRow,
   scope:()=>scopeOf(state),online:()=>online}),media=mediaPanel({...ui,api,token:key})
+// What today's page does for Download, Copy image and Preview of a clip's file, for the page of v1 (Contract 5.22):
+// the native way where the app has it.
+const clipFiles=(native=>{
+  const send=(op,clip)=>native.postMessage({op,id:clip.id,name:clip.name,asFile:'false'})
+  return {
+    download:native?clip=>send('save',clip):async clip=>{
+      const {url}=await media.resource(clip),link=document.createElement('a')
+      link.href=url;link.download=clip.name;link.click()
+    },
+    copyImage:native?clip=>send('copy',clip):clip=>navigator.clipboard.write([new ClipboardItem({'image/png':media.png(clip)})]),
+    preview:clip=>media.resource(clip).then(({blob})=>blob)
+  }
+})(handlers?.lumaMedia)
 window.addEventListener('focus',()=>refresh())
 document.addEventListener('visibilitychange',()=>document.hidden?schedulePoll():refresh())
 await refresh(true)

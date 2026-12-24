@@ -141,8 +141,11 @@ const usageIsProduct=()=>!!(latest?.engine && engineShell?.on('providers'))
 function syncPeople(){
   if(!engineShell) return
   sessionBlocks(engineShell)
-  products.peopleAgents(engineShell,{engine:latest?.engine,element:$('connected-agents')})
+  products.peopleAgents(engineShell,{element:$('connected-agents'),record:agentRecord})
 }
+// The connections of the record at the portal (Contract 5.27), sent as the ops of computers are.
+const agentRecord={state:()=>sender()({op:'recordState',workspace:null}),
+  disconnect:(workspace,connection)=>sender()({op:'recordDisconnect',workspace,connection})}
 // The shell, where this page has the doors of Luma's browser and of a live session (Contract 5.20).
 const browserShell=()=>latest?.engine && engineShell?.on('browser')?engineShell.shell:null
 // Nothing of one account or computer is seen by the next, and no held answer of it is kept.
@@ -4795,8 +4798,11 @@ const accountView=workspaceAccounts({
 // Registration and account access are separate, single-use decisions. Bind
 // each confirmation to the displayed account. Never replay either on wake.
 const computerReview=$('computer-review'),confirmComputer=$('computer-confirm'),computerReply=$('computer-reply')
-let computerRequest,computerTimer,computerRead
+let computerRequest,computerTimer,computerRead,recordShown
 function closeComputer(){
+  recordShown?.dispose?.()
+  recordShown?.place.remove()
+  recordShown=undefined
   computerRequest=undefined
   clearTimeout(computerTimer)
   computerRead?.abort()
@@ -4877,6 +4883,15 @@ async function listComputers(wait=false){
   const labels={macos:'Mac',windows:'Windows',linux:'Linux'}
   const list=$('computer-list'),refresh=$('computer-refresh')
   const end=Date.now()+(wait?10000:0)
+  // While no computer answers the owner still ends a connection here (Contract 5.6). recordList draws nothing
+  // where the portal refuses, so nobody else sees a row.
+  if(!recordShown){
+    const shown=recordShown={place:node('div')}
+    list.after(shown.place)
+    import('/connected-agents.js').then(page=>{
+      if(recordShown===shown) shown.dispose=page.recordList?.(shown.place,agentRecord)
+    }).catch(console.error)
+  }
   async function read(){
     if(!valid()) return
     refresh.disabled=true

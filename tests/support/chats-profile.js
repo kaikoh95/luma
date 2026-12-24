@@ -195,6 +195,16 @@ export async function chatsHost(t) {
   const products = createProducts({kinds: [filesKind({clock})]})
   const history = createHistory({local, machine: MACHINE})
   let host = null
+  const table = chatDoors({
+    history,
+    sources: {
+      source: (...args) => sources.source(...args),
+      artefact: (...args) => sources.artefact(...args)
+    },
+    local,
+    queue: () => null,
+    now: clock.now
+  })
   const sources = createSources({
     history,
     products,
@@ -222,7 +232,7 @@ export async function chatsHost(t) {
         }
       },
       secrets: hostSecrets({dir, wrapKey: random('wrap')(32)}),
-      doors: chatDoors({history, sources, local, queue: () => null, now: clock.now})
+      doors: table
     }
   })
   t.after(() => opened.close())
@@ -262,7 +272,32 @@ export async function chatsHost(t) {
       .filter(row => row.id.startsWith('chat'))
       .map(row => (counts || !row.id.startsWith('chatbox_') ? row.text : {...JSON.parse(row.text), counts: null}))
   })
-  return {host, view: host.view, door, clock, fill, page, state}
+  // An entry asked by a requester that the door of this host does not make, such as a member: what the entry answers,
+  // and for the way 'history' what its write answers, appended as the door appends it.
+  async function entry(name, {channel, requester}, input = {}) {
+    const ran = await table[name].run({view: host.view, host, channel, requester, input})
+    if (table[name].through !== 'history') return ran
+    return host.parts.journal.transact(
+      view => {
+        const found = ran.write(view)
+        return found.ok ? {changes: found.changes, value: found} : {value: found}
+      },
+      {lane: 'owner', flush: true}
+    )
+  }
+  return {
+    host,
+    view: host.view,
+    door,
+    clock,
+    fill,
+    page,
+    state,
+    history,
+    table,
+    entry,
+    constellation: opened.constellation
+  }
 }
 
 /** A browser's store: today's chats as bytes, and beside them the mark of the hand-over. */

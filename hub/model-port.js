@@ -13,6 +13,9 @@ const WHOLE = new Set(['codex', 'claude', 'gemini-cli'])
 // What ends the wait for an adapter's next event in its place.
 const CUT = Symbol('cut')
 
+// A file of these types goes as it is, in base64. Every other one goes as text.
+const AS_DATA = /^(?:image|audio|video)\/|^application\/pdf$/
+
 const refused = (code, retryAfter = null) => ({type: 'refused', code, retryAfter})
 
 // What is held in memory by its call: the newest 64 for 10 minutes. An older value is let go at the next touch, with no
@@ -41,7 +44,11 @@ function held(clock) {
   }
 }
 
-export function createModels({adapters, own, clock, failed}) {
+/**
+ * @param {{adapters: Record<string, any>, own: () => string|null, clock: any, failed: Function,
+ *   files?: (id: string, signal: AbortSignal) => Promise<Uint8Array|null>}} ports
+ */
+export function createModels({adapters, own, clock, failed, files}) {
   const replies = held(clock),
     usages = held(clock),
     inHand = new Set()
@@ -71,6 +78,37 @@ export function createModels({adapters, own, clock, failed}) {
       : route.provider !== 'paired' && Object.hasOwn(adapters, route.provider)
         ? adapters[route.provider]
         : undefined
+
+  // A PART WITH file: the copy of SPEC that the adapter gets, with a text file as quoted text and any other with
+  // data, its base64. null where a file is not there, is not the one of its row, is no text, or is of a kind that
+  // this route does not take. The SPEC of the caller is never changed, so no byte reaches a journal.
+  async function withFiles(spec, signal) {
+    if (!spec.parts.some(part => part.file)) return spec
+    const parts = []
+    for (const part of spec.parts) {
+      const {file, ...rest} = part
+      if (!file) {
+        parts.push(part)
+        continue
+      }
+      const bytes = await Promise.resolve(files?.(file.id, signal)).catch(() => null)
+      if (!bytes || bytes.length !== file.size) return null
+      if (AS_DATA.test(file.type)) {
+        if (spec.route.takes?.[file.type.startsWith('image/') ? 'images' : 'audio'] !== true) return null
+        parts.push({...part, data: Buffer.from(bytes).toString('base64')})
+        continue
+      }
+      let text
+      try {
+        text = new TextDecoder('utf-8', {fatal: true}).decode(bytes)
+      } catch {
+        return null
+      }
+      if (text.includes('\0')) return null
+      parts.push({...rest, text: rest.text + '\n' + JSON.stringify(text)})
+    }
+    return {...spec, parts}
+  }
 
   async function* call(spec, signal) {
     prune()
@@ -104,8 +142,11 @@ export function createModels({adapters, own, clock, failed}) {
       last = {type: 'lost'},
       bytes = 0
     try {
-      iterator = adapter.ask(spec, {signal: ended.signal})[Symbol.asyncIterator]()
-      for (;;) {
+      const sent = await Promise.race([cut, withFiles(spec, ended.signal)])
+      // A file that cannot go: no provider is asked, and the route keeps its state.
+      if (sent === null) last = refused('unsupported')
+      else if (sent !== CUT) iterator = adapter.ask(sent, {signal: ended.signal})[Symbol.asyncIterator]()
+      while (iterator) {
         const quiet = new AbortController()
         if (!whole)
           clock.sleep(SILENCE, quiet.signal).then(() => {
