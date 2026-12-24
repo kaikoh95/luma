@@ -1,0 +1,191 @@
+// Contract 6.3: the one place that puts the engine together. engineOf hands the host every kind, door, adapter, port
+// and attach of the products, in one fixed order, with the workspace and the account of the first start.
+// No ts-check: hub/engine-parts.js and hub/universe-learning.js, which this file imports, hold model instructions.
+import {join} from 'node:path'
+import {releaseTag} from '../web/release.js'
+import {automationsAttach, createAutomationDoors} from './automations-door.js'
+import {automationsToday} from './automations-today.js'
+import {attachAll, chatParts} from './chat-parts.js'
+import {clipsAttach, clipsOf} from './clip-store.js'
+import {clipDoors, clipsToday} from './clips-today.js'
+import {classes} from './cutover.js'
+import {createDiagramIndex, diagramDoors} from './diagram-index.js'
+import {realClock} from './engine-clock.js'
+import {engineParts} from './engine-parts.js'
+import {createProducts} from './engine-products.js'
+import {hostSecrets} from './host-secrets.js'
+import {machinePorts} from './machine-ports.js'
+import {speechDoors} from './note-transcripts.js'
+import {createNotesDoors} from './notes-door.js'
+import {notesToday} from './notes-today.js'
+import {automationsKind} from './products-automations.js'
+import {diagramKind, noteDiagram} from './products-diagrams.js'
+import {notesKind} from './products-notes.js'
+import {universesKind} from './products-universes.js'
+import {providerPorts} from './provider-ports.js'
+import {createStorageCatalogue, storageDoors} from './storage-catalogue.js'
+import {knowledgeToday, universeDoors, universeRows, universesAttach} from './universe-doors.js'
+import {learningAttach, lessonDoors} from './universe-learning.js'
+
+// The order in which the products are attached. They are closed in the opposite one.
+export const order = Object.freeze([
+  'providers',
+  'notes',
+  'chats',
+  'automations',
+  'machines',
+  'universes',
+  'clips',
+  'learning'
+])
+
+// One table of the doors of every product. A name that is there twice is a fault of this file.
+function joined(tables) {
+  const all = {}
+  for (const table of tables)
+    for (const [name, entry] of Object.entries(table)) {
+      if (Object.hasOwn(all, name)) throw new Error('kind_taken')
+      all[name] = entry
+    }
+  return Object.freeze(all)
+}
+
+/**
+ * hub is today's hub and dir its folder. start is what firstStart answered: the workspace and the account are its
+ * own. ports are those of Contract 4E that the caller has, such as clock, random and presence. Beside them a test
+ * hands in open, in place of what this machine has: fetcher, scan and programs for the providers, find and sources,
+ * and what open of hub/machine-ports.js takes. wrapKey is the wrapping key of the host's secrets.
+ *
+ * @param {{hub: any, dir: string, start: {workspace: string, account: string}, ports?: any, made?: any,
+ *   wrapKey?: any}} given
+ */
+export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
+  const {open = {}, ...own} = ports
+  const clock = own.clock ?? realClock()
+  // The host and the clip store, from the attach to its close.
+  let at = null
+
+  const offered = engineParts
+    .registry([...engineParts.toolRows, ...engineParts.todayRows])
+    .actions.filter(row => row.exposure.models !== 'none')
+    .map(row => row.id)
+
+  // The parts name each other: the providers ask the chats for a title, and the chats take the kinds of the others.
+  let chats = null
+  const providers = providerPorts({
+    clock,
+    fetcher: open.fetcher,
+    scan: open.scan,
+    programs: open.programs,
+    names: {chat: id => chats.names.chat(id)}
+  })
+  // The providers are attached first and by themselves, so the machines get a base that attaches nothing.
+  const machines = machinePorts({
+    base: {...providers, attach: async () => null},
+    dir,
+    ...(open.find && {find: open.find}),
+    open: {...open, clock}
+  })
+  chats = chatParts({
+    clock,
+    hub,
+    kinds: [
+      notesKind({clock, diagram: noteDiagram}),
+      diagramKind({clock}),
+      // A drawn workflow is not started by a schedule or a goal until Kai says yes (Contract 5.18, 9).
+      automationsKind({clock, offered, drawn: null}),
+      ...machines.kinds,
+      universesKind({clock})
+    ]
+  })
+
+  const storage = createStorageCatalogue({
+    index: createDiagramIndex(),
+    universes: [universeRows],
+    clips: (view, account) => (at && clipsOf(at)?.all(view, account)) || [],
+    places: () =>
+      Object.fromEntries(
+        machines.catalogue.list().flatMap(id => {
+          const found = machines.catalogue.machine(id)
+          return found ? [[id, {name: found.name, here: id === at?.machine, online: found.online === true}]] : []
+        })
+      )
+  })
+
+  const steps = {
+    providers: providers.attach,
+    // Its service and its queue are made at the first call that asks for them.
+    notes: async () => null,
+    chats: chats.attach,
+    automations: given => automationsAttach({...given, clock}),
+    machines: machines.attach,
+    universes: given => universesAttach({...given, clock, sources: open.sources ?? null}),
+    clips: given => clipsAttach({...given, clock}),
+    learning: learningAttach({models: providers.models, catalogue: machines.catalogue, clock})
+  }
+  const all = attachAll(order.map(name => steps[name]))
+  async function attach(given) {
+    at = given.host
+    try {
+      const made = await all(given)
+      return {
+        async close() {
+          try {
+            await made.close()
+          } finally {
+            at = null
+          }
+        }
+      }
+    } catch (error) {
+      at = null
+      throw error
+    }
+  }
+
+  return {
+    classes: Object.fromEntries(classes.map(name => [name, 'v1'])),
+    account: start.account,
+    workspace: start.workspace,
+    program: releaseTag.slice(1),
+    secrets: hostSecrets({dir: join(dir, 'engine'), wrapKey}),
+    ports: {
+      ...own,
+      clock,
+      products: createProducts({kinds: chats.kinds}),
+      models: providers.models,
+      catalogue: machines.catalogue,
+      web: machines.web,
+      link: machines.link,
+      far: machines.far
+    },
+    // hub/server.js fills send, site and identity. The record of the portal goes over the same send, and the fence
+    // is on wherever there is a portal.
+    connector: true,
+    portal: true,
+    fence: true,
+    far: true,
+    // Those of the providers come through the machines.
+    doors: joined([
+      machines.doors,
+      createNotesDoors({now: () => clock.now()}),
+      speechDoors,
+      diagramDoors({more: [universeRows]}),
+      chats.doors,
+      createAutomationDoors({clock}),
+      universeDoors(),
+      storageDoors({catalogue: storage}),
+      clipDoors(),
+      lessonDoors()
+    ]),
+    more: machines.more,
+    today: Object.freeze({
+      notes: notesToday,
+      chat: chats.today.chat,
+      workflows: given => automationsToday({...given, clock}),
+      knowledge: knowledgeToday,
+      clipboard: clipsToday
+    }),
+    attach
+  }
+}
