@@ -1,0 +1,576 @@
+// The page's state of its chats, against a scripted door: the real client, outbox and reader, a database in memory
+// and the scripted clock.
+import assert from 'node:assert/strict'
+import {test} from 'node:test'
+import {createChatStore} from '../../web/chat-store.js'
+import {createOutbox, indexedStore} from '../../web/chat-outbox.js'
+import {createClient} from '../../web/engine-client.js'
+import {createReader, PACES} from '../../web/turn-stream.js'
+import {clock as scripted} from '../support/clock.js'
+import {fakeIndexedDB} from '../support/indexed-db.js'
+
+const RUNS = ['running', 'waiting']
+const refusal = (code, status) => Object.assign(new Error(code), {code, status})
+
+// The coordinator. lose(entry) does the work and drops the answer. hold(entry) keeps the next request back before
+// the work, and holdReply(entry) after it, until the function that it gives is called.
+function door(time) {
+  const calls = [],
+    turns = [],
+    files = new Map(),
+    queues = new Map(),
+    deleted = new Set(),
+    losses = new Map(),
+    before = new Map(),
+    after = new Map()
+  const keys = new Map()
+  let n = 0
+  const gate = map => entry => {
+    let release
+    map.set(entry, new Promise(done => (release = done)))
+    return release
+  }
+  const rows = chat => turns.filter(t => t.chat === chat)
+  const resultOf = t => ({state: t.state, problem: t.reason, ids: {operation: t.operation}, data: []})
+  const self = {
+    calls,
+    turns,
+    files,
+    queues,
+    deleted,
+    next: {},
+    lose: (entry, times = 1) => losses.set(entry, times),
+    hold: gate(before),
+    holdReply: gate(after),
+    of: entry => calls.filter(c => c.entry === entry),
+    start(chat, key, text, more = {}) {
+      if (keys.has(key)) return keys.get(key)
+      n++
+      const turn = {
+        id: 'turn_' + n,
+        chat,
+        operation: 'op_' + n,
+        kind: 'turn',
+        state: 'running',
+        reason: null,
+        paused: false,
+        ask: {id: 'ask_' + n, text, length: text.length, references: []},
+        answer: null,
+        steps: [],
+        cards: [],
+        activity: {revision: 0, calls: [], total: {}},
+        results: [],
+        ...self.next,
+        ...more
+      }
+      self.next = {}
+      turns.push(turn)
+      keys.set(key, turn)
+      return turn
+    },
+    head: chat => ({id: chat, title: 'Chat', state: rows(chat).some(t => RUNS.includes(t.state)) ? 'running' : 'idle'}),
+    async send(entry, input, {signal}) {
+      const call = {entry, input: structuredClone(input)}
+      calls.push(call)
+      const wait = before.get(entry)
+      before.delete(entry)
+      await wait
+      const answer = await self.take(entry, input, signal)
+      const late = after.get(entry)
+      after.delete(entry)
+      await late
+      if (losses.get(entry)) {
+        losses.set(entry, losses.get(entry) - 1)
+        throw Object.assign(new Error('no answer'), {status: undefined})
+      }
+      return answer
+    },
+    async take(entry, input, signal) {
+      if (entry === 'chats.page') {
+        if (deleted.has(input.chat)) throw refusal('not_found', 404)
+        const found = rows(input.chat).filter(t => !input.around || t.id === input.around)
+        const queue = queues.get(input.chat) ?? null
+        return {value: structuredClone({head: self.head(input.chat), turns: found, before: null, queue})}
+      }
+      if (entry === 'chats.list') {
+        const items = [...new Set(turns.filter(t => RUNS.includes(t.state)).map(t => t.chat))].map(self.head)
+        return {value: {items, next: null}}
+      }
+      if (deleted.has(input.chat)) throw refusal('not_found', 404)
+      if (entry === 'chats.files') {
+        for (const file of input.items) files.set(file.id, file)
+        return {value: {references: input.items.map(f => ({kind: 'file', id: f.id}))}}
+      }
+      if (entry === 'chats.send') {
+        const turn = self.start(input.chat, input.key, input.text)
+        turn.ask.references = input.references
+        return {value: {result: resultOf(turn), chat: input.chat, turn: turn.id}}
+      }
+      if (entry === 'chats.queue') {
+        if (input.op === 'put') {
+          const stands = queues.get(input.item.chat)
+          if (stands?.id === input.item.id && stands.text !== input.item.text) throw refusal('key_reused', 409)
+          if (stands && stands.id !== input.item.id) throw refusal('busy', 409)
+          const item = stands ?? {...input.item, state: 'waiting', reason: null}
+          queues.set(input.item.chat, item)
+          return {value: {item}}
+        }
+        const held = [...queues.values()].find(q => q.id === input.id)
+        if (!held) return {value: {taken: false, operation: keys.get(input.id)?.operation ?? null}}
+        if (input.op === 'take') {
+          queues.delete(held.chat)
+          return {value: {taken: true, item: held}}
+        }
+        queues.delete(held.chat)
+        self.start(held.chat, held.id, held.text)
+        return {value: {item: held}}
+      }
+      if (entry === 'inspect' && input.key) {
+        const turn = keys.get(input.key)
+        return {result: turn ? resultOf(turn) : {state: 'denied', problem: 'not_found', ids: {}, data: []}}
+      }
+      const turn = turns.find(t => t.operation === input.operation)
+      if (entry === 'inspect') {
+        await time.sleep(25000, signal)
+        return {result: {state: turn.state, problem: turn.reason, ids: {cursor: 'c'}, data: []}}
+      }
+      if (entry === 'stop' || entry === 'withdraw') {
+        if (RUNS.includes(turn.state)) turn.state = 'stopped'
+      } else if (entry === 'continue') Object.assign(turn, {state: 'running', reason: null, paused: false})
+      else if (entry === 'reconcile') turn.state = 'done'
+      return {result: resultOf(turn)}
+    }
+  }
+  return self
+}
+
+let scopes = 0
+function world() {
+  const time = scripted({at: 1000})
+  const host = door(time)
+  const factory = fakeIndexedDB()
+  const scope = 'scope' + ++scopes
+  let drawn = 0
+  const uuid = () => `00000000-0000-4000-8000-${String(++drawn).padStart(12, '0')}`
+  // One page of the browser. A reload is another one over the same database.
+  function page({shellScope = () => 'one'} = {}) {
+    const engine = createClient({send: host.send, surface: 'app', clock: time, uuid})
+    const history = {
+      page: (input, signal) => engine.call('chats.page', input, {signal}),
+      list: (input, signal) => engine.call('chats.list', input, {signal}),
+      text: (input, signal) => engine.call('chats.text', input, {signal})
+    }
+    const outbox = createOutbox({scope, store: indexedStore(factory), clock: time, uuid})
+    const reader = createReader({client: engine, history, clock: time, paces: PACES.app, hidden: () => false})
+    const shell = {surface: 'app', engine, scope: shellScope}
+    const store = createChatStore({shell, outbox, reader, history, clock: time, uuid})
+    return {store, outbox}
+  }
+  // Lets the database, the sealing and the scripted time run until the condition holds.
+  async function until(holds, step = 500) {
+    for (let i = 0; i < 4000; i++) {
+      if (await holds()) return
+      for (let j = 0; j < 10; j++) await new Promise(setImmediate)
+      if (i % 20 === 19) await time.advance(step)
+    }
+    assert.fail('the condition never held')
+  }
+  const rest = async () => {
+    for (let j = 0; j < 500; j++) await new Promise(setImmediate)
+  }
+  return {time, host, page, until, rest}
+}
+
+const draft = (text, files = []) => ({
+  text,
+  references: [{kind: 'note', id: 'note_1'}],
+  files: files.map(name => ({name, mime: 'text/plain', bytes: new TextEncoder().encode(name)})),
+  machine: null,
+  answer_only: false,
+  local_only: false
+})
+const rows = (store, chat) => store.chat(chat).turns
+
+test('against a scripted door: a lost answer at each request, a reload at each step, two tabs. One run for one send, and the row keeps its node key', async () => {
+  for (const lost of ['chats.send', 'chats.files']) {
+    const {host, page, until} = world()
+    const {store} = page()
+    const chat = store.newChat()
+    host.lose(lost, 2)
+    store.send(chat, draft('hello', ['a.txt']))
+    await until(() => rows(store, chat)[0]?.turn.operation)
+    assert.equal(host.turns.length, 1)
+    assert.equal(rows(store, chat).length, 1)
+    assert.ok(rows(store, chat)[0].turn.key)
+  }
+  // A reload while the files are out, while the send is out, and after its answer was lost.
+  for (const [held, gate] of [
+    ['chats.files', 'hold'],
+    ['chats.send', 'hold'],
+    ['chats.send', 'holdReply']
+  ]) {
+    const {host, page, until} = world()
+    const first = page()
+    const chat = first.store.newChat()
+    const release = host[gate](held)
+    first.store.send(chat, draft('hello', ['a.txt']))
+    await until(() => host.of(held).length === 1)
+    first.store.dispose()
+    const second = page()
+    await second.store.open(chat)
+    release()
+    await until(async () => (await second.outbox.all(chat)).length === 0)
+    await second.store.open(chat)
+    assert.equal(host.turns.length, 1)
+    assert.equal(rows(second.store, chat).length, 1)
+    assert.equal(new Set(host.of('chats.send').map(c => c.input.key)).size, 1)
+  }
+  // Two tabs over one database.
+  const {host, page, until, rest} = world()
+  const one = page(),
+    two = page()
+  const chat = one.store.newChat()
+  const release = host.hold('chats.send')
+  one.store.send(chat, draft('hello'))
+  await until(() => host.of('chats.send').length === 1)
+  const key = rows(one.store, chat)[0].turn.key
+  await two.store.open(chat)
+  await rest()
+  release()
+  await until(() => rows(one.store, chat)[0].turn.operation)
+  assert.equal(host.turns.length, 1)
+  assert.equal(rows(one.store, chat)[0].turn.key, key)
+  assert.equal(rows(one.store, chat)[0].turn.id, 'turn_1')
+})
+
+test('undo at every moment: queued, not sent yet, on its way, accepted, after a model call, after a recorded effect. The draft is back each time, the stop names that operation alone, and the row says what is true. A withdrawn item that the coordinator took late is stopped and not sent again', async () => {
+  const back = (given, text) => {
+    assert.equal(given.text, text)
+    assert.equal(given.references.length, 1)
+  }
+  {
+    // queued
+    const {host, page, until} = world()
+    const {store} = page()
+    const chat = store.newChat()
+    await store.send(chat, draft('first'))
+    await store.queue(chat, draft('next', ['a.txt']), 'next')
+    assert.equal(store.chat(chat).undo.kind, 'queued')
+    const given = await store.undo(chat)
+    back(given, 'next')
+    assert.equal(given.files[0].name, 'a.txt')
+    assert.equal(store.chat(chat).queue, null)
+    await until(() => host.queues.size === 0)
+    assert.equal(host.turns.length, 1)
+    assert.equal(host.of('stop').length, 0)
+  }
+  {
+    // not sent yet
+    const {host, page, until, rest} = world()
+    const {store, outbox} = page()
+    const chat = store.newChat()
+    const release = host.hold('chats.files')
+    store.send(chat, draft('unsent', ['a.txt']))
+    await until(() => host.of('chats.files').length === 1)
+    back(await store.undo(chat), 'unsent')
+    release()
+    await until(async () => (await outbox.all(chat)).length === 0)
+    await rest()
+    assert.equal(host.of('chats.send').length, 0)
+    assert.equal(rows(store, chat)[0].undone.outcome, 'withdrawn')
+  }
+  for (const gate of ['hold', 'holdReply']) {
+    // on its way: the undo comes before the coordinator took it, and after it did but before its answer
+    const {host, page, until, rest} = world()
+    const {store, outbox} = page()
+    const chat = store.newChat()
+    const release = host[gate]('chats.send')
+    store.send(chat, draft('flying'))
+    await until(() => host.of('chats.send').length === 1)
+    back(await store.undo(chat), 'flying')
+    release()
+    await until(() => host.turns[0]?.state === 'stopped')
+    await until(async () => (await outbox.all(chat)).length === 0)
+    await rest()
+    assert.equal(host.of('chats.send').length, 1)
+    assert.equal(host.turns.length, 1)
+    assert.deepEqual([...new Set(host.of('stop').map(c => c.input.operation))], ['op_1'])
+    await until(() => rows(store, chat)[0].undone?.outcome === 'stopped')
+    await rest()
+    assert.equal(rows(store, chat).length, 1)
+  }
+  for (const [made, effect] of [
+    [false, false],
+    [true, false],
+    [true, true]
+  ]) {
+    // accepted, after a model call, after a recorded effect
+    const {host, page, until} = world()
+    const {store} = page()
+    const other = store.newChat()
+    await store.send(other, draft('other'))
+    const chat = store.newChat()
+    host.next = {
+      activity: {revision: 1, calls: made ? [{call: 'c1'}] : [], total: {}},
+      steps: effect ? [{index: 0, state: 'done', receipt: 'r1'}] : []
+    }
+    await store.send(chat, draft('taken'))
+    await store.open(chat)
+    back(await store.undo(chat), 'taken')
+    await until(() => rows(store, chat)[0].undone?.outcome === 'stopped')
+    assert.equal(rows(store, chat)[0].undone.provider, made)
+    assert.equal(rows(store, chat)[0].turn.steps.length, effect ? 1 : 0)
+    assert.deepEqual(
+      host.of('stop').map(c => c.input.operation),
+      ['op_2']
+    )
+    assert.equal(host.turns[0].state, 'running')
+    assert.equal(host.of('chats.send').length, 2)
+  }
+  {
+    // undo after a reload: the withdrawn item is never sent again
+    const {host, page, until, rest} = world()
+    const first = page()
+    const chat = first.store.newChat()
+    const release = host.hold('chats.send')
+    first.store.send(chat, draft('gone'))
+    await until(() => host.of('chats.send').length === 1)
+    await first.store.undo(chat)
+    first.store.dispose()
+    const second = page()
+    await second.store.open(chat)
+    await rest()
+    release()
+    await until(() => host.turns[0]?.state === 'stopped')
+    assert.equal(host.of('chats.send').length, 1)
+    await until(async () => (await second.outbox.all(chat)).length === 0)
+    await second.store.open(chat)
+    assert.equal(rows(second.store, chat).length, 1)
+  }
+})
+
+test('Gate list 84: a turn blocked with busy because its append was refused offers Send again, which is a new run. Continue is not offered. unknown offers Check again alone', async () => {
+  const {host, page, until} = world()
+  const {store} = page()
+  const chat = store.newChat()
+  host.next = {state: 'blocked', reason: 'busy'}
+  await store.send(chat, draft('refused'))
+  await store.open(chat)
+  assert.deepEqual(rows(store, chat)[0].offers, ['send_again'])
+  await store.resume('op_1')
+  assert.equal(host.of('continue').length, 0)
+  await Promise.all([store.sendAgain('op_1'), store.sendAgain('op_1')])
+  assert.equal(host.turns.length, 2)
+  assert.equal(host.of('chats.send').length, 2)
+  assert.notEqual(host.of('chats.send')[0].input.key, host.of('chats.send')[1].input.key)
+  assert.equal(host.of('chats.send')[1].input.text, 'refused')
+  assert.deepEqual(rows(store, chat)[0].offers, [])
+
+  host.turns[1].state = 'unknown'
+  await store.open(chat)
+  assert.deepEqual(rows(store, chat)[1].offers, ['check_again'])
+  await store.sendAgain('op_2')
+  await store.resume('op_2')
+  assert.equal(host.of('chats.send').length, 2)
+  assert.equal(host.of('continue').length, 0)
+  await store.recheck('op_2')
+  assert.equal(host.of('reconcile').length, 1)
+  await until(() => rows(store, chat)[1].turn.state === 'done')
+})
+
+test('a delete elsewhere while an item waits: refused, the text stays with Send in a new chat', async () => {
+  const {host, page, until} = world()
+  const {store} = page()
+  const chat = store.newChat()
+  host.deleted.add(chat)
+  await store.send(chat, draft('kept'))
+  const [item] = store.chat(chat).sending
+  assert.equal(item.state, 'refused')
+  assert.equal(item.text, 'kept')
+  assert.deepEqual(rows(store, chat)[0].offers, ['send_new_chat'])
+  const next = await store.sendAgain(rows(store, chat)[0].turn.key)
+  assert.notEqual(next.chat, chat)
+  assert.equal(host.turns[0].chat, next.chat)
+  assert.equal(host.turns[0].ask.text, 'kept')
+  await until(() => store.chat(chat).sending.length === 0)
+})
+
+test('another scope: nothing of the first is left. Page and popup read the same object', async () => {
+  const {page} = world()
+  let scope = 'first'
+  const {store} = page({shellScope: () => scope})
+  const chat = store.newChat()
+  await store.send(chat, draft('mine'))
+  assert.equal(store.chat(chat), store.chat(chat))
+  assert.equal(rows(store, chat).length, 1)
+  scope = 'second'
+  const after = store.chat(chat)
+  assert.deepEqual(after.turns, [])
+  assert.equal(after.head, null)
+  assert.equal(after.queue, null)
+  assert.equal(after.undo, null)
+  assert.deepEqual(after.sending, [])
+})
+
+test('a chat that runs in the background is asked by the list every 15 s, and one held read is open at most', async () => {
+  const {time, host, page, rest} = world()
+  // A held read is open until it is answered or given up.
+  const open = new Set()
+  let most = 0
+  const send = host.send
+  host.send = async (entry, input, more) => {
+    if (entry !== 'inspect' || !input.cursor) return send(entry, input, more)
+    open.add(more.signal)
+    most = Math.max(most, [...open].filter(signal => !signal.aborted).length)
+    try {
+      return await send(entry, input, more)
+    } finally {
+      open.delete(more.signal)
+    }
+  }
+  const {store} = page()
+  const one = store.newChat(),
+    two = store.newChat()
+  await store.send(one, draft('one'))
+  await store.send(two, draft('two'))
+  await store.open(one)
+  await store.open(two)
+  await rest()
+  const asked = host.of('chats.list').length
+  await time.advance(15000)
+  await rest()
+  await time.advance(15000)
+  await rest()
+  assert.equal(host.of('chats.list').length, asked + 2)
+  assert.equal(most, 1)
+  host.turns[0].state = 'done'
+  await time.advance(15000)
+  await rest()
+  assert.equal(rows(store, one)[0].turn.state, 'done')
+  store.dispose()
+})
+
+test('a send and a queue with two files: chats.files first with the IDs of the item, then the send with their references. A lost answer at either, and a reload between them: two files and one run', async () => {
+  for (const kind of ['send', 'queue']) {
+    const entry = kind === 'send' ? 'chats.send' : 'chats.queue'
+    for (const lost of ['chats.files', entry]) {
+      const {host, page, until} = world()
+      const {store} = page()
+      const chat = store.newChat()
+      if (kind === 'queue') await store.send(chat, draft('before'))
+      const made = host.turns.length
+      const seen = host.calls.length
+      host.lose(lost)
+      store[kind](chat, draft('two files', ['a.txt', 'b.txt']), 'next')
+      await until(() => (kind === 'send' ? host.turns.length > made : host.queues.size === 1))
+      await until(() => store.chat(chat).sending.length === 0 && host.of(lost).length >= 2)
+      const calls = host.calls.slice(seen).filter(c => c.entry === 'chats.files' || c.entry === entry)
+      assert.equal(calls[0].entry, 'chats.files')
+      assert.equal(host.files.size, 2)
+      const ids = calls[0].input.items.map(f => f.id)
+      const carried = calls.at(-1).input.item ?? calls.at(-1).input
+      assert.deepEqual(
+        carried.references.filter(r => r.kind === 'file').map(r => r.id),
+        ids
+      )
+      assert.equal(host.turns.length, kind === 'send' ? 1 : 1)
+      assert.equal(host.queues.size, kind === 'send' ? 0 : 1)
+    }
+    // A reload between chats.files and the request that follows it.
+    const {host, page, until} = world()
+    const first = page()
+    const chat = first.store.newChat()
+    if (kind === 'queue') await first.store.send(chat, draft('before'))
+    const sent = host.of(entry).length
+    const release = host.holdReply('chats.files')
+    first.store[kind](chat, draft('two files', ['a.txt', 'b.txt']), 'next')
+    await until(() => host.of('chats.files').length === 1)
+    first.store.dispose()
+    const second = page()
+    await second.store.open(chat)
+    release()
+    await until(async () => (await second.outbox.all(chat)).length === 0)
+    assert.equal(host.files.size, 2)
+    assert.equal(host.turns.length, 1)
+    assert.equal(host.queues.size, kind === 'send' ? 0 : 1)
+    assert.ok(host.of(entry).length > sent)
+  }
+})
+
+test('a turn that waits resumes by its own operation and starts no second run', async () => {
+  const {host, page} = world()
+  const {store} = page()
+  const chat = store.newChat()
+  host.next = {state: 'blocked', reason: 'machine_offline'}
+  await store.send(chat, draft('wait'))
+  await store.open(chat)
+  assert.deepEqual(rows(store, chat)[0].offers, ['continue'])
+  await store.resume('op_1')
+  assert.deepEqual(
+    host.of('continue').map(c => c.input),
+    [{operation: 'op_1'}]
+  )
+  assert.equal(host.of('chats.send').length, 1)
+  assert.equal(host.turns.length, 1)
+})
+
+test('a put sends the seven fields and no other, and a lost answer ends with one queue row on the page', async () => {
+  const {host, page, until} = world()
+  const {store} = page()
+  const chat = store.newChat()
+  await store.send(chat, draft('before'))
+  host.lose('chats.queue')
+  store.queue(chat, draft('next'))
+  await until(() => host.of('chats.queue').length === 2 && store.chat(chat).sending.length === 0)
+  const [first, second] = host.of('chats.queue').map(c => c.input.item)
+  assert.deepEqual(Object.keys(first).sort(), ['bound', 'chat', 'id', 'input', 'mode', 'references', 'text'])
+  assert.deepEqual(Object.keys(first.input).sort(), ['answer_only', 'local_only', 'machine'])
+  assert.deepEqual(second, first)
+  assert.equal(host.queues.size, 1)
+  assert.equal(store.chat(chat).queue.id, first.id)
+})
+
+test('a put that answers key_reused leaves the text as not queued, with the composer holding it', async () => {
+  const {host, page} = world()
+  const {store} = page()
+  const chat = store.newChat()
+  await store.send(chat, draft('before'))
+  const send = host.send
+  host.send = (entry, input, more) => {
+    if (entry === 'chats.queue') return Promise.reject(refusal('key_reused', 409))
+    return send(entry, input, more)
+  }
+  const other = page().store
+  await other.open(chat)
+  const answer = await other.queue(chat, draft('not queued'))
+  assert.equal(answer.code, 'key_reused')
+  assert.equal(other.chat(chat).queue, null)
+  assert.equal((await other.draft(chat)).text, 'not queued')
+  assert.deepEqual(other.chat(chat).sending, [])
+})
+
+test('undo of a refused send takes it away, and no request is made for it', async () => {
+  const {host, page} = world()
+  const {store, outbox} = page()
+  const chat = store.newChat()
+  host.deleted.add(chat)
+  await store.send(chat, draft('kept'))
+  assert.equal((await store.undo(chat)).text, 'kept')
+  assert.deepEqual(await outbox.all(chat), [])
+  assert.deepEqual(rows(store, chat), [])
+  assert.equal(host.of('inspect').length, 0)
+})
+
+test('a queued turn that the coordinator starts when the turn before ends is shown and followed', async () => {
+  const {host, page, until} = world()
+  const {store} = page()
+  const chat = store.newChat()
+  await store.send(chat, draft('one'))
+  await store.queue(chat, draft('two'))
+  host.turns[0].state = 'done'
+  const queued = store.chat(chat).queue
+  host.queues.delete(chat)
+  host.start(chat, queued.id, queued.text)
+  await until(() => rows(store, chat).length === 2 && host.of('inspect').some(c => c.input.operation === 'op_2'), 25000)
+  assert.equal(store.chat(chat).queue, null)
+})
