@@ -10,12 +10,12 @@ import {consentSha, grantOf, holdOf} from '../../hub/automation-holds.js'
 import {openStore} from '../../hub/engine-store.js'
 import * as automations from '../../hub/import-automations.js'
 import {validate} from '../../hub/planner.js'
-import {proveMigration} from '../../hub/migration-proof.js'
 import {due, occurrenceOf} from '../../hub/schedule-times.js'
 import {importWorkspace, readToday, sha} from '../../hub/workspace-import.js'
 import {deviceKeys, newKey} from '../../web/workspace-crypto.js'
 import {workflowPlan} from '../../web/workflow-plan.js'
 import {random} from '../support/clock.js'
+import {importProof} from '../support/import-proof.js'
 import {tempFolder} from '../support/temp.js'
 
 const {read, todayOfGoal, todayOfSchedule, todayOfWorkflow} = automations
@@ -222,15 +222,9 @@ test('workflows of both kinds, schedules with history, skipped slot, consent and
   await store.close()
   for (const row of mine) assert.equal(stored.get(row.table + ' ' + row.id), sha(Buffer.from(row.text)), row.id)
 
-  const proof = await proveMigration({
-    importers: [automations],
-    from,
-    scratch: join(scratch, 'proof'),
-    today: async () => ({prune: async () => {}})
-  })
-  const named = name => proof.proofs.find(one => one.name === name)
-  assert.deepEqual(named('read-back').places, [])
-  assert.deepEqual(named('unresolved').places, [])
+  const proof = await importProof(t, {from})
+  assert.deepEqual(proof.places, [])
+  assert.deepEqual(proof.unnamed, [])
 
   const got = await read({data: data(), machine: SERVER, account: 'owner', workspace: 'w'})
   const row = (table, id) => JSON.parse(got.rows.find(r => r.table === table && r.id === uid(id)).text)
@@ -337,7 +331,6 @@ test('timers are byte for byte the same after there and back', async t => {
   const source = await readToday({dir: from})
   assert.deepEqual(await readFile(path), before)
   assert.ok(!source.rows.some(row => row.table === 'timers' || row.text.includes('Tea')))
-  assert.equal(automations.write, null)
 })
 
 const TWELVE = [

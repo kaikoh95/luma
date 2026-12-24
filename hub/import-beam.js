@@ -1,5 +1,5 @@
 // @ts-check
-// Contract 5.4, IMPORT of the saved recordings of Beam. They come in and never go back. Profiles, the default Beam
+// Contract 5.4, IMPORT of the saved recordings of Beam. Profiles, the default Beam
 // and the grants stay in luma.json.
 import {flowOfInput, flowRow, flowStep} from './beam-flows.js'
 import {addRow, isObject, unread} from './workspace-import.js'
@@ -7,8 +7,6 @@ import {addRow, isObject, unread} from './workspace-import.js'
 export const name = 'beam'
 export const keys = ['beamWorkflows']
 export const folders = []
-export const write = null
-export const change = null
 
 // What stands in the place of a step that today would not take: the replay stops there and shows this sentence. It is
 // cut as workflowStep of hub/beam.js cuts a label. An address never goes into it.
