@@ -1,6 +1,6 @@
 import icons from '/icons.js'
 import {previewHistory} from '/note-previews.js'
-import {bufferDraft,noteRich,notePreview} from '/note-rich.js'
+import {bufferDraft,keptNote,noteRich,notePreview} from '/note-rich.js'
 import {noteSource} from '/note-source.js'
 import {noteRecorder} from '/note-recorder.js'
 import {fitsNoteDocument,noteDocumentBytes,noteDocumentMessage,noteRows,longNoteSource,moveNoteAnchor} from '/note-lines.js'
@@ -123,7 +123,7 @@ export function noteRoute(portal=false){
   return {read,show,list}
 }
 
-export function notePage(host,{recordingKey,note,autosave,publishV1,previewHistoryV1,attachmentsV1,publicShareV1,writing,references,portal=false,pointer,request,filters,refresh,closed,reopen}){
+export function notePage(host,{recordingKey,note,autosave,publishV1,previewHistoryV1,attachmentsV1,publicShareV1,writing,references,portal=false,pointer,request,filters,refresh,closed,reopen,store,blocks,take,player,workspace,speech}){
   const page=document.createElement('section')
   page.className='note-page'
   page.setAttribute('aria-label',note?'Edit note':'New note')
@@ -133,6 +133,59 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
   const top=scroll?.scrollTop||0
   let row=note,editor,didSave=false,closedPage=false,copyId
   const active=()=>!closedPage && page.isConnected
+  // Contract 5.11, 6: with the option store every request of a note is answered from the copy of this device.
+  const ask=store?(data,...more)=>more.length?request(data,...more):store.request(data):request
+  let unhear,release,claiming=false,taking=false,where
+  const placed=at=>{
+    if(row?.text.includes('\r\n')) for(let i=0;i<at;i++) if(row.text[i]==='\r' && row.text[i+1]==='\n') at++
+    return at
+  }
+  // What is typed goes to the copy before the page or the editor goes. Nothing is awaited.
+  function leave(){
+    if(!store || closedPage || !editor?.unsaved) return
+    if(!row) copyId??=crypto.randomUUID()
+    void store.request({...(row?{op:'edit',id:row.id,version:row.version}:{op:'create',draftId:copyId}),
+      checkpoint:true,...(publishV1?{draft:true}:{}),kind:'notes',text:editor.value}).catch(()=>{})
+  }
+  // A change from elsewhere comes in only while nothing of this device waits. No key lands between the read
+  // and the new text, because the editor takes none meanwhile.
+  async function arrive(force=false){
+    if(taking || !row || !active() || editor.waiting || !editor.steady) return
+    const id=row.id
+    if(!force && store.state(id)!=='Saved') return
+    taking=true
+    editor.hold(true)
+    let next
+    try{next=await store.open(id)}catch{}
+    taking=false
+    if(closedPage) return
+    editor.hold(false)
+    if(!next || !active() || row?.id!==id) return
+    row={...next,author:row.author,draftedBy:row.draftedBy}
+    editor.arrive(next.text)
+  }
+  function heard(event){
+    if(!active() || event?.id!==undefined && event.id!==row?.id) return
+    if(event?.lost){
+      release=undefined
+      editor.read(true)
+      return
+    }
+    editor.stored()
+    void arrive()
+  }
+  // One editor for one note: another tab that holds it leaves this one reading, with Edit here.
+  async function claim(takeOver=false){
+    if(!row || release || claiming) return
+    const id=row.id
+    claiming=true
+    let got
+    try{got=await store.claim(id,{take:takeOver,flush:()=>editor.flush()})}catch{return}finally{claiming=false}
+    if(!active() || row?.id!==id) return void got?.()
+    release=got||undefined
+    editor.read(!got)
+    if(got && takeOver) void arrive(true)
+  }
   // Media and local drafts belong to this editor, even while another page
   // owns the workspace. Never copy their contents to a global store.
   let parked=false,position=0
@@ -163,6 +216,10 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
     const alerts=document.getElementById('alerts')
     if(!active() || !alerts || !reopen || !editor.activity) return false
     if(parked) return true
+    if(store){
+      where=editor.place()
+      void Promise.resolve(editor.flush()).catch(()=>{})
+    }
     editor.suspend()
     position=scroll?.scrollTop||0
     parked=page.inert=page.hidden=true
@@ -182,6 +239,7 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
     const heading=page.querySelector('.ne-title')
     heading.tabIndex=-1
     heading.focus({preventScroll:true})
+    if(store && where) editor.goTo(where)
   }
   const back=resume=>{
     if(!active()) return
@@ -189,6 +247,14 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
   }
   const close=(leaving=false)=>{
     if(closedPage) return
+    if(store){
+      leave()
+      unhear?.()
+      window.removeEventListener('pagehide',leave)
+      const free=release
+      release=undefined
+      if(free) void store.flush(row.id).catch(()=>{}).then(free)
+    }
     closedPage=true
     bar.remove()
     editor?.dispose()
@@ -204,10 +270,14 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
     if(active() && editor?.dirty){e.preventDefault();e.returnValue=''}
   }
   function accept(next){
-    row=next
+    row=store && row?{...next,author:row.author,draftedBy:row.draftedBy}:next
     copyId=undefined
     didSave=true
     if(!parked && route.read()) route.show(row.id,true)
+    if(store){
+      void claim()
+      editor?.stored()
+    }
   }
   async function save(text,asCopy=false){
     if(!active()) throw Error('Reopen Notes before saving.')
@@ -216,7 +286,7 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
     const checkpoint=autosave?{checkpoint:true,...(publishV1?{draft:true}:{}),...(action.op==='create'?{draftId:copyId}:{})}:{}
     let result
     try{
-      result=await request({...filters(),...action,...checkpoint,kind:'notes',text})
+      result=await ask({...(store?filters?.():filters()),...action,...checkpoint,kind:'notes',text})
     }catch(e){
       if([404,409].includes(e?.status) || /another device|no longer exists|no longer available/i.test(e?.message||'')){
         const guidance=text.trim()?'Your draft is still here. Save a copy to keep both versions.':'Reopen the note to review the saved version.'
@@ -238,7 +308,7 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
   const publish=publishV1?async()=>{
     if(!row || !active()) throw Error('Save a draft before publishing.')
     if(!row.draft) return
-    const {saved}=await request({op:'publish',kind:'notes',id:row.id,version:row.version})
+    const {saved}=await ask({op:'publish',kind:'notes',id:row.id,version:row.version})
     if(!active()) return
     if(!saved?.version || saved.id!==row.id || saved.draft || saved.text!==row.text)
       throw Error('Could not verify publication. Reopen Notes to check the latest version.')
@@ -246,11 +316,11 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
   }:undefined
   const runs=previewHistoryV1?{
     row:()=>row,
-    request:data=>request({...data,id:row.id}),
+    request:data=>ask({...data,id:row.id}),
     async start(data){
       if(!row) await save('')
       if(!active() || !row) throw Error('Reopen your draft to generate a preview.')
-      return request({...data,op:'previewStart',id:row.id,version:row.version})
+      return ask({...data,op:'previewStart',id:row.id,version:row.version})
     }
   }:undefined
   host.append(page)
@@ -261,11 +331,13 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
       if(!active()) throw Error('Reopen the note to manage its link.')
       if(!row && op==='publicNoteStatus') return {slug:null}
       if(!row) throw Error('Save the note before sharing.')
-      const result=await request({op,kind:'notes',id:row.id,version:row.version})
+      const result=await ask({op,kind:'notes',id:row.id,version:row.version})
       if(!active()) throw Error('Reopen the note to check its link.')
       return result
     }:undefined
     editor=noteEditor(body,{recordingKey,onActivity,publicShare,existing:!!note,text:note?.text||'',writing,references,autosave:!!autosave,save,close,publish,runs,isDraft:()=>row?.draft,
+      store,blocks,take,player,workspace,speech,link:store || take?{id:()=>row?.id,note:()=>row?.id||(copyId??=crypto.randomUUID()),placed,
+        byline:()=>[row?.author?.label,row?.draftedBy?.label],editHere:()=>claim(true)}:undefined,
       files:autosave && attachmentsV1?{
         limits:attachmentsV1,list:()=>row?.attachments||[],
         source:()=>row?.text||'',
@@ -280,7 +352,7 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
           }
           if(!row && ['write','uploadStatus'].includes(data.action)) copyId??=crypto.randomUUID()
           const target=row?{id:row.id,...(['write','remove','saveTranscript','uploadStatus'].includes(data.action)?{version:row.version}:{})}:{draftId:copyId}
-          const result=await request({op:'attachment',...data,...target,...(publishV1 && ['write','remove','saveTranscript','uploadStatus'].includes(data.action)?{draft:true}:{})})
+          const result=await ask({op:'attachment',...data,...target,...(publishV1 && ['write','remove','saveTranscript','uploadStatus'].includes(data.action)?{draft:true}:{})})
           if(!active()) throw Error('Reopen Notes to check this file.')
           if(result.saved){
             const next=result.saved
@@ -293,23 +365,32 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
       }:undefined,
       configure:async options=>{
         if(options.op==='scan'){
-          await request({op:'scan'},'agent')
-          return (await request({op:'draft'})).writing
+          await ask({op:'scan'},'agent')
+          return (await ask({op:'draft'})).writing
         }
-        return (await request(options)).writing
+        return (await ask(options)).writing
       },
-      generate:options=>request({...options,op:'insights'})})
+      generate:options=>ask({...options,op:'insights'})})
     if(pointer) body.querySelector(':is(.ne-draft,.ne-rich):focus')?.toggleAttribute('data-quiet-focus',true)
     page.addEventListener('keydown',e=>e.stopPropagation())
     route.show(row?.id,!!route.read())
     if(scroll) scroll.scrollTop=0
     window.addEventListener('beforeunload',guard)
+    if(store){
+      unhear=store.on(heard)
+      window.addEventListener('pagehide',leave)
+      editor.stored()
+      void claim()
+    }
   }catch(e){close(true);throw e}
   return {requestClose:back,park,resume,get parked(){return parked},dispose:()=>close(true),get dirty(){return editor.dirty},
-    get id(){return row?.id||'new'},get busy(){return editor.busy},restore:()=>route.show(row?.id,true)}
+    get id(){return row?.id||'new'},get busy(){return editor.busy},restore:()=>route.show(row?.id,true),
+    // For the page of v1: the save that a switch waits for, the note and the place of a take, and a time link.
+    flush:()=>editor.flush(),note:async()=>{if(!row) await editor.make();return row?.id},anchor:()=>placed(editor.caret),
+    open:reference=>editor.open(reference)}
 }
 
-export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,text='',existing=!!text,writing,references,save,close,generate,configure,files,publish,runs,isDraft,publicShare,autosave=false}){
+export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,text='',existing=!!text,writing,references,save,close,generate,configure,files,publish,runs,isDraft,publicShare,autosave=false,store,blocks,take,player,workspace,speech,link}){
   editors.get(host)?.dispose()
   const root=document.createElement('div')
   root.className='note-editor'
@@ -437,11 +518,12 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
   let disposed=false,saving=false,generating=false,original,addition,source,added,confirming,formatted
   let passage,fromPassage=false,transcript,mentions,reading,historyView,reviewed,media
   const current=()=>!disposed && root.isConnected && root.parentNode===host
-  let checkedText,withinBudget
+  let checkedText,withinBudget,kept
   const fits=()=>{
     if(checkedText!==draft.value){
       checkedText=draft.value
-      withinBudget=fitsNoteDocument(checkedText)
+      // With blocks the byte count is kept by the change and not made from the whole text.
+      withinBudget=blocks?(kept??=keptNote('')).change(checkedText)&&kept.bytes<=noteDocumentBytes:fitsNoteDocument(checkedText)
     }
     return withinBudget
   }
@@ -451,7 +533,10 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
   const canSave=()=>existing?fits():valid()
   const hasPreview=()=>!find('result').hidden && (!reviewed || preview.value!==reviewed.text) && !!preview.value.trim() && added!==preview.value
   let transferring=false,attachments,publishing=false,pendingFiles=0
-  const blocked=()=>!current() || saving || transferring || !!confirming
+  // away: a change from elsewhere is being read. reader: another tab edits this note.
+  let away=0,reader=false,aiming=false
+  const blocked=store?()=>!!away || reader || !current() || saving || transferring || !!confirming:
+    ()=>!current() || saving || transferring || !!confirming
   const announce=(message='',error=false)=>{
     if(!current()) return
     status.classList.toggle('ne-error',error)
@@ -650,6 +735,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
   function highlight(){
     const field=find('highlight')
     media?.highlight()
+    if(aiming) aim()
     field.hidden=tools.hidden || (!eligible() && !media?.selected())
     field.disabled=reading || generating || !find('result').hidden || field.hidden
   }
@@ -1039,7 +1125,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
   dialog?.addEventListener('close',closed)
   const askMedia=tools.hidden?undefined:(value,event)=>reviewSelection({...value,media:true,editable:true},event)
   let addAttachment=addFiles
-  const recorder=noteRecorder(root.querySelector('.note-audio'),{recordingKey,ask:askMedia,onActivity,
+  const recorder=noteRecorder(root.querySelector('.note-audio'),{...(take?{take}:{}),recordingKey,ask:askMedia,onActivity,
     attachRecording:addFiles?async file=>{await addFiles([file]);return true}:
       files && autosave?(file,recording)=>addAttachment([file],media.recordingPosition(),recording):undefined,
     recordingLimit:files?.limits.maxFile,saveSpeech:files?.limits.recordings,
@@ -1085,6 +1171,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
     sharing?.close()
     historyView?.dispose()
     saver?.dispose()
+    closeCard?.()
     attachments?.dispose()
     keyTarget.removeEventListener('keydown',escape)
     keyTarget.removeEventListener('keydown',shortcut)
@@ -1150,12 +1237,12 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
       return announce('Starting preview…')
     }
     if(failedSave && draft.value!==original){afterConfirm=resume;return ask('discard')}
-    if(!publish && saver?.pending) return announce('Finishing your save. Try again in a moment.')
-    if(transcript.dirty || attachments?.dirty || recorder.busy || generating || hasPreview() || !publish && draft.value!==original){
+    if(!publish && !flushes && saver?.pending) return announce('Finishing your save. Try again in a moment.')
+    if(transcript.dirty || attachments?.dirty || recorder.busy || generating || hasPreview() || !publish && !(flushes && canSave()) && draft.value!==original){
       afterConfirm=resume
       return ask('close')
     }
-    if(publish && (saver?.pending || draft.value!==original)) return void commit(false,true,resume)
+    if((publish || flushes) && (saver?.pending || draft.value!==original)) return void commit(false,true,resume)
     finish()
     resume?.()
   }
@@ -1203,7 +1290,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
     if(confirming==='discard'){finish();afterConfirm?.()}
     else if(confirming==='save') void commit()
     else if(confirming==='close'){
-      if(publish && (saver?.pending || draft.value!==original)) void commit(false,true,afterConfirm)
+      if((publish || flushes && canSave()) && (saver?.pending || draft.value!==original)) void commit(false,true,afterConfirm)
       else{finish();afterConfirm?.()}
     }
   }
@@ -1251,6 +1338,86 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
       }})
   }
   let selectingCommand=false
+  // Contract 5.11, 6, with the option store: the label is the store's, and it says Saved only after the
+  // coordinator's receipt. While something typed is not yet in the copy it says Saving.
+  const told={text:'',error:false}
+  let cardKey='',closeCard,choiceHost,readBar,byLine
+  if(store){
+    choiceHost=document.createElement('div')
+    choiceHost.className='ne-choice'
+    readBar=document.createElement('div')
+    readBar.className='ne-reading'
+    readBar.setAttribute('role','status')
+    readBar.hidden=true
+    const here=document.createElement('button')
+    here.type='button'
+    here.className='ne-btn'
+    here.textContent='Edit here'
+    here.onclick=()=>link.editHere()
+    readBar.append('This note is open for editing in another tab.',here)
+    byLine=document.createElement('span')
+    byLine.className='ne-byline'
+    byLine.hidden=true
+    find('sync').after(byLine)
+    body.before(readBar,choiceHost)
+  }
+  function label(){
+    if(!current() || !saver) return
+    const id=link.id(),state=id?store.state(id):null
+    const typed=draft.value!==original || saver.pending
+    const notice=find('sync')
+    notice.textContent=told.error?told.text:typed?(canSave()?'Saving':'Unsaved'):state||told.text
+    notice.classList.toggle('ne-error',told.error || !typed && state==='Not accepted')
+  }
+  function stored(){
+    if(!current()) return
+    label()
+    const [author,drafted]=link.byline().map(name=>name && name!=='none'?name:'')
+    byLine.textContent=[author,drafted && 'Drafted by '+drafted].filter(Boolean).join(' · ')
+    byLine.hidden=!byLine.textContent
+    const id=link.id(),found=id?store.choice(id):null
+    const key=found?found.kind+' '+found.id:''
+    if(key===cardKey) return
+    cardKey=key
+    closeCard?.()
+    closeCard=undefined
+    if(!found) return
+    const settle=choice=>async()=>{
+      try{
+        const answer=await store.resolve(id,choice)
+        if(current() && answer?.id) announce('Saved as a new note.')
+      }catch(error){if(current()) announce(error?.message||'Your choice was not saved.',true)}
+    }
+    const copy=async()=>{
+      try{
+        await navigator.clipboard.writeText(found.mine)
+        if(current()) announce('Copied to the clipboard.')
+      }catch{if(current()) announce('The text was not copied.',true)}
+    }
+    void import('/note-choice.js').then(({choiceCard})=>{
+      if(!current() || cardKey!==key || closeCard) return
+      closeCard=choiceCard(choiceHost,found,{both:settle('new'),keep:found.kind==='refused'?copy:settle('restore'),discard:settle('discard')})
+    }).catch(()=>{if(current()) announce('Your choice could not be shown.',true)})
+  }
+  // A new note gets its row before a take or the Mac's recorder names it.
+  async function make(){
+    if(existing || saver && draft.value!==original && canSave()) return saver?.flush()
+    if(!fits()) throw Error(noteDocumentMessage)
+    const value=draft.value
+    await save(value)
+    if(current() && !existing){
+      saved(value)
+      saver?.changed()
+    }
+  }
+  // Contract 5.12, THE MAC'S RECORDER: what the next take from the screen is bound to.
+  const mac=!!take && !!link && document.documentElement.dataset.lumaMeeting==='available'
+  let takeBlock
+  function aim(){
+    const node=root.querySelector('.note-recorder')
+    if(node) node.dataset.take=JSON.stringify({note:link.note(),block:takeBlock??=crypto.randomUUID(),
+      anchor:link.placed(rich.selection()?.end??draft.selectionEnd)})
+  }
   const saver=autosave?noteSaver({
     read:()=>({value:draft.value,dirty:draft.value!==original,existing}),valid:()=>!selectingCommand && canSave(),current,
     updated:saved,
@@ -1265,8 +1432,10 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
         throw error
       }
     },
-    notice:find('sync'),savedLabel:()=>publish?isDraft()?'Draft saved':'Published':'Saved'
+    notice:store?{set textContent(text){told.text=text;label()},
+      classList:{toggle(_name,error){told.error=!!error;label()}}}:find('sync'),savedLabel:()=>publish?isDraft()?'Draft saved':'Published':'Saved'
   }):undefined
+  const flushes=!!store && !!saver
   const hasWorkflow=()=>mentions && references.allowed?.()!==false && references().some(item=>item.kind==='Workflow')
   const workflow=hasWorkflow()?()=>{
     if(blocked()) return
@@ -1288,8 +1457,9 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
     uploadAt=rich.selection()?.end??draft.selectionEnd
     filePicker.click()
   }:undefined)
-  const rich=noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,workflow,devices:references?.devices,attach,references,
+  const rich=noteRich(draft,{...(blocks?{blocks:true,files:()=>files?.list()||[]}:{}),...(workspace?{workspace}:{}),releaseDraft,announce,blocked,insertChecklist,workflow,devices:references?.devices,attach,references,
     askDiagram:tools.hidden?undefined:(range,event)=>selectNote(range,event,false,true)})
+  aiming=mac
   const noteReferences=references && mentionField(draft,{references,enabled:()=>!blocked(),
     anchor:always=>always || !rich.surface.hidden?rich.surface:draft,
     chooseReference:(from,to,value)=>rich.replaceRange(from,to,value)})
@@ -1343,10 +1513,12 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
   }
   media=noteMedia(root,draft,rich,recorder,transcript,blocked,highlight,id=>{
     let anchor=files.list().find(file=>file.id===id)?.anchor
+    // Contract 4G, choose: a file without an anchor stands with the note at no place in its text.
+    if(store && anchor==null) return
     const source=files.source?.()??original
     if(anchor!==undefined && source.includes('\r\n')) anchor=source.slice(0,anchor).replaceAll('\r\n','\n').length
     return moveNoteAnchor(anchor,original,draft.value)??draft.value.length
-  },file=>attachments.excerpt(file))
+  },file=>attachments.excerpt(file),blocks?id=>attachments?.select(id):undefined)
   if(attach && files && saver){
     const fileButton=root.querySelector('[data-ne-attach]')
     const lock=value=>{
@@ -1362,7 +1534,8 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
     }
     const ready=import('/note-attachments.js').then(({noteAttachments})=>{
       if(!current()) return
-      attachments=noteAttachments(find('files'),{...files,blocked,lock,onActivity,place:media.files,ask:askMedia,checkpoint:async()=>{
+      attachments=noteAttachments(find('files'),{...files,blocked,lock,onActivity,place:media.files,ask:askMedia,
+        ...(blocks?{blocks:true,onSelect:id=>media.pick(id??undefined)}:{}),...(player?{player}:{}),...(workspace?{workspace}:{}),...(speech?{speech}:{}),checkpoint:async()=>{
         if(!existing && draft.value && !draft.value.trim()) rich.replaceRange(0,draft.value.length,'')
         if(!fits()) throw Error(noteDocumentMessage)
         lock(true)
@@ -1390,6 +1563,11 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
     },true)
   }
   const commands=noteCommands(root,rich,draft,{id:radioGroup+'-commands',announce,blocked,workflow,media,attach,onActivity,
+    press:mac?()=>{
+      void make().catch(()=>{})
+      takeBlock=undefined
+      aim()
+    }:undefined,
     universe:references?.universe?insertUniverse:undefined,lookup:references?insertUniverse:undefined,
     pause:()=>{selectingCommand=true;saver?.idle()},
     resume:()=>{selectingCommand=false;saver?.changed()},
@@ -1429,6 +1607,45 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
   rich.focus({preventScroll:true})
   const fileBusy=()=>!!(transferring || pendingFiles || attachments?.busy || commands.reading)
   const editor={dispose,requestClose,get value(){return draft.value},
+    // For the page with the option store.
+    stored,make,flush:()=>saver?.flush(),hold(on){away+=on?1:-1},
+    get unsaved(){return !disposed && draft.value!==original && canSave()},
+    get waiting(){return disposed || draft.value!==original || !!saver?.pending},
+    get caret(){return rich.selection()?.end??draft.selectionEnd},
+    // False while a composition runs: a new text would then not reach the surface.
+    get steady(){return blocked() || !!rich.selection()},
+    place:()=>rich.place(),goTo:place=>rich.goTo(place),
+    open:async reference=>!!await attachments?.open(reference),
+    read(on){
+      reader=!!on
+      readBar.hidden=!reader
+      paint()
+    },
+    // A change from elsewhere: the text of the row, with the caret at its words.
+    arrive(value){
+      const next=value.replace(/\r\n?/g,'\n'),reading=reader
+      attachments?.render()
+      reader=false
+      try{
+        if(next===draft.value || draft.value!==original) return
+        // An end of the selection outside what changed moves with its words. Inside it the ANCHOR places it.
+        const old=draft.value,most=Math.min(old.length,next.length)
+        let head=0,tail=0
+        while(head<most && old[head]===next[head]) head++
+        while(tail<most-head && old[old.length-1-tail]===next[next.length-1-tail]) tail++
+        const moved=at=>at<=head?at:at>=old.length-tail?at+next.length-old.length:undefined
+        const start=moved(draft.selectionStart),end=moved(draft.selectionEnd)
+        const here=start===undefined || end===undefined?rich.place():undefined
+        const direction=draft.selectionDirection
+        draft.value=next
+        draft.setSelectionRange(start??head,end??start??head,direction)
+        original=next
+        addition=null
+        rich.sync()
+        if(here) rich.goTo(here)
+        changed()
+      }finally{reader=reading}
+    },
     suspend(){
       closeAfterStart=undefined
       commands.hide()
@@ -1459,14 +1676,42 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
 
 // Keep interactive controls outside contenteditable. Reserve the space after
 // the chosen row so neither copying nor an editor repaint touches live media.
-function noteMedia(root,draft,rich,recorder,transcript,blocked,changed,filePosition,readFile){
+function noteMedia(root,draft,rich,recorder,transcript,blocked,changed,filePosition,readFile,pickFile){
   const slot=root.querySelector('.ne-media'),body=slot.parentNode,{surface}=rich
   const panes={audio:slot.querySelector('.note-audio'),source:slot.querySelector('.ne-source')}
   const resume={audio:root.querySelector('.ne-return-audio'),source:root.querySelector('.ne-return-source')}
   let recordingAt=0,recordingSource='',anchor=0,entries=[],reserved=new Set(),selectedKey
-  const recordingSelect=control('Select recording','recording')
-  recordingSelect.hidden=true
-  panes.audio.prepend(recordingSelect)
+  // With blocks (pickFile) there is no Select button: the pane is selected by a press or a key, and nothing starts.
+  const recordingSelect=pickFile?undefined:control('Select recording','recording')
+  if(pickFile){
+    const pane=panes.audio
+    pane.tabIndex=0
+    pane.setAttribute('role','group')
+    pane.setAttribute('aria-label','Recording')
+    pane.addEventListener('click',event=>{
+      if(!event.target.closest?.('button,input,select,textarea,a,audio,video,label,[role=slider]')) pick(selectedKey==='recording'?undefined:'recording')
+    })
+    pane.addEventListener('keydown',event=>{
+      if(event.target!==pane) return
+      if(event.key==='Enter' || event.key===' '){event.preventDefault();pick(selectedKey==='recording'?undefined:'recording')}
+      else if(event.key==='Escape' && selectedKey==='recording'){event.preventDefault();pick()}
+    })
+  }else{
+    recordingSelect.hidden=true
+    panes.audio.prepend(recordingSelect)
+  }
+  function pick(key){
+    if(blocked()) return void pickFile(null)
+    if(key!==undefined){
+      const at=draft.selectionEnd
+      draft.setSelectionRange(at,at)
+      const selection=getSelection()
+      if(surface.contains(selection?.anchorNode)) selection.removeAllRanges()
+    }
+    selectedKey=key
+    if(key===undefined || key==='recording') pickFile(null)
+    changed()
+  }
   function control(label,key){
     const button=document.createElement('button')
     button.type='button'
@@ -1493,21 +1738,27 @@ function noteMedia(root,draft,rich,recorder,transcript,blocked,changed,filePosit
   }
   function highlight(){
     const {selectionStart:start,selectionEnd:end}=draft
-    if(start!==end) selectedKey=undefined
+    if(start!==end){
+      if(pickFile && selectedKey) pickFile(null)
+      selectedKey=undefined
+    }
     function paint(row,button,at,key){
       const mark=key===selectedKey || start!==end && start<=at && at<=end
       row.toggleAttribute('data-note-selected',mark)
+      if(pickFile) return void (mark?row.setAttribute('aria-current','true'):row.removeAttribute('aria-current'))
       button.setAttribute('aria-pressed',String(mark))
     }
     for(const {row,file,toggle} of entries) paint(row,toggle,filePosition(file.id),file.id)
-    recordingSelect.hidden=panes.audio.hidden || !recorder.hasDraft
+    if(!pickFile) recordingSelect.hidden=panes.audio.hidden || !recorder.hasDraft
     paint(panes.audio,recordingSelect,anchor,'recording')
   }
-  surface.addEventListener('pointerdown',()=>{if(selectedKey){selectedKey=undefined;changed()}})
-  draft.addEventListener('pointerdown',()=>{if(selectedKey){selectedKey=undefined;changed()}})
+  surface.addEventListener('pointerdown',()=>{if(selectedKey){selectedKey=undefined;pickFile?.(null);changed()}})
+  draft.addEventListener('pointerdown',()=>{if(selectedKey){selectedKey=undefined;pickFile?.(null);changed()}})
   function place(){
     const groups=new Map()
     function add(node,at){
+      if(node.hasAttribute?.('data-ne-loose')) node.removeAttribute('data-ne-loose')
+      if(at===undefined) return void node.setAttribute('data-ne-loose','')
       const line=surface.hidden?null:rich.lineAt(at)
       const row=line?.closest('.ne-table-wrap')||line
       if(!row) return
@@ -1547,7 +1798,7 @@ function noteMedia(root,draft,rich,recorder,transcript,blocked,changed,filePosit
     place()
   }
   function files(items){
-    entries=items.map(entry=>{
+    entries=pickFile?items:items.map(entry=>{
       const {row,file}=entry
       const toggle=row.querySelector('.ne-select-media') || control('Select '+file.name,file.id)
       if(!toggle.parentNode) row.append(toggle)
@@ -1604,12 +1855,12 @@ function noteMedia(root,draft,rich,recorder,transcript,blocked,changed,filePosit
     return items
   }
   const recordingPosition=()=>moveNoteAnchor(recordingAt,recordingSource,draft.value)??draft.selectionEnd
-  return {show,hide,recordingPosition,files,within,selected,highlight,dispose:reset}
+  return {show,hide,recordingPosition,files,within,selected,highlight,pick,dispose:reset}
 }
 
 // The query lives at the caret so keyboard, dictation and touch input all
 // edit the same string. Only a completed choice replaces its exact range.
-function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write,workflow,media,attach,onActivity,universe,lookup}){
+function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write,workflow,media,attach,onActivity,universe,lookup,press}){
   const events=new AbortController(),{signal}=events
   const menu=document.createElement('div')
   menu.id=id
@@ -1626,6 +1877,7 @@ function noteCommands(root,rich,draft,{id,announce,blocked,pause,resume,write,wo
   let query,field,frame,selected=0,matches=[],request,reading,choosing=false
   const record=mode=>{
     if(mode==='screen' && document.documentElement.dataset.lumaMeeting==='available'){
+      press?.()
       const state=root.querySelector('.note-recorder')?.dataset.state
       if(!['idle','unavailable'].includes(state)) announce('Finish the current recording first.',true)
       else announce('Record the entire display, then use /Add saved recording to choose the file from Movies → Luma Recordings.')
