@@ -499,7 +499,11 @@ export function createGate(parts) {
     const found = products.precheck(view, {row, input, target, requester, choice})
     if (found.ok) return null
     if (found.code === 'ambiguous' && found.place === 'query') return found.candidates
-    no(found.code, '5', {candidates: found.code === 'ambiguous' ? found.candidates : [], at: found.at ?? null})
+    no(found.code, '5', {
+      candidates: found.code === 'ambiguous' ? found.candidates : [],
+      at: found.at ?? null,
+      say: found.say
+    })
   }
 
   // A turn's step on a device follows the saved destination of whoever asked, and is offered a machine with room once.

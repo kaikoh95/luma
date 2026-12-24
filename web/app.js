@@ -1577,7 +1577,6 @@ function openSetupEntry(){
 async function saveKeys(){
   const active=picker,changes=await active?.save()
   if(!changes) return
-  if(changes.intelligence!==undefined) await api('edit',{kind:'profile',intelligence:changes.intelligence})
   await refresh(true)
   if(active===picker && dialog.open) close()
 }

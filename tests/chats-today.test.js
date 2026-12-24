@@ -8,7 +8,6 @@ import {readMark} from '../hub/chat-marks.js'
 import {baseId} from '../hub/coordinator.js'
 import {canonical} from '../hub/engine-identity.js'
 import {
-  allowModels,
   account,
   chatRow,
   engineOf,
@@ -199,7 +198,7 @@ test("a phone stops, archives, deletes and answers its own. A second phone and t
 })
 
 test("luma.json gets no chat turn, archive or retired ID for the owner. A member's turn runs on the engine", async t => {
-  const world = await todayWorld(t, {lines: [says('One'), says('Two')]})
+  const world = await todayWorld(t, {lines: [says('One'), says('Two')], model: {type: 'local'}})
   const {hub, sessions, view, turn, op, pair, asked} = world
   const phone = pair('ios')
   const mine = turn(uuid(1)),
@@ -215,7 +214,6 @@ test("luma.json gets no chat turn, archive or retired ID for the owner. A member
   assert.equal(file.retiredTurns, undefined)
 
   const member = hub.manage({op: 'create', name: 'Sam'}).account.id
-  await allowModels(world)
   const device = pair('ios', member)
   const theirs = turn(uuid(3), 'Hello there', {target: device})
   const answer = await asked(device, theirs)

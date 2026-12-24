@@ -383,16 +383,27 @@ export function createUsageView({names, own = () => null}) {
   const sessionsOf = ({rows, old}) => [...engineSessions(rows), ...earlierSessions(old)]
   const titleOf = session => (session.chat ? (names.chat(session.chat) ?? null) : null)
 
+  // Every model of a session and every chat that handed work to it, not the newest alone.
+  function wordsOf(session) {
+    const {earlier, source, rows} = session
+    const models = earlier
+      ? [session.model, source.execution?.model, ...(source.models ?? []).map(item => item.model)]
+      : rows.map(row => row.model)
+    const parents = earlier ? (source.work ?? []).map(item => item.parentChatId) : rows.map(row => row.parent)
+    const titles = [...new Set(parents)].map(id => (id ? names.chat(id) : null))
+    return [titleOf(session), ...titles, providers[session.provider], ...new Set(models)]
+  }
+
   function matching(list, query) {
     if (!query) return list
-    // The folding and the word rule are those of today's search, over these four alone.
+    // The folding and the word rule are those of today's search.
     const entries = sessionSearch(
       list.map(session => ({
         id: session.id,
-        category: titleOf(session) ?? '',
+        category: session.earlier ? session.source.category : session.chat ? 'Chat' : 'Model',
         model: names.machine(session.machine),
         execution: {model: session.provider},
-        models: [{model: providers[session.provider] ?? ''}, {model: session.model ?? ''}]
+        models: wordsOf(session).map(model => ({model: model ?? ''}))
       }))
     )
     return list.filter((session, i) => entries[i].match(query))

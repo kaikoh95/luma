@@ -38,16 +38,16 @@ A paired machine can receive Luma actions without running a model.
 
 ## Manual AI provider
 
-On the computer hosting the Constellation, open **Settings → Luma intelligence** and choose **Add or change keys** under **Connections**. Only the local app can change credentials, endpoints and rates.
+On the computer hosting the Constellation, open **Settings → Luma intelligence** and choose **Add or change keys** under **Connections**. Only the local app can change credentials, endpoints and rates. This form lists, adds and removes API connections. Which model answers, and whether Luma intelligence is on, are set in Luma intelligence itself.
 
 | Choice | Setup |
 | --- | --- |
-| On this computer | On supported Macs you can select Apple Intelligence explicitly. For local Ollama, start your installed service on port 11434 and choose **Refresh list**. Select an installed local model. |
+| On this computer | A model on this computer needs no key and no entry in this form. Start it, then choose it in Luma intelligence. |
 | OpenAI · GPT, Anthropic · Claude, Google · Gemini, xAI · Grok | Enter a provider API key in its password field. Select **Find models** or type an exact model ID. Use a text model that supports the requested operation. |
 | Ollama · Custom server | Enter a server the coordinator can reach. A bare address uses the native API. A path ending in `/v1` uses compatible chat completions. Enter the exact model tag or discover it. |
 | No model selected | Choose a model to chat. Pairing, machine status and viewing sessions in Advanced work without AI. |
 
-**Save** applies the selection. Test a conversational prompt like `Give me three names for a hiking group`. Discovery only checks the model list. A server can list a model that cannot run chat, accept a structured response or serve your account. A failed request does not automatically switch to another paid service.
+**Save connection** stores the connection. Choose it in Luma intelligence, then test a conversational prompt like `Give me three names for a hiking group`. Discovery only checks the model list. A server can list a model that cannot run chat, accept a structured response or serve your account. A failed request does not automatically switch to another paid service.
 
 ### Permissions and limits
 
@@ -70,7 +70,7 @@ Luma encrypts saved API keys on the coordinator. The Mac package keeps the wrapp
 
 On Windows, Linux and an unsigned Mac build, a paired machine keeps the credential for its link in a file that other programs running as you can read.
 
-**Usage** shows totals, provider limits where a provider reports them, and recent sessions. Search sessions by title or model, and **Open chat** to return to a conversation that is still here.
+**Usage** shows totals, provider limits where a provider reports them, and recent sessions. Search sessions by title, parent chat, category or model, and **Open chat** to return to a conversation that is still here.
 
 Older activity can appear as **Earlier usage**. A disconnected machine may be unable to report its final calls. Reported token counts take precedence. A tilde marks an estimate. To estimate external costs, enter input and output prices in USD per million tokens under the pricing fields of a connection. Cached input and cache writes default to the input price. Prices apply to future calls. Unpriced calls are marked separately. Luma cannot determine your final provider invoice. Local inference has no API fee.
 
@@ -87,4 +87,4 @@ When a turn can go on from verified work, choose [**Continue**](agent.md#continu
 
 The files of your chats are listed in **Storage**. A [native agent](agent-cli.md#native-agents-on-mac) may also use files and tools outside them. Other accounts need explicit grants on the receiving machine. See the [control guide](control.md) for screen sharing.
 
-A member of your household has their own chats, notes and goals. A member’s requests go to a model that you allow, never to an installed program or a paired computer.
+A member of your household has their own chats, notes and goals. A member’s requests go to a local model on the coordinator, never to an external service, an installed program or a paired computer.

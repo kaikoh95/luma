@@ -1,7 +1,15 @@
 // @ts-check
 // Contract 5.19, FILES OF A CHAT: the rows of the table files behind the product port. A file's text stands in
 // body.text, and no path of the disk is ever read. It writes nothing itself: change answers the rows.
-import {encodeCsv, filterFile, maskedTable, numeric, safeArtifactName, tableSummary} from './agent-tools.js'
+import {
+  brokenFormat,
+  encodeCsv,
+  filterFile,
+  maskedTable,
+  numeric,
+  safeArtifactName,
+  tableSummary
+} from './agent-tools.js'
 import {Problem} from './core.js'
 import {limits} from './engine-contract.js'
 import {sha} from './engine-identity.js'
@@ -12,22 +20,24 @@ const MOST = {files: 16, file: 64 * 1024, chat: 256 * 1024}
 
 const no = (code, more = {}) => ({ok: false, code, ...more})
 class Refused extends Error {
-  /** @param {string} code @param {string} [at] */
-  constructor(code, at) {
+  /** @param {string} code @param {string} [at] @param {string} [say] */
+  constructor(code, at, say) {
     super(code)
     this.code = code
     this.at = at
+    this.say = say
   }
 }
 /** @returns {never} */
-const refuse = (code, at) => {
-  throw new Refused(code, at)
+const refuse = (code, at, say) => {
+  throw new Refused(code, at, say)
 }
 const answered = fn => {
   try {
     return fn()
   } catch (error) {
-    if (error instanceof Refused) return no(error.code, error.at ? {at: error.at} : {})
+    if (error instanceof Refused)
+      return no(error.code, {...(error.at && {at: error.at}), ...(error.say && {say: error.say})})
     throw error
   }
 }
@@ -297,9 +307,17 @@ export function filesKind({clock}) {
     return {mine, row, name: row.body.name, asked}
   }
 
-  // The text as it is stored: what looks like a credential is taken out, and then the limits count.
-  function kept(mine, {name, asked, row = null}) {
+  // The text as it would be stored: what looks like a credential is taken out, and a .json or .csv file has to be
+  // whole. A refusal leaves the version before in place. A file that a person imports does not come this way.
+  function formed({name, asked}) {
     const text = filterFile(name, asked)
+    const broken = brokenFormat(name, text)
+    if (broken) refuse('invalid_input', 'content', broken)
+    return text
+  }
+  // Then the limits count.
+  function kept(mine, {name, asked, row = null}) {
+    const text = formed({name, asked})
     const others = mine.filter(found => found !== row)
     const total = others.reduce((sum, found) => sum + size(textOf(found) ?? ''), size(text))
     if ((!row && mine.length >= MOST.files) || size(text) > MOST.file || total > MOST.chat) refuse('limit_reached')
@@ -403,7 +421,11 @@ export function filesKind({clock}) {
         'data.save': () => saved(view, {input, account}),
         'files.edit': () => edited(view, {input, account, id: target.id, revision: input.revision})
       }
-      const found = answered(() => checks[row.id]?.())
+      // The reason reaches the model from here alone: a refusal of change carries its code only.
+      const found = answered(() => {
+        const made = checks[row.id]?.()
+        if (made) formed(made)
+      })
       return found?.ok === false ? {place: null, candidates: [], at: null, ...found} : {ok: true}
     },
     read: (view, request) =>
