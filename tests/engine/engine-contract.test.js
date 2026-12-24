@@ -1495,7 +1495,8 @@ test('every fixed next sentence that Luma has today is word for word that of the
     paused: 'This run is paused. Continue {operation} to go on.',
     draft: 'The draft is not saved. Save it with notes_save, or let the owner decide.',
     noteDraft: 'Luma does not save device notes for an agent. Write the note with notes_draft.',
-    undo: 'This was saved. The owner can undo it in Luma.'
+    undo: 'This was saved. The owner can undo it in Luma.',
+    cut: 'Luma lost this while it ran. Some of it may have happened. Look before you ask for it again.'
   })
 })
 

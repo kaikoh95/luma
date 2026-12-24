@@ -28,7 +28,8 @@ const system = {kind: 'luma', id: 'none', label: 'none'}
 
 const refuse = (code, at = null) => ({ok: false, code, at, entries: []})
 const ownerSurface = r => Object.hasOwn(surfaces, r.kind) && r.account.standing === 'owner' && r.origin === 'none'
-// A provider's prompt, the card of a person's step and a draft's card are never replaced.
+// A provider's prompt and the card of a person's step are never replaced. A draft's card is never stale, and only a
+// Save over a note that moved replaces it.
 const fixed = record =>
   record.class === 'save' ||
   record.class === 'provider-prompt' ||
@@ -55,7 +56,10 @@ export function createHandoffs({clock, access, presence, newId}) {
     // A draft has one card for as long as it is open.
     if (handoff.class === 'save') {
       const draft = draftOf(handoff)
-      const standing = view.waiting({}).find(record => record.class === 'save' && draftOf(record) === draft)
+      // A card that is being replaced is not the standing one.
+      const standing = view
+        .waiting({})
+        .find(record => record.class === 'save' && draftOf(record) === draft && record.id !== handoff.id)
       if (draft && standing) return {ok: true, handoff: standing.id, entries: [], changes: []}
     }
     // An ambiguity is a choice among candidates that the engine found. Without them the owner is asked.
@@ -202,7 +206,8 @@ export function createHandoffs({clock, access, presence, newId}) {
 
   function replace(view, handoff, card) {
     const record = view.handoff(handoff)
-    if (record.state !== 'open' || fixed(record)) return {handoff, entries: [], changes: []}
+    if (record.state !== 'open' || (fixed(record) && record.class !== 'save'))
+      return {handoff, entries: [], changes: []}
     const made = raise(view, {...record, ...card})
     return {handoff: made.handoff, entries: [closed(record, 'replaced'), ...made.entries], changes: made.changes}
   }

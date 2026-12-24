@@ -270,6 +270,7 @@ export const nextSentences = freeze({
   reported: 'The provider reported this. Luma did not check it.',
   paused: 'This run is paused. Continue {operation} to go on.',
   draft: 'The draft is not saved. Save it with notes_save, or let the owner decide.',
+  cut: 'Luma lost this while it ran. Some of it may have happened. Look before you ask for it again.',
   undo: 'This was saved. The owner can undo it in Luma.',
   noteDraft: 'Luma does not save device notes for an agent. Write the note with notes_draft.'
 })
@@ -281,6 +282,7 @@ const SAYS = {
   running: 'luma',
   reported: 'nobody',
   paused: 'owner',
+  cut: 'owner',
   draft: 'agent',
   undo: 'owner',
   noteDraft: 'agent'
@@ -579,7 +581,7 @@ const cutTo = (entry, keep) => {
 }
 
 // limits.page is counted over the data as asText writes it. The longest text is cut first, then items go from the end.
-function page(data) {
+export function pageData(data) {
   const fits = list => line(list).length <= limits.page
   if (fits(data)) return {data, omitted: 0}
   const lengths = data.map(entry => textIn(entry.value)?.length ?? 0)
@@ -600,6 +602,7 @@ function page(data) {
   while (!fits(shown.slice(0, count))) count--
   return {data: shown.slice(0, count), omitted: data.length - count}
 }
+freeze(pageData)
 
 // The titles that a workflow gives its own steps are its author's words, so they stand in data. The steps of the
 // definition keep their positions as step numbers.
@@ -689,7 +692,9 @@ export function resultOf(view, operation, {includeText = true} = {}) {
   const say = (who, sentence, retry = 'no', id = operation) => ({who, say: sentence, retry, ids: [id]})
   /** @type {Result['next']} */
   let next = null
-  if (problem) next = say(codes[problem].who, codes[problem].sentence, codes[problem].retry)
+  // What was lost on the way, with a receipt of a step that is shown: the sentence of the code would be false.
+  if (problem === 'coordinator_offline' && steps.some(step => step.receipt)) next = say('owner', nextSentences.cut)
+  else if (problem) next = say(codes[problem].who, codes[problem].sentence, codes[problem].retry)
   else if (state === 'waiting') {
     if (open?.class === 'ambiguity') next = say(codes.ambiguous.who, codes.ambiguous.sentence)
     else next = say('owner', nextSentences[WAITS[open?.class] ?? 'waiting'])
@@ -698,7 +703,11 @@ export function resultOf(view, operation, {includeText = true} = {}) {
   else if (state === 'blocked') next = say('owner', nextSentences.paused)
   else if (state === 'done') {
     const saved = openDraft ? null : savedBy()
-    if (openDraft) next = say('agent', nextSentences.draft)
+    // No agent can save a draft of a workflow.
+    const flowDraft =
+      openDraft && drafts.some(([id, d]) => d.closed === null && view.operation(id).action === 'automations.draft')
+    if (flowDraft) next = say('owner', nextSentences.save)
+    else if (openDraft) next = say('agent', nextSentences.draft)
     else if (saved) next = say('owner', nextSentences.undo, 'no', saved)
   }
 
@@ -741,7 +750,7 @@ export function resultOf(view, operation, {includeText = true} = {}) {
     if (!single && run.kind === 'workflow' && run.automation) data.push(...workflowSteps(view, run, all))
   }
   if (!includeText) data = data.map(entry => ({...entry, value: null}))
-  const paged = page(data)
+  const paged = pageData(data)
 
   const shown = steps.map(step => ({
     index: step.index,

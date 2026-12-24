@@ -635,7 +635,8 @@ function applyEntry(state, entry, group) {
         steers: [],
         seq: entry.seq
       })
-      if (entry.kind === 'child') under(state.childrenOf, entry.parent, () => []).push(runId)
+      if (entry.parent && ['child', 'workflow'].includes(entry.kind))
+        under(state.childrenOf, entry.parent, () => []).push(runId)
       break
     }
     case 'operation.reserved': {
