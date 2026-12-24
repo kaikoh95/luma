@@ -422,6 +422,20 @@ export class CloudTasks {
   engineOwner(self){
     return this.pairingOwner(self) && !this.hub.data.cloud.unverifiedChatLinks?.includes(self)
   }
+  // Contract 6.5, THE DOOR: the account of a member whose web workspace is bound by its pairing, else null.
+  engineMember(self){
+    const d=this.hub.clipOwner(self)
+    if(!this.active || d?.platform!=='web' || d.accountId==='owner' || !this.workspace.bound(d)) return null
+    return this.hub.data.accounts.some(a=>a.id===d.accountId && a.role==='member')?d.accountId:null
+  }
+  // STATE: the owner's field whole. A member gets its role and nothing of the owner's agents.
+  engineState(self){
+    const engine=this.engine?.state()
+    if(!engine) return {}
+    if(this.engineOwner(self)) return {engine}
+    const {contract,classes,machine}=engine
+    return this.engineMember(self)?{engine:{contract,classes,machine,role:'member'}}:{}
+  }
   async devicePairing(self,data){
     requireThat(this.pairingOwner(self),403,'Only a linked owner workspace can pair a computer.')
     const pending=this.hub.invite
@@ -569,7 +583,7 @@ export class CloudTasks {
       const carriedCall=classed && task.class==='connector' && msg.op==='connector'
       if(msg.op==='engine' && peer){
         if(!this.engine) throw coded(404,'engine_off')
-        if(!this.engineOwner(peer.id)) throw coded(403,'not_owner')
+        if(!this.engineOwner(peer.id) && !this.engineMember(peer.id)) throw coded(403,'not_owner')
         if(!msg.data || typeof msg.data!=='object' || Array.isArray(msg.data)) throw coded(400,'invalid_input')
         traits=this.engine.door.traits(msg.data)
         // A body has the usual limit, that of a chat message where it is long, and that of a note's piece for a file.
@@ -689,8 +703,7 @@ export class CloudTasks {
         const native=['windows','macos','linux'].includes(hub.clipOwner(self)?.platform)
         const phone=['ios','android'].includes(hub.clipOwner(self)?.platform)
         const clips=phone?phoneClips(hub,self,state):native?{clipSyncV1:true}:{clipSync:false,clipRevision:undefined,clipRetentionDays:undefined}
-        const engine=this.engine?.state()
-        return workspaceSnapshot({...state,...(engine && this.engineOwner(self)?{engine}:{}),intelligence:hub.ai?.info(self),clips:[],...clips,clipCursor:undefined,jobs,metrics:metrics.view(self),pool:hub.pool.state(self),assistance:assistance.status(self)},data)
+        return workspaceSnapshot({...state,...this.engineState(self),intelligence:hub.ai?.info(self),clips:[],...clips,clipCursor:undefined,jobs,metrics:metrics.view(self),pool:hub.pool.state(self),assistance:assistance.status(self)},data)
       }
       case 'assist': {
         const status=data.op!=='host' && assistance.status(self)
@@ -700,8 +713,13 @@ export class CloudTasks {
           return metrics.track(self,data.chatId,'Chat',()=>assistance.handle(self,data),{desktop:status.session.target})
         return assistance.handle(self,data)
       }
-      case 'engine': return this.engine.door.handle({surface:'portal',peer:{id:self},body:data,signal})
-        .catch(error=>{throw doorProblem(error)})
+      case 'engine': {
+        // The account of the peer comes from its pairing. A workspace that is neither the owner's nor a member's has no door.
+        const member=this.engineOwner(self)?null:this.engineMember(self)
+        if(!member && !this.engineOwner(self)) throw coded(403,'not_owner')
+        return this.engine.door.handle({surface:'portal',peer:member?{id:self,account:member}:{id:self},body:data,signal})
+          .catch(error=>{throw doorProblem(error)})
+      }
       case 'ask': return hub.sessions.ask(self,data)
       case 'agent': return data.op==='engineWork' && this.carried?this.carried.work(self,data,signal):hub.agent.handle(self,data,{signal})
       case 'beam': return hub.beams?.handle(self,data)

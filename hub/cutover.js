@@ -50,6 +50,51 @@ const offline = () => ({
 })
 
 const refused = (code, status) => Object.assign(Error(code), {code, status})
+
+// Contract 6.5, THE CLOSED LIST FOR A MEMBER. Every other name, a new one too, is not the member's. A device action
+// passes here and is judged by the People grant at the gate.
+const memberEntries = ['describe', 'inspect', 'start', 'steer', 'continue', 'stop', 'pause', 'withdraw', 'answer']
+const memberStarts = ['luma.ask', 'notes.save', 'notes.draft.new', 'notes.draft.change']
+const memberDoors = [
+  'chats.list',
+  'chats.page',
+  'chats.text',
+  'chats.head',
+  'chats.queue',
+  'chats.files',
+  'chats.rename',
+  'chats.archive',
+  'chats.remove',
+  'references.search',
+  'references.resolve',
+  'notes.feed',
+  'notes.status',
+  'notes.heads',
+  'notes.open',
+  'notes.file',
+  'notes.manifest',
+  'notes.speech.state',
+  'notes.enrol',
+  'notes.submit',
+  'notes.part',
+  'notes.acknowledge',
+  'notes.begin',
+  'notes.piece',
+  'notes.finish',
+  'notes.choose',
+  'notes.speech',
+  'workflows.goals',
+  'workflows.schedules',
+  'clipboard.page',
+  'providers.usage',
+  'providers.sessions',
+  'providers.session'
+]
+export const memberMay = ({entry, input}) =>
+  entry === 'start'
+    ? typeof input?.action === 'string' &&
+      (memberStarts.includes(input.action) || input.action.startsWith('devices.run.'))
+    : memberEntries.includes(entry) || memberDoors.includes(entry)
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 
 // The entries beside the ten. An entry that writes names its way: check() and the receipts stand behind contract and
@@ -168,9 +213,13 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
   const channelOf = (host, surface, peer) => {
     const app = surface === 'app'
     if (!app && (surface !== 'portal' || !peer?.id)) throw refused('invalid_input', 400)
+    // Contract 6.5, THE DOOR: hub/cloud.js names the account of a member's verified web workspace. The body never does.
+    const member = app ? undefined : peer.account
+    if (member !== undefined && (typeof member !== 'string' || !member || member === account || member === 'owner'))
+      throw refused('invalid_input', 400)
     return {
       via: surface,
-      account: {id: account, standing: 'owner'},
+      account: member ? {id: member, standing: 'member'} : {id: account, standing: 'owner'},
       constellation,
       workspace,
       machine: app ? host.machine : 'none',
@@ -353,6 +402,13 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
         ...(door ? {gates: door.gatesOf(engine.connector)} : {})
       }
     })
+    // Contract 6.5, RIGHTS: the People grants of today's hub, read anew at each call. A capability is the last word
+    // of its device action.
+    host.parts.access.people(member =>
+      (made?.hub?.data?.shares ?? [])
+        .filter(share => share.accountId === member)
+        .map(share => ({device: share.deviceId, actions: share.capabilities.map(name => 'devices.run.' + name)}))
+    )
     // A door for agents that cannot open leaves the rest as it is.
     if (door)
       try {
@@ -431,7 +487,8 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
     const head = {
       epoch: host.epoch(),
       workspace,
-      account,
+      // The row is the requester's own: a member's chat is named, archived and removed under the member's account.
+      account: requester.account.id,
       run: null,
       step: null,
       operation: null,
@@ -486,6 +543,7 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
   const door = Object.freeze({
     async handle({surface, peer = null, body, signal}) {
       const {entry, input} = parsed(body)
+      if (peer?.account !== undefined && !memberMay({entry, input})) throw refused('not_owner', 403)
       if (!host) return {result: offline()}
       const channel = channelOf(host, surface, peer)
       const own = !entries.includes(entry)

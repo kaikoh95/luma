@@ -5,7 +5,7 @@ import {canonical} from './engine-identity.js'
 const LEVELS = ['explicit', 'saved', 'feature', 'role', 'machineOverride']
 const priced = price => price !== null && price !== undefined && price !== 'unpriced' && price !== 'unknown'
 
-// The seven filters, in their order. The name is the reason of a refusal.
+// The eight filters, in their order. The name is the reason of a refusal.
 const FILTERS = [
   ['purpose', (route, {purpose}) => route.holds.includes(purpose)],
   // For a machine run the run itself judges ready and available, with codes of its own (Contract M).
@@ -18,6 +18,15 @@ const FILTERS = [
     'rights',
     (route, {purpose, rights}) =>
       purpose !== 'machine-run' || rights.providers === 'all' || rights.providers.has(route.host + '/' + route.provider)
+  ],
+  // Contract 6.5, MODELS: a member's turn never goes to an installed program or to another computer, and to a
+  // connected model only where the owner allows it for members.
+  [
+    'member',
+    (route, {rights}) =>
+      !rights.models ||
+      (route.host === rights.models.host &&
+        (route.type === 'local' || (route.type === 'api' && rights.models.connected)))
   ],
   ['data-class', (route, {dataClass}) => dataClass !== 'local-only' || route.type === 'local'],
   [
