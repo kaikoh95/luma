@@ -356,6 +356,8 @@ export async function openNotes({shell, client, clock, database = 'luma.notes'})
       device,
       account,
       workspace,
+      // So that the page does not show a cleared copy as a list without notes.
+      signedOut: () => signedOut,
       dispose() {
         disposed = true
         ending.abort(Object.assign(new Error('closed'), {code: 'closed'}))
