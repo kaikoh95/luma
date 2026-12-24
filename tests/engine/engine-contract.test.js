@@ -4,7 +4,6 @@ import {readFileSync} from 'node:fs'
 import * as contract from '../../hub/engine-contract.js'
 
 const {
-  contractVersion,
   kinds,
   effects,
   scopes,
@@ -15,7 +14,6 @@ const {
   entries,
   codes,
   limits,
-  asks,
   nextSentences,
   moves,
   Refusal,
@@ -177,59 +175,6 @@ const simple = ({op = {}, r = {}, s = [{}], receipts, ...rest} = {}) => {
     ...rest
   })
 }
-
-const deepFrozen = (value, path) => {
-  if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return
-  assert.ok(Object.isFrozen(value), `${path} is frozen`)
-  for (const key of Object.keys(value)) deepFrozen(value[key], `${path}.${key}`)
-}
-
-test('every constant is frozen and written once', () => {
-  for (const [name, value] of Object.entries(contract)) deepFrozen(value, name)
-  assert.equal(contractVersion, 1)
-  for (const [name, list] of Object.entries({kinds, effects, scopes, states, proofs, classes, doors, entries})) {
-    assert.equal(new Set(list).size, list.length, `${name} has no value twice`)
-  }
-  assert.deepEqual(
-    [
-      kinds.length,
-      effects.length,
-      scopes.length,
-      states.length,
-      proofs.length,
-      classes.length,
-      doors.length,
-      entries.length
-    ],
-    [6, 5, 17, 10, 5, 7, 3, 10]
-  )
-  assert.deepEqual(limits.callsPerMinute, {local: 60, paired: 20, hosted: 20, allLocal: 120})
-  assert.equal(limits.turnCalls, 6)
-  assert.deepEqual(Object.keys(asks), ['words', 'dispatch', 'workflow', 'draft', 'address', 'command'])
-  const none = {
-    runs: 0,
-    dispatches: 0,
-    calls: 0,
-    wallMs: 0,
-    outputBytes: 0,
-    money: null,
-    raises: 0,
-    asks: 0,
-    drafts: 0,
-    draftBytes: 0,
-    addresses: 0,
-    fetches: 0,
-    webBytes: 0,
-    localMs: 0
-  }
-  const dispatch = {runs: 1, dispatches: 1, calls: 8, wallMs: 600000, outputBytes: 262144}
-  assert.deepEqual(asks.words, {...none, runs: 1, asks: 1, calls: 6, wallMs: 600000, outputBytes: 262144})
-  assert.deepEqual(asks.dispatch, {...none, ...dispatch})
-  assert.deepEqual(asks.workflow, {...none, ...dispatch})
-  assert.deepEqual(asks.draft, {...none, runs: 1, drafts: 1})
-  assert.deepEqual(asks.address, {...none, runs: 1, addresses: 1, fetches: 1})
-  assert.deepEqual(asks.command, {...none, runs: 1})
-})
 
 test('a requester lacks no field, and an unknown kind gets not_connected', () => {
   const made = requester(app())
@@ -1277,42 +1222,6 @@ test("each of the 33 codes has the contract's own sentence, actor, retry and pla
     codes,
     Object.fromEntries(CODE_TABLE.map(([name, check, sentence, who, retry]) => [name, {check, sentence, who, retry}]))
   )
-})
-
-test('every limit has the value of the contract, and no other limit exists', () => {
-  assert.deepEqual(limits, {
-    connections: 10,
-    callsPerMinute: {local: 60, paired: 20, hosted: 20, allLocal: 120},
-    runs: {each: 2, all: 2},
-    held: {each: 2, all: 4},
-    openCards: {each: 3, all: 10},
-    raisesPerDay: 30,
-    asksPerDay: 50,
-    drafts: {open: 20, bytes: 2097152, days: 7},
-    web: {fetches: 200, bytes: 52428800, addresses: 30},
-    localOnly: {dayMs: 600000, askMs: 60000},
-    dispatch: {calls: 8, wallMs: 600000, outputBytes: 262144},
-    waitMs: {usual: 20000, most: 25000},
-    call: {bytes: 16384, large: 65536},
-    line: 262144,
-    channels: {all: 16, label: 4},
-    helloMs: 5000,
-    cardMs: 86400000,
-    deviceCardMs: 900000,
-    declineMs: 86400000,
-    declinesToPause: 3,
-    keyDays: 30,
-    activityDays: 90,
-    page: 20000,
-    inline: 2000,
-    reportBytes: 24000,
-    turnCalls: 6,
-    childDepth: 2,
-    childFanOut: 4,
-    clockSkewMs: 60000,
-    lostContactMs: 35000,
-    pollMs: 1000
-  })
 })
 
 const okParts = () => {

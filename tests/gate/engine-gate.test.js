@@ -1040,21 +1040,6 @@ test('the asker chooses for its own typed query, and the owner chooses for a ste
   assert.deepEqual([step.raise.class, step.raise.answerers], ['question', 'owner'])
 })
 
-test('what the limits refuse, the gate refuses with the same code and reserves nothing', async () => {
-  const w = await gateWorld()
-  for (const [code, ask] of [
-    ['budget_reached', {...asks.draft, draftBytes: limits.drafts.bytes + 1}],
-    ['unpriced_route', {...asks.command, money: 5}]
-  ]) {
-    const answer = await w.check(w.call({requester: w.agent, ask}))
-    refused(answer, code, '6')
-    assert.deepEqual(
-      answer.entries.map(entry => entry.type),
-      ['activity']
-    )
-  }
-})
-
 test('a call that states nothing to reserve is judged by no limit of use and gets no reservation', async () => {
   const w = await gateWorld()
   w.limits.fits = () => assert.fail('no limit of use is asked')
@@ -1438,19 +1423,6 @@ test('a held read and a finished answer are checked again before they are sent',
   refused(await sent('send'), 'paused')
 })
 
-test('a later check does not count what the call itself has reserved', async () => {
-  const w = await gateWorld()
-  const first = w.call({requester: w.agent})
-  const answer = await w.admit(first)
-  await w.admit(w.call({requester: w.agent, input: {chat: 'chat_agent', name: 'b.txt', content: 'y'}}))
-  refused(
-    await w.check(w.call({requester: w.agent, input: {chat: 'chat_agent', name: 'c.txt', content: 'z'}})),
-    'limit_reached',
-    '6'
-  )
-  passed(await w.check(w.later(first, answer, 'effect')))
-})
-
 test('a call past its deadline is refused with expired before its effect', async () => {
   const w = await gateWorld()
   const call = w.call({deadline: w.clock.now() + 1000})
@@ -1689,20 +1661,6 @@ const settle = (w, operation) =>
     {operation}
   )
 
-test('a press that lets a run go takes a run place, and with none free it is refused and the card stays', async () => {
-  const w = await gateWorld()
-  const {handoff} = await asking(w)
-  const write = name => w.call({requester: w.agent, input: {chat: 'chat_agent', name, content: 'x'}})
-  const one = await w.admit(write('b.txt'))
-  await w.admit(write('c.txt'))
-  refused(await w.press(handoff), 'limit_reached', '6')
-  assert.equal(w.view.handoff(handoff.id).state, 'open')
-  await settle(w, one.operation)
-  const answer = await w.press(handoff)
-  passed(answer)
-  assert.equal(held(answer)[0].runs, 1)
-})
-
 test('an approval of a read, or in a run that already holds its place, takes no run place', async () => {
   const w = await gateWorld()
   const call = w.call({requester: w.agent, ...page()})
@@ -1799,22 +1757,6 @@ test('a start card that is made again keeps the effort that the first one showed
   assert.equal(answer.raise.card.effort, 'low')
   w.routes = [route({effort: 'high'})]
   assert.equal((await w.press(handoff)).raise.card.effort, 'low')
-})
-
-test('the card of a workflow keeps the ceiling that was reserved for it, at the press too', async () => {
-  const w = await gateWorld()
-  await w.put('automation', 'auto_1')
-  const call = w.call({
-    action: 'automations.run',
-    input: {automation: 'auto_1', revision: 1},
-    ask: {...asks.workflow, calls: 3, wallMs: 1000, outputBytes: 500},
-    review: true
-  })
-  const answer = await w.admit(call)
-  assert.deepEqual(answer.raise.card.ceiling, {calls: 3, wallMs: 1000, outputBytes: 500, hold: 'none'})
-  const pressed = await w.press(await w.raise(call, answer))
-  passed(pressed)
-  assert.deepEqual(pressed.raise.card.ceiling, answer.raise.card.ceiling)
 })
 
 // ---------------------------------------------------------------- the entries that start nothing

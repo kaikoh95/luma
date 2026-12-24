@@ -52,7 +52,7 @@ export function createControl({handoffs, limits}) {
   function applied(view, run, requester) {
     if (run.stop || !(goingOn.includes(run.state) || (run.state === 'blocked' && run.reason === null))) return 'held'
     if (view.operation(run.operation)?.action !== 'luma.ask' && !run.calls.length) return 'held'
-    if (run.launches.length || run.calls.length >= limits.turnCalls) return 'held'
+    if (run.launches.length) return 'held'
     const newest = run.calls.length ? view.call(run.calls.at(-1)) : null
     // A turn whose newest call is settled has ended, unless a pause ended it: continue begins it again.
     if (newest?.settled && !run.paused) return 'held'

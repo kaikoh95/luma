@@ -83,19 +83,6 @@ test("A connection's steer on a run that a press started is held", async () => {
   await world.close()
 })
 
-test('A steer after the last allowed call is held', async () => {
-  const more = {use: [lookTool('notes.search')]}
-  const world = await createWorld()
-  const asked = await held(world, [more, more, more, more, more, {...more, hold: true}])
-  assert.equal(world.models.calls.length, 6)
-  await world.call('steer', {operation: asked.ids.operation, text: 'steer-marker', key: key(4)})
-  assert.equal(steered(world)[0].applied, 'held')
-  world.models.release()
-  await world.settle()
-  assert.equal(world.models.calls.length, 6)
-  await world.close()
-})
-
 test('A steer changes no card and no approval', async () => {
   const world = await createWorld()
   const asked = await world.ask('Look this up.', {by: world.agent})

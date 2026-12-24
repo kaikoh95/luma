@@ -14,6 +14,7 @@ import {workspaceStore,fingerprint} from './workspace-store.js'
 import {workspaceSnapshot} from './state-sync.js'
 import {chatEnvelopeBytes,chatRequestBytes,hasReferences,referenceBytes} from './reference-payload.js'
 import {Problem,requireThat} from './core.js'
+import {limits} from './engine-contract.js'
 import {appInvitation} from './pairing-code.js'
 import {localInventory,localWorkStatus} from './local-work.js'
 
@@ -129,7 +130,7 @@ export function carriedLines({hub,outward,account,now=()=>Date.now()}){
       if(buckets.size>1000) buckets.clear()
       const counter=last && at<last.end?last:{n:0,end:at+60000}
       buckets.set(self,counter)
-      requireThat(++counter.n<=50,429,'Please wait a minute.')
+      requireThat(++counter.n<=limits.callsPerMinute.paired,429,'Please wait a minute.')
       requireThat(/^application\/json\b/i.test(req.headers['content-type']||''),415,'Please send JSON.')
       const parts=[]
       let size=0

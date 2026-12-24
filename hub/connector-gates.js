@@ -39,7 +39,6 @@ export function createGates({system, results = shipped}) {
       Object.keys(gates)
         .filter(name => gates[name].weaker && !passed(name))
         .map(name => gates[name].weaker),
-    standing: () => passed('press-needs-presence'),
     door: () => system === 'macos' || system === 'linux' || (system === 'windows' && passed('windows-pipe'))
   }
 }

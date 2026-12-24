@@ -48,7 +48,7 @@ For **machine tasks** like working on a local project, the selected client can r
 
 To install Luma on an iPhone or Android phone connected to that Mac, use the [phone installation prompt](mobile.md#install-with-an-agent). You handle device trust, signing choices and pairing.
 
-For **Luma actions** like saving a workflow, the model proposes an action and Luma checks and performs it. These planning calls use a temporary workspace and can take up to two minutes each. The planning timeout does not limit a native machine task.
+For **Luma actions** like saving a workflow, the model proposes an action and Luma checks and performs it. Planning uses a temporary workspace. It runs until it is done. You can stop it at any time.
 
 For Codex planning on Mac, Luma uses the model and supported reasoning effort from the standard Codex profile when available. It can also follow **Read only** and **Workspace write** within its temporary workspace. Full access, approval bypass, personal instructions, hooks and connectors stay out of planning. If a value is missing or unsupported, the planner uses its built-in default for that field. A scan shows the available defaults in **Luma intelligence**.
 
@@ -80,7 +80,7 @@ Luma checks standard native locations including `~/.local/bin`, `/usr/bin`, `/us
 
 Each request uses a fresh private working directory and a single noninteractive turn. Luma disables built-in tools, MCP access, skills, user plugins, automatic memory and session persistence. It passes instructions, optional JSON schema and the prompt through standard input. Luma validates the returned text separately before considering an action. Existing device and account rules still apply.
 
-The adapter limits input to 128 KiB, standard output to 512 KiB and generation time to 45 seconds. Stop and timeout terminate the local process group. Work already received by a provider may count against its quota. The adapter discards diagnostics, removes temporary files and never retries with weaker restrictions.
+It runs until it is done. You can stop it at any time. Stop terminates the local process group. Work already received by a provider may count against its quota. The adapter discards diagnostics, removes temporary files and never retries with weaker restrictions.
 
 ## Usage and limits
 

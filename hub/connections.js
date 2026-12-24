@@ -1,7 +1,7 @@
 // Contract Q: who may do what. Pure over the view it is given. What must be written comes back as entries.
-import {limits, requester, requesterOf, bridgeOf, scopes as allScopes} from './engine-contract.js'
+import {requester, requesterOf, bridgeOf, scopes as allScopes} from './engine-contract.js'
 // What a press switch may hold is judged in connector-standing.js alone (Contract 5.25).
-import {covers, read} from './connector-standing.js'
+import {covers, digestOf, lasting, nameOf, read, shownBy} from './connector-standing.js'
 
 // The times without the portal after which a connection may stop by itself.
 const AWAY = [900_000, 3_600_000, 86_400_000]
@@ -411,6 +411,41 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
     })
   }
 
+  // What Always allow on the card of this call would give, or null. The card offers only what covers() would then
+  // let through: the call itself is asked against a grant of exactly that.
+  function always(view, call) {
+    const record = current(view, call.connection)
+    const shown = record && shownBy(call)
+    const held = shown && read(record)
+    if (!held?.ok) return null
+    const [action, what] = shown
+    const row = registry.action(action)
+    const name = nameOf({row})
+    const given = {by: record.account, at: call.now, surface: 'app'}
+    const id = 'stand_' + '0'.repeat(22)
+    const bound = lasting(name, what, call.now)
+    const grant = {id, connection: record.id, covers: bound, given, digest: digestOf(id, record.id, name, bound, given)}
+    const host = call.launch?.machine,
+      provider = call.launch?.provider
+    const answer = standing(
+      {
+        ...view,
+        connection: () => ({...record, switches: {...held.switches, [name]: {value: 'standing', grants: [grant]}}})
+      },
+      {
+        ...call,
+        name,
+        row,
+        route: provider ? {provider, host, model: call.launch.model} : null,
+        consentedAt: provider ? (view.setting(`providers.consent.${host}.${provider}`)?.at ?? null) : null,
+        steered: null,
+        origin: null,
+        hop: null
+      }
+    )
+    return answer.ok ? {connection: record.id, name, covers: what} : null
+  }
+
   // 'owner' is never granted, and an action stands only under a scope that its row names.
   const grantRefused = record =>
     record.scopes.some(
@@ -438,8 +473,6 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
       if (!goodAway(away)) return no('invalid_input', 'away')
       if (grantRefused(record)) return no('invalid_input', 'scopes')
       if (labelRefused(view, record)) return no('invalid_input', 'label')
-      if (view.connections().filter(other => other.base !== 'ended').length >= limits.connections)
-        return no('limit_reached')
       const base = record.base === 'pending' ? 'pending' : 'active'
       return yes([entry({...record, switches: held.switches, away: sinceNow(away), base, holds: []})])
     }
@@ -533,6 +566,7 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
     may,
     wider,
     standing,
+    always,
     people
   })
 }

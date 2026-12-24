@@ -3,7 +3,6 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {digestOf} from '../../hub/connector-standing.js'
-import {asks, limits} from '../../hub/engine-contract.js'
 import {sha} from '../../hub/engine-identity.js'
 import {createProducts} from '../../hub/engine-products.js'
 import {createPageReader} from '../../hub/page-read.js'
@@ -15,7 +14,6 @@ import {createWorld, ids, machineList} from '../support/world.js'
 
 const AGENT = 'conn_agent'
 const DAY = 86_400_000
-const passed = {standing: () => true}
 const yes = {passport: true, owner: true}
 const pressed = {
   version: 2,
@@ -57,7 +55,7 @@ const takeBack = w => change(w, 'narrow', {switches: {...pressed}})
 const only = (w, ...scopes) =>
   change(w, 'narrow', {scopes: w.view.connection(AGENT).scopes.filter(held => scopes.includes(held.scope))})
 
-const world = options => createWorld({gates: passed, ...options})
+const world = options => createWorld(options)
 const byAgent = (w, action, input) => w.start(action, input, {by: w.agent})
 const receiptOf = (w, result) =>
   [...w.entries('effect.settled'), ...w.entries('read'), ...w.entries('launch.settled')]
@@ -301,13 +299,6 @@ const deviceGrant = (w, over = {}) =>
   grant(w, 'device_action', {machine: ids.desk, actions: ['timer'], until: w.clock.now() + DAY, ...over})
 
 test('all that is never covered still waits, one case for each line of NEVER', async () => {
-  // The gate press-needs-presence has not passed on this computer.
-  {
-    const w = await createWorld()
-    await give(w, deviceGrant(w))
-    waits(await byAgent(w, 'devices.run.timer', timer()))
-    assert.equal(w.machines.effects.length, 0)
-  }
   // The hosted door: its record takes no grant, so nothing can be honoured there.
   {
     const w = await world()
@@ -550,34 +541,6 @@ test('taken back between start and effect: a card at the effect, nothing handed 
   }
 })
 
-// ---------------------------------------------------------------- the ceiling, the limits and the raise
-
-test('an ask under a grant keeps the ceiling, the limits and one raise. The 31st of a day is limit_reached', async () => {
-  const w = await world({
-    machines: capped(),
-    lines: Array.from({length: limits.raisesPerDay}, () => ({text: 'Here it is.'}))
-  })
-  await consent(w, 'model')
-  await give(w, grant(w, 'reasoning_start', {provider: 'model', machine: ids.coordinator, model: 'any'}))
-  for (let n = 1; n <= limits.raisesPerDay; n++) {
-    const asked = await byAgent(w, 'luma.ask', {text: 'Question ' + n})
-    assert.equal(asked.state, 'done', n + ': ' + asked.problem)
-    await w.clock.advance(60_000)
-  }
-  // Each one reserved what a pressed ask reserves, with a run place of its own, and counted as one card of the day.
-  const held = w.entries('limit.reserved')
-  assert.equal(held.length, limits.raisesPerDay)
-  for (const ask of held)
-    assert.deepEqual(
-      [ask.runs, ask.asks, ask.raises, ask.calls, ask.wallMs, ask.outputBytes],
-      [1, 1, 1, asks.words.calls, asks.words.wallMs, asks.words.outputBytes]
-    )
-  assert.equal(cards(w), 0)
-  const over = await byAgent(w, 'luma.ask', {text: 'One more'})
-  assert.deepEqual([over.state, over.problem], ['denied', 'limit_reached'])
-  assert.equal(w.models.calls.length, limits.raisesPerDay)
-})
-
 // ---------------------------------------------------------------- the setting
 
 test('setting hosted true and false writes that setting alone, and true and false as before write connections', async () => {
@@ -642,7 +605,7 @@ test('a steer by a connection on an ask that a grant started, with no start card
 // A real host over a temporary folder, with one local connection that may draft and save notes.
 async function realNotes(t) {
   const n = await notesWorld(t, {
-    ports: clock => ({gates: passed, products: createProducts({kinds: [notesKind({clock})]})})
+    ports: clock => ({products: createProducts({kinds: [notesKind({clock})]})})
   })
   const {host, constellation, clock} = n
   const person = {account: {id: account, standing: 'owner'}, constellation, workspace, machine: host.machine}

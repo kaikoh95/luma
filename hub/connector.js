@@ -405,7 +405,7 @@ export function createContract({engine, parts, ports}) {
   }
 
   async function inspect(call) {
-    const {channel, requester, input, signal} = call
+    const {requester, input, signal} = call
     const {given, cursor = null, includeText = true, since} = input
     const wait = input.wait ?? USUAL
     let fault = null
@@ -436,15 +436,9 @@ export function createContract({engine, parts, ports}) {
     const going = () =>
       !isFinal(resultOf(view, operation, {includeText: false})) && !eventsAfter(view, run, mark, requester).length
     if (wait > 0 && going() && !signal?.aborted) {
-      const place = doors.includes(channel.via) ? parts.limits.hold(actorKey(requester)) : null
-      if (place && !place.ok) return refuse(call, 'limit_reached')
-      try {
-        await hold(run, now() + wait * 1000, going, signal)
-        const held = await judge(call, 'inspect', operation, 'held')
-        if (held.refused) return held.refused
-      } finally {
-        place?.release()
-      }
+      await hold(run, now() + wait * 1000, going, signal)
+      const held = await judge(call, 'inspect', operation, 'held')
+      if (held.refused) return held.refused
     }
 
     const made = resultOf(view, operation, {includeText})
@@ -511,33 +505,24 @@ export function createContract({engine, parts, ports}) {
       CLIENTS.includes(requester.kind) &&
       parts.registry.action(action)?.retry === 'keyed'
 
-    // A held call over an agent's door takes a place. With none free it goes on without waiting.
-    let held = Math.min(asked, MOST)
-    const place = held > 0 && doors.includes(channel.via) ? parts.limits.hold(actorKey(requester)) : null
-    if (place && !place.ok) held = 0
-    let made
-    try {
-      made = await engine.start({
-        channel,
-        requester,
-        signal,
-        input: {
-          action,
-          input: kept,
-          key: mint ? ports.newId('') : key,
-          separateFrom,
-          wait: held,
-          base,
-          deadline,
-          minted: mint || minted,
-          review,
-          tell,
-          about
-        }
-      })
-    } finally {
-      if (place?.ok) place.release()
-    }
+    const made = await engine.start({
+      channel,
+      requester,
+      signal,
+      input: {
+        action,
+        input: kept,
+        key: mint ? ports.newId('') : key,
+        separateFrom,
+        wait: Math.min(asked, MOST),
+        base,
+        deadline,
+        minted: mint || minted,
+        review,
+        tell,
+        about
+      }
+    })
 
     if (dropped && made.ids.run && !made.repeated) {
       // The run stands already, so a fault here must not hide its result.

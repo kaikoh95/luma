@@ -2,7 +2,7 @@
 // run.js; the address and card titles go through the whole engine, which is where a press is raised.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {limits as numbers, result} from '../../hub/engine-contract.js'
+import {result} from '../../hub/engine-contract.js'
 import {Halted} from '../../hub/engine.js'
 import {createTurns, repeatSentence} from '../../hub/engine-turns.js'
 import {textRow} from '../support/journal-entries.js'
@@ -334,33 +334,14 @@ test('A key that the model writes into a tool use is taken out before the step',
   await world.close()
 })
 
-test('A turn ends blocked with limit_reached at its bound of calls', async () => {
-  const lines = Array.from({length: numbers.turnCalls + 1}, () => uses(lookTool('notes.search')))
-  const world = await createWorld({lines})
-  const {done} = await ready(world)
-  const end = await done()
-  assert.deepEqual([end.state, end.code], ['blocked', 'limit_reached'])
-  assert.equal(world.models.calls.length, numbers.turnCalls)
-  await world.close()
-})
-
-test('A turn past its time, counted from its first call, ends blocked with limit_reached', async () => {
-  const wall = numbers.dispatch.wallMs
-  const world = await createWorld({
-    lines: [{ms: wall - 1000, use: [lookTool('notes.search')]}, {hold: true}]
-  })
+test('A turn goes on after an hour', async () => {
+  const world = await createWorld({lines: [{ms: 3_600_000, use: [lookTool('notes.search')]}, says('Ok.')]})
   const {go} = await ready(world)
-  let end
-  const running = go().then(value => (end = value))
-  await world.clock.advance(wall - 1000)
-  await world.settle()
+  const running = go()
+  await world.clock.advance(3_600_000)
+  const end = await running
+  assert.notEqual(end.state, 'blocked')
   assert.equal(world.models.calls.length, 2)
-  await world.clock.advance(999)
-  await world.settle()
-  assert.equal(end, undefined)
-  await world.clock.advance(1)
-  await running
-  assert.deepEqual([end.state, end.code], ['blocked', 'limit_reached'])
   await world.close()
 })
 
