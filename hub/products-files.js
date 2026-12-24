@@ -327,7 +327,7 @@ export function filesKind({clock}) {
   }
 
   // The new row of files.write and of data.save. What was made from a file is held back as that file is.
-  function created(view, command, author, made, {input, source = null, more = {}}) {
+  function created(view, command, author, made, {input, source = /** @type {any} */ (null), more = {}}) {
     const {text, filtered} = kept(made.mine, made)
     const hex = sha(command.operation).slice(7)
     const id = [hex.slice(0, 8), hex.slice(8, 12), '4' + hex.slice(13, 16), '8' + hex.slice(17, 20), hex.slice(20, 32)]
