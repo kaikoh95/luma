@@ -5,6 +5,7 @@ import {limits} from '../../hub/engine-contract.js'
 import {createExecutor} from '../../hub/engine-executor.js'
 import {clock as scripted} from '../support/clock.js'
 import {admission, approver, launch as launchRecord} from '../support/journal-entries.js'
+import {machines} from '../support/machines.js'
 import {createStore} from '../support/store.js'
 
 const skew = limits.clockSkewMs
@@ -217,6 +218,59 @@ test('A command that needs an approver and has none is refused with needs_person
   assert.deepEqual(await it.executor.do(command({needsApprover: true})), no('needs_person'))
   assert.equal(it.state.performed.length, 0)
   assert.equal((await it.executor.do(command({needsApprover: true, approver: approver()}))).ok, true)
+})
+
+// Contract 5.25, RECEIPT.approver: what the gate makes of a standing grant.
+const standing = x => ({
+  kind: 'standing',
+  id: 'stand_AAAAAAAAAAAAAAAAAAAAAA',
+  surface: 'none',
+  proofClass: 'none',
+  card: null,
+  digest: 'sha256:' + 'a'.repeat(64),
+  at: 8,
+  ...x
+})
+
+test('an approver of kind standing without id, without digest or with needsApprover false: needs_person, and nothing is reserved. A whole one passes, and every other approver is judged as before', async () => {
+  const it = world()
+  const {id, digest, ...bare} = standing()
+  const bad = [
+    {needsApprover: true, approver: {...bare, digest}},
+    {needsApprover: true, approver: {...bare, id}},
+    {needsApprover: true, approver: standing({id: null})},
+    {needsApprover: true, approver: standing({id: ''})},
+    {needsApprover: true, approver: standing({digest: null})},
+    {needsApprover: true, approver: standing({digest: ''})},
+    {needsApprover: false, approver: standing()}
+  ]
+  for (const x of bad) {
+    assert.deepEqual(await it.executor.do(command(x)), no('needs_person'))
+    assert.deepEqual(await it.executor.look(command(x)), no('needs_person'))
+    assert.deepEqual(await it.executor.launch(launching(x)), no('needs_person'))
+  }
+  assert.equal(it.store.counts().appends, 0)
+  assert.equal(it.state.performed.length, 0)
+  assert.equal(it.state.runs.length, 0)
+  assert.equal((await it.executor.lookup({operation: 'op_1'})).found, 'none')
+  assert.equal((await it.executor.lookup({operation: op})).found, 'none')
+
+  // A whole one passes, and the receipt names the grant in place of a person.
+  const whole = {needsApprover: true, approver: standing()}
+  const ran = await it.executor.do(command(whole))
+  assert.equal(ran.ok, true)
+  assert.deepEqual(ran.receipt.approver, standing())
+  assert.deepEqual(await it.executor.launch(launching(whole)), {ok: true, state: 'started'})
+
+  // Every other approver as before: a person's with or without the need, and none where none is needed.
+  const others = [
+    {needsApprover: true, approver: approver()},
+    {needsApprover: false, approver: approver()},
+    {needsApprover: false, approver: null}
+  ]
+  for (const [n, x] of others.entries())
+    assert.equal((await it.executor.do(command({operation: 'op_other_' + n, ...x}))).ok, true)
+  assert.deepEqual(await it.executor.do(command({operation: 'op_none', needsApprover: true})), no('needs_person'))
 })
 
 test('A command that the target is not ready for is refused and reserves nothing', async () => {
@@ -557,6 +611,47 @@ test('An event that could not be stored is stored later and in its order', async
     ]
   )
   assert.ok(it.store.bytes().toString().includes('first-text'))
+})
+
+test('A held poll is answered with the event whose first append the store refused, with no wait', async () => {
+  const {it, run} = await launched()
+  const poll = await watch(it, it.executor.poll({operation: op, after: 0, wait: 25_000}))
+  it.store.fault({when: 'before'})
+  await run.emit({type: 'progress', text: 'kept'})
+  await it.clock.advance(0)
+  assert.equal(poll.settled, true)
+  assert.deepEqual(
+    poll.value.events.map(one => [one.seq, one.text]),
+    [[1, 'kept']]
+  )
+  assert.equal(it.clock.now(), start)
+})
+
+test('The simulated provider answers revision and modes for the route of provider and model, and for the first route where the launch names no model', async () => {
+  const clock = scripted({at: start})
+  const route = (model, revision, permissions) => ({
+    provider: 'synthetic',
+    model,
+    revision,
+    permissions,
+    holds: ['machine-run'],
+    allowed: 'yes',
+    found: 'yes'
+  })
+  const fleet = machines([{id: 'm-1', providers: [route('model-a', 1, ['default']), route('model-b', 2, ['free'])]}], {
+    clock
+  })
+  let n = 0
+  const send = x =>
+    fleet.link.send('m-1', {op: 'launch', body: launching({operation: 'op_model_' + ++n, epoch: 1, ...x})})
+  const started = {ok: true, state: 'started'}
+  assert.deepEqual(await send({model: 'model-a', routeRevision: 1, mode: 'default'}), started)
+  assert.deepEqual(await send({model: 'model-b', routeRevision: 2, mode: 'free'}), started)
+  assert.deepEqual(await send({model: 'model-b', routeRevision: 1, mode: 'free'}), no('stale_revision'))
+  assert.deepEqual(await send({model: 'model-b', routeRevision: 2, mode: 'default'}), no('unsupported'))
+  assert.deepEqual(await send({model: 'model-c', routeRevision: 1, mode: 'default'}), no('stale_revision'))
+  assert.deepEqual(await send({model: 'undisclosed', routeRevision: 1, mode: 'default'}), started)
+  assert.equal(fleet.launches.length, 3)
 })
 
 test('A malformed event is dropped and does not disturb the provider', async () => {

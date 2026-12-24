@@ -115,6 +115,13 @@ export function machines(list, {clock, epoch = 1, may, bridgeCall, schedule}) {
       }
     }
     const route = id => record.providers.find(route => route.provider === id && route.holds.includes('machine-run'))
+    // The route of a provider and a model, and the first one of the provider where the launch names no model.
+    const routeOf = (id, model) =>
+      model === null || model === 'undisclosed'
+        ? route(id)
+        : record.providers.find(
+            route => route.provider === id && route.model === model && route.holds.includes('machine-run')
+          )
     one.life = life
     one.executor = engineParts.executor({
       machine: record.id,
@@ -125,8 +132,8 @@ export function machines(list, {clock, epoch = 1, may, bridgeCall, schedule}) {
       provider: {
         consented: id => route(id)?.allowed === 'yes',
         installed: id => ({ok: route(id)?.found === 'yes', reason: route(id)?.reason ?? null}),
-        revision: id => route(id)?.revision,
-        modes: id => route(id)?.permissions ?? [],
+        revision: (id, model) => routeOf(id, model)?.revision,
+        modes: (id, model) => routeOf(id, model)?.permissions ?? [],
         start: (launch, port) => start(one, life, launch, port)
       },
       perform: async (command, port) => {

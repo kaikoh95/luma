@@ -1,3 +1,4 @@
+// @ts-check
 // The executing machine's side of Contract U. It imports no Luma file.
 //
 // Its store holds one row for each operation it reserved or withdrew, and one for each kept event of a
@@ -69,8 +70,9 @@ const eventFields = {
 }
 // What a provider may leave out of an event. What it left out stands nowhere, not even as undefined.
 const optionalFields = {usage: ['cacheWrite', 'cost']}
-// The longest a poll is held.
+// The longest a poll is held, and the longest while an event of its operation could not be stored yet.
 const holdMostMs = 25000
+const unstoredHoldMs = 250
 
 const bound = (value, fields) =>
   Boolean(value) && fields.every(field => value[field] !== undefined && (value[field] !== null || nullable.has(field)))
@@ -88,6 +90,11 @@ const pick = (from, fields) => Object.fromEntries(fields.map(field => [field, st
 const fieldsOf = (from, type) =>
   pick(from, [...eventFields[type], ...(optionalFields[type] ?? []).filter(field => from[field] !== undefined)])
 const refusal = code => ({ok: false, code})
+const named = value => typeof value === 'string' && value !== ''
+// A standing grant in place of a person (Contract 5.25) counts only where an approver was needed and the grant is
+// named whole.
+const standingWhole = ({needsApprover, approver}) =>
+  needsApprover === true && named(approver.id) && named(approver.digest)
 
 // The machine a command is for. A tab is no machine, so its input has to name the one that has it.
 const addressed = ({target, input}, mine) =>
@@ -189,6 +196,7 @@ export function createExecutor({machine, store, clock, limits, perform, provider
   // The question of an effect before each input. The first no is the answer from then on. A look gives no input, so it
   // does not ask the coordinator.
   function asker(command, {coordinator = true} = {}) {
+    /** @type {{ok: boolean, state?: string, code?: string} | null} */
     let refused = null
     function ask() {
       try {
@@ -221,6 +229,7 @@ export function createExecutor({machine, store, clock, limits, perform, provider
     }
     if (late(order)) return refusal('expired')
     if (order.needsApprover && !order.approver) return refusal('needs_person')
+    if (order.approver?.kind === 'standing' && !standingWhole(order)) return refusal('needs_person')
     return null
   }
 
@@ -319,7 +328,8 @@ export function createExecutor({machine, store, clock, limits, perform, provider
   // Stores what the provider reported, oldest first. What cannot be stored stays for the next call.
   async function catchUp(operation) {
     const queue = waiting.get(operation) ?? []
-    let news = false
+    let news = false,
+      failed = false
     while (queue.length) {
       const item = queue[0]
       const record = records.get(operation)
@@ -343,6 +353,7 @@ export function createExecutor({machine, store, clock, limits, perform, provider
         try {
           await write(changes)
         } catch {
+          failed = true
           break
         }
       }
@@ -355,6 +366,7 @@ export function createExecutor({machine, store, clock, limits, perform, provider
     }
     // Woken once for all that came together. Each held poll reads again behind this call.
     if (news) changed(operation)
+    return failed
   }
 
   // Runs alone, after what the provider reported earlier is stored.
@@ -377,7 +389,11 @@ export function createExecutor({machine, store, clock, limits, perform, provider
     // Queued at once, so it is kept also while the store cannot be read.
     if (!waiting.has(operation)) waiting.set(operation, [])
     waiting.get(operation).push(item)
-    return alone(() => catchUp(operation)).catch(() => {})
+    // After an append that failed the held polls are woken too: the read of each tries that event again. Only here,
+    // so that two polls over a store that keeps failing do not wake each other without end.
+    return alone(async () => {
+      if (await catchUp(operation)) changed(operation)
+    }).catch(() => {})
   }
 
   async function launch({launch: order, capability = null}) {
@@ -446,7 +462,9 @@ export function createExecutor({machine, store, clock, limits, perform, provider
       })
       if (!next) return reply
       const timer = new AbortController()
-      await Promise.race([next.woken, clock.sleep(until - clock.now(), timer.signal).catch(() => {})])
+      // While an event of this operation is not stored yet, the poll looks again after a short beat.
+      const most = waiting.get(operation)?.length ? unstoredHoldMs : holdMostMs
+      await Promise.race([next.woken, clock.sleep(Math.min(until - clock.now(), most), timer.signal).catch(() => {})])
       timer.abort()
       next.forget()
     }
@@ -496,6 +514,10 @@ export function createExecutor({machine, store, clock, limits, perform, provider
 
   function lookup({operation}) {
     return caughtUp(operation, () => {
+      /**
+       * @param {string} name
+       * @param {any} [value]
+       */
       const found = (name, value = null) => ({ok: true, found: name, value: structuredClone(value)})
       const record = records.get(operation)
       if (!record || record.kind === 'withdrawn') return found('none')
