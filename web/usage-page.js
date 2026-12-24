@@ -251,9 +251,9 @@ export function mount(host,shell){
       const {reportedUSD,requests,...fields}=todayOf(total)
       return {date:day,requests,...fields}
     })})
-    ui.earlier.hidden=!overview.earlier
-    if(overview.earlier) ui.earlier.textContent='Earlier usage · '+receipt(overview.earlier)+
-      ' · counted by the earlier version, included in the totals'
+    // What the total holds and no session does. The imported sessions stand in the list by themselves.
+    ui.earlier.hidden=!overview.unlisted
+    if(overview.unlisted) ui.earlier.textContent='Earlier usage · '+receipt(overview.unlisted)
   }
 
   // ------------------------------------------------------------ a tab for each machine and provider
