@@ -68,6 +68,38 @@ function table(entries, taken, given, added) {
   return Object.freeze(all)
 }
 
+// The class that a row of a product belongs to, by the first word of its ID. Every other row is the engine's own.
+const products = {
+  chats: 'chat',
+  files: 'chat',
+  notes: 'notes',
+  diagrams: 'diagrams',
+  media: 'media',
+  automations: 'workflows',
+  universe: 'knowledge',
+  web: 'browser'
+}
+
+// What the door for agents gets from today's hub: the coordinator's key is put into each body as it stands at that
+// call, and nothing of an address is told.
+export function connectorPorts({cloud, data, site}) {
+  return {
+    site,
+    async send(body, {signal} = {}) {
+      try {
+        return await cloud.send({...body, key: data()?.key}, {signal, timeout: 8000})
+      } catch (error) {
+        throw Object.assign(Error('send_failed'), {status: error.relayStatus ?? 0})
+      }
+    },
+    identity: () => ({
+      signedIn: Boolean(cloud.signedIn),
+      account: data()?.universeAccount ?? null,
+      registration: data()?.machineId ?? null
+    })
+  }
+}
+
 export async function openEngine({dir, engine, made, log = () => {}}) {
   if (!engine) return null
   const on = switches(engine.classes)
@@ -90,7 +122,7 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
   const {createPresence, createPressDoor} = await load('./engine-press.js')
   const {hostSecrets} = await load('./host-secrets.js')
   // A wrong door table is refused all the same.
-  const doors = table({}, entries, engine.doors ?? {}, doorEntries?.({more: engine.more}) ?? {})
+  let doors = table({}, entries, engine.doors ?? {}, doorEntries?.({more: engine.more}) ?? {})
 
   const {account, workspace, program} = engine
   // Contract Q asks for two distinct IDs. A hub that has no Constellation of its own gets one in the form of an ID,
@@ -130,6 +162,7 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
   let host = null,
     press = null,
     attached = null,
+    connector = null,
     fault = null
   try {
     if (unloaded) throw unloaded
@@ -137,6 +170,10 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
     await mkdir(folder, {recursive: true, mode: 0o700})
     await chmod(folder, 0o700)
     const presence = engine.ports.presence ?? createPresence()
+    const moved = row => {
+      const kind = products[row.id.split('.')[0]]
+      return !kind || on[kind] === 'v1'
+    }
     host = await startHost({
       dir: folder,
       secrets: engine.secrets ?? hostSecrets({dir: folder}),
@@ -146,26 +183,38 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
       program,
       account,
       workspace,
-      ports: {...engine.ports, presence}
+      ports: {...engine.ports, presence, ...(engine.connector ? {moved} : {})}
     })
+    // A door for agents that cannot open leaves the rest as it is.
+    if (engine.connector)
+      try {
+        const {openConnector} = await import('./connector-door.js')
+        const opened = await openConnector({host, dir, engine: {...engine, constellation}, presence, log})
+        doors = Object.freeze({...doors, ...opened.doors})
+        connector = opened
+      } catch (error) {
+        log(/^[a-z][a-z0-9_]{0,39}$/.test(error?.message) ? error.message : (error?.code ?? 'door_failed'))
+      }
     press = createPressDoor({
       contract: host.contract,
       stamp: host.stamp,
       channel: channelOf(host, 'app', null),
       presence,
-      input: engine.press ?? new PassThrough()
+      input: engine.press ?? new PassThrough(),
+      jobs: connector?.jobs ?? null
     })
     // For ports that need the host and what today's hub has made.
     attached = await engine.attach?.({host, made})
     adapters = ways.map(([name, make]) => [name, make({host})])
   } catch (error) {
+    if (connector) await connector.close()
     press?.close()
     // The error of the start is the one that is told.
     try {
       await attached?.close()
     } catch {}
     await host?.close()
-    host = press = attached = null
+    host = press = attached = connector = null
     fault = error?.message || 'host_failed'
     log(/^[a-z][a-z0-9_]{0,39}$/.test(fault) ? fault : (error?.code ?? 'host_failed'))
   }
@@ -278,7 +327,7 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
               : 'engine'
       return {read, lane, long: asked}
     },
-    info: () => ({contract: contractVersion, classes: on})
+    info: () => ({contract: contractVersion, classes: on, ...(connector ? {agents: connector.info()} : {})})
   })
 
   let closing = null
@@ -291,6 +340,7 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
     card: async handoff => (press ? press.card(handoff) : null),
     close() {
       closing ??= (async () => {
+        if (connector) await connector.close()
         press?.close()
         stop.abort()
         try {

@@ -343,15 +343,19 @@ async function api(path,data,signal,headers,again) {
 }
 // Where a product of v1 takes the place of a page of today (Contract 5.2): <page>:{class,load}.
 const pages={}
-let engineShell,enginePage
+let engineShell,enginePage,products
+// The shell draws Luma intelligence in a dialog, so its host is no part of the page.
+const setupHost=document.createElement('div')
 async function loadEngine(){
   try{
     const {createShell}=await import('./engine-shell.js')
+    products=await import('./app-products.js')
+    Object.assign(pages,products.appPages({icon,modelPicker}))
     engineShell=createShell({surface:'app',
       send:(entry,input,{signal}={})=>api('engine',{entry,input},signal),
       today:(op,data,signal)=>api(op,data,signal),
       state:()=>state,
-      go:(route,id)=>{if(route==='chat' || route==='new' || ownerScreens.includes(route)) navigate(route,id)},
+      go:(route,id)=>{if(route==='agent-setup') void openSetupEntry(); else if(route==='chat' || route==='new' || ownerScreens.includes(route)) navigate(route,id)},
       toast,
       modal:element=>{
         modal('Luma','')
@@ -581,6 +585,8 @@ async function renderAccountMethods(){
   }
 }
 function renderRail(waiting,attention){
+  // Only a stored name that changed replaces what stands in the field.
+  if(changed('profile-name',state.profile?.name)) $('#profile-name').value=state.profile?.name||''
   const hasSync=!!state.cloud && ownerRow({})
   if(changed('workspace-link',[hasSync,state.cloud?.signedIn,state.cloud?.paired,state.cloud?.email,state.cloud?.machineId,state.cloud?.name,state.account?.name,state.profile?.name])){
     const entry=$('#workspace-link')
@@ -3155,10 +3161,12 @@ function render(scroll=false) {
   if(patch){
     const details=new Map(sameActivity?$$('#content details[data-key]').map(n=>[n.dataset.key,n.open]):[])
     const checked=new Set($$('.approve-steps input:checked').map(n=>n.id))
+    if(view!=='pool') engineShell?.park('connected-agents')
     patch()
     for(const checkbox of $$('.approve-steps input')) checkbox.checked=checked.has(checkbox.id)
     for(const d of $$('#content details[data-key]')) if(details.has(d.dataset.key)) d.open=details.get(d.dataset.key)
   }
+  if(engineShell) products.peopleAgents(engineShell,{view,engine:state.engine,element:$('#connected-agents')})
   if(view==='advanced'){
     renderScreenCard()
     $('#advanced-tmux').ontoggle=syncAdvancedSessions
@@ -3226,7 +3234,7 @@ function requestAgentSetup(){
   if(!state.agent) return toast('Open Luma intelligence on the coordinator.')
   if(dialog.open && invite) return toast('Finish pairing before setting up Agent.')
   if(dialog.open && $('#agent-config')) return
-  agent.command('agent-setup').catch(e=>toast(e.message))
+  Promise.resolve(openSetupEntry()).catch(e=>toast(e.message))
 }
 window.addEventListener('lumaAgentSetup',requestAgentSetup)
 window.lumaReloadStatus=()=>{
@@ -3993,27 +4001,52 @@ function confirmModal(title,description,action,label,id){
   modal(title,`<p>${description}</p><div class="row">${button(action,label,'danger',id)}${button('close','Cancel')}</div>`)
 }
 function preferences(){
-  modal('Chat and profile',`${agent.settingsEntry()}
-    <section class="model-settings" aria-label="AI settings"></section>
-    ${handlers?.lumaPermissions?`<button class="agent-settings permissions-entry" data-do="mac-permissions">${icon('ShieldCheck')}<span>Mac permissions<small>Review access for this Mac and choose what to allow</small></span>${icon('ChevronRight')}</button>`:''}
-    <div class="profile-fields">
-    <label for="name">Your first name</label><input id="name" maxlength="40" value="${esc(state.profile.name)}"></div>
-    <label class="toggle"><input type="checkbox" id="character" ${localStorage.getItem('plain')==='true'?'':'checked'}>Animated character</label>
-    <div class="row save-preferences">${button('save-settings','Save settings','primary')}${button('clip-settings','Clipboard sync')}</div>
+  modal('Chat settings',`            <label class="toggle"><input type="checkbox" id="character" ${localStorage.getItem('plain')==='true'?'':'checked'}>Animated character</label>
+    <div class="row save-preferences">${button('save-settings','Save settings','primary')}</div>
     <details class="local-history"><summary>Local history</summary>
       <p class="meta">Clearing history removes this browser’s chats and the coordinator’s finished requests. Goals, notes, timers, shared clips and separate web workspace chats stay.</p>
       ${button('clear-history','Clear history','danger')}</details>`)
   $('#modal .modal-body').append($('#settings-help').content.cloneNode(true))
-  picker=modelPicker({root:$('.model-settings'),api,dialog,icon,state:()=>state,refresh})
 }
 async function saveSettings(){
-  const active=picker,name=$('#name').value.trim()
-  const plain=String(!$('#character').checked)
-  if(/[\p{C}]/u.test(name)) throw new Error('Please use a name without control characters.')
-  const changes=await active?.save()
+  localStorage.setItem('plain',String(!$('#character').checked))
+  await refresh(true)
+  if(dialog.open) close()
+}
+// The name is edited in Account, by the button and by Enter.
+async function saveName(event){
+  event.preventDefault()
+  const name=$('#profile-name').value.trim()
+  if(/[\p{C}]/u.test(name)) return toast('Use a name without control characters.')
+  try{
+    await api('edit',{kind:'profile',name})
+    await refresh(true)
+    toast('Saved.')
+  }catch(error){toast(error.message)}
+}
+$('#account-name').onsubmit=saveName
+// The one form that takes a key: under today's dialog of Luma intelligence, or alone where that one is refused.
+function connectionsForm(alone){
+  if(alone) modal('Luma intelligence','')
+  $('#modal .modal-body').insertAdjacentHTML('beforeend','<section class="connections" aria-label="Connections"><h3>Connections</h3><div class="model-settings"></div>'+button('save-keys','Save connection','primary')+'</section>')
+  picker=modelPicker({root:$('#modal .model-settings'),api,dialog,icon,state:()=>state,refresh})
+}
+function showConnections(){
+  const form=$('#modal .connections')
+  form?.scrollIntoView({block:'start'})
+  form?.querySelector('select,input,button')?.focus()
+}
+function openSetupEntry(){
+  const configurable=agent.settingsEntry()!==''
+  if(configurable && products?.openSetup(engineShell,pages['agent-setup'],{host:setupHost})) return
+  const drawn=configurable?agent.command('agent-setup'):undefined
+  connectionsForm(!configurable)
+  return drawn
+}
+async function saveKeys(){
+  const active=picker,changes=await active?.save()
   if(!changes) return
-  await api('edit',{kind:'profile',name,...changes})
-  localStorage.setItem('plain',plain)
+  if(changes.intelligence!==undefined) await api('edit',{kind:'profile',intelligence:changes.intelligence})
   await refresh(true)
   if(active===picker && dialog.open) close()
 }
@@ -4332,6 +4365,7 @@ async function copy(value,valid=()=>true){
 async function command(action,id='',checkpointId,pointer=false){
   if(action==='review-outbound') return reviewOutbound(id)
   if(action==='continue-agent') return continueAgent(id)
+  if(action==='agent-setup') return openSetupEntry()
   if(action.startsWith('agent-')) return agent.command(action,id)
   for(const [screen,key] of sheets) if(key===action || (screen==='pair' && action==='people-pair')) writeRoute(screenPath(screen))
   if(action==='assist-view' && ['chat','home'].includes(view)) return remotes.open('desktops')
@@ -4464,7 +4498,10 @@ async function command(action,id='',checkpointId,pointer=false){
     case 'mac-permissions':
       if(handlers?.lumaPermissions){close();handlers.lumaPermissions.postMessage(action==='mac-full-control'?'fullControl':'open')}
       break
-    case 'preferences':preferences();break
+    case 'preferences':
+      if(dialog.open && $('#agent-config')) return showConnections()
+      preferences();break
+    case 'save-keys':await saveKeys();break
     case 'settings':navigate('settings');break
     case 'account-page':navigate('account');break
     case 'save-settings':await saveSettings();break
@@ -4544,8 +4581,7 @@ document.addEventListener('click',async event=>{
   if(button?.dataset.do!=='target') machinePicker.close()
   if(!button || button.disabled) return
   const action=button.dataset.do
-  if(button.id==='privacy') $('#account-button').focus({preventScroll:true})
-  const disable=!['target','sidebar','stop-turn','pause-turn'].includes(action)
+  const disable=!['target','sidebar','stop-turn','pause-turn','agent-setup','preferences'].includes(action)
   if(disable) button.disabled=true
   try {
     if(action==='chat' && button.dataset.handoff) return openWaiting(button.dataset)

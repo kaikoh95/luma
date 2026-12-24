@@ -162,3 +162,42 @@ export function exactCall(view, run, {action, input, origin, machine}) {
     : action === 'notes.draft.new' && device === machine
   return named ? {machine: device, words: body.template.input.text} : null
 }
+
+// ---------------------------------------------------------------- what is left of a goal
+
+const FIGURES = ['calls', 'input', 'output']
+const counted = figure => (typeof figure === 'number' ? figure : 0)
+
+// budget minus what the runs about the goal have made, those of the runs below them too. A launch is one call. A run
+// that goes on counts what it has reserved where that is more. input and output are tokens of what is settled.
+export function leftOf(view, row) {
+  const {budget} = row.body
+  if (!budget) return null
+  const used = {calls: 0, input: 0, output: 0}
+  for (const id of view.runsAbout('goal', row.id)) {
+    const top = view.run(id)
+    const tree = [top]
+    for (const run of tree) tree.push(...(run.children ?? []).map(child => view.run(child)))
+    let made = 0
+    for (const run of tree) {
+      const settled = [
+        ...run.calls.map(call => view.call(call)?.settled),
+        ...run.launches.map(launch => view.launch(launch)?.settled)
+      ]
+      made += settled.length
+      for (const {usage} of settled.filter(Boolean)) {
+        used.input += counted(usage?.input)
+        used.output += counted(usage?.output)
+      }
+    }
+    const goesOn = ['running', 'waiting'].includes(top.state) || (top.state === 'blocked' && !top.reason)
+    // A child's reservation is inside that of its parent.
+    const held = tree
+      .flatMap(run => run.operations.flatMap(operation => view.reservations(operation)))
+      .reduce((sum, reservation) => sum + (reservation.parent === null ? reservation.calls : 0), 0)
+    used.calls += goesOn ? Math.max(made, held) : made
+  }
+  return Object.fromEntries(
+    FIGURES.map(name => [name, typeof budget[name] === 'number' ? Math.max(0, budget[name] - used[name]) : null])
+  )
+}

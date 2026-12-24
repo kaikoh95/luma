@@ -9,6 +9,8 @@ const localChat=row=>row.self===baseId && row.account==='owner' && interactive(r
 // Notes on the new rows (Contract 5.11, 4). No key `notes` in hub.adapters means today's notes. null, or an
 // adapter with a fault, means that no note can be read or written, and no old one is read in its place.
 export const notesOffline=hub=>hub.adapters?.notes===null || hub.adapters?.notes?.offline===true
+// The chats of the engine stand in place of those of today's store (Contract 5.13). null: they cannot be read now.
+const engineChats=hub=>hub.adapters?.chat===undefined?undefined:hub.adapters.chat?.localChats()??null
 const ownNotes=hub=>{
   const adapter=hub.adapters?.notes
   return adapter===undefined?hub.data.notes:adapter?adapter.notebook(hub,null):[]
@@ -26,9 +28,10 @@ export function localInventory(hub,previous){
     }
     return [...ids]
   }
-  const {chatRuns,workflows,goals,schedules}=hub.data
+  const {chatRuns,workflows,goals,schedules}=hub.data,chats=engineChats(hub)
   return {
-    chatIds:collect(chatRuns,'chatIds',localChat,'chatId'),
+    chatIds:chats===undefined?collect(chatRuns,'chatIds',localChat,'chatId'):
+      chats?collect(chats,'chatIds',null,'chatId'):[...previous?.chatIds||[]],
     noteIds:notesOffline(hub)?[...previous?.noteIds||[]]:collect(ownNotes(hub),'noteIds'),
     workflowIds:collect(workflows,'workflowIds'),
     goalIds:collect(goals,'goalIds',g=>(g.owner||baseId)===baseId && !g.scheduleId),
@@ -124,8 +127,12 @@ export function localWorkStatus(hub,pool){
   const digest=createHash('sha256').update(epochs.get(cloud))
     .update(JSON.stringify([cloud.machineId,pool,recipients,work]))
   const heldChats=new Set(chatIds),heldNotes=new Set(noteIds)
-  for(const row of chatRuns||[]) if(localChat(row) && heldChats.has(row.chatId))
-    digest.update(JSON.stringify([row.turnId,row.state]))
+  const chats=engineChats(hub)
+  if(chats===undefined){
+    for(const row of chatRuns||[]) if(localChat(row) && heldChats.has(row.chatId))
+      digest.update(JSON.stringify([row.turnId,row.state]))
+  }else for(const {chatId,turns} of chats||[]) if(heldChats.has(chatId))
+    digest.update(JSON.stringify([chatId,turns]))
   for(const note of ownNotes(hub)||[]) if(heldNotes.has(note.id))
     digest.update(JSON.stringify([note.id,note.updatedAt,note.createdAt,noteVersion(note)]))
   const heldWorkflows=new Set(workflowIds),heldGoals=new Set(goalIds),heldSchedules=new Set(scheduleIds)
