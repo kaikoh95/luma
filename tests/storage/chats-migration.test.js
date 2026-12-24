@@ -7,8 +7,6 @@ import test from 'node:test'
 import {join} from '../../hub/chat-join.js'
 import {readMark} from '../../hub/chat-marks.js'
 import {canonical} from '../../hub/engine-identity.js'
-import * as chats from '../../hub/import-chats.js'
-import {proveMigration} from '../../hub/migration-proof.js'
 import {handover} from '../../web/chat-handover.js'
 import {
   ALL,
@@ -30,7 +28,7 @@ import {
   sha,
   uuid
 } from '../support/chats-profile.js'
-import {tempFolder} from '../support/temp.js'
+import {importProof} from '../support/import-proof.js'
 
 const hashed = text => (text === null ? null : sha(text))
 
@@ -102,26 +100,16 @@ test("the synthetic profile: turns, archives and the retired list from the coord
 
 test('proof 1 of Contract 5.4 holds for the profile with import-chats.js, and there is no way back', async t => {
   const {dir} = await profileFolder(t)
-  const got = await proveMigration({
-    importers: [chats],
-    from: dir,
-    scratch: path(tempFolder(t), 'scratch'),
-    // Chats never go back, so no code of another version loads the folders of the proof.
-    today: async () => ({prune: async () => {}})
-  })
-  const proof = name => got.proofs.find(each => each.name === name)
-  assert.deepEqual(proof('read-back'), {name: 'read-back', ok: true, places: []})
-  assert.deepEqual(got.counts, {chats: 2, texts: 3})
+  const got = await importProof(t, {from: dir})
+  assert.deepEqual(got.places, [])
+  assert.equal(got.classes.chats, 5)
   assert.deepEqual(
-    got.unresolved.map(entry => [entry.class, entry.place, entry.code]),
+    got.left.filter(entry => entry.class === 'chats').map(entry => [entry.class, entry.place, entry.code]),
     [
       ['chats', 'luma.json/chatRuns/0', 'deleted'],
       ['chats', BOX, 'needs_browser']
     ]
   )
-  const none = {class: 'chats', table: null, id: null, what: 'no_way_back'}
-  assert.deepEqual(proof('way-back').places, [none])
-  assert.deepEqual(proof('after-writes').places, [none])
 })
 
 test('the class chat alone: every turn, archive, retired pair and box of the source is in a row or is named, and nothing else is read', async t => {

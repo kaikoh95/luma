@@ -114,7 +114,7 @@ function universeView(host,given,{link,navigate,spaces,universe,mode='edit',entr
   // tools of Contract 5.21: the new dialogs and the new map, each in the place of today's where it was handed in.
   const say=text=>{status.textContent=text}
   const changed=()=>void load().catch(error)
-  const fresh=tools?.dialogs?.({SHELL,opened:given,universe,mode,say,changed})
+  const fresh=tools?.dialogs?.({SHELL,opened:given,universe,mode,say,changed,closed:()=>{opened=undefined}})
   let drawing,parked=false
   const ask=text=>new Promise(done=>{
     const sheet=modal(text,()=>done(false))
@@ -422,6 +422,7 @@ function universeView(host,given,{link,navigate,spaces,universe,mode='edit',entr
     if(parked || disposed) return
     const keep=opened
     close()
+    void fresh?.close()
     opened=keep
     parked=true
     map?.dispose()
@@ -438,7 +439,7 @@ function universeView(host,given,{link,navigate,spaces,universe,mode='edit',entr
   function dispose(){
     disposed=true;revision++;map?.dispose();drawing?.dispose();fresh?.dispose();window.removeEventListener('focus',resumeSync);close();host.replaceChildren()
   }
-  return {show,dispose,update,park,dirty:()=>!!dialog?.touched}
+  return {show,dispose,update,park,dirty:()=>!!dialog?.touched || !!fresh?.dirty()}
 }
 
 // Today's shells: the same arguments as before, made into an OPENED, over the same parts.

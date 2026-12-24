@@ -1,6 +1,6 @@
 // @ts-check
 // Contracts 5.4 and 5.22, IMPORT of the clipboard: each clip of today becomes a CLIP row with its file, and the choice
-// of days of an account a POLICY row. Clips come in and never go out, so there is no way back.
+// of days of an account a POLICY row. Clips come in and never go out.
 import {join} from 'node:path'
 import {addRow, bundleFile, isId, isObject, unread} from './workspace-import.js'
 
@@ -8,8 +8,6 @@ export const name = 'clips'
 export const keys = ['clips', 'clipRetention', 'clipRevisions']
 // The files that lie directly in it. attachments/notes is the notes'.
 export const folders = ['attachments']
-export const write = null
-export const change = null
 
 const retention = [7, 30, 90, 0]
 const kinds = ['text', 'image', 'video', 'audio', 'file']

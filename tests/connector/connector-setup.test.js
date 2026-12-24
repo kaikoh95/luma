@@ -32,7 +32,8 @@ const owner = (kind = 'coordinator', standing = 'owner') => ({
 })
 
 // A real host over a folder of the test's own, with made-up ports, and a setup beside it.
-async function world(t, {products: items = {}} = {}) {
+// with changes what the setup is made from.
+async function world(t, {products: items = {}, with: change = made => made} = {}) {
   const time = clock({at: 1767614400000}),
     bytes = random('setup')
   const stored = new Map()
@@ -123,7 +124,7 @@ async function world(t, {products: items = {}} = {}) {
     clock: time,
     random: bytes
   }
-  const setup = createSetup(made)
+  const setup = createSetup(change(made))
   t.after(() => setup.close())
 
   const run = (name, input, {surface = 'app', requester} = {}) =>
@@ -447,7 +448,7 @@ test('a requester that is a member, a device, a run or a connection gets needs_p
     conn,
     {...owner(), origin: conn.origin}
   ]
-  assert.ok(Object.keys(w.setup.entries).length === 11)
+  assert.ok(Object.keys(w.setup.entries).length === 17)
   for (const name of Object.keys(w.setup.entries))
     for (const requester of others)
       await assert.rejects(
@@ -825,4 +826,288 @@ test("a job that takes in new actions has one line 'New' for each, with the word
     assert.equal(lines[index].text, 'Read notes and diagrams: ' + row.title)
     assert.ok(!lines[index].text.includes(action))
   }
+})
+
+const STAND_NAMES = ['reasoning_start', 'task_and_workflow_start', 'device_action', 'own_note_save', 'web_address']
+const grantsOf = (record, name) => record.switches[name].grants ?? []
+// A host that has a portal port, whose last contact is the start of the test.
+const withPortal = made => ({...made, host: Object.create(made.host, {contact: {value: () => 1767614400000}})})
+const other = '22222222-2222-4222-8222-222222222222'
+
+test('agents.stand gives one grant in one job with both proofs. Gates not passed or a hosted door: unsupported, and no job. The hub alone makes id, given and digest', async t => {
+  const passed = createGates({system: 'macos', results: {macos: {'press-needs-presence': {result: 'passed'}}}})
+  const w = await world(t, {with: made => ({...made, gates: passed})})
+  const id = await w.connect('claude')
+  const input = {connection: id, revision: 1, name: 'web_address', covers: {host: 'example.org'}}
+  const state = await w.run('agents.stand', input)
+  assert.equal(state.kind, 'change')
+  assert.deepEqual(state.waits, ['os', 'challenge'])
+  const lines = w.proofs.card(state.id).lines.slice(-2)
+  assert.deepEqual(lines, [
+    {label: 'Without a press', text: 'Read addresses on example.org'},
+    {label: 'Who can use it', text: 'Every program of this user that can use this label can use it too.'}
+  ])
+  await w.prove(state, {challenge: false})
+  assert.equal(w.record(id).switches.web_address, 'press')
+  const portal = await w.run('agents.stand', input, {surface: 'portal'})
+  assert.deepEqual(portal.waits, ['challenge'])
+  const ended = await w.prove(portal)
+  assert.equal(ended.state, 'done', ended.code)
+
+  const now = w.record(id)
+  assert.equal(now.grantRevision, 2)
+  assert.equal(now.approved.surface, 'portal')
+  const [made, ...rest] = STAND_NAMES.flatMap(name => grantsOf(now, name))
+  assert.equal(rest.length, 0)
+  assert.match(made.id, /^stand_[A-Za-z0-9_-]{22}$/)
+  assert.deepEqual(made.given, {by: account, at: w.time.now(), surface: 'portal'})
+  assert.deepEqual(made.covers, {host: 'example.org'})
+  assert.equal(made.digest, sha(['luma.standing.v1', made.id, id, 'web_address', made.covers, made.given]))
+  for (const field of ['id', 'given', 'digest'])
+    await assert.rejects(w.run('agents.stand', {...input, revision: 2, [field]: made[field]}), refused('invalid_input'))
+  await assert.rejects(w.run('agents.stand', {...input, revision: 2, name: 'clipboard'}), refused('invalid_input'))
+  await assert.rejects(
+    w.run('agents.stand', {...input, revision: 2, covers: {host: 'example.org', port: 8443}}),
+    refused('invalid_input')
+  )
+  await assert.rejects(w.run('agents.stand', input), refused('stale_revision'))
+
+  // A dispatch: no route can hold a hard limit on cost.
+  const jobs = w.asked.length
+  for (const [name, covers] of [
+    ['reasoning_start', {provider: 'codex', machine: w.host.machine, model: 'any'}],
+    ['task_and_workflow_start', {kind: 'task', provider: 'codex', machine: w.host.machine, mode: 'read'}]
+  ])
+    await assert.rejects(w.run('agents.stand', {...input, revision: 2, name, covers}), refused('unsupported'))
+  const {id: _, ...copy} = now
+  const hosted = 'conn_' + 'h'.repeat(22)
+  const set = await w.set({
+    op: 'make',
+    id: hosted,
+    record: {...copy, id: hosted, door: 'hosted', switches: {...now.switches, web_address: 'press'}},
+    confirmed: {passport: true, owner: true}
+  })
+  assert.equal(set.ok, true, set.code)
+  await assert.rejects(
+    w.run('agents.stand', {...input, connection: hosted, revision: now.grantRevision}),
+    refused('unsupported')
+  )
+  assert.equal(w.asked.length, jobs)
+  const standings = w.run('agents.list', {}).then(agents => agents.standings)
+  assert.deepEqual(
+    (await standings).map(one => [one.name, one.possible]),
+    STAND_NAMES.map(name => [name, name !== 'reasoning_start'])
+  )
+  assert.equal((await standings)[0].why, 'No provider here can hold a hard limit on cost.')
+
+  // The gate press-needs-presence has not passed.
+  const bare = await world(t)
+  const plain = await bare.connect('claude')
+  await assert.rejects(bare.run('agents.stand', {...input, connection: plain}), refused('unsupported'))
+  assert.equal(bare.asked.length, 1)
+  assert.ok((await bare.run('agents.list', {})).standings.every(one => !one.possible && one.why))
+})
+
+test("away: 15 minutes, 1 hour and 24 hours. A shorter one is at once, a longer one and null are a job of kind change, any other number is invalid_input, and with contact() null it is unsupported. An agent's call, a bridge, a device and a member each get needs_person", async t => {
+  const w = await world(t, {with: withPortal})
+  const id = await w.connect('claude')
+  const away = (after, revision) => w.run('agents.away', {connection: id, revision, after})
+  assert.equal(w.record(id).away, null)
+  // The first one only takes away.
+  const first = await away(86400000, 1)
+  assert.equal(first.report.connection, id)
+  assert.deepEqual(w.record(id).away, {after: 86400000, since: w.time.now()})
+  assert.ok((await away(3600000, 2)).report)
+  assert.ok((await away(900000, 3)).report)
+  assert.equal(w.record(id).away.after, 900000)
+
+  const longer = await away(3600000, 4)
+  assert.equal(longer.kind, 'change')
+  assert.deepEqual(longer.waits, ['os', 'challenge'])
+  assert.equal(w.record(id).away.after, 900000)
+  assert.equal((await w.prove(longer)).state, 'done')
+  assert.equal(w.record(id).away.after, 3600000)
+  const never = await away(null, 5)
+  assert.equal(never.kind, 'change')
+  assert.equal((await w.prove(never)).state, 'done')
+  assert.equal(w.record(id).away, null)
+
+  for (const after of [0, 60000, 900001, 172800000, '900000', true])
+    await assert.rejects(away(after, 6), refused('invalid_input'))
+  await assert.rejects(away(900000, 1), refused('stale_revision'))
+
+  const origin = {connection: id, grant: 6}
+  for (const requester of [
+    {...owner('connection'), id, grant: 6, origin},
+    {...owner('bridge'), origin},
+    owner('device'),
+    owner('coordinator', 'member')
+  ])
+    await assert.rejects(
+      w.run('agents.away', {connection: id, revision: 6, after: 900000}, {requester}),
+      refused('needs_person')
+    )
+  assert.equal(w.record(id).away, null)
+
+  // A host with no portal port.
+  const bare = await world(t)
+  const plain = await bare.connect('claude')
+  await assert.rejects(bare.run('agents.away', {connection: plain, revision: 1, after: 900000}), refused('unsupported'))
+})
+
+test('unstand writes press at once and needs no proof. change keeps the grants that it does not name', async t => {
+  const passed = createGates({system: 'macos', results: {macos: {'press-needs-presence': {result: 'passed'}}}})
+  const w = await world(t, {with: made => ({...made, gates: passed})})
+  const id = await w.connect('claude', [grant('ask'), grant('web:read')])
+  const stand = async (name, covers) => {
+    const input = {connection: id, revision: w.record(id).grantRevision, name, covers}
+    const ended = await w.prove(await w.run('agents.stand', input))
+    assert.equal(ended.state, 'done', ended.code)
+    return grantsOf(w.record(id), name).at(-1).id
+  }
+  const one = await stand('web_address', {host: 'example.org'})
+  const two = await stand('web_address', {host: 'example.net'})
+  const note = await stand('own_note_save', {})
+
+  // A narrowing and a widening of the scopes name no grant.
+  const narrowed = await w.run('agents.change', {connection: id, revision: 4, scopes: [grant('ask')], limits: null})
+  assert.ok(narrowed.report)
+  const widened = await w.run('agents.change', {
+    connection: id,
+    revision: 5,
+    scopes: [grant('ask'), grant('web:read')],
+    limits: null
+  })
+  assert.equal((await w.prove(widened)).state, 'done')
+  assert.deepEqual(
+    grantsOf(w.record(id), 'web_address').map(made => made.id),
+    [one, two]
+  )
+  assert.equal(grantsOf(w.record(id), 'own_note_save')[0].id, note)
+
+  const jobs = w.asked.length
+  const back = await w.run('agents.unstand', {connection: id, revision: 6, grant: one})
+  assert.equal(back.report.connection, id)
+  assert.deepEqual(
+    grantsOf(w.record(id), 'web_address').map(made => made.id),
+    [two]
+  )
+  await w.run('agents.unstand', {connection: id, revision: 7, grant: two})
+  assert.equal(w.record(id).switches.web_address, 'press')
+  assert.equal(grantsOf(w.record(id), 'own_note_save')[0].id, note)
+  assert.equal(w.asked.length, jobs)
+  await assert.rejects(w.run('agents.unstand', {connection: id, revision: 8, grant: two}), refused('invalid_input'))
+  await assert.rejects(w.run('agents.unstand', {connection: id, revision: 7, grant: note}), refused('stale_revision'))
+})
+
+test('a grant that is past its date after a restore is left out by the grant steps', async t => {
+  const passed = createGates({system: 'macos', results: {macos: {'press-needs-presence': {result: 'passed'}}}})
+  const w = await world(t, {with: made => ({...made, gates: passed})})
+  const id = await w.connect('claude')
+  const stand = async (name, covers) => {
+    const input = {connection: id, revision: w.record(id).grantRevision, name, covers}
+    const ended = await w.prove(await w.run('agents.stand', input))
+    assert.equal(ended.state, 'done', ended.code)
+  }
+  const device = until => ({machine: w.host.machine, actions: ['timer'], until})
+  await stand('device_action', device(w.time.now() + DAY))
+  await stand('device_action', device(w.time.now() + 30 * DAY))
+  await stand('own_note_save', {})
+  await w.set({op: 'restore', id, record: null, by: 'backup', confirmed: null})
+  await w.time.advance(2 * DAY)
+
+  const state = await w.run('agents.resume', {connection: id})
+  assert.deepEqual(state.waits, ['os', 'challenge'])
+  assert.equal(grantsOf(w.record(id), 'device_action').length, 2)
+  assert.equal((await w.prove(state)).state, 'done')
+  const now = w.record(id)
+  assert.deepEqual(now.holds, [])
+  assert.deepEqual(
+    grantsOf(now, 'device_action').map(made => made.covers.until),
+    [1767614400000 + 30 * DAY]
+  )
+  assert.equal(grantsOf(now, 'own_note_save').length, 1)
+})
+
+test('connect for a machine of machines() makes a record with door paired and that device, which access.find gives for a paired channel of it. A machine that is not listed: invalid_input', async t => {
+  const w = await world(t, {
+    with: made => ({
+      ...made,
+      machines: () => [...made.machines(), {id: other, name: 'Studio', here: false, system: 'windows'}]
+    })
+  })
+  const state = await w.run('agents.connect', {machine: other, label: 'claude', scopes: [grant('ask')], limits: null})
+  assert.deepEqual(state.waits, ['os', 'challenge'])
+  const ended = await w.prove(state)
+  assert.equal(ended.state, 'done', ended.code)
+  const made = w.record(ended.value.id)
+  assert.deepEqual([made.door, made.device, made.away], ['paired', other, null])
+  assert.equal(made.switches.version, 2)
+  const channel = machine => ({via: 'paired', account: {id: account}, label: 'claude', machine, handle: null})
+  assert.equal(w.host.parts.access.find(w.host.view, channel(other)).id, made.id)
+  assert.equal(w.host.parts.access.find(w.host.view, channel(w.host.machine)), null)
+
+  // The coordinator's own stays local, under the same label.
+  const here = w.record(await w.connect('claude'))
+  assert.deepEqual([here.door, here.device], ['local', 'none'])
+  await assert.rejects(
+    w.run('agents.connect', {
+      machine: '33333333-3333-4333-8333-333333333333',
+      label: 'codex',
+      scopes: [grant('ask')],
+      limits: null
+    }),
+    error => error.code === 'invalid_input' && error.at === 'machine'
+  )
+})
+
+test('with hosted null the three hosted entries answer unsupported. With the double on, open and end go through and each gives its STATE or its reports', async t => {
+  const bare = await world(t)
+  for (const [name, input] of [
+    ['agents.hosted', {on: true}],
+    ['agents.hosted', {on: false}],
+    ['agents.hosted.open', {label: 'claude'}],
+    ['agents.hosted.end', {}]
+  ])
+    await assert.rejects(bare.run(name, input), refused('unsupported'), name)
+  assert.equal(bare.asked.length, 0)
+
+  const calls = []
+  const address = 'https://door.example/c/conn_1/mcp'
+  const hosted = {
+    open: async given => {
+      calls.push(['open', given])
+      return {connection: 'conn_1', address, expires: 600000}
+    },
+    endAll: async () => {
+      calls.push(['endAll'])
+      return {reports: [{connection: 'conn_1'}]}
+    }
+  }
+  const w = await world(t, {with: made => ({...made, hosted})})
+  const on = await w.run('agents.hosted', {on: true})
+  assert.equal(on.kind, 'grant')
+  assert.deepEqual(on.waits, ['os', 'challenge'])
+  assert.equal(w.host.view.setting('hosted'), null)
+  assert.equal((await w.prove(on)).state, 'done')
+  assert.equal(w.host.view.setting('hosted'), true)
+  assert.equal(w.host.view.setting('connections'), null)
+
+  const open = await w.run('agents.hosted.open', {label: 'claude'})
+  assert.deepEqual(open.waits, ['os'])
+  assert.equal(calls.length, 0)
+  const opened = await w.prove(open)
+  assert.equal(opened.state, 'done', opened.code)
+  assert.equal(opened.value.address, address)
+  assert.equal(calls[0][1].label, 'claude')
+  assert.deepEqual(calls[0][1].confirmed, {passport: false, owner: true})
+  assert.equal(calls[0][1].requester.kind, 'coordinator')
+  const portal = await w.run('agents.hosted.open', {label: 'codex'}, {surface: 'portal'})
+  assert.deepEqual(portal.waits, ['challenge'])
+  await assert.rejects(w.run('agents.hosted.open', {label: 7}), refused('invalid_input'))
+
+  assert.deepEqual(await w.run('agents.hosted.end', {}), {reports: [{connection: 'conn_1'}]})
+  assert.deepEqual(calls.at(-1), ['endAll'])
+  assert.deepEqual(await w.run('agents.hosted', {on: false}), {reports: []})
+  assert.equal(w.host.view.setting('hosted'), false)
 })
