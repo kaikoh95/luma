@@ -64,11 +64,25 @@ function connections(view,row){
 const machinesOf=({kind,body})=>(kind==='goal' ? [body.machine,body.pin?.machine]
   : [body.template.input?.machine,body.template.pin?.machine]).filter(id=>id && id!=='mac')
 
+// A review lifts only the holds that it names. holds empty, as the create and the import write it, names them all.
+const names=(reviewed,word)=>!reviewed.holds.length || reviewed.holds.includes(word)
+
 function machineRemoved(view,row){
   const {reviewed}=row.body
   return machinesOf(row).some(id=>{
     const removed=view.setting('machine_removed.'+id)
-    return removed!==null && !(reviewed && millis(reviewed.at)>=removed.at)
+    return removed!==null && !(reviewed && millis(reviewed.at)>=removed.at && names(reviewed,'machine_removed'))
+  })
+}
+
+// A connection holds from its last hold on, also after it was resumed. Only a later review lifts that.
+function connectionHolds(view,row){
+  const {reviewed}=row.body
+  return connections(view,row).flatMap(id=>{
+    const since=view.lastHeld(id)
+    if(since===null) return []
+    const word=view.connection(id)?.base==='ended' ? 'connection_ended' : 'connection_paused'
+    return reviewed && millis(reviewed.at)>since && names(reviewed,word) ? [] : [word]
   })
 }
 
@@ -82,21 +96,21 @@ function automationHold(view,{automation,reviewed}){
   return same(automation) || same(reviewed?.automation) ? null : 'automation_changed'
 }
 
-export function holdOf(view,row,{offered=null}={}){
+// Every word that stands, in the order of the contract, each once.
+export function holdsOf(view,row,{offered=null}={}){
   const {body}=row
-  if((body.reviewed?.line ?? 'first')!==(view.setting('restored')?.line ?? 'first')) return 'restored'
-  // A connection holds from its last hold on, also after it was resumed. Only a later review lifts that.
-  const held=connections(view,row).filter(id=>{
-    const since=view.lastHeld(id)
-    return since!==null && !(body.reviewed && millis(body.reviewed.at)>since)
-  })
-  if(held.some(id=>view.connection(id)?.base==='ended')) return 'connection_ended'
-  if(held.length) return 'connection_paused'
-  if(machineRemoved(view,row)) return 'machine_removed'
-  const automation=automationHold(view,body)
-  if(automation) return automation
-  return row.kind==='schedule' && !consented(view,row,offered) ? 'consent' : null
+  const connected=connectionHolds(view,row)
+  return [
+    (body.reviewed?.line ?? 'first')!==(view.setting('restored')?.line ?? 'first') && 'restored',
+    connected.includes('connection_ended') && 'connection_ended',
+    connected.includes('connection_paused') && 'connection_paused',
+    machineRemoved(view,row) && 'machine_removed',
+    automationHold(view,body),
+    row.kind==='schedule' && !consented(view,row,offered) && 'consent'
+  ].filter(Boolean)
 }
+
+export const holdOf=(view,row,options)=>holdsOf(view,row,options)[0] ?? null
 
 // ---------------------------------------------------------------- the ceiling and the exact instruction
 

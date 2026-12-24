@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { consentSha, exactCall, grantOf, holdOf, withinCeiling } from '../hub/automation-holds.js'
+import { consentSha, exactCall, grantOf, holdOf, holdsOf, withinCeiling } from '../hub/automation-holds.js'
 import { sha } from '../hub/engine-identity.js'
 
 // Plain data copied from Contracts 5.8, 5.18 and J. The view holds only what holds reads.
@@ -132,6 +132,75 @@ test('consent is for the timing, template, automation and pin that stand: anothe
     row.body[field]=value
     assert.equal(hold(worldOf(), row), 'consent')
   }
+})
+
+// A schedule that two connections drafted, one its row and one its workflow, on a phone, with each word that is asked
+// for standing. reviewed is at 10: the holds are at 15 and the mark at 17.
+const FLOW={id:'flow_1', revision:2, status:'known', body:{name:'synthetic'}}
+const onPhone={...template, input:{...template.input, machine:PHONE}}
+const standing=words=>{
+  const has=word=>words.includes(word)
+  const by=id=>({kind:'connection', id})
+  const connections={}, held={}
+  const connect=(id,word)=>{ if(has(word)){ connections[id]={id, base:word==='connection_ended' ? 'ended' : 'active'}; held[id]=15 } }
+  connect('conn_end','connection_ended')
+  connect('conn_pause','connection_paused')
+  const flow={...FLOW, draftedBy:by('conn_pause'),
+    ...(has('automation_changed') ? {revision:3, body:{name:'synthetic, changed'}} : {}),
+    ...(has('automation_deleted') ? {status:'deleted'} : {})}
+  const view=worldOf(SETTINGS, {rows:{automations:{flow_1:flow}}, connections, held,
+    settings:{'route.feature.automations.schedule':pin, ...(has('machine_removed') ? {['machine_removed.'+PHONE]:{at:17}} : {})}})
+  const row=schedule({template:onPhone, consent:consent(grantOf(worldOf(), onPhone, OFFERED)),
+    automation:{id:'flow_1', revision:2, digest:sha(FLOW.body)}}, {draftedBy:by('conn_end')})
+  return {view, row, flow}
+}
+// What op review writes when it names one word.
+const naming=(word,flow,at=20)=>reviewed(at, 'first', [word],
+  word==='automation_changed' ? {revision:flow.revision, digest:sha(flow.body)} : null)
+const WORDS=['connection_ended','connection_paused','machine_removed','automation_changed','automation_deleted']
+
+test('a review lifts only the hold that it names: a second hold behind it is still given, for each two of connection_ended, connection_paused, machine_removed, automation_changed and automation_deleted', () => {
+  let pairs=0
+  for(const [i,first] of WORDS.entries()) for(const second of WORDS.slice(i+1)){
+    // A workflow that is deleted is not also changed: no row has both.
+    if(first==='automation_changed' && second==='automation_deleted') continue
+    pairs++
+    for(const [named,left] of [[first,second],[second,first]]){
+      const {view,row,flow}=standing([first,second])
+      row.body.reviewed=naming(named,flow)
+      assert.equal(hold(view,row), left, named+' was reviewed beside '+left)
+    }
+  }
+  assert.equal(pairs, 9)
+})
+
+test('with holds empty, as create and import write it, every connection hold and every removal of before its time is lifted, and one of after it is not', () => {
+  const {view,row}=standing(['connection_ended','connection_paused','machine_removed'])
+  row.body.reviewed=reviewed(20)
+  assert.equal(hold(view,row), null)
+  // A review at the time of a hold is not later than it. One at the time of a mark is not before it.
+  for(const [at,left] of [[15,'connection_ended'], [16,'machine_removed'], [17,null]]){
+    row.body.reviewed=reviewed(at)
+    assert.equal(hold(view,row), left, 'reviewed at '+at)
+  }
+})
+
+test('holdsOf gives every hold that stands, in the order of the words, and holdOf is its first or null', () => {
+  const all=(view,row)=>holdsOf(view, row, {now:30, offered:OFFERED})
+  const {view,row}=standing(['connection_ended','connection_paused','machine_removed','automation_changed'])
+  row.body.reviewed=reviewed(10, 'other')
+  row.body.consent=null
+  const words=['restored','connection_ended','connection_paused','machine_removed','automation_changed','consent']
+  assert.deepEqual(all(view,row), words)
+  assert.equal(hold(view,row), 'restored')
+
+  const gone=standing(['automation_deleted'])
+  assert.deepEqual(all(gone.view,gone.row), ['automation_deleted'])
+  const twice=standing(['connection_paused'])
+  twice.row.draftedBy={kind:'connection', id:'conn_pause'}
+  assert.deepEqual(all(twice.view,twice.row), ['connection_paused'])
+  assert.deepEqual(all(worldOf(), schedule()), [])
+  assert.equal(hold(worldOf(), schedule()), null)
 })
 
 const run=(about, extra={})=>({about, parent:null, kind:'schedule', ...extra})
