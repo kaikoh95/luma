@@ -374,33 +374,11 @@ main:is([data-page=overview],[data-page=chats],[data-page=browsers],[data-page=d
 :root[data-theme=dark] :is(.library-head,.library-blank) button.library-create:enabled:hover{background:#a2efd6}
 .library-head .library-create:disabled{cursor:default;opacity:.55}
 .chat-library{--cl-ink:var(--ink,#24332e);--cl-dim:var(--library-copy);--cl-line:var(--line,#dce4e0);--cl-bg:var(--surface,#fff);--cl-soft:var(--mint,#dbf4e9);--cl-accent:var(--teal,#08745d);min-width:0;color:var(--cl-ink)}
-.chat-library .cl-field{
-  display:flex;align-items:center;gap:8px;min-height:48px;padding:5px 10px 5px 14px;
-  border-radius:15px;border:1px solid var(--cl-line);background:var(--cl-bg);color:var(--cl-dim)
-}
-.chat-library .cl-field:has(input:focus-visible){outline:2px solid var(--cl-accent);outline-offset:1px}
-.chat-library input.cl-search{
-  min-width:0;flex:1;padding:6px 2px;border:0;box-shadow:none;background:transparent;
-  font-size:15px;font-weight:420;color:var(--cl-ink);outline:none
-}
-.chat-library .cl-search::placeholder{color:var(--cl-dim);opacity:1}
-.chat-library .cl-bar{
-  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;
-  gap:6px;margin:13px 0 16px;color:var(--cl-dim);font-size:13px
-}
-.chat-library .cl-bar [role=group]{display:flex;flex-wrap:wrap;gap:4px}
-:is(.chat-library .cl-bar,.clip-filters,.filter-bar) .cl-count{display:inline-grid;place-items:center;min-width:19px;height:19px;padding-inline:5px;background:color-mix(in srgb,currentColor 9%,transparent);color:inherit;font-size:11.5px;font-weight:620;font-variant-numeric:tabular-nums;border-radius:12px}
-.chat-library .cl-bar button{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;min-height:34px;padding:7px 11px;border-radius:18px;color:inherit;font:inherit;font-weight:520;background:none;border:0}
-.chat-library .cl-bar button[aria-pressed=true],.chat-library .cl-bar button:hover{background:var(--cl-soft);color:var(--cl-ink)}
+:is(.clip-filters,.filter-bar) .cl-count{display:inline-grid;place-items:center;min-width:19px;height:19px;padding-inline:5px;background:color-mix(in srgb,currentColor 9%,transparent);color:inherit;font-size:11.5px;font-weight:620;font-variant-numeric:tabular-nums;border-radius:12px}
 .chat-library .cl-list{list-style:none;border:1px solid var(--cl-line);padding:0;margin:0;background:var(--cl-bg);border-radius:18px;overflow:hidden}
 .chat-library .cl-list li:not([hidden])~li{border-top:1px solid var(--cl-line)}
 .chat-library .cl-list li:not([hidden]){display:flex;align-items:center}
 .chat-library .cl-list button{display:flex;align-items:center;gap:12px;width:100%;padding:16px;text-align:start;background:none;border:0;color:var(--cl-dim);border-radius:0;min-height:64px}
-.chat-library .cl-list button[data-chat]{min-width:0;align-self:stretch}
-.chat-library .cl-list .cl-archive{flex:none;width:44px;min-height:44px;padding:0;justify-content:center;border-radius:13px;margin-inline-end:6px}
-.chat-library .cl-archive svg{width:18px;height:18px;stroke-width:1.8}
-.chat-library .cl-list button.cl-archive:hover{color:var(--cl-accent)}
-.chat-library .cl-error{color:var(--error);font-size:14px}
 .chat-library .cl-list button:focus-visible{outline:2px solid var(--cl-accent);outline-offset:-3px}
 .chat-library .cl-list button:hover{background:color-mix(in srgb,var(--cl-soft) 50%,transparent)}
 .chat-library .cl-info{flex:1;min-width:0}
@@ -410,17 +388,12 @@ main:is([data-page=overview],[data-page=chats],[data-page=browsers],[data-page=d
 .chat-library .cl-state:empty{display:none}
 .chat-library [data-state=busy] .cl-state{padding:5px 9px;background:var(--cl-soft);color:var(--cl-ink)}
 .chat-library [data-state=attention] .cl-state{padding:5px 9px;background:#fff1d7;color:#794c0c}
-.chat-library .cl-empty{padding:24px 0;font-size:14px;color:var(--cl-dim)}
 @media(max-width:800px){
   :root{--gutter:16px;--library-top:16px}
   .library-head{margin-bottom:16px}
   :is(.library-head,.library-blank) button.library-create{min-height:44px;font-size:13.5px;padding-inline:13px;gap:6px}
-  .chat-library input.cl-search{font-size:16px}
-  .chat-library .cl-bar button{min-height:40px;padding:6px 9px;font-size:12.5px}
 }
 @media(max-width:430px){
-  .chat-library .cl-list button[data-chat]{padding:14px 4px 14px 12px;gap:8px}
-  .chat-library .cl-list button[data-chat] :last-child[aria-hidden]{display:none}
   .library-blank>p:first-of-type{max-width:238px;min-height:2lh}
 }
 @media(max-width:360px){
@@ -708,7 +681,7 @@ main[data-view] #desktop-loading,main:not([data-view]) #desktop-loading~:is(#con
   :root[data-pointer-focus] :is(button,a,summary,[role=button]):focus,
   :root[data-pointer-focus] :is(dialog[open],[role=dialog],[role=alertdialog]) :focus,
   :root[data-pointer-focus] details:has(>summary:focus),
-  :root[data-pointer-focus] :is(.cl-field,.nl-search,.picker):has(:focus){outline:none!important}
+  :root[data-pointer-focus] :is(.nl-search,.picker):has(:focus){outline:none!important}
 }
 
 /* Single-value fields keep their native value, focus and touch picker.

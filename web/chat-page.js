@@ -5,7 +5,7 @@
 // the other files: this one puts them together and draws no turn of its own.
 import {reasonText} from './chat-activity.js'
 import {createCall, createDictate} from './chat-call.js'
-import {composer} from './chat-composer.js'
+import {composer, iconed} from './chat-composer.js'
 import {chatList} from './chat-list.js'
 import {createOutbox} from './chat-outbox.js'
 import {choose, draw, saveToNote, viewer} from './chat-present.js'
@@ -276,12 +276,14 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
   const writing = make('div', 'luma-chat-composer')
   const tools = make('div', 'luma-chat-voice')
   const speak = button('dictate', 'Dictate', () => (dictate.state().active ? dictate.stop() : dictate.start()))
+  iconed(speak, 'Mic', 'Dictate')
   speak.setAttribute('aria-pressed', 'false')
   const ring = button('call-start', 'Call Luma', () => startCall())
+  iconed(ring, 'AudioLines', 'Call Luma')
   const dictated = make('p', '', 'dictate-status')
   dictated.setAttribute('role', 'status')
   dictated.hidden = true
-  tools.append(speak, ring, dictated)
+  tools.append(dictated)
   const own = button('continue', 'Continue in my own chat', () => continueHere())
   own.hidden = true
   const dock = make('div', 'luma-chat-phone')
@@ -327,7 +329,8 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
   }
   function drawDictate(now) {
     speak.setAttribute('aria-pressed', String(now.active))
-    write(speak, now.active ? 'Stop dictating' : 'Dictate')
+    const words = now.active ? 'Stop dictating' : 'Dictate'
+    if (speak.title !== words) iconed(speak, 'Mic', words)
     write(dictated, now.active ? '' : (now.message ?? ''))
   }
 
@@ -362,6 +365,7 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
     if (on === Boolean(written)) return
     if (on) {
       written = composer(writing, {store, chat, shell, frame, parts: parts.composer})
+      written.voice.append(speak, ring)
       dictate = createDictate({voice, insert: text => written.insert(text)})
       offDictate = dictate.on(drawDictate)
     } else {
