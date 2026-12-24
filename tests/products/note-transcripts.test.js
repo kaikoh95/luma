@@ -261,3 +261,25 @@ test('both entries of speechDoors through the door of 5a with a made-up host and
   // A pairing that is not enrolled reads nothing.
   await assert.rejects(ask('notes.speech.state', {file}, {id: 'pair_1'}), {code: 'not_connected'})
 })
+
+test('notes.speech with action edit hands base and text to edited: an edit on the present text stands as the person’s, and one on an older text is held as a proposal', async t => {
+  const world = await notesWorld(t, {doors: speechDoors})
+  await world.addNote('n1')
+  const ask = (entry, input) =>
+    world.door.handle({surface: 'app', peer: null, body: {entry, input}}).then(answer => answer.value)
+  const file = await world.sendFile('n1')
+  transcriptsOf(world.host).engines([engine()])
+  await transcriptsOf(world.host).idle()
+  const base = textSha('heard')
+
+  const mine = await ask('notes.speech', {file, action: 'edit', base, text: 'Mine'})
+  assert.equal(mine.ok, true)
+  assert.equal(said(world, file), 'Mine')
+  assert.equal(speech(world, file).source, 'person')
+
+  const stale = await ask('notes.speech', {file, action: 'edit', base, text: 'Other'})
+  assert.equal(stale.outcome, 'held')
+  assert.equal(said(world, file), 'Mine')
+
+  await assert.rejects(ask('notes.speech', {file, action: 'edit', base, text: 7}), {code: 'invalid_input'})
+})
