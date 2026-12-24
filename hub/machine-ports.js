@@ -640,10 +640,10 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
     // What each consented program says of asking: now, and when the catalogue tells of a change. One look at a time
     // for a program, and nothing but the probe is started.
     const looking = new Map()
-    const learn = () => {
+    const learn = (ids = [...PROGRAMS, ...(base.tools?.ids() ?? [])]) => {
       const programs = here?.programs
       if (!programs) return
-      for (const id of [...PROGRAMS, ...(base.tools?.ids() ?? [])])
+      for (const id of ids)
         if (!looking.has(id) && programs.consented(id))
           looking.set(
             id,
@@ -656,8 +656,9 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
               .finally(() => looking.delete(id))
           )
     }
-    const unheard = base.catalogue.on(learn)
-    learnNow = learn
+    const unheard = base.catalogue.on(() => learn())
+    // A tool is asked once for one yes. The three programs are looked at on a change of the catalogue alone.
+    learnNow = () => learn(base.tools?.ids() ?? [])
     learn()
 
     return {
