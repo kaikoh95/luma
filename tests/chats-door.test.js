@@ -3,6 +3,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {chatDoors} from '../hub/chat-doors.js'
+import {todayTurn} from '../hub/chat-join.js'
 import {createHistory} from '../hub/chat-history.js'
 import {createSources} from '../hub/chat-sources.js'
 import {openEngine} from '../hub/cutover.js'
@@ -434,6 +435,34 @@ test('chats.handover: a box of the portal with a question and its reply with the
   assert.deepEqual(w.host.view.row('chats', 'chat_box'), row)
   assert.deepEqual((await w.inPortal('chats.list')).boxes, [{box, state: 'done'}])
   assert.deepEqual(JSON.parse(w.host.view.text(boxRow).text).counts, {added: 1, joined: 3, longer: 0})
+})
+
+test('a handed-over turn whose ID a run of the chat already has stands in refused with key_reused and not in the row, and an empty last batch sets the box to done and makes no chat', async t => {
+  const w = await world(t)
+  const box = sha(Buffer.from(pairing)).slice(7) + '.json'
+  await w.put(text('chatbox_1', JSON.stringify({v: 1, box, state: 'waiting', counts: null})))
+  await w.inApp('chats.send', send('chat_1'))
+  const ran = todayTurn(w.host.view, w.host.view.run(w.host.view.chat('chat_1').runs[0]))
+  const batch = {
+    source: 'app',
+    chat: 'chat_1',
+    title: null,
+    archived: null,
+    turns: [old(ran, {source: 'app'}), old(uuid(2), {source: 'app'})]
+  }
+  const report = await w.inApp('chats.handover', {source: 'app', box: null, batch, last: true})
+  assert.deepEqual(report, {added: 1, joined: 0, longer: 0, refused: [{turn: ran, code: 'key_reused'}]})
+  assert.deepEqual(
+    w.host.view.row('chats', 'chat_1').body.turns.map(turn => turn.turn),
+    [uuid(2)]
+  )
+
+  const chats = w.host.view.rows('chats')
+  const end = {source: 'portal', chat: 'chat_1', title: null, archived: null, turns: []}
+  const ended = await w.inPortal('chats.handover', {source: 'portal', box, batch: end, last: true})
+  assert.deepEqual(ended, {added: 0, joined: 0, longer: 0, refused: []})
+  assert.deepEqual((await w.inPortal('chats.list')).boxes, [{box, state: 'done'}])
+  assert.deepEqual(w.host.view.rows('chats'), chats)
 })
 
 test('list: the first page gives the old boxes and the chats of a removed device, and a later page neither', async t => {

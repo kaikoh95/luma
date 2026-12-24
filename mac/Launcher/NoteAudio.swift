@@ -212,7 +212,7 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler, NSO
                     !option.matches(body + ' > ' + menu + ' > ' + commandOption)) return
                 if (option.dataset?.command === 'screen') {
                     const recorder = option.closest('.ne-body')?.querySelector('.note-recorder')
-                    if (['idle','unavailable'].includes(recorder?.dataset.state)) setup?.postMessage('setup')
+                    if (['idle','unavailable'].includes(recorder?.dataset.state)) setup?.postMessage(lumaTakeMessage())
                     return
                 }
                 const attach = option.dataset?.command === 'attach'
@@ -344,6 +344,19 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler, NSO
                 return false
             }
         })()
+        // Contract 5.12, WHICH NOTE: the take that the page names for this press, or the word of today without one.
+        function lumaTakeMessage(node) {
+          let raw = null
+          try {
+            if (node === undefined) node = document.querySelector('.note-recorder')
+            raw = node ? node.getAttribute('data-take') : null
+          } catch (error) {}
+          if (typeof raw !== 'string') return 'setup'
+          try {
+            const take = JSON.parse(raw)
+            return {note: take.note, block: take.block, anchor: take.anchor}
+          } catch (error) { return null }
+        }
         """
     private let world = WKContentWorld.world(name: "LumaNoteControls")
     private weak var web: WKWebView?
@@ -366,10 +379,21 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler, NSO
     // Only opens native setup. The source picker, consent and Start
     // controls stay in the native window and are never exposed to the page.
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.name == "lumaMeetingSetup", message.body as? String == "setup",
-              let view = message.webView, !active, !view.isLoading, Self.isEditor(view.url),
-              accepts(view, message.frameInfo) else { return }
+        let view = message.webView
+        let accepted = message.name == "lumaMeetingSetup" && !active && view?.isLoading == false &&
+            Self.isEditor(view?.url) && view.map { accepts($0, message.frameInfo) } == true
+        let asked = Self.setup(message.body, accepted: accepted)
+        guard asked.open else { return }
+        NoteTake.shared.target = asked.target
         openMeeting?()
+    }
+
+    /// What a message of the gesture script asks for: nothing, the setup of today, or the setup with the note and
+    /// the block of the take (Contract 5.12, WHICH NOTE). A frame that is not the editor gets nothing.
+    static func setup(_ body: Any, accepted: Bool) -> (open: Bool, target: NoteTake.Target?) {
+        let target = NoteTake.Target(message: body)
+        guard accepted, body as? String == "setup" || target != nil else { return (false, nil) }
+        return (true, target)
     }
 
     private(set) var active = false {
@@ -390,6 +414,8 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler, NSO
         route = view.observe(\.url, options: [.old, .new]) { [weak self] _, change in
             MainActor.assumeIsolated {
                 guard let self, change.oldValue != change.newValue else { return }
+                // The hub serves Notes again: a take that did not reach its note goes on.
+                if Self.isNotes(change.newValue ?? nil), self.hub?.ready == true { NoteTake.shared.resume() }
                 // A new note gets a permanent ID on first autosave. Only a
                 // recorder still mounted in that editor can follow the change.
                 if DashboardNavigation.noteID(change.oldValue ?? nil) == "new",

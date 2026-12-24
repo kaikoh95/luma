@@ -1,4 +1,5 @@
 import {baseId} from './coordinator.js'
+import {plans} from './local-work.js'
 import {AsyncLocalStorage} from 'node:async_hooks'
 import {randomUUID} from 'node:crypto'
 import {execution} from '../web/usage-report.js'
@@ -373,7 +374,15 @@ export class Metrics {
     if(options.deferRequest) this.browsers.set(options.turn,entry)
     else this.record(entry,{requests:1})
     const result=await this.context.run(entry,fn)
-    if(result?.goal && category==='Chat' && this.hub.data.goals.includes(result.goal)){
+    const way=this.hub.adapters?.workflows
+    if(result?.goal && category==='Chat' && way!==undefined){
+      // Contract 5.18, 8: the goal that a chat made gets its chat as a whole row, and the answer waits for it.
+      const was=plans(this.hub,'goals').find(goal=>goal.id===result.goal.id)
+      if(was){
+        await way.put(this.hub,'goals',{...was,chatId:entry.row.id},was)
+        result.goal.chatId=entry.row.id
+      }
+    }else if(result?.goal && category==='Chat' && this.hub.data.goals.includes(result.goal)){
       result.goal.chatId=entry.row.id
       this.hub.save()
     }
