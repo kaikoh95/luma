@@ -1,10 +1,12 @@
 // The ADAPTER of gemini-cli (Contract 5.19): its agent protocol (ACP, JSON-RPC over stdio). Where the help lists
 // no flag for it, the program runs one way, as today. The runner puts the program's script before these arguments.
-import { chosen, named, parsed, progress, prompts, modeSaid, reportEvent, textLines, texts, unknownRequest,
-  usageEvent, word } from './program-codex.js';
+import { chosen, named, NOT_TAKEN, parsed, progress, prompts, modeSaid, reportEvent, textLines, texts,
+  unknownRequest, usageEvent, word } from './program-codex.js';
 
 const toolKinds = { execute: 'command', edit: 'files', delete: 'files', move: 'files', read: 'read', search: 'read',
   fetch: 'web' };
+// How the program may spell a mode that the flag names.
+const spellings = { auto_edit: ['auto_edit', 'autoEdit'] };
 const count = n => Number.isSafeInteger(n) && n >= 0;
 const flag = help => /--acp(?![\w-])/.test(help) ? '--acp'
   : /--experimental-acp(?![\w-])/.test(help) ? '--experimental-acp' : null;
@@ -18,6 +20,7 @@ const argsFor = (launch, first) => {
 // stream-json: the goal on the input, which the runner then ends.
 function oneWay(launch) {
   let answer = '';
+  let stopped = false;
   return {
     args: argsFor(launch, ['--output-format', 'stream-json']),
     first: textLines(launch),
@@ -32,14 +35,18 @@ function oneWay(launch) {
         events.push(progress(got.tool_name === 'run_shell_command' ? 'command' : 'tool'));
       } else if (got.type === 'result') {
         const s = got.stats;
-        events.push(usageEvent({ input: s?.input_tokens, output: s?.output_tokens, cached: s?.cached }),
-          reportEvent(answer, got.status !== 'success'));
+        events.push(usageEvent({ input: s?.input_tokens, output: s?.output_tokens, cached: s?.cached }));
+        const failed = got.status !== 'success';
+        if (!(stopped && failed)) events.push(reportEvent(answer, failed));
         done = true;
       }
       return { events, write: [], done };
     },
     answer: () => [],
-    stop: () => []
+    stop() {
+      stopped = true;
+      return [];
+    }
   };
 }
 
@@ -84,13 +91,24 @@ function agentProtocol(launch, acp, home) {
   function response(got, events, write) {
     if (got.id > 3) return;
     if (got.error) {
-      events.push(usageEvent(), reportEvent(answer, true));
+      events.push(usageEvent());
+      if (!stopped) events.push(reportEvent(answer, true));
+      done = true;
+    } else if (stopped && got.id < 3) {
+      // Nothing more is sent once a stop was asked: no session and no goal.
       done = true;
     } else if (got.id === 1) {
       write.push(request('session/new', { cwd: home, mcpServers: [] }));
     } else if (got.id === 2) {
       session = got.result?.sessionId;
       const said = word(got.result?.modes?.currentModeId);
+      // A chosen mode that the program says it does not run in stops the run before the goal.
+      const mode = chosen(launch);
+      if (mode && said && !(spellings[mode] ?? [mode]).includes(said)) {
+        events.push(reportEvent(NOT_TAKEN, true));
+        done = true;
+        return;
+      }
       if (said) events.push(modeSaid('it runs in the mode ' + said));
       write.push(request('session/prompt', { sessionId: session,
         prompt: texts(launch).map(text => ({ type: 'text', text })) }));
@@ -99,8 +117,9 @@ function agentProtocol(launch, acp, home) {
       waiting.all();
       const reason = got.result?.stopReason;
       events.push(usageOf(got.result));
-      // A turn that our own stop ended has no report: the runner says 'stopped'.
-      if (!(stopped && reason === 'cancelled')) events.push(reportEvent(answer, reason !== 'end_turn'));
+      // Where a stop was asked, only a finished turn gives a report: the runner says 'stopped'.
+      const failed = reason !== 'end_turn';
+      if (!(stopped && failed)) events.push(reportEvent(answer, failed));
     }
   }
 

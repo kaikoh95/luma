@@ -5,6 +5,8 @@
 
 const UNKNOWN = 'It asked for something that Luma cannot show. Luma said no.';
 export const FAILED = 'The program said that its turn failed.';
+// A chosen mode that the program says it does not run in, told before the goal was sent.
+export const NOT_TAKEN = 'The program did not take the chosen mode, so nothing was sent to it.';
 
 const doing = {
   command: 'It is running a command.',
@@ -87,12 +89,15 @@ const approvals = {
 const threadMode = mode => mode === 'automatic'
   ? { sandbox: 'workspace-write', approvalPolicy: 'on-request', approvalsReviewer: 'auto_review' }
   : { sandbox: mode };
+// The sandbox that codex says it runs in, for each listed mode.
+const sandboxSaid = { 'read-only': 'readOnly', 'workspace-write': 'workspaceWrite', automatic: 'workspaceWrite' };
 
 // `exec --json`: the goal on the input, which the runner then ends.
 function oneWay(launch) {
   const model = named(launch.model);
   const mode = chosen(launch);
   let answer = '';
+  let stopped = false;
   return {
     args: ['exec', '--json', '--ephemeral', '--skip-git-repo-check',
       ...(mode === null ? [] : mode === 'automatic' ? ['--approve-for-me'] : ['--sandbox', mode]),
@@ -108,13 +113,18 @@ function oneWay(launch) {
       else if (got.type === 'turn.completed' || got.type === 'turn.failed') {
         const u = got.usage;
         events.push(usageEvent({ input: u?.input_tokens, output: u?.output_tokens, cached: u?.cached_input_tokens,
-          cacheWrite: u?.cache_write_input_tokens }), reportEvent(answer, got.type === 'turn.failed'));
+          cacheWrite: u?.cache_write_input_tokens }));
+        const failed = got.type === 'turn.failed';
+        if (!(stopped && failed)) events.push(reportEvent(answer, failed));
         done = true;
       }
       return { events, write: [], done };
     },
     answer: () => [],
-    stop: () => []
+    stop() {
+      stopped = true;
+      return [];
+    }
   };
 }
 
@@ -132,12 +142,16 @@ function appServer(launch) {
   const reply = (to, result) => JSON.stringify({ id: to, result });
 
   const initialize = request('initialize', { clientInfo: { name: 'luma', version: '1' },
-    capabilities: { experimentalApi: true } });
+    capabilities: { experimentalApi: true, requiredHumanApproval: true } });
+  const interrupt = () => request('turn/interrupt', { threadId: thread, turnId: turn });
 
   function response(got, events, write) {
     if (got.id > 3) return;
     if (got.error) {
-      events.push(reportEvent(answer, true));
+      if (!stopped) events.push(reportEvent(answer, true));
+      done = true;
+    } else if (stopped && got.id < 3) {
+      // Nothing more is sent once a stop was asked: no thread and no goal.
       done = true;
     } else if (got.id === 1) {
       const model = named(launch.model);
@@ -151,19 +165,33 @@ function appServer(launch) {
         done = true;
         return;
       }
+      // A chosen mode that the program does not run in stops the run before the goal.
+      const mode = chosen(launch);
+      if (mode && got.result.sandbox?.type !== sandboxSaid[mode]) {
+        events.push(reportEvent(NOT_TAKEN, true));
+        done = true;
+        return;
+      }
       thread = got.result.thread.id;
       const approval = word(got.result.approvalPolicy);
       const sandbox = word(got.result.sandbox?.type);
       if (approval && sandbox) events.push(modeSaid('approvals ' + approval + ', sandbox ' + sandbox));
       write.push(request('turn/start', { threadId: thread, ...(launch.effort ? { effort: launch.effort } : {}),
         input: texts(launch).map(text => ({ type: 'text', text, text_elements: [] })) }));
-    } else if (got.id === 3) turn = got.result?.turn?.id ?? null;
+    } else if (got.id === 3) {
+      turn = got.result?.turn?.id ?? null;
+      // A stop that came while turn/start was out.
+      if (stopped && turn) write.push(interrupt());
+    }
   }
 
   // The words of what is asked, or null where Luma cannot show all of it.
   function words(kind, p) {
     if (p?.threadId !== thread || p.turnId !== turn) return null;
+    if (p.environmentId != null && p.environmentId !== 'local') return null;
     if (kind === 'files') return p.grantRoot == null && changes.get(p.itemId) || null;
+    // Another kind, such as input to a running command, would hide what is approved.
+    if (p.kind != null && p.kind !== 'command' && p.kind !== 'humanCommand') return null;
     if (p.additionalPermissions != null || p.networkApprovalContext != null) return null;
     if (Array.isArray(p.availableDecisions) && !p.availableDecisions.includes('accept')) return null;
     return typeof p.command === 'string' && typeof p.cwd === 'string' ? p.cwd + ': ' + p.command : null;
@@ -200,9 +228,9 @@ function appServer(launch) {
       done = true;
       waiting.all();
       if (!counts) events.push(usageEvent());
-      // A turn that our own stop ended has no report: the runner says 'stopped'.
-      if (!(stopped && p.turn?.status === 'interrupted'))
-        events.push(reportEvent(answer, p.turn?.status !== 'completed'));
+      // Where a stop was asked, only a finished turn gives a report: the runner says 'stopped'.
+      const failed = p.turn?.status !== 'completed';
+      if (!(stopped && failed)) events.push(reportEvent(answer, failed));
     }
   }
 
@@ -227,7 +255,7 @@ function appServer(launch) {
     },
     stop() {
       stopped = true;
-      return turn && !done ? [request('turn/interrupt', { threadId: thread, turnId: turn })] : [];
+      return turn && !done ? [interrupt()] : [];
     }
   };
 }

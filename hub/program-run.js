@@ -113,9 +113,10 @@ export function createPrograms({ machine, catalogue, find, adapters, clock, home
       });
     }
 
-    // Anything else that is told comes after what was kept would have, so what was kept is dropped.
+    // A report, a question and the end come after what was kept would have, so what was kept is dropped.
+    // A usage event leaves it and its second alone.
     function tell(event) {
-      dropProgress();
+      if (event.type !== 'usage') dropProgress();
       send(event);
     }
 

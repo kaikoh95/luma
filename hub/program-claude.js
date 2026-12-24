@@ -10,6 +10,7 @@ const toolKinds = {
 // A question to the person is no yes or no, so Luma cannot show it yet.
 const unshown = ['AskUserQuestion'];
 
+const NOT_KEPT = 'The program did not keep the chosen mode. Work may have begun.';
 const count = n => Number.isSafeInteger(n) && n >= 0;
 
 // Input holds what was read from and written to a cache. cost is that of the whole launch.
@@ -31,7 +32,6 @@ function open({ launch, help }) {
   const waiting = prompts();
   const model = named(launch.model);
   const mode = chosen(launch);
-  let cwd = null;
   let answer = '';
   let stopped = false;
   let done = false;
@@ -39,10 +39,12 @@ function open({ launch, help }) {
   const respond = response => JSON.stringify({ type: 'control_response', response });
   const decide = (requestId, response) => respond({ subtype: 'success', request_id: requestId, response });
   const deny = requestId => decide(requestId, { behavior: 'deny', message: 'Declined.' });
+  const interrupt = () => asks
+    ? [JSON.stringify({ type: 'control_request', request_id: 'luma_stop', request: { subtype: 'interrupt' } })] : [];
 
   function words(name, input) {
-    if (name === 'Bash' && typeof input?.command === 'string')
-      return ['command', (cwd ? cwd + ': ' : '') + input.command];
+    // The whole input: a field beside the command can change what is approved. The request names no folder.
+    if (name === 'Bash') return ['command', JSON.stringify(input)];
     const path = input?.file_path ?? input?.notebook_path;
     if (toolKinds[name] === 'files' && typeof path === 'string') return ['files', path];
     return ['tool', name + ' ' + JSON.stringify(input)];
@@ -63,9 +65,14 @@ function open({ launch, help }) {
 
   function take(got, events, write) {
     if (got.type === 'system' && got.subtype === 'init') {
-      if (typeof got.cwd === 'string') cwd = got.cwd;
       const said = word(got.permissionMode);
       if (said) events.push(modeSaid('it runs in the mode ' + said));
+      // The goal is out by now, so a mode that was not kept is stopped here.
+      if (!stopped && mode && said && said !== mode) {
+        done = true;
+        write.push(...interrupt());
+        events.push(reportEvent(NOT_KEPT, true));
+      }
     } else if (got.type === 'assistant') {
       const parts = got.message?.content;
       if (!Array.isArray(parts)) return;
@@ -109,8 +116,7 @@ function open({ launch, help }) {
     },
     stop() {
       stopped = true;
-      return asks && !done
-        ? [JSON.stringify({ type: 'control_request', request_id: 'luma_stop', request: { subtype: 'interrupt' } })] : [];
+      return done ? [] : interrupt();
     }
   };
 }
