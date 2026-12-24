@@ -1,12 +1,8 @@
 // Presentation only. The workspace controller owns account, pool and chat state.
-import {referenceReceipt} from '/workflows.js'
-import {chartView,workspaceHome,chatLibrary,mountSidebar,stopChatOnEscape,sidebarMachine,chatMachine,selectSidebarPage,titles,workspaceRoutes,bindAccountMenu} from '/sidebar.js'
+import {chartView,workspaceHome,mountSidebar,sidebarMachine,selectSidebarPage,titles,workspaceRoutes,bindAccountMenu} from '/sidebar.js'
 import {currentWorkspace,workspacePath} from '/workspace-routes.js'
 import glyphs from '/icons.js'
 import {usageChart} from '/usage-chart.js'
-import {executionList,executionSummary,lastCallSummary,delegatedUsage,workSummary,hasWorkDetails,sessionWork,actorTotals,renderUsageInfo} from '/usage-report.js'
-import {renderRich,chatAvatar} from '/chat-rich.js'
-import {sessionSearch} from '/usage-search.js'
 const $=id=>document.getElementById(id)
 const root=document.querySelector('.workspace')
 mountSidebar()
@@ -85,18 +81,18 @@ function el(tag,content,cls){
 const nativePages={chat:'home',...workspaceRoutes}
 const pages=Object.fromEntries(Object.entries(nativePages).map(([key,screen])=>[key,titles[screen]||'Chat']))
 const panels=[...root.querySelectorAll('[data-page]')]
-let active='chat',selectedChat,usageKey='',deviceKey='',chatKey=''
-let library,libraryRows,openThread,archiveThread,overview,overviewState,overviewName
+let active='chat',deviceKey=''
+let overview,overviewState,overviewName
 function displayOverview(){
   if(active!=='overview' || !overviewState || !$('overview')) return
   overview??=workspaceHome($('overview'),{
     usageChart,
     go:page=>go(page==='pool'?'machines':page),
     create:()=>$('new-chat').click(),
-    openReviews:()=>{go('chats');library?.showReviews()},
-    openChat:id=>openThread?.(id)
+    openReviews:()=>go('chats'),
+    openChat:()=>go('chats')
   })
-  overview({state:overviewState,name:overviewName,chats:libraryRows,
+  overview({state:overviewState,name:overviewName,
     devices:overviewState.devices.filter(d=>d.platform!=='web')})
 }
 $('workspace-home')?.addEventListener('click',event=>{
@@ -104,28 +100,6 @@ $('workspace-home')?.addEventListener('click',event=>{
   event.preventDefault()
   go('overview')
 })
-function displayLibrary(){
-  if(active!=='chats' || !$('chat-library')) return
-  library??=chatLibrary($('chat-library'),{open:id=>openThread?.(id),create:()=>$('new-chat').click(),
-    archive:(id,value)=>archiveThread(id,value)})
-  if(libraryRows) library.update(libraryRows)
-}
-function recent(threads,turns,showChat,paused,waiting=new Map(),review,archive){
-  archiveThread=archive
-  libraryRows=threads.map(({id,title,time,archived,review:needsReview})=>{
-    const turn=turns.get(id)
-    return {id,title,archived,review:needsReview,time:turn?.updatedAt||time,mode:turn?.agent?'Agent':turn?'Chat':'',input:waiting.get(id)?.label,
-      phase:paused.has(id)?'paused':turn?.state||(!time?'draft':'')}
-  })
-  openThread=id=>{
-    if(!libraryRows.some(row=>row.id===id)) return
-    const input=waiting.get(id)
-    if(input) return review(input)
-    showChat(id)
-  }
-  displayLibrary()
-  displayOverview()
-}
 const account=bindAccountMenu()
 $('pool-picker').addEventListener('change',()=>{
   account(false)
@@ -160,7 +134,6 @@ function go(page,update=true,noteId){
     }
     if(!window.dispatchEvent(new CustomEvent('luma-leave-note',{cancelable:true,detail:{resume}}))) return false
   }
-  if(active==='chat' && page!=='chat') root.dispatchEvent(new Event('workspaceleavechat'))
   dismiss()
   if(page!==active) root.querySelector('.stage').scrollTop=0
   const path=workspacePath(page,noteId)
@@ -175,8 +148,6 @@ function go(page,update=true,noteId){
         .catch(()=>{host.textContent='Could not load the installer. Reload Luma to try again.'})
     }
   }
-  if(page==='chats') displayLibrary()
-  else if(library){$('chat-library').replaceChildren();library=null}
   $('page').textContent=pages[page]
   document.title=page==='chat'?'Luma':'Luma · '+pages[page]
   for(const panel of panels) panel.hidden=panel.dataset.page!==page
@@ -227,18 +198,11 @@ document.addEventListener('keydown',event=>{
       $('account-button').focus()
     }else if(!$('back-desk').hidden) link(false)
     else if(compact.matches && !root.classList.contains('compact')) $('sidebar-close').click()
-    else if(active==='chat' && !$('desk').hidden && $('connect').hidden) stopChatOnEscape(event)
   }
   if($('desk').hidden || !$('connect').hidden || event.repeat || event.isComposing) return
   if((event.metaKey || event.ctrlKey) && event.key.toLowerCase()==='k'){
     event.preventDefault()
     $('new-chat').click()
-  }
-})
-$('text').addEventListener('keydown',event=>{
-  if(event.key==='Enter' && !event.shiftKey && !event.isComposing && (!compact.matches || !$('session-stop').hidden)){
-    event.preventDefault()
-    if(!event.repeat && !$('send').disabled) $('ask').requestSubmit()
   }
 })
 
@@ -281,24 +245,7 @@ function resources(state){
     }
     if(deviceKey===key) return
     const button=sidebarMachine(device)
-    button.onclick=()=>{
-      const target=$('target')
-      if(!chatMachine(device) || ![...target.options].some(o=>o.value===device.id && !o.disabled)) return go('machines')
-      const prior=selectedChat
-      const row=libraryRows?.find(chat=>chat.id===prior)
-      const start=row && row.phase!=='draft' && (active!=='chat' ||
-        (target.value!==device.id && ['queued','running','waiting'].includes(row.phase)))
-      if(go('chat')===false) return
-      // Leave a live turn and its steering text on the original machine.
-      // Reuse a blank or unsent draft when returning from another page.
-      if(start){
-        $('new-chat').click()
-        if(selectedChat===prior) return
-      }
-      target.value=device.id
-      target.dispatchEvent(new Event('change'))
-      $('text').focus({preventScroll:true})
-    }
+    button.onclick=()=>go('machines')
     list.push(button)
   })
   if(deviceKey!==key){
@@ -307,321 +254,7 @@ function resources(state){
   }
 }
 
-const number=value=>(Number(value)||0).toLocaleString()
-const usd=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:6})
-const preciseUSD=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:12})
-const dollars=n=>n>0 && n<1e-12?'$'+n.toExponential():preciseUSD.format(n)
-const estimatedPrices=row=>Math.max(0,(row?.external||0)-(row?.unpriced||0)-(row?.reportedCosts||0))
-function money(row,exact=false){
-  if(!Number.isFinite(row?.cost) || (row.unpriced && row.unpriced>=(row.external||0))) return 'Unknown'
-  const value=row.cost
-  const amount=(estimatedPrices(row)?'~':'')+(exact?dollars(value):value>0 && value<0.000001?'<$0.000001':usd.format(value))
-  return amount+(row?.unpriced?' + unknown':'')
-}
-const estimated=row=>Math.max(0,(row?.calls||0)+(row?.unavailable||0)-(row?.missingUsage||0)-(row?.measured||0))
-function tokens(row){
-  const n=(row?.input||0)+(row?.output||0)
-  if(row?.missingUsage && !n) return 'Unknown'
-  return (estimated(row)?'~':'')+number(n)+(row?.missingUsage?' + unknown':'')
-}
-const count=(value,name)=>number(value)+' '+name+(value===1?'':'s')
-const date=(value,full=false)=>{
-  const d=new Date(value)
-  return Number.isFinite(d.getTime())?d.toLocaleString([],{...(full?{month:'short',day:'numeric'}:{}),hour:'numeric',minute:'2-digit'}):''
-}
-const part=(row,n)=>row.missingUsage && !n?'Unknown':(estimated(row)?'~':'')+number(n)+(row.missingUsage?' + unknown':'')
-const split=row=>[
-  part(row,row.input)+' input',part(row,row.output)+' output',
-  row.cached && number(row.cached)+' cached input',row.cacheWrite && count(row.cacheWrite,'cache-write token')
-].filter(Boolean).join(' · ')
-const counts=row=>[
-  row.measured && count(row.measured,'call')+' with provider-reported tokens',
-  estimated(row) && count(estimated(row),'call')+' with estimated tokens',
-  row.missingUsage && count(row.missingUsage,'attempt')+' without full token counts'
-].filter(Boolean).join(' · ')||'No model calls'
-const costs=row=>[
-  row.reportedCosts && Number.isFinite(row.reportedUSD) &&
-    'Includes '+dollars(row.reportedUSD)+' reported by the provider for '+count(row.reportedCosts,'call')+'.',
-  estimatedPrices(row) && count(estimatedPrices(row),'call')+' priced at your saved rates.',
-  row.unpriced && 'Cost unknown for '+count(row.unpriced,'external attempt')+'.'
-].filter(Boolean).join(' ')
-function usageRow(row,key,title,meta,expanded){
-  const item=el('details'),summary=el('summary')
-  item.dataset.key=key
-  item.open=!!expanded
-  const name=el('span',title)
-  name.append(el('small',meta))
-  const cost=el('span',tokens(row)+' tokens')
-  cost.append(el('small',money(row)))
-  summary.append(name,cost,icon('down'))
-  const traced=hasWorkDetails(row)
-  const detail=traced && row.work.length===1?[counts(row),costs(row)].filter(Boolean):
-    [split(row),count(row.calls,'AI call'),number(row.failed)+' failed',
-      ((row.ms||0)/1000).toFixed(1)+'s in model calls',counts(row),costs(row)].filter(Boolean)
-  item.append(summary,el('p',detail.join(' · ')))
-  const settings=row.id && !traced && lastCallSummary(row)
-  if(settings) item.append(el('p',settings))
-  if(row.models?.length>1) for(const model of row.models){
-    const breakdown=el('p')
-    breakdown.append(el('strong',model.model),' · '+tokens(model)+' tokens · '+money(model,true),el('small',[split(model),counts(model),costs(model)].filter(Boolean).join(' · ')))
-    item.append(breakdown)
-  }
-  return item
-}
-
-let meterChat,meterKey
-function receipt(row){
-  const facts=el('dl')
-  for(const [name,value] of [
-    ['Input tokens',part(row,row.input)],['Output tokens',part(row,row.output)],
-    ['Model calls',number(row.calls)],['API cost · USD',money(row,true)]
-  ]){
-    const cell=el('div')
-    cell.append(el('dt',name),el('dd',value))
-    facts.append(cell)
-  }
-  const cache=[row.cached && number(row.cached)+' cached',row.cacheWrite && count(row.cacheWrite,'cache-write token')].filter(Boolean)
-  const detail=[row.models?.length>1?'':row.model,counts(row),row.failed && count(row.failed,'failed attempt'),
-    row.unavailable && number(row.unavailable)+' unavailable',cache.length && 'Included in input · '+cache.join(' · ')].filter(Boolean)
-  const children=[facts,el('p',detail.join(' · '))]
-  if(costs(row)) children.push(el('p',costs(row)))
-  return children
-}
-// The turn is a separate receipt. Its counters may already be included
-// in the conversation, and account totals may include other senders.
-function conversation(rows,threads,id,turn,retained){
-  const card=$('conversation-usage'),body=$('conversation-receipt')
-  if(meterChat!==id || !retained) card.open=false
-  meterChat=id
-  card.hidden=!retained
-  if(!retained){
-    meterKey=''
-    $('usage-title').textContent=$('usage-sum').textContent=''
-    body.replaceChildren()
-    return
-  }
-  const own=rows.filter(r=>r.id===id && r.here===true && r.category==='Chat')
-  const row=own.length===1 && Number.isSafeInteger(own[0].calls)?own[0]:null
-  const title=row?sessionSearch([row],threads)[0].title:''
-  const latest=turn?.agent?turn.agent.usage:turn?.usage
-  const running=['queued','running'].includes(turn?.state)
-  const delegated=delegatedUsage(row,rows)
-  const key=JSON.stringify([id,row,title,delegated,latest,turn?.state,!!turn?.agent,turn?.agent?.execution])
-  if(key===meterKey) return
-  meterKey=key
-  const interrupted=['stopped','failed'].includes(turn?.state)
-  const waiting=!row?.calls && !row?.failed && (running || (row && latest?.calls))
-  const empty=interrupted?'No completed calls recorded':'No model calls'
-  const summary=waiting?'Waiting for usage…':!row?'Usage unavailable':
-    !row.calls && !row.failed?empty:tokens(row)+' tokens · '+money(row)
-  $('usage-title').textContent=title
-  $('usage-sum').textContent=summary
-  body.replaceChildren()
-  if(workSummary(row)) body.append(el('p',workSummary(row)))
-  if(row && !waiting && (row.calls || row.failed)){
-    body.append(...receipt(row))
-    if(row.models?.length>1){
-      for(const model of row.models){
-        const line=el('p',null,'usage-model')
-        line.append(el('strong',model.model),' · '+tokens(model)+' tokens · '+money(model,true),
-          el('small',[split(model),counts(model),costs(model)].filter(Boolean).join(' · ')))
-        body.append(line)
-      }
-    }
-  }else body.append(el('p',waiting?'Totals refresh as calls finish.':row?
-    'No completed model calls were recorded for this conversation.':'No conversation total is available in recent usage.'))
-  if(delegated) body.append(el('p',delegated))
-  if(Number.isSafeInteger(latest?.calls) && latest.calls>=0){
-    body.append(el('strong',turn.agent?'Latest Agent run':'Latest Chat turn'))
-    if(latest.calls || latest.failed || latest.missingUsage) body.append(...receipt(latest))
-    else body.append(el('p',running?'Waiting for model usage…':empty))
-  }
-  const settings=latest?executionSummary(turn.agent?.execution,latest.calls>0):lastCallSummary(row)
-  if(settings) body.append(el('p',settings))
-  if(estimated(row) || estimatedPrices(row) || estimated(latest) || estimatedPrices(latest))
-    body.append(el('p','~ marks estimates. Provider bills may differ.'))
-}
-
-let sessionPanel
-function recentSessions(){
-  const panel=el('section',null,'usage-sessions'),header=el('div',null,'row')
-  const matches=el('small'),field=el('div',null,'usage-search'),input=el('input')
-  const clear=el('button','Clear','quiet'),log=el('div',null,'usage-log'),empty=el('p')
-  matches.setAttribute('role','status')
-  matches.setAttribute('aria-atomic','true')
-  header.append(el('h2','Recent sessions'),matches)
-  input.type='search'
-  input.maxLength=180
-  input.spellcheck=false
-  input.autocomplete='off'
-  input.placeholder='Search chats, machines or models'
-  input.setAttribute('aria-label','Search sessions')
-  clear.type='button'
-  field.append(icon('search'),input,clear)
-  panel.append(header,field,log,empty)
-  $('usage').append(panel)
-  let signature,entries=[]
-  function filter(){
-    let shown=0
-    for(const {match,item} of entries){
-      const visible=match(input.value)
-      if(item.hidden===visible) item.hidden=!visible
-      if(visible) shown++
-    }
-    const status=number(shown)+' of '+count(entries.length,'session')
-    if(matches.textContent!==status) matches.textContent=status
-    clear.disabled=!input.value
-    log.hidden=!shown
-    empty.hidden=!!shown
-    empty.textContent=entries.length?'No sessions match this search.':'Send a message to see your first session here.'
-  }
-  input.oninput=filter
-  clear.onclick=()=>{input.value='';filter();input.focus()}
-  return (rows,threads,chatId,open)=>{
-    const key=JSON.stringify([rows,chatId,threads.map(t=>[t.id,t.title])])
-    if(key===signature) return
-    signature=key
-    const old=new Map(entries.map(entry=>[entry.key,entry]))
-    const focus=log.contains(document.activeElement)?document.activeElement:null
-    const current=focus?.closest('details')?.dataset.key
-    entries=sessionSearch(rows,threads).map(({row,key,title,match,parent},index)=>{
-      const prior=old.get(key)
-      old.delete(key)
-      const active=title && row.id===chatId
-      const stamp=JSON.stringify([row,title,active,parent?.title])
-      let item=prior?.item
-      if(prior?.stamp!==stamp){
-        const category=row.category||'Session'
-        const meta=[workSummary(row),active?'Current chat':row.here===true?'Here':'Another device',title && !active && category,
-          !hasWorkDetails(row) && row.model,date(row.updatedAt,true),count(row.requests,'request')].filter(Boolean).join(' · ')
-        item=usageRow(row,key,title||category,meta,item?.open)
-        sessionWork(item,row,parent)
-        for(const [name,id] of [['Open chat',title && row.id],['Open parent chat',parent?.row.id]]){
-          if(!id) continue
-          const button=el('button',name,'minor')
-          button.type='button'
-          button.onclick=()=>{if(item.isConnected && !item.hidden && item.open) open(id)}
-          item.append(button)
-        }
-        prior?.item.replaceWith(item)
-      }
-      if(log.children[index]!==item) log.insertBefore(item,log.children[index]||null)
-      return {key,stamp,item,match}
-    })
-    for(const entry of old.values()) entry.item.remove()
-    filter()
-    if(focus && focus!==document.activeElement){
-      const row=entries.find(entry=>entry.key===current)?.item
-      const same=row && !row.hidden && ([...row.querySelectorAll('button')].find(b=>b.textContent===focus.textContent)||row.querySelector('summary'))
-      ;(same||input).focus({preventScroll:true})
-    }
-  }
-}
-function sessions(rows=[],threads,chatId,open,turn,retained=threads.some(t=>t.id===chatId)){
-  conversation(rows,threads,chatId,turn,retained)
-  sessionPanel??=recentSessions()
-  sessionPanel(rows,threads,chatId,open)
-}
-function usage(metrics={}){
-  const signature=JSON.stringify(metrics)
-  if(signature===usageKey) return
-  usageKey=signature
-  const {total}=metrics||{}
-  const area=$('usage')
-  if(!total){
-    area.querySelector('.stats')?.remove()
-    area.querySelector('.usage-chart')?.nextElementSibling?.remove()
-    area.querySelector('.usage-chart')?.remove()
-    if(!area.querySelector('.usage-empty')) area.prepend(el('p','Account usage is unavailable.','usage-empty'))
-    return
-  }
-  area.querySelector('.usage-empty')?.remove()
-  const stats=el('div',null,'stats')
-  for(const [value,label] of [[tokens(total),'AI tokens'],[number(total.calls),'Model calls'],[money(total),'API cost · USD']]){
-    const stat=el('div',null,'stat')
-    stat.append(el('strong',value),label)
-    stats.append(stat)
-  }
-  // Keep the interactive chart mounted, including its focused day or
-  // selector, while chat and all-time totals refresh around it.
-  let chart=area.querySelector('.usage-chart')
-  if(!chart){
-    chart=el('div',null,'usage-chart')
-    area.prepend(stats,chart,el('div'))
-  }else area.firstElementChild.replaceWith(stats)
-  usageChart(chart,metrics?.timeline)
-  const history=chart.nextElementSibling
-  let breakdown=history.querySelector('.usage-breakdown-host')
-  if(!breakdown){
-    breakdown=el('div',null,'usage-breakdown-host')
-    history.append(breakdown)
-  }
-  renderUsageInfo(breakdown,total)
-  history.querySelector('.usage-actors')?.remove()
-  if(metrics.actors?.length) history.prepend(actorTotals(metrics.actors))
-}
-
-function caption({target,time}){
-  return [target,time && date(time)].filter(Boolean).join(' · ')
-}
-function chat(messages=[],activity){
-  // Compare the source and caption, never rendered text with code controls.
-  const key=JSON.stringify([activity?.turnId,messages])
-  if(key===chatKey) return
-  chatKey=key
-  const thread=$('chat'),log=$('transcript')
-  const nearBottom=thread.scrollHeight-thread.scrollTop-thread.clientHeight<90 || !log.childElementCount
-  $('welcome').hidden=messages.length>0
-  renderMessages(log,messages,activity)
-  if(!messages.length) thread.scrollTop=0
-  else if(nearBottom) thread.scrollTop=thread.scrollHeight
-}
-function renderMessages(log,messages,activity){
-  // Move the existing panel after the transcript is rendered so its expanded
-  // state and controls survive a reply update.
-  const panel=activity?.panel
-  const focused=panel?.contains(document.activeElement)?document.activeElement:null
-  const expanded=new Set([...log.querySelectorAll('.agent-history-receipt[open]')].map(d=>d.dataset.key))
-  if(panel && log.contains(panel)) activity.park()
-  let inline
-
-  log.replaceChildren(...messages.map(({role,text,time,target,jobId,execution,activityTurn},index)=>{
-    const user=role==='user'
-    const block=el('div',null,'message '+(user?'user':'assistant'))
-    const content=el('div')
-    if(!user) block.insertAdjacentHTML('beforeend',chatAvatar)
-    const body=el('div',null,'body')
-    if(role==='assistant' && !jobId) renderRich(body,text)
-    else body.textContent=text
-    if(user) referenceReceipt(body)
-    content.append(el('span',user?'You':'Luma','sr-only'))
-    if(!user && activityTurn){
-      block.dataset.activityTurn=activityTurn
-      if(activityTurn===activity?.turnId) inline=body
-    }
-    const meta=caption({target,time})
-    const settings=!user && inline!==body && executionList(execution)
-    if(settings){
-      const receipt=el('details',null,'agent-history-receipt agent-activity')
-      const summary=el('summary')
-      summary.append(el('strong','Agent activity'),el('span',target || 'Run settings','agent-activity-meta'))
-      receipt.dataset.key='history-activity-'+index
-      receipt.open=expanded.has(receipt.dataset.key)
-      receipt.append(summary,settings)
-      content.append(receipt)
-    }
-    content.append(body)
-    if(meta) content.append(el('small',meta))
-    block.append(content)
-    return block
-  }))
-  if(inline) inline.before(panel)
-  else if(panel && !panel.isConnected) activity.park()
-  if(focused?.isConnected) focused.focus({preventScroll:true})
-
-}
-
-function render(state,{name,chatId,todayUsage=true}={}){
+function render(state,{name}={}){
   const first=String(name||'').trim().split(/\s/)[0]
   const hour=new Date().getHours()
   const greeting=hour<12?'Good morning':hour<18?'Good afternoon':'Good evening'
@@ -630,30 +263,16 @@ function render(state,{name,chatId,todayUsage=true}={}){
   overviewName=name
   displayOverview()
   resources(state)
-  if(todayUsage) usage(state.metrics)
-  if(selectedChat!==chatId){
-    selectedChat=chatId
-    const area=getComputedStyle($('chat-feed')).overflowY==='auto'?$('chat-feed'):$('chat')
-    area.scrollTop=$('transcript').childElementCount?area.scrollHeight:0
-  }
 }
 function reset(){
   chartView(null)
   dismiss()
   $('back-desk').hidden=true
   $('greeting').textContent='Hello'
-  usageKey=deviceKey=chatKey=''
+  deviceKey=''
   overview=overviewState=overviewName=undefined
   $('overview')?.replaceChildren()
-  libraryRows=undefined
-  openThread=archiveThread=library=null
-  $('chat-library')?.replaceChildren()
-  sessionPanel=null
-  conversation([],[],null,null,false)
-  $('usage-sync').hidden=true
-  selectedChat=undefined
-  for(const key of ['device-list','usage','machine-summary','pending-count']) $(key).replaceChildren()
-  chat([])
+  for(const key of ['device-list','machine-summary','pending-count']) $(key).replaceChildren()
   go('chat',false)
 }
-export const view={go,link,chat,renderMessages,recent,sessions,render,reset,route,showMap}
+export const view={go,link,render,reset,route,showMap}

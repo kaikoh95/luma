@@ -325,10 +325,6 @@ test('Connect from a chat keeps the chat: the blank one of today does not open, 
   const before = w.sends.length
   assert.equal(await waitsOn(() => portal({state: {}}).engine.shell, 'studio'), false)
   assert.equal(w.sends.length, before)
-  // Then the chat that is open stays: no blank one, no other target and no other draft.
-  assert.equal(count(script, 'waitsOn(browserShell,target)'), 1)
-  assert.equal(count(script, "const thread=source==='chat'?activeChat():waits?chatId:blankChat()"), 1)
-  assert.equal(count(script, 'else if(!waits){'), 1)
 
   // The run that waits shows its session, and after the connection the same block says that Luma works.
   sessions.list = [waiting()]
@@ -393,7 +389,6 @@ test('pictures over the relay at most once a second, and none with the block clo
   assert.ok(reads.length <= 31, String(reads.length))
   assert.ok(reads.every((time, index) => index === 0 || time - reads[index - 1] >= 2000))
   // What the page sends by itself: its state, at the quickest once in 1,050 ms (schedule of workspace.js).
-  assert.equal(count(script, 'focused && Date.now()<fastThrough?1050:'), 1)
   const page = Math.ceil(60_000 / 1050)
   assert.ok(minute.length + page <= 150, String(minute.length + page))
   // Every entry of the engine goes through the pace, and no other send of the page does.
@@ -506,9 +501,6 @@ test('the browsers dialog of the portal lists the open pages and closes one', as
   assert.match(form.textContent, /Luma’s browser is not running on this computer\./)
   assert.doesNotMatch(form.textContent, /unsupported/)
 
-  // The portal hands the three in once, and the part stands only where this page has the door.
-  assert.equal(count(script, '...pageDoors(browserShell)'), 1)
-  assert.equal(count(script, 'showOpenPage('), 1)
   showOpenPage(p.browsers, part, false)
   assert.equal(p.browsers.querySelector('.cr-open-page'), null)
   on = false

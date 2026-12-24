@@ -334,10 +334,10 @@ progress.high{--fill:#d99c42}
   .usage-search button,.usage-sessions details button{min-height:44px}
   .usage-sessions details button{width:100%}
 }
-#connect,:is(#signin,#load-failed){flex:1;min-height:0;overflow:auto;background:radial-gradient(ellipse 500px 360px at 45% 10%,#e1f9ef,transparent),radial-gradient(ellipse 450px 300px at 58% 18%,#edf6ff,transparent)}
-:is(#signin,#load-failed){text-align:center;padding:15vh 20px 40px}
-:is(#signin,#load-failed) h1{margin:20px 0 10px}
-:is(#signin,#load-failed) p{margin:0 0 26px;font-size:15px}
+#connect,:is(#signin,#load-failed,#computer-state){flex:1;min-height:0;overflow:auto;background:radial-gradient(ellipse 500px 360px at 45% 10%,#e1f9ef,transparent),radial-gradient(ellipse 450px 300px at 58% 18%,#edf6ff,transparent)}
+:is(#signin,#load-failed,#computer-state){text-align:center;padding:15vh 20px 40px}
+:is(#signin,#load-failed,#computer-state) h1{margin:20px 0 10px}
+:is(#signin,#load-failed,#computer-state) p{margin:0 0 26px;font-size:15px}
 .setup-page{width:min(635px,100% - 2 * var(--gutter));margin:28px auto 45px}
 .intro{text-align:center;margin-bottom:28px}
 .intro p{margin-top:9px;font-size:15px}
@@ -874,7 +874,7 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   & dialog::backdrop{background:#030b0b99}
 
   /* Sign-in, account and the navigation rail */
-  & :is(#connect,#signin,#load-failed){background:radial-gradient(ellipse 55% 55% at 49% 8%,#193930,transparent)}
+  & :is(#connect,#signin,#load-failed,#computer-state){background:radial-gradient(ellipse 55% 55% at 49% 8%,#193930,transparent)}
   & :is(#signin-next,#device-code,#computer-reply,#computer-list small,#computer-review a,.setting p a,#connect p a,.workspace-resources p a){color:var(--teal)}
   & .connect-mark svg{background:var(--surface)}
   & :is(#refresh[aria-busy=true],#workspace-update,#rail .badge){background:var(--mint);color:var(--teal);border-color:#31584f}
