@@ -1,5 +1,5 @@
-// Contract 4B: the secrets port of a host, in its file form. Each value is sealed under a wrapping key that lies
-// beside it with mode 0600.
+// Contract 4B: the secrets port of a host, in its file form. Each value is sealed under a wrapping key: the one the
+// start line hands over, or else one that lies beside it with mode 0600. A file keeps the method it was made with.
 import { realpathSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { flushFolder } from './engine-tombstones.js'
@@ -17,14 +17,15 @@ function realPath(path){
 }
 
 // ONE PORT FOR A FOLDER: the store holds its rows in memory, so a second one would write the first one's rows away
-export function hostSecrets({dir}){
+export function hostSecrets({dir,wrapKey=null}){
   const real=realPath(resolve(dir))
-  if(!ports.has(real)) ports.set(real,port(real))
+  if(!ports.has(real)) ports.set(real,port(real,wrapKey))
   return ports.get(real)
 }
 
-function port(dir){
-  const store=providerStore(dir,undefined,'engine')
+function port(dir,wrapKey){
+  const keychain=wrapKey===null ? undefined : async()=>({key:wrapKey})
+  const store=providerStore(dir,keychain,'engine')
   const asked=async work=>{
     try{return await work()}
     catch(error){throw new Error(error.message==='secrets_full' ? 'secrets_full' : 'secrets_locked')}
@@ -37,6 +38,11 @@ function port(dir){
     }),
     set(name,value){
       const done=last.then(()=>asked(async()=>{
+        // seal does not try its key on what is already sealed, so another key from the start line would go in
+        if(store.method==='keychain'){
+          const held=Object.entries(store.all()).find(([,row])=>row.sealed)
+          if(held) await store.open(...held)
+        }
         const sealed=await store.seal(name,undefined,value)
         store.save({...store.all(),[name]:{sealed}})
         flushFolder(join(dir,'secrets'))
