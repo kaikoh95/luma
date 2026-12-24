@@ -47,6 +47,47 @@ const isPath = text => /^(?:~|\.{1,2})?[\\/]|^[A-Za-z]:\\/.test(text)
 const named = text => (typeof text === 'string' && text ? (isPath(text) ? text.split(/[\\/]/).pop() : text) : null)
 const titleOf = value => named(value.title) ?? named(value.name)
 
+// What the host of the app takes from a page: a text of up to 64 KiB under one of these endings.
+const APP_MOST = 64 * 1024
+const APP_NAME = /\.(?:txt|md|csv|json)$/i
+const APP_ONLY = 'The app saves only text files up to 64 KiB. Open Luma in a browser to download this one.'
+const COPIED = ['text', 'markdown', 'html', 'table']
+
+// A name that a model gave, as a name alone: it never says where a file goes.
+function fileName(name) {
+  const last =
+    String(name ?? '')
+      .split(/[\\/]/)
+      .pop() ?? ''
+  return last.replace(/[\p{Cc}\p{Cf}:]/gu, '_').replace(/^\.+/, '') || 'file'
+}
+
+// The app saves through its host, as a result's table does. A browser gets a download, of any size and kind.
+async function save(document, name, parts, clock) {
+  const view = /** @type {any} */ (document.defaultView)
+  const bridge = view?.webkit?.messageHandlers?.lumaMedia
+  if (bridge) {
+    const data = await new Blob(parts).arrayBuffer()
+    let text
+    try {
+      text = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(data)
+    } catch {
+      return APP_ONLY
+    }
+    if (data.byteLength > APP_MOST || text.includes('\0')) return APP_ONLY
+    return (await bridge.postMessage({op: 'saveArtifact', name, text})) ? 'Saved' : ''
+  }
+  const link = element(document, 'a')
+  const address = URL.createObjectURL(new Blob(parts, {type: 'application/octet-stream'}))
+  link.download = name
+  link.href = address
+  link.click()
+  // The browser has to have taken the file before its address ends.
+  const wait = clock ? clock.sleep(30_000) : new Promise(done => setTimeout(done, 30_000))
+  wait.then(() => URL.revokeObjectURL(address))
+  return 'Download started'
+}
+
 // Which door answers for a value, or null for one that is no source.
 const entryOf = source =>
   !source ||
@@ -140,7 +181,13 @@ export function openSource(source, {client, shell, chat, turn, returnTo = null, 
   const more = button(document, 'Load more', () => next())
   more.hidden = true
   root.setAttribute('aria-label', 'Source')
-  root.append(heading, shut, status, stage, more)
+  // A file card also gives its file: copied where it is a text, and saved whatever it is.
+  const copy = button(document, 'Copy', () => give(copied))
+  const download = button(document, 'Download', () => give(saved))
+  const said = element(document, 'p', 'luma-source-said')
+  said.setAttribute('role', 'status')
+  copy.hidden = download.hidden = true
+  root.append(heading, shut, copy, download, said, status, stage, more)
 
   const stop = new AbortController()
   const clean = []
@@ -195,6 +242,8 @@ export function openSource(source, {client, shell, chat, turn, returnTo = null, 
       const title = titleOf(answer) ?? titleOf(source) ?? 'Source'
       heading.textContent = title
       root.setAttribute('aria-label', `Source: ${title}`)
+      download.hidden = entry !== 'chats.artefact'
+      copy.hidden = download.hidden || !COPIED.includes(type)
     }
     if (binary) {
       const bytes = bytesOf(answer.bytes)
@@ -225,13 +274,74 @@ export function openSource(source, {client, shell, chat, turn, returnTo = null, 
     for (const run of clean.splice(0)) run()
     viewer = null
     stage.replaceChildren()
-    more.hidden = true
+    more.hidden = copy.hidden = download.hidden = true
+    said.textContent = ''
     if (state === 'not_found') {
       // Nothing of an item that this account may not see, its title included.
       heading.textContent = GONE
       root.setAttribute('aria-label', GONE)
       status.textContent = ''
     } else status.textContent = BLOCKERS[state] ?? `This source cannot be read (${state}).`
+  }
+
+  // The file from its first byte to its last, apart from what the viewer holds. A part of a file is never given.
+  async function whole() {
+    const parts = []
+    for (let start = 0; ; ) {
+      const answer = await ask(start)
+      if (answer.state !== 'ok') throw Object.assign(Error(answer.state), {state: answer.state})
+      parts.push(answer.bytes === null ? answer.text : bytesOf(answer.bytes))
+      if (answer.to >= answer.length) return parts
+      if (!(answer.to > start)) throw Error('short')
+      start = answer.to
+    }
+  }
+
+  async function copied() {
+    const clipboard = document.defaultView?.navigator?.clipboard
+    const Item = /** @type {any} */ (document.defaultView)?.ClipboardItem
+    const text = whole().then(parts => new Blob(parts).text())
+    // A browser takes a copy only at the press itself: it is handed the text that is still to come.
+    if (Item && clipboard?.write) {
+      text.catch(() => {})
+      const blob = text.then(value => new Blob([value], {type: 'text/plain'}))
+      blob.catch(() => {})
+      try {
+        await clipboard.write([new Item({'text/plain': blob})])
+      } catch (error) {
+        await text
+        throw error
+      }
+    } else {
+      const value = await text
+      await clipboard.writeText(value)
+    }
+    return 'Copied'
+  }
+
+  async function saved() {
+    const name = fileName(head.name ?? source.name)
+    // Said before a large file is read for nothing.
+    const app = /** @type {any} */ (document.defaultView)?.webkit?.messageHandlers?.lumaMedia
+    if (app && (!APP_NAME.test(name) || name.includes('..') || new Blob([name]).size > 96 || head.length > APP_MOST))
+      return APP_ONLY
+    const parts = await whole()
+    return closed ? '' : save(document, name, parts, view.clock)
+  }
+
+  async function give(run) {
+    copy.disabled = download.disabled = true
+    said.textContent = 'Reading the file'
+    try {
+      const done = await run()
+      if (!closed) said.textContent = done
+    } catch (error) {
+      if (error.code === 'closed') close()
+      else if (!closed)
+        said.textContent =
+          error.state === 'not_found' ? GONE : (BLOCKERS[error.state] ?? 'That did not work. Try again.')
+    }
+    copy.disabled = download.disabled = false
   }
 
   const toggle = (word, on, flip) => {
@@ -504,6 +614,7 @@ export function openSource(source, {client, shell, chat, turn, returnTo = null, 
       // A read that failed is no blocker: what was read is dropped, and the person may try again.
       for (const run of clean.splice(0)) run()
       head = viewer = null
+      copy.hidden = download.hidden = true
       text = ''
       chunks.length = to = from = length = 0
       status.textContent = ''

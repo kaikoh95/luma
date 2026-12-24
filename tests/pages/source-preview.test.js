@@ -430,3 +430,39 @@ test('one skeleton stands while the source is read, and a read that fails offers
   assert.ok(w.root().textContent.includes('here now'))
   assert.ok(!w.root().textContent.includes('could not read'))
 })
+
+test('Download reads a file to its end and saves it under its name alone, and saves nothing of one that went', async () => {
+  const content = bytes(BYTES_MOST * 2 + 5)
+  const saved = []
+  const card = {id: 'file_1', kind: 'artefact', state: 'ready', name: 'data.bin'}
+  const head = {name: '../../data.bin', mime: 'application/octet-stream'}
+  const {open, layer} = world({
+    file_1: served(content, head),
+    file_2: (input, times) => (times > 1 ? answer('not_found') : served(content, head)(input))
+  })
+  const create = URL.createObjectURL
+  URL.createObjectURL = blob => {
+    saved.push(blob)
+    return 'blob:file'
+  }
+  try {
+    const press = async id => {
+      const close = await open({...card, id})
+      layer
+        .querySelectorAll('button')
+        .find(made => made.textContent === 'Download')
+        .click()
+      for (let turn = 0; turn < 5; turn++) await flush()
+      return close
+    }
+    ;(await press('file_1'))()
+    assert.equal(saved.length, 1)
+    assert.deepEqual(new Uint8Array(await saved[0].arrayBuffer()), content)
+
+    await press('file_2')
+    assert.equal(saved.length, 1)
+    assert.equal(layer.querySelector('.luma-source-said').textContent, 'This item is not available')
+  } finally {
+    URL.createObjectURL = create
+  }
+})
