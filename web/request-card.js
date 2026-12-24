@@ -78,10 +78,14 @@ export const approveOn = (card, {ended, seen}) =>
 export const shownList = (card, seen) => [
   ...new Set(card.files.filter(file => seen.has(file.name)).map(file => file.sha))
 ]
-export const controlButtons = card =>
-  card.control === 'choose'
-    ? card.choices.map(choice => ({decision: 'choose', word: choice.label, choice: choice.id}))
-    : (WORDS[card.control] ?? []).map(([decision, word]) => ({decision, word}))
+export const controlButtons = card => {
+  if (card.control === 'choose')
+    return card.choices.map(choice => ({decision: 'choose', word: choice.label, choice: choice.id}))
+  // The draft of a workflow is saved from its page, which Open leads to (Contract 5.2).
+  const draftedFlow = card.control === 'save-discard' && card.target?.kind === 'automation'
+  const words = draftedFlow ? [...WORDS.open, ['discard', 'Discard']] : (WORDS[card.control] ?? [])
+  return words.map(([decision, word]) => ({decision, word}))
+}
 export async function press(value, decision, {client, open, choice = null, text = null, shown = []}) {
   if (decision === 'open') return open?.(value)
   return client.answer(value, decision, {choice, text, shown})
@@ -332,7 +336,7 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
       const own = kind === 'machine' || kind === 'provider' ? options.label?.(kind, id) : null
       const text = own ?? [name?.value, `${kind} ${id}`].filter(Boolean).join('\n')
       // A workflow that a connection drafted says so before the owner presses.
-      if (kind === 'automation') {
+      if (kind === 'automation' && id !== 'new') {
         const item = make('div', 'luma-card-references', `${kind}: reading…`)
         part('Target', make('p', 'luma-card-value', text), item)
         resolved(item, {kind, id, revision: card.target.revision ?? null})

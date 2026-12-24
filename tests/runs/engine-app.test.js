@@ -3,6 +3,8 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createAppTask} from '../../hub/engine-app.js'
 import {createSurfaces} from '../../hub/engine-surfaces.js'
+import {createSessions} from '../../hub/run-session.js'
+import {clock as scripted} from '../support/clock.js'
 
 const surfaces = createSurfaces({portal: 'https://luma.example.com'})
 const save = {role: 'button', label: 'Save', signature: 'sig_save'}
@@ -141,4 +143,84 @@ test('An app task that pressed nothing has no proof', async () => {
   const answer = await w.run()
   assert.equal(answer.outcome, 'stopped')
   assert.equal(answer.proof, null)
+})
+
+const by = {account: 'account_1', viewer: 'app'}
+
+// The same adapter with the shipped sessions. front is the app whose window is in front.
+function live() {
+  const time = scripted({at: 1_000_000})
+  let ids = 0
+  const sessions = createSessions({clock: time, newId: prefix => prefix + ++ids})
+  const window = {ok: true, application: 'Notepad', bundle: null, scope: 'window_1', controls: [save, close]}
+  const presses = []
+  const adapter = async command => {
+    if (command.op === 'inspect') return structuredClone(window)
+    presses.push(command.signature)
+    return {ok: true}
+  }
+  const task = createAppTask({adapter, surfaces, sessions, clock: time, allowed: () => true})
+  const said = {no: null}
+  const may = () => (said.no ? {ok: false, code: said.no} : {ok: true})
+  const command = {
+    action: 'desktop.activate',
+    operation: 'op_1',
+    run: 'run_1',
+    step: 0,
+    workspace: 'workspace_1',
+    requester: {account: 'account_1'},
+    target: {kind: 'machine', id: 'machine_1', revision: null},
+    deadline: time.now() + 600_000,
+    input: {machine: 'machine_1', application: 'Notepad', goal: 'Save it', steps: [steps[0]]}
+  }
+  const view = () => sessions.list(by)[0]
+  async function until(state) {
+    for (let i = 0; i < 50 && view()?.state !== state; i++) await time.advance(0)
+    assert.equal(view()?.state, state)
+    return view()
+  }
+  const control = op => sessions.control(view().id, {revision: view().revision, op}, by)
+  const run = () => task.perform(command, {may})
+  return {time, window, presses, said, view, until, control, run}
+}
+
+test('an app task: the window goes behind, the hold says so, Continue looks again and presses once', async () => {
+  const w = live()
+  w.window.application = 'Paint'
+  const answer = w.run()
+  const held = await w.until('held')
+  assert.equal(held.kind, 'app')
+  assert.equal(held.reason, 'page_changed')
+  // While the window is still behind, a Continue is refused and the hold stays.
+  assert.deepEqual(await w.control('continue'), {ok: false, code: 'unsupported'})
+  assert.deepEqual(w.presses, [])
+  w.window.application = 'Notepad'
+  assert.equal((await w.control('continue')).ok, true)
+  assert.equal((await answer).outcome, 'done')
+  assert.deepEqual(w.presses, ['sig_save'])
+})
+
+test('a revocation and a stop during the hold of an app task end it within a second with no press', async () => {
+  for (const code of ['not_connected', 'stale_epoch', 'stopped']) {
+    const w = live()
+    w.window.controls = []
+    const answer = w.run()
+    assert.equal((await w.until('held')).reason, 'control_changed')
+    w.said.no = code
+    await w.time.advance(1000)
+    assert.equal((await answer).outcome, 'stopped')
+    assert.deepEqual(w.presses, [])
+    assert.equal(w.view().state, 'ended')
+  }
+})
+
+test('an app task that reaches its deadline in a hold ends as stopped and the session says expired', async () => {
+  const w = live()
+  w.window.controls = []
+  const answer = w.run()
+  await w.until('held')
+  w.said.no = 'expired'
+  await w.time.advance(1000)
+  assert.equal((await answer).outcome, 'stopped')
+  assert.equal(w.view().reason, 'expired')
 })

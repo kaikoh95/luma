@@ -261,3 +261,15 @@ test('a workflow that is not available says so on its card and leaves the button
   assert.ok(d.text().includes('This item is not available'))
   assert.deepEqual([d.button('Approve').disabled, d.button('Decline').disabled], [false, false])
 })
+
+test("the card of a workflow's draft shows Open and Discard and no Save", async () => {
+  const opened = []
+  const d = await drawn(cardValue({control: 'save-discard', target: {kind: 'automation', id: 'new', name: null}}), {
+    options: {open: value => opened.push(value.handoff)}
+  })
+  assert.deepEqual([!!d.button('Save'), !!d.button('Open'), !!d.button('Discard')], [false, true, true])
+  await d.press('Open')
+  assert.deepEqual([opened, d.count('answer')], [['hand_aaaaaaaa'], 0])
+  // A new workflow has no item yet, so nothing is looked up and nothing is missing.
+  assert.equal(d.count('references.resolve'), 0)
+})
