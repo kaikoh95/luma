@@ -4,6 +4,7 @@
 import {personTitle, goneWhole} from './engine-contract.js'
 import {sha} from './engine-identity.js'
 import {noteName, parse} from '../web/references.js'
+import {modelName} from './chat-marks.js'
 
 const SESSIONS = [
   'tasks.run',
@@ -63,15 +64,23 @@ const firstLine = (text, most) =>
       .find(Boolean) ?? '',
     most
   )
+// The first line of a text, shortened at a word.
+const preview = (text, most = 160) => {
+  const line = firstLine(text, Infinity)
+  if (line.length <= most) return line
+  const short = cut(line, most)
+  const at = short.lastIndexOf(' ')
+  return (at > 0 ? short.slice(0, at) : short).replace(/[\s,;:.]+$/, '') + '…'
+}
 // What a note says after its title, which the card shows above these lines.
-const afterTitle = (text, title, most) => {
+const afterTitle = (text, title) => {
   const lines = (text ?? '')
     .split('\n')
     .map(line => line.trim())
     .filter(Boolean)
   if (lines[0]?.startsWith(title)) lines[0] = lines[0].slice(title.length).trim()
   else if (lines.length && noteName(lines[0]) === title) lines.shift()
-  return cut(lines.filter(Boolean).join(' '), most)
+  return lines.filter(Boolean).join(' ')
 }
 const parsed = (view, textId) => {
   const text = textId ? view.text(textId)?.text : null
@@ -183,7 +192,7 @@ function callsOf(view, run, rows) {
         phase: call.purpose,
         machine: machines.get(call.step) ?? null,
         provider: call.route.provider,
-        model: call.route.model ?? null,
+        model: modelName(call.settled?.usage?.model, call.route.model),
         effort: call.route.effort ?? null,
         permission: null,
         attempt: call.attempt,
@@ -205,7 +214,7 @@ function callsOf(view, run, rows) {
         phase: 'provider',
         machine: launch.machine,
         provider: launch.provider,
-        model: launch.model ?? null,
+        model: modelName(settled?.usage?.model, launch.model),
         effort: launch.effort ?? null,
         permission: launch.permission ?? null,
         attempt,
@@ -248,7 +257,7 @@ function oldActivity(old) {
             phase: 'unknown',
             machine: old.machine ?? 'unknown',
             provider: ran?.provider ?? 'unknown',
-            model: ran?.model ?? 'unknown',
+            model: modelName(ran?.model) ?? 'unknown',
             effort: ran?.effort ?? 'unknown',
             permission: ran?.permission ?? 'unknown',
             attempt: 'unknown',
@@ -509,7 +518,7 @@ function itemCard(view, run, receipt) {
     kind: 'item',
     reference: reference(kind, run.workspace, id, receipt.revision, title),
     title,
-    line: same && kind === 'note' ? afterTitle(row.body.text, title, 160) || null : null,
+    line: same && kind === 'note' ? preview(afterTitle(row.body.text, title)) || null : null,
     change: receipt.action === 'notes.publish' ? 'published' : 'saved',
     undo: receipt.action === 'notes.save' && same && row.operation === receipt.operation ? receipt.operation : null
   }

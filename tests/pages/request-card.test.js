@@ -283,3 +283,13 @@ test('a card that can be approved for its chat has that button, and its press se
   assert.deepEqual(d.calls.at(-1), ['answer', {decision: 'save', choice: 'chat', text: null, shown: []}])
   assert.ok(d.text().includes('Approved for the rest of this chat'))
 })
+
+test('a program’s own question is told from the start of a task by the class of its handoff', async () => {
+  const card = {action: 'tasks.run', provider: 'claude', text: 'Change files\n/tmp/hello.txt'}
+  const asked = await drawn(cardValue(card, {class: 'provider-prompt'}))
+  assert.ok(asked.text().includes('Claude Code wants to change a file'))
+  assert.ok(asked.button('Allow once'))
+  const start = await drawn(cardValue(card, {class: 'start'}))
+  assert.ok(start.button('Approve'))
+  assert.equal(start.button('Allow once'), undefined)
+})

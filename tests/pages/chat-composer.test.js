@@ -452,18 +452,19 @@ test('each reason of Contract 5.13 has its sentence, with Send, Edit and Discard
   assert.ok(run.act('steer'))
   await run.press('stop')
   assert.deepEqual(busy.asked('stop'), [['op_1']])
-  assert.doesNotMatch(run.part('composer').textContent, /Nothing is approved/)
+  assert.doesNotMatch(run.part('composer').textContent, /does not answer/)
   // While a card waits, the words stand beside it, and the steering goes as a queued one of mode steer.
   busy.of('c1').turns = [turn('waiting', {cards: ['hand_1']})]
   busy.emit('c1')
-  assert.match(run.part('composer-rows').textContent, /Steering is not an approval\. Nothing is approved/)
+  assert.doesNotMatch(run.part('composer-rows').textContent, /does not answer/)
   await run.type('Do it for me')
+  assert.match(run.part('composer-rows').textContent, /This message does not answer the question above\./)
   await run.press('steer')
   assert.equal(busy.asked('queue')[0][2], 'steer')
   assert.equal(busy.asked('queue')[0][1].text, 'Do it for me')
   assert.deepEqual(busy.asked('send'), [])
   // The follow-up that waits has the same offer, for exactly its text, and one follow-up is all there is.
-  assert.match(run.part('queue').textContent, /Nothing is approved/)
+  assert.match(run.part('queue').textContent, /does not answer the question above/)
   assert.equal(run.act('send').disabled, true)
   await run.type('A second follow-up')
   await run.key('Enter')

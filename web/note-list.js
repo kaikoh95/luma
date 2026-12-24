@@ -5,7 +5,7 @@
 import icons from './icons.js'
 import {createList} from './list-window.js'
 import {searchField} from './search-field.js'
-import {viewNoteButton, noteCards, noteEmpty, noteIcon} from './note-library.js'
+import {viewNoteButton, noteCards, noteEmpty} from './note-library.js'
 
 const FILTERS = [
   ['all', 'All'],
@@ -422,11 +422,8 @@ export function noteList(host, {store, open, preview = {}, create, plan, clock, 
   }
   const tools = make('div', 'nl-tools')
   tools.append(filters, summary)
-  const input = field.element.firstChild
-  if (input) /** @type {HTMLInputElement} */ (input).placeholder = 'Search notes or #tags'
-  const symbol = make('span', 'nl-search-icon')
-  symbol.append(noteIcon('search'))
-  field.element.prepend(symbol)
+  const input = field.element.querySelector('input')
+  if (input) input.placeholder = 'Search notes or #tags'
   blank.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor">' + icons.StickyNote + '</svg>'
   blank.append(make('h2', '', 'No notes yet'), make('p', '', 'Capture an idea, make a checklist or record a meeting.'))
   if (create) {

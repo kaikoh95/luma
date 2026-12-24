@@ -15,8 +15,6 @@
 .storage-takes li{display:grid;gap:2px;min-width:0}
 .storage-page .luma-search{flex:none;gap:11px;min-height:48px;padding:0 12px 0 16px;border-color:var(--line,#dde4de);border-radius:16px;background:var(--surface,#fafbfa)}
 .storage-page .luma-search input{font-size:16px}
-.storage-glass{display:grid;flex:none;color:var(--dim)}
-.storage-glass svg{width:16px;height:16px}
 .storage-filters{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
 .storage-filters button{display:inline-flex;align-items:center;justify-content:center;max-width:100%;min-height:36px;padding:8px 10px;border:0;border-radius:20px;background:transparent;color:var(--ink,inherit);font:inherit;font-size:13px;cursor:pointer}
 .storage-filters button[aria-pressed=true]{background:var(--mint,transparent);font-weight:600}

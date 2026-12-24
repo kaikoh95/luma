@@ -38,10 +38,13 @@
 .luma-reference-row span{display:block;font-weight:400;color:var(--dim,#6d746f)}
 @media (pointer:coarse){.luma-card-button,.luma-card-proof a{min-height:44px}}
 
-.luma-ai-row { margin: 0.75rem 0; }
-.luma-ai-row p { margin: 0.25rem 0 0.5rem; }
+.luma-ai-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; margin: 8px 0; }
+.luma-ai-row p { flex-basis: 100%; margin: 0; }
+.luma-ai-choice > p { margin: 4px 0 10px; color: var(--dim, #6d746f); }
+.luma-ai-choice .luma-ai-foot button { margin-right: 0; }
+.luma-ai-foot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .luma-ai-choice button { min-height: 42px; margin-right: 8px; padding: 10px 15px; border: 0; border-radius: 11px; background: var(--hover, #f1f3f1); color: inherit; font: inherit; font-size: 13px; font-weight: 510; cursor: pointer; }
-.luma-ai-row button { background: #222c28; color: #fff; }
+.luma-ai-row button { margin-right: 0; background: #222c28; color: #fff; }
 :root[data-theme=dark] .luma-ai-row button { background: var(--teal); color: var(--accent-ink, #06211c); }
 /* The line above the message box of Home. */
 .luma-ai-home { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 3px; margin: 0 auto 8px; color: var(--teal, #087e71); }

@@ -327,7 +327,7 @@ function editor(document, shell, {clock}, draw, local = null) {
       })
       fields.set(id, field)
     }
-    keyed(field.element.childNodes[0], key + ':search')
+    keyed(field.element.querySelector('input'), key + ':search')
     return field.element
   }
 

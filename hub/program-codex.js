@@ -26,7 +26,11 @@ export const unknownRequest = () => ({type: 'progress', text: UNKNOWN})
 export const word = value => (typeof value === 'string' && /^[A-Za-z_-]{1,32}$/.test(value) ? value : null)
 export const modeSaid = text => ({type: 'progress', text: 'The program says ' + text + '.'})
 
-export function usageEvent({input, output, cached, cacheWrite, cost} = {}) {
+// The model a run says it uses: a short name and never other text. null where it said none.
+export const modelSaid = value =>
+  typeof value === 'string' && /^[\w.:/[\]-]{1,80}$/.test(value) && value !== 'undisclosed' ? value : null
+
+export function usageEvent({input, output, cached, cacheWrite, cost, model} = {}) {
   return {
     type: 'usage',
     input: counted(input),
@@ -34,7 +38,8 @@ export function usageEvent({input, output, cached, cacheWrite, cost} = {}) {
     cached: counted(cached),
     source: 'provider',
     ...(count(cacheWrite) ? {cacheWrite} : {}),
-    ...(cost ? {cost} : {})
+    ...(cost ? {cost} : {}),
+    ...(modelSaid(model) ? {model} : {})
   }
 }
 
@@ -217,6 +222,8 @@ function appServer(launch, mcp) {
   const pieces = deltas()
   let speaking = null // the ID of the message that the last piece belongs to
   let thread = null
+  // The model that the thread was started with, as the program says it.
+  let ran = null
   let turn = null
   let answer = ''
   let counts = false
@@ -263,6 +270,7 @@ function appServer(launch, mcp) {
         return
       }
       thread = got.result.thread.id
+      ran = got.result.model
       const approval = word(got.result.approvalPolicy)
       const sandbox = word(got.result.sandbox?.type)
       if (approval && sandbox) events.push(modeSaid('approvals ' + approval + ', sandbox ' + sandbox))
@@ -329,6 +337,7 @@ function appServer(launch, mcp) {
       counts = true
       events.push(
         usageEvent({
+          model: ran,
           input: total?.inputTokens,
           output: total?.outputTokens,
           cached: total?.cachedInputTokens,
@@ -338,7 +347,7 @@ function appServer(launch, mcp) {
     } else if (method === 'turn/completed') {
       done = true
       waiting.all()
-      if (!counts) events.push(usageEvent())
+      if (!counts) events.push(usageEvent({model: ran}))
       // Where a stop was asked, only a finished turn gives a report: the runner says 'stopped'.
       const failed = p.turn?.status !== 'completed'
       if (!(stopped && failed)) events.push(reportEvent(answer || p.turn?.error?.message, failed))

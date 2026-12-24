@@ -111,13 +111,9 @@ export function aiHomeLine(shell, {document = globalThis.document, store = globa
   return {element, stand}
 }
 
-// Where the text goes once the owner says yes to this provider of the machine named from.
-export function consentWhere(provider, from) {
-  if (provider.type === 'api') return `Text that Luma sends goes from ${from} to ${provider.label}.`
-  const where = `Text that Luma sends goes from ${from} to the provider of ${provider.label}, through that program under your own sign-in.`
-  if (provider.type !== 'cli') return where
-  return `${where} It works with its own tools and settings, as when you use it yourself.`
-}
+// Said once above the rows: where the text goes with any of them.
+const WHERE =
+  'What Luma sends goes to the provider of the AI you allow, under your own sign-in or key, and a program on a computer also uses its own tools and settings.'
 
 // The rows of what Luma found on the machine that is drawn for: {machine, found, unable}, as a card's ai has them.
 // allow(row) gives the yes, other() opens Luma intelligence.
@@ -146,16 +142,13 @@ export function aiChoice(document, {machine, found, unable}, {allow, other}) {
       )
     )
   else box.append(make('h3', 'Which AI may Luma use?'))
+  if (found.length) box.append(make('p', WHERE))
   for (const row of found) {
     const made = button('Allow', () => allow(row))
     made.setAttribute('aria-label', `Allow ${row.label} on ${row.machineName}`)
     buttons.push(made)
     const line = make('div', undefined, 'luma-ai-row')
-    line.append(
-      make('strong', `${row.label} on ${row.machineName}`),
-      make('p', consentWhere(row, row.machineName)),
-      made
-    )
+    line.append(make('strong', `${row.label} on ${row.machineName}`), made)
     box.append(line)
   }
   for (const row of unable) {
@@ -166,6 +159,8 @@ export function aiChoice(document, {machine, found, unable}, {allow, other}) {
     )
     box.append(line)
   }
-  box.append(button(found.length || unable.length ? 'Other AI' : 'Open Luma intelligence', other))
-  return {node: box, buttons}
+  const foot = make('div', undefined, 'luma-ai-foot')
+  foot.append(button(found.length || unable.length ? 'Other AI' : 'Open Luma intelligence', other))
+  box.append(foot)
+  return {node: box, buttons, foot}
 }

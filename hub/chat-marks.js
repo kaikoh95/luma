@@ -215,3 +215,13 @@ export function files(view, {chat, items, now, requester}) {
   }
   return done(changes, {references})
 }
+
+// The model's name as a person reads it: what the run said, else what was chosen. null where nobody named one.
+export function modelName(said, chosen = null) {
+  const name = said ?? chosen
+  if (!name || name === 'undisclosed' || name === 'unknown') return null
+  const claude = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{8})?(?:\[1m\])?$/.exec(name)
+  if (!claude) return name
+  const [, family, major, minor] = claude
+  return `${family[0].toUpperCase()}${family.slice(1)} ${major}${minor ? '.' + minor : ''}`
+}

@@ -21,7 +21,6 @@ export function universeTransfer(local,allowed){
     for(const [key,entry] of staged) if(entry.until<=Date.now() || !allowed(entry.self)) staged.delete(key)
     const {op,id,offset,transfer}=data
     requireThat(id===undefined || universeId.test(id),400,'Choose a Universe original.')
-    if(op==='status' && !local.exists()) return {available:false}
     const {store,dataKey,id:universeIdLabel}=await local.connection()
     verify()
     if(op==='status') return {available:true,id:universeIdLabel}

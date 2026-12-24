@@ -112,6 +112,9 @@ export function mount(host, SHELL, seed, parts = {}) {
   // What the OPENED of an origin turned out not to have: it is not offered.
   const lacks = {local: new Set(), linked: new Set()}
   const openOrigins = new Set()
+  /** @type {any} the graph that waits for its computer: {item, entry} */
+  let waiting = null,
+    asking = false
 
   const say = (text, ...more) => note.replaceChildren(text, ...more.filter(Boolean))
 
@@ -157,7 +160,7 @@ export function mount(host, SHELL, seed, parts = {}) {
     if (!items.some(one => one.origin === 'local')) {
       try {
         const opened = await graph('local')
-        if (opened.client?.unlocked?.() !== false) {
+        if (opened.client && opened.client.unlocked?.() !== false) {
           openOrigins.add('local')
           items = [
             {id: null, origin: 'local', name: null, short: '', state: 'open', can: {view: true, edit: true}},
@@ -333,6 +336,9 @@ export function mount(host, SHELL, seed, parts = {}) {
     try {
       ;[mounted, opened] = await Promise.all([pageOf(), graph(item.origin)])
       if (mine !== turn || disposed) return
+      if (!opened.client) return await away(item, entry, mine)
+      if (waiting) say('')
+      waiting = null
       const before = current
       before?.view.dispose()
       current = {item, entry, view: null, parked: false}
@@ -367,6 +373,47 @@ export function mount(host, SHELL, seed, parts = {}) {
       current.parked = true
     }
     save()
+  }
+
+  // The computer gave no graph: it is asleep or offline, or its key does not open. A linked one is still offered.
+  async function away(item, entry, mine) {
+    const other = item.origin === 'local' ? await graph('linked').catch(() => null) : null
+    const linked =
+      other?.client &&
+      (other.client.unlocked?.() ||
+        (await other.client.status?.().then(
+          found => found.exists,
+          () => false
+        )))
+    if (mine !== turn || disposed) return
+    current?.view.dispose()
+    current = null
+    waiting = {item, entry}
+    holder.replaceChildren()
+    drawStrip()
+    say(
+      'Luma cannot open the Universe on your computer right now. Check that the computer is awake and online. ',
+      button('', 'Try again', () => open(item, entry)),
+      linked
+        ? button('', 'Open linked workspace Universe', () =>
+            open({id: null, origin: 'linked', name: null, short: '', state: 'open'})
+          )
+        : null
+    )
+    land()
+  }
+
+  // The map comes by itself when the computer answers again.
+  async function comeBack() {
+    if (asking || !waiting) return
+    asking = true
+    const {item, entry} = waiting
+    const opened = await graph(item.origin).catch(() => null)
+    if (opened?.client && waiting && !disposed) {
+      await fetchItems().catch(nothing)
+      await open(items.find(one => one.id === item.id && one.origin === item.origin) ?? first(), entry)
+    }
+    asking = false
   }
 
   // A new name of the drawn graph stands in the strip at once.
@@ -690,7 +737,11 @@ export function mount(host, SHELL, seed, parts = {}) {
     try {
       await fetchItems()
     } catch {
-      if (!disposed) loading?.fail('Universes did not load.', () => start())
+      // A computer that does not answer lists nothing: its graph says so, and offers the linked one.
+      const own = await graph('local').catch(() => null)
+      if (disposed) return
+      if (own && !own.client) return open({id: null, origin: 'local', name: null, short: '', state: 'open'})
+      loading?.fail('Universes did not load.', () => start())
       return
     }
     if (disposed) return
@@ -716,6 +767,7 @@ export function mount(host, SHELL, seed, parts = {}) {
         return
       }
       if (!go) went = null
+      comeBack().catch(nothing)
       if (!was) return
       if (current?.parked) {
         current.parked = false
