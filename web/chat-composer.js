@@ -103,6 +103,14 @@ export function waved(button, words) {
 
 /** @returns {any} */
 const empty = () => ({text: '', references: [], files: [], machine: null, answer_only: false, local_only: false})
+// The portal looks at a computer from outside, so there it goes by its own name and not by “This Mac”. The
+// computer that answers is listed under an ID of its own, and the state of the shell knows it as 'mac'.
+export function ownNames(shell, {machines = [], own}) {
+  if (shell.surface !== 'portal') return machines
+  const devices = shell.state()?.devices ?? []
+  return machines.map(m => ({...m, name: devices.find(d => d.id === (m.id === own ? 'mac' : m.id))?.name ?? m.name}))
+}
+
 const filled = draft => Boolean(draft.text || draft.references.length || draft.files.length)
 const same = (a, b) => a.kind === b.kind && a.id === b.id && a.sub === b.sub && a.revision === b.revision
 const noteKey = reference => reference.id + ':' + (reference.revision ?? '')
@@ -464,7 +472,7 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
   async function readRoute() {
     try {
       const listed = await call('providers.list', {})
-      machines = listed.machines
+      machines = ownNames(shell, listed)
       const chosen = name => listed.choices.find(choice => choice.name === name)?.pin
       const own = chosen('route.chat.' + chat)
       const pin = own ?? chosen('route.role.reasoning-only')
@@ -885,15 +893,15 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     )
 
     // One machine: there is nothing to decide, so its name stands there.
-    const alone = machines.length === 1 ? machines[0] : null
+    // A browser and a phone run no task, so neither is a choice.
+    const runners = machines.filter(m => !['web', 'ios', 'android'].includes(m.platform))
+    const alone = runners.length === 1 ? runners[0] : null
+    const chosen = alone && draft.machine === alone.id ? '' : (draft.machine ?? '')
     const options = alone
       ? [['', alone.name, false]]
-      : [
-          ['', 'Luma decides', false],
-          ...machines.map(m => [m.id, m.online ? m.name : `${m.name} (offline)`, !m.online])
-        ]
-    if (draft.machine && !options.some(([id]) => id === draft.machine))
-      options.push([draft.machine, machines.find(m => m.id === draft.machine)?.name ?? draft.machine, false])
+      : [['', 'Luma decides', false], ...runners.map(m => [m.id, m.online ? m.name : `${m.name} (offline)`, !m.online])]
+    if (chosen && !options.some(([id]) => id === chosen))
+      options.push([chosen, machines.find(m => m.id === chosen)?.name ?? chosen, false])
     machine.replaceChildren(
       ...options.map(([id, text, off]) => {
         const option = node('option', null, text)
@@ -902,7 +910,7 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
         return option
       })
     )
-    machine.value = draft.machine ?? ''
+    machine.value = chosen
 
     const answered = snapshot()
       .turns.flatMap(live => live.turn.activity?.calls ?? [])

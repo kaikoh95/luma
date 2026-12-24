@@ -278,15 +278,15 @@ aside .rail-bottom::before,aside>button.settings[data-do=usage]::before{content:
 main:is([data-page=overview],[data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=beams],[data-page=notes],[data-page=goals],[data-page=schedules],[data-page=workflows],[data-page=universes],[data-page=clipboard],[data-page=storage],[data-page=advanced],[data-page=usage],[data-page=activity],[data-page=install]) #content{
   padding-block:var(--library-top) 32px
 }
-.page:is([data-page=overview],[data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=beams],[data-page=organizer],[data-page=goals],[data-page=schedules],[data-page=workflows],[data-page=universes],[data-page=clips],[data-page=storage],[data-page=advanced],[data-page=usage],[data-page=activity],[data-page=install],[data-page=settings],[data-page=account]){
+.page:is([data-page=overview],[data-page=chats],[data-page=browsers],[data-page=desktops],[data-page=beams],[data-page=organizer],[data-page=goals],[data-page=schedules],[data-page=workflows],[data-page=universes],[data-page=clips],[data-page=storage],[data-page=advanced],[data-page=usage],[data-page=activity],[data-page=install],[data-page=settings],[data-page=account],[data-product=notes],[data-product=goals],[data-product=schedules],[data-product=workflows],[data-product=clipboard],[data-product=storage],[data-product=usage]){
   margin-block:var(--library-top) 32px
 }
 .library-head{
   display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;
   min-width:0;margin:0 0 20px
 }
-/* One height for every heading, so that it stands at one place with or without a button beside it. */
-.library-head>h1{display:flex;align-items:center;min-height:44px}
+/* Keep the title and tab strip aligned with or without New browser. */
+.library-head:has(>.remote-tabs)>h1{display:flex;align-items:center;min-height:44px}
 /* These pages space their parts themselves. */
 :is(.plan-page,.storage-page,.clip-page,.wp-library)>.library-head{margin:0}
 :root[data-theme=dark] :is(.remote-tabs,.remote-desktops,.remote-actions){--rail-accent:var(--teal)}
@@ -565,8 +565,6 @@ button.veil:not(:disabled):active{transform:none}
 .workspace-profile small{display:block;color:var(--copy,#536059);font-size:13px;margin-top:4px;line-height:1.5}
 :root[data-theme=dark] .workspace-profile .account-avatar{color:var(--teal)}
 :root[data-theme=dark] .workspace-profile small{color:var(--dim)}
-/* Settings and the pages behind it have no button beside their heading, which stands as tall as its words. */
-:is(#settings-index,#workspace-account,main:is([data-page=activity],[data-page=install]) #content) .library-head>h1{min-height:0}
 .settings-links [data-setup-only]{display:none}
 .settings-links a{text-decoration:none}
 .settings-links{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:12px;margin:18px 0 26px}

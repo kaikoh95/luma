@@ -72,6 +72,16 @@ const preview = (text, most = 160) => {
   const at = short.lastIndexOf(' ')
   return (at > 0 ? short.slice(0, at) : short).replace(/[\s,;:.]+$/, '') + '…'
 }
+// What a note says after its title, which the card shows above these lines.
+const afterTitle = (text, title) => {
+  const lines = (text ?? '')
+    .split('\n')
+    .map(line => line.trim())
+    .filter(Boolean)
+  if (lines[0]?.startsWith(title)) lines[0] = lines[0].slice(title.length).trim()
+  else if (lines.length && noteName(lines[0]) === title) lines.shift()
+  return lines.filter(Boolean).join(' ')
+}
 const parsed = (view, textId) => {
   const text = textId ? view.text(textId)?.text : null
   return text ? JSON.parse(text) : null
@@ -508,7 +518,7 @@ function itemCard(view, run, receipt) {
     kind: 'item',
     reference: reference(kind, run.workspace, id, receipt.revision, title),
     title,
-    line: same && kind === 'note' ? preview(row.body.text) : null,
+    line: same && kind === 'note' ? preview(afterTitle(row.body.text, title)) || null : null,
     change: receipt.action === 'notes.publish' ? 'published' : 'saved',
     undo: receipt.action === 'notes.save' && same && row.operation === receipt.operation ? receipt.operation : null
   }

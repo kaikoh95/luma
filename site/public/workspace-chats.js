@@ -125,18 +125,18 @@ export function portalChats({engine, link, alerts, storage = tabStorage(), load 
     on: () => engine.on('chat'),
     open: () => open,
     // With no ID it is a new chat, whose composer is that of the welcome page. A text stands there, not sent.
-    async show(id, text) {
+    async show(id, text, machine) {
       const place = id == null ? null : placeOf(id)
       if (id != null && !place) return false
       const now = await sessionNow()
       if (!now) return false
       const next = place ?? {chat: now.newChat(), turn: null, fresh: true}
-      if (!place && text)
+      if (!place && (text || machine))
         await now.store.draft(next.chat, {
-          text,
+          text: text ?? '',
           references: [],
           files: [],
-          machine: null,
+          machine: machine ?? null,
           answer_only: false,
           local_only: false
         })
