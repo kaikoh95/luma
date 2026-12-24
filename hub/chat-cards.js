@@ -557,6 +557,12 @@ function diagramBlock(view, run, receipt) {
   }
 }
 
+// A link to a page of Luma, from the item that a step luma.navigate kept. It opens nothing.
+function openCard(view, run, receipt) {
+  const value = receipt.outcome === 'done' && keptItems(view, run, receipt).find(item => item.kind === 'open')?.value
+  return value ? {kind: 'open', page: value.page, title: value.title} : null
+}
+
 export function resultsOf(view, turn) {
   if (isOld(turn))
     return [
@@ -568,6 +574,7 @@ export function resultsOf(view, turn) {
   const sessions = [],
     items = [],
     diagrams = [],
+    opens = [],
     left = []
   for (const run of withSaves(view, root)) {
     const waiting = view.waiting({run: run.id})
@@ -587,6 +594,9 @@ export function resultsOf(view, turn) {
       if (receipt.action === 'diagrams.query') {
         const block = diagramBlock(view, run, receipt)
         if (block) diagrams.push(block)
+      } else if (receipt.action === 'luma.navigate') {
+        const card = openCard(view, run, receipt)
+        if (card && !opens.some(one => one.page === card.page)) opens.push(card)
       } else if (receipt.target.kind !== 'file') {
         const card = itemCard(view, run, receipt)
         if (card) items.push(card)
@@ -599,6 +609,7 @@ export function resultsOf(view, turn) {
     ...artefactsOf(view, turn).map(found => found.card),
     ...items,
     ...diagrams,
+    ...opens,
     ...left
   ]
 }

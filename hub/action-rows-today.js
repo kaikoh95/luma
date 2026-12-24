@@ -106,6 +106,30 @@ const QUERY = {
   group_by: column
 }
 
+// The pages of luma.navigate: the names that SHELL.go of the app takes (Contract 5.2), without the overlays.
+const PAGES = [
+  'home',
+  'pool',
+  'goals',
+  'activity',
+  'clipboard',
+  'schedules',
+  'usage',
+  'overview',
+  'workflows',
+  'chats',
+  'browsers',
+  'desktops',
+  'beams',
+  'notes',
+  'universes',
+  'storage',
+  'advanced',
+  'settings',
+  'account',
+  'install'
+]
+
 // A row with its fields has a new version, and freeText names those that hold words and bear an effect.
 function typed(properties, required, over = {}) {
   const freeText = ['goal', 'steps'].filter(field => field in properties)
@@ -334,15 +358,17 @@ export const todayRows = deepFreeze([
     'Open a page of Luma for the owner.',
     'read',
     'A result carries an Open link that only navigates (plan 12, Inventory).',
-    'owner-turns'
+    'owner-turns',
+    {version: 2, input: object({page: word(PAGES)}, ['page'])}
   ),
   later(
     'skills.use',
     'Use a Luma skill',
     'Follow a skill or route that the owner switched on.',
-    'execute',
+    'read',
     'Luma skills are not in v1 (plan 12, P13).',
-    'owner-turns'
+    'owner-turns',
+    {version: 2, input: object({skill: id, cursor: chars(512)}, [])}
   ),
   later(
     'connectors.call',
@@ -350,7 +376,26 @@ export const todayRows = deepFreeze([
     'Call a read tool of a local MCP server that the owner trusts.',
     'read',
     "The owner's approved local MCP tools are not in v1 (plan 12, P7).",
-    'owner-turns'
+    'owner-turns',
+    {
+      version: 2,
+      input: object(
+        {
+          machine: id,
+          tool: chars(80),
+          arguments: {
+            type: 'array',
+            items: object({name: chars(64), value: {...CELL, maxLength: 1024}}, ['name', 'value']),
+            maxItems: 12
+          }
+        },
+        ['machine']
+      ),
+      target: 'machine',
+      executors: ['machine'],
+      freeText: ['arguments'],
+      timeoutMs: 15000
+    }
   ),
   later(
     'followups.queue',
