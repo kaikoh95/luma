@@ -6,7 +6,7 @@ import {sha} from '../../hub/engine-identity.js'
 import {openJournal} from '../../hub/engine-journal.js'
 import {clock as scripted} from '../support/clock.js'
 import {createStore} from '../support/store.js'
-import {actorRef, admission, head, intended, raised, runOpened} from '../support/journal-entries.js'
+import {actorRef, admission, head, intended, runOpened} from '../support/journal-entries.js'
 
 // Plain data copied from the contracts. No file of another piece is imported.
 const DAY = 86400000
@@ -342,7 +342,7 @@ function discard(s, operation, digest, id = 'hand_1') {
   return answer
 }
 
-test('a decline holds for the machine for 24 hours, and the third pauses', () => {
+test('a decline does not hold back a new key, and the third within 24 hours pauses', () => {
   const s = setup()
   const {clock, operations, call} = s
   const shown = {patch: 'sha256:1', text: 'T'}
@@ -354,33 +354,8 @@ test('a decline holds for the machine for 24 hours, and the third pauses', () =>
     entries: [{type: 'declined', decline: digest, machine, until: clock.time + DAY}],
     pause: null
   })
-  // Another connection of the machine, another key, the same content
-  assert.deepEqual(call({requester: agent('conn_2'), key: other, decline: digest}), {ok: false, code: 'declined'})
-  for (const origin of ['step', 'bridge', 'client', 'schedule'])
-    assert.deepEqual(
-      operations.conflictOf(s.view, {
-        requester: agent(),
-        operation: 'op_n',
-        digest: 'd',
-        origin,
-        separateFrom: null,
-        decline: digest
-      }),
-      {ok: false, code: 'declined'}
-    )
-  assert.deepEqual(
-    operations.conflictOf(s.view, {
-      requester: owner(),
-      operation: 'op_n',
-      digest: 'd',
-      origin: 'client',
-      separateFrom: null,
-      decline: digest
-    }),
-    {ok: true}
-  )
-  clock.time += DAY
-  assert.equal(call({key: 'n'.repeat(22), decline: digest, separateFrom: first.operation}).ok, true)
+  // The same content under a new key is taken again. These rows leave the first open, so it is named as separate
+  assert.equal(call({key: other, decline: digest, separateFrom: first.operation}).ok, true)
 
   const a = call({key: 'a'.repeat(22), input: {n: 1}}),
     b = call({key: 'b'.repeat(22), input: {n: 2}}),
@@ -590,18 +565,7 @@ test('each line of the repeat table has a test of its own', async t => {
       assert.deepEqual(call({key: other}), {ok: false, code: 'possible_repeat', operation: first.operation}, state)
     }
   })
-  await t.test('same decline digest after a decline: declined for 24 hours', () => {
-    const s = setup()
-    const first = s.call()
-    discard(s, first.operation, 'digest')
-    s.clock.time += DAY - 1
-    assert.deepEqual(s.call({key: other, decline: 'digest'}), {ok: false, code: 'declined'})
-    s.clock.time += 1
-    assert.equal(s.call({key: 'n'.repeat(22), decline: 'digest', separateFrom: first.operation}).ok, true)
-  })
 })
-
-const elsewhere = '7c1e2a90-8d3b-4f6a-b1c2-5a9e0d4f7b21'
 
 test('a request sent again from another surface of the same account is the same operation', () => {
   const {rows, call} = setup()
@@ -656,34 +620,6 @@ test('a read that waits for a choice is stored with no key and with the origin n
   }).entries
   assert.equal(entry.keySha, null)
   assert.equal(entry.origin, 'none')
-})
-
-test('a decline on one machine does not refuse the same request from another machine', () => {
-  const s = setup()
-  const digest = s.operations.declineDigest({action: change, target: note, shown: {text: 'T'}})
-  discard(s, s.call().operation, digest)
-  assert.deepEqual(s.call({requester: agent('conn_2'), key: other, decline: digest}), {ok: false, code: 'declined'})
-  const away = {...agent('conn_3'), machine: elsewhere}
-  assert.equal(s.call({requester: away, key: 'n'.repeat(22), decline: digest}).ok, true)
-})
-
-test('another target or another shown text is not covered by an earlier decline', () => {
-  const s = setup()
-  const {operations} = s
-  const made = over => operations.declineDigest({action: change, target: note, shown: {text: 'T'}, ...over})
-  discard(s, s.call().operation, made())
-  const answer = decline =>
-    operations.conflictOf(s.view, {
-      requester: agent(),
-      operation: 'op_n',
-      digest: 'other',
-      origin: 'connection',
-      separateFrom: null,
-      decline
-    })
-  assert.deepEqual(answer(made()), {ok: false, code: 'declined'})
-  for (const over of [{target: {...note, id: 'note_2'}}, {target: {...note, revision: 'r2'}}, {shown: {text: 'U'}}])
-    assert.deepEqual(answer(made(over)), {ok: true}, Object.keys(over)[0])
 })
 
 test('the third decline of calls from inside a run pauses the connection behind that run', () => {
@@ -854,30 +790,6 @@ test('after a restart an equal request under a new key is still a possible repea
   const first = await w.send()
   w.restart()
   assert.deepEqual(await w.send(other, 'run_2'), {ok: false, code: 'possible_repeat', operation: first.operation})
-})
-
-test('after a restart a declined request is still refused within its 24 hours', async () => {
-  const w = joined()
-  const {operation} = await w.send()
-  const named = {run: 'run_1', operation}
-  await w.journal.transact(() => ({entries: [raised(named, {decline: 'decline_1'})]}))
-  await w.journal.transact(view => ({
-    entries: w.operations.declined(view, 'hand_1').entries.map(entry => head(entry, named))
-  }))
-  w.restart()
-  const answer = () =>
-    w.operations.conflictOf(w.journal.view, {
-      requester: w.requester,
-      operation: 'op_n',
-      digest: 'other',
-      origin: 'connection',
-      separateFrom: null,
-      decline: 'decline_1'
-    })
-  await w.time.advance(DAY - 1)
-  assert.deepEqual(answer(), {ok: false, code: 'declined'})
-  await w.time.advance(1)
-  assert.deepEqual(answer(), {ok: true})
 })
 
 test('the operations file uses the identity file and no other file of Luma', () => {

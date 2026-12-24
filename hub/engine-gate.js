@@ -1247,8 +1247,7 @@ export function createGate(parts) {
         operation,
         digest,
         origin: reads && !asStep ? 'none' : named[0],
-        separateFrom: call.separateFrom,
-        decline: raise?.decline ?? null
+        separateFrom: call.separateFrom
       })
       if (!conflict.ok) no(conflict.code, '7', {operation: conflict.operation ?? null})
       const made = operations.reserve(view, {
