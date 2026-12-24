@@ -35,7 +35,10 @@ const FAULTS = new Set([
 // The two codes of the host's secrets are told as keys_locked.
 const TOLD_AS = new Map([
   ['secrets_locked', 'keys_locked'],
-  ['store_key', 'keys_locked']
+  ['store_key', 'keys_locked'],
+  // A move of v1 that stands, or that has retired this computer: the same question as for the old mark.
+  ['host_moving', 'moved'],
+  ['host_retired', 'moved']
 ])
 
 const count = value => (Number.isSafeInteger(value) && value >= 0 ? value : null)

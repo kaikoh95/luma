@@ -43,7 +43,7 @@ const happening = step =>
       ? 'Luma is bringing your data in.'
       : 'Luma is getting your data ready.'
 
-function draw(document) {
+function draw(document, choose) {
   const make = (tag, name, role) => {
     const node = document.createElement(tag)
     node.className = name
@@ -64,7 +64,43 @@ function draw(document) {
   safe.textContent = 'You can close Luma at any time. Nothing is lost, and it goes on where it stopped.'
   fault.append(says, next, more)
   fault.hidden = bar.hidden = true
-  main.append(title, step, bar, far, safe, fault)
+  // Contract 6.6, THE OLD MARK: the two answers, and what the owner has to know before either.
+  const stays = make('div', 'start-stays')
+  const warning = make('p', 'stays-warning')
+  const told = make('p', 'stays-told', 'status')
+  warning.textContent =
+    'If this computer stays, the other one must not be started again. A move that the other computer has already taken over cannot be called off.'
+  const button = (name, text, sent) => {
+    const node = make('button', name)
+    node.type = 'button'
+    node.textContent = text
+    node.addEventListener('click', async () => {
+      told.textContent = ''
+      const said = await choose(sent(node))
+      if (said?.ok) told.textContent = 'Done. Close Luma and open it again.'
+      else if (said?.code === 'not_confirmed' && said.locked?.length) {
+        node.dataset.accept = 'yes'
+        told.textContent =
+          'The new computer cannot open ' + said.locked.length + ' of your Universes. Press again to move without them.'
+      } else if (said?.code === 'transfer_promoted')
+        told.textContent = 'The other computer has already taken over. It stays.'
+      else if (said?.code === 'not_confirmed')
+        told.textContent = 'The other computer has not taken over yet. Finish the move there first.'
+      else told.textContent = 'That did not work. Try again when this computer is online.'
+    })
+    return node
+  }
+  stays.append(
+    warning,
+    button('stays-this', 'This computer stays', () => ({answer: 'this'})),
+    button('stays-other', 'The other computer stays', node => ({
+      answer: 'other',
+      accept: node.dataset.accept === 'yes'
+    })),
+    told
+  )
+  stays.hidden = true
+  main.append(title, step, bar, far, safe, fault, stays)
   document.body.append(main)
   // A text that did not change is not set again, so that it is announced once.
   const put = (node, text) => {
@@ -80,6 +116,7 @@ function draw(document) {
     if (!bar.hidden) Object.assign(bar, {max: state.of, value: Math.min(state.done, state.of)})
     safe.hidden = !!words
     fault.hidden = !words
+    stays.hidden = state.fault?.code !== 'moved'
     if (!words) return
     put(says, words.says.replace('{n}', room(Math.max(0, state.fault.needed - state.fault.free))))
     put(next, words.next)
@@ -89,7 +126,19 @@ function draw(document) {
 
 // key and go are those of local-key.js. The key is taken at once, because the code in the address is short-lived.
 export function watch({document, fetch, key, go, sleep}) {
-  const show = draw(document)
+  const show = draw(document, async sent => {
+    try {
+      const response = await fetch('/v1/start/stays', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + (await key())},
+        body: JSON.stringify(sent)
+      })
+      return await response.json()
+    } catch {
+      return null
+    }
+  })
   let on = true
   const asked = () =>
     fetch('/v1/start', {cache: 'no-store'}).then(

@@ -4037,7 +4037,9 @@ async function openHostMove(){
   const machines=own.filter(d=>d.id!==state.self).map(({id,name})=>({id,name}))
   modal('Move Luma','<div id="host-move"></div>')
   const panel=hostMove($('#host-move'),{current:own.find(d=>d.id===state.self)?.name,machines,
-    portalOrigin:new URL(workspaceURL).origin,local:true,agents:!!state.engine?.agents,close:()=>close(),status:()=>api('host/move')})
+    portalOrigin:new URL(workspaceURL).origin,local:true,agents:!!state.engine?.agents,close:()=>close(),
+    call:async(entry,input)=>(await api('engine',{entry,input})).value,
+    recordings:async()=>(await (await import('./page-entries.js')).deviceTakes({state:()=>state,scope:()=>scope})?.())||[]})
   // The focus goes back to the entry.
   dialog.addEventListener('close',()=>{panel.dispose();$('#pool-members [data-do=link-move]')?.focus({preventScroll:true})},{once:true})
   $('#host-move [aria-selected=true]').focus({preventScroll:true})

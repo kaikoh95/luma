@@ -7,8 +7,6 @@ export const entryFiles = Object.freeze([
   'hub/luma-mcp.js',
   // node hub/first-start.js --put-back <folder of before>
   'hub/first-start.js',
-  // A person starts it by hand, until s6-move deletes it.
-  'hub/move-coordinator.js',
   // The portal: its server, its Worker and the scripts that build and deploy it.
   'site/server.js',
   'site/cloud/worker.js',

@@ -1,9 +1,6 @@
 // Contract 6.3, THE LISTS: built files that wait for a caller, each with the piece that will call it. What such a
 // file imports waits with it. The piece that calls a file takes its line out.
 export const notYetCalled = Object.freeze({
-  'hub/engine-transfer.js': 's6-backup',
-  'hub/workspace-bundle.js': 's6-backup',
-  'hub/universe-carry.js': 's6-backup',
   // The paste way of a skill of another program waits for Kai's word (parity register, row 43).
   'hub/skill-handback.js': 'main',
   // No task of step 6 names its caller: main says which piece it is.

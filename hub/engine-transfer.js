@@ -3,8 +3,8 @@
 // A run that was cut off uses the values that stand in the record, so the same calls give the same answers.
 import {randomUUID} from 'node:crypto'
 import {existsSync, readFileSync} from 'node:fs'
-import {mkdir, open, readFile, rename, rm} from 'node:fs/promises'
-import {join, resolve} from 'node:path'
+import {mkdir, open, readdir, readFile, rename, rm, writeFile} from 'node:fs/promises'
+import {basename, isAbsolute, join, resolve} from 'node:path'
 import {canonical, open as openBox, raw, recoveryKey, seal} from '../web/workspace-crypto.js'
 import {realClock} from './engine-clock.js'
 import {contractVersion, moves} from './engine-contract.js'
@@ -718,4 +718,139 @@ export async function finishMove({dir, secrets, portal, accepted}) {
   if (there.host?.machine === record.machine || there.epoch <= record.epoch) return refused
   record.update({phase: 'retired', transfer: null})
   return {ok: true}
+}
+
+// ---------------------------------------------------------------- Change coordinator, as the owner's app calls it
+
+const refusedBy = (code, status = 400) => Object.assign(Error(code), {code, status})
+const word = value => typeof value === 'string' && value.length > 0 && value.length <= 2048
+
+// The code that the new computer shows and the old one takes: its machine ID and public keys, no secret.
+export const offerCode = destination => Buffer.from(JSON.stringify(destination)).toString('base64url')
+function destinationOf(code) {
+  try {
+    const {machine, key, transport} = JSON.parse(Buffer.from(code, 'base64url').toString())
+    if (word(machine) && word(key) && word(transport)) return {machine, key, transport}
+  } catch {}
+  throw refusedBy('invalid_input')
+}
+
+// A Luma that holds nothing of its own yet. Only such a one takes a move or a backup.
+function blankLuma(view) {
+  const own = ['notes', 'chats', 'workflows', 'goals', 'schedules'].some(table => view.rows(table).length)
+  return !own && view.rows('universes').every(row => row.body?.origin === 'linked')
+}
+
+// The folder that the old computer wrote: the one named, or the newest one in it.
+async function movedTo(folder) {
+  if (existsSync(join(folder, 'transfer.json'))) return folder
+  const names = await readdir(folder).catch(() => [])
+  const newest = names
+    .filter(name => name.startsWith('luma-move-') && existsSync(join(folder, name, 'transfer.json')))
+    .sort()
+    .at(-1)
+  if (!newest) throw refusedBy('no_move', 404)
+  return join(folder, newest)
+}
+
+/**
+ * The doors of a move (Contract 6.6, MOVE), for the owner in the app alone. incoming is the folder beside the engine
+ * that runs, which the next start puts in its place. portal answers null where there is no portal account. backups
+ * are those of hub/backup-doors.js, and open is its openBackup.
+ */
+export function createMoveDoors({
+  host,
+  dir,
+  incoming,
+  secrets,
+  portal,
+  backups,
+  open,
+  carry = null,
+  clock = realClock()
+}) {
+  const program = host.inside.program
+  const came = () => secrets(incoming)
+
+  async function offerHere({view}) {
+    if (!blankLuma(view)) throw refusedBy('not_blank', 409)
+    return {ok: true, code: offerCode(await offer({dir: incoming, secrets: came(), program}))}
+  }
+
+  async function prepare({input: {code, folder}}) {
+    const destination = destinationOf(code)
+    if (!word(folder) || !isAbsolute(folder) || !existsSync(folder)) throw refusedBy('folder_missing')
+    if (!portal()) return no('move_needs_portal')
+    // Backups that are on: one is made first.
+    if (backups.on()) await backups.now()
+    const out = join(folder, 'luma-move-' + new Date(clock.now()).toISOString().replace(/[^0-9]/g, ''))
+    await mkdir(out, {mode: 0o700})
+    const made = await prepareMove({host, destination, out: join(out, 'bundle'), universe: carry})
+    if (made.blocks || made.ok === false) {
+      await rm(out, {recursive: true, force: true})
+      return made.blocks ? {ok: false, code: 'blocked', blocks: made.blocks} : made
+    }
+    await writeFile(join(out, 'transfer.json'), JSON.stringify(made.transfer), {mode: 0o600, flush: true})
+    return {ok: true, name: basename(out)}
+  }
+
+  async function acceptHere({view, input: {folder}}) {
+    if (!blankLuma(view)) throw refusedBy('not_blank', 409)
+    if (!word(folder) || !isAbsolute(folder)) throw refusedBy('folder_missing')
+    const way = portal()
+    if (!way) return no('move_needs_portal')
+    const from = await movedTo(folder)
+    const transfer = JSON.parse(await readFile(join(from, 'transfer.json'), 'utf8'))
+    await accept({dir: incoming, secrets: came(), from: join(from, 'bundle'), transfer, portal: way, universe: carry})
+    return {ok: true}
+  }
+
+  async function openHere({view, input: {from, secret}}) {
+    if (!blankLuma(view)) throw refusedBy('not_blank', 409)
+    if (!word(from) || !isAbsolute(from)) throw refusedBy('folder_missing')
+    const way = portal()
+    return open({dir: incoming, from, secret, secrets: came(), program, carry, portal: way, fence: !!way})
+  }
+
+  // Without a portal account: the last backup is made with nothing running, then this computer writes no more. The
+  // mark makes the next start ask which computer stays.
+  async function retire() {
+    if (!backups.on()) return no('not_chosen')
+    const drained = await host.drain()
+    if (!drained.ready) return {ok: false, code: 'blocked', blocks: drained.blocks}
+    try {
+      await backups.now()
+      await writeFile(join(dir, 'coordinator-move.json'), JSON.stringify({retired: clock.now()}), {
+        mode: 0o600,
+        flush: true
+      })
+    } catch (error) {
+      host.resume()
+      throw error
+    }
+    await host.close()
+    return {ok: true}
+  }
+
+  const entry = (fields, run) =>
+    Object.freeze({
+      read: true,
+      long: true,
+      through: null,
+      lane: () => null,
+      run: async call => {
+        const {requester, channel, input} = call
+        if (channel?.via !== 'app' || requester?.account?.standing !== 'owner') throw refusedBy('not_owner', 403)
+        if (!input || Object.keys(input).sort().join() !== fields) throw refusedBy('invalid_input')
+        return run(call)
+      }
+    })
+
+  return Object.freeze({
+    'move.offer': entry('', offerHere),
+    'move.prepare': entry('code,folder', prepare),
+    'move.accept': entry('folder', acceptHere),
+    'move.retire': entry('', retire),
+    'backup.open': entry('from,secret', openHere)
+  })
 }

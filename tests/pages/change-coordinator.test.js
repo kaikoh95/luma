@@ -68,10 +68,10 @@ function opened(options = {}) {
 const consequences = [
   /offline until the new computer starts/,
   /Only one copy may ever run/,
-  /Local Universes and their keys stay/,
+  /recordings, workflows, Universes, people and settings move with it/,
   /Unsaved drafts and unattached recordings stay/,
   /old computer stops/,
-  /Paired machines sign in again where they must/,
+  /pairs once more/,
   /Agent connections stay suspended until you grant/,
   /Hosted agent connections need a new sign-in/,
   /waits for a press has to be closed first/
@@ -126,7 +126,7 @@ test('one entry in the whole page of each surface, by its role and name, and non
   assert.equal(count(workspace, 'move-portal'), 0)
 })
 
-test('the review names: the Constellation is offline until the new computer starts, only one copy may ever run, local Universes with their keys, unsaved drafts and unattached recordings stay behind, the old computer stops, paired machines sign in again where they must, agent connections stay suspended until the owner grants again, hosted ones need a new sign-in, what waits for a press has to be closed first. Cancel at each place changes nothing', () => {
+test('the review names: the Constellation is offline until the new computer starts, only one copy may ever run, local Universes go along, unsaved drafts and unattached recordings stay behind, the old computer stops, each phone and computer pairs once more, agent connections stay suspended until the owner grants again, hosted ones need a new sign-in, what waits for a press has to be closed first. Cancel at each place changes nothing', () => {
   const first = opened({agents: true})
   const lines = first.shown('.hm-review li').map(node => node.textContent)
   assert.deepEqual(lines, reviewLines({agents: true}))
@@ -150,12 +150,13 @@ test('the review names: the Constellation is offline until the new computer star
 
   // Without a connection the review has the seven lines alone.
   assert.equal(opened().shown('.hm-review li').length, 7)
-  // After the red button today's move stands: its three steps and the readiness check.
-  const third = opened()
+  // After the red button the move itself stands: the code of the new computer, a folder, and no prompt.
+  const third = opened({call: async () => ({ok: true})})
   third.one('.hm-continue').click()
   third.one('.hm-confirm').click()
-  assert.equal(third.shown('.hm-steps li').length, 3)
-  assert.equal(third.shown('.hm-readiness').length, 1)
+  assert.equal(third.shown('.hm-code').length, 1)
+  assert.equal(third.shown('.hm-go').length, 1)
+  assert.equal(third.shown('.hm-steps li').length, 0)
   assert.equal(third.shown('.hm-review').length, 0)
   assert.equal(third.shown('.hm-cancel').length, 0)
   assert.deepEqual(third.calls, [])
