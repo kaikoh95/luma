@@ -40,7 +40,7 @@ export const rows = [
   keyed(
     'automations.draft',
     'Draft a workflow',
-    'Draft a workflow. It starts nothing and saves nothing.',
+    'Draft a workflow. It starts nothing and saves nothing. A step holds at most 400 characters of instructions.',
     {
       name: chars(120),
       steps: list(
@@ -57,6 +57,7 @@ export const rows = [
     },
     ['name', 'steps'],
     {
+      version: 2,
       ...automation('automation:draft'),
       effect: 'draft',
       target: 'automation',

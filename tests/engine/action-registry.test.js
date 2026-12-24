@@ -864,3 +864,15 @@ test('the target of a web address is its digest and never the address', () => {
   const digest = createHash('sha256').update(address, 'utf8').digest('base64url').slice(0, 32)
   assert.deepEqual(target('web.read', {address}), {kind: 'address', id: 'addr_' + digest, revision: null})
 })
+
+test("schedules.change and goals.change name their schedule or goal as the target, and a new one is 'new'", () => {
+  const full = createRegistry(rows)
+  const target = (id, input) => full.targetOf(full.action(id), input)
+  const named = (kind, id) => ({kind, id, revision: null})
+  assert.deepEqual(target('schedules.change', {op: 'edit', schedule: 's'}), named('schedule', 's'))
+  assert.deepEqual(target('schedules.change', {op: 'create'}), named('schedule', 'new'))
+  assert.deepEqual(target('goals.change', {op: 'stop', goal: 'g'}), named('goal', 'g'))
+  assert.deepEqual(target('goals.change', {op: 'create'}), named('goal', 'new'))
+  assert.deepEqual(target('workflows.activate', {schedule: 's', on: true}), named('schedule', 's'))
+  assert.deepEqual(target('workflows.save', {name: 'w'}), named('automation', 'new'))
+})

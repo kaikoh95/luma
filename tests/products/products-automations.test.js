@@ -73,7 +73,9 @@ function world({drawn = null} = {}) {
     return {...made, operation}
   }
   const read = (action, input, allowed = () => true) => products.read(view, {action, input, allowed})
-  const precheck = (action, input, target) => products.precheck(view, {row: registry.action(action), input, target})
+  const requester = {...owner, account: {id: 'acct', standing: 'owner'}, workspace: 'ws', author}
+  const precheck = (action, input, target) =>
+    products.precheck(view, {row: registry.action(action), input, target, requester, choice: null})
   const written = (made, table) => made.changes.find(c => c.table === table)?.value
   const save = (input, options) => change('workflows.save', input, options)
   const saved = (input = {name: 'Plants', drawn: JSON.stringify(drawing())}) => written(save(input), 'automations')
@@ -358,4 +360,43 @@ test('a field that the schema cannot send as null is cleared by an empty one', (
   )
   const {evidence, budget, pin, deadline} = cleared.body
   assert.deepEqual([evidence, budget, pin, deadline], [null, null, null, null])
+})
+
+test('a save, an activation or a change that command refuses is refused by precheck with the same code and at, for a name in use, a stale base, a full list and a hold', () => {
+  const w = world()
+  const row = w.saved()
+  const made = w.schedule()
+  const same = (action, input, base, expected) => {
+    const spec = registry.action(action)
+    const target = registry.targetOf(spec, input)
+    const early = w.precheck(action, input, {...target, revision: base})
+    const late = w.change(action, input, {base, apply: false})
+    for (const answer of [early, late]) assert.deepEqual([answer.ok, answer.code, answer.at], expected, action)
+  }
+  same('workflows.save', {name: 'plants', prompt: 'Hi'}, null, [false, 'invalid_input', 'name'])
+  same('workflows.save', {automation: row.id, prompt: 'Hi'}, 2, [false, 'stale_revision', 'base'])
+  w.settings.set('restored', {line: 'second'})
+  same('workflows.activate', {schedule: made.id, on: true}, 1, [false, 'stale_revision', 'hold'])
+  w.settings.delete('restored')
+  for (let i = 1; i < 50; i++) w.schedule()
+  same('schedules.change', {op: 'create', name: 'More', timing, template}, null, [false, 'limit_reached', 'schedule'])
+  assert.deepEqual(
+    w.precheck('goals.change', {op: 'create', brief: 'Tidy'}, {kind: 'goal', id: 'new', revision: null}),
+    {
+      ok: true
+    }
+  )
+})
+
+test('a save from a draft takes the draft’s row away, and a second save from it is not_found at draft', () => {
+  const w = world()
+  const draft = w.written(w.draft({name: 'Morning', steps: [step()]}), 'drafts')
+  const made = w.save({draft: draft.id})
+  assert.deepEqual(
+    made.changes.filter(c => c.table === 'drafts'),
+    [{table: 'drafts', id: draft.id, value: null}]
+  )
+  assert.equal(w.view.row('drafts', draft.id), null)
+  const again = w.save({draft: draft.id})
+  assert.deepEqual([again.ok, again.code, again.at], [false, 'not_found', 'draft'])
 })

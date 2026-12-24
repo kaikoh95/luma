@@ -74,6 +74,7 @@ function normalised(action, input) {
 
 /** @param {{clock: {now(): number}, offered: string[], drawn?: Drawn | null}} options */
 export function automationsKind({clock, offered, drawn = null}) {
+  const commits = ['workflows.save', 'workflows.activate', 'schedules.change', 'goals.change']
   const item = (view, {kind, id}) => (Object.hasOwn(tables, kind) ? (view.row(tables[kind], id) ?? null) : null)
 
   function at(view, {kind, id, revision}) {
@@ -89,7 +90,7 @@ export function automationsKind({clock, offered, drawn = null}) {
   }
 
   // ---------------------------------------------------------------- precheck
-  function precheck(view, {row, input, target}) {
+  function precheck(view, {row, input, target, requester}) {
     const fail = (code, more = {}) => no(code, {place: null, candidates: [], at: null, ...more})
     if (row.id === 'automations.draft') {
       if (input.automation !== undefined) {
@@ -104,6 +105,18 @@ export function automationsKind({clock, offered, drawn = null}) {
       const draft = draftRow(view, input.draft)
       if (!draft) return fail('not_found')
       return clock.now() > draft.body.expires ? fail('expired') : {ok: true}
+    }
+    if (commits.includes(row.id)) {
+      // The base of the call stands as the revision of the target (Contract O).
+      const answer = judge(view, {
+        action: row.id,
+        input,
+        requester,
+        account: requester.account.id,
+        base: target.revision ?? null,
+        operation: 'precheck'
+      })
+      return answer.ok ? {ok: true} : fail(answer.code, {at: answer.at ?? null})
     }
     if (!['automations.read', 'automations.check', 'automations.run'].includes(row.id)) return {ok: true}
     const held = view.row('automations', input.automation)
@@ -313,25 +326,42 @@ export function automationsKind({clock, offered, drawn = null}) {
     return judged.ok ? null : no(judged.code, {at: judged.at})
   }
 
+  // What precheck and change both ask, so that a refusal at the start names the same code and place as one at the
+  // effect. It writes nothing.
+  function judge(view, {action, input: sent, requester, account, base, operation}) {
+    const input = normalised(action, sent)
+    return (
+      drawnRefusal(view, action, input, account) ??
+      command(view, {
+        requester,
+        account,
+        action,
+        input,
+        base,
+        at: clock.now(),
+        newId: newIds(operation),
+        offered
+      })
+    )
+  }
+
   function commit(view, made, author) {
-    const input = normalised(made.action, inputOf(view, made))
+    const input = inputOf(view, made)
     const account = made.actor.account
-    const refused = drawnRefusal(view, made.action, input, account)
-    if (refused) return refused
-    const answer = command(view, {
-      requester: {...made.actor, workspace: made.workspace, author},
-      account,
+    const answer = judge(view, {
       action: made.action,
       input,
+      requester: {...made.actor, workspace: made.workspace, author},
+      account,
       base: made.base,
-      at: clock.now(),
-      newId: newIds(made.operation),
-      offered
+      operation: made.operation
     })
-    if (!answer.ok) return no(answer.code, {at: answer.at})
+    if (!answer.ok) return no(answer.code, answer.at === undefined ? {} : {at: answer.at})
     // A mark alone leaves the revision, but the row still says which operation it was.
     const row = {...answer.row, operation: made.operation, digest: made.digest}
     const changes = [rowChange(tables[row.kind], row)]
+    // Saved from a draft: the draft is done with.
+    if (made.action === 'workflows.save' && input.draft) changes.push({table: 'drafts', id: input.draft, value: null})
     const marks = answer.marks && marksChange(view, {account, schedule: row.id, change: answer.marks})
     if (marks) changes.push(marks)
     return {
@@ -343,7 +373,6 @@ export function automationsKind({clock, offered, drawn = null}) {
     }
   }
 
-  const commits = ['workflows.save', 'workflows.activate', 'schedules.change', 'goals.change']
   const change = (view, {command: made, author}) => {
     if (made.action === 'automations.draft') return draft(view, made, author)
     return commits.includes(made.action) ? commit(view, made, author) : no('unsupported')
