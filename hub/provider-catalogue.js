@@ -198,22 +198,20 @@ function localRecords(machine, found, before, now) {
       if (model !== null && (model === 'undisclosed' || named(model)) && !models.has(model)) models.set(model, row)
     }
     if (!models.size) return [detected(machine, provider, NO_MODEL, to)]
-    return [...models]
-      .slice(0, MODELS)
-      .map(([model, row]) =>
-        record(
-          machine,
-          provider,
-          {
-            model,
-            holds: ['reasoning-only'],
-            takes: provider === 'apple' ? NO_TAKES : takesOf('local', row),
-            context: contextOf(row, 'local'),
-            price: priceOf('local', null, old.find(each => each.route.model === model)?.route.price.at ?? now)
-          },
-          {to}
-        )
+    return [...models].slice(0, MODELS).map(([model, row]) =>
+      record(
+        machine,
+        provider,
+        {
+          model,
+          holds: ['reasoning-only'],
+          takes: provider === 'apple' ? NO_TAKES : takesOf('local', row),
+          context: contextOf(row, 'local'),
+          price: priceOf('local', null, old.find(each => each.route.model === model)?.route.price.at ?? now)
+        },
+        {to}
       )
+    )
   })
 }
 
