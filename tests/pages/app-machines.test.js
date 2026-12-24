@@ -374,7 +374,7 @@ test('the browsers dialog lists the open pages and closes one', async () => {
   )
   // At today the dialog has neither the field nor the list, and asks no door.
   assert.equal(
-    count(app, 'openPages:async()=>pageDoors?pageDoors.openPages():[],closePage:tab=>pageDoors.closePage(tab),'),
+    count(app, 'openPages:async()=>pageDoors?pageDoors.openPages():[],closePage:tab=>pageDoors.closePage(tab)'),
     1
   )
   assert.equal(count(app, "const openPageForm=$('#chat-browsers .cr-open-page')\nopenPageForm.remove()"), 1)
