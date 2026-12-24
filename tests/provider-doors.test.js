@@ -340,7 +340,7 @@ test('providers.limits gives the reading, asks only where refresh says so, and g
 test('a write of providers.shown drops from enabled the IDs that are no longer detected before the 24 are counted, as today\'s cap counts them', async t => {
   const here = Array.from({ length: 24 }, (_, at) => 'installed-here-' + at)
   const stale = Array.from({ length: 10 }, (_, at) => 'installed-gone-' + at)
-  const at = await rig(t, { detected: () => here })
+  const at = await rig(t, { detected: () => here.map(id => ({ id, kind: 'skill', name: id, via: 'codex' })) })
   const answer = await at.choose('providers.shown', { custom: [], enabled: [...stale, ...here] })
   assert.ok(answer.choices)
   assert.deepEqual((await at.call('providers.list')).shown, { custom: [], enabled: here })
@@ -395,4 +395,29 @@ test('a long query still gets its second page', async t => {
   const first = await ask(null)
   assert.equal(first.items.length, 25)
   assert.equal((await ask(first.next)).items.length, 5)
+})
+
+test('providers.list gives detected as the rows that were handed in, with id, kind, name and via and no other field, and null where nothing is known', async t => {
+  const rows = [{ id: 'installed-one', kind: 'skill', name: 'Synthetic skill', via: 'codex', ...canaryFields },
+    { id: 'installed-two', kind: 'connector', name: 'Synthetic connector', via: 'claude' }]
+  const at = await rig(t, { detected: () => rows })
+  assert.deepEqual((await at.call('providers.list')).detected,
+    [{ id: 'installed-one', kind: 'skill', name: 'Synthetic skill', via: 'codex' },
+      { id: 'installed-two', kind: 'connector', name: 'Synthetic connector', via: 'claude' }])
+  for (const port of [undefined, () => null]) {
+    const blind = await rig(t, { detected: port })
+    assert.equal((await blind.call('providers.list')).detected, null)
+  }
+})
+
+test('a write of providers.shown keeps in enabled an ID that is not detected now, as long as the whole value passes. Only where it does not are such IDs left out', async t => {
+  const rows = ['installed-here'].map(id => ({ id, kind: 'skill', name: id, via: 'codex' }))
+  const at = await rig(t, { detected: () => rows })
+  const own = { id: 'custom-one', kind: 'skill', name: 'Synthetic', via: 'codex', detail: '', origin: 'custom', enabled: false }
+  const kept = { custom: [own], enabled: ['installed-away', 'installed-here', 'custom-one'] }
+  await at.choose('providers.shown', kept)
+  assert.deepEqual((await at.call('providers.list')).shown, kept)
+  const away = Array.from({ length: 24 }, (_, at) => 'installed-away-' + at)
+  await at.choose('providers.shown', { custom: [own], enabled: [...away, 'installed-here', 'custom-one'] })
+  assert.deepEqual((await at.call('providers.list')).shown.enabled, ['installed-here', 'custom-one'])
 })
