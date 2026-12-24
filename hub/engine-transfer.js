@@ -13,6 +13,7 @@ import {openRecord} from './engine-record.js'
 import {openStore} from './engine-store.js'
 import {flushFolder, openTombstones} from './engine-tombstones.js'
 import {readBundle, writeBundle} from './workspace-bundle.js'
+import {addItem, derived} from './workspace-import.js'
 import {createUploads} from './workspace-uploads.js'
 
 const tries = 3
@@ -21,19 +22,71 @@ const listed = row => row.body?.files ?? []
 
 // ---------------------------------------------------------------- what a bundle of a host holds
 
-const rowsOf = ({log, items}, secret, tombstones) => [
+// The row of the document of the local Universe, by the ID that the import gives it (Contract 5.21, IDS).
+const documentId = derived('local-universe')
+const hostRow = (id, value) => ({table: 'host', id, revision: 0, text: JSON.stringify(value)})
+
+const rowsOf = ({log, items}, secret, tombstones, pack) => [
   ...log.map(({seq, text}) => ({table: 'log', id: String(seq), revision: 0, text})),
   ...items.map(({table, id, text}) => ({table, id, revision: JSON.parse(text).revision ?? 0, text})),
-  {table: 'host', id: 'operation', revision: 0, text: JSON.stringify(secret.toString('base64'))},
-  ...(tombstones ? [{table: 'host', id: 'tombstones', revision: 0, text: JSON.stringify(tombstones)}] : [])
+  hostRow('operation', secret.toString('base64')),
+  ...(pack ? [hostRow('universe', pack.envelopes)] : []),
+  ...(tombstones ? [hostRow('tombstones', tombstones)] : [])
 ]
 
-// Each file that has pieces to carry, with its uploads row where the upload may still go on.
-function filesOf({items}) {
+// The IDs of the rows of universes that come from a linked graph: its Universes and their entries.
+function linkedOf(rows) {
+  const linked = new Set(rows.filter(row => row.body?.origin === 'linked').map(row => row.id))
+  for (const row of rows) if (linked.has(row.universe)) linked.add(row.id)
+  return linked
+}
+
+// LINKED ROWS NEVER GO INTO A BUNDLE: neither they nor the uprev texts of their entries.
+function withoutLinked(items) {
+  const linked = linkedOf(items.filter(item => item.table === 'universes').map(item => JSON.parse(item.text)))
+  if (!linked.size) return items
+  const uprev = id => /^uprev_(.+)_\d+$/.exec(id)?.[1]
+  return items.filter(
+    ({table, id}) => !(table === 'universes' ? linked.has(id) : table === 'texts' && linked.has(uprev(id)))
+  )
+}
+
+// The document row lists the files of the PACK, with scope and version. Where the store has none, one is made for
+// the bundle alone, in the form of the import.
+function withPack(items, pack, {workspace, account}) {
+  const carried = {files: pack.files, scope: pack.scope, version: pack.version}
+  const mine = item => item.table === 'universes' && item.id === documentId
+  if (items.some(mine))
+    return items.map(item => {
+      if (!mine(item)) return item
+      const row = JSON.parse(item.text)
+      return {...item, text: JSON.stringify({...row, body: {...row.body, ...carried}})}
+    })
+  const made = []
+  addItem(
+    made,
+    {workspace, account},
+    'universes',
+    'universe',
+    documentId,
+    'Local Universe',
+    account,
+    {entries: [], links: [], guidance: null, ...carried},
+    {status: 'locked'}
+  )
+  return [...items, {table: 'universes', id: documentId, text: made[0].text}]
+}
+
+// Each file that has pieces to carry, with its uploads row where the upload may still go on. The files of a PACK
+// come from the profile and not from the folder of the host.
+function filesOf({items}, pack) {
   const rows = table => items.filter(item => item.table === table).map(item => JSON.parse(item.text))
   const files = new Map()
   for (const row of rows('media')) if (row.body?.pieces) files.set(row.id, null)
-  for (const row of rows('universes')) for (const file of listed(row)) files.set(file.id, null)
+  for (const row of rows('universes'))
+    if (!pack || row.id !== documentId) for (const file of listed(row)) files.set(file.id, null)
+  // A clip lists one file (Contract 5.22).
+  for (const row of rows('clips')) if (row.file) files.set(row.file.id, null)
   for (const row of rows('uploads')) if (row.state === 'open' || row.state === 'paused') files.set(row.file, row)
   return files
 }
@@ -41,7 +94,17 @@ function filesOf({items}) {
 // What was read of an upload can be gone meanwhile, because it was discarded: then the snapshot is old.
 const stale = cause => Object.assign(new Error('snapshot_stale'), {cause})
 
-async function* piecesOf(files, uploads) {
+async function* piecesOf(files, uploads, pack) {
+  // A box of the local Universe that went since the PACK was made: the PACK is old, as a snapshot can be.
+  for (const {id, size, raw: digest, pieces} of pack?.files ?? []) {
+    const read = index =>
+      pack.read(id, index).catch(error => {
+        throw stale(error)
+      })
+    const got = []
+    for (let index = 0; index < pieces; index++) got.push(await raw(await read(index)))
+    yield {file: id, size, raw: digest, pieces, got, read}
+  }
   for (const [file, upload] of files) {
     const held = await uploads.pieces(file)
     if (!held) throw upload ? stale(new Error('not_found')) : new Error('not_found')
@@ -61,14 +124,17 @@ async function* piecesOf(files, uploads) {
 }
 
 // One snapshot and the pieces that it names, sealed under the key that the record holds now.
-function write({out, bundle, purpose, record, snapshot, uploads, recipients, tombstones}) {
+async function write({out, bundle, purpose, record, snapshot, uploads, recipients, tombstones, universe}) {
   const {version, key} = record.keys.current()
   const last = snapshot.log.at(-1)
+  const pack = (await universe?.pack({workspace: record.workspace, recipients})) ?? null
+  const kept = withoutLinked(snapshot.items)
+  const carried = {log: snapshot.log, items: pack ? withPack(kept, pack, record) : kept}
   return writeBundle({
     dir: out,
     head: {bundle, workspace: record.workspace, account: record.account, keyVersion: version, purpose},
-    rows: rowsOf(snapshot, record.secret('operation'), tombstones),
-    files: piecesOf(filesOf(snapshot), uploads),
+    rows: rowsOf(carried, record.secret('operation'), tombstones, pack),
+    files: piecesOf(filesOf(carried, pack), uploads, pack),
     unresolved: [],
     key,
     recipients,
@@ -76,7 +142,7 @@ function write({out, bundle, purpose, record, snapshot, uploads, recipients, tom
   })
 }
 
-export async function backup({host, out, recipients}) {
+export async function backup({host, out, recipients, universe = null}) {
   const {record, store} = host.inside
   if (existsSync(out)) throw new Error('bundle_exists')
   for (let count = 1; ; count++) {
@@ -87,7 +153,8 @@ export async function backup({host, out, recipients}) {
         record,
         snapshot: store.snapshot(),
         uploads: host.uploads,
-        recipients
+        recipients,
+        universe
       })
       const at = made.inventory.madeAt
       record.update({backups: [...record.backups, {bundle: made.bundle, at, checked: null}]})
@@ -210,9 +277,27 @@ const lockedOf = bundle =>
     .filter(row => row.table === 'universes')
     .map(row => row.id)
 
+// The PACK of a bundle (Contract 5.21), or null where its host handed in no CARRY or had no local Universe.
+function packOf(bundle) {
+  const rows = bundle.rows()
+  const envelopes = rows.find(row => row.table === 'host' && row.id === 'universe')
+  const document = rows.find(row => row.table === 'universes' && row.id === documentId)
+  if (!envelopes || !document) return null
+  const {scope, version, files} = JSON.parse(document.text).body
+  return {
+    scope,
+    version,
+    files,
+    envelopes: JSON.parse(envelopes.text),
+    read: async (file, index) => bundle.piece(file, index)
+  }
+}
+const keyCame = (pack, recipient) => !!pack?.envelopes.some(envelope => envelope.recipient === recipient)
+
 function lostBy(backupAt, locked) {
   return [
     'work after the backup of ' + new Date(backupAt).toISOString(),
+    'deletions after the backup: what was deleted or undone since is there again, such as a clip that was deleted and a lesson that was undone',
     'device pairings: each device is enrolled again',
     'provider sign-ins',
     'system permissions',
@@ -237,7 +322,7 @@ function judgeBlank(dir, bundle) {
   if (!early && !(mine && (phase === 'incoming' || phase === 'active'))) throw new Error('not_blank')
 }
 
-export async function restore({dir, from, recovery, secrets, portal = null, fence, program, onStep}) {
+export async function restore({dir, from, recovery, secrets, portal = null, fence, program, onStep, universe = null}) {
   const step = number => onStep?.('restore.' + number)
   if (fence && !portal) throw new Error('fence_needs_portal')
   const stands = existsSync(join(dir, 'host.json')) || existsSync(join(dir, 'engine.db'))
@@ -251,7 +336,9 @@ export async function restore({dir, from, recovery, secrets, portal = null, fenc
   // 2
   bundle ??= await read()
   await step(2)
-  const locked = lockedOf(bundle)
+  // With a CARRY and an envelope for this recipient the key of the local Universe comes.
+  const pack = universe ? packOf(bundle) : null
+  let locked = keyCame(pack, recovery.publicKey) ? [] : lockedOf(bundle)
   const backupAt = bundle.inventory.madeAt
   const answer = epoch => ({epoch, backupAt, lost: lostBy(backupAt, locked), locked})
 
@@ -330,6 +417,15 @@ export async function restore({dir, from, recovery, secrets, portal = null, fenc
 
   // 6
   await fill({dir, record, program, bundle})
+  if (pack) {
+    const unpacked = await universe.unpack({
+      pack,
+      workspace,
+      publicKey: recovery.publicKey,
+      privateKey: await recoveryKey(recovery)
+    })
+    if (!unpacked.ok) locked = lockedOf(bundle)
+  }
   await step(6)
 
   // 7: the next start leaves behind what a restore leaves behind, before any door opens.
@@ -354,9 +450,14 @@ async function sourceRecord(dir, secrets) {
   return openRecord({dir, secrets})
 }
 const moving = record => record.phase === 'moving' && record.transfer?.side === 'source'
+// What is not readable at the new host. With a CARRY the local Universe goes along, and the linked rows are left.
+function lockedAt(rows, universe) {
+  const linked = universe ? linkedOf(rows) : null
+  return rows.filter(row => !linked || linked.has(row.id)).map(row => row.id)
+}
 
 // The bundle bears the ID of its transfer, so that one which stands already is known to be of this move.
-async function moveBundle({dir, record, out}) {
+async function moveBundle({dir, record, out, universe}) {
   const {transfer} = record
   const head = join(out, 'head.json')
   if (existsSync(head) && JSON.parse(readFileSync(head, 'utf8')).bundle === transfer.id) return
@@ -385,16 +486,25 @@ async function moveBundle({dir, record, out}) {
     const tombstones = openTombstones({file: join(dir, 'tombstones')})
     const ended = tombstones.list()
     tombstones.close()
-    await write({
-      out,
-      bundle: transfer.id,
-      purpose: 'move',
-      record,
-      snapshot: store.snapshot(),
-      uploads,
-      recipients: [transfer.destination.transport],
-      tombstones: ended
-    })
+    for (let count = 1; ; count++) {
+      try {
+        await write({
+          out,
+          bundle: transfer.id,
+          purpose: 'move',
+          record,
+          snapshot: store.snapshot(),
+          uploads,
+          recipients: [transfer.destination.transport],
+          tombstones: ended,
+          universe
+        })
+        break
+      } catch (error) {
+        // Only a PACK goes stale here: the host is closed.
+        if (!universe || error.message !== 'snapshot_stale' || count >= tries) throw error
+      }
+    }
   } finally {
     await journal.close()
   }
@@ -430,17 +540,17 @@ async function openMove({record, portal}) {
   return no(said.code)
 }
 
-async function finishBundle({dir, record, out, step}) {
+async function finishBundle({dir, record, out, step, universe}) {
   // A beat may have retired the source until its host was closed: then it makes no bundle.
   if (record.phase === 'retired') return no('host_retired')
-  await moveBundle({dir, record, out})
+  await moveBundle({dir, record, out, universe})
   const transfer = {...record.transfer, bundle: record.transfer.id}
   record.update({transfer})
   await step('bundle')
   return {transfer}
 }
 
-export async function prepareMove({host, destination, dir, secrets, portal, out, onStep}) {
+export async function prepareMove({host, destination, dir, secrets, portal, out, onStep, universe = null}) {
   const step = name => onStep?.('move.' + name)
   // A crash after moving: every value is that of the record.
   if (!host) {
@@ -450,7 +560,7 @@ export async function prepareMove({host, destination, dir, secrets, portal, out,
     const refused = await openMove({record, portal})
     if (refused) return refused
     await step('open')
-    return finishBundle({dir, record, out, step})
+    return finishBundle({dir, record, out, step, universe})
   }
 
   const {inside} = host
@@ -476,7 +586,7 @@ export async function prepareMove({host, destination, dir, secrets, portal, out,
       destination: {machine: destination.machine, key: destination.key, transport: destination.transport},
       bundle: null,
       backupAt: null,
-      locked: host.view.rows('universes').map(row => row.id)
+      locked: lockedAt(host.view.rows('universes'), universe)
     }
   })
   await step('moving')
@@ -487,10 +597,10 @@ export async function prepareMove({host, destination, dir, secrets, portal, out,
   }
   await step('open')
   await host.close()
-  return finishBundle({dir: inside.dir, record, out, step})
+  return finishBundle({dir: inside.dir, record, out, step, universe})
 }
 
-export async function accept({dir, secrets, from, transfer, portal, onStep}) {
+export async function accept({dir, secrets, from, transfer, portal, onStep, universe = null}) {
   const step = name => onStep?.('accept.' + name)
   if (!existsSync(join(dir, 'host.json'))) throw new Error('not_found')
   const record = await openRecord({dir, secrets, incoming: true})
@@ -513,6 +623,15 @@ export async function accept({dir, secrets, from, transfer, portal, onStep}) {
   const tombstones = openTombstones({file: join(dir, 'tombstones')})
   tombstones.add(ended ? JSON.parse(ended.text) : [])
   tombstones.close()
+  // The key of the local Universe, after the pieces and before the promotion.
+  const pack = universe ? packOf(bundle) : null
+  if (pack)
+    await universe.unpack({
+      pack,
+      workspace: bundle.head.workspace,
+      publicKey: record.transportKey,
+      privateKey: record.secret('transport')
+    })
   await step('fill')
 
   // Only now, with all of it here. A later promotion that has passed this transfer has overtaken the move. The
