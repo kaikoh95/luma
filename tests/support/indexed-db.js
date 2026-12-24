@@ -51,6 +51,9 @@ export function fakeIndexedDB() {
   }
 
   const connection = (name, database) => ({
+    get version() {
+      return database.version
+    },
     objectStoreNames: {contains: table => database.tables.has(table)},
     createObjectStore: table => void database.tables.set(table, new Map()),
     transaction: (names, mode = 'readonly') => transaction(name, database, names, mode),
