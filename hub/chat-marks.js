@@ -25,8 +25,8 @@ export const hidden = (mark, row) => Boolean(mark.deleted || mark.gone || row?.s
 function standing(view, chat, gone = false) {
   const held = view.chat(chat)
   if (!held) return null
-  const {gone: left, ...rest} = readMark(view, chat),
-    mark = gone || !left ? rest : {...rest, gone: left},
+  const read = readMark(view, chat),
+    mark = gone ? {...read, gone: null} : read,
     row = view.row('chats', chat)
   return hidden(mark, row) ? null : {mark, row, runs: held.runs}
 }
