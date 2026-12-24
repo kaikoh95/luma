@@ -6,7 +6,7 @@
 //     web: clock => a web port of the test's own in place of the scripted pages, such as the real reader.
 //     rows: {table: [row]} seeded beside two notes (ids.note, ids.other), an empty chat (ids.chat) and a workflow (ids.workflow: a claude step on
 //           desk, a person's step, a codex step on laptop). Make rows with row() and workflow().
-//     parts: {turns: real => part, machine: real => part, gate: real => part} for a test that needs a fault or work that goes on late.
+//     parts: {journal: real => part, turns: real => part, machine: real => part, gate: real => part} for a test that needs a fault or work that goes on late.
 //     reviews: {action: {connection, owner}} replaces the press rule of that registry row.
 //     kinds: clock => [KINDFILE] shipped product files beside the notes. The scripted kind leaves their kinds and
 //            actions to them.
@@ -415,7 +415,7 @@ export async function createWorld({
       {link, catalogue} = ports
     const parts = {registry}
     const swap = (name, real) => swaps[name]?.(real) ?? real
-    parts.journal = made.journal({store: ownStore, clock: time, moves, versions: [contractVersion]})
+    parts.journal = swap('journal', made.journal({store: ownStore, clock: time, moves, versions: [contractVersion]}))
     parts.bridge = made.bridge({random, clock: time})
     const {bridge} = parts
     const access = (parts.access = made.access({

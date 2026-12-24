@@ -671,9 +671,13 @@ export function resultOf(view, operation, {includeText = true} = {}) {
   if (!op) return null
   const run = view.run(op.run)
   const single = SINGLE.includes(op.origin)
-  const all = view.steps(op.run)
+  // A single operation reads its own step and its own receipts alone, where the view has them one by one: a command
+  // of a long run does not copy the run. all and receipts then hold nothing of another step.
+  const narrow = single && typeof view.step === 'function'
+  const own = narrow ? view.step(op.run, op.step) : null
+  const all = narrow ? (own ? [own] : []) : view.steps(op.run)
   const steps = single ? all.filter(step => step.index === op.step) : all
-  const receipts = view.receipts(op.run)
+  const receipts = narrow ? view.receiptsOf(op.run, operation) : view.receipts(op.run)
   const mine = all.find(step => step.index === op.step)
 
   let state = single ? mine.state : run.state
@@ -760,20 +764,22 @@ export function resultOf(view, operation, {includeText = true} = {}) {
   else {
     // The answer of a turn and the report of a machine run are the texts that their receipts name.
     const inScope = single ? receipts.filter(r => r.operation === operation) : receipts
-    const reads = all.filter(step => !step.required && step.receipt)
-    const sources = [
+    // The sources of an answer are what every step of the run read: asked for only where there is an answer.
+    const sourcesOf = () => [
       ...new Map(
-        reads.map(({receipt: r}) => [
-          `${r.target.kind}:${r.target.id}:${r.revision}`,
-          {kind: r.target.kind, id: r.target.id, revision: r.revision}
-        ])
+        (narrow ? view.steps(op.run) : all)
+          .filter(step => !step.required && step.receipt)
+          .map(({receipt: r}) => [
+            `${r.target.kind}:${r.target.id}:${r.revision}`,
+            {kind: r.target.kind, id: r.target.id, revision: r.revision}
+          ])
       ).values()
     ]
     data = inScope.flatMap(r => {
       const kind = r.evidence?.kind === 'report' ? 'report' : r.action === 'luma.ask' && r.evidence ? 'answer' : null
       if (!kind) return []
       const text = view.text(r.evidence.ref)
-      return [item(kind, text.author, r.at, text.text, null, kind === 'answer' ? sources : [])]
+      return [item(kind, text.author, r.at, text.text, null, kind === 'answer' ? sourcesOf() : [])]
     })
     if (!data.length) data = steps.flatMap(step => parsed(view, step.data) ?? [])
     for (const [id, draft] of drafts) {

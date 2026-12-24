@@ -206,7 +206,8 @@ export function createEngine({ports, parts}) {
       return runs.get(id)
     }
     const stepsOf = id => {
-      if (!stepsBy.has(id)) stepsBy.set(id, at.steps(id))
+      // New rows that this append moves. A receipt in them is the stored one and is only read.
+      if (!stepsBy.has(id)) stepsBy.set(id, at.stepRows(id))
       return stepsBy.get(id)
     }
     // Contract O, A STEP THAT A LATER ONE REPLACED (engine-contract.js, replacedBy). The digest of an operation that

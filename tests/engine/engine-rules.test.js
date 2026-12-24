@@ -1,8 +1,10 @@
-// The rules for a replaced step, an ended turn and a dead dispatch stand once, in hub/engine-contract.js.
+// The rules for a replaced step, an ended turn and a dead dispatch stand once, in hub/engine-contract.js, and a command
+// of a long run does not read the run's log again.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {test} from 'node:test'
 import {counted, deadDispatch, replacedBy, turnEnded} from '../../hub/engine-contract.js'
+import {createWorld, ids} from '../support/world.js'
 
 // A view of made-up operations: each has a digest, and some have an intent in the journal.
 const viewOf = (digests, intents = []) => ({
@@ -76,4 +78,55 @@ test('each of the three rules gives the same answer to the gate and to the run o
       assert.doesNotMatch(text, new RegExp('(const|function) ' + name + '\\b'), file + ' has its own ' + name)
     }
   }
+})
+
+// The journal with a count of what it hands out of one run: the entries of its log and the copied rows of its steps.
+const counting = counts => real => {
+  const view = Object.freeze({
+    ...real.view,
+    steps: run => {
+      const rows = real.view.steps(run)
+      counts.steps += rows.length
+      return rows
+    }
+  })
+  return Object.freeze({
+    ...real,
+    view,
+    transact: (fn, options) => real.transact(() => fn(view), options),
+    after: (run, seq) => {
+      const entries = real.after(run, seq)
+      counts.entries += entries.length
+      return entries
+    }
+  })
+}
+
+test('the 400th command of a run reads as many entries as the second one, counted by a scripted store', async t => {
+  const counts = {entries: 0, steps: 0}
+  const w = await createWorld({parts: {journal: counting(counts)}})
+  t.after(() => w.close())
+  // The owner's provider run on the desk, and its way back.
+  const asked = await w.start('tasks.run', {machine: ids.desk, provider: 'claude', goal: 'Run the checks.'}, {wait: 0})
+  await w.settle()
+  await w.clock.advance(1000)
+  await w.settle()
+  const [launched] = w.machines.launches
+  const channel = {via: 'bridge', capability: launched.capability, peer: launched.peer}
+  const key = n => '7e570000-0000-4000-8000-' + String(n).padStart(12, '0')
+  const read = []
+  for (let n = 1; n <= 400; n++) {
+    const before = {...counts}
+    const input = {note: ids.note, base_revision: n, content: 'Text ' + n, key: key(n)}
+    const made = await w.done(w.tool(channel, {tool: 'notes_draft', input}))
+    await w.settle()
+    assert.equal(made.state, 'done', 'command ' + n)
+    read[n] = {entries: counts.entries - before.entries, steps: counts.steps - before.steps}
+  }
+  assert.equal(w.view.row('notes', ids.note).revision, 401)
+  assert.equal(w.view.steps(asked.ids.run).length, 801)
+  assert.deepEqual(read[400], read[2])
+  // The count is a live one: a look at the whole run copies every step of it.
+  await w.call('inspect', {operation: asked.ids.operation})
+  assert.ok(counts.steps >= 801)
 })
