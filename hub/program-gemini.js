@@ -33,7 +33,7 @@ function oneWay(launch) {
         const s = got.stats
         events.push(usageEvent({input: s?.input_tokens, output: s?.output_tokens, cached: s?.cached}))
         const failed = got.status !== 'success'
-        if (!(stopped && failed)) events.push(reportEvent(answer, failed))
+        if (!(stopped && failed)) events.push(reportEvent(answer || got.error?.message, failed))
         done = true
       }
       return {events, write: [], done}
@@ -51,5 +51,5 @@ export const gemini = {
   asking: ['auto_edit', 'plan'],
   asks: help => flag(help) !== null,
   open: ({launch, help, home, mcp = null}) =>
-    flag(help) ? agentProtocol(launch, argsFor(launch, [flag(help)]), home, mcp) : oneWay(launch)
+    flag(help) ? agentProtocol(launch, argsFor(launch, [flag(help)]), home, mcp, {flagged: true}) : oneWay(launch)
 }

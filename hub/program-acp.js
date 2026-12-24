@@ -5,6 +5,7 @@
 import {
   chosen,
   modeSaid,
+  named,
   NOT_TAKEN,
   parsed,
   progress,
@@ -72,8 +73,9 @@ function words(call) {
  * @param {string[]} args
  * @param {string} home the folder of the run
  * @param {{name: string, command: string, args: string[], env?: Record<string, string>}|null} [mcp]
+ * @param {{flagged?: boolean}} [given] flagged: the arguments already name the model
  */
-export function agentProtocol(launch, args, home, mcp = null) {
+export function agentProtocol(launch, args, home, mcp = null, {flagged = false} = {}) {
   const waiting = prompts()
   // What the program told of each of its tool calls: a question for leave may name one by its ID alone.
   const calls = new Map()
@@ -96,6 +98,11 @@ export function agentProtocol(launch, args, home, mcp = null) {
   sent.set(++id, 'initialize')
   const first = initialize(id)
 
+  function ask(write) {
+    const prompt = texts(launch).map(text => ({type: 'text', text}))
+    write.push(request('prompt', 'session/prompt', {sessionId: session, prompt}))
+  }
+
   function opened(result, events, write) {
     const said = word(result?.modes?.currentModeId)
     // A chosen mode that the program says it does not run in stops the run before the goal.
@@ -106,8 +113,15 @@ export function agentProtocol(launch, args, home, mcp = null) {
       return
     }
     if (said) events.push(modeSaid('it runs in the mode ' + said))
-    const prompt = texts(launch).map(text => ({type: 'text', text}))
-    write.push(request('prompt', 'session/prompt', {sessionId: session, prompt}))
+    // A tool that takes its model by no flag is told it here. A newer one has a setting for it.
+    const model = named(launch.model)
+    if (!model || flagged) return ask(write)
+    const setting = result?.configOptions?.find(option => option.category === 'model')
+    write.push(
+      setting
+        ? request('model', 'session/set_config_option', {sessionId: session, configId: setting.id, value: model})
+        : request('model', 'session/set_model', {sessionId: session, modelId: model})
+    )
   }
 
   function response(got, events, write) {
@@ -116,7 +130,9 @@ export function agentProtocol(launch, args, home, mcp = null) {
     sent.delete(got.id)
     if (got.error) {
       events.push(usageEvent())
-      if (!stopped) events.push(reportEvent(got.error.code === AUTH_REQUIRED ? SIGN_IN : answer, true))
+      // The tool's own words say what it did not take, such as a model that it does not know.
+      const why = answer || got.error.message
+      if (!stopped) events.push(reportEvent(got.error.code === AUTH_REQUIRED ? SIGN_IN : why, true))
       done = true
     } else if (stopped && kind !== 'prompt') {
       // Nothing more is sent once a stop was asked: no session and no goal.
@@ -126,6 +142,8 @@ export function agentProtocol(launch, args, home, mcp = null) {
     } else if (kind === 'new') {
       session = got.result?.sessionId
       opened(got.result, events, write)
+    } else if (kind === 'model') {
+      ask(write)
     } else {
       done = true
       waiting.all()

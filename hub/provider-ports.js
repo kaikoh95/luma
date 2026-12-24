@@ -18,7 +18,7 @@ import {createPhone} from './model-phone.js'
 import {phoneAI} from './planner.js'
 import {createModels} from './model-port.js'
 import {createProgram, findProgram, probeProgram} from './model-program.js'
-import {createCatalogue, providerNames} from './provider-catalogue.js'
+import {createCatalogue, providerNames, withNamed} from './provider-catalogue.js'
 import {choiceOf, takeOver} from './provider-choices.js'
 import {levels} from './engine-levels.js'
 import {providerDoors} from './provider-doors.js'
@@ -402,16 +402,14 @@ export function providerPorts({
 
     // THE HOST'S OWN CALL for a coordinator: one reasoning call, and no turn, tool, handoff or machine run.
     async function think(input, signal) {
-      const route = catalogue
-        .routes(machine)
-        .find(
-          each =>
-            each.provider === input.provider &&
-            each.model === input.model &&
-            each.holds.includes('reasoning-only') &&
-            each.allowed === 'yes' &&
-            (input.effort === null || each.efforts?.includes(input.effort))
-        )
+      const route = withNamed(catalogue.routes(machine), {machine, provider: input.provider, model: input.model}).find(
+        each =>
+          each.provider === input.provider &&
+          each.model === input.model &&
+          each.holds.includes('reasoning-only') &&
+          each.allowed === 'yes' &&
+          (input.effort === null || each.type === 'cli' || each.efforts?.includes(input.effort))
+      )
       const events = []
       if (!route) events.push({type: 'refused', code: 'unsupported', retryAfter: null})
       else

@@ -2,6 +2,7 @@
 // A launch is never sent twice: what was lost is looked up, and only the owner starts another attempt.
 import {asks, contractVersion, fromConnection, actor, states} from './engine-contract.js'
 import {canonical, sha} from './engine-identity.js'
+import {withNamed} from './provider-catalogue.js'
 import {levels} from './engine-levels.js'
 import {restriction} from './engine-isolation.js'
 
@@ -160,7 +161,9 @@ export function createMachine({
     if (!approver && !owned) return no('needs_person')
 
     const list = catalogue.routes(null)
-    const pinned = choice?.route ? list.find(route => route.id === choice.route) : null
+    const pinned = choice?.route
+      ? withNamed(list, {route: choice.route}).find(route => route.id === choice.route)
+      : null
     if (choice?.route && !pinned) return no('stale_revision')
     const host = pinned?.host ?? choice?.machine,
       provider = pinned?.provider ?? choice?.provider

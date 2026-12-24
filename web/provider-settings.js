@@ -264,6 +264,16 @@ function editor(document, shell, {clock}, draw, local = null) {
     if (model && !options.some(([id]) => id === model)) options.push([model, gone ? model + ' (not available)' : model])
     return select(key + ':model', 'Model', options, model ?? '', value => change(value || null))
   }
+  // A name that the list has not: the program says whether it knows it.
+  function otherModel(key, change) {
+    const wrap = node('label', 'ls-field')
+    const made = keyed(node('input'), key + ':other')
+    made.type = 'text'
+    made.maxLength = 120
+    made.addEventListener('change', () => made.value.trim() && change(made.value.trim()))
+    wrap.append(node('span', '', 'Other model'), made)
+    return wrap
+  }
   function moreModels(key, machine, provider, label = 'More models') {
     const entry = pages.get(key + '|' + machine + '/' + provider)
     if (entry && (entry.loading || !entry.next)) return null
@@ -352,6 +362,7 @@ function editor(document, shell, {clock}, draw, local = null) {
           searchFor(key, pin.machine, pin.provider),
           modelSelect(key, pin.machine, p, pin.model, gone, model => set({model})),
           moreModels(key, pin.machine, pin.provider),
+          p.type === 'cli' ? otherModel(key, model => set({model})) : null,
           effortSelect(key + ':effort', efforts, pin.effort, effort => set({effort})),
           modeSelect(key + ':mode', 'Permission mode', p, pin.mode, mode => set({mode}))
         ].filter(Boolean)
@@ -375,6 +386,7 @@ function editor(document, shell, {clock}, draw, local = null) {
     picker,
     modelSelect,
     moreModels,
+    otherModel,
     effortSelect,
     modeSelect,
     say,
@@ -694,6 +706,7 @@ function mount(host, shell, ports) {
         node('h4', '', `${p.label} on ${machine.name}`),
         ui.modelSelect(key, machine.id, p, value.model, false, model => set({model})),
         ui.moreModels(key, machine.id, p.provider, 'List models'),
+        ui.otherModel(key, model => set({model})),
         ui.effortSelect(key + ':effort', p.efforts, value.effort, effort => set({effort})),
         mode('default', 'Permission mode'),
         ...ui.data.features.map(f => mode(f.feature, 'Permission mode for ' + f.label))

@@ -7,7 +7,7 @@ import {randomBytes} from 'node:crypto'
 import {mkdtempSync, rmdirSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {dirname, join} from 'node:path'
-import {providerNames} from './provider-catalogue.js'
+import {providerNames, withNamed} from './provider-catalogue.js'
 
 const LINE_BYTES = 1_048_576
 // A question of a program waits until the person answers or the run is stopped. This is the end of the year 9999.
@@ -83,12 +83,9 @@ export function createPrograms({
 
   const adapterOf = id => (Object.hasOwn(adapters, id) ? adapters[id] : null)
   const routeOf = (id, model) =>
-    catalogue
-      .routes(machine)
-      .find(
-        route =>
-          route.provider === id && route.model === (model ?? 'undisclosed') && route.holds.includes('machine-run')
-      )
+    withNamed(catalogue.routes(machine), {machine, provider: id, model}).find(
+      route => route.provider === id && route.model === (model ?? 'undisclosed') && route.holds.includes('machine-run')
+    )
   const asks = id => known.get(id) ?? null
 
   // What find says now, or null. Only the yes or no of asking is kept.
