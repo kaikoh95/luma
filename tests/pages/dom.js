@@ -10,11 +10,21 @@ export function fakeDocument() {
     constructor(tag, text = '') {
       Object.assign(this, {tag, own: text, childNodes: [], parentNode: null, listeners: {}, attributes: {}})
       Object.assign(this, {className: '', disabled: false, hidden: false, style: {}, value: ''})
-      this.classList = {add: name => (this.className += ` ${name}`)}
       Object.assign(this, {dataset: {}, checked: false})
-    }
-    closest(tag) {
-      return this.tag === tag ? this : (this.parentNode?.closest(tag) ?? null)
+      this.style.setProperty = (name, value) => (this.style[name] = value)
+      const names = () => this.className.split(' ').filter(Boolean)
+      this.classList = {
+        add: name => (this.className += ` ${name}`),
+        remove: name =>
+          (this.className = names()
+            .filter(n => n !== name)
+            .join(' ')),
+        contains: name => names().includes(name),
+        toggle: (name, on = !names().includes(name)) => {
+          this.classList.remove(name)
+          if (on) this.classList.add(name)
+        }
+      }
     }
     // An event of the person, to the node's own listeners alone.
     dispatch(type, event = {}) {
@@ -61,9 +71,39 @@ export function fakeDocument() {
     all() {
       return this.childNodes.flatMap(node => [node, ...node.all()])
     }
-    querySelectorAll(selector) {
-      return this.all().filter(node => node.className.split(' ').includes(selector.slice(1)))
+    // Class, tag and [data-name] selectors, and a comma list of them.
+    matches(selector) {
+      return selector.split(',').some(one => {
+        if (one.startsWith('.')) return this.className.split(' ').includes(one.slice(1))
+        if (one.startsWith('[data-')) return this.dataset[one.slice(6, -1)] !== undefined
+        return this.tag === one
+      })
     }
+    closest(selector) {
+      return this.matches(selector) ? this : (this.parentNode?.closest(selector) ?? null)
+    }
+    querySelectorAll(selector) {
+      return this.all().filter(node => node.matches(selector))
+    }
+    get children() {
+      return this.childNodes
+    }
+    get firstChild() {
+      return this.childNodes[0] ?? null
+    }
+    get lastChild() {
+      return this.childNodes.at(-1) ?? null
+    }
+    cloneNode() {
+      return new Node(this.tag)
+    }
+    getAttribute(name) {
+      return this.attributes[name] ?? null
+    }
+    removeAttribute(name) {
+      delete this.attributes[name]
+    }
+    scrollIntoView() {}
     querySelector(selector) {
       return this.querySelectorAll(selector)[0] ?? null
     }
@@ -100,6 +140,7 @@ export function fakeDocument() {
     hidden: false,
     activeElement: null,
     createElement: tag => new Node(tag),
+    createElementNS: (space, tag) => new Node(tag),
     createTextNode: text => new Node('#text', text),
     querySelector: () => null,
     addEventListener() {},
