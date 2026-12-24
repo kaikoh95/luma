@@ -464,7 +464,12 @@ export function createNoteStore({
     // A shared note is taken back from the public by the coordinator, so only an account that cannot share removes a
     // note on this device.
     async remove(data) {
-      if ((await caps()).publicShareV1 !== false) return today(data)
+      if ((await caps()).publicShareV1 !== false) {
+        const answer = await today(data)
+        // The list reads the copy of this device, so the removal is brought in at once.
+        await trySync()
+        return answer
+      }
       return after(data.id, async () => {
         const {base} = seen(data.id, data.version)
         await edit(data.id, {op: 'delete'}, base.whole)

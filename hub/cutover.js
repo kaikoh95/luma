@@ -99,9 +99,12 @@ const isObject = value => value !== null && typeof value === 'object' && !Array.
 
 // The entries beside the ten. An entry that writes names its way: check() and the receipts stand behind contract and
 // submit, notes counts a repeat once in its own rows, a setting is a choice of the owner that the door appends, and
-// history is what the owner says about chats, appended in the same way. live is the way of four entries and of no
-// other: they act on what is open on this machine at this moment and write nothing into a store.
-const live = ['browser.control', 'browser.input', 'browser.open', 'browser.close']
+// history is what the owner says about chats, appended in the same way. live is the way of the entries named here:
+// they act on what is open on this machine, or on today's own data, and write nothing into a store.
+const live = [
+  ...['browser.control', 'browser.input', 'browser.open', 'browser.close'],
+  ...['providers.connector.add', 'providers.connector.remove', 'providers.connector.allow']
+]
 function table(entries, taken, given, added) {
   for (const name of Object.keys(given))
     if (taken.includes(name) || Object.hasOwn(added, name)) throw new Error('kind_taken')

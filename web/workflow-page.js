@@ -3,6 +3,7 @@
 // in the portal: the library, the canvas, the check, who drafted a revision with every instruction, and the steps
 // of a run with their results. Save, Run and Schedule are three buttons, and none does the work of another.
 import {createList} from './list-window.js'
+import {exportControls} from './diagram-export.js'
 import {loadingShell} from './loading-shell.js'
 import {diagramDevices} from './references.js'
 import {authorName, requestCard} from './request-card.js'
@@ -87,7 +88,8 @@ function drawnOf(steps) {
  * @param {any} shell SHELL of Contract 5.2
  * @param {{id?: string} | null} [seed] the workflow or the draft to open
  * @param {{uuid?: () => string, clock?: any, picker?: (options: any) => Promise<any>}} [options] picker is the
- *   dialog of AI settings for one step, today's where none is given
+ *   dialog of AI settings for one step, that of
+ *   web/provider-settings.js where none is given
  */
 export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomUUID(), clock, picker} = {}) {
   const document = host.ownerDocument
@@ -358,6 +360,8 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     let canvas = null,
       /** @type {AbortController | null} */
       live = null,
+      /** @type {any} */
+      exports = null,
       /** @type {string | null} */
       runState = null
     let dirty = false,
@@ -376,6 +380,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
       held.mode = 'instructions'
       canvas?.dispose()
       canvas = null
+      exports?.remove()
       canvasHost.hidden = true
       paint()
       words.focus()
@@ -419,20 +424,20 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
       changed()
     })
 
-    // AI settings of one step: today's dialog over today's discovery, for the machine that the arrows lead back to.
+    // AI settings of one step, for the machine that the arrows lead back to.
     async function configure(graph, id) {
       const target = workflowTarget(graph, id)
       const device = target && devices().find(d => d.id === (target.kind === 'machine' ? target.machineId : 'mac'))
       if (!device) return warn('Choose a machine for this step first.')
-      const choose = picker ?? (await import(/** @type {string} */ ('./agent-routing.js'))).workflowProviderPicker
+      const choose = picker ?? (await import('./provider-settings.js')).stepChoice
       const step = graph.nodes.find(n => n.id === id)
       return choose({
+        shell,
+        document,
+        ...timed,
         target: device.id,
-        machine: device.name,
         choice: step.choice,
-        phone: ['ios', 'android'].includes(device.platform),
         inherited: target !== step ? target.choice : undefined,
-        discover: (data, signal) => shell.today('agent', data, signal),
         signal: closing.signal
       })
     }
@@ -812,6 +817,18 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
               changed()
             }
           })
+          // The drawing as it stands on the page, saved or not, as a picture or as JSON.
+          exports = exportControls(
+            () => ({
+              kind: 'workflow',
+              name: name.value.trim(),
+              brief: words.value.trim(),
+              graph: canvas.read(),
+              devices: devices()
+            }),
+            document
+          )
+          actions.append(exports)
         } else canvasHost.hidden = true
         reviewed = true
         paint()

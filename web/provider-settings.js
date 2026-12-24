@@ -45,7 +45,9 @@ function addStyle(document) {
 }
 
 // What the page and the small picker share: the list, the pickers, the one status line and the yes.
-function editor(document, shell, {clock}, draw) {
+// local is a choice that is kept by the caller and not as a setting.
+/** @param {{name: string, machine: string, pin: any} | null} [local] */
+function editor(document, shell, {clock}, draw, local = null) {
   addStyle(document)
   const root = document.createElement('div')
   root.className = 'luma-settings'
@@ -122,7 +124,14 @@ function editor(document, shell, {clock}, draw) {
   }
   const machineOf = id => data.machines.find(m => m.id === id)
   const providerOf = (machine, name) => machineOf(machine)?.providers.find(p => p.provider === name)
-  const choiceOf = name => data.choices.find(c => c.name === name)
+  const choiceOf = name =>
+    local && name === local.name ? {name, pin: local.pin} : data.choices.find(c => c.name === name)
+  // A choice of the caller's is offered the providers of its own machine alone.
+  const machines = () => {
+    if (!local) return data.machines
+    const at = machineOf(local.machine) ?? (local.machine === 'mac' ? machineOf(data.own) : null)
+    return at ? [at] : []
+  }
   const external = p => p?.type === 'api' || p?.type === 'cli'
   const changed = p => !!data.on && p.consent === 'changed'
 
@@ -158,6 +167,11 @@ function editor(document, shell, {clock}, draw) {
   // Choices go one at a time, in the order they were made. A refused one is drawn back to what stands.
   function choose(name, value) {
     const done = queue.then(async () => {
+      if (local && name === local.name) {
+        local.pin = value
+        render()
+        return true
+      }
       try {
         await call('providers.choose', {name, value})
         say('Saved.')
@@ -300,7 +314,7 @@ function editor(document, shell, {clock}, draw) {
     const options = [['', empty]]
     const reuse = planner && choiceOf(PLANNER)?.pin
     if (reuse) options.push(['planner', "The planner's route"])
-    for (const machine of data.machines)
+    for (const machine of machines())
       for (const p of machine.providers) {
         const holds = purpose ? p.holds.includes(purpose) : p.holds.length > 0
         if (!holds && p.holds.length) continue
@@ -347,6 +361,7 @@ function editor(document, shell, {clock}, draw) {
   return {
     root,
     node,
+    keyed,
     button,
     select,
     checkbox,
@@ -362,6 +377,9 @@ function editor(document, shell, {clock}, draw) {
     refresh,
     get data() {
       return data
+    },
+    get asking() {
+      return asking
     },
     // What the models said is read again, after a scan or a new key.
     forget() {
@@ -461,6 +479,125 @@ function mount(host, shell, ports) {
     await ui.refresh()
   }
 
+  // ------------------------------------------------------------ the servers of the coordinator
+  // What is typed stands here, so that a draw loses none of it.
+  const server = {name: '', endpoint: '', trust: false}
+  const skill = {id: /** @type {string | null} */ (null), name: '', detail: ''}
+  const listed = new Map()
+  let removing = /** @type {string | null} */ (null)
+  let busy = false
+
+  // A field that keeps its text in the draft.
+  function field(key, label, draft, name, tag = 'input') {
+    const wrap = node('label', 'ls-field')
+    const made = ui.keyed(node(tag), key)
+    made.value = draft[name]
+    made.addEventListener('input', () => {
+      draft[name] = made.value
+      // A yes was for the server as it was typed then.
+      if (draft === server) {
+        server.trust = false
+        const yes = ui.root.querySelector('.ls-trust input')
+        if (yes) yes.checked = false
+      }
+    })
+    wrap.append(node('span', '', label), made)
+    return wrap
+  }
+
+  // One change at a time, and the list is read again after it.
+  async function change(entry, input, done) {
+    if (busy) return false
+    busy = true
+    let made = false
+    try {
+      await ui.call(entry, input)
+      made = true
+      ui.say(done)
+    } catch (error) {
+      ui.say(error.code === 'unreachable' ? 'The server did not answer.' : wordsFor(error.code))
+    }
+    busy = false
+    await ui.refresh()
+    return made
+  }
+
+  async function listTools(id) {
+    listed.set(id, null)
+    ui.render()
+    try {
+      const {tools} = await ui.call('providers.connector.tools', {id})
+      listed.set(id, tools)
+    } catch (error) {
+      listed.delete(id)
+      ui.say(error.code === 'unreachable' ? 'The server did not answer.' : wordsFor(error.code))
+    }
+    if (!disposed) ui.render()
+  }
+
+  function serverBox(own, {id, name}) {
+    const box = node('div', 'ls-picker')
+    box.append(
+      node('h4', '', name),
+      button('server:tools:' + id, 'Choose tools', () => listTools(id))
+    )
+    if (own)
+      box.append(
+        button('server:remove:' + id, removing === id ? 'Confirm removal' : 'Remove', async () => {
+          if (removing !== id) {
+            removing = id
+            return ui.render()
+          }
+          removing = null
+          listed.delete(id)
+          await change('providers.connector.remove', {id}, 'Server removed.')
+        })
+      )
+    const tools = listed.get(id)
+    if (tools === null) box.append(node('p', '', 'Loading…'))
+    if (tools?.length === 0) box.append(node('p', '', 'This server has no read-only tool.'))
+    for (const tool of tools ?? [])
+      box.append(
+        checkbox('tool:' + tool.id, `${tool.name}: ${tool.description}`, tool.allowed, async on => {
+          const chosen = tools.filter(each => (each.id === tool.id ? on : each.allowed)).map(each => each.id)
+          if (await change('providers.connector.allow', {id, tools: chosen}, 'Saved.')) tool.allowed = on
+          // A refused choice is read again: the server's tools may have changed.
+          else return listTools(id)
+          ui.render()
+        })
+      )
+    return box
+  }
+
+  function serverForm() {
+    const yes = checkbox('server:trust', 'I trust this server', server.trust, on => (server.trust = on))
+    yes.className += ' ls-trust'
+    return [
+      field('server:name', 'Server name', server, 'name'),
+      field('server:endpoint', 'Server address, such as http://127.0.0.1:3000/mcp', server, 'endpoint'),
+      yes,
+      button('server:add', 'Add server', async () => {
+        if (!server.trust) return ui.say('Tick the box to trust this server first.')
+        const input = {name: server.name.trim(), endpoint: server.endpoint.trim(), consent: true}
+        if (!(await change('providers.connector.add', input, 'Server added. Choose its tools.'))) return
+        Object.assign(server, {name: '', endpoint: '', trust: false})
+        ui.render()
+      })
+    ]
+  }
+
+  function servers() {
+    const data = ui.data
+    const own = shell.surface === 'app'
+    const where = data.machines.find(m => m.id === data.own)?.name ?? 'the coordinator'
+    return section(
+      'MCP servers',
+      node('p', 'ls-hint', `Servers on ${where}. Luma uses only the read-only tools that you allow.`),
+      ...(data.servers ?? []).map(each => serverBox(own, each)),
+      ...(own ? serverForm() : [node('p', 'ls-hint', `Add or remove servers in Luma on ${where}`)])
+    )
+  }
+
   // ------------------------------------------------------------ the sections
   async function scan() {
     ui.say('Looking again…')
@@ -535,17 +672,69 @@ function mount(host, shell, ports) {
         enabled: own ? shown.enabled : on ? [...shown.enabled, row.id] : shown.enabled.filter(id => id !== row.id)
       })
     const list = node('div', 'ls-list')
-    for (const entry of rows)
+    const written = ({row, own}) => own && row.kind === 'skill' && row.via === 'Luma'
+    const drop = id =>
+      ui.choose('providers.shown', {custom: shown.custom.filter(held => held.id !== id), enabled: shown.enabled})
+    for (const entry of rows) {
       list.append(
         checkbox('skill:' + entry.row.id, `${entry.row.name} · ${entry.row.via}`, entry.on, on => toggle(entry, on))
       )
+      if (!written(entry)) continue
+      const {id, name, detail} = entry.row
+      list.append(
+        button('own:edit:' + id, 'Edit ' + name, () => {
+          Object.assign(skill, {id, name, detail})
+          ui.render()
+        }),
+        button('own:remove:' + id, removing === id ? 'Confirm removal' : 'Remove ' + name, async () => {
+          if (removing !== id) {
+            removing = id
+            return ui.render()
+          }
+          removing = null
+          if (skill.id === id) Object.assign(skill, {id: null, name: '', detail: ''})
+          await drop(id)
+        })
+      )
+    }
     return section(
       'Installed skills and connectors',
       node('p', 'ls-hint', SKILLS),
       ui.data.detected === null && node('p', '', 'Luma has not looked yet.'),
       ui.data.detected === null && button('skills:scan', 'Scan again', scan),
-      list
+      list,
+      ...skillForm(shown)
     )
+  }
+
+  // A new skill, or the one that Edit took up: its name and its plain instructions.
+  function skillForm(shown) {
+    const save = async () => {
+      const row = {name: skill.name.trim(), detail: skill.detail.trim()}
+      if (!row.name || !row.detail) return ui.say('Give the skill a name and instructions.')
+      // At most 24 are on at once. One more is saved switched off.
+      const on = shown.custom.filter(held => held.enabled).length + shown.enabled.length
+      const custom = skill.id
+        ? shown.custom.map(held => (held.id === skill.id ? {...held, ...row} : held))
+        : [
+            ...shown.custom,
+            {id: 'skill-' + crypto.randomUUID(), kind: 'skill', via: 'Luma', origin: 'custom', enabled: on < 24, ...row}
+          ]
+      if (!(await ui.choose('providers.shown', {custom, enabled: shown.enabled}))) return
+      Object.assign(skill, {id: null, name: '', detail: ''})
+      ui.render()
+    }
+    return [
+      node('h4', '', skill.id ? 'Change the skill' : 'New skill'),
+      field('own:name', 'Skill name', skill, 'name'),
+      field('own:detail', 'Instructions', skill, 'detail', 'textarea'),
+      button('own:save', 'Save skill', save),
+      skill.id &&
+        button('own:cancel', 'Cancel', () => {
+          Object.assign(skill, {id: null, name: '', detail: ''})
+          ui.render()
+        })
+    ]
   }
 
   function connections() {
@@ -606,6 +795,7 @@ function mount(host, shell, ports) {
       ),
       connections(),
       skills(),
+      servers(),
       button('scan', 'Scan again', scan)
     ]
   }
@@ -654,4 +844,77 @@ export function scoped(host, {level, name, shell, clock}) {
   ui.render()
   ui.refresh()
   return {dispose: () => ui.dispose()}
+}
+
+// The picker of one workflow step (Contract 5.18). Nothing is kept as a setting: the answer goes back to the step, as
+// {choice} to set, {choice: null} to follow the default, or nothing where it was closed.
+/** @param {{shell: any, document: any, target: string, choice?: any, inherited?: any, signal?: AbortSignal, clock?: any}} step */
+export function stepChoice({shell, document, target, choice, inherited, signal, clock}) {
+  if (signal?.aborted) return Promise.resolve(undefined)
+  const name = 'step'
+  const pin = choice && {
+    machine: target,
+    provider: choice.id,
+    model: choice.model ?? null,
+    effort: choice.effort ?? null,
+    mode: choice.permission ?? null
+  }
+  const local = {name, machine: target, pin: pin ?? null}
+  const timed = clock ?? {now: Date.now, sleep: ms => new Promise(done => setTimeout(done, ms))}
+  return new Promise(resolve => {
+    let done = false
+    /** @type {any} */
+    let close = null
+    const finish = result => {
+      if (done) return
+      done = true
+      signal?.removeEventListener('abort', cancel)
+      ui.dispose()
+      close?.()
+      resolve(result)
+    }
+    const cancel = () => finish(undefined)
+    const answer = () => {
+      const made = local.pin
+      if (!made) return {choice: null}
+      // As it was: what the step holds is left as it is.
+      if (made === pin) return {choice}
+      const {provider: id, model, effort, mode: permission} = made
+      return {
+        choice: {id, ...(model && {model}), ...(effort && {effort}), ...(permission && {permission})}
+      }
+    }
+    const ui = editor(
+      document,
+      shell,
+      {clock: timed},
+      () => {
+        const apply = ui.button('step:apply', 'Apply', () => finish(answer()))
+        apply.disabled = !!ui.asking
+        return [
+          ui.picker({
+            key: name,
+            name,
+            title: 'Model for this step',
+            purpose: null,
+            empty: inherited ? 'Use machine settings' : 'Machine default'
+          }),
+          apply
+        ]
+      },
+      local
+    )
+    const back = ui.node('button', 'ls-button', 'Cancel')
+    back.type = 'button'
+    back.addEventListener('click', cancel)
+    ui.root.append(back)
+    ui.root.setAttribute('role', 'group')
+    ui.root.setAttribute('aria-label', 'AI settings')
+    close = shell.modal(ui.root)
+    const dialog = ui.root.closest?.('dialog')
+    dialog?.addEventListener('close', () => ui.root.parentNode === dialog && cancel(), {once: true})
+    signal?.addEventListener('abort', cancel, {once: true})
+    ui.render()
+    ui.refresh()
+  })
 }

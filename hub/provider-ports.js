@@ -2,6 +2,7 @@
 // Contract 5.10, PUT TOGETHER: the one place where the files of providers, models and usage become the ports of the
 // engine. Nothing here is loaded by a hub without the start option.
 import {discoverCLI} from './agent-cli.js'
+import {connectorSettings} from './agent-connectors.js'
 import {discoverServers} from './agent-discovery.js'
 import {realClock} from './engine-clock.js'
 import {sha} from './engine-identity.js'
@@ -299,7 +300,8 @@ export function providerPorts({
         .filter(([provider]) => API.includes(provider))
         .map(([provider, row]) => ({provider, model: row.model ?? null, hasKey: !!row.sealed})),
     // hub/provider-doors.js takes it with a default of null, which is all that its type says.
-    detected: /** @type {any} */ (installed.detected)
+    detected: /** @type {any} */ (installed.detected),
+    servers: connectorSettings({hub: () => at?.made.hub ?? null, fetcher})
   })
 
   // The door's write is pure, so the scan that a choice asks for is begun here: for a choice that names a route which

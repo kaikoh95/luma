@@ -211,6 +211,7 @@ async function drawn(first, {frame: where = 'full', cards = {}, replies = {}, so
   const store = {
     recheck: record('recheck'),
     stop: record('stop'),
+    pause: record('pause'),
     resume: record('resume'),
     sendAgain: record('sendAgain')
   }
@@ -479,4 +480,15 @@ test('the actions are those the store offers: Stop while it runs, Send again wit
   await flush()
   assert.deepEqual(unknown.asked, [['recheck', 'op_1']])
   assert.equal(unknown.button('Regenerate answer'), undefined)
+})
+
+test('Pause stands beside Stop while the turn runs, pauses that turn, and is gone once it is paused', async () => {
+  const running = await drawn(STATES.live())
+  running.button('Pause').click()
+  await flush()
+  assert.deepEqual(running.asked, [['pause', 'op_1']])
+
+  const paused = await drawn(live({state: 'running', paused: true}, {offers: ['continue']}))
+  assert.equal(paused.button('Pause').hidden, true)
+  assert.equal(paused.button('Continue').hidden, false)
 })

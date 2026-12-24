@@ -675,3 +675,38 @@ test('a note that another tab edits is read here until Edit here, and a note tha
   view.type('?')
   assert.equal(view.draft.value, 'text! of the other tab')
 })
+
+test('Delete asks once: no calls nothing, yes removes the note once and closes it', async t => {
+  const store = scriptedStore([stored('old words')])
+  const view = await mounted(t, {note: stored('old words'), store, blocks: true})
+  const removals = () => store.asked.filter(data => data.op === 'remove')
+  view.press('Delete')
+  view.root.querySelector('.ne-keep').click()
+  await flush()
+  assert.equal(removals().length, 0)
+  assert.equal(view.closed.length, 0)
+
+  view.press('Delete')
+  view.press('Delete note')
+  await flush()
+  assert.deepEqual(removals(), [{op: 'remove', kind: 'notes', id: noteId, version: 'r:1:0'}])
+  assert.equal(view.closed.length, 1)
+})
+
+test('Plan a task hands the text of an unchecked line, as edited, to the plan page', async t => {
+  const note = stored('- [x] done\n- [ ] call the bank')
+  const planned = []
+  const view = await mounted(t, {
+    note,
+    store: scriptedStore([note]),
+    blocks: true,
+    plan: (...sent) => planned.push(sent)
+  })
+  view.press('Plan a task')
+  const task = view.root.querySelector('.ne-plan-text')
+  assert.equal(task.value, 'call the bank')
+  task.value = 'call the bank today'
+  view.press('Schedule Agent task')
+  await flush()
+  assert.deepEqual(planned, [['schedules', 'call the bank today']])
+})
