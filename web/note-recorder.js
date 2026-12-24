@@ -1,5 +1,6 @@
 // One live capture per editor. Saved blocks belong to the note attachment list.
 // Keep the review and recovery copy until the coordinator acknowledges the save.
+import {takeActions} from './take-journal.js'
 const maxBytes=64*1024*1024,maxTime=120*60*1000,maxText=12000
 const stamp=seconds=>[Math.floor(seconds/60),Math.floor(seconds%60)].map(n=>String(n).padStart(2,'0')).join(':')
 const extension=type=>({'audio/webm':'webm','audio/mp4':'m4a','audio/x-m4a':'m4a','audio/ogg':'ogg',
@@ -139,8 +140,551 @@ function outputType(video){
 }
 const abortFile=writer=>{try{writer?.abort().catch(()=>{})}catch{}}
 
+// Contract 5.12, the recorder with the option take. take = {journal, flow, scope, note() -> ID|null, anchor() -> number|null,
+// source(TAKE) -> Promise<address|Blob|null> of the file of the note, player: createPlayer, pickNote?(), signIn?()}.
+const takeStates={recording:'Recording locally',finalising:'Finalising',here:'Saved here',sending:'Saving to note',
+  saved:'Saved to note',recoverable:'Recoverable',failed:'Failed'}
+const takeReasons={note_deleted:'The note was deleted.',not_found:'Luma cannot reach this note with your sign-in.',
+  full:'There is no room for it.',unreadable_media:'Luma cannot read this as a recording.'}
+const takeChoices={restore:'Restore the note',attach:'Attach to another note',keep:'Keep on this device',
+  signin:'Sign in again',file:'Attach as a file'}
+const takeRoom=33554432/5
+
+// The link.drop of a take: only a note that holds nothing and that no other take names.
+export function dropTakeNote({store,journal,scope}){
+  return async({note})=>{
+    const found=await store.open(note)
+    if(!found || found.title || found.text?.trim() || found.attachments?.length) return
+    // The take that is being deleted still names the note.
+    if((await journal.list(scope)).filter(one=>one.note===note).length>1) return
+    await store.request({op:'remove',kind:'notes',id:note,version:found.version})
+  }
+}
+
+function takeRecorder(host,{take,announce,ask,onActivity,recordingKey}){
+  const {journal,flow,scope}=take
+  const make=(tag,props={},parent)=>{
+    const node=document.createElement(tag)
+    const {nr,...rest}=props
+    Object.assign(node,rest)
+    if(nr) node.dataset.nr=nr
+    parent?.append(node)
+    return node
+  }
+  const button=(parent,nr,label,onclick)=>make('button',{type:'button',nr,textContent:label,onclick},parent)
+  const root=make('section',{className:'note-recorder'})
+  root.setAttribute('aria-label','Note recorder')
+  const media=window.isSecureContext && window.MediaRecorder && navigator.mediaDevices
+  const microphone=!!media?.getUserMedia,display=!!(media?.getDisplayMedia && window.MediaStream)
+  const Mixer=window.AudioContext||window.webkitAudioContext
+  const speech=[window.SpeechRecognition,window.webkitSpeechRecognition].find(C=>
+    typeof C==='function' && C.prototype && typeof C.available==='function' && 'processLocally' in C.prototype)
+  const language=navigator.language||'en-US'
+
+  const head=make('div',{className:'nr-head'},root)
+  const titles=make('div',{className:'nr-title'},head)
+  const title=make('strong',{},titles),hint=make('span',{className:'nr-hint'},titles)
+  const clock=make('time',{textContent:'00:00'},head)
+  const minimise=button(head,'minimise','Minimise',()=>{
+    root.classList.toggle('nr-compact')
+    paint()
+  })
+  const modes=make('div',{className:'nr-controls'},root)
+  const modeButtons={microphone:button(modes,'microphone','Microphone',()=>setup('microphone')),
+    screen:button(modes,'screen','Screen, Window or Tab',()=>setup('screen'))}
+  const about=make('p',{textContent:[
+    microphone && 'Microphone records your voice.',
+    display?'Screen, Window or Tab records the picture that you pick, with its sound where the browser gives it.':
+      'This browser can’t record a screen.',
+    !microphone && !display?'This browser can’t record here.':'It records with this device, not with a paired computer.'
+  ].filter(Boolean).join(' ')},root)
+
+  const options=make('div',{className:'nr-setup'},root)
+  const option=(nr,label,onchange)=>{
+    const row=make('label',{},options)
+    const box=make('input',{type:'checkbox',nr,onchange},row)
+    make('span',{textContent:label},row)
+    return {row,box}
+  }
+  const consent=option('consent','Everyone who is recorded has agreed.',()=>paint())
+  const own=option('own','Also record my microphone',()=>{
+    if(!own.box.checked) live.box.checked=false
+    paint()
+  })
+  const live=option('live','Live draft of my microphone, made on this device',()=>checkSpeech())
+  const speechNote=make('p',{},options)
+  const starting=make('div',{className:'nr-controls'},root)
+  const startButton=button(starting,'start','Start recording',event=>{
+    // A script's click must not start a capture.
+    if(event.isTrusted!==false) void start()
+  })
+  startButton.className='nr-primary'
+  const cancel=button(starting,'cancel','Cancel',()=>stop())
+
+  const running=make('div',{className:'nr-controls'},root)
+  const pauseButton=button(running,'pause','Pause',()=>pause())
+  const stopButton=button(running,'stop','Stop',()=>stop())
+  stopButton.className='nr-stop'
+  const room=make('p',{},root)
+  const transcript=make('div',{className:'nr-transcript'},root)
+  make('label',{textContent:'Draft from your microphone. It is not the transcript of the file.'},transcript)
+  const draft=make('textarea',{nr:'draft',maxLength:maxText},transcript)
+  draft.setAttribute('aria-label','Draft from your microphone')
+  const askButton=button(transcript,'ask','Ask AI about transcript',event=>{
+    const selection=excerpt()
+    if(selection) ask?.(selection,event)
+  })
+  draft.oninput=()=>paint()
+  const list=make('div',{},root)
+  const locked=make('p',{},root)
+  const status=make('p',{className:'nr-status'},root)
+  status.setAttribute('role','status')
+
+  const cards=new Map(),removed=new Set()
+  let phase=microphone || display?'idle':'unavailable',mode,capture,localReady=false,disposed=false
+
+  function say(message){
+    status.textContent=message
+    if(message) announce?.(message)
+  }
+  function paint(next=phase){
+    root.dataset.state=phase=next
+    const compact=root.classList.contains('nr-compact')
+    const active=phase==='recording' || phase==='paused'
+    const before=phase==='setup',idle=phase==='idle' || phase==='unavailable'
+    title.textContent={idle:'Record a note',unavailable:'Recording unavailable',setup:'Before recording',
+      asking:'Waiting for access',recording:takeStates.recording,paused:'Paused',finishing:takeStates.finalising}[phase]
+    hint.textContent=active?capture.sources:''
+    minimise.textContent=compact?'Expand':'Minimise'
+    clock.hidden=!active && phase!=='finishing'
+    modes.hidden=compact || !idle
+    about.hidden=compact || !idle
+    modeButtons.microphone.hidden=!microphone
+    modeButtons.screen.hidden=!display
+    options.hidden=compact || !before
+    own.row.hidden=mode!=='screen' || !microphone || !Mixer
+    live.row.hidden=!speech || mode==='screen' && !own.box.checked
+    speechNote.hidden=live.row.hidden || !speechNote.textContent
+    starting.hidden=!before && phase!=='asking'
+    startButton.hidden=!before
+    startButton.disabled=!consent.box.checked
+    startButton.textContent=mode==='screen'?'Choose what to share':'Start recording'
+    running.hidden=!active
+    pauseButton.textContent=phase==='paused'?'Resume':'Pause'
+    room.hidden=!active || !room.textContent
+    transcript.hidden=compact || !draft.value && !(active && capture.live)
+    draft.readOnly=active
+    askButton.hidden=!ask || active
+    askButton.disabled=!draft.value.trim()
+    list.hidden=locked.hidden=compact
+    onActivity?.()
+  }
+  function excerpt(){
+    const original=draft.value
+    const selected=draft.selectionStart!==draft.selectionEnd
+    const text=(selected?original.slice(draft.selectionStart,draft.selectionEnd):original||'').trim()
+    const valid=()=>!disposed && !capture && draft.value===original
+    if(text && valid()) return {label:selected?'Recording · Selected transcript':'Recording · Transcript',text,valid}
+  }
+
+  function setup(next){
+    if(disposed || phase!=='idle' || (next==='screen'?!display:!microphone)) return
+    mode=next
+    consent.box.checked=own.box.checked=live.box.checked=localReady=false
+    speechNote.textContent=''
+    say('')
+    paint('setup')
+  }
+  async function checkSpeech(){
+    localReady=false
+    if(!live.box.checked) return paint()
+    live.box.checked=false
+    speechNote.textContent='Checking this device…'
+    paint()
+    let available=false
+    try{available=await speech.available({langs:[language],processLocally:true})==='available'}catch{}
+    if(disposed || phase!=='setup') return
+    live.box.checked=localReady=available
+    speechNote.textContent=available?'Speech is read on this device ('+language+').':
+      'This browser cannot read speech on this device.'
+    paint()
+  }
+  function endSpeech(r){
+    const listener=r.listener
+    if(!listener) return
+    r.listener=null
+    listener.onresult=listener.onerror=listener.onend=null
+    try{listener.abort()}catch{}
+  }
+  function dictate(r){
+    if(!r.live) return
+    const stopped=()=>{
+      endSpeech(r)
+      r.live=false
+      say('The live draft stopped. The recording goes on.')
+      paint()
+    }
+    try{
+      const listener=r.listener=new speech()
+      listener.processLocally=true
+      if(listener.processLocally!==true) return stopped()
+      Object.assign(listener,{lang:language,continuous:true,interimResults:true})
+      const before=draft.value.trim()
+      listener.onresult=event=>{
+        if(r.listener!==listener) return
+        let value=before
+        for(let i=0;i<event.results.length && value.length<maxText;i++){
+          const part=event.results[i][0]?.transcript?.trim()
+          if(part) value+=(value?' ':'')+part
+        }
+        draft.value=value.slice(0,maxText)
+        paint()
+      }
+      listener.onerror=listener.onend=()=>{if(r.listener===listener) stopped()}
+      listener.start(r.voice)
+    }catch{stopped()}
+  }
+
+  const elapsed=r=>r.ms+(phase==='recording'?performance.now()-r.since:0)
+  function releaseInput(r){
+    clearInterval(r.interval)
+    endSpeech(r)
+    for(const track of r.tracks){
+      track.onended=null
+      try{track.stop()}catch{}
+    }
+    try{r.mixer?.close().catch(()=>{})}catch{}
+  }
+  // Ends a capture before there is anything to keep.
+  function abort(r,message=''){
+    if(capture!==r) return
+    capture=null
+    releaseInput(r)
+    if(disposed) return
+    say(message)
+    paint('idle')
+  }
+  function watch(r,stream,reason){
+    for(const track of stream.getTracks()){
+      r.tracks.add(track)
+      track.onended=()=>r.rec?end(r,reason):abort(r,reason)
+    }
+    if(capture===r) return true
+    releaseInput(r)
+    return false
+  }
+  async function start(){
+    if(disposed || phase!=='setup' || !consent.box.checked) return
+    const screen=mode==='screen',voiced=!screen || own.box.checked
+    const r=capture={tracks:new Set(),writes:Promise.resolve(),ms:0,live:voiced && localReady && live.box.checked}
+    draft.value=room.textContent=''
+    try{
+      // The mixer and the picker start in the same trusted press.
+      if(screen && voiced && Mixer) r.mixer=new Mixer()
+      if(r.mixer?.state==='suspended') r.mixer.resume().catch(()=>{})
+      const requested=screen?media.getDisplayMedia({
+        video:{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:15,max:24}},audio:true,systemAudio:'include'
+      }):media.getUserMedia({audio:true,video:false})
+      say('')
+      paint('asking')
+      const source=await requested
+      if(!watch(r,source,screen?'Screen sharing ended.':'The microphone stopped.')) return
+      const picture=screen?source.getVideoTracks()[0]:undefined
+      if(screen && !picture) throw Error()
+      const shared=screen?source.getAudioTracks()[0]:undefined
+      if(voiced){
+        const voice=screen?await media.getUserMedia({audio:true,video:false}):source
+        if(screen && !watch(r,voice,'The microphone stopped.')) return
+        r.voice=voice.getAudioTracks()[0]
+        if(!r.voice) throw Error()
+      }
+      let sound=r.voice||shared
+      if(r.voice && shared){
+        const destination=r.mixer.createMediaStreamDestination()
+        for(const track of [shared,r.voice]){
+          const gain=r.mixer.createGain()
+          gain.gain.value=0.5
+          r.mixer.createMediaStreamSource(new MediaStream([track])).connect(gain)
+          gain.connect(destination)
+        }
+        sound=destination.stream.getAudioTracks()[0]
+        r.tracks.add(sound)
+      }
+      r.sources=[screen && 'Screen',shared && 'Shared audio',r.voice && 'Microphone',!sound && 'No sound'].filter(Boolean).join(' · ')
+      const stream=screen?new MediaStream([picture,...(sound?[sound]:[])]):source
+      const preferred=screen?'video/mp4':'audio/mp4'
+      const type=MediaRecorder.isTypeSupported?.(preferred)?preferred:outputType(screen)
+      r.take=await flow.start({note:take.note(),anchor:take.anchor(),mode,scope,mime:type,
+        name:filename(screen,type||preferred),sound:{microphone:!!r.voice,shared:!!shared}})
+      // Cancelled meanwhile: the block that was reserved for it goes again.
+      if(capture!==r) return void await flow.choose(r.take,'delete')
+      const rec=r.rec=new MediaRecorder(stream,{audioBitsPerSecond:64000,
+        ...(screen?{videoBitsPerSecond:1500000}:{}),...(type?{mimeType:type}:{})})
+      rec.ondataavailable=({data})=>keep(r,data)
+      rec.onstop=()=>void finished(r)
+      rec.onerror=()=>end(r,'The browser stopped recording.')
+      rec.start(1000)
+      r.since=performance.now()
+      clock.textContent='00:00'
+      r.interval=setInterval(()=>tick(r),500)
+      paint('recording')
+      say(sound?'Recording started.':'Recording started. It has no sound.')
+      dictate(r)
+    }catch(error){
+      if(r.take && r.rec?.state!=='recording') void flow.choose(r.take,'delete')
+      abort(r,error?.code==='not_kept'?'This browser cannot keep a recording. Nothing was recorded.':
+        error?.name==='NotAllowedError'?'Access was not given. Nothing was recorded.':'Recording did not start.')
+    }
+  }
+  function keep(r,data){
+    if(!data?.size) return
+    r.writes=r.writes.then(async()=>{
+      const now=await journal.push(r.take,data)
+      if(!now) return
+      if(now.state==='here' && now.reason==='full') return end(r,'Recording stopped: there is no room for more.')
+      const {left}=await journal.room()
+      if(left<=takeRoom){
+        room.textContent='Room for '+Math.ceil(left/1048576)+' MiB more.'
+        if(capture===r && !disposed) paint()
+      }
+    }).catch(()=>end(r,'Recording stopped: this browser could not keep it.'))
+  }
+  function tick(r){
+    if(capture!==r || phase!=='recording') return
+    const seconds=Math.floor(elapsed(r)/1000)
+    clock.textContent=stamp(seconds)
+    onActivity?.()
+    if(seconds*1000>=maxTime) end(r,'Recording stopped at two hours.')
+  }
+  function pause(){
+    const r=capture
+    if(!r?.rec) return
+    try{
+      if(phase==='recording'){
+        r.ms=elapsed(r)
+        r.rec.pause()
+        for(const track of r.tracks) track.enabled=false
+        endSpeech(r)
+        paint('paused')
+      }else if(phase==='paused'){
+        for(const track of r.tracks) track.enabled=true
+        r.rec.resume()
+        r.since=performance.now()
+        paint('recording')
+        dictate(r)
+      }
+    }catch{end(r,'The browser stopped recording.')}
+  }
+  function end(r,reason=''){
+    if(r.ending || !r.rec) return
+    r.ending=true
+    if(capture===r && !disposed){
+      paint('finishing')
+      say(reason)
+    }
+    // A recorder that never says it stopped must not hold the take back.
+    r.wait=setTimeout(()=>void finished(r),4000)
+    try{if(r.rec.state!=='inactive') r.rec.stop()}catch{void finished(r)}
+    releaseInput(r)
+  }
+  async function finished(r){
+    if(r.done) return
+    r.done=true
+    clearTimeout(r.wait)
+    releaseInput(r)
+    await r.writes
+    if(capture===r) capture=null
+    if(!disposed) paint('idle')
+    // After sign-out or a change of account nothing is sent from here: the next resume of that scope does it.
+    // Where this fails the pieces stay, and the next resume finds the take.
+    try{await (disposed?journal.stop(r.take):flow.stop(r.take))}catch{}
+  }
+  function stop(){
+    if(capture?.rec) end(capture)
+    else if(capture) abort(capture)
+    else if(phase==='setup') paint('idle')
+  }
+
+  function card(t){
+    let entry=cards.get(t.id)
+    if(entry) return entry
+    const node=make('section',{className:'nr-take'},list)
+    const name=make('strong',{},node),state=make('p',{},node),reason=make('p',{},node)
+    const actions=make('div',{className:'nr-controls'},node)
+    const player=take.player({kind:t.mode==='screen'?'video':'audio',label:t.name,source:null,duration:t.duration})
+    node.append(player.element)
+    const controls=make('div',{className:'nr-controls'},node)
+    entry={take:t,node,name,state,reason,actions,player,copy:true,urls:[]}
+    entry.export=button(controls,'export','Export a copy',()=>void save(entry))
+    entry.remove=button(controls,'delete','Delete',()=>void remove(entry))
+    entry.close=button(controls,'close','Close',()=>drop(entry))
+    cards.set(t.id,entry)
+    return entry
+  }
+  function paintCard(entry){
+    const t=entry.take,failed=t.state==='failed'
+    entry.node.dataset.state=t.state
+    entry.name.textContent=t.name
+    entry.state.textContent=takeStates[t.state]+(t.sound && !t.sound.microphone && !t.sound.shared?' · No sound':'')
+    // The state decides what is shown, and the reason only where it has failed.
+    entry.reason.textContent=failed?takeReasons[t.reason]||'':''
+    entry.reason.hidden=!entry.reason.textContent
+    const choices=failed?(takeActions[t.reason]||[]).filter(one=>one!=='delete' &&
+      (one!=='attach' || take.pickNote) && (one!=='signin' || take.signIn)):[]
+    if(entry.choices!==choices.join()){
+      entry.choices=choices.join()
+      entry.actions.replaceChildren()
+      for(const one of choices) button(entry.actions,one,takeChoices[one],()=>void choose(entry,one))
+    }
+    entry.actions.hidden=!choices.length
+    entry.remove.hidden=!!t.earlier || !entry.copy
+    entry.remove.textContent=entry.sure?'Confirm delete':t.state==='saved'?'Delete local copy':'Delete'
+    entry.close.hidden=entry.copy
+  }
+  function update(t){
+    if(disposed || removed.has(t.id) || t.state==='recording') return
+    const entry=card(t)
+    entry.take=t
+    paintCard(entry)
+    void load(entry)
+  }
+  // The copy of this device, until the take is in its note. Then the file of the note.
+  async function load(entry){
+    const t=entry.take
+    if(t.state==='finalising') return
+    if(t.state==='saved' && entry.source!=='file'){
+      entry.source='file'
+      const file=await Promise.resolve(take.source(t)).catch(()=>null)
+      if(disposed || removed.has(t.id)) return
+      if(file){
+        entry.file=file
+        entry.player.set({source:file,duration:t.duration})
+        const element=entry.player.element.querySelector('audio,video')
+        // Only a length that the player read from this file lets the copy go.
+        const read=async()=>{
+          if(!entry.copy || !(Number.isFinite(element.duration) && element.duration>0)) return
+          entry.copy=false
+          try{await journal.retire(entry.take)}catch{entry.copy=true}
+          if(!disposed) paintCard(entry)
+        }
+        element.addEventListener('loadedmetadata',read)
+        element.addEventListener('durationchange',read)
+        return
+      }
+      // No file yet: the copy still plays, and the next word of the flow asks again.
+      entry.source=undefined
+      if(!entry.blob) await local(entry)
+    }else if(!entry.source){
+      entry.source='copy'
+      await local(entry)
+    }
+  }
+  async function local(entry){
+    const t=entry.take
+    const bytes=await journal.read(t,0,t.bytes).catch(()=>null)
+    if(disposed || !bytes?.length || entry.file) return
+    entry.blob=new Blob([bytes],{type:t.mime})
+    entry.player.set({source:entry.blob,duration:t.duration})
+  }
+  async function save(entry){
+    if(!entry.blob && !entry.file) await local(entry)
+    const source=entry.copy && entry.blob || entry.file
+    if(!source) return say('There is nothing to export yet.')
+    const link=make('a',{},root)
+    link.href=typeof source==='string'?source:URL.createObjectURL(source)
+    if(typeof source!=='string') entry.urls.push(link.href)
+    link.download=entry.take.name
+    link.click()
+    link.remove()
+  }
+  function drop(entry){
+    removed.add(entry.take.id)
+    cards.delete(entry.take.id)
+    entry.player.dispose()
+    for(const url of entry.urls) URL.revokeObjectURL(url)
+    entry.node.remove()
+    paint()
+  }
+  async function remove(entry){
+    if(!entry.sure){
+      entry.sure=true
+      paintCard(entry)
+      return say(entry.take.state==='saved'?'Press again to delete the copy on this device. The note keeps its file.':
+        'Press again to delete this recording.')
+    }
+    removed.add(entry.take.id)
+    try{await flow.choose(entry.take,'delete')}
+    catch{
+      removed.delete(entry.take.id)
+      return say('It could not be deleted.')
+    }
+    drop(entry)
+    say('Deleted.')
+  }
+  async function choose(entry,what){
+    try{
+      if(what==='signin') await take.signIn()
+      const note=what==='attach'?await take.pickNote():undefined
+      if(what==='attach' && !note) return
+      await flow.choose(entry.take,note?{choice:what,note}:what)
+      if(what==='keep') drop(entry)
+    }catch{say('That did not work. The recording is still on this device.')}
+  }
+
+  // Today's recovery copies are read and never written. They can be played and exported.
+  async function earlier(){
+    const found=await journal.old(recordingKey)
+    if(disposed) return
+    const shut=found.filter(one=>one.locked).length
+    locked.textContent=shut?shut+' earlier recording'+(shut===1?' is':'s are')+' locked on this device.':''
+    for(const one of found) if(!one.locked) update({...one,earlier:true})
+  }
+  const online=()=>void flow.resume(scope).catch(()=>{})
+  const off=flow.on(update)
+  const leave=()=>stop()
+  window.addEventListener('online',online)
+  window.addEventListener('pagehide',leave)
+  function dispose(){
+    if(disposed) return
+    disposed=true
+    off()
+    window.removeEventListener('online',online)
+    window.removeEventListener('pagehide',leave)
+    if(capture?.rec) end(capture)
+    else if(capture) abort(capture)
+    for(const entry of cards.values()){
+      entry.player.dispose()
+      for(const url of entry.urls) URL.revokeObjectURL(url)
+    }
+    cards.clear()
+    root.remove()
+    mounted.delete(host)
+  }
+  function open(wanted){
+    if(disposed) return
+    root.classList.remove('nr-compact')
+    if(wanted==='record' || wanted==='screen') setup(wanted==='screen'?'screen':'microphone')
+    paint()
+  }
+  const controls={dispose,stop,open,excerpt,get busy(){return !!capture},get state(){return phase},
+    get sources(){return capture?.sources},get duration(){return clock.textContent},
+    get hasDraft(){return !!capture || phase==='setup' || cards.size>0}}
+  mounted.set(host,controls)
+  host.append(root)
+  paint()
+  void (async()=>{
+    try{
+      for(const t of journal?await journal.list?.(scope)??[]:[]) update(t)
+      await flow.resume(scope)
+      if(journal.old) await earlier()
+    }catch{say('Recordings on this device could not be read.')}
+  })()
+  return controls
+}
+
 export function noteRecorder(host,{insert,announce,recordingKey,dismiss,ask,onActivity,attachRecording,recordingLimit,saveSpeech}){
   mounted.get(host)?.dispose()
+  if(arguments[1].take) return takeRecorder(host,arguments[1])
   const root=document.createElement('section')
   root.className='note-recorder'
   root.setAttribute('aria-label','Note recorder')
