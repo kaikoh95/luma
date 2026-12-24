@@ -1,7 +1,7 @@
 // @ts-check
 // What stands under a turn, by value (Contract 5.15, part 5). Pure over the view: the same journal gives the same
 // values and the same IDs. A turn is a run ID, or an OLD turn that an import wrote.
-import {personTitle} from './engine-contract.js'
+import {personTitle, goneWhole} from './engine-contract.js'
 import {sha} from './engine-identity.js'
 import {noteName, parse} from '../web/references.js'
 
@@ -588,6 +588,10 @@ export function resultsOf(view, turn) {
   for (const run of withSaves(view, root)) {
     const waiting = view.waiting({run: run.id})
     for (const step of view.steps(run.id)) {
+      // The run that a message went whole to is the turn itself, and no card of it.
+      const itself =
+        step.action === 'tasks.run' && goneWhole(view, run) && view.operation(step.operation)?.origin !== 'bridge'
+      if (itself) continue
       if (SESSIONS.includes(step.action) && ['running', 'waiting'].includes(step.state))
         sessions.push({
           kind: 'block',

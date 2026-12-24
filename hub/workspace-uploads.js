@@ -742,3 +742,17 @@ export function createUploads({journal, clock, workspace, account, folder, keys,
     }
   })
 }
+
+// The bytes of a finished file, read whole. null where the file is not there or is not the one of its row.
+/** @param {any} uploads @param {string} id @param {AbortSignal} [signal] */
+export async function wholeFile(uploads, id, signal) {
+  const found = await uploads?.pieces(id)
+  if (!found) return null
+  const pieces = []
+  for (let index = 0; index < found.pieces; index++) {
+    if (signal?.aborted) return null
+    pieces.push(await found.read(index))
+  }
+  const bytes = Buffer.concat(pieces)
+  return bytes.length === found.size && createHash('sha256').update(bytes).digest('hex') === found.raw ? bytes : null
+}

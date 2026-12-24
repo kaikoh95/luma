@@ -930,3 +930,7 @@ for (const fn of [
   fromText
 ])
   freeze(fn)
+
+// True for a turn that went whole to a program of the owner's: it called no model, and the run of its own step is its
+// answer. Said of a run of a luma.ask alone, which has a step of a machine run only this way or by a call's use.
+export const goneWhole = (view, run) => !run.calls.length && view.operation(run.operation)?.action === 'luma.ask'

@@ -2,6 +2,7 @@
 import {asks, asText, codes, fromConnection} from './engine-contract.js'
 import {canonical} from './engine-identity.js'
 import {levels} from './engine-levels.js'
+import {mayGoWhole, runsWhole} from './engine-routes.js'
 
 // What the person is told where the AI refused for a reason of its own.
 const WHY = {signed_out: 'model_signed_out', invalid_answer: 'answer_unreadable'}
@@ -141,8 +142,9 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
     const opened = view.run(run)
     const card = pinned && opened && view.answered(opened.operation, ['start'])
     const shown = card ? JSON.parse(view.text(card.card).text) : null
-    const chosen = routes.choose({
-      purpose: PURPOSE,
+    // The words that a model drafted, as of a schedule, are not the owner's own.
+    const whole = mayGoWhole({requester, input}) && !(request.drafted ?? opened?.draftedBy)
+    const picked = {
       explicit: pinned
         ? {route: pinned.route, revision: pinned.revision, effort: shown?.effort ?? null, mode: shown?.mode ?? null}
         : null,
@@ -152,14 +154,26 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
         automation: opened?.automation?.id ?? null,
         machine: input.machine ?? null,
         purpose: PURPOSE
-      }),
+      })
+    }
+    const chosen = routes.choose({
+      purpose: PURPOSE,
+      ...picked,
       rights,
+      whole,
       dataClass: local ? 'local-only' : 'usual',
       size,
       budget: asks.words,
       catalogue: local ? known.filter(route => route.type === 'local') : known
     })
-    if (!chosen.ok) return {ok: false, code: chosen.code, reason: chosen.reason}
+    if (!chosen.ok) return {ok: false, code: chosen.code, reason: chosen.reason, ...(chosen.at && {at: chosen.at})}
+    if (whole && runsWhole(chosen.route)) {
+      const run = wholeInput(chosen, picked[chosen.why], input, known)
+      if (run) return {ok: true, call: null, whole: run, entries: []}
+      // The program is not on the computer that the message names, so it takes no message and no picture of it.
+      if (size.over || size.images || size.audio)
+        return {ok: false, code: size.over?.code ?? 'unsupported', reason: null, ...(size.over && {at: size.over.at})}
+    }
     const built = context.build(view, {
       run,
       requester,
@@ -189,6 +203,46 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
       steers
     )
     return {ok: true, call, entries: [...(built.learn ? [] : [learnNot(run)]), intended(call, built.restrictedTo, 1)]}
+  }
+
+  // The input of the run that takes a message whole: on the computer that the message names, with the program, the
+  // model, the effort and the permission mode that were chosen. null where that computer has not got that program.
+  function wholeInput({route}, pin, input, known) {
+    const there = input.machine ?? route.host
+    const found =
+      there === route.host
+        ? route
+        : known.find(one => one.host === there && one.provider === route.provider && runsWhole(one))
+    if (!found) return null
+    const {provider, model} = found
+    return {
+      machine: there,
+      provider,
+      goal: input.text,
+      ...(input.references?.length && {references: input.references}),
+      ...(model !== 'undisclosed' && {model}),
+      ...(pin?.effort && {effort: pin.effort}),
+      ...(pin?.mode && {mode: pin.mode})
+    }
+  }
+
+  // A TURN THAT GOES WHOLE: no model is called. The run on the computer is the turn, and its report is the answer.
+  async function whole(RUN, input) {
+    const end = (state, code = null) => ({state, code, reply: null, entries: [], changes: []})
+    let release = null
+    try {
+      release = await limits.turn(RUN.view().run(RUN.id).chat, RUN.signal)
+      if (RUN.signal.aborted) return end('stopped')
+      const result = await RUN.step({action: 'tasks.run', input, callId: null, place: 0})
+      if (result.state === 'waiting') return end('waiting')
+      return ['done', 'reported'].includes(result.state) ? end('done') : end(result.state, result.problem)
+    } catch (error) {
+      if (error?.name === 'Halted' || error?.constructor?.name === 'Halted') return end(error.state, error.code)
+      if (RUN.signal.aborted) return end('stopped')
+      throw error
+    } finally {
+      release?.()
+    }
   }
 
   // What the port was told for a call, asked once and not waited for. A port that cannot say gives nothing.
@@ -554,5 +608,5 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
     }
   }
 
-  return Object.freeze({first, run})
+  return Object.freeze({first, run, whole})
 }
