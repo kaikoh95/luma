@@ -189,17 +189,6 @@ function helper() {
 
 // ---------------------------------------------------------------- the engine over both sets of ports
 
-// OPEN FAULT, told to main: the catalogue of hub/provider-catalogue.js names the account of a machine as today's hub
-// does ('owner'), and check 4d of the gate compares it with the ID of the requester's account. Until that is
-// mended every action that names a machine is not_found. This one function stands in for the mend, and goes with it.
-const owned = catalogue => ({
-  ...catalogue,
-  machine(id) {
-    const found = catalogue.machine(id)
-    return found?.account === 'owner' ? {...found, account: ACCOUNT} : found
-  }
-})
-
 async function world(
   t,
   {dir = tempFolder(t), tick = clock({at: START}), lines = [], open = {}, pages = {}, devices, assistance, holds} = {}
@@ -258,7 +247,7 @@ async function world(
           return made
         },
         models: lines.length ? modelPort(lines, {clock: tick}) : base.models,
-        catalogue: owned(ports.catalogue),
+        catalogue: ports.catalogue,
         products: createProducts({kinds: [...ports.kinds]}),
         web: ports.web,
         clock: tick,

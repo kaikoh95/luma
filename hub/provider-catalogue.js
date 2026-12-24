@@ -620,7 +620,8 @@ export function createCatalogue({clock, scan, today, period = 900_000}) {
       hosts,
       shared: own ? false : !!found.shared,
       class: ['ios', 'android'].includes(found?.platform) ? 'phone' : 'desktop',
-      account: found?.accountId ?? 'owner',
+      // The gate compares this with the ID of the requester's account, so today's word 'owner' is the host's account.
+      account: own || found.accountId === 'owner' ? attached.account : found.accountId,
       online: own || hosts || found.online === true,
       name: own ? attached.name : found.name,
       platform: found?.platform ?? null,
@@ -640,8 +641,8 @@ export function createCatalogue({clock, scan, today, period = 900_000}) {
     return {revision: hex24(made), routes: made}
   }
 
-  function attach({own, name, view, append, connections}) {
-    attached = {own, name, view, append}
+  function attach({own, account, name, view, append, connections}) {
+    attached = {own, account, name, view, append}
     for (const id of ids()) {
       const kept = view.setting('providers.catalogue.' + id)
       if (kept?.v !== 1) continue

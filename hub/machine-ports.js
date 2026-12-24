@@ -428,11 +428,11 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
   })
 
   const more = {
-    machine: named('machine', requester =>
+    machine: named('machine', (requester, host) =>
       requester.account?.standing === 'owner'
         ? base.catalogue.list().flatMap(id => {
             const found = base.catalogue.machine(id)
-            return found?.account === 'owner' ? [{id, name: found.name, at: found.seenAt}] : []
+            return found?.account === host.inside.account ? [{id, name: found.name, at: found.seenAt}] : []
           })
         : []
     ),

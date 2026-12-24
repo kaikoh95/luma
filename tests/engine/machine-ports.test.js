@@ -252,7 +252,7 @@ const reference = (kind, more) => ({
 })
 
 test('a machine and a Beam are found as references by name, two of one name are ambiguous, and one of another account is not_found', async t => {
-  const machine = (name, account = 'owner') => ({name, account, seenAt: START})
+  const machine = (name, account = ACCOUNT) => ({name, account, seenAt: START})
   const beams = {
     profiles: {beam_1: {name: 'Work Chrome'}, beam_2: {name: 'Pair'}, beam_3: {name: 'Pair'}},
     tabs: new Map(),
