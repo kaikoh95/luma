@@ -87,6 +87,34 @@ const authorOf = row => row.draftedBy ?? row.author
 
 const learnsNothingFrom = author => author?.kind === 'connection' || author?.kind === 'external'
 const quote = (kind, author, source, value) => JSON.stringify({kind, author, source, value})
+
+// The first units of a text, never half of a character.
+const start = (value, units) => value.slice(0, value.codePointAt(units - 1) > 0xffff ? units - 1 : units)
+
+// The quote of a media row with as much of its transcript as fits, as media.read counts it. null: not one character.
+function quotedTranscript(row, room) {
+  const {type, name = null, transcript} = row.body
+  const source = {kind: 'media', id: row.id, revision: row.revision, sha: sha(row.body)}
+  const cut = units => {
+    const text = start(transcript, units)
+    return quote('media', authorOf(row), source, {
+      type,
+      name,
+      text,
+      from: 0,
+      to: text.length,
+      length: transcript.length
+    })
+  }
+  let low = 0,
+    high = Math.max(0, Math.min(transcript.length, room))
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2)
+    if (Buffer.byteLength(cut(middle)) <= room) low = middle
+    else high = middle - 1
+  }
+  return start(transcript, low) ? cut(low) : null
+}
 const words = value => value.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []
 
 export function createContext({isolation, access, registry, products, clock}) {
@@ -148,11 +176,18 @@ export function createContext({isolation, access, registry, products, clock}) {
     return texts.size ? {name: 'owner-instructions', text: [...texts].join('\n\n'), trusted: true} : null
   }
 
-  // What an earlier run may reach: its own restriction, narrowed by what its input references.
+  // The media rows of a note, in its order. Another kind has none.
+  const recordings = (view, item) =>
+    item.kind === 'note' ? (item.body.files ?? []).map(id => products.item(view, {kind: 'media', id})) : []
+
+  // What an earlier run may reach: its own restriction, narrowed by what its input references and by the transcripts
+  // that came with them.
   const restrictionOfRun = (view, run, references) =>
     (references ?? []).reduce((held, {kind, id}) => {
       const item = products.item(view, {kind, id})
-      return item ? narrow(held, restrictionOf(view, item)) : held
+      if (!item) return held
+      const heard = recordings(view, item).filter(row => row?.body.transcript)
+      return [item, ...heard].reduce((kept, row) => narrow(kept, restrictionOf(view, row)), held)
     }, run.restrictedTo)
 
   // The turns of a chat, oldest first, and why a run of it stays out. null: this requester may not continue it.
@@ -257,7 +292,28 @@ export function createContext({isolation, access, registry, products, clock}) {
     const standing = guidance(view, requester, route, request, left, manifest, restrict)
     if (standing) parts.push(standing)
 
+    // What a part of references leaves behind, besides the part.
+    const giveReference = (item, given) => {
+      const {kind, id, revision} = item
+      parts.push({name: 'references', text: given, trusted: false})
+      restrict(restrictionOf(view, item))
+      manifest.push({
+        kind,
+        id,
+        revision,
+        sha: sha(item.body),
+        author: authorOf(item),
+        restrictedTo: item.restrictedTo
+      })
+      // The rows of a chat each have an author of their own, and all of them are quoted.
+      const authors = [item.author, item.draftedBy, ...(kind === 'chat' ? item.body.rows.map(row => row.author) : [])]
+      if (authors.some(learnsNothingFrom)) learn = false
+    }
+
     if (references?.length) {
+      // Transcripts come behind all references: those the request names, then those of its notes. By ID, each once.
+      const named = new Map(),
+        notes = []
       for (const {kind, id, revision} of references) {
         const item = products.item(view, {kind, id})
         let reason =
@@ -266,25 +322,40 @@ export function createContext({isolation, access, registry, products, clock}) {
             : revision !== undefined && revision !== null && revision !== item.revision
               ? 'stale_revision'
               : null
+        if (!reason && kind === 'media') {
+          named.set(id, item)
+          continue
+        }
         const given = reason ? null : quoteItem(requester, route, item)
         if (!reason && !fits(given)) reason = 'budget'
         if (reason) {
           left.push({kind, reason})
           continue
         }
-        parts.push({name: 'references', text: given, trusted: false})
-        restrict(restrictionOf(view, item))
-        manifest.push({
-          kind,
-          id,
-          revision: item.revision,
-          sha: sha(item.body),
-          author: authorOf(item),
-          restrictedTo: item.restrictedTo
-        })
-        // The rows of a chat each have an author of their own, and all of them are quoted.
-        const authors = [item.author, item.draftedBy, ...(kind === 'chat' ? item.body.rows.map(row => row.author) : [])]
-        if (authors.some(learnsNothingFrom)) learn = false
+        giveReference(item, given)
+        if (kind === 'note') notes.push(item)
+      }
+
+      const heard = new Map(named)
+      for (const row of notes.flatMap(note => recordings(view, note))) {
+        if (!row || row.status === 'deleted' || !row.body.transcript || heard.has(row.id)) continue
+        const may = mayRead(view, requester, route, row)
+        heard.set(row.id, may ? row : null)
+        if (!may && !fromConnection(requester)) left.push({kind: 'media', reason: 'not_found'})
+      }
+      // Where the call continues a chat, half of the room stays for its history.
+      let share = continues ? Math.floor(room / 2) : room
+      for (const row of heard.values()) {
+        if (!row?.body.transcript) continue
+        // Cut to what is left now, so it never goes into the cache of quoteItem.
+        const given = quotedTranscript(row, share)
+        if (given === null) {
+          left.push({kind: 'media', reason: 'budget'})
+          continue
+        }
+        share -= Buffer.byteLength(given)
+        room -= Buffer.byteLength(given)
+        giveReference(row, given)
       }
     }
 
