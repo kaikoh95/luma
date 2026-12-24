@@ -245,7 +245,7 @@ test('each of the 34 codes has one sentence, one who and one retry', () => {
       assert.ok(['{operation}', '{target}', '{expires}'].includes(slot), `${name} ${slot}`)
     sentences.add(code.sentence)
   }
-  assert.equal(sentences.size, 33)
+  assert.equal(sentences.size, 34)
   assert.deepEqual(codes.unknown_outcome, {
     check: 'executor, reconciler',
     sentence: 'It is not known whether this took effect. It was not sent again. Check {operation}.',
@@ -1202,7 +1202,6 @@ const CODE_TABLE = [
     'owner',
     'new-key'
   ],
-  ['files_refused', 'model port', 'The AI did not accept the files in this message.', 'owner', 'new-key'],
   ['files_refused', 'model port', 'The AI did not accept the files in this message.', 'owner', 'new-key'],
   ['answer_unreadable', 'model port', 'Luma could not read the answer of the AI. Ask again.', 'agent', 'new-key'],
   ['unsupported', 'gate 4, machine', 'This cannot be done here.', 'nobody', 'no'],

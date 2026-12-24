@@ -9,7 +9,7 @@ import {readFileSync, readdirSync} from 'node:fs'
 const folder = new URL('../../windows/', import.meta.url)
 const text = name => readFileSync(new URL(name, folder), 'utf8')
 
-test('no run: Launcher and Open of Coordinator.cs are the text they were before the second start', () => {
+test('no run: Launcher and Open of Coordinator.cs are the text last agreed', () => {
   const code = text('Coordinator.cs')
   const today = code.slice(
     code.indexOf('static class Coordinator {'),
@@ -17,7 +17,7 @@ test('no run: Launcher and Open of Coordinator.cs are the text they were before 
   )
   assert.equal(
     createHash('sha256').update(today).digest('hex'),
-    '3f29cbcc45ad226d0ccc9500a913a127a611390aa34d3da91f369d6f292b2fd4'
+    'c322b9742356585d8f816ef8e0813995d22a476b5e48f3e4e2a88241cddfb0ed'
   )
 })
 

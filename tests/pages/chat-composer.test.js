@@ -411,7 +411,7 @@ test('each reason of Contract 5.13 has its sentence, with Send, Edit and Discard
     'stale_card'
   ]
   const reasons = [...own, ...Object.keys(codes)]
-  assert.equal(reasons.length, 41)
+  assert.equal(reasons.length, 42)
   assert.deepEqual(Object.keys(REASONS), reasons)
   // The codes of Contract N say their fixed sentence, with 'this request' where an operation is named.
   for (const code of Object.keys(codes))
@@ -488,8 +488,14 @@ test('the route chip writes through providers.choose with the name route.chat.<c
   assert.deepEqual(at.asked('go'), [['agent-setup']])
 })
 
+// A model list in which the allowed AI takes pictures and recordings, so no row carries a warning.
+const takesMedia = {
+  items: [{route: 'r1', model: 'small', label: 'small', efforts: [], takes: {images: true, audio: true}}],
+  next: null
+}
+
 test('a reference to a whole note shows what it hands over (notes.manifest)', async t => {
-  const at = await page(t)
+  const at = await page(t, {models: takesMedia})
   await at.pick(note)
   assert.deepEqual(at.asked('notes.manifest'), [{note: 'n1', revision: 3}])
   const rows = at
@@ -652,7 +658,7 @@ test('a tick at a picture of a note puts one media reference into the draft, no 
   assert.equal(at.boxes().length, 0)
 
   // A route that takes them says nothing.
-  const open = await page(t)
+  const open = await page(t, {models: takesMedia})
   await open.pick(note)
   assert.equal(open.nodes().filter(node => node.dataset.part === 'takes').length, 0)
 })

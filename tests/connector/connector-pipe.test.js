@@ -166,5 +166,5 @@ test('a chain of Windows that was followed to its end is not inside a run, and o
     served.map(given => given.channel.insideRun),
     [false, null, true]
   )
-  assert.deepEqual(served[0].channel.peer, {pid: 4000, path: agent})
+  assert.deepEqual(served[0].channel.peer, {pid: 4000, path: agent, parent: 'C:\\Windows\\explorer.exe'})
 })

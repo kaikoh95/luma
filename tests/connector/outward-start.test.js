@@ -102,9 +102,13 @@ async function world(t, {engine = {}, connector = {}, ports = {}, made = {}} = {
 
 test('outward has its four names, and null with a fault. With a portal that never answers and a hosted side that cannot start, the local door and the paired one answer', async t => {
   const asked = []
+  let gone = false
   const hooks = registerHooks({
     resolve(specifier, context, next) {
-      if (specifier.endsWith('/connector-hosted.js')) asked.push(specifier)
+      if (specifier.endsWith('/connector-hosted.js')) {
+        asked.push(specifier)
+        if (gone) throw Object.assign(new Error('gone'), {code: 'ERR_MODULE_NOT_FOUND'})
+      }
       return next(specifier, context)
     }
   })
@@ -143,6 +147,7 @@ test('outward has its four names, and null with a fault. With a portal that neve
   assert.equal(plain.socket.closed, 1)
 
   // The hosted side has its own word. One that cannot start is told by its code, and the local door stays.
+  gone = true
   const hosted = await world(t, {
     connector: {hosted: {address: 'https://door.example', clients: [], post: never}}
   })
@@ -230,7 +235,8 @@ test('a computer with a link: the far end starts after the first HOME with the d
   assert.deepEqual(executors, [{machine: 'device_1', epoch: 3}])
   assert.ok(polls > 0)
 
-  // The own Connections setting is off, and the HOME says open.
+  // The owner turns this computer's own Connections off, and the HOME says open.
+  await w.ask('agents.setting', {on: false})
   await w.time.advance(2000)
   assert.equal((await w.ask('agents.list')).setting, false)
   assert.equal(w.socket.syncs.at(-1).on, true)

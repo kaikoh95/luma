@@ -7,7 +7,6 @@ import {rmSync} from 'node:fs'
 import {join} from 'node:path'
 import {PassThrough} from 'node:stream'
 import {test} from 'node:test'
-import {limits} from '../../hub/engine-contract.js'
 import {openJournal} from '../../hub/engine-journal.js'
 import {machinePorts} from '../../hub/machine-ports.js'
 import {clock as scripted} from '../support/clock.js'
@@ -352,17 +351,19 @@ async function fiveRuns(t, provider) {
   await clock.advance(0)
   assert.equal(stage.made[2].gone, true)
 
-  // Nobody answers: the prompt runs out with the launch, and past the deadline the program is stopped.
-  const deadline = clock.now() + 30_000
-  run = await it.launch({operation: 'launch_late', provider, deadline}, 'ask')
+  // Nobody answers for an hour: a launch has no time limit, so the program and its question wait for the person.
+  run = await it.launch({operation: 'launch_waiting', provider}, 'ask')
   prompt = await run.until('prompt')
-  assert.equal(prompt.expires, deadline)
-  await clock.advance(30_000 + limits.clockSkewMs + 1)
-  await run.until('stopped')
-  assert.equal(run.state, 'ended')
-  assert.equal(run.events.filter(event => event.type === 'report').length, 0)
-  looked = await run.lookup()
-  assert.deepEqual([looked.found, looked.value.text, looked.value.outcome], ['report', null, 'stopped'])
+  // The end of the year 9999.
+  assert.equal(prompt.expires, 253402214400000)
+  await clock.advance(3_600_000)
+  assert.equal(stage.made[3].gone, false)
+  assert.equal(run.events.filter(event => event.type === 'stopped' || event.type === 'report').length, 0)
+  assert.equal((await run.lookup()).found, 'running')
+  assert.deepEqual(await it.send('answer', answer(run, 'approve')), {ok: true, repeated: false})
+  report = await run.until('report')
+  assert.deepEqual([report.text, report.outcome], [fake.said.approve, 'reported'])
+  await clock.advance(0)
   assert.equal(stage.made[3].gone, true)
   assert.deepEqual(stage.signals, [])
 
@@ -383,7 +384,7 @@ async function fiveRuns(t, provider) {
   await it.close()
 }
 
-test('each fake program: runs and reports, asks and is approved, is declined, runs out of time, and is stopped. The process is gone, by ID', async t => {
+test('each fake program: runs and reports, asks and is approved, is declined, waits without a time limit, and is stopped. The process is gone, by ID', async t => {
   await fiveRuns(t, 'codex')
   await fiveRuns(t, 'claude')
   await fiveRuns(t, 'gemini-cli')

@@ -224,7 +224,8 @@ test('an external provider is chosen only after the yes that names it and where 
   const at = await page({keyForm: async () => ({})})
   await at.pick('planner:provider', 'm1/openai')
   assert.deepEqual(at.sent(), [])
-  assert.match(at.text(), /Which AI may Luma use\?.*OpenAI on Desk Mac.*from Desk Mac to OpenAI/)
+  // The yes names the AI and its computer, and says where the text goes.
+  assert.match(at.text(), /Which AI may Luma use\?.*goes to the provider of the AI you allow.*OpenAI on Desk Mac Allow/)
   await at.press('consent:no')
   assert.deepEqual(at.sent(), [])
   assert.equal(at.find('planner:provider').value, '')

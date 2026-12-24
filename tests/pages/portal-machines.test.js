@@ -244,7 +244,7 @@ test('the same fixtures as in the app give the same state, control and words: de
   const p = dialogPage(t)
   const chat = remotes(pageDoors(() => null))
   t.after(() => chat.close())
-  assert.equal(p.browsers.querySelector('.cr-open-page').querySelector('h3').textContent, 'Open a page for Luma')
+  assert.equal(p.browsers.querySelector('.cr-open-page').querySelector('h2').textContent, 'Open a browser')
 
   // tmux row: what the portal knows, through accessOf of the shared file.
   const row = {name: 'work', ref: 'a'.repeat(32)}

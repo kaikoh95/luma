@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {openSend} from '../../hub/cloud.js'
-import {Problem} from '../../hub/core.js'
+import {Hub, Problem} from '../../hub/core.js'
 import {canonical} from '../../hub/engine-identity.js'
 import {clock} from '../support/clock.js'
 import {
@@ -27,6 +27,13 @@ const signal = () => new AbortController().signal
 const direct = (w, from, body, more = {}) =>
   w.lines.direct({self: from.id, local: false, browser: false, req: request(body), signal: signal(), ...more})
 const no = id => ({v: 1, re: id, code: 'not_connected'})
+// The real /v1/agent of a coordinator, for a paired computer of the owner, with a poll that is only noted.
+const agents = w =>
+  Object.assign(w.hub, {
+    agentRequest: Hub.prototype.agentRequest,
+    ownerDevice: () => true,
+    pairedMachines: {poll: self => (w.ran.push(['agent', self, 'machinePoll']), {ok: true})}
+  })
 
 test('with a made-up ENGINEHOST.outward of exactly the four names: one call of a directly paired device and one of a device paired by the relay give the same form of ANSWER, and route says which. made.link gives info, connector and work, and linkChanged comes after a pair, an unpair and a refused link', async t => {
   const near = device(1),
@@ -143,6 +150,7 @@ test('what one request holds passes on both ways, and one byte over it is refuse
     far = device(2, {relay: true})
   const made = outwardOf()
   const w = coordinator(t, {devices: [near, far], outward: made.outward})
+  agents(w)
   const {linked} = carrying(t, {to: w, as: far})
   const large = sized(1, 65_536)
   assert.equal(Buffer.byteLength(JSON.stringify(large)), 65_536)
@@ -206,6 +214,7 @@ test('while one engineWork is held for 25 s, a machinePoll and a change of the s
     outward: made.outward,
     receive: () => ({tasks: [], record: true})
   })
+  agents(w)
 
   let answered = null
   const held = w.task(far, 'agent', workCall).then(answer => (answered = answer))

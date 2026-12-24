@@ -301,7 +301,7 @@ test('the way history refuses an entry, a table that is not named, a text of ano
   assert.deepEqual([stored('chatmark_chat_1'), after], ['x', [1]])
 })
 
-test('chats.files with a lost answer: one row for each file. Its references go with the send and stand in the ask of the run. 17 files, a file over the size of today and a name twice are refused with nothing written', async t => {
+test('chats.files with a lost answer: one row for each file. Its references go with the send and stand in the ask of the run. 17 files and a file of 70,000 bytes go. A file over 500,000 bytes and a name twice are refused with nothing written', async t => {
   const w = await world(t)
   const input = {chat: 'chat_1', items: [fileItem(1), fileItem(2)]}
   const first = await w.inApp('chats.files', input)
@@ -316,12 +316,16 @@ test('chats.files with a lost answer: one row for each file. Its references go w
   )
 
   const refusals = [
-    Array.from({length: 17}, (_, n) => fileItem(10 + n)),
-    [fileItem(30, {text: 'a'.repeat(70_000)})],
+    [fileItem(30, {text: 'a'.repeat(500_001)})],
     [fileItem(31, {name: 'same.txt'}), fileItem(32, {name: 'SAME.txt'})]
   ]
   for (const items of refusals) await assert.rejects(w.inApp('chats.files', {chat: 'chat_1', items}))
   assert.equal(w.host.view.rows('files').length, 2)
+
+  const many = Array.from({length: 17}, (_, n) => fileItem(10 + n))
+  await w.inApp('chats.files', {chat: 'chat_1', items: many})
+  await w.inApp('chats.files', {chat: 'chat_1', items: [fileItem(40, {text: 'a'.repeat(70_000)})]})
+  assert.equal(w.host.view.rows('files').length, 20)
 })
 
 test('an answer over the relay stays below its limit with 20 long turns', async t => {
