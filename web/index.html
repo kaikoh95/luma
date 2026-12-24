@@ -132,7 +132,7 @@
           <dialog id="chat-remote-dialog" aria-labelledby="chat-remote-title">
             <div class="cr-header">
               <h2 id="chat-remote-title"></h2>
-              <button type="button" class="cr-back" autofocus>Back to chat</button>
+              <button type="button" class="cr-back" aria-label="Close" title="Close" autofocus></button>
             </div>
             <div class="cr-body">
               <section id="chat-desktops" hidden>
@@ -166,7 +166,7 @@
           <div id="chat-remote-tools" role="group" aria-label="Chat remotes">
             <button type="button" data-chat-remote="desktops" aria-haspopup="dialog" aria-controls="chat-remote-dialog">Use desktops</button>
             <button type="button" data-chat-remote="browsers" aria-haspopup="dialog" aria-controls="chat-remote-dialog">Use browsers</button>
-            <button type="button" id="use-beams" aria-haspopup="dialog" aria-controls="chat-beams-dialog">Use Beams</button>
+            <button type="button" id="use-beams" aria-haspopup="dialog" aria-controls="chat-remote-dialog">Use Beams</button>
           </div>
           <form id="composer" class="la-composer">
             <textarea id="input" aria-label="Message Luma" rows="1" placeholder="Ask Luma…" autofocus></textarea>

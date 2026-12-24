@@ -499,3 +499,30 @@ test('the status line stays in the page while the rest is drawn again', async ()
   assert.equal(line.textContent, 'Saved.')
   assert.equal(removed, 0)
 })
+
+test('a program with asks false: This version cannot ask you stands beside its default before any run, and with null nothing stands', async () => {
+  const data = listed({
+    machines: [
+      machine('m1', 'Desk Mac', [
+        provider('codex', 'Codex', 'cli', {asks: false}),
+        provider('claude', 'Claude Code', 'cli', {asks: null}),
+        provider('gemini-cli', 'Gemini', 'cli', {asks: true}),
+        provider('ollama', 'Ollama', 'local', {asks: false})
+      ]),
+      machine('m2', 'Studio Mac', [provider('codex', 'Codex', 'cli')])
+    ]
+  })
+  const at = await page({data})
+  const said = at.nodes().filter(node => node.textContent === 'This version cannot ask you')
+  assert.deepEqual(
+    said.map(node => node.dataset.key),
+    ['program:m1:codex:asks']
+  )
+  // It stands in the box of that program's defaults, and no run was started for it.
+  assert.equal(said[0].parentNode.className, 'ls-picker')
+  assert.equal(said[0].parentNode.childNodes[0].textContent, 'Codex on Desk Mac')
+  assert.deepEqual(
+    at.calls.map(call => call[0]),
+    ['providers.list']
+  )
+})

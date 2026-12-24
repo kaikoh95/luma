@@ -2,7 +2,7 @@
 // source of truth. Never copy user input, step details, connector labels,
 // machine names, responses or errors into this feed.
 import {baseId} from './coordinator.js'
-import {requireThat} from './core.js'
+import {Problem,requireThat} from './core.js'
 
 const working=state=>state==='running'||state==='queued'
 const tools=new Map(Object.entries({
@@ -191,6 +191,11 @@ export class RunEvents {
   }
   async watch(self,chatId,turnId,after,signal){
     const sessions=this.sessions,{hub}=sessions
+    const way=hub.adapters?.chat
+    if(way!==undefined){
+      if(!way) throw Object.assign(new Problem(503,'coordinator_offline'),{code:'coordinator_offline'})
+      if(way.handles(hub,self,'watch',{chatId,turnId,after})) return way.watch(hub,self,{chatId,turnId,after},signal)
+    }
     hub.maintain()
     const account=hub.identity(self).id
     const row=sessions.liveRows.find(r=>r.self===self && r.account===account && r.chatId===chatId && r.turnId===turnId)
