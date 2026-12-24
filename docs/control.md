@@ -126,7 +126,7 @@ Messages in Chat and Agent use the selected model. Luma uses reported provider c
 | Web portal | `/workspace/notes`, `/workspace/workflows`, `/workspace/advanced`, `/workspace/clipboard` |
 | Installed app | `luma://open/advanced`, `luma://open/workflows`, `luma://open/home`, `luma://open/goals`, `luma://open/schedules`, `luma://open/clipboard`, `luma://open/usage`, `luma://open/pair` |
 
-For example, open `/workspace/advanced` on your portal and choose **Account menu → Open in Luma** on Mac. The link opens Advanced with the app’s current account. It carries no terminal, pairing or chat data. Opening a link never attaches to a terminal. Existing links such as `/workspace#advanced` still work. Windows shows the app option on supported screens after installation. Linux and mobile browsers can use the workspace directly.
+For example, open `luma://open/advanced` on a Mac with Luma installed. It opens Advanced with the app’s current account. It carries no terminal, pairing or chat data. Opening a link never attaches to a terminal. In a browser use `/workspace/advanced` on your portal. Existing links such as `/workspace#advanced` still work. Linux and mobile browsers can use the workspace directly.
 
 Keep the original hub address when sharing a browser path. Browser history, reload and sign-in preserve the requested screen. Windows users opt in under **Settings → Enable links**. App routes are navigation only. Never put a private invitation in a navigation link.
 
