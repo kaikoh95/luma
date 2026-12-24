@@ -1,7 +1,7 @@
 import {workflowsFor} from './agent-goals.js'
 import {proposedDraft} from './agent-drafts.js'
 import {baseId,platformFor,defaultName} from './coordinator.js'
-import {markLocalNote,markWritten,notesOffline} from './local-work.js'
+import {markLocalNote,markWritten,notesOffline,plans,plansOffline} from './local-work.js'
 import {linkedWork,forgetArchive,historyState} from './linked-history.js'
 import { randomBytes, randomUUID, createHash } from 'node:crypto'
 import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
@@ -129,6 +129,17 @@ export class Hub {
         console.error('Notes: '+(error.code||'local_work_failed'))
       })
     }
+    // The same for the rows of saved workflows, goals and schedules (Contract 5.18, 8).
+    const way=this.adapters?.workflows
+    const work=this.data.cloud?.localWork
+    const heldPlans=way && JSON.stringify([work?.workflowIds??[],work?.goalIds??[],work?.scheduleIds??[]])
+    if(way?.localWork && heldPlans!==this.heldPlans){
+      this.heldPlans=heldPlans
+      way.localWork(this).catch(error=>{
+        this.heldPlans=undefined
+        console.error('Workflows: '+(error.code||'local_work_failed'))
+      })
+    }
   }
   maintain() {
     let dirty = false
@@ -141,7 +152,8 @@ export class Hub {
       delete this.data.cloud.removals
       dirty=true
     }
-    for(const d of this.data.devices.slice()) if(d.platform==='web' && !(Date.parse(d.expiresAt)>Date.now())) {
+    // While the rows cannot be reached a browser that ran out stays: its goals and schedules cannot be let go.
+    for(const d of plansOffline(this)?[]:this.data.devices.slice()) if(d.platform==='web' && !(Date.parse(d.expiresAt)>Date.now())) {
       this.unpair(d.id,false)
       dirty=true
     }
@@ -183,7 +195,7 @@ export class Hub {
       const member=this.account(accountId)
       requireThat(member.role==='member',403,'The coordinator needs an owner.')
       const adapter=this.adapters?.notes
-      if(adapter!==undefined && (!adapter || adapter.offline)) throw notesRefused()
+      if(adapter!==undefined && (!adapter || adapter.offline) || plansOffline(this)) throw notesRefused()
       if(this.invite?.accountId===accountId) this.invite=null
       for(const device of this.data.devices.filter(d=>d.accountId===accountId))
         this.unpair(device.id,false)
@@ -194,7 +206,9 @@ export class Hub {
       delete this.data.clipRetention?.[accountId]
       delete this.data.memberNotes?.[accountId]
       this.save()
-      if(adapter) return adapter.forget(this,accountId).then(()=>({ok:true}))
+      // The rows of the member go, and a failure is told.
+      const ways=[adapter,this.adapters?.workflows].filter(Boolean)
+      if(ways.length) return ways.reduce((before,way)=>before.then(()=>way.forget(this,accountId)),Promise.resolve()).then(()=>({ok:true}))
       return {ok:true}
     }
     requireThat(['create','rename'].includes(op),400,'Unknown account action.')
@@ -353,6 +367,8 @@ export class Hub {
   unpair(id,persist=true) {
     requireThat(id!==baseId,400,'The coordinator cannot unpair itself.')
     this.identity(id)
+    const way=this.adapters?.workflows
+    if(plansOffline(this)) throw notesRefused()
     if(this.invite?.issuer===id) this.invite=null
     // Persist removal with the same atomic write that drops the device. The
     // relay accepts at most 64 routes per key. Only the opaque route handle
@@ -369,16 +385,25 @@ export class Hub {
     this.data.destinations=this.data.destinations.filter(d=>d.sender!==id)
     forgetArchive(this,id)
     this.files.cancelUploads(id)
-    this.sessions?.remove(id)
+    const told=[this.sessions?.remove(id)]
     this.agent?.machines?.remove?.(id)
     this.seen.delete(id)
-    for (const goal of this.data.goals) if(goal.owner===id) goal.state='cancelled'
-    this.data.goals=this.data.goals.filter(goal=>goal.owner!==id)
-    this.data.schedules=this.data.schedules.filter(s=>s.owner!==id)
+    if(way===undefined){
+      for (const goal of this.data.goals) if(goal.owner===id) goal.state='cancelled'
+      this.data.goals=this.data.goals.filter(goal=>goal.owner!==id)
+      this.data.schedules=this.data.schedules.filter(s=>s.owner!==id)
+    // Contract 5.18, 8: its goals and schedules are kept as tombstones, and nothing starts them.
+    }else told.push(way.forget(this,id))
     for (const job of this.data.jobs) {
       if (involved(job,id) && job.status==='pending') Object.assign(job,{status:'cancelled',result:'Device unpaired.'})
     }
     if(persist) this.save()
+    const waits=told.filter(Boolean)
+    if(!waits.length) return {ok:true}
+    // A failure of the rows is told to whoever asked. Nobody waits where the hub itself lets a device go.
+    const done=Promise.all(waits).then(()=>({ok:true}))
+    if(persist) return done
+    done.catch(error=>console.error('Unpair: '+(error.code||'forget_failed')))
     return {ok:true}
   }
   state(self) {
@@ -395,7 +420,7 @@ export class Hub {
     const clipSync=!!this.clipOwner(self).clipSync
     const work=linkedWork(this,self)
     const workflows=workflowsFor(this,self)
-    const localWorkflowCount=self!==baseId && workflows?Math.max(0,(this.data.workflows?.length||0)-workflows.length):0
+    const localWorkflowCount=self!==baseId && workflows?Math.max(0,plans(this,'workflows').length-workflows.length):0
     const phoneScreen=this.sessions?.phonePreviews?.status(self)
     return {self,account,accounts:this.data.accounts,devices,...(phoneScreen?{phoneScreen}:{}),destinations:destinations(this,self),
       ...(this.sessions?{chatSessions:this.sessions.list(self),browserSessions:this.sessions.browsers(self),
@@ -407,8 +432,8 @@ export class Hub {
       clipSync,clipRetentionDays:clipDays(this.data.clipRetention?.[account.id]),clipRevision:this.data.clipRevisions?.[account.id]||0,
       ...(clipSync?this.clipPage(account.id):{clips:[]}),
       workflows,...(localWorkflowCount?{localWorkflowCount}:{}),
-      schedules:this.data.schedules.filter(s=>s.owner===self),
-      goals:this.data.goals.filter(goal=>(goal.owner||baseId)===self),
+      schedules:plans(this,'schedules',self).filter(s=>s.owner===self),
+      goals:plans(this,'goals',self).filter(goal=>(goal.owner||baseId)===self),
       canThink:this.ai?(self===baseId?this.ai.ready(self):this.ai.enabled(self)):!!this.think && (self===baseId || profile.intelligence),
       jobs:self===baseId?this.reviewJobs(self,visible):visible,
       ...(self!==baseId && this.clipOwner(self).platform==='web'?{browserSession:{expiresAt:this.clipOwner(self).expiresAt}}:{}),
@@ -664,7 +689,7 @@ export class Hub {
       commands.push(normalized)
       targets.push(device.id)
     }
-    const {goal}=this.goalRunner.handle({op:'create',mode:writing?'write':'routine',target,brief:writing?writingBrief:commands.join('\n')},self,route,targets)
+    const {goal}=await this.goalRunner.handle({op:'create',mode:writing?'write':'routine',target,brief:writing?writingBrief:commands.join('\n')},self,route,targets)
     return {reply:timing?'I prepared a plan. Review the steps and timing before scheduling it.':'I prepared a step-by-step plan. Review it before starting.',job:null,goal,timing}
   }
   hasAI(self){
@@ -882,8 +907,14 @@ export class Hub {
       }
       this.data[kind]=this.data[kind].filter(item=>item.id!==id)
     } else if (kind==='history') {
-      this.sessions?.clearHistory(baseId)
-      this.data.jobs=this.data.jobs.filter(j=>!involved(j,baseId) || active(j))
+      // A failure to clear the chats of the engine is told, and then nothing else is cleared.
+      const cleared=this.sessions?.clearHistory(baseId)
+      const rest=()=>{
+        this.data.jobs=this.data.jobs.filter(j=>!involved(j,baseId) || active(j))
+        this.save()
+        return {ok:true}
+      }
+      return cleared?cleared.then(rest):rest()
     } else throw new Problem(400,'Unknown change.')
     this.save()
     return {ok:true}
