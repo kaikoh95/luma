@@ -304,6 +304,13 @@ async function clean({dir, data, field, step}) {
     for (const [name, value] of Object.entries(fields))
       if (Object.hasOwn(next[key], name) && hashOf(next[key][name]) === hashOf(value)) delete next[key][name]
   }
+  // The tools that the owner approved of a server stand with it from now on. agentSettings goes with the keys above.
+  const {tools, connectors} = kept.keys.agentSettings ?? {}
+  if (Array.isArray(tools) && Array.isArray(next.agentConnectors))
+    next.agentConnectors = next.agentConnectors.map(entry => {
+      const mine = tools.filter(tool => connectors?.[tool] === entry?.id)
+      return mine.length ? {...entry, tools: mine} : entry
+    })
   await write(join(dir, 'luma.json'), JSON.stringify(next))
   await step('first.6.keys')
 

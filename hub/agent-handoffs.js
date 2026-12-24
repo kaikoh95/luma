@@ -150,7 +150,6 @@ export class AgentHandoffs {
     const row=this.sessions.liveRows.find(r=>r.self===self && r.agent?.pending===job.id)
     if(!row || row.parentChatId || row.agentGoalId || row.workflow || row.historyCleared ||
        row.chatSelection?.phone || row.browserOnly || row.scheduleId || job.from!==self ||
-       this.sessions.hub.data.chatArchives?.[self]?.includes(row.chatId) ||
        this.takeoverJob(row)!==job.id) return
     const turn=this.#turns.get(row)
     let description,origin,browser

@@ -7,7 +7,7 @@ const providers={
   xai:['xAI · Grok','Grok'],
   'ollama-custom':['Ollama · Custom server','Custom AI']
 }
-export const providerBadge=info=>providers[info?.provider]?.[1]||(info?.provider==='ollama'?'Ollama':'On-device AI')
+export const providerBadge=info=>providers[info?.provider]?.[1]||(info?.provider==='ollama'?'Ollama':info?.local===false?'External AI':'On-device AI')
 const external=id=>Object.hasOwn(providers,id)
 const validModel=name=>typeof name==='string' && /^[a-z0-9][a-z0-9_./:@-]{0,199}$/i.test(name) && !name.includes('..') && !name.includes('//')
 const prices={input:'Input',output:'Output',cached:'Cached input',cacheWrite:'Cache writes'}

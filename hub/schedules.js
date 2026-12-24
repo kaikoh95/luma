@@ -6,7 +6,7 @@ import { requireThat,updateNeeded } from './core.js'
 import {checkPlan} from './destinations.js'
 import {inFlight,activeRun,runDescription} from './run-history.js'
 import {canAutomate} from './requests.js'
-import {checkAgentSchedule,agentInFlight,scheduleTurn} from './agent-schedules.js'
+import {checkAgentSchedule,scheduleTurn} from './agent-schedules.js'
 import {table,keepAll,classicRun,cleanStep} from './automations-classic.js'
 export {unattended} from './requests.js'
 
@@ -127,7 +127,7 @@ export class Schedules {
     const goals=tg.rows
     const trigger={manual:true}
     const agent=s.template.mode==='agent'
-    requireThat(!(agent?agentInFlight(this.hub,s):activeRun(goals,s.id)),409,'Finish or stop the current run first.')
+    requireThat(agent || !activeRun(goals,s.id),409,'Finish or stop the current run first.')
     if(agent){
       requireThat(this.hub.sessions.hasCapacity(s.owner),429,'Wait for an active chat to finish and try again.')
       delete s.waitingForChat

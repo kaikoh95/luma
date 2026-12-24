@@ -7,6 +7,7 @@ import {browserPage} from './page-read.js'
 import {execution} from '../web/usage-report.js'
 import {AgentHandoffs} from './agent-handoffs.js'
 import {PhonePreviews} from './phone-previews.js'
+import {plans} from './local-work.js'
 
 export const blank=()=>({requests:0,calls:0,input:0,output:0,cost:0,failed:0,ms:0,measured:0,
   cached:0,cacheWrite:0,external:0,unpriced:0,missingUsage:0,unavailable:0,reportedCosts:0,reportedUSD:0})
@@ -92,8 +93,7 @@ export class ChatSessions {
     return way
   }
   goalRows(self){
-    const way=this.hub.adapters?.workflows
-    return way===undefined?this.hub.data.goals??[]:way?way.rows(this.hub,'goals',self):[]
+    return plans(this.hub,'goals',self)
   }
   references(row){
     const job=row.jobId && this.hub.data.jobs.find(j=>j.id===row.jobId && j.from===row.self)

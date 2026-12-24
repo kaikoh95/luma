@@ -100,7 +100,7 @@ test('a tool whose description changed is not allowed until the owner says yes a
   const portal = {kind: 'web', via: 'portal'}
   const [before] = (await at.call('providers.connector.tools', {id: 'srv'}, portal)).tools
   await at.call('providers.connector.allow', {id: 'srv', tools: [before.id]}, portal)
-  assert.deepEqual(at.data.agentSettings.connectors, {[before.id]: 'srv'})
+  assert.deepEqual(at.data.agentConnectors[0].tools, [before.id])
   at.tool.description = 'Looks one up and more'
   const [after] = (await at.call('providers.connector.tools', {id: 'srv'})).tools
   assert.equal(after.allowed, false)
