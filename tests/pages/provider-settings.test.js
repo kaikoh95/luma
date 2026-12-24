@@ -219,7 +219,7 @@ test('an undisclosed model reads Agent default and is not offered as an exact mo
 })
 
 test('an external provider is chosen only after the yes that names it and where the text goes. The app offers keys, the portal does not', async () => {
-  const at = await page()
+  const at = await page({keyForm: async () => ({})})
   await at.pick('planner:provider', 'm1/openai')
   assert.deepEqual(at.sent(), [])
   assert.match(at.text(), /Allow OpenAI\?.*from Desk Mac to OpenAI/)
@@ -336,7 +336,7 @@ test('keyboard alone, 320 px, dark, focus back on close. scoped() links to this 
 
 test('no static import of model-settings.js. On a shell with surface portal it is never asked for', async () => {
   const source = readFileSync(new URL('../../web/provider-settings.js', import.meta.url), 'utf8')
-  assert.doesNotMatch(source, /^import[^\n]*model-settings/m)
+  assert.doesNotMatch(source, /model-settings\.js|icons\.js/)
   let asked = 0,
     saved = 0
   const keyForm = async () => {
@@ -360,6 +360,7 @@ test('no static import of model-settings.js. On a shell with surface portal it i
   assert.equal(asked, 1)
   await app.press('keys:save')
   assert.equal(saved, 1)
+  assert.equal((await page()).find('keys'), undefined)
 })
 
 test('a changed connection asks for the yes again before the next choice', async () => {
