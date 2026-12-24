@@ -48,6 +48,36 @@ const noState = () =>
     data: []
   })
 
+// While Luma asks its owner, a call is held. A client that is known to wait is held until the answer; any other gets
+// a word of it after HOLD_MS, before it gives the call up.
+const ASK_MS = 1000,
+  HOLD_MS = 45000,
+  PATIENT = ['claude-code']
+const ASKS_YOU = 'Luma asks you in its window. Allow it there, then ask again.'
+const asksYou = () =>
+  result({
+    state: 'denied',
+    proof: null,
+    ids: {operation: null, run: null, chat: null, receipt: null, cursor: null, omitted: 0},
+    steps: [],
+    waiting: null,
+    problem: 'needs_person',
+    next: {who: 'owner', say: ASKS_YOU, retry: 'later', ids: []},
+    repeated: null,
+    error: true,
+    data: []
+  })
+
+// The name that a program gives itself, from the line that opens its session.
+const nameIn = line => {
+  try {
+    const name = JSON.parse(line)?.params?.clientInfo?.name
+    return typeof name === 'string' && name ? name : null
+  } catch {
+    return null
+  }
+}
+
 // What the client's reply says to a question, or null where it says nothing. To close it or to refuse it is a No.
 function decided({options}, reply) {
   if (reply?.action === 'decline' || reply?.action === 'cancel') return {decision: 'decline', choice: null}
@@ -74,6 +104,7 @@ function session({identity, inRun, connect, clock, tools}) {
     opening = null,
     greeted = false,
     unknown = false,
+    asksOwner = false,
     live = null,
     served = null,
     closed = false
@@ -107,13 +138,14 @@ function session({identity, inRun, connect, clock, tools}) {
         if (closed) hub.close()
       }
       const answer = await hub.hello({...identity, served})
+      asksOwner = answer.code === 'asked'
       if (answer.ok) {
         greeted = true
         unknown = false
         return null
       }
-      if (answer.code === 'not_connected') unknown = true
-      else hub.close()
+      if (answer.code === 'not_connected' || answer.code === 'not_allowed') unknown = true
+      else if (!asksOwner) hub.close()
       return answer.code
     } catch {
       return 'luma_not_running'
@@ -197,9 +229,11 @@ function session({identity, inRun, connect, clock, tools}) {
   async function names() {
     if (tools.off) return []
     // A label is answered before the hub is, but a run is only ever shown what its grants cover.
-    if (inRun || unknown) await open()
+    if (inRun || unknown || asksOwner) await open()
     if (inRun && greeted && !live) await report()
     if (inRun) return greeted ? (live ?? []) : []
+    // A client keeps the first list, so while Luma asks it is given every tool. None works before the Allow.
+    if (asksOwner) return all
     return unknown ? ['luma_status'] : (live ?? cached())
   }
 
@@ -215,7 +249,14 @@ function session({identity, inRun, connect, clock, tools}) {
     },
     async call(tool, input, signal, person) {
       if (!identity || tools.off) return refusal('not_connected')
-      const code = await open()
+      let code = await open()
+      const patient = PATIENT.includes(identity.name)
+      for (let held = 0; code === 'asked' && !signal?.aborted && (patient || held < HOLD_MS); held += ASK_MS) {
+        await clock.sleep(ASK_MS, signal)
+        code = await open()
+      }
+      if (code === 'asked') return asksYou()
+      if (code === 'not_allowed') code = 'not_connected'
       if (code === 'not_connected' && !inRun && tool === 'luma_status') return noState()
       if (code) return refusal(code)
       // A run's program is asked nothing: its questions go to the connection that started it, or to the card.
@@ -265,10 +306,16 @@ export async function run({argv, env, stdin, stdout, readFile, readDescriptor, u
     list: hub.list,
     send: message => stdout.write(JSON.stringify(message) + '\n')
   })
-  const greeting = identity ? hub.open() : null
+  // A run's hello goes at once. A label's waits for the first line, which holds the name of the program.
+  let greeting = identity && mode.run ? hub.open() : null
   const answering = new Set()
   // Not awaited in the loop, so that a held call never keeps the next message waiting.
   for await (const line of linesOf(stdin)) {
+    if (identity && !greeting) {
+      const name = nameIn(line)
+      if (name) identity.name = name
+      greeting = hub.open()
+    }
     const reply = codec.receive(line ?? '').then(message => {
       if (message) stdout.write(JSON.stringify(message) + '\n')
     })

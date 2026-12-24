@@ -6,8 +6,10 @@ import {withNamed} from './provider-catalogue.js'
 const LEVELS = ['explicit', 'saved', 'feature', 'role', 'machineOverride']
 // A message of the owner's own goes to their own program whole, as when they use it themselves: not where they chose
 // Answer only or local only, and never a connected program's or a member's.
-export const mayGoWhole = ({requester, input}) =>
-  !fromConnection(requester) &&
+/** @param {{requester: any, input: any, rights?: {all?: boolean} | null}} call */
+export const mayGoWhole = ({requester, input, rights = null}) =>
+  // A program that the owner allowed all goes as the owner's own chat does.
+  (!fromConnection(requester) || rights?.all === true) &&
   requester.account.standing === 'owner' &&
   input.answer_only !== true &&
   input.local_only !== true

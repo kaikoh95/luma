@@ -31,6 +31,9 @@ export function createShell({
   // The news of connected agents that this page has shown, and what takes each band away again.
   const told = new Set(),
     bands = []
+  // The card of a program that asks to use Luma, made when the first one asks.
+  /** @type {Promise<any> | null} */
+  let requests = null
   // One record for each name, and for each host the record that is wanted in it.
   const records = new Map(),
     wanted = new Map()
@@ -104,6 +107,8 @@ export function createShell({
         console.error(error)
       }
     told.clear()
+    requests?.then(made => made.dispose()).catch(() => {})
+    requests = null
   }
   // Nothing of one account is seen by the next.
   function checkScope() {
@@ -116,9 +121,36 @@ export function createShell({
   }
 
   // News of connected agents (Contract 5.2), each item once for a page.
+  function ask(asking) {
+    if (!requests && !asking.length) return
+    const account = seen
+    requests ??= Promise.all([import('./agent-request.js'), import('./connected-agents.js')]).then(
+      ([card, product]) => {
+        product.style(document)
+        return card.agentRequests(shell, {
+          document,
+          choose: connection => {
+            product.choose(connection)
+            go('pool')
+          }
+        })
+      }
+    )
+    requests
+      .then(made => {
+        checkScope()
+        if (!disposed && seen === account) made.update(asking)
+      })
+      .catch(error => {
+        requests = null
+        console.error(error)
+      })
+  }
+
   function tell(state) {
     const engine = state?.engine
     if (engine?.contract !== CONTRACT) return
+    ask(engine.agents?.asking ?? [])
     const key = item => JSON.stringify([item.connection, item.what, item.at])
     const fresh = (engine.agents?.news ?? []).filter(item => !told.has(key(item)))
     if (!fresh.length) return

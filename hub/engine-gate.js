@@ -275,8 +275,10 @@ export function createGate(parts) {
   }
 
   // ---------------------------------------------------------------- check 4
-  function offered4(row, requester, asStep) {
-    const connected = fromConnection(requester)
+  function offered4(row, requester, asStep, all) {
+    // A step of an allowed program's own turn is offered what the owner's turn is. What the program itself calls
+    // stays what a tool offers.
+    const connected = fromConnection(requester) && !(all && asStep)
     const offered = asStep
       ? row.exposure.models === 'all' || (row.exposure.models === 'owner-turns' && !connected)
       : !connected || (row.exposure.agent === 'typed-tool' && row.review.connection !== 'person')
@@ -548,12 +550,14 @@ export function createGate(parts) {
   // ---------------------------------------------------------------- the press rule and the card
   // flagged: text from outside came into the owner's turn before this step was asked for. 'address' says that the model
   // composed the address of the page.
-  function pressNeeded(view, row, requester, input, review, runId, flagged) {
+  function pressNeeded(view, row, requester, input, review, runId, flagged, all) {
     if (row.effect === 'draft') return false
     if (restrictedStep(view, runId, row, input)) return true
     if (flagged && row.effect !== 'read' && !fromConnection(requester)) return true
     if (row.id === 'web.read' && view.run(runId)?.addresses.includes(input.address)) return false
     if (row.id === 'web.read' && flagged === 'address' && !fromConnection(requester)) return true
+    // The owner allowed this program all: no card for each call.
+    if (all) return false
     if (fromConnection(requester))
       return row.review.connection === 'press' && !(row.id === 'luma.ask' && input.local_only === true)
     const rule = row.review.owner
@@ -759,7 +763,7 @@ export function createGate(parts) {
           : null,
       ...picked,
       rights,
-      whole: row.id === 'luma.ask' && mayGoWhole({requester, input}),
+      whole: row.id === 'luma.ask' && mayGoWhole({requester, input, rights}),
       dataClass: local ? 'local-only' : 'usual',
       size: sizeOf(view, row, input, requester),
       budget,
@@ -1027,8 +1031,8 @@ export function createGate(parts) {
       admission.review = true
     // A workflow's draft is always shown (Contract 5.18, 4).
     if (row.id === 'automations.draft') admission.review = true
-    offered4(row, requester, asStep)
     const rights = access.rights(view, requester)
+    offered4(row, requester, asStep, rights.all)
     scope4(row, rights)
     const input = isObject(call.input) ? call.input : {}
     target4(view, row, rights, requester, input, targetFrom(row, input))
@@ -1170,7 +1174,9 @@ export function createGate(parts) {
         }))
     let needs = candidates
       ? 'choice'
-      : !unpressed && !allowed && pressNeeded(view, row, requester, input, admission.review, call.run, flagged)
+      : !unpressed &&
+          !allowed &&
+          pressNeeded(view, row, requester, input, admission.review, call.run, flagged, rights.all)
         ? 'press'
         : 'none'
     // NEEDS A PRESS: asked here, once, and nowhere else at this point.
@@ -1481,7 +1487,7 @@ export function createGate(parts) {
     fresh5(view, input)
     precheck5(view, row, input, dispatch.target, requester, dispatch.operation)
     const owed = dispatch.admission.review || restrictedStep(view, stored.run, row, input)
-    const press = fromConnection(requester) || (owed && !view.answered(dispatch.operation, ['start']))
+    const press = (fromConnection(requester) && !rights.all) || (owed && !view.answered(dispatch.operation, ['start']))
     const ask = press ? {...asks.dispatch, runs: 0, raises: 1} : asks.dispatch
     const held = place(view, requester, ask, dispatch.operation, stored.run)
     const raise = press
@@ -1544,8 +1550,8 @@ export function createGate(parts) {
     const asStep = STEPS.includes(origin)
     const commitStep = origin === 'commit'
     const staged = row.id === 'notes.save' ? view.draft(input.draft) : null
-    offered4(row, requester, asStep)
     const rights = access.rights(view, requester)
+    offered4(row, requester, asStep, rights.all)
     scope4(row, rights)
     target4(view, row, rights, requester, input, target)
     const runId = stored?.run ?? call.run
@@ -1594,7 +1600,8 @@ export function createGate(parts) {
         }))
     const need = commitStep
       ? !!approvalOf && hadCard(view, approvalOf)
-      : !unpressed && (pressNeeded(view, row, requester, input, admission.review, runId) || pressed)
+      : !unpressed &&
+        (pressNeeded(view, row, requester, input, admission.review, runId, undefined, rights.all) || pressed)
     let raise = null,
       standing = null
     if (point === 'handover' || point === 'effect') {
@@ -1723,8 +1730,8 @@ export function createGate(parts) {
     admission = own ? own.admission : draft ? admissionNow(ctx, epoch, null) : raised.admission
 
     const asStep = !draft && STEPS.includes(raised.origin)
-    offered4(row, judged, asStep)
     const rights = access.rights(view, judged)
+    offered4(row, judged, asStep, rights.all)
     scope4(row, rights)
     target4(view, row, rights, judged, args, target)
     ceiling4(view, row, args, doorOf(view, admission, judged), handoff.run, asStep)

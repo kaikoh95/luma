@@ -294,7 +294,8 @@ test('watch has run before the socket opens, before a hello and before a call: s
 
 test('the setting goes on: the route and the socket are there. Off: the route says off and open channels are closed', async t => {
   const w = await world(t)
-  assert.equal(w.socket.syncs.at(-1).on, false)
+  // Open before the first connection, so that a program can ask.
+  assert.equal(w.socket.syncs.at(-1).on, true)
   await w.connectAgent('claude')
   assert.equal(w.socket.syncs.at(-1).on, true)
   const client = await w.agent('claude')
@@ -322,21 +323,19 @@ test('with Connections off the door is open while a run may come back, to no lab
   assert.equal(w.socket.syncs.at(-1).on, false)
 })
 
-test('an unknown label: luma_status without any state, one admission bucket, no card', async t => {
+test('a program that was not allowed: luma_status without any state, no other tool, no card', async t => {
   const w = await world(t)
   await w.connectAgent('claude')
-  const one = await launcher(t, w, 'nobody'),
-    two = await launcher(t, w, 'somebody')
+  await w.agent('nobody')
+  const row = (await w.ask('agents.list')).rows.find(one => one.asked)
+  await w.ask('agents.refuse', {connection: row.connection})
+  const one = await launcher(t, w, 'nobody')
   const status = await one.call('luma_status')
-  await two.call('luma_status')
   assert.deepEqual(status.data, [])
   assert.equal(status.ids.operation, null)
   assert.deepEqual(await one.list(), ['luma_status'])
   assert.equal((await one.call('luma_pause')).problem, 'not_connected')
   await w.settle()
-  // Both labels count into the one row of the day.
-  const owner = w.host.stamp(w.appChannel()).requester
-  assert.equal(w.host.parts.activity.list(w.host.view, owner).filter(row => row.connection === 'none').length, 1)
   assert.deepEqual(w.host.view.waiting({}), [])
 })
 
@@ -571,6 +570,56 @@ test('close ends the door before the host: while the first hub holds the folder 
   const after = await world(t, {dir, socket: second})
   assert.equal(after.opened.fault, null)
   assert.match(route(), /second/)
+})
+
+const cards = (w, id) => w.host.view.waiting({connection: id})
+
+test('an unknown program raises one request and gets nothing until Allow, then acts with no card', async t => {
+  const w = await world(t)
+  const first = await w.agent('claude')
+  const second = await w.agent('claude')
+  assert.equal(first.hello.code, 'asked')
+  assert.equal(second.hello.code, 'asked')
+  const [row, ...more] = (await w.ask('agents.list')).rows
+  assert.equal(more.length, 0)
+  assert.equal(row.asked.refused, false)
+  assert.equal((await first.call('tasks_run', {})).problem, 'not_connected')
+
+  const ended = await w.prove(await w.ask('agents.allow', {connection: row.connection}))
+  assert.equal(ended.state, 'done', ended.code)
+  assert.equal(w.host.view.connection(row.connection).access, 'all')
+  const allowed = await w.agent('claude')
+  assert.equal(allowed.hello.ok, true)
+  const task = {goal: 'List the folder', machine: w.host.machine, provider: 'codex'}
+  const result = await allowed.call('tasks_run', task)
+  assert.equal(result.waiting, null, result.problem)
+  assert.deepEqual(cards(w, row.connection), [])
+})
+
+test('a No is kept: the program is not asked about again and gets nothing', async t => {
+  const w = await world(t)
+  await w.agent('claude')
+  const [row] = (await w.ask('agents.list')).rows
+  await w.ask('agents.refuse', {connection: row.connection})
+  const again = await w.agent('claude')
+  assert.equal(again.hello.code, 'not_allowed')
+  assert.equal((await again.call('luma_status')).problem, 'not_connected')
+  assert.equal((await w.ask('agents.list')).rows.length, 1)
+  assert.deepEqual(
+    w.host.parts.access.rights(w.host.view, {account: {id: account}, origin: {connection: row.connection}}).actions,
+    new Set()
+  )
+})
+
+test('the launcher holds a call while Luma asks, and goes on with it after Allow', async t => {
+  const w = await world(t)
+  const client = await launcher(t, w, 'claude')
+  const held = client.call('luma_status')
+  await w.settle()
+  const [row] = (await w.ask('agents.list')).rows
+  await w.prove(await w.ask('agents.allow', {connection: row.connection}))
+  for (let turn = 0; turn < 3; turn++) await w.time.advance(1000)
+  assert.equal((await held).problem, null)
 })
 
 // What the program shows in its own window (mender-77).

@@ -239,7 +239,12 @@ const connection = goodSwitches(
       holds: list(shape(words('kind by at')))
     },
     // The time without the portal (Contract 5.25). An entry from before it has none, and reads as null.
-    {away: nullable(shape({after: oneOf(900000, 3600000, 86400000), since: count}))}
+    {
+      away: nullable(shape({after: oneOf(900000, 3600000, 86400000), since: count})),
+      // Allow gave all that the owner has. asked is the request of a program that the owner has not allowed.
+      access: oneOf('all', 'chosen'),
+      asked: shape({program: val, path: sc, at: val, refused: val})
+    }
   ),
   record => record
 )

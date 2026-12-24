@@ -11,6 +11,7 @@ import {createCarrier, homeFile} from './connector-carrier.js'
 import {createChallenges} from './connector-challenge.js'
 import {serve as serveChannel} from './connector-channel.js'
 import {createGates} from './connector-gates.js'
+import {createRequests} from './connector-requests.js'
 import {createPaired} from './connector-paired.js'
 import {observePeer} from './connector-peer.js'
 import {createProofs} from './connector-proof.js'
@@ -102,6 +103,18 @@ export async function openConnector({
 
   // SOCKET OF THE CARRYING COMPUTER: the door stays on for a name with a tag while the last good HOME said open.
   const forAll = () => access.settings(view).connections === true || carrier?.open() === true
+  // An unknown program may ask until the owner turns Connections off.
+  const mayAsk = () => view.setting('connections') !== false
+
+  const requests = createRequests({
+    host,
+    account: engine.account,
+    constellation: engine.constellation,
+    open: () => gates.door() && mayAsk(),
+    sync: () => sync({force: false}).catch(report),
+    clock,
+    random
+  })
 
   // QUESTIONS that a program at the local door shows in its own window. Its answer goes in as the owner's.
   const asked = createAsked({
@@ -168,7 +181,7 @@ export async function openConnector({
     const borrowed = (capability, seenPeer) =>
       lent.has(capability) ? (carrier?.lend(capability, seenPeer) ?? null) : null
     handle = serveChannel(
-      {contract: host.contract, stamp, toolCall: host.toolCall, carry: byName, borrowed, asked},
+      {contract: host.contract, stamp, toolCall: host.toolCall, carry: byName, borrowed, ask: requests.ask, asked},
       {channel, stream: watched, clock}
     )
     // With every place taken the channel is closed at once, and is not one to keep.
@@ -255,7 +268,7 @@ export async function openConnector({
   let written = null
   async function sync({force = true} = {}) {
     // Also with Connections off while a run of Luma goes on that may come back to it, this computer's or a lent one.
-    const on = gates.door() && (forAll() || host.parts.bridge.any() || lent.any())
+    const on = gates.door() && (forAll() || mayAsk() || host.parts.bridge.any() || lent.any())
     if (carrier?.open() !== true) carriedNames.clear()
     const names = Object.fromEntries([
       ...view
@@ -380,7 +393,7 @@ export async function openConnector({
   return {
     doors: setup.entries,
     jobs: proofs,
-    info: () => ({news: setup.news()}),
+    info: () => ({news: setup.news(), asking: setup.asking()}),
     paired: paired.receive,
     carrier,
     home,

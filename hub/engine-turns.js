@@ -145,7 +145,7 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
     const card = pinned && opened && view.answered(opened.operation, ['start'])
     const shown = card ? JSON.parse(view.text(card.card).text) : null
     // The words that a model drafted, as of a schedule, are not the owner's own.
-    const whole = mayGoWhole({requester, input}) && !(request.drafted ?? opened?.draftedBy)
+    const whole = mayGoWhole({requester, input, rights}) && !(request.drafted ?? opened?.draftedBy)
     const picked = {
       explicit: pinned
         ? {route: pinned.route, revision: pinned.revision, effort: shown?.effort ?? null, mode: shown?.mode ?? null}

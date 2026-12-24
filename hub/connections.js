@@ -59,6 +59,8 @@ const MEMBER = {
 }
 const LENT = 'devices:propose'
 
+// Requests of unknown programs that wait for the owner at one time.
+const ASKS = 3
 const no = (code, at = null) => ({ok: false, code, at, entries: []})
 const yes = entries => ({ok: true, entries})
 const entry = record => ({type: 'connection', record})
@@ -109,9 +111,12 @@ const nothing = revision => ({
 })
 const join = (into, from) => (from === 'all' || into === 'all' ? 'all' : new Set([...into, ...from]))
 function merge(rights, other) {
+  if (other.all) rights.all = true
   for (const name of RIGHTS_OF_A_RECORD) {
+    // automations of all is the plain word, which stays whatever joins it.
+    if (rights[name] === 'all' || other[name] === 'all') rights[name] = 'all'
     // targets and automations stand by scope, and join scope by scope.
-    if (name === 'targets' || name === 'automations')
+    else if (name === 'targets' || name === 'automations')
       for (const [scope, held] of other[name]) rights[name].set(scope, join(rights[name].get(scope) ?? new Set(), held))
     else rights[name] = join(rights[name], other[name])
   }
@@ -159,6 +164,8 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
   function recordRights(record) {
     const rights = nothing(registry.revision)
     if (stateFrom(record) !== 'active') return rights
+    // Allow gave all that the owner has, the later rows too. all tells the gate that no press stands before a call.
+    if (record.access === 'all') return {...ownerRights(), all: true}
     const pressed = read(record).ok
     const add = action => {
       const row = registry.action(action)
@@ -187,7 +194,8 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
     const rights = nothing(registry.revision)
     const row = registry.action('luma.continue')
     const only = stateFrom(record) === 'paused' && record.holds.every(hold => hold.by === 'connection')
-    if (only && record.scopes.some(grant => grant.scope === row.scope && grant.actions.includes(row.id))) {
+    const held = record.access === 'all' || record.scopes.some(g => g.scope === row.scope && g.actions.includes(row.id))
+    if (only && held) {
       rights.scopes.add(row.scope)
       rights.actions.add(row.id)
     }
@@ -369,6 +377,9 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
 
   // Whether the grant of next holds a right that the grant of record does not.
   function grantWider(record, next) {
+    // Nothing is wider than all.
+    if (record.access === 'all') return false
+    if (next.access === 'all') return true
     const listed = (grant, name, items) => (items === 'none' ? [] : items.map(item => `${grant.scope} ${name} ${item}`))
     const flat = of =>
       of.scopes.flatMap(grant => [
@@ -468,9 +479,28 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
   const sinceNow = away => (away ? {after: away.after, since: clock.now()} : null)
 
   function change(view, {op, id, record, by, confirmed}) {
+    // An unknown program asks. The record holds no right until the owner answers, so it needs no proof.
+    if (op === 'ask') {
+      if (record.id !== id || view.connection(id)) return no('invalid_input', 'id')
+      if (
+        record.door !== 'local' ||
+        record.base !== 'pending' ||
+        record.access === 'all' ||
+        record.scopes.length ||
+        !record.asked
+      )
+        return no('invalid_input', 'record')
+      if (view.connections().filter(one => one.base === 'pending' && one.asked?.refused === false).length >= ASKS)
+        return no('limit_reached')
+      if (labelRefused(view, record)) return no('invalid_input', 'label')
+      return yes([entry(record)])
+    }
     if (op === 'make') {
       if (!passed(confirmed, record.door)) return no('needs_person')
-      if (record.id !== id || view.connection(id)) return no('invalid_input', 'id')
+      // The request of a program is made over into the connection that the owner chose for it.
+      const earlier = view.connection(id)
+      if (record.id !== id || (earlier && !(earlier.base === 'pending' && earlier.asked)))
+        return no('invalid_input', 'id')
       if (!DOORS.includes(record.door)) return no('invalid_input', 'door')
       const held = read(record)
       if (!held.ok) return no('invalid_input', 'switches')
@@ -523,6 +553,20 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
       return write(next)
     }
     if (op === 'end') return write({...now, base: 'ended'})
+    if (op === 'no') {
+      if (now.base !== 'pending' || !now.asked) return no('invalid_input', 'op')
+      return write({...now, asked: {...now.asked, refused: true}})
+    }
+    if (op === 'allow') {
+      if (!passed(confirmed, now.door)) return no('needs_person')
+      const next = {...now, access: 'all', grantRevision: now.grantRevision + 1}
+      // A request becomes a connection. One that stands keeps what holds it.
+      if (now.base === 'pending' && now.asked) {
+        const {asked, ...rest} = next
+        return write({...rest, base: 'active', holds: [], approved: record.approved, confirmedBy: record.confirmedBy})
+      }
+      return write({...next, approved: record.approved})
+    }
     if (op === 'pause' || op === 'suspend' || op === 'restore') {
       const kind = {pause: 'pause', suspend: 'suspension', restore: 'restore'}[op]
       return HOLD_BY[kind].includes(by) ? write(held(now, kind, by)) : no('invalid_input', 'by')
