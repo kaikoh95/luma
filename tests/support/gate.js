@@ -80,6 +80,7 @@ export function createHarness(over = {}) {
       stateOf: () => ({}),
       stamp: (_, channel) => ({ok: true, requester: channel.requester}),
       may: () => true,
+      standing: () => ({ok: false, why: 'press'}),
       applying: () => ({changed: [], entries: []}),
       rights: () => ({
         actions: new Set(reg.actions.map(row => row.id)),
@@ -367,7 +368,8 @@ const VIA_OF = {coordinator: 'app', web: 'portal', device: 'device', schedule: '
 
 // The real parts over the real journal. Each part is a plain object, so that a test can put a fixed answer in the
 // place of one function.
-export async function gateWorld({registry = shipped, connect = true} = {}) {
+// gates: what createGates of connector-gates.js answers. Without it no standing grant is honoured.
+export async function gateWorld({registry = shipped, connect = true, gates = null} = {}) {
   const clock = scripted({at: start})
   const bytes = random('gate')
   const newId = prefix => prefix + bytes(16).toString('hex')
@@ -408,7 +410,8 @@ export async function gateWorld({registry = shipped, connect = true} = {}) {
     products: w.products,
     authority: w.authority,
     clock,
-    machineId: machine
+    machineId: machine,
+    gates
   })
 
   // What every entry of the journal starts with.
