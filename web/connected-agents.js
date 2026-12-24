@@ -11,6 +11,7 @@ const OWN_PROVIDER='What the agent reads goes on to its own provider.'
 const OWN_NETWORK='An agent with its own network access can send out whatever it was allowed to read.'
 const SHELL_WARNING='Running tasks is the same as a shell as this user, with Luma’s own data folder.'
 const NOTHING='There is nothing to choose yet.'
+const STATUS_WORDS='Check and stop its own requests'
 const DOORS={local:'A program on that computer',paired:'A program on a paired computer',hosted:'A hosted agent'}
 const LINE_NAMES={claude:'Claude Code',codex:'Codex',gemini:'Gemini CLI',other:'Other agents'}
 // How often the list is read again while an agent has not been reached or has work running.
@@ -461,6 +462,11 @@ export function mount(host,SHELL){
       return entry
     })
 
+    // What a new action widens: its words under the name of its scope. status has no offer of its own.
+    const newGroups=[...Map.groupBy(row?.newActions??[],item=>item.scope)].map(([scope,found])=>({scope,
+      node:h('div',{},h('p',{},h('strong',{text:data.offers.find(offer=>offer.scope===scope)?.words??STATUS_WORDS})),
+        h('ul',{},...found.map(item=>h('li',{text:item.words}))))}))
+
     // The list of one scope with a need. It cannot be ticked while there is nothing to choose.
     function fill(entry,field,items){
       const note=h('p',{text:'Loading…'})
@@ -521,6 +527,8 @@ export function mount(host,SHELL){
 
     // What the person is about to confirm, with every fixed sentence of the card.
     function preview(){
+      for(const group of newGroups)
+        group.node.hidden=group.scope!=='status' && !ticked().some(entry=>entry.offer.scope===group.scope)
       const machineId=row?row.machine.id:machineBox.value
       const machine=data.machines.find(one=>one.id===machineId)
       const access=ticked().map(entry=>{
@@ -621,7 +629,7 @@ export function mount(host,SHELL){
           .map(offer=>offer.words).join('; ')+'.'}),
         h('ul',{},...scopes.map(entry=>entry.node))),
       accept && h('fieldset',{},h('legend',{text:'New actions'}),
-        h('label',{},accept,h('span',{text:`Accept the new actions: ${row.newActions.join(', ')}`}))),
+        h('label',{},accept,h('span',{text:'Accept the new actions listed here'})),...newGroups.map(group=>group.node)),
       h('h4',{text:'What you are confirming'}),card,problem,
       h('div',{className:'luma-agents-actions'},
         h('button',{type:'submit',text:row?'Save access':'Connect'}),
