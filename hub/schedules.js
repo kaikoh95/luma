@@ -8,6 +8,7 @@ import {inFlight,activeRun,runDescription} from './run-history.js'
 import {canAutomate} from './requests.js'
 import {reviewedDraft} from './agent-drafts.js'
 import {agentTemplate,checkAgentSchedule,agentInFlight,scheduleTurn,pauseForReview,reconcileAgentSchedules} from './agent-schedules.js'
+import {table,keepAll,classicRun,cleanStep} from './automations-classic.js'
 export {unattended} from './requests.js'
 
 const iso=t=>new Date(t).toISOString()
@@ -37,19 +38,17 @@ export function nextTime(s,after) {
   }
   throw new Error('No next date')
 }
-function cleanStep(s) {
-  const {kind,title,text,action,value,target}=s
-  return {kind,title,text,action,value,target,state:'queued',detail:''}
-}
 export class Schedules {
-  constructor(hub){
+  constructor(hub,start=true){
     this.hub=hub
-    reconcileAgentSchedules(hub)
+    // At v1 nothing of today's start runs (Contract 5.18, 8).
+    if(start) reconcileAgentSchedules(hub)
   }
   handle(input,owner=baseId,now=Date.now()){
     const {op,id,goalId,firstAt,cadence,timeZone,minutes}=input
-    const {goals,schedules}=this.hub.data
     this.hub.identity(owner)
+    // The lists of luma.json, or copies of the new rows that are handed back whole at the end.
+    const tg=table(this.hub,'goals',owner),ts=table(this.hub,'schedules',owner),goals=tg.rows,schedules=ts.rows
     const draft=reviewedDraft(this.hub,owner,input)
     const creating=op==='create' || op==='createAgent'
     const s=creating?null:schedules.find(s=>s.id===id && s.owner===owner)
@@ -122,16 +121,15 @@ export class Schedules {
       } else if(op==='run') {
         if(agent) checkAgentSchedule(this.hub,s)
         else checkPlan(this.hub,owner,s.template)
-        this.startRun(s,now,false)
+        this.startRun(s,now,false,tg)
       }
       else requireThat(false,409,'The schedule changed. Check its current state.')
     }
     if(s && s.status!=='active') delete s.waitingForChat
-    this.hub.save()
-    return {ok:true}
+    return keepAll(this.hub,[tg,ts],()=>({ok:true}))
   }
-  startRun(s,now,due){
-    const {goals}=this.hub.data
+  startRun(s,now,due,tg){
+    const goals=tg.rows
     const trigger=due?{scheduledAt:s.nextAt}:{manual:true}
     const agent=s.template.mode==='agent'
     requireThat(!(agent?agentInFlight(this.hub,s):activeRun(goals,s.id)),409,'Finish or stop the current run first.')
@@ -139,8 +137,7 @@ export class Schedules {
       requireThat(this.hub.sessions.hasCapacity(s.owner),429,'Wait for an active chat to finish and try again.')
       delete s.waitingForChat
     }
-    const instance={...s.template,steps:s.template.steps.map(cleanStep),owner:s.owner,id:randomUUID(),
-      state:'active',index:0,createdAt:iso(now),scheduleId:s.id,scheduleName:s.name,autoRun:s.autoRun}
+    const instance=classicRun(s,s.template,randomUUID(),iso(now))
     const next=due || s.cadence==='once'?nextTime(s,Math.max(now,Date.parse(s.firstAt))):s.nextAt
     s.nextAt=next
     if(!next) s.status='finished'
@@ -152,9 +149,11 @@ export class Schedules {
     if(agent) return scheduleTurn(this.hub,s,s.history[0])
     goals.unshift(instance)
     const retained=new Set(s.history.map(h=>h.id))
-    this.hub.data.goals=goals.filter(g=>g.scheduleId!==s.id || retained.has(g.id) || inFlight(g))
+    tg.rows=goals.filter(g=>g.scheduleId!==s.id || retained.has(g.id) || inFlight(g))
   }
   tick(now=Date.now()){
+    // With the new rows the keeper is the only clock.
+    if(this.hub.adapters?.workflows!==undefined) return
     let changed=false
     const {schedules,goals}=this.hub.data
     if(!schedules.length) return
@@ -201,7 +200,7 @@ export class Schedules {
         changed=true
         continue
       }
-      this.startRun(s,now,true)
+      this.startRun(s,now,true,table(this.hub,'goals'))
       changed=true
     }
     // The new run and following due time become durable together.

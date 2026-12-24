@@ -9,6 +9,7 @@ import {requireThat} from './core.js'
 import {deviceSequence} from './agent-actions.js'
 import {routeCommand} from './planner.js'
 import {baseId} from './coordinator.js'
+import {table,classicOffline} from './automations-classic.js'
 
 const review='Luma intelligence settings changed. Edit this schedule and confirm the current settings.'
 const targetChanged='Select an installed machine on your own account.'
@@ -21,8 +22,14 @@ export function pauseForReview(schedule){
   schedule.needsConsent=true
 }
 
+// Nobody waits for the answer of these writes, so a refusal is told here.
+const told=error=>console.error('Schedules: '+(error.code||'put_failed'))
+
 export function invalidateSchedules(hub){
-  for(const s of hub.data.schedules) if(s.template?.mode==='agent') pauseForReview(s)
+  if(classicOffline(hub)) return
+  const t=table(hub,'schedules')
+  for(const s of t.rows) if(s.template?.mode==='agent') pauseForReview(s)
+  if(t.way) return t.puts().catch(told)
 }
 
 function configuration(hub,owner){
@@ -103,7 +110,9 @@ export function agentInFlight(hub,schedule){
 }
 
 export function recordAgentRun(hub,row){
-  const schedule=hub.data.schedules.find(s=>s.id===row.scheduleId && s.owner===row.self)
+  if(classicOffline(hub)) return
+  const pick=s=>s.id===row.scheduleId && s.owner===row.self
+  const t=table(hub,'schedules',null,pick),schedule=t.rows.find(pick)
   const item=schedule?.history.find(h=>h.id===row.turnId && h.chatId===row.chatId)
   if(!item) return
   item.result=row.agent?.paused?'Paused':row.state==='running' && row.agent?.pending?'Waiting for device':
@@ -116,6 +125,7 @@ export function recordAgentRun(hub,row){
     if(Number.isSafeInteger(row.agent.elapsedMs)) item.elapsedMs=row.agent.elapsedMs
     if(Number.isSafeInteger(row.agent.stepCount)) item.stepCount=row.agent.stepCount
   }
+  if(t.way) return t.puts().catch(told)
 }
 
 export function scheduleTurn(hub,s,item){
@@ -127,7 +137,7 @@ export function scheduleTurn(hub,s,item){
     {id:s.id,name:s.name,useDevicePolicy:s.template.useDevicePolicy===true,nativeSchedule:s.template.nativeSchedule}).catch(()=>{
       // Validation or saturation before the chat was admitted. Fail closed
       // without an automatic replay, or a link to a nonexistent chat.
-      if(!hub.data.schedules.includes(s) || !s.history.includes(item) ||
+      if(hub.adapters?.workflows!==undefined || !hub.data.schedules.includes(s) || !s.history.includes(item) ||
         hub.data.chatRuns.some(row=>row.self===owner && row.turnId===item.id)) return
       delete item.chatId
       item.result='Could not start. Check Agent and active chats.'
