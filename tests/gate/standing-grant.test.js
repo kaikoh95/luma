@@ -665,7 +665,7 @@ async function realNotes(t) {
     assert.equal(draft.state, 'done', draft.problem)
     const saved = await agent('notes.save', {draft: drafted(draft)})
     assert.equal(saved.state, 'done', saved.problem)
-    const note = host.view.rows('notes').find(row => row.title === title)
+    const note = host.view.rows('notes').find(row => row.body.text.startsWith(title + '\n'))
     assert.equal(note.draftedBy.id, id)
     return note
   }

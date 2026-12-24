@@ -392,7 +392,6 @@ export function mount(host, shell, seed, parts = {}) {
       clock,
       document
     })
-    field.element.prepend(icon('storage-glass', 'Search'))
     for (const [key, label] of FILTERS) {
       const tab = button('', label, () => show(key))
       tab.dataset.kind = String(key)

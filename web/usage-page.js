@@ -652,7 +652,7 @@ export function mount(host, shell, seed) {
     field.element.addEventListener('input', () => (clear.disabled = !field.value()))
     field.element.addEventListener('keyup', () => (clear.disabled = !field.value()))
     const find = node('div', 'usage-find usage-search')
-    find.append(icon('Search'), field.element, clear)
+    find.append(field.element, clear)
     const heading = node('div', 'usage-heading heading')
     heading.append(node('h3', null, 'Recent sessions'), ui.status)
     ui.status.setAttribute('aria-atomic', 'true')

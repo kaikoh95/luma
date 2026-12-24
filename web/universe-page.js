@@ -70,14 +70,16 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,
       const {expires,paused}=await runtime.status()
       if(!disposed && client.unlocked() && !paused && !(expires>Date.now()+60000)) await runtime.enroll(true)
     }catch(err){
-      if(!disposed && client.unlocked()) status.textContent='Could not sync Universe to this machine. '+err.message
+      if(!disposed && client.unlocked()) status.textContent='Could not sync Universe to this machine. '+plain(err)
     }
   }
   function resumeSync(){
     if(needsSync && !disposed) void load().catch(error)
   }
   if(runtime?.link) window.addEventListener('focus',resumeSync)
-  const error=err=>{if(!disposed) status.textContent=err.message}
+  // Luma's own refusals are sentences for a person. A fault of the program or of the browser is not.
+  const plain=err=>err?.name==='Error' && err.message || 'Something went wrong. Try again.'
+  const error=err=>{if(!disposed) status.textContent=plain(err)}
   const perform=run=>async(...args)=>{
     if(pending) return
     pending=true
