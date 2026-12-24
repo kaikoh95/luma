@@ -343,7 +343,7 @@ export function mount(host,SHELL){
 
   // Where the focus goes when a confirmation ends without success. With no row it goes to the open form's button, and
   // only where the focus was on the confirmation or was already lost.
-  function refocus(row){
+  function focusAfter(row){
     if(row) return focusRow(row)
     const active=document.activeElement
     if(active && active!==document.body && !jobBox.contains(active) && active.isConnected) return
@@ -379,7 +379,7 @@ export function mount(host,SHELL){
           mine.abort()
           job=null
           formBusy(false)
-          refocus(row)
+          focusAfter(row)
           jobBox.replaceChildren()
           say(WORDS.cancelled)
         }}))
@@ -394,7 +394,7 @@ export function mount(host,SHELL){
       if(mine.signal.aborted || disposed) return
       job=null
       formBusy(false)
-      if(!row) refocus(row)
+      if(!row) focusAfter(row)
       jobBox.replaceChildren()
       refusal(error)
       return
@@ -413,7 +413,7 @@ export function mount(host,SHELL){
       // A new connection's row is focused by the form. Turning Connections on has no row and no form.
       else if(!onDone) toolbar.querySelector('button')?.focus()
     }else{
-      if(!row) refocus(row)
+      if(!row) focusAfter(row)
       jobBox.replaceChildren()
       say(OUTCOMES[last.outcome]??wordsFor(last.code??last.state))
       await refresh()
