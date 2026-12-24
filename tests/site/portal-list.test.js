@@ -38,3 +38,21 @@ test('every script and stylesheet that a served page or script names is served',
   }
   assert.deepEqual([...new Set(missing)], [])
 })
+
+test("every script and page that the portal serves names each served script and style with the version, whether it is written './name' or '/name', and a name that is not served stays as it is", () => {
+  const pages = served()
+  const stamp = '?v=' + portal.version
+  const wrong = []
+  const left = new Set()
+  for (const [path, page] of pages) {
+    if (page.pdf || (page.type !== 'js' && page.type !== 'html')) continue
+    const text = page.files.identity.toString('utf8')
+    for (const [, , named, query] of text.matchAll(/(["'])\.?(\/[a-z-]+\.(?:js|css))(\?v=\w+)?\1/g)) {
+      if (!pages.has(named)) left.add(named + (query ?? ''))
+      else if (query !== stamp) wrong.push(path + ' names ' + named)
+    }
+  }
+  assert.deepEqual([...new Set(wrong)], [])
+  // Served only by a portal that has accounts configured, so this one serves it to nobody.
+  assert.ok(left.has(built))
+})
