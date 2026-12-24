@@ -380,7 +380,8 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
     return work
   }
 
-  async function post(c, draft, {queued = /** @type {any} */ (null)} = {}) {
+  // keep: an utterance of a call never touches the draft (Contract 5.14, 8), so nothing is there to undo either.
+  async function post(c, draft, {queued = /** @type {any} */ (null), keep = false} = {}) {
     const key = uuid()
     made.add(key)
     if (queued) queuedKeys.add(key)
@@ -398,8 +399,10 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
     if (!queued) c.entries.push({key, live: pendingLive(item), stop: null})
     c.sending = [...c.sending, item]
     const sent = {...flagsOf(item), text: item.text, references: item.references, files: item.draft.files}
-    c.undo = {kind: queued ? 'queued' : 'sent', key, operation: null, until: queued?.bound ?? null, draft: sent}
-    await outbox.draft(c.id, null)
+    if (!keep) {
+      c.undo = {kind: queued ? 'queued' : 'sent', key, operation: null, until: queued?.bound ?? null, draft: sent}
+      await outbox.draft(c.id, null)
+    }
     emit(c)
     await deliver(c, key)
     const refused = c.sending.find(one => one.key === key && one.state === 'refused')
@@ -683,17 +686,17 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
       check()
       return chatOf(uuid()).id
     },
-    async send(id, draft) {
+    async send(id, draft, {keep = false} = {}) {
       check()
-      return post(chatOf(id), draft)
+      return post(chatOf(id), draft, {keep})
     },
-    async queue(id, draft, mode = 'next') {
+    async queue(id, draft, mode = 'next', {keep = false} = {}) {
       check()
       const c = chatOf(id)
       const behind = runningEntry(c)
-      if (!behind) return post(c, draft)
+      if (!behind) return post(c, draft, {keep})
       const bound = behind.live.turn.operation
-      return post(c, draft, {queued: {bound, after: behind.key, mode}})
+      return post(c, draft, {queued: {bound, after: behind.key, mode}, keep})
     },
     async take(id) {
       check()

@@ -744,3 +744,41 @@ test('a take in a tab that was open before another tab queued the text removes i
   assert.equal(host.of('chats.queue').filter(c => c.input.op === 'put').length, 1)
   assert.deepEqual(await one.outbox.all(chat), [])
 })
+
+test('a send and a queue with keep true leave the stored draft of the chat and its undo as they were, and without keep both are as before', async () => {
+  const {host, page} = world()
+  const {store, outbox} = page()
+  const chat = store.newChat()
+  await store.send(chat, draft('first'))
+  // What the person has typed and not sent, with the undo of the last send still there.
+  const typed = draft('typed', ['a.txt'])
+  await outbox.draft(chat, typed)
+  const undo = store.chat(chat).undo
+  assert.equal(undo.kind, 'sent')
+
+  // The first turn runs, so this one is queued behind it.
+  const queued = await store.queue(chat, draft('spoken while it runs'), 'next', {keep: true})
+  assert.equal(queued.code, null)
+  assert.equal(store.chat(chat).queue.text, 'spoken while it runs')
+  assert.deepEqual(await store.draft(chat), typed)
+  assert.deepEqual(store.chat(chat).undo, undo)
+
+  const other = store.newChat()
+  await outbox.draft(other, typed)
+  const sent = await store.send(other, draft('spoken'), {keep: true})
+  assert.equal(sent.code, null)
+  assert.equal(host.turns.length, 2)
+  assert.deepEqual(await store.draft(other), typed)
+  assert.equal(store.chat(other).undo, null)
+
+  // Without keep, as before: the stored draft is gone and the undo is that of this send.
+  const plain = await store.send(other, draft('typed and sent'))
+  assert.equal(await store.draft(other), null)
+  assert.deepEqual([store.chat(other).undo.kind, store.chat(other).undo.key], ['sent', plain.key])
+  const third = store.newChat()
+  await store.send(third, draft('one'))
+  await outbox.draft(third, typed)
+  const behind = await store.queue(third, draft('two'))
+  assert.equal(await store.draft(third), null)
+  assert.deepEqual([store.chat(third).undo.kind, store.chat(third).undo.key], ['queued', behind.key])
+})
