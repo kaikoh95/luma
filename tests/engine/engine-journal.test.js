@@ -1,6 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {join} from 'node:path'
+import {digestOf} from '../../hub/connector-standing.js'
 import {openJournal} from '../../hub/engine-journal.js'
 import {openStore} from '../../hub/engine-store.js'
 import * as make from '../support/journal-entries.js'
@@ -2117,5 +2118,138 @@ test('a card may pin a route without a digest, and anything else only with one',
   await put(journal, [pin('route', 's')])
   for (const kind of ['note', 'draft', 'media'])
     await assert.rejects(put(journal, [pin(kind, null)]), invalid('entries.0.pinned.0.sha'), kind)
+  await journal.close()
+})
+
+test('a row of clips in each of its two forms is taken and a mixed one is refused', async t => {
+  const h = host(t)
+  await h.put(clip.id, clip)
+  await h.put(policy.id, policy)
+  assert.deepEqual(h.rows('clips'), [clip, policy])
+  const mixed = [
+    [{...clip, days: 30}, 'changes.0.value.days'],
+    [{...policy, device: 'device_1'}, 'changes.0.value.device'],
+    [{...policy, kind: 'file', text: null}, 'changes.0.value.kind'],
+    [{...clip, ...policy, form: 'clip'}, 'changes.0.value.days'],
+    [{...clip, ...policy}, 'changes.0.value.device']
+  ]
+  for (const [value, at] of mixed) await assert.rejects(h.put(value.id, value), {code: 'invalid_change', at})
+  assert.deepEqual(h.rows('clips'), [clip, policy])
+})
+
+// One standing grant of Contract 5.25 for the connection of the support file, with the digest that fits.
+const standingGrant = (name, what, x = {}) => {
+  const {id = 'stand_' + 'g'.repeat(22), connection = 'conn_a'} = x
+  const given = {by: '00000000-0000-4000-8000-000000000001', at: 500, surface: 'app'}
+  return {id, connection, covers: what, given, digest: digestOf(id, connection, name, what, given)}
+}
+
+test('a connection and an admission hold a standing grant in its closed form, and switches that are not good are refused at switches', async () => {
+  const {store, journal} = fresh()
+  const press = {...make.connection().switches, version: 2}
+  const grant = standingGrant('web_address', {host: 'docs.example.com'})
+  const good = {...press, web_address: {value: 'standing', grants: [grant]}}
+  const record = value => connected(make.connection({switches: value}))
+  const admitted = value => make.reserved({admission: make.admission({switches: value})})
+  await put(journal, [record(good), make.runOpened(), admitted(good)])
+  assert.deepEqual(journal.view.connection('conn_a').switches, good)
+  assert.deepEqual(journal.view.operation('op_1').admission.switches, good)
+  const appends = store.counts().appends
+
+  const bad = [
+    {...press, version: 3},
+    {...press, device_action: 'standing'},
+    {...press, device_action: null},
+    {...press, web_address: {value: 'standing', grants: []}},
+    {...press, web_address: {value: 'standing', grants: [{...grant, more: 1}]}},
+    {...press, web_address: {value: 'standing', grants: [{...grant, digest: 'sha256:' + '0'.repeat(64)}]}},
+    {
+      ...press,
+      web_address: {value: 'standing', grants: [standingGrant('web_address', grant.covers, {connection: 'conn_b'})]}
+    },
+    {...good, version: 1}
+  ]
+  for (const value of bad) {
+    await assert.rejects(put(journal, [record(value)]), invalid('entries.0.record.switches'), JSON.stringify(value))
+    await assert.rejects(
+      put(journal, [admitted(value)]),
+      invalid('entries.0.admission.switches'),
+      JSON.stringify(value)
+    )
+  }
+  // The hosted door takes no grant.
+  await assert.rejects(
+    put(journal, [connected(make.connection({door: 'hosted', switches: good}))]),
+    invalid('entries.0.record.switches')
+  )
+  assert.equal(store.counts().appends, appends)
+  await journal.close()
+})
+
+test('an approver of kind standing names its grant with no surface, no proof and no card, and no other mix is written', async () => {
+  const {store, journal} = fresh()
+  const standing = x => ({
+    kind: 'standing',
+    id: 'stand_' + 'g'.repeat(22),
+    surface: 'none',
+    proofClass: 'none',
+    card: null,
+    digest: 'sha256:' + 'a'.repeat(64),
+    at: 500,
+    ...x
+  })
+  await put(journal, [make.runOpened(), make.intended({approver: standing()})])
+  await put(journal, [make.settledEffect({receipt: make.receipt({approver: standing()})})])
+  assert.deepEqual(journal.view.receipts('run_1').at(-1).approver, standing())
+  const appends = store.counts().appends
+
+  const refused = async (approver, place) => {
+    await assert.rejects(put(journal, [make.intended({approver})]), invalid('entries.0.approver.' + place), place)
+    await assert.rejects(
+      put(journal, [make.settledEffect({receipt: make.receipt({approver})})]),
+      invalid('entries.0.receipt.approver.' + place),
+      place
+    )
+  }
+  await refused(standing({surface: 'app'}), 'surface')
+  await refused(standing({proofClass: 'os-prompt'}), 'proofClass')
+  await refused(standing({card: 'hand_1'}), 'card')
+  await refused(standing({id: null}), 'id')
+  await refused(standing({digest: null}), 'digest')
+  await refused(standing({more: 1}), 'more')
+  for (const name of ['id', 'surface', 'proofClass', 'card', 'digest', 'at'])
+    await refused(without(standing(), name), name)
+  // A person's approver has its card as before.
+  await refused(make.approver({card: null}), 'card')
+  assert.equal(store.counts().appends, appends)
+  await journal.close()
+})
+
+test('a connection is recorded with a time without the portal or with none, an entry without the field reads as null, and another time is refused', async () => {
+  const {journal} = fresh()
+  await put(journal, [connected(make.connection())])
+  assert.equal(journal.view.connection('conn_a').away, null)
+  assert.equal(journal.view.connections()[0].away, null)
+  for (const after of [900000, 3600000, 86400000]) {
+    await put(journal, [connected(make.connection({away: {after, since: 1000}}))])
+    assert.deepEqual(journal.view.connection('conn_a').away, {after, since: 1000})
+  }
+  await put(journal, [connected(make.connection({away: null}))])
+  assert.equal(journal.view.connection('conn_a').away, null)
+  for (const [value, place] of [
+    [{after: 300000, since: 1000}, 'away.after'],
+    [{after: '900000', since: 1000}, 'away.after'],
+    [{after: 900000}, 'away.since'],
+    [{after: 900000, since: null}, 'away.since'],
+    [{after: 900000, since: 1000, more: 1}, 'away.more'],
+    [900000, 'away']
+  ])
+    await assert.rejects(
+      put(journal, [connected(make.connection({away: value}))]),
+      invalid('entries.0.record.' + place)
+    )
+  // A hold by portal-away is one more hold of the record.
+  await put(journal, [connected(make.connection({holds: [{kind: 'pause', by: 'portal-away', at: 1000}]}))])
+  assert.equal(journal.view.lastHeld('conn_a'), 1000)
   await journal.close()
 })
