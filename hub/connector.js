@@ -498,11 +498,10 @@ export function createContract({engine, parts, ports}) {
       kept = rest
     }
 
-    // A client command with no ID gets one here. No repeat of it is recognised.
+    // A command with no ID gets one here, a client's or a connected program's. No repeat of it is recognised.
     const mint =
       key === null &&
-      !fromConnection(requester) &&
-      CLIENTS.includes(requester.kind) &&
+      (fromConnection(requester) || CLIENTS.includes(requester.kind)) &&
       parts.registry.action(action)?.retry === 'keyed'
 
     const made = await engine.start({
@@ -537,7 +536,15 @@ export function createContract({engine, parts, ports}) {
     return made
   }
 
-  const own = {describe, inspect, start}
+  // A connected program's words to a run need no key either.
+  const steer = call =>
+    engine.steer(
+      call.input.key == null && fromConnection(call.requester)
+        ? {...call, input: {...call.input, key: ports.newId('')}}
+        : call
+    )
+
+  const own = {describe, inspect, start, steer}
   return Object.freeze(
     Object.fromEntries(entries.map(name => [name, guard(parts, own[name] ?? (call => engine[name](call)))]))
   )
