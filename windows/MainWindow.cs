@@ -220,9 +220,11 @@ sealed partial class MainWindow : Form {
         foreach (var destination in ScreenLinks.Sidebar) {
             var label = PageTitle(destination);
             var button = Btn(links,"    "+label,10,index*41,172,39,() => OpenScreen(destination));
-            button.AccessibleDescription = $"Ctrl+{++index}";
-            if (destination==ScreenPage.Home) button.AccessibleDescription += " or Ctrl+Shift+H";
-            shortcuts.SetToolTip(button,$"{label}    {button.AccessibleDescription}");
+            index++;
+            var keys = ScreenLinks.Digit(destination) is {} digit ? $"Ctrl+{digit}" :
+                destination==ScreenPage.Home ? "Ctrl+Shift+H" : null;
+            if (keys != null) button.AccessibleDescription = keys;
+            shortcuts.SetToolTip(button,keys == null ? label : $"{label}    {keys}");
             button.TextAlign = ContentAlignment.MiddleLeft;
             if (destination!=ScreenPage.Settings) nav[label] = button;
         }
