@@ -1,6 +1,7 @@
 // Contract 6.3: the one place that puts the engine together. engineOf hands the host every kind, door, adapter, port
 // and attach of the products, in one fixed order, with the workspace and the account of the first start.
 // No ts-check: hub/engine-parts.js and hub/universe-learning.js, which this file imports, hold model instructions.
+import {readFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {releaseTag} from '../web/release.js'
 import {automationsAttach, createAutomationDoors} from './automations-door.js'
@@ -11,6 +12,7 @@ import {clipDoors, clipsToday} from './clips-today.js'
 import {classes} from './cutover.js'
 import {createDiagramIndex, diagramDoors} from './diagram-index.js'
 import {realClock} from './engine-clock.js'
+import {fromConnection} from './engine-contract.js'
 import {engineParts} from './engine-parts.js'
 import {createProducts} from './engine-products.js'
 import {hostSecrets} from './host-secrets.js'
@@ -50,13 +52,36 @@ function joined(tables) {
   return Object.freeze(all)
 }
 
+// What came across at the first start (Contract 6.1, report.json). folder is the folder of before, or null on a new
+// computer. The owner is answered, in the app and in the owner's own web workspace, and the place of the folder goes
+// to the app alone. The file is read at each call and nothing of it is kept.
+export function beforeDoors(folder) {
+  return Object.freeze({
+    'storage.before': Object.freeze({
+      read: true,
+      lane: () => null,
+      long: false,
+      through: null,
+      run: async ({channel, requester, input}) => {
+        if (fromConnection(requester) || requester.account?.standing !== 'owner')
+          throw Object.assign(Error('not_found'), {code: 'not_found', status: 404})
+        if (input === null || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).length)
+          throw Object.assign(Error('invalid_input'), {code: 'invalid_input', status: 400})
+        if (!folder) return null
+        const {at, counts, left, waiting, bytes} = JSON.parse(await readFile(join(folder, 'report.json'), 'utf8'))
+        return {at, counts, left, waiting, bytes, folder: channel?.via === 'app' ? folder : null}
+      }
+    })
+  })
+}
+
 /**
  * hub is today's hub and dir its folder. start is what firstStart answered: the workspace and the account are its
- * own. ports are those of Contract 4E that the caller has, such as clock, random and presence. Beside them a test
+ * own, and folder is the folder of before. ports are those of Contract 4E that the caller has, such as clock, random and presence. Beside them a test
  * hands in open, in place of what this machine has: fetcher, scan and programs for the providers, find and sources,
  * and what open of hub/machine-ports.js takes. wrapKey is the wrapping key of the host's secrets.
  *
- * @param {{hub: any, dir: string, start: {workspace: string, account: string}, ports?: any, made?: any,
+ * @param {{hub: any, dir: string, start: {workspace: string, account: string, folder?: string|null}, ports?: any, made?: any,
  *   wrapKey?: any}} given
  */
 export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
@@ -175,6 +200,7 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
       createAutomationDoors({clock}),
       universeDoors(),
       storageDoors({catalogue: storage}),
+      beforeDoors(start.folder ?? null),
       clipDoors(),
       lessonDoors()
     ]),
