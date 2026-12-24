@@ -5,6 +5,7 @@
 import {queue as writeQueue} from './chat-marks.js'
 import {createHandoffs} from './engine-handoffs.js'
 import {sha} from './engine-identity.js'
+import {toInput} from '../web/references.js'
 
 const prefix = 'chatqueue_'
 const PURPOSE = 'reasoning-only'
@@ -30,6 +31,18 @@ const moved = (kept, now) => {
   return kept.permission !== now.permission ? 'permission_changed' : null
 }
 
+// A page holds a REFERENCE and a run takes {kind, id, revision} (Contract 5.3). One that a run does not take stays as
+// it is, so that the start refuses it and nothing is left out in silence.
+export const inputReferences = (view, references) =>
+  references.map(reference => {
+    if (!reference?.v) return reference
+    const note =
+      reference.kind === 'diagram'
+        ? view.rows('notes').find(row => row.body.diagrams?.some(diagram => diagram.id === reference.id))?.id
+        : null
+    return toInput(reference, {reference, note}) ?? reference
+  })
+
 /** @param {string} action @param {string | null} [reason] */
 const answer = (action, reason = null) => ({do: action, reason})
 
@@ -37,8 +50,9 @@ export function judge(view, item, {scope, linked}) {
   const operation = view.operation(item.bound)
   if (!operation) return answer('hold', 'not_found')
   const run = view.run(operation.run)
-  const steers = run.state === 'waiting' && item.mode === 'steer'
-  if (run.state === 'running' || (run.state === 'waiting' && !steers)) return answer('wait')
+  // One that the person let go as steering goes to a running run too.
+  const steers = item.mode === 'steer' && (run.state === 'waiting' || (run.state === 'running' && item.released))
+  if ((run.state === 'running' || run.state === 'waiting') && !steers) return answer('wait')
   if (!item.released && !steers) {
     // A paused run has not ended.
     if (run.state === 'blocked' && run.reason === null) return answer('wait')
@@ -51,7 +65,8 @@ export function judge(view, item, {scope, linked}) {
   if (changed) return answer('hold', changed)
   if (item.by.via === 'portal' && !linked) return answer('hold', 'link_ended')
   if (!steers) return answer('send')
-  const open = view.waiting({run: run.id}).some(card => !stale(view, card.id))
+  // A running run takes words with no card open.
+  const open = run.state === 'running' || view.waiting({run: run.id}).some(card => !stale(view, card.id))
   return open ? answer('steer') : answer('refuse', 'stale_card')
 }
 
@@ -104,9 +119,13 @@ export function createQueue({journal, contract, stamp, history, levels, linked, 
     if (mode === 'steer' && steersStill(item)) {
       result = await contract.steer({channel, requester, input: {operation: bound, text, key}, signal})
       opened = !result.problem
+    } else if (mode === 'steer' && steered(item)) {
+      // The run took the words before it ended: there is nothing more to send.
+      opened = true
     } else {
       const {machine, answer_only, local_only} = input
-      const words = {text, references, chat, ...(machine && {machine}), answer_only, local_only}
+      const taken = inputReferences(journal.view, references)
+      const words = {text, references: taken, chat, ...(machine && {machine}), answer_only, local_only}
       const start = {action: 'luma.ask', input: words, key, separateFrom: null, wait: 0, base: null}
       const rest = {deadline: null, minted: false, review: false, tell: 'chat'}
       result = await contract.start({channel, requester, input: {...start, ...rest}, signal})
@@ -121,6 +140,12 @@ export function createQueue({journal, contract, stamp, history, levels, linked, 
   function steersStill(item) {
     const run = journal.view.run(journal.view.operation(item.bound)?.run)
     return run?.state === 'waiting' || run?.state === 'running'
+  }
+
+  function steered(item) {
+    const {view} = journal
+    const run = view.run(view.operation(item.bound)?.run)
+    return Boolean(run?.steers?.some(steer => view.text(steer.text)?.text === item.text))
   }
 
   // One look at the row. It gives the run to wait for, or null where there is nothing more to do.

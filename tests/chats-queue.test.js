@@ -480,3 +480,69 @@ test('a wake that comes while the row is being looked at resolves only after it 
   assert.equal(w.starts().length, 1)
   await first
 })
+
+test('Steer now on a running run is one contract.steer and no start, and the row is gone, also when the run ends right after it', async t => {
+  const w = world(t),
+    queue = w.driver()
+  w.run('a', 'running', {chat: 'a', steers: []})
+  await w.put(queue, 'a', {mode: 'steer', released: true})
+  await queue.wake('a')
+  w.move('a', 'done')
+  await queue.wake('a')
+  assert.deepEqual(
+    w.calls.map(call => call.entry),
+    ['steer']
+  )
+  assert.equal(w.read('a'), null)
+})
+
+test('after a restart at sent with the text among the steers of the ended run nothing is sent', async t => {
+  const w = world(t),
+    queue = w.driver()
+  await queue.start()
+  queue.close()
+  await w.port.transact(
+    () => ({
+      changes: [
+        {
+          table: 'texts',
+          id: 'text_steered',
+          value: {
+            id: 'text_steered',
+            author: {kind: 'owner', id: account, label: 'none'},
+            text: 'and then this',
+            bytes: 13,
+            sha: 'sha256:0'
+          }
+        }
+      ],
+      value: true
+    }),
+    {flush: true}
+  )
+  w.run('a', 'done', {chat: 'a', steers: [{text: 'text_steered'}]})
+  await w.put(queue, 'a', {mode: 'steer', released: true, state: 'sent'})
+  await w.restart()
+  await w.driver().start()
+  assert.equal(w.read('a'), null)
+  assert.equal(w.calls.length, 0)
+})
+
+test('a queued follow-up with a reference of the page is sent with the three fields that a run takes', async t => {
+  const w = world(t),
+    queue = w.driver()
+  w.run('a')
+  const reference = {
+    v: 1,
+    kind: 'file',
+    workspace: 'w',
+    id: 'f1',
+    universe: null,
+    revision: 1,
+    sub: null,
+    label: 'a.txt'
+  }
+  await w.put(queue, 'a', {references: [reference]})
+  await queue.start()
+  assert.deepEqual(w.starts()[0].input.input.references, [{kind: 'file', id: 'f1', revision: 1}])
+})

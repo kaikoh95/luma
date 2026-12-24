@@ -2,6 +2,7 @@
 // and an ordinary LAN pairing keeps its existing policy.
 import {createHash,randomBytes} from 'node:crypto'
 import {baseId} from './coordinator.js'
+import {Problem} from './core.js'
 
 export const interactive=row=>!row.parentChatId && !row.parentTurnId && !row.scheduleId && !row.agentGoalId && !row.goalId
 const localChat=row=>row.self===baseId && row.account==='owner' && interactive(row) && !row.historyCleared && row.chatId
@@ -17,8 +18,21 @@ const ownNotes=hub=>{
 }
 const inApp=(hub,self)=>self===baseId || hub.data.devices?.some(d=>d.id===self && !d.cloudPin)
 
+// Without a previous list, one that cannot be read must not pass for an empty
+// one: that would say that there is nothing to hold.
+function heldChats(hub,chats,previous){
+  if(previous){
+    const held=previous.chatIds||[]
+    return chats?held.filter(id=>!hub.adapters.chat.gone(id)):[...held]
+  }
+  if(!chats) throw new Problem(503,'Luma can’t read your chats right now. Restart Luma, then try again.')
+  return [...new Set(chats.map(row=>row.chatId).filter(Boolean))]
+}
+
 // No prior decision means this is the initial snapshot. Keep only live IDs
 // when refreshing a previous choice (clear history, deletes and retention).
+// A chat of the engine stays until it is gone: it can be listed before its
+// first turn stands, and one that is dropped too soon shows.
 export function localInventory(hub,previous){
   const collect=(rows,key,include,id='id')=>{
     const held=previous && new Set(previous[key])
@@ -31,7 +45,7 @@ export function localInventory(hub,previous){
   const {chatRuns,workflows,goals,schedules}=hub.data,chats=engineChats(hub)
   return {
     chatIds:chats===undefined?collect(chatRuns,'chatIds',localChat,'chatId'):
-      chats?collect(chats,'chatIds',null,'chatId'):[...previous?.chatIds||[]],
+      heldChats(hub,chats,previous),
     noteIds:notesOffline(hub)?[...previous?.noteIds||[]]:collect(ownNotes(hub),'noteIds'),
     workflowIds:collect(workflows,'workflowIds'),
     goalIds:collect(goals,'goalIds',g=>(g.owner||baseId)===baseId && !g.scheduleId),

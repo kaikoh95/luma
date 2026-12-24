@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {createRegistry, toolRows} from '../../hub/action-registry.js'
+import {consentSha, grantOf} from '../../hub/automation-holds.js'
 import {actor, asks, limits} from '../../hub/engine-contract.js'
 import {sha} from '../../hub/engine-identity.js'
 import {channel, fullGrant, gateWorld, machine, other, pressSwitches, route} from '../support/gate.js'
@@ -1888,7 +1889,22 @@ test('a paired device and a schedule reach the operations that they asked for th
   const owners = await w.admit(w.call())
   const write = (requester, name) => w.call({requester, input: {chat: 'chat_1', name, content: 'x'}})
   const devices = await w.admit(write(w.device, 'b.txt'))
-  const schedules = await w.admit(write(w.schedule, 'c.txt'))
+  // A schedule starts only what its own row says, under the key of an occurrence.
+  const scheduled = write(w.schedule, 'c.txt')
+  const body = {
+    status: 'active',
+    automation: null,
+    timing: {cadence: 'daily', firstAt: '2027-01-01T09:00:00.000Z', timeZone: 'UTC', minutes: null},
+    template: {action: scheduled.action, input: scheduled.input, pin: null, budget: null},
+    ceiling: null,
+    exact: null,
+    reviewed: null
+  }
+  const offered = w.registry.actions.filter(row => row.exposure.models !== 'none').map(row => row.id)
+  const consent = {sha: consentSha({body}), grant: grantOf(w.view, body.template, offered)}
+  await w.put('schedule', w.schedule.id, {body: {...body, consent}})
+  const about = {kind: 'schedule', id: w.schedule.id}
+  const schedules = await w.admit({...scheduled, about, key: 'occ_' + 'o'.repeat(43)})
   passed(await w.check(entry(w, 'inspect', devices.operation, w.device)))
   passed(await w.check(entry(w, 'inspect', schedules.operation, w.schedule)))
   for (const [requester, operation] of [

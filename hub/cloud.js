@@ -229,6 +229,8 @@ export class CloudTasks {
     const old=this.hub.data.cloud,signIn={old,pool:this.ownerPool(),verifier:randomBytes(32).toString('base64url'),expires:Date.now()+300000}
     const challenge=hash(signIn.verifier),label=this.hub.hostPlatform
     requireThat(['macos','windows','linux'].includes(label),400,'Use the desktop app.')
+    // A list that cannot be made is refused before the relay hears of this device.
+    localInventory(this.hub,this.hub.data.cloud?.localWork)
     this.signIn=signIn
     this.signInError=null
     try{
@@ -336,6 +338,7 @@ export class CloudTasks {
     requireThat(!hub.data.cloud && !this.enabling,409,'Disconnect the previous cloud link first.')
     const value=String(ticket||'').trim().replace(/^luma:\/\/sync\?/,'')
     requireThat(credential.test(value),400,'Paste the setup code from your signed-in Luma website.')
+    localInventory(hub)
     this.enabling=true
     try{
       const {signal}=this.controller

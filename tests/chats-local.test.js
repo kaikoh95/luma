@@ -15,6 +15,10 @@ const held = more => ({chatIds: [], noteIds: [], workflowIds: [], goalIds: [], s
 const chatOf = (chatId, ...turns) => ({chatId, turns: turns.map(turn => [turn, 'done'])})
 const double = rows => ({
   rows,
+  removed: new Set(),
+  gone(chat) {
+    return this.removed.has(chat)
+  },
   localChats() {
     return this.rows
   }
@@ -112,7 +116,6 @@ test('hub.adapters with chat null: the list stays as it is, as with localChats n
   hub.adapters = {chat: null}
 
   assert.deepEqual(localInventory(hub, hub.data.cloud.localWork).chatIds, ['new'])
-  assert.deepEqual(localInventory(hub).chatIds, [])
   assert.equal(localWorkStatus(hub, 'pool').chats, 1)
   markLocalNote(hub, baseId, 'n1')
   assert.deepEqual(listed(hub), ['new'])
@@ -189,4 +192,90 @@ test('providerPorts takes names and goes on without it', async () => {
   }
   assert.deepEqual(await titles({names: {chat: id => 'Title of ' + id}}), ['Title of chat_1'])
   assert.deepEqual(await titles({}), [null])
+})
+
+// A hub with the calls that reach the relay, which answers as a sign-in and a registration that succeed.
+function relay(t, data) {
+  const made = world(t, data)
+  // The fake hub is registered by itself. Without a registration of the test there is none, and so no list.
+  if (!data?.cloud) delete made.hub.data.cloud
+  made.hub.startClipboard = () => {}
+  made.hub.hostPlatform = 'macos'
+  const sent = []
+  const cloud = new CloudTasks(made.hub, {}, async ({op}) => {
+    sent.push(op)
+    if (op === 'register') return {key: 'k'.repeat(43), expires: 4_070_908_800_000}
+    if (op === 'verifyDevice') return {ok: true}
+    return {id: MACHINE, expires: 4_070_908_800_000}
+  })
+  const signIn = async () => {
+    // The wait for the answer of the relay is called by hand, so that the test can await it.
+    const finish = cloud.finishSignIn
+    cloud.finishSignIn = async () => {}
+    await cloud.startSignIn()
+    cloud.finishSignIn = finish
+    await cloud.finishSignIn(cloud.signIn)
+    assert.ok(!cloud.signInError)
+  }
+  return {...made, cloud, sent, signIn}
+}
+
+test('a chat that was added and is not in localChats stays in the list after a mark of a note, a sign-in, Keep, and out and in again, and one for which gone is true leaves it', async t => {
+  const {hub, chat, local, cloud, signIn} = relay(t, {
+    rows: [chatOf('older', 't1')],
+    cloud: signedOut({key: 'k'.repeat(43)}),
+    notes: [note('n1', 'a'), note('n2', 'b')]
+  })
+  const both = () => assert.deepEqual(listed(hub), ['older', 'new'])
+  const press = async action => {
+    const {revision} = localWorkStatus(hub, cloud.ownerPool())
+    await cloud.setup({op: 'localWork', action, revision, machineId: MACHINE})
+  }
+
+  local.add('older')
+  local.add('new')
+  both()
+  markLocalNote(hub, baseId, 'n1')
+  both()
+  await signIn()
+  both()
+  await press('keep')
+  both()
+  await cloud.setup({op: 'signOut', machineId: MACHINE})
+  both()
+  await signIn()
+  both()
+
+  await cloud.setup({op: 'signOut', machineId: MACHINE})
+  chat.removed.add('new')
+  markLocalNote(hub, baseId, 'n2')
+  assert.deepEqual(listed(hub), ['older'])
+})
+
+test('without a list of before, localInventory throws 503 with the adapter null and with localChats null: startSignIn and setup with a ticket reject, nothing was sent and cloud is unchanged', async t => {
+  for (const fault of [null, double(null)]) {
+    const {hub, cloud, sent} = relay(t)
+    hub.adapters = {chat: fault}
+
+    assert.throws(() => localInventory(hub), {status: 503})
+    await assert.rejects(cloud.startSignIn(), {status: 503})
+    await assert.rejects(cloud.setup({ticket: 't'.repeat(43)}), {status: 503})
+    assert.deepEqual(sent, [])
+    assert.equal(hub.data.cloud, undefined)
+    assert.equal(cloud.signIn ?? null, null)
+    assert.ok(!cloud.enabling)
+  }
+})
+
+test('with a list of before, a sign-in goes through a fault of the chats and the list is the same', async t => {
+  for (const fault of [null, double(null)]) {
+    const {hub, cloud, signIn} = relay(t, {
+      cloud: signedOut({key: 'k'.repeat(43), localWork: held({chatIds: ['new']})})
+    })
+    hub.adapters = {chat: fault}
+
+    await signIn()
+    assert.equal(cloud.signedIn, true)
+    assert.deepEqual(listed(hub), ['new'])
+  }
 })
