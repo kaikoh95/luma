@@ -7,6 +7,7 @@ import {randomUUID} from 'node:crypto'
 import {homedir} from 'node:os'
 import {isDeepStrictEqual} from 'node:util'
 import {referencePrompt} from '../web/workflows.js'
+import {callConnector, listConnector} from './agent-connectors.js'
 import {browserAddress} from './agent-public-page.js'
 import {connectWork} from './assist.js'
 import {flowOf, flowsOf, removeFlow, saveFlow} from './beam-flows.js'
@@ -22,12 +23,14 @@ import {limits} from './engine-contract.js'
 import {createInput} from './engine-input.js'
 import {createSurfaces} from './engine-surfaces.js'
 import {createActions, machineKind} from './machine-actions.js'
+import {createConnectorWork} from './machine-connectors.js'
 import {machineDoors} from './machine-doors.js'
 import {machineExecutor, machineLink, works} from './machine-link.js'
 import {findProgram, probeProgram} from './model-program.js'
 import {createPageReader} from './page-read.js'
 import {plan, routeCommand, validate} from './planner.js'
 import {filesKind} from './products-files.js'
+import {todayKind} from './products-today.js'
 import {claude} from './program-claude.js'
 import {codex} from './program-codex.js'
 import {gemini} from './program-gemini.js'
@@ -297,6 +300,30 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
     }
   }
 
+  // ------------------------------------------------------------------ the skills and connectors of today's agent
+
+  // Read over made.hub.agent at each use: null before attach and while the agent is not there.
+  const agent = () => hub()?.agent ?? null
+  const installed = () => agent()?.featureRoutes?.detected ?? null
+  // The server of each tool that the owner has allowed now, by the tool's ID.
+  function connectors() {
+    const found = agent()
+    if (!found) return null
+    const servers = new Map(found.entries.map(entry => [entry.id, entry]))
+    return Object.fromEntries(
+      Object.entries(found.settings().connectors ?? {}).flatMap(([tool, server]) =>
+        servers.has(server) ? [[tool, servers.get(server)]] : []
+      )
+    )
+  }
+  const connectorWork = createConnectorWork({
+    connectors,
+    list: entry => listConnector(entry, {fetcher: agent()?.fetcher}),
+    call: (entry, tool, input, {signal}) => callConnector(entry, tool, input, {signal, fetcher: agent()?.fetcher}),
+    machine: own,
+    clock
+  })
+
   // ------------------------------------------------------------------ the table of work
 
   // A part of today's hub that is made at the first use that finds it. Until then ready says unsupported.
@@ -352,6 +379,7 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
           )
         }),
         createActions({act: open.act ?? act, clock}),
+        connectorWork,
         lazy(['screens.control'], () => {
           const assist = assistance()
           return (
@@ -564,7 +592,7 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
     link,
     web: createPageReader({clock, surfaces, resolve, ...(open.request && {request: open.request})}),
     catalogue: {...base.catalogue, allows, saysExactly},
-    kinds: [filesKind({clock}), machineKind({clock, inventory, open: opened})],
+    kinds: [filesKind({clock}), machineKind({clock, inventory, open: opened}), todayKind({clock, installed})],
     doors: {...base.doors, 'providers.list': listing, ...machineDoors({sessions, tabs: () => here?.tabs ?? null})},
     more,
     attach,

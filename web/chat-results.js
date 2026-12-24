@@ -241,6 +241,51 @@ function leftCard(document, {store, preview}) {
   }
 }
 
+// The pages of luma.navigate, by the name that SHELL.go takes (Contract 5.2). The app and the portal have each.
+const PAGES = [
+  'home',
+  'pool',
+  'goals',
+  'activity',
+  'clipboard',
+  'schedules',
+  'usage',
+  'overview',
+  'workflows',
+  'chats',
+  'browsers',
+  'desktops',
+  'beams',
+  'notes',
+  'universes',
+  'storage',
+  'advanced',
+  'settings',
+  'account',
+  'install'
+]
+
+// One link to a page of Luma. Nothing moves until the person presses it.
+function openCard(document, {shell}) {
+  const {root, line, link, offer, name} = frame(document)
+  const title = line('title')
+  const note = line('note')
+  let card
+  const open = link(() => shell.go(card.page))
+  return {
+    root,
+    set(next) {
+      card = next
+      const there = PAGES.includes(next.page)
+      write(title, next.title)
+      write(note, there ? '' : 'This page is not available here.')
+      if (there) offer(open, `Open ${next.title}`, next.title)
+      else open.hidden = true
+      name('Page', next.title)
+    }
+  }
+}
+
 // The nodes in the order of the answer. The arrow to the next one points down, any other one names its target.
 function drawing(document, {nodes, edges}) {
   const list = element(document, 'ol', 'luma-result-diagram')
@@ -309,7 +354,7 @@ function sessionCard(document, {shell}) {
   }
 }
 
-const MAKERS = {child: childCard, artefact: artefactCard, item: itemCard, left: leftCard}
+const MAKERS = {child: childCard, artefact: artefactCard, item: itemCard, left: leftCard, open: openCard}
 const BLOCKS = {diagram: diagramCard, session: sessionCard}
 
 function keyOf(card) {
@@ -317,6 +362,7 @@ function keyOf(card) {
   if (card.kind === 'artefact') return JSON.stringify(['artefact', card.id])
   if (card.kind === 'left') return JSON.stringify(['left', card.step, card.operation])
   if (card.kind === 'block') return JSON.stringify(['block', card.name, card.id])
+  if (card.kind === 'open') return JSON.stringify(['open', card.page])
   return JSON.stringify([card.kind, card.reference?.kind, card.reference?.id, card.reference?.revision])
 }
 
