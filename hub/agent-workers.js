@@ -16,7 +16,7 @@ export const workerNames=Object.freeze({'worker:codex':'Codex agent','worker:cla
 export function workerSupportsImages(id,options){
   return (id==='worker:codex' || id==='worker:claude') && options?.desktopImages===true
 }
-function imageTransport(id,help){
+export function imageTransport(id,help){
   if(id==='codex') return /(?:^|\s)--image(?:\s|=|$)/.test(help)
   // The restricted Claude planner accepts a single streaming user message.
   // Gemini @file would require a file tool, and its ACP mode persists images.
