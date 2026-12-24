@@ -165,7 +165,8 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
       text: input.text,
       references: input.references ?? [],
       continues: input.chat ?? null,
-      localOnly: local
+      localOnly: local,
+      target: input.machine ?? null
     })
     const steers = steersFor(view, run, new Set()).map(steer => steerPart(view, steer))
     const call = withParts(
@@ -294,6 +295,9 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
     const view = () => RUN.view()
     const lane = fromConnection(RUN.requester) ? 'connection' : 'owner'
     const opened = view().run(RUN.id)
+    // The machine that the input of the run names, or null: with the host of the route it reads what a look-up finds.
+    const asked = view().text(view().operation(opened.operation)?.input)
+    const target = (asked?.text != null ? JSON.parse(asked.text).machine : null) ?? null
 
     // The call in hand, whether it stands in the journal, and what of the one before is not written yet.
     let spec = CALLSPEC,
@@ -479,7 +483,8 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
               route: spec.route,
               kind,
               query,
-              id
+              id,
+              target
             })
             if (!answered.ok) data(codes[answered.code].sentence, {kind, author: LUMA})
             else if (answered.schema) {

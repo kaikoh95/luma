@@ -1,5 +1,6 @@
 // Contract X: the messages between the launcher and the hub, one JSON object to a line, both ends.
-import {contractVersion, limits, refusal} from './engine-contract.js'
+import {homeTag, splitName} from './connector-carried.js'
+import {codes, contractVersion, limits, refusal} from './engine-contract.js'
 import {revision} from './connector-tools.js'
 
 // The fields of each message besides v, id and type. A hello carries a label or a capability, never both.
@@ -47,9 +48,15 @@ const hubOf = contract => {
   return hubs.get(contract)
 }
 
-export function serve({contract, stamp, toolCall}, {channel, stream, clock}) {
+// carry(tag) -> CARRY|null is asked at the hello of a name with the tag of another Constellation (Contract 5.24).
+// With a CARRY each message is handed on and nothing is stamped here.
+export function serve({contract, stamp, toolCall, carry = null}, {channel, stream, clock}) {
   const hub = hubOf(contract)
   const self = {connection: null, refused: false}
+  const inside = channel.insideRun ?? null
+  // The way of a carried name once its hello was answered: {way, label, served}.
+  let far = null,
+    greeting = false
   const waits = new Map()
   const greeted = new AbortController()
   let held = null,
@@ -70,7 +77,7 @@ export function serve({contract, stamp, toolCall}, {channel, stream, clock}) {
     waits.clear()
     stream.close()
   }
-  const handle = {served: () => hub.served.get(self.connection) ?? null, close: end}
+  const handle = {served: () => (far ? null : (hub.served.get(self.connection) ?? null)), close: end}
   if (hub.open.size >= limits.channels.all) {
     stream.close()
     return handle
@@ -85,35 +92,75 @@ export function serve({contract, stamp, toolCall}, {channel, stream, clock}) {
     if (served !== null) hub.served.set(self.connection, served)
   }
 
-  function greet(message) {
-    greeted.abort()
-    const asked = {...channel, label: message.label ?? null, capability: message.capability ?? null}
-    held = asked
-    // An unknown label is refused before the rest of its hello is read, so nothing is kept for it.
-    const who = stamped()
-    // All refused channels count as one label, whatever they call themselves.
-    if (!who.ok) {
-      held = null
-      asking = asked
-      if (!self.refused && [...hub.open].filter(one => one.refused).length >= limits.channels.label) return end()
-      self.refused = true
-      return reply(message, {code: who.code})
-    }
-    const connection = JSON.stringify([asked.via, asked.machine, asked.label ?? asked.capability])
-    if (
-      asked.label !== null &&
-      [...hub.open].filter(one => one.connection === connection).length >= limits.channels.label
-    )
+  // All refused channels count as one label, whatever they call themselves.
+  function refuse(message, code) {
+    if (!self.refused && [...hub.open].filter(one => one.refused).length >= limits.channels.label) return end()
+    self.refused = true
+    reply(message, {code})
+  }
+  // The channels of one name are counted, and the session begins.
+  function begin(message, connection, counted, answered, served = null) {
+    if (counted && [...hub.open].filter(one => one.connection === connection).length >= limits.channels.label)
       return end()
     self.connection = connection
     self.refused = false
     session = 'session_' + ++hub.sessions
-    keep(message.served)
-    reply(message, {ok: true, session, revision})
+    keep(served)
+    reply(message, {ok: true, session, revision: answered})
+  }
+  const codeOf = answer => (Object.hasOwn(codes, answer?.code) ? answer.code : 'coordinator_offline')
+
+  async function greetFar(message, name, way) {
+    greeting = true
+    const answer = await way.hello(name.label, message.served, inside)
+    greeting = false
+    if (over) return
+    if (answer?.ok !== true) return refuse(message, codeOf(answer))
+    far = {way, label: name.label, served: message.served}
+    begin(message, JSON.stringify(['carried', name.tag, name.label]), true, answer.revision)
+  }
+
+  function greet(message) {
+    greeted.abort()
+    // A name without a tag, or with the tag of this hub's own Constellation, is a local one. Any other is carried.
+    const name = typeof message.label === 'string' ? splitName(message.label) : null
+    const own = typeof channel.constellation === 'string' ? homeTag(channel.constellation) : null
+    const carried = !!name?.tag && name.tag !== own
+    const way = carried ? (carry?.(name.tag) ?? null) : null
+    if (way) return greetFar(message, name, way)
+    const asked = {
+      ...channel,
+      label: (carried ? message.label : name?.label) ?? message.label ?? null,
+      capability: message.capability ?? null
+    }
+    held = asked
+    // An unknown label is refused before the rest of its hello is read, so nothing is kept for it. A carried name
+    // with no way is no label of this hub: the stamp counts it as one.
+    const who = stamped()
+    if (!who.ok || carried) {
+      held = null
+      asking = asked
+      return refuse(message, who.ok ? 'not_connected' : who.code)
+    }
+    begin(
+      message,
+      JSON.stringify([asked.via, asked.machine, asked.label ?? asked.capability]),
+      asked.label !== null,
+      revision,
+      message.served
+    )
   }
 
   async function list(message) {
     if (session === null) return reply(message, {code: 'not_connected'})
+    if (far) {
+      if (message.served !== null) far.served = message.served
+      const answer = await far.way.list(far.label, message.served, inside)
+      return reply(
+        message,
+        Array.isArray(answer?.tools) ? {tools: answer.tools, revision: answer.revision} : {code: codeOf(answer)}
+      )
+    }
     keep(message.served)
     const who = stamped()
     if (!who.ok) return reply(message, {code: who.code})
@@ -134,6 +181,13 @@ export function serve({contract, stamp, toolCall}, {channel, stream, clock}) {
       stamp(asking)
       return reply(message, {result: refusal('not_connected')})
     }
+    if (far) {
+      const wait = new AbortController()
+      waits.set(message.id, wait)
+      const answer = await far.way.call(far.label, far.served, inside, message.tool, message.input, wait.signal)
+      waits.delete(message.id)
+      return reply(message, {result: answer?.result ?? refusal(codeOf(answer))})
+    }
     const who = stamped()
     if (!who.ok) return reply(message, {result: refusal(who.code)})
     const wait = new AbortController()
@@ -153,7 +207,7 @@ export function serve({contract, stamp, toolCall}, {channel, stream, clock}) {
     const message = parse(line)
     if (!message || message.id <= last) return end()
     last = message.id
-    if (message.type === 'hello') return session === null ? greet(message) : end()
+    if (message.type === 'hello') return session === null && !greeting ? greet(message) : end()
     if (message.type === 'list') return list(message)
     if (message.type === 'call') return call(message)
     waits.get(message.wait)?.abort()

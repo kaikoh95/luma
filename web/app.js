@@ -343,19 +343,20 @@ async function api(path,data,signal,headers,again) {
 }
 // Where a product of v1 takes the place of a page of today (Contract 5.2): <page>:{class,load}.
 const pages={}
-let engineShell,enginePage,products,machineWork,pageDoors,chats,workflowId=null,thisMac=null,openingMac=false
+let engineShell,enginePage,seeds,products,machineWork,pageDoors,chats,thisMac=null,openingMac=false
 // The shell draws Luma intelligence in a dialog, so its host is no part of the page.
 const setupHost=document.createElement('div')
 async function loadEngine(){
   try{
-    const {createShell}=await import('./engine-shell.js')
+    const {createShell,pageSeeds}=await import('./engine-shell.js')
+    seeds=pageSeeds()
     products=await import('./app-products.js')
     Object.assign(pages,products.appPages({icon,modelPicker}))
     engineShell=createShell({surface:'app',
       send:(entry,input,{signal}={})=>api('engine',{entry,input},signal),
       today:(op,data,signal)=>api(op,data,signal),
       state:()=>state,
-      go:(route,id)=>{if(route==='agent-setup') void openSetupEntry(); else if(route==='beams' && machineWork) machineWork.goBeams($('#use-beams'),navigate); else if(route==='chat' || route==='new' || ownerScreens.includes(route)) navigate(route,id)},
+      go:(route,id)=>{seeds.went(route,id);if(route==='agent-setup') void openSetupEntry(); else if(route==='beams' && machineWork) machineWork.goBeams($('#use-beams'),navigate); else if(route==='chat' || route==='new' || ownerScreens.includes(route)) navigate(route,id)},
       toast,
       modal:element=>{
         modal('Luma','')
@@ -2489,13 +2490,13 @@ function pagePatch(){
   // A product reads its place while its nodes still stand in the page, so it is parked before anything draws.
   if(enginePage && (!mounts || enginePage!==view)){engineShell.park(enginePage);enginePage=undefined}
   if(mounts){
-    const name=enginePage=view
+    const seed=seeds.seed(view,enginePage!==view),name=enginePage=view
     sections.delete('page')
     if(mountedChat){clearResults();mountedChat=null;rows=new WeakMap()}
-    // The page of workflows gets the ID that go was given, and the pages of chats their chat and the outbox.
-    const seed=name==='workflows'?{id:workflowId}:chats?.seed(name)??null
-    // The browser's list is handed over in the background once a page of chats stands.
-    return ()=>{void engineShell.mount(name,content,product.load,seed).then(made=>{if(made && (name==='chat' || name==='chats')) chats?.stood()})}
+    // The pages of chats get their chat and the outbox, and the browser's list is handed over in the background
+    // once one of them stands.
+    const given=name==='notes'?{references,recordingKey:null}:chats?.seed(name)??seed
+    return ()=>{void engineShell.mount(name,content,product.load,given).then(made=>{if(made && (name==='chat' || name==='chats')) chats?.stood()})}
   }
   const names=state.devices.map(d=>[d.id,d.name,d.shared,d.accountName])
   if(view!=='chats') chatIndex=null
@@ -3372,7 +3373,6 @@ function navigate(next,id,push=true) {
   // With the class chat at v1 the chat is the coordinator's, and the new page draws it.
   const opened=next==='chat' && id===undefined?chats?.opened():chats?.open(next==='chat'?id:null)
   if(opened){assist.changeChat();current=null}
-  if(next==='workflows') workflowId=id??null
   if(!opened && next==='chat' && id && (view!=='chat' || current?.id!==id)){
     assist.changeChat()
     current=historyList.find(c=>c.id===id)

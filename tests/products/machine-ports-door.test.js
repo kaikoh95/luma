@@ -478,7 +478,11 @@ test('openEngine with these ports, the three fake programs, a made-up extension,
   assert.ok(!child.args.join(' ').includes('Tidy'))
   assert.match(child.lines[0], /Tidy the folder/)
 
-  // screens.control holds for a person, by design: the session says so, and a stop ends it.
+  // screens.control of this Mac's own app is done where the owner has screen access.
+  const connected = await w.start('screens.control', {machine})
+  assert.deepEqual(outcome(connected), ['done', 'read_back', null])
+  // Without it the work holds for a person, by design: the session says so, and a stop ends it.
+  screen.revoke()
   const held = await w.start('screens.control', {machine}, {wait: 1})
   assert.equal(held.state, 'running')
   await w.tick.advance(600)

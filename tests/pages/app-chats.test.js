@@ -278,8 +278,9 @@ test('the app hands the chats to the shell behind the class: one loader, one hoo
   assert.equal(count(app, 'chats.send('), 1)
   assert.equal(count(app, 'chats?.stood()'), 1)
   assert.equal(count(app, 'chatFrame:()=>chats'), 1)
-  // The page of workflows gets the ID that go was given.
-  assert.equal(count(app, "name==='workflows'?{id:workflowId}"), 1)
+  // The seed of every other page is left as the shell makes it.
+  assert.equal(count(app, 'chats?.seed(name)??seed'), 1)
+  assert.equal(count(app, 'workflowId='), 0)
 })
 
 test('the conductor draws no chat of its own where the app hands it a frame, and imports nothing of the chat', () => {
