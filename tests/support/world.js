@@ -3,6 +3,7 @@
 //   ids                       {account, workspace, constellation, coordinator, desk, laptop, note, other, workflow, chat}
 //   await createWorld({at, epoch, lines, pages, rows, parts})
 //     lines: model script (models.js). pages: {address: {text} | {code} | {hold: true, text}}.
+//     web: clock => a web port of the test's own in place of the scripted pages, such as the real reader.
 //     rows: {table: [row]} seeded beside two notes (ids.note, ids.other), an empty chat (ids.chat) and a workflow (ids.workflow: a claude step on
 //           desk, a person's step, a codex step on laptop). Make rows with row() and workflow().
 //     parts: {turns: real => part, machine: real => part, gate: real => part} for a test that needs a fault or work that goes on late.
@@ -313,6 +314,7 @@ export async function createWorld({
   epoch = 1,
   lines,
   pages = {},
+  web: ownWeb = null,
   rows = {},
   parts: swaps = {},
   reviews = {}
@@ -347,7 +349,7 @@ export async function createWorld({
     ]
   }
   const models = modelPort(lines, {clock}),
-    web = webPort(pages, clock),
+    web = ownWeb ? ownWeb(clock) : webPort(pages, clock),
     presence = presencePort(),
     authority = authorityPort(epoch),
     products = productPort(clock, registry)

@@ -1,0 +1,242 @@
+// @ts-check
+// Contract 5.19, READING A PAGE: the real web port of the engine, for the anonymous reader. One public page, with a
+// chain of redirects followed by hand. No profile, no cookie, no sign-in, and nothing that names the owner.
+import {createHash} from 'node:crypto'
+import {get as httpsGet} from 'node:https'
+import {browserAddress, publicPage} from './agent-public-page.js'
+
+export const linkReasons = Object.freeze({
+  unsupported: {reason: 'redirect', say: 'It redirects in a way that Luma does not follow.'},
+  target_not_granted: {reason: 'gated', say: 'The site asks for a sign-in or refuses readers.'},
+  busy: {reason: 'timeout', say: 'The page took too long.'},
+  not_found: {reason: 'unknown', say: 'The page could not be read.'}
+})
+const ends = Object.fromEntries(
+  Object.entries(linkReasons).map(([code, {reason}]) => [reason, Object.freeze({ok: false, code, reason})])
+)
+
+const steps = 5,
+  wholeMs = 15_000,
+  bytes = 2_097_152,
+  keptMs = 15 * 60_000
+const headers = Object.freeze({
+  Accept: 'text/html, text/plain;q=0.8',
+  'Accept-Encoding': 'identity',
+  'User-Agent': 'LumaReader/1.0'
+})
+const moved = [301, 302, 303, 307, 308],
+  refuses = [401, 402, 403, 407, 429, 451]
+const signIn = /(?:^|[-_./])(?:log[-_]?in|sign[-_]?in|sso|oauth2?|auth|authorize|authenticate)(?:$|[-_./])/i
+
+/**
+ * The small request of the reader's own: one GET to the one address it is given, under the name of the host, which
+ * the certificate is checked against. It reads a body of status 200 alone, up to limit.
+ * @param {typeof httpsGet} get
+ */
+export function pageRequest(get = httpsGet) {
+  return ({address, host, path, headers, limit, signal}) =>
+    new Promise((resolve, reject) => {
+      const request = get(
+        {
+          host: address,
+          servername: host,
+          port: 443,
+          method: 'GET',
+          path,
+          agent: false,
+          rejectUnauthorized: true,
+          headers: {Host: host, Connection: 'close', ...headers},
+          signal
+        },
+        response => {
+          const fail = () => {
+            response.destroy()
+            reject(new Error('unread'))
+          }
+          const {statusCode: status, headers: got} = response
+          if (status !== 200) {
+            response.destroy()
+            return resolve({status, headers: got, body: Buffer.alloc(0)})
+          }
+          if (Number(got['content-length']) > limit) return fail()
+          const parts = []
+          let size = 0
+          response.on('error', fail).on('aborted', fail)
+          response.on('data', part => {
+            size += part.length
+            if (size > limit) fail()
+            else parts.push(part)
+          })
+          response.on('end', () =>
+            response.complete ? resolve({status, headers: got, body: Buffer.concat(parts)}) : fail()
+          )
+        }
+      )
+      request.on('error', reject)
+    })
+}
+
+const entities = {amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' '}
+const plain = text =>
+  text.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]{2,6}));/gi, (all, dec, hex, name) => {
+    if (name) return entities[name.toLowerCase()] ?? all
+    const point = dec ? Number(dec) : Number.parseInt(hex, 16)
+    return point > 0 && point <= 0x10ffff ? String.fromCodePoint(point) : all
+  })
+
+// The words of a page, and each link of it as a whole address behind its words.
+function readable(html, base) {
+  const linked = (all, a, b, c, words) => {
+    try {
+      const to = new URL(plain(a ?? b ?? c), base)
+      return to.protocol === 'https:' ? words + ' (' + to.href + ')' : words
+    } catch {
+      return words
+    }
+  }
+  return plain(
+    html
+      .replace(/<!--[\s\S]*?-->/g, ' ')
+      .replace(/<(script|style|noscript|template|svg)\b[\s\S]*?<\/\1\s*>/gi, ' ')
+      .replace(/<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>([\s\S]*?)<\/a\s*>/gi, linked)
+      .replace(
+        /<\/?(?:p|div|br|li|ul|ol|h[1-6]|tr|table|section|article|header|footer|title|blockquote|pre)\b[^>]*>/gi,
+        '\n'
+      )
+      .replace(/<[^>]*>/g, '')
+  )
+    .split('\n')
+    .map(line => line.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join('\n')
+}
+
+/**
+ * @param {{request?: Function, resolve?: (host: string) => Promise<string>, clock: any, surfaces: any}} ports
+ */
+export function createPageReader({request = pageRequest(), resolve = browserAddress, clock, surfaces}) {
+  // TRIES: for each run the addresses that ended for good, and those that were too slow once.
+  const runs = new Map()
+
+  // An address that the anonymous reader may ask: not Luma's own surface, and a public host by today's rule.
+  function judged(href) {
+    if (!surfaces.address(href).ok) return null
+    try {
+      return publicPage(href)
+    } catch {
+      return null
+    }
+  }
+
+  async function chain(address, signal) {
+    const first = judged(address)
+    if (!first) return ends.unknown
+    let url = first
+    const asked = url.origin,
+      seen = new Set([url.href]),
+      hops = [asked]
+    for (let step = 0; ; step++) {
+      let to
+      try {
+        // Resolved anew before each request, and the connection goes to this answer and to no other.
+        to = await resolve(url.hostname)
+      } catch {
+        return step ? ends.redirect : ends.unknown
+      }
+      if (signal.aborted) return ends.timeout
+      const reply = await request({address: to, host: url.hostname, path: url.pathname, headers, limit: bytes, signal})
+      const {status, body} = reply,
+        got = reply.headers ?? {}
+      if (refuses.includes(status) || got['cf-mitigated'] === 'challenge') return ends.gated
+      if (moved.includes(status)) {
+        if (step === steps || typeof got.location !== 'string') return ends.redirect
+        let named
+        try {
+          named = new URL(got.location, url)
+        } catch {
+          return ends.redirect
+        }
+        if (named.protocol === 'https:' && signIn.test(named.pathname)) return ends.gated
+        const next = judged(named.href)
+        if (!next || seen.has(next.href)) return ends.redirect
+        seen.add(next.href)
+        if (hops.at(-1) !== next.origin) hops.push(next.origin)
+        url = next
+        continue
+      }
+      const type = /^\s*(text\/html|application\/xhtml\+xml|text\/plain)\s*(?:;(.*))?$/i.exec(
+          got['content-type'] ?? ''
+        ),
+        charset = /charset\s*=\s*"?([^";\s]+)/i.exec(type?.[2] ?? '')?.[1]
+      if (
+        status !== 200 ||
+        !type ||
+        (charset && !/^utf-?8$/i.test(charset)) ||
+        !/^identity$/i.test(got['content-encoding'] ?? 'identity') ||
+        !Buffer.isBuffer(body) ||
+        !body.length ||
+        body.length > bytes
+      )
+        return ends.unknown
+      let text
+      try {
+        text = new TextDecoder('utf-8', {fatal: true}).decode(body)
+      } catch {
+        return ends.unknown
+      }
+      if (type[1].toLowerCase() !== 'text/plain') {
+        if (/<input\b[^>]*\btype\s*=\s*["']?password\b/i.test(text)) return ends.gated
+        text = readable(text, url)
+      }
+      text = text.trim()
+      if (!text || text.includes('\0')) return ends.unknown
+      if (url.origin !== asked) text = 'Read at ' + url.origin + '\n' + text
+      return {
+        ok: true,
+        text,
+        bytes: body.length,
+        sha: 'sha256:' + createHash('sha256').update(text).digest('hex'),
+        at: clock.now(),
+        address: url.href,
+        hops
+      }
+    }
+  }
+
+  /**
+   * @param {string} address
+   * @param {{signal?: AbortSignal | null, run?: string | null}} [options]
+   */
+  async function fetch(address, {signal = null, run = null} = {}) {
+    const now = clock.now()
+    for (const [id, one] of runs) if (now - one.at >= keptMs) runs.delete(id)
+    /** @type {{at: number, ended: Map<string, object>, slow: Set<string>} | null} */
+    let kept = null
+    if (run !== null) {
+      const mine = runs.get(run) ?? {at: now, ended: new Map(), slow: new Set()}
+      mine.at = now
+      runs.set(run, mine)
+      if (mine.ended.has(address)) return mine.ended.get(address)
+      kept = mine
+    }
+    if (signal?.aborted) return ends.timeout
+
+    const whole = new AbortController(),
+      stop = () => whole.abort()
+    signal?.addEventListener('abort', stop, {once: true})
+    clock.sleep(wholeMs, whole.signal).then(stop)
+    const late = new Promise(done => whole.signal.addEventListener('abort', () => done(ends.timeout), {once: true}))
+    const result = await Promise.race([chain(address, whole.signal).catch(() => ends.unknown), late])
+    whole.abort()
+    signal?.removeEventListener('abort', stop)
+
+    // A stop of the run is no try. A slow page is asked once more, so that a continue of the owner can help.
+    if (kept && !result.ok && !signal?.aborted) {
+      if (result !== ends.timeout || kept.slow.has(address)) kept.ended.set(address, result)
+      else kept.slow.add(address)
+    }
+    return result
+  }
+
+  return {fetch}
+}
