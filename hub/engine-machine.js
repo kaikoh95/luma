@@ -614,6 +614,9 @@ export function createMachine({
     // The bytes of a file are read for this one message and stand in no journal.
     const inputs = await Promise.all(
       LAUNCH.inputs.map(async input => {
+        // A text file of a chat goes to the program as a file too.
+        const text = input.file ? null : RUN.view().row('files', input.id)?.body.text
+        if (typeof text === 'string') return {...input, data: Buffer.from(text).toString('base64')}
         if (!input.file) return input
         const bytes = await files?.(input.id, RUN.signal)
         return bytes ? {...input, data: Buffer.from(bytes).toString('base64')} : null

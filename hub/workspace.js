@@ -1031,6 +1031,8 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
     if (table === 'held') return heldShown(view, replica, row)
     if (!readable(row, replica)) return false
     if (table !== 'media') return true
+    // A file of a chat goes to no copy of the notes.
+    if (row.body.chat) return false
     const note = row.body.note ? view.row('notes', row.body.note) : null
     return !note || readable(note, replica)
   }

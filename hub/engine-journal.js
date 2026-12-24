@@ -410,7 +410,7 @@ const uploadForm = later(
     state: oneOf('reserved', 'open', 'paused', 'done', 'discarded'),
     ...maybe('reason anchor')
   },
-  maybe('sound duration block')
+  maybe('sound duration block chat')
 )
 const uploadRow = (value, at) => {
   const bad = uploadForm(value, at)
