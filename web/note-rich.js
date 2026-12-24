@@ -1,4 +1,6 @@
 import {inspectReference,referenceMarker,referenceLabel,universeReference,universeReferenceHref} from '/workflows.js'
+import {positionOf,anchorAt,units,indexBlocks,reindex} from './note-blocks.js'
+import {fromClipboard,toClipboard} from './note-clipboard.js'
 import {fitsNoteDocument,longNoteSource,noteDocumentBytes,noteDocumentMessage,noteRows,noteWireBytes} from '/note-lines.js'
 
 // The draft is the document. The editable surface is a view of its literal
@@ -76,6 +78,85 @@ function diagramEnd(rows,i){
   while(stop<rows.length && !rows[stop].closesFence) stop++
   return rows[stop]?.raw==='\x60\x60\x60'?stop:-1
 }
+const lineBreak=/\r\n?|\n/g
+function commonEnds(a,b){
+  const most=Math.min(a.length,b.length)
+  let head=0,tail=0
+  while(head+4096<=most && a.slice(head,head+4096)===b.slice(head,head+4096)) head+=4096
+  while(head<most && a[head]===b[head]) head++
+  while(tail+4096<=most-head && a.slice(a.length-tail-4096,a.length-tail)===b.slice(b.length-tail-4096,b.length-tail)) tail+=4096
+  while(tail<most-head && a[a.length-1-tail]===b[b.length-1-tail]) tail++
+  // A surrogate pair is counted whole, so it never stands half in the changed span.
+  while(head && /[\ud800-\udbff]/.test(a[head-1])) head--
+  while(tail && /[\udc00-\udfff]/.test(a[a.length-tail])) tail--
+  return [head,tail]
+}
+
+// The byte count and the rows of a note, kept by each change and not made
+// again from the whole text.
+export function keptNote(first){
+  let text=first,bytes=noteWireBytes(first),rows=Array.from(noteRows(first))
+  // The rows of `next`: those before the change and behind it are the old ones.
+  function reparse(next,head,tail){
+    let low=0,high=rows.length
+    while(low<high){
+      const middle=(low+high)>>>1
+      if(rows[middle].offset<=head) low=middle+1
+      else high=middle
+    }
+    let from=Math.max(0,low-2)
+    while(from && rows[from].fenced && !rows[from].opensFence) from--
+    const start=rows[from].offset,changed=next.length-tail,delta=next.length-text.length
+    let reach=changed+200
+    for(;;){
+      lineBreak.lastIndex=reach
+      const found=reach<next.length?lineBreak.exec(next):null
+      const to=found?found.index+found[0].length:next.length
+      const fresh=Array.from(noteRows(next.slice(start,to)))
+      if(to<next.length) fresh.pop()
+      for(const row of fresh){
+        row.line+=from
+        row.offset+=start
+        if(row.task) row.task.index+=start
+      }
+      let old=from
+      for(let i=0;i<fresh.length;i++){
+        const row=fresh[i]
+        if(row.offset<changed+2 || row.fenced && !row.opensFence) continue
+        while(old<rows.length && rows[old].offset<row.offset-delta) old++
+        const same=rows[old]
+        if(same?.offset!==row.offset-delta || same.fenced && !same.opensFence) continue
+        const moved=from+i-old,rest=rows.slice(old)
+        if(delta || moved) for(const kept of rest){
+          kept.offset+=delta
+          kept.line+=moved
+          if(kept.task) kept.task.index+=delta
+        }
+        return rows.slice(0,from).concat(fresh.slice(0,i),rest)
+      }
+      if(to===next.length) return rows.slice(0,from).concat(fresh)
+      reach=to+(to-start)
+    }
+  }
+  return {
+    get text(){return text},
+    get bytes(){return bytes},
+    get rows(){return rows},
+    // False where the change would pass the limit. Nothing is then changed.
+    change(next,limit){
+      if(next===text) return true
+      const [head,tail]=commonEnds(text,next)
+      const size=value=>noteWireBytes(value.slice(head,value.length-tail))-2
+      const count=bytes-size(text)+size(next)
+      if(limit && count>limit) return false
+      rows=reparse(next,head,tail)
+      text=next
+      bytes=count
+      return true
+    }
+  }
+}
+
 // Fit the visible drawing once without altering its canvas coordinates.
 function fitDiagram(svg){
   requestAnimationFrame(()=>{
@@ -422,7 +503,7 @@ function dateDialog(){
   return dialog
 }
 
-export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,workflow,devices,references,attach,askDiagram}){
+export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,workflow,devices,references,attach,askDiagram,blocks=false,workspace=null,files=()=>[],index=null}){
   const bar=node('div','ne-tools'),surface=node('div','ne-rich')
   surface.referenceSource=references
   const buttons={},past=[],future=[],events=new AbortController()
@@ -480,6 +561,37 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
   let windowStart=0,windowEnd=0
   let scrollFrame,windowPage=0,scrollPaint=false
   const rowHeight=32
+  let made=0,blockIndex=index,indexText=draft.value,numbered,numbers,chosenDrawing,notice
+  const ids={newId:()=>'at-n'+made++,revision:0}
+  function currentIndex(){
+    const {value}=draft
+    blockIndex=blockIndex?reindex(blockIndex,indexText,value,ids):indexBlocks(value,ids)
+    indexText=value
+    return blockIndex
+  }
+  // A drawing's number is its place among the drawings of the whole note.
+  function numberOf(offset){
+    if(numbered!==documentRows){
+      numbered=documentRows
+      numbers=new Map(documentRows.filter(r=>r.opensFence && r.raw===diagramHeader).map((r,i)=>[r.offset,i+1]))
+    }
+    return numbers.get(offset)
+  }
+  // With blocks true both ends of a selection stay mounted beside the rows in
+  // view, so the mounted rows can stand in more than one part.
+  let kept,spans=[],editingAt
+  const savedRows=new WeakMap(),gaps=[]
+  const margin=blocks?1100:180
+  const mounted=pos=>blocks?spans.some(s=>pos>=s.start && pos<=s.end):pos>=windowStart && pos<=windowEnd
+  const pageOf=pos=>{
+    let low=0,high=pageStarts.length
+    while(low<high){
+      const middle=(low+high)>>>1
+      if(documentRows[pageStarts[middle]].offset<=pos) low=middle+1
+      else high=middle
+    }
+    return Math.max(0,low-1)
+  }
   function virtualScroll(){
     if(scrollFrame || pageStarts.length<2 || surface.hidden) return
     scrollFrame=requestAnimationFrame(()=>{
@@ -488,9 +600,9 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
       const top=surface.scrollTop,first=pageStarts[windowPage]
       const head=first*rowHeight
       const tail=(documentRows.length-(pageStarts[windowPage+3]??documentRows.length))*rowHeight
-      if(top>=head+180 && top+surface.clientHeight<=surface.scrollHeight-tail-180 ||
-        !first && top<head+180 || !tail && top+surface.clientHeight>surface.scrollHeight-180) return
-      const back=top<head+180
+      if(top>=head+margin && top+surface.clientHeight<=surface.scrollHeight-tail-margin ||
+        !first && top<head+margin || !tail && top+surface.clientHeight>surface.scrollHeight-margin) return
+      const back=top<head+margin
       const approx=back?Math.floor(top/rowHeight):documentRows.length-Math.floor((surface.scrollHeight-top-surface.clientHeight)/rowHeight)
       const next=Math.max(0,pageStarts.findLastIndex(index=>index<=approx)-1)
       if(next===windowPage) return
@@ -523,7 +635,13 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
     for(const item of diagrams){
       const selected=current.start<item.end && current.end>item.start
       item.line.toggleAttribute('data-note-selected',selected)
-      item.line.querySelector('.ne-select-diagram').setAttribute('aria-pressed',String(selected))
+      item.line.querySelector(blocks?'.ne-diagram':'.ne-select-diagram').setAttribute('aria-pressed',String(selected))
+    }
+    if(blocks){
+      const chosen=diagrams.find(d=>d.start===current.start && d.end===current.end)
+      const number=chosen && numberOf(chosen.start)
+      if(number && number!==chosenDrawing) announce('Diagram '+number+' selected. Press Enter to edit.')
+      chosenDrawing=number
     }
     for(const [key,button] of Object.entries(buttons)){
       if(key==='undo' || key==='redo') button.disabled=!(key==='undo'?past:future).length
@@ -571,19 +689,25 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
       button.type='button'
       button.contentEditable='false'
       button.setAttribute('aria-label',svg?'Edit diagram':settled?'View diagram source':'Loading diagram')
-      if(svg) button.setAttribute('aria-description',svg.getAttribute('aria-label')+' Enter to edit. Delete removes the diagram.')
+      if(svg && !blocks) button.setAttribute('aria-description',svg.getAttribute('aria-label')+' Enter to edit. Delete removes the diagram.')
       const caption=node('span')
       caption.textContent=svg?'Edit diagram':settled?'Diagram unavailable · View source':'Loading diagram…'
       if(svg) button.append(svg)
-      button.append(caption)
       line.append(button)
+      if(blocks){
+        const edit=node('button','ne-btn ne-edit-diagram')
+        edit.type='button'
+        edit.contentEditable='false'
+        edit.textContent=caption.textContent
+        line.append(edit)
+      }else button.append(caption)
       const select=node('button','ne-select-diagram')
       select.type='button'
       select.contentEditable='false'
       select.textContent='Select'
       select.setAttribute('aria-label','Select diagram')
       select.setAttribute('aria-pressed','false')
-      line.append(select)
+      if(!blocks) line.append(select)
       if(askDiagram){
         const ask=node('button','ne-ask-diagram')
         ask.type='button'
@@ -597,12 +721,22 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
     const part={node:line,start,end,diagram:true}
     parts.push(part)
     const row={line,source:block,offset:start,start,end,first:part,last:part,type:'diagram',diagram:true,loaded:settled,next:stop+1}
-    button.onclick=()=>{
+    const open=()=>{
+      if(blocks && unavailable()) return
       if(button.querySelector('svg')) void diagram({text:current.text,start,end},block)
       else if(settled){selectDiagram();command('source')}
     }
+    button.onclick=blocks?()=>selectDiagram():open
+    if(blocks){
+      button.setAttribute('aria-label','Diagram '+numberOf(start))
+      button.onmousedown=event=>event.preventDefault()
+      button.ondblclick=open
+      line.querySelector('.ne-edit-diagram').onclick=open
+      row.open=open
+    }
     function selectDiagram(toggle=false){
-      if(unavailable() || editing || composition) return
+      // A note that is read only can still be selected and copied.
+      if((blocks?events.signal.aborted:unavailable()) || editing || composition) return
       const clear=toggle && current.start===start && current.end===end
       draft.setSelectionRange(start,clear?start:end)
       current=snapshot(draft)
@@ -610,7 +744,7 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
       focus({preventScroll:true})
       draft.dispatchEvent(new Event('select'))
     }
-    line.querySelector('.ne-select-diagram').onclick=()=>selectDiagram(true)
+    if(!blocks) line.querySelector('.ne-select-diagram').onclick=()=>selectDiagram(true)
     // Reused thumbnails can move when an earlier line is edited.
     if(askDiagram) line.querySelector('.ne-ask-diagram').onclick=event=>{
       if(!unavailable() && !editing && !composition && current.text===draft.value){
@@ -634,6 +768,7 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
     const maxLength=Math.min(8000,noteDocumentBytes-noteWireBytes(text.slice(0,start)+before+after+text.slice(end)))
     if(maxLength<1) return announce('Shorten the note to make room for a diagram.',true)
     editing=true
+    editingAt=start
     const signal=events.signal
     try{
       diagramModule??=await import('/diagram.js')
@@ -654,6 +789,7 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
       if(!unavailable()) announce('Couldn’t open the diagram editor. Your note is unchanged.',true)
     }finally{
       editing=false
+      editingAt=undefined
       if(!unavailable() && draft.value===text) focus({preventScroll:true})
     }
   }
@@ -664,11 +800,15 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
     apply(text.slice(0,start)+text.slice(line.end+(next?1:0)),start)
   }
   function paint(viewPage){
-    if(indexedText!==current.text){
+    if(indexedText!==current.text || blocks && kept && documentRows!==kept.rows){
       indexedText=current.text
-      documentRows=Array.from(noteRows(indexedText))
+      if(blocks){
+        kept??=keptNote(indexedText)
+        kept.change(indexedText)
+        documentRows=kept.rows
+      }else documentRows=Array.from(noteRows(indexedText))
       pageStarts=[0]
-      if(longNoteSource(indexedText)){
+      if(blocks?indexedText.length>64_000 || documentRows.length>=600:longNoteSource(indexedText)){
         let first=0
         for(let i=1;i<documentRows.length;i++){
           const row=documentRows[i],previous=documentRows[i-1]
@@ -684,63 +824,98 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
     const currentPage=lowerBound(pageStarts,position+1,index=>documentRows[index].offset)
     const selectedPage=viewPage??Math.max(0,(currentPage===undefined?pageStarts.length:pageStarts.indexOf(currentPage))-2)
     windowPage=selectedPage
-    const last=pageStarts[windowPage+3]??documentRows.length
-    surface.style.setProperty('--ne-before',pageStarts[windowPage]*rowHeight+'px')
-    surface.style.setProperty('--ne-after',(documentRows.length-last)*rowHeight+'px')
+    // Today one part of three pages. With blocks true also the pages that hold
+    // the ends of the selection and the drawing that is open.
+    const wanted=[windowPage,windowPage+1,windowPage+2]
+    if(blocks) for(const pos of [current.start,current.end,editingAt]) if(pos!==undefined) wanted.push(pageOf(pos))
+    const ranges=[]
+    for(const at of wanted.filter(n=>n<pageStarts.length).sort((x,y)=>x-y)){
+      const range=ranges.at(-1)
+      if(range && at<=range[1]) range[1]=Math.max(range[1],at+1)
+      else ranges.push([at,at+1])
+    }
+    const bounds=ranges.map(([x,y])=>[pageStarts[x],pageStarts[y]??documentRows.length])
+    surface.style.setProperty('--ne-before',bounds[0][0]*rowHeight+'px')
+    surface.style.setProperty('--ne-after',(documentRows.length-bounds.at(-1)[1])*rowHeight+'px')
     surface.style.overflowAnchor='none'
-    const previous=surfaceDirty || selectedPage!==page?[]:diagrams
-    const oldRows=surfaceDirty || selectedPage!==page?[]:renderedRows,oldCache=lineCache
+    const moved=!blocks && selectedPage!==page
+    const previous=surfaceDirty || moved?[]:diagrams
+    const oldRows=surfaceDirty || moved?[]:renderedRows,oldCache=lineCache
     page=selectedPage
-    parts=[];marks=[];lines=[];tables=[];diagrams=[]
-    const rows=documentRows.slice(pageStarts[page],last),nodes=[]
-    windowStart=rows[0].offset
-    windowEnd=rows.at(-1).offset+rows.at(-1).raw.length
+    parts=[];marks=[];lines=[];tables=[];diagrams=[];spans=[]
+    const rows=[],nodes=[]
+    for(const [x,y] of bounds) for(let i=x;i<y;i++) rows.push(documentRows[i])
     const cache=[]
     let prefix=0,suffix=0
     const shared=Math.min(rows.length,oldRows.length)
     while(prefix<shared && sameRow(rows[prefix],oldRows[prefix])) prefix++
     while(prefix+suffix<shared && sameRow(rows[rows.length-1-suffix],oldRows[oldRows.length-1-suffix])) suffix++
-    for(let i=0;i<rows.length;){
-      const diagram=diagramView(rows,i,previous[diagrams.length])
-      if(diagram){
-        lines.push(diagram)
-        diagrams.push(diagram)
-        nodes.push(diagram.line)
-        i=diagram.next
-        continue
+    let base=0
+    const taken=new Set()
+    for(const [n,[x,y]] of bounds.entries()){
+      const part=bounds.length>1?documentRows.slice(x,y):rows
+      if(n){
+        const gap=gaps[n-1]??=node('div','ne-gap')
+        gap.contentEditable='false'
+        gap.setAttribute('aria-hidden','true')
+        gap.style.height=(x-bounds[n-1][1])*rowHeight+'px'
+        nodes.push(gap)
       }
-      const block=tableView(rows,i,parts,marks)
-      if(block){
-        lines.push(...block.cells)
-        tables.push(block)
-        nodes.push(block.wrap)
-        i=block.next
-      }else{
-        const from=i<prefix?i:i>=rows.length-suffix?i+oldRows.length-rows.length:-1
-        let saved=oldCache[from]
-        const row=rows[i]
-        if(saved){
-          const delta=row.offset-saved.entry.offset
-          if(delta){
-            for(const part of saved.parts){part.start+=delta;part.end+=delta}
-            for(const mark of saved.marks){mark.left+=delta;mark.right+=delta}
-            saved.entry.offset+=delta
-            saved.entry.start+=delta
-            saved.entry.end+=delta
-          }
-        }else{
-          const rowParts=[],rowMarks=[]
-          const entry=lineView(row,rowParts,rowMarks)
-          saved={entry,parts:rowParts,marks:rowMarks}
+      const end=part.at(-1)
+      spans.push({start:part[0].offset,end:end.offset+end.raw.length})
+      const first=lines.length
+      for(let i=0;i<part.length;){
+        const diagram=diagramView(part,i,previous[diagrams.length])
+        if(diagram){
+          lines.push(diagram)
+          diagrams.push(diagram)
+          nodes.push(diagram.line)
+          i=diagram.next
+          continue
         }
-        cache[i++]=saved
-        for(const part of saved.parts) parts.push(part)
-        for(const mark of saved.marks) marks.push(mark)
-        const {entry}=saved
-        lines.push(entry)
-        nodes.push(entry.line)
+        const block=tableView(part,i,parts,marks)
+        if(block){
+          lines.push(...block.cells)
+          tables.push(block)
+          nodes.push(block.wrap)
+          i=block.next
+        }else{
+          const at=base+i
+          const from=at<prefix?at:at>=rows.length-suffix?at+oldRows.length-rows.length:-1
+          const row=part[i]
+          let saved=oldCache[from]??(blocks && !surfaceDirty?savedRows.get(row):undefined)
+          if(taken.has(saved)) saved=undefined
+          if(saved){
+            const delta=row.offset-saved.entry.offset
+            if(delta){
+              for(const part of saved.parts){part.start+=delta;part.end+=delta}
+              for(const mark of saved.marks){mark.left+=delta;mark.right+=delta}
+              saved.entry.offset+=delta
+              saved.entry.start+=delta
+              saved.entry.end+=delta
+            }
+          }else{
+            const rowParts=[],rowMarks=[]
+            const entry=lineView(row,rowParts,rowMarks)
+            saved={entry,parts:rowParts,marks:rowMarks}
+          }
+          taken.add(saved)
+          if(blocks) savedRows.set(row,saved)
+          cache[at]=saved
+          i++
+          for(const part of saved.parts) parts.push(part)
+          for(const mark of saved.marks) marks.push(mark)
+          const {entry}=saved
+          lines.push(entry)
+          nodes.push(entry.line)
+        }
       }
+      for(let i=first;i<lines.length;i++) lines[i].span=n
+      base+=part.length
     }
+    const caret=spans.find(s=>position>=s.start && position<=s.end)??spans[0]
+    windowStart=caret.start
+    windowEnd=caret.end
     // Keep unchanged blocks attached, including the surrounding native
     // selection and cached layout. Rebuild any DOM the browser mutated.
     const attached=Array.from(surface.childNodes)
@@ -846,7 +1021,7 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
   }
   function restore(scroll=true){
     if(!active()) return
-    if(current.end<windowStart || current.start>windowEnd) paint()
+    if(blocks?!mounted(current.start) || !mounted(current.end):current.end<windowStart || current.start>windowEnd) paint()
     tools()
     const {start,end,dir}=current,back=dir==='backward'
     getSelection().setBaseAndExtent(...endpoint(back?end:start),...endpoint(back?start:end))
@@ -877,10 +1052,16 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
     lastEdit=group
     lastAt=now
   }
-  function sync(){
+  function dismiss(){
+    notice?.remove()
+    notice=undefined
+  }
+  function sync(brought){
     if(events.signal.aborted || composition) return
     const next=snapshot(draft)
+    if(brought){blockIndex=brought;indexText=next.text}
     if(next.text===current.text) return
+    dismiss()
     record()
     current=next
     pending=''
@@ -890,12 +1071,12 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
     }else tools()
   }
   function apply(text,start,end=start,dir='forward',group=''){
-    if(!fitsNoteDocument(text)){
+    if(blocks?!(kept??=keptNote(current.text)).change(text,noteDocumentBytes):!fitsNoteDocument(text)){
       announce(noteDocumentMessage,true)
       return false
     }
     // Plain typing within a line leaves block boundaries and fence state intact.
-    if(group==='text' && indexedText===current.text && current.start===current.end && start>current.start){
+    if(!blocks && group==='text' && indexedText===current.text && current.start===current.end && start>current.start){
       const at=lowerBound(documentRows,current.start,row=>row.offset+row.raw.length)
       const inserted=text.slice(current.start,start)
       if(at && !at.task && !at.fenced && current.start>at.offset && !/[\n\r`~|]/.test(inserted) &&
@@ -906,6 +1087,7 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
         indexedText=text
       }
     }
+    if(text!==current.text) dismiss()
     if(text!==current.text && group!=='history') record(group==='paste'?'':group)
     pending=''
     if(!surface.hidden && !releaseDraft && longNoteSource(text)) releaseDraft=bufferDraft(draft)
@@ -952,12 +1134,17 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
   function rowAt(pos){
     return lowerBound(lines,pos,l=>l.until??l.end)||lines.at(-1)
   }
+  // The next mounted row, and none across rows that are not mounted.
+  function beside(line,step){
+    const other=lines[lines.indexOf(line)+step]
+    return other?.span===line.span?other:undefined
+  }
   const inCell=(pos,cell)=>Math.max(cell.start,Math.min(cell.end,pos))
   function moveTo(pos,edge=pos){
     pending=lastEdit=''
     draft.setSelectionRange(pos,edge)
     current=snapshot(draft)
-    if(pos<windowStart || pos>windowEnd) paint()
+    if(!mounted(pos) || blocks && !mounted(edge)) paint()
     tools()
     restore()
   }
@@ -982,7 +1169,7 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
     const {block,index}=cell,before=block.cells[index-1]
     if(back && index===block.cells.length-block.width && emptyLastRow(block))
       return replaceRange(current.text.lastIndexOf('\n',cell.offset),block.end,'',before.end)
-    const neighbor=lines[lines.indexOf(cell)+(back?-1:1)]
+    const neighbor=beside(cell,back?-1:1)
     if(neighbor) moveTo(back?neighbor.end:neighbor.start)
   }
   function replace(value,group='',{text,start,end}=current){
@@ -1040,11 +1227,21 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
   }
   function erase(back){
     const {start,end,text}=current
+    if(blocks && exact()) return removeDiagram(exact())
     if(start!==end) return replace('')
     const line=rowAt(start),index=lines.indexOf(line)
     if(line.diagram && start===(back?line.end:line.start)) return removeDiagram(line)
     if(line.block && (back?start<=line.first.start:start>=line.last.end)) return tableBoundary(line,back)
     if(line.lead && (line.start===line.end || (back && start<=line.first.start))) return unwrap(line)
+    if(blocks && !line.diagram && !line.block){
+      const span=spans[line.span]
+      if(back?start===span.start && start>0:start===span.end && end<text.length){
+        const at=documentRows.indexOf(lowerBound(documentRows,start,row=>row.offset+row.raw.length))
+        const other=documentRows[at+(back?-1:1)]
+        if(!other || other.fenced || /^\s*\|/.test(other.raw)) return
+        return back?apply(text.slice(0,start-1)+text.slice(start),start-1):apply(text.slice(0,start)+text.slice(other.offset),start)
+      }
+    }
     // A section boundary does not introduce an extra character in the document.
     if(back && start===windowStart && windowStart>0 && !line.diagram && !line.block){
       const previous=documentRows[pageStarts[page]-1]
@@ -1061,7 +1258,8 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
     if(segment.segment==='\n'){
       // The separator and any prefix of the joined line are invisible.
       // Leave the first visible character, including its marks, untouched.
-      const neighbor=lines[index+(back?-1:1)]
+      const neighbor=beside(line,back?-1:1)
+      if(blocks && !neighbor) return
       if(neighbor?.diagram) return removeDiagram(neighbor)
       if(line.diagram || neighbor?.block) return moveTo(back?neighbor.end:neighbor.start)
       const next=lines[back?index:index+1]
@@ -1269,7 +1467,7 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
   function reconcile(){
     surfaceDirty=true
     if((diagrams.length || parts.some(p=>p.atomic)) && !lines.every(l=>l.line.isConnected)){paint();restore();return}
-    const value=(diagrams.length || tables.length || surface.querySelector('[data-note-reference]')) && lines.every(l=>l.line.isConnected)?
+    const value=(spans.length>1 || diagrams.length || tables.length || surface.querySelector('[data-note-reference]')) && lines.every(l=>l.line.isConnected)?
       lines.map(visibleText).join('\n'):surface.innerText.replace(/\r\n?/g,'\n')
     if(value===rendered){paint();restore();return}
     let first=0,tail=0
@@ -1284,7 +1482,8 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
   for(const type of ['blur','pointerup','keyup']) on(surface,type,remember)
   on(draft,'select',()=>{if(surface.hidden) current=snapshot(draft)})
   for(const type of ['copy','cut']) on(surface,type,event=>{
-    if(!event.clipboardData || unavailable() || composition) return
+    const reading=blocks && type==='copy'
+    if(!event.clipboardData || (reading?events.signal.aborted:unavailable()) || composition) return
     remember()
     const {text,start,end}=current
     if(start===end) return
@@ -1292,19 +1491,49 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
     const source=text.slice(start,end)
     event.clipboardData.setData('text/plain',source)
     event.clipboardData.setData('text/markdown',source)
+    if(blocks){
+      const own=toClipboard({text,INDEX:currentIndex(),from:start,to:end,workspace,files:files()})
+      event.clipboardData.setData('text/html',own.html)
+      event.clipboardData.setData('web application/x-luma-note',own.luma)
+    }
     if(type==='cut') replace('')
   })
   on(surface,'paste',event=>{
     event.preventDefault()
     if(unavailable()||composition) return
-    const plain=event.clipboardData?.getData('text/markdown')||event.clipboardData?.getData('text/plain')
-    if(!plain) return announce('Paste plain text into the note.')
+    let plain=event.clipboardData?.getData('text/markdown')||event.clipboardData?.getData('text/plain')
+    let missing=[]
+    const data=event.clipboardData
+    remember()
+    // Inside a code block only the plain text is taken.
+    if(blocks && data && rowAt(current.start).type!=='fence'){
+      const html=data.getData('text/html')
+      ;({text:plain,missing}=fromClipboard({plain,html:html.length>2_000_000?'':html,
+        luma:data.getData('web application/x-luma-note'),workspace,fits:file=>files().some(own=>own.id===file.id)}))
+    }
+    if(!plain && !missing.length) return announce('Paste plain text into the note.')
     remember()
     const {start,end,text}=current
     const block=/^(```luma-diagram|\|.+\|)/m.test(plain)
     const prefix=block && start>0 && text[start-1]!=='\n' && !plain.startsWith('\n')?'\n':''
     const suffix=block && end<text.length && text[end]!=='\n' && !plain.endsWith('\n')?'\n':''
+    const before=current
     replace(prefix+plain+suffix,'paste')
+    if(!blocks || !missing.length || plain && current===before) return
+    dismiss()
+    notice=node('div','ne-link-error ne-paste-missing')
+    const line=node('span')
+    line.setAttribute('role','status')
+    line.textContent='Not pasted: '+missing.map(m=>m.name?m.kind+' '+m.name:m.kind).join(', ')+'.'
+    notice.append(line)
+    if(current!==before){
+      const undo=node('button','ne-btn')
+      undo.type='button'
+      undo.textContent='Undo'
+      undo.onclick=()=>command('undo')
+      notice.append(undo)
+    }
+    bar.after(notice)
   })
   on(surface,'drop',event=>event.preventDefault())
   on(surface,'dragstart',event=>event.preventDefault())
@@ -1328,6 +1557,8 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
     if(composition || event.isComposing) return
     if(!surface.hidden) remember()
     const {inputType:type,data}=event
+    // Many press Space to open a drawing, so it replaces none.
+    if(blocks && type==='insertText' && data===' ' && exact()) return event.preventDefault()
     if(type==='historyUndo' || type==='historyRedo'){
       event.preventDefault()
       return history(type==='historyRedo')
@@ -1342,6 +1573,56 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
   on(surface,'input',event=>{
     event.stopPropagation()
     if(!composition && !event.isComposing && !unavailable()) reconcile()
+  })
+  // With blocks true a drawing is selected with the keys, as text is.
+  let crossing
+  const exact=()=>diagrams.find(d=>d.start===current.start && d.end===current.end)
+  // The drawing that the next step from `pos` reaches.
+  const reached=(pos,back)=>diagrams.find(d=>back?d.end===pos || pos===d.end+1 && current.text[d.end]==='\n':
+    d.start===pos || d.start===pos+1 && current.text[pos]==='\n')
+  function drawingKey(event){
+    const vertical=event.key==='ArrowUp' || event.key==='ArrowDown'
+    const back=event.key==='ArrowUp' || event.key==='ArrowLeft'
+    if(!vertical && !back && !['ArrowRight','Enter',' '].includes(event.key)) return
+    remember()
+    const chosen=exact()
+    if(event.key===' '){
+      if(chosen) event.preventDefault()
+      return
+    }
+    if(event.key==='Enter'){
+      if(chosen && !event.shiftKey){event.preventDefault();chosen.open()}
+      return
+    }
+    const {start,end,text,dir}=current
+    // Native movement would jump over rows that are not mounted.
+    if(spans.length>1){paint();restore(false)}
+    if(event.shiftKey){
+      const backward=dir==='backward',focused=backward?start:end,held=backward?end:start
+      const next=!vertical && reached(focused,back)
+      if(!next) return
+      event.preventDefault()
+      const to=back?next.start:next.end
+      draft.setSelectionRange(Math.min(held,to),Math.max(held,to),to<held?'backward':'forward')
+      current=snapshot(draft)
+      tools()
+      return restore()
+    }
+    if(chosen){
+      event.preventDefault()
+      return moveTo(back?Math.max(0,chosen.start-1):Math.min(text.length,chosen.end+1))
+    }
+    if(start!==end) return
+    if(vertical) return void(crossing=start)
+    const next=reached(start,back)
+    if(next){event.preventDefault();moveTo(next.start,next.end)}
+  }
+  if(blocks) on(surface,'keyup',()=>{
+    const from=crossing,pos=current?.start
+    crossing=undefined
+    if(from===undefined || pos===from) return
+    const passed=diagrams.find(d=>from<d.start?pos>=d.start:from>d.end && pos<=d.end)
+    if(passed) moveTo(passed.start,passed.end)
   })
   for(const field of [surface,draft]){
     // A click can land on any nested editor span. Keep focus on the
@@ -1359,6 +1640,10 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
         return
       }
       if(!(event.metaKey||event.ctrlKey)){
+        if(blocks && field===surface && !unavailable()){
+          drawingKey(event)
+          if(event.defaultPrevented) return
+        }
         if(field===surface && (event.key==='Tab'||event.key==='Escape') && !unavailable()){
           remember()
           const cell=rowAt(current.start)
@@ -1393,9 +1678,30 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
       if(action){event.preventDefault();command(action)}
     })
   }
+  // Where the selection stands by block and offset, so that it stays with its
+  // words when the note changes elsewhere.
+  function place(){
+    const state=selection()
+    if(!state) return null
+    const held=currentIndex(),{start,end,dir}=state
+    return {start:anchorAt(held,start,'after'),end:anchorAt(held,end,start===end?'after':'before'),dir}
+  }
+  function goTo(where){
+    if(unavailable() || !where) return false
+    const held=currentIndex()
+    const [start,end]=[where.start,where.end].map(at=>positionOf(held,at))
+    if(start===null || end===null) return false
+    draft.setSelectionRange(...[start,end].map(at=>units(draft.value,at,'utf16','utf16')),where.dir)
+    current=snapshot(draft)
+    if(!mounted(current.start) || !mounted(current.end)) paint()
+    tools()
+    restore()
+    return true
+  }
   paint()
-  return {sync,focus,selection,replaceRange,diagram,date,link,surface,toolbar:bar,dropPosition,lineAt:pos=>rowAt(pos)?.line,dispose(){
+  return {index:currentIndex,place,goTo,sync,focus,selection,replaceRange,diagram,date,link,surface,toolbar:bar,dropPosition,lineAt:pos=>rowAt(pos)?.line,dispose(){
     events.abort()
+    dismiss()
     surface.replaceChildren()
     surface.remove()
     bar.remove()
