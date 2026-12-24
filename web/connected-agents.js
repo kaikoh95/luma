@@ -2,6 +2,7 @@
 // agent or the hub brings is written with textContent alone.
 import {loadingShell} from './loading-shell.js'
 import {proofFlow} from './connector-proof.js'
+import {pageClock} from './engine-client.js'
 
 const LABEL = /^[a-z0-9][a-z0-9-]{0,31}$/
 const AGENT_NAMES = ['claude', 'codex', 'gemini']
@@ -13,6 +14,17 @@ const SHELL_WARNING = 'Running tasks is the same as a shell as this user, with L
 const NOTHING = 'There is nothing to choose yet.'
 const STATUS_WORDS = 'Check and stop its own requests'
 const DOORS = {local: 'A program on that computer', paired: 'A program on a paired computer', hosted: 'A hosted agent'}
+const AWAY = {900000: '15 minutes', 3600000: '1 hour', 86400000: '24 hours'}
+const NOT_REACHED = 'This has not reached the computer. The agent there can still act.'
+const ONLY_ON = 'The portal can end an agent only while the computer is on.'
+const DAY_MS = 86400000
+const DEVICE_ACTIONS = {
+  timer: 'Start a timer',
+  volume: 'Set the volume',
+  window: 'Position a window',
+  launch: 'Open named apps'
+}
+const day = time => new Date(time).toISOString().slice(0, 10)
 const LINE_NAMES = {claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', other: 'Other agents'}
 // How often the list is read again while an agent has not been reached or has work running.
 const POLL_MS = 3000,
@@ -100,6 +112,11 @@ function stateWords(row, setting) {
     return row.code === 'signed_out'
       ? ['Suspended', 'You signed out. Sign in again to use it, or Disconnect.']
       : ['Suspended', 'Resume to confirm it again.']
+  if (row.state === 'paused' && holds(row, 'pause', 'portal-away'))
+    return [
+      `Paused. Luma had no contact with the portal for ${AWAY[row.away?.after] ?? 'the time you set'}.`,
+      'Resume when you are ready.'
+    ]
   if (row.state === 'paused')
     return holds(row, 'pause', 'idle')
       ? ['Paused after 90 days without use', 'Resume to confirm the access again.']
@@ -113,9 +130,13 @@ function stateWords(row, setting) {
     : ['Waiting for the agent', 'Copy the line below into the agent and start it.']
 }
 
-export function mount(host, SHELL) {
+// seed is null in the app. The portal hands {record: {state(), disconnect(workspace, connection)}}, the two ops of
+// its own record (Contract 5.27), so that an agent can be ended while the computer is off. clock is for tests.
+export function mount(host, SHELL, seed) {
   const document = host.ownerDocument,
     view = document.defaultView
+  const clock = seed?.clock ?? pageClock
+  const record = seed?.record ?? null
   const h = maker(document)
   style(document)
 
@@ -125,12 +146,16 @@ export function mount(host, SHELL) {
     loading = null,
     again = false,
     lastRead = 0,
-    timer = null
+    wait = null,
+    off = null,
+    opened = null
+  const sent = new Set() // handles that this page disconnected at the portal
   let form = null,
     job = null,
     lastFocus = null,
     ids = 0
   const rows = new Map() // connection -> {node, signature}
+  const offRows = new Map()
 
   const status = h('p', {className: 'luma-agents-status', role: 'status'})
   const toolbar = h('div', {className: 'luma-agents-actions'})
@@ -138,17 +163,38 @@ export function mount(host, SHELL) {
   const jobBox = h('div', {className: 'luma-agents-job', role: 'status'})
   const formBox = h('div')
   const list = h('ul', {className: 'luma-agents-list'})
+  const hint = h('p', {className: 'luma-agents-status'})
+  const hostedBox = h('div', {className: 'luma-agents-hosted'})
+  const offList = h('ul', {className: 'luma-agents-list'})
+  const offWords = h('p', {})
+  // What the portal shows while the computer does not answer: handles alone, and the words stand above them.
+  const offRoot = h(
+    'section',
+    {className: 'luma-agents', 'aria-label': 'Connected agents'},
+    h('h2', {text: 'Connected agents'}),
+    h('p', {role: 'status', text: 'Your computer cannot be reached. From here you can only disconnect an agent.'}),
+    offWords,
+    offList
+  )
   const root = h(
     'section',
     {className: 'luma-agents', 'aria-label': 'Connected agents'},
     h('h2', {text: 'Connected agents'}),
     status,
+    hint,
     toolbar,
     notice,
     jobBox,
     formBox,
-    list
+    list,
+    hostedBox
   )
+  const shown = () => (off ? offRoot : root)
+  function show(node) {
+    skeleton?.ready(node)
+    skeleton = null
+    if (node.parentNode !== host) host.replaceChildren(node)
+  }
 
   const call = (entry, input) => {
     const client = SHELL.engine
@@ -156,15 +202,16 @@ export function mount(host, SHELL) {
   }
 
   // The shell takes the nodes out and puts them back at each draw of the page. Focus comes back with them.
-  root.addEventListener('focusin', event => {
-    lastFocus = event.target
-  })
+  for (const part of [root, offRoot])
+    part.addEventListener('focusin', event => {
+      lastFocus = event.target
+    })
   const outside = event => {
-    if (!root.contains(event.target)) lastFocus = null
+    if (!shown().contains(event.target)) lastFocus = null
   }
   document.addEventListener('pointerdown', outside, true)
   function refocus() {
-    if (lastFocus && root.contains(lastFocus) && root.isConnected && document.activeElement === document.body)
+    if (lastFocus && shown().contains(lastFocus) && shown().isConnected && document.activeElement === document.body)
       lastFocus.focus({preventScroll: true})
   }
 
@@ -195,24 +242,38 @@ export function mount(host, SHELL) {
     loading = (async () => {
       do {
         again = false
+        let next = null,
+          failed = null
         try {
-          const next = await call('agents.list', {})
-          if (disposed) return
-          data = next
-          lastRead = Date.now()
-          draw()
-          skeleton?.ready(root)
-          skeleton = null
-          if (root.parentNode !== host) host.replaceChildren(root)
+          next = await call('agents.list', {})
         } catch (error) {
-          if (disposed) return
-          if (skeleton) {
-            skeleton.fail('Connected agents did not load. ' + wordsFor(error.code), () => {
-              skeleton = loadingShell(host, {label: 'Loading connected agents', document})
-              refresh()
-            })
-          } else status.textContent = 'Could not refresh. This is as last loaded.'
+          failed = error
         }
+        if (disposed) return
+        // The computer does not answer: the portal's own record still knows the handles.
+        if (!next && record && failed.code !== 'closed') {
+          try {
+            off = await record.state()
+            failed = null
+          } catch {}
+          if (disposed) return
+        }
+        if (next) {
+          data = next
+          off = null
+          lastRead = clock.now()
+          draw()
+          show(root)
+        } else if (!failed) {
+          lastRead = clock.now()
+          drawOff()
+          show(offRoot)
+        } else if (skeleton) {
+          skeleton.fail('Connected agents did not load. ' + wordsFor(failed.code), () => {
+            skeleton = loadingShell(host, {label: 'Loading connected agents', document, clock})
+            refresh()
+          })
+        } else if (!off) status.textContent = 'Could not refresh. This is as last loaded.'
       } while (again)
     })().finally(() => {
       loading = null
@@ -222,14 +283,100 @@ export function mount(host, SHELL) {
   }
 
   function schedule() {
-    view.clearTimeout(timer)
-    if (disposed || parked || !data) return
-    const moving = data.rows.some(row => row.state !== 'ended' && (!row.reached || row.running > 0))
+    wait?.abort()
+    wait = null
+    if (disposed || parked || !(data || off)) return
+    const moving = off
+      ? pendingOff().length > 0
+      : data.rows.some(row => row.state !== 'ended' && (!row.reached || row.running > 0))
     if (!moving) return
-    timer = view.setTimeout(() => {
-      if (document.hidden || !root.isConnected) schedule()
+    const mine = (wait = new AbortController())
+    clock.sleep(POLL_MS, mine.signal).then(() => {
+      if (mine.signal.aborted) return
+      if (document.hidden || !shown().isConnected) schedule()
       else refresh()
-    }, POLL_MS)
+    })
+  }
+
+  // ---------------------------------------------------------------- the computer is off
+
+  // One entry for each handle that the record names, of every workspace of this owner.
+  function offEntries() {
+    const found = new Map()
+    for (const {workspace, live = [], pending = [], applied = []} of off?.workspaces ?? []) {
+      const entry = connection => {
+        if (!found.has(connection))
+          found.set(connection, {workspace, connection, door: null, pending: sent.has(connection), done: false})
+        return found.get(connection)
+      }
+      for (const {connection, door} of live) entry(connection).door = door
+      for (const {connection} of pending) entry(connection).pending = true
+      for (const {connection} of applied) Object.assign(entry(connection), {pending: false, done: true})
+    }
+    return [...found.values()]
+  }
+  const pendingOff = () => offEntries().filter(entry => entry.pending)
+
+  function drawOff() {
+    const entries = offEntries()
+    offWords.textContent = entries.length ? 'Names are known only to your computer.' : ONLY_ON
+    keyed(
+      offList,
+      offRows,
+      entries,
+      entry => entry.connection,
+      entry => [
+        h('p', {text: `${DOORS[entry.door] ?? 'An agent'} · ${entry.connection}`}),
+        entry.done
+          ? h('p', {text: 'Done'})
+          : entry.pending
+            ? h('p', {text: NOT_REACHED})
+            : h(
+                'div',
+                {className: 'luma-agents-actions'},
+                action('disconnect', 'Disconnect', () => disconnectOff(entry), `Disconnect ${entry.connection}`)
+              )
+      ]
+    )
+  }
+
+  async function disconnectOff({workspace, connection}) {
+    try {
+      await record.disconnect(workspace, connection)
+    } catch {
+      if (disposed) return
+      offRows.get(connection)?.node.append(h('p', {role: 'alert', text: 'That did not work. Try again.'}))
+      return
+    }
+    if (disposed) return
+    sent.add(connection)
+    if (off) drawOff()
+    offRows.get(connection)?.node.focus()
+    await refresh()
+  }
+
+  // Rows by key: a row that stands keeps its node, so nothing jumps and the focus stays.
+  function keyed(box, held, items, keyOf, content, signatureOf = JSON.stringify) {
+    const seen = new Set()
+    let at = box.firstChild
+    for (const item of items) {
+      const key = keyOf(item)
+      seen.add(key)
+      let one = held.get(key)
+      if (!one) held.set(key, (one = {node: h('li', {className: 'luma-agents-row', tabIndex: -1}), signature: null}))
+      const signature = signatureOf(item)
+      if (one.signature !== signature) {
+        one.signature = signature
+        swap(one.node, content(item))
+      }
+      if (one.node === at) at = at.nextSibling
+      else box.insertBefore(one.node, at)
+    }
+    for (const [key, one] of held)
+      if (!seen.has(key)) {
+        one.node.remove()
+        held.delete(key)
+      }
   }
 
   // ---------------------------------------------------------------- the list
@@ -259,30 +406,74 @@ export function mount(host, SHELL) {
       buttons.push(action('on', 'Turn Connections on', () => act(null, 'agents.setting', {on: true})))
     swap(toolbar, buttons)
 
-    const seen = new Set()
-    let at = list.firstChild
-    for (const row of data.rows) {
-      seen.add(row.connection)
-      const machine = data.machines.find(one => one.id === row.machine.id)
-      const signature = JSON.stringify([row, machine?.union, data.sentences, data.setting])
-      let held = rows.get(row.connection)
-      if (!held)
-        rows.set(
-          row.connection,
-          (held = {node: h('li', {className: 'luma-agents-row', tabIndex: -1}), signature: null})
-        )
-      if (held.signature !== signature) {
-        held.signature = signature
-        swap(held.node, rowContent(row, machine))
-      }
-      if (held.node === at) at = at.nextSibling
-      else list.insertBefore(held.node, at)
+    hint.textContent = SHELL.surface === 'portal' && live.some(row => !row.told) ? ONLY_ON : ''
+    const machineOf = row => data.machines.find(one => one.id === row.machine.id)
+    keyed(
+      list,
+      rows,
+      data.rows,
+      row => row.connection,
+      row => rowContent(row, machineOf(row)),
+      row => JSON.stringify([row, machineOf(row)?.union, data.sentences, data.setting])
+    )
+    drawHosted()
+  }
+
+  // The hosted door, only where the hub has its option (Contract 5.26). It is off until the owner turns it on.
+  function drawHosted() {
+    if (!data.hosted) {
+      hostedBox.signature = null
+      return hostedBox.replaceChildren()
     }
-    for (const [connection, held] of rows)
-      if (!seen.has(connection)) {
-        held.node.remove()
-        rows.delete(connection)
-      }
+    const signature = JSON.stringify([data.hosted, opened])
+    if (hostedBox.signature === signature) return
+    hostedBox.signature = signature
+    const label = h('input', {type: 'text', maxLength: 32, 'aria-label': 'Label of the hosted agent'})
+    swap(hostedBox, [
+      h('h3', {text: 'Hosted agents'}),
+      h('p', {
+        text: data.hosted.on
+          ? 'The hosted door is on. Open it for one agent at a time.'
+          : 'The hosted door is off. No hosted agent can reach Luma.'
+      }),
+      opened && h('pre', {text: opened.address, tabIndex: 0}),
+      opened && h('p', {text: 'Give this address to the agent. It works once, within ten minutes.'}),
+      h(
+        'div',
+        {className: 'luma-agents-actions'},
+        data.hosted.on && label,
+        data.hosted.on && action('hosted-open', 'Open', () => openHosted(label)),
+        data.hosted.on
+          ? action('hosted-off', 'Turn the hosted door off', () => act(null, 'agents.hosted', {on: false}))
+          : action('hosted-on', 'Turn the hosted door on', () => act(null, 'agents.hosted', {on: true})),
+        action('hosted-end', 'End all hosted connections', () => act(null, 'agents.hosted.end', {}))
+      )
+    ])
+  }
+
+  async function openHosted(labelBox) {
+    const label = labelBox.value.trim()
+    if (!LABEL.test(label)) {
+      say('Name the agent with lower-case letters, digits and hyphens, at most 32.')
+      return labelBox.focus()
+    }
+    say()
+    let value
+    try {
+      value = await call('agents.hosted.open', {label})
+    } catch (error) {
+      if (!disposed) refusal(error)
+      return
+    }
+    if (disposed) return
+    await confirm(value, {
+      done: 'The address is ready.',
+      onDone: last => {
+        opened = last.value ? {address: last.value.address, expires: last.value.expires} : null
+      },
+      toolbar: false
+    })
+    if (!disposed) hostedBox.querySelector('pre')?.focus()
   }
 
   // New content in a box. The focused button and an opened part stay so.
@@ -313,6 +504,10 @@ export function mount(host, SHELL) {
       ),
       h('p', {className: 'luma-agents-state'}, h('strong', {text: state}), ` · ${next}`),
       h('ul', {className: 'luma-agents-access'}, ...row.access.map(text => h('li', {text}))),
+      ...(row.standing ?? []).map(grant =>
+        line(`Without a press: ${grant.words}${grant.effect === 'ended' ? ' (ended)' : ''}`)
+      ),
+      row.away && live && line(`Stops after ${AWAY[row.away.after]} without the portal.`),
       machine?.union.length && line(`All connections of ${machine.name} together: ${machine.union.join('; ')}`),
       line(row.lastUse ? `Last used ${new Date(row.lastUse).toLocaleString()}` : 'Not used yet'),
       (row.waiting > 0 || row.running > 0) && line(`${row.running} running, ${row.waiting} waiting for you`),
@@ -366,7 +561,9 @@ export function mount(host, SHELL) {
       'details',
       {'data-part': 'lines', open: !row.reached},
       h('summary', {text: 'Line to copy'}),
+      row.lines.note && h('p', {text: row.lines.note}),
       ...Object.entries(row.lines).map(([kind, text]) => {
+        if (kind === 'note') return null
         const code = h('pre', {text, tabIndex: 0})
         const copy = action('copy-' + kind, `Copy for ${LINE_NAMES[kind] ?? kind}`, async () => {
           try {
@@ -411,7 +608,12 @@ export function mount(host, SHELL) {
       return
     }
     await confirm(value, {
-      done: entry === 'agents.resume' ? fresh => resumed(row.connection, fresh) : 'Connections is on.',
+      done:
+        entry === 'agents.resume'
+          ? fresh => resumed(row.connection, fresh)
+          : entry === 'agents.hosted'
+            ? 'The hosted door is on.'
+            : 'Connections is on.',
       row: row?.connection
     })
   }
@@ -433,7 +635,7 @@ export function mount(host, SHELL) {
   }
 
   // The proofs of one confirmation. A second one takes the place of the first.
-  async function confirm(first, {done, row, onDone}) {
+  async function confirm(first, {done, row, onDone, toolbar: toToolbar = !onDone}) {
     job?.abort()
     const mine = (job = new AbortController())
     const native = view.webkit?.messageHandlers?.lumaPress
@@ -493,7 +695,10 @@ export function mount(host, SHELL) {
     show(first)
     let last
     try {
-      last = await proofFlow({client: SHELL.engine, surface: SHELL.surface}).run(first, {on: show, signal: mine.signal})
+      last = await proofFlow({client: SHELL.engine, surface: SHELL.surface, clock}).run(first, {
+        on: show,
+        signal: mine.signal
+      })
     } catch (error) {
       if (mine.signal.aborted || disposed) return
       job = null
@@ -508,14 +713,14 @@ export function mount(host, SHELL) {
     formBusy(false)
     if (last.state === 'done') {
       jobBox.replaceChildren()
-      onDone?.()
-      const asked = Date.now()
+      onDone?.(last)
+      const asked = clock.now()
       await refresh()
       if (disposed) return
       say(typeof done === 'function' ? done(lastRead >= asked) : done)
       if (row) focusRow(row)
       // A new connection's row is focused by the form. Turning Connections on has no row and no form.
-      else if (!onDone) toolbar.querySelector('button')?.focus()
+      else if (toToolbar) toolbar.querySelector('button')?.focus()
     } else {
       if (!row) focusAfter(row)
       jobBox.replaceChildren()
@@ -525,10 +730,224 @@ export function mount(host, SHELL) {
     }
   }
 
+  // ---------------------------------------------------------------- without a press
+
+  // One change of the open form that is no Save: it answers a report at once or the STATE of a confirmation.
+  async function formAct(row, entry, input, done) {
+    say()
+    formBusy(true)
+    let value
+    try {
+      value = await call(entry, {connection: row.connection, revision: row.revision, ...input})
+    } catch (error) {
+      if (disposed) return
+      formBusy(false)
+      refusal(error)
+      if (error.code === 'stale_revision') await refresh()
+      return
+    }
+    if (disposed) return
+    const shut = () => {
+      if (form?.connection !== row.connection) return
+      form = null
+      formBox.replaceChildren()
+    }
+    if (value.report) {
+      shut()
+      showReports(value)
+      await refresh()
+      return focusRow(row.connection)
+    }
+    await confirm(value, {done, row: row.connection, onDone: shut})
+  }
+
+  // What a standing grant of one name covers, from its own fields. null with the problem said.
+  function standingFields(name, problem) {
+    const no = text => {
+      problem.textContent = text
+      return null
+    }
+    if (name === 'own_note_save')
+      return {nodes: [h('p', {text: 'It ends for a note when you share or edit that note.'})], covers: () => ({})}
+    if (name === 'web_address') {
+      const hostBox = h('input', {type: 'text', autocomplete: 'off', autocapitalize: 'none', 'aria-label': 'Host name'})
+      return {
+        nodes: [hostBox, h('p', {text: 'No end date. Take it back here at any time.'})],
+        covers() {
+          const named = hostBox.value.trim().toLowerCase()
+          return /^[a-z0-9.-]+\.[a-z][a-z0-9-]*$/.test(named)
+            ? {host: named}
+            : no('Name one full host, such as example.com.')
+        }
+      }
+    }
+    if (name === 'device_action') {
+      const machineBox = h(
+        'select',
+        {'aria-label': 'Machine'},
+        ...data.machines.map(one => h('option', {value: one.id, text: one.name}))
+      )
+      const ticks = Object.entries(DEVICE_ACTIONS).map(([kind, text]) => {
+        const box = h('input', {type: 'checkbox'})
+        return {kind, box, node: h('label', {}, box, h('span', {text}))}
+      })
+      const appsBox = h('input', {type: 'text', autocomplete: 'off', 'aria-label': 'App IDs, with commas between'})
+      const untilBox = h('input', {
+        type: 'date',
+        'aria-label': 'End date',
+        min: day(clock.now() + DAY_MS),
+        max: day(clock.now() + 365 * DAY_MS)
+      })
+      return {
+        nodes: [
+          machineBox,
+          ...ticks.map(tick => tick.node),
+          appsBox,
+          h('label', {}, h('span', {text: 'Ends on'}), untilBox)
+        ],
+        covers() {
+          const actions = ticks.filter(tick => tick.box.checked).map(tick => tick.kind)
+          const apps = appsBox.value
+            .split(',')
+            .map(text => text.trim())
+            .filter(Boolean)
+          const until = Date.parse(untilBox.value + 'T00:00:00Z')
+          const machine = machineBox.value || data.machines[0]?.id
+          if (!machine || !actions.length) return no('Choose a machine and at least one action.')
+          if (actions.includes('launch') !== apps.length > 0)
+            return no('Name the apps to open, and only with “Open named apps”.')
+          if (!(until > clock.now() && until <= clock.now() + 366 * DAY_MS))
+            return no('Choose an end date within a year.')
+          return {machine, actions, ...(apps.length ? {apps} : {}), until}
+        }
+      }
+    }
+    // A workflow as it stands now. The hub fills in the digest of that revision.
+    const pick = h('select', {'aria-label': 'Workflow'})
+    const free = h('input', {type: 'checkbox'})
+    const note = h('p', {text: 'Loading…'})
+    const found = new Map()
+    search('automation', null).then(
+      got => {
+        for (const hit of got.hits) {
+          found.set(hit.reference.id, hit)
+          pick.append(h('option', {value: hit.reference.id, text: hit.title ?? hit.reference.id}))
+        }
+        note.textContent = found.size
+          ? 'It holds for this revision alone. A changed workflow needs a new yes.'
+          : NOTHING
+      },
+      () => {
+        note.textContent = NOTHING
+      }
+    )
+    return {
+      nodes: [pick, h('label', {}, free, h('span', {text: 'It may start with free text'})), note],
+      covers() {
+        const hit = found.get(pick.value) ?? (found.size === 1 ? [...found.values()][0] : null)
+        if (!hit) return no('Choose a workflow.')
+        const {id, revision} = hit.reference
+        return {kind: 'workflow', id, revision, freeText: free.checked}
+      }
+    }
+  }
+
+  // Standing grants (Contract 5.25): what stands, each with Take back, and one new one at a time. Nothing is ticked
+  // and nothing is recommended. Where the gate has not passed there is one sentence and no part.
+  function standingPart(row) {
+    const all = data.standings ?? []
+    if (!all.length || row.door === 'hosted') return null
+    if (all.every(one => !one.possible) && new Set(all.map(one => one.why)).size === 1)
+      return h('p', {text: `Nothing can be allowed without a press here. ${all[0].why}`})
+    const problem = h('p', {className: 'luma-agents-problem', role: 'alert'})
+    const cap = all.find(one => one.name === 'reasoning_start' && !one.possible)?.why
+    return h(
+      'fieldset',
+      {},
+      h('legend', {text: 'Without a press'}),
+      h('p', {
+        text: 'Each of these is given singly. Every program of this user that can use this label can use it too.'
+      }),
+      h(
+        'ul',
+        {},
+        ...(row.standing ?? []).map(grant =>
+          h(
+            'li',
+            {},
+            h('p', {text: grant.words}),
+            h('p', {
+              text: grant.effect === 'ended' ? 'Ended' : grant.until ? `Ends on ${day(grant.until)}` : 'No end date'
+            }),
+            h('button', {
+              type: 'button',
+              text: 'Take back',
+              'data-hold': '',
+              'data-action': `unstand-${grant.id}`,
+              'aria-label': `Take back: ${grant.words}`,
+              onclick: () => formAct(row, 'agents.unstand', {grant: grant.id})
+            })
+          )
+        ),
+        ...all.map(one => {
+          if (!one.possible) return h('li', {}, h('p', {text: `${one.words}: ${one.why}`}))
+          const fields = standingFields(one.name, problem)
+          return h(
+            'li',
+            {},
+            h('p', {}, h('strong', {text: one.words})),
+            ...fields.nodes,
+            h('button', {
+              type: 'button',
+              text: 'Allow without a press',
+              'data-hold': '',
+              'data-action': `stand-${one.name}`,
+              'aria-label': `Allow without a press: ${one.words}`,
+              onclick: () => {
+                problem.textContent = ''
+                const covers = fields.covers()
+                if (covers) formAct(row, 'agents.stand', {name: one.name, covers}, 'Allowed without a press.')
+              }
+            })
+          )
+        }),
+        cap && h('li', {}, h('p', {text: `Run a task with a provider on one machine: ${cap}`}))
+      ),
+      problem
+    )
+  }
+
+  // WITHOUT THE PORTAL: off at first. A shorter time only takes away, so it counts at once.
+  function awayPart(row) {
+    if (data.portal !== true || row.door === 'hosted') return null
+    const now = row.away?.after ?? null
+    const pick = h(
+      'select',
+      {'data-action': 'away', 'aria-label': 'Stop without the portal'},
+      h('option', {value: '', text: 'Never', selected: now === null}),
+      ...Object.entries(AWAY).map(([after, text]) => h('option', {value: after, text, selected: Number(after) === now}))
+    )
+    pick.value = now === null ? '' : String(now)
+    pick.addEventListener('change', event => {
+      event.stopPropagation?.()
+      const after = pick.value ? Number(pick.value) : null
+      if (after !== now) formAct(row, 'agents.away', {after}, 'Saved.')
+    })
+    return h(
+      'fieldset',
+      {},
+      h('legend', {text: 'Stop without the portal'}),
+      h('p', {
+        text: 'Luma pauses this agent when it had no contact with the portal for this long. A shorter time counts at once.'
+      }),
+      pick
+    )
+  }
+
   // ---------------------------------------------------------------- the form
 
   function formBusy(busy) {
-    for (const button of formBox.querySelectorAll('button[type=submit]')) button.disabled = busy
+    for (const button of formBox.querySelectorAll('button[type=submit],button[data-hold]')) button.disabled = busy
   }
 
   function closeForm() {
@@ -567,6 +986,7 @@ export function mount(host, SHELL) {
         value: hit.reference.id,
         text: hit.title ?? hit.reference.id
       })),
+      hits: got.items,
       more: got.cursor ?? null
     }
   }
@@ -725,7 +1145,7 @@ export function mount(host, SHELL) {
       const lines = [
         ['Label', row ? row.label : labelBox.value.trim() || 'Not named yet'],
         ['Machine', row ? row.machine.name : (machine?.name ?? '')],
-        ['Door', DOORS[row?.door ?? 'local']],
+        ['Door', DOORS[row?.door ?? (machine?.here === false ? 'paired' : 'local')]],
         ...(access.length ? access : ['Only checking and stopping its own requests']).map(text => ['Access', text]),
         ['Limits', 'Luma’s limits for a connection. The confirmation lists each one.'],
         others.length && [
@@ -879,38 +1299,41 @@ export function mount(host, SHELL) {
         {className: 'luma-agents-actions'},
         h('button', {type: 'submit', text: row ? 'Save access' : 'Connect'}),
         h('button', {type: 'button', text: 'Close', onclick: closeForm})
-      )
+      ),
+      row && standingPart(row),
+      row && awayPart(row)
     )
     node.addEventListener('input', preview)
     node.addEventListener('change', preview)
     form = {node, connection: row?.connection ?? null}
     formBox.replaceChildren(node)
     preview()
-    if (row) node.querySelector('input').focus()
+    if (row) node.querySelector('input')?.focus()
     else labelBox.focus()
   }
 
-  let skeleton = loadingShell(host, {label: 'Loading connected agents', document})
+  let skeleton = loadingShell(host, {label: 'Loading connected agents', document, clock})
   refresh()
 
   return {
     update() {
       parked = false
       refocus()
-      if (Date.now() - lastRead > FRESH_MS) refresh()
+      if (clock.now() - lastRead > FRESH_MS) refresh()
       else schedule()
     },
     park() {
       parked = true
-      view.clearTimeout(timer)
+      wait?.abort()
     },
     dispose() {
       disposed = true
       job?.abort()
-      view.clearTimeout(timer)
+      wait?.abort()
       document.removeEventListener('pointerdown', outside, true)
       skeleton?.cancel()
       root.remove()
+      offRoot.remove()
     }
   }
 }
