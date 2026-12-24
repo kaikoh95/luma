@@ -646,3 +646,101 @@ test('a queued turn that the coordinator starts when the turn before ends is sho
   await until(() => rows(store, chat).length === 2 && host.of('inspect').some(c => c.input.operation === 'op_2'), 25000)
   assert.equal(store.chat(chat).queue, null)
 })
+
+// A queued text whose put the coordinator took and never answered, read back by the page.
+async function unanswered() {
+  const {time, host, page} = world()
+  const {store, outbox} = page()
+  const chat = store.newChat()
+  await store.send(chat, draft('before'))
+  host.lose('chats.queue')
+  await store.queue(chat, draft('next'))
+  await store.open(chat)
+  assert.equal(store.chat(chat).queue.text, 'next')
+  const asked = op => host.of('chats.queue').filter(c => c.input.op === op).length
+  return {time, host, page, store, outbox, chat, asked}
+}
+
+async function gone({time, host, store, outbox, chat}) {
+  await time.advance(60000)
+  await quiet()
+  assert.equal(host.queues.size, 0)
+  assert.equal(host.turns.length, 1)
+  assert.equal(store.chat(chat).queue, null)
+  assert.deepEqual(store.chat(chat).sending, [])
+  assert.deepEqual(await outbox.all(chat), [])
+}
+
+for (const [title, back] of [
+  ['take after a read that shows a put without an answer removes it at the coordinator and is not put again', 'take'],
+  ['undo after a read that shows a put without an answer removes it at the coordinator and is not put again', 'undo']
+])
+  test(title, async () => {
+    const at = await unanswered()
+    assert.equal((await at.store[back](at.chat)).text, 'next')
+    await quiet()
+    assert.equal(at.host.queues.size, 0)
+    await gone(at)
+    assert.equal(at.asked('put'), 1)
+  })
+
+test('a take while the put is being tried again waits for that try, and then removes what it left', async () => {
+  for (const gate of ['hold', 'holdReply']) {
+    const at = await unanswered()
+    const release = at.host[gate]('chats.queue')
+    at.host.lose('chats.queue')
+    await at.time.advance(500)
+    await quiet()
+    assert.equal(at.asked('put'), 2)
+    await at.store.take(at.chat)
+    await quiet()
+    assert.equal(at.store.chat(at.chat).queue, null)
+    release()
+    await quiet()
+    await gone(at)
+    assert.equal(at.asked('put'), 2)
+  }
+})
+
+test('a take that does not reach the coordinator is asked again, also after a reload, and no read shows the row', async () => {
+  for (const reload of [false, true]) {
+    const at = await unanswered()
+    const answer = at.host.take
+    let down = true
+    at.host.take = (entry, input, signal) =>
+      down && input.op === 'take' ? Promise.reject(new Error('no answer')) : answer(entry, input, signal)
+    if (reload) at.store.dispose()
+    const first = reload ? at.page() : null
+    if (first) await first.store.open(at.chat)
+    const one = first ?? at
+    await one.store.take(at.chat)
+    await quiet()
+    await one.store.open(at.chat)
+    assert.equal(one.store.chat(at.chat).queue, null)
+    assert.equal(at.host.queues.size, 1)
+    first?.store.dispose()
+    down = false
+    const now = first ? at.page() : at
+    await gone({...at, store: now.store, outbox: now.outbox})
+  }
+})
+
+test('a take in a tab that was open before another tab queued the text removes it at the coordinator too', async () => {
+  const {time, host, page} = world()
+  const one = page(),
+    two = page()
+  await quiet()
+  const chat = one.store.newChat()
+  await one.store.send(chat, draft('before'))
+  host.lose('chats.queue')
+  await one.store.queue(chat, draft('next'))
+  await two.store.open(chat)
+  assert.equal((await two.store.take(chat)).text, 'next')
+  await quiet()
+  assert.equal(host.queues.size, 0)
+  await time.advance(60000)
+  await quiet()
+  assert.equal(host.queues.size, 0)
+  assert.equal(host.of('chats.queue').filter(c => c.input.op === 'put').length, 1)
+  assert.deepEqual(await one.outbox.all(chat), [])
+})
