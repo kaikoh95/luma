@@ -36,7 +36,8 @@ export const ALL = uuid(1),
   BOXED = uuid(4),
   CLEARED = uuid(5)
 export const BOX = sha(PORTAL) + '.json'
-const POOL = 'c'.repeat(32)
+// The Constellation of the portal's link, which seals its box.
+export const POOL = 'c'.repeat(32)
 
 // Minute n of the first hour of 2026, in UTC.
 export const minute = n => 1767225600000 + n * 60000
