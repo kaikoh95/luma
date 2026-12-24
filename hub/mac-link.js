@@ -326,7 +326,7 @@ export class MacLink {
     const resolve=typeof path==='string' && /^jobs\/[a-f0-9-]{36}\/resolve$/.test(path) && uuid.test(path.split('/')[1])
     requireThat(data===undefined?path==='state':resolve || ['ask','sessions','agent','assist','destinations','shares','goals','schedules','clipboard','resources','placement','unpair','connector'].includes(path),
       400,'Unsupported pool link operation.')
-    const result=await this.#send(path,json(data,path==='connector'?90000:path==='ask'?chatRequestBytes:path==='assist' && data?.op==='host' && data.reply?.result?.image?550000:16384))
+    const result=await this.#send(path,json(data,path==='connector'?90000:path==='ask'?chatRequestBytes:path==='assist' && data?.op==='host' && data.reply?.result?.image || path==='agent' && data?.op==='machinePoll' && data.done?550000:16384))
     if(path==='unpair') this.forget()
     return result
   }

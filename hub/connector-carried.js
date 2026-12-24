@@ -22,7 +22,7 @@ export const carried = freeze({
     perPairing: contract.callsPerMinute.paired
   },
   // The portal's buckets are data only.
-  portal: {perPairing: 50, perCoordinator: 100, places: 6, of: 24},
+  portal: {perPairing: contract.callsPerMinute.paired, perCoordinator: contract.callsPerMinute.allLocal},
   bytes: {usual: contract.call.bytes, named: contract.call.large},
   // A name that is no row of the registry yet is skipped. The class of a call comes from its row, never from the caller.
   named: [
@@ -106,11 +106,9 @@ export function createLent() {
   }
 }
 
-// The connector's waiting calls, counted apart from those of the device. A call gets a place now or is refused:
-// nothing is kept for later. One place is for control only, so a read or work never takes the last one.
+// The connector's waiting calls, counted apart from those of the device. Every call within the rate gets a place.
 export function createCarried({limits = contract} = {}) {
-  const {places} = carried.portal,
-    {perMs, perPairing} = carried.message
+  const {perMs, perPairing} = carried.message
   const held = new Map()
   // The calls that got a place in the last minute.
   let recent = []
@@ -137,11 +135,6 @@ export function createCarried({limits = contract} = {}) {
       )
         return refused('limit_reached')
       const calls = [...held.values()]
-      if (
-        calls.length >= places ||
-        (lane !== 'control' && calls.filter(call => call.lane !== 'control').length >= places - 1)
-      )
-        return refused('busy')
       let place = 1
       while (calls.some(call => call.place === place)) place++
       held.set(name, {place, lane})

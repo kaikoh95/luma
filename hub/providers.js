@@ -28,7 +28,7 @@ export function supportsImageInput(config){
     (config.inputModalities===undefined || Array.isArray(config.inputModalities) && config.inputModalities.includes('image'))
 }
 const localBase='http://127.0.0.1:11434/api/'
-const maxRequest=128*1024, maxResponse=512*1024, maxModels=256, maxPages=6
+const maxModels=256, maxPages=6
 const invalid='The model returned an unusable response. Check the model and try again.'
 const unavailable='The model service is unavailable. Check the connection and selected model.'
 const truncated='The model reached its output limit. Try a shorter request.'
@@ -152,28 +152,22 @@ function adapter({provider,endpoint,apiKey,local}){
   return {base,kind,headers,local:ollama && local===true}
 }
 
-async function request(client,path,payload,fetcher,signal,imageBytes=0){
+async function request(client,path,payload,fetcher,signal){
   let body
   if(payload){
     try{body=JSON.stringify(payload)}catch{throw new ProviderError(badSettings,400)}
-    // Only validated inline content receives an additional allowance.
-    if(Buffer.byteLength(body)>maxRequest+imageBytes) throw failure(413)
   }
   let response,data
   try{
     signal.throwIfAborted()
     response=await fetcher(client.base+path,{method:body?'POST':'GET',body,headers:client.headers,
       redirect:'error',credentials:'omit',cache:'no-store',signal})
-    if(response.redirected || (response.status>=300 && response.status<400) ||
-       Number(response.headers?.get('content-length'))>maxResponse){
+    if(response.redirected || (response.status>=300 && response.status<400)){
       await response.body?.cancel()
       throw new ProviderError(invalid)
     }
     const chunks=[]
-    let size=0
     for await(const chunk of response.body){
-      size+=chunk.byteLength
-      if(size>maxResponse) throw new ProviderError(invalid)
       chunks.push(chunk)
     }
     data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)))
@@ -427,8 +421,7 @@ export async function complete(config,prompt,fetcher=fetch,interrupt){
       (await discover(client,fetcher,check)).includes(config.model)
     if(!present) throw new ProviderError('This local model is unavailable. Refresh the installed model list.',404)
   }
-  const noteBytes=Number.isSafeInteger(prompt.noteBytes)?Math.min(1024*1024,Math.max(0,prompt.noteBytes)):0
-  const data=await request(client,path,payload,fetcher,signal,noteBytes+mediaBytes+(desktopImage?desktopImage.length-jpegPrefix.length:0))
+  const data=await request(client,path,payload,fetcher,signal)
   const usage=usageFor(client.kind,data)
   const model=client.kind==='gemini'?data.modelVersion:data.model
   const snapshot=reportedExecution(model,data.reasoning?.effort??data.reasoning_effort)

@@ -114,7 +114,7 @@ export function drawnFrom(steps) {
 // The nodes of a refusal. workflowPlan gives the sentence and no node, so this follows its order of checks.
 function locate(drawn) {
   const {nodes, edges} = drawn || {}
-  if (!Array.isArray(nodes) || !Array.isArray(edges) || nodes.length > 32 || edges.length > 48) return []
+  if (!Array.isArray(nodes) || !Array.isArray(edges)) return []
   // Whether one item is valid is workflowPlan's to say: a bad item gives its own sentence whatever follows it,
   // and after a good one the two different bad items that follow give two different sentences.
   const sentence = graph => {

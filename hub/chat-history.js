@@ -256,6 +256,7 @@ export function createHistory({local, machine, words = {}, cards}) {
       state: run.state,
       reason: run.reason,
       paused: run.paused,
+      ...(run.until && {until: run.until}),
       machine: otherMachine(all),
       parent: parent && {chat: parent.chat, turn: turnIdOf(parent)},
       steps: steps.map(step => ({

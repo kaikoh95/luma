@@ -194,7 +194,6 @@ export class MachinePool {
   offer(self,device,message,proposal){
     const next=this.recommend(self,device,proposal)
     if(!next) return
-    requireThat([...this.offers.values()].filter(v=>v.sender===self && v.expires>this.now()).length<10,429,'Review your waiting machine choices first.')
     const id=randomUUID(),expires=this.now()+120000
     this.offers.set(id,{sender:self,original:device.id,message,proposal,expires})
     return {job:null,offerId:id,reply:'The selected machine is busy. Keep it or choose another machine for this request.'}

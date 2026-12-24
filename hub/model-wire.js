@@ -1,9 +1,12 @@
 // THE WIRE of Contract 5.9, for every adapter over HTTP. No word of an error body, a fetch error, an address
 // or a key leaves this file: a failure is a code or one of the errors 'invalid_answer', 'unavailable' and 'lost'.
-export const maxOutput = 8192
-const maxRequest = 128 * 1024,
-  maxAnswer = 2 * 1024 * 1024,
-  maxLine = 256 * 1024
+import http from 'node:http'
+import https from 'node:https'
+import {Readable} from 'node:stream'
+
+// One line of a stream is held whole in memory. Nothing else here bounds a request or an answer: the model and its
+// provider do.
+const maxLine = 64 * 1024 * 1024
 
 const invalid = () => new Error('invalid_answer')
 const no = (code, retryAfter = null) => ({ok: false, code, retryAfter})
@@ -28,31 +31,37 @@ function codeOf(status, wait) {
   return 'invalid_answer'
 }
 
+// Node's own fetch ends a call after 300 seconds without a byte, and no option of it says otherwise. This one has no
+// such timer. It follows no redirect: a 3xx comes back as it is.
+export function patientFetch(url, {method = 'GET', headers, body, signal} = {}) {
+  return new Promise((resolve, reject) => {
+    const to = new URL(url)
+    const request = (to.protocol === 'http:' ? http : https).request(to, {method, headers, signal}, reply => {
+      const empty = [101, 204, 205, 304].includes(reply.statusCode)
+      if (empty) reply.resume()
+      resolve(
+        new Response(empty ? null : /** @type {ReadableStream} */ (Readable.toWeb(reply)), {
+          status: reply.statusCode,
+          headers: Object.entries(reply.headersDistinct).flatMap(([name, values]) => values.map(value => [name, value]))
+        })
+      )
+    })
+    request.on('error', reject)
+    request.end(body)
+  })
+}
+
 // body: the JSON text, or a value that is written as JSON here.
 // lines: the chunks of the answer as they arrive, for events() or records(). Reading them throws
 // 'invalid_answer' over a bound, 'unavailable' when the connection ends before a first byte and 'lost'
 // after one. A signal of the caller that ends rejects with its reason, here and there.
-// most: the bound of the body, which only a call that carries a picked file raises.
-export async function post({
-  url,
-  headers,
-  body,
-  signal,
-  fetcher = fetch,
-  connectMs = 30000,
-  whole = 300000,
-  most = maxRequest
-}) {
+// No timer ends a call: a model may think for as long as it likes, and the person can stop it.
+export async function post({url, headers, body, signal, fetcher = patientFetch}) {
   signal?.throwIfAborted()
   const sent = typeof body === 'string' ? body : JSON.stringify(body)
-  if (Buffer.byteLength(sent) > most) return no('too_large')
   const end = new AbortController()
-  const connecting = setTimeout(() => end.abort(), connectMs)
-  const all = setTimeout(() => end.abort(), whole)
   let reader
   const close = () => {
-    clearTimeout(connecting)
-    clearTimeout(all)
     reader?.cancel().catch(() => {})
     end.abort()
   }
@@ -72,14 +81,13 @@ export async function post({
     signal?.throwIfAborted()
     return no('unavailable')
   }
-  clearTimeout(connecting)
   reader = response.body?.getReader()
   if (!response.ok || response.redirected) {
     close()
     const wait = waitOf(response.headers.get('retry-after'))
     return no(response.redirected ? 'unavailable' : codeOf(response.status, wait), wait)
   }
-  if (!reader || Number(response.headers.get('content-length')) > maxAnswer) {
+  if (!reader) {
     close()
     return no('invalid_answer')
   }
@@ -98,7 +106,6 @@ export async function post({
         if (step.done) return
         const chunk = step.value
         total += chunk.byteLength
-        if (total > maxAnswer) throw invalid()
         let from = 0
         for (let at = chunk.indexOf(10); at >= 0; at = chunk.indexOf(10, from)) {
           if (line + at - from > maxLine) throw invalid()
@@ -208,6 +215,3 @@ export function prompt(parts) {
       .join('\n\n')
   return {system: joined(true), user: joined(false)}
 }
-
-// THE PICKED FILES: the bound of the body for a call that carries a file, and undefined, the usual one, for every other.
-export const mostFor = parts => (parts.some(part => part.data) ? 17 * 1024 * 1024 : undefined)

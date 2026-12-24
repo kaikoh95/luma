@@ -18,6 +18,7 @@ import {createPaired} from './model-paired.js'
 import {createPhone} from './model-phone.js'
 import {phoneAI} from './planner.js'
 import {createModels} from './model-port.js'
+import {patientFetch} from './model-wire.js'
 import {createProgram, findProgram, probeProgram} from './model-program.js'
 import {createCatalogue, providerNames, withNamed} from './provider-catalogue.js'
 import {choiceOf, takeOver} from './provider-choices.js'
@@ -205,7 +206,7 @@ export function providerPorts({
   // What attach was handed, for the calls that only come after it.
   const attached = () => /** @type {{host: any, made: any}} */ (at)
   const own = () => at?.host.machine ?? null
-  const send = (url, options) => (fetcher ?? at?.made.fetcher ?? fetch)(url, options)
+  const send = (url, options) => (fetcher ?? at?.made.fetcher ?? patientFetch)(url, options)
   const rows = () => (at ? providerStore(at.made.dir, at.made.keychain, 'ai').all() : {})
   // The installed skills and connectors, the approved tools and the paired machines. A test that hands in scan
   // looks at no home folder unless it hands in its own look too.

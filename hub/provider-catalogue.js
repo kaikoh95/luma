@@ -34,7 +34,7 @@ const PAIRED_AGE = 35_000
 const LONGEST_WAIT = 6 * 3_600_000
 const MODELS = 80
 const ROWS = 400
-const CONTEXT = {api: 32_768, cli: 32_768, local: 4_096, paired: 3_000}
+const CONTEXT = {api: 32_768, cli: 32_768, local: 4_096, paired: 125_000}
 const HOLDS = ['reasoning-only', 'machine-run']
 const STATES = ['yes', 'no', 'unknown']
 
