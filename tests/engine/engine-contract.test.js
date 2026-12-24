@@ -1106,7 +1106,13 @@ const CODE_TABLE = [
     'owner',
     'no'
   ],
-  ['declined', 'gate 7', 'The owner declined this. Do not send it again today.', 'nobody', 'no'],
+  [
+    'declined',
+    'gate 7',
+    'The owner said no to this. Do not repeat it by yourself. If they ask for it again, send it.',
+    'owner',
+    'new-key'
+  ],
   [
     'expired',
     'cards, gate 5, executor, machine',

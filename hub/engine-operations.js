@@ -58,10 +58,8 @@ export function createOperations({clock, secret, limits}) {
     return {ok: true, repeat: operation, at: stored.at, settled: settled(view, stored)}
   }
 
-  function conflictOf(view, {requester, operation, digest, origin, separateFrom, decline}) {
+  function conflictOf(view, {requester, operation, digest, origin, separateFrom}) {
     if (!fromConnection(requester)) return {ok: true}
-    const now = clock.now()
-    if (decline && view.decline(requester.machine, decline, now).until > now) return refuse('declined')
     if (!compared.includes(origin)) return {ok: true}
     const open = view
       .openByDigest(actorKey(requester), digest)
