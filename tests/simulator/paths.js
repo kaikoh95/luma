@@ -232,6 +232,11 @@ export const paths=[
     pinnedBy:at('agent-runtime','long typed owner sequences run once in order, retain all counts and require a real receipt for each action'),
     replacedBy:none('Step 3 moves it and writes the replacing test.'),
     note:'Parsed by deviceSequence in agent-actions.js.'},
+  {id:'paired-think',what:'A paired host answers one reasoning call of the coordinator with its own model port, reached through hub.providerLink.',
+    entry:'hub/paired-agents.js#think',kind:'model-call',today:'inside-ask',owner:'adapter',decision:'later',step:5,
+    pinnedBy:at('paired-models','a call starts no turn, tool or handoff on the host, and 13,001 bytes are refused before sending'),
+    replacedBy:none('Step 5 adds it. It replaces no path of today.'),
+    note:'The port is the host\'s own model port behind hub.providerLink. The coordinator names the route, and the host\'s own catalogue must allow it.'},
   // Kept. `step` has no empty value, so these carry 6, the cutover, and nothing of theirs is deleted.
   {id:'organizer-equal-text',what:'A repeated note checkpoint with the same text returns the saved note instead of a version conflict.',
     entry:'hub/organizer.js#handleOrganizer',kind:'state',today:'outside-ask',owner:'stays',decision:'keeps',step:6,
@@ -268,6 +273,9 @@ export const sites={
   'hub/note-writing.js':{'agentCompletion(':1,'withModel(':1,'worker(':1,'think(':1,'cli(':1},
   'hub/observations.js':{'worker(':1},
   'hub/outline.js':{'withModel(':1,'think(':1},
+  // Four places: one hands the host's call to its model port. The other three name PairedAgents.think and
+  // GoalHost.think, which only carry that call over the link and call no model.
+  'hub/paired-agents.js':{'think(':4},
   'hub/server.js':{'think(':1},
   'hub/universe.js':{'agentCompletion(':1,'withModel(':1},
 };
@@ -283,6 +291,7 @@ export const siteRows={
   'hub/metrics.js':{'think(':['planner-without-turn','plan-outline','assist-plan','classic-goals','note-insights','note-previews','paired-note-job']},
   'hub/note-writing.js':{'agentCompletion(':['note-insights','note-previews','paired-note-job'],'withModel(':['note-insights','note-previews','paired-note-job'],'think(':['note-insights','note-previews','paired-note-job'],'cli(':['note-insights','note-previews','paired-note-job'],'worker(':['note-insights','note-previews','paired-note-job','planner-wrapper']},
   'hub/outline.js':{'withModel(':['plan-outline'],'think(':['plan-outline']},
+  'hub/paired-agents.js':{'think(':['paired-think']},
   'hub/universe.js':{'agentCompletion(':['universe-learning','universe-classify'],'withModel(':['universe-learning','universe-classify']},
 };
 

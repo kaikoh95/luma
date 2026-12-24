@@ -51,7 +51,7 @@ export function createCards({registry,limits}){
   }
 
   function card(view,spec){
-    const {action,target,input,requester,launch,prompt,candidates,references,chat,expires}=spec
+    const {action,target,input,requester,launch,prompt,candidates,references,chat,limited,expires}=spec
     let refused=false
     const files=[]
     const hiddenAddresses=new Set()
@@ -144,7 +144,9 @@ export function createCards({registry,limits}){
       choices,
       chatRevision:(chat===null?null:view.chat(chat)?.revision)??0,
       control:spec.class==='save'?'save-discard':spec.class==='start' || spec.class==='approval'?'press':
-        action===null?'answer':choices.length?'choose':'press'
+        action===null?'answer':choices.length?'choose':'press',
+      // Only a note drafted out of something restricted has the field, so every other digest stays as it was.
+      ...limited?{limited}:{}
     }
     return {ok:true,card:{...face,expires},digest:sha(face),shown}
   }

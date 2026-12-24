@@ -101,6 +101,83 @@ class SigningTests(unittest.TestCase):
             with patch.object(signing, 'codesign', return_value=profile), self.assertRaises(ValueError):
                 signing.designated(Path('test'))
 
+    def test_peer_helper_and_node_signing_order(self):
+        """python3 mac/Tests/SigningTests.py passes (plain, no lock), with the helper in the closed list, Node signed before the app, and an unknown helper still refused"""
+        self.assertIn('luma-peer', signing.HELPERS)
+        self.assertEqual(list(signing.HELPERS), sorted(signing.HELPERS))
+        for team, timestamp in [(TEAM, '--timestamp'), (None, '--timestamp=none')]:
+            with bundle() as app, patch.object(signing, 'codesign') as sign, patch.object(signing, 'check'):
+                (app / 'Contents/Resources/node').write_bytes(b'node')
+                signing.sign(app, DIST, team)
+                calls = [call.args for call in sign.call_args_list]
+                self.assertEqual([args[-1].name for args in calls], [*signing.HELPERS, 'node', 'Luma.app'])
+                node = calls[-2]
+                self.assertEqual(node[-1], app / 'Contents/Resources/node')
+                self.assertEqual(node[node.index('--identifier') + 1], 'node')
+                self.assertEqual(node[node.index('--options') + 1], 'runtime')
+                self.assertIn(timestamp, node)
+                self.assertIn(DIST, node)
+                self.assertEqual(node[node.index('--entitlements') + 1],
+                                 Path(signing.__file__).parent / 'Launcher/Node.entitlements')
+        with bundle() as app, patch.object(signing, 'codesign') as sign:
+            (app / 'Contents/Resources/node').symlink_to(app / 'Contents/Info.plist')
+            with self.assertRaisesRegex(ValueError, 'linked node'):
+                signing.sign(app, DIST, TEAM)
+            sign.assert_not_called()
+            (app / 'Contents/Resources/mac/bin/new-helper').touch()
+            with self.assertRaisesRegex(ValueError, 'Unknown'):
+                signing.components(app)
+
+    def test_app_before_without_peer_and_with_publisher_node(self):
+        """an app before of today’s form (no luma-peer, Node with the signature of its publisher) passes check, continuity and local update. A new app without luma-peer, or with a bundled Node that the signer did not sign, is refused"""
+        publisher = '9' * 40
+
+        def published(path):
+            return path.name == 'node' and path.read_bytes() == b'publisher'
+
+        def verify(path, requirement):
+            if published(path):
+                raise ValueError('Not signed by the signer')
+
+        with bundle() as previous, bundle() as current, patch.object(signing, 'codesign'), \
+                patch.object(signing, 'leaf', side_effect=lambda path: publisher if published(path) else DEV) as leaf, \
+                patch.object(signing, 'identity', return_value=DEV), \
+                patch.object(signing, 'designated', side_effect=str), \
+                patch.object(signing, 'verify', side_effect=verify) as verified:
+            (previous / 'Contents/Resources/mac/bin/luma-peer').unlink(missing_ok=True)
+            old_node = previous / 'Contents/Resources/node'
+            old_node.write_bytes(b'publisher')
+            node = current / 'Contents/Resources/node'
+            node.write_bytes(b'ours')
+            local = ['signing.py', 'sign', str(current), '--local-update', '--previous', str(previous)]
+
+            signing.check(previous, fingerprint=DEV, before=True)
+            signing.continuity(previous, current)
+            with patch.object(sys, 'argv', local):
+                signing.main()
+            self.assertNotIn(old_node, [call.args[0] for call in verified.call_args_list])
+            verified.assert_any_call(node, signing.apple_requirement('node'))
+            signing.check(current, TEAM, DEV)
+            verified.assert_any_call(node, signing.apple_requirement('node', TEAM))
+
+            with self.assertRaisesRegex(ValueError, 'luma-peer'):
+                signing.check(previous, fingerprint=DEV)
+            node.write_bytes(b'publisher')
+            with self.assertRaisesRegex(ValueError, 'Not signed'):
+                signing.check(current, fingerprint=DEV)
+            node.write_bytes(b'ours')
+            leaf.side_effect = lambda path: publisher if path.name == 'node' else DEV
+            with self.assertRaisesRegex(ValueError, 'node'):
+                signing.check(current, fingerprint=DEV)
+            node.unlink()
+            node.mkdir()
+            with self.assertRaisesRegex(ValueError, 'linked node'):
+                signing.check(current, fingerprint=DEV)
+            node.rmdir()
+            (current / 'Contents/Resources/mac/bin/luma-peer').unlink()
+            with self.assertRaisesRegex(ValueError, 'luma-peer'):
+                signing.continuity(previous, current)
+
 
 if __name__ == '__main__':
     unittest.main()

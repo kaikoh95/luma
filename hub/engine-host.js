@@ -58,7 +58,8 @@ export async function startHost({dir,secrets,portal=null,fence,program,account,w
   const record=await openRecord({dir,secrets,program})
   if(record.phase!=='active') throw new Error('host_'+record.phase)
   const tombstones=openTombstones({file:join(dir,'tombstones')})
-  let journal=null, engine=null, stopBeat=null
+  let journal=null, engine=null, stopBeat=null, linked=null
+  const wasMade=record.made
   try{
     await step(1)
 
@@ -121,7 +122,21 @@ export async function startHost({dir,secrets,portal=null,fence,program,account,w
       }}
 
     const authority=createAuthority({portal,record,tombstones,workspace})
-    const link=fencedLink({link:ports.link,epoch:()=>record.epoch,statement:()=>record.statement,
+    // A link that is made here gets what only the host has. Its secrets are made once, one asker at a time.
+    let port=ports.link
+    if(typeof port==='function'){
+      const secrets=new Map()
+      const secret=name=>{
+        if(!secrets.has(name)) secrets.set(name,(async()=>{
+          if(await record.load(name)===null) await record.keep(name,randomBytes(32))
+          return record.secret(name)
+        })().finally(()=>secrets.delete(name)))
+        return secrets.get(name)
+      }
+      const may=operation=>engine?engine.may(operation):{ok:false,state:'blocked',code:'not_found'}
+      port=linked=await port({machine:record.machine,dir,program,secret,epoch:record.epoch,made:wasMade,may})
+    }
+    const link=fencedLink({link:port,epoch:()=>record.epoch,statement:()=>record.statement,
       privateKey:record.secret('host'),fence})
     const products=replicas.recorded(ports.products)
     const own={store,clock,random,newId,secret:record.secret('operation'),machineId:record.machine,link,
@@ -335,6 +350,7 @@ export async function startHost({dir,secrets,portal=null,fence,program,account,w
           await new Promise(setImmediate)
           // A second close of a journal does not wait for the append in hand: the first one does.
           await (unwritable??journal.close())
+          await linked?.close()
           tombstones.close()
         })()
         return closing
@@ -347,6 +363,7 @@ export async function startHost({dir,secrets,portal=null,fence,program,account,w
     stopBeat?.()
     engine?.close()
     await journal?.close()
+    await linked?.close()
     tombstones.close()
     throw error
   }

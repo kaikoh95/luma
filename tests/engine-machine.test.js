@@ -86,7 +86,10 @@ async function world({requester=owner,routes=[route()],machine={},connectionStat
     }
     const fate=far.drop(message)
     if(fate==='request') throw new Error('no_reply')
-    const reply=await executor.receive(structuredClone(message))
+    // This world's machine does not know wait, so its executor holds no poll and the driver keeps its beat. The held
+    // poll is tried in engine-machine-end.test.js.
+    const given=message.op==='poll'?{...message,body:{...message.body,wait:0}}:message
+    const reply=await executor.receive(structuredClone(given))
     await tick()
     if(fate) throw new Error('no_reply')
     return reply

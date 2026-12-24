@@ -37,7 +37,7 @@ product-save-receipt | journal | luma-agent: owner voice text creates exactly on
 direct-chat | scheduler | cli-preferences: saved CLI model and effort reach Chat and Agent after restart and reset cleanly | engine-turns: a clean greeting makes one call, no read and no probe
 `.trim().split('\n').map(line=>line.split(' | '));
 const LATER={
-  5:['plan-outline','assist-plan','note-insights','note-previews','paired-note-job','provider-check','planner-without-turn','universe-learning','universe-classify','desktop-task','beam-replay','beam-turn','note-transcription','classic-goals','planner-wrapper'],
+  5:['plan-outline','assist-plan','note-insights','note-previews','paired-note-job','provider-check','planner-without-turn','universe-learning','universe-classify','desktop-task','beam-replay','beam-turn','note-transcription','classic-goals','planner-wrapper','paired-think'],
   4:['whole-file-save'],
   3:['device-sequence-runner'],
 };
@@ -241,4 +241,13 @@ test('each kept behaviour of the baseline names a test of today and one of the e
     assert.deepEqual(row.engine,{piece:PIECE[name],...replaced},id);
     for(const [side,excused] of [[row.today,[]],[row.engine,ADDED_TO]]) assert.notEqual(standing(side,read,excused),'wrong',`${id}: ${side.file} has no test "${side.title}"`);
   }
+});
+
+test('the two lists pass with each of the eleven files there or not, and still name any other new hub/connector*.js. Once hub/connector-door.js is there, each of them is reached from it or from hub/luma-mcp.js, and hub/server.js reaches them only through the import() of hub/cutover.js',()=>{
+  const door=['route','socket','peer','challenge','proof','gates','gate-results','rows','watch','setup','door']
+    .map(name=>`hub/connector-${name}.js`);
+  const problems=files=>callSiteProblems(Object.fromEntries(files.map(file=>[file,''])),{});
+  for(const file of door) assert.deepEqual(problems([file]),[],file);
+  assert.deepEqual(problems(door),[]);
+  assert.deepEqual(problems([...door,'hub/connector-stray.js']),['hub/connector-stray.js is on neither list']);
 });

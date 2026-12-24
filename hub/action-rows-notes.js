@@ -2,8 +2,8 @@
 import {object,chars,bytes,oneWord,list,id,PRESS,LOCAL,ALL,row,keyed,cursor,revision,position} from './action-row-forms.js'
 
 const node=object({id,label:chars(200),shape:chars(32)},['id','label','shape'])
-// One flat object for the three patch ops. validate holds which fields each op takes.
-export const PATCH={'split-edge':['edge','node','keep'],'set-label':['node','label'],'replace-text':['from','to','text']}
+// One flat object for the four patch ops. validate holds which fields each op takes.
+export const PATCH={'split-edge':['edge','node','keep'],'set-label':['node','label'],'replace-text':['from','to','text'],append:['text']}
 const change=object({op:oneWord(Object.keys(PATCH)),edge:id,
   node:{...node,type:['string','object'],maxLength:64},keep:oneWord(['first','second']),
   label:chars(200),from:bytes(12288),to:bytes(12288),text:bytes(12288)},['op'])
@@ -22,7 +22,7 @@ export const rows=[
   draft('notes.draft.new','Draft a new note',{title:chars(200),content:bytes(61440)},['title'],
     {door:{...ALL,hosted:'yes'},freeText:['title','content']}),
   draft('notes.draft.change','Draft a change',{note:id,base_revision:revision,content:bytes(61440),changes:list(change,64)},
-    ['note','base_revision'],{door:LOCAL,freeText:['content','changes']}),
+    ['note','base_revision'],{version:2,door:LOCAL,freeText:['content','changes']}),
   keyed('notes.save','Save a draft','Save a draft that the owner approves on its Review changes card.',
     {draft:id},['draft'],{effect:'commit',scope:'notes:write',target:'draft',review:PRESS,door:LOCAL}),
   row('media.read','Read media','Read the transcript of a recording by range.',

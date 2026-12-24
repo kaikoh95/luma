@@ -35,6 +35,7 @@ SOURCES = ASSETS | {"LICENSE", "package.json", "package-lock.json", "mac/build.s
                     "mac/Transcribe.swift", "mac/VirtualMonitor.h", "mac/VirtualMonitor.m",
                     "scripts/verify-installers.py",
                     "mac/Launcher/Info.plist", "mac/Launcher/Luma.entitlements",
+                    "mac/Launcher/Node.entitlements", "mac/Peer/peer.c",
                     "hub/Intelligence.swift", "site/public/icon-512.png",
                     "windows/Luma.ico", "web/luma.icns", "scripts/package-coordinator.py", "scripts/package-downloads.py"}
 RUNTIME = re.compile(r"(hub/[^/.][^/]*\.js|web/[^/.][^/]*\.(js|css|html)|beam/[^/.][^/]*\.(js|css|html|json))")

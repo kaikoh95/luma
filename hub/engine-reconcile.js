@@ -98,8 +98,8 @@ export function createReconcile({link,models,products,clock,newId}){
     return {state:report.outcome,code:null,reply:null,
       entries:[{type:'launch.settled',run,step,operation,receipt,report:text?.id??null,
         files:report.files.map(({name,bytes,sha})=>({name,bytes,sha})),
-        usage:usage && {input:usage.input,cacheRead:usage.cached,cacheWrite:'unknown',output:usage.output,
-          reasoning:'unknown',source:usage.source}}],
+        usage:usage && {input:usage.input,cacheRead:usage.cached,cacheWrite:usage.cacheWrite??'unknown',
+          output:usage.output,reasoning:'unknown',source:usage.source,...usage.cost && {cost:usage.cost}}}],
       changes:text?[text]:[]}
   }
 

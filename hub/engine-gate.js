@@ -13,6 +13,8 @@ const NOTHING={describe:null,inspect:'luma.check',steer:'luma.steer',pause:'luma
   stop:'luma.stop',withdraw:'luma.stop',reconcile:null,answer:'luma.steer'}
 const ITEM_KINDS=['note','draft','media','universe','universe-entry','automation','chat','file','schedule','goal','diagram']
 const WORDS=['luma.ask','tasks.run','automations.run']
+// What writes a note out of what a run read.
+const NOTE_DRAFTS=['notes.draft.new','notes.draft.change']
 const STEPS=['step','bridge']
 const DEAD=['blocked','unavailable']
 // The classes of card that ask for a press on an action.
@@ -194,7 +196,7 @@ export function createGate(parts){
     if(target.kind==='automation' && target.id!=='new'){
       if(rights.automations==='all') return
       const item=products.item(view,{kind:target.kind,id:target.id})
-      if(!item || !rights.automations.has(sha(item.body))) no('not_found','4')
+      if(!item || !rights.automations.get(row.scope)?.has(sha(item.body))) no('not_found','4')
     }else if(target.kind==='draft'){
       // A draft is judged by its note. The draft of a new note is left to 5a.
       const note=view.draft(target.id)?.target.id
@@ -353,9 +355,20 @@ export function createGate(parts){
     return chosen.route
   }
 
+  // Contract H, limited: the machines that alone may read what the owner's run had read when it drafted a note, else
+  // null. A saved note carries no restriction, so the owner is told before the Save. A card that is made again says
+  // what the first card of the draft said, however much more the run has read since.
+  function limitedOf(view,row,requester,review,runId,operation){
+    if(!NOTE_DRAFTS.includes(row.id) || fromConnection(requester)) return null
+    const run=view.run(runId)
+    const earlier=run?.handoffs.map(id=>view.handoff(id)).findLast(h=>h.operation===operation && h.class==='save')
+    if(earlier) return JSON.parse(view.text(earlier.card).text).limited??null
+    return review && run && run.restrictedTo!=='none'?[...run.restrictedTo]:null
+  }
+
   // The card of one press, choice or draft, as handoffs.raise takes it.
   function raiseFor(view,{row,input,target,requester,rights,operation,candidates=[],asker=false,pinned:route=null,
-    runId,chat,budget=budgetOf(row)}){
+    runId,chat,review=false,budget=budgetOf(row)}){
     const draft=row.effect==='draft'
     const references=(input.references??[]).map(ref=>pinOf(view,ref)).filter(Boolean)
     const pinned=[...references]
@@ -385,7 +398,7 @@ export function createGate(parts){
     const expires=(draft?view.draft(draftOf(operation))?.expires:null)??
       clock.now()+(draft?limits.drafts.days*DAY:row.id.startsWith('devices.run.')?limits.deviceCardMs:limits.cardMs)
     const made=cards.card(view,{class:kind,action:row.id,target,input,requester,launch,prompt:null,candidates,references,
-      chat:stands,expires})
+      chat:stands,limited:limitedOf(view,row,requester,review,runId,operation),expires})
     if(!made.ok) no(made.code,'7')
     return {class:kind,reason:candidates.length?'ambiguous':null,target,card:made.card,digest:made.digest,pinned:pinned.filter(Boolean),
       decline:!candidates.length && fromConnection(requester)?operations.declineDigest({action:row,target,shown:made.shown}):null,
@@ -398,7 +411,8 @@ export function createGate(parts){
     const draft=view.draft(draftId)
     const staged=view.operation(draft.operation)
     return raiseFor(view,{row:registry.action(staged.action),input:inputOf(view,staged),target:staged.target,
-      requester:requesterOf(staged,staged.admission),rights,operation:draft.operation,runId:staged.run,chat:staged.chat})
+      requester:requesterOf(staged,staged.admission),rights,operation:draft.operation,runId:staged.run,chat:staged.chat,
+      review:staged.admission.review})
   }
 
   // ---------------------------------------------------------------- the answers
@@ -472,6 +486,9 @@ export function createGate(parts){
 
     const row=registry.action(call.action)
     if(!row) no('invalid_input','4',{at:'action'})
+    // What a restricted source gave becomes a note only by the owner's Save (Contract W, 7).
+    if(NOTE_DRAFTS.includes(row.id) && !fromConnection(requester) &&
+      (view.run(call.run)?.restrictedTo??'none')!=='none') admission.review=true
     offered4(row,requester,asStep)
     const rights=access.rights(view,requester)
     scope4(row,rights)
@@ -554,7 +571,7 @@ export function createGate(parts){
     let raise=null
     if(candidates || carded || (needs==='press' && !saveWaits)){
       raise=raiseFor(view,{row,input,target,requester,rights,operation,candidates:candidates??[],asker,runId:call.run,
-        chat:call.chat,budget:call.ask??budgetOf(row)})
+        chat:call.chat,review:admission.review,budget:call.ask??budgetOf(row)})
     }
 
     // A card stands on a reserved operation, a read's too.
@@ -829,7 +846,8 @@ export function createGate(parts){
     }
     if(point==='effect' && stored){
       if(row.effect==='draft' && (fromConnection(requester) || admission.review)){
-        raise=raiseFor(view,{row,input,target,requester,rights,operation:stored.operation,runId,chat:stored.chat})
+        raise=raiseFor(view,{row,input,target,requester,rights,operation:stored.operation,runId,chat:stored.chat,
+          review:admission.review})
       }else if(commitStep && staged && !hadCard(view,staged.operation)) raise=draftRaise(view,input.draft,rights)
     }
     return yes(ctx,{readers:to,admission,rights,operation:stored?.operation??null,digest:stored?.digest??null,keySha:stored?.keySha??null,
