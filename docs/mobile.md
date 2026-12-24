@@ -17,12 +17,12 @@ Update your main computer first. Then build the app from the 1.0.0 source and in
 
 ## Install with an agent
 
-Connect your phone by USB to a computer you trust. In the Luma app or portal, start a **New chat** as the owner. Select the Mac the phone is plugged into and choose a [native agent on that Mac](agent-cli.md#native-agents-on-mac) in **Chat settings**. The Mac must host agent chats and the agent needs permission to use its build tools. If those options are unavailable, use a local coding agent on the connected computer.
+Connect your phone by USB to a computer you trust. In the Luma app or portal, start a **New chat** as the owner. Below the message box, choose the Mac the phone is plugged into, and pick a [native agent on that Mac](agent-cli.md#native-agents-on-mac) as the model for the chat. The Mac must host agent chats and the agent needs permission to use its build tools. If those options are unavailable, use a local coding agent on the connected computer.
 
 - **iPhone** requires a Mac with Xcode. Trust the Mac, enable [Developer Mode](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device) when prompted and select your signing team yourself.
 - **Android** also works with a local coding agent on Windows or Linux. Enable [USB debugging](https://developer.android.com/studio/run/device) and approve the connected computer on the phone.
 
-If a device prompt appears, review it on that device. For example, review **Allow** on the Mac and **Trust** on the iPhone. Return to **Chats → Needs you** and choose **I’ve done this · Continue** to recheck the connection. A separate **Approve once** request may appear for a [supported device check](agent-cli.md#codex-command-reviews) or installation.
+If a device prompt appears, review it on that device. For example, review **Allow** on the Mac and **Trust** on the iPhone. Then return to the chat and ask it to check the connection again. A separate card to **Approve** may appear for a [supported device check](agent-cli.md#codex-command-reviews) or installation.
 
 Copy this request into the chat. If the task ends while waiting, ask it to recheck the phone and continue.
 

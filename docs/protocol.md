@@ -55,7 +55,7 @@ A newly authorized remote job carries `accountRun:true`, `fromAccountId` and a o
 2. Require a fresh, bounded deadline and validate the action and exact arguments against the local implementation. The coordinator’s `state.unattended` lists eligible routine actions. Explicit single commands can also request supported clipboard writes and reminders.
 3. Record the attempt before claiming. Recheck the returned job ID, sender, account, target, authorization, status, deadline, action and value against the preview. Only execute an unchanged claim in `running` state. Send a single honest receipt and leave uncertain actions for inspection.
 
-When `advise:true` yields an `offerId`, consult `state.pool.offers`. POST `/v1/placement` with the offer ID as `id` and a permitted `target`, or use `null` to discard it. A normal placement goes to review. An offer with `autoRun:true` accepts `approve:true` for this request only. Paired computers on the same account can receive approved notes and timers. Other accounts require review at the destination.
+A device action in a turn follows the sender's saved destination. A turn that would use another machine is refused with the saved machine's name. Without a saved destination or a machine chosen in the request, a machine near its reserve is refused once, naming it and one with room, so that the person answers in the chat.
 
 A restart clears pending automatic approvals. An expired approval leaves the job available for manual review. A pending request expires after 24 hours. A running job without a receipt fails after five minutes. Never infer completion from a lost response.
 
@@ -63,21 +63,18 @@ A restart clears pending automatic approvals. An expired approval leaves the job
 
 A desktop hosting owner goals polls over its existing authenticated pairing. Each delivery has a unique ID and is sent once. The host resolves provider settings locally. It returns a text receipt and usage counters. Disconnecting or losing the lease stops the outstanding run. Work already performed can persist.
 
-See the [Agent guide](agent.md) for setup and examples. The coordinator authenticates every call. Only clients on its owner account receive `state.agent` and can start an Agent turn. Treat an absent object or `enabled:false` as unavailable. When present it contains `enabled`, `provider`, `name`, `external`, `modelLed:true`, `autoSteps:true`, `startInAgent` and the available built-ins plus approved connector IDs in `tools`. Show the provider and external-processing notice before sending. Only the coordinator and linked owner workspace can configure these settings.
+See the [Agent guide](agent.md) for setup and examples. The coordinator authenticates every call. `state.agent` is sent to the coordinator's own screen and the owner's signed-in browser, and is null for other clients. Treat a null object or `enabled:false` as unavailable. It contains `canConfigure`, `canSchedule`, `visualWorkflows`, `enabled`, `startInAgent`, `runRevision` and, when a provider is chosen, its `name` and `external`. Show the provider and external-processing notice before sending.
 
-### Configure on the coordinator
+### MCP servers
 
-POST `/v1/agent` from the authenticated local dashboard. Each operation below returns the current Agent settings plus `providers`, `discovery`, `catalog` and `connectors`. The discovery object contains `apps`, `servers` and `scannedAt`. Providers have an ID, name, kind, detection status, availability, external processing flag and detail. Only available entries may be selected. Tool entries also include their description and group. Use IDs returned by discovery. Never send executable paths or credentials to this endpoint.
+The pages set these up under **Luma intelligence → MCP servers**, through the engine door (`/v1/engine` on the coordinator, the `engine` operation in the portal). `providers.list` names each server by `id` and `name`, never its address. Members are refused.
 
-| `op` | Additional fields and behavior |
+| Entry | Input and behavior |
 | --- | --- |
-| `describe` | Load discovery results, scanning on first use. |
-| `scan` | Refresh installed clients, local models and registered MCP tool catalogs. Scanning grants no permissions. |
-| `set` | Supply `enabled:true`, an available `provider`, and explicit `consent:true`. Provide distinct available tool IDs in `tools` to include approved MCP tools. Built-ins are always available. `startInAgent` defaults to true. Legacy `maxSteps` and `autoSteps` values cannot impose a step count. Native planning also needs `workerConsent:true`. Include the current `revision` on the linked web workspace. Send `enabled:false` to disable. |
-| `add` | Register a trusted local MCP server with unique `name` and `endpoint`, plus `consent:true`. Up to six servers. Select and approve tools separately with `set`. |
-| `remove` | Supply the saved connector `id`. Revokes that server’s tools. |
-
-Agent uses the enabled provider and chooses the next step until it finishes or pauses. A saved selection can use `current`, a discovered `local:<model>` (Ollama), `lmstudio:<model>` or `llamacpp:<model>`, a configured `saved:<provider>` or an available CLI ID. [CLI discovery](agent-cli.md) can also return unavailable entries. Saving a setting, adding a connector or removing one stops active Agent turns. Each model call is metered in the originating chat.
+| `providers.connector.add` | `name`, `endpoint` and `consent:true`. Up to six servers. In the app on the coordinator only. |
+| `providers.connector.tools` | `id`. Lists the server's eligible tools, each with `allowed`. |
+| `providers.connector.allow` | `id` and `tools`, the whole choice for that server. App or portal. |
+| `providers.connector.remove` | `id`. Revokes that server's tools. In the app on the coordinator only. |
 
 Local MCP uses Streamable HTTP POST with JSON-RPC 2.0 and JSON or SSE responses. Endpoints require HTTP on `127.0.0.1`, `localhost` or `[::1]`, port 1024–65535, without credentials, queries, fragments or redirects. Luma negotiates a supported version and lists up to 24 eligible tools across up to four pages per server. Each tool must declare `readOnlyHint:true`, omit a destructive hint or set it false, and use an object schema with at most 12 flat string, number, integer or boolean fields. Treat the server as trusted code. Luma checks argument types, required fields, enums and string lengths before calling. It lists tools again at invocation and checks a fingerprint covering the registration, endpoint, tool name, description, annotations and input schema. A changed tool requires new approval. Luma caps responses at 256 KiB and tool text at 4,500 characters.
 
@@ -103,11 +100,9 @@ The owner dashboard can POST an empty JSON object to `/v1/jobs/{id}/approve` for
 
 A retry must keep the sender, `chatId`, `turnId` and text. The same turn ID with other text returns 409.
 
-### Read a chat workspace
+### Read a chat file
 
-An authenticated owner client can POST `/v1/agent` with `op:"files"` and `chatId` to receive `{files:[{name,size,sha256}]}`. Use `op:"read"`, `chatId` and `name` to receive `{name,text,sha256}`. The corresponding sync operation is `agent`. The coordinator requires a retained Agent turn for this sender and chat. Check the filename, UTF-8 byte length and SHA-256 against the listed version before preview, copy or download. Show previews as plain text.
-
-Each workspace holds up to 16 text files and 256 KiB in total, with a 64 KiB per-file limit. The coordinator allows up to 64 stored workspaces per sender and 256 overall. File names are flat labels inside private JSON records. The endpoint provides no filesystem path access or arbitrary tool invocation. Stop active work before using `/v1/sessions` with `op:"forget"` to delete the chat and its workspace.
+The pages read a file of a chat through the `chats.artefact` entry of the engine door, for the owner only, and offer **Download** and, for text, **Copy**. The Mac app saves a chat file only as text of up to 64 KiB and points to a browser for the rest. The phone and Windows operations do not read chat files.
 
 A paired owner phone can advertise `phoneScreen:true`. A native task panel uses the `sessions` operation with `phoneFrame` and its claimed job ID. A separate `requestPhoneScreen` in the originating chat creates an expiring request. Only the target phone can send `phoneScreen` frames with that request ID and a fixed app or screen scope. Either side can stop. Only the originating viewer can read `phonePreview` for that job and turn. Frames stay in memory and expire after 12 seconds without a new frame.
 
@@ -203,7 +198,7 @@ A client that supports streaming decompression can also send `gzipV1: true`. The
 
 For encrypted browser history, `transcript` can send the current `revision` and the lowercase hex SHA-256 `baseHash` of the encoded ciphertext. The portal checks the grant first. When both values match, it returns the revision, hash and `unchanged: true`. A conditional `saveTranscript` supplies that base plus the new encrypted box. On a 409, reload the transcript and merge by stable IDs before retrying.
 
-Status requests can finish while a model is working. After losing a chat acknowledgement, look up the same `chatId` and `turnId` before retrying. Never assign a new turn ID to a retry. A turn ID that was cleared or forgotten is refused with 409 for good. A pending machine choice exposes `offerId` in the sender’s session summary. Resolve it against the current pool offers and let the coordinator recheck the destination at decision time.
+Status requests can finish while a model is working. After losing a chat acknowledgement, look up the same `chatId` and `turnId` before retrying. Never assign a new turn ID to a retry. A turn ID that was cleared or forgotten is refused with 409 for good.
 
 ## Browser profiles and installation
 

@@ -1,8 +1,10 @@
 # Universes
 
-**Universes** is above **Constellation** in the owner sidebar. Open Universes with ⌘9 or Ctrl+9 and Constellation with ⌘⇧C or Ctrl+Shift+C. Use **Add entry** to save notes, chat or workflow references, skills, and originals. Add themes and link an entry to several themes. The same entry ID is shared across themes and survives renaming. Use the @ picker in Chat, Notes and workflow or diagram instructions. On a visual workflow, choose references in the instructions of the step that needs them.
+**Universes** is above **Constellation** in the owner sidebar. Open Universes with ⌘9 or Ctrl+9 and Constellation with ⌘⇧C or Ctrl+Shift+C. Use **Add entry** to save notes, chat or workflow references, skills, and originals. Add themes and link an entry to several themes. The same entry ID is shared across themes and survives renaming. Use **Add reference** in Chat, or type `@` in a note.
 
 ## Local and linked Universes
+
+**New Universe** at the top of the list creates another one. Name it, tick its machines and choose **Create Universe**.
 
 The desktop app opens an encrypted local Universe without signing in. A linked owner workspace can use that same graph while the coordinator is online. If a linked account has its own Universe, the map shows both with separate identifiers. Use **Copy to another Universe** to copy an entry and its original into the other graph. Copied entries start as reference material. A move to another coordinator and a [backup](move-coordinator.md) carry the local Universe with its key.
 

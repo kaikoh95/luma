@@ -27,7 +27,7 @@ Type `/` on a new line or after a space. Keep typing to narrow the menu, move wi
 
 Search across the coordinator’s notes by word, phrase or tag. Try `#Atlas budget` to find notes with the complete tag `#Atlas` and the word "budget". Terms can appear in any order. Search ignores case and accents. Select a tag in a note to search for it. Press Escape in the search field to clear it.
 
-Pin a note to keep it above the other results. The list can show **All**, **Drafts**, **Pinned**, **Files**, **Recordings** or **Deleted** notes. A note with a checklist shows how many items are open. **Restore** brings a deleted note back. Search narrows the displayed notes. Clear it and choose **All** if a new or edited note does not match your current view.
+Pin a note to keep it above the other results. The list can show **All**, **Drafts**, **Pinned**, **Files**, **Recordings** or **Deleted** notes. A note with a checklist shows how many items are open. To delete a note, open it and choose **Delete**. **Restore** under **Deleted** brings it back. Search narrows the displayed notes. Clear it and choose **All** if a new or edited note does not match your current view.
 
 ## Keep a checklist
 
@@ -39,12 +39,9 @@ Checking a box records progress in the note. It never creates a schedule, sends 
 
 ## From a checklist to a plan
 
-Open a saved note card with unfinished items. Select **Plan a task**, choose a line, then edit the proposed text. Include any necessary context from the meeting. The review form starts with only your edited task, up to 1,500 characters. Check the wording, especially names, recipients and dates.
+Open a note that has unfinished items and choose **Plan a task**. Pick the open line, edit the task text (up to 1,500 characters), then choose **Review goal** or **Schedule Agent task**. Check names, recipients and dates, and add any context the task needs. A new goal or schedule opens with your text and a reference to the note. Nothing is saved until you save that form. A goal then needs **Start**, and a schedule **Activate**.
 
-- **Review goal** opens an editable brief. Add a workflow if helpful, check the machine and provider, then choose **Start goal**.
-- **Schedule Agent task** appears when the owner has enabled scheduling for Agent. Check the destination, time zone, first run, repeat interval and model access. Review the task and confirm the schedule to allow future runs.
-
-If the note changes on another device while you choose a line, refresh before continuing. Cancel to leave the task in Notes. A saved goal or schedule is independent. Editing or checking off the original line does not change a saved plan, stop a schedule or mark a run as finished. Manage each schedule from **Schedules**.
+If the note changes on another device meanwhile, check it again before continuing. A saved goal or schedule is independent. Editing or checking off the original line does not change it.
 
 ## Record with permission
 
@@ -100,7 +97,7 @@ Highlight a passage and choose **Ask AI about selection**, or use **Ask AI** on 
 
 ## Use the writing tools
 
-Expand **Writing tools**. A preview runs through the model that **Settings → Luma intelligence → Models by feature** sets for **Notes**. External providers and native CLI accounts can incur charges.
+Expand **Writing tools**. A preview runs through the model that **Settings → Luma intelligence → Models by feature** sets for **Notes**. Choosing another model or computer in Writing tools does not change this in 1.0.0. The owner can use **Scan for models** to refresh the list. External providers and native CLI accounts can incur charges.
 
 | Tool | What to review |
 | --- | --- |

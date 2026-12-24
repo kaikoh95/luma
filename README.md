@@ -38,7 +38,7 @@ When you first connect, choose **Sync to my account** to include earlier local w
 
 ## Talk to Luma
 
-Start a **New chat**. Below the message box, let Luma decide the machine or choose one, and pick the model for the chat. Use **Attach files** for text files and **Add reference** or **@** for a note, workflow or machine. Draw a diagram to include it. While Luma works, send a follow-up to the queue, send it as steering or stop the task.
+Start a **New chat**. Below the message box, let Luma decide the machine or choose one, and pick the model for the chat. Use **Attach files** for text files and **Add reference** or **@** for a note, workflow or machine. Choose **Draw a diagram** to include one. While Luma works, send a follow-up to the queue, send it as steering or stop the task.
 
 Choose **Call Luma** in a chat to talk, or **Dictate** to speak your message. The panel shortcut is **⌘L** in the Mac app and **Alt+Shift+L** in a browser. Try *Make a note about today's launch* or *Ask the studio computer to open Calendar.*
 
@@ -72,7 +72,7 @@ Use **Workflows** to connect people, Luma, machines and phases. Label arrows and
 
 Type `@` in a chat, goal, schedule or Notes writing prompt. Choose a reference and tap its **bold label** to review the copy. Use `@note` to search notes or `@machine` to choose where an Agent task runs. [See how references work](docs/agent.md#use-references).
 
-Open a goal’s chat to follow, steer or stop it. Every scheduled run has its own chat and usage receipt.
+**Start**, **Stop** or **Resume** a goal in **Goals**. In **Schedules**, choose **Run now**, **Pause** or **Edit**. Every scheduled run has its own chat and usage receipt.
 
 ## Clipboard history
 

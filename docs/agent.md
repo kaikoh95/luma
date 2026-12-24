@@ -42,12 +42,11 @@ Ask to check your machines, or to create an empty tmux session on one that suppo
 
 ## Skills and connectors
 
-In **Luma intelligence → Skills & connectors**, check the provider next to each name. A scan can find supported skill folders, plug-ins and MCP settings installed for your user account. Review the label and enable only the routes you want to share with your selected Agent provider. An installation alone does not prove sign-in or access.
+In **Settings → Luma intelligence**, check the provider next to each name in the list of skills and connectors. A scan can find supported skill folders, plug-ins and MCP settings installed for your user account. Review the label and switch on only what you want to share with your model. An installation alone does not prove sign-in or access.
 
-- **Luma skill** saves reusable writing or workflow instructions on this coordinator. Add a short name and plain instructions. For example, add a Weekly brief skill and ask Agent to use it on a report. Never store secrets in a skill.
+- Under **New skill**, enter a **Skill name** and **Instructions**, then **Save skill**. For example, add a Weekly brief skill and ask Luma to use it on a report. You can edit or remove your own skills. At most 24 entries of the list are on at once. Never store secrets in a skill.
 - **Via another AI** identifies the assistant that owns the skill or connection. Luma prepares a request and waits in chat. Review it in that assistant and return a non-sensitive result. This route does not import the other assistant’s account or send the request automatically.
-- **Direct MCP** tools use a server the owner registered on the coordinator. Approve the specific compatible tools before use.
-
+- **MCP servers** tools use a server that the owner added on the coordinator. Tick the tools to allow.
 For names shared by multiple providers, specify the provider in the request. Owner routes are separate from scheduled work and shared machines. Disabling a route in Luma does not uninstall anything from the other AI.
 
 ## Choose the model and tools
@@ -83,28 +82,22 @@ Choose a starting node and point at the destination to preview an arrow. Drag an
 
 - Leave the first Human blank to start immediately after review. Add a question there or later to pause for an answer in chat. The workspace banner takes you back to pending requests.
 - Give Luma instructions to run a step on the coordinator. A blank Luma node routes work without an extra model call. A blank Result returns the final reply.
-- Machine instructions and AI defaults apply to its phases and instructed shapes until the next Machine, Luma or Result. Use **AI settings** for the provider, model, effort and permissions available on that computer. A step override applies once. Luma asks before using an available default if a saved choice is missing.
+- Machine instructions and AI defaults apply to its phases and instructed shapes until the next Machine, Luma or Result. Use **AI settings** on a step for the provider, model, effort and permissions available on that computer, then **Apply**. A step override applies once. Luma asks before using an available default if a saved choice is missing.
 - Choose **Run**, review the route and the request card. If a computer disconnects before a step is sent, reconnect it and approve again. A stopped or failed step ends the run.
 
-Choose **PNG** for a picture of the full canvas or **JSON** for the workflow definition. Both work in the editor, on saved workflows and during review. The JSON includes shared instructions, named machines, AI settings, nodes and connectors. Read `route` for the path and `steps` for ordered tasks, handoffs and human questions. Unfinished paths export as drafts with a reason and no run steps. One-time run input and conversation history stay out of the file.
+A drawn workflow has **PNG** and **JSON** buttons in the editor. They export the drawing as it stands, saved or not: a picture, or its definition for another person or tool to read. Read `route` for the path and `steps` for the ordered tasks, handoffs and human questions. Check the contents before you share them.
 
-In **Goals → New goal**, say what should be reached and what shows that it is reached, then **Start**. Luma records each attempt and its evidence. When it is ready, check the evidence and **Accept** it, or **Stop** or cancel the goal. Choose a machine and leave **AI provider** on **Machine default** or pick another provider for just this goal. Use **Schedules** to start later.
+In **Goals → New goal**, say what should be reached and what shows that it is reached. You can set a budget, the **Machine**, references and a workflow. **Save** it, then **Start**. Luma records each attempt and its evidence. When it is ready, check the evidence and **Accept** it, or **Stop** or **Cancel this goal**. Open a goal to pick a provider and model for it alone under **Provider**. Use **Schedules** to start later.
 
 ## Use references
 
-In the coordinator dashboard or its owner portal, type `@` in an Agent chat, goal or new schedule. Select an item by name, or use the arrow keys and Enter. Choose its bold label to preview or remove it. Backspace just after a reference removes it.
-
-- **Workflow** adds reusable instructions. **Tool** asks the agent to use an enabled tool if appropriate.
-- **Note**, **Goal** and **Schedule** add context. Type `@note` followed by a search term. The picker only requests notes when you search Notes.
-- **Machine** sets **Run on** to one eligible computer. In a goal, the provider list follows the machine. Machine actions need the existing permissions. If the computer disconnects, choose again.
-
-Select each reference explicitly. Pasting a name cannot fetch private data. The provider and task history receive the reviewed copies. Open **Included references** in the sent message to check them. Later edits to the originals leave saved schedules unchanged. A prompt allows 2,000 typed characters and up to 10,000 with references.
+Choose **Add reference** next to the message box, or in the form of a goal or schedule, then search and select an item. Select its label to preview it, and remove it before you send or save. Pasting a name cannot fetch private data. The provider receives what you referenced. A message, goal or schedule holds up to 16 references.
 
 ## Schedule Agent tasks
 
-On the coordinator or in the linked owner workspace, choose **Schedules → New schedule**. Give it a name, choose what it starts, and either write what Luma is asked or pick a saved workflow. Set how it repeats (once, every few minutes, every day, every weekday or every week), the first run and the time zone. Choose what happens with a missed run: run the newest missed one or skip it. **Show the next runs** previews the times. Save it, then **Activate** it.
+On the coordinator or in the linked owner workspace, choose **Schedules → New schedule**. Give it a name, choose what it starts, and either write **What Luma is asked** or pick a saved workflow. For a request, choose the **Machine** and add references if you like. Set **Repeats** (once, every few minutes, every day, every weekday or every week), the first run and the time zone, and what happens when a run was missed. **Show the next runs** previews the times. **Save** it, then **Activate** it.
 
-A schedule can be paused, run now, edited or removed, and a single upcoming run can be skipped. Removing a schedule leaves work that already started alone. A change to what a schedule may use can put it on hold until you activate it again. Keep the coordinator awake and online. Each run can incur provider charges.
+A schedule offers **Pause**, **Run now**, **Edit** and **Delete**, and a single upcoming run can be skipped. A simple schedule that runs one command, as brought over from before, can have its name, time and repeat edited. Its command stays, and it has no **Run now**. An edited schedule stays paused until you activate it again. Deleting a schedule leaves work that already started alone. A change to what a schedule may use can put it on hold. Keep the coordinator awake and online. Each run can incur provider charges.
 
 ## What the tools can do
 
@@ -121,11 +114,11 @@ A connected program has only what you grant it. See [what each grant allows](con
 
 ### Add a local connector
 
-On the coordinator, use **Local MCP servers** in Luma intelligence to register a Model Context Protocol server you already run and trust. Enter a name and a Streamable HTTP address such as `http://127.0.0.1:8200/mcp`. Luma accepts only loopback hosts with explicit ports from 1024 to 65535. It does not start the server, import another app’s credentials or follow redirects. The owner portal can select already registered tools. Server addresses and registration controls remain on the coordinator.
+In **Settings → Luma intelligence → MCP servers**, add a Model Context Protocol server that you already run and trust. Enter a **Server name** and its address, such as `http://127.0.0.1:8200/mcp`, tick **I trust this server** and choose **Add server**. Luma accepts only addresses of this computer with a port from 1024 to 65535. It does not start the server, import another app’s credentials or follow redirects. Only the app on the coordinator adds or removes a server.
 
-Confirm trust and choose **Register server**. Review the discovered tools under **Connectors**, select the ones you want and save your changes. Registration alone grants no tool permission. Luma accepts only tools marked read-only with supported flat input fields. **The server itself must honor that declaration.** It receives the arguments sent to it and can use its own connections and access rights.
+Choose **Choose tools** and tick the ones you want, in the app or the owner portal. Adding a server alone grants no tool. Luma accepts only tools marked read-only with supported flat input fields. **The server itself must honor that declaration.** It receives the arguments sent to it and can use its own connections and access rights.
 
-You can register up to six servers. A changed tool description, schema or annotation requires a fresh scan and approval. Removing a server revokes its tools. The built-ins remain available.
+You can add up to six servers. A tool that changed shows unticked until you tick it again. **Remove** the server to revoke its tools.
 
 ## Review progress and device actions
 
@@ -136,13 +129,13 @@ You can register up to six servers. A changed tool description, schema or annota
 
 ### Work across machines
 
-Try `On Studio, open Calendar then on Desk PC, set a 5 minute timer` with names that match your devices. Choose a machine next to the message box or name it in the request. Each step goes to the machine that it names, over that machine’s authorized connection. Check each proposal before you approve it.
+Try `On Studio, open Calendar then on Desk PC, set a 5 minute timer` with names that match your devices. Choose a machine next to the message box or name it in the request. Each step goes to the machine that it names, over that machine’s authorized connection. A [saved destination](control.md) holds in chat too: a request for another machine is refused and names the saved one. When a machine is close to its limit, Luma asks which to use. Check each proposal before you approve it.
 
 In the Luma popup, **Open full chat** opens the chat on the main page. Press **Esc** in the main chat to stop the current task. If a dialog, menu or the popup is open, Escape dismisses it first. To go to Workspace Home, press **⌘⇧H** on Mac or **Ctrl+Shift+H** on Windows and Linux. Use **Alt+Shift+H** if your browser reserves the shortcut.
 
 ### Pause a task
 
-Where a turn offers **Pause**, it stops between steps. Choose **Continue** when you are ready. **Stop** ends the run.
+A running turn has **Pause** beside **Stop**. A paused turn shows **Continue**. **Stop** ends the run.
 
 ### Continue an incomplete task
 
@@ -152,7 +145,7 @@ When a turn can go on from verified work, **Continue** appears on it. Check the 
 
 Attach a UTF-8 TXT, Markdown, CSV or JSON file to a message with **Attach files**, up to 16 KiB each and 32 KiB combined. There is no model call until you send. The files of your chats are also listed in **Storage**.
 
-Use **More actions → Preview file** to view a PDF, media, text or data privately. Opening the viewer leaves the file out of chat history and makes no model request. Results from Luma still appear in the conversation.
+**Preview file** in the message box shows a file of this device without sending or keeping it. **Draw a diagram** puts a diagram into your message. A file in a reply opens in a viewer with **Download** and, for text, **Copy**.
 
 The model can receive your recent conversation, machine identifiers, file names, tool descriptions and excerpts of tool results, including note text, file content and device receipts. Keep secrets out of prompts and connected sources. Detection of sensitive values is incomplete and cannot undo what a model has already received.
 

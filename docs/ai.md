@@ -10,7 +10,7 @@ Select the header mascot on any page to chat in a popup. **Open full chat** open
 
 Hold **⌘** on Mac or **Ctrl** on Windows and Linux for shortcut hints. With **⌘** or **Ctrl**, **1** opens Chats, **2** Remotes, **3** Notes, **4** Goals, **5** Schedules, **6** Workflows, **7** Clipboard, **8** Universes and **9** Constellation. Usage and Advanced have no key: open them with their button. The Windows app has no page for 2, 6 or 8. Press **⌘B** or **Ctrl+B** to toggle the sidebar. Notes keeps Bold in the editor. Press **⌘⇧H** or **Ctrl+Shift+H** to return to Workspace Home. **Alt+Shift+H** also works. Press **Esc** in the main chat to stop the current task. Escape dismisses an open menu, dialog or chat popup first. In the portal, use **Alt+Shift** with a number if your browser reserves numbered shortcuts for tabs.
 
-Use **@** for references or draw a diagram. Attach UTF-8 text, Markdown, CSV or JSON files up to 16 KiB each and 32 KiB combined. Files stay in the draft until you send. The selected provider can then read them.
+Use **Add reference**, **Draw a diagram** or **Preview file** in the message box. Attach UTF-8 text, Markdown, CSV or JSON files up to 16 KiB each and 32 KiB combined. Files stay in the draft until you send. The selected provider can then read them.
 
 ## When a machine needs you
 

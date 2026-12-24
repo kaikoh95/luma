@@ -23,9 +23,11 @@ In **AI & devices** or **View**, open **Luma intelligence…** and follow the [A
 
 Press **⌘R** or choose **View → Reload Luma** to refresh the current page. Running tasks stay on the coordinator. Save unfinished edits and stop a Notes recording before reloading.
 
-Choose **Settings → AI provider** (⌘ ,) to select the regular chat model, connect a provider or set an Ollama address. Luma stores the wrapping key for saved provider credentials in Keychain. See [AI and background chats](../docs/ai.md).
+Choose **View → Luma intelligence…** to choose the models, or to connect a provider under **Connections**. Luma stores the wrapping key for saved provider credentials in Keychain. See [AI and background chats](../docs/ai.md).
 
 **AI & devices** also opens device pairing and Clipboard History. On macOS 15 and later, connecting over Wi-Fi may cause macOS to request [Local Network access](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy). Review this under **System Settings → Privacy & Security → Local Network**.
+
+**Download** on a file of a chat saves only a text file (`.txt`, `.md`, `.csv` or `.json`) of up to 64 KiB in the Mac app. For any other file, open Luma in a browser.
 
 ## Mac menus
 
@@ -40,7 +42,7 @@ Choose **Settings → AI provider** (⌘ ,) to select the regular chat model, co
 | Transcribe Recording… | File menu | Opens the audio picker on macOS 26 or later. Review the language and permission before starting. |
 | Open web dashboard | File menu | Opens the same Mac hub in your default browser. |
 
-Use ⌘ 1 through ⌘ 8 in sidebar order for Chats, Remotes, Notes, Goals, Schedules, Workflows, Clipboard and Advanced. In Remotes, choose Browsers or Desktops. Open Constellation and History from Settings. Use ⌘ 0 for Usage, ⌘ , for Settings and ⌘ K for a new chat.
+Use ⌘ 1 through ⌘ 8 in sidebar order for Chats, Remotes, Notes, Goals, Schedules, Workflows, Clipboard and Advanced. Remotes opens Desktops and Beams. Open Constellation and History from Settings. Use ⌘ 0 for Usage, ⌘ , for Settings and ⌘ K for a new chat.
 
 Luma’s shortcuts work in its focused window or portal tab. You can click the circular menu bar icon to open its commands while using another app.
 

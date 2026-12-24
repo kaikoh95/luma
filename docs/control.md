@@ -27,7 +27,7 @@ A paired app or browser can send a direct command to a machine on the same Luma 
 
 An explicit clipboard write or supported reminder can run as a direct request. Routines containing either action need step-by-step approval. Every Apple Shortcut requires separate review. For eligible routines, check the steps, targets and **Run these steps without asking again** setting in the portal before starting or scheduling. Changing a schedule affects future runs.
 
-When Luma offers another machine, choose **Approve & run** to run a note or timer once on your own paired computer. **Send for review** asks at the destination. Other accounts always need that review.
+When you name no machine and have no saved destination for an action, and the machine that would run it is near its reserve, Luma asks once in the chat which machine to use. Answer there.
 
 If an automatic authorization expires or the coordinator restarts with an unclaimed request, the receiver can review it manually. A failure or lost receipt can leave the result uncertain. Check the machine before retrying.
 
@@ -35,9 +35,9 @@ If an automatic authorization expires or the coordinator restarts with an unclai
 
 **Machines** includes paired computers and phones. Choose a machine next to the message box, or say “On Studio Mac, open Safari” using a unique paired name. Each machine advertises its own actions. A [phone screen](mobile.md#see-a-phone-task-in-chat) provides a view-only preview. A linked browser can send requests and use clipboard history.
 
-To always send a particular kind of request to one machine, open **Constellation → Saved destinations** on the hub or **Settings → Saved destinations** in a direct browser or linked Mac. In the portal use **Settings → Action destinations**. Choose the action and destination. For example, route notes to one machine and timers to another. A rule belongs to the sending client. The local dashboard and native coordinator share one sender. Direct browser profiles have independent rules. Browsers signed in to the same linked Constellation share that link’s rules.
+To always send a particular kind of request to one machine, open **Constellation → Saved destinations** on the hub or **Settings → Saved destinations** in a direct browser or linked Mac. In the portal use **Settings → Chat settings → Action destinations**. Choose the action and destination. For example, route notes to one machine and timers to another. A rule belongs to the sending client. The local dashboard and native coordinator share one sender. Direct browser profiles have independent rules. Browsers signed in to the same linked Constellation share that link’s rules.
 
-If a pinned machine is offline, unpaired or no longer allowed, the request stops. Choose another machine or remove the rule. Naming a conflicting destination also stops the request. Existing reviewed plans and schedules keep their original targets and can be blocked by a new rule. Saving a destination cancels conflicting pending requests. The hub checks permissions again before execution.
+If a pinned machine is offline, unpaired or no longer allowed, the request stops, and in a chat Luma names the saved machine. Choose another machine or remove the rule. Naming a conflicting destination also stops the request. Existing reviewed plans and schedules keep their original targets and can be blocked by a new rule. Saving a destination cancels conflicting pending requests. The hub checks permissions again before execution.
 
 ## Work together on screen
 

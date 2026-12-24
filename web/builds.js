@@ -1,12 +1,12 @@
-export const discoveryStep='On the coordinator, open Settings → Luma intelligence → Scan this computer. In the web workspace, use Settings → Luma intelligence → Models by feature → Scan coordinator.'
+export const discoveryStep='Open Settings → Luma intelligence → Scan again, in the app or the web workspace.'
 export const permissionStep='Review permissions on each device. On a Mac, choose Luma → Mac permissions… for notifications, Accessibility and Screen Recording. Pairing does not grant these permissions.'
 const assistantSetup=[
   discoveryStep,
-  'Expand “On this computer” in the app or “On the coordinator” on the web. Look for installed tools like Codex, Claude Code and Gemini CLI. List available models separately, including Ollama, LM Studio or llama.cpp models. Detection does not confirm sign-in.',
+  'Look for installed tools like Codex, Claude Code and Gemini CLI. List available models separately, including Ollama, LM Studio or llama.cpp models. Detection does not confirm sign-in.',
   'Explain which machine runs the model, where actions happen and what the provider receives. Include usage limits and costs for repeated requests.',
-  'Let me choose the provider, model, effort and permissions from the available options. Review tools, connectors and existing skills. In Models by feature, help me choose a fallback and review Notes and Schedules. Use Apple Intelligence only if I choose it.',
+  'Let me choose the provider, model, effort and permissions from the available options. Review tools, connectors and existing skills. In Models by feature, help me review Notes and Schedules. Use Apple Intelligence only if I choose it.',
   permissionStep,
-  'Show me Check connection after I save. It sends a test prompt that may incur charges. Leave that button to me. Select the Luma mascot and show me the voice controls without starting the microphone.'
+  'Open a chat and show me Call Luma without starting it.'
 ]
 
 export function setupPrompt(intro,steps){
