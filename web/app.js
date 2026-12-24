@@ -310,10 +310,8 @@ async function readState() {
       routed=true
       if(location.pathname==='/' && !history.state?.chat && (state.cloud?.signedIn || state.cloud?.paired))
         writeRoute(screenPath('overview'),true)
-      // The page is mounted under the opening, which stays until it has its content.
-      const woken=wakeLuma()
+      await wakeLuma()
       await restoreRoute()
-      void Promise.resolve(woken).then(()=>{if(view==='home') focusComposer()})
     } else render()
     if(agentSetupQueued) requestAgentSetup()
   } catch(e) {

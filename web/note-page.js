@@ -232,7 +232,7 @@ export function mount(host, shell, seed, parts = {}) {
     if (box !== host) show(box)
     const now = loadingShell(box, {
       label: kind === 'list' ? 'Loading notes' : 'Loading note',
-      clock,
+      ...(kind === 'note' && {kind: 'note-opening'}),
       document
     })
     loading = now

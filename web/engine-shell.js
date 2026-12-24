@@ -137,7 +137,7 @@ export function createShell({
   }
 
   async function start(record, load) {
-    record.loading = loadingShell(record.element, {label: 'Loading', clock, document})
+    record.loading = loadingShell(record.element, {label: 'Loading', document})
     const gone = () => {
       checkScope()
       return record.dead
@@ -155,7 +155,7 @@ export function createShell({
       record.failed = true
       // Whatever the product left in its element goes, its own loading state too, and the error stands alone.
       record.element.replaceChildren()
-      loadingShell(record.element, {label: 'Loading', clock, document}).fail('This page did not load.', () => {
+      loadingShell(record.element, {label: 'Loading', document}).fail('This page did not load.', () => {
         record.failed = false
         record.pending = start(record, load)
       })

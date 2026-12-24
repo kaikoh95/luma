@@ -184,7 +184,9 @@ async function mounted({items = many(30), surface = 'portal', self = 'device-1',
     }
   }
   const shown = mount(host, shell, {takes}, {clock, document, ...parts})
-  const loading = all().filter(node => node.getAttribute('role') === 'status' && node.className === 'loading-shell')
+  const loading = all().filter(
+    node => node.getAttribute('role') === 'status' && node.className.startsWith('luma-skeleton')
+  )
   await settle()
   const rows = () => all().filter(node => node.className === 'luma-row')
   const button = (within, text) => within.all().find(node => node.tag === 'button' && node.textContent === text)
@@ -427,7 +429,7 @@ test('at 320 px and at desktop width, light and dark, with one loading shell', a
   assert.equal(page.loading[0].getAttribute('aria-label'), 'Storage')
   assert.equal(page.loading[0].isConnected, false)
   assert.equal(
-    page.all().some(node => node.className === 'loading-shell'),
+    page.all().some(node => node.className.startsWith('luma-skeleton')),
     false
   )
   assert.ok(page.rows().length > 0)
@@ -435,7 +437,7 @@ test('at 320 px and at desktop width, light and dark, with one loading shell', a
   await page.press(page.host, 'Clips')
   await page.shown.refresh()
   assert.equal(
-    page.all().some(node => node.className === 'loading-shell'),
+    page.all().some(node => node.className.startsWith('luma-skeleton')),
     false
   )
   // One style for a document.

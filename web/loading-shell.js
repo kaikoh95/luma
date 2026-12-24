@@ -1,16 +1,19 @@
-// One loading state for one route (01, Loading; Contract 5.2). The room for the content is taken at once, the
-// sleeping Luma of the opening shows after 120 ms, and the content takes its place in one step.
+// @ts-check
+// One loading state for one route (01, Loading; Contract 5.2). The room for the content is taken at once by the
+// skeleton of theme.css, which delays its own paint, and the content takes its place in one step. The opening has
+// its own loader, Waking Luma, and nothing else does.
 
-const SHOW_AFTER_MS = 120
-// The longest that the opening waits for a page. A page that takes longer keeps its own loader.
-const OPENING_MS = 12000
-const pageClock = {now: () => Date.now(), sleep: ms => new Promise(resolve => setTimeout(resolve, ms))}
 // The loading state that stands on a host. A second call for the host takes it over and draws no second one.
 const standing = new WeakMap()
 // The lines that fail and empty drew: they are no content, and the next loading state takes them away.
 const lines = new WeakSet()
 
-export function loadingShell(host, {label, clock = pageClock, document = globalThis.document}) {
+/**
+ * kind is the skeleton's form: page-load, page-load welcome-load for a new chat, note-opening or compact.
+ * @param {any} host
+ * @param {{label: string, kind?: string, document?: any}} options
+ */
+export function loadingShell(host, {label, kind = 'page-load', document = globalThis.document}) {
   for (const node of [...host.childNodes]) if (lines.has(node)) node.remove()
   let skeleton = standing.get(host)
   // What it stood for was taken out of the host: whoever still holds it may change nothing any more.
@@ -22,32 +25,18 @@ export function loadingShell(host, {label, clock = pageClock, document = globalT
     let element = null
     // Content that stands is kept: a refresh draws nothing over it.
     if (!host.childNodes.length) {
-      element = document.createElement('div')
-      element.className = 'loading-shell'
-      element.setAttribute('role', 'status')
-      element.setAttribute('aria-label', label)
-      element.style.visibility = 'hidden'
-      const make = (tag, name = '') => {
-        const node = document.createElement(tag)
-        if (name) node.className = name
-        return node
-      }
-      const sleeper = make('span', 'la-sleeper'),
-        face = make('span', 'run-luma'),
-        words = make('span')
-      sleeper.setAttribute('data-mood', 'sleeping')
-      sleeper.setAttribute('aria-hidden', 'true')
-      face.append(make('i'), make('b'), make('em'))
-      sleeper.append(face)
-      words.textContent = 'Waking Luma…'
-      element.append(sleeper, words)
-      host.append(element)
-      clock.sleep(SHOW_AFTER_MS).then(() => {
-        element.style.visibility = ''
-      })
+      const made = document.createElement('div')
+      made.setAttribute('role', 'status')
+      host.append(made)
+      element = made
     }
     skeleton = {element, owner: null}
     standing.set(host, skeleton)
+  }
+  // A later caller names what it loads, so the skeleton takes its form.
+  if (skeleton.element) {
+    skeleton.element.className = 'luma-skeleton ' + kind
+    skeleton.element.setAttribute('aria-label', label)
   }
   const mine = (skeleton.owner = {})
   let over = false
@@ -85,13 +74,4 @@ export function loadingShell(host, {label, clock = pageClock, document = globalT
       if (end()) skeleton.element?.remove()
     }
   }
-}
-
-// The opening stays until the first page has its content, so that no second loader follows it.
-export async function pageContent({document = globalThis.document, clock = pageClock} = {}) {
-  const end = clock.now() + OPENING_MS
-  const standing = () =>
-    [...document.querySelectorAll('.loading-shell')].some(node => !node.closest('[hidden],dialog:not([open])'))
-  do await clock.sleep(50)
-  while (standing() && clock.now() < end)
 }

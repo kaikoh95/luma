@@ -365,7 +365,7 @@ test('the page behind does not move by a pixel. Escape and the button close, and
     assert.equal(behind(), was)
     assert.equal(w.layer.open, true)
     assert.equal(w.document.activeElement.getAttribute('aria-label'), 'Close source')
-    assert.equal(w.find('.loading-shell').length, 0)
+    assert.equal(w.find('.luma-skeleton').length, 0)
     w.scroller.scrollTop = 0
     way()
     assert.equal(w.layer.open, false)
@@ -416,11 +416,11 @@ test('one skeleton stands while the source is read, and a read that fails offers
         : served('here now', {mime: 'text/plain'})(input)
   })
   await w.open(cite('cite_slow'))
-  assert.equal(w.find('.loading-shell').length, 1)
-  assert.equal(w.find('.loading-shell')[0].getAttribute('aria-label'), 'Loading source')
+  assert.equal(w.find('.luma-skeleton').length, 1)
+  assert.equal(w.find('.luma-skeleton')[0].getAttribute('aria-label'), 'Loading source')
   held(served('came', {mime: 'text/plain'})({from: 0, to: 10}))
   await flush()
-  assert.equal(w.find('.loading-shell').length, 0)
+  assert.equal(w.find('.luma-skeleton').length, 0)
   assert.ok(w.root().textContent.includes('came'))
 
   await w.open(cite('cite_fail'))
