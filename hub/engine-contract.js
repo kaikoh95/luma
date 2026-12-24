@@ -580,6 +580,46 @@ const cutTo = (entry, keep) => {
   }
 }
 
+// ---------------------------------------------------------------- three rules, for the gate and the run owner alike
+// A step that is known to have had no effect: it was denied, or it is over with no intent in the journal. One that is
+// running or waiting, or that a pause cut (blocked with no reason), goes on. operation: the ID whose intents count.
+export function noEffect(view, step, operation = step?.operation) {
+  if (step?.state === 'denied') return true
+  const goesOn = ['running', 'waiting'].includes(step?.state) || (step?.state === 'blocked' && !step.reason)
+  return !goesOn && !view.intents(operation).length
+}
+
+// Contract O, A STEP THAT A LATER ONE REPLACED: a step with no effect gives way to the newest later step of its run
+// with the same action and digest. A workflow's own steps replace none of each other, and a step with no stored
+// operation, as a read has none, is the same as no other. Answers that later step, or null.
+// run: the row of the run, or null for one that this append opens. digestOf: for a caller that knows of operations
+// that are not stored yet.
+export function replacedBy(view, run, steps, step, digestOf = id => view.operation(id)?.digest) {
+  if (run?.kind === 'workflow' || !step.operation) return null
+  // What costs a read of the view comes last: most steps have no later one with their action.
+  const asksAgain = other => other.index > step.index && other.action === step.action && !!other.operation
+  if (!steps.findLast(asksAgain) || !noEffect(view, step)) return null
+  const digest = digestOf(step.operation)
+  if (digest === undefined) return null
+  return steps.findLast(other => asksAgain(other) && digestOf(other.operation) === digest) ?? null
+}
+// The steps that count: all but the replaced ones.
+export const counted = (view, run, steps, digestOf) =>
+  steps.filter(step => !replacedBy(view, run, steps, step, digestOf))
+
+// Contract O, WHEN A TURN HAS ENDED: its own step is done, or blocked for a reason, or unavailable. One that is paused
+// in the middle has more to say.
+export function turnEnded(steps) {
+  const own = steps.find(step => step.index === 0)
+  return own?.state === 'done' || own?.state === 'unavailable' || (own?.state === 'blocked' && !!own.reason)
+}
+
+// Contract O, AFTER A BLOCKED DISPATCH: a dispatch (action tasks.run) that did not start or did not end, blocked for
+// a reason or unavailable. One at blocked with no reason was cut by a pause. Only the owner's continue starts its next
+// attempt.
+export const deadDispatch = step =>
+  step.action === 'tasks.run' && (step.state === 'unavailable' || (step.state === 'blocked' && !!step.reason))
+
 // limits.page is counted over the data as asText writes it. The longest text is cut first, then items go from the end.
 export function pageData(data) {
   const fits = list => line(list).length <= limits.page
@@ -833,6 +873,11 @@ for (const fn of [
   resultOf,
   refusal,
   whole,
+  noEffect,
+  replacedBy,
+  counted,
+  turnEnded,
+  deadDispatch,
   asText,
   fromText
 ])

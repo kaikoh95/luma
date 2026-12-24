@@ -4,6 +4,8 @@ import {
   asks,
   actorKey,
   contractVersion,
+  counted as countedSteps,
+  deadDispatch,
   fromConnection,
   limits,
   moves,
@@ -11,9 +13,11 @@ import {
   pageData,
   personTitle,
   refusal,
+  replacedBy,
   requesterOf,
   result,
   resultOf,
+  turnEnded,
   whole
 } from './engine-contract.js'
 import {canonical, keyed, operationId, sha} from './engine-identity.js'
@@ -205,23 +209,11 @@ export function createEngine({ports, parts}) {
       if (!stepsBy.has(id)) stepsBy.set(id, at.steps(id))
       return stepsBy.get(id)
     }
-    // Contract O, A STEP THAT A LATER ONE REPLACED: one that is known to have had no effect gives way to a later step
-    // with the same action and digest. A workflow's own steps replace none of each other.
-    // A step with no stored operation, as a read has none, is the same as no other.
-    const digest = step => digests.get(step.operation) ?? at.operation(step.operation)?.digest
-    const sameAsk = (a, b) => a.action === b.action && digest(a) !== undefined && digest(a) === digest(b)
-    const counted = id => {
-      const steps = stepsOf(id)
-      if (at.run(id)?.kind === 'workflow') return steps
-      const noEffect = step =>
-        step.state === 'denied' ||
-        (!['running', 'waiting'].includes(step.state) &&
-          !(step.state === 'blocked' && !step.reason) &&
-          !at.intents(step.operation).length)
-      return steps.filter(
-        step => !(noEffect(step) && steps.some(later => later.index > step.index && sameAsk(later, step)))
-      )
-    }
+    // Contract O, A STEP THAT A LATER ONE REPLACED (engine-contract.js, replacedBy). The digest of an operation that
+    // this append reserves is not in the view yet.
+    const digest = operation => digests.get(operation) ?? at.operation(operation)?.digest
+    const counted = id => countedSteps(at, at.run(id), stepsOf(id), digest)
+    const replaced = (id, step) => replacedBy(at, at.run(id), stepsOf(id), step, digest)
     // as: the owner of an operation that is reserved again. The newest reservation counts, not the one the view holds.
     function add(list, where = {}, as = null) {
       for (const given of list) {
@@ -332,7 +324,7 @@ export function createEngine({ports, parts}) {
       roll,
       stepsOf,
       counted,
-      sameAsk,
+      replaced,
       runOf,
       ended: [],
       held: new Map(),
@@ -560,21 +552,26 @@ export function createEngine({ports, parts}) {
       )
   // What was used of each open reservation of the run (Contract L). One that holds only a place used nothing.
   function settle(at, w, run, operationIds, lost = false, extra = {}) {
-    const log = journal.after(run, 0)
+    // The log of the run is read only where it is asked for, and once: the unknown run that gets its figure after
+    // all, and the reservation of a later attempt. A command of a long run asks for neither.
+    let read = null
+    const log = () => (read ??= journal.after(run, 0))
     for (const operation of operationIds) {
       const open = at.reservations(operation)
       // A step that was unknown may stand in a paused run that is blocked.
-      const unknown =
+      const unknown = () =>
         at.run(run)?.state === 'unknown' || at.steps(run).some(s => s.operation === operation && s.state === 'unknown')
-      for (const held of open.length || !unknown ? open : settledBefore(run, operation, log)) {
+      for (const held of open.length || !unknown() ? open : settledBefore(run, operation, log())) {
         const {reservation, actor, parent, run: _run, at: since, ...bound} = held
         if (w.entries.some(e => e.type === 'limit.settled' && e.reservation === reservation)) continue
         const placeOnly = Object.entries(bound).every(([name, value]) => (name === 'runs' ? value === 1 : !value))
         // The reservation of a later attempt counts that attempt's launch alone.
-        const from = log.find(e => e.type === 'limit.reserved' && e.reservation === reservation)?.seq ?? 0
+        let seq = null
+        const from = () =>
+          (seq ??= log().find(e => e.type === 'limit.reserved' && e.reservation === reservation)?.seq ?? 0)
         const intents = at
           .intents(operation)
-          .filter(i => i.type !== 'launch.intended' || at.launch(i.body.launch.operation).seq > from)
+          .filter(i => i.type !== 'launch.intended' || at.launch(i.body.launch.operation).seq > from())
         const count = type => intents.filter(intent => intent.type === type).length
         const wallMs = intents.length ? clock.now() - intents[0].at : 0
         const {outputBytes, cut} = came(at, w, run, operation, from)
@@ -609,11 +606,12 @@ export function createEngine({ports, parts}) {
   }
   // Contract L: the bytes of the replies and reports of an operation, those of this append with them, and whether a
   // call of it was cancelled or lost, so that no figure of it is known.
+  // from(): the seq of the reservation that counts, asked only where the operation has a launch.
   function came(at, w, run, operation, from) {
     const calls = (at.run(run)?.calls ?? []).map(id => at.call(id)).filter(call => call.operation === operation)
     const launches = (at.run(run)?.launches ?? [])
       .map(id => at.launch(id))
-      .filter(l => l.operation === operation && l.seq > from)
+      .filter(l => l.operation === operation && l.seq > from())
     const now = w.entries.filter(
       e => e.operation === operation && (e.type === 'call.settled' || e.type === 'launch.settled')
     )
@@ -742,11 +740,6 @@ export function createEngine({ports, parts}) {
   }
   // The steps whose own run or launch is the turn's answer.
   const HANDED = ['tasks.run', 'automations.run']
-  // Contract O, WHEN A TURN HAS ENDED: its own step is done, or blocked for a reason, or unavailable.
-  const turnEnded = steps => {
-    const own = steps.find(s => s.index === 0)
-    return ['done', 'unavailable'].includes(own.state) || (own.state === 'blocked' && !!own.reason)
-  }
   // A required step that ended blocked for a reason, or unavailable: its run shows that, whatever pause stands.
   const holdsReason = step =>
     step.required && (step.state === 'unavailable' || (step.state === 'blocked' && !!step.reason))
@@ -989,10 +982,6 @@ export function createEngine({ports, parts}) {
 
   // Every waiting step of a run goes back to running, and the run with them.
   const FINAL = ['done', 'reported', 'failed', 'stopped', 'denied']
-  // A dispatch that is blocked for a reason, or unavailable: only the owner's continue starts its next attempt.
-  const deadDispatch = step =>
-    registry.action(step.action)?.executors[0] === 'provider' &&
-    (step.state === 'unavailable' || (step.state === 'blocked' && !!step.reason))
   function resume(w, run, from = 'waiting') {
     for (const step of w.stepsOf(run))
       if (step.state === from && !deadDispatch(step)) w.move(run, step.index, 'running')
@@ -3735,9 +3724,7 @@ export function createEngine({ports, parts}) {
           : isTurn(running)
             ? turnEnded(w.stepsOf(run)) && counted.findLast(deadDispatch)
             : // A continue may name the operation of a step beside the dispatch: the run's own step is the dispatch then.
-              [named(run, counted, stored.action === 'tasks.run' ? (stored.step ?? 0) : 0, w)].find(
-                s => s && deadDispatch(s)
-              ))
+              [named(run, stored.action === 'tasks.run' ? (stored.step ?? 0) : 0, w)].find(s => s && deadDispatch(s)))
       // Look at the stop first: what was stopped while it could not be sent ends as stopped and raises nothing.
       // One continue of a stopped run ends every blocked dispatch of it, whichever operation it names.
       const dead = w.stepsOf(run).filter(deadDispatch)
@@ -3853,11 +3840,9 @@ export function createEngine({ports, parts}) {
       return {after: () => goOn(answer.start ?? run)}
     })
   // The step of the operation that is named, or the one that replaced it.
-  function named(run, counted, index, w) {
+  function named(run, index, w) {
     const step = w.stepsOf(run).find(s => s.index === index)
-    return counted.includes(step)
-      ? step
-      : counted.findLast(later => step && later.index > index && w.sameAsk(later, step))
+    return step && (w.replaced(run, step) ?? step)
   }
   // A dispatch that was taken up again and has no launch since.
   function unsent(run, step) {
