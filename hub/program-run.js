@@ -5,7 +5,7 @@
 import {spawn as nodeSpawn} from 'node:child_process'
 import {randomBytes} from 'node:crypto'
 import {mkdtempSync, rmdirSync, rmSync, writeFileSync} from 'node:fs'
-import {tmpdir} from 'node:os'
+import {tmpdir, userInfo} from 'node:os'
 import {dirname, extname, join} from 'node:path'
 import {providerNames, withNamed} from './provider-catalogue.js'
 
@@ -52,7 +52,10 @@ export function environment(file, home) {
     LANG: 'en_US.UTF-8',
     NO_COLOR: '1'
   }
-  for (const key of ['USER', 'LOGNAME', 'TMPDIR', 'SHELL', 'LANG', 'LC_ALL', 'TZ'])
+  // A program looks its own sign-in up by the account's name, and without it says it is signed out.
+  const {username} = userInfo()
+  Object.assign(env, {USER: username, LOGNAME: username})
+  for (const key of ['TMPDIR', 'SHELL', 'LANG', 'LC_ALL', 'TZ'])
     if (process.env[key]) env[key] = process.env[key]
   return env
 }

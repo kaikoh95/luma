@@ -15,7 +15,7 @@ import {releaseTag,releasePage} from '/release.js'
 import {workspaceHistory} from '/workspace-history.js'
 import {agentAlerts} from '/workspace-alerts.js'
 import {destinations,labels as actionNames} from '/destinations.js'
-const {accountKey,openPools,exchange,linkPool,invitation,legacyAccess,removeLegacy}=poolAPI
+const {accountKey,openPools,exchange,linkPool,pairingCode,legacyAccess,removeLegacy}=poolAPI
 let startupRequest=poolAPI.takeComputerRequest?.(true)
 const $=id=>document.getElementById(id)
 const dialog=$('screen-dialog')
@@ -1061,7 +1061,7 @@ async function reconnectDesktop(target){
     if(current()){
       if(!canRequestAccess(target,'desktops')) throw Error('Desktop access changed.')
       accessRequest=undefined
-      await requestControl(target,'desktops')
+      await requestControl(target,'desktops',screenTarget(assistance,target)?.trusted===true)
     }
   }catch{
     if(current()) notice('Could not reopen the desktop. Refresh Desktops and try again.')
@@ -1092,14 +1092,14 @@ async function requestControl(target,source='advanced',trustedOnly=false){
     if(scope===generation){
       await refreshState()
       const reason=scope===generation && desktopBlocked(screenTarget(latest.assistance,target)?.blocked)
-      if(scope===generation) status(reason || (error.status===409 && error.message) || 'Screen request not confirmed. Refresh to check access before trying again.',true)
+      if(scope===generation) status(reason || ([403,409].includes(error.status) && error.message) || 'Screen request not confirmed. Refresh to check access before trying again.',true)
     }
   }finally{
     if(scope===generation){accessRequest=undefined;screenChoice();renderAdvanced();schedule()}
   }
 }
 $('advanced-screen').onclick=()=>{
-  if(advancedReady() && !$('advanced-screen').hidden) void requestControl(advancedTarget)
+  if(advancedReady() && !$('advanced-screen').hidden) void requestControl(advancedTarget,'advanced',screenTarget(assistance,advancedTarget)?.trusted===true)
 }
 $('advanced-stop').onclick=async()=>{
   const current=assistance?.session,stop=$('advanced-stop')
@@ -1368,7 +1368,7 @@ function addScreenControl(card,id,access){
   control.dataset.screenTarget=id
   control.disabled=true
   labelScreenControl(control,target)
-  control.onclick=()=>{if(control.isConnected && !control.disabled) void requestControl(id,'pool')}
+  control.onclick=()=>{if(control.isConnected && !control.disabled) void requestControl(id,'pool',screenTarget(assistance,id)?.trusted===true)}
   card.append(control)
 }
 function renderScreen(next){
@@ -1392,8 +1392,8 @@ function renderScreen(next){
   if(live){
     expiry=setTimeout(()=>{clearScreen();void refreshState()},Math.max(0,live.until-Date.now()))
   }
-  screenChoice()
   screen.status()
+  screenChoice()
 }
 const taskControls=['goal','takeover','resumeGoal','stopGoal']
 const operations=new Set(['request','frame','heartbeat','input','plan','run','discard','stop',...terminalOps,...taskControls])
@@ -2265,7 +2265,7 @@ $('join').onsubmit=e=>{
   run(async()=>{
     const raw=$('link').value.trim()
     $('link').value=''
-    await connect(invitation(raw),null,$('link-private').checked)
+    await connect(await pairingCode(raw),null,$('link-private').checked)
   },false)
 }
 $('disconnect').onclick=()=>{

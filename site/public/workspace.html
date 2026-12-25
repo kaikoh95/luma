@@ -126,31 +126,28 @@
         <button id="show-computers" class="minor" type="button" aria-haspopup="dialog"><i data-icon="monitor"></i>Signed-in computers</button>
       </div>
       <article class="setup-step">
-        <span class="step">1</span>
-        <div>
-          <h2>Sign in on your computer <span class="tag">Owners only</span></h2>
-          <p>Open <a href="/install">Luma for desktop</a>, choose <b>Sign in</b> and compare the code with the one in your browser. If you already have a web pairing link, skip to step 2.</p>
-          <p><b>Manual setup</b> · Choose Connect coordinator below. In the desktop app, select <b>Use a one-time coordinator code</b> and paste the private code.</p>
-          <div class="row">
-            <button id="issue" class="minor"><i data-icon="monitor"></i>Connect coordinator</button>
-            <button id="copy" hidden><i data-icon="copy"></i>Copy private code</button>
-          </div>
-          <input id="ticket" type="password" readonly hidden aria-label="One-time code" autocomplete="off">
-          <small id="expires"></small>
-        </div>
-      </article>
-      <article class="setup-step">
-        <span class="step">2</span>
         <div>
           <h2>Pair your workspace</h2>
-          <p>On your main computer, choose <b>Pair this workspace</b> and confirm in your browser. If someone invited you, paste their private web pairing link below.</p>
-          <label class="browser-lock"><input id="link-private" type="checkbox" checked><span><b>Require a browser key</b><small>Save the encrypted key file after pairing. Another browser needs both your sign-in and this file. Turn this off for a standard link.</small></span></label>
+          <p>In Luma on your coordinator, choose <b>Pair this workspace</b>. Enter the code shown there.</p>
           <form id="join">
-            <label for="link">One-time link</label>
-            <div class="row"><input id="link" type="password" placeholder="luma://pair?…" required autocomplete="off" maxlength="1024"><button>Pair workspace <i data-icon="arrow"></i></button></div>
+            <label for="link">Pairing code</label>
+            <div class="row"><input id="link" type="password" placeholder="Enter pairing code" required autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="1024"><button>Pair workspace</button></div>
           </form>
+          <details><summary>Browser key settings</summary>
+            <label class="browser-lock"><input id="link-private" type="checkbox" checked><span><b>Require a browser key</b><small>Save the encrypted key file after pairing. Another browser needs your sign-in and this file.</small></span></label>
+          </details>
         </div>
       </article>
+      <details class="setup-step">
+        <summary>Set up a coordinator</summary>
+        <p>Open <a href="/install">Luma for desktop</a> and sign in. For manual setup, create a coordinator code here and paste it in Luma.</p>
+        <div class="row">
+          <button id="issue" class="minor"><i data-icon="monitor"></i>Connect coordinator</button>
+          <button id="copy" hidden><i data-icon="copy"></i>Copy private code</button>
+        </div>
+        <input id="ticket" type="password" readonly hidden aria-label="One-time code" autocomplete="off">
+        <small id="expires"></small>
+      </details>
       <p class="note"><i data-icon="shield"></i><span>Use a portal you trust. It supplies the code your browser runs. For standard links, the portal operator can decrypt access details and web chats. The owner decides which machines and actions you can use. <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></span></p>
     </div>
   </section>

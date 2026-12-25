@@ -256,6 +256,18 @@ test('at the tail it follows. Scrolled up it stays and one button jumps. A new c
   assert.equal(s.seen.said, 1)
 })
 
+test('a new streaming turn brings the chat to the latest message', async () => {
+  const s = stage()
+  const list = turns(0, 60)
+  await s.set(list)
+  s.scroll(s.most() / 2)
+  const running = {...live(60), final: false}
+  await s.set([...list, running])
+  assert.equal(s.scroller.scrollTop, s.most())
+  s.resize('t60', 500)
+  assert.equal(s.scroller.scrollTop, s.most())
+})
+
 test('nothing outside chat-scroll.js sets scrollTop or calls scrollIntoView: the test searches the new chat files', () => {
   const names = ['turn-stream', 'chat-outbox', 'chat-store', 'chat-text', 'chat-transcript', 'chat-turn']
   names.push('chat-activity', 'chat-results', 'chat-present', 'chat-chart', 'chat-composer', 'chat-list')

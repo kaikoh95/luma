@@ -7,13 +7,12 @@
 .luma-turn-column>*{grid-column:2;box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:0;overflow-wrap:anywhere}
 .luma-turn [hidden]{display:none}
 .luma-turn-column>.luma-turn-question{grid-column:1/-1;grid-row:1;display:flex;flex-direction:column;align-items:flex-end;margin-bottom:16px}
-.luma-turn-ask{margin:0;max-width:85%;padding:10px 16px;border-radius:20px 20px 5px 20px;background:#f1f4f2;white-space:pre-wrap;font-size:15.5px;line-height:1.65}
-:root[data-theme=dark] .luma-turn-ask{background:#233431}
+.luma-turn-ask{margin:0;max-width:85%;white-space:pre-wrap;font-size:15.5px;line-height:1.65;font-weight:550}
 .luma-turn-answer{font-size:15.5px;line-height:1.65;white-space:pre-wrap}
 .luma-turn-answer.chat-rich{white-space:normal}
 .luma-turn-steers{margin:4px 0 0;padding:0;list-style:none;color:var(--dim,#6d746f);font-size:13px;text-align:right}
 .luma-turn-status{font-size:15.5px;line-height:1.65}
-.luma-turn[data-state="running"] .luma-turn-status{display:flex;align-items:center;gap:10px;min-height:46px;padding:0 14px;border:1px solid var(--line,#e6e9e5);border-radius:14px;font-size:13.5px;font-weight:550}
+.luma-turn[data-state="running"] .luma-turn-status{display:flex;align-items:center;gap:10px;font-size:13.5px;font-weight:550}
 .luma-turn[data-state="running"] .luma-turn-status::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--teal,#087e71)}
 .luma-turn[data-state="running"] .luma-turn-status[hidden]{display:none}
 .luma-turn-waiting:focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
@@ -59,4 +58,3 @@ details.luma-activity.agent-activity{box-sizing:border-box;width:100%;max-width:
 @media (max-width:600px){.luma-turn .luma-activity-run summary{grid-template-columns:1fr 15px;gap:2px 7px;padding:8px 0}
 .luma-turn .luma-activity-figures{grid-column:1/-1;grid-row:2;text-align:left}
 .luma-turn .luma-activity-arrow{grid-column:2;grid-row:1}}
-.luma-turn[data-state="running"] .luma-turn-status{background:linear-gradient(90deg,color-mix(in oklab,var(--mint,#dbf4e9) 30%,transparent),transparent 55%)}

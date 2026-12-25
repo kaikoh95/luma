@@ -72,10 +72,13 @@ export function createScroll(scroller, content, {keys, kept, draw, moved}) {
     // A transcript that was taken out of the page comes back scrolled to its top. That is not the person, so
     // nothing is read until sync has written the place again.
     if (hidden || Math.abs(scroller.scrollTop - scrolled) <= 0.5) return
-    scrolled = scroller.scrollTop
+    const list = keys(),
+      all = offsets(list),
+      top = Math.max(0, Math.min(most(all), scroller.scrollTop))
+    if (Math.abs(top - scrolled) <= 0.5) return
+    scrolled = top
     own = true
-    const list = keys()
-    take(list, offsets(list), scrolled)
+    take(list, all, scrolled)
   }
 
   const held = node => rowOf(content, node)?.dataset.key ?? null
@@ -116,8 +119,12 @@ export function createScroll(scroller, content, {keys, kept, draw, moved}) {
       content.style.height = all[list.length] + 'px'
       // A finger on the transcript holds it: nothing follows until it is lifted.
       const top = tail && !touched ? most(all) : at === undefined ? scrolled : all[at] + anchor.offset
-      if (Math.abs(scroller.scrollTop - top) > 0.5) scroller.scrollTop = top
-      scrolled = scroller.scrollTop
+      if (
+        Math.abs(scroller.scrollTop - top) > 0.5 &&
+        (!touched || (scroller.scrollTop >= 0 && scroller.scrollTop <= most(all)))
+      )
+        scroller.scrollTop = top
+      scrolled = Math.max(0, Math.min(most(all), scroller.scrollTop))
       hidden = false
       // The row of the place is gone, or the rows no longer reach that far.
       if (at === undefined || Math.abs(scrolled - top) > 1) take(list, all, scrolled)

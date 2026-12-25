@@ -371,7 +371,7 @@ export function desktopControl(device,{session,ready,available,occupied,pending,
   else{
     message=trusted?'Full control · Connect without another approval.':trusted===false?
       'Ask each time · For repeat access, set up full control on this Mac.':'Approve the request on this computer.'
-    actions.push({key:'request',text:pending?'Connecting…':trusted?'Connect':'Request control',disabled:!ready||pending,run:()=>request()})
+    actions.push({key:'request',text:pending?'Connecting…':trusted?'Connect':'Request control',disabled:!ready||pending,run:()=>request(trusted===true)})
   }
   const connect=trusted && ready && !pending && actions.some(action=>action.key==='request')?()=>request(true):undefined
   return {...device,message,actions,connect,session:queueSession||session,queueAction,chatTitle}

@@ -458,8 +458,8 @@ export class CloudTasks {
     const account=this.hub.account(accountId),prior=this.hub.invite
     requireThat(this.active,403,'Connect Luma sync first.')
     requireThat(browser===undefined || typeof browser==='boolean',400,'Choose an invitation type.')
-    const app=browser?null:appInvitation()
-    const pin=app?.pin??randomBytes(32).toString('hex'),key=this.hub.data.cloud.key
+    const invitation=appInvitation()
+    const {pin}=invitation,key=this.hub.data.cloud.key
     const ownerWeb=browser && accountId==='owner'
     requireThat(!ownerWeb || (!this.signIn && !this.hub.data.cloud.signedOut),409,'Finish signing in before pairing your workspace.')
     const registration=this.hub.data.cloud
@@ -471,14 +471,14 @@ export class CloudTasks {
       this.maintain()
       throw new Problem(409,'Pairing changed. Check the account and try again.')
     }
-    const ticket=this.hub.createInvite(accountId,null,app?.code)
+    const ticket=this.hub.createInvite(accountId,null,invitation.code)
     ticket.cloudPin=pin
     ticket.browser=browser===true
     if(issuer) Object.assign(ticket,{issuer,invitationId:randomUUID()})
     this.delay=0
     this.wake()
     return {link:'luma://pair?'+new URLSearchParams({url:site,pin,code:ticket.code}),expires:ticket.expires,
-      ...(app?{shortCode:app.shortCode}:{}),...(issuer?{id:ticket.invitationId}:{})}
+      shortCode:invitation.shortCode,...(issuer?{id:ticket.invitationId}:{})}
   }
   // Hold a queue slot only during ordered work. Slow result uploads must
   // never serialize subsequent changes or repeats of an already claimed ID.

@@ -383,7 +383,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     }
     if(plan && !currentReview()) clearPlan(true)
     const ended=!s && access()?.ended
-    const signatureNext=JSON.stringify(!s && (ended || target()?.blocked)?[ended?.id,ended?.target,ended?.reason,reconnectable(ended),target()?.blocked]:s && [scope,s.id,s.target,s.active,s.agent,s.automation,s.name,s.account,local,!!visible,id,s.connecting,s.permissionRequired,s.resumesAfterPermissions])
+    const signatureNext=JSON.stringify(!s && (ended || target()?.blocked)?[ended?.id,ended?.target,ended?.reason,reconnectable(ended),target()?.blocked]:s && [scope,s.id,s.target,s.active,s.agent,s.automation,s.name,s.account,local,!!visible,id,...(s.active?[]:[s.connecting,s.permissionRequired,s.resumesAfterPermissions])])
     if(signatureNext===signature){
       syncWork(s)
       if(syncSurface()) schedule()
@@ -473,13 +473,13 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     }
     image.addEventListener('pointermove',e=>{
       if(!e.isTrusted || e.pointerType!=='mouse' || e.buttons || gesture || lastClick ||
-          locked() || plan || !fresh() || !watching(epoch)) return
+          pending || sending || locked() || plan || !fresh() || !watching(epoch)) return
       const at=point(e)
       if(!at) return
       clearTimeout(hoverTimer)
       const stamp={epoch,geometry:geometry()}
       hoverTimer=setTimeout(()=>{
-        if(matches(stamp) && !sending && !locked() && !plan){
+        if(matches(stamp) && !pending && !sending && !locked() && !plan){
           nextMove=performance.now()+330
           input({op:'move',...at},true,true)
         }
@@ -488,7 +488,9 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     image.addEventListener('pointerleave',()=>clearTimeout(hoverTimer))
     image.addEventListener('pointerdown',e=>{
       clearTimeout(hoverTimer)
-      if(!e.isPrimary || e.button!==0 || locked() || !fresh()) return
+      if(!e.isPrimary || e.button!==0) return
+      if(locked()) return feedback('Take over the app task before sending input.')
+      if(!fresh()) return feedback('Wait for a fresh screen.')
       gesture={id:e.pointerId,epoch,geometry:geometry(),at:point(e),left:e.clientX,top:e.clientY}
       if(e.pointerType==='mouse'){
         image.focus({preventScroll:true})
@@ -986,7 +988,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     }
     if(action==='assist-reconnect'){
       if(document.hidden || !id || a?.ended?.id!==id || !reconnectable(a.ended)) return
-      return notify('request')
+      return notify('request',{trustedOnly:target()?.trusted===true})
     }
     if(action==='assist-request' || action==='assist-connect-trusted'){
       if(action==='assist-connect-trusted'){

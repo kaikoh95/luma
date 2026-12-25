@@ -350,7 +350,10 @@ function taskCommand(id,entry,choice){
   // Luma's own runtime credentials and any parent agent state private.
   const env={HOME:cwd,PATH:[dirname(entry.file),join(cwd,'.local/bin'),'/opt/homebrew/bin','/usr/local/bin',
     '/usr/bin','/bin','/usr/sbin','/sbin'].join(':'),LANG:'en_US.UTF-8',NO_COLOR:'1'}
-  for(const key of ['USER','LOGNAME','TMPDIR','SHELL','LANG','LC_ALL','TZ'])
+  const {username}=userInfo()
+  env.USER=username
+  env.LOGNAME=username
+  for(const key of ['TMPDIR','SHELL','LANG','LC_ALL','TZ'])
     if(process.env[key]) env[key]=process.env[key]
   return {args,cwd,env,configured}
 }

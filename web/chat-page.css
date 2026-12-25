@@ -85,7 +85,7 @@
 .luma-composer [data-part="target-arrow"]{display:flex;flex:none;margin:0 6px 0 -27px;pointer-events:none}
 .luma-composer [data-part="target-arrow"] svg{width:14px;height:14px;color:var(--dim,#737b75)}
 .luma-chat .luma-composer select[data-part="machine"]:not(#_):not(#__){width:auto;min-width:0;max-width:100%;height:32px;min-height:32px;margin:0;padding:0 22px 0 0;border:0;background:transparent;appearance:none;color:inherit;font:inherit;font-size:13px;font-weight:500;text-overflow:ellipsis}
-.luma-chat .luma-composer :is([data-part="more"],.la-voice,[data-act="send"],[data-act="stop"]):not([data-act="x"]){display:inline-flex;align-items:center;justify-content:center;flex:none;width:38px;height:38px;min-height:38px;margin:0;padding:0;border:0;border-radius:50%;cursor:pointer;font:inherit;font-size:0}
+.luma-chat .luma-composer :is([data-part="more"],.la-voice,[data-act="send"],[data-act="stop"]):not([data-act="x"]){display:inline-flex;align-items:center;justify-content:center;flex:none;width:38px;height:38px;min-height:38px;margin:0;padding:0;border:0;border-radius:50%;cursor:pointer;font:inherit;font-size:0;line-height:0;gap:0}
 .luma-chat .luma-composer [data-part="more"]{background:transparent;color:var(--dim,#6d746f)}
 .luma-chat .luma-composer [data-part="more"]:is(:hover,[aria-expanded="true"]){background:var(--mint,#dbf4e9);color:var(--teal,#087e71)}
 .luma-composer [data-part="more"]>span{display:flex}

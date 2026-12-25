@@ -1844,17 +1844,15 @@ async function createInvite(browser=false,cloud=false,owner=false){
     issuingInvite=false
     if(choice.isConnected) $('#modal-error').textContent=''
   }
-  const shortCode=cloud && !browser && validPairingCode(info.shortCode) &&
+  const shortCode=cloud && validPairingCode(info.shortCode) &&
     /^[A-Z0-9]{4}(?:-[A-Z0-9]{4}){5}$/.test(info.shortCode)?info.shortCode:''
   invite={link:info.link,expires:info.expires,shortCode,ids,accountId,workspace,scope,cloud:identity}
   if(owner){
     modal('Pair this workspace',`<div class="sync-setup" id="invitation">
-      <h3>Finish in your browser</h3><p>Check the signed-in account and confirm <b>Pair this workspace</b>. Your workspace will have owner access to your devices.</p>
-      <p>Private link · Expires in <time data-deadline="${info.expires}"></time></p>
-      <div class="row">${workspaceLink('Open workspace','#pair='+encodeURIComponent(info.link))}</div>
-      <details><summary>Pair manually</summary>
-        <p>Paste this private link under <b>Pair your workspace</b> in your signed-in workspace.</p>
-        <div class="row">${button('copy-invite',icon('Copy')+'Copy pairing link')}</div></details></div>`)
+      <p>Enter the pairing code in your signed-in workspace. Pairing grants owner access to your devices.</p>
+      ${shortCode?`<div class="pair-ticket"><span>Pairing code</span><strong id="pair-code" dir="ltr">${esc(shortCode)}</strong></div>`:''}
+      <p>Expires in <time data-deadline="${info.expires}"></time></p>
+      <div class="row">${shortCode?button('copy-code',icon('Copy')+'Copy code','primary'):''}${workspaceLink('Open workspace',shortCode?'':'#pair='+encodeURIComponent(info.link))}</div></div>`)
     updateTimers()
     $('#workspace-signin').focus()
     return

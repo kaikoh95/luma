@@ -148,6 +148,8 @@ final class Hub: PressHub {
         process.environment = [
             "HOME": NSHomeDirectory(), "TMPDIR": NSTemporaryDirectory(),
             "PATH": "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin",
+            // Programs that the hub starts look their own sign-in up by this name.
+            "USER": NSUserName(), "LOGNAME": NSUserName(),
             "LUMA_MAC": "1"
         ]
         if let home = ProcessInfo.processInfo.environment["LUMA_HOME"], home.hasPrefix("/") {

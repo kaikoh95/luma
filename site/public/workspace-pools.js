@@ -118,6 +118,16 @@ export async function openPools(key,pools){
     return {...entry,pool:id,expires}
   }))
 }
+export async function pairingCode(raw){
+  if(raw.startsWith('luma://pair?')) return invitation(raw)
+  const code=raw.replace(/[\s-]/g,'')
+  if(raw.length>1024 || !/^[0-9A-HJKMNP-TV-Z]{24}$/i.test(code))
+    throw new Error('Enter the pairing code shown in Luma on your computer.')
+  const key=await crypto.subtle.importKey('raw',text.encode(code.toUpperCase()),{name:'HMAC',hash:'SHA-256'},false,['sign'])
+  const derive=async label=>new Uint8Array(await crypto.subtle.sign('HMAC',key,text.encode('luma.pair.v1:'+label)))
+  const [pin,secret]=await Promise.all([derive('pin'),derive('code')])
+  return {pin:Array.from(pin,byte=>byte.toString(16).padStart(2,'0')).join(''),code:encode(secret)}
+}
 export function invitation(raw){
   const params=new URLSearchParams(raw.slice('luma://pair?'.length))
   const pin=params.get('pin'),code=params.get('code')

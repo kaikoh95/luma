@@ -376,6 +376,8 @@ progress.high{--fill:#d99c42}
 .setup-step{border-radius:21px;padding:22px;box-shadow:0 5px 24px #133f2c07}
 .step{font-weight:600;border-radius:50%;display:grid;place-items:center}
 .tag{font-size:11.5px;font-weight:510;background:#f1f4f1;border-radius:15px;padding:4px 9px;margin-left:5px;vertical-align:2px;display:inline-block;letter-spacing:-.01em;color:#44594f}
+#connect details.setup-step{display:block}
+#connect summary{cursor:pointer}
 .setup-step .row{margin-top:12px}
 .setup-step input{flex:1 1 190px}
 .browser-lock{display:flex;align-items:flex-start;gap:12px;margin:14px 0;padding:14px;background:var(--mint);color:var(--ink);border-radius:15px;cursor:pointer}
@@ -412,7 +414,7 @@ progress.high{--fill:#d99c42}
 .live-picture{position:relative;overflow:hidden}
 #live-marker{position:absolute;pointer-events:none;transform:translate(-50%,-50%);height:26px;width:26px;border:3px solid #0d705c;box-shadow:0 0 0 2px white,inset 0 0 0 2px white,0 2px 7px #0006;border-radius:50%}
 .live-stage {padding:12px;background:#fff}
-#live-frame {display:block;max-width:100%;max-height:44dvh;width:auto;margin:auto;border-radius:10px;cursor:crosshair}
+#live-frame {display:block;max-width:100%;max-height:44dvh;width:auto;margin:auto;border-radius:10px;cursor:crosshair;touch-action:pinch-zoom;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #live-frame:not([src]) {visibility:hidden}
 .live-tools {justify-content:center;gap:6px;margin-top:9px}
 #live-terminal:not([hidden]){justify-content:center;gap:6px;margin-top:6px}

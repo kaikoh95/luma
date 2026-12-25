@@ -49,6 +49,7 @@ export function createTranscript(host, {row, older, clock = pageClock}) {
   let lives = []
   /** @type {string[]} */
   let order = []
+  let newestTurn
   // The cursor of the older turns, and the one that older was last called for.
   /** @type {unknown} */
   let before = null,
@@ -152,7 +153,10 @@ export function createTranscript(host, {row, older, clock = pageClock}) {
       for (const id of live.turn.cards ?? []) open.set(id, key)
     })
     // A card is announced once and never takes the focus. One of the newest turn is scrolled to.
-    let newest = false
+    const latest = lives.at(-1)
+    const latestKey = latest && keyOf(latest)
+    let newest = Boolean(latest && !latest.final && latestKey !== newestTurn)
+    newestTurn = latestKey
     for (const [id, key] of open) {
       if (announced.has(id)) continue
       announced.add(id)
