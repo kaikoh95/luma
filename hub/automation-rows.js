@@ -53,7 +53,7 @@ function present(view, table, id, at, {account, base}) {
 // A row of the next revision. A content change has the saver as author and whoever drafted it as draftedBy. A change of
 // its state alone keeps both, because a hold of a connection goes by draftedBy.
 const next = (was, fields) => ({...was, revision: was.revision + 1, operation: null, digest: null, ...fields})
-const made = (kind, id, {account, requester}, title, body, draftedBy = null) => ({
+const made = (kind, id, {account, requester, universe = 'none'}, title, body, draftedBy = null) => ({
   kind,
   id,
   revision: 1,
@@ -66,7 +66,7 @@ const made = (kind, id, {account, requester}, title, body, draftedBy = null) => 
   restrictedTo: 'none',
   draftOf: 'none',
   ownerOfChat: 'none',
-  universe: 'none',
+  universe,
   status: 'known',
   operation: null,
   digest: null,
@@ -150,7 +150,12 @@ function saveWorkflow(view, args) {
   return {
     row: was
       ? next(was, {title, body, stepMarks, draftedBy, author: args.requester.author, ...vouched(args, was)})
-      : {...made('automation', id, args, title, body, draftedBy), stepMarks, ...vouched(args)},
+      : {
+          // A saved draft is the workflow of the Universe it was drafted in.
+          ...made('automation', id, {...args, universe: draft?.universe ?? args.universe}, title, body, draftedBy),
+          stepMarks,
+          ...vouched(args)
+        },
     was
   }
 }

@@ -4,6 +4,7 @@
 import {fromConnection} from './engine-contract.js'
 import {canonical, sha} from './engine-identity.js'
 import {tableNames} from './engine-journal.js'
+import {homeOfChat, written} from './universe-home.js'
 
 const system = {kind: 'luma', id: 'none', label: 'none'}
 const refuse = code => ({ok: false, code})
@@ -200,7 +201,7 @@ export function files(view, {chat, items, now, requester}) {
       restrictedTo: 'none',
       draftOf: 'none',
       ownerOfChat,
-      universe: 'none',
+      universe: written(view, homeOfChat(view, chat)),
       status: 'known',
       operation: null,
       digest: null,

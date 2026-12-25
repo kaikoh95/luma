@@ -2,6 +2,7 @@
 // other eight go to the engine. It knows nothing of the protocol that a door speaks.
 import {actorKey, codes, doors, entries, fromConnection, limits, refusal, result, resultOf} from './engine-contract.js'
 import {keyed, operationId} from './engine-identity.js'
+import {isThere} from './universe-home.js'
 
 const LUMA = {kind: 'luma', id: 'none', label: 'none'},
   PROVIDER = {kind: 'provider', id: 'none', label: 'none'}
@@ -478,7 +479,8 @@ export function createContract({engine, parts, ports}) {
       minted = false,
       review = false,
       tell = 'client',
-      about = null
+      about = null,
+      universe = null
     } = call.input
     const asked = wait ?? USUAL
     if (!isWait(asked)) return invalid(call, 'wait')
@@ -489,6 +491,10 @@ export function createContract({engine, parts, ports}) {
       isObject(about) && Object.keys(about).length === 2 && about.kind === 'schedule' && about.id === requester.id
     if (about !== null && (fromConnection(requester) || (channel.via === 'schedule' && !itself())))
       return invalid(call, 'about')
+    // Only the owner's own app and web workspace say which Universe a new thing belongs to.
+    const owns =
+      CLIENTS.includes(requester.kind) && requester.kind !== 'device' && requester.account.standing === 'owner'
+    if (universe !== null && !(owns && isThere(journal.view, universe))) return invalid(call, 'universe')
 
     // The coordinator's own record is the only continuity: a client's excerpt of the chat never reaches the gate.
     const dropped = isObject(input) && Object.hasOwn(input, 'context')
@@ -519,7 +525,8 @@ export function createContract({engine, parts, ports}) {
         minted: mint || minted,
         review,
         tell,
-        about
+        about,
+        universe
       }
     })
 

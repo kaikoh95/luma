@@ -3,6 +3,7 @@
 // is given and writes nothing. Who has which right is access's to say.
 import {fromConnection} from './engine-contract.js'
 import {sha} from './engine-identity.js'
+import {computersOf} from './universe-home.js'
 
 // The connection that a REF stands for, or null.
 const connectionOf = ref => (ref.origin !== 'none' ? ref.origin.connection : ref.kind === 'connection' ? ref.id : null)
@@ -86,8 +87,10 @@ export function createIsolation({access}) {
     const connected = fromConnection(requester),
       connection = connected ? requester.origin.connection : null
     if (item.account !== requester.account.id) return true
-    // A Universe row is its own Universe. Any other row that names one is bound by that row too.
-    const universe = item.kind === 'universe' ? item.id : item.universe
+    // A Universe row is its own Universe, and an entry is bound by the row of its Universe in all of it. Any other
+    // item is bound by its Universe's computers alone: a locked Universe closes its entries and not its notes.
+    const entry = item.kind === 'universe' || item.kind === 'universe-entry'
+    const universe = !entry ? 'none' : item.kind === 'universe' ? item.id : item.universe
     const bound = universe === 'none' ? [item] : [item, view.row('universes', universe)]
     if (!bound.every(row => row?.status === 'known')) return true
     // What is withheld stays off the portal too.
@@ -103,7 +106,7 @@ export function createIsolation({access}) {
       if (!shownTheCard) return true
     }
     if (connected && anothers(item, connection)) return true
-    for (const {restrictedTo: only} of bound) {
+    for (const {restrictedTo: only} of entry ? bound : [item, {restrictedTo: computersOf(view, item)}]) {
       if (only !== 'none' && (connected || only.length === 0 || !readers.every(machine => only.includes(machine))))
         return true
     }

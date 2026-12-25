@@ -6,6 +6,7 @@ import {findSource, sourceSha} from './diagram-source.js'
 import {limits} from './engine-contract.js'
 import {patchDigest, sha} from './engine-identity.js'
 import {createIndex, termsOf} from './universe-index.js'
+import {writtenIn} from './universe-home.js'
 import {publishedCopy} from './import-notes.js'
 import {textAt} from './workspace-texts.js'
 import {project} from '../web/diagram-model.js'
@@ -438,7 +439,7 @@ export function notesKind({clock, diagram = null, index = createIndex()}) {
       restrictedTo: note?.restrictedTo ?? 'none',
       draftOf: command.actor.kind === 'connection' ? command.actor.id : 'none',
       ownerOfChat: note?.ownerOfChat ?? 'none',
-      universe: 'none',
+      universe: writtenIn(view, command.run),
       status: 'known',
       ...stamped(command, author),
       body: {

@@ -389,3 +389,81 @@ test('a host has one service of notes', async t => {
   const answer = await notesOf(host).create(account, phone, {kind: 'notes', text: 'Through the host'})
   assert.equal(answer.notes[0].text, 'Through the host')
 })
+
+test('a note moves to another Universe by an edit, and a copy that is kept of it stays there', async t => {
+  const {host, put, addNote, newId} = await notesWorld(t)
+  const space = (id, first) => ({
+    table: 'universes',
+    id,
+    value: {
+      id,
+      kind: 'universe',
+      revision: 1,
+      title: id,
+      account,
+      workspace,
+      author: {kind: 'owner', id: account, label: 'none'},
+      draftedBy: null,
+      withheld: false,
+      restrictedTo: 'none',
+      draftOf: 'none',
+      ownerOfChat: 'none',
+      universe: 'none',
+      status: 'known',
+      operation: null,
+      digest: null,
+      body: {origin: 'local', first}
+    }
+  })
+  await put(space('home', true), space('work', false))
+  await addNote('n1', 'one')
+  const send = (change, on, more = {}) =>
+    host.workspace.submitLocal({
+      account,
+      device: 'mac',
+      operation: newId('op_'),
+      kind: 'note',
+      id: 'n1',
+      base: host.view.row('notes', 'n1').revision,
+      change,
+      on,
+      ...more
+    })
+  const move = (to, from) => send({op: 'edit', fields: {universe: to}}, {universe: from})
+  assert.equal((await move('nowhere', 'home')).code, 'invalid_input')
+  assert.equal((await move('work', 'home')).outcome, 'applied', 'the ID of the first Universe reads as none')
+  assert.equal(host.view.row('notes', 'n1').universe, 'work')
+  assert.equal(host.view.row('notes', 'n1').revision, 2)
+  const late = await send({op: 'edit', fields: {text: 'other'}}, {text: 'never there'})
+  assert.equal(late.outcome, 'held')
+  const kept = await send({op: 'resolve', held: late.held, choice: 'new'}, null)
+  const copies = host.view.rows('notes').filter(row => row.id !== 'n1')
+  assert.equal(kept.ok, true)
+  assert.deepEqual(
+    copies.map(row => row.universe),
+    ['work']
+  )
+  assert.equal((await move('home', 'work')).outcome, 'applied')
+  assert.equal(host.view.row('notes', 'n1').universe, 'none')
+
+  const theirs = createWorkspace({
+    journal: host.parts.journal,
+    clock: {now: () => 1},
+    newId,
+    workspace,
+    account: member,
+    keys: null,
+    member: true
+  })
+  const refused = await theirs.submitLocal({
+    account: member,
+    device: 'mac',
+    operation: newId('op_'),
+    kind: 'note',
+    id: 'm1',
+    base: null,
+    change: {op: 'create', fields: {text: 'mine', universe: 'work'}},
+    on: null
+  })
+  assert.equal(refused.code, 'invalid_input')
+})

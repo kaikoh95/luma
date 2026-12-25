@@ -285,7 +285,9 @@ const bodies = {
     asked: list(val),
     automation: nullable(shape({...words('id revision digest'), steps: id})),
     draftedBy: nullable(author),
-    about: nullable(shape({kind: oneOf('goal', 'schedule'), id}))
+    about: nullable(shape({kind: oneOf('goal', 'schedule'), id})),
+    // The Universe of the run. Without the field it is the first one.
+    universe: (value, at) => (typeof value === 'string' && value.length > 0 && value.length <= 76 ? null : at)
   },
   'operation.reserved': {
     ...words('action version digest origin minted'),
@@ -482,7 +484,14 @@ function checkEntry(entry, at) {
   for (const key of stamped) if (Object.hasOwn(entry, key)) throw refuse('invalid_entry', at + '.' + key)
   // A field of a later step may be left out, as in an entry from before it: a price then reads as unpriced, and
   // about and the range of a read as null. So may restrictedTo of a read or a launch, which then narrows nothing. A call has to say it.
-  const later = ['price', 'about', 'range', 'answeredIn', ...(entry.type === 'call.intended' ? [] : ['restrictedTo'])]
+  const later = [
+    'price',
+    'about',
+    'range',
+    'answeredIn',
+    'universe',
+    ...(entry.type === 'call.intended' ? [] : ['restrictedTo'])
+  ]
   const body = Object.fromEntries(
     Object.entries(bodies[entry.type]).filter(([name]) => !later.includes(name) || Object.hasOwn(entry, name))
   )
@@ -664,6 +673,7 @@ function applyEntry(state, entry, group) {
         automation: entry.automation,
         draftedBy: entry.draftedBy,
         about,
+        ...(entry.universe && {universe: entry.universe}),
         requester,
         workspace: entry.workspace,
         account: entry.account,

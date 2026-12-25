@@ -10,6 +10,7 @@ import {bodyAt} from './engine-products.js'
 import {choiceOf} from './provider-choices.js'
 import {createIndex, termsOf} from './universe-index.js'
 import {toldOf} from './universe-walk.js'
+import {writtenIn} from './universe-home.js'
 import {definitionOf, drawnFrom, removedSteps} from './workflow-definition.js'
 
 const tables = {automation: 'automations', schedule: 'schedules', goal: 'goals'}
@@ -340,7 +341,7 @@ export function automationsKind({clock, offered, drawn = null, index = createInd
       restrictedTo: 'none',
       draftOf: made.actor.kind === 'connection' ? made.actor.id : 'none',
       ownerOfChat: 'none',
-      universe: 'none',
+      universe: writtenIn(view, made.run),
       status: 'known',
       operation: made.operation,
       digest: made.digest,
@@ -384,7 +385,7 @@ export function automationsKind({clock, offered, drawn = null, index = createInd
   // effect. It writes nothing.
   function judge(
     view,
-    {action, input: sent, requester, account, base, operation, hostOf = undefined, unproven = false}
+    {action, input: sent, requester, account, base, operation, hostOf = undefined, unproven = false, universe = 'none'}
   ) {
     const input = normalised(action, sent)
     return (
@@ -400,7 +401,8 @@ export function automationsKind({clock, offered, drawn = null, index = createInd
         offered,
         operation,
         hostOf,
-        unproven
+        unproven,
+        universe
       })
     )
   }
@@ -416,7 +418,8 @@ export function automationsKind({clock, offered, drawn = null, index = createInd
       base: made.base,
       operation: made.operation,
       hostOf,
-      unproven: made.unproven
+      unproven: made.unproven,
+      universe: writtenIn(view, made.run)
     })
     if (!answer.ok) return no(answer.code, answer.at === undefined ? {} : {at: answer.at})
     // A mark alone leaves the revision, but the row still says which operation it was.

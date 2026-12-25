@@ -14,6 +14,7 @@ import {Problem} from './core.js'
 import {limits} from './engine-contract.js'
 import {sha} from './engine-identity.js'
 import {bodyAt} from './engine-products.js'
+import {writtenIn} from './universe-home.js'
 
 // One file is what one request holds. A chat holds as many as the disk does.
 const MOST = 500_000
@@ -363,7 +364,7 @@ export function filesKind({clock}) {
         restrictedTo: restriction(view, command, source),
         draftOf: 'none',
         ownerOfChat: beside?.ownerOfChat ?? (command.actor.kind === 'connection' ? command.actor : 'none'),
-        universe: 'none',
+        universe: writtenIn(view, command.run),
         status: 'known',
         body: {chat: input.chat, name: made.name, text, sha: textSha(text)}
       },
