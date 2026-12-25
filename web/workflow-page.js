@@ -223,8 +223,32 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     const note = node('p', 'wp-unread')
     note.setAttribute('role', 'alert')
     let given = first
+    // What Luma proposes: a draft to open, or to say no to. Nothing of it runs.
+    const offered = node('div', 'wf-suggested')
+    const suggest = (drafts = []) => {
+      offered.replaceChildren(
+        ...drafts.map(one => {
+          const row = node('p', 'library-info')
+          row.append(
+            node('strong', null, 'Suggested by Luma'),
+            node('span', null, ' ' + one.title + (one.change ? ' (a change)' : '') + ' '),
+            button('Open', () => openOne(one.id), 'btn'),
+            button(
+              'No',
+              async () => {
+                await shell.today('universe', {op: 'proposal-no', draft: one.id}).catch(() => {})
+                if (!disposed) row.remove()
+              },
+              'btn'
+            )
+          )
+          return row
+        })
+      )
+    }
     const fill = found => {
-      const none = !found.items.length && found.next == null
+      suggest(found.suggested)
+      const none = !found.items.length && found.next == null && !found.suggested
       blank.hidden = !none
       hint.hidden = filled.hidden = none
     }
@@ -278,7 +302,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
       document
     })
     filled.append(field.element, note, box)
-    element.append(head, hint, blank, filled)
+    element.append(head, hint, offered, blank, filled)
     return {
       element,
       list,

@@ -50,6 +50,8 @@ With **Self-improvement** on, Luma can learn from your chats. It is on in every 
 
 A lesson is reference material, never an instruction. It is listed as **Learned by Luma** with its date and its chat, and you can edit or delete it, or undo it. The five newest preferences go along with each request. A lesson you edited is never overwritten: Luma files a suggestion beside it, which goes along only when you mention it. Luma learns nothing from connected programs, members or guests, from local-only requests, messages with attached files, anything withheld or kept to one computer, text from outside, or anything that looks like a key or password. A lesson whose source you delete goes along only when you mention it.
 
+**Proposed workflows.** Where you asked much the same three times on two days within 30 days, with no correction and no workflow that fits, or corrected a workflow twice, Luma may draft one, or a change of it. It stands on the Workflows page as **Suggested by Luma** with **Open** and **No**. It is a draft: it never runs by itself, becomes a workflow only when you save it, and ends after 7 days. At most one a day, within the same ten calls; a **No** is remembered. Nothing is proposed while Self-improvement is off in any of your Universes.
+
 **System** goes along with every request of yours by itself: a short guide to what Luma can do, the time, your computers and how much there is to search. You no longer need to mention `@System`. A coordinator can supplement it with its owner-only `universe-system-guidance.txt` beside its data file. Set the file to mode `0600`. The System panel, reference catalogue, and public notes do not display the file or internal product prompts.
 
 ## Install

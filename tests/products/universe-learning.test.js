@@ -94,6 +94,8 @@ async function open(t, {answers = [], graph = graphOf('Home')} = {}) {
       clock: time,
       ask: async call => {
         w.calls.push(call)
+        if (call.input.system.startsWith('A person asked'))
+          return {ok: true, value: JSON.stringify({name: 'Report', steps: [{title: 'Read', instructions: 'Read it.'}]})}
         const next = answers.shift()
         const material = JSON.parse(call.input.user)
         const evidence = material.messages.at(-1).id
@@ -128,6 +130,7 @@ async function open(t, {answers = [], graph = graphOf('Home')} = {}) {
 
 // A turn of the chat that was answered by a program, so no call of Luma's stands in it.
 async function turn(w, chat, n, text, {requester = owner, learn = true, local_only} = {}) {
+  const at = {machine, provider: 'claude'}
   const x = {run: 'run_' + n, operation: 'op_' + n, requester, account, workspace}
   await w.journal.transact(
     () => ({
@@ -142,6 +145,8 @@ async function turn(w, chat, n, text, {requester = owner, learn = true, local_on
         }),
         stepOpened({...x, action: 'luma.ask', title: 'Ask', machine}, 0),
         ...(learn ? [] : [head({type: 'event', name: 'learn', value: false}, x)]),
+        stepOpened({...x, action: 'tasks.run', title: 'Task', ...at}, 1),
+        stateEntry(1, 'running', 'done', x),
         stateEntry(0, 'running', 'done', x),
         stateEntry('run', 'running', 'done', x)
       ],
@@ -195,4 +200,24 @@ test('one message alone, outside text, local only, a connection and a Universe s
   await turn(off, 'chat_a', 2, 'No, shorter')
   await off.rest()
   assert.equal(off.calls.length, 0)
+})
+
+test('what is asked again and again is proposed as a draft, never a workflow, and not again after a no', async t => {
+  const w = await open(t)
+  const text = 'Summarise the harbour mooring report'
+  for (let n = 1; n <= 3; n++) {
+    await turn(w, 'chat_' + n, n, text)
+    if (n === 2) await w.rest()
+    await w.time.advance(n === 2 ? 86_400_000 : 0)
+  }
+  await w.rest()
+  const [draft] = w.view.rows('drafts')
+  assert.equal(draft.author.kind, 'luma')
+  assert.equal(draft.body.steps.length, 1)
+  assert.deepEqual(w.view.rows('automations'), [])
+  assert.deepEqual(await w.learner.decline({draft: draft.id}), {ok: true})
+  await w.time.advance(2 * 86_400_000)
+  await turn(w, 'chat_4', 4, text)
+  await w.rest()
+  assert.deepEqual(w.view.rows('drafts'), [])
 })

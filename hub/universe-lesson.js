@@ -24,7 +24,7 @@ const teaches = (view, receipt) =>
   view.row(tableOf(receipt.target.kind), receipt.target.id)?.withheld !== true
 
 // A turn of the owner's own: never a connection, a member, a guest or a run that nobody typed.
-function ownTurn(view, run) {
+export function ownTurn(view, run) {
   const {requester} = run
   if (requester.kind === 'connection' || requester.origin !== 'none') return false
   if (requester.kind === 'coordinator') return true
@@ -33,7 +33,7 @@ function ownTurn(view, run) {
 
 // The words of one turn, or null where they may not teach: local only, with an attached file, after text from outside,
 // about something withheld, or kept to a computer.
-function wordsOfTurn(view, run, credential) {
+export function wordsOfTurn(view, run, credential) {
   if (!ENDED.includes(run.state) || run.learn === false || (run.restrictedTo ?? 'none') !== 'none') return null
   const {text, references = [], local_only} = JSON.parse(view.text(view.operation(run.operation).input).text)
   if (local_only === true || typeof text !== 'string' || !text.trim() || credential(text)) return null

@@ -71,6 +71,7 @@ export function knowledgeToday({host}) {
       if (!learner) throw missing()
       if (op === 'lesson-choose') return learner.choose({event: data.event, universe: data.universe})
       if (op === 'lesson-undo') return learner.undo({event: data.event})
+      if (op === 'proposal-no') return learner.decline({draft: data.draft})
       throw missing()
     }
   }

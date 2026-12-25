@@ -117,7 +117,7 @@ You can also ask Luma in a chat to draft a schedule. The link to **Schedules** t
 
 ## What Luma learns
 
-After a chat has rested, Luma may learn one thing from it: see [Universes](universe.md). It never becomes an instruction.
+After a chat has rested, Luma may learn one thing from it: see [Universes](universe.md). It never becomes an instruction. What you ask again and again may be proposed as a workflow draft, which runs only once you save and start it.
 
 ## Workflows that Luma starts by itself
 

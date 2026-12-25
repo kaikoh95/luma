@@ -250,11 +250,17 @@ export function createAutomationDoors({drawn = null, clock = realClock()} = {}) 
       .filter(row => live(row) && sees(call, row))
       .filter(row => words.every(word => row.title.normalize('NFKC').toLowerCase().includes(word)))
       .sort(byTitle)
-    return page(found, {cursor, limit}, row => ({
+    const listed = page(found, {cursor, limit}, row => ({
       ...head(row),
       mode: row.body.mode,
       steps: row.body.nodes.filter(node => node.kind === 'step' || node.kind === 'human').length
     }))
+    // What Luma proposes stands beside the list, on its first page: a draft that runs nowhere.
+    const suggested = view
+      .rows('drafts')
+      .filter(row => row.body?.suggested && row.body.expires > clock.now() && sees(call, row))
+      .map(row => ({id: row.id, title: row.title, change: row.body.automation !== 'new'}))
+    return cursor || query || !suggested.length ? listed : {...listed, suggested}
   })
 
   const read = reading(call => {
