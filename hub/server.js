@@ -23,6 +23,7 @@ import { Assistance } from './assist.js'
 import { localAppTask } from './local-app-task.js'
 import {windowsScreen} from './windows-screen.js'
 import {macFrames} from './mac-frames.js'
+import {unlockHelper} from './screen-unlock.js'
 import {parentPipe} from './parent-pipe.js'
 import {dashboardCodes} from './dashboard-codes.js'
 import {releasePage} from '../web/release.js'
@@ -202,6 +203,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
           frames && command.op==='frame' ? frames(signal) : execute(command,args,signal),
           {automation:hostPlatform==='macos'})
         if(nativeMac){
+          if(useInstalledAction && existsSync(nativePath('action'))) assistAdapter.unlock=unlockHelper(nativePath('action'))
           assistAdapter.checkAccess=async signal=>{
             try{
               const {screenRecording,accessibility,postEvent}=await screenPermissions(execute,signal)

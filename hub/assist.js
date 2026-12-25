@@ -10,6 +10,7 @@ import {DesktopTask,permittedLabel} from './desktop-task.js'
 import {localTaskReady} from './local-app-task.js'
 import {Problem,requireThat} from './core.js'
 import {hubHelper} from './helper-calls.js'
+import {ScreenUnlock} from './screen-unlock.js'
 import {parseAnswer,requestFor} from './intelligence.js'
 
 const point=n=>Number.isFinite(n) && n>=0 && n<=1
@@ -63,6 +64,8 @@ export class Assistance {
     this.busy=false
     this.relay=new ScreenRelay(this)
     hub.data.assistAccounts??=[]
+    // Only the Mac app's helper can unlock, and only this Mac.
+    this.unlocker=adapter?.unlock?new ScreenUnlock(adapter.unlock,{now}):null
     if(adapter?.begin) adapter.onStop=reason=>{if(this.session && !this.session.remote) this.stop(reason)}
   }
   attach(link){
@@ -74,6 +77,10 @@ export class Assistance {
     return !!this.adapter && !!d && this.hub.data.accounts.some(a=>a.id===d.accountId) &&
       this.hub.data.assistAccounts.includes(d.accountId) &&
       (d.platform!=='web'||Date.parse(d.expiresAt)>this.now())
+  }
+  // Full control of the owner's own pairing. A linked computer that shows its screen here is none.
+  mayUnlock(id){
+    return !!this.unlocker && !this.relay.hosts.has(id) && this.trusted(id)
   }
   // Trust belongs to one current pairing. A new machine never inherits it.
   candidates(){
@@ -236,7 +243,7 @@ export class Assistance {
     }else if(self!==baseId && (e.upstream || self!==e.sender || !this.allowed(self))) return
     return {id:e.id,target:e.target,reason:e.reason}
   }
-  close(){this.stop();this.interruption=undefined;this.link?.close();for(const id of this.relay.hosts.keys()) this.relay.forget(id)}
+  close(){this.stop();this.unlocker?.close();this.interruption=undefined;this.link?.close();for(const id of this.relay.hosts.keys()) this.relay.forget(id)}
   // A turn can ask the current viewer to take over an existing share. Drop
   // any higher privileges for the rest of this grant. Never leave an active
   // terminal or an uncertain automated action running behind a handoff.
@@ -327,6 +334,7 @@ export class Assistance {
       targets.push({id:baseId,name:this.hub.data.pool?.name||d.name,platform:d.platform,
         canRequest:this.allowed(self),namedButtons,automation:!!this.adapter.automation,
         ...(this.allowed(self) && this.desktopIssue()?{blocked:this.desktopIssue().screenReason}:{}),
+        ...(this.desktopIssue()?.screenReason==='locked' && this.mayUnlock(self)?{unlock:true}:{}),
         // Only report this viewer’s existing pairing. Granting trust
         // requires the native permissions panel on the receiving Mac.
         ...(this.candidates().some(d=>d.id===self)?{trusted:this.trusted(self)}:{})})
@@ -536,6 +544,10 @@ export class Assistance {
       hub.data.assistAccounts=[...grants]
       hub.save()
       return this.status(self)
+    }
+    if(op==='unlockStart' || op==='unlock'){
+      requireThat(data.target===baseId && this.mayUnlock(self),403,'This device may not unlock this Mac.')
+      return op==='unlockStart'?this.unlocker.start(self):this.unlocker.send(self,data)
     }
     requireThat(!s?.nativeTask,409,'Screen sharing is busy. Try again shortly.')
     if(owner && op==='stop' && !id && !s?.remote){this.stop();return {ok:true}}
