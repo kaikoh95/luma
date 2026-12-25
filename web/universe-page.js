@@ -1,8 +1,10 @@
 import {universeName} from './universe-client.js'
 export {universeClient,universeHttp,universeRelay} from './universe-client.js'
 import {universeId} from './universe-crypto.js'
-import {loadingShell} from './loading-shell.js'
+import {loadingShell, sheets} from './loading-shell.js'
 import {addIcon,button,control,el,universeSettings} from './universe-settings.js'
+
+export const styles=['/universe.css','/universe-dialog.css','/note-editor.css','/constellation.css']
 
 // The page of one graph. given is an OPENED of Contract 5.21, tools the map and the dialogs it is drawn with.
 // picker is the strip of Universes and below what stands under the map: both are the list's (web/universe-list.js).
@@ -12,19 +14,10 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,
   const navigate=id=>show(id)
   const storage=client
   let selected
-  const css='/universe.css'
-  if(!document.querySelector('link[data-universe-css]'))
-    document.head.append(el('link','',{rel:'stylesheet',href:css,'data-universe-css':''}))
-  if(!document.querySelector('link[href="/universe-dialog.css"]'))
-    document.head.append(el('link','',{rel:'stylesheet',href:'/universe-dialog.css'}))
-  if(!document.querySelector('link[href="/note-editor.css"]'))
-    document.head.append(el('link','',{rel:'stylesheet',href:'/note-editor.css'}))
+  void sheets(document,styles)
   const root=el('section','',{class:'universe-page'})
   const header=el('div','',{class:'library-head'})
   const status=el('p','',{role:'status'})
-  if(!document.getElementById('constellation-css'))
-    document.head.append(el('link','',{id:'constellation-css',rel:'stylesheet',href:'/constellation.css'}))
-
   const main=el('div'),toolbar=el('div','',{class:'universe-tools'})
   const nameplate=el('strong','',{class:'universe-name'})
   const surface=el('section','',{class:'universe-surface cs-map','aria-label':'Universe'})

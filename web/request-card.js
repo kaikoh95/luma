@@ -2,6 +2,7 @@
 // Everything that comes from a request is written with textContent, so no quote is ever markup.
 import {aiChoice} from './ai-choice.js'
 import {proofFlow} from './connector-proof.js'
+import {sheets, veil} from './loading-shell.js'
 
 // How a program's own question starts (hub/program-codex.js), and what the card says for it.
 const ASKS = {
@@ -171,15 +172,8 @@ export function button(document, word, run) {
   made.addEventListener('click', run)
   return made
 }
-const styled = new WeakSet()
-export function linkStyle(document) {
-  if (styled.has(document)) return
-  styled.add(document)
-  const link = element(document, 'link')
-  link.rel = 'stylesheet'
-  link.href = '/request-card.css'
-  document.head.append(link)
-}
+export const styles = ['/request-card.css']
+export const linkStyle = document => sheets(document, styles)
 
 // Keys in order, as Contract H writes a field that is not a string.
 const canonical = value =>
@@ -208,7 +202,7 @@ let serial = 0
 
 export function requestCard(host, value, options) {
   const document = host.ownerDocument
-  linkStyle(document)
+  const ready = linkStyle(document)
   if (!firsts.has(document)) firsts.set(document, new Map())
   const held = firsts.get(document)
   const first = held.get(value.handoff)
@@ -224,6 +218,7 @@ export function requestCard(host, value, options) {
   said.hidden = true
   const proof = element(document, 'div', 'luma-card-proof')
   node.append(content, status, said, proof)
+  veil(node, ready)
   host.append(node)
   held.set(value.handoff, {node})
   return drawn({document, node, content, status, said, proof, options, held}, value)

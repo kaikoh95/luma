@@ -6,8 +6,8 @@ import {backupPanel} from './backup.js'
 import {cameOverPanel} from './came-over.js'
 import {pageClock} from './engine-client.js'
 import icons from './icons.js'
-import {createList} from './list-window.js'
-import {loadingShell} from './loading-shell.js'
+import {createList, styles as listStyles} from './list-window.js'
+import {loadingShell, sheets} from './loading-shell.js'
 import {searchField} from './search-field.js'
 import {blankPage} from './sidebar.js'
 
@@ -104,13 +104,8 @@ export function openerFor(shell) {
 /** The device of this page for the entries of notes: that of the portal, and none in the app. */
 const deviceOf = shell => (shell.surface === 'portal' ? (shell.state()?.self ?? null) : null)
 
-function style(document) {
-  for (const one of document.head.querySelectorAll('link')) if (one.getAttribute('href') === '/storage.css') return
-  const link = document.createElement('link')
-  link.rel = 'stylesheet'
-  link.setAttribute('href', '/storage.css')
-  document.head.append(link)
-}
+// The two sections of backup.js and came-over.js wait for their own sheets: they are hidden until they are read.
+export const styles = ['/storage.css', ...listStyles]
 
 /**
  * MOUNT of Contract 5.2. parts is for a test: the clock, the document, the opener and the store of the browser.
@@ -125,7 +120,7 @@ export function mount(host, shell, seed, parts = {}) {
     open = (parts.openerFor ?? openerFor)(shell),
     client = shell.engine,
     ending = new AbortController()
-  style(document)
+  void sheets(document, styles)
   // Backups are the owner's, in the app alone (Contract 6.6).
   const backups = shell.surface === 'app' ? backupPanel(shell, {document}) : null
   // What came across at the first start of v1 (Contract 6.1). Hidden on a new computer.

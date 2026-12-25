@@ -31,6 +31,7 @@ export const pageFiles = Object.freeze([
   'appearance.js',
   'appearance.css',
   'sidebar.js',
+  'loading-shell.js',
   'theme.js',
   'theme.css',
   'icons.js',

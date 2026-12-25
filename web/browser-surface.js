@@ -1,3 +1,4 @@
+import {sheets,veil} from './loading-shell.js'
 // Owner controls only exist while this exact handoff is paused. The site
 // never supplies markup, scripts, field values or image URLs. A guarded
 // viewport image is optional and is never used to dispatch coordinates.
@@ -35,13 +36,7 @@ function make(tag,cls,text){
   return el
 }
 export function browserSurface({host,ref,details,read,valid,busy,onPrivate}){
-  if(!document.getElementById('browser-surface-css')){
-    const sheet=make('link','')
-    sheet.rel='stylesheet'
-    sheet.href='/browser-surface.css'
-    sheet.id='browser-surface-css'
-    document.head.append(sheet)
-  }
+  veil(host,sheets(document,['/browser-surface.css']))
   let disposed=false,blocked=false,flight,viewId,expires=0,timeout,lastChoice,poll
   const hidden=()=>document.hidden || !!host.closest('[hidden]')
   const current=()=>!disposed && !blocked && host.isConnected && !hidden() && valid()

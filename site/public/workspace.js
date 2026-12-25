@@ -1,5 +1,5 @@
 import {explicitButton} from '/desktop-button.js'
-import {chatBeams,chatRemotes,browsersPage} from '/chat-remotes.js'
+import {chatBeams,chatRemotes,browsersPage,remoteStyles} from '/chat-remotes.js'
 import {bindReferenceNavigation,referenceSource,universeReferences} from '/workflows.js'
 import {mountConductor,wakeLuma} from '/conductor.js'
 import {workspaceAccounts} from '/workspace-accounts.js'
@@ -456,7 +456,7 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
   if(detail==='beams' && !beamPage){
     const host=$('beams')
     loadingShell(host,{label:'Loading Beams',kind:kindOf('beams')})
-    import('/beam-view.js').then(({mountBeams})=>{
+    Promise.all([import('/beam-view.js'),remoteStyles()]).then(([{mountBeams}])=>{
       if(view.route()==='beams' && !beamPage) beamPage=mountBeams(host,{
         send:beamSend,portal:true,go:page=>view.go(page),openChat:id=>showChat(id),machines:()=>latest?.devices||[],
         async startSetup(){showChat()}

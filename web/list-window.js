@@ -1,6 +1,6 @@
 // One bounded list for data that can grow (Contract 5.2). The arithmetic and the held rows are pure.
 // createList mounts them.
-import {loadingRows} from './loading-shell.js'
+import {loadingRows, sheets} from './loading-shell.js'
 
 // offsets[i] is the top of row i and offsets[keys.length] the height of all of them.
 export function offsetsOf(keys, heights, guess) {
@@ -77,13 +77,8 @@ export function createRows(key) {
   }
 }
 
-export function style(document) {
-  if (document.querySelector('link[href="/list-window.css"]')) return
-  const link = document.createElement('link')
-  link.rel = 'stylesheet'
-  link.href = '/list-window.css'
-  document.head.append(link)
-}
+export const styles = ['/list-window.css']
+export const style = document => sheets(document, styles)
 
 export function createList(host, {label, page, key, row, height, overscan = 8, empty, document = globalThis.document}) {
   style(document)

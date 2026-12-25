@@ -2,6 +2,7 @@
 // The preview of a live session inside the chat (Contract 5.20, ON THE PAGE). The same file in both shells.
 // A block asks for nothing while it is out of the document or the page is hidden, and keeps no picture then.
 import {pageClock} from './engine-client.js'
+import {sheets, veil} from './loading-shell.js'
 
 export const sessionWords = Object.freeze({
   state: Object.freeze({working: 'Luma is working', held: 'Luma needs you', yours: 'You have control', ended: 'Ended'}),
@@ -101,19 +102,11 @@ export function sessionFeed(shell, {clock = pageClock} = {}) {
   return {items: run => feed.views.filter(view => view.run === run), close}
 }
 
-const styled = new WeakSet()
-function linkStyle(document) {
-  if (styled.has(document)) return
-  styled.add(document)
-  const link = document.createElement('link')
-  link.rel = 'stylesheet'
-  link.href = '/run-preview.css'
-  document.head.append(link)
-}
+export const styles = ['/run-preview.css']
 
 export function drawSession(host, item, shell, {clock = pageClock} = {}) {
   const document = host.ownerDocument
-  linkStyle(document)
+  const ready = sheets(document, styles)
   const {run, operation, action} = item.value
   const element = (tag, className = '', text) => {
     const made = document.createElement(tag)
@@ -203,6 +196,7 @@ export function drawSession(host, item, shell, {clock = pageClock} = {}) {
   }
 
   node.append(head, controls, note, asks, setup, room, typing.form, steer.form, failed)
+  veil(node, ready)
   host.append(node)
 
   const canInput = () =>

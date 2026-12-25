@@ -1,4 +1,5 @@
 import icons from './icons.js'
+import {sheets} from './loading-shell.js'
 import {createGestures} from './canvas-gestures.js'
 import {createMapLines} from './universe-lines.js'
 
@@ -477,18 +478,15 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
   return {board,controls,tools,view,restore,parts:{viewport,canvas,lines,positions,clusters,paths,offsets,body,move,zoomTo,schedule,prompt,hold(value){drag=value;schedule()}},dispose(){document.removeEventListener('keydown',locate);observer.disconnect();cancelAnimationFrame(motion);cancelAnimationFrame(frame)}}
 }
 
+export const styles=['/universe-map.css']
+
 // Contract 5.21, THE PAGE: the map of one Universe under the one rule for a drag (web/canvas-gestures.js). It is
 // today's board without today's pointer code. A press, a drag and a tap come through createGestures alone, and what
 // a drop means is asked of web/universe-lines.js at the release. What that refuses goes back to where it was.
 // stand(view, tools), where the page gives it, stands the view and line controls in the page's own toolbar.
 export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,changed,stand}){
   const edit=mode!=='view'
-  if(!document.querySelector('link[href="/universe-map.css"]')){
-    const link=element('link','')
-    link.rel='stylesheet'
-    link.href='/universe-map.css'
-    document.head.append(link)
-  }
+  void sheets(document,styles)
   const bar=element('div','universe-tools universe-map-bar')
   const tools=element('div','universe-draw')
   const arrowTool=element('button','cs-control','Arrow'),lineTool=element('button','cs-control','Line')

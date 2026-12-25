@@ -4,7 +4,8 @@
 // store of the copy, and calls sync.
 import {pageClock} from './engine-client.js'
 import icons from './icons.js'
-import {loadingShell} from './loading-shell.js'
+import {styles as listStyles} from './list-window.js'
+import {loadingShell, sheets} from './loading-shell.js'
 import {openNotes} from './note-link.js'
 import {noteList} from './note-list.js'
 import {createNoteStore} from './note-store.js'
@@ -35,13 +36,8 @@ const editorParts = async () => {
   }
 }
 
-function style(document) {
-  if (document.querySelector('link[href="/note-page.css"]')) return
-  const link = document.createElement('link')
-  link.rel = 'stylesheet'
-  link.href = '/note-page.css'
-  document.head.append(link)
-}
+// What the list of notes needs; the sheets of the editor stand in the HTML of both surfaces.
+export const styles = ['/note-page.css', ...listStyles]
 
 const referenceTo = (id, name) => ({
   v: 1,
@@ -90,7 +86,7 @@ export function mount(host, shell, seed, parts = {}) {
     makeStore = parts.createNoteStore ?? createNoteStore,
     makeList = parts.noteList ?? noteList,
     editor = parts.editor ?? editorParts
-  style(document)
+  void sheets(document, styles)
   const scope = shell.scope(),
     portal = shell.surface === 'portal',
     route = routeOf(portal, view),

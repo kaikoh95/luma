@@ -3,9 +3,9 @@
 // one store for a shell, one view of a chat (chatView) that the page and the popup both draw, and one place for
 // each chat that a reload, a move between popup and page and a park hand back as it came. The parts are those of
 // the other files: this one puts them together and draws no turn of its own.
-import {reasonText} from './chat-activity.js'
+import {reasonText, styles as turnStyles} from './chat-activity.js'
 import {createCall, createDictate} from './chat-call.js'
-import {composer, iconed, ownNames, waved} from './chat-composer.js'
+import {composer, iconed, ownNames, styles as composerStyles, waved} from './chat-composer.js'
 import {chatList} from './chat-list.js'
 import {createOutbox} from './chat-outbox.js'
 import {choose, draw, saveToNote, viewer} from './chat-present.js'
@@ -14,7 +14,9 @@ import {createTranscript} from './chat-transcript.js'
 import {drawTurn} from './chat-turn.js'
 import {chatFiles} from './chat-files.js'
 import {pageClock} from './engine-client.js'
-import {loadingShell} from './loading-shell.js'
+import {styles as listStyles} from './list-window.js'
+import {loadingShell, sheets} from './loading-shell.js'
+import {styles as cardStyles} from './request-card.js'
 import {phonePreview} from './phone-preview.js'
 import {chip, openSource} from './source-preview.js'
 import {createReader, PACES, pageReaders} from './turn-stream.js'
@@ -52,16 +54,8 @@ const PHASES = {
 const source = {chip, openSource}
 const present = {viewer, choose, draw, saveToNote}
 
-const styled = new WeakSet()
-// One <link> for a document, with the whole address as one string (Contract 5.2).
-function pageStyle(document) {
-  if (styled.has(document)) return
-  styled.add(document)
-  const link = document.createElement('link')
-  link.rel = 'stylesheet'
-  link.href = '/chat-page.css'
-  document.head.append(link)
-}
+// What the list, a chat and its composer need at first. Each whole address stays one string (Contract 5.2).
+export const styles = ['/chat-page.css', ...turnStyles, ...listStyles, ...cardStyles, ...composerStyles]
 
 // What the views of one store share: the place of each chat, the views that stand, the one call, and what the
 // last read of a chat failed with. A store that no session made gets an empty one.
@@ -211,7 +205,7 @@ export function chatSession(shell, outbox, parts = {}) {
  */
 export function chatView(host, {store, shell, chat, frame = 'full', turn = null, parts = {}}) {
   const document = host.ownerDocument
-  pageStyle(document)
+  void sheets(document, styles)
   const clock = parts.clock ?? pageClock
   const record = recordOf(store)
   const voice = parts.voice ?? (handlers => voiceSession(handlers))
@@ -682,7 +676,7 @@ const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
  */
 export function mount(host, shell, seed, parts = {}) {
   const document = host.ownerDocument
-  pageStyle(document)
+  void sheets(document, styles)
   const clock = parts.clock ?? pageClock
   let last = seed ?? {},
     /** @type {any} */ session = null,
@@ -776,4 +770,4 @@ export function mount(host, shell, seed, parts = {}) {
   }
 }
 
-export const load = () => ({mount})
+export const load = () => ({mount, styles})

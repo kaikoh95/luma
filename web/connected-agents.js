@@ -1,6 +1,6 @@
 // Connected agents (Contract 5.6, part 5): one screen, the same in the app and in the portal. Every text that an
 // agent or the hub brings is written with textContent alone.
-import {loadingShell} from './loading-shell.js'
+import {loadingShell, sheets} from './loading-shell.js'
 import {proofFlow} from './connector-proof.js'
 import {pageClock} from './engine-client.js'
 
@@ -63,13 +63,8 @@ const HITS = {
   unpriced_route: 'No price for a money limit'
 }
 
-export function style(document) {
-  if (document.querySelector('link[href="/connected-agents.css"]')) return
-  const link = document.createElement('link')
-  link.rel = 'stylesheet'
-  link.href = '/connected-agents.css'
-  document.head.append(link)
-}
+export const styles = ['/connected-agents.css']
+export const style = document => sheets(document, styles)
 
 function maker(document) {
   return (name, props = {}, ...children) => {

@@ -1,7 +1,11 @@
 // @ts-check
 // Contract 5.14, part 9: the popup is the same chat in a smaller frame. It draws the view of web/chat-page.js from
 // the same store, so turns, composer, call, place, folds and draft are those of the full chat.
-import {chatView} from './chat-page.js'
+import {chatView, styles} from './chat-page.js'
+import {sheets} from './loading-shell.js'
+
+/** What a shell waits for before it draws the popup. @param {any} document */
+export const styled = document => sheets(document, styles)
 
 /**
  * @param {any} host

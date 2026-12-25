@@ -3,6 +3,10 @@
 // the entries backup.*, and 'Open a backup' of a new, empty Luma. The recovery key is shown once, in the answer
 // that made it, and is taken off the page when the owner says that it is kept.
 
+import {sheets, veil} from './loading-shell.js'
+
+export const styles = ['/backup.css']
+
 const FAULTS = {
   folder_missing: 'The folder for backups is not there. Connect its drive, or choose another folder.',
   folder_full: 'The folder for backups is full. Make room there, or choose another folder.',
@@ -48,12 +52,6 @@ function tools(document) {
     return input
   }
   const when = at => new Date(at).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'})
-  if (![...document.head.querySelectorAll('link')].some(one => one.getAttribute('href') === '/backup.css')) {
-    const link = make('link')
-    link.rel = 'stylesheet'
-    link.setAttribute('href', '/backup.css')
-    document.head.append(link)
-  }
   /** @param {any} input */
   const boxed = input => {
     const box = make('label', 'field')
@@ -218,7 +216,7 @@ export function backupPanel(shell, parts = {}) {
 
   async function refresh() {
     try {
-      const found = await shell.engine.call('backup.state', {})
+      const [found] = await Promise.all([shell.engine.call('backup.state', {}), sheets(document, styles)])
       if (disposed) return
       state = found
       draw()
@@ -249,6 +247,7 @@ export function openBackupForm({document = globalThis.document, open, done}) {
   const {make, button, field, boxed, when} = tools(document)
   const root = make('section', 'backup backup-open')
   root.setAttribute('aria-label', 'Open a backup')
+  veil(root, sheets(document, styles))
   const from = field('Folder of the backup, as a full path', 'backup-folder')
   const secret = field('Recovery key', 'backup-secret')
   const told = make('p', 'backup-told')

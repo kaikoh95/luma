@@ -1,6 +1,9 @@
 import {discoveryStep} from '/builds.js'
 import {assetRoot,releaseBuild,releasePage,releasePrompt,phoneSetup,installOrigin} from '/release.js'
 import icons from '/icons.js'
+import {sheets} from './loading-shell.js'
+
+export const styles=['/install-page.css']
 
 const icon=name=>`<svg aria-hidden="true" viewBox="0 0 24 24">${icons[name]}</svg>`
 const labels={macos:['Mac','Apple silicon','Laptop'],windows:['Windows','x64','Monitor'],
@@ -21,13 +24,7 @@ function recommended(){
 // Only public installation information goes into copied text and QR codes.
 export function installPage(host,{platform,privateAccess=false,pool,beams}={}){
   if(host.querySelector('.install-grid')) return
-  if(!document.getElementById('install-style')){
-    const sheet=document.createElement('link')
-    sheet.id='install-style'
-    sheet.rel='stylesheet'
-    sheet.href='/install-page.css'
-    document.head.append(sheet)
-  }
+  void sheets(document,styles)
   const link='data-release target="_blank" rel="noopener noreferrer"'
   host.innerHTML=`${pool?'<div class="library-head"><h1>Install Luma</h1></div>':'<h1>Install Luma</h1>'}
     <p class="install-intro">Download Luma for desktop or build and sign the phone app.</p>
@@ -181,5 +178,5 @@ export function installPage(host,{platform,privateAccess=false,pool,beams}={}){
 const standalone=document.querySelector('[data-public-install]')
 if(standalone){
   if(location.search || location.hash) history.replaceState(null,'',location.pathname)
-  installPage(standalone,{platform:location.pathname.split('/')[2]})
+  void sheets(document,styles).then(()=>installPage(standalone,{platform:location.pathname.split('/')[2]}))
 }

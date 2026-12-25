@@ -198,7 +198,8 @@ export function portalChats({engine, link, alerts, storage = tabStorage(), load 
       const record = (showing = {key: chat, frame, mount: null}),
         {store} = session
       popupOf()
-        .then(({chatPopup}) => {
+        .then(async ({chatPopup, styled}) => {
+          await styled?.(frame.ownerDocument)
           if (showing === record) record.mount = chatPopup(frame, {store, shell: engine.shell, chat})
         })
         .catch(error => console.error(error))

@@ -2,6 +2,7 @@
 // All times are in seconds. It never starts by itself and never shows a place
 // that the element's seekable ranges do not name.
 import icons from './icons.js'
+import {sheets, veil} from './loading-shell.js'
 
 const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2]
 // A seek past any end makes a browser read a file that names no length.
@@ -42,19 +43,13 @@ function nearest(spans, seconds) {
   return best
 }
 
-const styled = new WeakSet()
+export const styles = ['/media-player.css']
 
 export function createPlayer({kind, label, source, duration = null, onTime}) {
-  // Whoever draws a player gets its style, in the app and in the portal.
-  if (!styled.has(document)) {
-    styled.add(document)
-    const style = document.createElement('link')
-    style.rel = 'stylesheet'
-    style.href = '/media-player.css'
-    document.head?.append(style)
-  }
   const element = document.createElement('div')
   element.className = 'luma-player'
+  // Whoever draws a player gets its style, in the app and in the portal.
+  veil(element, sheets(document, styles))
   element.dataset.kind = kind
   element.contentEditable = 'false'
   element.setAttribute('role', 'group')

@@ -3,6 +3,7 @@
 // popup, for a live turn and an old one. One order: summary, reason, steps, calls,
 // usage behind its own line. A value that is not known has no row and is never 0. Every node is made once and written over, so
 // nothing moves while details arrive. Every text of a value is written with textContent.
+import {sheets} from './loading-shell.js'
 import {element} from './request-card.js'
 
 export const STATES = {
@@ -44,16 +45,9 @@ const REASONS = {
 }
 export const reasonText = code => (code ? (REASONS[code] ?? `Reason: ${String(code).replaceAll('_', ' ')}.`) : '')
 
-const styled = new WeakSet()
-// One <link> for a document, with the whole address as one string (Contract 5.2).
-export function turnStyle(document) {
-  if (styled.has(document)) return
-  styled.add(document)
-  const link = element(document, 'link')
-  link.rel = 'stylesheet'
-  link.href = '/chat-turn.css'
-  document.head.append(link)
-}
+// The whole address stays one string (Contract 5.2).
+export const styles = ['/chat-turn.css']
+export const turnStyle = document => sheets(document, styles)
 
 const COUNTS = [
   ['input', 'Input'],

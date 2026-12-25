@@ -1,17 +1,11 @@
 import icons from '/icons.js'
 import {remoteDesktops} from '/sidebar.js'
 import {publicStart} from '/browser-review.js'
+import {sheets,veil} from './loading-shell.js'
 
 const glyph=name=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">'+icons[name]+'</svg>'
 // The one style sheet of what these dialogs add, linked once.
-export function remoteStyles(){
-  if(document.getElementById('beam-style')) return
-  const sheet=document.createElement('link')
-  sheet.id='beam-style'
-  sheet.rel='stylesheet'
-  sheet.href='/beam.css'
-  document.head.append(sheet)
-}
+export const remoteStyles=()=>sheets(document,['/beam.css'])
 
 const shells=new WeakMap()
 // The one Remotes dialog: its title row, close icon, scroll and focus. What
@@ -46,7 +40,7 @@ export function remotesShell(dialog=document.getElementById('chat-remote-dialog'
     if(dialog.open || document.querySelector('dialog[open]')) return false
     leave=onLeave
     title.innerHTML=glyph(name)+label
-    remoteStyles()
+    veil(body,remoteStyles())
     dialog.showModal()
     body.scrollTop=0
     return true
@@ -57,12 +51,13 @@ export function remotesShell(dialog=document.getElementById('chat-remote-dialog'
 
 // The tab Browsers of Remotes: the card that the dialog of Use browsers shows too.
 export function browsersPage(host,{doors,header}){
-  remoteStyles()
+  const ready=remoteStyles()
   const root=document.createElement('section')
   root.className='browser-library chat-library'
   const form=doors && openPageForm(doors)
   root.append(header)
   if(form) root.append(form.element)
+  veil(root,ready)
   host.replaceChildren(root)
   void form?.show()
   return {dispose(){

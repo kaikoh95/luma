@@ -3,6 +3,7 @@ import {chartView,workspaceHome,mountSidebar,sidebarMachine,selectSidebarPage,ti
 import {currentWorkspace,workspacePath} from '/workspace-routes.js'
 import glyphs from '/icons.js'
 import {usageChart} from '/usage-chart.js'
+import {sheets} from '/loading-shell.js'
 const $=id=>document.getElementById(id)
 const root=document.querySelector('.workspace')
 mountSidebar()
@@ -144,7 +145,11 @@ function go(page,update=true,noteId){
     const host=$('install-page')
     if(!host.querySelector('.install-grid')){
       host.innerHTML='<div class="luma-skeleton page-load cards-load" role="status" aria-label="Loading downloads"></div>'
-      import('/install-page.js').then(({installPage})=>installPage(host,{pool:()=>go('machines'),beams:()=>go('beams')}))
+      import('/install-page.js')
+        .then(async({installPage,styles})=>{
+          await sheets(document,styles)
+          installPage(host,{pool:()=>go('machines'),beams:()=>go('beams')})
+        })
         .catch(()=>{host.textContent='Could not load the installer. Reload Luma to try again.'})
     }
   }

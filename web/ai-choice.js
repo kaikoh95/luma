@@ -79,7 +79,7 @@ export function aiHomeLine(shell, {document = globalThis.document, store = globa
     // A list that is still being read is read again.
     if (!needed.found.length && wait) setTimeout(() => load(later).catch(() => {}), wait)
     if (answers) return gone()
-    linkStyle(document)
+    await linkStyle(document)
     const names = listed([...new Set(needed.found.map(row => row.label))])
     const words = needed.found.length ? `Luma found ${names}. Choose which it may use.` : 'Set up Luma intelligence'
     const open = () => {

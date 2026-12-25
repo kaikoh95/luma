@@ -87,7 +87,8 @@ export function appChats({
   }
 
   async function drawPopup(record, want, changed) {
-    const [{chatSession}, {chatPopup}] = await Promise.all([page(), popupOf()])
+    const [{chatSession}, {chatPopup, styled}] = await Promise.all([page(), popupOf()])
+    await styled?.(record.frame.ownerDocument)
     if (showing !== record) return
     record.session = chatSession(shell, OUTBOX).retain()
     const chat = want ?? (mine = record.session.newChat())

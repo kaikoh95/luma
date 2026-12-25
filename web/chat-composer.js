@@ -6,7 +6,7 @@ import {composerMenu} from './agent-files.js'
 import {chatFiles, fileSize, uploadFile} from './chat-files.js'
 import icons from './icons.js'
 import {chip as referenceChip, mentioned, picker as referencePicker} from './reference-card.js'
-import {chosenMode, modeLine, scoped as routeChip} from './provider-settings.js'
+import {chosenMode, modeLine, scoped as routeChip, styles as settingsStyles} from './provider-settings.js'
 import {sizeText} from './request-card.js'
 
 const NOT_APPROVED = 'This message does not answer the question above.'
@@ -19,6 +19,9 @@ const TEXTS = /^[\p{L}\p{N}][\p{L}\p{N}\p{M} ._-]*\.(?:txt|md|csv|json)$/iu
 const TEXT_MOST = 500_000
 
 // One sentence for each reason of a held follow-up (Contract 5.13, 4, REASONS): its own, then the codes of Contract N.
+// The chip of the model stands in the composer from the start.
+export const styles = settingsStyles
+
 export const REASONS = Object.freeze({
   stopped: 'You stopped the turn before this one. Send this when you are ready.',
   unknown: 'It is not known whether the turn before this one took effect. Sending this retries nothing.',

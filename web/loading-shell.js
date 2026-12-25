@@ -137,3 +137,49 @@ export function loadingShell(host, {label, kind = '', document = globalThis.docu
     }
   }
 }
+
+// The style sheets that a module brings, one link for each in a document, by its address. Nothing is shown before
+// the sheet that draws it: the answer comes when all have loaded or failed, and after 4 s at the latest, so that a
+// lost sheet holds no page. A link that the page has already, from its HTML, is taken as there.
+const SHEET_WAIT_MS = 4000
+const asked = new WeakMap()
+
+/** @param {any} document @param {readonly string[]} [hrefs] @returns {Promise<unknown>} */
+export function sheets(document, hrefs = []) {
+  let held = asked.get(document)
+  if (!held) asked.set(document, (held = new Map()))
+  return Promise.all(
+    hrefs.map(href => {
+      if (!held.has(href)) held.set(href, linked(document, href))
+      return held.get(href)
+    })
+  )
+}
+
+function linked(document, href) {
+  const there = [...(document.head?.querySelectorAll?.('link') ?? [])]
+  if (!document.head || there.some(link => link.getAttribute('href') === href)) return Promise.resolve()
+  const link = document.createElement('link')
+  link.rel = 'stylesheet'
+  link.setAttribute('href', href)
+  return new Promise(done => {
+    const timer = setTimeout(done, SHEET_WAIT_MS)
+    const settle = () => {
+      clearTimeout(timer)
+      done(undefined)
+    }
+    link.addEventListener?.('load', settle)
+    link.addEventListener?.('error', settle)
+    document.head.append(link)
+  })
+}
+
+/**
+ * For a part that draws at once, where no loader stands: it is not seen until its sheets are there.
+ * @param {any} node @param {Promise<unknown>} ready
+ */
+export function veil(node, ready) {
+  if (!node.style) return
+  node.style.visibility = 'hidden'
+  void ready.then(() => (node.style.visibility = ''))
+}

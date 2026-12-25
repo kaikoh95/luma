@@ -1,4 +1,5 @@
 import icons from './icons.js'
+import {sheets} from './loading-shell.js'
 
 // Invoke the same controls as a pointer, so draft, dialog, and handoff
 // protections apply equally to native menu shortcuts and browser shortcuts.
@@ -1104,14 +1105,7 @@ export function chartView(host,state){
   if(chartModule) return paint()
   chartRequest=paint
   if(chartLoad) return
-  if(!document.getElementById('constellation-css')){
-    const sheet=document.createElement('link')
-    sheet.id='constellation-css'
-    sheet.rel='stylesheet'
-    sheet.href='/constellation.css'
-    document.head.append(sheet)
-  }
-  chartLoad=import('/constellation.js').then(module=>{
+  chartLoad=Promise.all([import('/constellation.js'),sheets(document,['/constellation.css'])]).then(([module])=>{
     chartModule=module
     chartRequest?.()
   }).catch(()=>{

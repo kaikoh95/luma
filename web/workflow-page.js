@@ -2,9 +2,9 @@
 // The workflow page of the new shell (Contract 5.18, 4 and 7, over Contract 5.2). The same file runs in the app and
 // in the portal: the library, the canvas, the check, who drafted a revision with every instruction, and the steps
 // of a run with their results. Save, Run and Schedule are three buttons, and none does the work of another.
-import {createList} from './list-window.js'
+import {createList, styles as listStyles} from './list-window.js'
 import {exportControls} from './diagram-export.js'
-import {loadingShell} from './loading-shell.js'
+import {loadingShell, sheets} from './loading-shell.js'
 import {diagramDevices} from './references.js'
 import {authorName, requestCard} from './request-card.js'
 import {searchField} from './search-field.js'
@@ -59,19 +59,11 @@ const NAMES = {
 }
 
 export async function load(options = {}) {
-  return {mount: (host, shell, seed) => mount(host, shell, seed, options)}
+  return {mount: (host, shell, seed) => mount(host, shell, seed, options), styles}
 }
 
-// The page's own style, and that of the canvas where today's page has not brought it.
-function addStyle(document) {
-  for (const href of ['/workflows.css', '/workflow-canvas.css', '/workflow-page.css']) {
-    if (document.querySelector('link[href^="' + href + '"]')) continue
-    const link = document.createElement('link')
-    link.rel = 'stylesheet'
-    link.href = href
-    document.head.append(link)
-  }
-}
+// The page's own style, that of the canvas where today's page has not brought it, and that of its list.
+const styles = ['/workflows.css', '/workflow-canvas.css', '/workflow-page.css', ...listStyles]
 
 // The drawing of a draft's steps in one column, as hub/workflow-definition.js draws it (drawnFrom): the canvas shows
 // what a save of the draft alone would store.
@@ -107,7 +99,7 @@ function drawnOf(steps) {
  */
 export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomUUID(), clock, picker} = {}) {
   const document = host.ownerDocument
-  addStyle(document)
+  void sheets(document, styles)
   const timed = clock ? {clock} : {}
 
   const node = (tag, className, text) => {

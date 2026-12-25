@@ -9,8 +9,10 @@ import {loadModal} from './modal.js'
 
 const double = source => 'data:text/javascript,' + encodeURIComponent(source)
 const served = {
-  'universe-page.js': double('export const mountUniverse = (host, given) => globalThis.universePage(host, given)'),
-  'universe-map.js': double('export function createUniverseMap() {}'),
+  'universe-page.js': double(
+    'export const mountUniverse = (host, given) => globalThis.universePage(host, given); export const styles = []'
+  ),
+  'universe-map.js': double('export function createUniverseMap() {}; export const styles = []'),
   'universe-dialog.js': double('export function createUniverseDialogs() {}')
 }
 registerHooks({

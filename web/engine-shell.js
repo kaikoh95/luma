@@ -1,7 +1,7 @@
 // @ts-check
 // What a product gets from the shell it is mounted in, the same in the app and in the portal (Contract 5.2).
 import {createClient} from './engine-client.js'
-import {kindOf, loadingShell} from './loading-shell.js'
+import {kindOf, loadingShell, sheets} from './loading-shell.js'
 
 const CONTRACT = 1
 
@@ -129,8 +129,8 @@ export function createShell({
     if (!requests && !asking.length) return
     const account = seen
     requests ??= Promise.all([import('./agent-request.js'), import('./connected-agents.js')]).then(
-      ([card, product]) => {
-        product.style(document)
+      async ([card, product]) => {
+        await sheets(document, product.styles)
         return card.agentRequests(shell, {
           document,
           choose: connection => {
@@ -161,7 +161,8 @@ export function createShell({
     for (const item of fresh) told.add(key(item))
     const account = seen
     import('./connected-agents.js')
-      .then(product => {
+      .then(async product => {
+        await sheets(document, product.styles)
         checkScope()
         if (!disposed && seen === account) bands.push(product.news(shell, fresh))
       })
@@ -182,6 +183,11 @@ export function createShell({
     try {
       const product = await load()
       if (gone()) return null
+      // The skeleton stands on until the sheets of the first view are there (styles of the product).
+      if (product.styles) {
+        await sheets(document, product.styles)
+        if (gone()) return null
+      }
       record.mount = product.mount(record.element, shell, record.seed)
       keepUntilContent(record, skeleton)
       return record.mount

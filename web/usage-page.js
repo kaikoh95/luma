@@ -1,7 +1,8 @@
 // The Usage page of the new shell (Contract 5.10, THE PAGE). The same file runs in the app and in the portal.
 import icons from './icons.js'
 import {currentUsage, conversationUsage} from './metrics.js'
-import {loadingRows, loadingShell} from './loading-shell.js'
+import {styles as listStyles} from './list-window.js'
+import {loadingRows, loadingShell, sheets} from './loading-shell.js'
 import {searchField} from './search-field.js'
 import {usageChart} from './usage-chart.js'
 import {
@@ -30,16 +31,10 @@ const escape = value =>
   )
 
 export async function load() {
-  return {mount}
+  return {mount, styles}
 }
 
-function addStyle(document) {
-  if (document.querySelector('link[href="/usage-page.css"]')) return
-  const link = document.createElement('link')
-  link.rel = 'stylesheet'
-  link.href = '/usage-page.css'
-  document.head.append(link)
-}
+const styles = ['/usage-page.css', ...listStyles]
 
 // COUNTS of the view under the names of today's usage, so that today's formatters draw them. A cost is an estimate
 // only where it holds more than the provider reported.
@@ -87,7 +82,7 @@ const signalOf = state =>
 export function mount(host, shell, seed) {
   const document = host.ownerDocument,
     view = document.defaultView
-  addStyle(document)
+  void sheets(document, styles)
 
   const node = (tag, className, text) => {
     const made = document.createElement(tag)

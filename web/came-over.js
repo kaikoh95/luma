@@ -2,7 +2,10 @@
 // What came across at the first start of v1 (Contract 6.1, the report; 6.6, WHERE THE KEY LIES; 6.9, OLD WEB CHATS
 // THAT ARE LOCKED). Three parts of a page: the entry 'From before the update' of Storage, the one notice of Home,
 // and the question that a browser asks before its locked chats leave it. Nothing here removes the folder of before.
+import {sheets, veil} from './loading-shell.js'
 import {sizeText} from './request-card.js'
+
+export const styles = ['/came-over.css']
 
 // The read entry that answers the report: null on a new computer, else {at, counts, left, waiting, bytes, folder},
 // with folder, the place of the folder of before, for the owner in the app alone.
@@ -64,12 +67,6 @@ function tools(document) {
     return node
   }
   const day = at => new Date(at).toLocaleDateString(undefined, {dateStyle: 'medium'})
-  if (![...document.head.querySelectorAll('link')].some(one => one.getAttribute('href') === '/came-over.css')) {
-    const link = make('link')
-    link.rel = 'stylesheet'
-    link.setAttribute('href', '/came-over.css')
-    document.head.append(link)
-  }
   return {make, button, day}
 }
 
@@ -201,7 +198,7 @@ export function cameOverPanel(shell, parts = {}) {
 
   async function refresh() {
     try {
-      const before = await read(shell)
+      const [before] = await Promise.all([read(shell), sheets(document, styles)])
       if (!disposed && before) draw(before)
     } catch {
       // Where the entry does not answer, the page has no such section.
@@ -242,6 +239,7 @@ export function cameOverNotice(shell, parts = {}) {
       return
     }
     if (disposed || !before || store.get(SEEN + before.at)) return
+    await sheets(document, styles)
     // Where the key lies in the keychain, a recovery key is the one next step (Contract 6.6). It is never forced.
     let key = false
     if (shell.surface === 'app')
@@ -320,6 +318,7 @@ export function askHandover({box, run, host, document = globalThis.document, sto
       button('Yes, bring them in', () => answer('yes')),
       button('No, leave them here', () => answer('no'))
     )
+    veil(root, sheets(document, styles))
     host.append(root)
   })
 }

@@ -2,7 +2,7 @@
 // The page of Universes (Contract 5.21, THE PAGE). It opens on the map of the Universe that was used last. The
 // entry knowledge.list, which opens no graph, names what the strip above the map offers, and today's page draws the
 // chosen one (mountUniverse of web/universe-page.js).
-import {loadingShell} from './loading-shell.js'
+import {loadingShell, sheets} from './loading-shell.js'
 
 const PAGE = 50
 const STATES = {locked: 'Locked', paused: 'Sync paused', expired: 'Access ended', offline: 'Not reachable'}
@@ -10,24 +10,17 @@ const count = (n, one, many) => n + ' ' + (n === 1 ? one : many)
 const nothing = () => {}
 const is = value => typeof value === 'function'
 
-const styled = new WeakSet()
-// One <link> for a document, with the whole address as one string (Contract 5.2).
-function pageStyle(document) {
-  if (styled.has(document)) return
-  styled.add(document)
-  const link = document.createElement('link')
-  link.rel = 'stylesheet'
-  link.href = '/universe-list.css'
-  document.head.append(link)
-}
+// The whole address stays one string (Contract 5.2).
+export const styles = ['/universe-list.css']
 
 // Today's page of one graph, with the new map and the new dialogs as its tools (Contract 5.21).
-async function graphPage() {
+async function graphPage(document) {
   const [page, map, dialog] = await Promise.all([
     import('./universe-page.js'),
     import('./universe-map.js'),
     import('./universe-dialog.js')
   ])
+  await sheets(document, [...page.styles, ...map.styles])
   return {
     mountUniverse: page.mountUniverse,
     tools: {map: map.createUniverseMap, dialogs: dialog.createUniverseDialogs}
@@ -51,11 +44,11 @@ function storageOf(parts) {
  */
 export function mount(host, SHELL, seed, parts = {}) {
   const document = parts.document ?? globalThis.document
-  const pageOf = parts.page ?? graphPage
+  const pageOf = parts.page ?? (() => graphPage(document))
   const storage = storageOf(parts)
   const storageKey = 'luma.universes.' + SHELL.scope()
   const client = SHELL.engine
-  pageStyle(document)
+  void sheets(document, styles)
 
   /** @returns {HTMLElement} */
   const make = (tag, name = '', text = '') => {

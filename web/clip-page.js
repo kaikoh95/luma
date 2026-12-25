@@ -3,7 +3,8 @@
 // over clipboard.page, whose search asks the door over every clip. What changes a clip goes through SHELL.today
 // with today's operations, each only on the surface that has it today: the portal reads clips and deletes none.
 import {pageClock} from './engine-client.js'
-import {createList} from './list-window.js'
+import {createList, styles as listStyles} from './list-window.js'
+import {sheets} from './loading-shell.js'
 import {searchField} from './search-field.js'
 
 const PAGE = 50,
@@ -37,13 +38,7 @@ const whole = clip => Number.isSafeInteger(clip.size) && clip.size > 0
 const size = n => (n < 1024 ? n + ' B' : n < MiB ? Math.ceil(n / 1024) + ' KiB' : (n / MiB).toFixed(1) + ' MiB')
 const nothing = () => {}
 
-function style(document) {
-  if (document.querySelector('link[href="/clip-page.css"]')) return
-  const link = document.createElement('link')
-  link.rel = 'stylesheet'
-  link.href = '/clip-page.css'
-  document.head.append(link)
-}
+export const styles = ['/clip-page.css', ...listStyles]
 
 async function asPNG(blob) {
   if (blob.type === 'image/png') return blob
@@ -74,7 +69,7 @@ export function mount(host, shell, seed, parts = {}) {
     document = parts.document ?? globalThis.document,
     clipboard = parts.clipboard ?? globalThis.navigator?.clipboard,
     app = shell.surface === 'app'
-  style(document)
+  void sheets(document, styles)
 
   /** @returns {HTMLElement} */
   const make = (tag, name = '', text = '') => {

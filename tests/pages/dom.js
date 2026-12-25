@@ -173,6 +173,9 @@ export function fakeDocument({markup = false} = {}) {
         node.remove()
         node.parentNode = this
         this.childNodes.push(node)
+        // A style sheet in the head loads at once, unless a test sets document.holdSheets and ends it itself.
+        if (this === document.head && node.rel === 'stylesheet')
+          queueMicrotask(() => document.holdSheets || node.dispatch('load'))
       }
     }
     prepend(...items) {

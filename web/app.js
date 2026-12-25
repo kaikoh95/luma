@@ -1,6 +1,6 @@
 import {key,go,lost,onLost} from './local-key.js'
 import {explicitButton} from '/desktop-button.js'
-import {chatBeams,chatRemotes,browsersPage} from '/chat-remotes.js'
+import {chatBeams,chatRemotes,browsersPage,remoteStyles} from '/chat-remotes.js'
 import {composerFiles,composerMenu} from './agent-files.js'
 import {mountConductor,wakeLuma} from './conductor.js'
 import {bindReferenceNavigation,referenceSource,mentionField,universeReferences} from './workflows.js'
@@ -20,7 +20,7 @@ import { accountsPanel } from './accounts.js'
 import { schedulesPanel } from './schedules.js'
 import { connectionControls, validPairingCode } from './links.js'
 import { mediaPanel } from './media.js'
-import {kindOf,loadingShell} from './loading-shell.js'
+import {kindOf,loadingShell,sheets} from './loading-shell.js'
 
 const $ = selector=>document.querySelector(selector)
 const $$ = selector=>Array.from(document.querySelectorAll(selector))
@@ -1004,7 +1004,8 @@ function pagePatch(){
     media.prune()
     content.innerHTML='<div id="install-page"><div class="luma-skeleton page-load cards-load" role="status" aria-label="Loading downloads"></div></div>'
     const host=$('#install-page')
-    import('/install-page.js').then(({installPage})=>{
+    import('/install-page.js').then(async({installPage,styles})=>{
+      await sheets(document,styles)
       if(host.isConnected) installPage(host,{privateAccess:true,pool:()=>navigate('pool'),beams:()=>navigate('beams')})
     }).catch(()=>{host.textContent='Could not load the installer. Reload Luma to try again.'})
   }
@@ -1040,7 +1041,7 @@ function pagePatch(){
       content.replaceChildren(document.createElement('section'))
       const host=content.firstChild
       loadingShell(host,{label:'Loading Beams',kind:kindOf('beams')})
-      import('/beam-view.js').then(({mountBeams,beamSetupPrompt})=>{
+      Promise.all([import('/beam-view.js'),remoteStyles()]).then(([{mountBeams,beamSetupPrompt}])=>{
         if(view==='beams' && host.isConnected && !beamPage) beamPage=mountBeams(host,{
           send:beamSend,go:navigate,openChat:id=>navigate('chat',id),machines:()=>state.devices||[],
           async startSetup(target,browser){

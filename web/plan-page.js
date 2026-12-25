@@ -2,7 +2,7 @@
 // The page of goals and schedules of the new shell (Contract 5.18). The same file runs in the app and in the portal,
 // once for each of the two routes. It reads through the door of Contract 5.18, 7 and saves with start and the action.
 import icons from './icons.js'
-import {loadingShell} from './loading-shell.js'
+import {loadingShell, sheets} from './loading-shell.js'
 import {scoped} from './provider-settings.js'
 import {chip as referenceChip, picker as referencePicker} from './reference-card.js'
 import {requestCard} from './request-card.js'
@@ -84,16 +84,10 @@ const slim = ({kind, id, revision}) => (Number.isSafeInteger(revision) ? {kind, 
  *   belongs to no schedule, the person's own where it is left out.
  */
 export async function load(options = {}) {
-  return {mount: (host, shell, seed) => mount(host, shell, options, seed)}
+  return {mount: (host, shell, seed) => mount(host, shell, options, seed), styles}
 }
 
-function addStyle(document) {
-  if (document.querySelector('link[href="/plan-page.css"]')) return
-  const link = document.createElement('link')
-  link.rel = 'stylesheet'
-  link.href = '/plan-page.css'
-  document.head.append(link)
-}
+const styles = ['/plan-page.css']
 
 /** @param {any} host @param {any} shell @param {any} options @param {any} [seed] */
 function mount(host, shell, options, seed) {
@@ -111,7 +105,7 @@ function mount(host, shell, options, seed) {
   const goals = route === 'goals'
   const one = goals ? 'goal' : 'schedule'
   const document = host.ownerDocument
-  addStyle(document)
+  void sheets(document, styles)
 
   /** @returns {any} */
   const node = (tag, className, text) => {

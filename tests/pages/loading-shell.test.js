@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {readFileSync} from 'node:fs'
+import {readdirSync, readFileSync} from 'node:fs'
+import {createShell} from '../../web/engine-shell.js'
 import {PAGE_KINDS, kindOf, loadingShell} from '../../web/loading-shell.js'
 import {enginePages, ownerScreens} from '../../web/routes.js'
 import {createList} from '../../web/list-window.js'
-import {fakeDocument} from './dom.js'
+import {fakeDocument, flush} from './dom.js'
 
 test('the loader between pages is the skeleton and gives its place to the content', () => {
   const document = fakeDocument(),
@@ -56,4 +57,65 @@ test('a list shows rows of a skeleton until its first page answers, and none on 
   list.refresh()
   assert.equal(skeletons(), 0)
   list.dispose()
+})
+
+/** A shell, a page that brings one sheet and says when it is mounted, and the links the document got. */
+function sheetPage() {
+  const document = fakeDocument(),
+    host = document.createElement('div')
+  document.holdSheets = true
+  const {mount, park} = createShell({
+    surface: 'app',
+    state: () => ({engine: {contract: 1}}),
+    scope: () => 'one',
+    document
+  })
+  const load = async () => ({
+    styles: ['/page.css'],
+    mount(element) {
+      element.append(document.createElement('article'))
+      return {update() {}, park() {}, dispose() {}}
+    }
+  })
+  return {document, host, park, mount: (name = 'usage') => mount(name, host, load)}
+}
+const tags = host => host.firstChild.childNodes.map(node => node.tagName)
+
+for (const end of ['load', 'error'])
+  test(`the skeleton stands until the sheet of the page ends with ${end}, and then the page stands`, async () => {
+    const page = sheetPage()
+    void page.mount()
+    await flush()
+    assert.deepEqual(tags(page.host), ['DIV'])
+    assert.match(page.host.firstChild.firstChild.className, /luma-skeleton/)
+    page.document.head.firstChild.dispatch(end)
+    await flush()
+    assert.deepEqual(tags(page.host), ['ARTICLE'])
+  })
+
+test('a second page with the same sheet adds no second link and is mounted without a wait', async () => {
+  const page = sheetPage()
+  void page.mount()
+  await flush()
+  page.document.head.firstChild.dispatch('load')
+  await flush()
+  await page.mount('goals')
+  assert.equal(page.document.head.childNodes.length, 1)
+  assert.deepEqual(tags(page.host), ['ARTICLE'])
+})
+
+test('a page that was left while its sheet was out is not mounted', async () => {
+  const page = sheetPage()
+  void page.mount()
+  await flush()
+  page.park('usage')
+  page.document.head.firstChild.dispatch('load')
+  await flush()
+  assert.equal(page.host.childNodes.length, 0)
+})
+
+test('no web module adds a style sheet but through sheets()', () => {
+  const web = new URL('../../web/', import.meta.url)
+  for (const name of readdirSync(web).filter(name => name.endsWith('.js') && name !== 'loading-shell.js'))
+    assert.doesNotMatch(readFileSync(new URL(name, web), 'utf8'), /['"`]stylesheet['"`]/, name)
 })

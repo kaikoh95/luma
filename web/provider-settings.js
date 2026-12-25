@@ -2,7 +2,8 @@
 // Settings, Luma intelligence: the only editor of provider choices (Contract 5.10, THE PAGE). The same file runs in
 // the app and in the portal. Every text from a provider or a person is written with textContent alone.
 import {aiChoice} from './ai-choice.js'
-import {loadingRows} from './loading-shell.js'
+import {styles as listStyles} from './list-window.js'
+import {loadingRows, sheets, veil} from './loading-shell.js'
 import {linkStyle} from './request-card.js'
 import {searchField} from './search-field.js'
 
@@ -104,24 +105,19 @@ export async function load({clock, keyForm = null} = {}) {
     clock: clock ?? {now: Date.now, sleep: ms => new Promise(done => setTimeout(done, ms))},
     keyForm
   }
-  return {mount: (host, shell) => mount(host, shell, ports)}
+  return {mount: (host, shell) => mount(host, shell, ports), styles}
 }
+
+// The page's own sheet, and that of the search field of its pickers.
+export const styles = ['/provider-settings.css', ...listStyles]
 
 const started = tool => [tool.file, ...tool.args].join(' ')
-
-function addStyle(document) {
-  if (document.querySelector('link[href="/provider-settings.css"]')) return
-  const link = document.createElement('link')
-  link.rel = 'stylesheet'
-  link.href = '/provider-settings.css'
-  document.head.append(link)
-}
 
 // What the page and the small picker share: the list, the pickers, the one status line and the yes.
 // local is a choice that is kept by the caller and not as a setting.
 /** @param {{name: string, machine: string, pin: any} | null} [local] */
 function editor(document, shell, {clock}, draw, local = null) {
-  addStyle(document)
+  void sheets(document, styles)
   const root = document.createElement('div')
   root.className = 'luma-settings'
   const status = node('p', 'ls-status')
@@ -299,7 +295,7 @@ function editor(document, shell, {clock}, draw, local = null) {
     if (!said && changed(provider)) box.append(node('p', 'ls-problem', CHANGED))
     if (provider.note) box.append(node('p', 'ls-problem', provider.note))
     if (provider.tool) box.append(node('p', '', 'Luma will start ' + started(provider.tool)))
-    linkStyle(document)
+    veil(box, linkStyle(document))
     const row = {
       id: `${pin.machine}/${provider.provider}`,
       machine: pin.machine,
@@ -1338,6 +1334,7 @@ export function scoped(host, {level, name, shell, clock}) {
       link
     ]
   })
+  veil(ui.root, sheets(document, styles))
   host.append(ui.root)
   ui.render()
   ui.refresh()
@@ -1407,6 +1404,7 @@ export function stepChoice({shell, document, target, choice, inherited, signal, 
     back.type = 'button'
     back.addEventListener('click', cancel)
     ui.root.append(back)
+    veil(ui.root, sheets(document, styles))
     ui.root.setAttribute('role', 'group')
     ui.root.setAttribute('aria-label', 'AI settings')
     close = shell.modal(ui.root)
