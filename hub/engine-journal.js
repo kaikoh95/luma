@@ -401,7 +401,7 @@ const itemRow = later(
     ownerOfChat: (value, at) => (value === 'none' ? null : ref(value, at)),
     body: (value, at) => (isObject(value) ? null : at)
   },
-  {stepMarks: nullable(mapOf(shape({writer: val, full: free}))), byItself: free}
+  {stepMarks: nullable(mapOf(shape({writer: val, full: free}))), byItself: free, vouched: free}
 )
 // A field that an earlier step did not have may be missing, and then reads as null. It is never filled in.
 // A span stands for the text, so a row never holds both.

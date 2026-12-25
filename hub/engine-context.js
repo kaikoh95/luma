@@ -389,7 +389,8 @@ export function createContext({
       const fields = written ? [] : (input.input ?? [])
       const own = steps.find(one => one.index === step) ?? steps[step]
       // A model's words match no entry without the allowance.
-      const instructions = own?.writer === 'luma' && !own.full ? null : own?.instructions
+      const instructions =
+        (own?.writer === 'luma' && !own.full) || own?.writer === 'unproven' ? null : own?.instructions
       return {
         text: [instructions, ...fields.map(field => field.value)].filter(Boolean).join('\n'),
         localOnly: above ? requestOf(view, above.id, 0).localOnly : false

@@ -324,7 +324,7 @@ export function automationsToday({host, clock = {now: Date.now}}) {
    * @param {any} row the row of today as it shall stand, or null to take it away
    * @param {any} was the row as it was read, or null for a new one
    */
-  function put(hub, kind, row, was) {
+  function put(hub, kind, row, was, self = null) {
     return answered(async () => {
       const id = (row ?? was).id
       const stored = view.row(tables[kind], id)
@@ -332,7 +332,9 @@ export function automationsToday({host, clock = {now: Date.now}}) {
       const of = stored?.account ?? (kind === 'workflows' ? ownerAccount : accountOf(hub, device))
       // Today's code has put the ID into the list of what the owner holds back before it hands the row over.
       const withheld = !!hub.data.cloud?.localWork?.[lists[kind]]?.includes(id)
-      const more = {withheld, offered: offered()}
+      // A workflow keeps that a paired device which is not proven own saved it.
+      const unproven = kind === 'workflows' && self !== null && self !== baseId && hub.ownDevice?.(self) !== true
+      const more = {withheld, offered: offered(), ...(unproven && {unproven})}
       if (!row) {
         const input =
           kind === 'workflows'

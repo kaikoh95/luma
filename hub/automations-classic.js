@@ -68,7 +68,7 @@ export function table(hub, kind, self = null, pick = null) {
     async puts() {
       for (const row of rows) {
         const was = one(before, row.id)
-        if (!same(row, was)) await way.put(hub, kind, plain(row), was)
+        if (!same(row, was)) await way.put(hub, kind, plain(row), was, self)
       }
       for (const was of before) if (!one(rows, was.id)) await way.put(hub, kind, null, was)
       const now = read()

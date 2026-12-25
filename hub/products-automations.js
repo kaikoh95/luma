@@ -382,7 +382,10 @@ export function automationsKind({clock, offered, drawn = null, index = createInd
 
   // What precheck and change both ask, so that a refusal at the start names the same code and place as one at the
   // effect. It writes nothing.
-  function judge(view, {action, input: sent, requester, account, base, operation, hostOf = undefined}) {
+  function judge(
+    view,
+    {action, input: sent, requester, account, base, operation, hostOf = undefined, unproven = false}
+  ) {
     const input = normalised(action, sent)
     return (
       drawnRefusal(view, action, input, account) ??
@@ -396,7 +399,8 @@ export function automationsKind({clock, offered, drawn = null, index = createInd
         newId: newIds(operation),
         offered,
         operation,
-        hostOf
+        hostOf,
+        unproven
       })
     )
   }
@@ -411,7 +415,8 @@ export function automationsKind({clock, offered, drawn = null, index = createInd
       account,
       base: made.base,
       operation: made.operation,
-      hostOf
+      hostOf,
+      unproven: made.unproven
     })
     if (!answer.ok) return no(answer.code, answer.at === undefined ? {} : {at: answer.at})
     // A mark alone leaves the revision, but the row still says which operation it was.

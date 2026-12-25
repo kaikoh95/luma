@@ -25,7 +25,7 @@ import {
 import {canonical, keyed, operationId, sha} from './engine-identity.js'
 import {restriction} from './engine-isolation.js'
 import {askOn, ofDraft, ofSchedule, ownMode, runMode} from './engine-levels.js'
-import {fullMode, markOf, ofConnection} from './step-marks.js'
+import {fullMode, markOf, ofConnection, unsure} from './step-marks.js'
 import {choose as chooseSetting, choiceOf} from './provider-choices.js'
 import {aiNeeded} from './engine-ai.js'
 
@@ -1237,7 +1237,10 @@ export function createEngine({ports, parts}) {
       receiptId,
       attempt: 1,
       needsApprover: !!approver,
-      approver
+      approver,
+      // A workflow keeps that such a device saved it (hub/step-marks.js).
+      ...(row.id === 'workflows.save' &&
+        ownFull.stranger?.(at, {requester: by, runId: run}) === true && {unproven: true})
     }
     const made = found
       ? {ok: true, changes: []}
@@ -1927,7 +1930,7 @@ export function createEngine({ports, parts}) {
 
   // WHAT A WORKFLOW IS OPENED WITH: the append that leaves nothing to ask opens its run, under the step's operation.
   function openChild(at, w, {operation, run, input, deadline, by}) {
-    const of = {scheduled: by.kind === 'schedule' || ofSchedule(at, run), drafted: ofDraft(at, run)}
+    const of = {scheduled: by.kind === 'schedule' || ofSchedule(at, run), drafted: ofDraft(at, run), runId: run}
     const flow = compiled(at, input, by, of)
     if (!flow.steps) return flow
     const parent = at.run(run),
@@ -2025,7 +2028,8 @@ export function createEngine({ports, parts}) {
           action === 'automations.run' && !checked.repeat
             ? compiled(at, input, by, {
                 scheduled: by.kind === 'schedule' || ofSchedule(at, run),
-                drafted: ofDraft(at, run)
+                drafted: ofDraft(at, run),
+                runId: run
               })
             : null
         if (flow && !flow.steps) {
@@ -2428,7 +2432,9 @@ export function createEngine({ports, parts}) {
           if (!checked) return null
           const attempt = 1 + at.run(run).launches.filter(id => at.launch(id).step === step).length
           const approver = checked.needsApprover ? approverOf(at, stored, checked) : null
-          const {machine, provider, model = null, effort = null, mode = null} = input
+          const {machine, provider, model = null, effort = null, mode: asked = null} = input
+          // Whatever chose it, a run that a device not proven own started never gets full access.
+          const mode = fullMode(asked) && ownFull.stranger?.(at, {requester: by, runId: run}) ? 'default' : asked
           // After a press the launch is held to the route that the card showed.
           const card = at.answered(operation, ['start'])?.pinned.find(p => p.kind === 'route')
           const program = ports.catalogue.routes(null).find(one => one.host === machine && one.provider === provider)
@@ -3197,7 +3203,7 @@ export function createEngine({ports, parts}) {
   const hostOf = machine =>
     !machine || machine === 'mac' || ports.catalogue.machine(machine)?.class === 'phone' ? ports.machineId : machine
 
-  function fill(at, automation, node, by, {scheduled, drafted, mark}) {
+  function fill(at, automation, node, by, {scheduled, drafted, mark, runId = null, strange = false}) {
     if (node.kind === 'human' || (node.kind !== 'step' && !node.instructions?.trim())) return node
     let machine = !node.machine || node.machine === 'mac' ? ports.machineId : node.machine
     let device = node.device ?? null
@@ -3207,21 +3213,26 @@ export function createEngine({ports, parts}) {
     }
     const filled = {...node, machine, ...(device && {device})}
     const own = !fromConnection(by) && by.account.standing === 'owner' && !drafted && !ofConnection(mark.writer)
+    // Words from a device that is not proven own, or that nobody can tell the writer of, and a start by such a device,
+    // never run in full: the program keeps its own mode, with its cards.
+    const barred = strange || mark.writer === 'unproven' || ownFull.stranger?.(at, {requester: by, runId}) === true
+    const held = made => (barred && fullMode(made.mode) ? {...made, mode: 'default'} : made)
     // A start that names full without the allowance has its card, and nothing runs before the yes to it.
-    const full = mark.full || fullMode(node.mode)
+    const full = mark.writer !== 'unproven' && (mark.full || fullMode(node.mode))
     if (mark.writer !== 'owner') Object.assign(filled, {writer: mark.writer, ...(full && {full: true})})
     const action = scheduled ? 'automations.schedule' : 'automations.run'
     const purpose = scheduled ? 'reasoning-only' : 'machine-run'
     const withMode = made => {
       const of = {machine, provider: made.provider, automation, action, purpose}
-      const otherwise = own ? ownFull(at, {requester: by, automation, machine, provider: made.provider}) : null
+      const otherwise =
+        own && !barred ? ownFull(at, {requester: by, runId, automation, machine, provider: made.provider}) : null
       // Also a step that Luma wrote: the owner who starts or saved the workflow gives it their mode.
       const mode = made.mode ?? (own ? ownMode(at, {...of, otherwise}) : null)
-      return mode === made.mode ? made : {...made, mode}
+      return held(mode === made.mode ? made : {...made, mode})
     }
     if (node.provider) return withMode(filled)
     const {pin} = choiceOf(at, {feature: 'goals', automation, machine, purpose: 'machine-run'})
-    if (!pin || (pin.machine && pin.machine !== machine)) return filled
+    if (!pin || (pin.machine && pin.machine !== machine)) return held(filled)
     const {provider, model = null, effort = null, mode = null} = pin
     // The pin's mode is one of the AI of tasks: a schedule takes from it only one that looks and does nothing.
     const pinned = own && (!scheduled || ['plan', 'read-only'].includes(mode)) ? mode : null
@@ -3233,11 +3244,17 @@ export function createEngine({ports, parts}) {
       mode: node.mode ?? pinned
     })
   }
-  function compiled(at, input, by, {scheduled = by.kind === 'schedule', drafted = false} = {}) {
+  function compiled(at, input, by, {scheduled = by.kind === 'schedule', drafted = false, runId = null} = {}) {
     const item = products.item(at, {kind: 'automation', id: input.automation})
     if (!item) return {at: ['automation']}
     const nodes = item.body.nodes.map(node =>
-      fill(at, input.automation, node, by, {scheduled, drafted, mark: markOf(item, node.id)})
+      fill(at, input.automation, node, by, {
+        scheduled,
+        drafted,
+        runId,
+        strange: unsure(item),
+        mark: markOf(item, node.id)
+      })
     )
     const made = parts.scheduler.compile({...item.body, nodes})
     if (made.refused) return {at: made.at}

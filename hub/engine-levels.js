@@ -5,6 +5,7 @@
 
 import {fromConnection} from './engine-contract.js'
 import {features, fullModeOf, silences} from './provider-choices.js'
+import {unsure} from './step-marks.js'
 
 export {silences}
 
@@ -105,20 +106,25 @@ export const ofDraft = (view, runId) => chain(view, runId, run => !!run.draftedB
  * The full mode of a program for a run that is the owner's own and was started from their own device, where that
  * program on that computer lists it; else null. So a member, a guest, a connected program, a paired device that does
  * not count as the owner's own, and words that another one drafted never reach it, nor do the runs that they start.
- * mine says the same of a run without asking for a program. proven(id) says of a paired device whether it counts as
- * the owner's own, as for full control.
+ * mine says the same of a run without asking for a program, and stranger whether a paired device of the owner's account
+ * that does not count as their own started it. proven(id) says that of a device, as for full control.
  * @param {{catalogue: any, proven?: (id: string) => boolean}} given
  */
 export function createOwnFull({catalogue, proven = () => false}) {
   /** @param {any} view @param {{requester?: any, runId?: string | null, automation?: string | null}} of */
   const mine = (view, {requester = null, runId = null, automation = null}) => {
+    // A requester, a row or a mark that is not there is nobody's own.
     /** @type {(ref: any) => boolean} */
     const theirs = ref =>
-      !ref ||
-      (!fromConnection(ref) &&
-        (ref.kind !== 'device' || proven(ref.id) === true) &&
-        (ref.kind !== 'schedule' || theirs(view.row('schedules', ref.id)?.body.requester)))
-    const made = id => !id || theirs(view.row('automations', id)?.body.requester)
+      !!ref &&
+      !fromConnection(ref) &&
+      (ref.kind !== 'device' || proven(ref.id) === true) &&
+      (ref.kind !== 'schedule' || theirs(view.row('schedules', ref.id)?.body.requester))
+    const made = id => {
+      if (!id) return true
+      const row = view.row('automations', id)
+      return !!row && !unsure(row)
+    }
     if (requester && (requester.account.standing !== 'owner' || !theirs(requester))) return false
     if (!made(automation)) return false
     for (let run = runId ? view.run(runId) : null; run; run = run.parent ? view.run(run.parent) : null) {
@@ -143,7 +149,18 @@ export function createOwnFull({catalogue, proven = () => false}) {
       .some(route => route.host === machine && route.provider === provider && route.permissions?.includes(mode))
     return listed ? mode : null
   }
-  return Object.assign(full, {mine})
+  /** @param {any} view @param {{requester?: any, runId?: string | null}} of */
+  const stranger = (view, {requester = null, runId = null}) => {
+    const far = ref =>
+      (ref?.kind === 'device' && proven(ref.id) !== true) ||
+      (ref?.kind === 'schedule' && far(view.row('schedules', ref.id)?.body.requester))
+    if (requester?.account.standing === 'owner' && far(requester)) return true
+    return chain(view, runId, run => {
+      const standing = view.operation(run.operation)?.admission?.standing
+      return standing !== 'member' && far(run.requester)
+    })
+  }
+  return Object.assign(full, {mine, stranger})
 }
 
 // The choice for a step of a run: that of its chat or its workflow, and of what it is for. A schedule never takes the

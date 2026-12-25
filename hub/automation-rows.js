@@ -103,6 +103,10 @@ function parsed(drawn) {
 // Where a drawing is refused: the first node that definitionOf names, and 'drawn' where it names none.
 const nodeOf = refused => refused.at?.[0] ?? 'drawn'
 
+// A save from a device of the owner's own vouches for the row. Another one leaves it as it was.
+/** @param {any} args @param {any} [was] */
+const vouched = (args, was) => ({vouched: !args.unproven || was?.vouched === true})
+
 function saveWorkflow(view, args) {
   const {account, input, base, newId} = args
   const was = input.automation ? present(view, 'automations', input.automation, 'automation', args) : null
@@ -145,8 +149,8 @@ function saveWorkflow(view, args) {
   const draftedBy = drafterOf(stepMarks, was, draft)
   return {
     row: was
-      ? next(was, {title, body, stepMarks, draftedBy, author: args.requester.author})
-      : {...made('automation', id, args, title, body, draftedBy), stepMarks},
+      ? next(was, {title, body, stepMarks, draftedBy, author: args.requester.author, ...vouched(args, was)})
+      : {...made('automation', id, args, title, body, draftedBy), stepMarks, ...vouched(args)},
     was
   }
 }
@@ -163,9 +167,10 @@ const said = (node, shared) =>
   )
 
 // The writer of this save: the owner by their own hand, Luma's model, or a connection.
-function writerOf(view, {requester, operation}) {
+function writerOf(view, {requester, operation, unproven = false}) {
   if (requester.kind === 'connection') return 'connection:' + requester.id
   if (requester.origin && requester.origin !== 'none') return 'connection:' + requester.origin.connection
+  if (unproven) return 'unproven'
   return ['step', 'bridge'].includes(view.operation?.(operation)?.origin) ? 'luma' : 'owner'
 }
 
@@ -201,7 +206,7 @@ function marksOfSave(view, args, {id, revision, title, words, draft, was, body})
       // A draft numbers its steps anew, so there a step is known by what it says alone.
       const old = stood.find(one => one.id === node.id && same(one)) ?? (draft ? stood.find(same) : undefined)
       if (old) return [node.id, markOf(was, old.id)]
-      const writer = held.has(words) ? draftWriter(view, draft) : now
+      const writer = now !== 'unproven' && held.has(words) ? draftWriter(view, draft) : now
       const full = writer === 'owner' || (writer === 'luma' && now === 'luma' && ranFull(view, args, id, node))
       return [node.id, {writer, full}]
     })
