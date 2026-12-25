@@ -65,12 +65,13 @@ function source(scope, graph) {
 }
 
 // One host: a store, its journal, the keeper and the learner. answers: the lesson that each call of the model gives.
-async function open(t, {answers = [], graph = graphOf('Home')} = {}) {
+async function open(t, {answers = [], graph = graphOf('Home'), linked = null} = {}) {
   const time = scripted({at: T0})
   const store = createStore({clock: time})
   const local = source(localScope, graph)
-  const sources = {local: local.port, linked: source(linkedScope, null).port}
-  const w = {time, local, calls: []}
+  const other = source(linkedScope, linked)
+  const sources = {local: local.port, linked: other.port}
+  const w = {time, local, other, calls: []}
   const start = async () => {
     const journal = openJournal({store, clock: time, moves, versions: [1]})
     w.journal = journal
@@ -99,6 +100,7 @@ async function open(t, {answers = [], graph = graphOf('Home')} = {}) {
         if (call.input.system.startsWith('A person asked'))
           return {ok: true, value: JSON.stringify({name: 'Report', steps: [{title: 'Read', instructions: 'Read it.'}]})}
         const next = answers.shift()
+        if (next === 'limited') return {ok: false, code: 'limited'}
         const material = JSON.parse(call.input.user)
         const evidence = material.messages.at(-1).id
         return {ok: true, value: JSON.stringify({lesson: next ? {evidence, ...next} : null})}
@@ -272,4 +274,35 @@ test('a lesson that waited for a Universe to be chosen goes to the first one', a
   await w.rest()
   assert.equal(w.lessons().length, 1)
   assert.equal(w.local.graph.universes[0].entries.length, 0)
+})
+
+test('an undo finds the entry also after it was moved to another Universe', async t => {
+  const w = await open(t, {answers: [lesson()], graph: two()})
+  await turn(w, 'chat_w', 1, 'Summarise the plan', {universe: workId})
+  await turn(w, 'chat_w', 2, 'No, shorter', {universe: workId})
+  await w.rest()
+  w.local.edit(graph => graph.entries.push(...graph.universes[0].entries.splice(0)))
+  assert.deepEqual(await w.learner.undo({event: w.learner.list()[0].event}), {ok: true})
+  assert.deepEqual(w.lessons(), [])
+})
+
+test('a lesson whose model was limited stays open and is asked again later', async t => {
+  const w = await open(t, {answers: ['limited', lesson()]})
+  await turn(w, 'chat_a', 1, 'Summarise the plan')
+  await turn(w, 'chat_a', 2, 'No, shorter')
+  await w.rest()
+  assert.equal(w.learner.list()[0].state, 'pending')
+  await w.rest()
+  assert.equal(w.calls.length, 1)
+  await w.time.advance(3_600_000)
+  await w.settle()
+  assert.equal(w.lessons().length, 1)
+})
+
+test('with only a linked Universe open, a lesson of a chat that names none goes there', async t => {
+  const w = await open(t, {answers: [lesson()], graph: null, linked: graphOf('Cloud')})
+  await turn(w, 'chat_a', 1, 'Summarise the plan')
+  await turn(w, 'chat_a', 2, 'No, shorter')
+  await w.rest()
+  assert.equal(w.other.graph.entries.length, 1)
 })

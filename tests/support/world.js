@@ -424,7 +424,7 @@ export async function createWorld({
       bridge,
       machineId: ids.coordinator
     }))
-    const isolation = (parts.isolation = made.isolation({access}))
+    const isolation = (parts.isolation = made.isolation({access, coordinator: ids.coordinator}))
     const operations = (parts.operations = made.operations({clock: time, secret, limits}))
     parts.limits = made.limits({clock: time, limits, newId})
     parts.activity = made.activity({clock: time, secret})
@@ -472,6 +472,7 @@ export async function createWorld({
     parts.machine = swap(
       'machine',
       made.machine({
+        coordinator: ids.coordinator,
         access,
         isolation,
         products,

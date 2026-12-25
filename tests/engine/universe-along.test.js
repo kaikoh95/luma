@@ -293,3 +293,44 @@ test('each run keeps what it went through, as IDs without titles', async t => {
     )
   }
 })
+
+const work = '33333333-1111-4111-8111-111111111111'
+const workRows = only =>
+  projectGraph({
+    graph: {id: universe, entries: [], universes: [{id: work, name: 'Work', entries: []}]},
+    version: '1',
+    origin: 'local',
+    scope: 'luma-local:' + universe,
+    account: ids.account,
+    workspace: ids.workspace,
+    machine: ids.coordinator,
+    was: () => null,
+    credential: () => false,
+    digest: sha
+  }).rows.map(row => (row.id === work && only ? {...row, restrictedTo: only} : row))
+
+test('a Universe that leaves the coordinator out still shows its own things to the owner and its runs', async t => {
+  const world = await open(t, {
+    rows: {universes: workRows([ids.desk]), automations: [{...flow, universe: work}]},
+    lines: [{text: 'ANSWER-ONE'}, {text: 'ANSWER-TWO'}]
+  })
+  const item = world.view.row('automations', flow.id)
+  assert.equal(world.parts.isolation.mayRead(world.view, world.owner.requester, item, [ids.coordinator]), true)
+  const more = {universe: work}
+  const first = await world.done(world.start('luma.ask', {text: 'WORD-ONE', answer_only: true}, more))
+  await world.done(world.start('luma.ask', {text: 'WORD-TWO', chat: first.ids.chat, answer_only: true}, more))
+  assert.match(JSON.stringify(world.models.calls.at(-1).parts), /WORD-ONE/)
+})
+
+test('a message sent again after its Universe was deleted gets the answer that exists', async t => {
+  const world = await open(t, {rows: {universes: workRows(null)}, lines: [{text: 'Here.'}]})
+  const send = key => world.done(world.start('luma.ask', {text: 'Hello', answer_only: true}, {universe: work, key}))
+  const first = await send('key-of-one-message')
+  const gone = world.view.row('universes', work)
+  await world.parts.journal.transact(
+    () => ({entries: [], changes: [{table: 'universes', id: gone.id, value: null}], value: null}),
+    {lane: 'owner'}
+  )
+  assert.equal((await send('key-of-one-message')).ids.run, first.ids.run)
+  assert.equal((await send('key-of-another')).problem, 'invalid_input')
+})

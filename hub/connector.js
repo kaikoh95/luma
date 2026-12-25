@@ -494,7 +494,12 @@ export function createContract({engine, parts, ports}) {
     // Only the owner's own app and web workspace say which Universe a new thing belongs to.
     const owns =
       CLIENTS.includes(requester.kind) && requester.kind !== 'device' && requester.account.standing === 'owner'
-    if (universe !== null && !(owns && isThere(journal.view, universe))) return invalid(call, 'universe')
+    // A repeat is answered by what exists, also where the Universe was deleted since: the key is looked up first.
+    const sent = () => {
+      const operation = key === null ? null : operationByKey(journal.view, call, key)
+      return !!operation && !!journal.view.operation(operation)
+    }
+    if (universe !== null && !(owns && (isThere(journal.view, universe) || sent()))) return invalid(call, 'universe')
 
     // The coordinator's own record is the only continuity: a client's excerpt of the chat never reaches the gate.
     const dropped = isObject(input) && Object.hasOwn(input, 'context')

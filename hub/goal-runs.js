@@ -5,8 +5,7 @@ import {createHash} from 'node:crypto'
 import {holdOf, leftOf} from './automation-holds.js'
 import {realClock} from './engine-clock.js'
 import {refusal} from './engine-contract.js'
-import {homeOf} from './universe-home.js'
-import {isAway} from './universe-lists.js'
+import {startsAway} from './universe-lists.js'
 
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('base64url')
 
@@ -30,7 +29,7 @@ export async function startGoal({host, channel, requester, goal, resume, drawn =
   // A classic goal runs on today's jobs.
   if (body.classic !== null) return refusal('unsupported')
   // A goal whose Universe is deleted does not start until it is restored.
-  if (isAway(view, homeOf(view, row))) return refusal('unsupported')
+  if (startsAway(view, row)) return refusal('unsupported')
   const flow = body.automation ? view.row('automations', body.automation.id) : null
   if (flow?.body.mode === 'drawn') {
     if (!drawn) return refusal('unsupported')

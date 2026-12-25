@@ -116,7 +116,8 @@ function quotedBody({kind, body}) {
 const narrow = (held, only) =>
   only === 'none' ? held : held === 'none' ? [...only] : held.filter(machine => only.includes(machine))
 // A Universe's computers hide no item from a connected program: its grants say what it has (hub/engine-isolation.js).
-const restrictionOf = (view, item, connected) => narrow(item.restrictedTo, connected ? 'none' : computersOf(view, item))
+const restrictionOf = (view, item, connected, coordinator) =>
+  narrow(item.restrictedTo, connected ? 'none' : computersOf(view, item, coordinator))
 
 // Who a reader is told wrote a row. What a connection drafted stays its text after the owner saved it.
 const authorOf = row => row.draftedBy ?? row.author
@@ -517,7 +518,7 @@ export function createContext({
       const item = products.item(view, {kind, id})
       if (!item) return held
       const heard = recordings(view, item).filter(row => row?.body.transcript)
-      return [item, ...heard].reduce((kept, row) => narrow(kept, restrictionOf(view, row, connected)), held)
+      return [item, ...heard].reduce((kept, row) => narrow(kept, restrictionOf(view, row, connected, machineId)), held)
     }, run.restrictedTo)
 
   // What a run was asked with, read once in a build.
@@ -789,7 +790,7 @@ export function createContext({
     const giveReference = (item, given, file = null) => {
       const {kind, id, revision} = item
       parts.push({name: 'references', text: given, trusted: false, ...(file && {file})})
-      restrict(restrictionOf(view, item, connected))
+      restrict(restrictionOf(view, item, connected, machineId))
       manifest.push({
         kind,
         id,
@@ -816,7 +817,7 @@ export function createContext({
         restrict(turn.restrictedTo)
         if (turn.unlearnt || learnsNothingFrom(turn.author)) learn = false
       }
-      restrict(restrictionOf(view, item, connected))
+      restrict(restrictionOf(view, item, connected, machineId))
       const {kind, id, revision, restrictedTo} = item
       manifest.push({kind, id, revision, sha: sha(item.body), author: authorOf(item), restrictedTo})
       if ([item.author, item.draftedBy].some(learnsNothingFrom)) learn = false
@@ -935,7 +936,7 @@ export function createContext({
         }
         path.push(wentOf(row, how))
         parts.push({name: 'knowledge', text: given, trusted: false})
-        restrict(restrictionOf(view, row, connected))
+        restrict(restrictionOf(view, row, connected, machineId))
         manifest.push({...source, author: authorOf(row), restrictedTo: row.restrictedTo})
         if ([row.author, row.draftedBy].some(learnsNothingFrom)) learn = false
       }

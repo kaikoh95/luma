@@ -11,7 +11,7 @@ import {startGoal, stateOf} from './goal-runs.js'
 import {flowsOf} from './beam-flows.js'
 import {createKeeper, removedOf} from './schedule-keeper.js'
 import {homeOf} from './universe-home.js'
-import {askedUniverse, isAway, ownsUniverses, takes, toldWith} from './universe-lists.js'
+import {askedUniverse, ownsUniverses, startsAway, takes, toldWith} from './universe-lists.js'
 import {nextOf, slots} from './schedule-times.js'
 
 const PAGE = 25,
@@ -138,7 +138,7 @@ function runsOf(view, id) {
 // What the owner is told of the Universe of a row. away: it names one that is not there, so it does not start.
 const homeTold = ({view, requester}, row) => ({
   ...toldWith(view, requester, row),
-  ...(ownsUniverses(requester) && isAway(view, homeOf(view, row)) && {away: true})
+  ...(ownsUniverses(requester) && startsAway(view, row) && {away: true})
 })
 
 // The operation of a run about a schedule that waits on a card, for the owner: the page shows such a schedule
@@ -359,7 +359,7 @@ export function createAutomationDoors({drawn = null, clock = realClock()} = {}) 
         ...homeTold(call, row),
         ...(waits && {waits}),
         // Nothing of a schedule whose Universe is deleted starts, so no next time is told.
-        ...(isAway(view, homeOf(view, row)) && {next: null}),
+        ...(startsAway(view, row) && {next: null}),
         // What the schedule could use when the owner said yes is compared here, and is no part of the answer.
         body: {...row.body, consent: consent && {by: consent.by, at: consent.at}},
         marks: {
@@ -437,7 +437,7 @@ export function createAutomationDoors({drawn = null, clock = realClock()} = {}) 
       const {template, automation} = row.body
       // A classic one is run from its page of today.
       if (template.action === 'classic') return refusal('unsupported')
-      if (removedOf(view, row.body) || isAway(view, homeOf(view, row))) return refusal('unsupported')
+      if (removedOf(view, row.body) || startsAway(view, row)) return refusal('unsupported')
       if (template.action === 'automations.run' && view.row('automations', automation.id)?.body.mode === 'drawn') {
         const {id, revision, digest} = automation
         const may = drawn ? drawn(view, {automation: id, revision, digest}) : {ok: false, code: 'unsupported'}

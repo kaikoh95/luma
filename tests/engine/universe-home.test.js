@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {contractVersion, moves} from '../../hub/engine-contract.js'
 import {openJournal} from '../../hub/engine-journal.js'
 import {homeOf, homeOfRun, openingHome, within} from '../../hub/universe-home.js'
+import {inReach} from '../../hub/universe-reach.js'
 import {clock} from '../support/clock.js'
 import * as make from '../support/journal-entries.js'
 import {createStore} from '../support/store.js'
@@ -103,4 +104,13 @@ test('the journal keeps the Universe of a run', async () => {
   })
   await journal.transact(() => ({entries: [make.runOpened({universe: 'work'})]}))
   assert.equal(journal.view.run('run_1').universe, 'work')
+})
+
+test('with no first Universe known, what names none is of the run’s own Universe', () => {
+  const {view, run} = world([space('linked', {body: {origin: 'linked'}})])
+  run('r1', {universe: 'linked'})
+  const person = {origin: 'none'}
+  assert.equal(inReach(view, person, 'r1', note('old')), true)
+  assert.equal(inReach(view, person, 'r1', note('job', 'work')), false)
+  assert.equal(inReach(view, person, 'no-such-run', note('old')), false)
 })

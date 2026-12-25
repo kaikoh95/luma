@@ -3,7 +3,7 @@
 // reach something asks here. A pure part: it reads the view it is given and writes nothing. A press by the person on a
 // page and a connected program's own reading by grant are not asked (the callers, and inReach).
 import {fromConnection} from './engine-contract.js'
-import {firstUniverse, homeOf, homeOfRun, isThere, within} from './universe-home.js'
+import {belongs, firstUniverse, homeOf, homeOfRun, isThere, within} from './universe-home.js'
 
 /** @typedef {any} View */
 /** @typedef {any} Row */
@@ -22,7 +22,7 @@ export function inUniverse(view, runId, row) {
   const home = homeOfRun(view, runId)
   const entry = row.kind === 'universe' || row.kind === 'universe-entry'
   if (home === 'none' && entry && !firstUniverse(view)) return true
-  return homeOf(view, row) === home && (home === 'none' || isThere(view, home))
+  return belongs(view, home, homeOf(view, row)) && (home === 'none' || isThere(view, home))
 }
 
 const matches = ({kind, id}, item) =>
@@ -56,9 +56,10 @@ const inOwnChat = (run, item) =>
 /** @param {View} view @param {any} requester @param {string} runId @param {Row} item */
 export function inReach(view, requester, runId, item) {
   if (!item) return false
-  if (fromConnection(requester) || inUniverse(view, runId, item)) return true
+  if (fromConnection(requester)) return true
   const run = view.run(runId)
   if (!run) return false
+  if (inUniverse(view, runId, item)) return true
   if (inOwnChat(run, item) || inSteps(view, run, item)) return true
   // A run whose Universe is gone gets nothing by itself, also what is used everywhere.
   const everywhere = item.body?.everywhere === true && universeGone(view, runId)
