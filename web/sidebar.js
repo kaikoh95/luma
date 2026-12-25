@@ -842,7 +842,7 @@ export function bindAccountMenu(){
   about.id='luma-about'
   for(const [text,href,title] of [
     ['Luma '+releaseTag,repository+'/releases/tag/'+releaseTag,'What’s new'],
-    ['GitHub',repository,'Source code on GitHub']
+    ['MIT',repository,'Open source under the MIT licence, on GitHub']
   ]){
     const link=document.createElement('a')
     Object.assign(link,{href,title,target:'_blank',rel:'noopener noreferrer',textContent:text})
