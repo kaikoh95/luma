@@ -4,6 +4,7 @@ import {join} from 'node:path'
 import {signedInSubject, workspaceSession, signInMethods, publicSupabase, handedOut} from './auth.js'
 import {createGrants, grantFields, validGrant, Refused} from './connector-grants.js'
 import {createRecords, signer} from './workspace-record.js'
+import {createPairing, pairFields, validPair} from './pairing.js'
 import {transcripts,storedTranscripts} from './history.js'
 import {supabaseAcl} from './acl.js'
 import {fitsNoteDocument} from '../../web/note-lines.js'
@@ -67,6 +68,7 @@ function stored(r){
     n===4 && r.unchanged===true && hash(r.baseHash)
 }
 function valid(body) {
+  if (typeof body?.op === 'string' && Object.hasOwn(pairFields, body.op)) return validPair(body)
   if (typeof body?.op === 'string' && Object.hasOwn(grantFields, body.op)) return validGrant(body)
   if (typeof body?.op === 'string' && Object.hasOwn(recordFields, body.op)) {
     const names = recordFields[body.op]
@@ -426,14 +428,16 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
       const links=owned().filter(([,g]) => !ids || ids.has(g.link.id))
       const pools=await Promise.all(links.map(async([pin,g])=>{
         const {id,route}=g.link, expires=g.expires
-        if(g.link.box) return {id,box:g.link.box,expires}
+        // The same Mac behind two links: a page hides the one that it cannot open.
+        const computer=routes.computer(g.key)?{computer:machineId(g.key)}:{}
+        if(g.link.box) return {id,box:g.link.box,expires,...computer}
         try{
           const reply=await storage(res,user,pin,g,route,{op:'access',pool:id})
           requireThat(box(reply.box,4096),503)
-          return {id,box:reply.box,expires}
+          return {id,box:reply.box,expires,...computer}
         }catch(error){
           if(![403,503,504].includes(error.status)) throw error
-          return {id,offline:true,expires}
+          return {id,offline:true,expires,...computer}
         }
       }))
       fresh(user)
@@ -602,7 +606,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
       }
       limit('claim:'+user.account,12)
       const entry=deviceCodes.get(b.challenge)
-      requireThat(entry && !entry.owner && entry.until>Date.now(),409)
+      requireThat(entry && entry.from!=='browser' && !entry.owner && !entry.taken && entry.until>Date.now(),409)
       checkOwner(entry,user.account)
       requireThat(!entry.pool || !ids || ids.has(entry.pool),403)
       // Read only the three status flags during the approved sign-in. A
@@ -615,7 +619,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
       checkOwner(entry,user.account)
       entry.name=auth.name
       entry.methods=methods
-      entry.universeAccount=typeof auth.universeScope==='string'?createHash('sha256').update(auth.universeScope).digest('base64url'):undefined
+      entry.universeAccount=universeAccount(auth)
       entry.owner=user.account
       entry.email=typeof auth.email==='string'?auth.email.slice(0,320):undefined
       entry.until=Math.min(entry.until,user.expires,Date.now()+60000)
@@ -632,7 +636,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
       return {ok:true}
     }
     const code=digest(b.verifier),entry=deviceCodes.get(code)
-    requireThat(entry && entry.until>Date.now(),403)
+    requireThat(entry && entry.from!=='browser' && !entry.taken && entry.until>Date.now(),403)
     if(!entry.owner) return {pending:true}
     checkOwner(entry,entry.owner)
     const registration=entry.key?null:token()
@@ -647,8 +651,18 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
     })
     deviceCodes.delete(code)
     return {id:machineId(key),email:entry.email,name:entry.name,
+      proof:pairing.signIdentity({account:entry.owner,email:entry.email,name:entry.name,universeAccount:entry.universeAccount}),
       ...(entry.methods?{methods:entry.methods}:{}),...(entry.universeAccount?{universeAccount:entry.universeAccount}:{}),...(registration?{key:registration,expires:untilRemoved}:{})}
   }
+
+  const universeAccount=auth=>typeof auth.universeScope==='string'?createHash('sha256').update(auth.universeScope).digest('base64url'):undefined
+  // One way to pair. Its offers and the codes of computers are one map, so that a browser takes either.
+  const pairing=routes && createPairing({secret:root,now:()=>Date.now(),random:randomBytes,offers:deviceCodes,routes,
+    account,limit,proof,digest,universe:universeAccount,requireThat,refuse:(status,code)=>new Failure(status,code),
+    async methods(auth){
+      const project=publicSupabase(supabase)
+      return project?.passportClientId && auth.jwt?signInMethods(project,{jwt:auth.jwt,exp:auth.user.expires/1000}):null
+    }})
 
   async function enrollUniverse(req,{op,key,challenge,publicKey}){
     requireThat(acl)
@@ -732,6 +746,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
       return {ticket}
     }
     requireThat(routes, 503)
+    if(Object.hasOwn(pairFields,op) && op!=='createJoin' && op!=='joinMac') return pairing.run(req,b)
     if(['publicNoteStatus','sharePublicNote','revokePublicNote'].includes(op)){
       requireThat(publicNotes,503)
       requireThat(!req.headers.origin)
@@ -751,9 +766,12 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
       return poolRequest(b,await account(req),res)
     }
     const nativeUpload = op === 'screen' || op === 'clipFile'
+    const joining = op === 'joinMac'
     const connector = op === 'connectorSend'
-    if (op === 'send' || op === 'chatMessage' || nativeUpload || op === 'noteFile' || connector) {
+    if (op === 'send' || joining || op === 'chatMessage' || nativeUpload || op === 'noteFile' || connector) {
       const pin = proof('pin', b.pin)
+      const joiner = !routes.pin(pin)?.active && pairing.joiner(pin)
+      requireThat(joining ? joiner && joiner === proof('key', b.key) && !req.headers.origin : !joiner)
       // Legacy native clients send no cookie or binding. They retain access
       // only on unlinked routes. Always re-read the route after verifying a cookie.
       const bound = routes.pin(pin)?.personal || routes.pin(pin)?.link || req.headers['x-luma-binding'] !== undefined
@@ -809,6 +827,16 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
         user,active:grant.active && !grant.link ? grant : null})
     }
     routes.sweep()
+    if (op === 'createJoin') {
+      const key = pairing.createJoin(b)
+      limit('manage:'+key, 60)
+      routes.commit((keys, pins) => {
+        const pin = proof('pin', b.pin)
+        requireThat(keys.has(key) && !pins.has(pin) && pins.size < 2048, 429)
+        pins.set(pin, {key, expires:Math.min(keys.get(key), Date.now()+shortLifetime), active:false})
+      })
+      return {ok:true}
+    }
     if (op === 'register') {
       const id = proof('ticket', b.ticket)
       requireThat(tickets.get(id) > Date.now())
@@ -909,6 +937,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
       }
     })
     if (ended) await unlinked(ended.account, key, ended.id)
+    if (op === 'activate') pairing.joined(pin)
     return {ok:true}
   }
 

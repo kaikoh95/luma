@@ -96,26 +96,27 @@ export async function importPoolKey(key,pool,file){
   }catch{throw Error('Allow storage in this browser to save your Constellation key.')}
 }
 export async function openPools(key,pools){
-  return Promise.all(pools.map(async({id,box,expires,offline},index)=>{
+  return Promise.all(pools.map(async({id,box,expires,offline,computer},index)=>{
+    const mac=typeof computer==='string' && /^[a-f0-9]{32}$/.test(computer)?{computer}:{}
     if(offline===true && box===undefined && typeof id==='string' && /^[a-f0-9]{32}$/.test(id) &&
        Number.isSafeInteger(expires) && expires>Date.now())
-      return {pool:id,expires,offline:true,title:'Constellation '+(index+1)+' · Offline'}
+      return {pool:id,expires,offline:true,title:'Constellation '+(index+1)+' · Offline',...mac}
     if(typeof id!=='string' || !/^[a-f0-9]{32}$/.test(id) || !Number.isSafeInteger(expires) || expires<=Date.now())
       throw new Error('This Constellation is unavailable. Refresh your account.')
     const marker=privateId(box)
     if(marker!==null){
       try{
         const {entry,local}=await unlock(key,box,localStorage.getItem(localName(marker)))
-        const pool={...entry,pool:id,expires}
+        const pool={...entry,pool:id,expires,...mac}
         localKeys.set(pool,local)
         return pool
       }catch{
-        return {locked:true,lockedBox:box,pool:id,expires,title:'Locked Constellation · '+id.slice(-6)}
+        return {locked:true,lockedBox:box,pool:id,expires,title:'Locked Constellation · '+id.slice(-6),...mac}
       }
     }
     const entry=await read(key,membership,box)
     if(!validPeer(entry)) throw new Error('This Constellation is unavailable. Refresh your account.')
-    return {...entry,pool:id,expires}
+    return {...entry,pool:id,expires,...mac}
   }))
 }
 export async function pairingCode(raw){
