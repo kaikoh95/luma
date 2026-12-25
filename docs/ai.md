@@ -53,6 +53,13 @@ On the computer hosting the Constellation, open **Settings → Luma intelligence
 
 Installed programs keep their own settings unless you choose a supported permission mode. Luma only lists modes that it can apply. The machine’s operating system and managed policies still apply. **Luma intelligence is on** turns all model use on or off.
 
+The **Permission mode** under **AI provider** holds for every chat with that program, also after you change the AI and change back. A chat or a feature can set its own, and **Program’s own setting** leaves it to the program.
+
+- **Automatic, asks rarely** lets the program review its own steps. It may still ask when it is unsure.
+- **Full access** lets the program run any command as you and change any file without asking. Luma asks you to confirm with **Use full access**.
+
+In either of the two, a program in a chat no longer gets a card from Luma to start a timer, open an app or a link, set the volume, place a window, search Maps, copy to the clipboard, add a reminder or a device note, ask the phone’s own AI or read the app in front. Luma still asks before a Shortcut, a new tmux session, clicking or typing in a page or a Beam tab, a Beam replay, an app control and a command to a computer in words. It also asks for what a schedule does, for what follows text from outside and for every request of a connected program or another person. A chat in one of the two modes says so under the message box. A change counts from the next message.
+
 Keep the coordinator awake and connected. Provider costs can accrue while the browser is closed. See [how a run finishes](agent.md#how-a-run-finishes), [live progress](agent.md#follow-a-long-running-task) and [usage limits](agent-cli.md#usage-and-limits).
 
 ### Connect an Ollama endpoint

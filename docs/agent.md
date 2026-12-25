@@ -22,13 +22,13 @@ The **Waiting** filter in **Chats** lists the chats that wait for you. During a 
 
 A request card shows the action, the machine and what will be sent. Choose **Approve** or **Decline**. On a note that Luma drafted in your own chat, **Approve for this chat** also lets later notes drafted there be saved without a new card. It ends when you press Stop in that chat, delete the chat, move to another computer or restore a backup. It covers no other action.
 
-A device action that matches your own request on your own machine can run without a card. Opening a page, acting in a browser or an app, and requests from a connected program need your approval unless a [standing grant](connector.md#standing-grants) covers them.
+A device action that matches your own request on your own machine can run without a card. A program that you set to [automatic or full access](ai.md#permissions-and-limits) also runs the simple device actions without one. A model that asks for a wider permission mode than yours, for a task or for a workflow step, always shows a card with that mode. Opening a page, acting in a browser or an app, and requests from a connected program need your approval unless a [standing grant](connector.md#standing-grants) covers them.
 
 ## Work in a live tab
 
 To let Luma work in a browser page, choose **More → Use browsers** in a chat, open one with **Open a page for Luma**, then ask about it in the chat. The page runs without a window on the coordinator, which needs Chrome, Edge, Chromium or, on a Mac, Comet installed. Luma uses your default browser if it is one of these, with an empty profile of its own, so your sign-ins stay out. You can also attach a tab of your own browser with [Beam](control.md#work-in-a-browser-tab-with-luma-beam).
 
-In your own chat Luma reads the page without asking. Each click or typing step shows a request for your approval. A connected program needs approval to read too. A page stays open until you close it in the browsers dialog or Luma stops.
+In your own chat Luma reads the page without asking. Each click or typing step shows a request for your approval, also in full access. A connected program needs approval to read too. A page stays open until you close it in the browsers dialog or Luma stops.
 
 While Luma clicks or types in a page that it opened, the step in the chat can be watched. **Take over** pauses Luma and gives you the page. **Hand back** lets it continue, and it can read what the page then shows. **Private step** hides the picture until you hand back. **Stop** ends the run. Handle passwords, sign-in codes and payments yourself. Closing a tab cannot undo what a site already did.
 
