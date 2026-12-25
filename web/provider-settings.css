@@ -73,7 +73,8 @@
 .ls-connections>summary::after,.ls-connections[open]>summary::after{content:'↗';width:auto;height:auto;border:0;margin:0;transform:none}
 .ls-connections[open]>summary::after{content:'↓'}
 
-.ls-foot{position:sticky;bottom:-1px;display:flex;flex-direction:column;background:var(--surface,#fff);padding:8px 0 4px}
+.ls-foot{position:sticky;bottom:-1px;display:flex;flex-direction:column;background:var(--surface,#fff);padding:8px 0 4px;box-shadow:0 24px 0 var(--surface,#fff);z-index:1}
+.luma-settings summary>strong{margin-block:0!important}
 .luma-settings :focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
 @media(pointer:coarse){
   .luma-settings :is(select,.ls-link){min-height:44px}

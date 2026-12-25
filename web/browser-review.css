@@ -269,7 +269,7 @@ main[data-view=list] #chat-remotes:has(.live-stage):not(:has(.expanded,dialog[op
   #chat-remote-dialog :is(.cr-machines,.cr-tabs:not(:has(.bl-tab))){padding:12px}
   #chat-remote-tools button{flex:1;font-size:12px;gap:5px;padding:6px}
 }
-@media(max-width:370px){#chat-remote-tools svg:last-child{display:none}}
+@media(max-width:430px){#chat-remote-tools svg:last-child{display:none}}
 #chat-remotes .br-panel{margin:0;padding:9px 12px;gap:8px}
 #chat-remotes .br-mode{min-width:0;margin-right:auto;overflow-wrap:anywhere}
 #chat-remotes .br-pending{display:flex;align-items:center;flex-wrap:wrap}
