@@ -65,7 +65,8 @@ export async function go(path, {replace} = {}) {
 // is awaited, or a browser takes it for one that nobody asked for.
 export async function openTab(path) {
   const tab = window.open('', '_blank')
-  if (!tab) return location.assign(path)
+  // The page itself goes where no tab opens, with a code of its own: a load alone would lose its key.
+  if (!tab) return go(path)
   tab.opener = null
   try {
     const bearer = await key()

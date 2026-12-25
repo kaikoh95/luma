@@ -5,8 +5,9 @@ import {spawn} from 'node:child_process'
 import {homedir} from 'node:os'
 
 const most = 65536
-// What the helper has after its pipe closed to finish the press it is making and to let go of the button.
-const leaving = 1000
+// What the helper has after its pipe closed to finish the press or the character it is making, and to let go of the
+// button and of held modifier keys.
+const leaving = 3000
 
 export function macInput(executable, {launch = spawn, timeoutMs = 6000} = {}) {
   let live

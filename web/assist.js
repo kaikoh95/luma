@@ -265,13 +265,15 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   let screenSurface,viewer3,shrunk=''
   // The share that was lost, while it is brought back, and whether that was given up.
   let lost,gaveUp=''
+  // The computer for which the tries are used up until a picture comes or the person asks, and the last session seen.
+  let quit='',seen=''
   function comeBack(){
     if(document.hidden || session() || !lost || !selected() || destination()!==lost.target ||
       target()?.trusted!==true || !target()?.canRequest || target()?.blocked) return false
     if(lost.check) checkLast=true
     void send('request',{trustedOnly:true}).then(()=>refresh(true)).catch(()=>{})
   }
-  const reconnect=reconnector({attempt:comeBack,gaveUp:()=>{gaveUp=lost?.id??'';lost=undefined;void refresh(true)}})
+  const reconnect=reconnector({attempt:comeBack,gaveUp:()=>{gaveUp=lost?.id??'';quit=lost?.target??'';lost=undefined;void refresh(true)}})
   let line,lineFor='',lineTries=0,lineAfter=0,nextCheck=0,lineWhy='',heldUntil=0
   // Why this viewer elsewhere sees still pictures, as far as this page can tell.
   function stills(){
@@ -319,6 +321,10 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   function alive(version,s,started=Date.now()){
     const picture=$('#live-frame')
     latest=started
+    // Only a picture says that the share is back: the next loss has its two minutes anew.
+    reconnect.stop()
+    lost=undefined
+    quit=''
     viewer3?.state(!relay || line?.live?'live':'slower')
     viewer3?.fit(line?.live?screenSurface.canvas.width:picture?.naturalWidth,line?.live?screenSurface.canvas.height:picture?.naturalHeight)
     picture?.classList?.remove('stale')
@@ -443,7 +449,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     message.textContent=!shown?block:reconnect.running?'Reconnecting…':gaveUp===ended.id?'Lost the connection.':'Sharing stopped. '+endedText.get(ended.reason)+' Background browsers and independently authorized tmux can continue while the machine is awake.'
     done.textContent='Dismiss'
     done.type='button'
-    done.onclick=()=>{dismissed=ended.id;row.remove()}
+    done.onclick=()=>{dismissed=ended.id;reconnect.stop();lost=undefined;row.remove();leaveFull()}
     row.append(message)
     if(reconnectable(ended)){
       const retry=document.createElement('button')
@@ -623,16 +629,30 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     if(id && !local) had={id,target:assigned(s)}
     // A share that was lost to a silence, to sleep or to a failed picture comes back by itself, under full control alone.
     const silent=['lost','asleep','uncertain','capture','display']
-    if(s || lost && (destination()!==lost.target || ended && ended.id!==lost.id && !silent.includes(ended.reason))){
-      reconnect.stop()
-      lost=undefined
-      if(s) gaveUp=''
+    const quietly=!!ended && silent.includes(ended.reason)
+    const drop=()=>{reconnect.stop();lost=undefined}
+    if(lost && (destination()!==lost.target || s && (local || assigned(s)!==lost.target))) drop()
+    if(s){
+      seen=s.id
+      gaveUp=''
+    }else{
+      // A session that went in another way was stopped or refused: nothing asks for it again.
+      if(seen && !(quietly && ended.id===seen) || lost && ended && ended.id!==lost.id && !quietly) drop()
+      seen=''
+      if(lost && quietly) lost.id=ended.id
     }
-    if(ended && had && ended.id===had.id && silent.includes(ended.reason)){
-      lost={id:ended.id,target:had.target,check:ended.reason==='uncertain'}
+    if(quietly && had && ended.id===had.id){
+      const at=had.target
       had=null
-      reconnect.start()
-      comeBack()
+      if(quit===at) gaveUp=ended.id
+      else{
+        lost={id:ended.id,target:at,check:ended.reason==='uncertain'}
+        // Where no picture came since the last loss, the same two minutes go on and the next try waits its turn.
+        if(!reconnect.running){
+          reconnect.start()
+          comeBack()
+        }
+      }
     }
     if(!target()?.blocked) unlockClosed=false
     // The form stays as it is while the Mac is locked: a redraw would take the typed password with it.
@@ -1191,6 +1211,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     if(owner && (action==='assist-revoke'||action==='assist-allow')) return notify('access',{accountId:id,allow:action==='assist-allow'})
     if(action==='assist-stop' && s && (!id || id===s.id)){
       had=lost=undefined
+      quit=''
       reconnect.stop()
       viewer3?.state('stopped')
       stopping=s.id
@@ -1201,9 +1222,11 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     }
     if(action==='assist-reconnect'){
       if(document.hidden || !id || a?.ended?.id!==id || !reconnectable(a.ended)) return
+      quit=''
       return notify('request',{trustedOnly:target()?.trusted===true})
     }
     if(action==='assist-request' || action==='assist-connect-trusted'){
+      quit=''
       if(action==='assist-connect-trusted'){
         if(selected() && target()?.trusted===true && target()?.canRequest)
           return notify('request',{trustedOnly:true})

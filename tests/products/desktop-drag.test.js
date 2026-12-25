@@ -85,3 +85,20 @@ test('a drag through the relay says so, and a main computer marks what a person 
     {...input, own: true, relayed: true}
   ])
 })
+
+test('a plan that runs ends the share where it turns manual, with no more of its keys', async () => {
+  const {assist, s, made} = owned()
+  assist.adapter = async command => {
+    made.push(command)
+    assist.manualOnly(s)
+    return {ok: true}
+  }
+  const commands = [
+    {op: 'key', key: 'tab'},
+    {op: 'key', key: 'escape'}
+  ]
+  s.plan = {id: 'p', commands, expires: 10000, chatId: undefined}
+  await assert.rejects(assist.handle('web-1', {op: 'run', id: 's', plan: 'p'}))
+  assert.deepEqual(made, [commands[0]])
+  assert.equal(assist.session, null)
+})

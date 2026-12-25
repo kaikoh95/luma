@@ -368,3 +368,52 @@ test('a waiting request, a locked Mac and a missing permission each say what to 
   )
   assert.match(desktopBlocked('locked'), /unlock/i)
 })
+
+// The share of the viewer ends for a failed picture, and the page hears of it.
+function lose(world, id) {
+  delete world.state.assistance.session
+  world.state.assistance.ended = {id, target: 'mac', reason: 'capture'}
+  world.panel.status()
+}
+
+test('a computer whose every picture fails is asked for two minutes, and then the connection is lost', async t => {
+  const world = viewer(t)
+  await world.time.until(() => world.image())
+  world.state.assistance.targets[0].trusted = true
+  world.refuse = 500
+  const session = {...world.state.assistance.session, until: start + 600_000}
+  lose(world, 'first')
+  assert.deepEqual(world.asked, ['request'])
+  let answered = 0
+  while (world.time.passed() < 140_000) {
+    await world.time.advance(500)
+    if (world.asked.length === answered) continue
+    answered = world.asked.length
+    world.state.assistance.session = {...session, id: 'again' + answered}
+    delete world.state.assistance.ended
+    world.panel.status()
+    await world.time.advance(100)
+    lose(world, 'again' + answered)
+    // The next try waits its turn.
+    assert.equal(world.asked.length, answered)
+  }
+  world.panel.status()
+  assert.match(world.host().textContent, /Lost the connection/)
+  assert.ok(answered > 3 && answered < 25, String(answered))
+  await world.time.advance(20_000)
+  assert.equal(world.asked.length, answered)
+})
+
+test('Dismiss stops the reconnecting', async t => {
+  const world = viewer(t)
+  await world.time.until(() => world.image())
+  world.state.assistance.targets[0].trusted = true
+  lose(world, 'first')
+  const dismiss = world
+    .host()
+    .querySelectorAll('button')
+    .find(button => button.textContent === 'Dismiss')
+  dismiss.onclick()
+  await world.time.advance(20_000)
+  assert.deepEqual(world.asked, ['request'])
+})

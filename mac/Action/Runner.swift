@@ -203,7 +203,8 @@ struct LumaAction {
             }
             let looked = try? JSONDecoder().decode(Looked.self, from: data)
             return try await request.run(view: looked?.view ?? ScreenView(), own: looked?.own == true,
-                                         relayed: looked?.relayed == true)
+                                         relayed: looked?.relayed == true,
+                                         ended: { inputs && AssistCommand.hungUp(STDIN_FILENO) })
         } catch is WindowGone {
             return .init(ok: false, error: "That window closed.", code: "window_gone")
         } catch let display as ShareDisplay {

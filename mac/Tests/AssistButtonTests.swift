@@ -297,7 +297,16 @@ struct AssistButtonTests {
         precondition(allowed == [4, 1.5])
     }
 
+    // A pipe whose writing end is closed says so, and one that waits for a line does not.
+    static func pipes() throws {
+        let pipe = Pipe()
+        precondition(!AssistCommand.hungUp(pipe.fileHandleForReading.fileDescriptor))
+        try pipe.fileHandleForWriting.close()
+        precondition(AssistCommand.hungUp(pipe.fileHandleForReading.fileDescriptor))
+    }
+
     static func main() throws {
+        try pipes()
         try drags()
         try consoleWithFlag()
         try refusedPress()

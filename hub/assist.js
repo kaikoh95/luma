@@ -1103,6 +1103,8 @@ export class Assistance {
     requireThat(!this.busy,409,'Wait for the current screen update.')
     this.busy=true
     s.controlling=true
+    // A plan that runs ends the share where the share turns manual (manualOnly).
+    s.runningPlan=op==='run'
     let note
     try{
       for(const command of controls){
@@ -1122,7 +1124,7 @@ export class Assistance {
       // An input whose answer is lost may have arrived: the share ends, and the page that had it may come back.
       if(this.session===s && !error.refused) this.stop('uncertain')
       throw error
-    } finally{this.busy=false;s.controlling=false}
+    } finally{this.busy=false;s.controlling=s.runningPlan=false}
     const done={ok:true,...(note?{note}:{})}
     if(op!=='input' || data.picture!==true) return done
     // The answer to an input brings what the screen looks like a moment later.

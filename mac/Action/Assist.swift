@@ -413,9 +413,17 @@ enum AssistCommand {
         return result
     }
 
+    /// True once the other end of a pipe is closed. The hub writes nothing while it waits for an answer, so for the
+    /// helper's own input this says that the share ended.
+    static func hungUp(_ file: Int32) -> Bool {
+        var one = pollfd(fd: file, events: Int16(POLLIN), revents: 0)
+        return poll(&one, 1, 0) > 0 && one.revents & Int16(POLLHUP) != 0
+    }
+
     /// `own` is the hub's word that the input is from the owner's own viewer, `relayed` that it came through a relay.
-    @MainActor func run(view: ScreenView = ScreenView(), own: Bool = false, relayed: Bool = false) async throws
-        -> Reply {
+    /// `ended` is asked between two characters of a text.
+    @MainActor func run(view: ScreenView = ScreenView(), own: Bool = false, relayed: Bool = false,
+                        ended: () -> Bool = { false }) async throws -> Reply {
         if case .release = self {
             HeldButton.shared.letGo()
             return Reply(ok: true)
@@ -425,12 +433,13 @@ enum AssistCommand {
         if case .drag(let phase, _) = self, phase != .dragStart {} else { HeldButton.shared.letGo() }
         var carriedOut = false
         defer { if !carriedOut, case .drag = self { HeldButton.shared.letGo() } }
-        let reply = try await make(view: view, own: own, relayed: relayed)
+        let reply = try await make(view: view, own: own, relayed: relayed, ended: ended)
         carriedOut = reply.ok
         return reply
     }
 
-    @MainActor private func make(view: ScreenView, own: Bool, relayed: Bool) async throws -> Reply {
+    @MainActor private func make(view: ScreenView, own: Bool, relayed: Bool,
+                                 ended: () -> Bool) async throws -> Reply {
         if case .screens = self {
             try ShareDisplay.verify(CGMainDisplayID(), bounds: CGDisplayBounds(CGMainDisplayID()))
             let found = try await Screens.list()
@@ -588,6 +597,8 @@ enum AssistCommand {
             if secure && text.utf16.count <= 128 {
                 let layout = UnlockHelper.layout()
                 for scalar in text.unicodeScalars {
+                    // Between two characters no modifier key is down.
+                    if ended() { break }
                     let words = Array(String(scalar).utf16)
                     guard let found = layout[scalar] else { try key(0, words); continue }
                     try ShareDisplay.verify(id, bounds: bounds)
@@ -599,7 +610,7 @@ enum AssistCommand {
                     }, pause: { usleep(4000) })
                 }
             } else {
-                for chunk in Self.chunks(text) { try key(0, chunk) }
+                for chunk in Self.chunks(text) where !ended() { try key(0, chunk) }
             }
         case .key(let name, let mods):
             // A shortcut goes to the app in front, with or without a focused field.

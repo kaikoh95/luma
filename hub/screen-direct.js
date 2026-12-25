@@ -200,7 +200,7 @@ export class DirectLine {
       if (this.line === line) this.say(line, {t: 'no', seq, error: error.message})
     }
   }
-  /** Closes the line: of this session, or whichever stands. Nothing stays pressed: no command leaves anything held. */
+  /** Closes the line: of this session, or whichever stands. The button of a live drag does not stay down: the helper lets it go after a short silence. */
   close(s) {
     const line = this.line
     if (!line || (s && line.s !== s)) return
