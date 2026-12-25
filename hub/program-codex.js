@@ -130,7 +130,9 @@ const approvals = {
 const threadMode = mode =>
   mode === 'automatic'
     ? {sandbox: 'workspace-write', approvalPolicy: 'on-request', approvalsReviewer: 'auto_review'}
-    : {sandbox: mode}
+    : mode === 'danger-full-access'
+      ? {sandbox: mode, approvalPolicy: 'never'}
+      : {sandbox: mode}
 // The sandbox that codex says it runs in, for each listed mode.
 const sandboxSaid = {
   'read-only': 'readOnly',
@@ -168,7 +170,15 @@ function lumaTools(mcp) {
 }
 
 // `exec --json`: the goal on the input, which the runner then ends.
-function oneWay(launch, mcp) {
+function oneWay(launch, help, mcp) {
+  // Full means no sandbox and no question. Where the help lists the flag for both, that one is passed.
+  const bypass = '--dangerously-bypass-approvals-and-sandbox'
+  const flags = mode =>
+    mode === 'automatic'
+      ? ['--approve-for-me']
+      : mode === 'danger-full-access' && help.includes(bypass)
+        ? [bypass]
+        : ['--sandbox', mode]
   const model = named(launch.model)
   const mode = chosen(launch)
   let answer = ''
@@ -180,7 +190,7 @@ function oneWay(launch, mcp) {
       '--ephemeral',
       '--skip-git-repo-check',
       ...lumaTools(mcp),
-      ...(mode === null ? [] : mode === 'automatic' ? ['--approve-for-me'] : ['--sandbox', mode]),
+      ...(mode === null ? [] : flags(mode)),
       ...(model ? ['--model', model] : []),
       ...(launch.effort ? ['-c', 'model_reasoning_effort=' + JSON.stringify(launch.effort)] : []),
       '-'
@@ -264,7 +274,12 @@ function appServer(launch, mcp) {
       }
       // A chosen mode that the program does not run in stops the run before the goal.
       const mode = chosen(launch)
-      if (mode && sandboxSaid[mode] && got.result.sandbox?.type !== sandboxSaid[mode]) {
+      if (
+        mode &&
+        ((sandboxSaid[mode] && got.result.sandbox?.type !== sandboxSaid[mode]) ||
+          // Full is full only where the program also says that it will not ask.
+          (mode === 'danger-full-access' && got.result.approvalPolicy !== 'never'))
+      ) {
         events.push(reportEvent(NOT_TAKEN, true))
         done = true
         return
@@ -392,5 +407,5 @@ export const codex = {
   asking: ['read-only', 'workspace-write'],
   // The help is that of `exec`, which does not name app-server. This flag came with the versions that have it.
   asks: help => /--approve-for-me(?![\w-])/.test(help),
-  open: ({launch, help, mcp = null}) => (codex.asks(help) ? appServer(launch, mcp) : oneWay(launch, mcp))
+  open: ({launch, help, mcp = null}) => (codex.asks(help) ? appServer(launch, mcp) : oneWay(launch, help, mcp))
 }
