@@ -17,7 +17,7 @@
   color: var(--ink);
   background: var(--paper);
   -webkit-font-smoothing: antialiased;
-  scroll-padding-top: 20px;
+  scroll-padding-top: 116px;
 }
 :root[data-theme=light] {color-scheme:light}
 :root[data-theme=dark] {color-scheme:dark}
@@ -48,6 +48,16 @@ svg {display:block;width:1.25em;height:1.25em;fill:none;stroke:currentColor;stro
 .skip {position:fixed;top:12px;left:12px;z-index:10;padding:12px 18px;background:#fff;transform:translateY(-175%)}
 .skip:focus {transform:none}
 header {position:relative;z-index:2}
+/* The page's header stays in reach, as on kaikoh.io: it slides away on the way down and returns on the way up. */
+@media screen {
+  body>header {position:sticky;top:0;z-index:5;background:var(--paper);box-shadow:0 1px transparent}
+  body>header:not(.raised) {background:none}
+  body>header.raised {box-shadow:0 1px var(--line)}
+  body>header.tucked:not(:has(:focus-visible,[aria-expanded=true],details[open])) {transform:translateY(-101%)}
+}
+@media screen and (prefers-reduced-motion:no-preference) {
+  body>header:not(:has(:focus-visible)) {transition:transform .2s ease}
+}
 .bar {display:flex;align-items:center;min-height:96px;gap:clamp(16px,3vw,40px)}
 .brand {display:flex;align-items:center;gap:8px;font-size:27px;font-weight:650;letter-spacing:-.065em}
 .brand img {filter:drop-shadow(0 3px 4px #1c8c6a1f)}

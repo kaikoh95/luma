@@ -6,22 +6,7 @@
 :root[data-theme=dark] .install-public{
   --paper:#101617;--surface:#1a2426;--ink:#eef5f3;--dim:#bccbc8;--line:#344446;--mint:#1d403a;--teal:#85e1c4
 }
-.install-public>header,.install-public>main{box-sizing:border-box;width:100%;max-width:1440px;margin:0 auto;padding-inline:clamp(16px,2.25vw,36px)}
-.install-public>header{display:flex;align-items:center;justify-content:space-between;padding-block:16px;margin-bottom:20px;gap:10px}
-.install-public>header a{display:flex;align-items:center;gap:8px;font-weight:550;font-size:14px;color:inherit;text-decoration:none}
-.install-public>header a.install-brand{font-size:22px;letter-spacing:-.05em;font-weight:650}
-.install-public>header nav{display:flex;align-items:center;gap:14px;color:var(--teal)}
-.install-public>header :is(a,summary):focus-visible{outline:2px solid var(--teal);outline-offset:3px;border-radius:12px}
-.install-public>header :is(nav a,summary){min-height:40px}
-.install-public>header nav a:hover{text-decoration:underline;text-underline-offset:3px}
-#install-account{position:relative}
-#install-account summary{display:grid;place-items:center;list-style:none;cursor:pointer;border-radius:50%;width:40px;background:var(--mint)}
-#install-account summary::-webkit-details-marker{display:none}
-#install-account summary svg{width:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
-#install-account>div{position:absolute;z-index:10;top:calc(100% + 9px);right:0;background:var(--surface);color:var(--ink);padding:10px;border:1px solid var(--line);border-radius:18px;box-shadow:0 12px 40px #06151329;width:min(280px,100vw - 56px)}
-#install-account>div>a,#install-account>div>span{padding:0 8px}
-#install-account>div>span{display:block;border-top:1px solid var(--line);padding-block:12px 6px;font-size:12px;font-weight:550;color:var(--dim)}
-.install-public>main{padding-bottom:44px}
+.install-public>main{width:min(1160px,89%);margin:20px auto 0;padding-bottom:44px}
 #install-page{container:installer / inline-size;color:var(--ink);font-size:15px;line-height:1.5;text-align:left;letter-spacing:-.01em}
 :root:not([data-theme=dark]) #install-page{--teal:#08675a;--dim:#51635d}
 #install-page *{box-sizing:border-box;min-width:0}

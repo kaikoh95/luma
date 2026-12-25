@@ -763,6 +763,40 @@ async function initialize() {
   }
 }
 
+// The header slides away on the way down and returns on the way up. It stays for the keyboard and for a jump in the page.
+function followScroll() {
+  const header = document.querySelector('body>header')
+  const root = document.documentElement
+  let anchor = Math.max(0, scrollY)
+  let jumping = !!location.hash
+  let frame = 0
+  const measure = () => {
+    frame = 0
+    // Clamp the bounce at both ends of the page, and ignore tiny reversals.
+    const y = Math.max(0, Math.min(scrollY, root.scrollHeight - innerHeight))
+    header.classList.toggle('raised', y > 0)
+    if (jumping || y < 80 || y < anchor - 6) {
+      header.classList.remove('tucked')
+      anchor = y
+    } else if (y > anchor + 14) {
+      header.classList.add('tucked')
+      anchor = y
+    }
+  }
+  const show = () => {
+    jumping = true
+    header.classList.remove('tucked')
+  }
+  const resume = () => { jumping = false }
+  window.addEventListener('scroll', () => { frame ||= requestAnimationFrame(measure) }, {passive:true})
+  window.addEventListener('wheel', resume, {passive:true})
+  window.addEventListener('pointerdown', resume, {passive:true})
+  window.addEventListener('keydown', event => event.key === 'Tab' ? show() : resume())
+  window.addEventListener('hashchange', show)
+  header.addEventListener('focusin', show)
+  document.addEventListener('click', event => { if (event.target.closest?.('a[href]')?.hash) show() })
+  measure()
+}
 function revealAnswer() {
   const entry = byId(location.hash.slice(1))
   if (entry?.matches('#faq details')) entry.open = true
@@ -806,6 +840,7 @@ if (home) {
 } else {
   signin.addEventListener('click', () => location.assign('/#signin'))
 }
+followScroll()
 account.setAttribute('aria-busy','true')
 initialize().finally(() => {
   // replace() returns while this document is still visible. Hold the same
