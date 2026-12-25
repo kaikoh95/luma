@@ -153,7 +153,8 @@ async function both(t, options) {
 
 const isEmpty = row => {
   assert.equal(row.status, 'locked')
-  const {form, origin, version, learning, ...rest} = row.body
+  // Which one is the first or the default, and its colour, stay: where a thing belongs still needs them.
+  const {form, origin, version, learning, first, colour, shape, default: chosen, ...rest} = row.body
   assert.equal(typeof form, 'string')
   for (const value of Object.values(rest))
     assert.ok(value === null || value === '' || value === 'named' || value.length === 0)
