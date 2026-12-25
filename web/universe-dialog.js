@@ -2,6 +2,7 @@
 // Contract 5.21, THE PAGE: one dialog to look and to edit, for an entry, a theme and a line of an OPENED graph.
 // The frame, the stacking, Escape and the focus are LumaModal of web/theme.js: what is known about the item and its
 // content scroll in the body, and Delete stands at the start of the footer with the primary action at its end.
+import {builtinTotals} from './universe-builtin.js'
 import {notePreview} from './note-rich.js'
 import {noteEditor} from './note-editor.js'
 import {planetDesigns, universeName, universeReferences} from './universe-client.js'
@@ -234,6 +235,14 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
     const it = sheet({kind: 'preview', title: entry?.title || fixed[0]})
     if (!entry) {
       it.content.append(el('p', fixed[1]))
+      if (id === 'system') {
+        const counts = el('p')
+        it.content.append(counts)
+        const entries = graph.entries.length + (graph.entries.length === 1 ? ' entry' : ' entries')
+        void builtinTotals(SHELL).then(found => {
+          counts.textContent = 'In Luma now: ' + [...found, entries].join(' · ')
+        })
+      }
       return ready(it)
     }
     const {meta, content} = it

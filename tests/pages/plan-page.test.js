@@ -715,3 +715,10 @@ test('a new schedule names the machine that it runs on, and never its ID', async
   assert.match(said, /Run on This Mac/)
   assert.doesNotMatch(said, /7a7a637d/)
 })
+
+test('a star of the map opens its row', async () => {
+  const at = await page({route: 'goals', items: [goal('g1')]})
+  at.mounted.update({}, {open: 'g1'})
+  await flush()
+  assert.equal(at.find('open:g1').attributes['aria-expanded'], 'true')
+})

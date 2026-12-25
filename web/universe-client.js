@@ -1,3 +1,4 @@
+import {BUILTINS} from './universe-builtin.js'
 import {createUniverseRecovery,openUniverseBytes,openUniverseGraph,sealUniverseBytes,sealUniverseGraph,
   importUniverseKey,universeDecode,universeEncode,universeId,universeKeyBytes,universeOriginalLimit} from './universe-crypto.js'
 
@@ -82,7 +83,7 @@ export function universeRelay(send){
 }
 
 // Contract 5.21, THE PAGE: what a line between two ends means, by the Relationship contract of plan 11.
-const endKind=id=>typeof id!=='string'?'':id==='intelligence' || id==='system'?id:
+const endKind=id=>typeof id!=='string'?'':BUILTINS.includes(id)?'builtin':id==='intelligence' || id==='system'?id:
   id.startsWith('theme:')?(universeId.test(id.slice(6))?'theme':''):id.startsWith('machine:')?(id.length>8?'machine':''):
   universeId.test(id)?'entry':''
 const pairMeaning={
@@ -98,6 +99,7 @@ function checkEnds({from,to,arrow}){
   const refuse=says=>({ok:false,says})
   if(kinds.includes('')) return refuse('A line joins entries, themes, machines and Luma Intelligence only.')
   if(from===to) return refuse('A line needs two different ends.')
+  if(kinds.includes('builtin')) return refuse('Workflows, Notes, Goals and Schedules take no lines.')
   if(kinds.includes('system')) return refuse('System is core guidance for every Universe. No line leads to it.')
   if(arrow) return String(from).startsWith('machine:')?refuse('An arrow cannot start at a machine.'):{ok:true,says:''}
   if(pairMeaning[pair]) return {ok:true,says:pairMeaning[pair]}

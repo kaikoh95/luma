@@ -134,7 +134,11 @@ function page(places, tall = 900) {
     if (!base) return null
     const [x, y] = numbers(node.style.translate)
     const cluster = node.parentNode?.parentNode
-    const [cx, cy] = cluster && has(cluster, 'universe-cluster') ? numbers(cluster.style.translate) : [0, 0]
+    // What stands in a frame of a theme, or in the middle of the Workflows layer, moves with it.
+    const moving = [node.parentNode, cluster].find(
+      up => up && (has(up, 'universe-cluster') || has(up, 'universe-heart'))
+    )
+    const [cx, cy] = moving ? numbers(moving.style.translate) : [0, 0]
     return [
       base[0] + x + cx,
       base[1] + y + cy,
@@ -475,12 +479,13 @@ test('an end on nothing, a theme on a theme, and a machine or Intelligence dropp
   for (const [node, from, to] of cases) {
     const was = on.box(node),
       told = on.said().length
-    on.send('pointerdown', from)
-    on.send('pointermove', to)
+    // With a mouse: a finger on Luma moves the map and not Luma.
+    on.send('pointerdown', {...from, kind: 'mouse'})
+    on.send('pointermove', {...to, kind: 'mouse'})
     on.frame()
     assert.notDeepEqual(on.box(node), was)
     assert.deepEqual(lit(), [])
-    on.send('pointerup', to)
+    on.send('pointerup', {...to, kind: 'mouse'})
     await until(() => on.said().length > told, 'the refusal in a theme')
     await until(() => on.box(node).left === was.left, 'the item back')
     assert.match(on.said().at(-1), words)
@@ -516,7 +521,9 @@ function shown(board) {
     places: all
       .filter(node => node.dataset.point)
       .map(node => [node.dataset.point, node.className.trim(), node.style.translate]),
-    sizes: all.filter(node => has(node, 'universe-cluster')).map(node => [node.style.width, node.style.minHeight]),
+    sizes: all
+      .filter(node => has(node, 'universe-cluster') && !has(node, 'universe-builtin'))
+      .map(node => [node.style.width, node.style.minHeight]),
     designs: all.filter(node => has(node, 'universe-node')).map(node => [node.dataset.design, node.textContent]),
     lines: all
       .filter(node => node.dataset.edge)
@@ -765,4 +772,91 @@ test('a slow write while the next drag runs ends with both edits', async () => {
   assert.equal(on.count('write'), 2)
   assert.deepEqual(on.centre(on.item(ids.c)), by(first, 30, 20))
   assert.deepEqual(on.centre(on.item(ids.d)), by(second, -10, 40))
+})
+
+test('the built-in nodes stand on an empty map, take no line, and Delete on one changes no graph', async () => {
+  const on = await mount(newUniverse())
+  const board = on.host.querySelector('.universe-graph')
+  const points = () => board.all().filter(node => node.dataset.point)
+  for (const id of ['system', 'intelligence', 'workflows', 'notes', 'goals', 'schedules'])
+    assert.ok(
+      points().some(node => node.dataset.point === id),
+      id
+    )
+  const node = id => points().find(one => one.dataset.point === id)
+  for (const id of ['workflows', 'notes', 'goals', 'schedules'])
+    for (const run of board.listeners.keydown) run({key: 'Delete', target: node(id), preventDefault() {}})
+  on.frame()
+  assert.equal(on.count('write begins'), 0)
+  const client = universeClient({})
+  for (const to of ['workflows', 'notes', 'goals', 'schedules'])
+    assert.equal(client.check({from: 'intelligence', to, arrow: true}).ok, false, to)
+})
+
+test('two fingers zoom about the point between them, and out as far as the whole is in view', async () => {
+  const on = await mount()
+  const canvas = on.host.querySelector('.universe-canvas')
+  // The point of the canvas that stands at a point of the page.
+  const under = ({x, y}) => {
+    const r = canvas.getBoundingClientRect(),
+      zoom = Number(canvas.style.scale || 1)
+    return [(x - r.left) / zoom, (y - r.top) / zoom]
+  }
+  const pinch = (from, to) => {
+    on.send('pointerdown', {id: 1, x: 160 - from, y: 240})
+    on.send('pointerdown', {id: 2, x: 160 + from, y: 240})
+    on.send('pointermove', {id: 1, x: 160 - to, y: 240})
+    on.send('pointermove', {id: 2, x: 160 + to, y: 240})
+    on.send('pointerup', {id: 1, x: 160 - to, y: 240})
+    on.send('pointerup', {id: 2, x: 160 + to, y: 240})
+    on.frame()
+  }
+  const before = under({x: 160, y: 240})
+  pinch(60, 90)
+  assert.ok(Number(canvas.style.scale) > 1.4)
+  const after = under({x: 160, y: 240})
+  assert.ok(Math.hypot(after[0] - before[0], after[1] - before[1]) < 1, String([before, after]))
+  pinch(150, 1)
+  // The graph stands on 320 by 390 points and more of a view of 320 by 480, so the floor stays at a half.
+  assert.equal(Number(canvas.style.scale), 0.5)
+  pinch(20, 150)
+  assert.equal(Number(canvas.style.scale), 1.75)
+})
+
+test('three arrows of the path lead from the layer to the frames, follow a moved one, and cannot be deleted', async () => {
+  const places = new Map([
+    ...placesOf(),
+    ['workflows', [100, 0, 120, 80]],
+    ['notes', [0, 140, 90, 80]],
+    ['goals', [110, 140, 90, 80]],
+    ['schedules', [220, 140, 90, 80]]
+  ])
+  const on = await mount({...graphOf(), layout: {}}, {places})
+  const board = on.host.querySelector('.universe-graph')
+  const arrows = () => on.host.all().filter(node => ['notes', 'goals', 'schedules'].includes(node.dataset.built))
+  const ends = () => arrows().map(node => numbers(node.attributes.d).slice(-2))
+  assert.equal(arrows().length, 3)
+  for (const arrow of arrows()) assert.ok(arrow.attributes['marker-end'] && !arrow.dataset.connection)
+  const before = ends()
+  for (const arrow of arrows()) for (const run of board.listeners.keydown) run({key: 'Delete', target: arrow})
+  on.map.draw({...graphOf(), layout: {goals: [20, 60]}})
+  on.frame()
+  assert.equal(arrows().length, 3)
+  const after = ends()
+  assert.deepEqual([after[0], after[2]], [before[0], before[2]])
+  assert.notDeepEqual(after[1], before[1])
+  assert.equal(on.count('write begins'), 0)
+})
+
+test('the path leads to each theme and loose entry that goes along, and doubles no line of the person', async () => {
+  const quiet = '20000000-0000-4000-8000-00000000000e'
+  const graph = graphOf()
+  graph.entries.push({...entry(quiet, 'Quiet'), apply: 'asked'})
+  const on = await mount(graph)
+  const keys = on.host
+    .all()
+    .map(node => node.dataset.built)
+    .filter(Boolean)
+  // Free has a line of its own to Luma, Quiet goes along only where it is mentioned, and nothing stands in Three.
+  assert.deepEqual(keys, ['notes', 'goals', 'schedules', theme('one'), theme('two'), ids.d])
 })

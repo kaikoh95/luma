@@ -1613,7 +1613,17 @@ function mount(host, shell, options, seed) {
   // every draw, so each is taken once.
   let taken = null
   function take(next) {
-    if (!next?.draft || next === taken) return false
+    if (next === taken) return false
+    if (next?.open) {
+      const item = items.find(row => row.id === next.open)
+      if (!item) return false
+      taken = next
+      if (opened.has(item.id)) draw()
+      else toggle(item)
+      built.get('open:' + item.id)?.focus()
+      return true
+    }
+    if (!next?.draft) return false
     taken = next
     openForm(null, next.draft)
     return true
@@ -1633,8 +1643,9 @@ function mount(host, shell, options, seed) {
     if (!take(seed)) draw()
     if (items.length) nameMachines()
     loading.ready(root)
-    // The form of a seed stood in no page yet when it took the focus.
+    // What a seed opened stood in no page yet when it took the focus.
     if (form) built.get(focusKey())?.focus()
+    else if (seed?.open) built.get('open:' + seed.open)?.focus()
   }
   let ready = false
   begin()

@@ -14,7 +14,9 @@ export function createGestures({
   zoom,
   tap,
   clock = performance,
-  slop = 4
+  slop = 4,
+  // With pinch, a second finger before the first has moved ends the hold on its item: the two move and zoom the view.
+  pinch = false
 }) {
   const page = element.ownerDocument,
     frame = page.defaultView
@@ -111,6 +113,14 @@ export function createGestures({
     // While an item is held, another pointer is caught and forgotten: it is never tracked.
     if (item) {
       e.preventDefault()
+      if (!pinch || item.moved || item.pointer !== 'touch' || e.pointerType !== 'touch') return
+      const first = {id: item.id, x: item.start.x, y: item.start.y}
+      if (item.session != null) cancel(item.session)
+      item = null
+      fingers.set(first.id, {x: first.x, y: first.y, moved: true})
+      capture(e.pointerId)
+      fingers.set(e.pointerId, place(e))
+      for (const finger of fingers.values()) finger.moved = true
       return
     }
     if (fingers.size) {
@@ -136,6 +146,7 @@ export function createGestures({
     capture(e.pointerId)
     item = {
       id: e.pointerId,
+      pointer: e.pointerType,
       target,
       session,
       begun,
