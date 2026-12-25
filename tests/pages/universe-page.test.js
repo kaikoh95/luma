@@ -343,6 +343,7 @@ test('the page is drawn with the map and the dialogs that were handed in', async
   assert.ok(seen.map.host.isConnected)
   assert.deepEqual(Object.keys(seen.dialogs).sort(), [
     'SHELL',
+    'builtin',
     'changed',
     'closed',
     'mode',

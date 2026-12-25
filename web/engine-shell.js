@@ -16,6 +16,7 @@ export function createShell({
   scope,
   online,
   doors,
+  openTab,
   title,
   mood,
   clock,
@@ -58,6 +59,7 @@ export function createShell({
     scope,
     online,
     doors,
+    ...(openTab && {openTab}),
     title,
     mood,
     blocks,
@@ -282,18 +284,33 @@ export function pageSeeds() {
   /** @type {{page: string, id: any} | null} */
   let wanted = null
   let fresh = false
+  /** @type {string | null} the address that was last followed */
+  let followed = null
+  /** @type {{id: any} | null} one object for each go, so that a page takes it once */
+  let given = null
   return {
     /** @param {string} page @param {string | {draft: object}} [id] */
     went(page, id) {
       wanted = id ? {page, id} : null
+      given = null
       fresh = true
+    },
+    // What an address names, of a goal, a schedule or a workflow. Followed once, also where the page is mounted
+    // only after the computer has answered. Call it before seed.
+    /** @param {string} page @param {string | null | undefined} id */
+    linked(page, id) {
+      const key = id ? page + '/' + id : null
+      if (key === followed) return
+      followed = key
+      if (!id || (wanted?.page === page && (wanted.id.open ?? wanted.id) === id)) return
+      this.went(page, page === 'workflows' ? id : /** @type {any} */ ({open: id}))
     },
     /** @param {string} page @param {boolean} arrived */
     seed(page, arrived) {
       if (arrived && !fresh) wanted = null
       fresh = false
       if (wanted?.page !== page) return null
-      if (page === 'workflows' || page === 'notes') return {id: wanted.id}
+      if (page === 'workflows' || page === 'notes') return (given ??= {id: wanted.id})
       return (page === 'goals' || page === 'schedules') && (wanted.id.draft || wanted.id.open) ? wanted.id : null
     }
   }

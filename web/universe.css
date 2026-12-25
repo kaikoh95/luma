@@ -200,7 +200,7 @@
 .universe-ring{position:absolute;inset:0;border-radius:50%}
 .universe-ring>svg{display:block;width:100%;height:100%;overflow:visible;pointer-events:none}
 .universe-ring>svg>*{vector-effect:non-scaling-stroke}
-.universe-ring-dome{fill:color-mix(in srgb,var(--layer) 15%,transparent);stroke:none;pointer-events:visiblePainted;cursor:pointer}
+.universe-ring-dome{fill:transparent;stroke:none;pointer-events:visiblePainted;cursor:pointer}
 .universe-ring-line{fill:none;stroke:var(--layer);stroke-width:2;pointer-events:stroke;cursor:pointer}
 .universe-heart>.universe-node{position:relative;z-index:3}
 .universe-graph .universe-ring button{position:absolute;margin:0;z-index:4}

@@ -27,11 +27,23 @@ export function installerPath(platform='',guide=false){
 export function notePathId(path){
   return /^\/notes\/(new|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12})$/.exec(path)?.[1]
 }
+// One goal, schedule or workflow by its opaque ID. Never a title or a text.
+export function itemPathId(path){
+  const [,page,id]=/^\/(goals|schedules|workflows)\/([A-Za-z0-9_-]{1,64})$/.exec(path)||[]
+  return page?{page,id}:undefined
+}
+// What a page's address carries after its name for what go() was given: an ID, or the {open} of a row.
+export function itemTail(page,id){
+  const key=id?.open??id
+  if(typeof key!=='string') return ''
+  if(page==='universes') return '/'+key
+  return (page==='notes'?notePathId('/notes/'+key):itemPathId('/'+page+'/'+key))?'/'+key:''
+}
 export function universeNodePathId(path){
   return /^\/universes\/(system|intelligence|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.exec(path)?.[1]
 }
 export function parsePage(path,privateBrowser=false){
-  if(typeof path!=='string' || path.length>64) return null
+  if(typeof path!=='string' || path.length>80) return null
   const installer=/^\/install(?:\/(macos|windows|linux-x64|linux-arm64))?(\/tailscale)?$/.exec(path)
   if(installer) return {page:'install',platform:installer[1]||'',guide:!!installer[2]}
   if(!privateBrowser){
@@ -40,6 +52,8 @@ export function parsePage(path,privateBrowser=false){
     if(phone) return {page:'install',platform:phone,guide:false}
     if(universeNodePathId(path)) return {page:'index',screen:'universes',linked:false}
     if(notePathId(path)) return {page:'index',screen:'notes',linked:false}
+    const item=itemPathId(path)
+    if(item) return {page:'index',screen:item.page,linked:false}
     // The addresses of the pages that Desktops took the place of.
     if(['/browsers','/remotes','/remotes/browsers','/remotes/beams'].includes(path)) return {page:'index',screen:'desktops',linked:false}
     const child=new Map([['/settings/account','account'],['/settings/install','install'],['/settings/history','activity'],['/settings/activity','activity'],['/settings/accounts','pool'],['/accounts','pool'],

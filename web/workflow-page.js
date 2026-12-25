@@ -155,7 +155,9 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     // The dialog and the list are read side by side, so each counts its own turns.
     turns = 0,
     loads = 0,
-    wanted = seed?.id ?? null
+    wanted = seed?.id ?? null,
+    // The shell hands the same seed over at every draw. Each is followed once, so that a closed dialog stays closed.
+    taken = seed ?? null
   // Editors that Escape paused with changes in them. Cancel and Save drop theirs.
   const paused = new Map()
   // What a card shows of its workflow, by identity and revision.
@@ -1221,7 +1223,10 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
         hidden = false
         stand(modal)
       }
-      if (next?.id && next.id !== wanted) return void openOne(next.id)
+      if (next?.id && next !== taken) {
+        taken = next
+        if (next.id !== wanted) return void openOne(next.id)
+      }
       offline.hidden = online()
       for (const one of root.querySelectorAll('[data-online]')) one.disabled = !online()
       modal?.paint()

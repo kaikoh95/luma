@@ -61,6 +61,27 @@ export async function go(path, {replace} = {}) {
   if (!response.ok) throw new Error('Unable to reach Luma.')
   load(path + '#code=' + (await response.json()).code)
 }
+// A page of the dashboard in a tab of its own, with a one-use code of its own. The tab is opened before anything
+// is awaited, or a browser takes it for one that nobody asked for.
+export async function openTab(path) {
+  const tab = window.open('', '_blank')
+  if (!tab) return location.assign(path)
+  tab.opener = null
+  try {
+    const bearer = await key()
+    if (!bearer) return tab.close()
+    const response = await post('dashboard-code', {}, {Authorization: 'Bearer ' + bearer})
+    if (response.status === 401) {
+      tab.close()
+      return lost()
+    }
+    if (!response.ok) throw new Error('Unable to reach Luma.')
+    tab.location.replace(path + '#code=' + (await response.json()).code)
+  } catch (error) {
+    tab.close()
+    throw error
+  }
+}
 export function onLost(fn) {
   if (dead) fn()
   else listeners.add(fn)

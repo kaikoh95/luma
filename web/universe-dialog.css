@@ -85,3 +85,28 @@ dialog.universe-dialog button.luma-modal-action.link {
 .universe-dialog-linked:empty{display:none}
 .universe-dialog-linked{flex:1 1 100%}
 .universe-dialog-linked ul{margin:4px 0 0;padding-left:18px;overflow-wrap:anywhere}
+
+/* The card of a node of the map: the same dialog, beside what was pressed, over a map that stays in sight. */
+dialog.universe-about::backdrop {
+  background: transparent;
+  backdrop-filter: none;
+}
+.universe-about-icon {
+  display: inline-grid;
+  place-items: center;
+}
+.universe-about :is(a, button).luma-modal-action {
+  text-decoration: none;
+}
+.universe-about .luma-modal-body {
+  padding-bottom: calc(14px + env(safe-area-inset-bottom));
+}
+@media (max-width: 560px) {
+  dialog.universe-about {
+    inset: 0 !important;
+    margin: auto 0 var(--luma-modal-lift, 0) !important;
+  }
+  dialog.universe-about::backdrop {
+    background: #0b191966;
+  }
+}

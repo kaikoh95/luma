@@ -2,7 +2,7 @@
 // Contract 5.21, THE PAGE: one dialog to look and to edit, for an entry, a theme and a line of an OPENED graph.
 // The frame, the stacking, Escape and the focus are LumaModal of web/theme.js: what is known about the item and its
 // content scroll in the body, and Delete stands at the start of the footer with the primary action at its end.
-import {builtinTotals} from './universe-builtin.js'
+import {BUILTINS, builtinTitles, builtinTotals} from './universe-builtin.js'
 import {notePreview} from './note-rich.js'
 import {noteEditor} from './note-editor.js'
 import {planetDesigns, universeName, universeReferences} from './universe-client.js'
@@ -52,10 +52,69 @@ const added = ({before, after}) =>
 /** @type {Record<string, string>} the page of the shell for each kind of source */
 const routes = {notes: 'notes', chats: 'chat', workflows: 'workflows'}
 
+// The card of a node: one short sentence of what each fixed part of the map is.
+/** @type {Record<string, string[]>} title and sentence */
+const PARTS = {
+  system: ['System', 'System: what Luma follows whenever it does something for you.'],
+  intelligence: ['Luma Intelligence', 'Luma Intelligence: the AI that answers you and runs your work.'],
+  workflows: ['Workflows', 'Workflows: tasks in steps that Luma runs for you.'],
+  notes: ['Notes', 'Notes: everything you have written or recorded.'],
+  goals: ['Goals', 'Goals: what you asked Luma to get done.'],
+  schedules: ['Schedules', 'Schedules: work that Luma starts at set times.']
+}
+// The words of the pages of goals and schedules for a state (web/plan-page.js).
+/** @type {Record<string, string>} */
+const GOALS = {planned: 'Draft', stopped: 'Stopped', accepted: 'Complete', cancelled: 'Cancelled'}
+/** @type {Record<string, string>} */
+const RUNS = {
+  running: 'In progress',
+  waiting: 'Waits for you',
+  done: 'Ready to review',
+  failed: 'Failed',
+  blocked: 'Needs help',
+  stopped: 'Stopped'
+}
+const one = {workflows: 'workflow', notes: 'note', goals: 'goal', schedules: 'schedule'}
+const ITEM = /^[A-Za-z0-9_-]{1,64}$/
+/** @param {number} count @param {string} word @param {string} [many] */
+const counted = (count, word, many = word + 's') => count + ' ' + (count === 1 ? word : many)
+/** @param {unknown} at */
+const day = at => new Date(/** @type {any} */ (at)).toLocaleDateString(undefined, {dateStyle: 'medium'})
+/** @param {unknown} at */
+const time = at =>
+  new Date(/** @type {any} */ (at)).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'})
+/** @param {any} row a goal as workflows.goals tells it */
+const goalState = row => {
+  if (row.hold) return 'On hold'
+  const status = row.body?.status
+  if (status === 'active') return RUNS[row.state?.attempts?.at(-1)?.state] ?? 'In progress'
+  return GOALS[status] ?? ''
+}
+/** @param {any} row a schedule as workflows.schedules tells it */
+const scheduleSays = row => {
+  if (row.hold) return 'A schedule on hold. It does not run until you have looked at it.'
+  if (row.next) return 'A schedule. It runs next on ' + time(row.next) + '.'
+  if (row.body?.status === 'paused') return 'A schedule that is paused.'
+  return 'A schedule with no run ahead.'
+}
+// A card stands beside what was pressed. On a narrow screen it is the sheet at the bottom that every dialog is.
+/** @param {any} dialog @param {any} from */
+function beside(dialog, from) {
+  const view = /** @type {any} */ (window)
+  if (view.matchMedia?.('(max-width: 560px)').matches || !from?.getBoundingClientRect) return
+  const a = from.getBoundingClientRect(),
+    d = dialog.getBoundingClientRect()
+  let left = a.right + 12
+  if (left + d.width > view.innerWidth - 8) left = a.left - d.width - 12
+  if (left < 8) left = Math.max(8, Math.min(view.innerWidth - d.width - 8, a.left + a.width / 2 - d.width / 2))
+  const top = Math.max(8, Math.min(a.top, view.innerHeight - d.height - 8))
+  Object.assign(dialog.style, {position: 'fixed', inset: 'auto', margin: '0', left: left + 'px', top: top + 'px'})
+}
+
 /**
- * @param {{SHELL: any, opened: any, universe: string|null, mode: 'view'|'edit', say: (text: string) => void, changed: () => void, closed?: () => void}} ports
+ * @param {{SHELL: any, opened: any, universe: string|null, mode: 'view'|'edit', say: (text: string) => void, changed: () => void, builtin?: any, closed?: () => void}} ports
  */
-export function createUniverseDialogs({SHELL, opened, universe, mode, say, changed, closed}) {
+export function createUniverseDialogs({SHELL, opened, universe, mode, say, changed, builtin, closed}) {
   const reading = mode === 'view'
   /** @type {any[]} the open dialogs, the last one on top */
   const stack = []
@@ -95,20 +154,23 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
 
   const Modal = () => /** @type {any} */ (window).LumaModal
   // One dialog: preview or editor. It is filled by its caller and then shown by ready.
-  /** @param {{kind: string, title: string, form?: boolean, size?: string}} options @returns {any} */
-  function sheet({kind, title, form = false, size}) {
+  /** @param {{kind: string, title: string, form?: boolean, size?: string, icon?: any, subtitle?: any, gone?: () => void}} options @returns {any} */
+  function sheet({kind, title, form = false, size, icon, subtitle, gone: left}) {
     /** @type {any} */
     const it = {kind, dirty: false, closing: [], quiet: false}
     const modal = Modal().open({
       title,
       form,
       size,
+      icon,
+      subtitle,
       from: stack.length ? document.activeElement : origin,
       leave: async () => !it.dirty || (await discard()),
       closed: () => {
         stack.splice(stack.indexOf(it), 1)
         for (const run of it.closing) run()
         if (it.quiet || stack.length) return
+        left?.()
         origin = null
         closed?.()
       }
@@ -814,6 +876,169 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
     return ready(it)
   }
 
+  // What the card of one node says: its title, its sentence, its state, where it has an address its link, and what
+  // else can be done with it.
+  /** @param {any} graph @param {string} point a part of the map, 'star:notes:ID', 'theme:ID', 'machine:ID' or an entry */
+  function told(graph, point) {
+    const [first, second, third] = point.split(':')
+    if (first === 'star') {
+      const row = builtin?.node(second).items.find((/** @type {any} */ item) => item.id === third)
+      if (!row) return null
+      const word = one[/** @type {keyof typeof one} */ (second)]
+      const card = {
+        title: row.title || 'Untitled',
+        link: {page: second, id: third, word: 'Open this ' + word},
+        sentence: 'A ' + word + ' of yours.',
+        state: ''
+      }
+      if (second === 'notes') card.state = row.updatedAt ? 'Changed ' + day(row.updatedAt) : ''
+      if (second === 'goals')
+        Object.assign(card, {sentence: 'A goal that Luma works on for you.', state: goalState(row)})
+      if (second === 'schedules') card.sentence = scheduleSays(row)
+      if (second === 'workflows')
+        Object.assign(card, {
+          sentence: 'A workflow that Luma runs for you.',
+          state: Number.isSafeInteger(row.steps) ? counted(row.steps, 'step') : '',
+          // What it does, in its own words.
+          later: async () => {
+            const found = await SHELL?.engine?.call('workflows.read', {automation: third})
+            const words = String(found?.row?.body?.prompt ?? '')
+              .trim()
+              .split('\n')[0]
+            return words.length > 180 ? words.slice(0, 180).trimEnd() + '…' : words
+          }
+        })
+      return card
+    }
+    if (PARTS[point]) {
+      const [title, sentence] = PARTS[point]
+      const card = {title, sentence, state: '', link: null, actions: /** @type {any[]} */ ([])}
+      if (point === 'system') card.state = counted(graph.entries.length, 'entry', 'entries')
+      if (!BUILTINS.includes(point)) return card
+      const node = builtin?.node(point)
+      const word = one[/** @type {keyof typeof one} */ (point)]
+      card.state = !node ? '' : node.failed ? 'Not reachable' : node.loaded ? counted(node.total, word) : 'Loading'
+      if (node?.failed) card.actions.push(['Try again', () => builtin.press('retry:' + point)])
+      return {...card, link: {page: point, id: '', word: 'Open ' + builtinTitles[point].toLowerCase()}}
+    }
+    if (first === 'theme') {
+      const theme = graph.themes.find((/** @type {any} */ row) => row.id === second)
+      if (!theme) return null
+      const members = graph.entries.filter((/** @type {any} */ row) => row.themes.includes(second)).length
+      return {
+        title: theme.title,
+        sentence: 'A theme: it groups entries that belong together.',
+        state: counted(members, 'entry', 'entries'),
+        actions: [[reading ? 'Details' : 'Edit theme', () => void draw('theme', second)]]
+      }
+    }
+    if (first === 'machine') {
+      const tied = graph.entries.filter((/** @type {any} */ row) => row.machine === second).length
+      return {
+        title: machineName(graph, second),
+        sentence: 'One of your computers. The entries tied to it are used there.',
+        state: counted(tied, 'entry', 'entries')
+      }
+    }
+    const entry = graph.entries.find((/** @type {any} */ row) => row.id === point)
+    if (!entry || gone.has(point)) return null
+    const themes = graph.themes.filter((/** @type {any} */ row) => entry.themes.includes(row.id))
+    return {
+      title: entry.title,
+      sentence: 'An entry of your Universe: ' + entry.kind + '.',
+      state: themes.length ? 'In ' + list(themes.map((/** @type {any} */ row) => row.title)) : '',
+      link: {page: 'universes', id: point, word: 'Open this entry'},
+      actions: [['Details', () => void draw('entry', point)]]
+    }
+  }
+
+  // The address of a page is a real link. A browser opens it in a new tab. An app without tabs opens it in place.
+  /** @param {any} it @param {{page: string, id: string, word: string}} link */
+  function linkTo(it, {page, id, word}) {
+    const portal = SHELL?.surface === 'portal'
+    const href = (portal ? '/workspace/' : '/') + page + (id ? '/' + id : '')
+    const a = el('a', word, {href, class: 'luma-modal-action primary'})
+    if (portal || SHELL?.openTab) {
+      a.setAttribute('target', '_blank')
+      a.setAttribute('rel', 'noopener')
+    }
+    // The portal's browser does the rest by itself.
+    if (portal) return a
+    const follow = (/** @type {any} */ event) => {
+      event.preventDefault()
+      // A tab of the hub's own page needs a code of its own.
+      if (SHELL?.openTab) {
+        SHELL.openTab(href)
+        return drop(it)
+      }
+      // An entry's page is its dialog over this map.
+      if (page === 'universes') return void draw('entry', id)
+      drop(it)
+      SHELL?.go?.(page, id && (page === 'goals' || page === 'schedules') ? {open: id} : id || undefined, true)
+    }
+    a.onclick = follow
+    a.onauxclick = (/** @type {any} */ event) => {
+      if (event.button === 1) follow(event)
+    }
+    return a
+  }
+
+  /** @param {any} graph @param {string} point */
+  function about(graph, point) {
+    const card = /** @type {any} */ (told(graph, point))
+    if (!card) return say('That is no longer on the map.')
+    const from = origin
+    // The glyph of what was pressed, in its own colour.
+    const art = (
+      from?.querySelector?.('.universe-glyph, .universe-builtin-icon') ??
+      from?.closest?.('[data-point]')?.querySelector?.('.universe-builtin-icon')
+    )?.cloneNode?.(true)
+    const icon = art && el('span', '', {class: 'universe-node universe-about-icon'})
+    if (art) {
+      if (from?.dataset?.design) icon.setAttribute('data-design', from.dataset.design)
+      icon.append(art)
+    }
+    const state = el('span', card.state)
+    const act = from?.dataset?.act,
+      spot = from?.dataset?.point
+    const it = sheet({
+      kind: 'about',
+      title: card.title,
+      size: 'small',
+      icon: icon || undefined,
+      subtitle: state,
+      // A map that was drawn anew under the card has another element for the same node.
+      gone: () => {
+        if (from?.isConnected !== false) return
+        const found = act ? '[data-act="' + act + '"]' : spot ? '[data-point="' + spot + '"]' : ''
+        if (found) /** @type {any} */ (document.querySelector(found))?.focus()
+      }
+    })
+    it.dialog.classList.add('universe-about', 'cs-node-sheet')
+    const sentence = el('p', card.sentence)
+    it.content.append(sentence)
+    for (const [label, run] of card.actions ?? []) it.actions.append(button(label, '', () => run()))
+    if (card.link && (!card.link.id || ITEM.test(card.link.id))) it.actions.append(linkTo(it, card.link))
+    const settle = () => {
+      if (stack.includes(it)) beside(it.dialog, from)
+    }
+    ready(it)
+    settle()
+    void card
+      .later?.()
+      .then((/** @type {string} */ words) => {
+        if (words) sentence.textContent = words
+        settle()
+      })
+      .catch(() => {})
+    if (point === 'system')
+      void builtinTotals(SHELL).then(found => {
+        state.textContent = [...found, card.state].join(' · ')
+        settle()
+      })
+    return it
+  }
+
   /** @param {string} kind @param {string} id */
   async function draw(kind, id) {
     const mine = ++turn
@@ -821,6 +1046,7 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
       const graph = await graphNow()
       if (mine !== turn || disposed) return
       if (stack[0]) end(stack[0])
+      if (kind === 'about') return about(graph, id)
       if (kind === 'entry') return entryPreview(graph, id)
       if (kind === 'new-entry') return entryEditor(graph, {machine: id})
       if (kind === 'proposal') {
@@ -844,7 +1070,7 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
 
   return {
     // back is what the dialog was opened from. A dialog that is drawn anew keeps the one it had.
-    /** @param {'entry'|'theme'|'line'|'new-entry'|'new-theme'|'proposal'|'duplicate'} kind @param {string} id @param {any} [back] */
+    /** @param {'about'|'entry'|'theme'|'line'|'new-entry'|'new-theme'|'proposal'|'duplicate'} kind @param {string} id @param {any} [back] */
     open(kind, id, back) {
       if (disposed || stack.some(it => it.dirty || it.modal.busy)) return
       if ((kind === 'entry' && gone.has(id)) || (reading && (kind.startsWith('new-') || kind === 'proposal'))) return
