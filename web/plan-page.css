@@ -1,11 +1,12 @@
 /* The page of goals and schedules (Contract 5.18). Its cards, fields and dialog are the parts of v0, which
    theme.css, app.css and panels.css style. Here stands what those have no rule for. */
-.plan-page{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;overflow-wrap:anywhere}
+.plan-page{display:flex;flex-direction:column;height:100%;min-height:0;min-width:0;overflow-wrap:anywhere}
+.plan-page>.pp-list{flex:1;min-height:0}
+.plan-page h2.pp-kept{padding-top:20px;font-size:17px}
 .plan-page [hidden]{display:none}
 .plan-page>.library-head{margin:0 0 20px}
 .plan-page h2,.plan-page p,.plan-page ul{margin:0}
-.plan-page .pp-section>h2{margin-top:20px;font-size:17px}
-.plan-page .pp-section>.goal:first-of-type{margin-top:0}
+.plan-page .luma-row:first-child>.goal{margin-top:0}
 .plan-page .goal .scheduled-prompt{margin:10px 0}
 .pp-status{color:var(--dim);font-size:13px;line-height:1.5}
 .pp-status:empty{display:none}

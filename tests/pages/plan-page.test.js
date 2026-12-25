@@ -162,7 +162,15 @@ const card = handoff => ({
 const done = {state: 'done', problem: null, data: []}
 
 // replies: what an entry answers, a value or a function of its input. state.items is what the list door holds.
-async function page({route = 'schedules', items = [], replies = {}, restored = null, go = () => {}, ...options} = {}) {
+async function page({
+  route = 'schedules',
+  items = [],
+  replies = {},
+  restored = null,
+  go = () => {},
+  view = 10_000,
+  ...options
+} = {}) {
   const document = fakeDocument(),
     calls = [],
     state = {items, restored}
@@ -207,8 +215,18 @@ async function page({route = 'schedules', items = [], replies = {}, restored = n
     uuid: () => 'key-' + ++made,
     ...options
   })
+  // The box that the list measures: a view this high, over rows of 100.
+  const height = view
+  document.box = node => ({height: node.className === 'luma-row' ? 100 : 0})
   const mounted = product.mount(document.body, shell)
   await flush()
+  // The list is measured once it stands in the page: the watch of sizes of this document never fires by itself.
+  const scroller = document.body.all().find(node => node.className === 'luma-list')
+  if (scroller) {
+    Object.assign(scroller, {clientHeight: height, scrollTop: 0})
+    scroller.dispatch('scroll')
+    await flush()
+  }
   const nodes = () => document.body.all()
   const find = key => nodes().find(node => node.dataset.key === key)
   return {
@@ -341,13 +359,13 @@ test('a held schedule says why, after a restore with the date of the backup, and
     {action: 'schedules.change', input: {schedule: 's1', op: 'review', hold: 'restored'}, key: 'key-1', base: 3}
   ])
 
-  const sections = at.nodes().filter(node => node.tag === 'section')
+  // One list, and the words of the kept rows stand between the two kinds.
+  const rows = at.nodes().filter(node => node.className === 'luma-row')
   assert.deepEqual(
-    sections.map(section => section.attributes['aria-label']),
-    ['Your schedules', 'Kept from a removed device']
+    rows.map(row => row.dataset.key),
+    ['s1', 'kept', 'old']
   )
-  assert.ok(sections[1].contains(at.find('open:old')))
-  assert.ok(!sections[0].contains(at.find('open:old')))
+  assert.equal(rows[1].textContent, 'Kept from a removed device')
   const asked = at.asked('workflows.slots').length
   await at.press('open:old')
   assert.match(at.text(), /Kept from Desk Mac, which was removed on Mon, 1 Feb 2027, 09:00\. It cannot be started\./)
@@ -523,7 +541,7 @@ test('keyboard, 320 px and wide, back to the same place', async () => {
 
   const style = readFileSync(new URL('../../web/plan-page.css', import.meta.url), 'utf8')
   // One column that cannot push the page wider than 320 px, and two beside each other where there is room.
-  assert.match(style, /\.plan-page\{[^}]*grid-template-columns:minmax\(0,1fr\)/)
+  assert.match(style, /\.plan-page\{[^}]*flex-direction:column[^}]*min-width:0/)
   assert.match(style, /overflow-wrap:anywhere/)
   assert.match(style, /@media\(min-width:\d+px\)/)
   assert.match(style, /:focus-visible/)
@@ -721,4 +739,23 @@ test('a star of the map opens its row', async () => {
   at.mounted.update({}, {open: 'g1'})
   await flush()
   assert.equal(at.find('open:g1').attributes['aria-expanded'], 'true')
+})
+
+test('only the rows in view are in the page, a focused one stays, and a seed brings its row in', async () => {
+  const items = Array.from({length: 100}, (_, n) => schedule('s' + n))
+  const at = await page({items, view: 400})
+  const rows = () => at.nodes().filter(node => node.className === 'luma-row')
+  assert.ok(rows().length < 20, rows().length + ' rows')
+  assert.equal(rows()[0].getAttribute('aria-setsize'), 100)
+  assert.equal(at.find('open:s90'), undefined)
+  const scroller = at.nodes().find(node => node.className === 'luma-list')
+  at.find('open:s0').focus()
+  scroller.scrollTop = 6000
+  scroller.dispatch('scroll')
+  await flush()
+  assert.ok(at.find('open:s0'), 'the focused row left the page')
+  assert.ok(rows().some(row => Number(row.getAttribute('aria-posinset')) > 30))
+  at.mounted.update(null, {open: 's90'})
+  await flush()
+  assert.equal(at.document.activeElement, at.find('open:s90'))
 })
