@@ -192,7 +192,8 @@
     if(active&&active!==document.activeElement&&footer.contains(active)) active.focus()
   }
   // host is a dialog of the page that scripts hold on to: the sheet takes its content over, and the next one replaces it.
-  function open({title,intro,size='medium',form=false,leave,from=document.activeElement,closed,host}={}){
+  // free: it may be closed while its action still waits for an answer.
+  function open({title,intro,size='medium',form=false,free=false,leave,from=document.activeElement,closed,host}={}){
     const held=host&&stack.find(one=>one.dialog===host),listening=host&&new AbortController()
     const dialog=host||make('dialog','luma-sheet'),dismiss=make('button','')
     const on=(type,run)=>dialog.addEventListener(type,run,listening?{signal:listening.signal}:undefined)
@@ -232,7 +233,7 @@
         }finally{busy=false}
       },
       async leave(){
-        if(busy||asking||stack.at(-1)!==sheet) return
+        if((busy&&!free)||asking||stack.at(-1)!==sheet) return
         asking=true
         try{if(leave&&await leave()===false) return}finally{asking=false}
         sheet.close()
@@ -260,7 +261,12 @@
     dismiss.onclick=()=>void sheet.leave()
     on('cancel',event=>{event.preventDefault();void sheet.leave()})
     // A page that closes its own dialog has put the focus where it wants it: a late close event leaves it there.
-    on('close',()=>{if(host) sheet.from=null;sheet.close()})
+    // The event comes late: when the next sheet stands in the same dialog by then, it is not meant for that one.
+    on('close',()=>{
+      if(dialog.open) return
+      if(host) sheet.from=null
+      sheet.close()
+    })
     on('keydown',event=>{
       if(event.key!=='Tab') return
       const stops=[...dialog.querySelectorAll('a[href],button,input,select,textarea,summary,[tabindex],[contenteditable="true"]')]
@@ -287,7 +293,7 @@
   function confirm({title,intro,action,danger=false,run,fill,from}){
     return new Promise(done=>{
       let answer=false
-      const sheet=open({title,intro,from,size:'small',closed:()=>done(answer)})
+      const sheet=open({title,intro,from,size:'small',free:true,closed:()=>done(answer)})
       const press=(label,kind,click)=>{
         const node=make('button',('luma-modal-action '+kind).trim(),label)
         node.type='button'

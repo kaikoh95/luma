@@ -105,16 +105,20 @@ export function createScroll(scroller, content, {moved}) {
   scroller.addEventListener(
     'wheel',
     event => {
-      if (event.deltaY < 0) up()
+      if (!(event.deltaY < 0)) return
+      // Code or a table inside takes the wheel first, as long as it can go up itself.
+      for (let node = event.target; node && node !== scroller; node = node.parentNode)
+        if (node.scrollTop > 0 && node.scrollHeight > node.clientHeight) return
+      up()
     },
     {passive: true}
   )
   scroller.addEventListener('keydown', event => {
-    if (['ArrowUp', 'PageUp', 'Home'].includes(event.key) || (event.key === ' ' && event.shiftKey)) up()
+    if (['ArrowUp', 'PageUp', 'Home'].includes(event.key) || ([' ', 'Tab'].includes(event.key) && event.shiftKey)) up()
   })
-  // The scroll bar: a press on the scroller itself, held until it is let go anywhere.
+  // The scroll bar, or text that is marked across the edge: a press is held until it is let go anywhere.
   scroller.addEventListener('pointerdown', event => {
-    if (event.target !== scroller || event.pointerType === 'touch') return
+    if (event.pointerType === 'touch') return
     read()
     touched = true
     for (const end of ['pointerup', 'pointercancel']) view.addEventListener(end, lifted, {once: true})

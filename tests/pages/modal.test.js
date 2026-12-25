@@ -136,6 +136,36 @@ test('confirm is true only after run succeeds, an error stays visible and a doub
   assert.equal(await no, false)
 })
 
+test('a late close event of one sheet leaves the next one in the same dialog open', () => {
+  const {document, modal} = world()
+  const host = document.createElement('dialog')
+  document.body.append(host)
+  modal.open({title: 'Add member', host}).close()
+  const next = modal.open({title: 'Pair', host})
+  host.dispatch('close')
+  assert.equal(next.dialog.open, true)
+  assert.equal(host.getAttribute('aria-label'), 'Pair')
+  next.close()
+})
+
+test('a question can be closed while its action still waits for an answer', async () => {
+  const {modal, dialogs} = world()
+  let finish
+  const answer = modal.confirm({title: 'Delete?', action: 'Delete', run: () => new Promise(done => (finish = done))})
+  const dialog = dialogs()[0]
+  const press = name =>
+    dialog
+      .querySelectorAll('button')
+      .find(node => node.textContent === name)
+      .click()
+  press('Delete')
+  press('Cancel')
+  assert.equal(await answer, false)
+  assert.equal(dialogs().length, 0)
+  finish()
+  await flush()
+})
+
 test("no modal's body has flex: 1 or a 0% basis", () => {
   const folder = new URL('../../web/', import.meta.url)
   for (const file of readdirSync(folder).filter(name => name.endsWith('.css'))) {
