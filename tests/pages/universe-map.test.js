@@ -214,7 +214,10 @@ function page(places, tall = 900) {
 
   const viewport = () => document.body.querySelector('.universe-viewport')
   // One pointer event: what the window hears first, then the viewport.
-  const send = (type, {id = 1, x = 0, y = 0, kind = 'touch', shiftKey = false} = {}) => {
+  const send = (
+    type,
+    {id = 1, x = 0, y = 0, kind = 'touch', shiftKey = false, at = type === 'pointerdown' ? 0 : 500} = {}
+  ) => {
     const e = {
       type,
       pointerId: id,
@@ -223,7 +226,7 @@ function page(places, tall = 900) {
       clientY: y,
       button: 0,
       buttons: type === 'pointerup' ? 0 : 1,
-      timeStamp: 0,
+      timeStamp: at,
       shiftKey,
       target: document.elementFromPoint(x, y),
       preventDefault() {},
@@ -660,20 +663,37 @@ test('line edits on the map: the Line tool adds a line, a bend is one edit, and 
   assert.equal((await on.stored()).edges.length, 3)
 })
 
-test('in View a drag moves nothing and writes nothing, there is no tool and no grip, and a tap opens', async () => {
+test('in View a drag of an entry pans and writes nothing, there is no tool and no grip, and a tap opens', async () => {
   const on = await mount(graphOf(), {mode: 'view'})
   assert.equal(on.control('Line'), undefined)
   assert.equal(on.host.querySelector('.universe-grip'), null)
   assert.equal(on.host.querySelector('[aria-label="Undo"]'), null)
   const from = on.centre(on.item(ids.c))
   on.drag(from, by(from, 30, 20))
-  assert.deepEqual(on.centre(on.item(ids.c)), from)
+  assert.deepEqual(on.centre(on.item(ids.c)), by(from, 30, 20))
+  assert.ok(!on.item(ids.c).style.translate)
+  on.tap(by(from, 30, 20))
+  on.drag(by(from, 30, 20), from)
   on.tap(from)
   assert.equal(on.events.at(-1), 'open: entry ' + ids.c)
   on.tap(on.centre(on.hitOf(ids.arrow)))
   assert.equal(on.events.at(-1), 'open: line ' + ids.arrow)
   assert.equal(on.end('to').style.display, 'none')
   assert.equal(on.count('write begins'), 0)
+})
+
+test('a finger that moves at once from an entry moves the map, and one that rested takes the entry', async () => {
+  const on = await mount()
+  const from = on.centre(on.item(ids.c))
+  on.send('pointerdown', from)
+  on.send('pointermove', {...by(from, 30, 20), at: 80})
+  on.frame()
+  on.send('pointerup', by(from, 30, 20))
+  assert.deepEqual(on.centre(on.item(ids.c)), by(from, 30, 20))
+  assert.ok(!on.item(ids.c).style.translate)
+  assert.equal(on.count('write begins'), 0)
+  on.drag(by(from, 30, 20), by(from, 60, 40))
+  assert.ok(on.item(ids.c).style.translate)
 })
 
 test('two fingers on empty canvas zoom about their middle and move no planet', async () => {

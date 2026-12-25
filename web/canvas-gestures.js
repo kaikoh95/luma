@@ -13,6 +13,8 @@ export function createGestures({
   pan,
   zoom,
   tap,
+  // How long a pointer has to rest on an item before a move takes the item; sooner, the move is the view's.
+  wait = () => 0,
   clock = performance,
   slop = 4,
   // With pinch, a second finger before the first has moved ends the hold on its item: the two move and zoom the view.
@@ -152,6 +154,8 @@ export function createGestures({
       begun,
       start: place(e),
       moved: false,
+      wait: wait(session, e.pointerType),
+      down: e.timeStamp,
       point: begun,
       at: e.timeStamp,
       waiting: 0
@@ -163,6 +167,13 @@ export function createGestures({
       // A mouse whose primary button came up while another stayed down sends a move and no release.
       if (e.pointerType === 'mouse' && !(e.buttons & 1)) return lift(e)
       if (!item.moved && !far(item.start, e)) return
+      if (!item.moved && e.timeStamp - item.down < item.wait) {
+        const {id, start, session} = item
+        item = null
+        if (session != null) cancel(session)
+        fingers.set(id, {x: start.x, y: start.y, moved: false})
+        return moveView(e)
+      }
       item.moved = true
       if (item.session == null) return
       item.point = to(e.clientX, e.clientY)
