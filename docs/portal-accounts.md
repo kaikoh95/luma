@@ -102,7 +102,7 @@ This example allows existing confirmed users to sign in with a password. Enable 
 
 ### Optional Passport sign-in
 
-For a portal using a shared Kai Koh account, register Luma as a **public** client on the same project's [Supabase OAuth server](https://supabase.com/docs/guides/auth/oauth-server/oauth-flows). Set token endpoint authentication to `none` and the redirect URI to the exact portal root, including the final slash, `https://luma.kaikoh.io/`. The account site must handle consent for the registered client.
+For a portal using a shared kaikoh.io account, register Luma as a **public** client on the same project's [Supabase OAuth server](https://supabase.com/docs/guides/auth/oauth-server/oauth-flows). Set token endpoint authentication to `none` and the redirect URI to the exact portal root, including the final slash, `https://luma.kaikoh.io/`. The account site must handle consent for the registered client.
 
 Add the public client UUID as `passportClientId` in the private portal configuration above and reinstall the portal. Never put a client secret in this file.
 
@@ -114,7 +114,7 @@ A passkey tied to the Luma origin cannot be used on the shared origin. Users can
 
 For an independent portal, omit `passportClientId` to use the portal’s own Google, email and passkey settings.
 
-**Sign in with kaikoh.io** requests `openid email profile`. Complete sign-in in the same tab within ten minutes. The browser keeps a one-use state and S256 PKCE verifier in that tab and returns to the requested workspace panel. Luma issues its own session. On the hosted portal, choosing **Sign out** clears Luma first, then signs out of kaikoh.io in this browser. Other apps keep their own sessions. If Luma can’t confirm the second step, open [your Kai Koh account](https://kaikoh.io/account) and sign out there. Session expiry, switching accounts and self-hosted portals do not trigger this extra step. All existing pairing and machine permissions still apply.
+**Sign in with kaikoh.io** requests `openid email profile`. Complete sign-in in the same tab within ten minutes. The browser keeps a one-use state and S256 PKCE verifier in that tab and returns to the requested workspace panel. Luma issues its own session. On the hosted portal, choosing **Sign out** clears Luma first, then signs out of kaikoh.io in this browser. Other apps keep their own sessions. If Luma can’t confirm the second step, open [your kaikoh.io account](https://kaikoh.io/account) and sign out there. Session expiry, switching accounts and self-hosted portals do not trigger this extra step. All existing pairing and machine permissions still apply.
 
 ## Move a portal to a different Supabase project
 
