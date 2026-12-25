@@ -985,7 +985,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       next.src=frame.image
       await next.decode()
       if(!watching(version) || !picture.isConnected) return
-      if(!latest) feedback('Click to control.')
+      if(!latest) feedback(window.matchMedia?.('(pointer: coarse)').matches?'Tap to control.':'Click to control.')
       pictureVersion++
       picture.src=frame.image
     }

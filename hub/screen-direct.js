@@ -174,7 +174,9 @@ export class DirectLine {
       return this.close()
     }
     const now = this.assist.now()
-    line.heard = line.s.viewer = now
+    line.heard = now
+    // Behind a main computer the relay alone says that the viewer is there.
+    if (!line.s.upstream) line.s.viewer = now
     if (said.t === 'ack' && Number.isSafeInteger(said.n)) {
       const bits = line.pace.arrived(said.n, now)
       if (bits) line.stream.command({op: 'rate', bits})
@@ -191,7 +193,7 @@ export class DirectLine {
       return this.say(line, {t: 'no', seq, error: 'That took too long. Click again.'})
     try {
       // The same door as every input: the session, the viewer, the picture's age and the input itself are checked there.
-      const reply = await this.assist.handle(line.self, {op: 'input', id: line.s.id, input})
+      const reply = await this.assist.directInput(line.s, line.self, input)
       this.say(line, {t: 'done', seq, ...(reply.note ? {note: reply.note} : {})})
     } catch (error) {
       if (this.line === line) this.say(line, {t: 'no', seq, error: error.message})

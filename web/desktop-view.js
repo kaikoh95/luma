@@ -179,10 +179,11 @@ export function desktopViewer({
   function place() {
     if (!opener) return
     const at = opener.getBoundingClientRect()
+    const edge = bar.getBoundingClientRect()
     const room = host.getBoundingClientRect()
     const low = at.top - room.top > room.height / 2
-    menu.style.top = low ? '' : `${at.bottom - room.top + 6}px`
-    menu.style.bottom = low ? `${room.bottom - at.top + 6}px` : ''
+    menu.style.top = low ? '' : `${edge.bottom - room.top + 6}px`
+    menu.style.bottom = low ? `${room.bottom - edge.top + 6}px` : ''
     const right = Math.min(room.right - at.right, room.width - menu.offsetWidth - 8)
     menu.style.right = `${Math.max(8, right)}px`
   }

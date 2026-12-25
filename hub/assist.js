@@ -18,6 +18,8 @@ import {parseAnswer,requestFor} from './intelligence.js'
 const point=n=>Number.isFinite(n) && n>=0 && n<=1
 const keys=['return','escape','tab','backspace','delete','left','right','up','down']
 const modifiers=['cmd','ctrl','alt','shift']
+// Who a direct line is for where the viewer is on the computer at the other end of the link. No device has this name.
+const upstreamLine=Symbol('upstream viewer')
 // A viewer whose tab is hidden keeps its share for this long without a word. A browser slows such a tab to one
 // timer a minute. Anybody else keeps the 15 s of a viewer that is there.
 const viewerQuiet=15000, hiddenQuiet=600000
@@ -412,9 +414,53 @@ export class Assistance {
     s.frameAt=0
   }
   directReady(s,self){
-    return !!s && this.session===s && s.active && !s.manual && !s.remote && !s.upstream && !s.nativeTask &&
-      s.sender===self && s.target===baseId && s.hiddenSince===undefined && this.hub.directViewer?.(self)===true &&
+    if(!s || this.session!==s || !s.active || s.manual || s.remote || s.nativeTask) return false
+    // A Mac behind the main one streams for the main computer's viewer, which that computer has checked: here the
+    // link must be the person's own and the request theirs.
+    if(s.upstream) return self===upstreamLine && s.ownerRequest===true && this.link?.current===s && this.ownSession(s)
+    return s.sender===self && s.target===baseId && s.hiddenSince===undefined && this.hub.directViewer?.(self)===true &&
       this.ownSession(s)
+  }
+  // The main computer's side of a direct line to the Mac behind it: the same gate for its viewer, then the set-up
+  // words go on over the sealed link. The pictures and presses do not pass here.
+  mayRelayDirect(s,self){
+    return !!s?.remote && s.active && !s.manual && s.sender===self && s.remote.live===true &&
+      s.remote.ownerAccess===true && s.hiddenSince===undefined && this.hub.directViewer?.(self)===true &&
+      this.relay.ownerViewer(self,s.remote)
+  }
+  async relayDirect(s,self,{op,sdp},recheck){
+    requireThat(op==='directEnd' || this.mayRelayDirect(s,self),403,'No direct line for this viewer.')
+    requireThat(sdp===undefined || typeof sdp==='string' && sdp.length<=20000,400,'Invalid direct line answer.')
+    for(;s.capturing;) await s.capturing
+    recheck()
+    requireThat(!this.busy,409,'The Mac is busy. Try again.')
+    this.busy=true
+    try{
+      const result=await this.relay.forward(s,{op,...(sdp===undefined?{}:{sdp})},s.cancel.signal)
+      recheck()
+      requireThat(result?.ok,409,'No direct line to that Mac.')
+      if(sdp!==undefined || op==='directEnd') return {ok:true}
+      requireThat(typeof result.sdp==='string' && result.sdp.length<=20000,502,'No direct line to that Mac.')
+      return {sdp:result.sdp}
+    }finally{this.busy=false}
+  }
+  // A press that came over a direct line. On a Mac behind the main one it has no session request of its own.
+  async directInput(s,self,input){
+    if(!s.upstream) return this.handle(self,{op:'input',id:s.id,input})
+    requireThat(this.mayDirect(s,self) && s.frameAt && this.now()-s.frameAt<6000,409,'Wait for a fresh screen.')
+    requireThat(!this.busy,409,'The Mac is busy. Try again.')
+    const command=control(input)
+    this.busy=true
+    try{
+      const result=await this.dispatch(s,command)
+      const reason=oneInput(result) && (result.error||'The press was not sent.')
+      if(reason) throw refused(command.op,reason)
+      requireThat(result?.ok,409,'Screen input unavailable.')
+      return {ok:true,...(notes.has(result.note)?{note:result.note}:{})}
+    }catch(error){
+      if(this.session===s && !error.refused) this.stop('uncertain')
+      throw error
+    }finally{this.busy=false}
   }
   mayDirect(s,self){
     this.expire()
@@ -556,7 +602,7 @@ export class Assistance {
       ...(owner?{accounts:this.accounts()}:{canRequest:this.allowed(self)}),
       session:visible?{id:s.id,sender:s.sender,name:s.name,account:s.account,until:s.until,active:s.active,agent:s.agent,
         ...(s.active?{started:s.started}:{}),
-        ...(this.direct.stream && this.directReady(s,self)?{direct:true}:{}),
+        ...(this.direct.stream && this.directReady(s,self) || this.mayRelayDirect(s,self)?{direct:true}:{}),
         ...(this.ownViewer(s,self)?{clipboard:true,choose:true}:{}),...(s.permissionRequired?{permissionRequired:true}:{}),
         ...(hosting && visible && this.pendingPairing()?{canRemember:true}:{}),
         ...(s.permissionRequired && (s.trusted || s.resumeAfterPermissions)?{resumesAfterPermissions:true}:{}),
@@ -598,6 +644,15 @@ export class Assistance {
     const {op}=raw
     if(this.attached(s) && ['locate','pressLabel','inspect','activate'].includes(op))
       throw new Problem(403,'Detach tmux first.')
+    if(op==='directEnd'){
+      this.direct.close(s)
+      return {ok:true}
+    }
+    if(op==='direct'){
+      try{
+        return {ok:true,...await this.direct.handle(s,upstreamLine,raw.sdp===undefined?{}:{sdp:raw.sdp})}
+      }catch{return {ok:false}}
+    }
     let command
     const hash=v=>typeof v==='string' && /^[0-9a-f]{64}$/.test(v)
     if(op==='frame'){
@@ -884,6 +939,9 @@ export class Assistance {
       this.direct.close(s)
     }else if(checkOnly || op==='frame') delete s.hiddenSince
     else requireThat(s.hiddenSince===undefined,409,'Open the tab to control the screen.')
+    if(s.remote && (op==='direct' || op==='directEnd')) return this.relayDirect(s,self,data,()=>{
+      requireThat(this.session===s,403,'Screen session ended.')
+    })
     if(op==='directEnd'){
       this.direct.close(s)
       return {ok:true}

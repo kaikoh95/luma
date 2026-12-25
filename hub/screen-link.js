@@ -130,6 +130,8 @@ export class ScreenRelay {
     host.terminalV1=host.inventoryV1 && data.terminalV1===true
     host.terminalInline=host.terminalV1 && data.terminalInline===true
     host.screenRequests=data.screenRequests!==false
+    // It can stream its screen over a direct line of its own to a viewer of this computer.
+    host.live=data.live===true && device.accountId==='owner' && device.platform==='macos'
     host.blocked=host.screenRequests?screenIssue(data.blocked)?.screenReason:undefined
     host.ownerAccess=host.screenRequests && typeof data.ownerAccess==='boolean'?data.ownerAccess:undefined
     if(host.terminalGrant!==data.terminalGrant) host.direct?.finish()
@@ -182,7 +184,7 @@ export class ScreenRelay {
         s.uncertainReply=undefined
       }else if(data.reply){
         const cmd=s.inventory?.key===data.reply.key?s.inventory:s.command
-        const softFailure=(terminalOp(cmd?.command?.op) || ['inspect','activate','inventory'].includes(cmd?.command?.op) ||
+        const softFailure=(terminalOp(cmd?.command?.op) || ['inspect','activate','inventory','direct','directEnd'].includes(cmd?.command?.op) ||
           inputOps.has(cmd?.command?.op) && refusals.has(data.reply.result?.code)) && data.reply.result?.ok===false
         if(!cmd?.delivered || cmd.key!==data.reply.key || !(data.reply.result?.ok===true || softFailure)){
           service.stop()
@@ -373,6 +375,7 @@ export class LinkedScreen {
     return this.link.call('assist',{op:'host',instance:this.instance,enabled:true,
       ...(!this.enabled?{screenRequests:false}:{}),
       ...(pairing?{ownerAccess:pairing.trusted}:{}),...(blocked?{blocked}:{}),
+      ...(pairing?.trusted && this.service.direct.stream?{live:true}:{}),
       ...(directRefs?{terminalDirect:true,terminalGrant:this.terminal.grant,directRef:directRefs.at(-1),directRefs}:{}),
       automation:adapter?.automation===true,namedButtons:adapter?.namedButtons!==false,
       ...(this.inventoryV1?{inventoryV1:true}:{}),
