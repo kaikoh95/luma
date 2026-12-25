@@ -10,7 +10,7 @@ enum AssistCommand {
     case pointer(String, CGPoint, end: CGPoint?)
     case scroll(CGPoint?, Int32)
     case type(String)
-    case key(CGKeyCode)
+    case key(String, [String])
     case button(label: String, signature: String?)
     case controls(scope: String?, signature: String?)
 
@@ -19,6 +19,7 @@ enum AssistCommand {
         let x, y, endX, endY: Double?
         let dy: Int?
         let text, key: String?
+        let mods: [String]?
         let label, signature, scope: String?
     }
 
@@ -71,12 +72,46 @@ enum AssistCommand {
                   }) else { throw Failure("Enter one line of up to 500 characters. Use the Return key separately.") }
             self = .type(text)
         case "key":
-            let keys = ["return": kVK_Return, "escape": kVK_Escape, "tab": kVK_Tab, "backspace": kVK_Delete,
-                        "left": kVK_LeftArrow, "right": kVK_RightArrow, "up": kVK_UpArrow, "down": kVK_DownArrow]
-            guard let name = raw.key, let code = keys[name] else { throw Failure("Unsupported assistance key.") }
-            self = .key(CGKeyCode(code))
+            let mods = raw.mods ?? []
+            guard let name = raw.key, mods.allSatisfy({ Self.flags[$0] != nil }),
+                  Self.named[name] != nil || (!mods.isEmpty && name.utf16.count == 1)
+            else { throw Failure("Unsupported assistance key.") }
+            self = .key(name, mods)
         default: throw Failure("Unsupported screen assistance request.")
         }
+    }
+
+    static let flags: [String: CGEventFlags] = ["cmd": .maskCommand, "ctrl": .maskControl,
+                                                "alt": .maskAlternate, "shift": .maskShift]
+    static let named = ["return": kVK_Return, "escape": kVK_Escape, "tab": kVK_Tab, "backspace": kVK_Delete,
+                        "delete": kVK_ForwardDelete, "left": kVK_LeftArrow, "right": kVK_RightArrow,
+                        "up": kVK_UpArrow, "down": kVK_DownArrow, " ": kVK_Space]
+
+    /// The key that writes this character in the Mac's own layout, so that a shortcut is the one of that letter.
+    @MainActor static func keyCode(_ name: String) -> CGKeyCode? {
+        if let code = named[name] { return CGKeyCode(code) }
+        guard let input = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue(),
+              let property = TISGetInputSourceProperty(input, kTISPropertyUnicodeKeyLayoutData) else { return nil }
+        let data = Unmanaged<CFData>.fromOpaque(property).takeUnretainedValue() as Data
+        return data.withUnsafeBytes { raw -> CGKeyCode? in
+            guard let layout = raw.bindMemory(to: UCKeyboardLayout.self).baseAddress else { return nil }
+            for code in 0..<UInt16(128) {
+                var dead: UInt32 = 0
+                var length = 0
+                var written = [UniChar](repeating: 0, count: 4)
+                let status = UCKeyTranslate(layout, code, UInt16(kUCKeyActionDisplay), 0, UInt32(LMGetKbdType()),
+                                            OptionBits(kUCKeyTranslateNoDeadKeysMask), &dead, 4, &length, &written)
+                if status == noErr, length == 1, String(utf16CodeUnits: written, count: 1) == name { return code }
+            }
+            return nil
+        }
+    }
+
+    /// macOS takes no input of another program on its own password and Touch ID windows. Their owner's name is
+    /// readable without a further permission.
+    static func systemAsks() -> Bool {
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        return windows.contains { ["SecurityAgent", "coreautha"].contains($0[kCGWindowOwnerName as String] as? String) }
     }
 
     static func location(_ point: CGPoint, in bounds: CGRect) -> CGPoint {
@@ -231,23 +266,26 @@ enum AssistCommand {
             return try AssistButton.run(label: nil, expected: signature, scope: scope, display: id, bounds: bounds)
         }
         let unavailable = Failure("Couldn’t send input. Check Accessibility access and the main display.")
+        if Self.systemAsks() {
+            return Reply(ok: false, error: "macOS accepts this only at the Mac.", screenReason: "secure-input")
+        }
         guard let source = CGEventSource(stateID: .privateState) else { throw unavailable }
-        func send(_ events: CGEvent?...) throws {
+        func send(_ events: CGEvent?..., flags: CGEventFlags = []) throws {
             try ShareDisplay.verify(id,bounds:bounds)
             guard events.allSatisfy({ $0 != nil }) else { throw unavailable }
             for case let event? in events {
-                event.flags = []
+                event.flags = flags
                 event.post(tap: .cghidEventTap)
             }
         }
-        func key(_ code: CGKeyCode, _ text: [UInt16]? = nil) throws {
+        func key(_ code: CGKeyCode, _ text: [UInt16]? = nil, flags: CGEventFlags = []) throws {
             let down = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: true)
             let up = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: false)
             if let text {
                 down?.keyboardSetUnicodeString(stringLength: text.count, unicodeString: text)
                 up?.keyboardSetUnicodeString(stringLength: text.count, unicodeString: text)
             }
-            try send(down, up)
+            try send(down, up, flags: flags)
         }
         switch self {
         case .frame, .button, .controls: throw unavailable
@@ -282,9 +320,11 @@ enum AssistCommand {
         case .type(let text):
             try Self.keyboardTarget(in: bounds)
             for chunk in Self.chunks(text) { try key(0, chunk) }
-        case .key(let code):
-            try Self.keyboardTarget(in: bounds)
-            try key(code)
+        case .key(let name, let mods):
+            // A shortcut goes to the app in front, with or without a focused field.
+            if mods.isEmpty { try Self.keyboardTarget(in: bounds) }
+            guard let code = Self.keyCode(name) else { throw unavailable }
+            try key(code, flags: mods.reduce(into: CGEventFlags()) { $0.formUnion(Self.flags[$1] ?? []) })
         }
         return Reply(ok: true)
     }

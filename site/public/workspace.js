@@ -1430,6 +1430,8 @@ async function screenAPI(path,data,guard,signal){
   const current=peer, identity=binding, email=account?.email, live=assistance?.session
   const id=live?.id, op=data.op
   if(!current || !identity || path!=='assist' || !operations.has(op)) throw new Error(screenError)
+  // A hidden tab keeps its share with a word that asks for nothing: no picture and no input comes with it.
+  if(op==='heartbeat' && data.hidden===true) return task('assist',data)
   function valid(){
     if(document.hidden || !available || !screenTarget()?.canRequest || current!==peer ||
         identity!==binding || email!==account?.email) return false

@@ -14,14 +14,23 @@ import {ScreenUnlock} from './screen-unlock.js'
 import {parseAnswer,requestFor} from './intelligence.js'
 
 const point=n=>Number.isFinite(n) && n>=0 && n<=1
-const keys=['return','escape','tab','backspace','left','right','up','down']
+const keys=['return','escape','tab','backspace','delete','left','right','up','down']
+const modifiers=['cmd','ctrl','alt','shift']
+// A viewer whose tab is hidden keeps its share for this long without a word. A browser slows such a tab to one
+// timer a minute. Anybody else keeps the 15 s of a viewer that is there.
+const viewerQuiet=15000, hiddenQuiet=600000
 function control(input){
   const {op,x,y,dy,text,key}=input||{}
   const pointer=screenPointer(input)
   if(pointer) return pointer
   if(op==='scroll' && Number.isInteger(dy) && dy!==0 && Math.abs(dy)<=1200 && point(x) && point(y)) return {op,x,y,dy}
   if(op==='type' && typeof text==='string' && text.length>0 && text.length<=500 && !/[\p{C}\p{Zl}\p{Zp}]/u.test(text)) return {op,text}
-  if(op==='key' && keys.includes(key)) return {op,key}
+  if(op==='key'){
+    const mods=input.mods
+    if(mods===undefined && keys.includes(key)) return {op,key}
+    if(Array.isArray(mods) && mods.length>0 && new Set(mods).size===mods.length && mods.every(m=>modifiers.includes(m)) &&
+      (keys.includes(key) || typeof key==='string' && /^[a-z0-9 \-=[\]\\;',./`]$/.test(key))) return {op,key,mods}
+  }
   requireThat(false,400,'Choose a supported pointer, scroll, text or keyboard action.')
 }
 function interpret(line){
@@ -327,12 +336,13 @@ export class Assistance {
   stop(reason){
     const s=this.session
     if(!s) return
-    const issue=!s.nativeTask && screenIssue(reason)
+    // 'lost' is a silence: the page that had the share may connect again by itself.
+    const issue=!s.nativeTask && (reason==='lost'?{screenReason:reason}:screenIssue(reason))
     this.session=null
     // Keep only an opaque, short-lived status for the two participants.
     // It never enters a session history, a receipt, or a subsequent grant.
     this.interruption=issue?{id:s.id,sender:s.sender,target:s.target,instance:s.remote?.instance,
-      upstream:s.upstream,reason:issue.screenReason,until:this.now()+45000}:undefined
+      upstream:s.upstream,reason:issue.screenReason,until:this.now()+(reason==='lost'?43200000:45000)}:undefined
     s.task?.stop()
     s.cancel.abort()
     if(!s.remote) this.adapter?.end?.()
@@ -396,14 +406,20 @@ export class Assistance {
     this.rereadTrust(s)
     const authorized=s.upstream?this.link.current===s:s.remote?
       this.relay.eligible(s.sender,s.target)===s.remote:this.allowed(s.sender)
-    if(s.until<=now || !authorized || (s.trusted && !this.pairingFor(s)?.trusted) ||
+    const away=this.hidden(s)
+    const lost=s.active && (now-s.host>9000 || now-s.viewer>(away?hiddenQuiet:viewerQuiet))
+    if(lost) return this.stop('lost')
+    if((s.until<=now && !away) || !authorized || (s.trusted && !this.pairingFor(s)?.trusted) ||
       (s.remote && s.ownerRequest && !this.relay.ownerViewer(s.sender,s.remote)) ||
-      (s.trustedOnly && (s.remote?s.remote.ownerAccess!==true:!s.trusted)) ||
-      (s.active && (now-s.host>9000 || now-s.viewer>15000))) return this.stop()
+      (s.trustedOnly && (s.remote?s.remote.ownerAccess!==true:!s.trusted))) return this.stop()
     // Keep a bounded deadline on the wire for stale clients. A state read
     // alone never extends it. Both sides must still be in contact.
-    if(s.active) s.until=Math.min(s.host,s.viewer)+60000
+    if(s.active) s.until=Math.min(s.host,away?now:s.viewer)+60000
     if(s.active && s.remote) s.until=Math.min(s.until,s.hostUntil)
+  }
+  // Hidden, and still there a moment later: a closed tab says it at most once and keeps the 15 s.
+  hidden(s){
+    return s.hiddenSince!==undefined && s.viewer-s.hiddenSince>=2000 && this.ownSession(s)
   }
   // A linked computer that has just restarted gets its owner link after a request can
   // arrive. A guest has no pairing here, and a manual share always takes a press.
@@ -817,6 +833,12 @@ export class Assistance {
     // authorize input against a heartbeat.
     const checkOnly=op==='heartbeat'
     if(checkOnly) requireThat(data.target===s.target,403,'Check the selected screen.')
+    // A hidden viewer sends nothing but that it is there. Input waits for a picture seen after it came back.
+    if(checkOnly && data.hidden===true && this.ownSession(s)){
+      s.hiddenSince??=this.now()
+      s.frameAt=0
+    }else if(checkOnly || op==='frame') delete s.hiddenSince
+    else requireThat(s.hiddenSince===undefined,409,'Open the tab to control the screen.')
     if(terminalOp(op)) return this.terminal(s,self,data)
     if(s.terminalBusy && op==='input') throw new Problem(409,'Wait for the terminal to update.')
     if((s.terminalBusy || this.attached(s)) && ['plan','run','goal','resumeGoal'].includes(op))
