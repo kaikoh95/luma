@@ -470,7 +470,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     const ended=!s && access()?.ended
     if(id && !local) had={id,target:assigned(s)}
     // A share that was lost to a silence or to sleep comes back by itself, under full control alone.
-    if(ended && had && ended.id===had.id && ['lost','asleep','locked'].includes(ended.reason) && !document.hidden &&
+    if(ended && had && ended.id===had.id && ['lost','asleep'].includes(ended.reason) && !document.hidden &&
       had.target===destination() && selected() && target()?.trusted===true && target()?.canRequest && !target()?.blocked){
       had=null
       void send('request',{trustedOnly:true}).then(()=>refresh(true)).catch(()=>{})
@@ -1236,9 +1236,14 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       schedule()
     }
   })
-  window.addEventListener('pagehide',()=>{
+  window.addEventListener('pagehide',event=>{
     pause()
     awake()
+    // A page that will not come back ends its share, from a hidden tab too.
+    if(event?.persisted || !had) return
+    const {id,target:at}=had
+    had=null
+    void Promise.resolve(api('assist',{op:'stop',id,target:at,leaving:true})).catch(()=>{})
   })
   window.addEventListener('pageshow',schedule)
   // Resolve the destination again at the moment a task opens. The existing

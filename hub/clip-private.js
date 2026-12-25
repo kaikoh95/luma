@@ -19,8 +19,20 @@ function card(/** @type {string} */ text) {
 const marks = [
   /-----BEGIN [A-Z0-9 ]*PRIVATE KEY/,
   /\bbearer\s+[A-Za-z0-9._~+/=-]{16,}/i,
-  /\b(?:x-)?api[ _-]?key["']?\s*[:=]\s*["']?[A-Za-z0-9._~+/=-]{8,}/i,
-  /\botpauth:\/\//i
+  /\botpauth:\/\//i,
+  // Keys that say what they are by how they begin: GitHub, AWS, OpenAI and Anthropic, Slack, Google, GitLab.
+  /\b(?:gh[pousr]_|github_pat_|glpat-)[A-Za-z0-9_-]{16,}/,
+  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/,
+  /\b(?:sk-|sk_live_|rk_live_)[A-Za-z0-9_-]{16,}/,
+  /\bxox[abposr]-[A-Za-z0-9-]{10,}/,
+  /\bAIza[0-9A-Za-z_-]{30,}/,
+  // A signed web token.
+  /\beyJ[\w-]{4,}\.[\w-]{4,}\.[\w-]{4,}/,
+  // A name of a secret with its value: one with a digit or a sign in it, or the last thing on the line. A sentence
+  // that only mentions the word goes through.
+  /(?:password|passwd|secret|token|api[ _-]?key)[\w-]*["']?[ \t]*[:=][ \t]*["']?(?=\S{4})(?:\S*[\d_+/=$@#%^&*!]|\S+[ \t]*$)/im,
+  // A login inside an address.
+  /\b[a-z][a-z0-9+.-]*:\/\/[^\s/?#:@]+:[^\s/?#@]+@/i
 ]
 
 export const looksPrivate = (/** @type {string} */ text) => marks.some(mark => mark.test(text)) || card(text)

@@ -1,4 +1,5 @@
 import {screenPointer} from './screen-pointer.js'
+import {dropTerminals} from './workspace-terminal.js'
 import {screenIssue,inputOps,refusals} from './screen-interruption.js'
 import {directOwner} from './paired-terminal.js'
 import {inventoryOwner} from './session-inventory.js'
@@ -250,6 +251,7 @@ export class Assistance {
   stopOne(d){
     d.screenStopped=true
     delete d.trustAgent
+    dropTerminals(d)
     this.unpaired(d.id)
   }
   // The owner's pairings that came of this one's codes, or of theirs.
@@ -472,7 +474,7 @@ export class Assistance {
       namedButtons:visible && s.remote?s.remote.namedButtons:namedButtons,targets,
       automation:!!(hostAvailable && this.adapter.automation && (!s || hosting && s.canAutomate)),
       ...(owner && this.link?.link.info && (hostAvailable || this.link.terminal.available)?{upstream:{enabled:this.link.enabled,
-        ...(this.linkedPairing()?{own:true}:{}),
+        ...(this.linkedPairing() && this.link.enabled?{own:true}:{}),
         ...(this.linkedPairing()?.trusted?{trusted:true}:{}),
         ...(this.link.terminal.available?{terminalAvailable:true,terminalDirect:this.link.terminal.enabled}:{})}}:{}),
       ...(owner && this.hub.terminal?{sessionManage:true,terminalV1:true,terminalInline:true,...this.hub.terminal.status(this.hub)}:{}),

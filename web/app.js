@@ -170,8 +170,9 @@ async function api(path,data,signal,headers,again) {
   token=await key()
   if(!token) throw Object.assign(new Error('Open the dashboard again.'),{status:401})
   const res=await fetch('/v1/'+path,{
-    signal,method:data?'POST':'GET',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,...headers},
-    body:data?JSON.stringify(data):undefined
+    // A stop sent while the page goes away still reaches the Mac.
+    keepalive:data?.leaving===true,signal,method:data?'POST':'GET',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,...headers},
+    body:data?JSON.stringify(data.leaving?{...data,leaving:undefined}:data):undefined
   })
   if(res.status===401){
     // A linked path can pass on the other machine's refusal. Ask once more.

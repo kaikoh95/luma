@@ -28,7 +28,7 @@ function commandOK(data){
 export function directOwner(service,viewer,host){
   const {hub}=service
   return !!(host?.terminalDirect && service.session?.target!==host.device.id && inventoryOwner(hub,viewer) &&
-    (viewer===baseId || hub.workspaceOwner?.(viewer)) &&
+    (viewer===baseId || hub.ownWeb?.(viewer)) &&
     !hub.sessions?.handoffs?.screenMode?.(viewer,host.device.id))
 }
 export async function directTerminal(relay,viewer,target,{client,...command},signal){
@@ -115,11 +115,12 @@ export class PairedTerminal {
     const hub=this.link.service.hub
     return !!(this.link.link.info && hub.terminal && ['macos','linux'].includes(hub.hostPlatform))
   }
-  // The owner's own coordinator has the terminals of this computer until full control is stopped here.
+  // The owner's own coordinator, taken here as this Mac's own, has its terminals until control is stopped here.
   get enabled(){
     if(!this.available) return false
     const {data}=this.link.service.hub, {id}=this.link.link.info
-    return data.terminalLink===id || !!this.link.isOwnerLink?.(id) && data.screenLinkStopped!==id
+    return data.terminalLink===id ||
+      data.screenLink===id && !!this.link.isOwnerLink?.(id) && data.screenLinkStopped!==id
   }
   get localRefs(){return this.link.service.hub.terminal?.currentRefs(this.scopes.get(baseId))}
   clear(){

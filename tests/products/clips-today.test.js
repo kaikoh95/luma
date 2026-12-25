@@ -580,14 +580,50 @@ test('a copy that looks private is held in memory alone, and shared by a press',
   assert.equal(hub.state(baseId).clipHeld, undefined)
 })
 
+test('a held copy goes only where it was on its way: never to a coordinator that takes no copies', async t => {
+  const {hub} = await setup(t)
+  const sent = []
+  let auto = false
+  const link = {
+    info: {id: 'peer'},
+    capturing: () => ({text: auto, media: false}),
+    call: async () => ({}),
+    captureState: () => ({id: 'peer', key: 'k', auto}),
+    clipboard: async data => sent.push(data.text)
+  }
+  const capture = clipCapture(hub, link)
+  hub.data.profile.autoClip = true
+  const secret = 'password: ' + 'made-up-1'
+  await capture.text(secret)
+  await hub.clipboard(baseId, {shareHeld: true})
+  assert.deepEqual(sent, [])
+  auto = true
+  await capture.text(secret)
+  await hub.clipboard(baseId, {shareHeld: true})
+  assert.deepEqual(sent, [secret])
+})
+
 test('what a developer copies all day is shared, and a real secret is not', () => {
-  for (const plain of ['9f8c2ab41d07e5b3c6a1f0d94e7b2c8a5d613f07', 'Release2025x', '123456', 'set the api key first'])
+  for (const plain of [
+    '9f8c2ab41d07e5b3c6a1f0d94e7b2c8a5d613f07',
+    'Release2025x',
+    '123456',
+    'set the api key first',
+    'The password: please ask Sam'
+  ])
     assert.equal(looksPrivate(plain), false, plain)
   for (const secret of [
     '-----BEGIN OPENSSH PRIVATE KEY-----',
     'api_key=' + 'made-up-value',
     'otpauth://totp/x',
-    '4242 4242 4242 4242'
+    '4242 4242 4242 4242',
+    'ghp_' + 'a1B2'.repeat(9),
+    'AKIA' + 'ABCD1234EFGH5678',
+    'sk-ant-' + 'a1B2'.repeat(8),
+    'postgres://user:' + 'made-up@host/db',
+    'DB_SECRET=' + 'abcd1234efgh',
+    'password: ' + 'made-up-Pass1',
+    'eyJ' + 'hbGciOiJI.eyJzdWIiOiIx.c2lnbmF0dXJl'
   ])
     assert.equal(looksPrivate(secret), true, secret)
 })

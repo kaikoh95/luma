@@ -90,7 +90,7 @@ test('a stop reaches all that the pairing paired, and no other device gives it b
 test('a stopped browser is not the owner to a linked Mac', async t => {
   const world = mac(t)
   const own = world.pair({pin: 'a'.repeat(64)})
-  world.hub.workspaceOwner = () => true
+  world.hub.ownWeb = () => true
   const linked = {device: {accountId: 'owner', platform: 'macos'}}
   assert.equal(world.assist.relay.ownerViewer(own.id, linked), true)
   await world.assist.handle('mac', {op: 'untrust', deviceId: own.id})

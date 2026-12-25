@@ -156,6 +156,7 @@ export class LinkedMac {
         this.link.setHostGoals(info.id,true)
         this.wake()
       }
+      this.hub.assistance?.link?.adopt(this.link.ownPaired===true)
       this.pending=0;this.online=true;this.refused=false;this.linkChanged()
       return this.link.info
     }

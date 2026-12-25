@@ -124,6 +124,7 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
         <input id="link-name" maxlength="60" value="${esc(computer?.name)}" placeholder="Studio computer" autocomplete="off">
         <p>Connect only to someone you trust. Pairing shares app names, actions and resource use. Direct links can enable shared clipboard history, including files.</p>
         <p class="sync-hint" id="goals-access"><b>Connect with AI</b> lets the Constellation owner run chats and goals with this computer’s AI permissions, see providers and results, approve browser actions and take over public task tabs. Change this later in Manage connection.</p>
+<p class="sync-hint">That computer can then see and use this Mac, so go on only if it is your own.</p>
         <div class="row">${button('link-connect','Connect only','primary')}${button('link-connect-ai','Connect with AI')}</div></div>`)
       const code=$('#link-code'),toggle=$('#link-visibility')
       $('#dialog [data-do=link-connect-ai]').setAttribute('aria-describedby','goals-access')

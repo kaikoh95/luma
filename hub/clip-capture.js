@@ -28,8 +28,17 @@ export function clipCapture(hub, link) {
       return null
     }
   }
-  hub.sendLinked = async (/** @type {string} */ text) => {
-    if (link.info) await link.clipboard({text}).catch(() => {})
+  // A held copy that the person shares goes where it was on its way to: to that coordinator only while it still
+  // takes copies by itself, as the owner's. Answers whether it was sent.
+  hub.sendLinked = async (/** @type {string} */ text, /** @type {string} */ to) => {
+    const there = await linked()
+    if (!there?.auto || there.id !== to) return false
+    try {
+      await link.clipboard({automatic: {id: there.id, key: there.key}, text})
+      return true
+    } catch {
+      return false
+    }
   }
   return {
     wanted() {
@@ -48,6 +57,7 @@ export function clipCapture(hub, link) {
       if (!here && !there?.auto) return {ok: true}
       if (looksPrivate(text)) {
         hub.heldClip = text
+        hub.heldRoute = {here, there: there?.auto ? there.id : undefined}
         return {ok: true, held: true}
       }
       if (here) await hub.clipboard(baseId, {text})

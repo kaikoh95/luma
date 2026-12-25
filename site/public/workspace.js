@@ -866,7 +866,7 @@ function sender(stop,operation){
     // Only replaceable reads get a shorter deadline. A mutating request may
     // already be running on the machine when a response takes a long time.
     const timeout=['transcript','pools'].includes(payload.op)?8000:operation==='state' && stop?12000:50000
-    const response=await fetch('/api/tasks',{method:'POST',cache:'no-store',redirect:'error',
+    const response=await fetch('/api/tasks',{method:'POST',keepalive:leaving,cache:'no-store',redirect:'error',
       headers:{'Content-Type':'application/json','X-Luma-Binding':login},
       body:JSON.stringify(payload),signal:signalFor(timeout,stop)})
     stop?.throwIfAborted()
@@ -899,6 +899,8 @@ function invalidate(message){
   status(message,true)
   if(pools.length && !document.hidden) void selectPool(firstPool()).catch(()=>status(message,true))
 }
+// Set as the page goes away for good, so that its last words are still sent.
+let leaving=false
 async function task(op,data={},id,stop,options){
   const target=peer,version=generation
   if(!target) throw new Error(signInError)
@@ -1432,6 +1434,8 @@ async function screenAPI(path,data,guard,signal){
   if(!current || !identity || path!=='assist' || !operations.has(op)) throw new Error(screenError)
   // A hidden tab keeps its share with a word that asks for nothing: no picture and no input comes with it.
   if(op==='heartbeat' && data.hidden===true) return task('assist',data)
+  // The page goes away: the stop is all that is left to say, with nothing of the page asked first.
+  if(op==='stop' && data.leaving===true) return task('assist',{op,id:data.id,target:data.target})
   function valid(){
     if(document.hidden || !available || !screenTarget()?.canRequest || current!==peer ||
         identity!==binding || email!==account?.email) return false
@@ -2465,6 +2469,7 @@ function pause(event){
   if(peer && latest) syncLuma()
   clearInventory()
   if(event?.type==='pagehide'){
+    leaving=!event.persisted
     closeMove()
     closeComputer()
   }

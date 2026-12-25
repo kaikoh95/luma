@@ -250,7 +250,7 @@ Use an installed app to delete items. [Paired phones](mobile.md#sync-copied-item
 
 ### Check an incoming copy
 
-Enable automatic text sharing on the sending computer, then copy a new harmless phrase. On a Mac the Luma app takes each new copy itself, also with its window closed, for this Mac and for a coordinator it is linked to. Copies marked concealed or temporary by an app or password manager, and Luma’s pairing codes and links, are never taken. A copy that holds a private key, a bearer token or API key with its value, a one-time-password address or a card number stays on the Mac: Clipboard shows that one copy was kept, with **Share**. Only the last such copy is kept, in memory. On Windows, select an older item with **Windows + V** to make it current.
+Enable automatic text sharing on the sending computer, then copy a new harmless phrase. On a Mac the Luma app takes each new copy itself, also with its window closed, for this Mac and for a coordinator it is linked to. Copies marked concealed or temporary by an app or password manager, and Luma’s pairing codes and links, are never taken. A copy that holds a private key, a signed token, a key that shows its maker (GitHub, AWS, OpenAI, Anthropic, Slack, Google, GitLab), a password, secret, token or API key written with its value, a login inside an address, a one-time-password address or a card number stays on the Mac: Clipboard shows that one copy was kept, with **Share**. Only the last such copy is kept, in memory. **Share** sends it only where it was on its way. A password copied on its own, with nothing around it that says so, cannot be told apart from other text and is shared. On Windows, select an older item with **Windows + V** to make it current.
 
 ## Known limits
 

@@ -389,7 +389,7 @@ export class Hub {
     // Only who issued this code counts: a pairing that was given control back pairs as any other.
     if(i.accountId==='owner' && this.assistance?.trustEligible){
       const stopped=issuers.some(id=>id.startsWith('linked:')?id==='linked:'+this.data.screenLinkStopped:
-        !known(id) || known(id).screenStopped)
+        !known(id) || known(id).screenStopped || this.data.cloud?.unverifiedChatLinks?.includes(id))
       if(stopped) device.screenStopped=true
     }
     this.data.devices.push(device)
@@ -574,8 +574,16 @@ export class Hub {
       const text=this.heldClip
       requireThat(Object.keys(data).length===1 && self===baseId && text,409,'That copy is no longer held.')
       this.heldClip=undefined
-      const local=this.data.profile.clipSync===true?this.clipShare(way,text):undefined
-      return Promise.all([local,this.sendLinked?.(text)]).then(()=>({ok:true}))
+      const {here,there}=this.heldRoute??{here:true}
+      const local=here && this.data.profile.clipSync===true?this.clipShare(way,text):undefined
+      return Promise.all([local,there?this.sendLinked?.(text,there):false]).then(([,sent])=>{
+        // What could go nowhere stays held, in sight.
+        if(!local && !sent){
+          this.heldClip??=text
+          throw new Problem(409,'That copy could not be shared now.')
+        }
+        return {ok:true}
+      })
     }
     const accountId=this.identity(self).id
     const owner=this.clipOwner(self)

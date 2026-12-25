@@ -55,6 +55,10 @@ test('each own pairing has full control, old or new, and a stopped one stays sto
 
   const portal = world.pair({issuer: old.id})
   assert.equal(world.assist.trusted(portal.id), true)
+  // A code of a browser whose workspace was never proved gives a stopped pairing.
+  world.hub.data.cloud = {unverifiedChatLinks: [old.id]}
+  assert.equal(world.assist.trusted(world.pair({issuer: old.id}).id), false)
+  delete world.hub.data.cloud
 
   const other = world.pair()
   await world.assist.handle(other.id, {op: 'untrust', deviceId: old.id})
@@ -94,7 +98,7 @@ test('a member, a guest and another account have none, and a grant taken back in
   assert.deepEqual([world.assist.trusted(taken.id), world.assist.trusted(kept.id)], [false, true])
 })
 
-test("the owner's own coordinator has screen and terminals without a switch, until stopped here", () => {
+test("the owner's own coordinator has screen and terminals once it is linked here as own, until stopped", () => {
   const data = /** @type {any} */ ({})
   const hub = {data, hostPlatform: 'macos', terminal: {}}
   const link = new LinkedScreen(/** @type {any} */ ({hub}), /** @type {any} */ ({info: {id: 'peer'}}))
@@ -102,6 +106,9 @@ test("the owner's own coordinator has screen and terminals without a switch, unt
   Object.assign(link, {isOwnerLink: () => own})
   assert.deepEqual([link.enabled, link.terminal.enabled], [false, false])
   own = true
+  // What the other computer says of itself opens nothing: only this Mac's own yes for that link does.
+  assert.deepEqual([link.enabled, link.terminal.enabled], [false, false])
+  data.screenLink = 'peer'
   assert.deepEqual([link.enabled, link.terminal.enabled], [true, true])
   data.screenLinkStopped = 'peer'
   assert.equal(link.terminal.enabled, false)

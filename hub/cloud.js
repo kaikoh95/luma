@@ -724,7 +724,7 @@ export class CloudTasks {
         const state={...hub.state(self),...hub.beams?.summary(self)}
         if(state.browserSession && this.pairingOwner(self)){
           state.browserSession.pairingV1=true
-          if(hub.terminal && ['macos','linux'].includes(hub.hostPlatform)) state.browserSession.ownerTerminalV1=true
+          if(this.engineOwner(self) && hub.terminal && ['macos','linux'].includes(hub.hostPlatform)) state.browserSession.ownerTerminalV1=true
           if(hub.invite?.issuer===self && hub.invite.expires>Date.now())
             state.browserSession.openInvitation=hub.invite.invitationId
         }

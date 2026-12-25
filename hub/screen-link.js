@@ -23,7 +23,7 @@ export class ScreenRelay {
   ownerViewer(viewer,host){
     const {hub}=this.service
     return host.device.accountId==='owner' && host.device.platform==='macos' && inventoryOwner(hub,viewer) &&
-      (viewer===baseId || hub.workspaceOwner?.(viewer)===true && !hub.clipOwner(viewer)?.screenStopped)
+      (viewer===baseId || hub.ownWeb?.(viewer)===true && !hub.clipOwner(viewer)?.screenStopped)
   }
   eligible(viewer,target){
     const {hub,now}=this.service
@@ -234,10 +234,24 @@ export class LinkedScreen {
   constructor(service,link){
     Object.assign(this,{service,link})
   }
-  // A link to the owner's own coordinator takes requests without a switch here.
+  // This Mac's own yes for exactly this link, given by linking it here or by the switch. What the other computer
+  // answers about itself is never one.
   get enabled(){
     const id=this.link.info?.id
-    return !!id && (this.service.hub.data.screenLink===id || !!this.isOwnerLink?.(id))
+    return !!id && this.service.hub.data.screenLink===id
+  }
+  // The act of linking as the person's own computer is that yes. A link to somebody else's computer has none.
+  adopt(own){
+    const {hub}=this.service
+    if(own){
+      if(!this.listening) this.instance=randomUUID()
+      hub.data.screenLink=this.link.info.id
+    }else{
+      delete hub.data.screenLink
+      delete hub.data.terminalLink
+    }
+    hub.save()
+    this.poll()
   }
   get listening(){return this.enabled || this.terminal.enabled}
   get inventoryV1(){return this.listening && ['macos','linux'].includes(this.service.hub.hostPlatform)}
@@ -258,6 +272,9 @@ export class LinkedScreen {
       delete hub.data.screenLinkTrust
       // The stop of full control, kept until it is given again.
       hub.data.screenLinkStopped=this.link.info.id
+      delete hub.data.terminalLink
+      this.terminal.clear()
+      this.directReply=null
       this.service.stopPaired('linked:'+this.link.info.id)
       if(this.current) this.service.stop()
     }
@@ -288,15 +305,25 @@ export class LinkedScreen {
     requireThat(this.link.info && this.service.adapter && typeof allow==='boolean',409,'Add this computer to a Constellation first.')
     if(!allow){
       if(this.current) this.service.stop()
-      if(!this.terminal.enabled) return this.disconnect()
-      delete this.service.hub.data.screenLink
-      delete this.service.hub.data.screenLinkTrust
+      const {data}=this.service.hub,id=this.link.info.id
+      // A stop that holds. On the owner's own link it takes the terminals and what the link paired with it.
+      data.screenLinkStopped=id
+      if(this.isOwnerLink?.(id)){
+        delete data.terminalLink
+        this.terminal.clear()
+        this.directReply=null
+        this.service.stopPaired('linked:'+id)
+      }
+      delete data.screenLink
+      delete data.screenLinkTrust
+      if(!this.terminal.enabled) this.disconnect()
+      else this.poll()
       this.service.hub.save()
-      this.poll()
       return
     }
     if(this.enabled) return
     if(!this.listening) this.instance=randomUUID()
+    delete this.service.hub.data.screenLinkStopped
     this.service.hub.data.screenLink=this.link.info.id
     this.service.hub.save()
     this.poll()

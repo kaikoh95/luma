@@ -251,6 +251,8 @@ export class MacLink {
         peer.capture={auto:start && profile.autoClip!==false,autoMedia:start && profile.autoMedia!==false}
       }
       this.#save({...peer,id:response.deviceId,name:data.name,accountName,token:response.token})
+      // Whether the code was the owner's own: the person who links then takes that computer as theirs.
+      this.ownPaired=response.account?.id==='owner' && response.account.role==='owner'
       return this.info
     } finally {this.#pairing=false}
   }

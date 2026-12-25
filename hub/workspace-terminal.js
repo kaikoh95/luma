@@ -9,24 +9,29 @@ import {terminalOp} from './terminal.js'
 const views=new WeakMap()
 const invalid='Reopen Advanced in the paired owner workspace.'
 const current=()=>Date.now()
+// A stop of a pairing closes what it has attached here, at once. The sessions themselves go on.
+export function dropTerminals(device){
+  for(const scope of views.get(device)?.values()??[]) scope.cancel.abort()
+  views.delete(device)
+}
 export async function workspaceTerminal(cloud,self,data,signal){
   const {hub}=cloud,device=hub.clipOwner(self)
   const {target,client,op,ref,countOnly,input}=data
   const list=op==='inventory'
   requireThat(typeof client==='string' && /^[a-f0-9-]{36}$/.test(client),403,invalid)
   if(target!==baseId){
-    requireThat(cloud.pairingOwner(self) && typeof target==='string' && !signal?.aborted,403,invalid)
+    requireThat(cloud.engineOwner(self) && !device?.screenStopped && typeof target==='string' && !signal?.aborted,403,invalid)
     if(list){
       requireThat(typeof countOnly==='boolean',400,invalid)
       const result=await hub.assistance.relay.direct(self,target,{op:'inventory',countOnly,client},signal)
-      requireThat(result?.ok && cloud.pairingOwner(self),403,invalid)
+      requireThat(result?.ok && cloud.engineOwner(self),403,invalid)
       return {...result.inventory,terminalRef:result.terminalRef,terminalRefs:result.terminalRefs}
     }
     if(op==='sessionManage') return manageSession(hub,self,{action:data.action,target,client,...(data.action==='create'?{name:data.name}:{ref})},signal)
     requireThat(terminalOp(op),400,invalid)
     return hub.assistance.relay.direct(self,target,{op,ref,client,...(input?{input}:{})},signal)
   }
-  const allowed=()=>hub.clipOwner(self)===device && cloud.pairingOwner(self) && !!hub.terminal &&
+  const allowed=()=>hub.clipOwner(self)===device && cloud.engineOwner(self) && !device.screenStopped && !!hub.terminal &&
     ['macos','linux'].includes(hub.hostPlatform) && hub.assistance?.session?.target!==baseId
   requireThat(allowed() && target===baseId &&
     !signal?.aborted && Object.keys(data).length===((op==='terminalInput' || op==='sessionManage')?5:4),403,invalid)
@@ -42,7 +47,7 @@ export async function workspaceTerminal(cloud,self,data,signal){
         requireThat(free,409,invalid)
         clients.delete(free[0])
       }
-      scope={client}
+      scope={client,cancel:new AbortController()}
       clients.set(client,scope)
     }
     scope.until=current()+120000
