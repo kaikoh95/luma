@@ -306,7 +306,7 @@ export class CloudTasks {
     }
   }
   async startSignIn(){
-    requireThat(!this.enabling && !this.stopped && (!this.hub.data.cloud || this.active),409,'Check the current sync registration first.')
+    requireThat(!this.stopped && (!this.hub.data.cloud || this.active),409,'Check the current sync registration first.')
     const old=this.hub.data.cloud,expires=Date.now()+300000
     // A first or repeated sign-in shows one code, which pairs the browser too. A refresh of the methods does not.
     const invitation=this.signedIn?undefined:{...appInvitation(),expires}
@@ -398,7 +398,7 @@ export class CloudTasks {
     }
   }
   async setup(data){
-    const {ticket,disable,op,machineId}=data
+    const {disable,op,machineId}=data
     if(op==='localWork'){
       const {revision,action}=data,hub=this.hub,cloud=hub.data.cloud
       requireThat(Object.keys(data).length===4 && (action==='share' || action==='keep') &&
@@ -415,7 +415,7 @@ export class CloudTasks {
       // A machine registration binds future sign-ins to the same account.
       // End the local profile without disconnecting existing paired clients.
       const hub=this.hub,old=hub.data.cloud
-      requireThat(this.signedIn && machineId===old.machineId && !disable && !ticket,409,'Account changed. Check the current sign-in.')
+      requireThat(this.signedIn && machineId===old.machineId && !disable,409,'Account changed. Check the current sign-in.')
       hub.data.cloud={...old,signedOut:true}
       delete hub.data.cloud.email
       delete hub.data.cloud.name
@@ -444,23 +444,7 @@ export class CloudTasks {
       if(key) await this.send({op:'disable',key},{timeout:5000,signal:this.controller.signal}).catch(()=>{})
       return {ok:true}
     }
-    requireThat(!hub.data.cloud && !this.enabling,409,'Disconnect the previous cloud link first.')
-    const value=String(ticket||'').trim().replace(/^luma:\/\/sync\?/,'')
-    requireThat(credential.test(value),400,'Paste the setup code from your signed-in Luma website.')
-    localInventory(hub)
-    this.enabling=true
-    try{
-      const {signal}=this.controller
-      const {key,expires}=await this.send({op:'register',ticket:value},{signal,timeout:12000})
-      requireThat(!signal.aborted && !this.stopped,409,'Sync settings changed.')
-      requireThat(credential.test(key) && Number.isSafeInteger(expires) && expires>Date.now(),502,'Invalid registration.')
-      hub.data.cloud={key,expires,origin:site,localWork:localInventory(hub)}
-      hub.startClipboard()
-      hub.save()
-      this.delay=0
-      this.last=Date.now()
-      return {ok:true}
-    }finally{this.enabling=false}
+    requireThat(false,400,'Invalid request.')
   }
   pairingOwner(self){
     const d=this.hub.clipOwner(self)

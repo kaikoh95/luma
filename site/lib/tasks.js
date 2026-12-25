@@ -1,7 +1,7 @@
 import {createHash, createHmac, randomBytes} from 'node:crypto'
 import {constants,mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {signedInSubject, workspaceSession, signInMethods, publicSupabase, handedOut} from './auth.js'
+import {workspaceSession, signInMethods, publicSupabase, handedOut} from './auth.js'
 import {createGrants, grantFields, validGrant, Refused} from './connector-grants.js'
 import {createRecords, signer} from './workspace-record.js'
 import {createPairing, pairFields, validPair} from './pairing.js'
@@ -10,7 +10,7 @@ import {supabaseAcl} from './acl.js'
 import {fitsNoteDocument} from '../../web/note-lines.js'
 import {universeSupabase} from '../../hub/universe-store.js'
 
-// Durable device enrollment, separate from session and one-use ticket lifetimes.
+// Durable device enrollment, separate from session lifetimes.
 // Finite for older clients that pass the value to Date and JSON.
 const untilRemoved = Date.UTC(9999,11,31)
 const shortLifetime = 5 * 60000
@@ -32,7 +32,7 @@ const fields = {
   provisionUniverse:['key','challenge','publicKey'], authorizeUniverse:['challenge'],
   claimDevice:['challenge'], myComputers:[], createWorkspace:['key','pin'],
   publicNoteStatus:['key','note'], sharePublicNote:['key','note','text'], revokePublicNote:['key','note'],
-  issue: [], register: ['ticket'], persist: ['key'], create: ['key', 'pin'], activate: ['key', 'pin'],
+  persist: ['key'], create: ['key', 'pin'], activate: ['key', 'pin'],
   remove: ['key', 'pin'], disable: ['key'], peek: ['key'], receive: ['key'],
   legacy: ['key','pin'], migrated: ['key','pin','id','baseHash'], stored: ['key','id','result'],
   result: ['key', 'id', 'box'], send: ['pin', 'box'], connectorSend: ['pin', 'box'], chatMessage: ['pin','box'], screen: ['pin','box'], clipFile: ['pin','box'], noteFile: ['pin','box'],
@@ -314,7 +314,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
   const acl = supabase?.acl === true ? supabaseAcl(supabase) : null
   const root = Buffer.from(secret || '', 'base64url')
   const proof = (name, value) => createHmac('sha256', root).update('tasks:v1:'+name+':'+value).digest('hex')
-  const tickets = new Map(), rates = new Map(), pending = new Map(), receivers = new Map()
+  const rates = new Map(), pending = new Map(), receivers = new Map()
   const deviceCodes=new Map(), universeCodes=new Map()
   const receipts = new WeakMap(), migrationUntil=new Map()
   const persistence=root.length===32 ? (store ? (store.ready()?store:null) : dir && fileRegistry(dir)) : null
@@ -727,24 +727,6 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
 
   async function run(req, res) {
     const b = req.body, {op} = b
-    if (op === 'issue') {
-      requireThat(req.headers.origin === origin)
-      // Older workspace clients do not yet send a login binding on setup.
-      let owner
-      if (req.headers['x-luma-binding'] !== undefined) owner = (await account(req)).user.account
-      else {
-        const sub = await signedInSubject(req,{clientId,secret,origin,supabase})
-        requireThat(sub,401)
-        owner = proof('account',sub)
-      }
-      requireThat(routes, 503)
-      limit(owner, 6, 3600000)
-      for (const [id, expires] of tickets) if (expires <= Date.now()) tickets.delete(id)
-      requireThat(tickets.size < 256, 429)
-      const ticket = token()
-      tickets.set(proof('ticket', ticket), Date.now() + shortLifetime)
-      return {ticket}
-    }
     requireThat(routes, 503)
     if(Object.hasOwn(pairFields,op) && op!=='createJoin' && op!=='joinMac') return pairing.run(req,b)
     if(['publicNoteStatus','sharePublicNote','revokePublicNote'].includes(op)){
@@ -837,18 +819,6 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
       })
       return {ok:true}
     }
-    if (op === 'register') {
-      const id = proof('ticket', b.ticket)
-      requireThat(tickets.get(id) > Date.now())
-      const key = token(), expires = untilRemoved
-      routes.commit(keys => {
-        requireThat(keys.size < 128, 429)
-        keys.set(proof('key', key), expires)
-      })
-      tickets.delete(id)
-      return {key, expires}
-    }
-
     const pin = b.pin && proof('pin', b.pin)
     const key = proof('key', b.key)
     requireThat(key && routes.key(key))

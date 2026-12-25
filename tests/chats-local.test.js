@@ -44,18 +44,14 @@ const signedOut = more => ({
 })
 const listed = hub => hub.data.cloud.localWork.chatIds
 
-test('over a double of the adapter: signed out, one new chat and one older one that goes on are added. Then a note is marked, the owner signs in, presses Keep, signs out and in again: both stay in the list after each step. The same for a first registration. Share empties it', async t => {
+test('over a double of the adapter: signed out, one new chat and one older one that goes on are added. Then a note is marked, the owner signs in, presses Keep, signs out and in again: both stay in the list after each step. Share empties it', async t => {
   const {hub, local} = world(t, {
     rows: [chatOf('new', 't1'), chatOf('older', 't2', 't3')],
     cloud: signedOut({key: 'k'.repeat(43)}),
     notes: [note('n1', 'a')]
   })
   hub.startClipboard = () => {}
-  const cloud = new CloudTasks(hub, {}, async ({op}) =>
-    op === 'register'
-      ? {key: 'k'.repeat(43), expires: 4_070_908_800_000}
-      : {id: MACHINE, expires: hub.data.cloud.expires}
-  )
+  const cloud = new CloudTasks(hub, {}, async () => ({id: MACHINE, expires: hub.data.cloud.expires}))
   const both = () => assert.deepEqual(listed(hub), ['new', 'older'])
   const signIn = async () => {
     const entry = {old: hub.data.cloud, pool: cloud.ownerPool(), verifier: 'v', expires: 4_070_908_800_000}
@@ -83,11 +79,6 @@ test('over a double of the adapter: signed out, one new chat and one older one t
   await signIn()
   both()
 
-  delete hub.data.cloud
-  await cloud.setup({ticket: 't'.repeat(43)})
-  both()
-
-  hub.data.cloud.machineId = MACHINE
   await press('share')
   assert.deepEqual(listed(hub), [])
 })
@@ -204,7 +195,6 @@ function relay(t, data) {
   const sent = []
   const cloud = new CloudTasks(made.hub, {}, async ({op}) => {
     sent.push(op)
-    if (op === 'register') return {key: 'k'.repeat(43), expires: 4_070_908_800_000}
     if (op === 'verifyDevice') return {ok: true}
     return {id: MACHINE, expires: 4_070_908_800_000}
   })
@@ -252,18 +242,16 @@ test('a chat that was added and is not in localChats stays in the list after a m
   assert.deepEqual(listed(hub), ['older'])
 })
 
-test('without a list of before, localInventory throws 503 with the adapter null and with localChats null: startSignIn and setup with a ticket reject, nothing was sent and cloud is unchanged', async t => {
+test('without a list of before, localInventory throws 503 with the adapter null and with localChats null: startSignIn rejects, nothing was sent and cloud is unchanged', async t => {
   for (const fault of [null, double(null)]) {
     const {hub, cloud, sent} = relay(t)
     hub.adapters = {chat: fault}
 
     assert.throws(() => localInventory(hub), {status: 503})
     await assert.rejects(cloud.startSignIn(), {status: 503})
-    await assert.rejects(cloud.setup({ticket: 't'.repeat(43)}), {status: 503})
     assert.deepEqual(sent, [])
     assert.equal(hub.data.cloud, undefined)
     assert.equal(cloud.signIn ?? null, null)
-    assert.ok(!cloud.enabling)
   }
 })
 
