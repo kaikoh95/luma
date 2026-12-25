@@ -10,4 +10,5 @@
 - **Settings in five parts.** You, AI, Devices, Clipboard and Data, the same in the app and the portal. One default AI with its own model, effort and permissions; a Universe follows it unless you choose another there. One switch keeps the Mac awake. The reserve controls and Pause all are gone.
 - **Luma goes through its Universe.** System and Workflows first, then Notes, Goals, Schedules and your own entries. Arrows on the map show that order.
 - **What belongs together.** Plain lines on the map show linked entries, dashed ones what Luma takes to be linked, with **Keep** and **Remove**. An entry lists the same under Linked to.
-- **Safer.** A browser that never proved its key reads nothing of a Universe.
+- **A smoother map.** It keeps up with thousands of entries. On a phone one finger moves the map; hold an entry to move it.
+- **Safer.** A browser that never proved its key reads nothing of a Universe. Only your own viewer can click a macOS prompt.
