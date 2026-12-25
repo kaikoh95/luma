@@ -3433,8 +3433,6 @@ export function createEngine({ports, parts}) {
           chat: input.chat ?? null,
           page: universe
         })
-        // A plain command of the first Universe is the person's own press, and no Universe holds it back.
-        const inUniverse = flow || channel?.via === 'schedule' || action === 'luma.ask' || home !== 'none'
         const checked = gate.check(
           at,
           callOf({
@@ -3453,7 +3451,7 @@ export function createEngine({ports, parts}) {
             run,
             about,
             ask: bound,
-            universe: inUniverse ? home : null
+            universe: home
           })
         )
         if (!checked.ok) {

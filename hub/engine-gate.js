@@ -41,7 +41,7 @@ import {
 import {drawnFrom} from './workflow-definition.js'
 import {workflowPlan} from '../web/workflow-plan.js'
 import {turnReaders} from './engine-isolation.js'
-import {computersIn, resolvedIn} from './universe-home.js'
+import {computersIn, firstUniverse} from './universe-home.js'
 import {nameOf} from './connector-standing.js'
 import {choiceOf} from './provider-choices.js'
 import {noteFacts} from './products-notes.js'
@@ -347,16 +347,13 @@ export function createGate(parts) {
     if (row.second !== 'none' && !rights.scopes.has(row.second)) no('scope_needed', '4')
   }
 
-  // A run in a Universe that leaves a computer out does not get it as target. A run that is not there yet is judged
-  // by the Universe that the call would open it in; a plain command of the first Universe is in none.
+  // A run in a Universe that leaves a computer out does not get it as target. The first Universe's list holds no run
+  // back. A run that is not there yet is judged by the Universe that the call would open it in.
   function leftOut(view, runId, opening, machine) {
     const run = runId ? view.run(runId) : null
-    const universe = run
-      ? run.kind === 'command' && !run.universe
-        ? null
-        : resolvedIn(view, run.universe, run.account)
-      : opening && resolvedIn(view, opening)
-    const only = universe ? computersIn(view, universe) : 'none'
+    const universe = run ? run.universe : opening
+    if (!universe || universe === 'none' || universe === firstUniverse(view)) return false
+    const only = computersIn(view, universe)
     return only !== 'none' && !only.includes(machine)
   }
 
@@ -378,8 +375,7 @@ export function createGate(parts) {
       if (!granted) no('target_not_granted', '4')
       if (typeof provider === 'string' && rights.providers !== 'all' && !rights.providers.has(machine + '/' + provider))
         no('target_not_granted', '4')
-      if (requester.account.standing === 'owner' && leftOut(view, runId, opening, machine))
-        no('target_not_granted', '4')
+      if (leftOut(view, runId, opening, machine)) no('target_not_granted', '4')
     }
     if (typeof universe === 'string' && rights.universes !== 'all' && !rights.universes.has(universe))
       no('not_found', '4')

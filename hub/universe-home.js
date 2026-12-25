@@ -33,7 +33,7 @@ export const firstUniverse = view => firstRow(view)?.id ?? null
 
 // The Universe that a stored name stands for. A row or run of another account, a member's, has no Universe.
 /** @param {View} view @param {string | null | undefined} universe @param {string} [account] @returns {string} */
-export function resolvedIn(view, universe, account) {
+function resolvedIn(view, universe, account) {
   if (universe && universe !== 'none') return universe
   const first = firstRow(view)
   return first && (account === undefined || first.account === account) ? first.id : 'none'
@@ -79,8 +79,14 @@ export function isThere(view, id) {
 export const computersIn = (view, id) =>
   isThere(view, id) ? (view.row('universes', id).restrictedTo ?? 'none') : 'none'
 
-/** @param {View} view @param {Row} row */
-export const computersOf = (view, row) => computersIn(view, homeOf(view, row))
+// The computers that hold a row. The first Universe's list holds its entries alone, as before there were others, so that
+// nothing from before is hidden by it. The list of any other holds all that is in it.
+/** @param {View} view @param {Row} row @returns {'none' | string[]} */
+export function computersOf(view, row) {
+  const home = homeOf(view, row)
+  const entry = row.kind === 'universe' || row.kind === 'universe-entry'
+  return !entry && home === firstUniverse(view) ? 'none' : computersIn(view, home)
+}
 
 // ---------------------------------------------------------------- what a row or a run is written with
 // The first Universe is written as 'none', so the store has one form for it.

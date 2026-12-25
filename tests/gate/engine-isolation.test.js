@@ -325,16 +325,20 @@ test('turnReaders over its table: each machine once, null left out', () => {
   for (const [asked, readers] of table) assert.deepEqual(turnReaders(asked), readers)
 })
 
-test('a Universe closes its entries when locked and keeps its computers for every item of it', async () => {
+test('a Universe’s computers hide its own items, but no old note of the first one and nothing from a program', async () => {
   const w = await world()
   const first = {kind: 'universe', body: {origin: 'local', first: true}}
   await w.universe('home', {...first, status: 'locked'})
   assert.equal(w.read(w.app, item('n1')), true, 'a locked Universe does not close notes')
   assert.equal(w.read(w.app, item('e1', {kind: 'universe-entry', universe: 'home'})), 'not_found')
   await w.universe('home', {...first, restrictedTo: [M1]})
-  assert.equal(w.read(w.app, item('n1'), {readers: [M2]}), 'not_found', 'a left-out computer gets no note')
-  assert.equal(w.read(w.app, item('n1'), {readers: [M1]}), true)
-  assert.equal(w.read(w.connection, item('n1')), 'not_found', 'a program gains nothing')
+  await w.universe('uni-2', {kind: 'universe', body: {origin: 'local'}, restrictedTo: [M1]})
+  const second = item('n3', {universe: 'uni-2'})
+  assert.equal(w.read(w.app, item('n1'), {readers: [M2]}), true, 'an old note stays')
+  assert.equal(w.read(w.connection, item('n1')), true)
+  assert.equal(w.read(w.app, second, {readers: [M2]}), 'not_found', 'a left-out computer gets no note of it')
+  assert.equal(w.read(w.app, second, {readers: [M1]}), true)
+  assert.equal(w.read(w.connection, second), true, 'the grant still reads it')
   const member = {...w.app, account: {id: OTHER, standing: 'member'}}
   const theirs = item('n2', {account: OTHER, author: {kind: 'member', id: OTHER, label: 'none'}})
   assert.equal(w.read(member, theirs, {readers: [M2]}), true, "a member's row is judged as before")
