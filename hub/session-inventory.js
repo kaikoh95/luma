@@ -11,7 +11,8 @@ export function inventoryOwner(hub,self){
   const sender=hub.clipOwner(self)
   // A pairing whose control the owner stopped reaches no terminal.
   return !!sender && !sender.screenStopped && hub.identity(self).id==='owner' &&
-    (self===baseId || (sender.platform==='web' && !!sender.cloudPin && Date.parse(sender.expiresAt)>Date.now()))
+    (self===baseId || (sender.platform==='web' && !!sender.cloudPin && Date.parse(sender.expiresAt)>Date.now() &&
+      !hub.data?.cloud?.unverifiedChatLinks?.includes(self)))
 }
 
 // Project even authenticated replies. In particular, a counts request must

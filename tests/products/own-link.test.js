@@ -6,6 +6,7 @@ import {CloudTasks} from '../../hub/cloud.js'
 import {LinkedMac} from '../../hub/linked.js'
 import {LinkedScreen, ScreenRelay} from '../../hub/screen-link.js'
 import {directOwner} from '../../hub/paired-terminal.js'
+import {inventoryOwner} from '../../hub/session-inventory.js'
 import {workspaceTerminal, dropTerminals} from '../../hub/workspace-terminal.js'
 
 /** A linked screen with no network: what it would poll and stop is left out. */
@@ -119,6 +120,7 @@ test('a browser whose workspace was never proved reaches no screen and no termin
     const far = /** @type {any} */ ({device: {id: 'far', accountId: 'owner', platform: 'macos'}, terminalDirect: true})
     assert.equal(new ScreenRelay(service).ownerViewer('web1', far), proved)
     assert.equal(directOwner(service, 'web1', far), proved)
+    assert.equal(inventoryOwner(hub, 'web1'), proved)
   }
   await assert.rejects(portal({proved: false}).list(), {status: 403})
 })
