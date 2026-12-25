@@ -59,7 +59,6 @@
       </a>
     </div>
     <div class="workspace-updates">
-      <button id="resume-assist" class="linked" data-nav="chat"><i data-icon="monitor"></i>Return to shared screen</button>
       <div id="sync-health" class="linked" hidden>
         <span id="sync-label" role="status" aria-atomic="true"></span>
         <time id="sync-age" aria-live="off"></time>
@@ -68,6 +67,10 @@
       <button class="icon linked" id="refresh" hidden title="Refresh workspace" aria-label="Refresh workspace"><i data-icon="refresh"></i></button>
     </div>
     <div class="la-header-actions">
+      <div id="screen-chip" hidden>
+        <button type="button" class="btn" id="screen-chip-show"><i data-icon="monitor"></i><span>Shared screen</span></button>
+        <button type="button" class="btn" id="screen-chip-end" aria-label="End screen sharing" title="End screen sharing"><i data-icon="close"></i><span>End</span></button>
+      </div>
       <div data-notification-control hidden></div>
       <button id="account-login" type="button" class="btn primary" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5M3 12h12m-4-4 4 4-4 4"/></svg>Login</button>
       <div id="account">

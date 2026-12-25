@@ -207,6 +207,11 @@ const inputLimit=4000
 
 export const desktopBlocked=reason=>endedText.get(reason)||''
 
+// The header chip of a share that this tab looks away from. Nothing else is a reason for one.
+export function sharedChip({session:s,self,initiated,name,now,onScreen}){
+  return s?.active && !s.hosting && s.id===initiated && s.sender===self && s.until>now && !onScreen?{id:s.id,name}:null
+}
+
 export function assistancePanel({owner=false,relay=false,state,api,refresh,button,esc,icon,modal,$,toast,close,handlers,chatId,terminal,before,screenChat,openScreenChat,
   taskChat=()=>undefined,explicitButton=()=>undefined,canSaveScreenChat=()=>true,canReconnect=()=>true,destination=()=>'mac',selected=()=>true,machineName=()=>'Coordinator Mac'}){
   const main=$('main'), host=document.createElement('section')

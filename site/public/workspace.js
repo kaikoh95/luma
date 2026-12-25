@@ -27,6 +27,8 @@ let generation=0, refreshID=0, screen, assistance, dismissed='', expiry, freshne
 let online=navigator.onLine!==false, refreshRead, recheck=false, grantTimer, healthTimer
 let lastSync=0, failures=0, wakeQueued=false, paused=false, pendingPool
 let stateAfter=0
+// Set once the screen module has loaded. endingChip is a share whose End was pressed.
+let chipFor=()=>null, chipID, endingChip=''
 const revoked='Your access to this Constellation expired or was removed.'
 let initiatedScreen,initiatedTarget,wantedTarget='mac'
 // Where a product of v1 takes the place of a page of today (Contract 5.2): <page>:{class,load}.
@@ -44,6 +46,7 @@ const portalNames={clips:'clipboard',organizer:'notes'}
 const sections=page=>document.querySelectorAll('.workspace [data-page="'+page+'"]')
 // Draws the product of this page in place of today's, or leaves the product that was there. True where one is drawn.
 function syncProduct(page=view.route()){
+  queueMicrotask(paintChip)
   // Storage stands in the menu only where its class is at v1.
   const storage=sidebarStorage(!!(latest?.engine && engineShell?.on('storage')))
   if(storage) storage.onclick=()=>view.go('storage')
@@ -360,6 +363,39 @@ function syncRemotes(){
   if(viewer) remotes.place(viewer,screenAnchor)
   remotes.sync()
   beamChat.sync()
+  paintChip()
+}
+function paintChip(){
+  const s=assistance?.session
+  const chip=s?chipFor({session:s,self:peer?.id,initiated:initiatedScreen,name:screenName(),now:Date.now(),
+    onScreen:!!$('live-assist')?.getClientRects().length}):null
+  const shown=!!chip && chip.id!==endingChip
+  chipID=chip?.id
+  $('screen-chip').hidden=!shown
+  if(shown) $('screen-chip-show').setAttribute('aria-label','Show the shared screen of '+chip.name)
+  $('link-pool')?.classList.toggle('chipped',shown)
+}
+$('screen-chip-show').onclick=()=>{
+  const id=chipID
+  if(!id || !screen) return
+  view.go('desktops')
+  void screen.command('assist-view',id)
+}
+$('screen-chip-end').onclick=async()=>{
+  const id=chipID
+  if(!id || !screen) return
+  endingChip=id
+  paintChip()
+  try{await screen.command('assist-stop',id)}
+  catch{
+    // The share may still run: show it again at the next state.
+    if(dismissed===id) dismissed=''
+    status('Screen sharing did not stop. Try again.',true)
+    await refreshState()
+  }finally{
+    endingChip=''
+    paintChip()
+  }
 }
 function openDesktops(chat){
   remoteFor={chat,route:view.route()}
@@ -453,6 +489,7 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
   else closeDesktops()
   if(detail==='browsers') showBrowsers()
   screen?.status()
+  paintChip()
   if(detail==='beams' && !beamPage){
     const host=$('beams')
     loadingShell(host,{label:'Loading Beams',kind:kindOf('beams')})
@@ -1504,7 +1541,8 @@ document.addEventListener('keydown',event=>{
 })
 // Screen assistance is optional. A missing panel must not disable the rest of the page.
 let latestAccess
-import('/assist.js').then(({assistancePanel,desktopGuide:guide,desktopBlocked:block})=>{
+import('/assist.js').then(({assistancePanel,desktopGuide:guide,desktopBlocked:block,sharedChip})=>{
+  chipFor=sharedChip
   desktopGuide=guide
   desktopBlocked=block
   screen=assistancePanel({
@@ -2428,7 +2466,11 @@ function wake(){
   else if($('signin').hidden) void run(restore,false)
   else checkAccount()
 }
-document.addEventListener('visibilitychange',()=>document.hidden?pause():wake())
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden) pause()
+  else wake()
+  paintChip()
+})
 window.addEventListener('offline',()=>{
   online=false
   cancelRead()
