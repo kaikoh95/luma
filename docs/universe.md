@@ -12,7 +12,7 @@ Your Universe counts wherever you ask: a message, a goal, a schedule and each st
 
 Luma matches your own words: the message, the goal, the schedule's request, a step's instructions and the run's input. Step instructions that a model wrote match nothing unless full access was allowed for that step, or until you change and save it. It never matches text from outside or from another step. Mentioned entries count first, then standing instructions, then relevant ones. A relevant entry is left out whole when the three together would pass 16,000 bytes.
 
-An entry for another computer stays there. A workflow step leaves out an automatic entry that a later step's computer may not have. A standing instruction for one computer still goes to every step on it. If a chat model would hand work to a computer that such an entry may not reach, Luma says so instead. Guests, members, connected programs and words that a connected program drafted get nothing by themselves. A local-only request sends nothing to a program. A goal that runs a workflow gives it the goal's brief, evidence and references.
+An entry for another computer stays there. A workflow step leaves out an automatic entry that a later step's computer may not have. A standing instruction for one computer still goes to every step on it. If a chat model would hand work to a computer that such an entry may not reach, Luma says so instead. Guests, members, connected programs and words that a connected program drafted get nothing by themselves. A local-only request sends nothing to a program. A step's answer goes to the later steps, also on other computers, and can repeat what the step was given. A goal that runs a workflow gives it the goal's brief, evidence and references.
 
 ## Local and linked Universes
 
