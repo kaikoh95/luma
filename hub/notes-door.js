@@ -5,6 +5,8 @@
 import {randomBytes} from 'node:crypto'
 import {newId as identityId} from './engine-identity.js'
 import {sendsAs} from './engine-routes.js'
+import {homeOf} from './universe-home.js'
+import {askedUniverse, takes, toldWith} from './universe-lists.js'
 import {createUploads} from './workspace-uploads.js'
 import {fromSpan, textAt} from './workspace-texts.js'
 import {createWorkspace} from './workspace.js'
@@ -104,7 +106,7 @@ function headOf(
   view,
   channel,
   row,
-  {body = bodyOf(view, row), revision = row.revision, shared = sharedIds(view)} = {}
+  {body = bodyOf(view, row), revision = row.revision, shared = sharedIds(view), requester = null} = {}
 ) {
   const files = filesOf(view, channel, body)
   const tasks = {open: 0, done: 0}
@@ -126,14 +128,16 @@ function headOf(
     updatedAt: body.updatedAt ?? null,
     author: row.author,
     draftedBy: row.draftedBy,
-    deleted: row.status === 'deleted'
+    deleted: row.status === 'deleted',
+    ...toldWith(view, requester, row)
   }
 }
 
 const filterNames = ['pinned', 'drafts', 'tag', 'files', 'recordings', 'deleted']
 
-function heads({view, channel, input, device}) {
+function heads({view, channel, requester, input, device}) {
   mayRead(view, channel, device)
+  const universe = askedUniverse(requester, input.universe)
   const {query = '', filter = {}, cursor = null, limit = headLimit} = input
   if (typeof query !== 'string' || query.length > queryChars || !query.isWellFormed()) throw invalid()
   if (!isObject(filter) || Object.keys(filter).some(name => !filterNames.includes(name))) throw invalid()
@@ -147,6 +151,7 @@ function heads({view, channel, input, device}) {
   const found = []
   for (const row of view.rows('notes')) {
     if (!readable(channel, row) || (row.status === 'deleted') !== (filter.deleted === true)) continue
+    if (universe !== null && !takes(view, universe, homeOf(view, row))) continue
     const body = bodyOf(view, row)
     if (filter.pinned && body.pinned !== true) continue
     if (filter.drafts && body.draft !== true) continue
@@ -163,7 +168,7 @@ function heads({view, channel, input, device}) {
   const end = from + Math.min(limit, headLimit)
   const shared = sharedIds(view)
   return {
-    items: found.slice(from, end).map(({row, body}) => headOf(view, channel, row, {body, shared})),
+    items: found.slice(from, end).map(({row, body}) => headOf(view, channel, row, {body, shared, requester})),
     next: end < found.length ? 'h1.' + end : null,
     total: found.length
   }
@@ -226,7 +231,7 @@ const untexted = held => ({
   on: without(held.on)
 })
 
-function open({view, channel, input, device}) {
+function open({view, channel, requester, input, device}) {
   mayRead(view, channel, device)
   const row = noteOf(view, channel, input.note)
   const {body, revision} = revisionOf(view, row, input.revision ?? null)
@@ -242,7 +247,7 @@ function open({view, channel, input, device}) {
   // The whole index is too large for the relay: the range has its blocks, and the copy has the rest.
   const {text, blocks: _, ...rest} = body
   return {
-    head: headOf(view, channel, row, {body, revision}),
+    head: headOf(view, channel, row, {body, revision, requester}),
     body: rest,
     blocks: index.blocks.filter(block => block.start < range.to && block.start + block.length > range.from),
     from: range.from,

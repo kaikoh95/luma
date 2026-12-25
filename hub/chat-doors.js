@@ -11,6 +11,8 @@ import {baseId} from './coordinator.js'
 import {fromConnection} from './engine-contract.js'
 import {canonical, sha} from './engine-identity.js'
 import {notebookOf} from './notes-door.js'
+import {homeOfChat} from './universe-home.js'
+import {askedUniverse, named, ownsUniverses, takes} from './universe-lists.js'
 
 const refused = (code, status) => Object.assign(Error(code), {code, status})
 const invalid = () => refused('invalid_input', 400)
@@ -142,6 +144,15 @@ function batchOf(batch, source) {
 // The box of a pairing, as hub/workspace-store.js names its file.
 const boxOf = handle => sha(Buffer.from(handle)).slice(7) + '.json'
 
+// What the history adds and leaves out for this reader: nothing for one that has no Universes.
+function ofUniverses(view, requester, /** @type {string | null} */ universe = null) {
+  if (!ownsUniverses(requester)) return {}
+  return {
+    tell: chat => named(homeOfChat(view, chat)),
+    ...(universe !== null && {within: chat => takes(view, universe, homeOfChat(view, chat))})
+  }
+}
+
 // ---------------------------------------------------------------- the entries
 export function chatDoors({history, sources, local, queue, now = Date.now}) {
   // While signed out what the app does in a chat keeps it on this machine, before anything of it is written.
@@ -207,8 +218,9 @@ export function chatDoors({history, sources, local, queue, now = Date.now}) {
 
   // ------------------------------------------------------------------ send, files and the queue
   async function send({view, host, channel, requester, input, signal}) {
-    fields(input, ['chat', 'key', 'text', 'references', 'machine', 'answer_only', 'local_only'])
+    fields(input, ['chat', 'key', 'text', 'references', 'machine', 'answer_only', 'local_only', '?universe'])
     const {chat, key, text, references, machine, answer_only, local_only} = input
+    const universe = askedUniverse(requester, input.universe)
     need(isChat(chat), isString(key), isString(text), Array.isArray(references), isStringOrNull(machine))
     need(typeof answer_only === 'boolean', typeof local_only === 'boolean')
     // The early answer. The one that holds is the gate's (Contract W, 5a).
@@ -219,7 +231,8 @@ export function chatDoors({history, sources, local, queue, now = Date.now}) {
     const words = {text, references: taken, chat, ...(machine && {machine}), answer_only, local_only}
     const start = {action: 'luma.ask', input: words, key, separateFrom: null, wait: 0, base: null}
     const rest = {deadline: null, minted: false, review: false, tell: 'chat'}
-    const result = await host.contract.start({channel, requester, input: {...start, ...rest}, signal})
+    const given = {...start, ...rest, ...(universe !== null && {universe})}
+    const result = await host.contract.start({channel, requester, input: given, signal})
     const run = result.ids.run && host.view.run(result.ids.run)
     return {result, chat, turn: run ? marks.turnIdOf(run) : null}
   }
@@ -437,8 +450,10 @@ export function chatDoors({history, sources, local, queue, now = Date.now}) {
 
   return Object.freeze({
     'chats.list': reading(({view, requester, input}) => {
-      fields(input, ['?cursor', '?limit', '?query', '?filter'])
-      const found = history.list(view, requester, input)
+      fields(input, ['?cursor', '?limit', '?query', '?filter', '?universe'])
+      const {universe: chosen, ...asked} = input
+      const universe = askedUniverse(requester, chosen)
+      const found = history.list(view, requester, asked, ofUniverses(view, requester, universe))
       // The boxes and the chats of removed devices are told to the owner alone.
       const first = (input.cursor === undefined || input.cursor === null) && requester.account.standing === 'owner'
       return first ? {...found, boxes: boxes(view), gone: gone(view, requester.account.id)} : found
@@ -446,7 +461,7 @@ export function chatDoors({history, sources, local, queue, now = Date.now}) {
     'chats.page': reading(({view, requester, input}) => {
       fields(input, ['chat', '?before', '?after', '?around', '?limit'])
       need(isChat(input.chat))
-      return history.page(view, requester, input)
+      return history.page(view, requester, input, ofUniverses(view, requester))
     }, MEMBER),
     'chats.text': reading(
       ({view, requester, input}) => history.text(view, requester, fields(input, ['id', '?from', '?to'])),
@@ -455,7 +470,7 @@ export function chatDoors({history, sources, local, queue, now = Date.now}) {
     'chats.head': reading(({view, requester, input}) => {
       fields(input, ['chat'])
       need(isChat(input.chat))
-      return history.head(view, requester, input.chat)
+      return history.head(view, requester, input.chat, ofUniverses(view, requester))
     }, MEMBER),
     'chats.source': reading(({view, host, requester, input}) =>
       sources.source(view, requester, sourceInput(input), [host.machine])

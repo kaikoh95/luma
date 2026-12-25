@@ -2,6 +2,8 @@
 // isolation's to say, and everything it may not read, or that is not there, gets one and the same answer.
 import {canonical} from './engine-identity.js'
 import {item as todayItem} from './note-item.js'
+import {homeOf} from './universe-home.js'
+import {askedUniverse, takes} from './universe-lists.js'
 import {isReference, referenceKinds, cutTitle, noteName} from '../web/references.js'
 
 const tables = {
@@ -217,7 +219,16 @@ export function createReferences({products, isolation, readers, more = {}}) {
     return named.length ? ambiguous(view, named) : missing()
   }
 
-  function search(view, requester, {query, kinds = referenceKinds, universes, cursor = null, limit = pageSize}) {
+  function search(view, requester, input) {
+    const {query, kinds = referenceKinds, universes, cursor = null, limit = pageSize} = input
+    const universe = askedUniverse(requester, input.universe)
+    const here = ({row}) => takes(view, universe, homeOf(view, row))
+    // Where one Universe is asked for, what is in it comes first and every item is told with its Universe's name.
+    const ofUniverse = thing => {
+      if (universe === null) return {}
+      const home = homeOf(view, thing.row)
+      return {here: here(thing), universe: home === 'none' ? null : (view.row('universes', home)?.title ?? null)}
+    }
     const from = cursor === null ? 0 : Number(/^r1\.(\d{1,9})$/.exec(cursor)?.[1] ?? NaN)
     if (Number.isNaN(from)) throw refused()
     const words = wordsOf(query)
@@ -252,6 +263,7 @@ export function createReferences({products, isolation, readers, more = {}}) {
           .filter(thing => (titleOf(view, thing) ?? '').toLowerCase().includes(query.toLowerCase()))
           .map(thing => ({thing, time: timeOf(thing.row.body)}))
           .sort((a, b) => b.time - a.time || byIdentity(a, b))
+    if (universe !== null && fits) fits.sort((a, b) => Number(here(b.thing)) - Number(here(a.thing)))
     const added = rowless
       .filter(kind => kinds.includes(kind) && more[kind])
       .flatMap(kind => {
@@ -272,9 +284,10 @@ export function createReferences({products, isolation, readers, more = {}}) {
       })
     const size = Math.min(limit, pageSize),
       end = from + size
-    const items = fits
-      .slice(from, end)
-      .map(({thing, text}) => hit(view, thing, {line: words.length ? excerpt(text, words) : null}))
+    const items = fits.slice(from, end).map(({thing, text}) => ({
+      ...hit(view, thing, {line: words.length ? excerpt(text, words) : null}),
+      ...ofUniverse(thing)
+    }))
     items.push(...added.slice(Math.max(0, from - fits.length), Math.max(0, end - fits.length)))
     return {items, cursor: end < fits.length + added.length ? 'r1.' + (from + items.length) : null}
   }
@@ -322,7 +335,7 @@ export function doorEntries({more = {}} = {}) {
     'references.search': entry(given => {
       const {input, view, requester} = given
       if (
-        !only(input, ['query', 'kinds', 'universes', 'cursor', 'limit']) ||
+        !only(input, ['query', 'kinds', 'universes', 'universe', 'cursor', 'limit']) ||
         typeof input.query !== 'string' ||
         !textList(input.kinds) ||
         !textList(input.universes) ||

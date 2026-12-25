@@ -1,12 +1,27 @@
 // Contract 5.21, THE DOOR: the keeper beside the host, the way of today's clients to it, the list of the Universes
-// and their rows in the index of diagrams. Everything is read from the rows: no graph is opened here.
+// and their rows in the index of diagrams, the move of a thing to another one and the mark of a chat that was seen.
+// Everything is read from the rows: no graph is opened here.
 // No ts-check: hub/universe.js, which this file imports, holds model instructions.
+import {hidden, readMark} from './chat-marks.js'
+import {canonical, sha} from './engine-identity.js'
 import {decide} from './relations.js'
 import {realClock} from './engine-clock.js'
 import {universeSources} from './universe.js'
+import {homeOf, homeOfChat, isThere, written} from './universe-home.js'
 import {createUniverseKeeper, origins} from './universe-keeper.js'
+import {away} from './universe-lists.js'
 
 const MOST = 50
+// What moves besides a chat, and where its row stands.
+const moving = {automation: 'automations', schedule: 'schedules', goal: 'goals'}
+// The text that holds the last seq of before chats were marked as seen: nothing that ran by then is unseen.
+const unseenFrom = 'unseen_from'
+const system = {kind: 'luma', id: 'none', label: 'none'}
+const textChange = (id, value) => {
+  const text = canonical(value),
+    bytes = Buffer.from(text)
+  return {table: 'texts', id, value: {id, author: system, text, bytes: bytes.length, sha: sha(bytes)}}
+}
 
 const refused = (code, status) => Object.assign(Error(code), {code, status})
 const missing = () => refused('not_found', 404)
@@ -47,6 +62,14 @@ export async function universesAttach({host, made, channelOf, clock = realClock(
       return 'this computer'
     }
   }
+  const seqs = host.view.chats().map(chat => chat.seq)
+  await host.parts.journal.transact(
+    view =>
+      view.text(unseenFrom)
+        ? {value: null}
+        : {entries: [], changes: [textChange(unseenFrom, {from: Math.max(0, ...seqs)})], value: null},
+    {lane: 'owner'}
+  )
   hosts.set(host, {keeper, name, learner: null})
   views.set(host.view, keeper)
   await keeper.start()
@@ -105,7 +128,86 @@ function shortOf(id, ids) {
   return id
 }
 
-function list({view, host, channel, requester, input}) {
+// ---------------------------------------------------------------- what a Universe holds
+// Whether this surface reads the chat: as the history says where one is given.
+function seesChat(view, requester, chat, history) {
+  if (history) return history.sees(view, requester, chat)
+  const row = view.row('chats', chat),
+    first = view.chat(chat)?.runs[0]
+  const account = row?.account ?? (first ? view.run(first).account : null)
+  return account === requester.account.id && !hidden(readMark(view, chat), row)
+}
+
+const goes = (view, run) => ['running', 'waiting'].includes(view.run(run).state) || view.waiting({run}).length > 0
+
+// The newest finished turn of a chat, told by the seq at which its run opened, which later entries do not move.
+function finished(view, chat) {
+  const runs = view.chat(chat)?.runs ?? []
+  const own = new Set(runs)
+  for (let i = runs.length - 1; i >= 0; i--) {
+    const run = view.run(runs[i])
+    if (!['turn', 'child', 'workflow'].includes(run.kind) || (run.kind !== 'child' && own.has(run.parent))) continue
+    if (['done', 'failed'].includes(run.state)) return run.openedSeq
+  }
+  return 0
+}
+
+// The seq of what the person has not seen in this chat, or 0.
+function unseenIn(view, chat) {
+  const from = view.text(unseenFrom)?.text
+  if (!from) return 0
+  const seq = finished(view, chat)
+  return seq > Math.max(JSON.parse(from).from, readMark(view, chat).seen ?? 0) ? seq : 0
+}
+
+const empty = () => ({
+  holds: {notes: 0, chats: 0, goals: 0, schedules: 0, workflows: 0},
+  waiting: [],
+  unseen: [],
+  running: []
+})
+
+// -> a Map of home to what this surface sees there.
+function tallies({view, host, channel, requester, history}) {
+  const found = new Map()
+  const of = home => found.get(home) ?? found.set(home, empty()).get(home)
+  const here = row =>
+    row.account === requester.account.id &&
+    row.status !== 'deleted' &&
+    !(channel.via === 'portal' && row.withheld !== false)
+  const may = row => host.parts.isolation?.mayRead(view, requester, row, [host.machine]) ?? true
+  for (const row of view.rows('notes'))
+    if (here(row) && row.author?.kind !== 'member') of(homeOf(view, row)).holds.notes++
+  for (const [kind, table] of Object.entries(moving)) {
+    const count = kind === 'automation' ? 'workflows' : table
+    for (const row of view.rows(table)) if (here(row) && may(row) === true) of(homeOf(view, row)).holds[count]++
+  }
+  const indexed = new Map(view.chats().map(chat => [chat.id, chat]))
+  for (const id of new Set([...indexed.keys(), ...view.rows('chats').map(row => row.id)])) {
+    if (!seesChat(view, requester, id, history)) continue
+    const one = of(homeOfChat(view, id))
+    one.holds.chats++
+    const {state, at = 0} = indexed.get(id) ?? {}
+    if (state === 'waiting') one.waiting.push({id, at})
+    if (state === 'running') one.running.push({id, at})
+    if (unseenIn(view, id)) one.unseen.push({id, at})
+  }
+  return found
+}
+
+// now: what runs, waits or has finished unseen, and the chat that a tap goes to.
+function nowOf({waiting, unseen, running}) {
+  const newest = list => [...list].sort((a, b) => b.at - a.at || order(a.id, b.id))[0]
+  const oldest = [...waiting].sort((a, b) => a.at - b.at || order(a.id, b.id))[0]
+  return {
+    running: running.length,
+    waiting: waiting.length,
+    unseen: unseen.length,
+    chat: (oldest ?? newest(unseen) ?? newest(running))?.id ?? null
+  }
+}
+
+function list({view, host, channel, requester, input, history}) {
   const held = hosts.get(host)
   if (!owners(requester) || !held) throw missing()
   if (
@@ -127,15 +229,39 @@ function list({view, host, channel, requester, input}) {
   const {keeper, name} = held
   const states = Object.fromEntries(origins.map(origin => [origin, keeper.state(origin)]))
   const all = shown(view, requester.account.id, origin => states[origin].state)
+  const tally = tallies({view, host, channel, requester, history})
+  // A locked document is shown once, but each of its Universes that holds something is told, so that nothing of the
+  // person's is out of reach. What names one that is not there is gathered in one item.
+  const listed = new Set(all.map(one => one.row.id))
+  const lost = empty()
+  let isLost = false
+  for (const [home, held] of tally) {
+    if (home === 'none' || listed.has(home)) continue
+    if (isThere(view, home)) {
+      const row = view.row('universes', home)
+      all.push({row, known: false, origin: row.body.origin, name: null})
+      continue
+    }
+    isLost = true
+    for (const name of Object.keys(lost.holds)) lost.holds[name] += held.holds[name]
+    for (const name of ['waiting', 'unseen', 'running']) lost[name].push(...held[name])
+  }
+  const chosen = all.find(one => one.row.body.default) ?? all.find(one => one.row.body.first === true)
   const ids = all.map(one => one.row.id)
   const relay = channel.via === 'portal'
-  const items = all.map(({row, known, origin, name: title}) => {
+  const items = all.map(one => {
+    const {row, known, origin, name: title} = one
     const {state, problems} = states[origin]
     const open = state === 'open' && known
     return {
       id: row.id,
       short: shortOf(row.id, ids),
       name: title,
+      colour: row.body.colour ?? 'sea',
+      first: row.body.first === true,
+      default: one === chosen,
+      holds: (tally.get(row.id) ?? empty()).holds,
+      now: nowOf(tally.get(row.id) ?? empty()),
       origin,
       place: origin === 'linked' ? 'Synced' : (relay ? 'Via ' : 'Local on ') + name(),
       state,
@@ -156,6 +282,24 @@ function list({view, host, channel, requester, input}) {
   const found = items.filter(item =>
     words.every(word => lowered(item.name ?? '').includes(word) || item.id.startsWith(word))
   )
+  if (isLost && !words.length)
+    found.push({
+      id: away,
+      short: away,
+      name: null,
+      colour: 'sea',
+      first: false,
+      default: false,
+      holds: lost.holds,
+      now: nowOf(lost),
+      origin: null,
+      place: null,
+      state: away,
+      entries: null,
+      version: null,
+      problems: 0,
+      can: {view: false, edit: false, remove: false, disconnect: false}
+    })
   const to = from + limit
   return {
     items: found.slice(from, to),
@@ -165,16 +309,92 @@ function list({view, host, channel, requester, input}) {
   }
 }
 
-export const universeDoors = () =>
-  Object.freeze({
-    'knowledge.list': Object.freeze({
-      read: true,
-      long: false,
-      through: null,
-      lane: () => null,
-      run: async call => list(call)
-    })
+// ---------------------------------------------------------------- a move and the mark of what was seen
+const isKey = value => typeof value === 'string' && value.length > 0 && value.length <= 128
+const exactly = (input, names) =>
+  !!input && typeof input === 'object' && Object.keys(input).every(key => names.includes(key))
+const no = code => ({ok: false, code})
+
+// The runs that keep an item where it is while one of them runs or waits.
+function runsFor(view, kind, id) {
+  if (kind === 'chat') return view.chat(id)?.runs ?? []
+  if (kind !== 'automation') return view.runsAbout(kind, id)
+  return view
+    .chats()
+    .flatMap(chat => view.chat(chat.id).runs)
+    .filter(run => view.run(run).automation?.id === id)
+}
+
+async function move({view: _, host, channel, requester, input, history}) {
+  if (!owners(requester)) throw missing()
+  if (!exactly(input, ['kind', 'id', 'base', 'universe'])) throw invalid()
+  const {kind, id, base = null, universe} = input
+  if (!(kind === 'chat' || Object.hasOwn(moving, kind)) || !isKey(id) || !isKey(universe)) throw invalid()
+  if (!(base === null || Number.isSafeInteger(base))) throw invalid()
+  return host.parts.journal.transact(
+    view => {
+      const open = host.stamp(channel)
+      if (!open.ok) return {value: no(open.code)}
+      const there = isThere(view, universe) && view.row('universes', universe).account === requester.account.id
+      if (!there) return {value: no('invalid_input')}
+      const to = written(view, universe)
+      const busy = () => runsFor(view, kind, id).some(run => goes(view, run))
+      if (kind === 'chat') {
+        if (!seesChat(view, requester, id, history)) return {value: no('not_found')}
+        const stays = {value: {ok: true, revision: null}}
+        if (written(view, homeOfChat(view, id)) === to) return stays
+        if (busy()) return {value: no('busy')}
+        // The field is never taken away: without it the chat would be where its first run was.
+        const changes = [textChange('chatmark_' + id, {...readMark(view, id), universe: to})]
+        return {entries: [], changes, ...stays}
+      }
+      const row = view.row(moving[kind], id)
+      const seen =
+        !!row &&
+        row.account === requester.account.id &&
+        row.status !== 'deleted' &&
+        !(channel.via === 'portal' && row.withheld !== false) &&
+        host.parts.isolation.mayRead(view, requester, row, [host.machine]) === true
+      if (!seen) return {value: no('not_found')}
+      if (written(view, homeOf(view, row)) === to) return {value: {ok: true, revision: row.revision}}
+      if (busy()) return {value: no('busy')}
+      if (base !== row.revision) return {value: no('stale_revision')}
+      // A workflow keeps its revision: its schedules and goals are bound to it, and a move changes nothing they run.
+      const next =
+        kind === 'automation'
+          ? {...row, universe: to}
+          : {...row, universe: to, revision: row.revision + 1, operation: null, digest: null}
+      const changes = [{table: moving[kind], id, value: next}]
+      return {entries: [], changes, value: {ok: true, revision: next.revision}}
+    },
+    {flush: true, lane: 'owner'}
+  )
+}
+
+function seen({requester, input, history}) {
+  if (!owners(requester)) throw missing()
+  if (!exactly(input, ['chat']) || !isKey(input.chat)) throw invalid()
+  const {chat} = input
+  return {
+    write(view) {
+      if (!seesChat(view, requester, chat, history)) return no('not_found')
+      const seq = unseenIn(view, chat)
+      const changes = seq ? [textChange('chatmark_' + chat, {...readMark(view, chat), seen: seq})] : []
+      return {ok: true, changes, value: {ok: true}}
+    }
+  }
+}
+
+// history says which chats a surface reads.
+export const universeDoors = ({history = null} = {}) => {
+  const entry = (run, {read = false, through = null, lane = () => null} = {}) =>
+    Object.freeze({read, long: false, through, lane, run: async call => run({...call, history})})
+  return Object.freeze({
+    'knowledge.list': entry(list, {read: true}),
+    'knowledge.move': entry(move, {through: 'notes', lane: input => input?.kind + ':' + input?.id}),
+    'knowledge.seen': entry(seen, {through: 'history', lane: input => 'chat:' + input?.chat})
   })
+}
 
 // The rows of Contract 5.16 for the index of diagrams: what the list shows and no more, for the same two surfaces.
 export function universeRows(view, asked) {

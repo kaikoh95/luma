@@ -2,6 +2,8 @@
 // The one index of authored drawings and its two doors (Contract 5.16, 4): the drawings of notes, the drawn
 // workflows and the rows of more. Everything is made from the source rows, kept in memory and never stored.
 import {workflowSource} from './diagram-source.js'
+import {homeOf} from './universe-home.js'
+import {askedUniverse, takes} from './universe-lists.js'
 import {open as openBlocks} from '../web/note-blocks.js'
 import {noteName} from '../web/references.js'
 
@@ -106,7 +108,8 @@ export function createDiagramIndex({more = []} = {}) {
     row.account === account && isolation.mayRead(view, requester, row, ['none']) === true
 
   function page(view, asked) {
-    const {query = '', cursor, limit = most} = asked
+    const {query = '', cursor, limit = most, universe = null} = asked
+    const here = row => universe === null || takes(view, universe, homeOf(view, row))
     if (!Number.isInteger(limit) || limit < 1 || limit > most) invalid()
     const words = lowered(query).split(/\s+/).filter(Boolean)
     const found = row => {
@@ -117,14 +120,14 @@ export function createDiagramIndex({more = []} = {}) {
       .flatMap(([kind, [table, listed]]) =>
         view
           .rows(table)
-          .filter(row => listed(row) && readable(view, asked, row))
+          .filter(row => listed(row) && readable(view, asked, row) && here(row))
           .flatMap(row => cached(view, kind, row))
       )
       .filter(({row}) => found(row))
       .sort((a, b) => compare(a.at, b.at))
     const rest = more
       .flatMap(list => list(view, asked))
-      .filter(found)
+      .filter(row => found(row) && (universe === null || row.owner === universe))
       .map((row, i) => ({at: [2, i, ...identity(row)], row}))
     const all = [...own, ...rest]
 
@@ -178,10 +181,11 @@ export function diagramDoors({more = []} = {}) {
   const entry = run => Object.freeze({read: true, lane: () => null, long: false, through: null, run})
   return Object.freeze({
     'diagrams.list': entry(({view, host, channel, requester, input}) => {
-      const {query, cursor, limit} = only(input, ['query', 'cursor', 'limit'])
+      const {query, cursor, limit, universe: chosen} = only(input, ['query', 'cursor', 'limit', 'universe'])
+      const universe = askedUniverse(requester, chosen)
       if (query !== undefined && query !== '' && !isText(query, 200)) invalid()
       if (cursor !== undefined && !isText(cursor, 2000)) invalid()
-      return index.page(view, {...asked(host, channel, requester), query, cursor, limit})
+      return index.page(view, {...asked(host, channel, requester), query, cursor, limit, universe})
     }),
     'diagrams.open': entry(({view, host, channel, requester, input}) => {
       const {kind, owner, diagram} = only(input, ['kind', 'owner', 'diagram'])
