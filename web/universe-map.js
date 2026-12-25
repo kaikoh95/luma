@@ -9,6 +9,27 @@ import {BUILTINS,FRAMES,builtinTitles,createBuiltin} from './universe-builtin.js
 const namespace='http://www.w3.org/2000/svg'
 const framed=id=>id.startsWith('theme:') || FRAMES.includes(id)
 const builtinIcons={workflows:'Layers3',notes:'StickyNote',goals:'ListChecks',schedules:'CalendarClock'}
+// An entry that goes along only where it is mentioned: the person said so, or it is a lesson of Luma whose source is
+// gone. The same rule as the rows of the entries (hub/universe-rows.js).
+const quiet=entry=>entry.apply==='asked' || entry.apply==='mention' && !!entry.learning && !entry.learning.edited
+// Above this many loose entries one arrow leads to all of them, and above this many themes they hang from one trunk.
+const MANY=12
+const THEMES=4
+// Where the stars stand on the lower half of the layer, in degrees from the right. The lowest point stays free.
+function starAngles(count){
+  const left=Math.ceil(count/2)
+  return Array.from({length:count},(_,index)=>{
+    const side=index<left?0:1,at=side?index-left:index,of=side?count-left:left
+    const degrees=14+(of>1?(side?of-1-at:at)*62/(of-1):31)
+    return side?degrees:180-degrees
+  })
+}
+// An angle of the lower half near the wanted one at which an arrow touches no star.
+function clear(stars,wanted){
+  if(stars.every(star=>Math.abs(star-wanted)>8)) return wanted
+  const marks=[...stars,0,180].sort((a,b)=>a-b)
+  return marks.slice(1).map((mark,i)=>(mark+marks[i])/2).sort((a,b)=>Math.abs(a-wanted)-Math.abs(b-wanted))[0]
+}
 function svg(tag,attributes){
   const node=document.createElementNS(namespace,tag)
   for(const [name,value] of Object.entries(attributes)) node.setAttribute(name,value)
@@ -72,7 +93,7 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
   for(const button of [zoomOut,reset,zoomIn]) button.type='button'
   controls.append(zoomOut,reset,zoomIn)
   viewport.append(canvas)
-  const said=element('p','universe-said','Luma reaches Notes, Goals and Schedules through Workflows.')
+  const said=element('p','universe-said','Through Workflows, Luma reaches Notes, Goals, Schedules and your themes and entries.')
   board.append(said,viewport)
 
   const positions=new Map([['intelligence',sun],['system',hole],['workflows',ring]])
@@ -150,6 +171,23 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
     constellation.append(device)
   }
   if(shared.childElementCount) canvas.insertBefore(shared,constellation)
+  // What the person joined to Luma or System by an own line or arrow has its way already.
+  const own=new Set()
+  for(const {from,to} of graph.edges||[]) for(const [one,other] of [[from,to],[to,from]])
+    if(one==='intelligence' || one==='system') own.add(other)
+  const joined=themes.filter(theme=>!own.has('theme:'+theme.id) && entries.some(e=>e.themes.includes(theme.id) && !quiet(e)))
+    .map(theme=>'theme:'+theme.id)
+  const loose=entries.filter(e=>!e.themes.some(id=>clusters.has(id)))
+  const free=loose.filter(e=>!quiet(e) && !own.has(e.id)).map(e=>e.id)
+  const grouped=free.length>MANY
+  // With that many, their names give way far off.
+  board.classList.toggle('crowded',grouped || joined.length>THEMES)
+  if(grouped){
+    // They stand together, in rows of their own, so that what is around them is theirs.
+    const rest=loose.filter(e=>!free.includes(e.id)).map(e=>e.id)
+    for(const group of [free,rest]) if(group.length)
+      constellation.append(element('div','universe-break'),...group.map(id=>positions.get(id)))
+  }
   for(const edge of graph.edges||[]) edges.push([edge.from,edge.to,edge.kind,edge])
   let mode,start
   const selected=new Set()
@@ -506,14 +544,25 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
     return {from,to,kind,edge,line,hit,label}
   })
   lines.prepend(def)
-  // The path: what leaves Luma goes through the layer to Notes, Goals and Schedules. It is part of the map and no
-  // line of a person, so it is not in the graph and nothing on it can be chosen.
-  const built=FRAMES.map(key=>{
-    const line=svg('path',{'data-edge':'guidance','data-built':key,'aria-hidden':'true','marker-end':'url(#'+marker+')'})
-    lines.append(line)
+  // The path: what leaves Luma goes through the layer to Notes, Goals and Schedules, and on to the themes and the
+  // loose entries. It is part of the map and no line of a person, so it is not in the graph and nothing on it can be
+  // chosen. Each strength is drawn as one group, so that what shares a trunk stays as light as one line.
+  const strong=svg('g',{class:'universe-path','aria-hidden':'true'}),faint=svg('g',{class:'universe-path universe-faint','aria-hidden':'true'})
+  def.after(strong,faint)
+  function leading(group,key){
+    const line=svg('path',{'data-edge':'guidance','data-built':key,'marker-end':'url(#'+marker+')'})
+    group.append(line)
     return {key,line}
-  })
-  // Side by side the frames hang from one branch below the layer. One below another, from a trunk down their side.
+  }
+  const built=FRAMES.map(key=>leading(strong,key))
+  const themed=joined.map(key=>leading(strong,key))
+  const single=free.map(key=>leading(faint,key))
+  const outline=grouped?svg('path',{class:'universe-group'}):null
+  const gathered=grouped?leading(faint,'loose'):null
+  if(outline) faint.append(outline)
+  const set=(line,path)=>{if(line.getAttribute('d')!==path) line.setAttribute('d',path)}
+  // Each of Notes, Goals and Schedules has an arrow of its own: side by side from three points of the layer, one below
+  // another each in a lane of its own. So has each theme while they are few. What is many hangs from one trunk.
   function lead(bounds){
     const box=el=>{
       const r=el.getBoundingClientRect()
@@ -522,35 +571,116 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
     const layer=box(ring)
     if(!layer.width) return
     const rx=layer.width/2,ry=layer.height/2,cx=layer.left+rx,cy=layer.top+ry
-    const ends=built.map(({key,line})=>{
-      const at=box(frames.get(key).frame),[x,y]=offsets.get(body(key))||[0,0]
-      return {line,at,home:{left:at.left-x*zoom,top:at.top-y*zoom}}
-    })
+    // at: where it is now. home: where it stands of its own accord.
+    const stand=el=>{
+      const at=box(el),[x,y]=offsets.get(el)||[0,0]
+      return {at,moved:!!(x || y),home:{left:at.left-x*zoom,top:at.top-y*zoom,width:at.width,height:at.height}}
+    }
+    const ends=built.map(({key,line})=>({line,...stand(frames.get(key).frame)}))
+    const below=new Map([...constellation.children].map(el=>[el,stand(el)]))
     const [first,second]=ends
-    const stacked=Math.abs(first.home.left-second.home.left)<2 && second.home.top>first.home.top+2
-    // What stands on the lowest point of the layer, the path starts below.
+    const stacked=second.home.top>=first.home.top+first.home.height-1
+    const homes=[...ends,...below.values()].map(one=>one.home).filter(one=>one.width)
+    const leftmost=Math.min(...homes.map(one=>one.left)),rightmost=Math.max(...homes.map(one=>one.left+one.width))
+    // A lane beside everything, the first one nearest. Far off the lanes keep apart.
+    const unit=Math.max(zoom,.8)
+    const lane=(side,n)=>side<0?leftmost-(8+n*6)*unit:rightmost+(8+n*6)*unit
+    const onLayer=(side,y)=>cx+side*rx*Math.sqrt(Math.max(0,1-((y-cy)/ry)**2))
+    // Straight from the edge of the layer to the edge of what was moved out of its place.
+    const straight=at=>{
+      const dx=at.left+at.width/2-cx,dy=at.top+(at.height||0)/2-cy,d=Math.hypot(dx,dy)||1,u=dx/d,v=dy/d
+      const from=1/Math.hypot(u/rx,v/ry)+3,to=Math.min(at.width/2/Math.abs(u),(at.height||1)/2/Math.abs(v))+3
+      return d>from+to?'M '+(cx+u*from)+' '+(cy+v*from)+' L '+(cx+u*(d-to))+' '+(cy+v*(d-to)):''
+    }
+    // The lowest point of the layer, or of what stands on it.
     let bottom=cy+ry
     for(const el of [name,retry]){
       const r=box(el)
-      if(r.width && r.left<cx && r.left+r.width>cx) bottom=Math.max(bottom,r.top+r.height)
+      if(r.width && r.left<cx && r.left+r.width>cx && r.top+r.height>cy) bottom=Math.max(bottom,r.top+r.height)
     }
-    const bus=(bottom+Math.min(...ends.map(end=>end.home.top)))/2
-    const rail=Math.min(...ends.map(end=>end.home.left))-12*zoom
-    const side=10*Math.PI/180
-    for(const {line,at} of ends){
-      const tx=at.left+at.width/2,ty=at.top+Math.min(30*zoom,at.height/2)
-      let path
-      if(stacked && at.left>=rail+6*zoom)
-        path='M '+(cx-rx*Math.cos(side))+' '+(cy-ry*Math.sin(side))+' H '+rail+' V '+ty+' H '+(at.left-3)
-      else if(!stacked && at.top>=bus+6) path='M '+cx+' '+(bottom+2)+' V '+bus+' H '+tx+' V '+(at.top-3)
-      else{
-        // Moved out of its place: straight from the edge of the layer to the edge of the frame.
-        const dx=tx-cx,dy=at.top+at.height/2-cy,d=Math.hypot(dx,dy)||1,u=dx/d,v=dy/d
-        const from=1/Math.hypot(u/rx,v/ry)+3,to=Math.min(at.width/2/Math.abs(u),at.height/2/Math.abs(v))+3
-        path=d>from+to?'M '+(cx+u*from)+' '+(cy+v*from)+' L '+(cx+u*(d-to))+' '+(cy+v*(d-to)):''
+    const stars=starAngles(builtin.node('workflows').items.length)
+    ends.forEach(({line,at},index)=>{
+      const tx=at.left+at.width/2
+      if(!stacked){
+        const angle=clear(stars,[132,90,48][index])*Math.PI/180
+        const x=cx+rx*Math.cos(angle),y=angle===Math.PI/2?bottom+2:cy+ry*Math.sin(angle)+3
+        const end=at.top-3,mid=(y+end)/2
+        set(line,end>y+4?'M '+x+' '+y+' C '+x+' '+mid+' '+tx+' '+mid+' '+tx+' '+end:straight(at))
+      }else if(!index){
+        set(line,at.top>bottom+4?'M '+cx+' '+(bottom+2)+' V '+(at.top-3):straight(at))
+      }else{
+        const side=index===1?-1:1,x=lane(side,0),y=cy+6*unit,ty=at.top+Math.min(30*zoom,at.height/2)
+        const edge=side<0?at.left-3:at.left+at.width+3
+        set(line,(edge-x)*side<0 && ty>y?'M '+onLayer(side,y)+' '+y+' H '+x+' V '+ty+' H '+edge:straight(at))
       }
-      if(line.getAttribute('d')!==path) line.setAttribute('d',path)
+    })
+    // The rows of what stands below, each with its top.
+    const rows=new Map()
+    let row=null
+    for(const [el,{home}] of [...below].filter(([,one])=>one.home.width && one.home.height).sort((a,b)=>a[1].home.top-b[1].home.top)){
+      if(!row || home.top>=row.bottom) row={top:home.top,bottom:home.top+home.height}
+      else row.bottom=Math.max(row.bottom,home.top+home.height)
+      rows.set(el,row)
     }
+    // Side by side the trunks leave the layer under System and its arrow, one below another from its upper flank.
+    const sun=box(hole)
+    const leave=n=>stacked?cy+6*unit-n*7*unit:Math.max(cy+ry*.5,sun.top+sun.height+4*zoom)-n*6*zoom
+    // From a lane beside the map over the gap above its row, and down to it.
+    const down=(line,at,y,side,x,start)=>{
+      const tx=at.left+at.width/2
+      set(line,y>start+4?'M '+onLayer(side,start)+' '+start+' H '+x+' V '+y+' H '+tx+' V '+(at.top-1):straight(at))
+    }
+    const topOf=el=>{
+      const one=below.get(el)
+      return one.moved || !rows.get(el)?one.at.top:rows.get(el).top
+    }
+    const above=n=>Math.max(4+n*3,(6+n*5)*zoom)
+    const own=themed.length<=THEMES
+    // Of two on one side, the one that goes deeper and then the one nearer to that side takes the outer lane, so that
+    // no two cross.
+    // Half of them go down the left and half down the right, each half those that stand on its side.
+    const listed=(own?themed:[]).map(({key,line})=>({el:clusters.get(key.slice(6)),line})).filter(item=>below.has(item.el))
+      .map(item=>({...item,at:below.get(item.el).at,top:topOf(item.el)}))
+    listed.sort((a,b)=>(a.at.left+a.at.width/2)-(b.at.left+b.at.width/2))
+    const half=Math.ceil(listed.length/2)
+    const sides=[listed.slice(0,half),listed.slice(half)]
+    const most=Math.max(sides[0].length,sides[1].length)
+    sides.forEach((list,index)=>{
+      const side=index?1:-1
+      list.sort((a,b)=>b.top-a.top || side*((b.at.left+b.at.width/2)-(a.at.left+a.at.width/2)))
+      // n counts from the lane nearest to the map. Lane 0 is that of Goals and Schedules where the frames are stacked.
+      list.forEach((item,i)=>{
+        const n=list.length-1-i,first=stacked?1:0
+        down(item.line,item.at,item.top-above(n+1),side,lane(side,n+first),leave(stacked?n+1:list.length-1-n))
+      })
+    })
+    // The one trunk, outside all other lanes.
+    const trunkLane=lane(-1,sides[0].length+(stacked?1:0)),trunkStart=leave(stacked?sides[0].length+1:most)
+    const branch=(el,line)=>{
+      const one=below.get(el)
+      // A shared entry stands above the others and has no arrow of its own.
+      if(one) down(line,one.at,topOf(el)-above(0),-1,trunkLane,trunkStart)
+    }
+    for(const {key,line} of own?[]:themed) branch(clusters.get(key.slice(6)),line)
+    const together=[]
+    for(const {key,line} of single){
+      const el=positions.get(key),one=below.get(el)
+      if(grouped && !one.moved){
+        together.push(one.home)
+        set(line,'')
+      }else branch(el,line)
+    }
+    if(!grouped) return
+    if(!together.length){
+      set(outline,'')
+      set(gathered.line,'')
+      return
+    }
+    const pad=6*zoom
+    const left=Math.min(...together.map(r=>r.left))-pad,top=Math.min(...together.map(r=>r.top))-pad
+    const right=Math.max(...together.map(r=>r.left+r.width))+pad,end=Math.max(...together.map(r=>r.top+r.height))+pad
+    set(outline,'M '+left+' '+top+' H '+right+' V '+end+' H '+left+' Z')
+    down(gathered.line,{left,top,width:right-left},top-above(0),-1,trunkLane,trunkStart)
   }
   function draw(){
     frame=0
@@ -655,12 +785,10 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
       name.replaceChildren(glyphOf(key),element('span','',title+(count?' · '+count:'')))
       name.setAttribute('aria-label','Open '+spoken)
       retry.hidden=!failed
-      // The stars stand on the lower half, from left to right, and leave its lowest point to the path below.
-      const left=Math.ceil(items.length/2)
+      // The stars stand on the lower half, from left to right, with room between them for the arrows of the path.
+      const angles=starAngles(items.length)
       orbits.replaceChildren(...items.map((item,index)=>{
-        const side=index<left?0:1,at=side?index-left:index,of=side?items.length-left:left
-        const degrees=14+(of>1?(side?of-1-at:at)*62/(of-1):31)
-        const angle=(side?degrees:180-degrees)*Math.PI/180
+        const angle=angles[index]*Math.PI/180
         const made=star(key,item,'universe-star universe-orbiting')
         made.style.left=(50+49.5*Math.cos(angle))+'%'
         made.style.top=(50+49*Math.sin(angle))+'%'

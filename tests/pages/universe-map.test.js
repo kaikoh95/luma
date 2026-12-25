@@ -833,7 +833,7 @@ test('three arrows of the path lead from the layer to the frames, follow a moved
   ])
   const on = await mount({...graphOf(), layout: {}}, {places})
   const board = on.host.querySelector('.universe-graph')
-  const arrows = () => on.host.all().filter(node => node.dataset.built)
+  const arrows = () => on.host.all().filter(node => ['notes', 'goals', 'schedules'].includes(node.dataset.built))
   const ends = () => arrows().map(node => numbers(node.attributes.d).slice(-2))
   assert.equal(arrows().length, 3)
   for (const arrow of arrows()) assert.ok(arrow.attributes['marker-end'] && !arrow.dataset.connection)
@@ -846,4 +846,17 @@ test('three arrows of the path lead from the layer to the frames, follow a moved
   assert.deepEqual([after[0], after[2]], [before[0], before[2]])
   assert.notDeepEqual(after[1], before[1])
   assert.equal(on.count('write begins'), 0)
+})
+
+test('the path leads to each theme and loose entry that goes along, and doubles no line of the person', async () => {
+  const quiet = '20000000-0000-4000-8000-00000000000e'
+  const graph = graphOf()
+  graph.entries.push({...entry(quiet, 'Quiet'), apply: 'asked'})
+  const on = await mount(graph)
+  const keys = on.host
+    .all()
+    .map(node => node.dataset.built)
+    .filter(Boolean)
+  // Free has a line of its own to Luma, Quiet goes along only where it is mentioned, and nothing stands in Three.
+  assert.deepEqual(keys, ['notes', 'goals', 'schedules', theme('one'), theme('two'), ids.d])
 })
