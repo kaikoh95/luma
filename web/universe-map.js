@@ -6,6 +6,32 @@ import {createFlock} from './view-window.js'
 import {createRelations} from './universe-relations.js'
 import {BUILTINS,FRAMES,builtinTitles,createBuiltin} from './universe-builtin.js'
 
+// WebKit dashes the whole of a path again for every tile of the map it paints, so long dashed ways make panning and
+// zooming stutter. They are drawn as short pieces instead: each a path of its own, a shared stretch only once, and a
+// straight run cut after whole periods of its dashes, so that the dashes stand where they stood.
+export function pieces(paths,period){
+  const made=new Set()
+  for(const d of paths){
+    let x=0,y=0,left=0,top=0
+    for(const [,command,rest] of d.matchAll(/([MLHVCQZ])([^MLHVCQZ]*)/g)){
+      const n=(rest.match(/-?\d+(\.\d+)?(e-?\d+)?/g)||[]).map(Number)
+      const [nx,ny]=command==='H'?[n[0],y]:command==='V'?[x,n[0]]:command==='Z'?[left,top]:[n.at(-2),n.at(-1)]
+      if(command==='M') [left,top]=[nx,ny]
+      else if(command==='C' || command==='Q') made.add('M '+x+' '+y+' '+command+' '+n.join(' '))
+      else{
+        const length=Math.hypot(nx-x,ny-y),step=period*Math.ceil(240/period)
+        for(let at=0;at<length;at+=step){
+          const from=at/length,to=Math.min(1,(at+step)/length)
+          made.add('M '+(x+(nx-x)*from)+' '+(y+(ny-y)*from)+' L '+(x+(nx-x)*to)+' '+(y+(ny-y)*to))
+        }
+      }
+      x=nx
+      y=ny
+    }
+  }
+  return [...made]
+}
+
 // The map uses real controls for labels and an SVG layer for connections.
 // Their geometry follows the same grid at wide and narrow workspace widths.
 const namespace='http://www.w3.org/2000/svg'
@@ -614,6 +640,23 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
   const outline=grouped?svg('path',{class:'universe-group'}):null
   const gathered=grouped?leading(faint,'loose'):null
   if(outline) faint.append(outline)
+  // What is seen of the path. The lines themselves are not stroked: they hold the way and its arrowhead.
+  const dashes=[strong,faint].map(group=>{
+    const holder=svg('g',{class:'universe-dashes'})
+    group.append(holder)
+    return {group,holder,drawn:''}
+  })
+  function dash(){
+    for(const one of dashes){
+      const ways=[...one.group.children].filter(line=>line!==one.holder && line!==outline).map(line=>line.getAttribute('d')||'')
+      const around=one.group===faint && outline?.getAttribute('d')||''
+      const signature=ways.join('|')+'|'+around
+      if(signature===one.drawn) continue
+      one.drawn=signature
+      const made=(d,name)=>svg('path',name?{class:name,d}:{d})
+      one.holder.replaceChildren(...pieces(ways,6).map(d=>made(d)),...pieces([around],11).map(d=>made(d,'universe-group')))
+    }
+  }
   const set=(line,path)=>{if(line.getAttribute('d')!==path) line.setAttribute('d',path)}
   // Each of Notes, Goals and Schedules has an arrow of its own: side by side from three points of the layer, one below
   // another each in a lane of its own. No line runs around the outside of what stands side by side.
@@ -867,6 +910,7 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
         }
       }
     }
+    dash()
     rule?.drawn()
   }
   const schedule=()=>{if(!frame && canvas.isConnected) frame=requestAnimationFrame(draw)}

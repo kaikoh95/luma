@@ -279,6 +279,9 @@
 .universe-connections .universe-path.universe-faint{opacity:.38}
 .universe-path path{fill:none;stroke:var(--link);stroke-width:1.25;stroke-dasharray:2 4}
 .universe-path .universe-group{stroke-dasharray:5 6}
+.universe-path>path{stroke:none}
+/* A layer of its own, so that moving the map does not paint its lines anew. */
+.universe-graph .universe-connections{transform:translateZ(0)}
 .universe-break{flex-basis:100%;height:0}
 @container (max-width:600px){
   .universe-graph.far .universe-ring .universe-ring-name{left:calc(50% + 12px);translate:0 -50%;padding-inline:10px}
