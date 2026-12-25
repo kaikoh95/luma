@@ -19,7 +19,7 @@ Granting screen control gives someone much broader access than allowing a specif
 
 ### Keeping a screen connected
 
-Choose **Back to chat** to close the viewer. Switching pages in Luma or waiting for a reply keeps an approved desktop connected. For a fresh view, open **More** by the message box and choose **Use desktops**, or open **Remotes → Desktops**. Use **Stop** to disconnect. If the host locks, the session ends. [Unlock a Mac from the viewer](#unlock-a-locked-mac), or unlock another computer where it stands and choose **Reconnect** for a new request. Closing or hiding the workspace, losing connectivity or revoking access can end the session.
+Choose **Back to chat** to close the viewer. Switching pages in Luma or waiting for a reply keeps an approved desktop connected. For a fresh view, open **More** by the message box and choose **Desktop**, or open **Desktops**. Use **Stop** to disconnect. If the host locks, the session ends. [Unlock a Mac from the viewer](#unlock-a-locked-mac), or unlock another computer where it stands and choose **Reconnect** for a new request. Closing or hiding the workspace, losing connectivity or revoking access can end the session.
 
 ## When an action runs
 
@@ -42,13 +42,13 @@ If a pinned machine is offline, unpaired or no longer allowed, the request stops
 ## Work together on screen
 
 1. On the receiving desktop, use its local Luma dashboard to enable requests in **Constellation → People**. For a linked host, pair that dashboard to the main computer first. Its screen is available only to the same paired account. A native task receiver by itself does not start a screen host. A coordinator can also accept requests from a different account if explicitly granted. Pair only with a trusted coordinator. It relays your screen and input.
-2. In the app or portal, choose **Use desktops** under **More** in a chat or open **Remotes → Desktops**. Find the computer and choose **Connect** if it already trusts your pairing, or **Request control** to ask for access. A coordinator can request a linked desktop, a paired workspace can request its coordinator, and a linked peer can request another eligible desktop. The request expires after one minute.
+2. In the app or portal, choose **Desktop** under **More** in a chat or open **Desktops**. Find the computer and choose **Connect** if it already trusts your pairing, or **Request control** to ask for access. A coordinator can request a linked desktop, a paired workspace can request its coordinator, and a linked peer can request another eligible desktop. The request expires after one minute.
 3. If prompted, review the requester on the sharing computer. Choose **Share screen** or **Share once** for one session. On Mac, use **Review screen request** to bring Luma forward. Mac approval requires the Luma app and macOS Screen Recording and Accessibility permissions. Windows uses a supported foreground window. On [compatible Linux desktops](linux-screen.md) confirm the display and input in the Wayland portal. Leave the host dashboard running.
 4. Click or tap the screen to focus it. Type, press Enter, Backspace or the arrow keys, and scroll with the wheel or a vertical swipe. Open **Keyboard** for on-screen keys, including Tab and Esc. Physical Tab and Escape stay in Luma for navigation. **Type** sends a short line. A stale frame blocks input until the screen refreshes.
 5. With reviewed steps enabled, type `Agent: scroll down then press tab` in any chat while you view the screen. Check the plan before sending input. Each plan lasts up to 30 seconds and can include up to six scroll, key or text steps. The selected model may receive the instruction to interpret. Screenshots stay out of its prompt.
 6. Choose **Stop** at either end or **Stop Sharing** on Mac. An active session has no fixed time limit. Revocation, loss of contact or an uncertain input delivery ends it. Check the result before retrying. To stop receiving requests use **Turn off** on the host, even when offline.
 
-From the computer you want to share, **Advanced → Screen sharing → Share this screen** can display a QR code. Scan it on the viewing device and sign in to your paired workspace. The link opens **Remotes → Desktops**. Choose **Connect** or **Request control** to start sharing.
+From the computer you want to share, **Advanced → Screen sharing → Share this screen** can display a QR code. Scan it on the viewing device and sign in to your paired workspace. The link opens **Desktops**. Choose **Connect** or **Request control** to start sharing.
 
 On the Mac you want to control, open **Luma → Mac permissions…** and check the installed helper as well as the app. macOS asks for Screen Recording and Accessibility once. Then use **Connect** from your paired workspace.
 
@@ -60,7 +60,7 @@ Every pairing of your own account has full control from the moment it is paired,
 
 **Whoever uses a signed-in, paired browser of yours controls the unlocked Mac**: its files, mail, terminals and chats. No press on the Mac stands in the way.
 
-To stop one, press **Stop full control** under **Remotes → Desktops** in the portal, from any browser that has full control, or choose **Require approval** on the Mac. A session of that device, and an unlock under way, ends at once. A stop reaches everything that pairing paired, and what those paired. It stays after restarts and updates, and a code that a stopped pairing makes gives a stopped one. A stopped browser is not treated as you by a linked Mac either. Unpairing a device does the same to what it paired: those stay paired, without full control. A code made on the Mac while one of your devices drives its screen counts as that device's. A stop or an unpairing reaches only what was paired from version 1.0.3 on: earlier pairings carry no record of who paired them, and stand in the list that is shown once after the update, so check them there.
+To stop one, choose **Stop control** in a computer's **⋯** menu on **Desktops** in the portal, from any browser that has full control, or choose **Require approval** on the Mac. A session of that device, and an unlock under way, ends at once. A stop reaches everything that pairing paired, and what those paired. It stays after restarts and updates, and a code that a stopped pairing makes gives a stopped one. A stopped browser is not treated as you by a linked Mac either. Unpairing a device does the same to what it paired: those stay paired, without full control. A code made on the Mac while one of your devices drives its screen counts as that device's. A stop or an unpairing reaches only what was paired from version 1.0.3 on: earlier pairings carry no record of who paired them, and stand in the list that is shown once after the update, so check them there.
 
 Full control comes back in two places only: on the Mac with **Allow full control…** and macOS confirmation, or in the stopped browser with the Mac's password. Another paired device cannot give it back, and neither can the dashboard key on its own. Turning your own screen access off stops all of your pairings.
 
@@ -82,7 +82,7 @@ The password is sealed in the browser for a key that the Mac makes for that one 
 
 ### With a monitor off
 
-An awake machine can run tasks without a screen. Use [background browsing](agent.md#work-in-a-live-tab) for tasks that need a website. To share the actual desktop, keep the machine awake, its desktop unlocked and its display available to the OS.
+An awake machine can run tasks without a screen. For a website, Luma can [read a public page](agent.md#read-a-public-page). To share the actual desktop, keep the machine awake, its desktop unlocked and its display available to the OS.
 
 - **Mac** — Set up [display readiness or a virtual display](../mac/README.md#sharing-with-the-monitor-off) on the Mac before leaving. A trusted connection may light the physical monitor if you opt in. A software monitor is useful when disconnecting a physical one. Check the main display before sharing.
 - **Windows** — When approving, you can keep the PC and display awake until sharing ends. Keep the selected window visible.
@@ -102,7 +102,7 @@ Agent screen actions are blocked while attached. **Detach** disconnects Luma’s
 
 With the Mac app active, press **⌘L** to open the Luma panel. Choose **Float** to keep the panel in view. Select **Work on screen · This Mac**, dictate or type a task, then press **Enter** or choose **Review task**. If access is missing, choose **Mac permissions** to check it. Confirm on the Mac and bring the intended window forward during the countdown. Use the native controls to pause or stop.
 
-In the portal or on another desktop, connect to an authorized shared screen with app tasks enabled. Select the Luma mascot and choose **Work on screen**, or [start from Remotes](#run-an-app-task). Check the destination and instruction before pressing **Start task**. Stop sharing before entering private details.
+In the portal or on another desktop, connect to an authorized shared screen with app tasks enabled. Select the Luma mascot and choose **Work on screen**, or [start from Desktops](#run-an-app-task). Check the destination and instruction before pressing **Start task**. Stop sharing before entering private details.
 
 The agent receives the task, app name and ordinary control labels from one foreground window. It can operate supported controls. Handle typing, sign-in, purchases and irreversible actions yourself. The task pauses or stops if the window can no longer be verified.
 
@@ -114,7 +114,7 @@ Luma Intelligence sends your instruction, app name and filtered control labels, 
 
 **Screenshot sharing is off for each new task.** When available, **Share desktop screenshots** lets Luma Intelligence send the entire shared display to the named provider at each step, even after you return to chat. Hide sensitive windows and notifications first. The provider connection and model must both accept images. A local model, signed-in CLI or API connection can support different features.
 
-Before choosing **Start task**, check the save option. Opening **Use desktops** from an available chat selects that chat by default. Starting from **Remotes → Desktops** lets you opt into a new chat. **Open chat** shows the saved task, app name, progress and result when available. Screen images and keystrokes stay out of the transcript.
+Before choosing **Start task**, check the save option. Opening **Desktop** from an available chat selects that chat by default. Starting from **Desktops** lets you opt into a new chat. **Open chat** shows the saved task, app name, progress and result when available. Screen images and keystrokes stay out of the transcript.
 
 During a visual task, **Screenshots on** above the message box reopens the viewer. **Take over** pauses the task and stops new screenshots going to the provider. Finish the step yourself, then choose **Resume with screenshots** or **Hand back to Luma** in the same window. **End task** stops the task and leaves the desktop connected. Check the result before continuing.
 
@@ -147,7 +147,7 @@ Messages in Chat and Agent use the selected model. Luma uses reported provider c
 | Goals, schedules, activity, clipboard or usage | `/goals`, `/schedules`, `/activity`, `/clipboard`, `/usage` |
 | Local owner screens | `/workflows`, `/accounts`, `/notes`, `/settings`, `/pair`, `/join`, `/setup`, `/setup/tailscale` |
 | Workspace account | App `/account` or `luma://open/account` · Portal `/workspace/account` |
-| Remotes | App `/remotes/desktops` · Portal `/workspace/remotes/desktops` |
+| Desktops | App `/remotes/desktops` · Portal `/workspace/remotes/desktops` |
 | Second Mac workspace | `/linked/goals`, `/linked/usage` |
 | Install Luma | App `/setup` or `luma://open/install` · Portal `/workspace/install` · Public `/install` |
 | Platform downloads | `/install/macos`, `/install/windows`, `/install/linux-x64`, `/install/linux-arm64` |
@@ -166,12 +166,6 @@ The private browser listener accepts its verified numeric Tailscale address and 
 
 The simplest private design keeps downloads and control on Tailscale. People allowed to reach TCP 9443 can get packages before signing in. A friendly internal name could come from [MagicDNS](https://tailscale.com/docs/features/magicdns) with an explicit allowed hostname. Tailscale’s [publicly trusted HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) record device names in certificate transparency logs. The current installer uses no public DNS records, no certificate issuance and no [Funnel](https://tailscale.com/docs/features/tailscale-funnel).
 
-## Work in a browser tab with Luma Beam
+## Beam and Luma's browser are gone
 
-Beam connects a profile in Google Chrome or Comet to the Mac that hosts your workspace coordinator. After pairing your workspace, open **Remotes → Beams** in the Mac app and choose your browser. Open `chrome://extensions` in that browser, turn on Developer mode, and load the extension from the folder displayed by Luma. Open Beam from the browser's Extensions menu and enter the setup code from Luma.
-
-Grant site access in the extension, then choose **Use Beams** under **More** in a chat or open a tab from **Remotes → Beams**. Select the coordinator Mac in chat, ask Luma to use `@Beam`, and give it the page address. Use chat or voice to steer the current task; Luma checks the same Beam tab before acting. Use the mention picker to choose a specific connected profile. Only the owner account can use Beam.
-
-**Take over** brings the assigned tab to the foreground. **Private step** pauses page observation and input while you sign in or enter private information. Use **Hand back** once the tab is ready. To share an image, open Beam from the browser toolbar while that tab is active and review the preview before sending it. The viewer displays the shared image briefly. Closing the viewer leaves the tab and run open.
-
-Use **Record workflow** while you control a Beam tab. Review the starting address and ordered steps before saving. Text entry stays a manual step. Replay from **Workflows** opens a fresh tab and pauses when it reaches a manual step or the expected page changes. Use **Disconnect** to pause a profile's connection or **Revoke connection** to require pairing again.
+Luma no longer drives a browser. A workflow with such a step does not start and names the step. Recordings from Beam stay, and can be read under **Workflows**. If you installed the Beam extension, remove it on your browser's `chrome://extensions` page.

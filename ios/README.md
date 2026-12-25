@@ -4,7 +4,7 @@
 
 Luma for iPhone requires iOS 17 or later. The Xcode project includes the SwiftUI app, Shortcuts support and a WidgetKit extension. It has no third-party Swift dependencies.
 
-**Workspace** opens your [current Luma workspace](https://luma.kaikoh.io/workspace) in the app. Sign in to use chats, Notes, workflows and Remotes. If a sign-in method requires your browser, choose **Open workspace** and sign in there. The browser and the in-app workspace have separate sign-in sessions.
+**Workspace** opens your [current Luma workspace](https://luma.kaikoh.io/workspace) in the app. Sign in to use chats, Notes, workflows and Desktops. If a sign-in method requires your browser, choose **Open workspace** and sign in there. The browser and the in-app workspace have separate sign-in sessions.
 
 **This iPhone** connects the phone to your [Luma coordinator](../README.md). Pair it to run supported actions while Luma is open on either tab. Signing out of Workspace leaves your device pairing intact. To remove the pairing, open **This iPhone → Devices**. This tab also provides local notes, device activity and quick commands.
 
@@ -68,10 +68,10 @@ Screen sharing requires a separate decision for each session. Open Luma on the p
 
 Use Luma’s [custom URL scheme](https://developer.apple.com/documentation/xcode/defining-a-custom-url-scheme-for-your-app) from Shortcuts or another app. Luma accepts only the exact spellings below. Links change the visible screen without sending a request, approving an action, changing settings or filling in a draft.
 
-For a workspace page, use `luma://open/workspace/` followed by a page name. For example, `luma://open/workspace/remotes/desktops` opens **Remotes → Desktops**. The same links work on iOS and Android, even before pairing. The workspace may ask you to sign in.
+For a workspace page, use `luma://open/workspace/` followed by a page name. For example, `luma://open/workspace/remotes/desktops` opens **Desktops**. The same links work on iOS and Android, even before pairing. The workspace may ask you to sign in.
 
 - Chat and planning pages include `chat`, `chats`, `notes`, `notes/new`, `goals`, `schedules` and `workflows`.
-- Device pages include `remotes` and `remotes/browsers` (both open Desktops), `remotes/desktops`, `clipboard`, `advanced` and `constellation`.
+- Device pages include `remotes/desktops` (`remotes`, `remotes/browsers` and `remotes/beams` open it too), `clipboard`, `advanced` and `constellation`.
 - Account and setup pages include `usage`, `settings`, `account`, `history` and `install`.
 
 | Link | Paired iPhone |
@@ -107,7 +107,7 @@ Ask your coordinator owner for a Luma sync invitation and pair using the same st
 
 The phone uses system HTTPS trust for this exact host. Task requests and responses are also encrypted between the phone and the coordinator. The relay sees a private routing value and network metadata such as timing and message sizes. The coordinator can read task contents. Resource readings travel inside the encrypted foreground refresh.
 
-The **This iPhone** connection supports optional clipboard history, attachments and phone previews with an updated coordinator. Luma sync encrypts these transfers between your phone and coordinator. An explicit command such as `Copy welcome home` still writes to your phone with history off. If a Luma sync response is interrupted, check activity and the destination before sending the command again. Luma does not automatically resend it. Use **Workspace → Remotes** to work on supported paired computers.
+The **This iPhone** connection supports optional clipboard history, attachments and phone previews with an updated coordinator. Luma sync encrypts these transfers between your phone and coordinator. An explicit command such as `Copy welcome home` still writes to your phone with history off. If a Luma sync response is interrupted, check activity and the destination before sending the command again. Luma does not automatically resend it. Use **Workspace → Desktops** to work on supported paired computers.
 
 ## Connecting over Tailscale
 

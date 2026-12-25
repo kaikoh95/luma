@@ -42,7 +42,7 @@ Choose **View → Luma intelligence…** to choose the models, or to connect a p
 | Transcribe Recording… | File menu | Opens the audio picker on macOS 26 or later. Review the language and permission before starting. |
 | Open web dashboard | File menu | Opens the same Mac hub in your default browser. |
 
-Use ⌘ 1 through ⌘ 8 in sidebar order for Chats, Remotes, Notes, Goals, Schedules, Workflows, Clipboard and Advanced. Remotes opens Desktops and Beams. Open Constellation and History from Settings. Use ⌘ 0 for Usage, ⌘ , for Settings and ⌘ K for a new chat.
+Use ⌘ 1 through ⌘ 8 in sidebar order for Chats, Desktops, Notes, Goals, Schedules, Workflows, Clipboard and Advanced. Open Constellation and History from Settings. Use ⌘ 0 for Usage, ⌘ , for Settings and ⌘ K for a new chat.
 
 Luma’s shortcuts work in its focused window or portal tab. You can click the circular menu bar icon to open its commands while using another app.
 
@@ -75,7 +75,7 @@ The display exists while Luma runs. Use the same menu to remove it. This experim
 
 Use an **Open URLs** action in Shortcuts with a link such as `luma://open/goals` or `luma://open/clipboard`. The Mac app brings its window forward and waits for the dashboard to load. If several links arrive during startup, the latest valid destination wins.
 
-The supported screen names are `chats`, `browsers`, `workflows`, `advanced`, `home`, `overview`, `pool`, `goals`, `clipboard`, `schedules`, `activity`, `notes`, `usage`, `settings`, `install`, `tailscale`, `pair` and `join`. These links only open screens. The launcher ignores query strings, fragments, pairing invitations and extra path segments by rejecting the entire link. Enter a private invitation inside Luma when pairing.
+The supported screen names are `chats`, `desktops`, `workflows`, `advanced`, `home`, `overview`, `pool`, `goals`, `clipboard`, `schedules`, `activity`, `notes`, `usage`, `settings`, `install`, `tailscale`, `pair` and `join`. These links only open screens. The launcher ignores query strings, fragments, pairing invitations and extra path segments by rejecting the entire link. Enter a private invitation inside Luma when pairing.
 
 ## Build and open
 
