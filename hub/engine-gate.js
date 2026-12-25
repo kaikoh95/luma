@@ -1,6 +1,7 @@
 // Contract W: the one gate. Every effect, launch, model call, held read and sent result passes check().
 // It reads the channel, performs no effect and never waits. It writes nothing: what must be kept comes back
 // as entries and changes, and the caller appends them.
+import {isSystem} from './universe-match.js'
 import {mayGoWhole} from './engine-routes.js'
 import {aiNeeded} from './engine-ai.js'
 import {
@@ -508,6 +509,8 @@ export function createGate(parts) {
     if (ITEM_KINDS.includes(target.kind) && target.id !== 'new') refs.push(target)
     for (const ref of refs) {
       const {kind, id} = ref
+      // @System names no row. It is the owner's alone.
+      if (isSystem(ref) && !fromConnection(requester) && requester.account.standing === 'owner') continue
       // A closed draft has no row: its own connection and the owner do not hear not_found.
       const draft = kind === 'draft' ? view.draft(id) : null
       if (draft?.closed) {

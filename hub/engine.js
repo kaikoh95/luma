@@ -2418,6 +2418,14 @@ export function createEngine({ports, parts}) {
           const {machine, provider, model = null, effort = null, mode = null} = input
           // After a press the launch is held to the route that the card showed.
           const card = at.answered(operation, ['start'])?.pinned.find(p => p.kind === 'route')
+          const along = parts.context.along(at, {
+            run,
+            step,
+            requester: by,
+            machine,
+            goal: input.goal,
+            references: input.references ?? []
+          })
           const made = parts.machine.prepare(at, {
             run,
             step,
@@ -2435,6 +2443,7 @@ export function createEngine({ports, parts}) {
               ? parts.context.earlier(at, {run, requester: by, chat: at.run(run).chat, machine})
               : null,
             references: input.references ?? [],
+            along,
             needsApprover: checked.needsApprover,
             approver
           })
@@ -2445,7 +2454,7 @@ export function createEngine({ports, parts}) {
           }
           w.add(made.entries, {run, step, operation})
           w.changes.push(...made.changes)
-          return {launch: made.launch}
+          return {launch: made.launch, missed: along.missed}
         })
       )
     let prepared = await prepare(false)
@@ -2454,7 +2463,11 @@ export function createEngine({ports, parts}) {
       prepared = await prepare(true)
     }
     if (!prepared) return
-    await driveLaunch(operation, RUN => parts.machine.dispatch(RUN, prepared.launch))
+    await driveLaunch(operation, RUN => {
+      // The run says what did not fit, as the program is told.
+      if (prepared.missed) RUN.event('progress', {text: 'Standing instructions did not fit and were left out.'})
+      return parts.machine.dispatch(RUN, prepared.launch)
+    })
   }
   async function driveLaunch(operation, go) {
     if (closed) return
@@ -2473,6 +2486,7 @@ export function createEngine({ports, parts}) {
       ...launch,
       goal: read(launch.goal),
       continuity: read(launch.continuity),
+      ...(launch.guidance && {guidance: read(launch.guidance)}),
       inputs: launch.inputs.map(i => ({...i, text: read(i.text)}))
     }
   }

@@ -1,0 +1,181 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {createWorld, ids, machineList, workflow, stepNode, resultNode, row as row_} from '../support/world.js'
+import {projectGraph} from '../../hub/universe-rows.js'
+import {universesKind} from '../../hub/products-universes.js'
+import {matchUniverse, UNIVERSE_BYTES} from '../../hub/universe-match.js'
+import {sha} from '../../hub/engine-identity.js'
+import {startGoal} from '../../hub/goal-runs.js'
+
+const universe = '11111111-1111-4111-8111-111111111111'
+const id = n => `2222222${n}-1111-4111-8111-111111111111`
+const entry = (n, text, more = {}) => ({
+  id: id(n),
+  title: 'Title ' + n,
+  text,
+  themes: [],
+  tags: [],
+  use: 'reference',
+  apply: 'named',
+  ...more
+})
+const entries = [
+  entry(1, 'STANDING', {use: 'instruction', apply: 'always', global: true}),
+  entry(2, 'RELEVANT', {title: 'kestrel', apply: 'relevant'}),
+  entry(3, 'UNRELATED', {title: 'heron', apply: 'relevant'}),
+  entry(4, 'ELSEWHERE', {title: 'kestrel', apply: 'relevant', machine: ids.laptop})
+]
+const {rows} = projectGraph({
+  graph: {id: universe, entries},
+  version: '1',
+  origin: 'local',
+  scope: 'luma-local:' + universe,
+  account: ids.account,
+  workspace: ids.workspace,
+  machine: ids.coordinator,
+  was: () => null,
+  credential: () => false,
+  digest: sha
+})
+const flow = workflow('f1000000-0000-4000-8000-000000000009', [
+  stepNode('a', ids.desk, 'claude', {instructions: 'Plan the kestrel.'}),
+  resultNode('z')
+])
+const says = {events: [{type: 'report', text: 'done', outcome: 'reported', files: []}]}
+
+async function open(t, more = {}) {
+  const [hub, desk, laptop] = machineList()
+  const both = {...desk.providers[0], holds: ['reasoning-only', 'machine-run']}
+  const world = await createWorld({
+    machines: [{...desk, providers: [both]}, hub, laptop],
+    rows: {universes: rows, automations: [flow]},
+    kinds: clock => [universesKind({clock})],
+    ...more
+  })
+  t.after(() => world.close())
+  world.machines.script(says, says)
+  return world
+}
+const marks = value => ['STANDING', 'RELEVANT', 'UNRELATED', 'ELSEWHERE'].filter(mark => value.includes(mark))
+const launched = world => world.machines.launches.at(-1).launch
+
+// Standing instructions in a part of their own, the relevant entry as an input, and nothing else of the Universe.
+function goesAlong(world) {
+  const {goal, guidance, inputs} = launched(world)
+  assert.deepEqual(marks(goal), [])
+  assert.deepEqual(marks(guidance), ['STANDING'])
+  assert.deepEqual(marks(JSON.stringify(inputs)), ['RELEVANT'])
+}
+
+test('a whole message takes the standing instructions and the relevant entry to the program', async t => {
+  const world = await open(t)
+  await world.ask('Where is the kestrel?')
+  goesAlong(world)
+})
+
+test('a step of a workflow takes them too', async t => {
+  const world = await open(t)
+  await world.done(world.start('automations.run', {automation: flow.id, revision: 1}))
+  goesAlong(world)
+})
+
+test('an API chat has the standing instructions, and the relevant entry as data', async t => {
+  const world = await open(t, {lines: [{text: 'Here.'}]})
+  await world.ask('Where is the kestrel?', {answer_only: true})
+  const {parts} = world.models.calls.at(-1)
+  const of = mark => parts.filter(part => part.text.includes(mark)).map(part => [part.name, part.trusted])
+  assert.deepEqual(of('STANDING'), [['owner-instructions', true]])
+  assert.deepEqual(of('RELEVANT'), [['knowledge', false]])
+  assert.deepEqual(of('UNRELATED'), [])
+})
+
+test('a connected program and a member get nothing of the Universe by themselves', async t => {
+  const world = await open(t)
+  const run = await world.ask('Where is the kestrel?')
+  const owner = world.owner.requester
+  const given = requester =>
+    world.parts.context.along(world.view, {
+      run: run.ids.run,
+      step: 0,
+      requester,
+      machine: ids.desk,
+      goal: 'go',
+      references: []
+    })
+  assert.equal(given(owner).entries.length, 1)
+  for (const other of [world.agent.requester, {...owner, account: {...owner.account, standing: 'member'}}]) {
+    const none = given(other)
+    assert.deepEqual([none.guidance, none.entries], [null, []])
+  }
+})
+
+test('@System is taken from the owner, and its guide goes along', async t => {
+  const world = await open(t)
+  const run = await world.ask('Help me.', {references: [{kind: 'universe-entry', id: 'system', revision: 1}]})
+  assert.equal(run.state, 'done')
+  assert.match(launched(world).guidance, /About Luma:/)
+})
+
+test('the run of a workflow that a program drafted gets nothing by itself', async t => {
+  const drafted = {...flow, draftedBy: {kind: 'connection', id: 'conn_agent', label: 'agent'}}
+  const world = await open(t, {rows: {universes: rows, automations: [drafted]}})
+  await world.done(world.start('automations.run', {automation: flow.id, revision: 1}))
+  assert.equal(world.machines.launches.length, 1)
+  assert.deepEqual(marks(JSON.stringify([launched(world).guidance, launched(world).inputs])), [])
+})
+
+const row = (name, text, more = {}) => ({
+  id: name,
+  title: name,
+  body: {text, apply: 'found', foundOn: null, scope: [], tags: [], themes: [], next: [], ...more}
+})
+
+test('the 16,000 bytes go to the named and the standing first, then to the relevant in their order', () => {
+  const half = 'x'.repeat(UNIVERSE_BYTES / 2)
+  const held = [row('named', half), row('first', 'tea', {next: ['source']}), row('big', half), row('source', 'tea')]
+  const found = matchUniverse({
+    entries: held,
+    request: 'first big',
+    machine: 'desk',
+    explicit: ['named'],
+    allowed: () => true,
+    standingBytes: 100
+  })
+  assert.deepEqual(
+    found.relevant.map(one => one.id),
+    ['first', 'source']
+  )
+  assert.equal(found.cut, true)
+})
+
+test('a goal passes its brief and its evidence to its workflow, whose step reads them as the request', async t => {
+  const plain = {
+    ...flow,
+    body: {...flow.body, nodes: [stepNode('a', ids.desk, 'claude'), resultNode('z')], arrows: [{from: 'a', to: 'z'}]}
+  }
+  const goal = row_('goal', 'goal_1', 'Inbox', {
+    classic: null,
+    status: 'active',
+    attempt: 1,
+    brief: 'Find the kestrel',
+    evidence: 'It is found',
+    references: [],
+    budget: {},
+    requester: {origin: 'none'},
+    automation: {id: flow.id, revision: 1, digest: sha(plain.body)}
+  })
+  const world = await open(t, {rows: {universes: rows, automations: [plain], goals: [goal]}})
+  await world.done(
+    startGoal({
+      host: {view: world.view, contract: world.parts.contract, workspace: {}},
+      channel: world.owner.channel,
+      requester: world.owner.requester,
+      goal: 'goal_1',
+      resume: false
+    })
+  )
+  await world.settle()
+  const {goal: asked, inputs} = launched(world)
+  assert.match(asked, /brief: Find the kestrel\\nevidence: It is found/)
+  assert.deepEqual(marks(JSON.stringify(inputs)), ['RELEVANT'])
+})
