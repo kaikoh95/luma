@@ -1,0 +1,70 @@
+/* The name of the Universe under the Luma circle, its switcher, and the colour of the named Universe.
+   Sea is Luma's own teal, so without data-universe everything looks as it did. */
+:root{--universe:var(--teal)}
+:root[data-universe=azure]{--universe:#2563c9}
+:root[data-universe=amber]{--universe:#a15c00}
+:root[data-universe=ember]{--universe:#c2412d}
+:root[data-universe=lilac]{--universe:#7a4fc4}
+:root[data-universe=rose]{--universe:#b8326f}
+:root[data-theme=dark][data-universe=azure]{--universe:#7fb2ff}
+:root[data-theme=dark][data-universe=amber]{--universe:#f5b94a}
+:root[data-theme=dark][data-universe=ember]{--universe:#ff8f7a}
+:root[data-theme=dark][data-universe=lilac]{--universe:#c3a2ff}
+:root[data-theme=dark][data-universe=rose]{--universe:#ff8fbd}
+
+#luma-agent{flex-direction:column;gap:2px}
+/* Its height stands from the first paint, so that nothing moves when the name comes. */
+#luma-agent button.la-universe{
+  position:relative;display:flex;align-items:center;justify-content:center;gap:6px;box-sizing:border-box;
+  height:24px;min-height:24px;max-width:min(220px,42vw);padding:0 10px;border-radius:999px;
+  background:transparent;font-size:12.5px;line-height:1.25;white-space:nowrap
+}
+#luma-agent button.la-universe[data-empty]{visibility:hidden}
+.la-universe-name{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.la-universe-used{flex:none;color:var(--dim);font-weight:450}
+.la-universe-lock{display:inline-flex;flex:none}
+#luma-agent .la-universe-lock svg{width:13px;height:13px}
+@media(pointer:coarse){#luma-agent button.la-universe::after{content:'';position:absolute;inset:-2px -6px -12px}}
+
+.la-universe-dot{width:9px;height:9px;flex:none;border-radius:50%;background:var(--teal)}
+.la-universe-dot[data-colour=azure]{background:#2563c9}
+.la-universe-dot[data-colour=amber]{background:#a15c00}
+.la-universe-dot[data-colour=ember]{background:#c2412d}
+.la-universe-dot[data-colour=lilac]{background:#7a4fc4}
+.la-universe-dot[data-colour=rose]{background:#b8326f}
+:root[data-theme=dark] .la-universe-dot[data-colour=azure]{background:#7fb2ff}
+:root[data-theme=dark] .la-universe-dot[data-colour=amber]{background:#f5b94a}
+:root[data-theme=dark] .la-universe-dot[data-colour=ember]{background:#ff8f7a}
+:root[data-theme=dark] .la-universe-dot[data-colour=lilac]{background:#c3a2ff}
+:root[data-theme=dark] .la-universe-dot[data-colour=rose]{background:#ff8fbd}
+
+.la-universe-list{display:grid;gap:4px}
+dialog.luma-sheet button.la-universe-row{
+  display:flex;align-items:center;gap:12px;width:100%;min-width:0;min-height:48px;margin:0;padding:8px 12px;
+  border:1px solid transparent;border-radius:14px;background:transparent;color:var(--ink);
+  font:inherit;text-align:start;cursor:pointer
+}
+dialog.luma-sheet button.la-universe-row:hover{background:var(--paper)}
+dialog.luma-sheet button.la-universe-row[aria-current=true]{background:var(--paper);border-color:var(--line)}
+dialog.luma-sheet button.la-universe-row:focus-visible{outline:2px solid var(--teal);outline-offset:-2px}
+.la-universe-title{display:flex;align-items:baseline;gap:8px;flex:1;min-width:0}
+.la-universe-title strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:560}
+.la-universe-default,.la-universe-status{flex:none;color:var(--dim);font-size:12px}
+.la-universe-status[data-waiting]{color:var(--ink);font-weight:600}
+.la-universe-none{margin:0;color:var(--dim)}
+
+/* The glow of the circle and of Home takes the colour. */
+:root[data-universe] #luma-agent .la-launch{
+  background:radial-gradient(circle,color-mix(in srgb,var(--universe) 42%,transparent),transparent 72%)
+}
+:root[data-universe] #luma-agent .la-launch[aria-expanded=true]{background:var(--mint)}
+:root[data-universe] :is(#luma-agent .la-launch,#la-panel .la-orb)[data-mood=working]:before{
+  box-shadow:0 0 12px color-mix(in srgb,var(--universe) 29%,transparent)
+}
+:root[data-universe] #la-panel .la-orb{box-shadow:0 7px 32px color-mix(in srgb,var(--universe) 15%,transparent)}
+:root[data-universe] #welcome .orb img{
+  filter:drop-shadow(0 8px 14px color-mix(in srgb,var(--universe) 40%,transparent))
+    drop-shadow(0 1px 2px color-mix(in srgb,var(--universe) 16%,transparent))
+}
+:root[data-universe] #welcome .orb:before{background:color-mix(in srgb,var(--universe) 30%,transparent)}
+@media(forced-colors:active){.la-universe-dot{forced-color-adjust:none}}

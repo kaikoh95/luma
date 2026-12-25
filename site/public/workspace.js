@@ -38,7 +38,7 @@ let initiatedScreen,initiatedTarget,wantedTarget='mac'
 // Where a product of v1 takes the place of a page of today (Contract 5.2): <page>:{class,load}.
 const pages={}
 resumeLink(window.sessionStorage)
-let engineShell,engineLoading,enginePage,seeds,products,entries,universeAsk=null,newChats
+let engineShell,engineLoading,enginePage,seeds,products,entries,universeAsk=null,newChats,universeShown
 // The sentence of unsent edits stands beside the button of the sign-out (Contract 5.11, 6).
 const unsent=unsentNote($('signout'),{scope:$('logout-scope')})
 // The shell draws Luma intelligence in a dialog, so its host is no part of the page.
@@ -86,7 +86,7 @@ function syncProduct(page=view.route()){
 async function loadEngine(){
   const version=generation
   try{
-    const [{createShell,pageSeeds},loaded,{pageClock},listed]=await Promise.all([import('./engine-shell.js'),import('./workspace-products.js'),import('./engine-client.js'),import('./page-entries.js')])
+    const [{createShell,pageSeeds},loaded,{pageClock},listed,{universeLabel}]=await Promise.all([import('./engine-shell.js'),import('./workspace-products.js'),import('./engine-client.js'),import('./page-entries.js'),import('./universe-label.js')])
     if(version!==generation) return
     products=loaded
     entries=listed
@@ -115,7 +115,9 @@ async function loadEngine(){
       },
       scope:()=>JSON.stringify([generation,latest?.self,latest?.account?.id]),
       online:()=>online,
-      doors:chatDoors})
+      doors:chatDoors,
+      // The choice of a Universe outlives a reload, which the scope of this page does not.
+      keep:()=>latest?.account?.id?JSON.stringify([latest.self,latest.account.id]):null})
     // The outbox has a scope only once the list of links has come and one of them is open (Contract 5.14, 1).
     const chatsNow=portalChats({engine:made,alerts,
       link:()=>peer && pools.some(p=>p.pool===peer.pool)?{pool:peer.pool,pools:pools.map(p=>p.pool)}:null})
@@ -123,6 +125,7 @@ async function loadEngine(){
     if(version!==generation){chatsNow.dispose();made.dispose();return}
     engineShell=made
     newChats=chatsNow
+    universeShown=universeLabel(document.querySelector('#luma-agent .la-universe'),{now:made.universe,shell:made.shell,graphs})
     handOver()
     alerts.sync(made.on('chat') && latest?.account?.role==='owner')
     // The page that stands is drawn again, so that today's code of it stops where a product takes its place.
@@ -168,6 +171,8 @@ function dropEngine(){
   alerts.reset()
   newChats?.dispose()
   newChats=undefined
+  universeShown?.dispose()
+  universeShown=undefined
   engineShell?.dispose()
   engineShell=engineLoading=enginePage=undefined
   productHost.remove()
@@ -444,6 +449,7 @@ function updatePageLoading(){
 }
 document.querySelector('.workspace').addEventListener('workspacepage',({detail})=>{
   initialPage=detail
+  engineShell?.universe.page(detail)
   // Account is a part of Settings; its old address still leads there.
   if(detail==='account') return void queueMicrotask(()=>view.go('settings'))
   if(detail==='settings') void unsent.ask()

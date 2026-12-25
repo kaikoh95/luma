@@ -1,0 +1,334 @@
+// @ts-check
+// The Universe that a window works in, for one account: SHELL.universe (plan of Universes, section 4). The list is
+// knowledge.list of the coordinator. The choice stands in sessionStorage for the window and in localStorage as the
+// start of the next one. The last list is kept sealed on the device for when the coordinator does not answer.
+
+const EVERY_MS = 30000
+const PAGES = 10
+const DATABASE = 'luma.universes'
+
+/** What a turn used, from the sources that the line "Went through" draws. @param {any[]} sources */
+export function usedWords(sources) {
+  const went = sources.filter(one => one.how)
+  if (!went.length) return null
+  const kinds = new Set(went.map(one => one.kind))
+  const only = kinds.size === 1 ? [...kinds][0] : null
+  const [one, many] =
+    only === 'note' ? ['note', 'notes'] : only === 'universe-entry' ? ['entry', 'entries'] : ['thing', 'things']
+  return went.length + ' ' + (went.length === 1 ? one : many)
+}
+
+/** The last list of each account, sealed under a key of this device that cannot be exported. */
+export function keptLists({indexedDB = globalThis.indexedDB, crypto = globalThis.crypto} = {}) {
+  const done = request =>
+    new Promise((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+  async function use(work) {
+    const request = indexedDB.open(DATABASE, 1)
+    request.onupgradeneeded = () => request.result.createObjectStore('kept')
+    const db = /** @type {any} */ (await done(request))
+    db.onversionchange = () => db.close()
+    try {
+      return await work((mode, run) => done(run(db.transaction(['kept'], mode).objectStore('kept'))))
+    } finally {
+      db.close()
+    }
+  }
+  const sealed = (name, iv) => ({name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(name)})
+  return {
+    /** @param {string} name @returns {Promise<any[] | null>} */
+    async read(name) {
+      try {
+        return await use(async on => {
+          const key = await on('readonly', table => table.get('key'))
+          const held = /** @type {any} */ (await on('readonly', table => table.get('list:' + name)))
+          if (!key || !held) return null
+          const bytes = await crypto.subtle.decrypt(sealed(name, held.iv), /** @type {any} */ (key), held.box)
+          return JSON.parse(new TextDecoder().decode(bytes))
+        })
+      } catch {
+        return null
+      }
+    },
+    /** @param {string} name @param {any[]} list */
+    async write(name, list) {
+      try {
+        await use(async on => {
+          let key = /** @type {any} */ (await on('readonly', table => table.get('key')))
+          if (!key) {
+            key = await crypto.subtle.generateKey({name: 'AES-GCM', length: 256}, false, ['encrypt', 'decrypt'])
+            await on('readwrite', table => table.put(key, 'key'))
+          }
+          const iv = crypto.getRandomValues(new Uint8Array(12))
+          const bytes = new TextEncoder().encode(JSON.stringify(list))
+          const box = await crypto.subtle.encrypt(sealed(name, iv), key, bytes)
+          await on('readwrite', table => table.put({iv, box}, 'list:' + name))
+        })
+      } catch {
+        // Nothing is lost: the list is read again from the coordinator.
+      }
+    }
+  }
+}
+
+/** Takes every kept list from this device, at a sign-out. */
+export function clearKept({indexedDB = globalThis.indexedDB} = {}) {
+  try {
+    indexedDB?.deleteDatabase?.(DATABASE)
+  } catch {}
+}
+
+const storageOf = name => {
+  try {
+    return /** @type {any} */ (globalThis)[name] ?? null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * @param {object} given
+ * @param {(entry: string, input: object) => Promise<any>} given.call
+ * @param {() => boolean} given.ready whether there is an engine to ask
+ * @param {() => boolean} given.member a member has no Universes
+ * @param {() => string | null} given.key names the account; null while nobody is known
+ * @param {() => boolean} [given.online]
+ * @param {any} [given.document]
+ * @param {{now(): number, sleep(ms: number, signal?: AbortSignal): Promise<any>}} given.clock
+ * @param {any} [given.session] @param {any} [given.local] @param {any} [given.kept]
+ */
+export function createUniverseNow({
+  call,
+  ready,
+  member,
+  key,
+  online = () => true,
+  document = globalThis.document,
+  clock,
+  session = storageOf('sessionStorage'),
+  local = storageOf('localStorage'),
+  kept = keptLists()
+}) {
+  const listeners = new Set()
+  let items = /** @type {any[]} */ ([]),
+    known = false,
+    live = false,
+    shown = /** @type {string | null} */ (null),
+    used = /** @type {string | null} */ (null),
+    started = false,
+    disposed = false,
+    generation = 0,
+    attempted = /** @type {number | null} */ (null),
+    wasOnline = true,
+    page = /** @type {string | null} */ (null),
+    told = '',
+    written = '',
+    reading = /** @type {Promise<void> | null} */ (null),
+    again = false,
+    timer = /** @type {AbortController | null} */ (null)
+
+  const slot = () => {
+    const name = key()
+    return name == null ? null : 'luma-universe:' + name
+  }
+  const get = storage => {
+    const at = slot()
+    try {
+      return at ? (storage?.getItem(at) ?? null) : null
+    } catch {
+      return null
+    }
+  }
+  const put = (storage, value) => {
+    const at = slot()
+    try {
+      if (at) storage?.setItem(at, value)
+    } catch {}
+  }
+
+  // A choice that is not there gives way to the default one. It is not forgotten: its Universe may come back.
+  function id() {
+    if (!known || member()) return null
+    const chosen = get(session) ?? get(local)
+    const found =
+      items.find(one => one.id === chosen) ?? items.find(one => one.default) ?? items.find(one => one.first) ?? items[0]
+    return found?.id ?? null
+  }
+
+  const state = () => ({
+    member: member(),
+    known: known && !member(),
+    items: known && !member() ? items : [],
+    chosen: id(),
+    shown,
+    used
+  })
+
+  function emit() {
+    const next = JSON.stringify(state())
+    if (next === told) return
+    told = next
+    for (const listener of [...listeners]) {
+      try {
+        listener()
+      } catch (error) {
+        console.error(error)
+      }
+    }
+  }
+
+  function rest() {
+    timer?.abort()
+    timer = null
+  }
+  function wait() {
+    rest()
+    if (document?.hidden || !items.some(one => one.now?.running > 0)) return
+    const mine = (timer = new AbortController())
+    clock.sleep(EVERY_MS, mine.signal).then(() => {
+      if (!mine.signal.aborted && !document?.hidden) void refresh()
+    })
+  }
+
+  async function listed() {
+    const found = []
+    let cursor = null
+    for (let at = 0; at < PAGES; at++) {
+      const answer = await call('knowledge.list', cursor ? {cursor} : {})
+      found.push(...answer.items)
+      cursor = answer.cursor
+      if (!cursor) break
+    }
+    // What names a deleted Universe is no Universe to work in.
+    return found.filter(one => one.state !== 'away')
+  }
+
+  async function read() {
+    const mine = generation,
+      name = slot()
+    attempted = clock.now()
+    try {
+      const found = await listed()
+      if (mine !== generation) return
+      items = found
+      known = live = true
+      const chosen = id()
+      if (chosen && !get(session)) put(session, chosen)
+      const short = found.map(({id, name, colour, first, default: home}) => ({id, name, colour, first, default: home}))
+      const text = JSON.stringify(short)
+      if (name && text !== written) {
+        written = text
+        void kept.write(name, short)
+      }
+      wait()
+    } catch (/** @type {any} */ error) {
+      if (mine !== generation) return
+      live = false
+      if (error?.code === 'not_found' || error?.code === 'unsupported') {
+        known = false
+        items = []
+      } else if (!known && name) {
+        const held = await kept.read(name)
+        if (mine !== generation || known) return
+        if (held?.length) {
+          items = held
+          known = true
+        }
+      }
+      wait()
+    }
+    emit()
+  }
+
+  // One read at a time, and one more after it where something asked meanwhile.
+  function refresh() {
+    if (disposed || !started || member() || !ready()) return Promise.resolve()
+    if (reading) {
+      again = true
+      return reading
+    }
+    reading = (async () => {
+      do {
+        again = false
+        await read()
+      } while (again && !disposed)
+    })().finally(() => {
+      reading = null
+    })
+    return reading
+  }
+
+  const seen = () => {
+    if (document?.hidden) rest()
+    else if (items.some(one => one.now?.running > 0)) void refresh()
+  }
+  document?.addEventListener?.('visibilitychange', seen)
+
+  return {
+    /** SHELL.universe. */
+    api: Object.freeze({
+      id,
+      all: () => structuredClone(state().items),
+      /** @param {string} next */
+      choose(next) {
+        if (typeof next !== 'string' || !next || next === 'away') return
+        put(session, next)
+        put(local, next)
+        emit()
+      },
+      /** @param {string | null} next */
+      show(next) {
+        shown = next ?? null
+        emit()
+      },
+      /** @param {string | null} text */
+      used(text) {
+        used = text ?? null
+        emit()
+      },
+      /** @param {() => void} run @returns {() => void} */
+      on(run) {
+        listeners.add(run)
+        return () => listeners.delete(run)
+      },
+      refresh
+    }),
+    state,
+    start() {
+      started = true
+      return refresh()
+    },
+    /** A state of the shell has come. */
+    update() {
+      const back = online() && !wasOnline
+      wasOnline = online()
+      if (started && (back || attempted === null || (!live && clock.now() - attempted >= EVERY_MS))) void refresh()
+      emit()
+    },
+    /** @param {string} name the page that stands now */
+    page(name) {
+      if (name === page) return
+      page = name
+      void refresh()
+    },
+    /** Another account: nothing of the one before stays. */
+    reset() {
+      generation++
+      rest()
+      items = []
+      known = live = false
+      shown = used = null
+      attempted = null
+      written = ''
+      emit()
+    },
+    dispose() {
+      this.reset()
+      disposed = true
+      listeners.clear()
+      document?.removeEventListener?.('visibilitychange', seen)
+    }
+  }
+}

@@ -3,6 +3,7 @@
 // door, openNotes makes the copy and enrols the device, and clearNotes and unsentNotes are for a sign-out.
 import * as vault from './workspace-crypto.js'
 import {createReplica, indexedStore} from './workspace-replica.js'
+import {clearKept} from './universe-now.js'
 
 const BODY_BYTES = 550000,
   PART_CHARS = 380000,
@@ -193,6 +194,8 @@ async function clearCopies(db, database, of) {
 
 export async function clearNotes({database = 'luma.notes', scope = null} = {}) {
   let left = 0
+  // The kept names of the Universes go with the copies.
+  clearKept()
   try {
     const db = await control(database, false)
     if (!db) return {left}
