@@ -395,7 +395,7 @@ export function universeClient(storage,{removedDays=null,now=Date.now}={}){
         if(entry.original) entry.files=[...(entry.files||[]),original,...files]
         else Object.assign(entry,{original,files})
       }
-      const data=organize(graph,input)
+      const data={...organize(graph,input),changedAt:new Date().toISOString()}
       if(graph.layout && JSON.stringify(data.themes)!==JSON.stringify(entry.themes)) delete graph.layout[id]
       Object.assign(entry,data)
     })

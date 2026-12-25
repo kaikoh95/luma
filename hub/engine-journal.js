@@ -1096,6 +1096,9 @@ function viewOf(now) {
   return Object.freeze({
     row: (table, key) => copy(state().tables[table]?.get(key)),
     rows: table => copy([...(state().tables[table]?.values() ?? [])]),
+    // What tells whether a row changed, and no text of it.
+    heads: table =>
+      [...(state().tables[table]?.values() ?? [])].map(({id, revision, status}) => ({id, revision, status})),
     text: key => copy(state().tables.texts.get(key)),
     run: runForm,
     runByOperation: op => runForm(state().operations.get(op)?.run),

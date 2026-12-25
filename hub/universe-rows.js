@@ -19,7 +19,7 @@ const text = value => String(value ?? '')
 // What a revision answers for. The version and the origin of a Universe row do not count. The keeper keeps
 // digest(formOf(row)) as body.form of a row that it empties, and projectGraph compares with it.
 export function formOf({title, restrictedTo, body}) {
-  const {version, origin, form, ...rest} = body
+  const {version, origin, form, at, arrow, ...rest} = body
   return {title, restrictedTo, body: rest}
 }
 
@@ -148,7 +148,7 @@ export function projectGraph({graph, version, origin, scope, account, workspace,
       if (take(entry.id)) kept.push({entry, written})
     }
 
-    // What today's rule reads upstream (selectUniverse): an end is an entry, or a theme for all of its entries.
+    // What the walk reads upstream: an end is an entry, or a theme for all of its entries.
     const byId = new Map(kept.map(one => [one.entry.id, one.entry]))
     const groups = new Map()
     for (const entry of entries) for (const theme of entry.themes || []) add(groups, 'theme:' + theme, entry.id)
@@ -178,7 +178,12 @@ export function projectGraph({graph, version, origin, scope, account, workspace,
       const everywhere = entry.apply === 'relevant' || ends.includes('intelligence')
       const always =
         entry.use === 'instruction' && entry.apply === 'always' && (words.length > 0 || entry.global === true)
-      const apply = always ? 'always' : everywhere || onMachines.length ? 'found' : 'named'
+      const {learning, original} = entry
+      // Every entry takes part unless the person says otherwise. A lesson whose source is gone, and that nobody
+      // edited, stays out: its word was 'mention' before it was 'asked'.
+      const asked = entry.apply === 'asked' || (learning && !learning.edited && entry.apply === 'mention')
+      const apply = always ? 'always' : asked ? 'named' : 'found'
+      const changed = entry.changedAt ?? entry.createdAt
 
       const next = unique(
         [...points.flatMap(point => incoming.get(point) || []), ...(entry.related || [])].flatMap(
@@ -186,7 +191,6 @@ export function projectGraph({graph, version, origin, scope, account, workspace,
         )
       ).filter(id => id !== entry.id && byId.has(id) && byId.get(id).use !== 'instruction')
 
-      const {learning, original} = entry
       const made = row({
         kind: 'universe-entry',
         id: entry.id,
@@ -207,7 +211,9 @@ export function projectGraph({graph, version, origin, scope, account, workspace,
             ? {event: learning.event ?? null, action: learning.action ?? null, at: learning.date ?? null}
             : null,
           original: original ? {id: original.id, name: text(original.name), type: text(original.type)} : null,
-          foundOn: apply === 'found' && !everywhere ? onMachines : null
+          foundOn: apply === 'found' && !everywhere && onMachines.length ? onMachines : null,
+          ...(changed && {at: String(changed)}),
+          ...(ends.includes('intelligence') && {arrow: true})
         }
       })
       listed.push(entry.id)

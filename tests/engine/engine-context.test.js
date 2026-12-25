@@ -118,6 +118,7 @@ function world(rows, {scopes = [], earlier = null} = {}) {
   const view = {
     row: (table, id) => tables[table]?.get(id) ?? null,
     rows: table => [...(tables[table]?.values() ?? [])],
+    heads: table => [...(tables[table]?.values() ?? [])],
     text: id => texts.get(id) ?? null,
     connection: id => records.find(record => record.id === id) ?? null,
     connections: () => records,

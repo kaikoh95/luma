@@ -110,11 +110,11 @@ export function undoLesson(graph, value) {
   return {ok: true}
 }
 
-// The lessons whose evidence is one of these receipts and that nobody edited are only mentioned from now on.
+// The lessons whose evidence is one of these receipts and that nobody edited go along only when mentioned.
 export function withdrawSource(graph, receipts) {
   const gone = graph.entries.filter(
-    ({learning, apply}) => learning && !learning.edited && apply !== 'mention' && receipts.includes(learning.evidence)
+    ({learning, apply}) => learning && !learning.edited && apply !== 'asked' && receipts.includes(learning.evidence)
   )
-  for (const entry of gone) entry.apply = 'mention'
+  for (const entry of gone) entry.apply = 'asked'
   return gone.map(entry => entry.id)
 }

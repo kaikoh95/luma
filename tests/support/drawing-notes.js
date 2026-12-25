@@ -38,6 +38,7 @@ export function tables() {
   const view = {
     row: (name, id) => table(name).get(id) ?? null,
     rows: name => [...table(name).values()],
+    heads: name => [...table(name).values()],
     text: id => table('texts').get(id) ?? null,
     operation: id => table('operations').get(id) ?? null
   }

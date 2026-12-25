@@ -125,6 +125,7 @@ function world({rows = [], runs = [], scopes = [], targets = 'all', hits = {}, t
   const view = {
     row: (name, id) => tables[name]?.get(id) ?? null,
     rows: name => [...(tables[name]?.values() ?? [])],
+    heads: name => [...(tables[name]?.values() ?? [])],
     text: id => texts.get(id) ?? null,
     connection: id => records.find(one => one.id === id) ?? null,
     connections: () => records,

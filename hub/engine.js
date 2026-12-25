@@ -3321,6 +3321,8 @@ export function createEngine({ports, parts}) {
 
   async function start(call) {
     if (call.channel?.via === 'bridge') return bridged(call)
+    const reading = ports.universeReady?.()
+    if (reading) await reading
     const {channel = null, requester: by, input: request, signal} = call
     const {
       action,

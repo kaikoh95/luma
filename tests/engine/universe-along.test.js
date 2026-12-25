@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import {createWorld, ids, machineList, workflow, stepNode, resultNode, row as row_} from '../support/world.js'
 import {projectGraph} from '../../hub/universe-rows.js'
 import {universesKind} from '../../hub/products-universes.js'
-import {matchUniverse, UNIVERSE_BYTES} from '../../hub/universe-match.js'
+import {createIndex} from '../../hub/universe-index.js'
+import {walk, UNIVERSE_BYTES} from '../../hub/universe-walk.js'
 import {sha} from '../../hub/engine-identity.js'
 import {startGoal} from '../../hub/goal-runs.js'
 
@@ -128,6 +129,9 @@ test('the run of a workflow that a program drafted gets nothing by itself', asyn
 
 const row = (name, text, more = {}) => ({
   id: name,
+  kind: 'universe-entry',
+  revision: 1,
+  status: 'known',
   title: name,
   body: {text, apply: 'found', foundOn: null, scope: [], tags: [], themes: [], next: [], ...more}
 })
@@ -135,16 +139,17 @@ const row = (name, text, more = {}) => ({
 test('the 16,000 bytes go to the named and the standing first, then to the relevant in their order', () => {
   const half = 'x'.repeat(UNIVERSE_BYTES / 2)
   const held = [row('named', half), row('first', 'tea', {next: ['source']}), row('big', half), row('source', 'tea')]
-  const found = matchUniverse({
-    entries: held,
+  const found = walk({
+    index: createIndex(),
+    view: {heads: () => held, row: (_, key) => held.find(one => one.id === key)},
     request: 'first big',
     machine: 'desk',
-    explicit: ['named'],
+    references: [{kind: 'universe-entry', id: 'named'}],
     allowed: () => true,
     standingBytes: 100
   })
   assert.deepEqual(
-    found.relevant.map(one => one.id),
+    found.items.map(one => one.row.id),
     ['first', 'source']
   )
   assert.equal(found.cut, true)

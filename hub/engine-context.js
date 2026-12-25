@@ -4,7 +4,8 @@ import {actorKey, fromConnection, limits} from './engine-contract.js'
 import {canonical, sha} from './engine-identity.js'
 import {turnReaders} from './engine-isolation.js'
 import {picks, sendsAs, takesPdf} from './engine-routes.js'
-import {isSystem, matchUniverse, sizeOf} from './universe-match.js'
+import {createIndex} from './universe-index.js'
+import {isSystem, sizeOf, walk} from './universe-walk.js'
 import {productGuide} from './universe.js'
 
 const deepFreeze = value => {
@@ -139,7 +140,16 @@ function quotedTranscript(row, room) {
 }
 const words = value => value.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []
 
-export function createContext({isolation, access, registry, products, clock, machineId = null, guide = () => null}) {
+export function createContext({
+  isolation,
+  access,
+  registry,
+  products,
+  clock,
+  machineId = null,
+  guide = () => null,
+  index = createIndex()
+}) {
   const quoted = new Map()
 
   // Every build judges the item first. The cache only saves writing out an item that passed again.
@@ -263,16 +273,18 @@ export function createContext({isolation, access, registry, products, clock, mac
     return [...named, ...found, ...kept.filter(one => one.kind === 'universe')]
   }
 
-  // The relevant entries of a request that the readers may have, as rows.
+  // What of the owner's own things goes along with a request, as far as the readers may have it.
   function relevantTo(view, {requester, readers, machine, request, references, standing}) {
-    return matchUniverse({
-      entries: (view.rows('universes') ?? []).filter(row => row.kind === 'universe-entry'),
+    const found = walk({
+      index,
+      view,
       request,
       machine,
-      explicit: (references ?? []).filter(({kind}) => kind === 'universe-entry').map(({id}) => id),
+      references,
       allowed: row => mayRead(view, requester, readers, row),
       standingBytes: standing ? Buffer.byteLength(standing) : 0
     })
+    return {relevant: found.items.map(one => one.row), cut: found.cut}
   }
 
   // The words of the person that a step of a run works from: their message, goal or schedule, or the instructions of

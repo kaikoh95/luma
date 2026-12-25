@@ -95,6 +95,7 @@ function world({items = [], settings = {}} = {}) {
   const view = {
     row: (table, id) => (table === 'chats' ? (rows.get(id) ?? null) : null),
     rows: () => [],
+    heads: () => [],
     text: id => (reads.texts++, texts.get(id) ?? null),
     chat: id => (chats.has(id) ? {runs: chats.get(id)} : null),
     run: id => runs.get(id) ?? null,

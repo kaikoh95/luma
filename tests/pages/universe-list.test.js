@@ -311,7 +311,8 @@ test('a lesson that waits for a destination shows its choice, its reason and Und
         at: 1000,
         until: null,
         title: 'Old',
-        apply: 'mention'
+        code: 'source_gone',
+        apply: 'named'
       },
       {...value, event: 'les_4', state: 'undone', action: 'Added', at: 1000, until: null, title: 'Away', apply: null}
     ]

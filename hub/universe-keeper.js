@@ -33,7 +33,16 @@ function withoutEarlier(view, row) {
   return changes
 }
 
-export function createUniverseKeeper({journal, clock, account, workspace, machine, sources, digest = sha}) {
+export function createUniverseKeeper({
+  journal,
+  clock,
+  account,
+  workspace,
+  machine,
+  sources,
+  digest = sha,
+  forget = () => {}
+}) {
   const {view} = journal
   const work = new Set()
   const lanes = {local: {running: false, again: false}, linked: {running: false, again: false}}
@@ -84,8 +93,10 @@ export function createUniverseKeeper({journal, clock, account, workspace, machin
   }
 
   // ACCESS ENDS: one flushed transact, before any work that waits. A row that is emptied already stays as it is.
-  const end = origin =>
-    journal.transact(
+  // What was made from the rows for searching goes in the same moment.
+  const end = origin => {
+    forget()
+    return journal.transact(
       now => {
         const changes = []
         for (const row of rowsOf(now, origin)) {
@@ -96,6 +107,7 @@ export function createUniverseKeeper({journal, clock, account, workspace, machin
       },
       {flush: true, lane: 'owner'}
     )
+  }
 
   // The words of the text originals of each entry, which the projection puts behind its text.
   async function withWords(source, graph) {
@@ -241,6 +253,12 @@ export function createUniverseKeeper({journal, clock, account, workspace, machin
     changed,
     async settled() {
       while (work.size) await Promise.all(work)
+    },
+    // For a pass that runs now, and at most this long. null where none runs, so that nothing waits a turn for it.
+    waiting(most) {
+      if (!work.size) return null
+      const done = new AbortController()
+      return Promise.race([this.settled(), clock.sleep(most, done.signal)]).then(() => done.abort())
     },
     state: origin => ({
       state: sources[origin].state(),

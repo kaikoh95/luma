@@ -32,13 +32,14 @@ import {diagramKind, noteDiagram} from './products-diagrams.js'
 import {notesKind} from './products-notes.js'
 import {commandStep} from './products-today.js'
 import {universesKind} from './products-universes.js'
-import {systemFile} from './universe-match.js'
+import {createIndex} from './universe-index.js'
+import {systemFile} from './universe-walk.js'
 import {credentialIn} from './universe.js'
 import {providerPorts} from './provider-ports.js'
 import {drawnStart} from './schedule-forms.js'
 import {createStorageCatalogue, storageDoors} from './storage-catalogue.js'
 import {createUniverseCarry} from './universe-carry.js'
-import {knowledgeToday, universeDoors, universeRows, universesAttach} from './universe-doors.js'
+import {keeperOf, knowledgeToday, universeDoors, universeRows, universesAttach} from './universe-doors.js'
 import {learningAttach, lessonDoors} from './universe-learning.js'
 
 // The order in which the products are attached. They are closed in the opposite one.
@@ -183,6 +184,8 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
   const clock = own.clock ?? realClock()
   // The host and the clip store, from the attach to its close.
   let at = null
+  // The one index of what can go along, for the turns and for the searches.
+  const index = createIndex()
 
   const offered = engineParts
     .registry([...engineParts.toolRows, ...engineParts.todayRows])
@@ -216,7 +219,7 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
       // Row 25: a schedule or a goal may start a drawn workflow that asks no person, pinned to its revision.
       automationsKind({clock, offered, drawn: drawnStart}),
       ...machines.kinds,
-      universesKind({clock})
+      universesKind({clock, index})
     ]
   })
 
@@ -251,7 +254,7 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
     chats: chats.attach,
     automations: given => automationsAttach({...given, clock, drawn: drawnStart}),
     machines: machines.attach,
-    universes: given => universesAttach({...given, clock, sources: open.sources ?? null}),
+    universes: given => universesAttach({...given, clock, sources: open.sources ?? null, forget: () => index.clear()}),
     clips: given => clipsAttach({...given, clock}),
     // Row 27, open with Kai: learning goes on only where it ran before. The stored choice is not changed.
     learning: learningAttach({models: providers.models, catalogue: machines.catalogue, clock, release: true})
@@ -312,6 +315,9 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
       ...own,
       clock,
       systemGuide: () => systemFile(dir, credentialIn),
+      index,
+      // A turn waits for a pass of the keeper that runs, so that an entry saved a moment ago is found.
+      universeReady: () => keeperOf(at)?.waiting(300),
       products: createProducts({kinds: chats.kinds}),
       models: providers.models,
       catalogue: machines.catalogue,

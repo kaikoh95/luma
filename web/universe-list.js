@@ -669,8 +669,8 @@ export function mount(host, SHELL, seed, parts = {}) {
       )
       return card
     }
-    // A lesson whose source was deleted is found by no search any more (apply 'mention').
-    const facts = [day(one.at), one.apply === 'mention' ? 'The source is gone' : ''].filter(Boolean)
+    // A lesson whose source was deleted is found by no search any more.
+    const facts = [day(one.at), one.code === 'source_gone' ? 'The source is gone' : ''].filter(Boolean)
     card.append(
       make('strong', '', one.action === 'Updated' ? 'Updated by Luma' : 'Added by Luma'),
       make('span', 'universe-list-lesson-title', one.title || ''),

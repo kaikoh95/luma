@@ -842,7 +842,7 @@ test('one at a time and 20 for a day', async () => {
   await w.close()
 })
 
-test('a source that is deleted: apply becomes mention', async () => {
+test('a source that is deleted: its lesson goes along only when mentioned', async () => {
   const w = await world({lines: [line(said(1)), line(said(2))]}).open()
   await w.journal.transact(() => ({entries: [], changes: [{table: 'notes', id: 'note-1', value: item('note-1')}]}))
   await ran(w, 1)
@@ -861,7 +861,7 @@ test('a source that is deleted: apply becomes mention', async () => {
   await w.settle()
   assert.deepEqual(
     w.lessons().map(entry => entry.apply),
-    ['mention', 'relevant']
+    ['asked', 'relevant']
   )
   assert.deepEqual([w.value(1).state, w.value(1).code, w.value(2).code], ['filed', 'source_gone', null])
   // No search finds it any more.

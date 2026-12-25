@@ -5,6 +5,7 @@
 import {limits} from './engine-contract.js'
 import {sha} from './engine-identity.js'
 import {restriction} from './engine-isolation.js'
+import {createIndex, termsOf} from './universe-index.js'
 
 const tables = {
   note: 'notes',
@@ -22,7 +23,7 @@ const most = 20
 
 const no = code => ({ok: false, code})
 
-export function universesKind({clock}) {
+export function universesKind({clock, index = createIndex()}) {
   const item = (view, {kind, id}) => {
     const row = kind === 'universe' || kind === 'universe-entry' ? view.row('universes', id) : null
     return row?.kind === kind ? row : null
@@ -101,20 +102,18 @@ export function universesKind({clock}) {
       start = Number(form[1])
     }
     // The words first: allowed is asked for the hits alone.
-    const hits = view
-      .rows('universes')
-      .filter(
-        row =>
-          row.kind === 'universe-entry' &&
-          row.body.apply === 'found' &&
+    index.fresh(view)
+    const hits = [...index.search(termsOf(input.text), {partial: true}).hits]
+      .flatMap(([key, {score}]) => {
+        const form = index.form(key)
+        const row = form?.table === 'universes' ? view.row('universes', form.id) : null
+        return row?.body.apply === 'found' &&
           (!input.universe || row.universe === input.universe) &&
           (!input.kind || row.body.kind === input.kind)
-      )
-      .map(row => {
-        const held = [row.title, row.body.text, ...row.body.tags, ...row.body.themes].join('\n').toLowerCase()
-        return {row, score: words.filter(word => held.includes(word)).length}
+          ? [{row, score}]
+          : []
       })
-      .filter(hit => hit.score && found(allowed, hit.row))
+      .filter(hit => found(allowed, hit.row))
       .sort((a, b) => b.score - a.score || (a.row.id < b.row.id ? -1 : 1))
     const data = []
     let size = 2

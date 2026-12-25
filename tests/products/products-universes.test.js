@@ -101,6 +101,7 @@ function world(graphs, {records = [], others = [], texts = []} = {}) {
   const view = {
     row: (table, id) => tables[table]?.get(id) ?? null,
     rows: table => [...(tables[table]?.values() ?? [])],
+    heads: table => [...(tables[table]?.values() ?? [])],
     text: id => held.get(id) ?? null,
     connection: id => records.find(record => record.id === id) ?? null,
     connections: () => records,
@@ -132,13 +133,13 @@ function world(graphs, {records = [], others = [], texts = []} = {}) {
 const ids = result => result.data.map(item => item.source.id)
 const graph = (id, entries, more = {}) => ({id, name: id === home ? 'Home' : 'Work', entries, ...more})
 
-test('universe.search never gives an entry with apply named or always. universe.read gives one with next cut by what the reader may read', () => {
+test('universe.search never gives an entry that is kept to being mentioned, nor a standing one. universe.read gives one with next cut by what the reader may read', () => {
   const {search, open} = world([
     graph(
       home,
       [
         entry('found'),
-        entry('named', {apply: undefined}),
+        entry('named', {apply: 'asked'}),
         entry('always', {use: 'instruction', apply: 'always', global: true}),
         entry('open', {apply: undefined}),
         entry('held', {apply: undefined, machine: B})
@@ -151,7 +152,7 @@ test('universe.search never gives an entry with apply named or always. universe.
       }
     )
   ])
-  assert.deepEqual(ids(search({text: 'green'})), ['found'])
+  assert.deepEqual(ids(search({text: 'green'})).sort(), ['found', 'open'])
   const named = open(home, 'open').data[0]
   assert.deepEqual(named.value.next, ['named'])
   assert.deepEqual(open(home, 'named').data[0].value.next, [])
@@ -293,12 +294,12 @@ test('search with Universe, kind and limit, and the hits', () => {
   assert.deepEqual(ids(search({text: 'drink'})), ['one'])
   assert.equal(search({text: 'kitchen'}).data[0].value.line, null)
   assert.deepEqual(ids(search({text: 'a'})), [])
-  // More of the words first, then the smaller ID.
-  assert.deepEqual(ids(search({text: 'tea green'})), ['one', 'three'])
+  // The better match first: of two that hold the same words, the shorter one.
+  assert.deepEqual(ids(search({text: 'tea green'})), ['three', 'one'])
   const first = search({text: 'tea', limit: 1})
-  assert.deepEqual([ids(first), first.omitted, first.cursor], [['one'], 1, 'p1.1'])
+  assert.deepEqual([ids(first), first.omitted, first.cursor], [['three'], 1, 'p1.1'])
   const rest = search({text: 'tea', limit: 1, cursor: first.cursor})
-  assert.deepEqual([ids(rest), rest.omitted, rest.cursor], [['three'], 0, null])
+  assert.deepEqual([ids(rest), rest.omitted, rest.cursor], [['one'], 0, null])
   assert.equal(search({text: 'tea', cursor: 'x'}).code, 'invalid_input')
 })
 

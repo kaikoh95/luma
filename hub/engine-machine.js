@@ -5,7 +5,7 @@ import {canonical, sha} from './engine-identity.js'
 import {withNamed} from './provider-catalogue.js'
 import {levels} from './engine-levels.js'
 import {restriction} from './engine-isolation.js'
-import {isSystem} from './universe-match.js'
+import {isSystem} from './universe-walk.js'
 
 const offline = new Set(['machine_offline', 'coordinator_offline'])
 // How long a poll is held where nothing asks for a shorter beat.

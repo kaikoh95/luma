@@ -1260,7 +1260,8 @@ test('each function of the view answers the fields of the contract and no other'
       'activitySeq',
       'step',
       'receiptsOf',
-      'stepRows'
+      'stepRows',
+      'heads'
     ].sort()
   )
   const zero = make.amounts(),

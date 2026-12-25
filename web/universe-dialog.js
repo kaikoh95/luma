@@ -511,6 +511,10 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
     machine.value = scope
     const always = el('input', '', {type: 'checkbox'})
     always.checked = entry?.apply === 'always'
+    const only = el('input', '', {type: 'checkbox'})
+    // A lesson whose source is gone stays out when a person saves it.
+    only.checked =
+      entry?.apply === 'asked' || (entry?.apply === 'mention' && !!entry.learning && !entry.learning.edited)
     const topics = el('div', '', {class: 'universe-dialog-topics'})
     const chosen = new Set(initial?.themes || [])
     for (const theme of graph.themes) {
@@ -565,6 +569,7 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
     addIcon(suggest, 'Sparkles')
     if (opened.classify) heading.append(suggest)
     const follow = check('Use as a standing instruction', always)
+    const named = check('Only when I mention it', only)
     const details = el('section', '', {class: 'universe-dialog-details'})
     details.append(
       heading,
@@ -573,6 +578,7 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
       newGroup,
       field('Use on', machine),
       follow,
+      named,
       el('small', 'Apply this instruction to matching tasks on the selected machines, even without an @ mention.')
     )
     const removeOriginal = el('input', '', {type: 'checkbox'})
@@ -611,7 +617,15 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
           themes: [...chosen],
           related: entry?.related || [],
           use: preserve ? entry.use : always.checked ? 'instruction' : 'reference',
-          apply: preserve ? entry.apply : always.checked ? 'always' : 'mention',
+          apply: always.checked
+            ? preserve
+              ? entry.apply
+              : 'always'
+            : only.checked
+              ? 'asked'
+              : preserve && entry.apply !== 'asked'
+                ? entry.apply
+                : 'mention',
           scope: preserve ? entry.scope : '',
           global: preserve ? !!entry.global : always.checked
         }

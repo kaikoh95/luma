@@ -2,7 +2,7 @@
 // It reads the channel, performs no effect and never waits. It writes nothing: what must be kept comes back
 // as entries and changes, and the caller appends them.
 import {allowed as allowedFull, fullMode, unallowedFull} from './step-marks.js'
-import {isSystem} from './universe-match.js'
+import {isSystem} from './universe-walk.js'
 import {mayGoWhole} from './engine-routes.js'
 import {aiNeeded} from './engine-ai.js'
 import {

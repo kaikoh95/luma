@@ -469,7 +469,7 @@ test('an entry that a person edited, an instruction and one with an original are
   assert.deepEqual(graph, before)
 })
 
-test('undo of an added and of an updated entry gives the graph of before. A withdrawn source makes apply mention', t => {
+test('undo of an added and of an updated entry gives the graph of before. A withdrawn source makes apply asked', t => {
   at(t)
   const person = entryOf({id: '00000000-0000-4000-8000-0000000000e2', title: 'Harbour'})
   const graph = {...newUniverse(), entries: [person], themes: [{id: 'theme-1', title: 'Sailing'}]}
@@ -504,7 +504,7 @@ test('undo of an added and of an updated entry gives the graph of before. A with
   // A withdrawn source: the unedited lesson that names its receipt is only mentioned, once.
   assert.deepEqual(withdrawSource(graph, ['rcpt_other']), [])
   assert.deepEqual(withdrawSource(graph, ['rcpt_saved']), [added.entry])
-  assert.equal(graph.entries.find(entry => entry.id === added.entry).apply, 'mention')
+  assert.equal(graph.entries.find(entry => entry.id === added.entry).apply, 'asked')
   assert.equal(person.apply, 'relevant')
   assert.deepEqual(withdrawSource(graph, ['rcpt_saved']), [])
 

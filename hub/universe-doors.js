@@ -26,7 +26,7 @@ export function learnerOf(host, learner) {
 }
 
 // ENGINE.attach of the class knowledge. clock and sources are a test's own, and are the real ones where left out.
-export async function universesAttach({host, made, channelOf, clock = realClock(), sources = null}) {
+export async function universesAttach({host, made, channelOf, clock = realClock(), sources = null, forget = () => {}}) {
   if (!host || !made?.hub || !channelOf) throw new Error('invalid_input')
   const {dir, hub, keychain, fetcher} = made
   const channel = channelOf({via: 'app', handle: null})
@@ -36,7 +36,8 @@ export async function universesAttach({host, made, channelOf, clock = realClock(
     account: channel.account.id,
     workspace: channel.workspace,
     machine: host.machine,
-    sources: sources ?? universeSources({dir, hub, keychain, ...(fetcher && {fetcher})})
+    sources: sources ?? universeSources({dir, hub, keychain, ...(fetcher && {fetcher})}),
+    forget
   })
   const name = () => {
     try {

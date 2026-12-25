@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {Temporal} from '@js-temporal/polyfill'
-import {selectUniverse} from '../../hub/universe.js'
+import {chosenFrom} from '../../hub/universe.js'
 import {newUniverse, universeClient} from '../../web/universe-client.js'
 import {openUniverseGraph, sealUniverseGraph, universeKey} from '../../web/universe-crypto.js'
 import {clock as scripted} from '../support/clock.js'
@@ -444,7 +444,7 @@ test('a written example of a graph from before v1 is read, edited and written by
     ]
   }
   const chosen = graph => {
-    const {explicit, always, relevant, system} = selectUniverse(graph, 'the release checklist', [], 'mac')
+    const {explicit, always, relevant, system} = chosenFrom(graph, 'the release checklist', 'mac')
     return {explicit, always, relevant: relevant.map(one => one.id), system}
   }
   assert.deepEqual(chosen(older).relevant, [ids.a, ids.b, ids.c], 'the arrow into the entry is read upstream')
