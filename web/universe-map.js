@@ -2,10 +2,13 @@ import icons from './icons.js'
 import {sheets} from './loading-shell.js'
 import {createGestures} from './canvas-gestures.js'
 import {createMapLines} from './universe-lines.js'
+import {BUILTINS,FRAMES,builtinTitles,createBuiltin} from './universe-builtin.js'
 
 // The map uses real controls for labels and an SVG layer for connections.
 // Their geometry follows the same grid at wide and narrow workspace widths.
 const namespace='http://www.w3.org/2000/svg'
+const framed=id=>id.startsWith('theme:') || FRAMES.includes(id)
+const builtinIcons={workflows:'Layers3',notes:'StickyNote',goals:'ListChecks',schedules:'CalendarClock'}
 function svg(tag,attributes){
   const node=document.createElementNS(namespace,tag)
   for(const [name,value] of Object.entries(attributes)) node.setAttribute(name,value)
@@ -18,7 +21,7 @@ function element(tag,className,text=''){
   return node
 }
 
-export function universeMap({graph,node,editTheme,editEdge,editMachine,change,create,history,duplicate,rule}){
+export function universeMap({graph,node,editTheme,editEdge,editMachine,change,create,history,duplicate,rule,builtin=createBuiltin()}){
   const board=element('div','universe-graph')
   board.setAttribute('role','group')
   board.setAttribute('aria-label','Universe map')
@@ -27,9 +30,36 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
   const root=element('div','universe-core')
   const sun=node('Luma Intelligence','intelligence','sun',true)
   const hole=node('System','system','hole',true)
-  root.append(hole,sun)
+  const heart=element('div','universe-heart')
+  const ring=element('div','universe-ring')
+  ring.setAttribute('role','group')
+  ring.setAttribute('aria-label','Workflows layer')
+  const layer=svg('svg',{viewBox:'0 0 400 200',preserveAspectRatio:'none',focusable:'false','aria-hidden':'true'})
+  layer.append(svg('path',{class:'universe-ring-dome',d:'M2 100 A198 98 0 0 0 398 100 Z'}),
+    svg('ellipse',{class:'universe-ring-line',cx:200,cy:100,rx:198,ry:98}),
+    svg('ellipse',{class:'universe-ring-light',cx:200,cy:100,rx:198,ry:98,pathLength:100}))
+  const orbits=element('div','universe-ring-stars')
+  const name=element('button','universe-ring-name')
+  name.type='button'
+  const retry=press('retry:workflows','Try again','btn universe-ring-retry')
+  ring.append(layer,orbits,name,retry)
+  heart.append(ring,sun)
+  root.append(hole,heart)
+  const builtins=element('div','universe-builtins')
+  const frames=new Map()
+  for(const key of FRAMES){
+    const frame=element('section','universe-cluster universe-builtin')
+    frame.dataset.point=key
+    const summary=element('button','universe-cluster-title')
+    summary.type='button'
+    const stars=element('div','universe-stars')
+    const foot=element('div','universe-builtin-foot')
+    frame.append(summary,stars,foot)
+    builtins.append(frame)
+    frames.set(key,{frame,summary,stars,foot})
+  }
   const constellation=element('div','universe-constellations')
-  canvas.append(lines,root,constellation)
+  canvas.append(lines,root,builtins,constellation)
   canvas.classList.add('cs-sky')
   const viewport=element('div','universe-viewport')
   viewport.tabIndex=0
@@ -45,9 +75,10 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
   viewport.append(canvas)
   board.append(viewport)
 
-  const positions=new Map([['intelligence',sun],['system',hole]])
+  const positions=new Map([['intelligence',sun],['system',hole],['workflows',ring]])
+  for(const [key,{summary}] of frames) positions.set(key,summary)
   // Connect context sources toward whoever consumes that context.
-  const edges=[['system','intelligence','guidance']]
+  const edges=[['system','workflows','guidance']]
   const {entries,themes}=graph
   const clusters=new Map()
   const counts=new Map()
@@ -188,7 +219,7 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
       if(existing){editEdge(existing);return}
       change(data=>data.edges.push({id:crypto.randomUUID(),from,to:id,kind}))
     },true)
-    if(!id.startsWith('machine:') && !['intelligence','system'].includes(id)) target.oncontextmenu=event=>{
+    if(!id.startsWith('machine:') && !['intelligence','system',...BUILTINS].includes(id)) target.oncontextmenu=event=>{
       event.preventDefault()
       if(id.startsWith('theme:')) editTheme(themes.find(t=>t.id===id.slice(6)))
       else duplicate(entries.find(e=>e.id===id))
@@ -227,8 +258,9 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
   let frame=0,drag,ignoreClick=false,zoom=1
   const offsets=new Map()
   function body(id){
+    if(id==='intelligence' || id==='workflows') return heart
     const el=positions.get(id)
-    return id.startsWith('theme:')?el?.parentElement:el
+    return framed(id)?el?.parentElement:el
   }
   for(const [id,xy] of Object.entries(graph.layout||{})){
     const target=body(id)
@@ -402,8 +434,9 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
     const points=new Map()
     for(const [id,node] of positions){
       const label=node.getBoundingClientRect()
-      const object=id.startsWith('theme:')?label:node.firstElementChild.getBoundingClientRect()
-      points.set(id,{x:object.left-bounds.left+object.width/2,y:object.top-bounds.top+object.height/2,r:Math.min(object.width,object.height)/2,
+      const object=framed(id)?label:node.firstElementChild.getBoundingClientRect()
+      const wide=id==='workflows'?{rx:object.width/2,ry:object.height/2}:null
+      points.set(id,{x:object.left-bounds.left+object.width/2,y:object.top-bounds.top+object.height/2,r:Math.min(object.width,object.height)/2,...wide,
         left:label.left-bounds.left,right:label.right-bounds.left,top:label.top-bounds.top,bottom:label.bottom-bounds.top})
     }
     const out=rule?.cull(points,bounds)
@@ -420,7 +453,8 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
         continue
       }
       const u=dx/d,v=dy/d
-      const radius=(p,id)=>id.startsWith('theme:')?Math.min((p.right-p.left)/2/Math.abs(u),(p.bottom-p.top)/2/Math.abs(v)):p.r
+      // The arrow of System ends at the layer, which is an ellipse.
+      const radius=(p,id)=>p.rx?1/Math.hypot(u/p.rx,v/p.ry):id.startsWith('theme:')?Math.min((p.right-p.left)/2/Math.abs(u),(p.bottom-p.top)/2/Math.abs(v)):p.r
       const r=radius(a,from)+4,s=radius(b,to)+6
       let x=a.x+u*r,y=a.y+v*r,ex=b.x-u*s,ey=b.y-v*s
       if(kind==='membership'){
@@ -468,6 +502,69 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
   const observer=new ResizeObserver(schedule)
   observer.observe(canvas)
   observer.observe(viewport)
+  function press(act,text,className){
+    const made=element('button',className,text)
+    made.type='button'
+    made.dataset.act=act
+    return made
+  }
+  function star(key,item,className){
+    const title=item.title||'Untitled'
+    const made=press('star:'+key+':'+item.id,'',className)
+    made.title=title
+    made.setAttribute('aria-label',builtinTitles[key].replace(/s$/,'')+': '+title)
+    const glyph=element('span','universe-spark')
+    glyph.setAttribute('aria-hidden','true')
+    made.append(glyph,element('span','universe-star-name',title))
+    return made
+  }
+  function paint(key){
+    const {items,total,loaded,failed}=builtin.node(key),title=builtinTitles[key]
+    const held=document.activeElement?.dataset?.act
+    const count=failed?'Not reachable':loaded?String(total):''
+    const spoken=title+(failed?', not reachable':loaded?', '+total:', loading')
+    if(key==='workflows'){
+      name.replaceChildren(glyphOf(key),element('span','',title+(count?' · '+count:'')))
+      name.setAttribute('aria-label','Open '+spoken)
+      retry.hidden=!failed
+      // The stars stand on the lower half, from left to right. The name stands above it.
+      orbits.replaceChildren(...items.map((item,index)=>{
+        const angle=(items.length>1?166-index*152/(items.length-1):90)*Math.PI/180
+        const made=star(key,item,'universe-star universe-orbiting')
+        made.style.left=(50+49.5*Math.cos(angle))+'%'
+        made.style.top=(50+49*Math.sin(angle))+'%'
+        return made
+      }))
+    }else{
+      const {frame,summary,stars,foot}=frames.get(key)
+      summary.replaceChildren(glyphOf(key),element('span','universe-cluster-name',title),
+        element('span','universe-cluster-count',count))
+      summary.setAttribute('aria-label','Open '+spoken)
+      frame.setAttribute('aria-label',spoken)
+      frame.setAttribute('aria-busy',String(!loaded))
+      stars.replaceChildren(...failed?[press('retry:'+key,'Try again','btn')]:
+        loaded && !items.length?[element('p','universe-builtin-none','Nothing here yet')]:
+        items.map(item=>star(key,item,'universe-star')))
+      const rest=total-items.length
+      foot.replaceChildren(...failed || rest<=0?[]:builtin.more(key)?[press('more:'+key,rest+' more','btn')]:
+        [press('open:'+key,'Open '+title,'btn')])
+    }
+    if(held) (board.querySelector('[data-act="'+held+'"]') ?? (held.startsWith('more:')?frames.get(key)?.summary:null))?.focus()
+    schedule()
+  }
+  function glyphOf(key){
+    const made=element('span','universe-builtin-icon')
+    made.setAttribute('aria-hidden','true')
+    made.innerHTML='<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+icons[builtinIcons[key]]+'</svg>'
+    return made
+  }
+  for(const key of BUILTINS) paint(key)
+  const unwatch=builtin.watch(paint)
+  builtin.start()
+  // The light of the layer turns only while the map is in view.
+  const sight=typeof IntersectionObserver==='function'?new IntersectionObserver(([row])=>board.classList.toggle('seen',row.isIntersecting)):null
+  sight?.observe(viewport)
+  if(!sight) board.classList.add('seen')
   function view(){
     return {zoom,pan:offsets.get(canvas)}
   }
@@ -475,7 +572,7 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
     zoomTo(zoom)
     if(pan) move(canvas,...pan)
   }
-  return {board,controls,tools,view,restore,parts:{viewport,canvas,lines,positions,clusters,paths,offsets,body,move,zoomTo,schedule,prompt,hold(value){drag=value;schedule()}},dispose(){document.removeEventListener('keydown',locate);observer.disconnect();cancelAnimationFrame(motion);cancelAnimationFrame(frame)}}
+  return {board,controls,tools,view,restore,parts:{viewport,canvas,lines,positions,clusters,paths,offsets,body,move,zoomTo,schedule,prompt,hold(value){drag=value;schedule()}},dispose(){document.removeEventListener('keydown',locate);unwatch();sight?.disconnect();observer.disconnect();cancelAnimationFrame(motion);cancelAnimationFrame(frame)}}
 }
 
 export const styles=['/universe-map.css']
@@ -484,7 +581,7 @@ export const styles=['/universe-map.css']
 // today's board without today's pointer code. A press, a drag and a tap come through createGestures alone, and what
 // a drop means is asked of web/universe-lines.js at the release. What that refuses goes back to where it was.
 // stand(view, tools), where the page gives it, stands the view and line controls in the page's own toolbar.
-export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,changed,stand}){
+export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,changed,stand,builtin}){
   const edit=mode!=='view'
   void sheets(document,styles)
   const bar=element('div','universe-tools universe-map-bar')
@@ -621,6 +718,8 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
   const lineOf=key=>key?rows.find(row=>row.key===key):undefined
   function targetOf(el){
     if(!el?.closest || !inner.board.contains(el)) return null
+    const act=el.closest('[data-act]')
+    if(act) return {kind:'press',id:act.dataset.act,end:null}
     const end=el.closest('.universe-end')
     if(end) return {kind:'handle',id:end.dataset.line,end:end.dataset.end}
     const grip=el.closest('.universe-grip')
@@ -651,7 +750,9 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
     let target=targetOf(el)
     if(type==='touch' && target?.kind!=='handle'){
       const handle=edit && near([...ends,...parts.viewport.querySelectorAll('.universe-grip')],x,y)
-      const item=!handle && target?.kind!=='node' && near(parts.positions.values(),x,y)
+      // The layer around Luma is wide: it is hit where it is drawn, and not by nearness.
+      const item=!handle && target?.kind!=='node' && target?.kind!=='press' &&
+        near([...parts.positions].filter(([id])=>id!=='workflows').map(([,el])=>el),x,y)
       if(handle || item){
         under=handle||item
         target=targetOf(under)
@@ -702,7 +803,9 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
 
   // Called at the press: it changes nothing that a person sees.
   function begin({kind,id,end},from){
-    if(!edit) return null
+    if(!edit || kind==='press') return null
+    // The layer goes where Luma goes: a drag of it is a drag of Luma.
+    if(id==='workflows') id='intelligence'
     if(kind==='edge'){
       const row=lineOf(id)
       return row?.edge?{type:'bend',row,from,bend:row.edge.bend||[0,0]}:null
@@ -793,7 +896,7 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
   function commit(session,point){
     move(session,point)
     const to=session.type==='end'?nodeAt(point):null
-    const over=session.type==='node'?themeAt(point,session.entry?null:session.target):null
+    const over=session.type==='node' && !BUILTINS.includes(session.key)?themeAt(point,session.entry?null:session.target):null
     still(session)
     if(session.type==='bend'){
       const id=session.row.edge.id,bend=session.value
@@ -904,7 +1007,8 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
       return
     }
     const {kind,id,end}=target
-    if(kind==='handle'){
+    if(kind==='press') builtin?.press(id)
+    else if(kind==='handle'){
       if(end && edit && lineOf(id)) pickEnd(lineOf(id),end)
     }else if(kind==='edge'){
       const row=lineOf(id)
@@ -918,6 +1022,9 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
       if(selected.has(id)) selected.delete(id)
       else selected.add(id)
       mark(null)
+    }else if(BUILTINS.includes(id)){
+      // The layer opens wherever it is pressed, a frame at its name.
+      if(id==='workflows' || under?.closest?.('.universe-cluster-title')) builtin?.press('open:'+id)
     }else if(id.startsWith('theme:')){
       if(under?.closest?.('.universe-cluster-title')) open('theme',id.slice(6))
     }else if(!id.startsWith('machine:')) open('entry',id)
@@ -941,7 +1048,7 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
       const p=points.get(id)
       const inside=p.right>=left && p.left<=right && p.bottom>=top && p.top<=bottom
       if(inside) seen.add(id)
-      if(!id.startsWith('theme:')) el.classList.toggle('universe-culled',!(inside || el===focus || moving.includes(el)))
+      if(!framed(id) && id!=='workflows') el.classList.toggle('universe-culled',!(inside || el===focus || moving.includes(el)))
     }
     return (from,to,a,b,edge)=>{
       if(seen.has(from) || seen.has(to) || edge && (edge.id===chosen || edge===active?.row?.edge)) return false
@@ -973,7 +1080,10 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
   }
   function refocus(key){
     if(!key) return
-    const el=key.grip?parts.body(key.id)?.querySelector('.universe-grip'):key.kind==='node'?parts.positions.get(key.id):
+    const el=key.kind==='press'?inner.board.querySelector('[data-act="'+key.id+'"]'):
+      key.grip?parts.body(key.id)?.querySelector('.universe-grip'):
+      key.kind==='node' && key.id==='workflows'?parts.positions.get(key.id)?.querySelector('.universe-ring-name'):
+      key.kind==='node'?parts.positions.get(key.id):
       key.kind==='edge'?lineOf(key.id)?.hit:chosen===key.id?ends[key.end==='from'?0:1]:null
     el?.focus()
   }
@@ -986,7 +1096,7 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
     active=picking=null
     selected.clear()
     for(const tool of [arrowTool,lineTool]) tool.setAttribute('aria-pressed','false')
-    inner=universeMap({graph,node,history,rule:{cull,drawn},
+    inner=universeMap({graph,node,history,builtin,rule:{cull,drawn},
       editTheme:theme=>open('theme',theme.id),editEdge:edge=>act({kind:'edge',id:edge.id}),editMachine(){},
       create:()=>{if(edit) open('new-entry')},duplicate:entry=>{if(edit) open('duplicate',entry.id)},change:update=>{if(edit) write(update)}})
     parts=inner.parts

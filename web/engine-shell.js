@@ -273,7 +273,8 @@ export function createShell({
 
 /**
  * The seed that a shell mounts a page with (Contract 5.18): the page of workflows and that of notes get the ID that
- * go was given. The pages of goals and schedules get the {draft} that go was given, which opens their form.
+ * go was given. The pages of goals and schedules get the {draft} that go was given, which opens their form, or the
+ * {open} of one row, which opens that row.
  * A shell calls went in its go and seed where it mounts. arrived says that the page was not the mounted one before.
  * The ID stays while the page stays, and is gone once the page was left and is reached again without a go.
  */
@@ -293,7 +294,7 @@ export function pageSeeds() {
       fresh = false
       if (wanted?.page !== page) return null
       if (page === 'workflows' || page === 'notes') return {id: wanted.id}
-      return (page === 'goals' || page === 'schedules') && wanted.id.draft ? wanted.id : null
+      return (page === 'goals' || page === 'schedules') && (wanted.id.draft || wanted.id.open) ? wanted.id : null
     }
   }
 }

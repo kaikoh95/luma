@@ -41,7 +41,7 @@
 }
 .universe-node[data-design=sun] .universe-glyph{
   --planet:#ffc359;background:radial-gradient(circle at 30% 23%,#fff6cc,#ffc05e 42%,#b05c33);
-  box-shadow:0 0 0 4px #f1b13a24,0 0 26px #e6a23da0
+  box-shadow:0 0 26px #e6a23da0
 }
 .universe-glyph img{display:block;width:80%;height:80%;object-fit:contain}
 .universe-node[data-design=hole] .universe-glyph{
@@ -134,7 +134,7 @@
 .universe-tools .cs-control[aria-pressed=true],.universe-graph .connecting,.universe-cluster.over{outline:2px solid var(--orbit);background:var(--space)}
 .universe-surface.expanded{position:fixed;inset:8px;z-index:1200;overflow:auto;background:var(--sky)}
 .universe-surface.expanded .universe-viewport{min-height:80dvh;max-height:none}
-.universe-graph .universe-viewport{min-height:clamp(340px,55dvh,620px)}
+.universe-graph .universe-viewport{min-height:clamp(340px,55dvh,620px);max-height:min(76dvh,780px)}
 .universe-constellations{align-items:center}
 .universe-graph .learned .universe-kind{border-radius:16px;padding:3px 8px;background:var(--space);color:var(--orbit)}
 .universe-connections>path[data-connection]{pointer-events:stroke;stroke-width:3;cursor:grab}
@@ -151,7 +151,6 @@
 
 .universe-tools .cs-controls .cs-control:not([hidden]){display:inline-flex;align-items:center;justify-content:center;gap:5px;font-size:13px;line-height:1.3}
 .universe-tools .cs-controls .cs-control[hidden]{display:none}
-.universe-graph .universe-canvas:has(.universe-constellations:empty){padding-block-start:clamp(60px,14dvh,150px)}
 .universe-page{container-type:inline-size}
 @container (max-width:480px){
   .universe-control-group{display:grid;grid-template-columns:1fr 1fr;width:100%}
@@ -192,3 +191,76 @@
 .universe-connect-hint:not(:empty){position:absolute;top:6px;left:50%;transform:translateX(-50%);z-index:5;pointer-events:none;background:var(--sky);color:var(--text);border-radius:14px;padding:4px 12px;font-size:12px;width:max-content;max-width:92%}
 .universe-graph [data-design=machine] .universe-glyph{background:var(--space);color:var(--orbit);width:44px}
 .universe-connections>path[data-edge=scope]{stroke-dasharray:1 5;stroke-linecap:round}
+
+/* The built-in nodes: the Workflows layer around Luma, and the frames of Notes, Goals and Schedules. */
+.universe-graph{--layer:#c98a12}
+:root[data-theme=dark] .universe-graph{--layer:#f4bd55}
+.universe-graph .universe-core{align-items:center;margin-block:8px 34px;gap:clamp(12px,4vw,56px)}
+.universe-heart{display:grid;grid-template-columns:minmax(0,1fr);place-items:center;position:relative;width:clamp(280px,42vw,460px);height:220px}
+.universe-ring{position:absolute;inset:0;border-radius:50%}
+.universe-ring>svg{display:block;width:100%;height:100%;overflow:visible;pointer-events:none}
+.universe-ring>svg>*{vector-effect:non-scaling-stroke}
+.universe-ring-dome{fill:color-mix(in srgb,var(--layer) 15%,transparent);pointer-events:visiblePainted;cursor:pointer}
+.universe-ring-line{fill:none;stroke:var(--layer);stroke-width:2;pointer-events:stroke;cursor:pointer}
+.universe-ring-light{fill:none;stroke:var(--layer);stroke-width:5;stroke-linecap:round;stroke-dasharray:14 86;opacity:.45}
+.universe-heart>.universe-node{position:relative;z-index:3}
+.universe-graph .universe-ring button{position:absolute;margin:0;z-index:4}
+.universe-graph .universe-ring-name{
+  left:50%;top:0;translate:-50% -50%;display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:6px 16px;
+  white-space:nowrap;border:1px solid var(--layer);border-radius:22px;background:var(--sky);color:var(--text);
+  font:inherit;font-size:13px;font-weight:650;cursor:pointer
+}
+.universe-graph .universe-ring-retry{left:50%;top:100%;translate:-50% -50%}
+.universe-graph .universe-ring-retry[hidden]{display:none}
+.universe-builtin-icon{display:inline-flex;flex:none;color:var(--orbit)}
+.universe-ring-name .universe-builtin-icon{color:var(--layer)}
+.universe-graph .universe-star{
+  display:grid;justify-items:center;align-content:center;gap:3px;min-width:0;min-height:48px;margin:0;padding:4px 2px;
+  border:0;border-radius:10px;background:transparent;color:inherit;font:inherit;font-size:11px;line-height:1.3;cursor:pointer
+}
+.universe-graph .universe-star:is(:hover,:focus-visible){background:color-mix(in srgb,var(--orbit) 12%,transparent)}
+.universe-graph :is(.universe-star,.universe-ring-name):focus-visible{outline:2px solid var(--orbit);outline-offset:2px}
+.universe-spark{
+  width:11px;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 34% 30%,#fff,var(--orbit) 60%);
+  box-shadow:0 0 9px var(--orbit)
+}
+.universe-star-name{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.universe-graph .universe-orbiting{width:44px;height:44px;min-height:44px;translate:-50% -50%;padding:0}
+.universe-orbiting .universe-spark{background:radial-gradient(circle at 34% 30%,#fff,var(--layer) 60%);box-shadow:0 0 9px var(--layer)}
+.universe-orbiting .universe-star-name{
+  position:absolute;top:36px;left:50%;translate:-50%;width:max-content;max-width:11rem;padding:2px 8px;border-radius:8px;
+  background:var(--sky);border:1px solid var(--line);visibility:hidden;pointer-events:none
+}
+.universe-orbiting:is(:hover,:focus-visible){z-index:6}
+.universe-graph .universe-orbiting:is(:hover,:focus-visible) .universe-star-name{visibility:visible}
+.universe-builtins{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:14px;margin-bottom:28px;
+  position:relative;z-index:2
+}
+.universe-graph .universe-builtin{width:100%;min-width:0;padding:8px 8px 10px;border-style:solid;cursor:grab}
+.universe-graph .universe-builtin .universe-cluster-title{min-height:44px}
+/* Kept for the stars before they are read, so that nothing jumps. */
+.universe-stars{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-content:start;gap:4px;min-height:152px;padding-top:8px}
+.universe-stars>:not(.universe-star){grid-column:1/-1;justify-self:center}
+.universe-builtin-none{margin:8px 0;font-size:12px;color:var(--shade)}
+.universe-builtin-foot{display:flex;justify-content:center;align-items:center}
+.universe-builtin-foot:empty{display:none}
+.universe-graph .universe-builtin .btn{min-height:44px;margin:0}
+.universe-graph .universe-builtin .universe-cluster-title .universe-cluster-count:empty{display:none}
+@container (max-width:760px){
+  .universe-stars{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@container (max-width:600px){
+  .universe-graph .universe-core{grid-template-columns:minmax(0,1fr);justify-items:center;gap:56px}
+  .universe-core [data-design=hole]{justify-self:center}
+  .universe-heart{width:min(100%,300px);height:200px}
+  .universe-builtins{grid-template-columns:minmax(0,1fr)}
+  .universe-stars{min-height:104px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .universe-graph.seen .universe-ring-light{animation:universe-turn 24s linear infinite}
+  @keyframes universe-turn{to{stroke-dashoffset:-100}}
+}
+@media(prefers-reduced-motion:reduce){
+  .universe-ring-light{display:none}
+}

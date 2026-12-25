@@ -1,6 +1,7 @@
 import {universeName} from './universe-client.js'
 export {universeClient,universeHttp,universeRelay} from './universe-client.js'
 import {universeId} from './universe-crypto.js'
+import {createBuiltin} from './universe-builtin.js'
 import {loadingShell, sheets} from './loading-shell.js'
 import {addIcon,button,control,el,universeSettings} from './universe-settings.js'
 
@@ -93,6 +94,7 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,
   const changed=()=>void load().catch(error)
   const fresh=tools.dialogs({SHELL,opened:given,universe,mode,say,changed,closed:()=>{opened=undefined}})
   let drawing,parked=false
+  const builtin=createBuiltin({SHELL,narrow:()=>(host.clientWidth||window.innerWidth)<=480})
   // The question of the map. true: Continue.
   const ask=text=>{
     close()
@@ -146,7 +148,7 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,
     if(!drawing){
       const mapHost=el('div')
       surface.append(mapHost)
-      drawing=tools.map({host:mapHost,client,universe,mode,devices,open:openItem,say,ask,changed,stand})
+      drawing=tools.map({host:mapHost,client,universe,mode,devices,open:openItem,say,ask,changed,stand,builtin})
     }
     drawing.draw(graph)
     if(picker && surface.firstChild!==picker) surface.prepend(picker)
@@ -262,6 +264,7 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,
     parked=false
     if(runtime?.link) window.addEventListener('focus',resumeSync)
     if(!graph) return void load().catch(error)
+    builtin.start(true)
     paint()
     if(opened) reveal(opened)
   }

@@ -134,7 +134,11 @@ function page(places, tall = 900) {
     if (!base) return null
     const [x, y] = numbers(node.style.translate)
     const cluster = node.parentNode?.parentNode
-    const [cx, cy] = cluster && has(cluster, 'universe-cluster') ? numbers(cluster.style.translate) : [0, 0]
+    // What stands in a frame of a theme, or in the middle of the Workflows layer, moves with it.
+    const moving = [node.parentNode, cluster].find(
+      up => up && (has(up, 'universe-cluster') || has(up, 'universe-heart'))
+    )
+    const [cx, cy] = moving ? numbers(moving.style.translate) : [0, 0]
     return [
       base[0] + x + cx,
       base[1] + y + cy,
@@ -516,7 +520,9 @@ function shown(board) {
     places: all
       .filter(node => node.dataset.point)
       .map(node => [node.dataset.point, node.className.trim(), node.style.translate]),
-    sizes: all.filter(node => has(node, 'universe-cluster')).map(node => [node.style.width, node.style.minHeight]),
+    sizes: all
+      .filter(node => has(node, 'universe-cluster') && !has(node, 'universe-builtin'))
+      .map(node => [node.style.width, node.style.minHeight]),
     designs: all.filter(node => has(node, 'universe-node')).map(node => [node.dataset.design, node.textContent]),
     lines: all
       .filter(node => node.dataset.edge)
@@ -765,4 +771,23 @@ test('a slow write while the next drag runs ends with both edits', async () => {
   assert.equal(on.count('write'), 2)
   assert.deepEqual(on.centre(on.item(ids.c)), by(first, 30, 20))
   assert.deepEqual(on.centre(on.item(ids.d)), by(second, -10, 40))
+})
+
+test('the built-in nodes stand on an empty map, take no line, and Delete on one changes no graph', async () => {
+  const on = await mount(newUniverse())
+  const board = on.host.querySelector('.universe-graph')
+  const points = () => board.all().filter(node => node.dataset.point)
+  for (const id of ['system', 'intelligence', 'workflows', 'notes', 'goals', 'schedules'])
+    assert.ok(
+      points().some(node => node.dataset.point === id),
+      id
+    )
+  const node = id => points().find(one => one.dataset.point === id)
+  for (const id of ['workflows', 'notes', 'goals', 'schedules'])
+    for (const run of board.listeners.keydown) run({key: 'Delete', target: node(id), preventDefault() {}})
+  on.frame()
+  assert.equal(on.count('write begins'), 0)
+  const client = universeClient({})
+  for (const to of ['workflows', 'notes', 'goals', 'schedules'])
+    assert.equal(client.check({from: 'intelligence', to, arrow: true}).ok, false, to)
 })

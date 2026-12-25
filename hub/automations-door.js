@@ -87,7 +87,7 @@ function page(found, {cursor, limit = PAGE}, shape) {
     from = Number(form[1])
   }
   const to = from + limit
-  return {items: found.slice(from, to).map(shape), next: to < found.length ? 'p1.' + to : null}
+  return {items: found.slice(from, to).map(shape), next: to < found.length ? 'p1.' + to : null, total: found.length}
 }
 
 // What every row is told with.

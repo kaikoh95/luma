@@ -20,6 +20,8 @@ An entry for another computer stays there. A workflow step leaves out an automat
 
 The desktop app opens an encrypted local Universe without signing in. A linked owner workspace can use that same graph while the coordinator is online. If a linked account has its own Universe, the map shows both with separate identifiers. Use **Copy to another Universe** to copy an entry and its original into the other graph. Copied entries start as reference material. A move to another coordinator and a [backup](move-coordinator.md) carry the local Universe with its key.
 
+The map always shows System, Luma in the middle of the **Workflows** layer, and **Notes**, **Goals** and **Schedules**. These cannot be deleted or renamed, and no line joins them. Their names open their pages and a star opens that one item. Each frame shows the newest or first few (6 on a narrow screen, 12 otherwise) with the whole number; **more** adds 24 at a time, up to 96. Goals and schedules stand by title, notes by pinned and last change. Pressing System shows what it is and how much Luma holds. You can move the frames; a drag of the layer moves Luma with it.
+
 ## Key and coordinator access
 
 Create a linked Universe while signed in to a Luma account backed by Supabase and a live access policy. Save the generated recovery key outside Luma, for example in your password manager. Open Universes in a second browser and enter that key to see the account's graph. The recovery key stays in the browser during unlock. There is no recovery if every copy of the key is lost.
