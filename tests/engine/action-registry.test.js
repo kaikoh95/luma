@@ -364,7 +364,7 @@ const TABLE = {
     ...k
   },
   automations_check: {automation: 'id', draft: 'id'},
-  automations_run: {'automation!': 'id', 'revision!': revision, input: list(16, ['name', 'value']), ...k},
+  automations_run: {'automation!': 'id', 'revision!': revision, input: list(16, ['name', 'value']), references, ...k},
   universe_search: {universe: 'id', 'text!': chars(200), kind: 'string', limit: int(1, 20), cursor: 'string'},
   universe_read: {'universe!': 'id', 'entry!': 'id', revision}
 }

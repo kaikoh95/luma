@@ -254,7 +254,15 @@ export async function startHost({
     parts.activity = made.activity({clock, secret: own.secret})
     const cards = (parts.cards = made.cards({registry, limits}))
     const routes = (parts.routes = made.routes({clock}))
-    parts.context = made.context({isolation, access, registry, products, clock, machineId: record.machine})
+    parts.context = made.context({
+      isolation,
+      access,
+      registry,
+      products,
+      clock,
+      machineId: record.machine,
+      guide: ports.systemGuide
+    })
     const handoffs = (parts.handoffs = made.handoffs({
       clock,
       access,

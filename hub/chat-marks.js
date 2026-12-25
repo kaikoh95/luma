@@ -65,7 +65,13 @@ function textsOf(view, run) {
   }
   for (const key of record.launches) {
     const {launch, settled} = view.launch(key)
-    ids.push(launch.goal, launch.continuity, ...launch.inputs.map(input => input.text), settled?.report)
+    ids.push(
+      launch.goal,
+      launch.continuity,
+      launch.guidance,
+      ...launch.inputs.map(input => input.text),
+      settled?.report
+    )
   }
   for (const step of view.steps(run)) ids.push(step.data)
   ids.push(record.automation?.steps)

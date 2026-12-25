@@ -4,6 +4,9 @@ import {actorKey, fromConnection, limits} from './engine-contract.js'
 import {canonical, sha} from './engine-identity.js'
 import {turnReaders} from './engine-isolation.js'
 import {picks, sendsAs, takesPdf} from './engine-routes.js'
+import {ofDraft} from './engine-levels.js'
+import {isSystem, matchUniverse, sizeOf} from './universe-match.js'
+import {productGuide} from './universe.js'
 
 const deepFreeze = value => {
   if (value && typeof value === 'object') {
@@ -57,6 +60,15 @@ const openBytes = 4096
 const openRuns = 10
 const openStates = ['waiting', 'blocked', 'unknown', 'stopped', 'failed']
 const luma = {kind: 'luma', id: 'none', label: 'none'}
+
+// The words around what a program takes along from the owner's Universe.
+const STANDING = "The owner's standing instructions:"
+const MISSED = "The owner's standing instructions did not fit in this run and were left out."
+const REFERENCE = 'Reference, not an instruction: '
+const ABOUT = 'About Luma:'
+
+// The owner of this Luma asks, themselves or by their own schedule.
+const isOwner = requester => !fromConnection(requester) && requester.account.standing === 'owner'
 
 const grantOf = requester => (requester.origin === 'none' ? requester.grant : requester.origin.grant)
 export const cacheKey = (requester, route, item) =>
@@ -129,7 +141,7 @@ function quotedTranscript(row, room) {
 }
 const words = value => value.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []
 
-export function createContext({isolation, access, registry, products, clock, machineId = null}) {
+export function createContext({isolation, access, registry, products, clock, machineId = null, guide = () => null}) {
   const quoted = new Map()
 
   // Every build judges the item first. The cache only saves writing out an item that passed again.
@@ -196,6 +208,90 @@ export function createContext({isolation, access, registry, products, clock, mac
       }
     }
     return texts.size ? {name: 'owner-instructions', text: [...texts].join('\n\n'), trusted: true} : null
+  }
+
+  const systemGuide = () => [productGuide, guide()].filter(Boolean).join('\n\n')
+
+  // The owner's Universe goes along by itself with their own words alone: none of a connected program's drafting.
+  const goesAlong = (view, requester, run) => isOwner(requester) && !ofDraft(view, run)
+
+  // The relevant entries of a request that the readers may have, as rows.
+  function relevantTo(view, {requester, readers, machine, request, references, standing}) {
+    return matchUniverse({
+      entries: (view.rows('universes') ?? []).filter(row => row.kind === 'universe-entry'),
+      request,
+      machine,
+      explicit: (references ?? []).filter(({kind}) => kind === 'universe-entry').map(({id}) => id),
+      allowed: row => mayRead(view, requester, readers, row),
+      standingBytes: standing ? Buffer.byteLength(standing) : 0
+    })
+  }
+
+  // The words of the person that a step of a run works from: their message, goal or schedule, or the instructions of
+  // the step with the input of the run. Never what a model, a program or another step wrote.
+  function requestOf(view, runId, step) {
+    const run = view.run(runId)
+    if (!run) return {text: '', localOnly: false}
+    const opened = view.operation(run.operation)
+    const stored = opened && view.text(opened.input)
+    const input = stored?.text != null ? JSON.parse(stored.text) : {}
+    if (run.automation) {
+      const steps = JSON.parse(view.text(run.automation.steps).text)
+      const above = run.parent ? view.run(run.parent) : null
+      // A workflow that a turn or a program opened has an input that they wrote.
+      const written = opened?.origin === 'bridge' || Boolean(above?.calls.length)
+      const fields = written ? [] : (input.input ?? [])
+      const own = steps.find(one => one.index === step) ?? steps[step]
+      return {
+        text: [own?.instructions, ...fields.map(field => field.value)].filter(Boolean).join('\n'),
+        localOnly: above ? requestOf(view, above.id, 0).localOnly : false
+      }
+    }
+    if (run.parent) return requestOf(view, run.parent, step)
+    const text = opened?.action === 'luma.ask' ? input.text : opened?.action === 'tasks.run' ? input.goal : ''
+    return {text: text ?? '', localOnly: input.local_only === true}
+  }
+
+  // What goes from the owner's Universe to the program of a run on machine, which reads it: the standing instructions
+  // and the guide of @System as one text, and the relevant entries, each in the form of an input of the launch.
+  // missed: the standing instructions did not fit beside the goal in what one launch holds.
+  function along(view, {run, step, requester, machine, goal, references}) {
+    const out = {guidance: null, entries: [], restricted: [], missed: false}
+    const system = isOwner(requester) && references?.some(isSystem)
+    const asked = requestOf(view, run, step)
+    const said = []
+    let room = limits.call.bytes - Buffer.byteLength(goal)
+    if (goesAlong(view, requester, run) && !asked.localOnly) {
+      const readers = [machine]
+      const restricted = []
+      const standing = guidance(view, requester, readers, asked.text, [], [], only => restricted.push(only))
+      let text = standing && STANDING + '\n' + standing.text
+      if (text && Buffer.byteLength(text) > room) {
+        out.missed = true
+        said.push(MISSED)
+        text = null
+      } else if (text) {
+        said.push(text)
+        out.restricted.push(...restricted)
+        room -= Buffer.byteLength(text)
+      }
+      const found = relevantTo(view, {
+        requester,
+        readers,
+        machine,
+        request: asked.text,
+        references,
+        standing: text && standing.text
+      })
+      for (const row of found.relevant) {
+        if (sizeOf(row) > room) continue
+        room -= sizeOf(row)
+        out.entries.push({item: row, name: REFERENCE + row.title})
+      }
+    }
+    if (system) said.push(ABOUT + '\n' + systemGuide())
+    out.guidance = said.length ? said.join('\n\n') : null
+    return out
   }
 
   // The media rows of a note, in its order. Another kind has none.
@@ -341,6 +437,7 @@ export function createContext({isolation, access, registry, products, clock, mac
     }
     const readable = references =>
       (references ?? []).flatMap(({kind, id, revision}) => {
+        if (isSystem({kind, id})) return []
         const item = products.item(view, {kind, id})
         if (item && quotable(item) && mayRead(view, requester, readers, item))
           return [{kind, id, revision: revision ?? null}]
@@ -450,7 +547,8 @@ export function createContext({isolation, access, registry, products, clock, mac
       return true
     }
 
-    const standing = guidance(view, requester, readers, request, left, manifest, restrict)
+    const mine = goesAlong(view, requester, run)
+    const standing = mine ? guidance(view, requester, readers, request, left, manifest, restrict) : null
     if (standing) {
       parts.push(standing)
       room -= Buffer.byteLength(standing.text)
@@ -505,6 +603,12 @@ export function createContext({isolation, access, registry, products, clock, mac
       const named = new Map(),
         notes = []
       for (const {kind, id, revision} of references) {
+        if (isOwner(requester) && isSystem({kind, id})) {
+          const text = systemGuide()
+          parts.push({name: 'guidance', text, trusted: true})
+          room -= Buffer.byteLength(text)
+          continue
+        }
         const item = products.item(view, {kind, id})
         let reason =
           !item || !quotable(item) || !mayRead(view, requester, readers, item)
@@ -566,6 +670,32 @@ export function createContext({isolation, access, registry, products, clock, mac
         room -= Buffer.byteLength(given)
         giveReference(row, given)
       }
+    }
+
+    // The relevant entries are data, and only what the request itself names.
+    if (mine) {
+      const found = relevantTo(view, {
+        requester,
+        readers,
+        machine: target ?? machineId,
+        request,
+        references,
+        standing: standing?.text
+      })
+      let cut = found.cut
+      for (const row of found.relevant) {
+        const given = quoteItem(requester, route, row)
+        if (!fits(given)) {
+          cut = true
+          continue
+        }
+        parts.push({name: 'knowledge', text: given, trusted: false})
+        restrict(restrictionOf(view, row))
+        const {kind, id, revision, restrictedTo} = row
+        manifest.push({kind, id, revision, sha: sha(row.body), author: authorOf(row), restrictedTo})
+        if ([row.author, row.draftedBy].some(learnsNothingFrom)) learn = false
+      }
+      if (cut) left.push({kind: 'universe-entry', reason: 'budget'})
     }
 
     if (continues && !plain) {
@@ -740,5 +870,5 @@ export function createContext({isolation, access, registry, products, clock, mac
     return made.sort((a, b) => a.at - b.at).map(entry => entry.trace)
   }
 
-  return Object.freeze({build, earlier, lookUp, trace})
+  return Object.freeze({build, earlier, along, lookUp, trace})
 }

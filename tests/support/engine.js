@@ -129,7 +129,8 @@ export async function engineWorld({
         gate: w.gate,
         handoffs: w.handoffs,
         cards: w.cards,
-        context: {},
+        // No Universe in this world: nothing goes along with a launch.
+        context: {along: () => ({guidance: null, entries: [], restricted: [], missed: false})},
         turns: w.turns,
         routes: w.routing,
         machine: w.machine,

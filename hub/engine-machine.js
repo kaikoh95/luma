@@ -5,6 +5,7 @@ import {canonical, sha} from './engine-identity.js'
 import {withNamed} from './provider-catalogue.js'
 import {levels} from './engine-levels.js'
 import {restriction} from './engine-isolation.js'
+import {isSystem} from './universe-match.js'
 
 const offline = new Set(['machine_offline', 'coordinator_offline'])
 // How long a poll is held where nothing asks for a shorter beat.
@@ -153,6 +154,7 @@ export function createMachine({
       goal,
       continuity,
       references,
+      along = null,
       needsApprover,
       approver
     } = request
@@ -202,14 +204,17 @@ export function createMachine({
     const mode = choice.mode ?? 'default'
     if (!route.permissions.includes(mode)) return no('unsupported')
 
-    const items = references.map(({kind, id}) => products.item(view, {kind, id}))
+    // @System of the owner names no row: its guide goes with the standing instructions.
+    const guided = !fromConnection(requester) && requester.account.standing === 'owner'
+    const named = references.filter(reference => !(guided && isSystem(reference)))
+    const items = named.map(({kind, id}) => products.item(view, {kind, id}))
     if (items.some(item => isolation.mayRead(view, requester, item, [host]) !== true)) return no('not_found')
     if (!machine.online) return no('machine_offline')
 
     const changes = []
     const inputs = items.map((item, n) => {
       // A picture or another file that a person picked goes as the file. A recording with a transcript goes as that.
-      const file = references[n].kind === 'media' && !item.body.transcript
+      const file = named[n].kind === 'media' && !item.body.transcript
       return {
         id: item.id,
         revision: item.revision,
@@ -219,6 +224,12 @@ export function createMachine({
         ...(file && {file: {type: item.body.type, size: item.body.size}})
       }
     })
+    // What goes along by itself stands behind what was named, and nothing twice.
+    const added = (along?.entries ?? []).filter(({item}) => !items.some(held => held.id === item.id))
+    const all = [...items, ...added.map(({item}) => item)]
+    for (const {item, name} of added)
+      inputs.push({id: item.id, revision: item.revision, sha: sha(item.body), name, text: item.body.text})
+    const guidance = along?.guidance ?? null
     const launch = {
       v: contractVersion,
       operation: launchId,
@@ -236,6 +247,7 @@ export function createMachine({
       workspace: requester.workspace,
       goal,
       continuity,
+      ...(guidance !== null && {guidance}),
       inputs,
       model: route.model,
       effort: choice.effort ?? route.effort,
@@ -253,14 +265,16 @@ export function createMachine({
       ...launch,
       goal: seal(changes, goal, requester.author),
       continuity: continuity === null ? null : seal(changes, continuity, requester.author),
-      inputs: inputs.map((input, n) => ({...input, text: seal(changes, input.text, items[n].author)}))
+      ...(guidance !== null && {guidance: seal(changes, guidance, requester.author)}),
+      inputs: inputs.map((input, n) => ({...input, text: seal(changes, input.text, all[n].author)}))
     }
     const connection = connectionOf(launch.requester)
     const label = connection ? (view.connection(connection)?.label ?? null) : null
     // These are rows and no ITEMs, so each counts with the row of its Universe.
-    const only = restriction(
-      items.flatMap(item => (item.universe === 'none' ? [item] : [item, view.row('universes', item.universe)]))
-    )
+    const only = restriction([
+      ...all.flatMap(item => (item.universe === 'none' ? [item] : [item, view.row('universes', item.universe)])),
+      ...(along?.restricted ?? []).map(restrictedTo => ({restrictedTo}))
+    ])
     return {
       ok: true,
       launch,

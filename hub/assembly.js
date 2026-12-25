@@ -32,6 +32,8 @@ import {diagramKind, noteDiagram} from './products-diagrams.js'
 import {notesKind} from './products-notes.js'
 import {commandStep} from './products-today.js'
 import {universesKind} from './products-universes.js'
+import {systemFile} from './universe-match.js'
+import {credentialIn} from './universe.js'
 import {providerPorts} from './provider-ports.js'
 import {drawnStart} from './schedule-forms.js'
 import {createStorageCatalogue, storageDoors} from './storage-catalogue.js'
@@ -309,6 +311,7 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
     ports: {
       ...own,
       clock,
+      systemGuide: () => systemFile(dir, credentialIn),
       products: createProducts({kinds: chats.kinds}),
       models: providers.models,
       catalogue: machines.catalogue,

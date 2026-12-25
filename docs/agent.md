@@ -94,7 +94,7 @@ Choose a starting node and point at the destination to preview an arrow. Drag an
 
 - Leave the first Human blank to start immediately after review. Add a question there or later to pause for an answer in chat. The workspace banner takes you back to pending requests.
 - Give Luma instructions to run a step on the coordinator. A blank Luma node routes work without an extra model call. A blank Result returns the final reply.
-- Machine instructions and AI defaults apply to its phases and instructed shapes until the next Machine, Luma or Result. Use **AI settings** on a step for the provider, model, effort and permissions available on that computer, then **Apply**. A step override applies once. Luma asks before using an available default if a saved choice is missing.
+- Machine instructions and AI defaults apply to its phases and instructed shapes until the next Machine, Luma or Result. Use **AI settings** on a step for the provider, model, effort and permissions available on that computer, then **Apply**. A step override applies once. If a step has no AI and its computer has no saved choice, Luma does not start the workflow and names the step.
 - Add an **Input for this run** beside **Run** if the steps need one. Choose **Run**, review the route and the request card. If a computer disconnects before a step is sent, reconnect it and approve again. A stopped or failed step ends the run.
 
 A drawn workflow has **PNG** and **JSON** buttons in the editor. They export the drawing as it stands, saved or not: a picture, or its definition for another person or tool to read. Read `route` for the path and `steps` for the ordered tasks, handoffs and human questions. Check the contents before you share them.

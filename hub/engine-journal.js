@@ -192,20 +192,23 @@ const askForm = {...words(askFields.filter(name => name !== 'money').join(' ')),
 const pinned = list((value, at) =>
   within({...words('kind id'), ...maybe('revision'), sha: value?.kind === 'route' ? sc : val}, value, at)
 )
-const launch = shape({
-  ...words(
-    'v operation run step machine provider connection action version digest workspace model mode permission routeRevision epoch lostContactMs needsApprover bridge'
-  ),
-  ...maybe('effort'),
-  target,
-  requester: ref,
-  actor: ref,
-  goal: id,
-  continuity: nullable(id),
-  inputs: list(later({...words('id revision sha name'), text: id}, {file: shape(words('type size'))})),
-  approver,
-  resultTo: shape({...words('chat'), ...maybe('turn')})
-})
+const launch = later(
+  {
+    ...words(
+      'v operation run step machine provider connection action version digest workspace model mode permission routeRevision epoch lostContactMs needsApprover bridge'
+    ),
+    ...maybe('effort'),
+    target,
+    requester: ref,
+    actor: ref,
+    goal: id,
+    continuity: nullable(id),
+    inputs: list(later({...words('id revision sha name'), text: id}, {file: shape(words('type size'))})),
+    approver,
+    resultTo: shape({...words('chat'), ...maybe('turn')})
+  },
+  {guidance: id}
+)
 // The caps of Contract N, by name. A connection may hold any part of them. channels.label is a number of channels.
 const count = (value, at) => (Number.isFinite(value) ? null : at)
 const counts = names => some(Object.fromEntries(names.split(' ').map(name => [name, count])))

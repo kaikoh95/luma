@@ -146,6 +146,13 @@ function ending(view, id, rows, /** @type {string | null} */ stop = null) {
   return {end: {state, code: deciding?.reason ?? null}}
 }
 
+// What was named for the whole run, beside what a step names itself. Each stands once.
+function runReferences(view, run, own = []) {
+  const named = JSON.parse(view.text(view.operation(run.operation).input).text).references ?? []
+  const all = [...own, ...named.map(({kind, id}) => ({kind, id}))]
+  return [...new Map(all.map(one => [one.kind + ':' + one.id, one])).values()]
+}
+
 function next(view, id) {
   const run = view.run(id)
   const steps = JSON.parse(view.text(run.automation.steps).text)
@@ -184,11 +191,12 @@ function next(view, id) {
       answer,
       previous
     })
+    const all = runReferences(view, run, references)
     const chosen = {
       ...(model && {model}),
       ...(effort && {effort}),
       ...(mode && {mode}),
-      ...(references && {references})
+      ...(all.length && {references: all})
     }
     return {do: {index, action: step.action, input: {machine, provider, goal, ...chosen}}}
   }

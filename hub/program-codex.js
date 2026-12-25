@@ -53,9 +53,10 @@ export const reportEvent = (text, failed) => ({
 export const named = value => (value && value !== 'undisclosed' ? value : null)
 export const chosen = launch => (launch.mode === 'default' ? null : launch.mode)
 
-// The earlier words of the chat, then the goal and each input, once each. `saved` is where the runner wrote a file.
+// The earlier words of the chat, the owner's standing instructions, then the goal and each input, once each. `saved` is where the runner wrote a file.
 export const texts = launch => [
   ...(launch.continuity ? [launch.continuity] : []),
+  ...(launch.guidance ? [launch.guidance] : []),
   launch.goal,
   ...launch.inputs.map(input => input.name + '\n' + (input.saved ? 'Attached file: ' + input.saved : input.text))
 ]

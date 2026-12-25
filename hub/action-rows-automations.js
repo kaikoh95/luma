@@ -77,13 +77,20 @@ export const rows = [
     'automations.run',
     'Run a workflow',
     'Start a named workflow or goal at the revision that was granted.',
-    {automation: id, revision, input: list(object({name: chars(120), value}, ['name', 'value']), 16)},
+    // A value holds as much as the brief of a goal, which a workflow of a goal takes so.
+    {
+      automation: id,
+      revision,
+      input: list(object({name: chars(120), value: {...value, maxLength: 12288}}, ['name', 'value']), 16),
+      references
+    },
     ['automation', 'revision'],
     {
       ...automation('automation:run'),
       effect: 'execute',
       target: 'automation',
       review: ASKED,
+      version: 2,
       timeoutMs: 600000,
       cancel: 'relay-stop',
       freeText: ['input']

@@ -65,8 +65,16 @@ export async function startGoal({host, channel, requester, goal, resume, drawn =
   }
 
   // The owner's own words. What the earlier attempts ended with stands in the chat of the goal.
+  // A workflow takes the brief, the evidence and the references of the goal as the input of its run.
+  const references = body.references ?? []
+  const fields = ['brief', 'evidence'].flatMap(name => (body[name] ? [{name, value: body[name]}] : []))
   const input = body.automation
-    ? {automation: body.automation.id, revision: body.automation.revision}
+    ? {
+        automation: body.automation.id,
+        revision: body.automation.revision,
+        input: fields,
+        ...(references.length && {references})
+      }
     : {
         text: body.evidence ? body.brief + '\n\n' + body.evidence : body.brief,
         references: body.references,
