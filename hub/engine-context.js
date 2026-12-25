@@ -7,6 +7,7 @@ import {picks, sendsAs, takesPdf} from './engine-routes.js'
 import {createIndex} from './universe-index.js'
 import {isSystem, walk} from './universe-walk.js'
 import {computersOf} from './universe-home.js'
+import {inReach, inUniverse, openingView, universeGone} from './universe-reach.js'
 import {missing} from './products-automations.js'
 import {productGuide} from './universe.js'
 
@@ -114,7 +115,8 @@ function quotedBody({kind, body}) {
 // Contract E: 'none' where nothing is restricted, [] where no machine is left.
 const narrow = (held, only) =>
   only === 'none' ? held : held === 'none' ? [...only] : held.filter(machine => only.includes(machine))
-const restrictionOf = (view, item) => narrow(item.restrictedTo, computersOf(view, item))
+// A Universe's computers hide no item from a connected program: its grants say what it has (hub/engine-isolation.js).
+const restrictionOf = (view, item, connected) => narrow(item.restrictedTo, connected ? 'none' : computersOf(view, item))
 
 // Who a reader is told wrote a row. What a connection drafted stays its text after the owner saved it.
 const authorOf = row => row.draftedBy ?? row.author
@@ -192,15 +194,18 @@ export function createContext({
 
   // The owner's always-on Universe instructions: a stored projection, read from the view and not retrieved. A
   // Universe holds one text, under the restriction of its row, or one for each restriction.
-  function guidance(view, requester, readers, request, left, manifest, restrict) {
-    if (fromConnection(requester) || requester.account.standing !== 'owner') return null
+  function guidance(view, requester, readers, request, left, manifest, restrict, scope) {
+    if (fromConnection(requester) || requester.account.standing !== 'owner' || scope.gone) return null
     const texts = new Set()
     const universes = (view.rows('universes') ?? [])
       .filter(row => row.kind === 'universe' && row.body.guidance)
       .sort((a, b) => (a.id < b.id ? -1 : 1))
     for (const row of universes) {
       const listed = Array.isArray(row.body.guidance)
+      const own = scope.here(row)
       for (const held of listed ? row.body.guidance : [row.body.guidance]) {
+        // Of another Universe only what is used everywhere.
+        if (!own && !(listed && held.everywhere === true)) continue
         // One that the request does not name is left out without a mark.
         if (listed && held.scope?.length && !held.scope.some(word => stands(request, word))) continue
         const restrictedTo = listed ? held.restrictedTo : row.restrictedTo
@@ -236,9 +241,9 @@ export function createContext({
 
   // About Luma: what it is, the time, the person's computers and how much there is to search. No title, key or
   // address. Behind it what the owner of this computer added in a file of their own.
-  function about(view) {
+  function about(view, here) {
     index.fresh(view)
-    const forms = index.forms()
+    const forms = index.forms().filter(form => here(view.row(form.table, form.id)))
     const count = table => forms.filter(form => form.table === table).length
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
     const now = new Intl.DateTimeFormat('en-GB', {dateStyle: 'full', timeStyle: 'short', timeZone: zone})
@@ -256,11 +261,14 @@ export function createContext({
         ', schedules: ' +
         count('schedules') +
         ', workflows: ' +
-        view.heads('automations').filter(one => one.status !== 'deleted').length +
+        view.heads('automations').filter(one => one.status !== 'deleted' && here(view.row('automations', one.id)))
+          .length +
         ', Universe entries: ' +
         count('universes') +
         '. Universe: ' +
-        (view.heads('universes').some(one => one.status === 'locked') ? 'locked' : 'open'),
+        (view.heads('universes').some(one => one.status === 'locked' && here(view.row('universes', one.id)))
+          ? 'locked'
+          : 'open'),
       MORE
     ]
     const made = lines.filter(Boolean).join('\n')
@@ -304,7 +312,7 @@ export function createContext({
       .map(id => {
         const stored = view.text(view.operation(view.run(id).operation)?.input)
         const input = stored?.text != null ? JSON.parse(stored.text) : {}
-        return {named: input.references ?? [], text: requestOf(view, id, 0).text}
+        return {id, named: input.references ?? [], text: requestOf(view, id, 0).text}
       })
     const named = kept.filter(one => asked.some(by => by.named.some(ref => ref.id === one.id)))
     const found = kept.filter(one => {
@@ -316,11 +324,16 @@ export function createContext({
           machine: host,
           request: by.text,
           references: [],
-          standing: null
+          standing: null,
+          // What went along then: a title of another Universe is never named in a refusal.
+          inside: item => inReach(view, requester, by.id, item)
         }).items.some(item => item.row.id === one.id)
       )
     })
-    return [...named, ...found, ...kept.filter(one => one.kind === 'universe')]
+    const universes = kept.filter(
+      one => one.kind === 'universe' && asked.some(by => inUniverse(view, by.id, view.row('universes', one.id)))
+    )
+    return [...named, ...found, ...universes]
   }
 
   // The computers that the steps of a workflow run on, and why it could not start now, or null.
@@ -346,7 +359,14 @@ export function createContext({
   })
 
   // What of the owner's own things goes along with a request, as far as the readers may have it.
-  const relevantTo = (view, {requester, readers, machine, request, references, standing, offers = null}) =>
+  // The boundary of one run: what it reaches, and what is of its own Universe.
+  const scopeOf = (view, requester, run) => ({
+    inside: item => inReach(view, requester, run, item),
+    here: row => inUniverse(view, run, row),
+    gone: universeGone(view, run)
+  })
+
+  const relevantTo = (view, {requester, readers, machine, request, references, standing, inside, offers = null}) =>
     walk({
       index,
       view,
@@ -354,6 +374,7 @@ export function createContext({
       machine,
       references,
       allowed: (row, more = []) => mayRead(view, requester, [...readers, ...more], row),
+      inside,
       offers,
       standingBytes: standing ? Buffer.byteLength(standing) : 0,
       now: clock.now()
@@ -416,7 +437,8 @@ export function createContext({
     const asked = requestOf(view, run, step)
     const said = []
     let room = limits.call.bytes - Buffer.byteLength(goal)
-    const system = ours(requester, [machine]) && !asked.localOnly ? about(view) : null
+    const scope = scopeOf(view, requester, run)
+    const system = ours(requester, [machine]) && !asked.localOnly ? about(view, scope.here) : null
     if (system && Buffer.byteLength(system) <= room) {
       said.push(system)
       room -= Buffer.byteLength(system)
@@ -426,7 +448,7 @@ export function createContext({
       const readers = [...new Set([machine, ...laterMachines(view, run, step)])]
       // A standing instruction goes to every step on a computer that may have it, as an instruction of that step alone.
       // It is no source of what the step answers, so it keeps no later step off another computer.
-      const standing = guidance(view, requester, [machine], asked.text, [], [], () => {})
+      const standing = guidance(view, requester, [machine], asked.text, [], [], () => {}, scope)
       let text = standing && STANDING + '\n' + standing.text
       if (text && Buffer.byteLength(text) > room) {
         out.missed = true
@@ -446,6 +468,7 @@ export function createContext({
               request: asked.text,
               references,
               standing: text && standing.text,
+              inside: scope.inside,
               offers: offer === null ? null : offersFor(view, requester, run)
             })
           : {items: [], near: [], left: [], workflows: []}
@@ -489,12 +512,12 @@ export function createContext({
 
   // What an earlier run may reach: its own restriction, narrowed by what its input references and by the transcripts
   // that came with them.
-  const restrictionOfRun = (view, run, references) =>
+  const restrictionOfRun = (view, run, references, connected) =>
     (references ?? []).reduce((held, {kind, id}) => {
       const item = products.item(view, {kind, id})
       if (!item) return held
       const heard = recordings(view, item).filter(row => row?.body.transcript)
-      return [item, ...heard].reduce((kept, row) => narrow(kept, restrictionOf(view, row)), held)
+      return [item, ...heard].reduce((kept, row) => narrow(kept, restrictionOf(view, row, connected)), held)
     }, run.restrictedTo)
 
   // What a run was asked with, read once in a build.
@@ -517,7 +540,7 @@ export function createContext({
     // Without its input nothing says where this run may go, so it stays out.
     if (!input) return 'not_found'
     if (input.local_only === true && !localOnly) return 'local_only'
-    const restrictedTo = restrictionOfRun(view, run, input.references)
+    const restrictedTo = restrictionOfRun(view, run, input.references, fromConnection(requester))
     if (restrictedTo !== 'none' && (fromConnection(requester) || !passes(readers, restrictedTo))) return 'restricted'
     return null
   }
@@ -540,7 +563,7 @@ export function createContext({
     if (!said.length) return null
     const reason = keptOut(view, call, run, input)
     if (reason) return {reason}
-    const restrictedTo = restrictionOfRun(view, run, input.references)
+    const restrictedTo = restrictionOfRun(view, run, input.references, fromConnection(call.requester))
     const greeting = asked.action === 'luma.ask' && !input.references?.length && isGreeting(input.text)
     const unlearnt = !run.learn && !greeting
     return {
@@ -621,13 +644,15 @@ export function createContext({
         out.set(run.id, reason)
         return null
       }
-      restrictions.set(run.id, restrictionOfRun(view, run, input.references))
+      restrictions.set(run.id, restrictionOfRun(view, run, input.references, fromConnection(requester)))
       return input
     }
     const readable = references =>
       (references ?? []).flatMap(({kind, id, revision}) => {
         if (isSystem({kind, id})) return []
         const item = products.item(view, {kind, id})
+        // What an earlier turn named of another Universe is not told again, not even by its ID.
+        if (item && !call.inside(item)) return []
         if (item && quotable(item) && mayRead(view, requester, readers, item))
           return [{kind, id, revision: revision ?? null}]
         gone.add(kind + ':' + id)
@@ -710,7 +735,10 @@ export function createContext({
   // localOnly: this run was asked with local_only. Without it, what such a run said stays out.
   // target: the machine that the input names, or null, and then the coordinator's own machine is the target.
   function build(view, {run, requester, route, purpose, text: request, references, continues, ...asked}) {
-    const {localOnly, target, answerOnly} = asked
+    const {localOnly, target, answerOnly, universe, drafted} = asked
+    const opening = openingView(view, {run, requester, chat: continues, universe, drafted, references})
+    const scope = scopeOf(opening, requester, run)
+    const connected = fromConnection(requester)
     const readers = readersOf(route, target)
     const left = [],
       manifest = [],
@@ -739,18 +767,18 @@ export function createContext({
     }
 
     if (ours(requester, readers)) {
-      const text = about(view)
+      const text = about(view, scope.here)
       parts.push({name: 'guidance', text, trusted: true})
       room -= Buffer.byteLength(text)
     }
     const mine = goesAlong(view, requester, run)
-    const standing = mine ? guidance(view, requester, readers, request, left, manifest, restrict) : null
+    const standing = mine ? guidance(view, requester, readers, request, left, manifest, restrict, scope) : null
     if (standing) {
       parts.push(standing)
       room -= Buffer.byteLength(standing.text)
     }
 
-    const call = {requester, readers, localOnly: localOnly === true, reads: new Map()}
+    const call = {requester, readers, localOnly: localOnly === true, reads: new Map(), inside: scope.inside}
     const earlier = continues && !plain ? continued(view, call, continues, run) : null
     // What is open is counted first, so that no text cuts it away.
     const open = earlier ? openPart(view, call, earlier, left, restrict) : null
@@ -761,7 +789,7 @@ export function createContext({
     const giveReference = (item, given, file = null) => {
       const {kind, id, revision} = item
       parts.push({name: 'references', text: given, trusted: false, ...(file && {file})})
-      restrict(restrictionOf(view, item))
+      restrict(restrictionOf(view, item, connected))
       manifest.push({
         kind,
         id,
@@ -788,7 +816,7 @@ export function createContext({
         restrict(turn.restrictedTo)
         if (turn.unlearnt || learnsNothingFrom(turn.author)) learn = false
       }
-      restrict(restrictionOf(view, item))
+      restrict(restrictionOf(view, item, connected))
       const {kind, id, revision, restrictedTo} = item
       manifest.push({kind, id, revision, sha: sha(item.body), author: authorOf(item), restrictedTo})
       if ([item.author, item.draftedBy].some(learnsNothingFrom)) learn = false
@@ -803,7 +831,7 @@ export function createContext({
         if (isOwner(requester) && isSystem({kind, id})) continue
         const item = products.item(view, {kind, id})
         let reason =
-          !item || !quotable(item) || !mayRead(view, requester, readers, item)
+          !item || !quotable(item) || !scope.inside(item) || !mayRead(view, requester, readers, item)
             ? 'not_found'
             : revision !== undefined && revision !== null && revision !== item.revision
               ? 'stale_revision'
@@ -876,6 +904,7 @@ export function createContext({
         request,
         references,
         standing: standing?.text,
+        inside: scope.inside,
         offers: picks ? offersFor(view, requester, run) : null
       })
       if (found.workflows.length) {
@@ -906,7 +935,7 @@ export function createContext({
         }
         path.push(wentOf(row, how))
         parts.push({name: 'knowledge', text: given, trusted: false})
-        restrict(restrictionOf(view, row))
+        restrict(restrictionOf(view, row, connected))
         manifest.push({...source, author: authorOf(row), restrictedTo: row.restrictedTo})
         if ([row.author, row.draftedBy].some(learnsNothingFrom)) learn = false
       }
@@ -956,7 +985,7 @@ export function createContext({
       .map(found => found.summary)
   }
 
-  function lookUp(view, {requester, route, kind, query, id, target}) {
+  function lookUp(view, {run, requester, route, kind, query, id, target}) {
     const byQuery = query !== null && query !== undefined,
       byId = id !== null && id !== undefined
     if (byQuery === byId || !['tool', 'context'].includes(kind) || (kind === 'context' && byId))
@@ -971,7 +1000,7 @@ export function createContext({
     const drafted = new Map(),
       readers = readersOf(route, target)
     const allowed = item => {
-      const may = quotable(item) && mayRead(view, requester, readers, item)
+      const may = quotable(item) && inReach(view, requester, run, item) && mayRead(view, requester, readers, item)
       if (may && item.draftedBy) drafted.set(item.kind + ':' + item.id, item.draftedBy)
       return may
     }

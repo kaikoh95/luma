@@ -88,7 +88,7 @@ export async function previewNote(hub,self,data,metrics,receipt){
 
 // Validate consent and bind the exact route synchronously. A saved preview
 // can then record its request ID before starting any billable work.
-export function prepareNotePreview(hub,self,data,metrics,{receipt,guard}={}){
+export function prepareNotePreview(hub,self,data,metrics,{receipt,guard,universe}={}){
   const sender=hub.clipOwner(self)
   const {provider,revision,instructions='',mode}=data
   const check=()=>{
@@ -132,7 +132,7 @@ export function prepareNotePreview(hub,self,data,metrics,{receipt,guard}={}){
   }
   const run=async()=>{
     check()
-    const entries=receipt?.universe??await hub.universe?.retrieve(self,[instructions,data.text].filter(Boolean).join('\n\n'),[],{includeDiagramReferences:true})
+    const entries=receipt?.universe??await hub.universe?.retrieve(self,[instructions,data.text].filter(Boolean).join('\n\n'),[],{includeDiagramReferences:true,universe})
     check()
     let result
     try{

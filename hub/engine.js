@@ -26,6 +26,7 @@ import {canonical, keyed, operationId, sha} from './engine-identity.js'
 import {restriction} from './engine-isolation.js'
 import {askOn, ofDraft, ofSchedule, ownMode, runMode} from './engine-levels.js'
 import {openingHome} from './universe-home.js'
+import {inReach} from './universe-reach.js'
 import {fullMode, markOf, ofConnection} from './step-marks.js'
 import {choose as chooseSetting, choiceOf} from './provider-choices.js'
 import {aiNeeded} from './engine-ai.js'
@@ -1781,7 +1782,10 @@ export function createEngine({ports, parts}) {
           target: stored.target,
           requester: by,
           choice,
-          allowed: item => isolation.mayRead(at, by, item, checked.readers) === true
+          // A step of a run is held to its Universe. A read that the person asked for by a press is not.
+          allowed: item =>
+            (!asSteps.includes(stored.origin) || inReach(at, by, run, item)) &&
+            isolation.mayRead(at, by, item, checked.readers) === true
         })
         if (!read.ok) return refuse(at, w, operation, read.code)
         const source = read.data[0]?.source
@@ -1932,6 +1936,8 @@ export function createEngine({ports, parts}) {
   }
 
   const universeField = home => (home === 'none' ? {} : {universe: home})
+  // The origins of an operation that a model or a program of a run asked for.
+  const asSteps = ['step', 'bridge']
 
   // Who drafted the automation or the schedule, as the journal keeps an author: with no label.
   const drafter = author => (author ? {...author, label: 'none'} : null)
@@ -3019,7 +3025,8 @@ export function createEngine({ports, parts}) {
 
   // ------------------------------------------------------------------ a typed read
   // Contract M, MACHINES: the machines a grant names are read from the machine part, every other row from the products.
-  function readItems(at, checked, row, input, by) {
+  // step: the run that a model or a program works in, or null for what the person asked by themselves.
+  function readItems(at, checked, row, input, by, step = null) {
     if (row.family === 'machines_inspect')
       return parts.machine.inspect(at, {
         action: row.id,
@@ -3036,7 +3043,8 @@ export function createEngine({ports, parts}) {
       choice: null,
       // True where this step follows text from outside: a link to a page then carries no draft.
       review: !!checked.admission.review,
-      allowed: item => isolation.mayRead(at, by, item, checked.readers) === true
+      allowed: item =>
+        (!step || inReach(at, by, step, item)) && isolation.mayRead(at, by, item, checked.readers) === true
     })
   }
 
@@ -3115,7 +3123,7 @@ export function createEngine({ports, parts}) {
   }
   // A read step: one unflushed append with its receipt. It is not required and takes no reservation.
   function readStep(at, w, checked, row, input, by, run, index) {
-    const read = readItems(at, checked, row, input, by)
+    const read = readItems(at, checked, row, input, by, run)
     if (!read.ok) return refusalOf(read)
     const source = read.data[0]?.source
     const receipt = {
@@ -3481,7 +3489,8 @@ export function createEngine({ports, parts}) {
                 input: askOn(action, input, ports.machineId),
                 chat,
                 pinned: null,
-                drafted: about ? products.item(at, about)?.draftedBy : flow?.draftedBy
+                drafted: about ? products.item(at, about)?.draftedBy : flow?.draftedBy,
+                universe: home
               })
             : null
         // Where only the owner's yes to an AI is missing, the message is kept and its card asks for it.

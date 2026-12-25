@@ -24,6 +24,33 @@ const along = (entries, request) => {
 }
 const titles = found => found.items.map(one => one.row.body.text)
 
+test('what the run does not reach stands nowhere: not named, standing, found or near', () => {
+  const found = walk({
+    index: createIndex(),
+    view: {heads: () => held, row: (_, id) => held.find(row => row.id === id)},
+    request: 'the kestrel',
+    machine: 'desk',
+    references: [{kind: 'universe-entry', id: 'named'}],
+    allowed: () => true,
+    inside: row => row.id === 'own'
+  })
+  assert.deepEqual(
+    found.items.map(one => one.row.id),
+    ['own']
+  )
+  assert.deepEqual([found.standing, found.near, found.left], [[], [], []])
+})
+
+const held = ['own', 'named', 'other'].map(id => ({
+  id,
+  kind: 'universe-entry',
+  revision: 1,
+  status: 'known',
+  title: 'kestrel ' + id,
+  restrictedTo: 'none',
+  body: {text: 'kestrel', apply: 'found', foundOn: null, scope: [], tags: [], themes: [], next: []}
+}))
+
 test('of two equal entries the newer comes first, and an old standing instruction still goes along', () => {
   const found = along(
     [
