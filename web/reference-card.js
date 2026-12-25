@@ -45,9 +45,6 @@ function place(document, returnTo) {
 function dialog(document, label, from, onClose) {
   linkStyle(document)
   const restore = place(document, from)
-  const node = element(document, 'dialog', 'luma-reference')
-  node.setAttribute('aria-label', label)
-  const body = element(document, 'div')
   let closed = false
   // A close because the element left the page restores nothing: the window may show another page by then.
   const watcher =
@@ -60,17 +57,12 @@ function dialog(document, label, from, onClose) {
     closed = true
     watcher?.disconnect()
     onClose?.()
-    node.close()
-    node.remove()
+    sheet.close()
     if (gone !== true) restore()
   }
-  node.addEventListener('cancel', event => {
-    event.preventDefault()
-    close()
-  })
-  node.append(button(document, 'Close', close), body)
-  document.body.append(node)
-  node.showModal()
+  const sheet = /** @type {any} */ (window).LumaModal.open({title: label, from, leave: () => (close(), false)})
+  const {dialog: node, body} = sheet
+  node.classList.add('luma-reference')
   watcher?.observe(document, {childList: true, subtree: true})
   return {node, body, close, closed: () => closed}
 }

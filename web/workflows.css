@@ -325,7 +325,4 @@ textarea.lm-storage,input.lm-storage{position:absolute!important;visibility:hidd
 .lm-refs .lm-chips button.lm-chip{display:inline-flex;vertical-align:middle;padding:3px 9px;min-height:29px;margin:2px;user-select:all;max-width:calc(100% - 5px)}
 .ne-reference[role=button]{cursor:pointer}
 .ne-reference[role=button]:hover{text-decoration:underline}
-dialog.lm-inspect{width:min(430px,95vw);max-height:80dvh;border-radius:18px;background:var(--lm-surface);color:var(--lm-text);border:1px solid var(--lm-line);padding:20px}
-dialog.lm-inspect.luma-modal .luma-modal-head{margin:-20px -20px 16px}
-.lm-inspect p{max-height:48dvh;overflow:auto;white-space:pre-wrap}
 .lm-inspect a,.lm-preview a{color:var(--lm-green);margin-inline-end:12px}

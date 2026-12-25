@@ -1490,7 +1490,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
     if(blocked() || sharing) return
     const {openNoteShare}=await import('/note-library.js')
     if(blocked() || sharing || !shareButton.isConnected) return
-    sharing=openNoteShare(root,{trigger:shareButton,onClose:()=>{sharing=undefined},
+    sharing=openNoteShare({trigger:shareButton,onClose:()=>{sharing=undefined},
       request:async op=>{
         if(op==='sharePublicNote'){
           if(!draft.value.trim()) throw Error('Write something before sharing.')

@@ -376,17 +376,11 @@ function referenceDestination(row) {
 }
 
 export async function inspectReference(match, references = workspaceReferences) {
-  const dialog = element('dialog', null, 'lm-refs lm-inspect')
-  const body = element('p', 'Loading…')
-  window.LumaModal.header(dialog, referenceLabel(match))
   const controller = new AbortController()
-  dialog.append(body)
-  document.body.append(dialog)
-  dialog.onclose = () => {
-    controller.abort()
-    dialog.remove()
-  }
-  dialog.showModal()
+  const sheet = window.LumaModal.open({title: referenceLabel(match), size: 'small', closed: () => controller.abort()})
+  sheet.dialog.classList.add('lm-refs', 'lm-inspect')
+  const body = element('p', 'Loading…')
+  sheet.body.append(body)
   try {
     let href
     if (match[0].startsWith('@Universe[')) {
@@ -414,7 +408,7 @@ export async function inspectReference(match, references = workspaceReferences) 
     if (href) {
       const link = element('a', 'Open original')
       link.href = href
-      dialog.append(link)
+      sheet.footer.append(link)
     }
   } catch {
     body.textContent = 'This reference is unavailable.'

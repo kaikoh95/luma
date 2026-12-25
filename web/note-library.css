@@ -227,12 +227,6 @@
 .ne-files :is(button,a):hover{text-decoration:underline}
 .ne-files .nf-preview{flex:1 0 100%;width:100%;min-width:0;max-height:45vh;border-radius:10px;object-fit:contain;margin:5px auto 0}
 
-dialog.nl-share-dialog{
-  box-sizing:border-box;position:fixed;inset:0;width:min(400px,calc(100vw - 28px));max-height:calc(100dvh - 28px);
-  margin:auto;padding:20px;overflow:auto;border:1px solid var(--line,#d8e2e0);border-radius:20px;
-  color:var(--ink,#192523);background:var(--surface,#fff);text-align:start
-}
-dialog.nl-share-dialog.luma-modal .luma-modal-head{margin:-20px -20px 16px}
 .nl-share-dialog p{margin:0 0 10px;font-size:14px;line-height:1.55}
 .nl-share-dialog [role=status]:empty,.nl-share-dialog [hidden]{display:none!important}
 .nl-share-dialog label{display:grid;gap:6px;margin-block:10px;font-size:13px}
@@ -263,7 +257,6 @@ dialog.nl-share-dialog.luma-modal .luma-modal-head{margin:-20px -20px 16px}
 .note-library .luma-search input::placeholder{color:var(--nl-dim);opacity:1}
 .note-library .note-list-status:empty{display:none}
 .note-library .note-list-drafted{font-size:12px;color:var(--nl-dim)}
-.note-library .nl-share-actions .nl-share-primary{color:#0d342e}
 @container library (max-width:475px){
   .note-library .luma-search input{font-size:16px}
 }

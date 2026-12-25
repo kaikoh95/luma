@@ -150,11 +150,12 @@
     </div>
   </section>
 
-  <dialog id="computer-review" aria-labelledby="computer-title">
-    <div class="row">
+  <dialog id="computer-review" class="luma-modal luma-sheet" data-size="small" aria-labelledby="computer-title">
+    <header class="luma-modal-head">
       <span class="step"><i data-icon="monitor"></i></span>
       <h2 id="computer-title" tabindex="-1"></h2>
-    </div>
+    </header>
+    <div class="luma-modal-body">
     <p>Signed in as <strong id="computer-email" dir="auto"></strong></p>
     <p id="computer-description"></p>
     <strong id="device-code" hidden></strong>
@@ -162,17 +163,20 @@
     <label class="browser-lock" id="pair-lock" hidden><input id="pair-private" type="checkbox" checked><span><b>Require a browser key</b><small>Save the encrypted file for other browsers or after clearing site data. Turn this off for a standard link that the portal operator can decrypt.</small></span></label>
     <ul id="computer-list" aria-label="Signed-in computers" hidden></ul>
     <p id="computer-reply" role="status" aria-atomic="true"></p>
-    <div class="row">
-      <button id="computer-confirm" aria-describedby="computer-description computer-help" hidden></button>
+    </div>
+    <footer class="luma-modal-foot">
       <button id="computer-refresh" class="minor" hidden><i data-icon="refresh"></i>Refresh computers</button>
       <button id="computer-close" class="minor">Cancel</button>
-    </div>
+      <button id="computer-confirm" aria-describedby="computer-description computer-help" hidden></button>
+    </footer>
   </dialog>
-  <dialog id="backup-browser" aria-labelledby="backup-title">
-    <h2 id="backup-title">Save your browser key</h2>
+  <dialog id="backup-browser" class="luma-modal luma-sheet" data-size="small" aria-labelledby="backup-title">
+    <header class="luma-modal-head"><h2 id="backup-title">Save your browser key</h2></header>
+    <div class="luma-modal-body">
     <p>Keep this encrypted file somewhere private. To open this Constellation in another browser, sign in with this account and choose the file there.</p>
     <p>Without a trusted browser or backup, you’ll need to pair again. A new link won’t reopen this link’s protected chat history.</p>
-    <div class="row"><button id="backup-save">Save key file</button><button class="minor" id="backup-close">Later</button></div>
+    </div>
+    <footer class="luma-modal-foot"><button class="minor" id="backup-close">Later</button><button id="backup-save">Save key file</button></footer>
   </dialog>
   <section id="computer-state" role="status" hidden><div class="setup-page"><div class="intro"><div class="connect-mark"><img src="/orb.webp" alt="" width="64" height="64"><i data-icon="layers"></i></div><p></p><a class="primary" hidden>Download Luma</a></div></div></section>
   <main id="desk" hidden>
@@ -200,12 +204,13 @@
         <button type="button" data-nav="machines">Constellation <i data-icon="ChevronRight"></i></button>
       </div>
     </div>
-    <dialog id="mac-guide" aria-labelledby="mac-guide-title">
-      <h2 id="mac-guide-title">Mac permissions</h2>
+    <dialog id="mac-guide" class="luma-modal luma-sheet" data-size="small" aria-labelledby="mac-guide-title">
+      <header class="luma-modal-head"><h2 id="mac-guide-title">Mac permissions</h2><form method="dialog"><button class="luma-dismiss" aria-label="Close" autofocus><i data-icon="close"></i></button></form></header>
+      <div class="luma-modal-body">
       <p>On each Mac below, open the Luma app and choose <strong>Luma → Mac permissions…</strong> in the menu bar.</p>
       <ul id="mac-reviews"></ul>
       <p>After you grant access in System Settings, return to Luma on that Mac to refresh its status.</p>
-      <form method="dialog" class="row"><button autofocus>Close</button></form>
+      </div>
     </dialog>
     <div class="stage">
       <div class="luma-skeleton page-load" id="page-loading" role="status" hidden><span class="sr-only"></span></div>
@@ -379,7 +384,7 @@
         <section id="settings-preferences">
           <h2>Preferences</h2>
           <div class="settings-links">
-            <div id="agent-management" hidden><button id="agent-setup" type="button" aria-haspopup="dialog" aria-controls="agent-config"><i data-icon="Sparkles"></i><span>Luma intelligence<small id="agent-summary"></small></span><i data-icon="ChevronRight"></i></button></div>
+            <div id="agent-management" hidden><button id="agent-setup" type="button" aria-haspopup="dialog"><i data-icon="Sparkles"></i><span>Luma intelligence<small id="agent-summary"></small></span><i data-icon="ChevronRight"></i></button></div>
             <button type="button" id="workspace-chat-profile" aria-haspopup="dialog" aria-controls="workspace-preferences"><i data-icon="Settings"></i><span>Chat and profile<small>Agent alerts, destinations and chat history</small></span><i data-icon="ChevronRight"></i></button>
           </div>
         </section>
@@ -412,8 +417,9 @@
           </div>
         </article>
         </details>
-        <dialog id="workspace-preferences" class="org-dialog" aria-labelledby="workspace-preferences-title">
-          <header><h2 id="workspace-preferences-title">Chat and profile</h2><form method="dialog"><button type="submit" class="minor">Close</button></form></header>
+        <dialog id="workspace-preferences" class="org-dialog luma-modal luma-sheet" data-size="medium" aria-labelledby="workspace-preferences-title">
+          <header class="luma-modal-head"><h2 id="workspace-preferences-title">Chat and profile</h2><form method="dialog"><button type="submit" class="luma-dismiss" aria-label="Close"><i data-icon="close"></i></button></form></header>
+          <div class="luma-modal-body">
         <article class="setting">
           <i data-icon="sparkles"></i>
           <div>
@@ -450,6 +456,7 @@
             <p>Your coordinator stores new web chats and Constellation access details in encrypted form. Older encrypted copies stay on the portal until the coordinator confirms the transfer or the link expires or is removed.</p>
           </div>
         </article>
+          </div>
         </dialog>
         <footer class="workspace-resources">
           <div>
@@ -467,108 +474,15 @@
         </footer>
       </section>
     </div>
-    <dialog id="agent-config" aria-labelledby="agent-config-title">
-      <form id="agent-form" novalidate>
-        <header>
-          <i data-icon="sparkles"></i>
-          <div><h2 id="agent-config-title" tabindex="-1">Luma intelligence</h2><small id="agent-coordinator"></small></div>
-          <button class="icon" type="button" id="agent-dismiss" aria-label="Close Luma intelligence"><i data-icon="close"></i></button>
-        </header>
-        <div class="agent-scroll">
-          <fieldset id="agent-options" hidden>
-            <legend class="sr-only">Provider settings</legend>
-            <div class="agent-flow">
-              <i data-icon="sparkles"></i>
-              <div><h3 id="agent-plan-heading"></h3><p id="agent-route-info"></p></div>
-            </div>
-            <div class="agent-heading">
-              <label for="agent-provider">AI provider</label>
-              <button type="button" class="quiet" id="agent-scan"><i data-icon="refresh"></i>Scan coordinator</button>
-            </div>
-            <select id="agent-provider" aria-describedby="agent-provider-info agent-provider-note"></select>
-            <p id="agent-provider-info" role="status"></p>
-            <p id="agent-provider-note"></p>
-            <div id="agent-connection" hidden>
-              <small id="agent-check-hint"></small>
-              <button type="button" id="agent-check" class="minor" aria-describedby="agent-check-hint" hidden>Check connection</button>
-              <div id="agent-check-result" role="status" aria-atomic="true"></div>
-            </div>
-            <details id="agent-discovery">
-              <summary><span>On the coordinator<small id="agent-scanned"></small></span></summary>
-              <div id="agent-found"></div>
-              <p>Scanning checks apps, assistants, model servers and registered connectors. Manage connections on the coordinator.</p>
-            </details>
-            <span id="agent-mcp-count" hidden></span>
-            <div id="agent-catalog"></div>
-            <p>Changing providers or connectors stops running tasks.</p>
-          </fieldset>
-          <div class="luma-skeleton" aria-hidden="true"></div>
-        </div>
-        <footer>
-          <p id="agent-feedback" role="status"></p>
-          <button class="minor" id="agent-reload" type="button" hidden>Reload settings</button>
-          <button id="agent-save" type="submit" hidden>Save changes</button>
-        </footer>
-      </form>
-    </dialog>
-    <dialog id="chat-file-dialog" aria-labelledby="chat-file-title" aria-describedby="chat-file-help">
-      <header>
-        <h2 id="chat-file-title">Chat files</h2>
-        <button type="button" class="minor" id="chat-file-add" aria-describedby="chat-file-help" hidden><i data-icon="plus"></i>Add file</button>
-        <input type="file" id="chat-file-input" accept=".txt,.md,.json,.csv" aria-label="Choose a text file" hidden>
-        <button type="button" class="icon" id="chat-file-close" aria-label="Close chat files"><i data-icon="close"></i></button>
-      </header>
-      <p id="chat-file-help">Open a text file to read its contents.<span id="chat-file-limits" hidden> Add UTF-8 files up to 16 KiB each · TXT, MD, JSON or CSV.</span></p>
-      <section id="chat-file-review" aria-labelledby="chat-file-question" hidden>
-        <h3 id="chat-file-question" tabindex="-1" aria-describedby="chat-file-details chat-file-warning">Add this file?</h3>
-        <div id="chat-file-details">
-          <strong id="chat-file-name" dir="auto"></strong>
-          <span id="chat-file-size"></span>
-        </div>
-        <p id="chat-file-warning">This saves a copy on the coordinator for this chat’s Agent. Future Agent tasks may send the contents to external providers. Avoid secrets.</p>
-        <div class="import-actions">
-          <button type="button" id="chat-file-confirm" aria-describedby="chat-file-details chat-file-warning">Add to chat</button>
-          <button type="button" id="chat-file-cancel" class="minor">Cancel</button>
-        </div>
-      </section>
-      <div class="file-options">
-        <label class="file-query">
-          <i data-icon="search"></i><span class="sr-only">Find a file</span>
-          <input id="chat-file-search" type="search" placeholder="Find a file" maxlength="96" autocomplete="off" spellcheck="false">
-        </label>
-        <select id="chat-file-sort" aria-label="Sort files">
-          <option value="name">Name A–Z</option>
-          <option value="largest">Largest first</option>
-          <option value="smallest">Smallest first</option>
-        </select>
-      </div>
-      <div class="row">
-        <span id="chat-file-status" role="status" aria-atomic="true"></span>
-        <button type="button" id="chat-file-refresh" class="quiet"><i data-icon="refresh"></i>Refresh</button>
-      </div>
-      <div class="luma-skeleton" aria-hidden="true"></div>
-      <ul id="chat-file-list" aria-label="Files in this chat"></ul>
-    </dialog>
-    <dialog id="agent-preview" aria-labelledby="agent-filename">
-      <header><h2 id="agent-filename"></h2><button class="minor" type="button" id="agent-close">Close</button></header>
-      <pre id="agent-text" tabindex="0"></pre>
-      <footer>
-        <span id="agent-copied" role="status"></span>
-        <button class="minor" id="agent-copy" type="button">Copy</button>
-        <button class="minor" id="agent-download" type="button">Download</button>
-        <button id="agent-ask-file" type="button" aria-describedby="agent-file-hint" hidden><i data-icon="sparkles"></i>Ask Agent</button>
-      </footer>
-      <p id="agent-file-hint" role="status" hidden></p>
-    </dialog>
-    <dialog id="move-dialog" aria-labelledby="move-title">
-      <div class="toolbar">
+    <dialog id="move-dialog" class="luma-modal luma-sheet" data-size="medium" aria-labelledby="move-title">
+      <header class="luma-modal-head">
         <h2 id="move-title">Move Luma</h2>
-        <button type="button" class="icon" id="move-dismiss" aria-label="Close move guide"><i data-icon="close"></i></button>
-      </div>
-      <div id="move-panel"></div>
+        <button type="button" class="luma-dismiss" id="move-dismiss" aria-label="Close move guide"><i data-icon="close"></i></button>
+      </header>
+      <div class="luma-modal-body"><div id="move-panel"></div></div>
     </dialog>
     <dialog id="screen-dialog" aria-labelledby="screen-title">
-      <div class="toolbar"><h2 id="screen-title"></h2><button type="button" class="minor" data-do="close">Close</button></div>
+      
       <div id="screen-dialog-content"></div>
     </dialog>
       <dialog id="chat-remote-dialog" aria-labelledby="chat-remote-title">

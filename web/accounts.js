@@ -108,7 +108,7 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
       if(!account) return pairForm(data.account.id)
       return
     }
-    if(action==='people-remove') return confirmModal('Remove '+esc(account.name)+'?','This disconnects their devices and deletes their notes in this Constellation, shared clips, goals, schedules and permissions.','people-delete','Remove',person)
+    if(action==='people-remove') return confirmModal('Remove '+account.name+'?','This disconnects their devices and deletes their notes in this Constellation, shared clips, goals, schedules and permissions.','people-delete','Remove',person)
     if(action==='people-delete') {await post('accounts',{op:'remove',accountId:person});close();return}
     if(action==='people-grant'){
       if(!peers().length) return command('people-add','')

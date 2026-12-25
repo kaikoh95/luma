@@ -209,16 +209,16 @@ export function viewNoteButton(row,note,{edit,copy,status,blocked,load}){
   return view
 }
 
-export function openNoteShare(host,{request,trigger,onClose}){
-  const panel=document.createElement('dialog')
-  panel.className='nl-share-dialog'
-  panel.setAttribute('aria-label','Share note')
-  panel.innerHTML='<p>Anyone with the link can read this snapshot. Your files and future edits stay private.</p>'+
+export function openNoteShare({request,trigger,onClose}){
+  const sheet=window.LumaModal.open({title:'Share note',size:'small',from:trigger,closed:()=>onClose?.()})
+  const panel=sheet.dialog
+  panel.classList.add('nl-share-dialog')
+  sheet.body.innerHTML='<p>Anyone with the link can read this snapshot. Your files and future edits stay private.</p>'+
     '<label hidden>Public link<input readonly></label><p role="status"></p><div class="nl-share-actions">'+
     '<button type="button" data-retry hidden>Retry</button><button type="button" data-copy hidden>Copy link</button>'+
     '<button type="button" data-revoke hidden>Stop sharing</button><button type="button" data-share class="nl-share-primary">Create public link</button>'+
     '<button type="button" data-close>Close</button></div>'
-  host.append(panel)
+  sheet.body.querySelector('[data-close]').remove()
   const input=panel.querySelector('input'),feedback=panel.querySelector('[role=status]')
   const get=name=>panel.querySelector('[data-'+name+']')
   const create=get('share'),revoke=get('revoke'),copy=get('copy'),retry=get('retry')
@@ -248,15 +248,7 @@ export function openNoteShare(host,{request,trigger,onClose}){
       feedback.textContent=error.message||'Couldn’t update the public link.'
     }finally{busy=false;if(panel.open) show()}
   }
-  get('close').onclick=()=>panel.close()
-  window.LumaModal.header(panel,'Share note',{dismiss:get('close')})
   panel.addEventListener('keydown',event=>event.stopPropagation())
-  panel.onclose=()=>{
-    panel.remove()
-    onClose?.()
-    if(trigger?.isConnected)
-      trigger.focus({preventScroll:true})
-  }
   create.onclick=()=>run('sharePublicNote')
   revoke.onclick=()=>run('revokePublicNote')
   retry.onclick=()=>run('publicNoteStatus')
@@ -264,7 +256,6 @@ export function openNoteShare(host,{request,trigger,onClose}){
     try{await navigator.clipboard.writeText(input.value);feedback.textContent='Link copied.'}
     catch{input.select();feedback.textContent='Copy the selected link.'}
   }
-  panel.showModal()
   void run('publicNoteStatus')
   return panel
 }
@@ -432,7 +423,7 @@ export function noteCards({root,load,edit,copy,remove,status,plan,canSchedule,mu
     if(publicShareV1){
       const share=button('Share note','share',()=>{
         if(blocked() || sharing || document.querySelector('dialog[open]')) return
-        sharing=openNoteShare(root,{trigger:share,onClose:()=>{sharing=undefined},request:op=>
+        sharing=openNoteShare({trigger:share,onClose:()=>{sharing=undefined},request:op=>
           load({op,kind:'notes',id:note.id,version:note.version})})
       },'share')
       share.setAttribute('aria-haspopup','dialog')

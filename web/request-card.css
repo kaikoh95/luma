@@ -1,5 +1,5 @@
 .luma-card,.luma-card-stack,.luma-reference{box-sizing:border-box;min-width:0;max-width:100%;color:var(--ink,#222724);overflow-wrap:anywhere;font-size:13px;line-height:1.5}
-.luma-card,.luma-reference{background:var(--surface,#fff);border:1px solid var(--line,#e6e9e5);border-radius:17px;padding:14px 16px}
+.luma-card{background:var(--surface,#fff);border:1px solid var(--line,#e6e9e5);border-radius:17px;padding:14px 16px}
 .luma-card{margin:10px 0;padding:15px 17px;border-color:#b5d9cf;box-shadow:0 3px 14px #16433409}
 .luma-card :is(h2,h3,h4,p),.luma-card-stack h2,.luma-reference :is(h2,p){margin:0}
 .luma-card h2,.luma-card-stack>h2,.luma-reference h2{font-size:17px;line-height:1.4}
@@ -32,7 +32,6 @@
 .luma-card-proof{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin-top:8px}
 .luma-card-proof:empty{display:none}
 .luma-card-proof a{display:inline-flex;align-items:center;min-height:36px;color:var(--teal,#087e71)}
-.luma-reference{width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
 .luma-reference-list{height:min(360px,50dvh)}
 .luma-reference-row{display:block;width:100%;text-align:left;border-radius:10px;margin:4px 0}
 .luma-reference-row span{display:block;font-weight:400;color:var(--dim,#6d746f)}

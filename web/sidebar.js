@@ -231,14 +231,10 @@ export function bannerStack(container){
 }
 
 export function inputQueue(button){
-  let entries=[],version='',serial=0
-  const dialog=document.createElement('dialog')
-  dialog.className='input-queue'
-  dialog.setAttribute('aria-label','Needs your input')
-  dialog.innerHTML=`<div><h2>Needs your input</h2><button type="button" aria-label="Close requests">${icon('X')}</button></div><section></section>`
-  const close=dialog.querySelector('button'),list=dialog.querySelector('section')
-  close.onclick=()=>dialog.close()
-  dialog.onclose=()=>{if(!dialog.open){list.replaceChildren();dialog.remove()}}
+  let entries=[],version='',serial=0,sheet=null
+  const list=document.createElement('section')
+  list.className='input-queue'
+  const close=()=>sheet?.close()
   const mark=button.querySelector('span'),action=button.querySelector('strong')
   function paint(){
     const focus=[...list.children].indexOf(document.activeElement)
@@ -249,15 +245,15 @@ export function inputQueue(button){
       row.innerHTML=`${icon(image)}<span><strong dir="auto"></strong><small>${label}</small></span>${icon('ChevronRight')}`
       row.querySelector('strong').textContent=title||'Chat'
       row.onclick=()=>{
-        if(!dialog.open || !row.isConnected) return
+        if(!sheet || !row.isConnected) return
         const entry=entries.find(item=>item.key===key)
-        dialog.close()
+        close()
         entry?.open()
       }
       return row
     })
     list.replaceChildren(...nodes)
-    if(focus>=0) (nodes[focus]||close).focus()
+    if(focus>=0) (nodes[focus]||sheet.heading).focus()
   }
   return function update(next=[]){
     const previous=entries
@@ -276,7 +272,7 @@ export function inputQueue(button){
     if(!next.length){
       button.onclick=null
       mark.textContent=''
-      dialog.close()
+      close()
       list.replaceChildren()
       return
     }
@@ -291,11 +287,11 @@ export function inputQueue(button){
     button.onclick=()=>{
       if(version!==revision || !button.isConnected || document.querySelector('dialog[open]')) return
       if(!multiple) return entries[0].open()
+      sheet=window.LumaModal.open({title:'Needs your input',size:'small',closed:()=>{sheet=null;list.replaceChildren()}})
+      sheet.body.append(list)
       paint()
-      document.body.append(dialog)
-      dialog.showModal()
     }
-    if(dialog.open) paint()
+    if(sheet) paint()
   }
 }
 

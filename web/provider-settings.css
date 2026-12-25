@@ -1,6 +1,5 @@
 /* Settings, Luma intelligence (Contract 5.10), in the form of the dialog it took the place of. The same page is in the
    portal, so it brings its own rules. */
-dialog:has(.luma-settings.ls-page){width:min(600px,calc(100vw - 28px));scroll-padding-block:22px 80px}
 .luma-settings{box-sizing:border-box;min-width:0;max-width:100%;color:var(--ink,#222724);overflow-wrap:anywhere;font-size:13px;line-height:1.45}
 .luma-settings :is(h3,h4,p){margin:7px 0}
 .luma-settings h3{font-size:12px;color:var(--teal,#087e71);font-weight:600;margin-top:16px}

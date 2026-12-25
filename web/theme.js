@@ -156,8 +156,13 @@
   // closing one closes all that lie over it. Escape, the cross and a click outside ask leave, which may refuse.
   const stack=[]
   const make=(tag,name,text='')=>{const node=document.createElement(tag);node.className=name;node.textContent=text;return node}
-  function open({title,intro,size='medium',form=false,leave,from=document.activeElement,closed}={}){
-    const dialog=make('dialog','luma-sheet'),dismiss=make('button','')
+  // host is a dialog of the page that scripts hold on to: the sheet takes its content over, and the next one replaces it.
+  function open({title,intro,size='medium',form=false,leave,from=document.activeElement,closed,host}={}){
+    const held=host&&stack.find(one=>one.dialog===host),listening=host&&new AbortController()
+    const dialog=host||make('dialog','luma-sheet'),dismiss=make('button','')
+    const on=(type,run)=>dialog.addEventListener(type,run,listening?{signal:listening.signal}:undefined)
+    if(held){from=held.from;held.off()}
+    if(host){host.classList.add('luma-sheet');host.replaceChildren()}
     dialog.setAttribute('aria-label',title)
     dialog.setAttribute('data-size',size)
     header(dialog,title,{dismiss})
@@ -176,7 +181,7 @@
       dialog.style.setProperty('--luma-modal-lift',(Math.max(0,Math.round(window.innerHeight-view.height-view.offsetTop))||0)+'px')
     }
     let busy=false,asking=false
-    const sheet={dialog,heading,body,footer,issue,form:form?frame:null,get busy(){return busy},
+    const sheet={dialog,heading,body,footer,issue,from,off:()=>listening?.abort(),form:form?frame:null,get busy(){return busy},
       // One press is one run. What it throws stays in the dialog.
       act:run=>async(...given)=>{
         if(busy) return
@@ -199,21 +204,24 @@
         for(const one of gone) one.end()
         const top=stack.at(-1)
         top?.dialog.removeAttribute('data-under')
-        if(top) (from?.isConnected&&top.dialog.contains(from)?from:top.heading).focus()
-        else if(from?.isConnected) from.focus()
+        const back=sheet.from
+        if(top) (back?.isConnected&&top.dialog.contains(back)?back:top.heading).focus()
+        else if(back?.isConnected) back.focus()
         for(const one of gone) one.closed?.()
       },
       closed,
       end(){
         for(const type of ['resize','scroll']) view?.removeEventListener(type,room)
+        sheet.off()
         if(dialog.open) dialog.close()
-        dialog.remove()
+        if(!host) dialog.remove()
       }
     }
     dismiss.onclick=()=>void sheet.leave()
-    dialog.addEventListener('cancel',event=>{event.preventDefault();void sheet.leave()})
-    dialog.addEventListener('close',()=>sheet.close())
-    dialog.addEventListener('keydown',event=>{
+    on('cancel',event=>{event.preventDefault();void sheet.leave()})
+    // A page that closes its own dialog has put the focus where it wants it: a late close event leaves it there.
+    on('close',()=>{if(host) sheet.from=null;sheet.close()})
+    on('keydown',event=>{
       if(event.key!=='Tab') return
       const stops=[...dialog.querySelectorAll('a[href],button,input,select,textarea,summary,[tabindex],[contenteditable="true"]')]
         .filter(node=>!node.disabled&&node.tabIndex!==-1&&!node.closest('[hidden]'))
@@ -224,10 +232,13 @@
       first.focus()
     })
     for(const type of ['resize','scroll']) view?.addEventListener(type,room)
-    for(const under of stack) under.dialog.toggleAttribute('data-under',true)
-    stack.push(sheet)
-    document.body.append(dialog)
-    dialog.showModal()
+    if(held) stack[stack.indexOf(held)]=sheet
+    else{
+      for(const under of stack) under.dialog.toggleAttribute('data-under',true)
+      stack.push(sheet)
+    }
+    if(!host) document.body.append(dialog)
+    if(!dialog.open) dialog.showModal()
     room()
     heading.focus()
     return sheet
@@ -256,7 +267,14 @@
       else ready()
     })
   }
-  window.LumaModal=Object.freeze({header,prepare,open,confirm})
+  // What names an element that a shell is given to show: its label, or the heading it starts with, which the head takes over.
+  function titleOf(element){
+    const label=element.getAttribute('aria-label'),first=element.firstElementChild
+    if(label||!first?.matches('h2')) return label||'Luma'
+    first.remove()
+    return first.textContent
+  }
+  window.LumaModal=Object.freeze({header,prepare,open,confirm,titleOf})
   document.addEventListener('beforetoggle',event=>{
     if(event.newState==='open' && event.target instanceof HTMLDialogElement) prepare(event.target)
   },true)

@@ -281,7 +281,7 @@ export function mount(host, shell, seed, parts = {}) {
     else media.controls = true
     media.src = shown
     stage.append(media)
-    shell.modal(stage)
+    shell.modal(stage, {title: clip.name, size: 'large'})
   }
   function save(clip, blob) {
     const link = /** @type {HTMLAnchorElement} */ (make('a'))

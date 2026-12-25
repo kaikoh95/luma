@@ -313,9 +313,12 @@ export function fakeDocument({markup = false} = {}) {
     querySelector(selector) {
       return this.querySelectorAll(selector)[0] ?? null
     }
-    addEventListener(type, run) {
+    addEventListener(type, run, {signal} = {}) {
       this.listeners[type] ??= []
       this.listeners[type].push(run)
+      signal?.addEventListener('abort', () => {
+        this.listeners[type] = this.listeners[type].filter(one => one !== run)
+      })
     }
     removeEventListener() {}
     click() {

@@ -10,7 +10,7 @@ import {proofFlow} from './connector-proof.js'
 export function agentRequests(shell, {document = globalThis.document, choose}) {
   /** @type {Set<string>} */
   const seen = new Set()
-  /** @type {{id: string, node: HTMLDialogElement, cancel: AbortController} | null} */
+  /** @type {{id: string, sheet: any, cancel: AbortController} | null} */
   let open = null
   /** @type {{connection: string}[]} */
   let waiting = []
@@ -29,9 +29,10 @@ export function agentRequests(shell, {document = globalThis.document, choose}) {
   }
 
   function close() {
-    open?.cancel.abort()
-    open?.node.remove()
+    const was = open
     open = null
+    was?.cancel.abort()
+    was?.sheet.close()
   }
 
   /** @param {any} row @param {string} computer */
@@ -70,44 +71,44 @@ export function agentRequests(shell, {document = globalThis.document, choose}) {
         return (await flow.run(job, {signal: cancel.signal})).state === 'done'
       })
     const app = shell.surface === 'app'
-    const node = /** @type {HTMLDialogElement} */ (
-      h(
-        'dialog',
-        {className: 'luma-agents luma-ask'},
-        h('h2', {text: `Allow ${asked.name} to use Luma?`}),
+    // Escape and the cross answer nothing: the request stays in Connected agents.
+    const sheet = /** @type {any} */ (globalThis).window.LumaModal.open({
+      title: `Allow ${asked.name} to use Luma?`,
+      size: 'small',
+      leave: () => (done(), false),
+      closed: () => open?.sheet === sheet && (cancel.abort(), (open = null))
+    })
+    sheet.dialog.classList.add('luma-agents', 'luma-ask')
+    sheet.body.append(
+      ...[
         app ? h('p', {text: asked.words}) : h('p', {text: `Allow this in the Luma app on ${computer}`}),
         app &&
           asked.path &&
           h('details', {}, h('summary', {text: 'Details'}), h('p', {className: 'luma-ask-file', text: asked.path})),
-        problem,
-        h(
-          'div',
-          {className: 'luma-agents-actions'},
-          app && Object.assign(button('Allow', allow), {className: 'primary'}),
-          app &&
-            button('Choose…', () => {
-              done()
-              choose(id)
-            }),
-          app &&
-            button('No', () =>
-              answer(async () => {
-                await shell.engine.call('agents.refuse', {connection: id})
-                return true
-              })
-            ),
-          !app && button('Close', done)
-        )
+        problem
+      ].filter(Boolean)
+    )
+    sheet.footer.append(
+      h(
+        'div',
+        {className: 'luma-agents-actions'},
+        app &&
+          button('Choose…', () => {
+            done()
+            choose(id)
+          }),
+        app &&
+          button('No', () =>
+            answer(async () => {
+              await shell.engine.call('agents.refuse', {connection: id})
+              return true
+            })
+          ),
+        !app && button('Close', done),
+        app && Object.assign(button('Allow', allow), {className: 'primary'})
       )
     )
-    // Escape answers nothing: the request stays in Connected agents.
-    node.addEventListener('cancel', event => {
-      event.preventDefault()
-      done()
-    })
-    document.body.append(node)
-    node.showModal?.()
-    open = {id, node, cancel}
+    open = {id, sheet, cancel}
   }
 
   async function next() {

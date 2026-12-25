@@ -1,6 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {chatList} from '../../web/chat-list.js'
+import {loadModal} from './modal.js'
 import {clock as scripted} from '../support/clock.js'
 import {fakeDocument, flush} from './dom.js'
 
@@ -71,6 +72,8 @@ async function mounted({chats = many(30), said = {}, boxes, gone, refuse = {}, l
   }
   const host = document.createElement('div')
   document.body.append(host)
+  globalThis.window = /** @type {any} */ ({})
+  loadModal(document, globalThis.window)
   const shown = chatList(host, {
     client,
     open: id => did.push(['open', id]),

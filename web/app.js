@@ -202,8 +202,8 @@ async function loadEngine(){
       state:()=>state,
       go:(route,id)=>{seeds.went(route,id);if(route==='universes'){universeAsk=id||null;id=universeNodePathId('/universes/'+id)};if(route==='agent-setup') void openSetupEntry(); else if(route==='beams' && machineWork) machineWork.goBeams($('#use-beams'),navigate); else if(route==='chat' || route==='new' || ownerScreens.includes(route)) navigate(route,id)},
       toast,
-      modal:element=>{
-        modal(element.classList?.contains('luma-settings')?element.getAttribute('aria-label'):'Luma','')
+      modal:(element,{title,size='medium'}={})=>{
+        modal(title||window.LumaModal.titleOf(element),'',size)
         $('#modal .modal-body').append(element)
         return ()=>{if(element.isConnected && dialog.open) close(false)}
       },
@@ -535,7 +535,7 @@ function reviewOutbound(id){
       <span>${grant?'Approve once':'Approve &amp; run on <bdi>'+esc(device.name)+'</bdi>'}</span></button>
       ${grant?'<button type="button" class="btn" id="outbound-chat" aria-describedby="outbound-hint">Approve for this chat</button>':''}
       ${button('close','Back')}</div>
-  </section>`)
+  </section>`,'medium')
   // Setting the text node directly preserves CRLF and leading newlines too.
   $('#outbound-value').textContent=job.value
   const confirm=$('#outbound-confirm'),hint=$('#outbound-hint'),back=$('#outbound-review [data-do=close]')
@@ -1511,7 +1511,7 @@ async function openHostMove(){
   if(!valid()) return
   const own=state.devices.filter(d=>d.accountId==='owner' && d.shared===false && ['macos','linux','windows'].includes(d.platform))
   const machines=own.filter(d=>d.id!==state.self).map(({id,name})=>({id,name}))
-  modal('Move Luma','<div id="host-move"></div>')
+  modal('Move Luma','<div id="host-move"></div>','medium')
   const panel=hostMove($('#host-move'),{current:own.find(d=>d.id===state.self)?.name,machines,
     portalOrigin:new URL(workspaceURL).origin,local:true,agents:!!state.engine?.agents,close:()=>close(),
     call:async(entry,input)=>(await api('engine',{entry,input})).value,
@@ -1520,7 +1520,9 @@ async function openHostMove(){
   dialog.addEventListener('close',()=>{panel.dispose();$('#pool-machines [data-do=link-move]')?.focus({preventScroll:true})},{once:true})
   $('#host-move [aria-selected=true]').focus({preventScroll:true})
 }
-function modal(title,html){
+// Every sheet of the app is drawn in #dialog, which the modules hold on to.
+let sheet
+function modal(title,html,size='small'){
   // Another sheet takes the place of the pairing code, so the code is cancelled.
   if(invite?.signIn){
     invite=null
@@ -1531,11 +1533,15 @@ function modal(title,html){
   outboundReview=null
   clearPicker()
   if(!dialog.open) returnToComposer=view==='home'?{position:selection(),view}:null
-  dialog.scrollTop=0
-  $('#modal').innerHTML=`<div class="modal-head"><h2 id="modal-title">${title}</h2>${small('close','X','Close')}</div><div class="modal-body">${html}<div role="status" class="error" id="modal-error"></div></div>`
+  sheet=window.LumaModal.open({title,size,host:dialog,leave:()=>{close();return false}})
+  sheet.body.id='modal'
+  sheet.heading.id='modal-title'
+  sheet.issue.id='modal-error'
+  const content=document.createElement('div')
+  content.className='modal-body'
+  content.innerHTML=html
+  sheet.body.append(content)
   pairingSession=$('#pair-panel,#link-code,#pair-account')?pairingIdentity():null
-  if(dialog.open) window.LumaModal.prepare(dialog)
-  else dialog.showModal()
 }
 function close(sync=true){
   if($('#sync-ticket')) $('#sync-ticket').value=''
@@ -1553,7 +1559,7 @@ function close(sync=true){
   }
   const restore=returnToComposer
   returnToComposer=null
-  dialog.close()
+  sheet?.close()
   if(review){
     $('#modal').replaceChildren()
     const card=jobElement(review.id)
@@ -1606,7 +1612,7 @@ async function saveSettings(){
 }
 // The one form that takes a key: under today's dialog of Luma intelligence, or alone where that one is refused.
 function connectionsForm(alone){
-  if(alone) modal('Luma intelligence','')
+  if(alone) modal('Luma intelligence','','medium')
   $('#modal .modal-body').insertAdjacentHTML('beforeend','<section class="connections" aria-label="Connections"><h3>Connections</h3><div class="model-settings"></div>'+button('save-keys','Save connection','primary')+'</section>')
   picker=modelPicker({root:$('#modal .model-settings'),api,dialog,icon,state:()=>state,refresh})
 }
@@ -1741,7 +1747,7 @@ function syncPanel(start=false){
       <p>Keep codes and links private. The portal relays encrypted tasks and sees connection times, IP addresses and message sizes. Keep this computer online. Your coordinator stays linked until you disconnect.</p>
       <p>On a new Mac, shared clipboard history can start with future text, image and file copies. Review Clipboard settings first if needed.</p></details>
     ${join}
-    ${connected || signedIn?'<div class="row">'+button('cloud-off','Disconnect sync','danger')+'</div>':''}</div>`)
+    ${connected || signedIn?'<div class="row">'+button('cloud-off','Disconnect sync','danger')+'</div>':''}</div>`,'medium')
   const {paired,enabled,machineId,email}=live
   workspacePanel={scope:scopeOf(state),signedIn:live.signedIn,paired,enabled,machineId,email,localRevision:work?.revision}
   const field=$('#sync-ticket')
@@ -1753,7 +1759,7 @@ async function signIn(refresh=false){
   if(!online || !ownerRow({}) || !state.cloud) return toast('Reconnect to your coordinator and try again.')
   $('#app').classList.remove('nav-open')
   if(refresh && state.cloud.signedIn){
-    modal('Refresh sign-in methods','<p>Confirm your linked account in your browser to update the status on this computer.</p><div id="sync-signin"><p role="status">Getting a matching code…</p></div>')
+    modal('Refresh sign-in methods','<p>Confirm your linked account in your browser to update the status on this computer.</p><div id="sync-signin"><p role="status">Getting a matching code…</p></div>','medium')
     const {signedIn,paired,enabled,machineId,email,localWork,profileUpdated}=state.cloud
     workspacePanel={scope:scopeOf(state),signedIn,paired,enabled,machineId,email,localRevision:localWork?.revision,
       refresh:true,updated:profileUpdated}
@@ -1788,7 +1794,7 @@ async function signIn(refresh=false){
         <div class="row">${button('copy-code',icon('Copy')+'Copy code','primary')}${workspaceLink('Open portal')}</div>`
     }
     updateTimers()
-    if(document.activeElement===document.body || document.activeElement===$('#modal [data-do=close]'))
+    if(document.activeElement===document.body || document.activeElement===$('#modal-title'))
       $('#workspace-signin').focus({preventScroll:true})
   }catch{
     if(valid()) signInFailure('Couldn’t start sign-in. Check your connection and try again.')
@@ -1824,7 +1830,7 @@ function pairForm(accountId=state.account?.id){
       ${pairChoice(request,'Laptop','My computer',description)}
       ${state.linkedMac?pairChoice('link-mac','Link2','Manage connection','This computer is already linked.'):
         pairChoice('link-mac','Keyboard','I have a code','Connect this computer with a code or private link.')}
-      ${advanced}</div>`)
+      ${advanced}</div>`,'medium')
     $('#pair-panel .pair-choice').focus({preventScroll:true})
     return
   }
@@ -1838,7 +1844,7 @@ function pairForm(accountId=state.account?.id){
     <div id="member-options" hidden>
       <div class="row">${enabled?button('cloud-app','Create member code','primary'):state.cloud?button('cloud-info','Set up Luma sync','primary'):''}</div>
       ${advanced}
-    </div><div class="row">${button('pair','Back')}</div></div>`)
+    </div><div class="row">${button('pair','Back')}</div></div>`,'medium')
   const choice=$('#pair-account')
   const describe=()=>{
     const account=accounts.find(a=>a.id===choice?.value)
@@ -1893,7 +1899,7 @@ async function createInvite(browser=false,cloud=false,owner=false){
       <p>Enter the pairing code in your signed-in workspace. Pairing grants owner access to your devices.</p>
       ${shortCode?`<div class="pair-ticket"><span>Pairing code</span><strong id="pair-code" dir="ltr">${esc(shortCode)}</strong></div>`:''}
       <p>Expires in <time data-deadline="${info.expires}"></time></p>
-      <div class="row">${shortCode?button('copy-code',icon('Copy')+'Copy code','primary'):''}${workspaceLink('Open workspace',shortCode?'':'#pair='+encodeURIComponent(info.link))}</div></div>`)
+      <div class="row">${shortCode?button('copy-code',icon('Copy')+'Copy code','primary'):''}${workspaceLink('Open workspace',shortCode?'':'#pair='+encodeURIComponent(info.link))}</div></div>`,'medium')
     updateTimers()
     $('#workspace-signin').focus()
     return
@@ -1910,7 +1916,7 @@ async function createInvite(browser=false,cloud=false,owner=false){
       <p>In Luma on the new computer, select <b>+</b> beside <b>Machines</b>, then <b>I have a code</b>. ${shortCode?'Enter the pairing code or paste the private link.':'Paste the private link there.'}</p>
       <p class="sync-hint">Expires in <time data-deadline="${info.expires}"></time> · Keep this window open until connected.</p>
       <details><summary>Show QR code</summary><img class="qr" alt="One-time pairing QR code" src="${esc(info.qr)}"></details>
-      <div class="row">${button('close','Cancel pairing')}</div></div>`)
+      <div class="row">${button('close','Cancel pairing')}</div></div>`,'medium')
     updateTimers()
     $('#invitation .primary')?.focus({preventScroll:true})
     return
@@ -1923,7 +1929,7 @@ async function createInvite(browser=false,cloud=false,owner=false){
     <p>Expires in <time data-deadline="${info.expires}"></time></p><br>
     ${button('copy-invite',icon('Copy')+'Copy pairing link','primary')}
     ${!browser?'<p>In Luma on the new computer, select <b>+</b> beside <b>Machines</b>, then <b>I have a code</b>. Paste the private link and keep this window open until connected.</p>':''}
-    ${cloud&&browser?`<div class="sync-setup"><p>${instructions} All browsers signed in to that profile can use this membership.</p>${workspaceLink(member?'Workspace website':'Open workspace')}</div>`:''}</div>`)
+    ${cloud&&browser?`<div class="sync-setup"><p>${instructions} All browsers signed in to that profile can use this membership.</p>${workspaceLink(member?'Workspace website':'Open workspace')}</div>`:''}</div>`,'medium')
   updateTimers()
 }
 async function copy(value,valid=()=>true){
@@ -2123,7 +2129,6 @@ document.addEventListener('change',e=>{
     $('#advanced-machine')?.focus({preventScroll:true})
   }
 })
-dialog.addEventListener('cancel',event=>{event.preventDefault();close()})
 $('#composer').onsubmit=e=>{e.preventDefault();ask(input.value)}
 $('#home-call').onclick=()=>void chats?.call().catch(e=>toast(e.message))
 document.addEventListener('keydown',e=>{

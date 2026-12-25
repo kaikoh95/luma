@@ -1552,7 +1552,7 @@ function mount(host, shell, options, seed) {
   function showSheet(title, content) {
     if (!sheet) {
       const holder = node('div', 'pp-sheet')
-      const close = shell.modal(holder)
+      const close = shell.modal(holder, {title})
       const dialog = holder.closest?.('dialog')
       // Its own cross and Escape close it too. A close of the one before arrives late, while this one is open.
       const gone = () => {
@@ -1563,11 +1563,13 @@ function mount(host, shell, options, seed) {
         draw()
       }
       dialog?.addEventListener('close', gone)
-      sheet = {holder, close, dialog, gone}
+      sheet = {holder, close, dialog, gone, title}
+    } else if (sheet.title !== title) {
+      // Asked for again, the shell draws the same holder under its new name.
+      sheet.close = shell.modal(sheet.holder, {title})
+      sheet.title = title
     }
     sheet.holder.replaceChildren(content)
-    const heading = sheet.holder.closest?.('#modal')?.querySelector('h2')
-    if (heading) heading.textContent = title
   }
   function hideSheet() {
     if (!sheet) return

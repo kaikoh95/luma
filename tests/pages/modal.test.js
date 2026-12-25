@@ -150,3 +150,42 @@ test("no modal's body has flex: 1 or a 0% basis", () => {
       )
   }
 })
+
+test('a sheet takes over a dialog of the page, and the next one replaces it without stacking', async () => {
+  const {document, modal, opener} = world()
+  const host = document.createElement('dialog')
+  document.body.append(host)
+  modal.open({title: 'One', host})
+  const second = modal.open({title: 'Two', host})
+  assert.equal(host.getAttribute('aria-label'), 'Two')
+  assert.equal(host.querySelectorAll('header').length, 1)
+  escape(second)
+  await flush()
+  assert.equal(host.open, false)
+  assert.equal(host.parentNode, document.body)
+  assert.equal(document.activeElement, opener)
+})
+
+test('a page that closes its own dialog keeps the focus where it put it', () => {
+  const {document, modal} = world()
+  const host = document.createElement('dialog')
+  const elsewhere = document.createElement('input')
+  document.body.append(host, elsewhere)
+  modal.open({title: 'One', host})
+  elsewhere.focus()
+  host.close()
+  assert.equal(document.activeElement, elsewhere)
+})
+
+test('what a shell is given is named by its label, or by the heading it starts with', () => {
+  const {document, modal} = world()
+  const labelled = document.createElement('div')
+  labelled.setAttribute('aria-label', 'Source')
+  assert.equal(modal.titleOf(labelled), 'Source')
+  const headed = document.createElement('div')
+  headed.append(document.createElement('h2'))
+  headed.firstElementChild.textContent = 'Chat files'
+  assert.equal(modal.titleOf(headed), 'Chat files')
+  assert.equal(headed.children.length, 0)
+  assert.equal(modal.titleOf(headed), 'Luma')
+})

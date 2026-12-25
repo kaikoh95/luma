@@ -8,9 +8,7 @@
 .wa-linked svg{color:var(--teal)}
 .wa-linked small{margin-top:5px}
 #accounts a.minor{display:inline-flex;align-items:center;justify-content:center;padding:11px 16px;border-radius:12px;font-weight:550;min-height:44px;font-size:13px}
-#wa-dialog{background:var(--surface,#fff);color:var(--ink);border-radius:22px;border:1px solid var(--line);width:min(460px,94vw);max-height:90dvh;padding:clamp(17px,4vw,26px);box-shadow:0 24px 70px #13211f30}
-#wa-dialog::backdrop{background:#10252466}
-#wa-dialog h2{font-size:21px}
+#wa-dialog .luma-modal-body{display:block;padding-bottom:max(18px,env(safe-area-inset-bottom))}
 #wa-dialog :is(label,select,input,small,p,.row){margin-top:12px;display:block}
 #wa-dialog :is(select,input){font-size:16px;color:inherit;background:var(--paper);border:1px solid var(--line);padding:10px;border-radius:12px;width:100%;text-overflow:ellipsis}
 #wa-dialog .row{display:flex;gap:10px;margin-top:20px}

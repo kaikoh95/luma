@@ -309,7 +309,7 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
         Eligible instructions run automatically on this machine. Other actions need review.${disclosureText}`}</p>
       <div class="row"><button type="submit" class="btn primary" id="${panel}-save" aria-describedby="${disclosure}" disabled>${action}</button>
         <button type="button" class="btn" data-do="close">Cancel</button></div>
-    </form>`)
+    </form>`,'medium')
     const form=$('#'+panel),dialog=$('#dialog'),task=$('#'+promptId),name=$('#schedule-name')
     const target=$('#'+deviceId),save=$('#'+panel+'-save')
     task.value=existing?.template.brief||brief

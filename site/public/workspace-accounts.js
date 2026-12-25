@@ -50,6 +50,15 @@ export function workspaceAccounts({host,send,link,computers,report}){
       <button type="button" class="minor" id="wa-copy-link" hidden>Copy link</button>
       <button type="button" class="minor" id="wa-back" hidden>Back</button>
       <button type="button" class="quiet" id="wa-close">Cancel</button></div>`
+  // The head, body and size of every Luma dialog, around what is written above.
+  dialog.className='luma-modal luma-sheet'
+  dialog.dataset.size='small'
+  const head=document.createElement('header'),body=document.createElement('div')
+  head.className='luma-modal-head'
+  body.className='luma-modal-body'
+  body.append(...dialog.childNodes)
+  head.append(body.querySelector('#wa-title'))
+  dialog.append(head,body)
   document.body.append(dialog)
   const $=id=>document.getElementById(id)
   const member=$('wa-member'),create=$('wa-create'),copy=$('wa-copy'),close=$('wa-close')

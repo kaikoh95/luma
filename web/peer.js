@@ -207,10 +207,16 @@ const pool=poolPanel({state:()=>data,linked,button,icon,esc,modal,api,refresh,to
   }
 }})
 const media=mediaPanel({state:()=>data||{clipSync:false,clips:[]},api,button,small,esc,icon,modal,toast,$,listTitle,empty,deviceName,when,withAI:()=>false,token:linked?key:undefined,base,handlers,refresh,dialog})
-function modal(title,body) {
-  $('#modal').innerHTML=`<div class="modal-head"><h2 id="modal-title">${title}</h2>${small('close','X','Close')}</div>
-    <div class="modal-body">${body}<div class="error" role="alert" id="modal-error"></div></div>`
-  if(!dialog.open) dialog.showModal()
+function modal(title,body,size='small') {
+  const sheet=window.LumaModal.open({title,size,host:dialog})
+  sheet.body.id='modal'
+  sheet.heading.id='modal-title'
+  sheet.issue.id='modal-error'
+  const content=document.createElement('div')
+  content.className='modal-body'
+  content.innerHTML=body
+  sheet.body.append(content)
+  content.querySelector('[autofocus]')?.focus()
 }
 function toast(message) {
   if(dialog.open) {$('#modal-error').textContent=message;return}
@@ -735,7 +741,7 @@ async function goalCommand(action,id) {
       <label for="repeat-type">Repeat</label><select id="repeat-type"><option value="once">Once</option><option value="daily">Daily</option><option value="weekdays">Weekdays</option><option value="weekly">Weekly</option><option value="interval">Interval</option></select>
       <div id="interval" hidden><label for="minutes">Minutes between runs</label><input type="number" id="minutes" value="60" min="5" max="10080"></div>
       <p class="meta schedule-note">Writing runs automatically. Device actions need approval each time.</p>
-      <div class="row">${button('sched-create','Create schedule','primary',id)}</div>`)
+      <div class="row">${button('sched-create','Create schedule','primary',id)}</div>`,'medium')
   }
   const scheduling=action.startsWith('s-')||action==='sched-create'
   if(action==='create-goal') await api('goals',{op:'create',target:$('#goal-device').value,mode:$('#mode').value,brief:$('#brief').value})
@@ -756,7 +762,7 @@ function shareMac() {
   modal('Share this machine',`<label for="share-account">Allow requests from</label>
     <select id="share-account">${accounts.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select>
     <div class="grant-grid"></div><div class="meta">Each request needs approval here. Clear all permissions to revoke access.</div>
-    <div class="row">${button('mac-save','Save access','primary')}${button('close','Cancel')}</div>`)
+    <div class="row">${button('mac-save','Save access','primary')}${button('close','Cancel')}</div>`,'medium')
   const account=$('#share-account')
   account.onchange=()=>{
     const granted=data.shares.find(s=>s.deviceId===data.self && s.accountId===account.value)?.capabilities||[]

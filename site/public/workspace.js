@@ -98,8 +98,8 @@ async function loadEngine(){
       },
       toast:(text,warn)=>status(text,warn),
       title:text=>{if(view.route()==='chat') $('page').textContent=text==='New chat'?'Chat':text},
-      modal:element=>{
-        modal(element.classList?.contains('luma-settings')?element.getAttribute('aria-label'):'Luma','')
+      modal:(element,{title,size='medium'}={})=>{
+        modal(title||window.LumaModal.titleOf(element),'',size)
         $('screen-dialog-content').append(element)
         return ()=>{if(element.isConnected && dialog.open) closeDialog()}
       },
@@ -1472,10 +1472,13 @@ function esc(value){
 function screenButton(action,label,kind='',id=''){
   return '<button type="button" data-do="'+esc(action)+'" data-id="'+esc(id)+'" class="btn '+esc(kind)+'">'+esc(label)+'</button>'
 }
-function modal(title,content){
-  $('screen-title').textContent=title
-  $('screen-dialog-content').innerHTML=content
-  dialog.showModal()
+function modal(title,content,size='small'){
+  const sheet=window.LumaModal.open({title,size,host:dialog})
+  sheet.heading.id='screen-title'
+  const body=document.createElement('div')
+  body.id='screen-dialog-content'
+  body.innerHTML=content
+  sheet.body.append(body)
   ;($('live-text')||$('live-goal'))?.focus()
 }
 const actions=new Set(['assist-open-chat','assist-save-chat','assist-request','assist-reconnect','assist-stop','assist-type','assist-send','assist-up','assist-down',
@@ -1807,8 +1810,9 @@ function waitForPool(selected){
   showAlternatives()
   const detail=node('details'),label='Link ending in '+selected.pool.slice(-6)
   detail.append(node('summary',label+' · Link settings'),node('p',poolDuration(selected)+'. Removing this link signs all your browsers out of this Constellation. Check pending work on the coordinator.'))
-  button(detail,'Remove this Constellation link',async()=>{
-    if(!confirm(label+'. Remove this link for all your browsers? Work on the offline computer may continue.')) return
+  const leave='Remove this Constellation link'
+  button(detail,leave,async()=>{
+    if(!await window.LumaModal.confirm({title:leave,intro:label+'. Remove this link for all your browsers? Work on the offline computer may continue.',action:'Remove',danger:true})) return
     await sender()({op:'leave',id:selected.pool})
     poolAPI.forgetPoolKey?.(selected)
     void clearDevice({pool:selected.pool,notes:null})
@@ -2284,8 +2288,12 @@ $('join').onsubmit=e=>{
     $('link').value=''
   },false)
 }
-$('disconnect').onclick=()=>{
-  if(working || !peer || !confirm('Remove this Constellation from every browser signed in to this account? The coordinator will be asked to remove the link, synced chats and pending work. If it is offline, check that computer separately.')) return
+$('disconnect').onclick=async()=>{
+  if(working || !peer) return
+  const asked=peer.pool
+  const yes=await window.LumaModal.confirm({title:'Disconnect?',intro:'Remove this Constellation from every browser signed in to this account? The coordinator will be asked to remove the link, synced chats and pending work. If it is offline, check that computer separately.',action:'Disconnect',danger:true})
+  // What was asked about may be gone by now, or another one may be open.
+  if(!yes || working || peer?.pool!==asked) return
   run(async()=>{
     const id=peer.pool
     // The coordinator may revoke its route before the final reply is delivered.

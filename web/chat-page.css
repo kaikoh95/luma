@@ -164,11 +164,7 @@
 .chat-list-menu svg{width:17px;height:17px}
 .chat-list button:focus-visible,.chat-list summary:focus-visible{outline:2px solid var(--cl-accent);outline-offset:-3px}
 .chat-list .chat-list-title-field{flex:1;min-width:0;min-height:44px;margin:10px;font:inherit}
-.chat-list-question{box-sizing:border-box;width:min(420px,calc(100vw - 32px));padding:20px;border:1px solid var(--line,#dce4e0);border-radius:18px;background:var(--surface,#fff);color:var(--ink,#222724)}
-.chat-list-question h2{margin:0 0 8px;font-size:17px;overflow-wrap:anywhere}
-.chat-list .chat-list-question button{min-height:40px;margin:0 8px 0 0;padding:8px 16px;border:1px solid var(--line,#dce4e0);border-radius:20px;background:var(--surface,#fff);color:inherit;font:inherit;cursor:pointer}
-.chat-list .chat-list-question button.chat-list-confirm{border-color:transparent;background:var(--error,#a3362c);color:var(--surface,#fff)}
-@media (pointer:coarse){.chat-list .chat-list-question button,.chat-list .chat-list-menu button{min-height:44px}}
+@media (pointer:coarse){.chat-list .chat-list-menu button{min-height:44px}}
 @media(max-width:760px){.chat-library .cl-bar button{min-height:40px;padding:6px 9px;font-size:12.5px}.chat-list .chat-list-open{gap:8px;padding:14px 4px 14px 12px}.chat-list-go{display:none}}
 @media(forced-colors:active){.chat-library .cl-bar button[aria-pressed=true]{outline:2px solid Highlight}}
 /* The portal hosts a page in a block of its content's height. A chat and the list take the rest of the window, so that

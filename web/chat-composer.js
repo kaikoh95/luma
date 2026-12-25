@@ -220,7 +220,7 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}, 
   viewer.setAttribute('aria-label', 'File preview')
   look.setAttribute('aria-expanded', 'false')
   // The AI and model of this chat stand in a dialog that this entry opens, as Chat settings does on Home.
-  const settings = entry('settings', 'SlidersHorizontal', 'Chat settings', () => shell.modal(route))
+  const settings = entry('settings', 'SlidersHorizontal', 'Chat settings', () => shell.modal(route, {title: 'Chat settings'}))
   const chosenName = node('small', 'chosen')
   settings.append(chosenName)
   // One flag of the draft as an entry that is ticked or not.
@@ -854,7 +854,7 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}, 
         const row = node('div', 'untaken')
         row.append(
           node('span', null, sentence),
-          button('other-ai', 'Choose another AI', () => shell.modal(route))
+          button('other-ai', 'Choose another AI', () => shell.modal(route, {title: 'Chat settings'}))
         )
         return row
       })

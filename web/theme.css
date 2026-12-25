@@ -48,24 +48,15 @@ luma-appearance .luma-palette{box-sizing:border-box;background:var(--choice-bg);
 #alerts>.handoff-jump span{flex:1;font-weight:520}
 #alerts>.handoff-jump strong{font-weight:620}
 #alerts>.handoff-jump:hover strong{text-decoration:underline;text-underline-offset:3px}
-dialog.input-queue{
-  width:min(464px,100vw - 28px);max-height:min(80dvh,640px);padding:12px;margin:auto;
-  color:var(--ink);background:var(--surface,#fff);border:1px solid var(--edge,var(--line));
-  border-radius:22px;box-shadow:0 20px 72px #041b2233;overscroll-behavior:contain
-}
-dialog.input-queue::backdrop{background:#071b224a;backdrop-filter:blur(4px)}
-dialog.input-queue[open]{display:flex;flex-direction:column;gap:8px}
-dialog.input-queue>div{display:flex;align-items:center;justify-content:space-between;padding-left:10px}
-dialog.input-queue h2{font-size:19px;letter-spacing:-.035em;margin:0}
-dialog.input-queue section{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;overflow:auto;scrollbar-width:thin}
-dialog.input-queue button{color:inherit;background:none;border-radius:13px;padding:10px;min-width:44px;min-height:44px;gap:12px;text-align:start}
-dialog.input-queue button:is(:hover,:focus-visible){background:var(--mint);outline-offset:-2px}
-dialog.input-queue button svg{width:18px;height:18px;flex:none}
-dialog.input-queue section svg:first-child{color:var(--teal)}
-dialog.input-queue button span{min-width:0;flex:1;line-height:1.45}
-dialog.input-queue button strong{font-weight:600;font-size:14px;display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-dialog.input-queue button small{display:block;font-size:13px;font-weight:450;color:var(--copy,#515f5a)}
-:root[data-theme=dark] dialog.input-queue small{color:var(--copy,#c4d6d2)}
+.input-queue{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+.input-queue button{color:inherit;background:none;border-radius:13px;padding:10px;min-width:44px;min-height:44px;gap:12px;text-align:start}
+.input-queue button:is(:hover,:focus-visible){background:var(--mint);outline-offset:-2px}
+.input-queue button svg{width:18px;height:18px;flex:none}
+.input-queue svg:first-child{color:var(--teal)}
+.input-queue button span{min-width:0;flex:1;line-height:1.45}
+.input-queue button strong{font-weight:600;font-size:14px;display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.input-queue button small{display:block;font-size:13px;font-weight:450;color:var(--copy,#515f5a)}
+:root[data-theme=dark] .input-queue small{color:var(--copy,#c4d6d2)}
 #alerts>:is(.pool-warning,.mac-permission-warning){flex-wrap:wrap;row-gap:2px;padding-block:8px;background:#fff2d9;color:#885013}
 :root[data-theme=dark] #alerts>:is(.pool-warning,.mac-permission-warning){background:#403322;color:var(--warning)}
 #alerts .pool-warning .flex{flex:1 1 160px;min-width:0;overflow-wrap:anywhere}
@@ -405,17 +396,17 @@ main:is([data-page=overview],[data-page=chats],[data-page=browsers],[data-page=d
 
 /* Keep a single focus indicator on the visible boundary of a disclosure.
    A focused control inside an open panel still owns its own ring. */
-:is(#app,.workspace,#agent-config,dialog) details:not([open]):has(>summary:focus-visible){
+:is(#app,.workspace,dialog) details:not([open]):has(>summary:focus-visible){
   outline:2px solid var(--teal,#087e71);outline-offset:2px
 }
-:is(#app,.workspace,#agent-config,dialog) details:not([open]):has(>summary:focus-visible)>summary{
+:is(#app,.workspace,dialog) details:not([open]):has(>summary:focus-visible)>summary{
   outline:none
 }
 :is(#app,.workspace,dialog) details[open]>summary:focus-visible{
   outline-offset:-2px
 }
 @media(forced-colors:active){
-  :is(#app,.workspace,#agent-config,dialog) details:has(>summary:focus-visible){outline-color:Highlight}
+  :is(#app,.workspace,dialog) details:has(>summary:focus-visible){outline-color:Highlight}
 }
 
 /* Account disclosure shared by the native dashboard and the signed-in web workspace. */
@@ -687,8 +678,7 @@ button.settings-back svg{width:16px;height:16px}
 }
 main[data-view] #desktop-loading,main:not([data-view]) #desktop-loading~:is(#controls,#content:empty),
 .workspace:has(:is(#signin,#desk,#connect,#load-failed,#computer-state):not([hidden])) #portal-loading,
-.luma-skeleton:has(+ :is(#file-list,#chat-file-list):not([aria-busy=true]:empty)),
-#agent-form:not([aria-busy=true]) .luma-skeleton,#agent-options:not([hidden])+.luma-skeleton,
+.luma-skeleton:has(+ #file-list:not([aria-busy=true]:empty)),
 #page-loading:not([hidden])~[data-page]{display:none}
 @media(prefers-reduced-motion:no-preference){
   .luma-skeleton:not([hidden]){animation:luma-load-in .18s .08s backwards,luma-load-breathe 1.2s .26s ease-in-out 4 alternate}
@@ -1010,7 +1000,6 @@ details.agent-activity>summary:focus-visible{outline:2px solid var(--teal);outli
 .settings-section{border:1px solid var(--line);border-radius:17px;background:var(--surface);margin-block:18px;padding:0 16px}
 .settings-section>summary{cursor:pointer;padding:14px 0;font-weight:550}
 .settings-section[open]{padding-bottom:16px}
-#workspace-preferences>header{display:flex;align-items:center;justify-content:space-between;gap:12px}
 
 /* Shared preview, editor and confirmation dialog shell. */
 dialog::backdrop{background:#0b191966;backdrop-filter:blur(5px)}
@@ -1068,6 +1057,6 @@ dialog.luma-sheet button:disabled{opacity:.6}
 @media(max-width:560px){
   dialog.luma-sheet,dialog.luma-sheet[data-size]{width:100%;margin:auto 0 var(--luma-modal-lift,0);max-height:calc(var(--luma-modal-room,100dvh) - 8px);border-radius:20px 20px 0 0}
   .luma-modal-foot{gap:6px;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
-  .luma-sheet :is(input,select,textarea){font-size:16px}
+  :root dialog.luma-sheet :is(input,select,textarea){font-size:16px}
   dialog.luma-sheet button.luma-modal-action{padding-inline:10px}
 }

@@ -40,7 +40,6 @@
 .luma-agents-hosted:not(:empty){background:var(--surface,#fff);border:1px solid var(--line,#e6e9e5);border-radius:18px;padding:18px;margin:14px 0}
 .luma-agents :is(select,input[type=text],input[type=date]){max-width:100%;min-width:0;min-height:36px;font:inherit;color:inherit;background:var(--surface,#fff);border:1px solid var(--line,#e6e9e5);border-radius:10px;padding:0 8px}
 .luma-agents-form fieldset li{padding:6px 0}
-dialog.luma-ask{margin:auto;padding:22px}
 .luma-ask button.primary{border:0;background:var(--teal,#087e71);color:var(--accent-ink,#fff)}
 .luma-ask summary{width:fit-content;color:var(--dim,#6d746f)}
 .luma-ask-file{color:var(--dim,#6d746f);font-family:ui-monospace,monospace;font-size:12px}

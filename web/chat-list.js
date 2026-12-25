@@ -77,7 +77,7 @@ export function chatList(host, {client, open, archive, remove, create, clock, do
   let filter = 'open',
     disposed = false,
     again = false
-  /** @type {HTMLDialogElement|null} */
+  /** @type {any} */
   let question = null
   /** @type {Promise<void>|null} */
   let running = null
@@ -330,53 +330,46 @@ export function chatList(host, {client, open, archive, remove, create, clock, do
   // One question for one press, with the title and with what goes.
   function ask(head, from) {
     if (question) return
-    const dialog = /** @type {HTMLDialogElement} */ (make('dialog', 'chat-list-question'))
-    question = dialog
-    dialog.setAttribute('aria-label', 'Delete chat')
-    const text = make(
-      'p',
-      '',
-      'Its messages, its files and a follow-up that waits are deleted and do not come back. Receipts and usage stay.'
-    )
-    const no = button('', 'Cancel', () => dialog.close())
-    const yes = button('chat-list-confirm', 'Delete', async () => {
-      yes.disabled = true
-      try {
-        await remove(head.id)
-      } catch (error) {
-        if (disposed) return
-        if (error?.code === 'busy') {
-          text.textContent = 'Work is running in this chat. It can be deleted when that work has ended or is stopped.'
-          no.textContent = 'Close'
-          yes.replaceWith(
-            button('', 'Open', () => {
-              dialog.close()
-              open(head.id)
-            })
-          )
-          return
+    let gone = false
+    const modal = /** @type {any} */ (window).LumaModal
+    modal
+      .confirm({
+        title: 'Delete “' + head.title + '”?',
+        intro:
+          'Its messages, its files and a follow-up that waits are deleted and do not come back. Receipts and usage stay.',
+        action: 'Delete',
+        danger: true,
+        from,
+        fill: asked => (question = asked),
+        run: async asked => {
+          try {
+            await remove(head.id)
+          } catch (error) {
+            if (disposed) return
+            if (error?.code === 'busy') {
+              asked.body.replaceChildren()
+              asked.footer.querySelector('.danger')?.remove()
+              asked.footer.querySelector('button').textContent = 'Close'
+              asked.footer.append(
+                button('luma-modal-action primary', 'Open', () => {
+                  asked.close()
+                  open(head.id)
+                })
+              )
+              throw Error('Work is running in this chat. It can be deleted when that work has ended or is stopped.')
+            }
+            if (error?.code !== 'not_found') throw Error('The chat was not deleted. Try again.')
+          }
+          gone = true
         }
-        if (error?.code !== 'not_found') {
-          text.textContent = 'The chat was not deleted. Try again.'
-          yes.disabled = false
-          return
-        }
-      }
-      if (disposed) return
-      // The focus goes back into the row first, so that the list hands it to the row that follows.
-      dialog.close()
-      recount(head)
-      list.remove(head.id)
-    })
-    dialog.addEventListener('close', () => {
-      dialog.remove()
-      question = null
-      if (from.isConnected) from.focus()
-    })
-    dialog.append(make('h2', '', 'Delete “' + head.title + '”?'), text, yes, no)
-    root.append(dialog)
-    dialog.showModal()
-    no.focus()
+      })
+      .then(() => {
+        question = null
+        // The focus is back in the row, so that the list hands it to the row that follows.
+        if (!gone || disposed) return
+        recount(head)
+        list.remove(head.id)
+      })
   }
 
   const field = searchField({

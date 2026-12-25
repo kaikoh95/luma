@@ -1,7 +1,3 @@
-/* The host supplies the dialog, its heading and the close affordance. */
-:is(#screen-dialog,dialog):has(.host-move){
-  width:min(572px,calc(100vw - 24px));max-height:90dvh;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin
-}
 .host-move{
   --hm-copy:#4c605b;--hm-accent:#106654;--hm-warn:#835118;--hm-surface:var(--surface,#fff);
   --hm-line:var(--line,#e0e8e4);--hm-tint:var(--mint,#e9f6f1);--hm-paper:var(--paper,#f7f8f6);
