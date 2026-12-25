@@ -2,10 +2,10 @@
 // The list of notes (Contract 5.11, 6), over the bounded list and the search field of Contract 5.2 and the HEADs of
 // the store. Every search and every filter asks the store: the loaded rows are never filtered. A HEAD has no text,
 // so a card shows the name, and the text is read when the preview opens.
-import icons from './icons.js'
 import {createList} from './list-window.js'
 import {searchField} from './search-field.js'
 import {viewNoteButton, noteCards, noteEmpty} from './note-library.js'
+import {libraryBlank} from './sidebar.js'
 
 const FILTERS = [
   ['all', 'All'],
@@ -59,9 +59,9 @@ export function noteList(host, {store, open, preview = {}, create, plan, clock, 
   status.setAttribute('role', 'status')
   const box = make('div', 'note-list-rows')
   // A notebook with nothing in it: what it is for, and the way to begin.
-  const blank = make('div', 'library-blank')
+  const blank = libraryBlank('notes', create, document)
   blank.hidden = true
-  const empty = make('div', 'nl-empty')
+  const empty = make('div', 'luma-empty')
   empty.hidden = true
   Object.assign(box.style, {flex: '1 1 0', minHeight: '0'})
 
@@ -151,10 +151,19 @@ export function noteList(host, {store, open, preview = {}, create, plan, clock, 
     list.search(field.value()).catch(nothing)
   }
 
+  // The sheets of the previews that are open.
+  const previews = new Set()
+  const shut = () => {
+    for (const sheet of [...previews]) sheet.close()
+  }
+  const rested = () => {
+    if (stale && !disposed) queueMicrotask(() => refresh().catch(nothing))
+  }
+
   // One refresh at a time: a burst of changes asks once more after the one that runs. A refresh draws the rows
-  // anew, so it waits while a preview stands in one of them.
+  // anew, so it waits while the preview of one of them is open.
   function refresh() {
-    if (box.querySelector('dialog') || box.querySelector('.nl-planner')) {
+    if (previews.size || box.querySelector('.nl-planner')) {
       stale = true
       return Promise.resolve()
     }
@@ -239,6 +248,8 @@ export function noteList(host, {store, open, preview = {}, create, plan, clock, 
     mutate: (note, data) => change(note.id, {version: note.version, ...data}),
     findTag: word => show(filter, word),
     canSchedule: () => true,
+    previews,
+    closed: rested,
     async plan({note, line, text, kind}, signal) {
       const found = await store.request({
         kind: 'notes',
@@ -284,7 +295,7 @@ export function noteList(host, {store, open, preview = {}, create, plan, clock, 
       shares = can
       notes.set(head.id, note)
       // A card that shows a preview or a task form keeps them.
-      if (same || !item.isConnected || item.querySelector('dialog, .nl-planner')) return
+      if (same || !item.isConnected || item.dataset.preview !== undefined || item.querySelector('.nl-planner')) return
       const focused = item.contains(document.activeElement) && document.activeElement?.getAttribute('aria-label')
       const next = whole(head, note)
       item.replaceWith(next)
@@ -373,7 +384,9 @@ export function noteList(host, {store, open, preview = {}, create, plan, clock, 
           copy: preview.copy ?? (note => navigator.clipboard.writeText(note.text)),
           status: preview.status,
           blocked: () => disposed,
-          load: data => store.request(data)
+          load: data => store.request(data),
+          previews,
+          closed: rested
         }
       )
       const edit = named(
@@ -418,14 +431,6 @@ export function noteList(host, {store, open, preview = {}, create, plan, clock, 
   tools.append(filters, summary)
   const input = field.element.querySelector('input')
   if (input) input.placeholder = 'Search notes or #tags'
-  blank.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor">' + icons.StickyNote + '</svg>'
-  blank.append(make('h2', '', 'No notes yet'), make('p', '', 'Capture an idea, make a checklist or record a meeting.'))
-  if (create) {
-    const begin = button('library-create', '', create)
-    begin.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor">' + icons.Plus + '</svg>'
-    begin.append('Write a note')
-    blank.append(begin)
-  }
   root.append(field.element, tools, status, blank, empty, box)
   host.append(root)
 
@@ -442,17 +447,10 @@ export function noteList(host, {store, open, preview = {}, create, plan, clock, 
   const off = store.on(() => {
     if (!disposed) refresh().catch(nothing)
   })
-  // The close of a dialog does not bubble: it is caught on the way down.
-  box.addEventListener(
-    'close',
-    () => {
-      if (stale && !disposed) queueMicrotask(() => refresh().catch(nothing))
-    },
-    true
-  )
-
   return {
     refresh,
+    // The page shows something else: no preview stays over it.
+    shut,
     remove: id => list.remove(id),
     place: () => ({...list.place(), filter, tag}),
     // The field of this list says what is searched: a place of another search goes to the top.
@@ -467,7 +465,7 @@ export function noteList(host, {store, open, preview = {}, create, plan, clock, 
       question?.close()
       cards.close()
       off()
-      for (const dialog of box.querySelectorAll('dialog')) /** @type {HTMLDialogElement} */ (dialog).close()
+      shut()
       field.dispose()
       list.dispose()
       root.remove()

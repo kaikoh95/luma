@@ -6,27 +6,18 @@
   --wf-accent:#9be4cd;--wf-note:#c0cfcc;--wf-danger:#ffaaa6;--wf-spot:#213e38
 }
 .wf-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.wf-library h3,.wf-edit h2{margin:0;letter-spacing:-.03em}
+.wf-library h3{margin:0;letter-spacing:-.03em}
 .wf-edit small,.wf-picker small{color:var(--wf-note);font-size:14px}
-.wf-library article,.wf-edit{
+.wf-library article{
   padding:clamp(16px,3vw,24px);background:var(--surface,#fff);border:1px solid var(--line,#d8e2e0);border-radius:20px
 }
 .wf-library article+article{margin-top:12px}
 .wf-library details{margin:8px 0 16px}
 .wf-library details p{white-space:pre-wrap;font-size:14px}
 .wf-library summary{cursor:pointer;color:var(--wf-accent);font-size:14px}
-:is(.wf-actions,.wf-edit) button{
-  background:transparent;color:inherit;cursor:pointer;font-size:14px;font-weight:550;
-  border:1px solid var(--line,#d8e2e0);border-radius:12px;padding:8px 13px;min-height:40px
-}
-:is(.wf-actions,.wf-edit) button:is(.wf-use,:hover){color:var(--wf-accent);background:var(--wf-spot)}
-:is(.wf-library,.wf-edit) button.wf-primary{background:#83dfc5;color:#0d342e;border-color:transparent}
-:is(.wf-library,.wf-edit) button.wf-remove,.wf-edit .wf-error{color:var(--wf-danger)}
-dialog.wf-edit{width:min(calc(100vw - 24px),510px);max-height:90dvh;overflow:auto;margin:auto}
-.wf-edit::backdrop{background:rgb(7 18 17/.48)}
-.wf-edit label{display:block;margin:14px 0 6px;font-size:14px;font-weight:550}
-.wf-edit :is(input,textarea),.wf-picker select{display:block;width:100%;min-width:0;margin-top:4px;padding:10px 12px;border:1px solid var(--line,#d8e2e0);border-radius:12px;background:var(--paper,#f7f9f8);color:inherit;font:inherit;font-weight:400}
-.wf-edit textarea{resize:vertical}
+.wf-library button.wf-remove{color:var(--danger,var(--wf-danger))}
+.wf-edit .wf-error{color:var(--wf-danger)}
+.wf-picker select{display:block;width:100%;min-width:0;margin-top:4px;padding:10px 12px;border:1px solid var(--line,#d8e2e0);border-radius:12px;background:var(--paper,#f7f9f8);color:inherit;font:inherit;font-weight:400}
 .wf-picker:not([hidden]){display:grid;gap:5px;margin:8px 0 12px}
 .wf-picker label{font-size:13px;color:var(--wf-note);margin:0}
 .wf-picker small:empty{display:none}
@@ -240,27 +231,10 @@ button.lm-draw svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-w
 
 /* Visual workflows share the library shell and keep the canvas independent
    of the dialog's scroll area on small screens. */
-dialog.wf-builder{width:min(1160px,calc(100vw - 32px));max-width:100%;max-height:96dvh;padding:clamp(12px,2vw,22px)}
-.wf-builder form,.wf-review form{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
-.wf-edit .wf-top,.wf-edit .wf-fields{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.wf-edit .wf-fields{align-items:start}
-.wf-edit .wf-fields>label{flex:1;min-width:0;margin:0}
-.wf-edit .wf-fields>label+label{flex:2}
-.wf-edit .wf-fields :is(textarea,input){height:42px;min-height:42px;line-height:20px}
-.wf-edit .wf-top h2{font-size:clamp(20px,2vw,24px);text-wrap:balance}
-.wf-edit .wf-top button{border:none;font-size:13px;color:var(--wf-accent);padding:4px 8px}
-.wf-edit .wf-confirmation{
-  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;
-  width:min(100%,18rem);margin-inline-start:auto;align-items:stretch
-}
-.wf-edit .wf-confirmation>button{
-  display:inline-flex;align-items:center;justify-content:center;min-height:44px;
-  text-align:center;line-height:1.4
-}
-.wf-edit .wf-error:empty{display:none}
-.wf-edit .wf-error{font-size:14px}
-.wf-edit:is(.wf-builder,.wf-review) .wf-actions{justify-content:flex-end;position:sticky;bottom:0;z-index:2;background:var(--surface,#fff);padding:4px 0}
-.wf-edit .wf-map[aria-busy=true]{min-height:40dvh;display:grid;place-items:center;color:var(--wf-note)}
+.wf-form-body{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:14px}
+.wf-fields{display:flex;align-items:start;gap:12px}
+.wf-fields>.field{flex:1}
+.wf-fields>.field+.field{flex:2}
 .wf-route{display:flex;align-items:center;flex-wrap:wrap;gap:10px 26px;margin:14px 0 20px;padding:0;list-style:none}
 .wf-node{display:grid;position:relative;gap:2px;min-width:0;max-width:100%;padding:7px 12px;border-radius:14px;font-size:14px;background:var(--wf-spot);color:var(--wf-accent)}
 .wf-node strong{font-size:14px;font-weight:600;color:inherit}
@@ -274,17 +248,9 @@ dialog.wf-builder{width:min(1160px,calc(100vw - 32px));max-width:100%;max-height
 .wf-full .wf-node{padding:10px 14px}
 .wf-node .wf-offline{color:var(--wf-danger)}
 .wf-brief,.wf-full .wf-node span{white-space:pre-wrap;margin:0;color:var(--ink,inherit)}
-.wf-edit.wf-review label{margin:0}
 @media(max-width:640px){
-  dialog.wf-builder{width:100vw;max-height:100dvh;border-radius:12px}
-  .wf-edit .wf-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
-  .wf-edit .wf-top{gap:4px}
-  .wf-edit .wf-top button{max-width:44%;line-height:1.25}
-  .wf-builder form{gap:10px}
+  .wf-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
   .wf-route:not(.wf-full){margin-left:20px}
-}
-@media(max-width:640px){
-  .wf-edit:is(.wf-builder,.wf-review) .wf-actions{position:static}
 }
 
 .diagram-exports{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;vertical-align:middle}
@@ -292,33 +258,8 @@ dialog.wf-builder{width:min(1160px,calc(100vw - 32px));max-width:100%;max-height
 .diagram-exports button[data-diagram-export]:hover{color:var(--accent);border-color:currentColor}
 .diagram-exports [role=status]:empty{display:none}
 .diagram-exports [role=status]{font-size:12px}
-.wf-edit .wf-actions > .diagram-exports{margin-inline-end:auto}
-@media(max-width:380px){
-  .wf-edit .wf-actions > .diagram-exports{flex-basis:100%;justify-content:flex-end}
-  .wf-edit .wf-confirmation{width:100%}
-}
-
-dialog.wf-edit:has(.wf-footer){
-  --wf-pad:clamp(12px,2vw,22px);
-  box-sizing:border-box;padding:0;overflow:hidden
-}
-.wf-edit form:has(>.wf-footer){
-  display:grid;gap:0;grid-template-rows:minmax(0,1fr) auto;max-height:min(90dvh,calc(100dvh - 2px))
-}
-.wf-edit.wf-builder form:has(>.wf-footer){max-height:min(96dvh,calc(100dvh - 2px))}
-.wf-edit .wf-form-body{min-height:0;overflow:auto;padding:var(--wf-pad);scrollbar-gutter:stable}
-.wf-edit:is(.wf-builder,.wf-review) .wf-form-body{display:grid;gap:14px}
-.wf-edit:is(.wf-edit,.wf-builder,.wf-review) form>.wf-footer{
-  position:static;display:flex;flex-wrap:wrap;gap:8px;padding:10px var(--wf-pad);margin:0;
-  border-block-start:1px solid var(--line);background:var(--surface,#fff)
-}
-.wf-edit .wf-footer .wf-confirmation{width:auto;grid-template-columns:repeat(2,minmax(76px,1fr))}
-.wf-edit .wf-footer .wf-confirmation button{width:auto;min-height:40px;padding:7px 15px;white-space:nowrap}
-@media(max-width:380px){
-  .wf-edit .wf-footer>.diagram-exports{flex-basis:auto;justify-content:start}
-  .wf-edit .wf-footer .wf-confirmation{grid-template-columns:repeat(2,minmax(64px,1fr))}
-  .wf-edit .wf-footer .wf-confirmation button{padding-inline:10px}
-}
+/* Export stands with Check at the start of the footer. */
+dialog.luma-sheet .luma-modal-foot>.diagram-exports:has(+[data-side]){margin-inline-end:0}
 textarea.lm-storage,input.lm-storage{position:absolute!important;visibility:hidden!important;pointer-events:none!important;width:1px!important;min-width:0!important;height:1px!important;min-height:0!important;padding:0!important}
 .lm-refs .lm-chips[contenteditable]{display:block;white-space:pre-wrap;overflow-wrap:anywhere;min-height:42px;max-height:32dvh;line-height:1.9;padding:6px 10px;cursor:text;border-radius:12px;margin:0;font:inherit;font-size:16px}
 .lm-chips[contenteditable]:focus-visible{outline:2px solid var(--lm-green);outline-offset:1px}

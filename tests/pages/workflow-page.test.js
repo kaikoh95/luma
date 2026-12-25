@@ -7,6 +7,7 @@ import {registerHooks} from 'node:module'
 import {createClient} from '../../web/engine-client.js'
 import {graphWorld, ids, pairing} from '../support/graph-world.js'
 import {fakeDocument, flush} from './dom.js'
+import {loadModal} from './modal.js'
 
 // The canvas imports its neighbours by the path the portal serves them at.
 registerHooks({
@@ -38,6 +39,8 @@ function setting() {
     return node
   }
   globalThis.document = document
+  globalThis.window = {}
+  loadModal(document, globalThis.window)
   globalThis.ResizeObserver = class {
     observe() {}
     disconnect() {}
@@ -603,4 +606,25 @@ test('a draft that stands on the host opens with every step and is saved from th
   )
   assert.equal(w.view.row('drafts', draft.id) ?? null, null)
   assert.equal(on.field('Name'), undefined)
+})
+
+test('a paused draft comes back with its words after the page was left and opened again', async () => {
+  const on = await page()
+  const dialogs = () => on.all().filter(node => node.tag === 'dialog')
+  await on.press('New workflow')
+  on.type('Name', 'Weekly review')
+  dialogs()[0].dispatch('cancel')
+  await flush()
+  assert.equal(dialogs().length, 0)
+
+  on.mounted.park()
+  on.mounted.update({devices})
+  await on.press('New workflow')
+  assert.equal(on.field('Name').value, 'Weekly review')
+  // An editor that stands open when the page is left is there again on the way back.
+  on.mounted.park()
+  assert.equal(dialogs().length, 0)
+  on.mounted.update({devices})
+  assert.equal(on.field('Name').value, 'Weekly review')
+  on.mounted.dispose()
 })

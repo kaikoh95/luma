@@ -385,8 +385,16 @@ function diagram(root,graph,prior){
   const map=el('section','map'),head=el('div','summary'),viewport=el('div','viewport'),sky=el('div','sky')
   map.setAttribute('aria-label','Constellation connections')
   const wires=svg('svg',{'aria-hidden':'true',class:'cs-wires'})
-  const info=el('dialog','node-dialog')
-  info.oncancel=event=>{event.preventDefault();highlight()}
+  // The open details, and a way to shut them without taking the selection away.
+  let sheet
+  const shut=()=>{
+    const open=sheet
+    sheet=undefined
+    window.removeEventListener('popstate',leave)
+    open?.close()
+  }
+  // The way back goes to another page: the details do not stay over it.
+  const leave=()=>highlight()
   head.append(el('span','total',people.length+(people.length===1?' person':' people')+' · '+devices.length+(devices.length===1?' device':' devices')))
   const legend=el('div','legend')
   legend.append(el('span','linked','Linked'))
@@ -394,7 +402,7 @@ function diagram(root,graph,prior){
   head.append(legend)
   sky.append(wires)
   viewport.append(sky)
-  map.append(head,viewport,info)
+  map.append(head,viewport)
   root.replaceChildren(map)
   let selected
   function highlight(key){
@@ -410,8 +418,7 @@ function diagram(root,graph,prior){
       button.setAttribute('aria-pressed',String(key===id))
       button.classList.toggle('cs-muted',!!key && !near.has(id))
     }
-    if(!key && info.open) info.close()
-    info.replaceChildren()
+    shut()
     if(!key) return
     const current=index.get(key)
     const linked=edges.filter(e=>e.from===key||e.to===key)
@@ -420,17 +427,16 @@ function diagram(root,graph,prior){
       const prefix=e.shared?(other.you?'Shared with you':other.kind==='person'?'Shared with ':'Shared · '):other.kind==='person'?'Linked to ':''
       return prefix+(e.shared && other.you?'':other.name)
     })
-    const body=el('div','node-body')
     const icon=nodes.get(key).querySelector('.cs-icon').cloneNode(true)
     icon.setAttribute('aria-hidden','true')
     const subtitle=el('span','',nodes.get(key).querySelector('.cs-sub').textContent)
-    const {close}=window.LumaModal.header(info,current.name,{icon,subtitle})
-    close.onclick=()=>highlight()
-    body.append(el('strong','',current.kind==='person'?'Connected devices':'Connections'))
-    for(const text of description.length?description:['No devices linked yet']) body.append(el('p','',text))
-    info.append(body)
-    info.setAttribute('aria-label',current.name)
-    if(!info.open) info.showModal()
+    const opened=window.LumaModal.open({title:current.name,size:'small',icon,subtitle,
+      closed:()=>{if(sheet===opened) highlight()}})
+    sheet=opened
+    opened.dialog.classList.add('cs-node-sheet')
+    opened.body.append(el('strong','',current.kind==='person'?'Connected devices':'Connections'))
+    for(const text of description.length?description:['No devices linked yet']) opened.body.append(el('p','',text))
+    window.addEventListener('popstate',leave)
   }
   for(const edge of edges){
     const path=svg('path',{class:edge.shared?'cs-share':'cs-line'})
@@ -461,7 +467,7 @@ function diagram(root,graph,prior){
   map.onkeydown=e=>{if(e.key==='Escape' && selected){e.stopPropagation();highlight()}}
   sky.addEventListener('click',e=>{if(e.target===sky) highlight()})
   const controls=interactiveMap({viewport,sky,head,wires,graph,nodes,paths,prior})
-  return {map,...controls,focus:()=>[...nodes].find(([,b])=>b===document.activeElement)?.[0],
+  return {map,...controls,disconnect(){shut();controls.disconnect()},focus:()=>[...nodes].find(([,b])=>b===document.activeElement)?.[0],
     select:()=>selected,restore(key,focus){
       if(nodes.has(key)) highlight(key)
       nodes.get(focus)?.focus({preventScroll:true})

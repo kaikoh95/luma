@@ -17,16 +17,12 @@
 .wp-status:empty,.wp-alert:empty,.wp-unread:empty{display:none}
 .wp-alert,.wp-unread{color:var(--red,#a63235);font-size:14px}
 .wp-offline{margin:0;padding:8px 12px;border-radius:12px;background:var(--mint,#8882);font-size:13px}
-.wf-form-body .wp-offline{margin-bottom:8px}
 .wf-edit .wp-canvas{min-width:0}
 .wf-edit .wp-review,.wf-edit .wp-check,.wf-edit .wp-run{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0}
 .wf-edit .wp-review h3,.wf-edit .wp-check h3{margin:0;font-size:16px}
-.wf-edit .wp-review p,.wf-edit .wp-check p,.wf-edit .wp-run p,.wf-edit .wf-form-body>p{margin:0}
+.wf-edit .wp-review p,.wf-edit .wp-check p,.wf-edit .wp-run p,.wf-form-body>p{margin:0}
 .wf-edit .wp-steps pre{margin:4px 0 0;font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
-.wf-edit .wf-footer>.wf-confirmation{margin-inline-start:auto}
-.wf-edit .wf-footer>.diagram-exports{margin-inline:0}
-.wf-edit .wf-footer>.wf-confirmation>:only-child{grid-column:2}
-.wf-edit :is(button,input,textarea):disabled,.wf-library button:disabled{opacity:.5;cursor:default}
-.wf-edit :is(button,input,textarea):focus-visible,.wf-library :is(button,summary):focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
-@media(pointer:coarse){.wf-edit input,.wf-library button{min-height:44px}}
-@media(forced-colors:active){.wf-edit :is(button,input,textarea):focus-visible,.wf-library :is(button,summary):focus-visible{outline-color:Highlight}}
+.wf-form-body>.wp-only{justify-self:end}
+.wf-library button:disabled{opacity:.5;cursor:default}
+.wf-library :is(button,summary):focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
+@media(forced-colors:active){.wf-library :is(button,summary):focus-visible{outline-color:Highlight}}
