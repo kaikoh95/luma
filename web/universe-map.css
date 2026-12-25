@@ -16,7 +16,7 @@
 .universe-relations.focusing path.near{stroke:var(--teal,#0b7d6e);stroke-width:1.8;opacity:1}
 .universe-relations path.hit{stroke:transparent;stroke-width:14;opacity:1;pointer-events:stroke;cursor:pointer}
 .universe-relations path.hit:focus-visible{stroke:var(--teal,#0b7d6e);opacity:.3;outline:none}
-.universe-relations-key{position:absolute;left:10px;bottom:10px;z-index:2;display:flex;flex-wrap:wrap;gap:4px 14px;max-width:calc(100% - 20px);margin:0;padding:6px 10px;border:1px solid var(--line,#8884);border-radius:10px;background:var(--surface,#fff);color:var(--dim,#6d746f);font-size:12px;pointer-events:none}
+.universe-relations-key{display:flex;flex-wrap:wrap;gap:4px 14px;width:fit-content;max-width:calc(100% - 20px);margin:6px 10px 10px;padding:6px 10px;border:1px solid var(--line,#8884);border-radius:10px;background:var(--surface,#fff);color:var(--dim,#6d746f);font-size:12px;pointer-events:none}
 .universe-relations-key span{display:inline-flex;align-items:center;gap:6px}
 .universe-relations-key i{width:18px;border-top:1.5px solid currentColor}
 .universe-relations-likely i{border-top-style:dashed;opacity:.7}
