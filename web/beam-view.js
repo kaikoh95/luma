@@ -278,9 +278,9 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
     browserLabel.append(browser)
     fields.append(machineLabel,browserLabel)
     section.append(el('h2','Connect a browser profile'),fields,...(help.textContent?[help]:[]),actions)
-    if(startSetup){assisted.classList.remove('btn');actions.append(assisted)}
+    if(startSetup){assisted.classList.add('primary');actions.append(assisted)}
     if(portal) section.append(el('p','For manual setup, open Remotes → Beams in the Luma app on '+(state.machine||'the coordinator')+'.','meta'))
-    else{manual.className='soft';actions.append(manual)}
+    else actions.append(manual)
     return section
   }
   function renderList(state){
