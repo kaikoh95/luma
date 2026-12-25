@@ -19,7 +19,7 @@ Granting screen control gives someone much broader access than allowing a specif
 
 ### Keeping a screen connected
 
-Choose **Back to chat** to close the viewer. Switching pages in Luma or waiting for a reply keeps an approved desktop connected. For a fresh view, open **More** by the message box and choose **Use desktops**, or open **Remotes → Desktops**. Use **Stop** to disconnect. If the host locks, unlock it there and choose **Reconnect** for a new request. Closing or hiding the workspace, losing connectivity or revoking access can end the session.
+Choose **Back to chat** to close the viewer. Switching pages in Luma or waiting for a reply keeps an approved desktop connected. For a fresh view, open **More** by the message box and choose **Use desktops**, or open **Remotes → Desktops**. Use **Stop** to disconnect. If the host locks, the session ends. [Unlock a Mac from the viewer](#unlock-a-locked-mac), or unlock another computer where it stands and choose **Reconnect** for a new request. Closing or hiding the workspace, losing connectivity or revoking access can end the session.
 
 ## When an action runs
 
@@ -50,7 +50,25 @@ If a pinned machine is offline, unpaired or no longer allowed, the request stops
 
 From the computer you want to share, **Advanced → Screen sharing → Share this screen** can display a QR code. Scan it on the viewing device and sign in to your paired workspace. The link opens **Remotes → Desktops**. Choose **Connect** or **Request control** to start sharing.
 
-On the Mac you want to control, open **Luma → Mac permissions…** and check the installed helper as well as the app. For repeat access, open **Remotes → Desktops → Set up full control** on that Mac. After granting access, use **Connect** from the trusted workspace. **Allow full control…** requires local macOS confirmation for an existing owner pairing. This lets that computer or every signed-in browser on that linked workspace start future sessions without another prompt on the Mac. On a linked Mac, selecting the coordinator covers its signed-in owner workspace too. During a request, **Connect and remember…** lets you confirm the current pairing for this and future connections. Select **Also allow Luma to run reviewed steps and app tasks** if you want Luma to work on screen. The Mac displays **Stop Sharing** while connected. Choose **Require approval** to restore individual prompts, or **Turn off** to disable requests. Members and new pairings cannot inherit this setting.
+On the Mac you want to control, open **Luma → Mac permissions…** and check the installed helper as well as the app. For repeat access, open **Remotes → Desktops → Set up full control** on that Mac. After granting access, use **Connect** from the trusted workspace. **Allow full control…** requires local macOS confirmation for an existing owner pairing. This lets that computer or every signed-in browser on that linked workspace start future sessions without another prompt on the Mac. On a linked Mac, selecting the coordinator covers its signed-in owner workspace too. During a request, **Connect and remember…** lets you confirm the current pairing for this and future connections. Select **Also allow Luma to run reviewed steps and app tasks** if you want Luma to work on screen. The Mac displays **Stop Sharing** while connected. Choose **Require approval** to restore individual prompts, or **Turn off** to disable requests. Members and guests never inherit this setting. A new pairing has it only as [full control from the code or the Mac password](#full-control-without-going-to-the-mac) says.
+
+### Full control without going to the Mac
+
+A code that the Mac shows, used by your own account, gives that browser or computer full control. The sentence beside the code says so, and **Give full control** is ticked. Clear it to pair without. A code made in the portal, a member's code and a code used while somebody watches the screen give none. Luma working on the screen itself stays a separate choice on the Mac.
+
+A pairing of your own without full control shows **Get full control** under **Remotes → Desktops** in the portal. Type the Mac's password once. The Mac checks it with macOS and answers only yes or no.
+
+To stop it, press **Stop full control** on that screen, from the Mac or any browser that has full control, or unpair the device. A session of that device ends at once. The Mac and your other browsers show a notice for a day after full control is given.
+
+A person who holds an unlocked, signed-in browser with full control can see and use the whole unlocked Mac, and start a session without a press there. That is the price of never being asked.
+
+### Unlock a locked Mac
+
+In the viewer of a browser with full control, a locked Mac shows a password field in place of the picture. Luma types the password on the lock screen and connects. It checks before every character that the screen is still locked. Three wrong tries of one device in 10 minutes, or six in all, make it wait.
+
+This needs the Mac awake, you logged in there and Accessibility allowed. It cannot work after a restart before the first login, for another user or for a Mac that sleeps.
+
+The password is sealed in the browser for a key that the Mac makes for that one try. The coordinator, its records and the relay carry only the sealed text. **The limit:** the portal serves the page's code. Someone who controls the portal could change that code and read what you type. On a [standard link](portal-accounts.md) they could also swap the keys. A browser-key link stops the swap, not changed page code.
 
 ### With a monitor off
 
@@ -60,7 +78,7 @@ An awake machine can run tasks without a screen. Use [background browsing](agent
 - **Windows** — When approving, you can keep the PC and display awake until sharing ends. Keep the selected window visible.
 - **Linux** — Keep the chosen Wayland display active. Luma respects the system’s idle and lock settings.
 
-When a display stops responding, restore the desktop locally, then choose **Request control** again. The viewer cannot unlock a computer. Turning off sharing ends access.
+When a display stops responding, restore the desktop locally, then choose **Request control** again. The viewer can [unlock a Mac](#unlock-a-locked-mac), not a Windows PC or a Linux desktop. Turning off sharing ends access.
 
 ### Share a tmux session
 

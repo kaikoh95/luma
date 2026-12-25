@@ -1,6 +1,6 @@
 # Open Luma at Mac login
 
-The optional login helper starts **/Applications/Luma.app** when you sign in to your macOS desktop, including the first sign-in after a restart. The Mac must be awake with your user session running. FileVault unlock and macOS login still happen normally.
+The optional login helper starts **/Applications/Luma.app** when you sign in to your macOS desktop, including the first sign-in after a restart. The Mac must be awake with your user session running. FileVault unlock and macOS login still happen normally. Once you are logged in, a browser with full control can [unlock a locked Mac](control.md#unlock-a-locked-mac). Nothing in Luma can log in after a restart.
 
 Use the bundled app on macOS 14 or later. Launch it once yourself and resolve any macOS security prompts before enabling the helper. Installation needs the Swift compiler from Xcode or its Command Line Tools. Run the commands from the repository as your normal user, without `sudo`.
 

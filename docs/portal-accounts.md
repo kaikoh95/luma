@@ -32,6 +32,8 @@ A signed-in workspace draws the same pages as your computer and reads your chats
 
 In **Advanced**, a linked owner workspace can also list sessions on a linked Mac or Linux desktop during approved screen sharing. [Attaching to tmux](install.md#attach-to-an-existing-tmux-session) lets the viewer type in existing sessions, even off screen. Granting the workspace **Full control** on a Mac coordinator extends this access to every browser that can open that link.
 
+A browser with full control can [unlock the Mac](control.md#unlock-a-locked-mac), and an own pairing without it can [get it with the Mac password](control.md#full-control-without-going-to-the-mac). The password is sealed in the page for a one-try key of the Mac, so the relay and the coordinator's records hold only sealed text. **The limit:** the portal serves the page's code, so someone who controls the portal could change it and read what you type. On a standard link they could also swap the keys. A browser-key link stops the swap, not changed page code.
+
 Describe a task in chat, naming the machine if it matters. A step that needs you shows as a card in the chat. A completed request does not become a schedule. You make a schedule in **Workflows**. You can also [connect another program](connector.md) from the portal.
 
 **Clipboard** retrieves that Luma account’s shared clips directly from the coordinator through encrypted tasks. Senders must be installed devices with clipboard sync enabled. The browser can copy text and download attachments. Add or delete clips in the installed app, including [paired phones](mobile.md#sync-copied-items). See the [workspace guide](install.md#use-clipboard-across-devices).
