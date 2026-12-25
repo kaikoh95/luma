@@ -2,7 +2,7 @@
 
 Each person needs their own membership. **My computer** grants owner access, including shared clipboard history. Keep those invitations for your own computers.
 
-If you want Sam to set timers on your Mac, [invite Sam as a member](#pair-then-grant-access), then grant just that action. Sam’s chats, notes and clipboard stay separate. Member chats and notes live on the host computer. Removing the membership deletes their chats and the files in them, and that notebook.
+If you want Sam to set timers on your Mac, [invite Sam as a member](#pair-then-grant-access), then grant just that action. Sam’s chats, notes and clipboard stay separate. Member chats and notes live on the host computer. Members have no [Universes](universe.md) and see nothing of yours. Removing the membership deletes their chats and the files in them, and that notebook.
 
 ## Connect to the coordinator
 
