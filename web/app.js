@@ -341,12 +341,6 @@ function pairingCompleted(device){
   celebrate()
 }
 // Beside a code of the owner's account on a Mac that can share its screen.
-function fullControlNote(at){
-  if(!at || invite?.accountId!=='owner' || !Number.isInteger(state.assistance?.trustedCount)) return
-  const note=document.createElement('p')
-  note.textContent='The browser or computer that uses this code gets full control of this Mac, until you stop it or unpair it.'
-  at.append(note)
-}
 let countdownTimer
 function updateTimers(){
   clearTimeout(countdownTimer)
@@ -678,7 +672,7 @@ async function shareScreen(){
   const name=advancedAccess("mac").device.name
   modal('Share this screen',`<p>Scan on another device and sign in to your paired workspace.</p>
     <div id="screen-qr" role="status">Preparing link…</div>
-    <p>In <b>Remotes → Desktops</b>, find ${state.pool.configured?'<b>'+esc(name)+'</b>':'the coordinator'} and choose <b>Connect</b> or <b>Request control</b>. Review any request here.</p>
+    <p>In <b>Remotes → Desktops</b>, find ${state.pool.configured?'<b>'+esc(name)+'</b>':'the coordinator'} and choose <b>Connect</b>. Review any request here.</p>
     <p class="meta">The link opens Desktops. It doesn’t grant access or start sharing.</p>`)
   const panel=$('#screen-qr')
   const current=()=>dialog.open && panel.isConnected && scope===hostShareScope()
@@ -840,6 +834,7 @@ function desktopCards(){
         catch(error){toast(error.message)}
         finally{requestingDesktop=null;render()}
       },
+      unpair:()=>navigate('pool'),
       view:id=>assist.command('assist-view',id),
       stop:id=>assist.command('assist-stop',id).catch(e=>toast(e.message))
     }))
@@ -856,11 +851,9 @@ function desktopCards(){
       message='Screen sharing is unavailable. Check the installed app and screen permissions.'
       if(handlers?.lumaPermissions) add('mac-permissions','Mac permissions…')
     }else if(handlers?.lumaPermissions && Number.isInteger(a.trustedCount)){
-      message=a.trustedCount?'Full control · '+a.trustedCount+' trusted '+(a.trustedCount===1?'pairing':'pairings')+'.':
-        'Each pairing of your own has full control from the start.'
-      add('mac-full-control','Manage full control')
-      if(hostShareScope(access)) add('share-screen','Share this screen','','soft')
-      add('assist-access',a.accounts?.includes(state.account.id)?'Manage requests':'Ask each time',state.account.id,'soft')
+      message=a.trustedCount?'':'Pair a phone or computer to reach this Mac from it.'
+      add('mac-full-control','Your devices…','','soft')
+      if(hostShareScope(access)) add('share-screen','Share this screen')
     }else if(!a.accounts?.includes(state.account.id)){
       message='Screen requests are off for your paired devices.'
       add('assist-access','Set up screen access',state.account.id)
@@ -870,7 +863,7 @@ function desktopCards(){
       else if(state.cloud) add('cloud-info','Connect workspace')
       add('assist-access','Manage access',state.account.id,'soft')
     }
-    if(a?.upstream && (a.upstream.enabled || state.linkedMac?.online)) add('assist-upstream','Linked requests…','','soft')
+    if(a?.upstream && !a.upstream.own && (a.upstream.enabled || state.linkedMac?.online)) add('assist-upstream','Linked requests…','','soft')
     return localDesktop(a,{...device,local:true,message,actions,session,queueAction:desktopQueueAction,chatTitle:()=>undefined,
       guide:handlers?.lumaDisplaySetup?desktopGuide(device.platform,true):''})
   })
@@ -1136,24 +1129,6 @@ function timerBanner({id,endsAt}){
     ${icon('Timer')}<time data-deadline="${esc(endsAt)}"></time><span class="flex"></span>
     <button type="button" data-do="stop-timer" data-id="${esc(id)}">${elapsed?'Remove timer':'Stop timer'}</button></div>`
 }
-// Once, after the update that gave each of the owner's pairings full control: which have it, and a stop for each.
-function controlReview(){
-  const held=state.assistance?.controlReview
-  if(!held?.length) return ''
-  const words=d=>d.name+(d.platform==='web'?' (browser)':'')+(d.paired?', paired '+new Date(d.paired).toLocaleDateString():'')
-  const row=d=>'<li><span>'+esc(words(d))+(d.unverified?
-    '<small>No full control: this link is not verified. Pair it again.</small></span>':
-    '</span>'+button('control-stop','Stop','soft',esc(d.id)))+'</li>'
-  return '<strong>These pairings of yours now have full control of this Mac.</strong><ul>'+held.map(row).join('')+
-    '</ul>'+button('control-done','Done','soft')
-}
-// It stands open over the page, not among the notifications that fold behind the bell.
-function renderControlReview(){
-  const review=controlReview()
-  if(!changed('control-review',review)) return
-  $('#control-review').innerHTML=review
-  $('#control-review').hidden=!review
-}
 function renderAlerts(waiting,attention){
   const displayed=chats?.opened()?.chat
   const entries=attention.filter(row=>row.chatId!==displayed).map(({chatId:id,turnId:turn,id:handoff,kind})=>({
@@ -1228,7 +1203,6 @@ function render(scroll=false) {
   renderRail(waiting.length,attention)
   renderControls()
   renderAlerts(waiting,attention)
-  renderControlReview()
   const owner=ownerRow({})?scopeOf(state):''
   assistant.sync({scope:owner,agent:state.agent,devices:state.devices,providerRevision:state.agent?.runRevision,
     available:online && canUseAgent() && state.agent.lumaAgent===true,reason:online?'':'Reconnect to use Luma.'})
@@ -1705,7 +1679,7 @@ function syncPanel(start=false){
     <p>New work syncs automatically. Keep Luma running to continue in your browser.</p>
     <div class="row" data-actions>${workspaceLink('Open workspace')}${button('cloud-pair-workspace','Add another browser')}${button('pair','Add a computer')}</div>
     ${handlers?.lumaPermissions && Number.isInteger(state.assistance?.trustedCount)?
-      '<p>Your own pairings control this Mac without asking. You can stop any of them.</p>'+button('mac-full-control','Manage full control…'):''}`
+      '<p>Your own pairings control this Mac without asking. You can stop any of them.</p>'+button('mac-full-control','Your devices…'):''}`
   const pair=`<h3>Connect your chats</h3>
     <p>Your workspace gets owner access to recent chats, notes, workflows and shared clipboard history. Confirm in your browser.</p>
     <div class="row" data-actions>${button('cloud-pair-workspace','Pair this workspace','primary')}${button('pair','Add a computer')}</div>`
@@ -1773,7 +1747,6 @@ async function signIn(refresh=false){
         <p class="sync-hint">Expires in <time data-deadline="${expires}"></time></p>
         <div class="row" data-actions>${workspaceLink('Open portal')}</div>`
     }
-    if(!refresh) fullControlNote(root)
     updateTimers()
     if(document.activeElement===document.body || document.activeElement===$('#modal-title'))
       $('#workspace-signin').focus({preventScroll:true})
@@ -1882,7 +1855,6 @@ async function createInvite(browser=false,cloud=false,owner=false){
       ${shortCode?`<div class="pair-ticket"><span>Pairing code</span><strong id="pair-code" dir="ltr">${esc(shortCode)}</strong></div>`:''}
       <p>Expires in <time data-deadline="${info.expires}"></time></p>
       <div class="row">${shortCode?button('copy-code',icon('Copy')+'Copy code','primary'):''}${workspaceLink('Open workspace',shortCode?'':'#pair='+encodeURIComponent(info.link))}</div></div>`,'medium')
-    fullControlNote($('#modal .modal-body'))
     updateTimers()
     $('#workspace-signin').focus()
     return
@@ -1900,7 +1872,6 @@ async function createInvite(browser=false,cloud=false,owner=false){
       <p class="sync-hint">Expires in <time data-deadline="${info.expires}"></time> · Keep this window open until connected.</p>
       <details><summary>Show QR code</summary><img class="qr" alt="One-time pairing QR code" src="${esc(info.qr)}"></details>
       <div class="row" data-actions>${button('close','Cancel pairing')}</div></div>`,'medium')
-    fullControlNote($('#modal .modal-body'))
     updateTimers()
     $('#dialog .primary')?.focus({preventScroll:true})
     return
@@ -1914,7 +1885,6 @@ async function createInvite(browser=false,cloud=false,owner=false){
     <div class="row" data-actions>${button('copy-invite',icon('Copy')+'Copy pairing link','primary')}</div>
     ${!browser?'<p>In Luma on the new computer, select <b>+</b> beside <b>Machines</b>, then <b>I have a code</b>. Paste the private link and keep this window open until connected.</p>':''}
     ${cloud&&browser?`<div class="sync-setup"><p>${instructions} All browsers signed in to that profile can use this membership.</p>${workspaceLink(member?'Workspace website':'Open workspace')}</div>`:''}</div>`,'medium')
-  fullControlNote($('#modal .modal-body'))
   updateTimers()
 }
 async function copy(value,valid=()=>true){
@@ -1947,10 +1917,6 @@ async function command(action,id='',pointer=false){
   for(const [screen,key] of pairSheets) if(key===action || (screen==='pair' && action==='people-pair')) writeRoute(screenPath(screen))
   if(action==='assist-view' && view==='home') return remotes.open('desktops')
   if(action.startsWith('assist-')) return assist.command(action,id)
-  if(action==='control-stop' || action==='control-done'){
-    await api('assist',action==='control-stop'?{op:'untrust',deviceId:id}:{op:'reviewed'})
-    return refresh()
-  }
   if(action.startsWith('dest-')) return destinationCommand(action,id)
   if(action==='link-browser'){
     const selected=$('#dialog[open] #pair-account')?.value || id

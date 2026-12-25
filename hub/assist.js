@@ -81,27 +81,14 @@ export class Assistance {
   }
   // Once, at the first start under this rule. 1.0.2 left no mark where a grant was taken back, but its notices
   // name who had one, and a notice without the owner's screen access says that the access was turned off.
-  // Older choices left nothing behind, so the owner is shown once who has full control, with a stop beside each.
+  // Older choices left nothing behind.
   adoptRule(){
     const {data}=this.hub
     const given=data.controlNotices??[]
     const off=given.length>0 && !data.assistAccounts.includes('owner')
     const own=data.devices.filter(d=>d.accountId==='owner')
     for(const d of own) if(off || !d.screenTrusted && given.some(n=>n.id===d.id)) d.screenStopped=true
-    const devices=own.filter(d=>!d.screenStopped).map(d=>d.id)
-    if(devices.length || data.screenLink) data.controlReview={devices,...(data.screenLink?{linked:data.screenLink}:{})}
     data.controlRule=2
-  }
-  // The pairings of that one notice which still have full control.
-  review(){
-    const held=this.hub.data.controlReview
-    if(!held) return []
-    const list=this.candidates().filter(d=>held.devices.includes(d.id) && this.trusted(d.id))
-      .map(d=>({id:d.id,name:d.name,platform:d.platform,...(d.pairedAt?{paired:d.pairedAt}:{})}))
-    list.push(...this.unverified().filter(d=>held.devices.includes(d.id)).map(d=>({...d,unverified:true})))
-    const linked=this.linkedPairing()
-    if(linked?.trusted && linked.id==='linked:'+held.linked) list.push({id:linked.id,name:linked.name,platform:'coordinator'})
-    return list
   }
   attach(link){
     this.link=new LinkedScreen(this,link)
@@ -141,10 +128,11 @@ export class Assistance {
   trusted(id){
     return this.allowed(id) && this.candidates().some(d=>d.id===id && this.full(d))
   }
-  // Which accounts may ask for the screen. Full control needs no other switch.
+  // Which accounts may ask for the screen. The owner of this Mac needs no switch, for their own tasks there either,
+  // unless they have stopped each pairing they have.
   accounts(){
-    const held=this.hub.data.assistAccounts
-    return held.includes('owner') || !this.candidates().some(d=>this.full(d))?held:[...held,'owner']
+    const held=this.hub.data.assistAccounts, mine=this.candidates()
+    return held.includes('owner') || !this.trustEligible || mine.length && !mine.some(d=>this.full(d))?held:[...held,'owner']
   }
   // Somebody who is not the owner with full control sees this Mac's screen, or is about to.
   othersWatching(){
@@ -181,10 +169,9 @@ export class Assistance {
   linkedPairing(){
     const peer=this.link?.link.info
     if(!this.trustEligible || !peer?.id || !this.link.isOwnerLink?.(peer.id)) return
-    const grant=this.hub.data.screenLinkTrust
     const trusted=this.link.enabled && this.hub.data.screenLinkStopped!==peer.id
     return {id:'linked:'+peer.id,name:peer.accountName||'Linked account',platform:'coordinator',
-      trusted,agent:trusted && grant?.id===peer.id && grant.agent===true}
+      trusted,agent:trusted}
   }
   // A native grant can cover the live request only when the authenticated
   // pairing, request ID and permissions still match at confirmation time.
@@ -195,7 +182,7 @@ export class Assistance {
       return
     }
     const d=this.candidates().find(d=>d.id===s.sender)
-    if(d) return {id:d.id,trusted:this.trusted(d.id),agent:!!d.trustAgent}
+    if(d) return {id:d.id,trusted:this.trusted(d.id),agent:this.trusted(d.id)}
   }
   pendingPairing(){
     const s=this.session
@@ -211,7 +198,7 @@ export class Assistance {
       ...(linked?{requests:direct}:{}),
       // Every web pairing has the same name: say what it is and when it was made.
       ...(d.platform==='web'?{kind:d.cloudPin?'workspace':'link'}:{}),...(d.pairedAt?{paired:d.pairedAt}:{}),
-      trusted:this.trusted(d.id),agent:this.trusted(d.id) && !!d.trustAgent}))
+      trusted:this.trusted(d.id)}))
     if(linked) devices.push({...linked,requests:this.link.enabled})
     const pending=this.pendingPairing()
     for(const d of devices) if(d.id===pending) d.requestId=this.session.id
@@ -220,19 +207,19 @@ export class Assistance {
   }
   // The native proof stands for this device, so its grant is saved even where the request
   // expired behind the macOS prompt or a share is open.
-  setTrust({deviceId,enabled,agent,requestId}){
+  setTrust({deviceId,enabled,requestId}){
     this.expire()
     const linked=this.linkedPairing()
     const upstream=!!linked && deviceId===linked.id
     const d=this.candidates().find(d=>d.id===deviceId)
-    requireThat((d || upstream) && typeof enabled==='boolean' && typeof agent==='boolean',400,'Check the selected pairing.')
+    requireThat((d || upstream) && typeof enabled==='boolean',400,'Check the selected pairing.')
     // Only a request of this same pairing that still waits goes on without a press.
     // A manual one does so only where the confirmation named it.
     const pending=enabled && this.pendingPairing()===deviceId && (!this.session.manual || requestId===this.session.id)
     if(upstream){
-      this.link.setTrust(enabled,agent)
+      this.link.setTrust(enabled)
     }else{
-      this.setDeviceTrust(d,enabled,agent)
+      this.setDeviceTrust(d,enabled)
     }
     if(pending){
       this.session.trusted=true
@@ -240,28 +227,20 @@ export class Assistance {
     }
     return this.trustList()
   }
-  setDeviceTrust(d,enabled,agent){
-    const before={...d}
-    if(enabled){
-      if(d.screenStopped) this.grant(d)
-      d.trustAgent=agent
-    }else this.revoke(d)
+  setDeviceTrust(d,enabled){
+    const stopped=d.screenStopped
+    if(enabled) this.grant(d)
+    else this.revoke(d)
     try{this.hub.save()}catch(error){
       // What was not saved did not happen, but a share that was stopped stays stopped.
-      if(!before.screenStopped) delete d.screenStopped
-      else d.screenStopped=true
-      if(!before.trustAgent) delete d.trustAgent
+      if(stopped) d.screenStopped=true
+      else delete d.screenStopped
       throw error
     }
   }
   // Full control again, from the Mac's panel or with the Mac's password from that device. The caller saves.
   grant(d){
     delete d.screenStopped
-    this.notice(d)
-  }
-  notice(d){
-    const at=new Date(this.now()).toISOString()
-    this.hub.data.controlNotices=[...(this.hub.data.controlNotices??[]),{id:d.id,name:d.name,at}].slice(-20)
   }
   // The stop is kept with the pairing and with all that it paired, and ends what they watch on this Mac, at once.
   revoke(d){
@@ -287,13 +266,6 @@ export class Assistance {
   unpaired(id){
     this.unlocker?.drop(id)
     if(this.session?.sender===id && !this.session.remote) this.stop()
-  }
-  // Told to the owner's other devices for a day, and to the Mac until it has shown them.
-  granted(self){
-    if(self!==baseId && this.hub.clipOwner(self)?.accountId!=='owner') return []
-    return (this.hub.data.controlNotices??[]).filter(n=>n.id!==self &&
-      (self===baseId || this.now()-Date.parse(n.at)<=86400000) &&
-      this.hub.data.devices.some(d=>d.id===n.id && this.full(d))).map(({name,at})=>({name,at}))
   }
   // Native display preparation is a read-only preflight. It cannot approve
   // an offer, begin capture or renew the Stop Sharing indicator heartbeat.
@@ -494,16 +466,13 @@ export class Assistance {
     const work=visible && s.task?.status(),ended=this.ended(self)
     const control=visible && this.taskControl(s)
     const queue=visible && (s.task?.queue() || s.upstreamQueue)
-    const granted=this.granted(self)
-    const review=owner?this.review():[]
     return {
       ...(ended?{ended}:{}),
-      ...(review.length?{controlReview:review}:{}),
-      ...(granted.length?{granted}:{}),
       available:hostAvailable || !!targets.length,hostAvailable,hostPlatform:this.hub.hostPlatform,
       namedButtons:visible && s.remote?s.remote.namedButtons:namedButtons,targets,
       automation:!!(hostAvailable && this.adapter.automation && (!s || hosting && s.canAutomate)),
       ...(owner && this.link?.link.info && (hostAvailable || this.link.terminal.available)?{upstream:{enabled:this.link.enabled,
+        ...(this.linkedPairing()?{own:true}:{}),
         ...(this.linkedPairing()?.trusted?{trusted:true}:{}),
         ...(this.link.terminal.available?{terminalAvailable:true,terminalDirect:this.link.terminal.enabled}:{})}}:{}),
       ...(owner && this.hub.terminal?{sessionManage:true,terminalV1:true,terminalInline:true,...this.hub.terminal.status(this.hub)}:{}),
@@ -694,19 +663,13 @@ export class Assistance {
     if(op==='untrust'){
       requireThat(owner || this.trusted(self),403,'This device may not change full control.')
       const linked=this.linkedPairing()
-      if(linked && data.deviceId===linked.id) this.link.setTrust(false,false)
+      if(linked && data.deviceId===linked.id) this.link.setTrust(false)
       else{
         const d=hub.data.devices.find(d=>d.id===data.deviceId && d.accountId==='owner')
         requireThat(d,404,'This pairing is gone.')
         this.revoke(d)
         hub.save()
       }
-      return this.status(self)
-    }
-    if(op==='reviewed'){
-      requireThat(owner,403,'This device may not change full control.')
-      delete hub.data.controlReview
-      hub.save()
       return this.status(self)
     }
     if(op==='grantStart' || op==='grant'){
@@ -777,7 +740,7 @@ export class Assistance {
     if(op==='approve'){
       requireThat(hosting && !s.active && !s.opening && (!s.trusted || nativeApproval===s),403,'Approve only at the receiving desktop.')
       requireThat(!hub.terminal?.current,409,'Detach the local tmux client before sharing this screen.')
-      s.terminalV1=!!(s.terminalOffer && !s.manual && hub.terminal && (data.terminal===true || !s.upstream && s.trusted && nativeApproval===s))
+      s.terminalV1=!!(s.terminalOffer && !s.manual && hub.terminal && (data.terminal===true || s.trusted && nativeApproval===s))
       s.agent=!s.manual && data.agent===true
       s.automation=!!(s.agent && data.automation===true && s.canAutomate && this.adapter.automation)
       const until=s.until

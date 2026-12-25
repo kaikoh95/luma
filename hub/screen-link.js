@@ -234,7 +234,11 @@ export class LinkedScreen {
   constructor(service,link){
     Object.assign(this,{service,link})
   }
-  get enabled(){return !!this.link.info && this.service.hub.data.screenLink===this.link.info.id}
+  // A link to the owner's own coordinator takes requests without a switch here.
+  get enabled(){
+    const id=this.link.info?.id
+    return !!id && (this.service.hub.data.screenLink===id || !!this.isOwnerLink?.(id))
+  }
   get listening(){return this.enabled || this.terminal.enabled}
   get inventoryV1(){return this.listening && ['macos','linux'].includes(this.service.hub.hostPlatform)}
   get current(){
@@ -243,13 +247,12 @@ export class LinkedScreen {
   }
   // Remember only an authenticated native choice for this coordinator.
   // The linked computer can revoke screen access independently of tmux.
-  setTrust(enabled,agent){
+  setTrust(enabled){
     const {hub}=this.service
     const wasEnabled=this.enabled
     if(enabled){
       if(!this.listening) this.instance=randomUUID()
       hub.data.screenLink=this.link.info.id
-      hub.data.screenLinkTrust={id:this.link.info.id,agent}
       delete hub.data.screenLinkStopped
     }else{
       delete hub.data.screenLinkTrust

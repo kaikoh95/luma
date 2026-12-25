@@ -348,8 +348,8 @@ export function remoteHeader(key,create,go){
   return header
 }
 
-export function desktopControl(device,{session,ready,available,occupied,pending,trusted,request,view,stop,reconnect,blocked,unlock,queueSession,queueAction,chatTitle,full,change,getControl,locked}){
-  const actions=[]
+export function desktopControl(device,{session,ready,available,occupied,pending,trusted,request,view,stop,reconnect,blocked,unlock,queueSession,queueAction,chatTitle,full,change,getControl,locked,unpair}){
+  const actions=[], menu=[]
   let message
   if(session){
     const {active,id,permissionRequired}=session
@@ -366,26 +366,24 @@ export function desktopControl(device,{session,ready,available,occupied,pending,
     message='An earlier connection is still open for this workspace. Reconnect to open a fresh viewer.'
     actions.push({key:'reconnect',text:pending?'Reconnecting…':'Reconnect',disabled:!ready||pending,run:reconnect})
   }else if(occupied) message='Finish the current screen session before starting another.'
-  else if(!available) message=trusted===false?'On this Mac, open Remotes → Desktops to set up full control.':
-    'Check screen access in Constellation on this computer.'
+  else if(trusted===false) message='Control is stopped.'
+  else if(!available) message='Check screen access in Constellation on this computer.'
   else{
-    message=trusted?'Full control · Connect without another approval.':trusted===false?
-      'Ask each time · For repeat access, set up full control on this Mac.':'Approve the request on this computer.'
+    message=trusted?'':'Approve the request on this computer.'
     actions.push({key:'request',text:pending?'Connecting…':trusted?'Connect':'Request control',disabled:!ready||pending,run:()=>request(trusted===true)})
   }
-  if(getControl && device.online) actions.push({key:'grant',text:'Give full control',run:getControl})
-  // The owner's pairings, each with its stop. A stop is undone at the Mac or with its password, not from here.
-  for(const grant of full||[]) if(!grant.stopped){
-    const whose=grant.self?'':': '+grant.name+(grant.paired?', paired '+new Date(grant.paired).toLocaleDateString():'')
-    actions.push({key:'untrust-'+grant.id,kind:'danger',text:'Stop full control'+whose,run:()=>change(grant.id)})
+  // A stop of this device is undone by one press here with the Mac's password, or at the Mac.
+  const mine=full?.find(grant=>grant.self)
+  const stopped=trusted===false || !!mine?.stopped
+  if(stopped && device.online){
+    if(locked && getControl && message===blocked) message='This Mac is locked.'
+    if(getControl) actions.push({key:'grant',text:'Turn on control',run:getControl})
+    else if(message==='Control is stopped.') message='Control is stopped. Turn it on at the Mac.'
   }
-  // The button for the password stands where the words of a locked Mac stood.
-  if(locked && getControl && message===blocked) message='This Mac is locked.'
-  if(full?.some(grant=>grant.self && !grant.stopped)) message='Full control. '+message
-  if(full?.some(grant=>grant.stopped))
-    message+=' A stopped pairing gets full control back at the Mac, or on that device with the Mac\u2019s password.'
+  if(mine && !mine.stopped) menu.push({key:'untrust',text:'Stop control',run:()=>change(mine.id)})
+  if(unpair) menu.push({key:'unpair',text:'Unpair…',run:unpair})
   const connect=trusted && ready && !pending && actions.some(action=>action.key==='request')?()=>request(true):undefined
-  return {...device,message,actions,connect,session:queueSession||session,queueAction,chatTitle}
+  return {...device,message,actions,menu,connect,session:queueSession||session,queueAction,chatTitle}
 }
 
 // Keep controls in place while state polls update individual machines.
@@ -457,7 +455,7 @@ export function remoteDesktops(host,go,embedded=false){
       cards.delete(id)
     }
     empty.hidden=!!machines.length
-    for(const {id,name,platform,online,local,message,actions,session,queueAction,chatTitle,guide=''} of machines){
+    for(const {id,name,platform,online,local,message,actions,menu=[],session,queueAction,chatTitle,guide=''} of machines){
       let card=cards.get(id)
       if(!card){
         card=document.createElement('li')
@@ -473,6 +471,28 @@ export function remoteDesktops(host,go,embedded=false){
         if(node.textContent!==copy) node.textContent=copy
       }
       showQueue(card,session,queueAction,chatTitle)
+      // What is rarely wanted stands behind one button of the card.
+      const stamp=menu.map(item=>item.key).join()
+      if((card.more||'')!==stamp){
+        card.more=stamp
+        card.querySelector('.desktop-more')?.remove()
+        if(stamp){
+          const more=document.createElement('details'),summary=document.createElement('summary')
+          more.className='desktop-more'
+          summary.textContent='⋯'
+          summary.setAttribute('aria-label','More for '+(name||label))
+          more.append(summary,...menu.map(item=>{
+            const button=document.createElement('button')
+            button.type='button'
+            button.className='btn soft'
+            button.textContent=item.text
+            button.dataset.more=item.key
+            return button
+          }))
+          card.append(more)
+        }
+      }
+      for(const item of menu) card.querySelector('[data-more="'+item.key+'"]').onclick=()=>item.run()
       // Redrawn only when it changes, so that a guide that was opened stays open.
       if((card.guide||'')!==guide){
         card.guide=guide

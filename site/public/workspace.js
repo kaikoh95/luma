@@ -311,7 +311,7 @@ function desktopCards(source='desktops'){
       session:session?.id===initiatedScreen?session:null,
       queueSession:latest.assistance?.session?.target===d.id?latest.assistance.session:undefined,
       queueAction:desktopQueueAction,chatTitle:()=>undefined,
-      full:screenTarget(latest.assistance,d.id)?.fullControl,change:changeFullControl,
+      full:screenTarget(latest.assistance,d.id)?.fullControl,change:changeFullControl,unpair:()=>view.go('machines'),
       locked:screenTarget(latest.assistance,d.id)?.grant==='locked',
       getControl:screenTarget(latest.assistance,d.id)?.grant?
         ()=>getFullControl(screenTarget(latest.assistance,d.id)?.grant==='locked'):undefined,

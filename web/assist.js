@@ -1061,7 +1061,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   async function command(action,id){
     const a=state()?.assistance, s=a?.session
     const local=hosting(s),mac=hostPlatform()==='macos'
-    if(action==='assist-terminal-access' && owner && a?.upstream?.terminalAvailable){
+    if(action==='assist-terminal-access' && owner && a?.upstream?.terminalAvailable && !a.upstream.own){
       const allowed=a.upstream.terminalDirect
       return modal('Linked tmux access',`<p>${esc(state().linkedMac?.accountName||'Linked Constellation')} · ${allowed?'Allowed':'Off'}</p>
         <p class="setup-notice">The Constellation owner can view terminals, type commands, create and end tmux sessions from the coordinator and its signed-in web workspace without asking each time. Commands run as your desktop user.</p>
@@ -1070,11 +1070,10 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     }
     if(['assist-terminal-on','assist-terminal-off'].includes(action) && owner && a?.upstream?.terminalAvailable &&
        (action==='assist-terminal-off' || state().linkedMac?.online)) return notify('terminalAccess',{allow:action==='assist-terminal-on'})
-    if(action==='assist-upstream' && owner && a?.upstream && (a.upstream.enabled || state().linkedMac?.online)){
+    if(action==='assist-upstream' && owner && a?.upstream && !a.upstream.own && (a.upstream.enabled || state().linkedMac?.online)){
       const allowed=a.upstream.enabled
       return modal('Linked screen requests',`<p>Allow my linked account to request this screen.</p>
-        <p class="setup-notice">${a.upstream.trusted?'Full control is on for your linked coordinator and its signed-in owner workspace. Turning off requests removes this access.':'Requests need approval here unless you grant full control.'} A viewer can see the main display, type, scroll and click until either side stops or disconnects.</p>
-        ${mac && handlers?.lumaPermissions?button('mac-full-control',a.upstream.trusted?'Manage full control…':'Set up full control…'):''}
+        <p class="setup-notice">Requests need approval here. A viewer can see the main display, type, scroll and click until either side stops or disconnects.</p>
         <div class="row">${button(allowed?'assist-disconnect':'assist-connect',allowed?'Turn off':'Allow requests',allowed?'danger':'primary')}${button('close','Cancel')}</div>`)
     }
     if(['assist-connect','assist-disconnect'].includes(action) && owner && a?.upstream && (action==='assist-disconnect' || state().linkedMac?.online))
@@ -1083,13 +1082,9 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       const account=state().accounts.find(p=>p.id===id)
       if(!account) return
       const allowed=a?.accounts?.includes(id)
-      const trust=mac && id==='owner' && Number.isInteger(a.trustedCount)
-      const count=a.trustedCount-Number(!!a.upstream?.trusted)
-      return modal('Screen control · This '+(mac?'Mac':'computer'),`<p>${esc(account.name)} · ${!allowed?'Off':trust && count?'Full control for '+count+' trusted pairing'+(count===1?'':'s'):'Ask each time'}</p>
+      return modal('Screen control · This '+(mac?'Mac':'computer'),`<p>${esc(account.name)} · ${allowed?'Ask each time':'Off'}</p>
         <p class="setup-notice">${allowed?'Turning off screen requests also ends an active session.':'Allow paired devices and signed-in browsers on this account to request screen control. This permission is separate from shared actions.'}</p>
         <p>Ask each time requires approval here. The viewer can see the main display, click, scroll and type until either side stops or disconnects.</p>
-        ${trust?'<p>Full control skips future prompts for one pairing. For a web workspace, that includes every browser signed into the linked account. Finish setup on this Mac.</p>'+
-          (window.webkit?.messageHandlers?.lumaPermissions?button('mac-full-control',a.trustedCount?'Manage full control…':'Set up full control…','primary'):'<p class="meta">In the Mac app, open Luma → Mac permissions.</p>'):''}
         ${desktopGuide(hostPlatform(),true)}
         <div class="row">${button(allowed?'assist-revoke':'assist-allow',allowed?'Turn off requests':'Allow requests',allowed?'danger':'primary',id)}${button('close','Cancel')}</div>`)
     }

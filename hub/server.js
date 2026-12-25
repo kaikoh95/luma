@@ -234,6 +234,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     await linked.link.seal().catch(()=>console.error('Link: seal_failed'))
     assistance.attach(linked.link)
     assistance.link.isOwnerLink=id=>linked.ownerLink===id
+    linked.ownerFound=()=>assistance.link.poll()
     goals=new Goals(hub,false)
     hub.goalRunner=goals
     // Whether this start looks into the home folder for installed programs (hub/installed.js).

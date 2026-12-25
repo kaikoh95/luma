@@ -391,7 +391,6 @@ export class Hub {
       const stopped=issuers.some(id=>id.startsWith('linked:')?id==='linked:'+this.data.screenLinkStopped:
         !known(id) || known(id).screenStopped)
       if(stopped) device.screenStopped=true
-      else this.assistance.notice(device)
     }
     this.data.devices.push(device)
     this.invite=null

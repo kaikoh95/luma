@@ -1084,3 +1084,7 @@ dialog.luma-sheet button:disabled{opacity:.6}
   .luma-modal-foot{gap:6px;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
   dialog.luma-sheet button.luma-modal-action{padding-inline:10px}
 }
+.desktop-more{margin-left:auto}
+.desktop-more summary{cursor:pointer;list-style:none;min-width:44px;min-height:36px;display:grid;place-items:center;font-size:20px}
+.desktop-more summary::-webkit-details-marker{display:none}
+.desktop-more[open]{display:grid;gap:6px;justify-items:end}

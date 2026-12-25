@@ -97,34 +97,6 @@ test('a stopped browser is not the owner to a linked Mac', async t => {
   assert.equal(world.assist.relay.ownerViewer(own.id, linked), false)
 })
 
-test('after the update the Mac is told once who has full control, and a refusal that shows is kept', async t => {
-  const world = mac(t)
-  const [kept, stopped] = [world.pair(), world.pair()]
-  const update = () => {
-    delete world.hub.data.controlRule
-    delete world.hub.data.controlReview
-    world.hub.save()
-    world.restart()
-  }
-  delete world.hub.data.controlNotices
-  update()
-  const review = () => world.assist.status('mac').controlReview?.map((/** @type {any} */ d) => d.id)
-  assert.deepEqual(review(), [kept.id, stopped.id])
-  assert.equal(world.assist.status(kept.id).controlReview, undefined)
-  await world.assist.handle('mac', {op: 'untrust', deviceId: stopped.id})
-  assert.deepEqual(review(), [kept.id])
-  await world.assist.handle('mac', {op: 'reviewed'})
-  world.restart()
-  assert.equal(review(), undefined)
-
-  // 1.0.2 gave control once, and the owner's screen access has been turned off since.
-  world.hub.data.controlNotices = [{id: 'gone', name: 'Web', at: '2030-01-01T00:00:00.000Z'}]
-  world.hub.data.assistAccounts = []
-  update()
-  assert.equal(world.assist.trusted(kept.id), false)
-  assert.equal(review(), undefined)
-})
-
 test('unpairing stops what that pairing paired, which stays paired, and names it first', t => {
   const world = mac(t)
   const [own, first] = [world.pair(), world.pair()]
@@ -189,6 +161,6 @@ test('a pairing that was given control back pairs as any other', t => {
   const child = world.pair({issuer: first.id})
   world.assist.revoke(first)
   assert.equal(world.assist.trusted(world.pair({issuer: child.id}).id), false)
-  world.assist.setTrust({deviceId: child.id, enabled: true, agent: false, requestId: undefined})
+  world.assist.setTrust({deviceId: child.id, enabled: true, requestId: undefined})
   assert.equal(world.assist.trusted(world.pair({issuer: child.id}).id), true)
 })

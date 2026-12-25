@@ -115,7 +115,12 @@ export class PairedTerminal {
     const hub=this.link.service.hub
     return !!(this.link.link.info && hub.terminal && ['macos','linux'].includes(hub.hostPlatform))
   }
-  get enabled(){return this.available && this.link.service.hub.data.terminalLink===this.link.link.info.id}
+  // The owner's own coordinator has the terminals of this computer until full control is stopped here.
+  get enabled(){
+    if(!this.available) return false
+    const {data}=this.link.service.hub, {id}=this.link.link.info
+    return data.terminalLink===id || !!this.link.isOwnerLink?.(id) && data.screenLinkStopped!==id
+  }
   get localRefs(){return this.link.service.hub.terminal?.currentRefs(this.scopes.get(baseId))}
   clear(){
     this.grant=randomUUID()

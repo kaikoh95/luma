@@ -22,13 +22,13 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
     const directCount=(data.assistance?.trustedCount||0)-Number(!!upstream?.trusted)
     return listTitle('People',button('people-add',icon('Plus')+'Add member'))+
       '<p class="meta">Each member has their own chats, notes and clipboard. Choose which computers they can use.</p>'+
-      (host && upstream?`<section class="intro-panel">
+      (host && upstream && !upstream.own?`<section class="intro-panel">
         <strong>Linked account · Screen control</strong>
         <p>Choose how your linked account can access this screen.</p>
         <button class="account-device screen-access" data-do="assist-upstream" ${upstream.enabled || data.linkedMac?.online?'':'disabled'}>
           ${icon('Monitor')}<span class="cut">${esc(data.linkedMac?.accountName||'Linked account')}${data.linkedMac?.online?'':' · Offline'}</span>
           <span class="flex"></span><b>${upstream.trusted?'Full control':upstream.enabled?'Ask each time':'Off'}</b>${icon('ChevronRight')}</button></section>`:'')+
-      (upstream?.terminalAvailable?`<section class="intro-panel">
+      (upstream?.terminalAvailable && !upstream.own?`<section class="intro-panel">
         <strong>Linked account · tmux access</strong>
         <p>Allow the linked account owner to manage terminals on this computer without sharing its screen.</p>
         <button class="account-device screen-access" data-do="assist-terminal-access" ${upstream.terminalDirect || data.linkedMac?.online?'':'disabled'}>
