@@ -485,7 +485,10 @@ aside:has(.rail-bottom #account-panel:not([popover],[hidden])){overflow:visible}
 #account-panel a:hover,#account-panel>button:hover{color:var(--ink);background:#ebeeea}
 #account-panel .appearance{display:grid;gap:8px;justify-items:start;font-size:13px;font-weight:540;color:var(--copy,#536059);padding:12px 6px 6px;margin:6px 0 0;border-top:1px solid var(--line)}
 #account-panel .appearance>span{padding-inline:6px}
-#account-panel #luma-version{min-height:32px;margin-top:2px;font-size:12px;font-weight:500;color:var(--dim)}
+#account-panel #luma-about{display:flex;align-items:center;margin-top:2px;font-size:12px;color:var(--dim)}
+#account-panel #luma-about a{width:auto;min-height:32px;font-size:12px;font-weight:500;color:var(--dim)}
+#account-panel #luma-about a:hover{color:var(--ink)}
+#account-panel #luma-about a+a::before{content:'·';margin-left:-14px}
 #account-panel:has(:is(#signout,#account-signin):not([hidden])) #account-support::after{content:'';position:absolute;bottom:-7px;left:0;right:0;border-bottom:1px solid var(--line)}
 #account-panel:has(:is(#signout,#account-signin):not([hidden])) #account-support{position:relative;margin-bottom:13px}
 
