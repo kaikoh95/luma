@@ -10,7 +10,7 @@ import {baseId} from '../../hub/coordinator.js'
 import {Hub} from '../../hub/core.js'
 import {createOwnFull} from '../../hub/engine-levels.js'
 import {Goals} from '../../hub/goals.js'
-import {foreign, unsure} from '../../hub/step-marks.js'
+import {hasUnproven, unsure} from '../../hub/step-marks.js'
 import {notesWorld} from '../support/notes-world.js'
 
 const desk = 'a11ce000-0000-4000-8000-000000000001'
@@ -51,24 +51,28 @@ test('a save from a paired link that is not proven own marks its steps, and only
   }
   await save(link, ['one', 'two'])
   assert.deepEqual(stored().stepMarks.s0, {writer: 'unproven', full: false})
-  assert.equal(foreign(stored()), true)
+  assert.equal(hasUnproven(stored()), true)
   await save(baseId, ['one', 'changed'])
   assert.deepEqual([stored().stepMarks.s0.writer, stored().stepMarks.s1], ['unproven', {writer: 'owner', full: true}])
   assert.equal(unsure(stored()), false)
-  // A row from before saves said where they came from is nobody's until the owner saves it.
+  // A row from before saves said where they came from says nothing of its device.
   assert.equal(unsure({...stored(), vouched: undefined}), true)
 })
 
-test('a paired device that is not proven own, a missing requester and a row from before are nobody’s own', () => {
+test('a row from before is the owner’s own, except while an old link is paired; a link’s run and a missing row never', () => {
   const rows = {old: {body: {}, stepMarks: {s0: {writer: 'owner', full: true}}}}
   const view = {row: (_, id) => rows[id], run: () => undefined, operation: () => undefined}
-  const own = createOwnFull({catalogue: {routes: () => []}, proven: id => id === 'phone'})
+  let old = true
+  const own = createOwnFull({catalogue: {routes: () => []}, proven: id => id === 'phone', oldLinks: () => old})
   const by = id => ({kind: 'device', id, origin: 'none', account: {standing: 'owner'}})
   assert.deepEqual(
     [own.mine(view, {requester: by('phone')}), own.stranger(view, {requester: by('phone')})],
     [true, false]
   )
   assert.deepEqual([own.mine(view, {requester: by(link)}), own.stranger(view, {requester: by(link)})], [false, true])
-  assert.equal(own.mine(view, {requester: by('phone'), automation: 'old'}), false)
+  // Read at each start: with the old link gone the row counts again.
+  assert.deepEqual([own.mine(view, {requester: by('phone'), automation: 'old'}), own.unknown(rows.old)], [false, true])
+  old = false
+  assert.deepEqual([own.mine(view, {requester: by('phone'), automation: 'old'}), own.unknown(rows.old)], [true, false])
   assert.equal(own.mine(view, {requester: by('phone'), automation: 'gone'}), false)
 })

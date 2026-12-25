@@ -256,7 +256,11 @@ export async function startHost({
     const cards = (parts.cards = made.cards({registry, limits}))
     const routes = (parts.routes = made.routes({clock}))
     // The full mode that a run of the owner's own takes where they chose none (hub/engine-levels.js).
-    const ownFull = (parts.ownFull = createOwnFull({catalogue: ports.catalogue, proven: ports.ownDevice}))
+    const ownFull = (parts.ownFull = createOwnFull({
+      catalogue: ports.catalogue,
+      proven: ports.ownDevice,
+      oldLinks: ports.oldLinks
+    }))
     parts.context = made.context({
       isolation,
       access,

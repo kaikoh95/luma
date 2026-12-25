@@ -107,10 +107,13 @@ export const ofDraft = (view, runId) => chain(view, runId, run => !!run.draftedB
  * program on that computer lists it; else null. So a member, a guest, a connected program, a paired device that does
  * not count as the owner's own, and words that another one drafted never reach it, nor do the runs that they start.
  * mine says the same of a run without asking for a program, and stranger whether a paired device of the owner's account
- * that does not count as their own started it. proven(id) says that of a device, as for full control.
- * @param {{catalogue: any, proven?: (id: string) => boolean}} given
+ * that does not count as their own started it. proven(id) says that of a device, as for full control. oldLinks() says
+ * whether a link whose workspace was never proved is paired now; unknown then says of a row from before saves named
+ * their device that nobody can tell whose it is.
+ * @param {{catalogue: any, proven?: (id: string) => boolean, oldLinks?: () => boolean}} given
  */
-export function createOwnFull({catalogue, proven = () => false}) {
+export function createOwnFull({catalogue, proven = () => false, oldLinks = () => false}) {
+  const unknown = row => unsure(row) && oldLinks() === true
   /** @param {any} view @param {{requester?: any, runId?: string | null, automation?: string | null}} of */
   const mine = (view, {requester = null, runId = null, automation = null}) => {
     // A requester, a row or a mark that is not there is nobody's own.
@@ -123,7 +126,7 @@ export function createOwnFull({catalogue, proven = () => false}) {
     const made = id => {
       if (!id) return true
       const row = view.row('automations', id)
-      return !!row && !unsure(row)
+      return !!row && !unknown(row)
     }
     if (requester && (requester.account.standing !== 'owner' || !theirs(requester))) return false
     if (!made(automation)) return false
@@ -160,7 +163,7 @@ export function createOwnFull({catalogue, proven = () => false}) {
       return standing !== 'member' && far(run.requester)
     })
   }
-  return Object.assign(full, {mine, stranger})
+  return Object.assign(full, {mine, stranger, unknown})
 }
 
 // The choice for a step of a run: that of its chat or its workflow, and of what it is for. A schedule never takes the

@@ -1,7 +1,7 @@
 // Contract W: the one gate. Every effect, launch, model call, held read and sent result passes check().
 // It reads the channel, performs no effect and never waits. It writes nothing: what must be kept comes back
 // as entries and changes, and the caller appends them.
-import {allowed as allowedFull, foreign, fullMode, unallowedFull} from './step-marks.js'
+import {allowed as allowedFull, fullMode, hasUnproven, unallowedFull} from './step-marks.js'
 import {isSystem} from './universe-walk.js'
 import {mayGoWhole} from './engine-routes.js'
 import {aiNeeded} from './engine-ai.js'
@@ -629,7 +629,8 @@ export function createGate(parts) {
     if (restrictedStep(view, runId, row, input) || underCeiling(view, runId)) return false
     // A workflow that holds words from elsewhere keeps its cards for a model of Luma's own too.
     const flow = view.run(runId)?.automation?.id
-    if (flow && foreign(view.row('automations', flow))) return false
+    const saved = flow ? view.row('automations', flow) : null
+    if (hasUnproven(saved) || ownFull.unknown?.(saved) === true) return false
     const restrictedTo = view.run(runId)?.restrictedTo ?? 'none'
     if (
       restrictedTo !== 'none' &&

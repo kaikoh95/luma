@@ -27,14 +27,13 @@ export function markOf(row, step) {
 }
 
 /**
- * A row that was saved before saves said which device they came from, so nobody can tell whose words it holds: it is
- * not taken for the owner's own until they save it once. vouched is set by a save from a device of their own.
+ * A row that was saved before saves said which device they came from, so nobody can tell whose words it holds. It
+ * counts as the owner's own unless an old link is still paired. vouched is set by a save from a device of their own.
  */
 export const unsure = row => !!row && !row.vouched && (!!row.stepMarks || row.body?.was != null)
 
-/** Whether some words of the row may be anybody's but the owner's, their programs' or their models'. */
-export const foreign = row =>
-  unsure(row) || Object.values(row?.stepMarks ?? {}).some(mark => mark.writer === 'unproven')
+/** Whether a step of the row was saved by a paired device that does not count as the owner's own. */
+export const hasUnproven = row => Object.values(row?.stepMarks ?? {}).some(mark => mark.writer === 'unproven')
 
 /** Whether a program or a model reads this node of a definition as a step. */
 export const worked = node => node.kind === 'step' || (node.kind !== 'human' && !!node.instructions?.trim())

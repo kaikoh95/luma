@@ -25,7 +25,7 @@ import {
 import {canonical, keyed, operationId, sha} from './engine-identity.js'
 import {restriction} from './engine-isolation.js'
 import {askOn, ofDraft, ofSchedule, ownMode, runMode} from './engine-levels.js'
-import {fullMode, markOf, ofConnection, unsure} from './step-marks.js'
+import {fullMode, markOf, ofConnection} from './step-marks.js'
 import {choose as chooseSetting, choiceOf} from './provider-choices.js'
 import {aiNeeded} from './engine-ai.js'
 
@@ -146,6 +146,10 @@ const callOf = fields => ({
   about: null,
   ...fields
 })
+
+// Why a workflow from before asks while an old link is paired, and the way to end that.
+const OLD_LINK =
+  'An old link is still paired. Remove it or pair it again, and your workflows run without asking. Settings → Devices'
 
 export function createEngine({ports, parts}) {
   const missing = PARTS.filter(name => !parts?.[name])
@@ -2477,7 +2481,9 @@ export function createEngine({ports, parts}) {
           if (along.path?.length) w.add([{type: 'event', name: 'walk', value: along.path}], {run})
           if (along.workflows) w.add([{type: 'event', name: 'offer', value: along.workflows.ids}], {run})
           w.changes.push(...made.changes)
-          return {launch: made.launch, missed: along.missed}
+          const flow = at.run(run).automation?.id
+          const oldLink = !!flow && ownFull.unknown?.(at.row('automations', flow)) === true
+          return {launch: made.launch, missed: along.missed, oldLink}
         })
       )
     let prepared = await prepare(false)
@@ -2489,6 +2495,7 @@ export function createEngine({ports, parts}) {
     await driveLaunch(operation, RUN => {
       // The run says what did not fit, as the program is told.
       if (prepared.missed) RUN.event('progress', {text: 'Standing instructions did not fit and were left out.'})
+      if (prepared.oldLink) RUN.event('progress', {text: OLD_LINK})
       return parts.machine.dispatch(RUN, prepared.launch)
     })
   }
@@ -3252,7 +3259,7 @@ export function createEngine({ports, parts}) {
         scheduled,
         drafted,
         runId,
-        strange: unsure(item),
+        strange: ownFull.unknown?.(item) === true,
         mark: markOf(item, node.id)
       })
     )

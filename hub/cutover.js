@@ -416,6 +416,11 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
         link: linking,
         presence,
         ownDevice: id => made?.hub?.ownDevice?.(id) === true,
+        // A link whose workspace was never proved, and that is still paired.
+        oldLinks: () => {
+          const data = made?.hub?.data
+          return !!data?.devices?.some(device => data.cloud?.unverifiedChatLinks?.includes(device.id))
+        },
         ...(engine.connector ? {moved} : {})
       }
     })
