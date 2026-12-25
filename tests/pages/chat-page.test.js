@@ -989,3 +989,35 @@ test('one journey: two sources compared, a chart switched to its table, the resu
   assert.equal(save.disabled, true)
   assert.deepEqual(page.top(page.root), before)
 })
+
+test('the popup: Chats lists the chats and the one that is chosen stands there, Clipboard opens in place of the chat', async t => {
+  const w = world(t)
+  w.door.add('c1', {ask: part('ask_one', 'The first chat')})
+  w.door.add('c2', {ask: part('ask_two', 'The second chat')})
+  const page = w.page()
+  const host = page.root.ownerDocument.createElement('aside')
+  page.root.ownerDocument.body.append(host)
+  const chosen = [],
+    mounted = []
+  const made = chatPopup(host, {
+    store: page.session().store,
+    shell: page.shell,
+    chat: 'c1',
+    switched: id => chosen.push(id),
+    parts: {...page.parts, clipPage: async () => ({mount: box => (mounted.push(box), {dispose: () => {}})})}
+  })
+  const pressed = name => host.querySelectorAll('button').find(node => node.dataset.part === name)
+  await w.settle()
+  pressed('popup-chats').click()
+  await w.settle()
+  assert.equal(pressed('popup-chats').getAttribute('aria-expanded'), 'true')
+  const row = host.querySelectorAll('button').find(node => node.dataset.chat === 'c2')
+  row.click()
+  await w.settle()
+  assert.deepEqual(chosen, ['c2'])
+  assert.ok(host.textContent.includes('The second chat'))
+  pressed('popup-clipboard').click()
+  await w.settle()
+  assert.equal(mounted.length, 1)
+  made.dispose()
+})

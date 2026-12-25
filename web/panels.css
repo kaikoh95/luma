@@ -472,7 +472,6 @@ details.agent-trace[open]{padding-bottom:12px}
 #live-work .work-actions{display:flex;gap:5px;flex-wrap:wrap}
 #live-work .btn{flex:none;padding:8px 12px;font-size:13px;margin:0;border-radius:14px}
 #live-work .btn:not(.danger){background:var(--primary);color:var(--primary-ink)}
-#live-work .danger{background:transparent;color:#ab4038}
 #live-goal{box-sizing:border-box;width:100%;min-width:0;padding:12px;border:1px solid var(--line,#d9e6db);border-radius:12px;resize:vertical;min-height:86px;margin-top:8px;font-size:16px}
 @media(max-width:520px){
   #live-work .work-actions{flex:1 1 auto}
@@ -480,7 +479,6 @@ details.agent-trace[open]{padding-bottom:12px}
   #live-work:not([hidden]){margin-inline:4px}
 }
 
-:root[data-theme=dark] #live-work .danger{color:#ffac98}
 .run-luma{display:none}
 #live-assist .live-bar .cut{min-width:0}
 #live-assist .live-bar button{flex:none}

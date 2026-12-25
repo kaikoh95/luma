@@ -1018,6 +1018,10 @@ details.agent-activity>summary:focus-visible{outline:2px solid var(--teal);outli
 :is(button,a).btn:where(.primary){background:var(--primary);color:var(--primary-ink)}
 :is(button,a).btn:where(.primary:not(:disabled):hover){background:var(--primary-over)}
 :is(button,a).btn:where(.danger){background:var(--danger-fill);color:var(--danger)}
+:is(button,a).btn.danger:not(:disabled):hover{background:color-mix(in srgb,var(--danger) 13%,var(--danger-fill))}
+:is(button,a).btn.danger:not(:disabled):active{background:color-mix(in srgb,var(--danger) 20%,var(--danger-fill))}
+/* In a row of actions the destructive one is last and at the right end. */
+:is(button,a).btn.danger:not(.luma-modal-action):last-child:not(:first-child){margin-inline-start:auto}
 :is(button,a).btn:where(.quiet){background:transparent;color:var(--teal)}
 :is(button,a).btn:where(.quiet:not(:disabled):hover){background:var(--mint)}
 :is(button,a).btn:where(:disabled){opacity:.55;cursor:default}
@@ -1063,9 +1067,11 @@ dialog.luma-sheet[data-under]{visibility:hidden}
 dialog.luma-sheet :is(button,a).luma-modal-action{min-width:0;margin:0;white-space:normal}
 dialog.luma-sheet :is(button,a).luma-modal-action.primary{color:var(--primary-ink);background:var(--primary);border-color:transparent}
 dialog.luma-sheet :is(button,a).luma-modal-action.primary:hover{background:var(--primary-over)}
-/* The destructive action is plain words at the start, tinted under the pointer. */
-dialog.luma-sheet button.luma-modal-action.danger{color:var(--danger);background:transparent;border-color:transparent}
-dialog.luma-sheet .luma-modal-foot :is(.danger,[data-side]){margin-inline-end:auto}
+/* The destructive action is a button like the others, soft red, the last at the right. */
+dialog.luma-modal :is(button,a).luma-modal-action.danger{color:var(--danger);background:var(--danger-fill);border-color:transparent}
+dialog.luma-modal :is(button,a).luma-modal-action.danger:not(:disabled):hover{background:color-mix(in srgb,var(--danger) 13%,var(--danger-fill))}
+dialog.luma-modal :is(button,a).luma-modal-action.danger:not(:disabled):active{background:color-mix(in srgb,var(--danger) 20%,var(--danger-fill))}
+dialog.luma-sheet .luma-modal-foot [data-side]{margin-inline-end:auto}
 /* Four or more do not stand in one line on a phone. */
 .luma-modal-foot:has(>:nth-child(4)){flex-wrap:wrap}
 .luma-modal-foot [hidden],.luma-modal-body [data-actions]{display:none!important}
@@ -1073,7 +1079,6 @@ dialog.luma-sheet .luma-modal-foot :is(.danger,[data-side]){margin-inline-end:au
 .luma-modal-body>:first-child,.luma-modal-body>:first-child>:first-child,.luma-modal-body>:first-child>:first-child>:first-child,
 .luma-modal-body>:first-child>:first-child>:first-child>:first-child,
 .luma-modal-body>:first-child>:first-child>:first-child>:first-child>:first-child{margin-top:0!important}
-dialog.luma-sheet button.luma-modal-action.danger:hover{background:color-mix(in srgb,currentColor 10%,transparent)}
 dialog.luma-sheet button.luma-modal-action svg{width:16px;height:16px;vertical-align:-3px;stroke-width:1.8}
 dialog.luma-sheet :is(button.luma-modal-action,h2):focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 dialog.luma-sheet button:disabled{opacity:.6}
@@ -1081,7 +1086,8 @@ dialog.luma-sheet button:disabled{opacity:.6}
 @keyframes luma-sheet-in{from{opacity:0;transform:translateY(8px)}}
 @media(max-width:560px){
   dialog.luma-sheet,dialog.luma-sheet[data-size]{width:100%;margin:auto 0 var(--luma-modal-lift,0);max-height:calc(var(--luma-modal-room,100dvh) - 8px);border-radius:20px 20px 0 0}
-  .luma-modal-foot{gap:6px;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+  /* Where the buttons do not fit one line, the action is the line on top. */
+  .luma-modal-foot{gap:6px;flex-wrap:wrap-reverse;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
   dialog.luma-sheet button.luma-modal-action{padding-inline:10px}
 }
 .desktop-more{margin-left:auto}

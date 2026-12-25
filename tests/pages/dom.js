@@ -154,6 +154,13 @@ export function fakeDocument({markup = false} = {}) {
     dispatch(type, event = {}) {
       for (const run of this.listeners[type] ?? []) run({preventDefault() {}, stopPropagation() {}, ...event})
     }
+    // The form that a field stands in, or the one it was given.
+    get form() {
+      return this.given ?? (this.parentNode?.closest ? this.parentNode.closest('form') : null)
+    }
+    set form(value) {
+      this.given = value
+    }
     get ownerDocument() {
       return document
     }

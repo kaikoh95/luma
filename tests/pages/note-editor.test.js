@@ -649,3 +649,77 @@ test('a note that another tab edits is read here until Edit here, and a note tha
   view.type('?')
   assert.equal(view.draft.value, 'text! of the other tab')
 })
+
+test('a note that is deleted from its page is not written back by a save that comes late, and is kept for Undo', async t => {
+  const store = scriptedStore([stored('Buy tea')])
+  const asked = []
+  window.LumaModal = {confirm: async question => (asked.push(question.action), true)}
+  const view = await mounted(t, {note: stored('Buy tea'), store})
+  view.caret(7)
+  view.type(' now')
+  view.press('Delete')
+  await flush()
+  await view.saved()
+  assert.deepEqual(asked, ['Delete'])
+  const ops = store.asked.map(data => data.op)
+  // What was typed went to the note before it went, and nothing follows the removal.
+  assert.equal(ops.at(-1), 'remove')
+  assert.equal(store.notes.get(noteId).text, 'Buy tea now')
+  // The page hands the list the ID, for Undo.
+  assert.equal(view.closed.at(-1)[3], noteId)
+})
+
+const writer = {
+  enabled: true,
+  canCustomize: true,
+  name: 'Model',
+  revision: 'w1',
+  external: false,
+  provider: 'p1',
+  providers: [{id: 'p1', name: 'Model', revision: 'w1', external: false}]
+}
+
+// A note with words highlighted in its Markdown, and the small popup at them.
+async function highlighted(t) {
+  const store = scriptedStore([stored('one two three')])
+  const request = store.request.bind(store)
+  store.request = async data => (data.op === 'insights' ? (store.asked.push(data), {text: 'TWO'}) : request(data))
+  const view = await mounted(t, {note: stored('one two three'), store, writing: writer})
+  const select = async (from, to) => {
+    view.draft.focus()
+    view.draft.setSelectionRange(from, to)
+    document.dispatch('selectionchange')
+    t.mock.timers.tick(250)
+    await flush()
+  }
+  return {view, store, select, popup: () => view.root.querySelector('.ne-ask')}
+}
+
+test('highlighted words get the Ask popup, a caret does not, and only they are sent. Replace changes them and Undo restores', async t => {
+  const {view, store, select, popup} = await highlighted(t)
+  await select(5, 5)
+  assert.equal(popup().hidden, true)
+  await select(4, 7)
+  popup().querySelector('.ne-ask-open').click()
+  popup().querySelector('.ne-ask-chip').click()
+  await flush()
+  const sent = store.asked.find(data => data.op === 'insights')
+  assert.equal(sent.text, 'two')
+  assert.equal(view.draft.value, 'one two three')
+  view.press('Replace')
+  assert.equal(view.draft.value, 'one TWO three')
+  view.root.querySelector('.ne-undo').click()
+  assert.equal(view.draft.value, 'one two three')
+})
+
+test('Replace is refused after the highlighted words changed', async t => {
+  const {view, select, popup} = await highlighted(t)
+  await select(4, 7)
+  popup().querySelector('.ne-ask-open').click()
+  popup().querySelector('.ne-ask-chip').click()
+  await flush()
+  view.draft.value = 'one 2wo three'
+  view.press('Replace')
+  assert.equal(view.draft.value, 'one 2wo three')
+  assert.match(popup().textContent, /was not replaced/)
+})

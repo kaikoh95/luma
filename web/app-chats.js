@@ -93,9 +93,21 @@ export function appChats({
     record.session = chatSession(shell, OUTBOX).retain()
     const chat = want ?? (mine = record.session.newChat())
     record.key = chat
-    record.mount = chatPopup(record.frame, {store: record.session.store, shell, chat})
+    let shown = chat
+    record.mount = chatPopup(record.frame, {
+      store: record.session.store,
+      shell,
+      chat,
+      create: () => record.session.newChat(),
+      // A chat that was chosen in the popup is its chat from now on; that of the page stays the page's.
+      switched: next => {
+        shown = mine = next
+        record.key = opened?.chat ?? next
+        read()
+      }
+    })
     const read = () => {
-      const mood = moodOf(record.session.store.chat(chat).turns)
+      const mood = moodOf(record.session.store.chat(shown).turns)
       if (mood === record.mood) return
       record.mood = mood
       if (record.closed && mood === 'idle' && showing === record) closePopup()

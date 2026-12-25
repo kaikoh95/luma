@@ -15,8 +15,8 @@ const FILTERS = [
   ['paused', 'Paused'],
   ['archived', 'Archived']
 ]
-const STATES = {running: 'Running', waiting: 'Needs you', paused: 'Paused'}
-const ENDS = {
+export const STATES = {running: 'Running', waiting: 'Needs you', paused: 'Paused'}
+export const ENDS = {
   done: 'Complete',
   reported: 'Complete',
   complete: 'Complete',

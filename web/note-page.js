@@ -10,7 +10,8 @@ import {openNotes} from './note-link.js'
 import {noteList} from './note-list.js'
 import {createNoteStore} from './note-store.js'
 
-const SYNC_MS = 5000,
+const UNDO_MS = 12000,
+  SYNC_MS = 5000,
   SLOW_MS = 15000
 const NOTE = /^(?:new|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i
 
@@ -349,6 +350,30 @@ export function mount(host, shell, seed, parts = {}) {
     }
   }
 
+  // A note that was deleted from its own page: said over the list for a while, with the way back.
+  let undone = /** @type {HTMLElement|null} */ (null)
+  function offerUndo(id) {
+    undone?.remove()
+    const bar = (undone = make('div', 'note-page-deleted'))
+    bar.setAttribute('role', 'status')
+    const back = /** @type {HTMLButtonElement} */ (make('button', 'btn quiet', 'Undo'))
+    back.type = 'button'
+    back.addEventListener('click', async () => {
+      back.disabled = true
+      try {
+        await store.request({kind: 'notes', op: 'restore', id})
+        bar.remove()
+        await list?.refresh()
+      } catch {
+        back.disabled = false
+        shell.toast('The note was not restored. Find it under Deleted.', true)
+      }
+    })
+    bar.append(make('span', '', 'Note deleted.'), back)
+    listHost.before(bar)
+    void clock.sleep(UNDO_MS, ending.signal).then(() => bar.remove())
+  }
+
   // ---------------------------------------------------------------- a note
   // The editor that is shown gives way: one that records goes on behind its bar, every other one is closed, and
   // what was typed is in the copy before it goes.
@@ -480,7 +505,7 @@ export function mount(host, shell, seed, parts = {}) {
           shell.go('notes')
           if (shown) settle()
         },
-        closed(next, saved, published) {
+        closed(next, saved, published, removed) {
           background.delete(mine)
           if (handle !== mine) return
           handle = null
@@ -489,7 +514,9 @@ export function mount(host, shell, seed, parts = {}) {
             shell.toast(
               published ? 'Published in your notebook.' : published === false ? 'Draft saved.' : 'Note saved.'
             )
-          void showList()
+          void showList().then(() => {
+            if (removed) offerUndo(removed)
+          })
         }
       })
       handle = mine

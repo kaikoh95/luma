@@ -18,7 +18,7 @@ Type `/` on a new line or after a space. Keep typing to narrow the menu, move wi
 - **Table** inserts a Markdown table. Type over the selected heading, then use Tab or Shift + Tab to move between cells.
 - **Date** opens a calendar. Pick a day or choose **Today**. **Time** inserts the current local time.
 - **Workflow** opens the saved prompt picker in Writing tools. Type `/workflow` or use the toolbar.
-- **Ask AI** opens the writing tools when a writer is available. Review the model and prompt before generating a preview. You can also select text and choose **Ask AI about selection**.
+- **Ask AI** opens the writing tools when a writer is available. Review the model and prompt before generating a preview. To ask about a few words only, select them. A small **Ask Luma** button appears at the selection (or press Command or Control + J). Say what to do, or choose **Improve**, **Shorten**, **Fix spelling** or **Explain**. Only the selected words are sent, to the provider set in Writing tools. The answer stands in the same popup: **Replace**, **Insert below**, **Copy**, **Try again** or **Discard**. The note changes only on Replace or Insert below, and **Undo** takes it back. **Stop** stops waiting; a finished answer is still kept under AI previews.
 - **Record audio** and **Record screen** open recording setup. Available inputs depend on your browser and operating system. Recording begins after you approve the sources.
 - **Attach files** adds images, audio, video or other files to the note. Use the paperclip in the formatting toolbar, drop files or paste an image. The file card appears after the current line. In the reading view, choose **Preview** to load supported media. Owners can attach up to 10 files per note, 32 MiB per file and 256 MiB across the notebook. The coordinator stores files separately. Writing tools receive only the text you choose. Clearing the text keeps your files. To remove one, select **Remove** and confirm.
 - **Insert text file** reads UTF-8 text, Markdown or CSV locally. The inserted text becomes part of the saved note. The original file stays on this device. For a longer transcript, use **Review transcript** and select a passage.
@@ -27,7 +27,7 @@ Type `/` on a new line or after a space. Keep typing to narrow the menu, move wi
 
 Search across the coordinator’s notes by word, phrase or tag. Try `#Atlas budget` to find notes with the complete tag `#Atlas` and the word "budget". Terms can appear in any order. Search ignores case and accents. Select a tag in a note to search for it. Press Escape in the search field to clear it.
 
-Pin a note to keep it above the other results. The list can show **All**, **Drafts**, **Pinned**, **Files**, **Recordings** or **Deleted** notes. A note with a checklist shows how many items are open. To delete a note, open it and choose **Delete**. **Restore** under **Deleted** brings it back. Search narrows the displayed notes. Clear it and choose **All** if a new or edited note does not match your current view.
+Pin a note to keep it above the other results. The list can show **All**, **Drafts**, **Pinned**, **Files**, **Recordings** or **Deleted** notes. A note with a checklist shows how many items are open. To delete a note, choose **Delete** on its card, or at the foot of the open note. Luma asks first. From the open note it then returns you to the list and offers **Undo** for a few seconds. **Restore** under **Deleted** brings a note back at any time. A new note that was never saved offers **Discard** once you have written something. Search narrows the displayed notes. Clear it and choose **All** if a new or edited note does not match your current view.
 
 ## Keep a checklist
 
@@ -89,7 +89,7 @@ A reference to a whole note in a chat sends its text and saved transcripts to th
 
 ## Ask about part of a note
 
-Highlight a passage and choose **Ask AI about selection**, or use **Ask AI** on a diagram or file. If your selection spans several items, tick the ones you want to include. Check the preview before sending. The original items stay in the note.
+Highlight words and choose **Ask Luma** at the selection. It answers in the same popup, as described under [Commands while writing](#commands-while-writing). Use **Ask AI** on a diagram or file. If your selection spans several items, tick the ones you want to include and check the preview before sending. The original items stay in the note.
 
 - Diagrams include the shapes, labels and connections. You can ask who hands a task to whom.
 - For text files and PDFs with selectable text, trim the excerpt to what you need. The reader opens up to 64,000 characters and the first 100 PDF pages. Other file types show details only. Add a description or paste a transcript if the content matters.
@@ -107,7 +107,7 @@ Expand **Writing tools**. The owner can choose the machine, model and effort for
 | Tidy up | A clearer version of the original wording |
 | Custom | Your own request for the selected text, note or excerpt |
 
-Highlight text and choose **Ask AI about selection**, use the full note or select a transcript excerpt. Type `@` in the instructions to include a workflow, note, goal or schedule. Select a bold label to review it. Select **Generate preview**. The displayed model receives the chosen text, instructions and selected copies. Luma excludes audio, unrelated transcript text, unselected notes and chat history. External providers may charge or retain inputs. Model attempts appear under **Notes** in Usage. You can keep editing while the preview is generated.
+Writing tools work on the whole note, or on a transcript excerpt you select. Type `@` in the instructions to include a workflow, note, goal or schedule. Select a bold label to review it. Select **Generate preview**. The displayed model receives the chosen text, instructions and selected copies. Luma excludes audio, unrelated transcript text, unselected notes and chat history. External providers may charge or retain inputs. Model attempts appear under **Notes** in Usage. You can keep editing while the preview is generated.
 
 Check names, numbers, assignments and deadlines against the original. Edit the preview or select part of it. Append, insert or replace the original selection. If you edit the note during generation, select the passage again before replacing it. You can undo an insertion, close the preview or copy it. Choose **Publish** to update the published version. Generated tasks do not create reminders, send messages or run actions.
 

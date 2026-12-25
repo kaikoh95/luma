@@ -176,14 +176,14 @@ export function portalChats({engine, link, alerts, storage = tabStorage(), load 
      * Every other part of the panel but keep is hidden. It answers whether the frame took the panel.
      * @param {{panel: any, frame: any, keep: any[], open: boolean}} given
      */
-    popup({panel, frame, keep, open: shown}) {
+    popup({panel, frame, keep: stay, open: shown}) {
       if (!engine.on('chat') || !session || !open) {
         closePopup()
         if (frame) frame.hidden = true
         return false
       }
       for (const element of panel.children)
-        if (element !== frame && !keep.includes(element) && !element.hidden) {
+        if (element !== frame && !stay.includes(element) && !element.hidden) {
           element.hidden = true
           held.add(element)
         }
@@ -200,7 +200,19 @@ export function portalChats({engine, link, alerts, storage = tabStorage(), load 
       popupOf()
         .then(async ({chatPopup, styled}) => {
           await styled?.(frame.ownerDocument)
-          if (showing === record) record.mount = chatPopup(frame, {store, shell: engine.shell, chat})
+          if (showing !== record) return
+          record.mount = chatPopup(frame, {
+            store,
+            shell: engine.shell,
+            chat,
+            create: () => session.newChat(),
+            // A chat that was chosen in the popup is the open one from now on.
+            switched: next => {
+              open = {chat: next, turn: null}
+              record.key = next
+              keep()
+            }
+          })
         })
         .catch(error => console.error(error))
       return true

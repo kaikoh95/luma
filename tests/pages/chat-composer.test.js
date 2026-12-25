@@ -804,7 +804,7 @@ test('a typed screen step goes to the shell and stays out of the chat', async t 
   assert.equal(at.store.asked('send')[0][1].text, 'Hello')
 })
 
-test('Use desktops and Use Beams are offered to the owner and not to a member', async t => {
+test('Use desktops is offered to the owner and not to a member, and no other quick button stands beside it', async t => {
   const opened = []
   const owner = {
     remotes: chat => ({desktops: () => opened.push(chat), browsers: () => {}, beams: () => opened.push(chat)})
@@ -815,8 +815,8 @@ test('Use desktops and Use Beams are offered to the owner and not to a member', 
   ]) {
     const at = await page(t, {doors})
     assert.equal(at.act('desktops').hidden, hidden)
-    assert.equal(at.act('browsers').hidden, hidden)
-    assert.equal(at.act('beams').hidden, hidden)
+    assert.equal(at.act('browsers'), undefined)
+    assert.equal(at.act('beams'), undefined)
   }
 })
 

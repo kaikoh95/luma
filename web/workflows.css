@@ -15,7 +15,6 @@
 .wf-library details{margin:8px 0 16px}
 .wf-library details p{white-space:pre-wrap;font-size:14px}
 .wf-library summary{cursor:pointer;color:var(--wf-accent);font-size:14px}
-.wf-library button.wf-remove{color:var(--danger,var(--wf-danger))}
 .wf-edit .wf-error{color:var(--wf-danger)}
 .wf-picker select{display:block;width:100%;min-width:0;margin-top:4px;padding:10px 12px;border:1px solid var(--line,#d8e2e0);border-radius:12px;background:var(--paper,#f7f9f8);color:inherit;font:inherit;font-weight:400}
 .wf-picker:not([hidden]){display:grid;gap:5px;margin:8px 0 12px}
@@ -190,9 +189,9 @@ dialog.dg-editor{
 .dg-editor .dg-discard{position:sticky;bottom:0;padding:12px;background:var(--dg-soft);border:1px solid var(--dg-accent);border-radius:14px}
 .dg-editor .dg-discard strong{margin-right:auto}
 .dg-editor button[data-dg=discard]{color:#882829;background:#ffe2dc}
-.dg-editor button[data-dg=delete-diagram]{color:#9a3428;background:transparent;margin-inline-end:auto;gap:6px}
+.dg-editor button[data-dg=delete-diagram]{color:var(--danger,#a03535);background:var(--danger-fill,#fff1ee);margin-inline-end:auto;gap:6px}
 .dg-editor button[data-dg=delete-diagram] svg{width:16px;height:16px;stroke:currentColor;stroke-width:1.7;fill:none;stroke-linecap:round;stroke-linejoin:round}
-:root[data-theme=dark] .dg-editor button[data-dg=delete-diagram]{color:#ffb5a1}
+
 .dg-editor:has([data-dg=delete-diagram]) header>div{margin-inline-start:auto}
 @media(max-width:530px){
   .dg-viewer header .dg-zoom{flex-basis:100%;justify-content:center}
@@ -267,3 +266,7 @@ textarea.lm-storage,input.lm-storage{position:absolute!important;visibility:hidd
 .ne-reference[role=button]{cursor:pointer}
 .ne-reference[role=button]:hover{text-decoration:underline}
 .lm-inspect a,.lm-preview a{color:var(--lm-green);margin-inline-end:12px}
+/* In a row of actions the exports are as tall as the buttons beside them. */
+.wf-actions>.diagram-exports{align-self:stretch}
+.wf-actions>.diagram-exports button[data-diagram-export]{align-self:stretch;min-height:38px;border-radius:11px;font-size:13px}
+@media(pointer:coarse){.wf-actions>.diagram-exports button[data-diagram-export]{min-height:44px}}
