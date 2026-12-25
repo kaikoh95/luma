@@ -582,7 +582,7 @@ test('full access is written only after its button, and the one list of AIs keep
   const at = await page({data})
   await at.pick('planner:mode', 'bypassPermissions')
   assert.deepEqual(at.sent(), [])
-  assert.match(at.text(), /Luma still asks before a Shortcut/)
+  assert.match(at.text(), /Luma stops asking too, also before a Shortcut/)
   await at.press('planner:mode:full:no')
   assert.deepEqual(at.sent(), [])
   await at.pick('planner:mode', 'bypassPermissions')

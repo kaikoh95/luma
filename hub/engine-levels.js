@@ -34,8 +34,8 @@ export const silences = (provider, mode) =>
   Object.entries(NOT_ASKED[provider] ?? {}).find(([, id]) => id === mode)?.[0] ?? null
 
 // What that choice does to Luma's own cards, action by action, for a program inside a chat: 'both' is no card in
-// automatic and in full, 'full' is none in full alone, and 'asks' is always a card. An action that is not named here
-// always asks. THE OWNER HAS NOT DECIDED on the riskier ones: a yes is the word of its line.
+// automatic and in full, and 'full' is none in full alone: those can send, pay or change something in an app or a page.
+// An action that is not named here always asks.
 export const LUMA_CARDS = Object.freeze({
   'devices.run.timer': 'both',
   'devices.run.launch': 'both',
@@ -49,13 +49,13 @@ export const LUMA_CARDS = Object.freeze({
   'devices.run.note': 'both',
   'devices.run.ask_ai': 'both',
   'desktop.inspect': 'both',
-  'devices.run.shortcut': 'asks',
-  'devices.run.session': 'asks',
-  'browser.act': 'asks',
-  'beam.act': 'asks',
-  'beam.replay': 'asks',
-  'desktop.activate': 'asks',
-  'machines.command': 'asks'
+  'devices.run.shortcut': 'full',
+  'devices.run.session': 'full',
+  'browser.act': 'full',
+  'beam.act': 'full',
+  'beam.replay': 'full',
+  'desktop.activate': 'full',
+  'machines.command': 'full'
 })
 
 /**

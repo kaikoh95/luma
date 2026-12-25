@@ -39,11 +39,11 @@ const AUTOMATIC = ['auto', 'automatic'],
   FULL = ['bypassPermissions', 'danger-full-access', 'yolo']
 // Automatic first, then full access, then the rest as the program names them.
 const rank = id => (AUTOMATIC.includes(id) ? 0 : FULL.includes(id) ? 1 : 2)
-// What full access means, and what Luma still asks in it (the 'asks' lines of LUMA_CARDS in hub/engine-levels.js).
+// What full access means, and what Luma no longer asks in it (the 'full' lines of LUMA_CARDS in hub/engine-levels.js).
 const fullWords = (program, computer) =>
   `On ${computer}, ${program} runs any command as you, changes and deletes any file and does not ask, also where that sends or pays. Schedules that use this choice do the same with nobody watching.`
-const STILL_ASKS =
-  'Luma still asks before a Shortcut, a new tmux session, clicking or typing in a page or a Beam tab, a Beam replay, an app control, a command to a computer in words, and after text from outside.'
+const FULL_REACH =
+  'Luma stops asking too, also before a Shortcut and before it clicks or types in pages and apps. Those can send messages or pay.'
 
 /**
  * The mode that a message takes where its own choice names none, or null for the program's own setting. The order of
@@ -415,7 +415,7 @@ function editor(document, shell, {clock}, draw, local = null) {
     const box = node('div', 'ls-consent')
     box.append(
       node('p', '', fullWords(provider.label, computer)),
-      node('p', '', STILL_ASKS),
+      node('p', '', FULL_REACH),
       button(key + ':full:yes', 'Use full access', () => {
         const {mode} = widening
         widening = null

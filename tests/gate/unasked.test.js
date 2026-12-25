@@ -57,10 +57,15 @@ test('the card stays for another mode, a connection, another computer of another
   }
 })
 
-test('the riskier actions keep their card in full', async () => {
-  const {w, calls} = await world()
+test('the riskier actions run without a card in full and keep it in automatic', async () => {
   const input = {machine, action: 'shortcut', name: 'Send report'}
-  assert.equal((await w.check(calls('devices.run.shortcut', input))).needs, 'press')
+  for (const [mode, needs] of [
+    ['bypassPermissions', 'none'],
+    ['auto', 'press']
+  ]) {
+    const {w, calls} = await world({launch: {provider: 'claude', mode}})
+    assert.equal((await w.check(calls('devices.run.shortcut', input))).needs, needs, mode)
+  }
 })
 
 test('a model that names a wider mode than the person chose gets a card with that mode', async () => {
