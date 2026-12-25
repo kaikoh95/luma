@@ -81,7 +81,7 @@ function granted(rights, scope, item) {
   return named === 'all' || Boolean(named?.has(item.kind === 'draft' ? item.body.note : item.id))
 }
 
-export function createIsolation({access}) {
+export function createIsolation({access, coordinator = null}) {
   function refuses(view, requester, item, readers, scope) {
     if (!item) return true
     const connected = fromConnection(requester),
@@ -107,7 +107,7 @@ export function createIsolation({access}) {
     }
     if (connected && anothers(item, connection)) return true
     // A program keeps what its grants give it: the computers of a Universe hide no item from it.
-    const held = entry ? bound : connected ? [item] : [item, {restrictedTo: computersOf(view, item)}]
+    const held = entry ? bound : connected ? [item] : [item, {restrictedTo: computersOf(view, item, coordinator)}]
     for (const {restrictedTo: only} of held) {
       if (only !== 'none' && (connected || only.length === 0 || !readers.every(machine => only.includes(machine))))
         return true

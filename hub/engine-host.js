@@ -249,7 +249,7 @@ export async function startHost({
       bridge: parts.bridge,
       machineId: record.machine
     }))
-    const isolation = (parts.isolation = made.isolation({access}))
+    const isolation = (parts.isolation = made.isolation({access, coordinator: record.machine}))
     const work = (parts.operations = made.operations({clock, secret: own.secret, limits}))
     parts.limits = made.limits({clock, limits, newId})
     parts.activity = made.activity({clock, secret: own.secret})
@@ -310,6 +310,7 @@ export async function startHost({
       clock
     })
     parts.machine = made.machine({
+      coordinator: record.machine,
       access,
       isolation,
       products,

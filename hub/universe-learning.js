@@ -10,7 +10,7 @@ import {helperCall, helperRoutes} from './helper-calls.js'
 import {credentialIn} from './universe.js'
 import {keeperOf, learnerOf} from './universe-doors.js'
 import {habitOf} from './universe-habits.js'
-import {homeOf, homeOfChat, written} from './universe-home.js'
+import {belongs, firstUniverse, homeOf, homeOfChat, written} from './universe-home.js'
 import {
   ENDED,
   eventOf,
@@ -32,13 +32,15 @@ const QUIET = 600_000,
   DAY = 86_400_000,
   CALLS = 10,
   WRITES = 3,
+  // How long a lesson whose model was limited waits before it is asked again.
+  LIMITED = 3_600_000,
   INPUT = 8192,
   ANSWER = 2048,
   PAGE = 50
 // A state goes only forward. filed to filed is the mark that its source is gone.
 const forward = {
   new: ['asking', 'none'],
-  asking: ['filed', 'none', 'lost'],
+  asking: ['filed', 'none', 'lost', 'pending'],
   pending: ['asking', 'none'],
   filed: ['undone', 'filed']
 }
@@ -123,6 +125,10 @@ function firstId(origin, scope) {
 }
 const graphIn = ({scope, graph}, origin, universe) =>
   universe === firstId(origin, scope) ? graph : ((graph.universes || []).find(one => one.id === universe) ?? null)
+
+// An entry keeps its ID when it is moved, so it is looked for in every Universe of the document.
+const graphWith = ({graph}, entry) =>
+  [graph, ...(graph.universes || [])].find(one => one.entries.some(held => held.id === entry)) ?? null
 
 // The person's messages, the receipts and the nearest lessons as one quoted part of at most INPUT bytes. The oldest
 // message goes first.
@@ -267,18 +273,25 @@ export function createLearner({host, sources, clock, ask: callModel, routes = ()
   const ofUniverse = (evidence, universe) =>
     evidence.filter(({action, target}) => {
       if (action === 'message') return true
-      if (target.kind === 'chat') return homeOfChat(view, target.id) === universe
+      if (target.kind === 'chat') return belongs(view, universe, homeOfChat(view, target.id))
       const row = tables[target.kind] ? view.row(tables[target.kind], target.id) : null
-      return !row || homeOf(view, row) === universe
+      return !row || belongs(view, universe, homeOf(view, row))
     })
+
+  // The Universe that the chat is in. With no first one known, a chat that names none is of the only open one.
+  function lessonHome(chat, spaces = open()) {
+    const home = homeOfChat(view, chat)
+    return home === 'none' && !firstUniverse(view) && spaces.length === 1 ? spaces[0].id : home
+  }
 
   // (1) of the ORDER -> {none:<code>} | {universe, origin, chat, found}. A lesson goes to the Universe that the chat
   // is in now, or nowhere.
   function judge(chat) {
     const found = teaching(chat)
     if (!found.ok) return {none: found.why}
-    const universe = homeOfChat(view, chat)
-    const space = open().find(one => one.id === universe)
+    const spaces = open()
+    const universe = lessonHome(chat, spaces)
+    const space = spaces.find(one => one.id === universe)
     if (!space?.learning) return {none: space ? 'off' : 'closed'}
     if (asked() >= CALLS) return {none: 'limit'}
     const evidence = ofUniverse(found.evidence, universe)
@@ -328,7 +341,7 @@ export function createLearner({host, sources, clock, ask: callModel, routes = ()
     for (let tries = 0; tries < WRITES; tries++) {
       const found = teaching(chat)
       if (!found.ok) return none(found.why)
-      if (homeOfChat(view, chat) !== universe) return none('moved')
+      if (lessonHome(chat) !== universe) return none('moved')
       const source = sources[origin]
       if (source.state() !== 'open') return none('closed')
       const document = await source.read()
@@ -372,6 +385,9 @@ export function createLearner({host, sources, clock, ask: callModel, routes = ()
       if (!(await put(event, run, {state: 'asking', at: clock.now(), universe, origin, until: null}))) return
       const outcome = await call(run, judged)
       if (outcome.lost) return void (await put(event, run, {state: 'lost'}))
+      // A model that is limited was not paid: the lesson stays open, and the call does not count for the day.
+      if (outcome.none === 'limited')
+        return void (await put(event, run, {state: 'pending', origin: null, until: clock.now() + LIMITED}))
       if (outcome.none) return void (await put(event, run, {state: 'none', code: outcome.none}))
       await commit(event, run, outcome.lesson, judged)
     } finally {
@@ -391,6 +407,7 @@ export function createLearner({host, sources, clock, ask: callModel, routes = ()
   // A lesson of before that waited for the person to choose a Universe goes where its chat is: the first one, or the
   // one it was moved to. It keeps waiting while that one is closed or the day has no call left.
   async function waited(event, run) {
+    if (valueOf(event).until > clock.now()) return
     const judged = judge(view.run(run)?.chat)
     if (judged.none === 'closed' || judged.none === 'limit') return
     if (judged.none) return put(event, run, {state: 'none', code: judged.none})
@@ -419,7 +436,7 @@ export function createLearner({host, sources, clock, ask: callModel, routes = ()
     if (source.state() !== 'open') return
     for (let tries = 0; tries < WRITES; tries++) {
       const document = await source.read()
-      const graph = graphIn(document, value.origin, value.universe)
+      const graph = graphWith(document, value.entry)
       if (graph && withdrawSource(graph, [receipt]).length) {
         try {
           await source.write({expected: document.version, graph: document.graph})
@@ -651,9 +668,9 @@ export function createLearner({host, sources, clock, ask: callModel, routes = ()
       if (source.state() !== 'open') return {ok: false, code: 'universe_locked'}
       for (let tries = 0; tries < WRITES; tries++) {
         const document = await source.read()
-        const graph = graphIn(document, value.origin, value.universe)
+        const graph = graphWith(document, value.entry)
         // An entry that is gone already needs no new version.
-        if (graph?.entries.some(entry => entry.id === value.entry)) {
+        if (graph) {
           const undone = undoLesson(graph, value)
           if (!undone.ok) return undone
           try {

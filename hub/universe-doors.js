@@ -3,6 +3,7 @@
 // Everything is read from the rows: no graph is opened here.
 // No ts-check: hub/universe.js, which this file imports, holds model instructions.
 import {hidden, readMark} from './chat-marks.js'
+import {freeName} from './automation-rows.js'
 import {canonical, sha} from './engine-identity.js'
 import {decide} from './relations.js'
 import {realClock} from './engine-clock.js'
@@ -392,7 +393,7 @@ async function move({view: _, host, channel, requester, input, history}) {
       // A workflow keeps its revision: its schedules and goals are bound to it, and a move changes nothing they run.
       const next =
         kind === 'automation'
-          ? {...row, universe: to}
+          ? {...row, universe: to, title: freeName(view, row, to)}
           : {...row, universe: to, revision: row.revision + 1, operation: null, digest: null}
       const changes = [{table: moving[kind], id, value: next}]
       return {entries: [], changes, value: {ok: true, revision: next.revision}}

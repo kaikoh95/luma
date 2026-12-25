@@ -12,6 +12,7 @@ import {actor} from './engine-contract.js'
 import {sha} from './engine-identity.js'
 import {slotAfter} from './schedule-times.js'
 import {definitionOf, drawnFrom} from './workflow-definition.js'
+import {written as storedIn} from './universe-home.js'
 import {isObject, textSha, titled} from './workspace-import.js'
 
 export {holdOf, holdsOf}
@@ -74,6 +75,35 @@ const made = (kind, id, {account, requester, universe = 'none'}, title, body, dr
 })
 const removed = (row, was = row) => ({row: next(was, {status: 'deleted'}), was})
 
+// Whether a workflow of this Universe, as a row stores it, has this name.
+function nameTaken(view, {account, home, title, except}) {
+  const wanted = title.toLowerCase()
+  return view
+    .rows('automations')
+    .some(
+      row =>
+        own(row, account) &&
+        row.id !== except &&
+        row.title.toLowerCase() === wanted &&
+        storedIn(view, row.universe) === home
+    )
+}
+
+// The name under which a workflow can stand in the Universe that it moves into: its own, or else with a number.
+/** @param {any} view @param {any} row @param {string} home */
+export function freeName(view, row, home) {
+  let title = row.title
+  for (let n = 2; nameTaken(view, {account: row.account, home, title, except: row.id}); n++) {
+    const end = ' (' + n + ')'
+    title = Array.from(row.title)
+      .slice(0, 60 - end.length)
+      .join('')
+      .trimEnd()
+    title += end
+  }
+  return title
+}
+
 // ---------------------------------------------------------------- workflows.save
 function draftOf(view, {account, input, at}) {
   if (!input.draft) return null
@@ -135,10 +165,9 @@ function saveWorkflow(view, args) {
       .slice(0, 48)
       .join('')
       .trim()
-  const taken = view
-    .rows('automations')
-    .some(row => own(row, account) && row.id !== was?.id && row.title.toLowerCase() === title.toLowerCase())
-  require(title && !taken, 'name')
+  // A name is one of a kind within its Universe.
+  const home = storedIn(view, was ? was.universe : (draft?.universe ?? args.universe))
+  require(title && !nameTaken(view, {account, home, title, except: was?.id}), 'name')
   const id = was?.id ?? newId('row')
   const revision = (was?.revision ?? 0) + 1
   const mode = drawn ? 'drawn' : 'instructions'

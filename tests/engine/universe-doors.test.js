@@ -273,3 +273,37 @@ test('the question of a new chat answers with an ID or nothing, and only the own
   const member = {...u.requester, account: {...u.requester.account, standing: 'member'}}
   await assert.rejects(u.ask('knowledge.fits', asked, member), refusedWith('not_found'))
 })
+
+test('a workflow’s name is one of a kind within its Universe, and a move takes a free one', async t => {
+  const u = await world(t)
+  const save = universe => u.keep('workflows.save', {name: 'Weekly plan', prompt: 'Plan it.'}, universe)
+  assert.equal((await save(first)).ok, true)
+  const there = await save(work)
+  assert.equal(there.ok, true)
+  assert.equal((await u.keep('workflows.save', {name: 'weekly plan', prompt: 'Other.'}, work)).ok, false)
+  const move = {kind: 'automation', id: there.id, base: 1, universe: first}
+  assert.equal((await u.ask('knowledge.move', move)).ok, true)
+  assert.equal(u.w.view.row('automations', there.id).title, 'Weekly plan (2)')
+})
+
+test('a schedule or goal whose workflow’s Universe is deleted does not start either', async t => {
+  const u = await world(t)
+  const flow = (await u.keep('workflows.save', {name: 'Water', prompt: 'Water.'}, work)).id
+  const timing = {cadence: 'interval', firstAt: iso(u.w.clock.now() + hour), timeZone: 'UTC', minutes: 60}
+  const template = {action: 'luma.ask', input: {text: 'Water', references: [], machine: u.w.host.machine}}
+  const schedule = (await u.keep('schedules.change', {op: 'create', name: 'Plants', timing, template})).id
+  const goal = (await u.keep('goals.change', {op: 'create', brief: 'Away goal'})).id
+  const runs = (table, id) => {
+    const row = u.w.view.row(table, id)
+    return {table, id, value: {...row, body: {...row.body, automation: {id: flow, revision: 1}}}}
+  }
+  await u.put([runs('schedules', schedule), runs('goals', goal), {table: 'universes', id: work, value: null}])
+
+  const {channel, requester} = u.w.owner
+  const start = await startGoal({host: u.w.host, channel, requester, goal, resume: false, clock: u.w.clock})
+  assert.equal(start.problem, 'unsupported')
+  const [listed] = await u.items('workflows.schedules')
+  assert.deepEqual([listed.away, listed.next], [true, null])
+  const answer = await u.ask('workflows.now', {schedule, key: 'key-run-now'})
+  assert.equal(answer.problem, 'unsupported')
+})

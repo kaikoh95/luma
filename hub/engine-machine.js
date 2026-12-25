@@ -42,7 +42,8 @@ export function createMachine({
   clock,
   newId,
   limits,
-  files = null
+  files = null,
+  coordinator = null
 }) {
   const seal = (changes, text, author) => {
     const id = newId('text_')
@@ -283,7 +284,7 @@ export function createMachine({
     const label = connection ? (view.connection(connection)?.label ?? null) : null
     // These are rows and no ITEMs, so each counts with the row of its Universe.
     const only = restriction([
-      ...all.flatMap(item => [item, {restrictedTo: computersOf(view, item)}]),
+      ...all.flatMap(item => [item, {restrictedTo: computersOf(view, item, coordinator)}]),
       ...(along?.restricted ?? []).map(restrictedTo => ({restrictedTo}))
     ])
     return {

@@ -80,13 +80,20 @@ export const computersIn = (view, id) =>
   isThere(view, id) ? (view.row('universes', id).restrictedTo ?? 'none') : 'none'
 
 // The computers that hold a row. The first Universe's list holds its entries alone, as before there were others, so that
-// nothing from before is hidden by it. The list of any other holds all that is in it.
-/** @param {View} view @param {Row} row @returns {'none' | string[]} */
-export function computersOf(view, row) {
+// nothing from before is hidden by it. The list of any other holds all that is in it. The coordinator keeps the store,
+// so it is never left out of what is no entry: as a target for work it stays left out (hub/engine-gate.js).
+/** @param {View} view @param {Row} row @param {string | null} [coordinator] @returns {'none' | string[]} */
+export function computersOf(view, row, coordinator = null) {
   const home = homeOf(view, row)
   const entry = row.kind === 'universe' || row.kind === 'universe-entry'
-  return !entry && home === firstUniverse(view) ? 'none' : computersIn(view, home)
+  if (entry) return computersIn(view, home)
+  const only = home === firstUniverse(view) ? 'none' : computersIn(view, home)
+  return only === 'none' || !coordinator || only.includes(coordinator) ? only : [...only, coordinator]
 }
+
+// Whether what has this home is of this Universe. With no first Universe known, what names none is of whichever is asked.
+/** @param {View} view @param {string} universe @param {string} home */
+export const belongs = (view, universe, home) => home === universe || (home === 'none' && !firstUniverse(view))
 
 // ---------------------------------------------------------------- what a row or a run is written with
 // The first Universe is written as 'none', so the store has one form for it.

@@ -2,7 +2,7 @@
 // What the doors say and ask about Universes, for the owner's two surfaces alone. A member, a guest or a program is
 // told no Universe and may name none. Where a thing belongs is hub/universe-home.js's to say.
 import {fromConnection} from './engine-contract.js'
-import {firstUniverse, homeOf, isThere} from './universe-home.js'
+import {belongs, homeOf, isThere} from './universe-home.js'
 
 // The one name, beside the IDs, that a list may be asked for: what names a Universe that is not there.
 export const away = 'away'
@@ -27,11 +27,19 @@ export function askedUniverse(requester, universe) {
 export function takes(view, universe, home) {
   if (universe === null) return true
   if (universe === away) return isAway(view, home)
-  return home === universe || (home === 'none' && !firstUniverse(view))
+  return belongs(view, universe, home)
 }
 
 /** @param {any} view @param {string} home */
 export const isAway = (view, home) => home !== 'none' && !isThere(view, home)
+
+// Whether a schedule or goal, or the workflow that it runs, is of a Universe that is not there.
+/** @param {any} view @param {any} row */
+export function startsAway(view, row) {
+  const named = row.body?.automation?.id
+  const flow = named ? view.row('automations', named) : null
+  return [row, flow].some(one => !!one && isAway(view, homeOf(view, one)))
+}
 
 // The field that the owner is told with a thing: its home, and never 'none'.
 /** @param {string} home */
