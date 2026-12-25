@@ -1,3 +1,4 @@
+import {sealPassword,unlockForm} from './screen-unlock.js'
 // The active screen is kept outside render() so polling never recreates
 // a pointer surface under the user's hand. No screen or keystroke is stored.
 // This copy is local to the software on the selected host. Show the same
@@ -223,13 +224,44 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   let resize,keyboard,expires,sending=false,cursorSending=false,appendInput,frameTag='',nextRead=0
   let timer,stale,epoch=0,pictureVersion=0,stopping='',scope=''
   let idle=0,idleUntil=0,budget=0,minimum=170,throttled=0
-  let dismissed,away=false,nextPulse=0
+  let dismissed,away=false,nextPulse=0,unlockClosed=false
+  const after=ms=>new Promise(done=>setTimeout(done,ms))
+  // Sends the sealed password, and connects once the Mac says that it is open. Answers with the words to show.
+  async function unlock(password){
+    const at=destination()
+    try{
+      const started=await send('unlockStart')
+      const sealed=await sealPassword(password,{id:started.id,device:state().self,key:started.key})
+      const reply=await send('unlock',{id:started.id,...sealed})
+      if(!reply.unlocked) return reply.wait?'The Mac did not unlock. Try again in '+reply.wait+(reply.wait===1?' minute.':' minutes.'):
+        'The Mac did not unlock. Check the password.'
+    }catch(e){return e.message}
+    void connectUnlocked(at).catch(e=>toast(e.message))
+    return 'Unlocked. Connecting…'
+  }
+  async function connectUnlocked(at){
+    for(let n=0;n<8 && target()?.blocked;n++){
+      await refresh(true)
+      if(target()?.blocked) await after(1500)
+    }
+    // The Mac app has to see the open, idle screen once before it takes a request.
+    await after(2500)
+    await refresh(true)
+    if(destination()!==at || session() || document.hidden || target()?.blocked || target()?.trusted!==true) return
+    await send('request',{trustedOnly:true})
+    await refresh(true)
+  }
   const reconnectable=ended=>!!ended && endedText.has(ended.reason) && ended.id!==dismissed &&
     !session() && !target()?.blocked && ended.target===destination() && selected() && !!target()?.canRequest &&
     (!owner || ended.target!==state().self) && canReconnect(ended)
   function showInterruption(ended){
     host.classList.remove('expanded')
     host.replaceChildren()
+    const unlockable=target()?.unlock===true
+    if(unlockable && !unlockClosed){
+      host.append(unlockForm(document,{submit:unlock,cancel:()=>{unlockClosed=true;status()}}))
+      return
+    }
     const block=desktopBlocked(target()?.blocked)
     const shown=!!ended && dismissed!==ended.id && endedText.has(ended.reason)
     if(!shown && !block) return
@@ -257,6 +289,13 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       again.onclick=()=>void refresh(true)
       row.append(again)
     }
+    if(unlockable){
+      const open=document.createElement('button')
+      open.type='button'
+      open.textContent='Unlock'
+      open.onclick=()=>showUnlock()
+      row.append(open)
+    }
     if(shown) row.append(done)
     host.append(row)
   }
@@ -281,6 +320,10 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   const send=(op,extra={},guard)=>{
     const s=session()
     if(owner && ['access','upstream','terminalAccess'].includes(op)) return api('assist',{op,...extra})
+    if(op==='unlockStart' || op==='unlock'){
+      if(s || !selected() || target()?.unlock!==true && op==='unlockStart') return Promise.reject(new Error(wrongMachine))
+      return api('assist',{op,target:destination(),...extra})
+    }
     if(op==='request'){
       if(target()?.blocked) return Promise.reject(Error(desktopBlocked(target().blocked)))
       if(s || !selected() || !target()?.canRequest || (owner && destination()===state().self) ||
@@ -391,7 +434,10 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     }
     if(plan && !currentReview()) clearPlan(true)
     const ended=!s && access()?.ended
-    const signatureNext=JSON.stringify(!s && (ended || target()?.blocked)?[ended?.id,ended?.target,ended?.reason,reconnectable(ended),target()?.blocked]:s && [scope,s.id,s.target,s.active,s.agent,s.automation,s.name,s.account,local,!!visible,id,...(s.active?[]:[s.connecting,s.permissionRequired,s.resumesAfterPermissions])])
+    if(!target()?.blocked) unlockClosed=false
+    // The form stays as it is while the Mac is locked: a redraw would take the typed password with it.
+    const signatureNext=JSON.stringify(!s && target()?.unlock===true && !unlockClosed?['unlock',destination()]:
+      !s && (ended || target()?.blocked)?[ended?.id,ended?.target,ended?.reason,reconnectable(ended),target()?.blocked,target()?.unlock]:s && [scope,s.id,s.target,s.active,s.agent,s.automation,s.name,s.account,local,!!visible,id,...(s.active?[]:[s.connecting,s.permissionRequired,s.resumesAfterPermissions])])
     if(signatureNext===signature){
       syncWork(s)
       if(syncSurface()) schedule()
@@ -1161,11 +1207,15 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       return taskControl('task',s.id,text)
     }}
   }
+  function showUnlock(){
+    unlockClosed=false
+    status()
+  }
   function sessionFor(id){
     const s=session()
     if(s?.id && assigned(s)===id && s.until>Date.now() && (hosting(s) || viewer(s))) return s
   }
-  return {status,command,chat,appTask,sessionFor,get reviewing(){return !!currentReview()},
+  return {status,command,chat,appTask,sessionFor,showUnlock,get reviewing(){return !!currentReview()},
     get taskActive(){return workBusy || liveWork() && controlsWork()},
     get chatDesktopActive(){return viewer(session()) && (controlsWork() && liveWork() ||
       session()?.control?.chatId===chatId() || session()?.queue?.some(task=>task.chatId===chatId()))},

@@ -1118,7 +1118,14 @@ async function reconnectDesktop(target){
 }
 async function requestControl(target,source='advanced',trustedOnly=false){
   if(working || accessRequest || !screenReady() || !target || !screenTarget(assistance,target)?.canRequest) return
-  const blocked=desktopBlocked(screenTarget(latest.assistance,target)?.blocked)
+  const seen=screenTarget(latest.assistance,target)
+  if(seen?.unlock){
+    wantedTarget=target
+    viewScreen()
+    screen.showUnlock()
+    return
+  }
+  const blocked=desktopBlocked(seen?.blocked)
   if(blocked) return notice(blocked)
   if(assistance?.session?.target===target && assistance.session.id===initiatedScreen) return viewScreen()
   wantedTarget=target
@@ -1443,7 +1450,8 @@ function renderScreen(next){
   screenChoice()
 }
 const taskControls=['goal','takeover','resumeGoal','stopGoal']
-const operations=new Set(['request','frame','heartbeat','input','plan','run','discard','stop',...terminalOps,...taskControls])
+const unlockOps=['unlockStart','unlock']
+const operations=new Set([...unlockOps,'request','frame','heartbeat','input','plan','run','discard','stop',...terminalOps,...taskControls])
 async function screenAPI(path,data,guard,signal){
   const current=peer, identity=binding, email=account?.email, live=assistance?.session
   const id=live?.id, op=data.op
@@ -1453,7 +1461,7 @@ async function screenAPI(path,data,guard,signal){
         identity!==binding || email!==account?.email) return false
     if(!screenSelected() || data.target!==screenDestination()) return false
     if(taskControls.includes(op) && (!assistance.session?.automation || !guard?.(data.chatId))) return false
-    if(op==='request') return !assistance.session
+    if(op==='request' || unlockOps.includes(op)) return !assistance.session
     if(op!=='stop' && (id!==initiatedScreen || initiatedTarget!==screenDestination())) return false
     const s=assistance.session
     return s && !s.hosting && (s.target||'mac')===initiatedTarget && id===initiatedScreen && s.id===id && id===data.id && s.sender===current.id && s.until>Date.now() &&
@@ -1494,7 +1502,8 @@ async function screenAPI(path,data,guard,signal){
     }
     return result
   }catch(error){
-    if(!signal?.aborted && current===peer && id===assistance?.session?.id &&
+    // A failed unlock leaves the form and its words.
+    if(!signal?.aborted && current===peer && !unlockOps.includes(op) && id===assistance?.session?.id &&
        ((op==='frame' && error.status!==429) || error.status===403 || !error.status)){
       clearScreen()
       if(op==='frame') notice('The screen connection ended. Refresh to check access on the selected computer.')
