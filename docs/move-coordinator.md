@@ -2,7 +2,7 @@
 
 The Constellation owner can move the coordinator to another computer from the Luma app or local dashboard. Only one computer writes at any time. **Never start the old computer again as a second copy.**
 
-A move carries your notes, chats, workflows, files, local Universe with its key, members and their permissions, device names and rights, saved destinations, timers and settings. It does not carry provider sign-ins, system permissions or device pairings. **Each phone and computer pairs again.** Drafts, unfinished recordings and chats that only one browser holds stay on that device.
+A move carries your notes, chats, workflows, files, local Universes with their key and which Universe each thing is in, members and their permissions, device names and rights, saved destinations, timers and settings. It does not carry provider sign-ins, system permissions or device pairings. **Each phone and computer pairs again.** Drafts, unfinished recordings and chats that only one browser holds stay on that device.
 
 To move the website instead, see [Move portal hosts](self-hosting.md#move-hosts).
 

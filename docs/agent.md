@@ -55,7 +55,7 @@ Open **Settings → Luma intelligence**. **Planner** and **Machine agents** choo
 
 The chat shows the steps of a turn, what each one did and its receipts. You can leave and come back. Type another message while a turn runs and choose **Queue** to send it afterwards, or send it as steering to change the unfinished work. **Stop** cancels work that has not started. An action already running can still finish, and completed changes are not undone.
 
-If a provider says it is busy and asks for a wait of up to 120 seconds, Luma waits and tries again up to two times. The provider may charge for each attempt.
+Chats run at the same time, also on the same AI account. If a provider says it is busy and asks for a wait of up to 120 seconds, Luma waits and tries again up to two times. The provider may charge for each attempt.
 
 If a connection drops or a result is unknown, check the destination before you ask again.
 
@@ -109,7 +109,7 @@ You can also ask Luma in a chat to draft a schedule. The link to **Schedules** t
 
 ## What Luma learns
 
-After a chat has rested, Luma may learn one thing from it: see [Universes](universe.md). It never becomes an instruction. What you ask again and again may be proposed as a workflow draft, which runs only once you save and start it.
+After a chat has rested, Luma may learn one thing from it, and keeps it in the chat’s Universe: see [Universes](universe.md). It never becomes an instruction. What you ask again and again may be proposed as a workflow draft, which runs only once you save and start it.
 
 ## Lines between things
 
@@ -121,13 +121,13 @@ A message of the owner can come with up to three saved workflows that fit it. An
 
 ## What Luma knows without being asked
 
-With each request of yours, Luma first sends a short part about itself: what its pages are, the time, your computers and which are on, how many notes, goals, schedules, workflows and entries you have, and whether your Universe is open. It holds no titles, keys or addresses. Then it looks through your notes, goals, schedules and Universe entries for your words and sends what fits. [What goes along](universe.md#what-goes-along-with-a-request) says what and when. The AI can look further with the tools below.
+With each request of yours, Luma first sends a short part about itself: what its pages are, the time, your computers and which are on, how many notes, goals, schedules, workflows and entries the [Universe](universe.md#what-stays-apart) of the run has, and whether it is open. It holds no titles, keys or addresses. Then it looks through the notes, goals, schedules and entries of that Universe, and entries with **Use everywhere**, for your words and sends what fits. [What goes along](universe.md#what-goes-along-with-a-request) says what and when. The AI can look further with the tools below.
 
 ## What the tools can do
 
 | Group | What Agent can use |
 | --- | --- |
-| Your content | Search and read your notes, chats, workflows and Universes, list your goals and schedules, and draft notes and workflows. |
+| Your content | Search and read your notes, chats, workflows and entries, list your goals and schedules, and draft notes and workflows, [in the Universe of the run](universe.md#what-stays-apart). |
 | Files of a chat | List, read, search, save, edit and verify text files of that chat. There is no general file browser or terminal. |
 | Analysis | Calculate, and query or save a CSV or flat JSON table. A query can group by one column and count, sum or take the mean, minimum or maximum. |
 | Machines | See your machines, apps, Shortcuts and providers, and ask for actions such as opening an app or link, a timer, the volume, a window, the clipboard, a reminder or a Shortcut. |

@@ -4,6 +4,8 @@
 
 Open **Notes** on your coordinator or in the linked owner web workspace. Choose **New note** or **Edit** on a saved note. You can type while recording, paste a transcript or write without a microphone. Saving text updates the coordinator. A note holds up to 480,000 bytes of text, about 480,000 plain letters. The list shows only the start of a long note. A device that opens Notes keeps an encrypted copy, so saved edits wait there until the coordinator can be reached. Each member has a separate notebook.
 
+Each [Universe](universe.md) has its own notes. The list shows those of the Universe named under the Luma circle, and a new note goes there. **Move to…** and **Copy to…** in a note’s menu [put it in another Universe](universe.md#move-copy-and-delete).
+
 If another device saves an edit first, your draft stays open and Luma refuses to overwrite the newer version. Choose **Save a copy** to retain both versions.
 
 Each editor has a dedicated page. Choose a paragraph or heading level 1–6. Use underline, links, inline code, code blocks, lists, quotes and checkboxes, or switch to **Markdown** for source editing. Text autosaves after a short pause. Check **Draft saved** before quitting. **Publish** updates the version in your private notebook. It does not make a public link. Later edits stay in **Drafts** until you publish again. Use **View published** to compare the last published version, including its attachments. Use Command or Control + S to save immediately. A link to a saved note contains its ID and still requires owner access to that Constellation. If offline, keep the page open and reconnect. Unsaved text cannot be recovered from browser storage after closing the page.
@@ -25,7 +27,7 @@ Type `/` on a new line or after a space. Keep typing to narrow the menu, move wi
 
 ## Find a note
 
-Search across the coordinator’s notes by word, phrase or tag. Try `#Atlas budget` to find notes with the complete tag `#Atlas` and the word "budget". Terms can appear in any order. Search ignores case and accents. Select a tag in a note to search for it. Press Escape in the search field to clear it.
+Search the notes of the chosen Universe by word, phrase or tag. Try `#Atlas budget` to find notes with the complete tag `#Atlas` and the word "budget". Terms can appear in any order. Search ignores case and accents. Select a tag in a note to search for it. Press Escape in the search field to clear it.
 
 Pin a note to keep it above the other results. The list can show **All**, **Drafts**, **Pinned**, **Files**, **Recordings** or **Deleted** notes. A note with a checklist shows how many items are open. To delete a note, choose **Delete** on its card, or at the foot of the open note. Luma asks first. From the open note it then returns you to the list and offers **Undo** for a few seconds. **Restore** under **Deleted** brings a note back at any time. A new note that was never saved offers **Discard** once you have written something. Search narrows the displayed notes. Clear it and choose **All** if a new or edited note does not match your current view.
 

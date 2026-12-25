@@ -63,6 +63,8 @@ Unpairing only takes access away: with **Allow** of all it goes without a card. 
 | Automations | Read the workflows you name, draft and check new ones, or run the named ones | `automations_*` |
 | Universes | Search and read the Universes you name | `universe_search`, `universe_read` |
 
+What you grant holds in every [Universe](universe.md). Notes, chats and media that a program may read are those of all of them, also of ones you make later. A grant for named Universes covers those you named. A program cannot choose a Universe for what it starts. Where Luma itself uses a program such as Claude Code or Codex to answer you, it stays in the Universe of that run.
+
 **Running tasks is the same as a shell as your user**, including Luma's own data folder. Give it only to a program you would let type commands.
 
 A grant for a workflow covers the workflow as it is now. A later edit needs a new yes. An update of Luma can bring new actions under a grant you already gave. They stay off until you tick them in **Change access**.
