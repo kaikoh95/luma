@@ -13,14 +13,16 @@ export const narrower = provider => ({claude: 'auto', codex: 'automatic', 'gemin
 export const ofConnection = writer => !!writer?.startsWith('connection:')
 
 /**
- * A row from before the marks is all of the connection that drafted it, and else all the owner's.
+ * A row from before the marks is all of the connection that drafted it. One that anything else drafted is a model's,
+ * without the allowance, and one that nothing drafted is the owner's.
  * @returns {Mark}
  */
 export function markOf(row, step) {
   const held = row?.stepMarks?.[step]
   if (held) return held
   const by = row?.draftedBy
-  return by?.kind === 'connection' ? {writer: 'connection:' + by.id, full: false} : {writer: 'owner', full: true}
+  if (!by) return {writer: 'owner', full: true}
+  return {writer: by.kind === 'connection' ? 'connection:' + by.id : 'luma', full: false}
 }
 
 /** Whether a program or a model reads this node of a definition as a step. */

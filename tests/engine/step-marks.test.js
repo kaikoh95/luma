@@ -26,7 +26,7 @@ const drawn = (texts, {machineId = ids.desk, permission} = {}) => {
 }
 const says = {events: [{type: 'report', text: 'done', outcome: 'reported', files: []}]}
 
-async function open(t, {rows = {}} = {}) {
+async function open(t, {rows = {}, review = false} = {}) {
   const [hub, desk] = machineList()
   const claude = {
     ...desk.providers[0],
@@ -48,7 +48,8 @@ async function open(t, {rows = {}} = {}) {
       turns: real => ({
         ...real,
         run: async RUN => {
-          await RUN.step({...turn.use, callId: 'call_' + RUN.id, place: 0})
+          // review: what RUN.step is told where the turn read text from outside.
+          await RUN.step({...turn.use, callId: 'call_' + RUN.id, place: 0, ...(review && {review})})
           return {state: 'done', code: null, reply: null, entries: [], changes: []}
         }
       })
@@ -150,4 +151,43 @@ test('a step that names full without the allowance asks at the start, and the ye
   assert.deepEqual(modes(world.machines.launches), [FULL])
   assert.deepEqual(flow('Theirs').stepMarks.s0, {writer: 'connection:conn_agent', full: true})
   assert.equal((await run('Theirs')).result.state, 'reported')
+})
+
+test('a turn that read outside text saves with a card that says full, and only its yes allows full', async t => {
+  const {world, full, model, flow} = await open(t, {review: true})
+  await full(FULL)
+  const asked = await model({name: 'Read', drawn: drawn(['one'])})
+  assert.equal(asked.state, 'waiting')
+  const card = world.view.waiting({run: asked.ids.run})[0]
+  assert.equal(JSON.parse(world.view.text(card.card).text).mode, FULL)
+  await world.answer(card.id)
+  await world.settle()
+  assert.deepEqual(flow('Read').stepMarks.s0, {writer: 'luma', full: true})
+})
+
+test('the owner’s own change of the words for all steps leaves their writers', async t => {
+  const {world, full, model, flow, writers} = await open(t)
+  await full('plan')
+  await model({name: 'M', drawn: drawn(['one', 'two'])})
+  await world.done(world.start('workflows.save', {automation: flow('M').id, prompt: 'Be brief.'}, {base: 1}))
+  assert.equal(flow('M').body.shared, 'Be brief.')
+  assert.deepEqual(writers('M'), ['luma', 'luma'])
+})
+
+test('a row from before the marks that a model drafted runs below full', async t => {
+  const made = definitionOf({
+    id: 'f1000000-0000-4000-8000-000000000006',
+    revision: 1,
+    name: 'Old',
+    mode: 'drawn',
+    prompt: '',
+    drawn: JSON.parse(drawn(['Tidy.']))
+  })
+  const old = {
+    ...row('automation', made.body.id, 'Old', {...made.body}),
+    draftedBy: {kind: 'luma', id: 'luma', label: 'none'}
+  }
+  const {full, run} = await open(t, {rows: {automations: [old]}})
+  await full(FULL)
+  assert.deepEqual(modes((await run('Old')).launches), ['auto'])
 })

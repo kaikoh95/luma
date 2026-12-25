@@ -639,11 +639,11 @@ export function createGate(parts) {
 
   // A mode that does more than asking is the person's word alone. A model that names one gets a card with it: for a
   // task, and for a step that it saves in a workflow. A workflow's own step (no call of a model) has the saved mode.
-  function widensMode(view, {row, input, requester, runId, origin}) {
+  function widensMode(view, {row, input, requester, runId, origin, review}) {
     if (row.id === 'automations.run' && startsFull(view, input)) return true
     const byModel = origin?.[0] === 'bridge' || (origin?.[0] === 'step' && origin[3] !== 'none')
     if (!byModel || fromConnection(requester)) return false
-    if (row.id === 'workflows.save') return !!loosened(view, input, {runId, origin})
+    if (row.id === 'workflows.save') return !!loosened(view, input, {runId, origin, review})
     if (row.id !== 'tasks.run' || !input.mode || LOOKS.includes(input.mode)) return false
     if (input.mode === 'default') return !loose(personChoice(view, runId, input)?.mode)
     if (requester.account.standing !== 'owner' || input.mode !== runMode(view, runId, input)) return true
@@ -656,7 +656,9 @@ export function createGate(parts) {
 
   // Whether the turn that wrote a step runs in this mode by the person's own word: a program in a chat by its launch,
   // and any turn by the choice that a task of it would take. A program in confirmed full access runs in every mode.
-  function runsIn(view, {runId, origin}, {machine, provider, mode}) {
+  // A turn that read text from outside has nobody's word for a mode: review says so.
+  function runsIn(view, {runId, origin, review}, {machine, provider, mode}) {
+    if (review) return false
     const launch = origin?.[0] === 'bridge' ? view.launch(origin[2])?.launch : null
     if (launch) {
       const own = personChoice(view, runId, {machine: launch.machine, provider: launch.provider})
@@ -688,8 +690,8 @@ export function createGate(parts) {
       // A turn in the person's confirmed full access writes full with no card.
       if (full && turn && runsIn(view, turn, {machine, provider: step.choice?.id, mode: step.mode})) return null
       const found = () => ({...step, machine, mode: takes})
-      if (wide(step.mode) || wide(was?.mode)) return found()
-      if (!loose(step.mode)) return null
+      if (wide(step.mode)) return found()
+      if (!loose(step.mode)) return wide(was?.mode) ? found() : null
       const pin = step.choice
         ? null
         : choiceOf(view, {feature: 'goals', automation: input.automation, machine, purpose: 'machine-run'}).pin
@@ -697,7 +699,7 @@ export function createGate(parts) {
       const of = {machine, provider, automation: input.automation, action: 'automations.run', purpose: 'machine-run'}
       const own = pin?.mode ?? ownMode(view, of)
       if (step.mode === 'default') return (was?.mode ? was.mode !== 'default' : !loose(own)) ? found() : null
-      // A step that gave up a narrower mode takes the person's, and its card says full where that is full.
+      // One that gave up a wide or a narrow mode takes the person's, and its card says full where that is full.
       const gave = was?.mode && was.mode !== 'default'
       if (!gave && !(turn && wide(own) && !runsIn(view, turn, {machine, provider, mode: own}))) return null
       if (!gave || fullMode(own)) takes = own
@@ -983,7 +985,7 @@ export function createGate(parts) {
     if (stands && view.row('chats', stands)) pinned.push(pinOf(view, {kind: 'chat', id: stands}))
     let launch = null
     // A save that widens a step shows the step's computer, program and mode beside the drawing itself.
-    const widened = row.id === 'workflows.save' ? loosened(view, input, {runId, origin}) : null
+    const widened = row.id === 'workflows.save' ? loosened(view, input, {runId, origin, review}) : null
     if (widened)
       launch = {
         machine: widened.machine,
@@ -1357,7 +1359,7 @@ export function createGate(parts) {
     if (unasked || covered) admission.unasked = true
     let needs = candidates
       ? 'choice'
-      : widensMode(view, {row, input, requester, runId: call.run, origin}) ||
+      : widensMode(view, {row, input, requester, runId: call.run, origin, review: admission.review}) ||
           (!unasked &&
             !unpressed &&
             !allowed &&
@@ -1688,7 +1690,8 @@ export function createGate(parts) {
           rights,
           operation: dispatch.operation,
           runId: stored.run,
-          chat: dispatch.chat
+          chat: dispatch.chat,
+          review: dispatch.admission.review
         })
       : null
     return {...held, needs: press ? 'press' : 'none', needsApprover: press, raise}
@@ -2037,7 +2040,8 @@ export function createGate(parts) {
           operation: raised.operation,
           pinned,
           runId: handoff.run,
-          chat: raised.chat
+          chat: raised.chat,
+          review: admission.review
         })
       }
     }
