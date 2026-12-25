@@ -265,21 +265,10 @@ enum DashboardLink {
 @MainActor
 final class PermissionEntry: NSObject, WKScriptMessageHandler {
     private let show: (Bool, String?) -> Void
-    private let mark: (String) -> Void
-    init(mark: @escaping (String) -> Void = { _ in }, show: @escaping (Bool, String?) -> Void) {
-        self.show = show
-        self.mark = mark
-    }
-
-    /// The tick beside a code that the page shows: "controlInvite:<code id>". The page clears it at the hub.
-    static func code(_ body: Any) -> String? {
-        guard let text = body as? String, text.hasPrefix("controlInvite:") else { return nil }
-        let id = String(text.dropFirst("controlInvite:".count))
-        return UUID(uuidString: id) == nil ? nil : id
-    }
+    init(show: @escaping (Bool, String?) -> Void) { self.show = show }
 
     static func accepts(_ body: Any, frame: URL?, page: URL?, main: Bool) -> Bool {
-        main && (body as? String == "open" || body as? String == "fullControl" || code(body) != nil) &&
+        main && (body as? String == "open" || body as? String == "fullControl") &&
             DashboardNavigation.isDashboard(frame) && !LocalServer.linked(frame) &&
             DashboardNavigation.isDashboard(page) && !LocalServer.linked(page)
     }
@@ -288,7 +277,6 @@ final class PermissionEntry: NSObject, WKScriptMessageHandler {
               web.window?.isKeyWindow == true, NSApp.isActive,
               Self.accepts(message.body, frame: message.frameInfo.request.url,
                            page: web.url, main: message.frameInfo.isMainFrame) else { return }
-        if let code = Self.code(message.body) { return mark(code) }
         show(message.body as? String == "fullControl", nil)
     }
 }

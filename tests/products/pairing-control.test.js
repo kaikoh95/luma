@@ -1,5 +1,5 @@
 // @ts-check
-// Full control that comes with a pairing code, on a Mac with a made-up screen helper.
+// Full control belongs to each of the owner's own pairings, on a Mac with a made-up screen helper.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Assistance} from '../../hub/assist.js'
@@ -7,69 +7,94 @@ import {Hub} from '../../hub/core.js'
 import {tempFolder} from '../support/temp.js'
 
 function mac(/** @type {import('node:test').TestContext} */ t) {
-  const hub = /** @type {any} */ (new Hub(tempFolder(t), {hostPlatform: 'macos'}))
+  const folder = tempFolder(t)
   const adapter = Object.assign(async () => ({ok: true}), {
     begin: async () => ({ok: true}),
     checkAccess: async () => true,
     end() {}
   })
-  const assist = (hub.assistance = new Assistance(hub, adapter))
-  Object.assign(assist, {trustEligible: () => true})
-  hub.data.accounts.push({id: 'member-1', role: 'member', name: 'Guest'})
-  /** A browser pairs with a code. The Mac's tick is set as the Mac app sets it. */
-  const pair = ({account = 'owner', tick = true, issuer = '', before = () => {}} = {}) => {
-    const invite = hub.createInvite(account)
+  const start = () => {
+    const hub = /** @type {any} */ (new Hub(folder, {hostPlatform: 'macos'}))
+    const assist = (hub.assistance = new Assistance(hub, adapter))
+    Object.assign(assist, {trustEligible: () => true})
+    return {hub, assist}
+  }
+  const world = start()
+  /** A browser pairs with a code of the Mac, or with one that a paired browser made in the portal. */
+  const pair = ({account = 'owner', issuer = ''} = {}) => {
+    const invite = world.hub.createInvite(account)
     Object.assign(invite, {browser: true, ...(issuer ? {issuer} : {})})
-    if (tick) assist.offerControl([invite], true)
-    before()
-    const {deviceId} = hub.pair({name: 'Web', platform: 'web', capabilities: [], code: invite.code}, true)
-    return /** @type {any} */ (hub.data.devices.find(d => d.id === deviceId))
+    const {deviceId} = world.hub.pair({name: 'Web', platform: 'web', capabilities: [], code: invite.code}, true)
+    return /** @type {any} */ (world.hub.data.devices.find((/** @type {any} */ d) => d.id === deviceId))
   }
-  const watch = async (/** @type {string} */ self) => {
-    await assist.handle(self, {op: 'request', target: 'mac'})
-    await assist.confirmIndicator(assist.session.id)
-    assert.equal(assist.session.active, true)
+  // The request of a trusted device goes through: no press on the Mac, only its indicator.
+  const connects = async (/** @type {string} */ self) => {
+    await world.assist.handle(self, {op: 'request', target: 'mac', trustedOnly: true})
+    await world.assist.confirmIndicator(world.assist.session.id)
+    assert.equal(world.assist.session.active, true)
   }
-  return {hub, assist, pair, watch}
+  const restart = () => Object.assign(world, start())
+  return Object.assign(world, {pair, connects, restart})
 }
 
-test('only a ticked code of this Mac, used by the owner while nobody watches, gives full control', async t => {
-  const {hub, assist, pair, watch} = mac(t)
-  const first = pair()
-  assert.equal(first.trustedBy, 'pairing')
-  assert.equal(assist.trusted(first.id), true)
-  assert.equal(assist.status('mac').granted[0].name, 'Web')
+test('each own pairing has full control, old or new, and a stopped one stays stopped', async t => {
+  const world = mac(t)
+  const old = world.pair()
+  // As a pairing from before this version stands: no grant, and requests off.
+  world.hub.data.assistAccounts = []
+  delete world.hub.data.controlNotices
+  delete world.hub.data.controlRule
+  world.hub.save()
+  world.restart()
+  await world.connects(old.id)
+  assert.deepEqual(world.assist.granted('mac'), [])
 
-  for (const options of [{tick: false}, {account: 'member-1'}, {issuer: first.id}])
-    assert.equal(pair(options).screenTrusted, undefined)
+  // Luma's own work on the screen is added apart, and tells nobody of full control again.
+  world.assist.stop()
+  assert.equal(world.hub.data.devices[0].trustAgent, undefined)
+  world.assist.setTrust({deviceId: old.id, enabled: true, agent: true, requestId: undefined})
+  assert.equal(world.hub.data.devices[0].trustAgent, true)
+  assert.deepEqual(world.assist.granted('mac'), [])
+  await world.connects(old.id)
 
-  await watch(first.id)
-  assert.throws(() => pair(), {status: 409})
-  assert.equal(pair({tick: false}).screenTrusted, undefined)
-  assist.stop()
-  // Ticked before the session, used during it.
-  const invite = hub.createInvite()
-  invite.browser = true
-  assist.offerControl([invite], true)
-  await watch(first.id)
-  const {deviceId} = hub.pair({name: 'Web', platform: 'web', capabilities: [], code: invite.code}, true)
-  assert.equal(assist.trusted(deviceId), false)
+  const portal = world.pair({issuer: old.id})
+  assert.equal(world.assist.trusted(portal.id), true)
+  assert.equal(world.assist.granted('mac').length, 1)
+
+  const other = world.pair()
+  await world.assist.handle(other.id, {op: 'untrust', deviceId: old.id})
+  assert.equal(world.assist.session, null)
+  world.restart()
+  assert.equal(world.assist.trusted(old.id), false)
+  await assert.rejects(world.connects(old.id), {status: 403})
+  // Nor by a code that it made itself.
+  assert.equal(world.assist.trusted(world.pair({issuer: old.id}).id), false)
+
+  // Given back at this Mac's own panel.
+  world.assist.setTrust({deviceId: old.id, enabled: true, agent: false, requestId: undefined})
+  assert.equal(world.assist.trusted(old.id), true)
+  await world.connects(old.id)
+  world.hub.unpair(old.id)
+  assert.equal(world.assist.session, null)
 })
 
-test('stopping full control and unpairing remove it and end the session at once', async t => {
-  const {hub, assist, pair, watch} = mac(t)
-  const first = pair()
-  const second = pair()
-  const plain = pair({tick: false})
-  await assert.rejects(assist.handle(plain.id, {op: 'untrust', deviceId: first.id}), {status: 403})
-
-  await watch(first.id)
-  await assist.handle(second.id, {op: 'untrust', deviceId: first.id})
-  assert.equal(assist.session, null)
-  assert.equal(assist.trusted(first.id), false)
-
-  await watch(second.id)
-  hub.unpair(second.id)
-  assert.equal(assist.session, null)
-  assert.equal(assist.status('mac').granted, undefined)
+test('a member, a guest and another account have none, and a grant taken back in 1.0.2 stays taken', async t => {
+  const world = mac(t)
+  world.hub.data.accounts.push({id: 'member-1', role: 'member', name: 'M'}, {id: 'guest-1', role: 'guest', name: 'G'})
+  world.hub.data.assistAccounts.push('member-1', 'guest-1')
+  for (const account of ['member-1', 'guest-1']) {
+    const other = world.pair({account})
+    assert.equal(world.assist.trusted(other.id), false)
+    await assert.rejects(world.assist.handle(other.id, {op: 'request', target: 'mac', trustedOnly: true}), {
+      status: 403
+    })
+  }
+  const [taken, kept] = [world.pair(), world.pair()]
+  delete world.hub.data.controlRule
+  // 1.0.2 turned the owner's screen access on with each grant.
+  world.hub.data.assistAccounts.push('owner')
+  world.hub.data.controlNotices = [{id: taken.id, name: 'Web', at: '2030-01-01T00:00:00.000Z'}]
+  world.hub.save()
+  world.restart()
+  assert.deepEqual([world.assist.trusted(taken.id), world.assist.trusted(kept.id)], [false, true])
 })

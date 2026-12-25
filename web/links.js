@@ -177,9 +177,12 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
       return toast(mac.hostGoals?'AI sharing stopped':'AI sharing enabled')
     }
     if(action==='link-open') return go('/linked')
-    if(action==='link-unpair'||action==='link-forget') return confirmModal('Disconnect this machine?',action==='link-forget'?
+    // What the coordinator's owner paired while driving this screen loses full control with the link.
+    const also=Object.entries(state().pairedBy??{}).find(([id])=>id.startsWith('linked:'))?.[1]
+    const stops=()=>also?'Full control also stops for '+esc(also.join(', '))+', paired from there. They stay paired. ':''
+    if(action==='link-unpair'||action==='link-forget') return confirmModal('Disconnect this machine?',stops()+(action==='link-forget'?
       'This removes the saved link from this machine. The owner should revoke the old device in Constellation.':
-      'This removes the device and its linked goals and schedules on the other coordinator. Your local work stays here.',
+      'This removes the device and its linked goals and schedules on the other coordinator. Your local work stays here.'),
       action==='link-forget'?'link-drop':'link-remove','Disconnect')
     if(action==='link-remove'||action==='link-drop'){
       await post('linked/'+(action==='link-drop'?'forget':'unpair'),{})

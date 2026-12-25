@@ -194,6 +194,8 @@ export class CloudTasks {
     this.hub=hub
     this.workspace=workspaceStore(hub)
     this.services=services
+    // A share by somebody else cancels a sign-in code that is shown.
+    if(services?.assistance) services.assistance.cloud=this
     this.send=send
     this.routes=new Map()
     this.stopped=false
@@ -216,8 +218,6 @@ export class CloudTasks {
     if(!this.routes.has(pin)) this.routes.set(pin,{controller:new AbortController()})
     return this.routes.get(pin)
   }
-  // The codes of a sign-in that have no invitation yet.
-  invitations(){return [this.signIn?.invitation,this.pairing]}
   // Drops a sign-in that waits for its code, and the pairing that code would make.
   cancelPairing(){
     this.signIn=null
@@ -298,7 +298,11 @@ export class CloudTasks {
     requireThat(!this.enabling && !this.stopped && (!this.hub.data.cloud || this.active),409,'Check the current sync registration first.')
     const old=this.hub.data.cloud,expires=Date.now()+300000
     // A first or repeated sign-in shows one code, which pairs the browser too. A refresh of the methods does not.
-    const invitation=this.signedIn?undefined:{...appInvitation(),expires,id:randomUUID(),control:false}
+    const invitation=this.signedIn?undefined:{...appInvitation(),expires}
+    if(invitation){
+      this.hub.refuseWatched('owner')
+      invitation.issuers=this.hub.driving('owner')
+    }
     const signIn={old,pool:this.ownerPool(),invitation,verifier:invitation?.verifier??randomBytes(32).toString('base64url'),expires}
     const challenge=hash(signIn.verifier),label=this.hub.hostPlatform
     requireThat(['macos','windows','linux'].includes(label),400,'Use the desktop app.')
@@ -312,7 +316,7 @@ export class CloudTasks {
         {op:'startDevice',challenge,label},{signal:this.controller.signal,timeout:10000})
       requireThat(this.signIn===signIn && result?.ok===true,409,'Sign-in has changed.')
       void this.finishSignIn(signIn)
-      return {challenge,expires,...(invitation?{shortCode:invitation.shortCode,codeId:invitation.id}:{})}
+      return {challenge,expires,...(invitation?{shortCode:invitation.shortCode}:{})}
     }catch(err){if(this.signIn===signIn) this.signIn=null;throw err}
   }
   async finishSignIn(entry){
@@ -441,9 +445,17 @@ export class CloudTasks {
     return !!(this.active && d?.accountId==='owner' && d.platform==='web' && this.workspace.bound(d) &&
       this.hub.identity(self).role==='owner')
   }
-  // The door takes the verified web workspace of the owner alone. A link whose workspace was never proved is not one.
+  // A web link whose workspace was verified as the owner's. One whose workspace was never proved is not one.
+  ownLink(d){
+    return d?.platform==='web' && !!this.workspace.bound(d) && !this.hub.data.cloud.unverifiedChatLinks?.includes(d.id)
+  }
+  // Whether a pairing of the owner's account counts as their own on this machine.
+  ownPairing(d){
+    return !d.cloudPin || !!this.active && (d.platform!=='web' || this.ownLink(d))
+  }
+  // The door takes the verified web workspace of the owner alone.
   engineOwner(self){
-    return this.pairingOwner(self) && !this.hub.data.cloud.unverifiedChatLinks?.includes(self)
+    return this.pairingOwner(self) && this.ownLink(this.hub.clipOwner(self))
   }
   // Contract 6.5, THE DOOR: the account of a member whose web workspace is bound by its pairing, else null.
   engineMember(self){
@@ -478,9 +490,12 @@ export class CloudTasks {
   // ready is the invitation whose code the person already sees. Its 5 minutes began then.
   async invite(accountId,browser,issuer,ready){
     const account=this.hub.account(accountId),prior=this.hub.invite
+    this.hub.refuseWatched(accountId)
     requireThat(this.active,403,'Connect Luma sync first.')
     requireThat(browser===undefined || typeof browser==='boolean',400,'Choose an invitation type.')
     const invitation=ready??appInvitation()
+    // Who drove the screen when the person asked for this code, or first saw it. A code of the portal names its own.
+    const drove=issuer?[]:[...(ready?.issuers??[]),...this.hub.driving(accountId)]
     const {pin}=invitation,key=this.hub.data.cloud.key
     const ownerWeb=browser && accountId==='owner'
     requireThat(!ownerWeb || (!this.signIn && !this.hub.data.cloud.signedOut),409,'Finish signing in before pairing your workspace.')
@@ -499,17 +514,14 @@ export class CloudTasks {
     }
     const ticket=this.hub.createInvite(accountId,null,invitation.code)
     ticket.cloudPin=pin
-    if(ready){
-      ticket.expires=Math.min(ticket.expires,ready.expires)
-      // The same code as the person saw, so the same tick.
-      if(ready.id) Object.assign(ticket,{id:ready.id,control:ready.control===true})
-    }
+    if(ready) ticket.expires=Math.min(ticket.expires,ready.expires)
     ticket.browser=browser===true
+    if(drove.length) ticket.issuers=[...new Set([...drove,...(ticket.issuers??[])])]
     if(issuer) Object.assign(ticket,{issuer,invitationId:randomUUID()})
     this.delay=0
     this.wake()
     return {link:'luma://pair?'+new URLSearchParams({url:site,pin,code:ticket.code}),expires:ticket.expires,
-      shortCode:invitation.shortCode,...(issuer?{id:ticket.invitationId}:{codeId:ticket.id})}
+      shortCode:invitation.shortCode,...(issuer?{id:ticket.invitationId}:{})}
   }
   // Hold a queue slot only during ordered work. Slow result uploads must
   // never serialize subsequent changes or repeats of an already claimed ID.

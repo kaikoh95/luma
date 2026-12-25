@@ -348,7 +348,7 @@ export function remoteHeader(key,create,go){
   return header
 }
 
-export function desktopControl(device,{session,ready,available,occupied,pending,trusted,request,view,stop,reconnect,blocked,queueSession,queueAction,chatTitle,full,untrust,getControl,locked}){
+export function desktopControl(device,{session,ready,available,occupied,pending,trusted,request,view,stop,reconnect,blocked,queueSession,queueAction,chatTitle,full,change,getControl,locked}){
   const actions=[]
   let message
   if(session){
@@ -370,15 +370,17 @@ export function desktopControl(device,{session,ready,available,occupied,pending,
       'Ask each time · For repeat access, set up full control on this Mac.':'Approve the request on this computer.'
     actions.push({key:'request',text:pending?'Connecting…':trusted?'Connect':'Request control',disabled:!ready||pending,run:()=>request(trusted===true)})
   }
-  if(getControl && device.online) actions.push({key:'grant',text:'Get full control',run:getControl})
-  // Who has full control of this computer, each with its stop.
-  for(const grant of full||[]) actions.push({key:'untrust-'+grant.id,kind:'danger',run:()=>untrust(grant.id),
-    text:grant.self?'Stop full control':'Stop full control: '+grant.name+
-      (grant.paired?', paired '+new Date(grant.paired).toLocaleDateString():'')})
+  if(getControl && device.online) actions.push({key:'grant',text:'Give full control',run:getControl})
+  // The owner's pairings, each with its stop. A stop is undone at the Mac or with its password, not from here.
+  for(const grant of full||[]) if(!grant.stopped){
+    const whose=grant.self?'':': '+grant.name+(grant.paired?', paired '+new Date(grant.paired).toLocaleDateString():'')
+    actions.push({key:'untrust-'+grant.id,kind:'danger',text:'Stop full control'+whose,run:()=>change(grant.id)})
+  }
   // The button for the password stands where the words of a locked Mac stood.
   if(locked && getControl && message===blocked) message='This Mac is locked.'
-  if(full?.some(grant=>grant.self)) message='Full control. '+message
-  if(full?.length) message+=' Terminals stay available. Unpair to remove all access.'
+  if(full?.some(grant=>grant.self && !grant.stopped)) message='Full control. '+message
+  if(full?.some(grant=>grant.stopped))
+    message+=' A stopped pairing gets full control back at the Mac, or on that device with the Mac\u2019s password.'
   const connect=trusted && ready && !pending && actions.some(action=>action.key==='request')?()=>request(true):undefined
   return {...device,message,actions,connect,session:queueSession||session,queueAction,chatTitle}
 }

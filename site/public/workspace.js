@@ -311,7 +311,7 @@ function desktopCards(source='desktops'){
       session:session?.id===initiatedScreen?session:null,
       queueSession:latest.assistance?.session?.target===d.id?latest.assistance.session:undefined,
       queueAction:desktopQueueAction,chatTitle:()=>undefined,
-      full:screenTarget(latest.assistance,d.id)?.fullControl,untrust:stopFullControl,
+      full:screenTarget(latest.assistance,d.id)?.fullControl,change:changeFullControl,
       locked:screenTarget(latest.assistance,d.id)?.grant==='locked',
       getControl:screenTarget(latest.assistance,d.id)?.grant?
         ()=>getFullControl(screenTarget(latest.assistance,d.id)?.grant==='locked'):undefined,
@@ -1654,7 +1654,7 @@ function renderControlNotice(){
 function getFullControl(locked){
   const current=peer
   if(!current) return
-  const sheet=window.LumaModal.open({title:'Get full control',size:'small'})
+  const sheet=window.LumaModal.open({title:'Give full control',size:'small'})
   const words=(locked?'This Mac is locked. ':'')+'Type its password to give this browser full control'+
     (locked?' and unlock it.':'. It can then see and use the screen without asking on the Mac.')
   async function submit(password){
@@ -1675,9 +1675,9 @@ function getFullControl(locked){
       return ''
     }catch(error){return error.message}
   }
-  sheet.body.append(unlockForm(document,{submit,cancel:()=>sheet.close(),words,action:'Get full control'}))
+  sheet.body.append(unlockForm(document,{submit,cancel:()=>sheet.close(),words,action:'Give full control'}))
 }
-async function stopFullControl(deviceId){
+async function changeFullControl(deviceId){
   const current=peer
   try{
     await session()
@@ -2389,8 +2389,9 @@ $('join').onsubmit=e=>{
 }
 $('disconnect').onclick=async()=>{
   if(working || !peer) return
-  const asked=peer.pool
-  const yes=await window.LumaModal.confirm({title:'Disconnect?',intro:'Remove this Constellation from every browser signed in to this account? The coordinator will be asked to remove the link, synced chats and pending work. If it is offline, check that computer separately.',action:'Disconnect',danger:true})
+  const asked=peer.pool,stops=latest?.unpairStops
+  const yes=await window.LumaModal.confirm({title:'Disconnect?',intro:'Remove this Constellation from every browser signed in to this account? The coordinator will be asked to remove the link, synced chats and pending work. If it is offline, check that computer separately.'+
+    (stops?' Full control also stops for '+stops.join(', ')+', which this browser paired. They stay paired.':''),action:'Disconnect',danger:true})
   // What was asked about may be gone by now, or another one may be open.
   if(!yes || working || peer?.pool!==asked) return
   run(async()=>{

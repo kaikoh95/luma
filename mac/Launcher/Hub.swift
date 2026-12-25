@@ -55,6 +55,7 @@ final class Hub: PressHub {
         var screenRequest: String? = nil
         var screenPaired: Bool? = nil
         var granted: [Granted]? = nil
+        var controlReview: Int? = nil
     }
     /// Full control that was given in the last day.
     struct Granted: Decodable, Equatable { let name, at: String }
@@ -230,15 +231,13 @@ final class Hub: PressHub {
         }
         let devices: [Device]
         let requests: Bool
+        // The owner's browser links that are not verified: named, with nothing to press.
+        struct Unverified: Decodable, Equatable, Identifiable { let id, name: String }
+        var unverified: [Unverified]? = nil
     }
 
     func screenPairings() async throws -> ScreenPairings {
         try JSONDecoder().decode(ScreenPairings.self, from: await hostData("trust"))
-    }
-    /// The full-control tick beside a code that this Mac shows. The page asks the hub whether it was set.
-    func offerControl(_ code: String) async throws {
-        let change: [String: Any] = ["invite": code, "control": true]
-        _ = try await hostData("trust", body: try JSONSerialization.data(withJSONObject: change))
     }
     func trust(_ device: ScreenPairings.Device, enabled: Bool, agent: Bool) async throws {
         var change: [String: Any] = ["deviceId": device.id, "enabled": enabled, "agent": agent]
@@ -321,13 +320,15 @@ final class Hub: PressHub {
             let screenPaired: Bool?
             let asking: [Asking]?
             let granted: [Granted]?
+            let controlReview: Int?
         }
         if let status = try? JSONDecoder().decode(Summary.self, from: data) {
             guard status.pending >= 0, status.working >= 0, status.waiting >= 0,
                   (status.screenAccounts ?? 0) >= 0 else { throw StartupError("Invalid coordinator counts.") }
             let setup = SetupStatus(screenAccounts: status.screenAccounts, agent: status.agent, linked: status.linked,
                                     trustedSession: status.trustedSession, screenRequest: status.screenRequest,
-                                    screenPaired: status.screenPaired, granted: status.granted)
+                                    screenPaired: status.screenPaired, granted: status.granted,
+                                    controlReview: status.controlReview)
             return (status.pending, status.sharing, setup, status.working, status.waiting, status.asking ?? [])
         }
         // An old snapshot can still describe setup and pending requests, but

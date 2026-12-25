@@ -25,5 +25,6 @@ export function hostStatus(hub,assistance,linked){
   const agent=!model?.on?'off':model.external===null?'ready':model.external?'external':'local'
   return {pending,working,waiting,sharing:screen.session?.active===true && screen.session?.hosting!==false,linked:!!peer,agent,
     ...(screen.granted?{granted:screen.granted}:{}),
+    ...(screen.controlReview?.some(d=>!d.unverified)?{controlReview:screen.controlReview.filter(d=>!d.unverified).length}:{}),
     ...((screen.hostAvailable??screen.available)?{screenAccounts:screen.accounts.length+Number(!!screen.upstream?.enabled)}:{})}
 }
