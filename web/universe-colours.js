@@ -13,5 +13,30 @@ export const COLOURS = Object.freeze([
 /** @param {unknown} value a colour that is not known is read as sea */
 export const colourOf = value => COLOURS.find(one => one.id === value)?.id ?? 'sea'
 
+/**
+ * One row of round buttons, as in a colour picker: a radio group in which each button has its colour's name.
+ * @param {any} document @param {unknown} chosen
+ */
+export function colourRow(document, chosen) {
+  const make = (tag, attrs) => {
+    const node = document.createElement(tag)
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value)
+    return node
+  }
+  const set = make('fieldset', {class: 'universe-colours'})
+  const legend = make('legend', {})
+  legend.textContent = 'Colour'
+  const row = make('div', {class: 'universe-swatches'})
+  const radios = COLOURS.map(({id, label}) => {
+    const attrs = {type: 'radio', name: 'universe-colour', class: 'universe-swatch', 'data-colour': id}
+    const radio = make('input', {...attrs, 'aria-label': label, title: label})
+    radio.checked = id === colourOf(chosen)
+    return {id, radio}
+  })
+  row.append(...radios.map(one => one.radio))
+  set.append(legend, row)
+  return {element: set, value: () => radios.find(one => one.radio.checked)?.id ?? colourOf(chosen)}
+}
+
 /** @param {unknown[]} used the first colour that no Universe has, and sea where all are taken */
 export const nextColour = used => COLOURS.find(one => !used.map(colourOf).includes(one.id))?.id ?? 'sea'

@@ -364,7 +364,7 @@ test('Create Universe writes one with the chosen name and machines into the loca
   await flush()
   const sheet = page.sheet()
   const input = label => sheet.all().find(node => node.getAttribute?.('aria-label') === label)
-  const name = input('Universe name'),
+  const name = input('Name of the new Universe'),
     laptop = input('Laptop')
   assert.equal(name.value, 'My Second Workspace')
   assert.ok(sheet.textContent.includes('Your current Universe is called Personal'))

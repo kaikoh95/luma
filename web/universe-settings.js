@@ -5,6 +5,7 @@
 // with Pause sync and Resume sync as far as the runtime of that surface has them.
 import icons from './icons.js'
 import {universeName} from './universe-client.js'
+import {colourOf, colourRow} from './universe-colours.js'
 
 // All computers as they were ticked: nothing about them is written.
 const SAME = Symbol('same')
@@ -179,6 +180,8 @@ export function universeSettings(page) {
     const unnamed = page.first ? 'Personal' : 'My Universe'
     const before = page.graph.name || unnamed
     name.value = before
+    const was = colourOf(page.graph.colour)
+    const colours = colourRow(document, was)
     const home = el('input', '', {type: 'checkbox'})
     home.checked = !!page.isDefault
     home.disabled = !!page.isDefault
@@ -244,6 +247,7 @@ export function universeSettings(page) {
       'Universe settings',
       [
         control('Universe name', name),
+        colours.element,
         ...(runtime?.local && page.makeDefault ? [homeControl] : []),
         ...(machines ? [machines.group] : []),
         learningControl,
@@ -255,6 +259,7 @@ export function universeSettings(page) {
         const rest = data => {
           // The name that stands in for none is not stored as one.
           if (name.value !== before) data.name = universeName(name.value)
+          if (colours.value() !== was) data.colour = colours.value()
           data.settings = {
             learning: learning.checked,
             provider: provider.value,
@@ -275,6 +280,8 @@ export function universeSettings(page) {
           throw Error('Nothing was changed.')
         if (home.checked && !page.isDefault) await page.makeDefault()
         await load()
+        // The label under the circle takes a new name and colour at once.
+        await page.SHELL?.universe?.refresh?.()
       }
     )
     // What acts on the whole Universe stands at the start of the row, as today's destructive actions do.

@@ -126,6 +126,10 @@ async function loadEngine(){
     engineShell=made
     newChats=chatsNow
     universeShown=universeLabel(document.querySelector('#luma-agent .la-universe'),{now:made.universe,shell:made.shell,graphs})
+    const {followUniverse,homeWork}=await import('./universe-now.js')
+    if(version!==generation) return
+    view.count(homeWork(made.shell,view.recount))
+    followUniverse(made.shell,view.recount)
     handOver()
     alerts.sync(made.on('chat') && latest?.account?.role==='owner')
     // The page that stands is drawn again, so that today's code of it stops where a product takes its place.
@@ -173,6 +177,7 @@ function dropEngine(){
   newChats=undefined
   universeShown?.dispose()
   universeShown=undefined
+  view.count(undefined)
   engineShell?.dispose()
   engineShell=engineLoading=enginePage=undefined
   productHost.remove()

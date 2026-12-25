@@ -9,7 +9,7 @@ import {loadingShell, sheets} from './loading-shell.js'
 import {openNotes} from './note-link.js'
 import {noteList} from './note-list.js'
 import {createNoteStore} from './note-store.js'
-import {followUniverse} from './universe-now.js'
+import {followUniverse, otherName} from './universe-now.js'
 
 const UNDO_MS = 12000,
   SYNC_MS = 5000,
@@ -34,6 +34,7 @@ const editorParts = async () => {
     createPlayer: player.createPlayer,
     dropTakeNote: recorder.dropTakeNote,
     referenceSource: references.referenceSource,
+    byUniverse: references.byUniverse,
     noteName: references.noteName
   }
 }
@@ -170,6 +171,16 @@ export function mount(host, shell, seed, parts = {}) {
       }
     }
   }
+  // The list of drawings is that of the Universe of the note.
+  const drawingsIn = (engine, home) =>
+    engine && home
+      ? Object.create(engine, {
+          call: {
+            value: (entry, input, options) =>
+              engine.call(entry, entry === 'diagrams.list' ? {...input, universe: home} : input, options)
+          }
+        })
+      : engine
   const closed = () => Object.assign(Error('closed'), {code: 'closed'})
 
   // ---------------------------------------------------------------- the door
@@ -503,19 +514,23 @@ export function mount(host, shell, seed, parts = {}) {
       land(load, noteBox)
       const home = note ? (store.universeOf?.(note.id) ?? null) : (shell.universe?.id() ?? null)
       tell(home)
+      const source =
+        seed?.references ??
+        made.referenceSource(
+          () => shell.state(),
+          (query, signal) => shell.today('organizer', query, signal)
+        )
       /** @type {any} */
       let mine = null
       mine = made.notePage(noteBox, {
         ...data,
         ...(recordingKey != null && {recordingKey}),
         // The picker of a diagram and Ask AI on a drawing ask the engine.
-        ...(classes?.notes === 'v1' && classes.diagrams === 'v1' && {engine: shell.engine}),
-        references:
-          seed?.references ??
-          made.referenceSource(
-            () => shell.state(),
-            (query, signal) => shell.today('organizer', query, signal)
-          ),
+        ...(classes?.notes === 'v1' && classes.diagrams === 'v1' && {engine: drawingsIn(shell.engine, home)}),
+        // Its @ search names the notes of other Universes than that of this note.
+        references: made.byUniverse
+          ? made.byUniverse(source, id => otherName(shell, store.universeOf?.(id), home))
+          : source,
         portal,
         store: storeIn(home, !note),
         player: made.createPlayer,

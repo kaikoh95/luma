@@ -4,7 +4,7 @@
 // when the coordinator has answered and nothing younger waits.
 import {noteRows, noteSearch, noteTags} from './note-lines.js'
 import {noteName} from './references.js'
-import {sendable} from './universe-now.js'
+import {otherName, sendable} from './universe-now.js'
 
 // The sentences of today's organizer for the same refusals.
 const say = {
@@ -276,7 +276,7 @@ export function createNoteStore({
   // ---------------------------------------------------------------- the list without the coordinator
   // The HEADs of notes.heads (Contract 5.11, 3) from the copy, in its order and in one page. What the copy does not
   // hold is null: the public shares, and what the text says where a deleted note came without it.
-  function headsOfCopy(query, filter) {
+  function headsOfCopy(query, filter, elsewhere = false) {
     const now = copy()
     const media = new Map(now.rows.filter(record => record.table === 'media').map(record => [record.id, record.row]))
     const matches = noteSearch(query)
@@ -288,7 +288,7 @@ export function createNoteStore({
       if (table !== 'notes' || (row.status === 'deleted') !== (filter.deleted === true)) continue
       // With no first Universe known nothing of before is left out.
       const home = chosen && homeIn(row, all)
-      if (home && home !== chosen) continue
+      if (elsewhere ? !home || home === chosen || !choiceOf(now, row.id) : home && home !== chosen) continue
       const body = row.body ?? {}
       const text = typeof body.text === 'string' ? body.text : null
       const attached = (body.files ?? []).map(id => media.get(id)).filter(file => file && file.status !== 'deleted')
@@ -319,12 +319,20 @@ export function createNoteStore({
         updatedAt: body.updatedAt ?? null,
         author: row.author ?? null,
         draftedBy: row.draftedBy ?? null,
-        deleted: row.status === 'deleted'
+        deleted: row.status === 'deleted',
+        ...(elsewhere && {elsewhere: otherName(shell, home, chosen) ?? 'Deleted Universe'})
       })
     }
     const at = head => String(head.updatedAt ?? '')
     found.sort((a, b) => Number(b.pinned) - Number(a.pinned) || at(b).localeCompare(at(a)) || (a.id < b.id ? -1 : 1))
     return {items: found, next: null, total: found.length}
+  }
+
+  // A note that needs the person's choice is never hidden by the chosen Universe: it stands before the list.
+  function withChoices(page, query, filter, cursor) {
+    if (cursor != null || Object.keys(filter).length || !shell.universe?.id()) return page
+    const {items} = headsOfCopy(query, filter, true)
+    return items.length ? {...page, items: [...items, ...page.items], total: page.total + items.length} : page
   }
 
   // ---------------------------------------------------------------- writing
@@ -406,24 +414,26 @@ export function createNoteStore({
   async function today({universe: named, ...data}) {
     if (data.id !== undefined) await flushNote(data.id)
     const sent = data.version === undefined ? data : {...data, version: await todayVersion(data.id, data.version)}
-    // A preview for a note that is not saved yet learns from the Universe that the note will be in.
+    // A preview for a note that is not saved yet learns from the Universe that the note will be in, and a file that
+    // makes a note puts it there.
     const universe = sendable(shell, named)
-    if (universe && data.op === 'insights') sent.universe = universe
-    const answer = await shell.today('organizer', sent)
+    const makes = data.op === 'attachment' && data.action === 'write' && data.id === undefined
+    const asked = universe && (data.op === 'insights' || makes) ? {...sent, universe} : sent
+    let answer
+    try {
+      answer = await shell.today('organizer', asked)
+    } catch (/** @type {any} */ error) {
+      // The Universe is not there any more: the file is kept all the same, in the first one.
+      if (!(makes && universe && error?.code === 'invalid_input')) throw error
+      answer = await shell.today('organizer', sent)
+    }
     open_()
     if (!answer?.saved) return answer
     await trySync()
     open_()
-    let now = copy()
-    let record = noteOf(now, answer.saved.id)
+    const now = copy()
+    const record = noteOf(now, answer.saved.id)
     if (!record) return answer
-    // A file made this note on the coordinator, which put it in the first Universe: it moves where it was written.
-    if (universe && data.op === 'attachment' && homeIn(record.row, shell.universe.all()) !== universe) {
-      await edit(record.id, {op: 'edit', fields: {universe}}, {universe: record.row.universe ?? 'none'})
-      open_()
-      now = copy()
-      record = noteOf(now, record.id)
-    }
     const saved = {...answer.saved, version: versionOf(record, now.outbox)}
     return {...answer, saved: hand(saved, record)}
   }
@@ -789,7 +799,9 @@ export function createNoteStore({
       // The coordinator has no filter of open tasks: the copy of this device answers it.
       if (filter.tasks) return headsOfCopy(query, filter)
       try {
-        return await client.call('notes.heads', input, {signal: asked, once: true})
+        const found = await client.call('notes.heads', input, {signal: asked, once: true})
+        open_()
+        return withChoices(found, query, filter, cursor)
       } catch (error) {
         // One try. No answer, an answer to slow down and a fault on the way count as not reached, and the list
         // comes from the copy at once. Every other refusal of the coordinator is handed on.
@@ -797,7 +809,7 @@ export function createNoteStore({
         const reached = code && code !== 'unreachable' && status !== 0 && status !== 429 && !(status >= 500)
         if (asked.aborted || reached) throw error
         open_()
-        return headsOfCopy(query, filter)
+        return withChoices(headsOfCopy(query, filter), query, filter, cursor)
       }
     },
     open,

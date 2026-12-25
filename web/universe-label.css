@@ -67,4 +67,14 @@ dialog.luma-sheet button.la-universe-row:focus-visible{outline:2px solid var(--t
     drop-shadow(0 1px 2px color-mix(in srgb,var(--universe) 16%,transparent))
 }
 :root[data-universe] #welcome .orb:before{background:color-mix(in srgb,var(--universe) 30%,transparent)}
+:root[data-universe] #welcome .aurora{
+  background:radial-gradient(ellipse at 38% 45%,color-mix(in srgb,var(--universe) 20%,transparent),transparent 45%),
+    radial-gradient(ellipse at 62% 42%,color-mix(in srgb,var(--universe) 14%,transparent),transparent 41%),
+    radial-gradient(ellipse at 51% 60%,color-mix(in srgb,var(--universe) 9%,transparent),transparent 46%)
+}
+:root[data-theme=dark][data-universe] #welcome .aurora{
+  background:radial-gradient(ellipse 24% 36% at 50% 50%,color-mix(in srgb,var(--universe) 20%,transparent),transparent),
+    radial-gradient(ellipse 44% 48% at 42% 46%,color-mix(in srgb,var(--universe) 13%,transparent),transparent),
+    radial-gradient(ellipse 37% 45% at 63% 43%,color-mix(in srgb,var(--universe) 10%,transparent),transparent)
+}
 @media(forced-colors:active){.la-universe-dot{forced-color-adjust:none}}

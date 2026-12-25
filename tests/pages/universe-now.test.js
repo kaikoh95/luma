@@ -1,7 +1,7 @@
 // A window keeps its Universe, one that is gone gives way to the default one, and no account sees another's.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {createUniverseNow, usedWords} from '../../web/universe-now.js'
+import {createUniverseNow, homeWork, usedWords} from '../../web/universe-now.js'
 import {flush} from './dom.js'
 
 const storage = () => {
@@ -99,4 +99,18 @@ test('what a turn used is counted by its kind', () => {
     '2 things'
   )
   assert.equal(usedWords([]), null)
+})
+
+test('Home counts the goals and schedules of the chosen Universe alone', async () => {
+  const shell = {
+    universe: {id: () => 'work', all: () => [{id: 'work'}]},
+    engine: {call: async entry => ({items: [{id: entry === 'workflows.goals' ? 'g1' : 's2'}], next: null})}
+  }
+  let drawn = 0
+  const numbers = homeWork(shell, () => drawn++)
+  const state = {goals: [{id: 'g1'}, {id: 'g2'}], schedules: [{id: 's1'}, {id: 's2'}], linkedWork: {}}
+  numbers.narrow(state)
+  await flush()
+  const seen = numbers.narrow(state)
+  assert.deepEqual([drawn, seen.goals, seen.schedules, seen.linkedWork], [1, [{id: 'g1'}], [{id: 's2'}], undefined])
 })

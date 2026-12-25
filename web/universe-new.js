@@ -2,7 +2,7 @@
 // The dialog of one more Universe. The page of Universes and the switcher open it.
 import {sheets} from './loading-shell.js'
 import {newUniverse, suggestedName, universeName} from './universe-client.js'
-import {COLOURS, nextColour} from './universe-colours.js'
+import {colourRow, nextColour} from './universe-colours.js'
 
 export const styles = ['/universe-list.css', '/universe.css']
 
@@ -69,23 +69,14 @@ export async function openNewUniverse(ports) {
   if (spaces.length === 1 && !spaces[0].name) {
     rename = el('input', '', {maxlength: '120'})
     rename.value = 'Personal'
-    sheet.body.append(el('p', 'Your current Universe is called Personal'), field('Rename it', rename))
+    sheet.body.append(el('p', 'Your current Universe is called Personal'), field('Rename ' + rename.value, rename))
   }
   const name = el('input', '', {maxlength: '120', required: ''})
   name.value = suggestedName(spaces.length)
 
-  const colours = group('Colour')
-  colours.className = 'universe-colours'
   const free = nextColour(spaces.map(space => space.colour))
-  const swatches = COLOURS.map(colour => {
-    const radio = el('input', '', {type: 'radio', name: 'universe-colour'})
-    radio.checked = colour.id === free
-    const label = field(colour.label, radio)
-    label.append(el('span', '', {class: 'universe-colour-dot', 'data-colour': colour.id, 'aria-hidden': 'true'}))
-    colours.append(label)
-    return {id: colour.id, radio}
-  })
-  sheet.body.append(field('Universe name', name), colours)
+  const colours = colourRow(document, free)
+  sheet.body.append(field('Name of the new Universe', name), colours.element)
 
   const devices = own.devices()
   const computers = devices.map(device => {
@@ -132,7 +123,7 @@ export async function openNewUniverse(ports) {
     if (sheet.issue.textContent) return
     submit.disabled = true
     const id = crypto.randomUUID()
-    const colour = swatches.find(one => one.radio.checked)?.id ?? free
+    const colour = colours.value()
     const wanted = rename ? universeName(rename.value) : ''
     const ticked = new Set(offered.filter(one => one.box.checked).map(one => one.id))
     try {
