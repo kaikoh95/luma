@@ -6,7 +6,7 @@ import {composerMenu} from './agent-files.js'
 import {chatFiles, fileSize, uploadFile} from './chat-files.js'
 import icons from './icons.js'
 import {chip as referenceChip, mentioned, picker as referencePicker} from './reference-card.js'
-import {scoped as routeChip} from './provider-settings.js'
+import {chosenMode, modeLine, scoped as routeChip} from './provider-settings.js'
 import {sizeText} from './request-card.js'
 
 const NOT_APPROVED = 'This message does not answer the question above.'
@@ -158,6 +158,8 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}, 
     machines = /** @type {any[]} */ ([]),
     takes = /** @type {any} */ (null),
     pinned = '',
+    // What providers.list said last, and the choice that wins for this chat: the line about the mode is made of them.
+    routed = /** @type {{listed: any, pin: any} | null} */ (null),
     // The key of a send that was taken back, whose outcome the turn tells later.
     undone = /** @type {string | null} */ (null)
   // The send whose Undo line stands, its timer, and the sends whose line has had its time.
@@ -180,6 +182,7 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}, 
     tray = node('div', 'files'),
     field = node('textarea', 'text'),
     under = node('p', 'kept'),
+    asks = node('p', 'kept'),
     tools = node('div', 'composer-tools'),
     actions = node('div', 'composer-actions'),
     choose = node('input'),
@@ -220,9 +223,12 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}, 
   viewer.setAttribute('aria-label', 'File preview')
   look.setAttribute('aria-expanded', 'false')
   // The AI and model of this chat stand in a dialog that this entry opens, as Chat settings does on Home.
-  const settings = entry('settings', 'SlidersHorizontal', 'Chat settings', () =>
+  function openSettings() {
     shell.modal(route, {title: 'Chat settings'})
-  )
+    // What was chosen there is read again when the dialog is closed.
+    route.closest?.('dialog')?.addEventListener('close', () => !disposed && readRoute(), {once: true})
+  }
+  const settings = entry('settings', 'SlidersHorizontal', 'Chat settings', openSettings)
   const chosenName = node('small', 'chosen')
   settings.append(chosenName)
   // One flag of the draft as an entry that is ticked or not.
@@ -352,7 +358,13 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}, 
   stop.setAttribute('aria-label', 'Stop task')
   actions.append(sendButton, stop)
   const box = node('div', 'composer-box')
-  box.append(chips, tray, viewer, field, bar, under)
+  const asksWords = node('span'),
+    asksChange = button('mode', 'Change', openSettings)
+  asksChange.className = 'ls-link'
+  asksChange.setAttribute('aria-label', 'Change the permission mode')
+  asks.append(asksWords, ' ', asksChange)
+  asks.hidden = true
+  box.append(chips, tray, viewer, field, bar, under, asks)
   root.append(rows, remotes, status, box)
   host.append(root)
 
@@ -490,6 +502,7 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}, 
       const chosen = name => listed.choices.find(choice => choice.name === name)?.pin
       const own = chosen('route.chat.' + chat)
       const pin = own ?? chosen('route.role.reasoning-only')
+      routed = {listed, pin: own ?? chosen('route.feature.luma.ask') ?? chosen('route.role.reasoning-only')}
       takes = null
       pinned = ''
       let whole = false
@@ -777,6 +790,20 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}, 
 
   // Drawing. The text field is never drawn anew: only what stands around it.
 
+  // A chat whose program does not ask says so, in one line under the box.
+  function paintAsks() {
+    const pin = routed?.pin
+    const at = draft.machine ?? pin?.machine
+    const program = machines.find(one => one.id === at)?.providers?.find(one => one.provider === pin?.provider)
+    let line = /** @type {string | null} */ (null)
+    if (routed && program?.type === 'cli') {
+      const of = {name: 'route.chat.' + chat, machine: at, provider: pin.provider}
+      line = modeLine(program.label, pin.mode ?? chosenMode(routed.listed, of))
+    }
+    asksWords.textContent = line ?? ''
+    asks.hidden = !line
+  }
+
   function paintKept() {
     under.textContent = kept === 'tab' && filled(draft) ? 'Kept in this tab only' : ''
     under.hidden = !under.textContent
@@ -1013,6 +1040,7 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}, 
     pause.hidden = !pausable()
     steer.disabled = blocked
     paintKept()
+    paintAsks()
   }
 
   // The person

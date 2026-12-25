@@ -407,11 +407,11 @@ test('a pin that nobody agreed to shows why and asks for the yes, without saying
   assert.doesNotMatch(at.text(), /This connection has changed/)
 })
 
-test('each mode that hub/cli-preferences.js can give shows its label of today, and an unknown one its ID', async () => {
+test('each mode that hub/cli-preferences.js can give shows its name, automatic and full access first, and an unknown one its ID', async () => {
   const modes = {
     codex: ['automatic', 'read-only', 'workspace-write'],
-    claude: ['dontAsk', 'auto', 'plan', 'acceptEdits', 'brandNew'],
-    'gemini-cli': ['auto_edit', 'plan', 'default']
+    claude: ['dontAsk', 'auto', 'plan', 'acceptEdits', 'bypassPermissions', 'manual', 'brandNew'],
+    'gemini-cli': ['auto_edit', 'plan', 'default', 'yolo']
   }
   const data = listed({
     machines: [
@@ -428,9 +428,17 @@ test('each mode that hub/cli-preferences.js can give shows its label of today, a
       .options(`program:m1:${name}:mode:default`)
       .slice(1)
       .map(option => option[1])
-  assert.deepEqual(labels('codex'), ['Automatic review', 'Read only', 'Workspace write'])
-  assert.deepEqual(labels('claude'), ['Don’t ask', 'Automatic review', 'Plan only', 'Accept edits', 'brandNew'])
-  assert.deepEqual(labels('gemini-cli'), ['Automatic edits', 'Plan only', 'Standard review'])
+  assert.deepEqual(labels('codex'), ['Automatic, asks rarely', 'Read only', 'Workspace write'])
+  assert.deepEqual(labels('claude'), [
+    'Automatic, asks rarely',
+    'Full access',
+    'Refuse what is not allowed yet',
+    'Plan only',
+    'Accept edits',
+    'Ask each time',
+    'brandNew'
+  ])
+  assert.deepEqual(labels('gemini-cli'), ['Full access', 'Automatic edits', 'Plan only', 'Standard review'])
   await at.pick('program:m1:claude:mode:chat', 'plan')
   assert.deepEqual(at.sent(), [
     {name: 'providers.program.m1.claude', value: {model: null, effort: null, modes: {chat: 'plan'}}}
@@ -563,5 +571,26 @@ test('choosing an AI sets the AI that answers and the AI of tasks, and grants no
     {name: 'providers.consent.m1.claude', value: {name: 'Claude Code', to: 'to_claude'}},
     {name: 'route.role.reasoning-only', value: pin('m1', 'claude')},
     {name: 'route.role.machine-run', value: pin('m1', 'claude')}
+  ])
+})
+
+test('full access is written only after its button, and the one list of AIs keeps it as the program default', async () => {
+  const data = listed({
+    choices: [choice('route.role.reasoning-only', pin('m1', 'claude')), choice('route.role.machine-run')]
+  })
+  data.machines[0].providers[1].modes = ['default', 'auto', 'bypassPermissions']
+  const at = await page({data})
+  await at.pick('planner:mode', 'bypassPermissions')
+  assert.deepEqual(at.sent(), [])
+  assert.match(at.text(), /Luma still asks before a Shortcut/)
+  await at.press('planner:mode:full:no')
+  assert.deepEqual(at.sent(), [])
+  await at.pick('planner:mode', 'bypassPermissions')
+  await at.press('planner:mode:full:yes')
+  assert.deepEqual(at.sent(), [
+    {
+      name: 'providers.program.m1.claude',
+      value: {model: null, effort: null, modes: {default: 'bypassPermissions'}}
+    }
   ])
 })
