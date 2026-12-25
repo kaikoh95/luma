@@ -41,78 +41,68 @@ export function addIcon(button, name) {
 
 /** @param {any} page */
 export function universeSettings(page) {
-  const {root, runtime, devices, navigate, load, perform, availableMachines} = page
+  const {runtime, devices, navigate, load, availableMachines} = page
   function close() {
-    if (page.dialog?.open) page.dialog.close()
-    page.dialog?.remove()
+    const sheet = page.dialog
     page.dialog = undefined
+    sheet?.close()
   }
-  function modal(title, cancel) {
+  // The one sheet of the page: it takes the place of the one before it.
+  function modal(title, form = false) {
     close()
-    const element = (page.dialog = el('dialog', '', {class: 'universe-modal', 'aria-label': title}))
-    shell().LumaModal.header(element, title)
-    element.addEventListener(
-      'close',
-      () => {
-        if (page.dialog !== element) return
-        page.dialog = undefined
-        element.remove()
-        if (cancel) cancel()
-      },
-      {once: true}
-    )
-    root.append(element)
-    element.showModal()
-    return element
+    const sheet = shell().LumaModal.open({
+      title,
+      form,
+      closed: () => {
+        if (page.dialog === sheet) page.dialog = undefined
+      }
+    })
+    return (page.dialog = sheet)
   }
-  function action(title, run) {
-    const control = button(title, perform(run))
-    return control
+  // A button of a sheet: what it throws stands in the sheet.
+  function action(sheet, title, run, variant = '') {
+    const node = button(title, sheet.act(run))
+    node.className = ('luma-modal-action ' + variant).trim()
+    return node
   }
   function editMachine(id) {
     const machine = page.graph.machines.find(m => m.id === id)
     const sheet = modal(machine?.name || 'Unavailable machine')
-    sheet.append(el('p', 'These entries apply only to tasks on this machine.'))
+    sheet.body.append(el('p', 'These entries apply only to tasks on this machine.'))
     for (const entry of page.graph.entries.filter(e => e.machine === id))
-      sheet.append(button(entry.title, () => navigate(entry.id)))
+      sheet.body.append(action(sheet, entry.title, () => navigate(entry.id)))
     if (page.mode !== 'view' && availableMachines().some(m => m.id === id))
-      sheet.append(
-        button('Add entry', () => {
-          close()
-          page.addEntry(id)
-        })
+      sheet.footer.append(
+        action(
+          sheet,
+          'Add entry',
+          () => {
+            close()
+            page.addEntry(id)
+          },
+          'primary'
+        )
       )
   }
   function withForm(title, fields, save) {
-    const sheet = modal(title),
-      form = el('form'),
-      issue = el('p', '', {role: 'alert'})
-    const submit = el('button', 'Save', {type: 'submit', class: 'universe-primary'})
-    const actions = el('footer', '', {class: 'universe-form-actions'})
-    const cancel = button('Cancel', () => sheet.close())
-    cancel.className = 'universe-secondary'
-    actions.append(cancel, submit)
-    form.append(...fields, issue, actions)
+    const sheet = modal(title, true)
+    const submit = el('button', 'Save', {type: 'submit', class: 'luma-modal-action primary'})
+    const cancel = action(sheet, 'Cancel', () => sheet.close())
+    sheet.body.append(...fields)
+    sheet.footer.append(cancel, submit)
     // An unsaved field: what dirty() of the mount answers for.
     for (const type of ['input', 'change'])
-      form.addEventListener(type, () => {
+      sheet.form.addEventListener(type, () => {
         sheet.touched = true
       })
-    form.onsubmit = async event => {
+    const run = sheet.act(async () => {
+      await save()
+      if (page.dialog === sheet) close()
+    })
+    sheet.form.onsubmit = event => {
       event.preventDefault()
-      if (submit.disabled) return
-      submit.disabled = true
-      issue.textContent = ''
-      try {
-        await save()
-        if (page.dialog === sheet) close()
-      } catch (err) {
-        issue.textContent = err.message
-      } finally {
-        submit.disabled = false
-      }
+      return run()
     }
-    sheet.append(form)
     return sheet
   }
   function membership(members) {
@@ -125,7 +115,7 @@ export function universeSettings(page) {
       const box = el('input', '', {type: 'checkbox'})
       box.checked = !members || members.includes(device.id)
       const label = control(device.name, box)
-      label.className = 'universe-toggle'
+      label.className = 'luma-toggle'
       group.append(label)
       return {id: device.id, box}
     })
@@ -187,7 +177,7 @@ export function universeSettings(page) {
     learning.checked = current.learning !== false
     effort.value = current.effort
     const learningControl = control('Self-improvement', learning)
-    learningControl.className = 'universe-toggle'
+    learningControl.className = 'luma-toggle'
     const sheet = withForm(
       'Universe settings',
       [
@@ -218,16 +208,20 @@ export function universeSettings(page) {
       ['Disconnect', page.disconnect]
     ]) {
       if (!run) continue
-      const away = button(word, () => {
-        close()
-        run(null)
-      })
-      away.className = 'universe-danger'
-      sheet.querySelector('footer').prepend(away)
+      const away = action(
+        sheet,
+        word,
+        () => {
+          close()
+          run(null)
+        },
+        'danger'
+      )
+      sheet.footer.prepend(away)
     }
     if (page.SHELL && runtime?.status) {
       const sync = el('section', '', {class: 'universe-sync'})
-      sheet.querySelector('[role=alert]').before(sync)
+      sheet.body.append(sync)
       const show = async () => {
         const {expires, paused} = await runtime.status()
         if (page.dialog !== sheet) return
@@ -278,23 +272,28 @@ export function universeSettings(page) {
 
   function proposal(row) {
     const sheet = modal(row.title)
-    sheet.append(el('p', row.text))
-    if (row.evidence) sheet.append(el('p', row.evidence))
-    if (row.theme) sheet.append(el('p', 'Suggested theme · ' + row.theme))
+    sheet.body.append(el('p', row.text))
+    if (row.evidence) sheet.body.append(el('p', row.evidence))
+    if (row.theme) sheet.body.append(el('p', 'Suggested theme · ' + row.theme))
     if (page.mode === 'view') return
-    sheet.append(
-      button('Review and edit', () => {
-        close()
-        page.review(row.id)
-      }),
-      action('Dismiss', async () => {
+    sheet.footer.append(
+      action(sheet, 'Dismiss', async () => {
         await page.client.change(current => {
           current.proposals = current.proposals.filter(p => p.id !== row.id)
         })
         close()
         await load()
-      })
+      }),
+      action(
+        sheet,
+        'Review and edit',
+        () => {
+          close()
+          page.review(row.id)
+        },
+        'primary'
+      )
     )
   }
-  return {close, modal, settings, proposal, editMachine}
+  return {close, settings, proposal, editMachine}
 }

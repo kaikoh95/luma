@@ -34,7 +34,7 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
   skeleton.setAttribute('aria-label','Loading Beams')
   listing.append(skeleton)
   host.replaceChildren(...(header?[header]:[]),status,listing,connect,viewer)
-  let current,stopped=false,request=0,loading=false,ops=0,last,frame,editor,setup,claim,browserChoice
+  let current,stopped=false,request=0,loading=false,ops=0,last,frame,editor,setup,claim,browserChoice,asking
   // What the last list said, whether the host answered it, and what was deleted.
   let latest,panel,reachable=true
   const deleted=new Set(),reasons=new Map()
@@ -49,6 +49,7 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
   document.addEventListener('visibilitychange',wake)
   function stop(){
     stopped=true
+    asking?.close()
     stopTimer()
     document.removeEventListener('visibilitychange',wake)
     if(frame) frame.removeAttribute('src')
@@ -94,8 +95,13 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
     }catch(error){tell(error.message);control.disabled=false}
     finally{ops--}
   }
+  // One question. false too once the panel has stopped.
+  async function confirmed(question){
+    const yes=await window.LumaModal.confirm({...question,danger:true,fill:sheet=>{asking=sheet}})
+    return yes && !stopped
+  }
   async function remove(workflow,control){
-    if(!window.confirm('Delete '+workflow.name+'? This cannot be undone.')) return
+    if(!await confirmed({title:'Delete '+workflow.name+'?',intro:'This cannot be undone.',action:'Delete'})) return
     control.disabled=true
     ops++
     reasons.delete(workflow.id)
@@ -291,9 +297,10 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
         profile.append(el('strong',entry.name),el('span',entry.browser+(entry.connected?' · Connected':' · Disconnected')+(entry.default?' · Default':''),'meta'))
         if(entry.connected) profile.append(button('Disconnect',action('disconnect',{beam:entry.id})))
         if(!entry.default && entry.connected) profile.append(button('Set default',action('default',{beam:entry.id})))
-        const revoke=button('Revoke connection',event=>{
-          if(window.confirm('Revoke '+entry.name+'? You can pair it again from the app.'))
-            void action('revoke',{beam:entry.id})(event)
+        const revoke=button('Revoke connection',async event=>{
+          const control=event.currentTarget
+          if(await confirmed({title:'Revoke connection',intro:'Revoke '+entry.name+'? You can pair it again from the app.',action:'Revoke'}))
+            void action('revoke',{beam:entry.id})({currentTarget:control})
         })
         profile.append(revoke)
         browsers.append(profile)

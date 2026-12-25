@@ -4,6 +4,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
 import {fakeDocument, flush} from './dom.js'
+import {loadModal} from './modal.js'
 
 const double = source => 'data:text/javascript,' + encodeURIComponent(source)
 const served = {
@@ -41,8 +42,7 @@ globalThis.location = {search: '', href: 'https://luma.test/universes'}
 globalThis.window = {
   addEventListener: (type, run) => (windowListeners[type] ??= new Set()).add(run),
   removeEventListener: (type, run) => windowListeners[type]?.delete(run),
-  history: {state: null, replaceState() {}},
-  LumaModal: {header: (element, title) => element.append(Object.assign(document.createElement('h2'), {own: title}))}
+  history: {state: null, replaceState() {}}
 }
 
 const {mountUniverse} = await import('../../web/universe-page.js')
@@ -114,6 +114,7 @@ function clientOf(graph, {unlocked = true, status = async () => ({exists: true})
 function start() {
   globalThis.document = fakeDocument({markup: true})
   windowListeners = {}
+  loadModal(document, globalThis.window)
   globalThis.maps.length = 0
   const host = document.createElement('div')
   document.body.append(host)
@@ -148,7 +149,8 @@ const tools = (seen = []) => ({
   })
 })
 const named = (host, name) => host.querySelectorAll('button').find(button => button.textContent.trim() === name)
-const sheet = host => host.querySelector('dialog')
+// A sheet of the page stands over the document, not inside the page.
+const sheet = () => document.body.querySelector('dialog')
 
 test('mode view: no action that writes, and a learning proposal can only be read', async () => {
   const host = start()
@@ -208,7 +210,7 @@ test('the settings show until when a linked graph is open, Pause sync and Resume
   await flush()
   named(host, 'Settings').click()
   await flush()
-  const sync = () => host.querySelector('.universe-sync')
+  const sync = () => document.body.querySelector('.universe-sync')
   assert.match(sync().textContent, /Linked access until \S/)
   assert.ok(named(sync(), 'Pause sync'))
   assert.equal(named(sync(), 'Resume sync'), undefined)
@@ -241,7 +243,7 @@ test('the settings of a local graph show no sync', async () => {
   named(local, 'Settings').click()
   await flush()
   assert.equal(sheet(local).getAttribute('aria-label'), 'Universe settings')
-  assert.equal(local.querySelector('.universe-sync'), null)
+  assert.equal(document.body.querySelector('.universe-sync'), null)
 })
 
 test('the offline page: a linked graph that cannot be reached names the linked workspace and loads again on focus', async () => {

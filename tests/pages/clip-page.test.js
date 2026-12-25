@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import {resolveObjectURL} from 'node:buffer'
 import {clock as scripted} from '../support/clock.js'
 import {fakeDocument, flush} from './dom.js'
+import {loadModal} from './modal.js'
 import {mount} from '../../web/clip-page.js'
 
 // CLIP of Contract 5.22 as the door gives it, without fingerprint and raw. The newest clip has the lowest number.
@@ -52,6 +53,8 @@ async function mounted({clips = many(30), surface = 'app', online = true, off = 
     links = [],
     modals = []
   globalThis.document = document
+  globalThis.window = {}
+  loadModal(document, globalThis.window)
   const create = document.createElement
   document.createElement = tag => {
     const node = create(tag)
@@ -130,6 +133,7 @@ async function mounted({clips = many(30), surface = 'app', online = true, off = 
     copied,
     links,
     modals,
+    question: () => document.body.querySelector('dialog'),
     made,
     state,
     one,
@@ -177,17 +181,17 @@ test("Copy, Download, Delete, Clear and the choice of days each send today's ope
   const app = await mounted({clips: [clip(0), clip(1), picture(2)]})
   await app.press(app.row(1), 'Delete')
   assert.deepEqual(app.sent, [])
-  await app.press(app.modals[0], 'Delete for everyone')
+  await app.press(app.question(), 'Delete for everyone')
   assert.equal(app.row(1), undefined)
   await app.press(app.one('clip-page'), 'Clear')
-  await app.press(app.modals[0], 'Clear for everyone')
+  await app.press(app.question(), 'Clear for everyone')
   const select = app
     .one('clip-page')
     .all()
     .find(node => node.tag === 'select')
   select.value = '30'
   select.dispatch('change')
-  await app.press(app.modals[0], 'Keep 1 month')
+  await app.press(app.question(), 'Keep 1 month')
   assert.deepEqual(app.sent, [
     ['clipboard', {delete: idOf(1)}],
     ['clipboard', {clear: true}],

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
 import {clock as scripted} from '../support/clock.js'
 import {fakeDocument, flush} from './dom.js'
+import {loadModal} from './modal.js'
 
 const file = name => new URL('../../web/' + name, import.meta.url).href
 const double = source => 'data:text/javascript,' + encodeURIComponent(source)
@@ -49,20 +50,6 @@ const ROW = 96,
 // Never more than in view + 2 * overscan + 2 (Contract 5.2).
 const BOUND = Math.ceil(VIEW / ROW) + 1 + 2 * OVERSCAN + 2
 
-// The frame of a dialog as both shells make it.
-function modal(document) {
-  return {
-    header(dialog, name, {actions = [], dismiss}) {
-      const head = document.createElement('div'),
-        title = document.createElement('h2')
-      title.append(name)
-      head.append(title, ...actions, dismiss)
-      dialog.append(head)
-      return {head, name: title}
-    }
-  }
-}
-
 // The list in a document, over a store that answers heads as notes.heads does and records what it is asked.
 async function mounted({notes = many(30), texts = {}, draft, whole = false} = {}) {
   const document = fakeDocument(),
@@ -72,7 +59,8 @@ async function mounted({notes = many(30), texts = {}, draft, whole = false} = {}
     did = [],
     listeners = new Set()
   globalThis.document = document
-  globalThis.window = {LumaModal: modal(document), getSelection: () => null}
+  globalThis.window = {getSelection: () => null}
+  loadModal(document, globalThis.window)
   document.box = node => (node.className === 'luma-row' ? {height: ROW} : {})
   const store = {
     async heads({query, filter, cursor, signal}) {

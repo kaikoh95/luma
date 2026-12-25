@@ -129,27 +129,21 @@ export function backupPanel(shell, parts = {}) {
   // One question before the key is replaced.
   function askKey(from) {
     if (question) return
-    const dialog = make('dialog', 'backup-question')
-    question = dialog
-    dialog.setAttribute('aria-label', 'New recovery key')
-    const no = button('Cancel', () => dialog.close())
-    const yes = button('Make a new key', () => {
-      dialog.close()
-      void run('backup.key', {})
-    })
-    dialog.addEventListener('close', () => {
-      dialog.remove()
-      question = null
-      if (from.isConnected) from.focus()
-    })
-    dialog.append(
-      make('p', '', 'Make a new recovery key? Backups made until now open only with the key you have now.'),
-      yes,
-      no
+    question = true
+    void (
+      /** @type {any} */ (window).LumaModal.confirm({
+        title: 'New recovery key',
+        intro: 'Make a new recovery key? Backups made until now open only with the key you have now.',
+        action: 'Make a new key',
+        from,
+        fill: sheet => {
+          question = sheet
+        }
+      }).then(yes => {
+        question = null
+        if (yes && !disposed) void run('backup.key', {})
+      })
     )
-    root.append(dialog)
-    dialog.showModal()
-    no.focus()
   }
 
   function draw() {

@@ -600,6 +600,72 @@ button.settings-back svg{width:16px;height:16px}
 }
 .luma-skeleton::after{top:39px;height:9px;width:min(60%,510px);color:var(--sk-soft)}
 .luma-skeleton.compact{height:68px}
+/* A kind of page: a heading bar where the page's own heading comes, and its content under it at the same
+   distance (.library-head). The page around it gives the margins. */
+.luma-skeleton.page-load{width:100%;margin:0;max-height:55dvh}
+.luma-skeleton:is(.list-load,.chat-load,.figures-load,.map-load,.cards-load){
+  --sk-head:54px;--sk-title:linear-gradient(var(--sk-strong),var(--sk-strong)) 0 6px/min(46%,190px) 22px no-repeat;
+  border-radius:0
+}
+@media(max-width:800px){.luma-skeleton:is(.list-load,.chat-load,.figures-load,.map-load,.cards-load){--sk-head:50px}}
+.luma-skeleton.list-load{
+  --sk-row:radial-gradient(circle at 29px 34px,var(--sk-strong) 15px,transparent 16px);
+  height:calc(var(--sk-head) + 204px);
+  background:var(--sk-title),
+    var(--sk-row) 0 var(--sk-head)/100% 68px no-repeat,
+    var(--sk-row) 0 calc(var(--sk-head) + 68px)/100% 68px no-repeat,
+    var(--sk-row) 0 calc(var(--sk-head) + 136px)/100% 68px no-repeat
+}
+.luma-skeleton.list-load::before{top:calc(var(--sk-head) + 19px)}
+.luma-skeleton.list-load::after{top:calc(var(--sk-head) + 39px)}
+.luma-skeleton:is(.chat-load,.figures-load,.map-load,.cards-load)::before,
+.luma-skeleton:is(.chat-load,.figures-load,.map-load,.cards-load)::after{content:none}
+.luma-skeleton.cards-load{
+  --sk-card:linear-gradient(var(--sk-soft),var(--sk-soft));height:calc(var(--sk-head) + 164px);
+  background:var(--sk-title),
+    var(--sk-card) 0 var(--sk-head)/calc(50% - 6px) 76px no-repeat,
+    var(--sk-card) 100% var(--sk-head)/calc(50% - 6px) 76px no-repeat,
+    var(--sk-card) 0 calc(var(--sk-head) + 88px)/calc(50% - 6px) 76px no-repeat,
+    var(--sk-card) 100% calc(var(--sk-head) + 88px)/calc(50% - 6px) 76px no-repeat
+}
+@media(max-width:540px){
+  .luma-skeleton.cards-load{
+    height:calc(var(--sk-head) + 340px);
+    background:var(--sk-title),
+      var(--sk-card) 0 var(--sk-head)/100% 76px no-repeat,
+      var(--sk-card) 0 calc(var(--sk-head) + 88px)/100% 76px no-repeat,
+      var(--sk-card) 0 calc(var(--sk-head) + 176px)/100% 76px no-repeat,
+      var(--sk-card) 0 calc(var(--sk-head) + 264px)/100% 76px no-repeat
+  }
+}
+.luma-skeleton.figures-load{
+  --sk-card:linear-gradient(var(--sk-soft),var(--sk-soft));height:calc(var(--sk-head) + 260px);
+  background:var(--sk-title),
+    var(--sk-card) 0 var(--sk-head)/calc((100% - 24px)/3) 76px no-repeat,
+    var(--sk-card) 50% var(--sk-head)/calc((100% - 24px)/3) 76px no-repeat,
+    var(--sk-card) 100% var(--sk-head)/calc((100% - 24px)/3) 76px no-repeat,
+    var(--sk-card) 0 calc(var(--sk-head) + 90px)/100% 170px no-repeat
+}
+.luma-skeleton.map-load{
+  height:55dvh;
+  background:var(--sk-title),
+    radial-gradient(circle at 50% 55%,var(--sk-strong) 26px,transparent 27px),
+    radial-gradient(circle at 24% 38%,var(--sk-strong) 14px,transparent 15px),
+    radial-gradient(circle at 76% 42%,var(--sk-strong) 17px,transparent 18px),
+    radial-gradient(circle at 62% 80%,var(--sk-strong) 12px,transparent 13px),
+    linear-gradient(var(--sk-soft),var(--sk-soft)) 0 var(--sk-head)/100% calc(100% - var(--sk-head)) no-repeat
+}
+.luma-skeleton.chat-load{
+  --sk-line:linear-gradient(var(--sk-strong),var(--sk-strong));height:55dvh;
+  background:var(--sk-title),
+    linear-gradient(var(--sk-soft),var(--sk-soft)) 100% var(--sk-head)/min(55%,360px) 44px no-repeat,
+    var(--sk-line) 0 calc(var(--sk-head) + 68px)/min(80%,620px) 11px no-repeat,
+    var(--sk-line) 0 calc(var(--sk-head) + 92px)/min(68%,520px) 11px no-repeat,
+    var(--sk-line) 0 calc(var(--sk-head) + 116px)/min(74%,570px) 11px no-repeat,
+    linear-gradient(var(--sk-soft),var(--sk-soft)) 0 100%/100% 56px no-repeat
+}
+/* The portal's loader of a page stands outside the page, so it takes the page's margins itself. */
+#page-loading.luma-skeleton:not(.welcome-load){width:var(--workspace-width);margin:var(--library-top) auto 32px}
 :is(#content,#organizer):has(>.note-opening)>:not(.note-opening,.note-page){display:none!important}
 .luma-skeleton.note-opening:not([hidden]){
   width:100%;margin-top:14px;animation:none;transition:none;visibility:visible;
@@ -607,7 +673,6 @@ button.settings-back svg{width:16px;height:16px}
 }
 .luma-skeleton.note-opening::before{left:0;top:10px;width:min(48%,210px);height:21px;box-shadow:none}
 .luma-skeleton.note-opening::after{left:0;top:86px;width:min(86%,610px);height:12px;box-shadow:0 28px currentColor,0 56px currentColor}
-.luma-skeleton.page-load{width:var(--workspace-width);margin:24px auto;max-height:55dvh}
 .luma-skeleton.welcome-load{
   width:min(calc(100% - 32px),800px);height:318px;max-height:62dvh;margin:auto;
   background:radial-gradient(circle at 50% 14%,var(--sk-strong) min(36px,7dvh),transparent min(37px,7.2dvh))
@@ -626,12 +691,12 @@ main[data-view] #desktop-loading,main:not([data-view]) #desktop-loading~:is(#con
 #agent-form:not([aria-busy=true]) .luma-skeleton,#agent-options:not([hidden])+.luma-skeleton,
 #page-loading:not([hidden])~[data-page]{display:none}
 @media(prefers-reduced-motion:no-preference){
-  .luma-skeleton:not([hidden]){animation:luma-load-in .18s .16s backwards,luma-load-breathe 1.2s .34s ease-in-out 4 alternate}
+  .luma-skeleton:not([hidden]){animation:luma-load-in .18s .08s backwards,luma-load-breathe 1.2s .26s ease-in-out 4 alternate}
   @keyframes luma-load-in{from{opacity:0}to{opacity:1}}
   @keyframes luma-load-breathe{from{opacity:1}to{opacity:.58}}
 }
 @media(prefers-reduced-motion:reduce){
-  .luma-skeleton:not([hidden]){transition:visibility 0s linear .16s}
+  .luma-skeleton:not([hidden]){transition:visibility 0s linear .08s}
   @starting-style{.luma-skeleton:not([hidden]){visibility:hidden}}
 }
 @media(forced-colors:active){
@@ -967,3 +1032,42 @@ dialog.luma-modal button.luma-modal-action{display:inline-flex;align-items:cente
   font:inherit;font-weight:560;color:var(--teal);padding:7px 13px;border:1px solid var(--line);
   background:var(--surface,#fff);border-radius:11px;min-height:38px;white-space:nowrap}
 dialog.luma-modal button.luma-modal-action:hover{background:var(--mint)}
+
+/* The one modal (LumaModal.open): the head and the footer stay, the body scrolls. */
+dialog.luma-sheet{display:none;flex-direction:column;box-sizing:border-box;width:min(608px,calc(100vw - 16px));max-width:none;max-height:calc(var(--luma-modal-room,100dvh) - 16px);margin:auto;padding:0;overflow:hidden}
+dialog.luma-sheet[data-size=small]{width:min(430px,calc(100vw - 16px))}
+dialog.luma-sheet[data-size=large]{width:min(820px,calc(100vw - 16px))}
+dialog.luma-sheet[open]{display:flex}
+dialog.luma-sheet[data-under]{visibility:hidden}
+.luma-modal-frame{display:contents}
+.luma-modal-body{display:grid;flex:0 1 auto;grid-template-columns:minmax(0,1fr);align-content:start;gap:14px;min-height:0;padding:14px var(--modal-pad);overflow-y:auto;overscroll-behavior:contain;line-height:1.6;overflow-wrap:anywhere}
+.luma-modal-body>:is(p,ul){margin:0}
+.luma-modal-intro{white-space:pre-wrap}
+.luma-modal-issue{flex:none;margin:8px 0 0;padding-inline:var(--modal-pad);color:var(--red,#b93838)}
+.luma-modal-body:empty,.luma-modal-issue:empty,.luma-modal-foot:empty,.luma-sheet label[hidden]{display:none}
+.luma-modal-foot{display:flex;flex:none;align-items:center;justify-content:flex-end;gap:8px;margin-inline:var(--modal-pad);padding:14px 0 16px;border-top:1px solid var(--line)}
+.luma-sheet label{display:grid;gap:6px;color:var(--ink)}
+.luma-sheet label.luma-toggle{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.luma-sheet label.luma-toggle input{flex:none;accent-color:var(--teal)}
+.luma-sheet :is(input:not([type=checkbox]),select){box-sizing:border-box;width:100%;min-height:40px;padding:8px 10px;font:inherit;color:var(--ink);background:var(--surface,#fff);border:1px solid var(--line);border-radius:10px}
+.luma-sheet small{color:var(--dim);font-size:13px}
+dialog.luma-sheet button.luma-modal-action{min-width:0;margin:0;white-space:normal}
+dialog.luma-sheet button.luma-modal-action.primary{color:#fff;background:#222c28;border-color:transparent}
+dialog.luma-sheet button.luma-modal-action.primary:hover{background:#0f6257}
+:root[data-theme=dark] dialog.luma-sheet button.luma-modal-action.primary{color:var(--accent-ink,#0d342e);background:var(--teal,#83dfc5)}
+/* The destructive action is plain words at the start, tinted under the pointer. */
+dialog.luma-sheet button.luma-modal-action.danger{color:var(--red,#b93838);background:transparent;border-color:transparent}
+dialog.luma-sheet .luma-modal-foot button.danger{margin-inline-end:auto}
+:root[data-theme=dark] dialog.luma-sheet button.luma-modal-action.danger{color:#ffa99c}
+dialog.luma-sheet button.luma-modal-action.danger:hover{background:color-mix(in srgb,currentColor 10%,transparent)}
+dialog.luma-sheet button.luma-modal-action svg{width:16px;height:16px;vertical-align:-3px;stroke-width:1.8}
+dialog.luma-sheet :is(button.luma-modal-action,h2):focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+dialog.luma-sheet button:disabled{opacity:.6}
+@media(prefers-reduced-motion:no-preference){dialog.luma-sheet[open]{animation:luma-sheet-in .15s ease-out}}
+@keyframes luma-sheet-in{from{opacity:0;transform:translateY(8px)}}
+@media(max-width:560px){
+  dialog.luma-sheet,dialog.luma-sheet[data-size]{width:100%;margin:auto 0 var(--luma-modal-lift,0);max-height:calc(var(--luma-modal-room,100dvh) - 8px);border-radius:20px 20px 0 0}
+  .luma-modal-foot{gap:6px;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+  .luma-sheet :is(input,select,textarea){font-size:16px}
+  dialog.luma-sheet button.luma-modal-action{padding-inline:10px}
+}

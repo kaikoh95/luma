@@ -1,8 +1,7 @@
 // @ts-check
 // Contract 5.21, THE PAGE: one dialog to look and to edit, for an entry, a theme and a line of an OPENED graph.
-// Every dialog has one order: the title, what is known about the item, the content that scrolls, and one row of
-// actions with Delete at its start and the primary action at its end. A question is the same dialog over the one
-// it came from, and Cancel goes back there. A click outside comes in as cancel, like Escape (web/theme.js).
+// The frame, the stacking, Escape and the focus are LumaModal of web/theme.js: what is known about the item and its
+// content scroll in the body, and Delete stands at the start of the footer with the primary action at its end.
 import {notePreview} from './note-rich.js'
 import {noteEditor} from './note-editor.js'
 import {planetDesigns, universeName, universeReferences} from './universe-client.js'
@@ -43,7 +42,6 @@ const added = ({before, after}) =>
   before === 'none' ? [] : after === 'none' ? ['*'] : after.filter(id => !before.includes(id))
 /** @type {Record<string, string>} the page of the shell for each kind of source */
 const routes = {notes: 'notes', chats: 'chat', workflows: 'workflows'}
-const styled = new WeakSet()
 
 /**
  * @param {{SHELL: any, opened: any, universe: string|null, mode: 'view'|'edit', say: (text: string) => void, changed: () => void, closed?: () => void}} ports
@@ -86,160 +84,78 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
             ? machineName(graph, id.slice(8))
             : graph.entries.find((/** @type {any} */ row) => row.id === id)?.title) || 'a removed item'
 
-  // One dialog: preview, editor or confirm. It is filled by its caller and then shown by ready.
-  /** @param {{kind: string, title: string, form?: boolean}} options @returns {any} */
-  function sheet({kind, title, form = false}) {
-    if (!styled.has(document)) {
-      styled.add(document)
-      document.head.append(el('link', '', {rel: 'stylesheet', href: '/universe-dialog.css'}))
-    }
-    const dialog = el('dialog', '', {class: 'universe-dialog', 'data-kind': kind, 'aria-label': title})
-    const dismiss = el('button', '', {type: 'button', 'aria-label': 'Close'})
-    const shell = /** @type {any} */ (window)
-    shell.LumaModal.header(dialog, title, {dismiss})
-    const heading = dialog.querySelector('h2')
-    heading.tabIndex = -1
-    const frame = el(form ? 'form' : 'div', '', {class: 'universe-dialog-frame'})
-    const meta = el('div', '', {class: 'universe-dialog-meta'})
-    const body = el('div', '', {class: 'universe-dialog-body'})
-    const content = el('div', '', {class: 'universe-dialog-content'})
-    const issue = el('p', '', {role: 'alert'})
-    const actions = el('footer', '', {class: 'universe-dialog-actions'})
-    body.append(content)
-    frame.append(meta, body, issue, actions)
-    dialog.append(frame)
-    // A line under the head and over the actions only where content lies beyond it.
-    const lines = () => {
-      dialog.toggleAttribute('data-above', body.scrollTop > 0)
-      dialog.toggleAttribute('data-below', body.scrollTop + body.clientHeight < body.scrollHeight - 1)
-    }
-    // The room that an on-screen keyboard leaves: the dialog is held to it, so its actions stay in reach.
-    const room = () => {
-      const view = window.visualViewport
-      if (view) dialog.style.setProperty('--universe-dialog-room', Math.round(view.height) + 'px')
-    }
-    const sizes = new window.ResizeObserver(lines)
-    sizes.observe(body)
-    sizes.observe(content)
-    body.addEventListener('scroll', lines)
-    window.visualViewport?.addEventListener('resize', room)
+  const Modal = () => /** @type {any} */ (window).LumaModal
+  // One dialog: preview or editor. It is filled by its caller and then shown by ready.
+  /** @param {{kind: string, title: string, form?: boolean, size?: string}} options @returns {any} */
+  function sheet({kind, title, form = false, size}) {
     /** @type {any} */
-    const it = {dialog, heading, meta, body, content, issue, actions, frame, lines, kind}
-    Object.assign(it, {dirty: false, busy: false, from: document.activeElement, closing: []})
-    it.stop = () => {
-      sizes.disconnect()
-      window.visualViewport?.removeEventListener('resize', room)
-    }
-    dismiss.onclick = () => void leave(it)
-    dialog.addEventListener('cancel', (/** @type {Event} */ event) => {
-      event.preventDefault()
-      void leave(it)
+    const it = {kind, dirty: false, closing: [], quiet: false}
+    const modal = Modal().open({
+      title,
+      form,
+      size,
+      from: stack.length ? document.activeElement : origin,
+      leave: async () => !it.dirty || (await discard()),
+      closed: () => {
+        stack.splice(stack.indexOf(it), 1)
+        for (const run of it.closing) run()
+        if (it.quiet || stack.length) return
+        origin = null
+        closed?.()
+      }
     })
-    dialog.addEventListener('close', () => drop(it))
-    dialog.addEventListener('keydown', (/** @type {KeyboardEvent} */ event) => {
-      if (event.key !== 'Tab') return
-      const stops = [...dialog.querySelectorAll('a[href],button,input,select,textarea')].filter(
-        node => !node.disabled && node.tabIndex !== -1 && !node.closest('[hidden]')
-      )
-      const [first, last] = event.shiftKey ? [stops.at(-1), stops[0]] : [stops[0], stops.at(-1)]
-      const at = document.activeElement
-      if (!first || (at !== last && dialog.contains(at) && !(event.shiftKey && at === heading))) return
-      event.preventDefault()
-      first.focus()
-    })
-    for (const under of stack) under.dialog.setAttribute('data-under', '')
+    modal.dialog.classList.add('universe-dialog')
+    modal.dialog.setAttribute('data-kind', kind)
+    const meta = el('div', '', {class: 'universe-dialog-meta'})
+    modal.body.append(meta)
+    const {dialog, heading, body, footer: actions, issue, form: frame} = modal
+    Object.assign(it, {modal, dialog, heading, meta, content: body, issue, actions, frame})
     stack.push(it)
-    document.body.append(dialog)
-    dialog.showModal()
-    room()
     return it
   }
   /** @param {any} it @param {any} [target] */
   function ready(it, target) {
-    it.lines()
     ;(target || it.heading).focus()
     return it
   }
-  // Takes a dialog and all that lie over it away.
+  // Takes a dialog and all that lie over it away, and the page is not told.
   /** @param {any} it */
   function end(it) {
-    const at = stack.indexOf(it)
-    if (at < 0) return false
-    for (const one of stack.splice(at).reverse()) {
-      one.stop()
-      if (one.dialog.open) one.dialog.close()
-      one.dialog.remove()
-      for (const run of one.closing) run()
-    }
-    return true
+    for (const one of stack.slice(stack.indexOf(it))) one.quiet = true
+    it.modal.close()
   }
-  // ... and the focus goes back: into the dialog under it, or to what the first one was opened from.
+  // ... and by the person: the page is told once the last one is gone.
   /** @param {any} it */
-  function drop(it) {
-    if (!end(it)) return
-    const top = stack.at(-1)
-    if (top) {
-      top.dialog.removeAttribute('data-under')
-      ;(it.from?.isConnected && top.dialog.contains(it.from) ? it.from : top.heading).focus()
-      return
-    }
-    if (origin?.isConnected) origin.focus()
-    origin = null
-    closed?.()
-  }
-  // One press is one run. What it throws stands in the dialog.
+  const drop = it => it.modal.close()
   /** @param {any} it @param {() => unknown} run */
-  const guarded = (it, run) => async () => {
-    if (it.busy) return
-    it.busy = true
-    it.issue.textContent = ''
-    try {
-      await run()
-    } catch (error) {
-      if (stack.includes(it)) it.issue.textContent = oneLine(error)
-    } finally {
-      it.busy = false
-    }
-  }
-  // A question in the same style. Delete stands at the start with Cancel beside it, any other action at the end.
-  // run may throw: the question stays. again() of run fills it anew.
+  const guarded = (it, run) => it.modal.act(run)
+  // A question over the dialog it came from. run may throw: the question stays. again() of run fills it anew.
   /**
    * @param {{title: string, action: string, variant?: string, fill: (it: any) => unknown, run?: (again: () => unknown) => unknown}} options
    * @returns {Promise<boolean>}
    */
   function confirm({title, action, variant = 'danger', fill, run}) {
-    return new Promise(done => {
-      const it = sheet({kind: 'confirm', title})
-      let answer = false
-      it.closing.push(() => done(answer))
-      const draw = async () => {
-        it.content.replaceChildren()
-        await fill(it)
-        it.lines()
-      }
-      const cancel = button('Cancel', '', () => drop(it))
-      const go = button(
-        action,
-        variant,
-        guarded(it, async () => {
-          await run?.(draw)
-          answer = true
-          drop(it)
-        })
-      )
-      it.actions.append(...(variant === 'danger' ? [go, cancel] : [cancel, go]))
-      void guarded(it, draw)().then(() => stack.includes(it) && ready(it, cancel))
+    /** @type {any} */
+    let box
+    const draw = async () => {
+      box.body.replaceChildren()
+      await fill({content: box.body})
+    }
+    return Modal().confirm({
+      title,
+      action,
+      danger: variant === 'danger',
+      fill: (/** @type {any} */ modal) => {
+        box = modal
+        box.dialog.classList.add('universe-dialog')
+        box.dialog.setAttribute('data-kind', 'confirm')
+        return draw()
+      },
+      run: () => run?.(draw)
     })
   }
   /** @param {string[]} lines */
   const saying = lines => (/** @type {any} */ it) => it.content.append(...lines.map(line => el('p', line)))
-  // The person wants out of this dialog: unsaved words are asked about first.
-  /** @param {any} it */
-  async function leave(it) {
-    if (it.busy || stack.at(-1) !== it) return
-    if (it.dirty && !(await discard())) return
-    drop(it)
-  }
   const discard = () =>
     confirm({
       title: 'Discard unsaved changes?',
@@ -286,7 +202,7 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
       })
     if (remove) it.actions.append(button(removeWord, 'danger', guarded(it, remove)))
     it.actions.append(
-      button('Cancel', '', () => void leave(it)),
+      button('Cancel', '', () => void it.modal.leave()),
       el('button', 'Save', {type: 'submit', class: 'luma-modal-action primary'})
     )
   }
@@ -538,8 +454,7 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
   /** @param {any} graph @param {{entry?: any, copy?: any, learned?: any, machine?: string}} options */
   function entryEditor(graph, {entry, copy: copied, learned, machine: onMachine} = {}) {
     const heads = entry ? 'Edit ' + entry.title : learned ? 'Review lesson' : 'Add entry'
-    const it = sheet({kind: 'editor', title: heads, form: true})
-    it.dialog.setAttribute('data-entry', '')
+    const it = sheet({kind: 'editor', title: heads, form: true, size: 'large'})
     const initial = entry || learned || copied
     const title = el('input', '', {required: '', maxlength: '120', placeholder: 'Give this entry a name'})
     title.value = copied ? copied.title + ' copy' : initial?.title || ''
@@ -642,7 +557,7 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
     addIcon(suggest, 'Sparkles')
     if (opened.classify) heading.append(suggest)
     const follow = field('Use as a standing instruction', always)
-    follow.className = 'universe-dialog-toggle'
+    follow.className = 'luma-toggle'
     const details = el('section', '', {class: 'universe-dialog-details'})
     details.append(
       heading,
@@ -658,7 +573,7 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
     if (!learned) it.content.append(files)
     if (entry?.original) {
       const remove = field('Remove attachments', removeOriginal)
-      remove.className = 'universe-dialog-toggle'
+      remove.className = 'luma-toggle'
       it.content.append(remove)
     }
     it.content.append(details)
@@ -669,7 +584,7 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
       recordingKey: opened.recordingKey,
       addFiles,
       attachFiles: () => file.click(),
-      close: () => void leave(it),
+      close: () => void it.modal.leave(),
       save: () => it.frame.requestSubmit()
     }
     const editor = noteEditor(writeup, options)
@@ -892,7 +807,7 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
     // back is what the dialog was opened from. A dialog that is drawn anew keeps the one it had.
     /** @param {'entry'|'theme'|'line'|'new-entry'|'new-theme'|'proposal'|'duplicate'} kind @param {string} id @param {any} [back] */
     open(kind, id, back) {
-      if (disposed || stack.some(it => it.dirty || it.busy)) return
+      if (disposed || stack.some(it => it.dirty || it.modal.busy)) return
       if ((kind === 'entry' && gone.has(id)) || (reading && (kind.startsWith('new-') || kind === 'proposal'))) return
       if (!stack.length || (back && !stack.some(it => it.dialog.contains(back)))) origin = back || null
       void draw(kind, id)

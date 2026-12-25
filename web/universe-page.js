@@ -15,6 +15,8 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,
   const css='/universe.css'
   if(!document.querySelector('link[data-universe-css]'))
     document.head.append(el('link','',{rel:'stylesheet',href:css,'data-universe-css':''}))
+  if(!document.querySelector('link[href="/universe-dialog.css"]'))
+    document.head.append(el('link','',{rel:'stylesheet',href:'/universe-dialog.css'}))
   if(!document.querySelector('link[href="/note-editor.css"]'))
     document.head.append(el('link','',{rel:'stylesheet',href:'/note-editor.css'}))
   const root=el('section','',{class:'universe-page'})
@@ -88,20 +90,21 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,
     finally{pending=false}
   }
   // What the settings and the other sheets share with this page (web/universe-settings.js).
-  const page={root,navigate,runtime,devices,load,perform,availableMachines,mode,SHELL,
+  const page={navigate,runtime,devices,load,availableMachines,mode,SHELL,
     review:id=>fresh.open('proposal',id,add),addEntry:id=>fresh.open('new-entry',id,add),
     get graph(){return graph},get client(){return client},get dialog(){return dialog},set dialog(value){dialog=value},
     remove:onDelete,disconnect:onDisconnect,
     get disposed(){return disposed}}
-  const {close,modal,settings,proposal,editMachine}=universeSettings(page)
+  const {close,settings,proposal,editMachine}=universeSettings(page)
   const say=text=>{status.textContent=text}
   const changed=()=>void load().catch(error)
   const fresh=tools.dialogs({SHELL,opened:given,universe,mode,say,changed,closed:()=>{opened=undefined}})
   let drawing,parked=false
-  const ask=text=>new Promise(done=>{
-    const sheet=modal(text,()=>done(false))
-    sheet.append(button('Continue',()=>{done(true);close()}))
-  })
+  // The question of the map. true: Continue.
+  const ask=text=>{
+    close()
+    return window.LumaModal.confirm({title:text,action:'Continue',fill:sheet=>{dialog=sheet}})
+  }
   function reveal(id){fresh.open('entry',id,document.activeElement)}
   function openItem(kind,id){
     if(kind==='entry') return navigate(id)
@@ -175,7 +178,7 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,
     graph=undefined
     updateTitle()
     main.replaceChildren()
-    if(!client.unlocked()) loadingShell(main,{label:'Loading Universe'})
+    if(!client.unlocked()) loadingShell(main,{label:'Loading Universe',kind:'map'})
     if(!client.unlocked() && runtime?.unlock){
       try{await client.unlockWithDataKey(runtime.unlock)}catch(error){if(runtime.local) throw error}
       if(disposed || current!==revision) return

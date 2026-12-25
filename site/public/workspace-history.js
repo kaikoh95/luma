@@ -39,9 +39,9 @@ export function proof(state, id) {
  * @param {(op: string, data: object, id: string) => Promise<any>} given.send
  * @param {(work: () => Promise<any>) => any} given.run the page's way to run a change
  * @param {(text: string, warn?: boolean) => void} given.say
- * @param {(text: string) => boolean} [given.ask]
+ * @param {(question: {title: string, intro: string, action: string}) => boolean|Promise<boolean>} [given.ask]
  */
-export function workspaceHistory({host, state, send, run, say, ask = text => globalThis.confirm(text)}) {
+export function workspaceHistory({host, state, send, run, say, ask = question => /** @type {any} */ (globalThis).LumaModal.confirm(question)}) {
   let drawn = ''
   const make = (tag, text) => {
     const element = host.ownerDocument.createElement(tag)
@@ -60,13 +60,13 @@ export function workspaceHistory({host, state, send, run, say, ask = text => glo
     return device ? (device.shared ? device.accountName + ' · ' : '') + device.name : 'Unavailable'
   }
 
-  function confirmRun(id) {
+  async function confirmRun(id) {
     const shown = state()
     const bound = proof(shown, id)
     if (!bound) return say('This request changed. Check it before running it.', true)
     const job = shown.jobs.find(row => row.id === id)
     const exact = job.summary?.includes(job.value) ? job.summary : job.summary + '\n\n' + job.value
-    if (!ask('Run on ' + machine(shown, job.target) + '?\n\n' + exact)) return
+    if (!(await ask({title: 'Run on ' + machine(shown, job.target) + '?', intro: exact, action: 'Run'}))) return
     return run(async () => {
       if (proof(state(), id) !== bound) return say('This request changed. Check it before running it.', true)
       await send('approve', {}, id)

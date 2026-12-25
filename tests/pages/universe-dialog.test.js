@@ -1,11 +1,12 @@
 // Contract 5.21, THE PAGE: createUniverseDialogs over the real client of a graph and a sealed document in memory.
-// The document, the editor of a note and the head of a modal are doubles. A click outside a dialog reaches it as
+// The document and the editor of a note are doubles, the modal is the one of web/theme.js. A click outside a dialog reaches it as
 // the event cancel, like Escape: web/theme.js turns the one into the other, so both are sent as cancel here.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {registerHooks} from 'node:module'
 import test from 'node:test'
 import {fakeDocument, flush} from './dom.js'
+import {loadModal} from './modal.js'
 
 const double = source => 'data:text/javascript,' + encodeURIComponent(source)
 const served = {
@@ -46,17 +47,6 @@ globalThis.window = {
     },
     addEventListener: (type, run) => viewport.listeners.add(run),
     removeEventListener: (type, run) => viewport.listeners.delete(run)
-  },
-  // The head of web/theme.js: a title, and the close button that the dialog handed in.
-  LumaModal: {
-    header(dialog, title, {dismiss}) {
-      const head = document.createElement('header')
-      head.className = 'luma-modal-head'
-      const heading = document.createElement('h2')
-      heading.textContent = title
-      head.append(heading, dismiss)
-      dialog.prepend(head)
-    }
   }
 }
 
@@ -185,6 +175,7 @@ async function stored(graph, scope) {
 
 async function world({mode = 'edit', more = {}, references = () => [], graph: start = graphOf()} = {}) {
   globalThis.document = fakeDocument({markup: true})
+  loadModal(document, globalThis.window)
   viewport.height = 568
   viewport.listeners.clear()
   pending.clear()
@@ -347,7 +338,7 @@ test('preview: Delete, Edit. Editor: Delete, Cancel, Save, in this order at ever
   const preview = await show('entry', E1)
   assert.deepEqual(actions(preview), ['Delete', 'Edit'])
   // Copy and Download stand with the content, and not in the row of actions.
-  const body = preview.querySelector('.universe-dialog-body')
+  const body = preview.querySelector('.luma-modal-body')
   for (const name of ['Download original', 'Copy to another Universe']) assert.ok(named(body, name), name)
 
   assert.deepEqual(actions(await press(preview, 'Edit')), ['Delete', 'Cancel', 'Save'])
@@ -357,21 +348,10 @@ test('preview: Delete, Edit. Editor: Delete, Cancel, Save, in this order at ever
   const line = await show('line', L1)
   assert.deepEqual(actions(line), ['Remove connection', 'Cancel', 'Save'])
   // No width changes the order: the row never wraps, and no rule of the style moves an action.
-  const css = readFileSync(new URL('../../web/universe-dialog.css', import.meta.url), 'utf8')
-  assert.match(css, /\.universe-dialog-actions \{[^}]*flex-wrap: nowrap/)
-  assert.doesNotMatch(css, /\border:|reverse/)
-
-  const scroll = line.querySelector('.universe-dialog-body')
-  const drawn = (at, height) => {
-    Object.assign(scroll, {scrollTop: at, clientHeight: 100, scrollHeight: height})
-    scroll.dispatch('scroll')
-    return [line.hasAttribute('data-above'), line.hasAttribute('data-below')]
-  }
-  assert.deepEqual([line.hasAttribute('data-above'), line.hasAttribute('data-below')], [false, false])
-  assert.deepEqual(drawn(0, 100), [false, false])
-  assert.deepEqual(drawn(0, 300), [false, true])
-  assert.deepEqual(drawn(50, 300), [true, true])
-  assert.deepEqual(drawn(200, 300), [true, false])
+  const css = readFileSync(new URL('../../web/theme.css', import.meta.url), 'utf8')
+  const foot = css.match(/\.luma-modal-foot\{[^}]*\}/)[0]
+  assert.match(foot, /display:flex/)
+  assert.doesNotMatch(foot, /wrap|reverse|order:/)
 })
 
 test('focus starts on the first field, on the title and on Cancel, stays inside, and goes back to the planet, theme or line', async () => {
@@ -551,17 +531,16 @@ test('an entry about a saved workflow opens that workflow and starts nothing', a
 test('with 280 px of 568 taken by a keyboard the dialog is held to the 288 px that are left, and its actions keep their order', async () => {
   const {show} = await world()
   const editor = await show('entry', E1).then(preview => press(preview, 'Edit'))
-  assert.equal(editor.style['--universe-dialog-room'], '568px')
+  assert.equal(editor.style['--luma-modal-room'], '568px')
   viewport.height = 288
   for (const run of viewport.listeners) run()
-  assert.equal(editor.style['--universe-dialog-room'], '288px')
+  assert.equal(editor.style['--luma-modal-room'], '288px')
   assert.deepEqual(actions(editor), ['Delete', 'Cancel', 'Save'])
   // The style holds the dialog to that room, lets the content scroll and never lets the row of actions shrink away.
-  const css = readFileSync(new URL('../../web/universe-dialog.css', import.meta.url), 'utf8')
-  assert.match(css, /max-height: calc\(var\(--universe-dialog-room, 100dvh\) - 16px\)/)
-  assert.match(css, /width: min\(38rem, calc\(100vw - 16px\)\)/)
-  assert.match(css, /\.universe-dialog-body \{[^}]*overflow-y: auto/)
-  assert.match(css, /\.universe-dialog-actions \{[^}]*flex: none/)
+  const css = readFileSync(new URL('../../web/theme.css', import.meta.url), 'utf8')
+  assert.match(css, /max-height:calc\(var\(--luma-modal-room,100dvh\) - 16px\)/)
+  assert.match(css, /\.luma-modal-body\{[^}]*flex:0 1 auto[^}]*overflow-y:auto/)
+  assert.match(css, /\.luma-modal-foot\{[^}]*flex:none/)
 })
 
 test('copy to another Universe asks for the destination', async () => {

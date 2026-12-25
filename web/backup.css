@@ -12,9 +12,6 @@
 .backup button{min-height:36px;padding:6px 14px;border:1px solid var(--line,#8884);border-radius:10px;background:transparent;color:var(--teal,#087e71);font:inherit;font-size:13px;cursor:pointer}
 .backup-key{display:grid;gap:6px;justify-items:start;padding:10px 12px;border:1px solid var(--teal,#087e71);border-radius:10px}
 .backup-key-text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;user-select:all}
-.backup-question{max-width:min(420px,calc(100vw - 32px));padding:16px;border:1px solid var(--line,#8884);border-radius:14px;background:var(--surface,Canvas);color:var(--ink,CanvasText)}
-.backup-question p{margin:0 0 12px}
-.backup-question button{margin-right:8px}
 .backup-lost{padding-left:18px}
 .backup button:focus-visible,.backup input:focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
 .backup button:disabled{opacity:.5;cursor:default}

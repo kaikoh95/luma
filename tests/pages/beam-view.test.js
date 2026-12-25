@@ -3,6 +3,7 @@ import {registerHooks} from 'node:module'
 import test from 'node:test'
 import {clock} from '../support/clock.js'
 import {fakeDocument, flush} from './dom.js'
+import {loadModal} from './modal.js'
 
 // The page imports by the paths the server serves. The sidebar and the browser review are not under test.
 const stub = source => `data:text/javascript,${encodeURIComponent(source)}`
@@ -35,7 +36,6 @@ const tests = new WeakMap()
 
 async function world(t, {list = inventory(), answers = {}, ...options} = {}) {
   const document = fakeDocument()
-  const confirms = []
   let worlds = tests.get(t)
   if (!worlds) {
     // One teardown for a test: every panel stops while its document stands, then the globals go back.
@@ -48,7 +48,7 @@ async function world(t, {list = inventory(), answers = {}, ...options} = {}) {
   }
   const set = {
     document,
-    window: {confirm: text => confirms.push(text) > 0},
+    window: {},
     Option: function (label, value) {
       return Object.assign(document.createElement('option'), {textContent: label, value})
     }
@@ -58,11 +58,12 @@ async function world(t, {list = inventory(), answers = {}, ...options} = {}) {
     Object.defineProperty(globalThis, name, {value, configurable: true, writable: true})
     worlds.restores.push(() => (before ? Object.defineProperty(globalThis, name, before) : delete globalThis[name]))
   }
+  loadModal(document, set.window)
   const host = document.createElement('div')
   document.body.append(host)
   const time = clock({at: AT})
   const sent = []
-  const w = {document, host, time, sent, confirms, list, answers, down: false}
+  const w = {document, host, time, sent, list, answers, down: false}
   const send = async data => {
     sent.push(data)
     if (w.down) throw Error('The coordinator is not reachable.')
@@ -206,7 +207,17 @@ test('delete asks once, takes the row away after the answer, and puts nothing ba
       .find(b => b.textContent === 'Delete')
   remove('Check the board').click()
   await flush()
-  assert.equal(w.confirms.length, 1)
+  // One question for the press, and Delete in it is what deletes.
+  const confirm = async () => {
+    const questions = w.document.body.querySelectorAll('dialog')
+    assert.equal(questions.length, 1)
+    questions[0]
+      .querySelectorAll('button')
+      .find(b => b.textContent === 'Delete')
+      .click()
+    await flush()
+  }
+  await confirm()
   assert.deepEqual(
     w.sent.filter(data => data.op === 'delete'),
     [{op: 'delete', id: 'w1', revision: 2}]
@@ -223,6 +234,7 @@ test('delete asks once, takes the row away after the answer, and puts nothing ba
 
   remove('Open the report').click()
   await flush()
+  await confirm()
   assert.match(
     rows().find(row => row.includes('Open the report')),
     /A replay of this workflow runs\./

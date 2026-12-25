@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {mount, openerFor} from '../../web/storage.js'
 import {clock as scripted} from '../support/clock.js'
 import {fakeDocument, flush} from './dom.js'
+import {loadModal} from './modal.js'
 
 // STORAGE ITEM of Contract 5.22, as plain data. The newest item has the lowest number.
 const KINDS = ['draft', 'recording', 'attachment', 'diagram', 'workflow', 'clip', 'chat file']
@@ -103,8 +104,10 @@ const BOUND = Math.ceil(VIEW / ROW) + 1 + 2 * OVERSCAN + 2
 
 // The page in a document, over a stand-in of storage.list that answers as Contract 5.22 says.
 async function mounted({items = many(30), surface = 'portal', self = 'device-1', takes = null, refuse, parts} = {}) {
-  const document = fakeDocument(),
-    clock = scripted({at: 0}),
+  const document = fakeDocument()
+  globalThis.window = {}
+  loadModal(document, globalThis.window)
+  const clock = scripted({at: 0}),
     calls = [],
     today = [],
     went = []

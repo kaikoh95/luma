@@ -67,6 +67,8 @@ export function noteList(host, {store, open, preview = {}, create, plan, clock, 
 
   let filter = 'all',
     disposed = false,
+    /** @type {any} the question before a Delete */
+    question = null,
     again = false,
     stale = false
   /** @type {string|null} */
@@ -203,35 +205,27 @@ export function noteList(host, {store, open, preview = {}, create, plan, clock, 
       failed(id, error)
     }
   }
-  function ask(note) {
-    const dialog = /** @type {HTMLDialogElement} */ (make('dialog', 'nl-share-dialog'))
-    dialog.setAttribute('aria-label', 'Delete this note?')
-    const words = make('p', '', 'You can restore it later from Deleted.')
-    const actions = make('div', 'nl-share-actions')
-    const close = () => {
-      dialog.close()
-      dialog.remove()
-    }
-    const yes = button('nl-share-primary', 'Delete', async () => {
-      close()
-      try {
-        await store.request({kind: 'notes', op: 'remove', id: note.id, version: note.version})
-        if (disposed) return
-        notes.delete(note.id)
-        list.remove(note.id)
-        preview.status?.('Note deleted. Restore is in the list under Deleted.')
-        await refresh()
-      } catch (error) {
-        failed(note.id, error)
+  async function ask(note) {
+    const yes = await /** @type {any} */ (window).LumaModal.confirm({
+      title: 'Delete this note?',
+      intro: 'You can restore it later from Deleted.',
+      action: 'Delete',
+      danger: true,
+      fill: sheet => {
+        question = sheet
       }
     })
-    actions.append(button('', 'Cancel', close), yes)
-    dialog.append(words, actions)
-    root.append(dialog)
-    const modal = /** @type {any} */ (globalThis).window?.LumaModal
-    modal?.header(dialog, 'Delete this note?', {dismiss: button('nl-dismiss', '×', close)})
-    dialog.onclose = () => dialog.remove()
-    dialog.showModal()
+    if (!yes || disposed) return
+    try {
+      await store.request({kind: 'notes', op: 'remove', id: note.id, version: note.version})
+      if (disposed) return
+      notes.delete(note.id)
+      list.remove(note.id)
+      preview.status?.('Note deleted. Restore is in the list under Deleted.')
+      await refresh()
+    } catch (error) {
+      failed(note.id, error)
+    }
   }
   const cards = noteCards({
     root,
@@ -470,6 +464,7 @@ export function noteList(host, {store, open, preview = {}, create, plan, clock, 
     },
     dispose() {
       disposed = true
+      question?.close()
       cards.close()
       off()
       for (const dialog of box.querySelectorAll('dialog')) /** @type {HTMLDialogElement} */ (dialog).close()

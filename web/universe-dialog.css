@@ -1,70 +1,23 @@
-/* The one dialog of a Universe (web/universe-dialog.js): head, what is known, content that scrolls, one action row. */
-dialog.universe-dialog {
-  display: none;
-  flex-direction: column;
-  width: min(38rem, calc(100vw - 16px));
-  max-width: none;
-  max-height: calc(var(--universe-dialog-room, 100dvh) - 16px);
-  margin: auto;
-  padding: 0;
-  overflow: hidden;
-}
-dialog.universe-dialog[open] {
-  display: flex;
-}
-dialog.universe-dialog[data-under] {
-  visibility: hidden;
-}
-dialog.universe-dialog::backdrop {
-  background: #06151980;
-}
-/* The entry editor is as wide as today's, and its note editor shows no head and no foot of its own. */
-dialog.universe-dialog[data-entry] {
-  width: min(820px, calc(100vw - 24px));
-}
+/* What stands in the body of a Universe's dialogs (web/universe-dialog.js). The frame is LumaModal (web/theme.css). */
 .universe-dialog-writeup :is(.ne-head, .ne-foot) {
   display: none;
 }
-dialog.universe-dialog > .luma-modal-head {
-  border-bottom: 1px solid var(--line);
-}
-.universe-dialog-frame {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-  margin: 0;
-}
-.universe-dialog-meta,
-.universe-dialog-content,
-.universe-dialog-frame > [role='alert'] {
-  padding-inline: var(--modal-pad);
-}
 .universe-dialog-meta {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
-  color: var(--dim);
-  font-size: 13px;
-}
-.universe-dialog-content > .universe-dialog-meta {
   flex-direction: column;
   align-items: flex-start;
   gap: 12px;
-  padding-inline: 0;
+  color: var(--dim);
+  font-size: 13px;
 }
-.universe-dialog-meta:empty,
-.universe-dialog-frame > [role='alert']:empty,
-.universe-dialog-actions:empty,
-.universe-dialog label[hidden] {
+.universe-dialog-meta:empty {
   display: none;
 }
 .universe-dialog-meta > * {
   margin: 0;
 }
 .universe-dialog-meta details {
-  flex-basis: 100%;
+  align-self: stretch;
 }
 .universe-dialog-chips {
   display: flex;
@@ -77,53 +30,6 @@ dialog.universe-dialog > .luma-modal-head {
   border-radius: 14px;
   color: var(--teal);
   background: var(--mint);
-}
-.universe-dialog-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-.universe-dialog-content {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
-  padding-block: 12px;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-}
-.universe-dialog-content > p,
-.universe-dialog-content > ul {
-  margin: 0;
-}
-.universe-dialog-frame > [role='alert'] {
-  margin: 8px 0 0;
-  color: var(--red, #b93838);
-}
-.universe-dialog label {
-  display: grid;
-  gap: 6px;
-  color: var(--ink);
-}
-.universe-dialog :is(input:not([type='checkbox']), select) {
-  width: 100%;
-  min-height: 40px;
-  padding: 8px 10px;
-  font: inherit;
-  color: var(--ink);
-  background: var(--surface, #fff);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-}
-.universe-dialog label.universe-dialog-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-}
-.universe-dialog-toggle input {
-  flex: none;
-  accent-color: var(--teal);
 }
 .universe-dialog-details {
   display: grid;
@@ -161,61 +67,12 @@ dialog.universe-dialog .universe-dialog-topics button.luma-modal-action[aria-pre
   color: var(--teal);
   background: var(--mint);
 }
-.universe-dialog small,
 .universe-dialog-hint {
   color: var(--dim);
   font-size: 13px;
 }
 .universe-dialog-writeup .ne-rich {
   min-height: 9rem;
-}
-/* One row of actions: Delete at the start, the primary action at the end, in this order at every width. */
-.universe-dialog-actions {
-  display: flex;
-  flex: none;
-  flex-wrap: nowrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 14px 0 16px;
-  margin-inline: var(--modal-pad);
-  border-top: 1px solid var(--line);
-}
-dialog.universe-dialog button.luma-modal-action {
-  min-width: 0;
-  margin: 0;
-  white-space: normal;
-}
-dialog.universe-dialog button.luma-modal-action.primary {
-  color: #fff;
-  background: #087765;
-  border-color: transparent;
-}
-:root[data-theme='dark'] dialog.universe-dialog button.luma-modal-action.primary {
-  color: #0d342e;
-  background: #83dfc5;
-}
-dialog.universe-dialog .universe-dialog-actions button.luma-modal-action:not(.primary, .danger) {
-  color: inherit;
-}
-/* The destructive action is plain words at the start, tinted under the pointer. */
-dialog.universe-dialog button.luma-modal-action.danger {
-  margin-inline-end: auto;
-  color: var(--red, #b93838);
-  background: transparent;
-  border-color: transparent;
-}
-:root[data-theme='dark'] dialog.universe-dialog button.luma-modal-action.danger {
-  color: #ffa99c;
-}
-dialog.universe-dialog button.luma-modal-action.danger:hover {
-  background: color-mix(in srgb, currentColor 10%, transparent);
-}
-dialog.universe-dialog button.luma-modal-action svg {
-  width: 16px;
-  height: 16px;
-  vertical-align: -3px;
-  stroke-width: 1.8;
 }
 dialog.universe-dialog button.luma-modal-action.link {
   min-height: 0;
@@ -224,24 +81,4 @@ dialog.universe-dialog button.luma-modal-action.link {
   background: transparent;
   border-color: transparent;
   text-decoration: underline;
-}
-dialog.universe-dialog button.luma-modal-action:focus-visible,
-dialog.universe-dialog h2:focus-visible {
-  outline: 2px solid var(--teal);
-  outline-offset: 2px;
-}
-dialog.universe-dialog button:disabled {
-  opacity: 0.6;
-}
-@media (max-width: 560px) {
-  /* At the top, so that the room over an on-screen keyboard holds the whole dialog. */
-  dialog.universe-dialog {
-    margin-top: 8px;
-  }
-  .universe-dialog-actions {
-    gap: 6px;
-  }
-  dialog.universe-dialog button.luma-modal-action {
-    padding-inline: 10px;
-  }
 }

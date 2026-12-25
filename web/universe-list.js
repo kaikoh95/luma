@@ -121,7 +121,7 @@ export function mount(host, SHELL, seed, parts = {}) {
   // ---------------------------------------------------------------- loading
   function begin() {
     root.remove()
-    loading = loadingShell(host, {label: 'Loading Universe', document})
+    loading = loadingShell(host, {label: 'Loading Universe', kind: 'map', document})
   }
   // The content takes the place of the skeleton in one step.
   function land() {
@@ -238,8 +238,7 @@ export function mount(host, SHELL, seed, parts = {}) {
 
   // The fields and the write of a new Universe.
   function newForm(opened, {newUniverse, universeName}, from) {
-    const asked = ask('Create Universe', from)
-    const form = make('form', 'universe-list-form')
+    const asked = ask('Create Universe', from, true)
     const field = (text, input) => {
       const label = make('label')
       input.setAttribute('aria-label', text)
@@ -262,20 +261,18 @@ export function mount(host, SHELL, seed, parts = {}) {
       machines.append(field(device.name, tick))
       return {id: device.id, tick}
     })
-    const issue = make('p')
-    issue.setAttribute('role', 'alert')
+    const {form, issue} = asked
     const submit = /** @type {HTMLButtonElement} */ (make('button', '', 'Create Universe'))
     submit.type = 'submit'
-    submit.className = 'universe-list-primary'
-    form.append(
+    submit.className = 'luma-modal-action primary'
+    asked.body.append(
       field('Universe name', name),
       machines,
-      make('p', '', 'Selected machines share this knowledge. Your existing Universes stay separate.'),
-      issue,
-      actionsOf(
-        button('', 'Cancel', () => asked.close()),
-        submit
-      )
+      make('p', '', 'Selected machines share this knowledge. Your existing Universes stay separate.')
+    )
+    asked.footer.append(
+      act('', 'Cancel', () => asked.close()),
+      submit
     )
     form.addEventListener('submit', async event => {
       event.preventDefault()
@@ -308,7 +305,6 @@ export function mount(host, SHELL, seed, parts = {}) {
       const made = items.find(one => one.id === id)
       open(made ?? {id, origin: 'local', name: title, short: id.slice(0, 8), state: 'open', can: {edit: true}})
     })
-    asked.box.append(form)
     name.focus()
   }
 
@@ -462,101 +458,96 @@ export function mount(host, SHELL, seed, parts = {}) {
     if (!current) await open(first())
     if (!found.length) return say('This Universe is not available here.')
     const asked = ask('Which Universe?', null)
-    asked.box.append(make('p', '', 'This link fits more than one Universe.'))
+    asked.body.append(make('p', '', 'This link fits more than one Universe.'))
     for (const item of found) {
-      const one = button('universe-list-which', titleOf(item), () => {
+      const one = act('universe-list-which', titleOf(item), () => {
         asked.close()
         open(item, go.entry ?? null)
       })
       one.append(make('small', '', item.place))
-      asked.box.append(one)
+      asked.body.append(one)
     }
-    asked.box.append(button('', 'Cancel', () => asked.close()))
+    asked.footer.append(act('', 'Cancel', () => asked.close()))
   }
 
-  // ---------------------------------------------------------------- the confirmation
-  // The shell's own dialog. One at a time, and the focus goes back to where it was asked from.
-  /** @param {...HTMLElement} buttons */
-  const actionsOf = (...buttons) => {
-    const row = make('div', 'universe-list-end')
-    row.append(...buttons)
-    return row
-  }
-  function ask(title, from) {
+  // ---------------------------------------------------------------- the sheets
+  // One at a time, and the focus goes back to where it was asked from.
+  function ask(title, from, form = false) {
     sheet?.close()
-    const inner = make('div', 'universe-list-sheet')
-    inner.append(make('h2', '', title))
-    let shut = SHELL.modal(inner)
-    const head = inner.closest?.('dialog')?.querySelector?.('.luma-modal-head h2')
-    if (head) {
-      head.textContent = title
-      inner.classList.add('universe-list-titled')
-    }
-    const mine = {
-      box: inner,
-      close() {
-        if (!shut) return
-        const end = shut
-        shut = null
+    const mine = /** @type {any} */ (window).LumaModal.open({
+      title,
+      from: from ?? undefined,
+      form,
+      closed: () => {
         if (sheet === mine) sheet = null
-        end()
-        if (from?.isConnected) from.focus()
       }
-    }
-    sheet = mine
-    return mine
+    })
+    mine.dialog.classList.add('universe-list-sheet')
+    return (sheet = mine)
+  }
+  const act = (kind, text, run) => button(('luma-modal-action ' + kind).trim(), text, run)
+
+  // A question that ends linked access or a whole Universe. what may not be offered any more: the word of that
+  // stands, and the action goes. A failure stays in the question.
+  function question({title, intro, action, from, more = '', lacking, failed, origin, lacks: what, run}) {
+    sheet?.close()
+    return /** @type {any} */ (window).LumaModal.confirm({
+      title,
+      intro,
+      action,
+      from: from ?? undefined,
+      danger: true,
+      fill: asked => {
+        sheet = asked
+        asked.dialog.classList.add('universe-list-sheet')
+        if (more) asked.body.append(make('p', '', more))
+      },
+      run: async asked => {
+        let missing = false
+        try {
+          const opened = await graph(origin)
+          missing = lacks[origin].has(what)
+          if (!missing) await run(opened)
+        } catch {
+          throw Error(failed)
+        }
+        if (!missing) return
+        asked.body.replaceChildren()
+        asked.footer.querySelector('.danger')?.remove()
+        throw Error(lacking)
+      }
+    })
   }
 
-  function askDelete(item, from) {
-    const asked = ask('Delete “' + titleOf(item) + '”?', from)
-    const text = make('p', '', 'Its entries and their originals go with it. Deleted Universes brings it back.')
-    const more = make(
-      'p',
-      '',
-      item.origin === 'linked'
-        ? 'This is the original: it goes for every device that syncs it. To end syncing here and keep it, use Disconnect.'
-        : ''
-    )
-    const yes = button('universe-list-confirm', 'Delete', async () => {
-      yes.disabled = true
-      let opened
-      try {
-        opened = await graph(item.origin)
-        if (lacks[item.origin].has('remove')) {
-          text.textContent = 'A Universe cannot be deleted from here.'
-          more.remove()
-          yes.remove()
-          return
-        }
-        await opened.client.removeUniverse(item.id)
-      } catch {
-        if (disposed) return
-        text.textContent = 'The Universe was not deleted. Try again.'
-        yes.disabled = false
-        return
-      }
-      if (disposed) return
-      /** @type {any} */
-      let gone = null
-      try {
-        const all = (await opened.client.removed()).filter(one => one.id === item.id)
-        gone = all.sort((a, b) => (a.at < b.at ? 1 : -1))[0] ?? null
-      } catch {}
-      asked.close()
-      say(
-        'Deleted “' + titleOf(item) + '”. ',
-        gone && button('universe-list-restore', 'Restore', () => restore(opened.client, {...gone, name: nameOf(item)}))
-      )
-      reload().catch(nothing)
+  async function askDelete(item, from) {
+    let opened
+    const done = await question({
+      title: 'Delete “' + titleOf(item) + '”?',
+      intro: 'Its entries and their originals go with it. Deleted Universes brings it back.',
+      more:
+        item.origin === 'linked'
+          ? 'This is the original: it goes for every device that syncs it. To end syncing here and keep it, use Disconnect.'
+          : '',
+      action: 'Delete',
+      from,
+      origin: item.origin,
+      lacks: 'remove',
+      lacking: 'A Universe cannot be deleted from here.',
+      failed: 'The Universe was not deleted. Try again.',
+      run: found => (opened = found).client.removeUniverse(item.id)
     })
-    asked.box.append(
-      text,
-      more,
-      actionsOf(
-        yes,
-        button('', 'Cancel', () => asked.close())
-      )
+    if (!done || disposed) return
+    /** @type {any} */
+    let gone = null
+    try {
+      const all = (await opened.client.removed()).filter(one => one.id === item.id)
+      gone = all.sort((a, b) => (a.at < b.at ? 1 : -1))[0] ?? null
+    } catch {}
+    say(
+      'Deleted “' + titleOf(item) + '”. ',
+      gone && button('universe-list-restore', 'Restore', () => restore(opened.client, {...gone, name: nameOf(item)}))
     )
+    reload().catch(nothing)
   }
 
   async function restore(graphClient, gone) {
@@ -584,7 +575,8 @@ export function mount(host, SHELL, seed, parts = {}) {
     const asked = ask('Deleted Universes', from)
     const lines = make('div', 'universe-list-gone')
     lines.append(make('p', '', 'Looking'))
-    asked.box.append(lines, actionsOf(button('', 'Close', () => asked.close())))
+    asked.body.append(lines)
+    asked.footer.append(act('', 'Close', () => asked.close()))
     const rows = []
     for (const origin of ['local', 'linked'].filter(one => openOrigins.has(one))) {
       try {
@@ -602,7 +594,7 @@ export function mount(host, SHELL, seed, parts = {}) {
           '',
           (gone.name || 'Universe') + ' · ' + String(gone.id).slice(0, 8) + ' · ' + day(gone.at)
         )
-        const again = button('universe-list-restore', 'Restore', () => {
+        const again = act('universe-list-restore', 'Restore', () => {
           asked.close()
           restore(graphClient, gone)
         })
@@ -614,41 +606,22 @@ export function mount(host, SHELL, seed, parts = {}) {
   }
 
   // Disconnect ends the linked access of this device and deletes nothing: other words and another action.
-  function askDisconnect(item, from) {
-    const asked = ask('Disconnect “' + titleOf(item) + '”?', from)
-    const text = make(
-      'p',
-      '',
-      'This ends syncing of the linked Universes on this device. Nothing is deleted: they stay in the account and on its other devices, and the local Universe is not touched. To use them here again, connect again.'
-    )
-    const yes = button('universe-list-confirm', 'Disconnect', async () => {
-      yes.disabled = true
-      try {
-        const opened = await graph(item.origin)
-        if (lacks[item.origin].has('disconnect')) {
-          text.textContent = 'This surface cannot disconnect a linked Universe.'
-          yes.remove()
-          return
-        }
-        await opened.runtime.remove()
-      } catch {
-        if (disposed) return
-        text.textContent = 'It was not disconnected. Try again.'
-        yes.disabled = false
-        return
-      }
-      if (disposed) return
-      asked.close()
-      say('Disconnected. The linked Universes stay in the account.')
-      reload().catch(nothing)
+  async function askDisconnect(item, from) {
+    const done = await question({
+      title: 'Disconnect “' + titleOf(item) + '”?',
+      intro:
+        'This ends syncing of the linked Universes on this device. Nothing is deleted: they stay in the account and on its other devices, and the local Universe is not touched. To use them here again, connect again.',
+      action: 'Disconnect',
+      from,
+      origin: item.origin,
+      lacks: 'disconnect',
+      lacking: 'This surface cannot disconnect a linked Universe.',
+      failed: 'It was not disconnected. Try again.',
+      run: opened => opened.runtime.remove()
     })
-    asked.box.append(
-      text,
-      actionsOf(
-        yes,
-        button('', 'Cancel', () => asked.close())
-      )
-    )
+    if (!done || disposed) return
+    say('Disconnected. The linked Universes stay in the account.')
+    reload().catch(nothing)
   }
 
   // ---------------------------------------------------------------- lessons (Contract 5.23)
@@ -716,8 +689,8 @@ export function mount(host, SHELL, seed, parts = {}) {
   function choose(event, from) {
     const asked = ask('Which Universe?', from)
     for (const item of items.filter(one => one.id && one.can?.edit))
-      asked.box.append(
-        button('universe-list-which', titleOf(item), async () => {
+      asked.body.append(
+        act('universe-list-which', titleOf(item), async () => {
           asked.close()
           try {
             await SHELL.today('universe', {op: 'lesson-choose', event, universe: item.id})
@@ -728,7 +701,7 @@ export function mount(host, SHELL, seed, parts = {}) {
           if (!disposed) lessons().catch(nothing)
         })
       )
-    asked.box.append(actionsOf(button('', 'Cancel', () => asked.close())))
+    asked.footer.append(act('', 'Cancel', () => asked.close()))
   }
 
   // ---------------------------------------------------------------- start

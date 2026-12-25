@@ -188,7 +188,7 @@ export function mount(host, shell, seed, parts = {}) {
   let field = null
   /** @type {any} */
   let kept = null
-  /** @type {HTMLDialogElement | null} */
+  /** @type {any} */
   let question = null
   /** @type {Promise<void> | null} */
   let running = null
@@ -278,42 +278,36 @@ export function mount(host, shell, seed, parts = {}) {
     return client.call(call.door, device === null ? call.input : {...call.input, device})
   }
 
-  // One question for one press, with the words of the act, and Cancel beside it.
+  // One question for one press, with the words of the act.
   function confirm(item, act, from) {
     if (question) return
-    const dialog = /** @type {HTMLDialogElement} */ (make('dialog', 'storage-question'))
-    question = dialog
+    question = true
     const word = VERBS[act.verb]
-    dialog.setAttribute('aria-label', word + ' · ' + item.title)
-    const text = make('p', '', act.says)
-    const no = button('', 'Cancel', () => dialog.close())
-    const yes = button('storage-confirm', word, async () => {
-      yes.disabled = true
-      try {
-        await send(act)
-      } catch (error) {
-        if (disposed) return
-        if (error?.code !== 'not_found') {
-          text.textContent = act.says + ' That did not work. Try again.'
-          yes.disabled = false
-          return
+    void (
+      /** @type {any} */ (window).LumaModal.confirm({
+        title: word + ' · ' + item.title,
+        intro: act.says,
+        action: word,
+        danger: act.verb === 'delete',
+        from,
+        fill: sheet => {
+          question = sheet
+        },
+        run: async () => {
+          try {
+            await send(act)
+          } catch (error) {
+            if (!disposed && error?.code !== 'not_found') throw Error(' That did not work. Try again.')
+          }
         }
-      }
-      if (disposed) return
-      // The focus goes back into the row first, so that the list hands it to the row that follows.
-      dialog.close()
-      if (act.verb === 'delete') list.remove(item.id)
-      refresh().catch(nothing)
-    })
-    dialog.addEventListener('close', () => {
-      dialog.remove()
-      question = null
-      if (from.isConnected) from.focus()
-    })
-    dialog.append(text, yes, no)
-    root.append(dialog)
-    dialog.showModal()
-    no.focus()
+      }).then(done => {
+        question = null
+        if (!done || disposed) return
+        // The focus is back in the row, so that the list hands it to the row that follows.
+        if (act.verb === 'delete') list.remove(item.id)
+        refresh().catch(nothing)
+      })
+    )
   }
 
   function row(item) {
@@ -410,7 +404,7 @@ export function mount(host, shell, seed, parts = {}) {
 
   // One loading state for the route: the first page and the takes of this device come under it.
   async function start() {
-    const loading = loadingShell(host, {label: 'Storage', document})
+    const loading = loadingShell(host, {label: 'Storage', kind: 'page', document})
     let found, takes
     try {
       ;[found, takes] = await Promise.all([

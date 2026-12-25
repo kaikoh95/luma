@@ -110,6 +110,8 @@ export function mount(host, shell, seed, parts = {}) {
   let files = seed?.files ?? null,
     names = new Map(),
     disposed = false,
+    /** @type {any} the question before a change */
+    question = null,
     restarted = false,
     problem = false,
     again = false,
@@ -322,23 +324,26 @@ export function mount(host, shell, seed, parts = {}) {
 
   // One confirmation before a change that every device of the account sees.
   function confirm(words, word, run, back = nothing) {
-    const ask = make('div', 'clip-confirm')
-    const yes = button('clip-danger', word, async () => {
-      yes.disabled = true
-      try {
-        await run()
-      } catch {
-        back()
-        if (!disposed) say('That did not work. Try again.')
-      }
-      close()
-    })
-    const no = button('', 'Cancel', () => {
-      back()
-      close()
-    })
-    ask.append(make('p', '', words), yes, no)
-    const close = shell.modal(ask)
+    void (
+      /** @type {any} */ (window).LumaModal.confirm({
+        title: words,
+        action: word,
+        danger: true,
+        fill: sheet => {
+          question = sheet
+        },
+        run: async () => {
+          try {
+            await run()
+          } catch {
+            back()
+            if (!disposed) say('That did not work. Try again.')
+          }
+        }
+      }).then(done => {
+        if (!done) back()
+      })
+    )
   }
   function gone(id) {
     list.remove(id)
@@ -508,10 +513,12 @@ export function mount(host, shell, seed, parts = {}) {
       }
     },
     park() {
+      question?.close()
       place = list.place()
     },
     dispose() {
       disposed = true
+      question?.close()
       busy?.abort()
       if (shown) URL.revokeObjectURL(shown)
       field.dispose()

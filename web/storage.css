@@ -28,11 +28,8 @@
 .storage-main{display:grid;gap:5px;min-width:0}
 .storage-title{font-size:14.5px;font-weight:520;line-height:1.5}
 .storage-acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
-.storage-acts button,.storage-takes button,.storage-status button,.storage-question button{justify-self:start;min-height:38px;padding:9px 11px;border:0;border-radius:12px;background:var(--paper,#f4f7f5);color:var(--ink,inherit);font:inherit;font-size:13px;cursor:pointer}
-.storage-acts button.storage-open,.storage-question button.storage-confirm{background:var(--mint,#dbf4e9)}
-.storage-question{max-width:min(420px,calc(100vw - 32px));padding:16px;border:1px solid var(--line,#8884);border-radius:14px;background:var(--surface,Canvas);color:var(--ink,CanvasText)}
-.storage-question p{margin:0 0 12px}
-.storage-question button{margin-right:8px}
+.storage-acts button,.storage-takes button,.storage-status button{justify-self:start;min-height:38px;padding:9px 11px;border:0;border-radius:12px;background:var(--paper,#f4f7f5);color:var(--ink,inherit);font:inherit;font-size:13px;cursor:pointer}
+.storage-acts button.storage-open{background:var(--mint,#dbf4e9)}
 .storage-page button:focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
 .storage-page button:disabled{opacity:.5;cursor:default}
 @media(max-width:670px),(min-width:801px) and (max-width:945px){

@@ -152,7 +152,111 @@
     head.classList.add('luma-modal-head')
     closeButton(dismiss,dismiss.getAttribute('aria-label')||dismiss.title||'Close')
   }
-  window.LumaModal=Object.freeze({header,prepare})
+  // The one modal of Luma: a head, a body that alone scrolls, an issue line and a footer. Dialogs stack, and
+  // closing one closes all that lie over it. Escape, the cross and a click outside ask leave, which may refuse.
+  const stack=[]
+  const make=(tag,name,text='')=>{const node=document.createElement(tag);node.className=name;node.textContent=text;return node}
+  function open({title,intro,size='medium',form=false,leave,from=document.activeElement,closed}={}){
+    const dialog=make('dialog','luma-sheet'),dismiss=make('button','')
+    dialog.setAttribute('aria-label',title)
+    dialog.setAttribute('data-size',size)
+    header(dialog,title,{dismiss})
+    const heading=dialog.querySelector('h2'),frame=make(form?'form':'div','luma-modal-frame')
+    const body=make('div','luma-modal-body'),issue=make('p','luma-modal-issue'),footer=make('footer','luma-modal-foot')
+    heading.tabIndex=-1
+    issue.setAttribute('role','alert')
+    if(intro) body.append(make('p','luma-modal-intro',intro))
+    frame.append(body,issue,footer)
+    dialog.append(frame)
+    // What an on-screen keyboard leaves of the window, and how far a bottom sheet is lifted over it.
+    const view=window.visualViewport
+    const room=()=>{
+      if(!view) return
+      dialog.style.setProperty('--luma-modal-room',Math.round(view.height)+'px')
+      dialog.style.setProperty('--luma-modal-lift',(Math.max(0,Math.round(window.innerHeight-view.height-view.offsetTop))||0)+'px')
+    }
+    let busy=false,asking=false
+    const sheet={dialog,heading,body,footer,issue,form:form?frame:null,get busy(){return busy},
+      // One press is one run. What it throws stays in the dialog.
+      act:run=>async(...given)=>{
+        if(busy) return
+        busy=true
+        issue.textContent=''
+        try{await run(...given)}catch(error){
+          issue.textContent=String(error?.message||'').split('\n')[0].trim()||'That could not be done.'
+        }finally{busy=false}
+      },
+      async leave(){
+        if(busy||asking||stack.at(-1)!==sheet) return
+        asking=true
+        try{if(leave&&await leave()===false) return}finally{asking=false}
+        sheet.close()
+      },
+      close(){
+        const at=stack.indexOf(sheet)
+        if(at<0) return
+        const gone=stack.splice(at).reverse()
+        for(const one of gone) one.end()
+        const top=stack.at(-1)
+        top?.dialog.removeAttribute('data-under')
+        if(top) (from?.isConnected&&top.dialog.contains(from)?from:top.heading).focus()
+        else if(from?.isConnected) from.focus()
+        for(const one of gone) one.closed?.()
+      },
+      closed,
+      end(){
+        for(const type of ['resize','scroll']) view?.removeEventListener(type,room)
+        if(dialog.open) dialog.close()
+        dialog.remove()
+      }
+    }
+    dismiss.onclick=()=>void sheet.leave()
+    dialog.addEventListener('cancel',event=>{event.preventDefault();void sheet.leave()})
+    dialog.addEventListener('close',()=>sheet.close())
+    dialog.addEventListener('keydown',event=>{
+      if(event.key!=='Tab') return
+      const stops=[...dialog.querySelectorAll('a[href],button,input,select,textarea,summary,[tabindex],[contenteditable="true"]')]
+        .filter(node=>!node.disabled&&node.tabIndex!==-1&&!node.closest('[hidden]'))
+      const [first,last]=event.shiftKey?[stops.at(-1),stops[0]]:[stops[0],stops.at(-1)]
+      const at=document.activeElement
+      if(!first||(at!==last&&dialog.contains(at)&&!(event.shiftKey&&at===heading))) return
+      event.preventDefault()
+      first.focus()
+    })
+    for(const type of ['resize','scroll']) view?.addEventListener(type,room)
+    for(const under of stack) under.dialog.toggleAttribute('data-under',true)
+    stack.push(sheet)
+    document.body.append(dialog)
+    dialog.showModal()
+    room()
+    heading.focus()
+    return sheet
+  }
+  // One question. True only after run has succeeded. fill draws into the body what an intro cannot say.
+  function confirm({title,intro,action,danger=false,run,fill,from}){
+    return new Promise(done=>{
+      let answer=false
+      const sheet=open({title,intro,from,size:'small',closed:()=>done(answer)})
+      const press=(label,kind,click)=>{
+        const node=make('button',('luma-modal-action '+kind).trim(),label)
+        node.type='button'
+        node.onclick=click
+        return node
+      }
+      const cancel=press('Cancel','',()=>void sheet.leave())
+      const go=press(action,danger?'danger':'primary',sheet.act(async()=>{
+        await run?.(sheet)
+        answer=true
+        sheet.close()
+      }))
+      sheet.footer.append(...(danger?[go,cancel]:[cancel,go]))
+      const ready=()=>stack.includes(sheet)&&cancel.focus()
+      const drawn=fill?.(sheet)
+      if(drawn?.then) void sheet.act(()=>drawn)().then(ready)
+      else ready()
+    })
+  }
+  window.LumaModal=Object.freeze({header,prepare,open,confirm})
   document.addEventListener('beforetoggle',event=>{
     if(event.newState==='open' && event.target instanceof HTMLDialogElement) prepare(event.target)
   },true)

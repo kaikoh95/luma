@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
 import {clock as scripted} from '../support/clock.js'
 import {fakeDocument, flush} from './dom.js'
+import {loadModal} from './modal.js'
 
 const double = source => 'data:text/javascript,' + encodeURIComponent(source)
 const served = {
@@ -63,6 +64,8 @@ async function mounted({
     writes = [],
     toasts = [],
     state = {dirty: false, release: null}
+  globalThis.window = {}
+  loadModal(document, globalThis.window)
   const engine = {
     async call(entry, input) {
       calls.push([entry, input])
@@ -260,7 +263,7 @@ test('a link with the full ID, one with a short one, and a short one that fits t
   const two = await mounted({universes: twins, go: {universe: 'abcd1234', entry: E}})
   // The first Universe stands behind the question, and the choice names each by the short ID of the strip.
   assert.equal(two.pages[0].given.universe, twins[0].id)
-  assert.deepEqual(two.words(two.sheet()).slice(0, 2), [
+  assert.deepEqual(two.words(two.sheet()).slice(1, 3), [
     'Garden · abcd1234-1Local on Studio Mac',
     'Garden · abcd1234-2Local on Studio Mac'
   ])
