@@ -4,6 +4,7 @@
 import icons from './icons.js'
 import {loadingShell, sheets} from './loading-shell.js'
 import {followUniverse, inUniverse, otherName, sendable} from './universe-now.js'
+import {moveItem, openTransfer, words} from './universe-move.js'
 import {scoped} from './provider-settings.js'
 import {chip as referenceChip, picker as referencePicker} from './reference-card.js'
 import {requestCard} from './request-card.js'
@@ -829,7 +830,43 @@ function mount(host, shell, options, seed) {
     } else if (!item.hold && !item.away)
       acts.append(button('activate:' + item.id, 'Activate', () => confirm(item, 'activate')))
     acts.append(button('edit:' + item.id, 'Edit', () => openForm(item)))
+    const extra = transferActs(item)
+    if (extra.length) acts.append(more(item, extra))
     return acts
+  }
+
+  // ------------------------------------------------------------ to another Universe
+  function transferActs(item) {
+    const to = !item.kept && words(shell, item.universe)
+    if (!to) return []
+    const copyable = goals ? !item.body.classic : item.body.template.action !== 'classic'
+    const act = (key, text, press) => ({key: key + ':' + item.id, text, press, icon: ''})
+    return [
+      act('move', to.move, () => transfer(item, 'Move')),
+      ...(copyable ? [act('copy', to.copy, () => transfer(item, 'Copy'))] : [])
+    ]
+  }
+  // A move takes the row as it stands. A copy opens the form filled in, and nothing of it runs.
+  function transfer(item, verb) {
+    let target = /** @type {string | null} */ (null)
+    openTransfer({
+      shell,
+      verb,
+      name: item.title || 'Untitled ' + one,
+      home: item.universe ?? null,
+      from: built.get('more:' + item.id),
+      document,
+      ...(verb === 'Move'
+        ? {
+            run: to => moveItem(shell, one, item.id, item.revision, to),
+            done: () => void refresh()
+          }
+        : {
+            said: null,
+            run: async to => void (target = to),
+            done: () => openForm(null, null, {item, universe: target})
+          })
+    })
   }
 
   // ------------------------------------------------------------ a goal
@@ -976,7 +1013,8 @@ function mount(host, shell, options, seed) {
     add('schedule', 'Schedule', () => shell.go('schedules', {draft: draftOf(item.body)}), 'CalendarClock')
     if (over) add('remove', 'Remove', () => confirm(item, 'remove'))
     else add('end', 'Cancel this goal', () => change(item, {op: 'cancel'}, 'Cancelled.'))
-    const shown = acts.length > 4 ? 3 : acts.length
+    const extra = transferActs(item)
+    const shown = acts.length + (extra.length ? 1 : 0) > 4 ? 3 : acts.length
     const row = group('row')
     row.append(
       ...acts
@@ -991,7 +1029,8 @@ function mount(host, shell, options, seed) {
           )
         )
     )
-    if (acts.length > shown) row.append(more(item, acts.slice(shown)))
+    const rest = [...acts.slice(shown), ...extra]
+    if (rest.length) row.append(more(item, rest))
     return row
   }
   function more(item, acts) {
@@ -1066,14 +1105,15 @@ function mount(host, shell, options, seed) {
     return field(name, label, made)
   }
 
-  /** @param {any} item @param {any} [draft] */
-  function openForm(item, draft = null) {
-    const was = item?.body ?? null
+  /** @param {any} item @param {any} [draft] @param {{item: any, universe: string | null} | null} [copy] */
+  function openForm(item, draft = null, copy = null) {
+    const was = (item ?? copy?.item)?.body ?? null
     const stored = goals ? was?.references : was?.template.input?.references
     form = {
       item: item ?? null,
       // What is made goes to the Universe that the form was opened in, also after a switch.
-      universe: item ? (item.universe ?? null) : chosen(),
+      universe: item ? (item.universe ?? null) : (copy?.universe ?? chosen()),
+      copy: !!copy,
       values: {},
       error: null,
       preview: null,
@@ -1104,14 +1144,17 @@ function mount(host, shell, options, seed) {
         workflow: was?.automation?.id ?? ''
       }
     else {
+      const now = clock?.now?.() ?? Date.now()
+      // A copy of a time that has passed starts in an hour, as a new one does.
+      const past = !!copy && Date.parse(was.timing.firstAt) < now
       const zone = was?.timing.timeZone ?? ownZone ?? new Intl.DateTimeFormat().resolvedOptions().timeZone
       form.values = {
-        name: item?.title ?? '',
+        name: (item ?? copy?.item)?.title ?? '',
         what: was?.template.action === 'automations.run' ? was.template.input.automation : '',
         text: was?.template.action === 'luma.ask' ? was.template.input.text : (draft?.text ?? ''),
         machine: was?.template.input?.machine ?? draft?.machine ?? 'mac',
         cadence: was?.timing.cadence ?? 'once',
-        first: wallTime(was ? was.timing.firstAt : new Date((clock?.now?.() ?? Date.now()) + 3600000), zone),
+        first: wallTime(was && !past ? was.timing.firstAt : new Date(now + 3600000), zone),
         zone,
         minutes: was?.timing.minutes ?? 60,
         missed: was?.missed ?? 'latest'
@@ -1128,7 +1171,8 @@ function mount(host, shell, options, seed) {
         })
         .catch(() => {})
     if (!form.classic) {
-      readMachines(form, draft?.machine)
+      // A copy keeps the computer it was on.
+      readMachines(form, draft?.machine ?? copy?.item.body.machine ?? copy?.item.body.template?.input.machine)
       nameReferences(form)
     }
     if (!goals) preview()
@@ -1438,7 +1482,7 @@ function mount(host, shell, options, seed) {
     )
   }
 
-  const formTitle = () => (form.item ? `Edit ${one}` : `New ${one}`)
+  const formTitle = () => (form.item ? `Edit ${one}` : form.copy ? `Copy ${one}` : `New ${one}`)
   // A part of the form that stays closed until it is asked for.
   function folded(text, ...parts) {
     const made = node('details', 'schedule-details')
@@ -1553,7 +1597,7 @@ function mount(host, shell, options, seed) {
         )
     }
     if (grant.length) box.append(group('schedule-grant', ...lines(...grant)))
-    if (!goals && !form.item) {
+    if (!goals && !form.item && !form.copy) {
       fillYes()
       box.append(form.yes, node('p', 'meta', 'Save draft keeps it paused: nothing runs until you activate it.'))
     }
@@ -1567,11 +1611,12 @@ function mount(host, shell, options, seed) {
         'row',
         button(
           'save',
-          form.item ? 'Save changes' : goals ? 'Start goal' : 'Create schedule',
-          () => save(!form.item),
+          form.item ? 'Save changes' : form.copy ? 'Save copy' : goals ? 'Start goal' : 'Create schedule',
+          // A copy is saved switched off.
+          () => save(!form.item && !form.copy),
           'btn primary'
         ),
-        form.item ? null : button('draft', 'Save draft', () => save()),
+        form.item || form.copy ? null : button('draft', 'Save draft', () => save()),
         button('cancel', 'Cancel', () => {
           const item = form.item
           const back = item ? 'open:' + item.id : 'new'

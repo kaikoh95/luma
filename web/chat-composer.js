@@ -8,6 +8,7 @@ import icons from './icons.js'
 import {chip as referenceChip, mentioned, picker as referencePicker} from './reference-card.js'
 import {chosenMode, modeLine, scoped as routeChip, styles as settingsStyles} from './provider-settings.js'
 import {sizeText} from './request-card.js'
+import {titled} from './universe-move.js'
 
 const NOT_APPROVED = 'This message does not answer the question above.'
 // How long the line that offers to take a send back stands.
@@ -359,7 +360,11 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}, 
   asks.append(asksWords, ' ', asksChange)
   asks.hidden = true
   box.append(chips, tray, viewer, field, bar, under, asks)
-  root.append(rows, remotes, status, box)
+  // "This looks like Home. Switch?": asked above the box, and only the name of the other Universe is shown.
+  const elsewhere = node('div', 'universe-ask')
+  elsewhere.setAttribute('role', 'status')
+  elsewhere.hidden = true
+  root.append(rows, remotes, status, elsewhere, box)
   host.append(root)
 
   // quiet: said to a screen reader alone, because the page shows what happened.
@@ -698,8 +703,65 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}, 
     stepping = false
   }
 
-  async function send(mode) {
-    if (recovered || stepping || !filled(draft) || going.length || untaken()) return
+  // A new chat whose first words clearly belong to another Universe is asked about once. Nothing switches by itself.
+  const WITHIN_MS = 300
+  let weighed = false,
+    weighing = false
+  const ready = () => !recovered && !stepping && filled(draft) && !going.length && !untaken()
+  const first = () => !snapshot().head && !snapshot().turns.length
+
+  function send(mode) {
+    if (weighing) return
+    // Enter again stays.
+    if (!elsewhere.hidden) unask()
+    const worth = !weighed && ready() && draft.text.trim() && shell.engine && first() && universe()
+    if (worth && (shell.universe?.all().length ?? 0) > 1) return weigh(mode)
+    return deliver(mode)
+  }
+
+  function unask() {
+    elsewhere.hidden = true
+    elsewhere.replaceChildren()
+  }
+
+  // No answer within 300 ms means no question.
+  async function weigh(mode) {
+    weighed = weighing = true
+    const here = universe(),
+      text = draft.text
+    let timer
+    const found = await Promise.race([
+      Promise.resolve(call('knowledge.fits', {text: text.slice(0, 20000), universe: here})).then(
+        answer => answer?.universe ?? null,
+        () => null
+      ),
+      new Promise(done => (timer = setTimeout(done, WITHIN_MS, null)))
+    ])
+    clearTimeout(timer)
+    weighing = false
+    if (disposed) return
+    const all = shell.universe.all()
+    const other = all.find(one => one.id === found),
+      current = all.find(one => one.id === here)
+    if (!other || other === current || draft.text !== text) return deliver(mode)
+    const change = button('universe-switch', 'Switch', async () => {
+      unask()
+      shell.universe.choose(other.id)
+      // The new chat takes the Universe that is chosen when its words are written.
+      await store.draft(chat, null)
+      deliver(mode)
+    })
+    const stay = button('universe-stay', current ? 'Stay in ' + titled(current, all) : 'Stay', () => {
+      unask()
+      deliver(mode)
+    })
+    change.className = stay.className = 'btn'
+    elsewhere.replaceChildren(node('span', null, 'This looks like ' + titled(other, all) + '. Switch?'), change, stay)
+    elsewhere.hidden = false
+  }
+
+  async function deliver(mode) {
+    if (!ready()) return
     const step = doors.screenStep?.(chat, structuredClone(draft))
     if (step) return screenStep(step)
     const queued = running()
@@ -1055,6 +1117,8 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}, 
 
   const typedIn = () => {
     draft.text = field.value
+    // What was asked was about the words as they stood.
+    if (!elsewhere.hidden) unask()
     changed()
   }
   field.addEventListener('input', event => {

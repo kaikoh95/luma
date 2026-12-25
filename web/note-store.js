@@ -480,6 +480,19 @@ export function createNoteStore({
   }
 
   const operations = {
+    // The note goes to another Universe: an edit like any other, with its ID and its links.
+    async move({id, universe}) {
+      await open(id)
+      return after(id, async () => {
+        const to = sendable(shell, universe)
+        if (!to) throw fail(400, 'That Universe is not there.')
+        const {record} = current(id)
+        await edit(id, {op: 'edit', fields: {universe: to}}, {universe: record.row.universe ?? 'none'})
+        await trySync()
+        open_()
+        return {ok: true}
+      })
+    },
     async draft(data) {
       const {id, version, checkLine} = data
       if (checkLine !== undefined) {

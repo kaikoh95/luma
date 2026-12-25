@@ -191,6 +191,35 @@ function workflowsOf(view, offers, fitting, named, out) {
 }
 
 /**
+ * The one other Universe that clearly holds what a request is about: at least two things of it fit the words, none of
+ * this one does, and none of a third one. Only the index is read, and no model.
+ * @param {{index: any, view: any, request: string, here: string, home: (row: any) => string,
+ *   may: (row: any) => boolean}} of home says the Universe of a row, may whether the asker reads it
+ * @returns {string | null}
+ */
+export function clearlyElsewhere({index, view, request, here, home, may}) {
+  index.fresh(view)
+  const text = plain(request)
+  const {hits, found, total} = index.search(termsOf(text))
+  const stands = index.phrases(text)
+  const rare = rareIn(found, total)
+  const counts = new Map()
+  for (const [key, hit] of hits) {
+    const form = index.form(key)
+    if (!form || !fits(form, hit, stands, rare)) continue
+    const row = view.row(form.table, form.id)
+    if (row.kind !== tables[form.table] || row.withheld || fromOutside(row) || !may(row)) continue
+    // What is used everywhere goes along here too.
+    if (row.kind === 'universe-entry' && row.body.everywhere === true) continue
+    const at = home(row)
+    counts.set(at, (counts.get(at) ?? 0) + 1)
+  }
+  if (counts.size !== 1) return null
+  const [[one, count]] = counts
+  return one !== here && one !== 'none' && count >= 2 ? one : null
+}
+
+/**
  * What goes along with a request. First what its words name, then what is upstream of the named, the standing and the
  * found entries. A standing instruction is never among the items: it goes along as an instruction.
  * @param {{index: any, view: any, request: string, machine: string | null, references?: any[] | null,

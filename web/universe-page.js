@@ -10,7 +10,7 @@ export const styles=['/universe.css','/universe-dialog.css','/note-editor.css','
 
 // The page of one graph. given is an OPENED of Contract 5.21, tools the map and the dialogs it is drawn with.
 // below is what stands under the map, and it is the list's (web/universe-list.js).
-function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,below,onCreate,onDraw,onDelete,onDisconnect}){
+function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,below,onCreate,onDelete,onDisconnect}){
   let {client}=given
   const {runtime,recordingKey,identity,devices=()=>[],deviceScope=()=>'',references=()=>[],mentionReferences,classify,destination}=given
   const navigate=id=>show(id)
@@ -186,7 +186,6 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,below,o
     const code=selected?.slice(0,8)||identity
     nameplate.textContent=name+(code?' · '+code:'')
     nameplate.hidden=false
-    onDraw?.(graph)
     if(!toolbar.parentNode){
       if(mode!=='view') controls.append(add,preferences)
       togglePalette(false)

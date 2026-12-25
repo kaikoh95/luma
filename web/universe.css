@@ -88,7 +88,6 @@
 .universe-switch button{display:grid;justify-items:center;gap:4px;min-height:80px;padding:5px;color:inherit;background:none}
 .universe-switch button[aria-pressed=true]{background:color-mix(in srgb,var(--orbit) 16%,transparent)}
 .universe-switch button small{font:inherit;opacity:.85}
-.universe-sun{display:block;width:32px;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 32% 28%,#fff2c2,#f6bd55 48%,#b55422);box-shadow:0 0 14px #f6bd5566}
 
 .universe-tools{
   position:relative;z-index:3;display:flex;align-items:center;gap:12px;

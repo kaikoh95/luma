@@ -314,7 +314,7 @@ test('removeUniverse and restoreUniverse: entries, originals, layout and ID are 
   let root = await document()
   assert.deepEqual(root.universes, [])
   assert.deepEqual(root.removed, [{at: iso(start), id: ids.space, name: 'Demo', graph: before}])
-  assert.deepEqual(await client.removed(), [{id: ids.space, name: 'Demo', at: iso(start), until: null}])
+  assert.deepEqual(await client.removed(), [{id: ids.space, name: 'Demo', at: iso(start), entries: 1, until: null}])
   await assert.rejects(space.snapshot(), /\p{L}+ \p{L}+/u)
 
   // null, which every caller has: nothing that was removed goes by time.
@@ -342,7 +342,9 @@ test('removeUniverse and restoreUniverse: entries, originals, layout and ID are 
   await timed.unlock(recovery)
   await timed.removeUniverse(ids.space)
   const at = iso(clock.now())
-  assert.deepEqual(await timed.removed(), [{id: ids.space, name: 'Demo', at, until: iso(clock.now() + 30 * day)}])
+  assert.deepEqual(await timed.removed(), [
+    {id: ids.space, name: 'Demo', at, entries: 1, until: iso(clock.now() + 30 * day)}
+  ])
   await clock.advance(30 * day)
   await timed.change(() => {})
   assert.equal((await document()).removed.length, 1, 'at 30 days it is still there')
@@ -378,7 +380,7 @@ test('the first Universe is removed, gets an entry, and the removed one is resto
   )
   assert.deepEqual(root.universes, [{...newUniverse(), id: ids.space, name: 'Demo'}])
   assert.deepEqual(root.removed, [{at, id: null, name: 'Home', graph: first}])
-  assert.deepEqual(await client.removed(), [{id: local, name: 'Home', at, until: null}])
+  assert.deepEqual(await client.removed(), [{id: local, name: 'Home', at, entries: 2, until: null}])
 
   const added = await client.add(entry(undefined, 'Newer'))
   const writes = store.writes

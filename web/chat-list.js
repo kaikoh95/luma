@@ -7,6 +7,7 @@ import {createList} from './list-window.js'
 import {searchField} from './search-field.js'
 import {libraryBlank, libraryHeader, rowMenu} from './sidebar.js'
 import {chatsIn} from './universe-now.js'
+import {words} from './universe-move.js'
 
 // The tabs, the words and the parts are the chat list of before (web/sidebar.js chatLibrary).
 const FILTERS = [
@@ -44,10 +45,12 @@ const count = (n, one, many) => n + ' ' + (n === 1 ? one : many)
  * @param {HTMLElement} host
  * @param {{client: any, open: (id: string) => void, archive: (id: string, archived: boolean) => Promise<any>,
  *   remove: (id: string) => Promise<any>, create?: () => void, clock?: any, document?: Document,
- *   universe?: () => string | null}} options
+ *   universe?: () => string | null, shell?: any,
+ *   move?: (head: any, from: any) => unknown}} options shell and move: for Move to… of a row
  */
 export function chatList(host, options) {
-  const {client, open, archive, remove, create, clock, universe, document = globalThis.document} = options
+  const {client, open, archive, remove, create, clock, universe, shell, move} = options
+  const {document = globalThis.document} = options
   /** @returns {HTMLElement} */
   const make = (tag, name = '', text = '') => {
     const node = document.createElement(tag)
@@ -209,11 +212,13 @@ export function chatList(host, options) {
       node.setAttribute('aria-label', word + ' · ' + head.title)
       return iconed(node, icon, word)
     }
+    const to = move && words(shell, head.universe)
     menu = rowMenu(
       {
         name: head.title,
         items: [
           choice('chat-list-rename', 'Pencil', 'Rename', () => rename(head, main)),
+          ...(to ? [choice('chat-list-move', 'ArrowRight', to.move, () => move(head, menu.summary))] : []),
           choice('chat-list-delete', 'Trash2', 'Delete', () => ask(head, menu.summary))
         ]
       },

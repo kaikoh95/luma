@@ -11,6 +11,7 @@ import {doorEntries} from '../../hub/references.js'
 import {universeDoors, universesAttach} from '../../hub/universe-doors.js'
 import {projectGraph} from '../../hub/universe-rows.js'
 import {sha} from '../../hub/engine-identity.js'
+import {createIndex} from '../../hub/universe-index.js'
 import * as vault from '../../web/workspace-crypto.js'
 import {account, graphWorld, hour, iso, workspace} from '../support/graph-world.js'
 
@@ -48,7 +49,7 @@ async function world(t) {
     ...notesDoors,
     ...doorEntries(),
     ...automationDoors,
-    ...universeDoors({history}),
+    ...universeDoors({history, index: createIndex()}),
     ...chatDoors({history, sources: null, local: {has: () => false, away: () => false}, queue: () => null})
   }
   const {channel, requester} = w.owner
@@ -244,4 +245,31 @@ test('a schedule or goal of a deleted Universe does not start, is found under aw
   await u.put([{table: 'universes', id: work, value: space}])
   await u.w.advance(2000)
   assert.equal(u.w.view.runsAbout('schedule', schedule).length, 1)
+})
+
+test('the question of a new chat answers with an ID or nothing, and only the owner asks it', async t => {
+  const u = await world(t)
+  await notes(u)
+  const submit = (id, text) =>
+    u.w.inApp('notes.submit', {
+      device: 'app-1',
+      parts: null,
+      edit: {
+        operation: 'op_fits_' + id,
+        kind: 'note',
+        id,
+        base: null,
+        change: {op: 'create', fields: {text, universe: work}},
+        on: null,
+        line: 'first'
+      }
+    })
+  await submit('note_one', 'Kestrel\n\nThe kestrel nests by the barn')
+  await submit('note_two', 'Barn owl\n\nThe owl shares the barn with the kestrel')
+  const asked = {text: 'kestrel barn owl', universe: first}
+  assert.deepEqual(await u.ask('knowledge.fits', asked), {universe: work})
+  assert.deepEqual(await u.ask('knowledge.fits', {...asked, universe: work}), {universe: null})
+  assert.deepEqual(await u.ask('knowledge.fits', {...asked, text: 'nothing like it'}), {universe: null})
+  const member = {...u.requester, account: {...u.requester.account, standing: 'member'}}
+  await assert.rejects(u.ask('knowledge.fits', asked, member), refusedWith('not_found'))
 })

@@ -5,7 +5,7 @@
 import {createList} from './list-window.js'
 import {searchField} from './search-field.js'
 import {viewNoteButton, noteCards, noteEmpty} from './note-library.js'
-import {libraryBlank} from './sidebar.js'
+import {libraryBlank, rowMenu} from './sidebar.js'
 
 const FILTERS = [
   ['all', 'All'],
@@ -39,9 +39,12 @@ export const DELETE_NOTE = {
  * @param {{store: any, open: (id: string) => void,
  *   preview?: {copy?: (note: any, event: Event) => unknown, status?: (text: string, warn?: boolean) => void},
  *   create?: () => void, plan?: (to: string, text: string, note: any) => void,
- *   clock?: any, document?: Document}} options
+ *   transfer?: {words: (head: any) => {move: string, copy: string} | null, move: (head: any, from: any) => unknown,
+ *     copy: (head: any, from: any) => unknown},
+ *   clock?: any, document?: Document}} options transfer: Move to… and Copy to… of a note
  */
-export function noteList(host, {store, open, preview = {}, create, plan, clock, document = globalThis.document}) {
+export function noteList(host, options) {
+  const {store, open, preview = {}, create, plan, transfer, clock, document = globalThis.document} = options
   /** @returns {HTMLElement} */
   const make = (tag, name = '', text = '') => {
     const node = document.createElement(tag)
@@ -269,6 +272,31 @@ export function noteList(host, {store, open, preview = {}, create, plan, clock, 
     }
   })
 
+  // Move to… and Copy to…, behind the one "…" of the card. A member has neither.
+  function menu(item, head) {
+    const offered = transfer,
+      to = offered?.words(head)
+    if (!offered || !to) return
+    /** @type {any} */
+    let made = null
+    const choice = (word, run) => {
+      const node = button('note-list-transfer', word, () => {
+        made.shut()
+        run(head, made.summary)
+      })
+      node.setAttribute('aria-label', word + ' · ' + (head.title ?? head.line ?? 'Untitled'))
+      return node
+    }
+    made = rowMenu(
+      {
+        name: head.title ?? head.line ?? 'Untitled',
+        items: [choice(to.move, offered.move), choice(to.copy, offered.copy)]
+      },
+      document
+    )
+    item.querySelector('.nl-head')?.append(made.details)
+  }
+
   // A card with the text of its note. A note that was never changed has the time it was made as its update, to
   // within the moment that it took to store it, and says no "Edited".
   function whole(head, note) {
@@ -281,6 +309,7 @@ export function noteList(host, {store, open, preview = {}, create, plan, clock, 
     item.querySelector('.nl-more')?.addEventListener('click', () => {
       if (!expanded.delete(head.id)) expanded.add(head.id)
     })
+    menu(item, head)
     return item
   }
 
@@ -418,6 +447,7 @@ export function noteList(host, {store, open, preview = {}, create, plan, clock, 
     if (head.tasks && head.tasks.open + head.tasks.done)
       foot.append(make('span', 'nl-tasks', head.tasks.open ? head.tasks.open + ' open' : 'All done'))
     if (foot.childNodes.length) item.append(foot)
+    if (!head.deleted) menu(item, head)
     return item
   }
 

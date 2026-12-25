@@ -10,6 +10,7 @@ import {openNotes} from './note-link.js'
 import {noteList} from './note-list.js'
 import {createNoteStore} from './note-store.js'
 import {followUniverse, otherName} from './universe-now.js'
+import {openTransfer, words} from './universe-move.js'
 
 const UNDO_MS = 12000,
   SYNC_MS = 5000,
@@ -182,6 +183,49 @@ export function mount(host, shell, seed, parts = {}) {
         })
       : engine
   const closed = () => Object.assign(Error('closed'), {code: 'closed'})
+
+  // Move to… and Copy to… of a card. A copy takes the text and its drawings; recordings and files stay.
+  const nameOf = head => head.title ?? head.line ?? 'Untitled'
+  function copyLines(head) {
+    const recordings = head.recordings ?? 0,
+      files = (head.files ?? 0) - recordings
+    const said = [
+      files > 0 && files + (files === 1 ? ' file' : ' files'),
+      recordings > 0 && recordings + (recordings === 1 ? ' recording' : ' recordings')
+    ].filter(Boolean)
+    if (!said.length) return []
+    return ['The copy has the same text and drawings. ' + said.join(' and ') + ' stay with the original.']
+  }
+  function transferOf(head, from, verb, run) {
+    openTransfer({shell, verb, name: nameOf(head), home: store.universeOf?.(head.id) ?? null, from, document, ...run})
+  }
+  const transfer = {
+    words: head => words(shell, store.universeOf?.(head.id) ?? null),
+    move: (head, from) =>
+      transferOf(head, from, 'Move', {
+        run: async to => {
+          try {
+            await store.request({kind: 'notes', op: 'move', id: head.id, universe: to})
+          } catch (error) {
+            return /** @type {Error} */ (error).message
+          }
+        }
+      }),
+    copy: (head, from) =>
+      transferOf(head, from, 'Copy', {
+        lines: copyLines(head),
+        run: async to => {
+          try {
+            const note = await store.open(head.id)
+            const draftId = crypto.randomUUID()
+            const made = {kind: 'notes', op: 'create', draftId, text: note.text, draft: note.draft === true}
+            await store.request({...made, universe: to})
+          } catch (error) {
+            return /** @type {Error} */ (error).message
+          }
+        }
+      })
+  }
 
   // ---------------------------------------------------------------- the door
   // An answer to slow down holds every sync back for 15 s.
@@ -374,6 +418,7 @@ export function mount(host, shell, seed, parts = {}) {
         },
         open: id => openNote(id),
         preview: {status: (text, warn) => shell.toast(text, warn)},
+        transfer,
         create: () => openNote('new'),
         // The plan page of goals or of schedules opens its form with this text and the note as its reference.
         async plan(to, text, note) {

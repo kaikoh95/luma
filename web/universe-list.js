@@ -1,11 +1,10 @@
 // @ts-check
-// The page of Universes (Contract 5.21, THE PAGE). It opens on the map of the Universe that was used last. The
-// entry knowledge.list, which opens no graph, names what the strip above the map offers, and today's page draws the
-// chosen one (mountUniverse of web/universe-page.js).
+// The page of Universes (Contract 5.21, THE PAGE). It opens on the map of the Universe that the window works in
+// (SHELL.universe). The entry knowledge.list, which opens no graph, says which there are and what each holds, and
+// today's page draws one (mountUniverse of web/universe-page.js).
 import {loadingShell, sheets} from './loading-shell.js'
 
 const PAGE = 50
-const STATES = {locked: 'Locked', paused: 'Sync paused', expired: 'Access ended', offline: 'Not reachable'}
 const count = (n, one, many) => n + ' ' + (n === 1 ? one : many)
 const nothing = () => {}
 const is = value => typeof value === 'function'
@@ -27,26 +26,15 @@ async function graphPage(document) {
   }
 }
 
-function storageOf(parts) {
-  if ('storage' in parts) return parts.storage
-  try {
-    return globalThis.sessionStorage ?? null
-  } catch {
-    return null
-  }
-}
-
 /**
  * @param {HTMLElement} host
  * @param {any} SHELL of Contract 5.2
  * @param {{go: {universe: string|null, entry: string|null}|null, graphs: {open(origin: string): Promise<any>}}} seed
- * @param {any} [parts] for a test: clock, document, storage and page() -> Promise<{mountUniverse, tools}>
+ * @param {any} [parts] for a test: clock, document and page() -> Promise<{mountUniverse, tools}>
  */
 export function mount(host, SHELL, seed, parts = {}) {
   const document = parts.document ?? globalThis.document
   const pageOf = parts.page ?? (() => graphPage(document))
-  const storage = storageOf(parts)
-  const storageKey = 'luma.universes.' + SHELL.scope()
   const client = SHELL.engine
   void sheets(document, styles)
 
@@ -64,7 +52,9 @@ export function mount(host, SHELL, seed, parts = {}) {
     return node
   }
   const nameOf = item => item.name || (item.origin === 'local' ? 'Personal' : 'Linked Universe')
-  const titleOf = item => nameOf(item) + ' · ' + item.short
+  // The short ID tells two Universes of one name apart, and stands nowhere else.
+  const twin = (name, among) => among.filter(other => nameOf(other) === name).length > 1
+  const titleOf = item => nameOf(item) + (twin(nameOf(item), items) ? ' · ' + item.short : '')
   const day = at => {
     const date = new Date(at)
     return Number.isFinite(+date) ? date.toLocaleDateString(undefined, {dateStyle: 'medium'}) : ''
@@ -76,11 +66,7 @@ export function mount(host, SHELL, seed, parts = {}) {
   note.setAttribute('role', 'status')
   const holder = make('div', 'universe-list-holder')
   root.append(note, holder)
-  // The strip of Universes and what stands under the map: the page of one graph puts both in their places.
-  const picker = make('div', 'universe-origins')
-  picker.setAttribute('role', 'group')
-  picker.setAttribute('aria-label', 'Active Universe')
-  picker.hidden = true
+  // What stands under the map: the page of one graph puts it in its place.
   const below = make('div', 'universe-list-below')
   const learned = make('section', 'universe-list-lessons')
   learned.setAttribute('aria-label', 'Learned by Luma')
@@ -94,8 +80,10 @@ export function mount(host, SHELL, seed, parts = {}) {
     disposed = false,
     parked = false,
     turn = 0
-  /** @type {any[]} the Universes that the strip offers */
+  /** @type {any[]} the Universes that there are */
   let items = []
+  /** @type {Record<string, any>} what each deleted Universe still holds, by its ID */
+  let putAway = {}
   /** @type {any} */
   let loading = null
   /** @type {any} the open graph: {item, entry, view, parked} */
@@ -123,20 +111,6 @@ export function mount(host, SHELL, seed, parts = {}) {
     if (root.parentNode !== host) host.replaceChildren(root)
   }
 
-  function save() {
-    if (disposed || !current) return
-    try {
-      storage?.setItem(storageKey, JSON.stringify({open: {...current.item, entry: current.entry}}))
-    } catch {}
-  }
-  function kept() {
-    try {
-      return JSON.parse(storage?.getItem(storageKey) ?? 'null')?.open ?? null
-    } catch {
-      return null
-    }
-  }
-
   // ---------------------------------------------------------------- what there is to choose
   async function fetchItems() {
     const found = []
@@ -149,6 +123,7 @@ export function mount(host, SHELL, seed, parts = {}) {
     for (const item of found) if (item.state === 'open') openOrigins.add(item.origin)
     // What names a Universe that is deleted is no Universe to open.
     items = found.filter(one => one.state !== 'away')
+    putAway = found.find(one => one.state === 'away')?.of ?? {}
     // The own Universe of this computer is there from the start, listed or not: opening its graph makes it, as
     // today, and writes into nothing that a person has.
     if (!items.some(one => one.origin === 'local')) {
@@ -163,53 +138,33 @@ export function mount(host, SHELL, seed, parts = {}) {
         }
       } catch {}
     }
-    drawStrip()
   }
 
   // What was chosen, after something was made, removed or restored.
   async function reload() {
+    await SHELL.universe?.refresh?.()
     await fetchItems()
     if (disposed || parked) return
     const same = current && items.find(one => one.id === current.item.id && one.origin === current.item.origin)
     if (same) {
       current.item = same
-      drawStrip()
       return
     }
+    // What is being written stays, also where its Universe is deleted.
+    if (current?.view.dirty()) return
     current?.view.dispose()
     current = null
     await open(first())
   }
 
-  // The one that was used last, else the first of this computer. With none at all the linked page says why.
-  function first(used = kept()) {
+  // The one that the window works in, else the default one of this computer. With none at all the linked page says why.
+  function first() {
+    const chosen = SHELL.universe?.id()
     return (
-      (used && items.find(one => one.id === used.id && one.origin === used.origin)) ||
+      (chosen && items.find(one => one.id === chosen)) ||
+      items.find(one => one.default) ||
       items.find(one => one.origin === 'local') ||
       items[0] || {id: null, origin: 'linked', name: null, short: '', state: 'none'}
-    )
-  }
-
-  const isCurrent = item => !!current && current.item.id === item.id && current.item.origin === item.origin
-  function drawStrip() {
-    picker.hidden = items.length < 2
-    picker.replaceChildren(
-      ...items.map(item => {
-        const one = button('universe-list-choice', '', () => {
-          if (!isCurrent(item)) open(item)
-        })
-        one.setAttribute('aria-pressed', String(isCurrent(item)))
-        const sun = make('span', 'universe-sun')
-        sun.setAttribute('aria-hidden', 'true')
-        const facts = [
-          item.short,
-          item.default && items.length > 1 ? 'Default' : null,
-          STATES[item.state],
-          item.problems ? count(item.problems, 'problem', 'problems') : null
-        ]
-        one.append(sun, make('strong', '', nameOf(item)), make('small', '', facts.filter(Boolean).join(' · ')))
-        return one
-      })
     )
   }
 
@@ -277,7 +232,6 @@ export function mount(host, SHELL, seed, parts = {}) {
       const before = current
       before?.view.dispose()
       current = {item, entry, view: null, parked: false}
-      drawStrip()
       const can = item.can ?? {}
       current.view = mounted.mountUniverse(stage, {
         opened,
@@ -287,10 +241,8 @@ export function mount(host, SHELL, seed, parts = {}) {
         entry,
         SHELL,
         tools: mounted.tools,
-        picker,
         below,
         onCreate: from => newOne(from),
-        onDraw: named,
         onDelete: item.id && can.remove && !lacks[item.origin].has('remove') ? from => askDelete(item, from) : null,
         onDisconnect: can.disconnect && !lacks[item.origin].has('disconnect') ? from => askDisconnect(item, from) : null
       })
@@ -311,7 +263,6 @@ export function mount(host, SHELL, seed, parts = {}) {
       current.view.park()
       current.parked = true
     }
-    save()
   }
 
   // The computer gave no graph: it is asleep or offline, or its key does not open. A linked one is still offered.
@@ -329,7 +280,6 @@ export function mount(host, SHELL, seed, parts = {}) {
     current = null
     waiting = {item, entry}
     holder.replaceChildren()
-    drawStrip()
     say(
       'Luma cannot open the Universe on your computer right now. Check that the computer is awake and online. ',
       button('', 'Try again', () => open(item, entry)),
@@ -353,25 +303,6 @@ export function mount(host, SHELL, seed, parts = {}) {
       await open(items.find(one => one.id === item.id && one.origin === item.origin) ?? first(), entry)
     }
     asking = false
-  }
-
-  // A new name of the drawn graph stands in the strip at once.
-  function named(graphDrawn) {
-    marks().catch(nothing)
-    if (!current || !graphDrawn.name || graphDrawn.name === current.item.name) return
-    current.item.name = graphDrawn.name
-    drawStrip()
-  }
-
-  // Which Universe new chats start in, as the graph says it: the strip marks it.
-  async function marks() {
-    if (current?.item.origin !== 'local') return
-    const found = await (await graph('local')).client?.universes?.()
-    if (disposed || !found) return
-    const home = found.find(one => one.default)?.id
-    const changed = items.filter(one => one.origin === 'local' && !!one.default !== (one.id === home))
-    for (const item of changed) item.default = item.id === home
-    if (changed.length) drawStrip()
   }
 
   // ---------------------------------------------------------------- a link
@@ -474,11 +405,60 @@ export function mount(host, SHELL, seed, parts = {}) {
     })
   }
 
-  async function askDelete(item, from) {
+  // What a Universe holds, in the words of the question and of the deleted list. null: it holds nothing.
+  const KINDS = [
+    ['notes', 'note', 'notes'],
+    ['chats', 'chat', 'chats'],
+    ['goals', 'goal', 'goals'],
+    ['schedules', 'schedule', 'schedules'],
+    ['workflows', 'workflow', 'workflows'],
+    ['entries', 'entry', 'entries']
+  ]
+  function holding(holds, entries) {
+    const all = {...holds, entries}
+    const said = KINDS.filter(([key]) => all[key]).map(([key, one, many]) => count(all[key], one, many))
+    if (!said.length) return null
+    return said.length === 1 ? said[0] : said.slice(0, -1).join(', ') + ' and ' + said.at(-1)
+  }
+  function intro(item) {
+    const said = holding(item.holds, item.entries)
+    if (!said) return nameOf(item) + ' holds nothing. You can restore it under Deleted Universes.'
+    const stops = item.holds?.schedules
+    return (
+      titleOf(item) +
+      ' holds ' +
+      said +
+      '. They are put away with it.' +
+      (stops ? (stops === 1 ? ' Its schedule stops.' : ' Its schedules stop.') : '') +
+      ' You can restore everything under Deleted Universes.'
+    )
+  }
+
+  // While something runs or waits for an answer in it, it is not deleted.
+  function busy(item, from) {
+    const asked = ask('“' + titleOf(item) + '” is busy', from)
+    asked.body.append(make('p', '', 'Something is running there. Delete it when that has ended.'))
+    asked.footer.append(act('', 'Close', () => asked.close()))
+    if (item.now.chat && SHELL.go)
+      asked.footer.append(
+        act('primary', 'Open', () => {
+          asked.close()
+          SHELL.go('chat', item.now.chat)
+        })
+      )
+  }
+
+  async function askDelete(shown, from) {
+    // Counted now, not when the map was drawn.
+    await fetchItems().catch(nothing)
+    if (disposed) return
+    const item = items.find(one => one.id === shown.id && one.origin === shown.origin) ?? shown
+    if (item.now?.running || item.now?.waiting) return busy(item, from)
+    const title = titleOf(item)
     let opened
     const done = await question({
-      title: 'Delete “' + titleOf(item) + '”?',
-      intro: 'Its entries and their originals go with it. Deleted Universes brings it back.',
+      title: 'Delete “' + title + '”?',
+      intro: intro(item),
       more:
         item.origin === 'linked'
           ? 'This is the original: it goes for every device that syncs it. To end syncing here and keep it, use Disconnect.'
@@ -499,7 +479,7 @@ export function mount(host, SHELL, seed, parts = {}) {
       gone = all.sort((a, b) => (a.at < b.at ? 1 : -1))[0] ?? null
     } catch {}
     say(
-      'Deleted “' + titleOf(item) + '”. ',
+      'Deleted “' + title + '”. ',
       gone && button('universe-list-restore', 'Restore', () => restore(opened.client, {...gone, name: nameOf(item)}))
     )
     reload().catch(nothing)
@@ -540,20 +520,24 @@ export function mount(host, SHELL, seed, parts = {}) {
         for (const gone of await opened.client.removed()) rows.push({gone, graphClient: opened.client})
       } catch {}
     }
+    await fetchItems().catch(nothing)
     if (disposed || sheet !== asked) return
     if (!rows.length) return lines.replaceChildren(make('p', '', 'Nothing was deleted.'))
+    const named = one => one.name || 'Universe'
+    const taken = [...items.map(nameOf), ...rows.map(row => named(row.gone))]
     lines.replaceChildren(
       ...rows.map(({gone, graphClient}) => {
-        const line = make(
-          'p',
-          '',
-          (gone.name || 'Universe') + ' · ' + String(gone.id).slice(0, 8) + ' · ' + day(gone.at)
-        )
+        const title =
+          named(gone) +
+          (taken.filter(name => name === named(gone)).length > 1 ? ' · ' + String(gone.id).slice(0, 8) : '')
+        const line = make('p', '', title + ' · ' + day(gone.at))
+        const held = holding(putAway[gone.id], gone.entries)
+        if (held) line.append(make('small', '', held))
         const again = act('universe-list-restore', 'Restore', () => {
           asked.close()
           restore(graphClient, gone)
         })
-        again.setAttribute('aria-label', 'Restore · ' + (gone.name || 'Universe'))
+        again.setAttribute('aria-label', 'Restore · ' + title)
         line.append(again)
         return line
       })
@@ -635,6 +619,7 @@ export function mount(host, SHELL, seed, parts = {}) {
   async function start() {
     begin()
     try {
+      if (SHELL.universe && SHELL.universe.id() === null) await SHELL.universe.refresh?.()
       await fetchItems()
     } catch {
       // A computer that does not answer lists nothing: its graph says so, and offers the linked one.
@@ -647,8 +632,6 @@ export function mount(host, SHELL, seed, parts = {}) {
     if (disposed) return
     await open(first())
   }
-  const view = /** @type {any} */ (document.defaultView)
-  view?.addEventListener?.('pagehide', save)
   if (seed?.go) follow(seed.go)
   else start()
 
@@ -678,7 +661,6 @@ export function mount(host, SHELL, seed, parts = {}) {
       if (disposed || parked) return
       parked = true
       sheet?.close()
-      save()
       // park of the page closes an editor, so one with unsaved text stays as it stands.
       if (current && !current.view.dirty()) {
         current.view.park()
@@ -690,7 +672,6 @@ export function mount(host, SHELL, seed, parts = {}) {
       sheet?.close()
       disposed = true
       turn++
-      view?.removeEventListener?.('pagehide', save)
       loading?.cancel()
       current?.view.dispose()
       host.replaceChildren()

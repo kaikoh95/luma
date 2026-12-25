@@ -1,5 +1,5 @@
 /* The page of Universes around today's map (Contract 5.21, THE PAGE): messages, lessons, the button under the map
-   and the list's own dialogs. The page and the strip are drawn by universe.css. */
+   and the list's own dialogs. The page is drawn by universe.css. */
 :is(.universe-list-note,.universe-list-lessons){overflow-wrap:anywhere}
 .universe-list-note{margin:0;color:var(--dim,#6d746f)}
 .universe-list-note:empty{display:none}
@@ -21,6 +21,7 @@
 dialog.universe-list-sheet button.luma-modal-action.universe-list-which{flex-direction:column;align-items:flex-start;text-align:start}
 .universe-list-which small{color:var(--dim,#6d746f)}
 .universe-list-gone p{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
+.universe-list-gone small{order:1;flex:1 0 100%;color:var(--dim,#6d746f)}
 @media(pointer:coarse){
   :is(.universe-list-note,.universe-list-lessons,.universe-list-foot) button{min-height:44px}
 }

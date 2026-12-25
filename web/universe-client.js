@@ -377,7 +377,7 @@ export function universeClient(storage,{removedDays=null,now=Date.now}={}){
   async function removed(){
     const {graph,entry}=await read()
     const first=await firstUniverseId(entry.scope)
-    return (graph.removed||[]).map(({id,name,at})=>({id:id??first,name,at,
+    return (graph.removed||[]).map(({id,name,at,graph:space})=>({id:id??first,name,at,entries:space?.entries?.length??0,
       until:removedDays===null?null:new Date(Date.parse(at)+removedDays*dayMs).toISOString()}))
   }
   async function withOriginal(file,id,update){
