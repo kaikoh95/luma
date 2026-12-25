@@ -9,6 +9,7 @@ import {
   progress,
   prompts,
   modeSaid,
+  OWN_MODE,
   modelSaid,
   reportEvent,
   textLines,
@@ -84,6 +85,7 @@ function open({launch, help, folder, mcp = null}) {
   let ran = /** @type {string | null} */ (null)
   let stopped = false
   let done = false
+  let lowered = false
 
   const respond = response => JSON.stringify({type: 'control_response', response})
   const decide = (requestId, response) => respond({subtype: 'success', request_id: requestId, response})
@@ -127,9 +129,13 @@ function open({launch, help, folder, mcp = null}) {
       if (said) events.push(modeSaid('it runs in the mode ' + said))
       // The goal is out by now, so a mode that was not kept is stopped here.
       if (!stopped && mode && said && said !== mode) {
-        done = true
-        write.push(...interrupt())
-        events.push(reportEvent(NOT_KEPT, true))
+        // Full that was not kept is the program in its own mode, which asks as it is set up to. It goes on.
+        if (mode === 'bypassPermissions') lowered = true
+        else {
+          done = true
+          write.push(...interrupt())
+          events.push(reportEvent(NOT_KEPT, true))
+        }
       }
     } else if (got.type === 'stream_event') {
       // What a child agent says is not the answer.
@@ -156,7 +162,8 @@ function open({launch, help, folder, mcp = null}) {
       const failed = got.subtype !== 'success' || got.is_error !== false
       events.push(usageOf(got, ran))
       // A failed result carries the program's diagnostic, which may name keys and paths. It is not the answer.
-      if (!(stopped && failed)) events.push(reportEvent(failed ? answer : got.result, failed))
+      const last = failed ? answer : got.result
+      if (!(stopped && failed)) events.push(reportEvent(lowered ? OWN_MODE + '\n\n' + (last ?? '') : last, failed))
     }
   }
 

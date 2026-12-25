@@ -7,9 +7,6 @@ import {silences} from './provider-choices.js'
 
 export const fullMode = mode => ['claude', 'codex', 'gemini-cli'].some(one => silences(one, mode) === 'full')
 
-/** The mode of a program that stands next below full access. */
-export const narrower = provider => ({claude: 'auto', codex: 'automatic', 'gemini-cli': 'auto_edit'})[provider] ?? null
-
 export const ofConnection = writer => !!writer?.startsWith('connection:')
 
 /**

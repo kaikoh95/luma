@@ -7,6 +7,8 @@ const UNKNOWN = 'It asked for something that Luma cannot show. Luma said no.'
 export const FAILED = 'The program said that its turn failed.'
 // A chosen mode that the program says it does not run in, told before the goal was sent.
 export const NOT_TAKEN = 'The program did not take the chosen mode, so nothing was sent to it.'
+// Said above the answer where full access was asked for and a rule of this computer gave the program's own mode.
+export const OWN_MODE = 'Full access is not allowed on this computer, so this ran in the program’s own mode.'
 
 const doing = {
   command: 'It is running a command.',
@@ -240,6 +242,7 @@ function appServer(launch, mcp) {
   let counts = false
   let stopped = false
   let done = false
+  let lowered = false
   let id = 0
   const request = (method, params) => JSON.stringify({id: ++id, method, params})
   const reply = (to, result) => JSON.stringify({id: to, result})
@@ -281,9 +284,13 @@ function appServer(launch, mcp) {
           // Full is full only where the program also says that it will not ask.
           (mode === 'danger-full-access' && got.result.approvalPolicy !== 'never'))
       ) {
-        events.push(reportEvent(NOT_TAKEN, true))
-        done = true
-        return
+        // Full that was not taken only asks more, so the goal goes on in what the program's rules allow.
+        if (mode !== 'danger-full-access') {
+          events.push(reportEvent(NOT_TAKEN, true))
+          done = true
+          return
+        }
+        lowered = true
       }
       thread = got.result.thread.id
       ran = got.result.model
@@ -366,7 +373,8 @@ function appServer(launch, mcp) {
       if (!counts) events.push(usageEvent({model: ran}))
       // Where a stop was asked, only a finished turn gives a report: the runner says 'stopped'.
       const failed = p.turn?.status !== 'completed'
-      if (!(stopped && failed)) events.push(reportEvent(answer || p.turn?.error?.message, failed))
+      const said = answer || p.turn?.error?.message
+      if (!(stopped && failed)) events.push(reportEvent(lowered ? OWN_MODE + '\n\n' + (said ?? '') : said, failed))
     }
   }
 

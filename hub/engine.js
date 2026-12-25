@@ -25,7 +25,7 @@ import {
 import {canonical, keyed, operationId, sha} from './engine-identity.js'
 import {restriction} from './engine-isolation.js'
 import {askOn, ofDraft, ofSchedule, ownMode, runMode} from './engine-levels.js'
-import {fullMode, markOf, narrower, ofConnection} from './step-marks.js'
+import {fullMode, markOf, ofConnection} from './step-marks.js'
 import {choose as chooseSetting, choiceOf} from './provider-choices.js'
 import {aiNeeded} from './engine-ai.js'
 
@@ -3215,13 +3215,8 @@ export function createEngine({ports, parts}) {
     const withMode = made => {
       const of = {machine, provider: made.provider, automation, action, purpose}
       const otherwise = own ? ownFull(at, {requester: by, automation, machine, provider: made.provider}) : null
-      let mode = made.mode ?? (own ? ownMode(at, {...of, otherwise}) : null)
-      // A model's step without the allowance takes the person's mode, but never full.
-      if (!node.mode && mark.writer === 'luma' && !full && fullMode(mode)) {
-        const next = narrower(made.provider)
-        const route = ports.catalogue.routes(null).find(one => one.host === machine && one.provider === made.provider)
-        mode = route?.permissions.includes(next) ? next : 'default'
-      }
+      // Also a step that Luma wrote: the owner who starts or saved the workflow gives it their mode.
+      const mode = made.mode ?? (own ? ownMode(at, {...of, otherwise}) : null)
       return mode === made.mode ? made : {...made, mode}
     }
     if (node.provider) return withMode(filled)

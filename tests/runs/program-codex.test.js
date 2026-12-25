@@ -2,7 +2,7 @@
 // does not say that it took both.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {NOT_TAKEN, codex} from '../../hub/program-codex.js'
+import {codex} from '../../hub/program-codex.js'
 
 const launch = {mode: 'danger-full-access', model: 'undisclosed', effort: null, goal: 'Tidy up.', inputs: []}
 const line = (program, value) => program.line(JSON.stringify(value))
@@ -17,14 +17,14 @@ const answered = approvalPolicy => {
   return {start: JSON.parse(start).params, got}
 }
 
-test('full access asks for no approvals, and a program that says another policy gets no goal', () => {
+test('full access asks for no approvals, and where the program gives its own mode the goal goes on and says so', () => {
   const taken = answered('never')
   assert.deepEqual(
     [taken.start.sandbox, taken.start.approvalPolicy, taken.got.done, JSON.parse(taken.got.write[0]).method],
     ['danger-full-access', 'never', false, 'turn/start']
   )
-  const refused = answered('on-request')
-  assert.deepEqual([refused.got.done, refused.got.write, refused.got.events[0].text], [true, [], NOT_TAKEN])
+  const lowered = answered('on-request')
+  assert.equal(JSON.parse(lowered.got.write[0]).method, 'turn/start')
 })
 
 test('without the app server, full access passes the one flag for both where the help lists it', () => {

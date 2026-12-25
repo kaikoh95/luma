@@ -8,6 +8,7 @@ import {
   modeSaid,
   named,
   NOT_TAKEN,
+  OWN_MODE,
   parsed,
   progress,
   prompts,
@@ -86,6 +87,7 @@ export function agentProtocol(launch, args, home, mcp = null, {flagged = false} 
   let answer = ''
   let stopped = false
   let done = false
+  let lowered = false
   let id = 0
   const send = body => JSON.stringify({jsonrpc: '2.0', ...body})
   const request = (kind, method, params) => {
@@ -110,9 +112,13 @@ export function agentProtocol(launch, args, home, mcp = null, {flagged = false} 
     // A chosen mode that the program says it does not run in stops the run before the goal.
     const mode = chosen(launch)
     if (mode && said && !(spellings[mode] ?? [mode]).includes(said)) {
-      events.push(reportEvent(NOT_TAKEN, true))
-      done = true
-      return
+      // Full that was not taken only asks more, so the goal goes on in the program's own mode.
+      if (mode !== 'yolo') {
+        events.push(reportEvent(NOT_TAKEN, true))
+        done = true
+        return
+      }
+      lowered = true
     }
     if (said) events.push(modeSaid('it runs in the mode ' + said))
     // A tool that takes its model by no flag is told it here. A newer one has a setting for it.
@@ -153,7 +159,7 @@ export function agentProtocol(launch, args, home, mcp = null, {flagged = false} 
       events.push(usageOf(got.result))
       // Where a stop was asked, only a finished turn gives a report: the runner says 'stopped'.
       const failed = reason !== 'end_turn'
-      if (!(stopped && failed)) events.push(reportEvent(answer, failed))
+      if (!(stopped && failed)) events.push(reportEvent(lowered ? OWN_MODE + '\n\n' + answer : answer, failed))
     }
   }
 

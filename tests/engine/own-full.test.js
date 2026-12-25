@@ -4,7 +4,7 @@ import {test} from 'node:test'
 import {forbidsFull} from '../../hub/cli-preferences.js'
 import {createOwnFull, ownMode} from '../../hub/engine-levels.js'
 import {claude} from '../../hub/program-claude.js'
-import {codex} from '../../hub/program-codex.js'
+import {OWN_MODE, codex} from '../../hub/program-codex.js'
 
 const catalogue = {
   routes: () => [
@@ -67,4 +67,13 @@ test('a managed setting that forbids full access takes it out of what is listed'
   assert.equal(await forbidsFull('claude', null, read(forbidding)), true)
   assert.equal(await forbidsFull('codex', null, read('allowed_sandbox_modes = ["read-only"]')), true)
   assert.equal(await forbidsFull('claude', null, read('{}')), false)
+})
+
+test('where the program gives its own mode in place of full, the run goes on and its answer says so', () => {
+  const launch = {mode: 'bypassPermissions', model: 'undisclosed', effort: null, goal: 'Tidy up.', inputs: []}
+  const program = claude.open({launch, help: ''})
+  const line = value => program.line(JSON.stringify(value))
+  assert.equal(line({type: 'system', subtype: 'init', permissionMode: 'default'}).done, false)
+  const last = line({type: 'result', subtype: 'success', is_error: false, result: 'Tidied.'})
+  assert.equal(last.events.at(-1).text, OWN_MODE + '\n\nTidied.')
 })

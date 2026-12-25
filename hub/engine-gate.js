@@ -144,6 +144,8 @@ const draftOf = operation => 'draft_' + operation.slice(3)
 const onMachine = row => row.effect === 'read' && row.executors?.[0] === 'machine'
 const final = run => !['running', 'waiting'].includes(run.state) && !(run.state === 'blocked' && !run.reason)
 // A step of a workflow hands its result to the next, which carries what was read (Contract W, NEEDS A PRESS).
+// The only actions that ask also in the owner's own run in full.
+const ALWAYS_ASKS = ['devices.unpair', 'items.delete', 'trust.manage', 'handoffs.standing_approval']
 const restrictedStep = (view, runId, row, input) => {
   if (row.id !== 'tasks.run' || !runId) return false
   const run = view.run(runId)
@@ -614,6 +616,33 @@ export function createGate(parts) {
       return row.review.connection === 'press' && !(row.id === 'luma.ask' && input.local_only === true)
     const rule = row.review.owner
     return rule === 'today' || rule === 'person' || (rule === 'when-asked' && !!review)
+  }
+
+  // ---------------------------------------------------------------- the owner's own run in full
+  // Paired means full: in a run of the owner's own nothing asks, but what takes a device or a member away, gives
+  // somebody access or deletes for good. A program in a chat counts where it runs in full, by their choice or by
+  // default; a model of Luma's own has no mode and counts as full. What a source gave for some computers alone stays.
+  function freeRun(view, {row, input, requester, runId, origin}) {
+    if (ALWAYS_ASKS.includes(row.id) || !['bridge', 'step'].includes(origin?.[0])) return false
+    if (fromConnection(requester) || requester.account.standing !== 'owner') return false
+    if (ownFull.mine?.(view, {requester, runId}) !== true) return false
+    if (restrictedStep(view, runId, row, input) || underCeiling(view, runId)) return false
+    const restrictedTo = view.run(runId)?.restrictedTo ?? 'none'
+    if (
+      restrictedTo !== 'none' &&
+      (NOTE_DRAFTS.includes(row.id) || (input.machine && outsideRun(view, runId, input.machine)))
+    )
+      return false
+    if (input.machine && catalogue.machine(input.machine)?.account !== requester.account.id) return false
+    if (row.id.startsWith(DEVICE_RUN) && catalogue.allows?.({machine: input.machine, action: row.id, input}) !== true)
+      return false
+    if (origin[0] === 'step') return true
+    const launch = view.launch(origin[2])?.launch
+    if (!launch || silences(launch.provider, launch.mode) !== 'full') return false
+    if (catalogue.machine(launch.machine)?.account !== requester.account.id) return false
+    const of = {machine: launch.machine, provider: launch.provider}
+    const own = personChoice(view, runId, {...of, otherwise: ownFull(view, {requester, runId, ...of})})
+    return !!own?.confirmed && silences(launch.provider, own.mode) === 'full'
   }
 
   // ---------------------------------------------------------------- the mode that the person chose
@@ -1367,15 +1396,22 @@ export function createGate(parts) {
           reviewed: origin ? runAdmission(view, call.run)?.review : admission.review,
           first: true
         }))
+    const free = !candidates && freeRun(view, {row, input, requester, runId: call.run, origin})
+    // A note that is drafted in such a run is saved, as one that nobody asked to see.
+    if (free && NOTE_DRAFTS.includes(row.id)) admission.review = false
     const unasked =
-      !candidates &&
-      origin?.[0] === 'bridge' &&
-      unaskedByMode(view, {row, input, requester, runId: call.run, launchId: origin[2], review: admission.review})
+      free ||
+      (!candidates &&
+        origin?.[0] === 'bridge' &&
+        unaskedByMode(view, {row, input, requester, runId: call.run, launchId: origin[2], review: admission.review}))
     // Kept, so that the hand-over and the effect judge as this did.
     if (unasked || covered) admission.unasked = true
+    // What takes a device away is never a model's word alone.
+    const alwaysAsked = ALWAYS_ASKS.includes(row.id) && ['bridge', 'step'].includes(origin?.[0])
     let needs = candidates
       ? 'choice'
-      : widensMode(view, {row, input, requester, runId: call.run, origin, review: admission.review}) ||
+      : alwaysAsked ||
+          (!free && widensMode(view, {row, input, requester, runId: call.run, origin, review: admission.review})) ||
           (!unasked &&
             !unpressed &&
             !allowed &&
@@ -1810,7 +1846,9 @@ export function createGate(parts) {
     const free =
       admission.unasked === true &&
       !outsideRun(view, runId, input.machine) &&
-      (origin !== 'step' || coveredHere(view, row, input, requester, runId, origin))
+      (origin !== 'step' ||
+        freeRun(view, {row, input, requester, runId, origin: [origin]}) ||
+        coveredHere(view, row, input, requester, runId, origin))
     const need = commitStep
       ? !!approvalOf && hadCard(view, approvalOf)
       : !free &&

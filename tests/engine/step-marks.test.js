@@ -94,7 +94,7 @@ async function open(t, {rows = {}, review = false} = {}) {
 }
 const modes = launches => launches.map(one => one.launch.mode)
 
-test('a model’s workflow runs, narrower than full, and an owner’s edit of one step leaves the others', async t => {
+test('a model’s workflow takes the owner’s mode, and an owner’s edit of one step leaves the others', async t => {
   const {world, full, model, run, flow, writers} = await open(t)
   await full('plan')
   assert.equal((await model({name: 'M', drawn: drawn(['one', 'two', 'three'])})).state, 'done')
@@ -103,14 +103,14 @@ test('a model’s workflow runs, narrower than full, and an owner’s edit of on
   assert.equal(first.result.state, 'reported')
   assert.deepEqual(modes(first.launches), ['plan', 'plan', 'plan'])
 
-  // Saved on Plan, and full later: these steps stay below it.
+  // Saved on Plan, and full later: the owner starts it, so their mode holds for these steps too.
   await full(FULL)
-  assert.deepEqual(modes((await run('M')).launches), ['auto', 'auto', 'auto'])
+  assert.deepEqual(modes((await run('M')).launches), [FULL, FULL, FULL])
 
   const edit = {automation: flow('M').id, drawn: drawn(['one!', 'two', 'three'])}
   await world.done(world.start('workflows.save', edit, {base: 1}))
   assert.deepEqual(writers('M'), ['owner', 'luma', 'luma'])
-  assert.deepEqual(modes((await run('M')).launches), [FULL, 'auto', 'auto'])
+  assert.deepEqual(modes((await run('M')).launches), [FULL, FULL, FULL])
 })
 
 test('full saved in a turn of full runs with no card, also for a step on a phone', async t => {
@@ -174,7 +174,7 @@ test('the owner’s own change of the words for all steps leaves their writers',
   assert.deepEqual(writers('M'), ['luma', 'luma'])
 })
 
-test('a row from before the marks that a model drafted runs below full', async t => {
+test('a row from before the marks that a model drafted takes the owner’s mode', async t => {
   const made = definitionOf({
     id: 'f1000000-0000-4000-8000-000000000006',
     revision: 1,
@@ -189,5 +189,5 @@ test('a row from before the marks that a model drafted runs below full', async t
   }
   const {full, run} = await open(t, {rows: {automations: [old]}})
   await full(FULL)
-  assert.deepEqual(modes((await run('Old')).launches), ['auto'])
+  assert.deepEqual(modes((await run('Old')).launches), [FULL])
 })

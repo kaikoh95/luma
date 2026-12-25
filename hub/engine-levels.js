@@ -105,33 +105,45 @@ export const ofDraft = (view, runId) => chain(view, runId, run => !!run.draftedB
  * The full mode of a program for a run that is the owner's own and was started from their own device, where that
  * program on that computer lists it; else null. So a member, a guest, a connected program, a paired device that does
  * not count as the owner's own, and words that another one drafted never reach it, nor do the runs that they start.
- * proven(id) says of a paired device whether it counts as the owner's own, as for full control.
+ * mine says the same of a run without asking for a program. proven(id) says of a paired device whether it counts as
+ * the owner's own, as for full control.
  * @param {{catalogue: any, proven?: (id: string) => boolean}} given
- * @returns {(view: any, of: {requester?: any, runId?: string | null, automation?: string | null,
- *   machine?: string | null, provider?: string | null}) => string | null}
  */
 export function createOwnFull({catalogue, proven = () => false}) {
-  return (view, {requester = null, runId = null, automation = null, machine, provider}) => {
-    const full = fullModeOf(provider)
-    if (!full) return null
+  /** @param {any} view @param {{requester?: any, runId?: string | null, automation?: string | null}} of */
+  const mine = (view, {requester = null, runId = null, automation = null}) => {
+    /** @type {(ref: any) => boolean} */
     const theirs = ref =>
       !ref ||
       (!fromConnection(ref) &&
         (ref.kind !== 'device' || proven(ref.id) === true) &&
         (ref.kind !== 'schedule' || theirs(view.row('schedules', ref.id)?.body.requester)))
     const made = id => !id || theirs(view.row('automations', id)?.body.requester)
-    if (requester && (requester.account.standing !== 'owner' || !theirs(requester))) return null
-    if (!made(automation)) return null
+    if (requester && (requester.account.standing !== 'owner' || !theirs(requester))) return false
+    if (!made(automation)) return false
     for (let run = runId ? view.run(runId) : null; run; run = run.parent ? view.run(run.parent) : null) {
       const standing = view.operation(run.operation)?.admission?.standing
-      if (run.draftedBy || (standing && standing !== 'owner') || !theirs(run.requester)) return null
-      if (!made(run.automation?.id)) return null
+      if (run.draftedBy || (standing && standing !== 'owner') || !theirs(run.requester)) return false
+      if (!made(run.automation?.id)) return false
     }
+    return true
+  }
+  /**
+   * @param {any} view
+   * @param {{requester?: any, runId?: string | null, automation?: string | null, machine?: string | null,
+   *   provider?: string | null}} of
+   * @returns {string | null}
+   */
+  const full = (view, of) => {
+    const {machine, provider} = of
+    const mode = fullModeOf(provider)
+    if (!mode || !mine(view, of)) return null
     const listed = catalogue
       .routes(null)
-      .some(route => route.host === machine && route.provider === provider && route.permissions?.includes(full))
-    return listed ? full : null
+      .some(route => route.host === machine && route.provider === provider && route.permissions?.includes(mode))
+    return listed ? mode : null
   }
+  return Object.assign(full, {mine})
 }
 
 // The choice for a step of a run: that of its chat or its workflow, and of what it is for. A schedule never takes the

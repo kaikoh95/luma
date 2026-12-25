@@ -370,7 +370,7 @@ const VIA_OF = {coordinator: 'app', web: 'portal', device: 'device', schedule: '
 
 // The real parts over the real journal. Each part is a plain object, so that a test can put a fixed answer in the
 // place of one function.
-export async function gateWorld({registry = shipped, connect = true} = {}) {
+export async function gateWorld({registry = shipped, connect = true, ownFull = undefined} = {}) {
   const clock = scripted({at: start})
   const bytes = random('gate')
   const newId = prefix => prefix + bytes(16).toString('hex')
@@ -399,6 +399,7 @@ export async function gateWorld({registry = shipped, connect = true} = {}) {
   w.operations = {...createOperations({clock, secret: bytes(32), limits})}
   w.handoffs = {...createHandoffs({clock, access: w.access, presence: w.presence, newId})}
   w.gate = createGate({
+    ...(ownFull && {ownFull}),
     access: w.access,
     isolation: w.isolation,
     registry,
