@@ -8,7 +8,8 @@ import {realClock} from './engine-clock.js'
 import {limits, refusal} from './engine-contract.js'
 import {bodyAt} from './engine-products.js'
 import {startGoal, stateOf} from './goal-runs.js'
-import {createKeeper} from './schedule-keeper.js'
+import {flowsOf} from './beam-flows.js'
+import {createKeeper, removedOf} from './schedule-keeper.js'
 import {nextOf, slots} from './schedule-times.js'
 
 const PAGE = 25,
@@ -328,11 +329,18 @@ export function createAutomationDoors({drawn = null, clock = realClock()} = {}) 
           ...marks,
           history: marks.history.map(line => ({...line, chat: chatOfRun(view, requester, line.operation)}))
         },
-        kept: !live(row)
+        kept: !live(row),
+        removed: removedOf(view, row.body)
       }
     })
     return {...listed, restored: restoredOf(view)}
   }, true)
+
+  // The recordings that Beam made. Luma can no longer replay them, and holds them to be read.
+  const recordings = reading(({view, input}) => {
+    fields(input, [])
+    return {recordings: flowsOf(view).map(({id, name, url, steps}) => ({id, name, url, steps}))}
+  })
 
   const goals = reading(call => {
     const {view, requester} = call
@@ -391,6 +399,7 @@ export function createAutomationDoors({drawn = null, clock = realClock()} = {}) 
       const {template, automation} = row.body
       // A classic one is run from its page of today.
       if (template.action === 'classic') return refusal('unsupported')
+      if (removedOf(view, row.body)) return refusal('unsupported')
       if (template.action === 'automations.run' && view.row('automations', automation.id)?.body.mode === 'drawn') {
         const {id, revision, digest} = automation
         const may = drawn ? drawn(view, {automation: id, revision, digest}) : {ok: false, code: 'unsupported'}
@@ -419,6 +428,7 @@ export function createAutomationDoors({drawn = null, clock = realClock()} = {}) 
     'workflows.run': run,
     'workflows.schedules': schedules,
     'workflows.goals': goals,
+    'workflows.recordings': recordings,
     'workflows.slots': slotsOf,
     'workflows.goal': goal,
     'workflows.now': now

@@ -16,8 +16,6 @@ Open [Install Luma](https://luma.kaikoh.io/install) or choose **Settings → Ins
 
 The [latest release](https://github.com/kaikoh95/luma/releases/latest) includes the required runtimes. Downloads need no login or VPN.
 
-**Use browsers**, under **More** in a chat, opens a public HTTPS page for Luma on the coordinator. That computer needs Chrome, Edge, Chromium or, on a Mac, Comet installed. In the Mac app it can also open a link in a selected machine’s default browser. Use **Beams** to connect a supported browser profile for Luma controls. [Work in a live tab](agent.md#work-in-a-live-tab)
-
 | Device | Download or source | Requirements |
 | --- | --- | --- |
 | [Mac](../mac/README.md) | [Luma-macOS-arm64.dmg](https://github.com/kaikoh95/luma/releases/latest/download/Luma-macOS-arm64.dmg) · [ZIP](https://github.com/kaikoh95/luma/releases/latest/download/Luma-macOS-arm64.zip) | Apple silicon, macOS 14 or later |

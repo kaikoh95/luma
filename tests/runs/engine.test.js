@@ -1271,17 +1271,10 @@ test("A command on another machine ends with the outcome of that machine's recei
   assert.equal(receiptOf(w).outcome, 'failed')
 })
 
-test('A command for a tab goes to the machine that its input names', async t => {
+test('A command for an app goes to the machine that its input names', async t => {
   const w = await open(t)
-  const input = {
-    machine: ids.laptop,
-    tab: 'tab-1',
-    revision: 1,
-    address: 'https://example.com/',
-    goal: 'Look',
-    steps: [{op: 'click', role: 'link', name: 'Next'}]
-  }
-  await commanded(w, {action: 'browser.act', input})
+  const input = {machine: ids.laptop, application: 'Notes', goal: 'Look', steps: [{role: 'button', name: 'Next'}]}
+  await commanded(w, {action: 'desktop.activate', input})
   assert.deepEqual(
     w.machines.sent('do').map(message => message.machine),
     [ids.laptop]

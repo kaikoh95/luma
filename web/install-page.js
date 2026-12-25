@@ -22,7 +22,7 @@ function recommended(){
 
 // Shared by the app, the signed-in workspace and the public download page.
 // Only public installation information goes into copied text and QR codes.
-export function installPage(host,{platform,privateAccess=false,pool,beams}={}){
+export function installPage(host,{platform,privateAccess=false,pool}={}){
   if(host.querySelector('.install-grid')) return
   void sheets(document,styles)
   const link='data-release target="_blank" rel="noopener noreferrer"'
@@ -57,11 +57,6 @@ export function installPage(host,{platform,privateAccess=false,pool,beams}={}){
           ${pool?'<button id="install-pool" type="button">Constellation '+icon('ChevronRight')+'</button>':''}
           ${privateAccess?'<button type="button" data-do="link-private">Private network options</button>':''}
         </section>
-        ${beams?`<section class="install-card">
-          <h2>Luma Beam</h2>
-          <p>Set up Beam in a compatible browser on a machine running the paired Luma desktop app.</p>
-          <div class="install-actions"><button id="install-beam" type="button">Open Beam setup</button></div>
-        </section>`:''}
         <section class="install-card">
           <h2>On another device</h2><p id="share-description"></p>
           <div class="install-actions"><button id="copy-release" type="button">${icon('Copy')}Copy link</button>
@@ -74,7 +69,6 @@ export function installPage(host,{platform,privateAccess=false,pool,beams}={}){
       </div>
     </div>`
   const $=key=>host.querySelector('#'+key)
-  if(beams) $('install-beam').onclick=beams
   const options=[...host.querySelectorAll('[data-platform]')]
   const code=$('install-code'),toggle=$('show-qr')
   let selected,shareURL

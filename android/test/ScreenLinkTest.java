@@ -36,14 +36,14 @@ public final class ScreenLinkTest {
             String url = "luma://open" + path;
             ScreenLink route = ScreenLink.parse(url);
             if (path.startsWith("/workspace/")) {
-                String target = path.equals("/workspace/remotes") ? path + "/browsers" : path;
+                String target = path.startsWith("/workspace/remotes") ? "/workspace/remotes/desktops" : path;
                 check(("https://luma.kaikoh.io" + target).equals(route.workspace));
                 check(WorkspacePolicy.workspace(route.workspace));
             } else {
                 check(route == ScreenLink.valueOf(path.substring(path.lastIndexOf('/') + 1).toUpperCase(Locale.ROOT)));
             }
             if (route.workspace != null && !path.startsWith("/workspace/")) {
-                String suffix = path.equals("/workspace") ? "" : path.equals("/remotes") ? "/remotes/browsers" : path;
+                String suffix = path.equals("/workspace") ? "" : path.startsWith("/remotes") ? "/remotes/desktops" : path;
                 check(route.workspace.equals("https://luma.kaikoh.io/workspace" + suffix));
             }
             check(route.needsState == Arrays.asList("/goals", "/schedules", "/clipboard", "/usage").contains(path));

@@ -10,9 +10,6 @@ import {registry} from '../support/gate.js'
 
 const row = id => registry.action(id)
 const chars = maxLength => ({type: 'string', maxLength})
-const word = values => ({type: 'string', enum: values, maxLength: Math.max(...values.map(value => value.length))})
-const int = (minimum, maximum) => ({type: 'integer', minimum, maximum})
-const revision = int(1, Number.MAX_SAFE_INTEGER)
 const object = (properties, required) => ({type: 'object', properties, required, additionalProperties: false})
 const steps = (properties, required) => ({
   type: 'array',
@@ -26,39 +23,6 @@ const role = chars(32),
 
 // Contract R as changed by part 5g, copied as data.
 const INPUTS = {
-  'browser.read': object({machine: chars(64), tab: chars(64), revision, address: chars(2000)}, [
-    'machine',
-    'tab',
-    'address'
-  ]),
-  'beam.read': object({machine: chars(64), tab: chars(64), address: chars(2000), cursor: chars(512)}, [
-    'machine',
-    'tab',
-    'address'
-  ]),
-  'beam.act': object(
-    {
-      machine: chars(64),
-      tab: chars(64),
-      address: chars(2000),
-      goal: chars(2000),
-      steps: steps({op: word(['click', 'fill']), role, name, text: chars(180)}, ['op', 'role', 'name']),
-      ...keys
-    },
-    ['machine', 'tab', 'address', 'goal', 'steps', 'key']
-  ),
-  'beam.replay': object(
-    {
-      machine: chars(64),
-      tab: word(['new']),
-      workflow: chars(64),
-      revision,
-      address: chars(2000),
-      from: int(0, 35),
-      ...keys
-    },
-    ['machine', 'tab', 'workflow', 'revision', 'address', 'key']
-  ),
   'desktop.inspect': object({machine: chars(64), application: chars(120)}, ['machine', 'application']),
   'desktop.activate': object(
     {
@@ -70,27 +34,19 @@ const INPUTS = {
     },
     ['machine', 'application', 'goal', 'steps', 'key']
   ),
-  'screens.control': object({machine: chars(64), ...keys}, ['machine', 'key']),
-  'beam.manage': object({machine: chars(64), browser: chars(32), ...keys}, ['machine', 'browser', 'key']),
-  'browser.list': object({machine: chars(64)}, ['machine'])
+  'screens.control': object({machine: chars(64), ...keys}, ['machine', 'key'])
 }
 
 test('each row of machine work has its typed and bounded fields', () => {
   for (const [id, input] of Object.entries(INPUTS)) assert.deepEqual(row(id).input, input, id)
 })
 
-test('each changed row has version 2, browser.list is new at 1, and browser.act keeps 2', () => {
-  const versions = Object.fromEntries(Object.keys(INPUTS).map(id => [id, row(id).version]))
-  assert.deepEqual(versions, {
-    ...Object.fromEntries(Object.keys(INPUTS).map(id => [id, 2])),
-    'browser.list': 1
-  })
-  assert.equal(row('browser.act').version, 2)
-  assert.equal(row('agents.delegate').version, 2)
+test('each row of machine work has version 2', () => {
+  for (const id of [...Object.keys(INPUTS), 'agents.delegate']) assert.equal(row(id).version, 2, id)
 })
 
 test('freeText is goal and steps where they are there, else empty', () => {
-  for (const id of [...Object.keys(INPUTS), 'browser.act'])
+  for (const id of Object.keys(INPUTS))
     assert.deepEqual(
       row(id).freeText,
       ['goal', 'steps'].filter(field => field in row(id).input.properties),
@@ -98,43 +54,20 @@ test('freeText is goal and steps where they are there, else empty', () => {
     )
 })
 
-test('the reviews: reads of an open tab need no press of the owner, desktop.inspect keeps its own', () => {
-  for (const id of ['browser.read', 'beam.read'])
-    assert.deepEqual(row(id).review, {connection: 'press', owner: 'none'}, id)
+test('desktop.inspect keeps its own review', () => {
   assert.deepEqual(row('desktop.inspect').review, {connection: 'press', owner: 'today'})
 })
 
 test('the tasks that a takeover must fit into have 600000 ms', () => {
-  for (const id of ['browser.act', 'beam.act', 'desktop.activate', 'screens.control', 'beam.manage', 'beam.replay'])
-    assert.equal(row(id).timeoutMs, 600000, id)
+  for (const id of ['desktop.activate', 'screens.control']) assert.equal(row(id).timeoutMs, 600000, id)
 })
 
-test('screens.control and beam.manage are offered in the turns of the owner, on a machine', () => {
-  assert.equal(row('screens.control').title, 'Connect to a desktop')
-  assert.equal(row('beam.manage').title, 'Set up Beam')
-  for (const id of ['screens.control', 'beam.manage']) {
-    const {target, executors, exposure} = row(id)
-    assert.deepEqual(
-      {target, executors, agent: exposure.agent, models: exposure.models},
-      {target: 'machine', executors: ['machine'], agent: 'person', models: 'owner-turns'},
-      id
-    )
-  }
-})
-
-test('browser.list is a read of the coordinator that stays with the owner', () => {
-  const {effect, executors, target, retry, review, exposure} = row('browser.list')
+test('screens.control is offered in the turns of the owner, on a machine', () => {
+  const {title, target, executors, exposure} = row('screens.control')
+  assert.equal(title, 'Connect to a desktop')
   assert.deepEqual(
-    {effect, executors, target, retry, owner: review.owner, agent: exposure.agent, models: exposure.models},
-    {
-      effect: 'read',
-      executors: ['coordinator'],
-      target: 'machine',
-      retry: 'safe',
-      owner: 'none',
-      agent: 'person',
-      models: 'owner-turns'
-    }
+    {target, executors, agent: exposure.agent, models: exposure.models},
+    {target: 'machine', executors: ['machine'], agent: 'person', models: 'owner-turns'}
   )
 })
 
@@ -145,34 +78,15 @@ test('agents.delegate gets no fields and no model is offered it', () => {
 
 test('every row of today still has every field and no problem', () => {
   assert.deepEqual(rowProblems(registry.actions, {effects, scopes, proofs, doors}), [])
-  assert.ok(todayRows.some(row => row.id === 'browser.list'))
+  assert.ok(todayRows.some(row => row.id === 'screens.control'))
 })
 
 const M = 'machine_1'
 const at = (id, input) => registry.validate(row(id), input)
 const GOOD = {
-  'browser.read': {machine: M, tab: 'tab_1', revision: 3, address: 'https://shop.example.com/cart'},
-  'beam.read': {machine: M, tab: 'key_1', address: 'https://shop.example.com/cart'},
-  'beam.act': {
-    machine: M,
-    tab: 'new',
-    address: 'https://shop.example.com/cart',
-    goal: 'Send the form.',
-    steps: [{op: 'fill', role: 'textbox', name: 'Name', text: 'Ada'}]
-  },
-  'beam.replay': {
-    machine: M,
-    tab: 'new',
-    workflow: 'flow_1',
-    revision: 1,
-    address: 'https://shop.example.com/',
-    from: 0
-  },
   'desktop.inspect': {machine: M, application: 'Notes'},
   'desktop.activate': {machine: M, application: 'Notes', goal: 'Save it.', steps: [{role: 'button', name: 'Save'}]},
-  'screens.control': {machine: M},
-  'beam.manage': {machine: M, browser: 'chrome'},
-  'browser.list': {machine: M}
+  'screens.control': {machine: M}
 }
 
 test('each row takes its good input', () => {
@@ -181,25 +95,13 @@ test('each row takes its good input', () => {
 
 test('a wrong field is named in at', () => {
   const wrong = [
-    ['browser.read', {revision: 0}, 'revision'],
-    ['beam.read', {address: 'x'.repeat(2001)}, 'address'],
-    ['beam.act', {steps: [{op: 'press', role: 'textbox', name: 'Name'}]}, 'steps.0.op'],
-    ['beam.act', {steps: [{op: 'fill', role: 'textbox', name: 'Name', text: 'x'.repeat(181)}]}, 'steps.0.text'],
-    ['beam.act', {goal: 'x'.repeat(2001)}, 'goal'],
-    ['beam.replay', {tab: 'key_1'}, 'tab'],
-    ['beam.replay', {from: 36}, 'from'],
     ['desktop.inspect', {application: 'x'.repeat(121)}, 'application'],
     ['desktop.activate', {steps: []}, 'steps'],
-    ['desktop.activate', {steps: [{role: 'r'.repeat(33), name: 'Save'}]}, 'steps.0.role'],
-    ['beam.manage', {browser: 'x'.repeat(33)}, 'browser']
+    ['desktop.activate', {steps: [{role: 'r'.repeat(33), name: 'Save'}]}, 'steps.0.role']
   ]
   for (const [id, over, field] of wrong)
     assert.deepEqual(at(id, {...GOOD[id], ...over}), {ok: false, code: 'invalid_input', at: field}, id + ' ' + field)
   assert.deepEqual(at('screens.control', {}), {ok: false, code: 'invalid_input', at: 'machine'})
-})
-
-test('browser.read refuses a cursor as invalid_input', () => {
-  assert.equal(at('browser.read', {...GOOD['browser.read'], cursor: 'p1.1'}).code, 'invalid_input')
 })
 
 const sha = text => createHash('sha256').update(text).digest('hex')

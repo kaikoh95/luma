@@ -75,7 +75,6 @@ const steps = (properties, required) => ({
 })
 
 const id = chars(64),
-  address = chars(2000),
   goal = chars(2000),
   revision = int(1, Number.MAX_SAFE_INTEGER)
 const keys = {key: chars(64), separate_from: chars(64)}
@@ -118,9 +117,7 @@ const PAGES = [
   'overview',
   'workflows',
   'chats',
-  'browsers',
   'desktops',
-  'beams',
   'notes',
   'universes',
   'storage',
@@ -136,43 +133,6 @@ function typed(properties, required, over = {}) {
   return {version: 2, input: object(properties, required), freeText, ...over}
 }
 
-const TAB_TASK = typed(
-  {
-    machine: id,
-    tab: id,
-    revision,
-    address,
-    goal,
-    steps: steps(
-      {
-        op: word(['click', 'type']),
-        role: word(['button', 'link', 'checkbox', 'radio', 'tab', 'textbox', 'searchbox']),
-        name: chars(200),
-        text: chars(2000)
-      },
-      ['op', 'role', 'name']
-    ),
-    ...keys
-  },
-  ['machine', 'tab', 'revision', 'address', 'goal', 'steps', 'key'],
-  {target: 'tab', timeoutMs: 600000}
-)
-const BEAM_TASK = typed(
-  {
-    machine: id,
-    tab: id,
-    address,
-    goal,
-    steps: steps({op: word(['click', 'fill']), role: chars(32), name: chars(200), text: chars(180)}, [
-      'op',
-      'role',
-      'name'
-    ]),
-    ...keys
-  },
-  ['machine', 'tab', 'address', 'goal', 'steps', 'key'],
-  {target: 'tab', timeoutMs: 600000}
-)
 const APP_TASK = typed(
   {
     machine: id,
@@ -271,51 +231,6 @@ export const todayRows = deepFreeze([
       ...long
     }
   ),
-  asked(
-    'browser.read',
-    'Read a browser page',
-    'Read the tabs and controls of a browser that the owner granted.',
-    'read',
-    typed({machine: id, tab: id, revision, address}, ['machine', 'tab', 'address'], {
-      target: 'tab',
-      review: {connection: 'press', owner: 'none'}
-    })
-  ),
-  asked(
-    'browser.act',
-    'Act in a browser',
-    'Open, move, click and fill in a browser that the owner granted.',
-    'execute',
-    TAB_TASK
-  ),
-  asked(
-    'beam.read',
-    'Read a Beam tab',
-    'Read one tab that the owner shares through Beam.',
-    'read',
-    typed({machine: id, tab: id, address, cursor: chars(512)}, ['machine', 'tab', 'address'], {
-      target: 'tab',
-      review: {connection: 'press', owner: 'none'}
-    })
-  ),
-  asked(
-    'beam.act',
-    'Act in a Beam tab',
-    'Click and fill in one tab that the owner shares through Beam.',
-    'execute',
-    BEAM_TASK
-  ),
-  asked(
-    'beam.replay',
-    'Replay a Beam workflow',
-    'Run a recorded Beam workflow again.',
-    'execute',
-    typed(
-      {machine: id, tab: word(['new']), workflow: id, revision, address, from: int(0, 35), ...keys},
-      ['machine', 'tab', 'workflow', 'revision', 'address', 'key'],
-      {target: 'tab', ...long}
-    )
-  ),
   row('data.save', 'Save a table', 'Save the rows that a table query gives as a new file of the chat.', 'commit', {
     ...typed({chat: id, file: id, name: chars(120), ...QUERY, ...keys}, ['chat', 'file', 'name', 'key'], {
       version: 1,
@@ -335,14 +250,6 @@ export const todayRows = deepFreeze([
     typed({machine: id, application: chars(120)}, ['machine', 'application'], {target: 'machine'})
   ),
   asked('desktop.activate', 'Use an app control', 'Use one control of the app in front on a Mac.', 'execute', APP_TASK),
-  person(
-    'browser.list',
-    'List open tabs',
-    'List the open tabs, the attached Beam tabs and the recordings of a machine.',
-    'read',
-    typed({machine: id}, ['machine'], {version: 1, target: 'machine'}),
-    'owner-turns'
-  ),
 
   later(
     'machines.command',
@@ -493,24 +400,11 @@ export const todayRows = deepFreeze([
     'See account usage, provider quota, alerts and the History.',
     'read'
   ),
-  person(
-    'beam.manage',
-    'Set up Beam',
-    'Find what is missing to set up Beam in a browser, and wait for the owner.',
-    'commit',
-    typed({machine: id, browser: chars(32), ...keys}, ['machine', 'browser', 'key'], {
-      target: 'machine',
-      executors: ['machine'],
-      timeoutMs: 600000
-    }),
-    'owner-turns'
-  ),
-  person('beam.record', 'Record a Beam workflow', 'Record, edit or delete a Beam workflow.', 'commit'),
-  person('screens.view', 'View a screen', 'View a screen or a Remotes session.', 'read', onMachine),
+  person('screens.view', 'View a screen', 'View a screen or a Desktops session.', 'read', onMachine),
   person(
     'screens.control',
     'Connect to a desktop',
-    'Control or share a screen or a Remotes session.',
+    'Control or share a screen or a Desktops session.',
     'execute',
     typed({machine: id, ...keys}, ['machine', 'key'], {target: 'machine', executors: ['machine'], timeoutMs: 600000}),
     'owner-turns'

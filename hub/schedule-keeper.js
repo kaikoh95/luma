@@ -2,6 +2,8 @@
 // Contract 5.18, 5: the one clock that starts schedules. A due slot starts one run, whatever stops, moves or repeats,
 // because the key of the start is the occurrence, which the schedule and the slot alone make. The marks say what is
 // under way: pending before the start, and last with a line of history after it.
+import {removedUse} from '../web/workflow-plan.js'
+import {removedSteps} from './workflow-definition.js'
 import {createHash} from 'node:crypto'
 import {grantOf} from './automation-holds.js'
 import {emptyMarks, holdOf} from './automation-rows.js'
@@ -15,6 +17,16 @@ const firstHold = holdOf
 const STARTS = 4
 const iso = at => new Date(at).toISOString()
 const millis = at => new Date(at).getTime()
+
+// -> the sentence of a schedule whose start uses what Luma no longer has, or null.
+/** @param {any} view @param {any} body @returns {string | null} */
+export function removedOf(view, {template, automation}) {
+  // A goal's time and a row of another kind start no action.
+  if (!template) return null
+  if (template.action !== 'automations.run') return removedUse(JSON.stringify(template))
+  const held = view.row('automations', automation.id)?.body
+  return (held && removedSteps(held)?.say) || null
+}
 // NOT FINAL of Contract 5.18, 3.
 const goesOn = run => !!run && (['running', 'waiting'].includes(run.state) || (run.state === 'blocked' && !run.reason))
 
@@ -121,6 +133,8 @@ export function createKeeper({host, clock, today = () => null, drawn = null, tic
   // What stands in the way of a start that the gate would refuse for ever.
   /** @param {any} view @param {any} body */
   function refusalOf(view, body) {
+    // A step that Luma no longer has is never run and never left out.
+    if (removedOf(view, body)) return 'removed_step'
     if (body.template.action !== 'automations.run') return null
     if (view.row('automations', body.automation.id)?.body.mode !== 'drawn') return null
     const {id: automation, revision, digest} = body.automation

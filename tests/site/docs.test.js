@@ -11,7 +11,7 @@ const read = file => readFileSync(join(root, file), 'utf8')
 const there = file => existsSync(join(root, file))
 // All product text, to tell whether a setting that a guide names is read anywhere.
 const product = () =>
-  ['.github', 'beam', 'hub', 'mac', 'scripts', 'site', 'web', 'windows', 'android', 'ios']
+  ['.github', 'hub', 'mac', 'scripts', 'site', 'web', 'windows', 'android', 'ios']
     .flatMap(folder =>
       readdirSync(join(root, folder), {recursive: true, withFileTypes: true})
         .filter(entry => entry.isFile() && /\.(js|py|sh|cs|swift|kt|yml)$/.test(entry.name))

@@ -92,11 +92,6 @@ if "$bundle"; then
         fi
         cp -X "$asset" "$resources/${asset#../}"
     done
-    mkdir -p "$resources/beam"
-    for asset in ../beam/manifest.json ../beam/*.js ../beam/*.html ../beam/*.css; do
-        [[ -f "$asset" && -s "$asset" && ! -L "$asset" ]] || exit 1
-        cp -X "$asset" "$resources/beam/"
-    done
     cp -X "$stage"/luma-* "$resources/mac/bin/"
 
     # Install from the locked production graph outside the app. Retain each

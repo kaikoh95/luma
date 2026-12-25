@@ -640,8 +640,7 @@ export const deadDispatch = step =>
 const NOTE_DRAFTS = ['notes.draft.new', 'notes.draft.change']
 const HANDS = ['coordinator', 'web', 'device']
 // The actions of Luma's own models that one press covers for one computer. Not here, and so always asked: a Shortcut
-// and a new terminal session, and the actions in a page or a Beam tab, since a card cannot bind the website that a
-// later step of the same tab stands on.
+// and a new terminal session.
 const ON_A_COMPUTER = [
   ...[
     'timer',

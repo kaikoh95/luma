@@ -1,27 +1,21 @@
 // @ts-check
-// Contract 5.19, PUT TOGETHER: the one place where the programs, the tab, Beam, the app, the device actions, the
-// files of a chat and the reader of a page become ports of the engine on this machine. The caller of start() loads
-// this file and hands its answer in: nothing that the started hub loads imports it.
+// Contract 5.19, PUT TOGETHER: the one place where the programs, the app, the device actions, the files of a chat
+// and the reader of a page become ports of the engine on this machine. The caller of start() loads this file and
+// hands its answer in: nothing that the started hub loads imports it.
 import {spawn as nodeSpawn} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 import {homedir} from 'node:os'
 import {fileURLToPath} from 'node:url'
-import {isDeepStrictEqual} from 'node:util'
 import {referencePrompt} from '../web/workflows.js'
-import {browserArgs, browserSupport} from './agent-browser.js'
 import {connectWork} from './assist.js'
-import {flowOf, flowsOf, removeFlow, saveFlow} from './beam-flows.js'
 import {site} from './cloud.js'
 import {baseId} from './coordinator.js'
 import {Problem} from './core.js'
 import {permittedLabel} from './desktop-task.js'
 import {checkTarget} from './destinations.js'
 import {createAppTask} from './engine-app.js'
-import {createBeamTask} from './engine-beam.js'
-import {createTabs, startChromium} from './engine-browser.js'
 import {realClock} from './engine-clock.js'
 import {limits} from './engine-contract.js'
-import {createInput} from './engine-input.js'
 import {createInstalled} from './installed.js'
 import {createSurfaces} from './engine-surfaces.js'
 import {createActions, machineKind} from './machine-actions.js'
@@ -144,9 +138,9 @@ function named(kind, things) {
 }
 
 /**
- * open is what a test hands in in place of what this machine has: browser() -> a browser for createTabs, beams and
- * helper in place of made.hub.beams and of the adapter of made.hub.assistance, act in place of today's own way, and
- * beside them clock, spawn, home, resolve, request, connect and serve, each the real one where it is left out.
+ * open is what a test hands in in place of what this machine has: helper in place of the adapter of
+ * made.hub.assistance, act in place of today's own way, and
+ * beside them clock, spawn, home, resolve and request, each the real one where it is left out.
  *
  * @param {{base: any, dir: string, classes?: any, find?: (id: string) => Promise<any>, open?: any}} options
  */
@@ -167,7 +161,6 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
   const todayId = machine => (machine === own() ? baseId : machine)
 
   // The parts of today's hub, read at each use: null before attach and while the part is not there.
-  const beams = () => (at ? (open.beams ?? hub().beams ?? null) : null)
   const assistance = () => (at ? (hub().assistance ?? null) : null)
   const helper = () => (at ? (open.helper ?? assistance()?.adapter ?? null) : null)
 
@@ -339,7 +332,7 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
     }
   }
 
-  // ------------------------------------------------------------------ what this machine has told, and what is open
+  // ------------------------------------------------------------------ what this machine has told
 
   function inventory(machine) {
     const today = hub()
@@ -350,41 +343,6 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
       apps: [...(told.apps ?? [])],
       shortcuts: [...(told.shortcuts ?? [])],
       seenAt: base.catalogue.machine(machine)?.seenAt ?? clock.now()
-    }
-  }
-
-  function opened(machine, workspace) {
-    if (!at || !here || machine !== own()) return null
-    if (workspace !== at.host.inside.workspace) return {tabs: [], beams: [], flows: []}
-    const {tabs, input} = here
-    const mine = tabs.list().filter(({tab, live}) => {
-      const held = tabs.held(tab)
-      return (
-        live &&
-        held?.workspace === workspace &&
-        isDeepStrictEqual(held.lease.target().control, held.actor) &&
-        !input.hides(tab)
-      )
-    })
-    const beam = beams()
-    const attached = beam
-      ? [...beam.tabs.values()].filter(
-          tab => beam.links.has(tab.beam) && tab.controller === 'agent' && tab.private !== true
-        )
-      : []
-    return {
-      tabs: mine.map(({tab, revision}) => ({tab, revision, address: tabs.show(tab).address})),
-      beams: attached.map(tab => ({
-        tab: tab.key,
-        beam: beam.profiles[tab.beam]?.name ?? tab.beam,
-        address: tab.view?.url ?? null
-      })),
-      flows: (hub().beamFlows?.list() ?? []).map(({id, name, revision, url}) => ({
-        workflow: id,
-        name,
-        revision,
-        address: url
-      }))
     }
   }
 
@@ -420,18 +378,6 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
 
   /** @param {any} given */
   async function link({machine, program, secret, epoch, made, may, other = null, carries}) {
-    const tabs = createTabs({
-      start:
-        open.browser ??
-        (async () => startChromium({executablePath: await browserSupport.executable(), args: browserArgs()})),
-      surfaces,
-      newId,
-      device: machine,
-      resolve,
-      ...(open.connect && {connect: open.connect}),
-      ...(open.serve && {serve: open.serve})
-    })
-    const input = createInput({tabs, surfaces, clock, sessions})
     const programs = createPrograms({
       machine,
       catalogue: base.catalogue,
@@ -451,11 +397,6 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
     })
     const work = works({
       parts: [
-        {actions: ['browser.act', 'browser.read'], ready: input.ready, perform: input.perform},
-        lazy(['beam.act', 'beam.read', 'beam.replay', 'beam.manage'], () => {
-          const found = beams()
-          return found && createBeamTask({beams: found, surfaces, newChat: randomUUID, sessions, clock})
-        }),
         lazy(['desktop.activate', 'desktop.inspect'], () => {
           const adapter = helper()
           return (
@@ -481,14 +422,13 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
     })
     /** @type {Promise<void> | null} */
     let shut = null
-    // The sessions, the programs, the tabs: in this order, once.
+    // The sessions, then the programs: in this order, once.
     const end = () =>
       (shut ??= (async () => {
         sessions.close()
         await programs.close()
-        await tabs.close()
       })())
-    here = {tabs, input, programs, end, work, secret, program}
+    here = {programs, end, work, secret, program}
     let executor
     try {
       executor = await machineExecutor({
@@ -611,47 +551,16 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
             return found?.account === host.inside.account ? [{id, name: found.name, at: found.seenAt}] : []
           })
         : []
-    ),
-    // The profiles of Beam belong to the owner of this hub.
-    beam: named('beam', (requester, host) => {
-      const found = beams()
-      return found && requester.account?.standing === 'owner' && requester.account.id === host.inside.account
-        ? Object.entries(found.profiles).map(([id, profile]) => ({id, name: profile.name ?? id, at: null}))
-        : []
-    })
+    )
   }
 
   // ------------------------------------------------------------------ attach: the host, and what today's hub made
-
-  // The recordings of Beam as rows of the store (Contract 5.20): a save has one place.
-  function flows(host) {
-    const refused = code =>
-      Object.assign(new Problem(code === 'invalid_input' ? 400 : 409, 'This recording could not be saved.'), {code})
-    async function write(change) {
-      const done = await host.parts.journal.transact(
-        view => {
-          const found = change(view)
-          return found.ok ? {entries: [], changes: found.changes, value: found} : {value: found}
-        },
-        {flush: true, lane: 'owner'}
-      )
-      if (done?.ok !== true) throw refused(done?.code ?? 'coordinator_offline')
-      return done.value
-    }
-    return {
-      list: () => flowsOf(host.view),
-      get: id => flowOf(host.view, id),
-      save: row => write(view => saveFlow(view, {...row, account: host.inside.account})),
-      remove: (id, revision) => write(view => removeFlow(view, {id, revision}))
-    }
-  }
 
   /** @param {any} given */
   async function attach(given) {
     const first = await base.attach(given)
     const {host, made} = given
     at = {host, made}
-    made.hub.beamFlows = flows(host)
 
     // What each consented program says of asking: now, and when the catalogue tells of a change. One look at a time
     // for a program, and nothing but the probe is started.
@@ -682,7 +591,6 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
         unheard()
         learnNow = () => {}
         await Promise.all(looking.values())
-        made.hub.beamFlows = null
         try {
           await here?.end()
         } finally {
@@ -699,12 +607,8 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
     act: open.act ?? act,
     web: createPageReader({clock, surfaces, resolve, ...(open.request && {request: open.request})}),
     catalogue: {...base.catalogue, allows, saysExactly, elsewhere},
-    kinds: [
-      filesKind({clock}),
-      machineKind({clock, inventory, open: opened}),
-      todayKind({clock, installed: installed.detected})
-    ],
-    doors: {...base.doors, 'providers.list': listing, ...machineDoors({sessions, tabs: () => here?.tabs ?? null})},
+    kinds: [filesKind({clock}), machineKind({clock, inventory}), todayKind({clock, installed: installed.detected})],
+    doors: {...base.doors, 'providers.list': listing, ...machineDoors({sessions})},
     more,
     attach,
     far

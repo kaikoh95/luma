@@ -1,16 +1,12 @@
 import icons from '/icons.js'
 import {remoteDesktops} from '/sidebar.js'
-import {publicStart} from '/browser-review.js'
-import {sheets,veil} from './loading-shell.js'
 
 const glyph=name=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">'+icons[name]+'</svg>'
-// The one style sheet of what these dialogs add, linked once.
-export const remoteStyles=()=>sheets(document,['/beam.css'])
 
 const shells=new WeakMap()
-// The one Remotes dialog: its title row, close icon, scroll and focus. What
+// The one Desktops dialog: its title row, close icon, scroll and focus. What
 // opens in it says what to undo when it closes.
-export function remotesShell(dialog=document.getElementById('chat-remote-dialog')){
+function remotesShell(dialog){
   if(shells.has(dialog)) return shells.get(dialog)
   const title=dialog.querySelector('#chat-remote-title')
   const body=dialog.querySelector('.cr-body')
@@ -40,7 +36,6 @@ export function remotesShell(dialog=document.getElementById('chat-remote-dialog'
     if(dialog.open || document.querySelector('dialog[open]')) return false
     leave=onLeave
     title.innerHTML=glyph(name)+label
-    veil(body,remoteStyles())
     dialog.showModal()
     body.scrollTop=0
     return true
@@ -49,128 +44,9 @@ export function remotesShell(dialog=document.getElementById('chat-remote-dialog'
   return shell
 }
 
-// The tab Browsers of Remotes: the card that the dialog of Use browsers shows too.
-export function browsersPage(host,{doors,header}){
-  const ready=remoteStyles()
-  const root=document.createElement('section')
-  root.className='browser-library chat-library'
-  const form=doors && openPageForm(doors)
-  root.append(header)
-  if(form) root.append(form.element)
-  veil(root,ready)
-  host.replaceChildren(root)
-  void form?.show()
-  return {dispose(){
-    form?.reset()
-    root.remove()
-  }}
-}
-
-// The owner opens a tab of the browser that Luma runs, closes one and, in a chat's
-// dialog, uses one there. The card of the old launcher. The open pages are asked for, never polled.
-function openPageForm({openPage,openPages,closePage},use){
-  const element=document.createElement('section'),form=document.createElement('form')
-  const heading=document.createElement('h2'),field=document.createElement('input')
-  const send=document.createElement('button'),status=document.createElement('p')
-  const list=document.createElement('ul')
-  field.type='url'
-  field.required=true
-  field.placeholder='https://example.com'
-  field.setAttribute('aria-label','Address of the page')
-  send.type='submit'
-  status.setAttribute('role','status')
-  list.setAttribute('aria-label','Open pages')
-  const fields=document.createElement('div'),label=document.createElement('label')
-  element.className='bl-launcher'
-  heading.textContent='Open a browser'
-  form.className='bl-start'
-  fields.className='bl-fields'
-  label.className='field'
-  label.append('Website',field)
-  send.className='btn primary library-create'
-  send.textContent='Open browser'
-  fields.append(label,send)
-  form.append(fields,status)
-  element.append(heading,form,list)
-  // Why a close was refused, by tab.
-  const reasons=new Map()
-  let visit=0,asked=0,busy=false
-  async function load(){
-    const mine=++asked
-    let pages
-    try{pages=await openPages()}
-    catch(error){
-      if(mine===asked) status.textContent=error?.message||'The open pages could not be read.'
-      return
-    }
-    if(mine!==asked) return
-    list.replaceChildren(...pages.map(({tab,origin,working})=>{
-      const row=document.createElement('li'),where=document.createElement('span')
-      const shut=document.createElement('button')
-      where.textContent=origin
-      shut.type='button'
-      shut.className='btn'
-      shut.textContent=working?'Close and stop this work':'Close'
-      shut.onclick=()=>void close(tab,shut)
-      row.append(where)
-      if(use){
-        const pick=document.createElement('button')
-        pick.type='button'
-        pick.className='btn primary library-create'
-        pick.textContent='Use'
-        pick.onclick=()=>use(origin)
-        row.append(pick)
-      }
-      row.append(shut)
-      if(reasons.has(tab)){
-        const why=document.createElement('p')
-        why.className='meta'
-        why.textContent=reasons.get(tab)
-        row.append(why)
-      }
-      return row
-    }))
-  }
-  // closed:false is a page that is gone already: the new list says so.
-  async function close(tab,control){
-    const mine=visit
-    control.disabled=true
-    reasons.delete(tab)
-    try{await closePage(tab)}
-    catch(error){reasons.set(tab,error?.message||'The page could not be closed.')}
-    if(mine===visit) await load()
-  }
-  form.onsubmit=async event=>{
-    event.preventDefault()
-    if(busy) return
-    const mine=visit
-    busy=send.disabled=true
-    status.textContent='Opening the page…'
-    let said='Open. Ask Luma in the chat to use it.'
-    let opened
-    try{opened=await openPage(field.value.trim())}
-    catch(error){said=error?.message||'The page could not be opened.'}
-    if(mine!==visit) return
-    // In a chat, the page that was just opened is the one chosen.
-    if(use && opened?.address) return use(new URL(opened.address).origin)
-    busy=send.disabled=false
-    status.textContent=said
-    await load()
-  }
-  return {element,show:load,reset(){
-    visit++
-    asked++
-    reasons.clear()
-    list.replaceChildren()
-    busy=send.disabled=element.hidden=false
-    field.value=status.textContent=''
-  }}
-}
-
-// The chat owns the remote entry points. A session outlives its viewer. Only
+// The chat owns the entry to a desktop. A session outlives its viewer. Only
 // the open viewer may fetch pixels, and only for its original chat scope.
-// messageBox gives the writer of the message box that the dialog was opened from.
-export function chatRemotes({context,desktopCards,desktopTarget,screen,go,messageBox,openPage,openPages,closePage}){
+export function chatRemotes({context,desktopCards,desktopTarget,screen,go}){
   const dialog=document.getElementById('chat-remote-dialog')
   const tools=document.getElementById('chat-remote-tools')
   const buttons=tools.querySelectorAll('[data-chat-remote]')
@@ -185,42 +61,17 @@ export function chatRemotes({context,desktopCards,desktopTarget,screen,go,messag
     else anchor.after(tools)
   }
   const find=selector=>dialog.querySelector(selector)
-  const machines=find('.cr-machines'),current=find('.cr-current')
-  const slot=find('.cr-screen'),desktops=find('#chat-desktops'),browsers=find('#chat-browsers')
+  const machines=find('.cr-machines')
+  const slot=find('.cr-screen'),desktops=find('#chat-desktops')
   const shell=remotesShell(dialog)
-  const link=document.createElement('label'),address=document.createElement('input')
-  link.className='cr-desktop-link'
-  link.hidden=true
-  address.readOnly=true
-  address.setAttribute('aria-label','Page to open on this desktop')
-  address.addEventListener('focus',()=>address.select())
-  link.append('Open this address in the machine’s browser, then return to chat.',address)
-  desktops.prepend(link)
-  const icon={desktops:glyph('Monitor'),browsers:glyph('Globe')}
+  const icon=glyph('Monitor')
   let key,kind,updateMachines
-  // Use: the dialog closes and the message box says which page. A turn finds its tab by that.
-  const use=messageBox && (origin=>{
-    const write=messageBox()
-    close()
-    write?.('Use the open browser tab at '+origin+'. ')
-  })
-  const page=openPage && openPageForm({openPage,openPages,closePage},use)
-  // app.js takes this part out and puts it back where the class browser stands.
-  if(page){
-    const part=document.createElement('section')
-    part.className='browser-library chat-library cr-open-page'
-    part.append(page.element)
-    browsers.prepend(part)
-  }
   const showing=name=>dialog.open && kind===name && key===context()
   function dispose(){
     kind=key=undefined
     updateMachines=undefined
     machines.replaceChildren()
-    address.value=''
-    link.hidden=true
-    desktops.hidden=browsers.hidden=true
-    page?.reset()
+    desktops.hidden=true
     screen()?.status()
   }
   function close(){
@@ -234,18 +85,12 @@ export function chatRemotes({context,desktopCards,desktopTarget,screen,go,messag
     const live=!!slot.querySelector('.live-stage')
     const active=!!screen()?.chatDesktopActive
     const vision=live && active && !!slot.querySelector('#live-work[data-vision]:not([hidden])')
-    const review=!!find('#chat-browser-review .br-panel')
-    const browser=review || !!find('#chat-browser-live .br-panel')
     for(const button of buttons){
-      const desktop=button.dataset.chatRemote==='desktops'
-      if(desktop){
-        const label=vision?'Screenshots on':'Use desktops'
-        const name=button.querySelector('span')
-        if(name.textContent!==label) name.textContent=label
-      }
-      const status=desktop?(vision?'Sharing desktop screenshots with Luma Intelligence. Open to take over or end the task.':active?'Desktop active':''):review?'Review needed':browser?'Browser active':''
+      const label=vision?'Screenshots on':'Desktop'
+      const name=button.querySelector('span')
+      if(name.textContent!==label) name.textContent=label
+      const status=vision?'Sharing desktop screenshots with Luma Intelligence. Open to take over or end the task.':active?'Desktop active':''
       button.classList.toggle('active',!!status)
-      button.classList.toggle('review',!desktop && review)
       button.title=status
       if(status) button.setAttribute('aria-description',status)
       else button.removeAttribute('aria-description')
@@ -253,7 +98,6 @@ export function chatRemotes({context,desktopCards,desktopTarget,screen,go,messag
   }
   const observer=new MutationObserver(refreshIndicators)
   observer.observe(slot,{childList:true,subtree:true,attributes:true,attributeFilter:['data-vision','hidden']})
-  for(const el of current.children) observer.observe(el,{childList:true})
   function sync(){
     refreshIndicators()
     if(!kind) return
@@ -267,31 +111,25 @@ export function chatRemotes({context,desktopCards,desktopTarget,screen,go,messag
       updateMachines(live?busy:devices)
     }
   }
-  function open(name,{website}={}){
+  function open(name){
     if(!context() || document.hidden || dialog.open || document.querySelector('dialog[open]')) return
     kind=name
     key=context()
-    desktops.hidden=name!=='desktops'
-    browsers.hidden=!desktops.hidden
-    if(name==='desktops' && publicStart(website)){
-      address.value=website
-      link.hidden=false
-    }
-    if(!shell.open(name==='desktops'?'Monitor':'Globe',name==='desktops'?'Desktops':'Browsers',dispose)) return
-    if(name==='browsers') void page?.show()
+    desktops.hidden=false
+    if(!shell.open('Monitor','Desktops',dispose)) return
     sync()
-    if(name==='desktops') screen()?.status()
+    screen()?.status()
   }
   for(const button of buttons){
     const name=button.dataset.chatRemote
     const label=document.createElement('span')
     label.textContent=button.textContent
     button.replaceChildren(label)
-    button.insertAdjacentHTML('afterbegin',icon[name])
+    button.insertAdjacentHTML('afterbegin',icon)
     button.insertAdjacentHTML('beforeend',glyph('ChevronRight'))
     button.onclick=event=>{
       open(name)
-      if(event.isTrusted && name==='desktops' && showing(name))
+      if(event.isTrusted && showing(name))
         void desktopCards().find(device=>device.id===desktopTarget())?.connect?.()
     }
   }
@@ -307,36 +145,4 @@ export function chatRemotes({context,desktopCards,desktopTarget,screen,go,messag
     screen()?.status()
   }
   return {sync,open,close,showing,place,mount}
-}
-
-export function chatBeams(options){
-  const trigger=document.getElementById('use-beams')
-  if(!trigger) return {sync(){}}
-  const glyph=name=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">'+icons[name]+'</svg>'
-  const label=document.createElement('span')
-  label.textContent=trigger.textContent
-  trigger.replaceChildren(label)
-  trigger.insertAdjacentHTML('afterbegin',glyph('Layers3'))
-  trigger.insertAdjacentHTML('beforeend',glyph('ChevronRight'))
-  let dialog
-  trigger.setAttribute('aria-controls','chat-remote-dialog')
-  trigger.onclick=async()=>{
-    if(!options.context()?.enabled || document.querySelector('dialog[open]')) return
-    if(!dialog){
-      try{
-        const {beamDialog}=await import('/beam-view.js')
-        dialog??=beamDialog(options)
-      }catch{
-        trigger.title='Could not load Beams. Try opening it again.'
-        return
-      }
-    }
-    dialog.open()
-  }
-  return {sync(){
-    const state=options.context()
-    trigger.disabled=!state?.enabled
-    trigger.classList.toggle('active',!!state?.active)
-    dialog?.sync()
-  }}
 }

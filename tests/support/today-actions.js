@@ -1,6 +1,6 @@
 // The closed list of what Luma can do today, each with the registry row that holds it (Contract R, TODAY ACTIONS).
 // An ID in the group 'tool' is one that the build's reading tool prints with --ids. A device ID is the word of the
-// action type in hub/planner.js:5-19, and an operation of a browser, Beam or a screen is the word of its op behind
+// action type in hub/planner.js:5-19, and an operation of a screen is the word of its op behind
 // the group's name. The other IDs name what plan 12, Inventory, lists in words.
 const group = (name, map) => Object.entries(map).map(([id, registry]) => ({id, group: name, registry}))
 const same = ids => Object.fromEntries(ids.map(id => [id, id]))
@@ -66,44 +66,6 @@ export const actions = Object.freeze(
     ),
     // hub/desktop-task.js
     ...group('desktop', same(['desktop.inspect', 'desktop.activate'])),
-    // hub/live-browser.js:201-235 and :356-462
-    ...group('live-browser', {
-      'browser.tabs': 'browser.list',
-      'browser.inspect': 'browser.read',
-      'browser.controls': 'browser.read',
-      'browser.scroll': 'browser.read',
-      'browser.open': 'browser.act',
-      'browser.navigate': 'browser.act',
-      'browser.history': 'browser.act',
-      'browser.switch': 'browser.act',
-      'browser.close': 'browser.act',
-      'browser.click': 'browser.act',
-      'browser.fill': 'browser.act',
-      'browser.select': 'browser.act',
-      'browser.handoff': 'handoffs.take_over'
-    }),
-    // hub/beam.js:255-420 and hub/beam-turn.js:68-90
-    ...group('beam', {
-      'beam.list': 'browser.list',
-      'beam.state': 'beam.read',
-      'beam.inspect': 'beam.read',
-      'beam.open': 'beam.act',
-      'beam.click': 'beam.act',
-      'beam.fill': 'beam.act',
-      'beam.release': 'beam.act',
-      'beam.workflow': 'beam.read',
-      'beam.replay': 'beam.replay',
-      'beam.handback': 'handoffs.take_over',
-      'beam.takeover': 'handoffs.take_over',
-      'beam.private': 'handoffs.take_over',
-      'beam.install': 'beam.manage',
-      'beam.default': 'beam.manage',
-      'beam.revoke': 'beam.manage',
-      'beam.disconnect': 'beam.manage',
-      'beam.record': 'beam.record',
-      'beam.stopRecord': 'beam.record',
-      'beam.saveWorkflow': 'beam.record'
-    }),
     // hub/assist.js, hub/linux-screen.js and hub/windows-screen.js
     ...group('screen', {
       'screen.frame': 'screens.view',
@@ -159,7 +121,6 @@ export const actions = Object.freeze(
         'questions.answer': ['respond'],
         'handoffs.take_over': ['takeover', 'browserSurface'],
         'chats.manage': ['archive', 'forget'],
-        'browser.act': ['openSite'],
         'screens.view': ['browserPreview'],
         'phone.preview': ['phonePreview', 'requestPhoneScreen', 'phoneScreen', 'phoneFrame']
       })

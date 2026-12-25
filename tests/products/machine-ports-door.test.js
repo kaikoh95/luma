@@ -1,5 +1,5 @@
 // Contract 5.19, PUT TOGETHER, through the one door: machinePorts over providerPorts under openEngine. The programs,
-// the browser, the extension of Beam, the native helper and the reader's server are doubles in memory.
+// the native helper and the reader's server are doubles in memory.
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {EventEmitter} from 'node:events'
@@ -15,7 +15,6 @@ import {providerPorts} from '../../hub/provider-ports.js'
 import {clock, random} from '../support/clock.js'
 import {desktop} from '../support/desktop.js'
 import {models as modelPort} from '../support/models.js'
-import {fakeTabs, shop} from '../support/tab.js'
 import {tempFolder} from '../support/temp.js'
 
 const ACCOUNT = '11111111-1111-4111-8111-111111111111',
@@ -25,14 +24,6 @@ const keychain = async () => ({key: Buffer.alloc(32, 7).toString('base64')})
 const PROGRAMS = ['codex', 'claude', 'gemini-cli']
 // A help that names the flags by which claude hands its questions on.
 const ASKS = '--print --input-format --output-format --permission-prompts'
-const PROFILE = '33333333-3333-4333-8333-333333333333'
-const FLOW = {
-  id: 'flow_orders',
-  name: 'Orders',
-  revision: 3,
-  url: 'https://shop.example.com/cart',
-  steps: [{op: 'click'}]
-}
 // A second Mac of the owner, paired with today's hub. No link leads to it in this part.
 const FAR = {
   id: 'device_far',
@@ -123,54 +114,6 @@ function programs(dir) {
   return {children, spawn, find}
 }
 
-// ---------------------------------------------------------------- Beam, the helper and the reader's server
-
-// Beams in memory, as hub/engine-beam.js asks it: one attached tab of the agent, and a made-up extension behind it.
-function beam() {
-  const view = {
-    url: shop,
-    title: 'Shop',
-    private: false,
-    revision: 7,
-    headings: ['Cart'],
-    pageText: ['Two things'],
-    controls: [{role: 'button', label: 'Buy', op: 'click', ref: 'ref_buy'}]
-  }
-  const attached = {key: 'beamtab_1', beam: PROFILE, chat: 'chat_b', controller: 'agent', private: false, view}
-  const sent = []
-  const beams = {
-    sent,
-    view,
-    tabs: new Map([[attached.key, attached]]),
-    links: new Map([[PROFILE, {}]]),
-    profiles: {[PROFILE]: {browser: 'chrome', name: 'Work'}},
-    detected: () => [{id: 'chrome', name: 'Google Chrome', supported: true}],
-    replays: [],
-    workflow(id) {
-      if (id !== FLOW.id) throw Object.assign(Error('not_found'), {code: 'not_found'})
-      return {workflow: FLOW}
-    },
-    async replay({id, before}) {
-      before()
-      beams.replays.push(id)
-      return {done: true}
-    },
-    async open() {
-      throw Error('no new tab')
-    },
-    async control() {},
-    async action(tab, _chat, {op, ref, value, before}) {
-      if (op !== 'inspect') {
-        before()
-        sent.push({tab: tab.key, op, ref, value})
-      }
-      return structuredClone(view)
-    }
-  }
-  return beams
-}
-
-// The adapter of the native helper: one window of Notes.
 function helper() {
   const calls = []
   const window = {
@@ -210,7 +153,6 @@ async function world(
     holds
   } = {}
 ) {
-  const browser = fakeTabs()
   const program = programs(dir)
   const acts = []
   const requests = []
@@ -228,8 +170,6 @@ async function world(
       clock: tick,
       spawn: program.spawn,
       home: dir,
-      browser: browser.start,
-      serve: browser.serve,
       resolve: async () => '93.0.0.1',
       async request(call) {
         const address = 'https://' + call.host + call.path
@@ -324,7 +264,6 @@ async function world(
     base,
     made,
     own,
-    browser,
     program,
     found,
     acts,
@@ -338,7 +277,6 @@ async function world(
   }
 }
 
-const click = [{op: 'click', role: 'button', name: 'Buy'}]
 const outcome = result => [result.state, result.proof, result.problem]
 const values = result => result.data.map(item => item.value)
 
@@ -384,12 +322,11 @@ const reports = text => child => {
   }
 }
 
-test('openEngine with these ports, the three fake programs, a made-up extension, helper and tab: each action of the table goes through the door to a receipt, and each read gives its data, files.read, data.query, apps.search, shortcuts.list and browser.list among them', async t => {
-  const extension = beam(),
-    native = helper(),
+test('openEngine with these ports, the three fake programs, a made-up helper: each action of the table goes through the door to a receipt, and each read gives its data, files.read, data.query, apps.search and shortcuts.list among them', async t => {
+  const native = helper(),
     tick = clock({at: START})
   const screen = desktop(Assistance, {time: tick})
-  const w = await world(t, {tick, open: {beams: extension, helper: native}, assistance: screen.assist})
+  const w = await world(t, {tick, open: {helper: native}, assistance: screen.assist})
   const {own: machine} = w
   await w.tick.advance(100)
   // The three programs are found, and the owner says yes to one.
@@ -399,10 +336,6 @@ test('openEngine with these ports, the three fake programs, a made-up extension,
   )
   await w.agree('claude')
   await fileOf(w, 'file_1', 'list.csv', 'name,n\na,1\nb,2\n')
-  const tab = await w.call('browser.open', {address: shop})
-  const [page] = w.browser.pages
-  page.state.controls.add('Buy')
-
   // The reads of the coordinator.
   const file = await w.start('files.read', {chat: 'chat_1', file: 'file_1'})
   assert.deepEqual(outcome(file), ['done', 'read_back', null])
@@ -419,50 +352,6 @@ test('openEngine with these ports, the three fake programs, a made-up extension,
   const shortcuts = await w.start('shortcuts.list', {machine})
   assert.deepEqual(outcome(shortcuts), ['done', 'read_back', null])
   assert.deepEqual(values(shortcuts), [{name: 'Morning'}])
-  const listed = await w.start('browser.list', {machine})
-  assert.deepEqual(outcome(listed), ['done', 'read_back', null])
-  assert.deepEqual(values(listed), [
-    {tab: tab.tab, revision: 1, address: shop},
-    {tab: 'beamtab_1', beam: 'Work', address: shop}
-  ])
-
-  // The tab of Luma's own browser.
-  const read = await w.start('browser.read', {machine, tab: tab.tab, address: shop})
-  assert.deepEqual(outcome(read), ['done', 'read_back', null])
-  assert.deepEqual(values(read), [{address: shop, text: 'Cart\nYour cart', title: 'Cart'}])
-  assert.ok(read.ids.receipt)
-  const acted = await w.start('browser.act', {
-    machine,
-    tab: tab.tab,
-    revision: tab.revision,
-    address: shop,
-    goal: 'Buy it',
-    steps: click
-  })
-  assert.deepEqual(outcome(acted), ['done', 'dispatched', null])
-  assert.ok(acted.ids.receipt)
-  assert.deepEqual(page.state.log, ['click Buy'])
-
-  // The attached tab of Beam, through the made-up extension.
-  const seen = await w.start('beam.read', {machine, tab: 'beamtab_1', address: shop})
-  assert.deepEqual(outcome(seen), ['done', 'read_back', null])
-  assert.equal(seen.data[0].value.title, 'Shop')
-  assert.deepEqual(seen.data[0].value.controls, [{label: 'Buy', role: 'button'}])
-  const beamed = await w.start('beam.act', {machine, tab: 'beamtab_1', address: shop, goal: 'Buy it', steps: click})
-  assert.deepEqual(outcome(beamed), ['done', 'dispatched', null])
-  assert.ok(beamed.ids.receipt)
-  assert.deepEqual(extension.sent, [{tab: 'beamtab_1', op: 'click', ref: 'ref_buy', value: undefined}])
-  const replayed = await w.start('beam.replay', {
-    machine,
-    tab: 'new',
-    workflow: FLOW.id,
-    revision: FLOW.revision,
-    address: shop,
-    from: 0
-  })
-  assert.deepEqual(outcome(replayed), ['done', 'dispatched', null])
-  assert.deepEqual(extension.replays, [FLOW.id])
-
   // The app in front, through the made-up helper.
   const window = await w.start('desktop.inspect', {machine, application: 'Notes'})
   assert.deepEqual(outcome(window), ['done', 'read_back', null])
@@ -514,9 +403,8 @@ test('openEngine with these ports, the three fake programs, a made-up extension,
 })
 
 test('another machine gives machine_offline, and nothing is started here in its place', async t => {
-  const extension = beam(),
-    native = helper()
-  const w = await world(t, {open: {beams: extension, helper: native}, devices: [FAR]})
+  const native = helper()
+  const w = await world(t, {open: {helper: native}, devices: [FAR]})
   await w.tick.advance(100)
   await w.agree('claude')
   const machine = FAR.id
@@ -529,12 +417,8 @@ test('another machine gives machine_offline, and nothing is started here in its 
   // A read on that machine, through the link and from what the machine has told.
   const window = await w.start('desktop.inspect', {machine, application: 'Notes'})
   assert.deepEqual([window.state, window.problem], ['blocked', 'machine_offline'])
-  const seen = await w.start('beam.read', {machine, tab: 'beamtab_1', address: shop})
-  assert.deepEqual([seen.state, seen.problem], ['blocked', 'machine_offline'])
   const apps = await w.start('apps.search', {machine, text: 'n'})
   assert.equal(apps.problem, 'machine_offline')
-  const open = await w.start('browser.list', {machine})
-  assert.equal(open.problem, 'machine_offline')
   const pressed = await w.start('desktop.activate', {
     machine,
     application: 'Notes',
@@ -546,62 +430,7 @@ test('another machine gives machine_offline, and nothing is started here in its 
 
   assert.deepEqual(w.acts, [])
   assert.deepEqual(native.calls, [])
-  assert.deepEqual(extension.sent, [])
   assert.equal(w.program.children.length, 0)
-  assert.equal(w.browser.starts(), 0)
-})
-
-const GATED = 'https://club.example.com/members'
-const use = (name, input) => ({name, input})
-const uses = (...list) => ({use: list})
-const lookTool = id => use('look_up', {kind: 'tool', id})
-const texts = request => request.parts.map(part => part.text).join('\n')
-
-test('a link that the reader calls gated and that stands open in a tab of the owner: the model of the test finds the tab by browser.list and reads it by browser.read, once, and the reader is not asked again', async t => {
-  let machine
-  // The model knows the tab only from what browser.list gave it.
-  const readTab = request => {
-    const [tab] = /tab_[0-9a-f-]{36}/.exec(texts(request)) ?? []
-    assert.ok(tab, 'browser.list named the tab')
-    return uses(use('browser_read', {machine, tab, address: GATED}))
-  }
-  const says = request => ({text: /Members only/.test(texts(request)) ? 'It says: Members only.' : 'Not read.'})
-  const w = await world(t, {
-    holds: true,
-    thinks: true,
-    pages: {[GATED]: {status: 403, headers: {}}},
-    lines: [
-      uses(lookTool('web.read'), lookTool('browser.list'), lookTool('browser.read')),
-      uses(use('web_read', {address: GATED})),
-      () => uses(use('browser_list', {machine})),
-      readTab,
-      says
-    ]
-  })
-  machine = w.own
-  await w.tick.advance(100)
-  await w.agree('claude')
-  await w.call('providers.choose', {
-    name: 'route.role.reasoning-only',
-    value: {machine, provider: 'claude', model: null, effort: null, mode: null}
-  })
-  // The owner is signed in there, in a tab of the browser that Luma runs.
-  await w.call('browser.open', {address: GATED})
-  w.browser.pages[0].state.text = 'Members only'
-
-  const answer = await w.start('luma.ask', {text: 'Read ' + GATED + ' please.'})
-  assert.equal(answer.state, 'done', answer.problem)
-  assert.deepEqual(
-    answer.steps.map(step => [step.action, step.state, step.problem]),
-    [
-      ['luma.ask', 'done', null],
-      ['web.read', 'blocked', 'target_not_granted'],
-      ['browser.list', 'done', null],
-      ['browser.read', 'done', null]
-    ]
-  )
-  assert.equal(answer.data.find(item => item.kind === 'answer').value, 'It says: Members only.')
-  assert.deepEqual(w.requests, [GATED])
 })
 
 test("a program that can hand on its questions: providers.list says asks true, its route keeps bridge false, relaysPrompts false and reportedMode null, and its LAUNCH has bridge 'none'", async t => {
@@ -653,12 +482,11 @@ function watched() {
   })
 }
 
-test('with it close leaves no process, no tab, no timer and no open file', async t => {
+test('with it close leaves no process, no timer and no open file', async t => {
   const tick = watched()
   const w = await world(t, {tick})
   await w.tick.advance(100)
   await w.agree('claude')
-  await w.call('browser.open', {address: shop})
   // A program that works on: it goes only when it is told to stop, or when its input ends.
   w.program.spawn.made = child => {
     child.onLine = line => {
@@ -670,14 +498,9 @@ test('with it close leaves no process, no tab, no timer and no open file', async
   assert.equal(task.state, 'running')
   const [child] = w.program.children
   assert.equal(child.ended, false)
-  const [browser] = w.browser.browsers
-  assert.equal(browser.closed, false)
 
   await w.done(w.close())
   assert.equal(child.ended, true)
-  assert.equal(browser.closed, true)
-  assert.equal(w.browser.pages[0].state.closed, true)
-  assert.equal(w.made.hub.beamFlows, null)
   tick.shut = true
   await tick.advance(3_600_000)
   assert.equal(tick.woke, 0)
@@ -689,25 +512,6 @@ test('with it close leaves no process, no tab, no timer and no open file', async
   const apps = await again.start('apps.search', {machine: again.own, text: 'notes'})
   assert.deepEqual(values(apps), [{name: 'Notes'}])
   assert.equal(again.own, w.own)
-})
-
-test('a beam.act before hub.beams is there is refused with unsupported and reserves nothing, and one after it is there reaches the made-up extension', async t => {
-  const w = await world(t)
-  await w.tick.advance(100)
-  assert.equal(w.made.hub.beams, undefined)
-  const input = {machine: w.own, tab: 'beamtab_1', address: shop, goal: 'Buy it', steps: click}
-
-  const early = await w.start('beam.act', input)
-  assert.deepEqual([early.state, early.problem], ['blocked', 'unsupported'])
-  const asked = await w.send(w.own, {id: 'msg_1', op: 'lookup', body: {operation: early.ids.operation}})
-  assert.equal(asked.found, 'none')
-
-  // Today's hub makes it after the port listens.
-  const extension = beam()
-  w.made.hub.beams = extension
-  const late = await w.start('beam.act', input)
-  assert.deepEqual(outcome(late), ['done', 'dispatched', null])
-  assert.deepEqual(extension.sent, [{tab: 'beamtab_1', op: 'click', ref: 'ref_buy', value: undefined}])
 })
 
 // ---------------------------------------------------------------- a paired phone, which today's hub alone reaches

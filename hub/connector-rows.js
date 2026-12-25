@@ -19,7 +19,7 @@ const WORDS = {
   ask: 'Ask Luma, and work with files in its own chat',
   'machines:read': 'See machines, their apps and shortcuts',
   'devices:propose': 'Propose actions on a machine, each one for your approval',
-  'interactive:propose': 'Propose browser, Beam and app tasks that you start',
+  'interactive:propose': 'Propose app tasks that you start',
   'tasks:run': 'Run tasks with a provider on a machine',
   'notes:read': 'Read notes and diagrams',
   'notes:draft': 'Draft notes and changes to them',

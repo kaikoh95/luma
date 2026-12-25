@@ -1,6 +1,6 @@
 import {key,go,lost,onLost} from './local-key.js'
 import {explicitButton} from '/desktop-button.js'
-import {chatBeams,chatRemotes,browsersPage,remoteStyles} from '/chat-remotes.js'
+import {chatRemotes} from '/chat-remotes.js'
 import {composerFiles,composerMenu} from './agent-files.js'
 import {mountConductor,wakeLuma} from './conductor.js'
 import {bindReferenceNavigation,referenceSource,mentionField,universeReferences} from './workflows.js'
@@ -13,7 +13,7 @@ import {loadSessionView} from './tmux-card.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute,notePathId,universeNodePathId,pageOf,stoppedSentence} from './routes.js'
 import {destinations,machines} from './destinations.js'
 import {assistancePanel,screenFor,desktopGuide,desktopBlocked,refreshDisplaySettings} from './assist.js'
-import {remoteDesktops,desktopControl,workspaceHome,chartView,mountSidebar,sidebarStorage,inputQueue,bannerStack,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,libraryHeader,remoteHeader,blankMarkup} from './sidebar.js'
+import {remoteDesktops,desktopControl,workspaceHome,chartView,mountSidebar,sidebarStorage,inputQueue,bannerStack,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,libraryHeader,blankMarkup} from './sidebar.js'
 import {usageChart} from './usage-chart.js'
 import icons from './icons.js'
 import { accountsPanel } from './accounts.js'
@@ -21,7 +21,7 @@ import { schedulesPanel } from './schedules.js'
 import { connectionControls, validPairingCode } from './links.js'
 import { mediaPanel } from './media.js'
 import {macPairing} from './pair.js'
-import {kindOf,loadingShell,sheets} from './loading-shell.js'
+import {sheets} from './loading-shell.js'
 
 const $ = selector=>document.querySelector(selector)
 const $$ = selector=>Array.from(document.querySelectorAll(selector))
@@ -185,7 +185,7 @@ async function api(path,data,signal,headers,again) {
 }
 // Where a product of v1 takes the place of a page of today (Contract 5.2): <page>:{class,load}.
 const pages={}
-let chatTitle='',engineShell,enginePage,seeds,products,entries,universeAsk=null,machineWork,pageDoors,chats,usageChat=null,thisMac=null,openingMac=false
+let chatTitle='',engineShell,enginePage,seeds,products,entries,universeAsk=null,machineWork,chats,usageChat=null,thisMac=null,openingMac=false
 // The shell draws Luma intelligence in a dialog, so its host is no part of the page.
 const setupHost=document.createElement('div')
 async function loadEngine(){
@@ -201,7 +201,7 @@ async function loadEngine(){
       send:(entry,input,{signal}={})=>api('engine',{entry,input},signal),
       today:(op,data,signal)=>api(op,data,signal),
       state:()=>state,
-      go:(route,id)=>{seeds.went(route,id);if(route==='universes'){universeAsk=id||null;id=universeNodePathId('/universes/'+id)};if(route==='agent-setup') void openSetupEntry(); else if(route==='beams' && machineWork) machineWork.goBeams($('#use-beams'),navigate); else if(route==='chat' || route==='new' || ownerScreens.includes(route)) navigate(route,id)},
+      go:(route,id)=>{seeds.went(route,id);if(route==='universes'){universeAsk=id||null;id=universeNodePathId('/universes/'+id)};if(route==='agent-setup') void openSetupEntry(); else if(route==='chat' || route==='new' || ownerScreens.includes(route)) navigate(route,id)},
       toast,
       modal:(element,{title,size='medium'}={})=>{
         modal(title||window.LumaModal.titleOf(element),'',size)
@@ -220,8 +220,6 @@ async function loadEngine(){
     // Work on a machine (Contract 5.20).
     const work=await import('./app-machines.js')
     await work.sessionBlocks(engineShell.shell,engineShell.on)
-    pageDoors=work.pageDoors(engineShell.shell)
-    $('#chat-browsers').prepend(openPageForm)
     machineWork=work
   }catch(error){console.error(error)}
 }
@@ -731,7 +729,7 @@ async function shareScreen(){
   const name=advancedAccess("mac").device.name
   modal('Share this screen',`<p>Scan on another device and sign in to your paired workspace.</p>
     <div id="screen-qr" role="status">Preparing link…</div>
-    <p>In <b>Remotes → Desktops</b>, find ${state.pool.configured?'<b>'+esc(name)+'</b>':'the coordinator'} and choose <b>Connect</b> or <b>Request control</b>. Review any request here.</p>
+    <p>In <b>Desktops → Desktops</b>, find ${state.pool.configured?'<b>'+esc(name)+'</b>':'the coordinator'} and choose <b>Connect</b> or <b>Request control</b>. Review any request here.</p>
     <p class="meta">The link opens Desktops. It doesn’t grant access or start sharing.</p>`)
   const panel=$('#screen-qr')
   const current=()=>dialog.open && panel.isConnected && scope===hostShareScope()
@@ -840,7 +838,7 @@ const needsInput=()=>waitingChats({state,history:[],online})
 function openWaiting({id}){
   navigate('chat',id)
 }
-let beamPage,updateDesktops,requestingDesktop,browserPage
+let updateDesktops,requestingDesktop
 async function desktopQueueAction(session,op,chatId,before){
   if(!online || state.assistance?.session?.id!==session.id) return
   try{await api('assist',{op,id:session.id,target:session.target,chatId,...(before?{before}:{})})}
@@ -878,6 +876,7 @@ function desktopCards(){
   return desktopMachines().filter(d=>!d.shared && d.accountId===state.account.id).map(d=>{
     const access=advancedAccess(d.id)
     const device={...d,online:!!(online && d.online)}
+    if(!access.local) device.unpair=()=>command('people-disconnect',d.accountId+'/'+d.id).catch(e=>toast(e.message))
     const session=assist.sessionFor(d.id)
     if(!access.local) return heldDesktop(d.id,desktopControl(device,{
       session,queueAction:desktopQueueAction,chatTitle:()=>undefined,ready:!requestingDesktop && (!remotes.showing('desktops') || reviewTarget()===d.id ||
@@ -947,9 +946,7 @@ async function readHomeChats(){
   }catch{}
 }
 function pagePatch(){
-  if(view!=='beams' && beamPage){beamPage.stop();beamPage=null}
   if(view!=='desktops') updateDesktops=null
-  if(view!=='browsers' && browserPage){browserPage.dispose();browserPage=null}
   if(view!=='universes') universeAsk=null
   if(view!=='activity') mountedActivity=null
   if(view!=='overview') updateOverview=null
@@ -990,8 +987,7 @@ function pagePatch(){
   let data
   switch(view){
     case 'activity': data=scopeOf(state);break
-    case 'overview':case 'desktops':case 'beams': data=scopeOf(state);break
-    case 'browsers': data=[scopeOf(state),!!pageDoors && owns()];break
+    case 'overview':case 'desktops': data=scopeOf(state);break
     case 'advanced': data=advanced();break
     case 'pool': data=[state.pool,state.devices,state.assistance?.targets,!!state.assistance?.session,online,scopeOf(state)];break
   }
@@ -1002,7 +998,7 @@ function pagePatch(){
     const host=$('#install-page')
     import('/install-page.js').then(async({installPage,styles})=>{
       await sheets(document,styles)
-      if(host.isConnected) installPage(host,{privateAccess:true,pool:()=>navigate('pool'),beams:()=>navigate('beams')})
+      if(host.isConnected) installPage(host,{privateAccess:true,pool:()=>navigate('pool')})
     }).catch(()=>{host.textContent='Could not load the installer. Reload Luma to try again.'})
   }
   if(view==='pool'){
@@ -1030,29 +1026,6 @@ function pagePatch(){
       chartView($('#pool-machines [data-constellation]'),state)
       if(mount || accessChanged) $('#pool-members').innerHTML=people.render()
       if(mount) media.prune()
-    }
-  }
-  if(view==='beams') return ()=>{
-    if(replace && !beamPage){
-      content.replaceChildren(document.createElement('section'))
-      const host=content.firstChild
-      loadingShell(host,{label:'Loading Beams',kind:kindOf('beams')})
-      Promise.all([import('/beam-view.js'),remoteStyles()]).then(([{mountBeams,beamSetupPrompt}])=>{
-        if(view==='beams' && host.isConnected && !beamPage) beamPage=mountBeams(host,{
-          send:beamSend,go:navigate,openChat:id=>navigate('chat',id),machines:()=>state.devices||[],
-          async startSetup(target,browser){
-            await chats?.send({text:beamSetupPrompt(browser),machine:target==='mac'?null:target,more:false})
-          }
-        })
-      }).catch(()=>{if(host.isConnected) host.textContent='Could not open Beams. Reopen Remotes to try again.'})
-    }
-  }
-  if(view==='browsers'){
-    if(replace || !browserPage) return ()=>{
-      browserPage?.dispose()
-      media.prune()
-      content.innerHTML='<section id="browsers"></section>'
-      browserPage=browsersPage($('#browsers'),{doors:pageDoors && owns()?pageDoors:null,header:remoteHeader('browsers',null,navigate)})
     }
   }
   if(view==='desktops') return ()=>{
@@ -1296,7 +1269,6 @@ function render(scroll=false) {
     syncAdvancedSessions()
   }
   remotes.sync()
-  beamChat.sync()
   if(scroll || !sameActivity) content.scrollTop=0
   else if(patch) content.scrollTop=old
   recoverFocus(focused)
@@ -1324,7 +1296,7 @@ async function restoreRoute(){
   const id=screen==='universes'?universeNodePathId(location.pathname):screen==='notes'?linkedNote():null
   if(screen==='notes' && id) seeds?.went('notes',id)
   navigate(screen,id,false)
-  if(screen==='browsers') writeRoute(screenPath(view),true)
+  if(screen==='desktops') writeRoute(screenPath(view),true)
 }
 window.addEventListener('popstate',()=>{if(online) restoreRoute().catch(e=>toast(e.message))})
 function requestAgentSetup(){
@@ -1721,7 +1693,6 @@ function syncPanel(){
     <div class="row">${button('cloud-share-work','Sync to my account','primary')}${work.reviewed?'':button('cloud-keep-work','Keep local')}</div>
     </section>`:''
   const pairedView=`<p><strong id="sync-connection" role="status">${workspaceConnection(live)}</strong></p>
-    ${state.beamSetup && !state.beams?.length?'<p><a href="/remotes/beams">Set up Beam in your browser</a></p>':''}
     <p>New work syncs automatically. Keep Luma running to continue in your browser.</p>
     <div class="row" data-actions>${workspaceLink('Open workspace')}${button('pair','Pair')}</div>
     ${handlers?.lumaPermissions && Number.isInteger(state.assistance?.trustedCount)?
@@ -1966,7 +1937,7 @@ async function command(action,id='',pointer=false){
   switch(action){
     case 'advanced-screen':return openScreenControls(id)
     case 'share-screen':return shareScreen()
-    case 'workflows': case 'overview': case 'chats': case 'browsers': case 'desktops': case 'beams': case 'universes': case 'advanced': case 'pool': case 'usage': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'storage': case 'chat':
+    case 'workflows': case 'overview': case 'chats': case 'desktops': case 'universes': case 'advanced': case 'pool': case 'usage': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'storage': case 'chat':
       navigate(action,id)
       break
     case 'edit-note':navigate('notes');break
@@ -2196,16 +2167,9 @@ function placeScreen(){
     if(list && liveScreen.nextSibling!==list) list.before(liveScreen)
   }else remotes.place(liveScreen,screenAnchor)
 }
-// The opened chat whose desktops or Beams stand, while the page it was opened from stands.
+// The opened chat whose desktop stands, while the page it was opened from stands.
 let remoteFor=null
 const doorChat=()=>remoteFor && remoteFor.view===view && remoteFor.opened===chats?.opened()?.chat?remoteFor.chat:null
-// Words for the box of Home, as the person's own typing.
-function writeHome(words){
-  input.focus()
-  if(document.execCommand?.('insertText',false,words)) return
-  input.value+=words
-  input.dispatchEvent(new Event('input',{bubbles:true}))
-}
 const owns=()=>online && state.account?.id==='owner' && state.account.role==='owner' && state.engine?.role!=='member'
 function openDesktops(chat){
   remoteFor={chat,view,opened:chats?.opened()?.chat}
@@ -2214,19 +2178,8 @@ function openDesktops(chat){
   placeScreen()
   if(remotes.showing('desktops')) void desktopCards().find(device=>device.id===reviewTarget())?.connect?.()
 }
-function openBeams(chat){
-  remoteFor={chat,view,opened:chats?.opened()?.chat}
-  beamChat.sync()
-  $('#use-beams').click()
-}
-function openBrowsers(chat,write){
-  remoteFor={chat,view,opened:chats?.opened()?.chat,write}
-  remotes.open('browsers')
-  if(!remotes.showing('browsers')) remoteFor=null
-}
 const chatDoors={
-  remotes:chat=>owns()?{desktops:()=>openDesktops(chat),beams:()=>openBeams(chat),
-    ...(pageDoors?{browsers:write=>openBrowsers(chat,write)}:{})}:{},
+  remotes:chat=>owns()?{desktops:()=>openDesktops(chat)}:{},
   screenStep(chat,draft){
     const text=draft.text.trim(),button=explicitButton(text),share=state.assistance?.session
     if(!screenWords(text,button,share)) return null
@@ -2234,24 +2187,13 @@ const chatDoors={
       watch:()=>openDesktops(chat)}).then(taken=>taken===true)
   }
 }
-const beamSend=data=>api('beam',data)
-const beamChat=chatBeams({send:beamSend,go:navigate,context:()=>{
-  const opened=doorChat(),chat=opened||screenChatID
-  return {chat,scope:scopeOf(state),target:opened?'mac':target||'mac',
-    enabled:!!(online && state.account?.id==='owner' && (opened || view==='home')),active:state.beamChats?.includes(chat)}
-}})
 const remotes=chatRemotes({
   context:()=>{
     const chat=doorChat() || (view==='home'?screenChatID:null)
     return !!chat && !!state?.self && JSON.stringify([scopeOf(state),chat])
   },
-  screen:()=>assist,go:navigate,desktopCards,desktopTarget:reviewTarget,
-  messageBox:()=>doorChat()?remoteFor.write:writeHome,
-  openPage:address=>pageDoors.openPage(address),openPages:async()=>pageDoors?pageDoors.openPages():[],closePage:tab=>pageDoors.closePage(tab)
+  screen:()=>assist,go:navigate,desktopCards,desktopTarget:reviewTarget
 })
-// The field and the list of open pages stand in the dialog only where the class browser is at v1.
-const openPageForm=$('#chat-browsers .cr-open-page')
-openPageForm.remove()
 $('#chat-remote-dialog').addEventListener('close',()=>{
   thisMac=null
   if(!$('#chat-remote-dialog').open) remoteFor=null

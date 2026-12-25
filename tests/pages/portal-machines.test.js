@@ -4,14 +4,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {registerHooks} from 'node:module'
 import test from 'node:test'
-import {
-  paced,
-  pageDoors,
-  sessionBlocks,
-  showOpenPage,
-  terminalAccess,
-  waitsOn
-} from '../../site/public/workspace-machines.js'
+import {paced, sessionBlocks, terminalAccess, waitsOn} from '../../site/public/workspace-machines.js'
 import {assets} from '../../site/server.js'
 import {createShell} from '../../web/engine-shell.js'
 import {drawSession} from '../../web/run-preview.js'
@@ -19,12 +12,10 @@ import {accessOf, accessStates} from '../../web/session-view.js'
 import {clock as scripted} from '../support/clock.js'
 import {fakeDocument, flush} from './dom.js'
 
-const stub = source => `data:text/javascript,${encodeURIComponent(source)}`
 const web = name => new URL('../../web/' + name, import.meta.url).href
 const served = {
   '/icons.js': web('icons.js'),
-  '/sidebar.js': web('sidebar.js'),
-  '/browser-review.js': stub('export const mountBrowsers=()=>({update(){},dispose(){}}),publicStart=()=>false')
+  '/sidebar.js': web('sidebar.js')
 }
 registerHooks({resolve: (specifier, context, next) => next(served[specifier] ?? specifier, context)})
 // The shared card file looks for the rail of its page when it loads. This page has none.
@@ -32,7 +23,6 @@ globalThis.document = fakeDocument()
 const {desktopControl} = await import('../../web/sidebar.js')
 delete globalThis.document
 const {desktopBlocked} = await import('../../web/assist.js')
-const {chatRemotes} = await import('../../web/chat-remotes.js')
 
 const read = path => readFileSync(new URL('../../' + path, import.meta.url), 'utf8')
 const script = read('site/public/workspace.js')
@@ -76,7 +66,7 @@ const waiting = (more = {}) =>
     target: {machine: 'studio', title: 'Studio Mac', place: null, profile: null, tab: null},
     ...more
   })
-const item = (action = 'browser.act') => ({
+const item = (action = 'desktop.activate') => ({
   kind: 'session',
   id: 'op_1',
   value: {run: 'run_1', step: 0, operation: 'op_1', action}
@@ -156,66 +146,6 @@ function portal({classes = {browser: 'v1'}, state, answers = {}} = {}) {
   }
 }
 
-// The markup of the dialog as site/public/workspace.html holds it.
-function dialogPage(t) {
-  const document = fakeDocument()
-  const make = (tag, props = {}, ...children) => {
-    const node = Object.assign(document.createElement(tag), props)
-    node.append(...children)
-    return node
-  }
-  const browsers = make(
-    'section',
-    {id: 'chat-browsers', hidden: true},
-    make('div', {className: 'cr-current'}),
-    make('div', {className: 'cr-tabs'})
-  )
-  const desktops = make(
-    'section',
-    {id: 'chat-desktops', hidden: true},
-    make('div', {className: 'cr-screen'}),
-    make('div', {className: 'cr-machines'})
-  )
-  const dialog = make(
-    'dialog',
-    {id: 'chat-remote-dialog', open: false},
-    make(
-      'div',
-      {className: 'cr-header'},
-      make('h2', {id: 'chat-remote-title'}),
-      make('button', {className: 'cr-back', textContent: 'Back to chat'})
-    ),
-    make('div', {className: 'cr-body'}, desktops, browsers)
-  )
-  const tool = name => make('button', {textContent: name, dataset: {chatRemote: name}})
-  document.body.append(dialog, make('div', {id: 'chat-remote-tools'}, tool('desktops'), tool('browsers')))
-  document.querySelector = selector =>
-    selector === 'dialog[open]' ? (document.body.querySelectorAll('dialog').find(node => node.open) ?? null) : null
-  const set = {
-    document,
-    MutationObserver: class {
-      observe() {}
-    }
-  }
-  for (const [name, value] of Object.entries(set)) {
-    const before = Object.getOwnPropertyDescriptor(globalThis, name)
-    Object.defineProperty(globalThis, name, {value, configurable: true, writable: true})
-    t.after(() => (before ? Object.defineProperty(globalThis, name, before) : delete globalThis[name]))
-  }
-  return {document, dialog, browsers}
-}
-const remotes = doors =>
-  chatRemotes({
-    context: () => 'chat-1',
-    desktopCards: () => [],
-    desktopTarget: () => null,
-    screen: () => null,
-    go() {},
-    browserData: () => ({rows: [], chatId: 'c1'}),
-    browserActions: () => ({}),
-    ...doors
-  })
-
 // The card of a desktop as desktopCards of the portal hands it to the shared file.
 const mac = {id: 'studio', name: 'Studio Mac', platform: 'macos', online: true}
 const card = blocked =>
@@ -237,14 +167,8 @@ test('the same fixtures as in the app give the same state, control and words: de
   )
   assert.equal(count(script, 'blocked:desktopBlocked(screenTarget(latest.assistance,d.id)?.blocked)'), 1)
 
-  // Dialog: one dialog in the page, and the part for a page of Luma's browser is the shared one.
+  // Dialog: one dialog in the page.
   assert.equal(count(html, '<dialog id="chat-remote-dialog"'), 1)
-  assert.equal(count(html, 'id="chat-beams-dialog"'), 0)
-  assert.equal(count(html, 'id="use-beams" aria-haspopup="dialog" aria-controls="chat-remote-dialog"'), 1)
-  const p = dialogPage(t)
-  const chat = remotes(pageDoors(() => null))
-  t.after(() => chat.close())
-  assert.equal(p.browsers.querySelector('.cr-open-page').querySelector('h2').textContent, 'Open a browser')
 
   // tmux row: what the portal knows, through accessOf of the shared file.
   const row = {name: 'work', ref: 'a'.repeat(32)}
@@ -280,9 +204,6 @@ test('the same fixtures as in the app give the same state, control and words: de
   assert.match(b.text(), /Luma is working/)
   assert.match(b.text(), /Step 2 of 4/)
   assert.deepEqual(b.words(), ['Watch', 'Steer', 'Take over', 'Stop'])
-  // Open setup of a block goes to the Beams page, which the portal has under that name.
-  assert.equal(count(html, 'data-page="beams" id="beams"'), 1)
-  assert.equal(count(script, "beams:'"), 0)
 })
 
 test('A locked screen does', () => {
@@ -332,7 +253,7 @@ test('Connect from a chat keeps the chat: the blank one of today does not open, 
   const b = await w.block(item('screens.control'))
   t.after(b.dispose)
   await w.advance(2000)
-  assert.match(b.text(), /Connect to Studio Mac in Remotes/)
+  assert.match(b.text(), /Connect to Studio Mac in Desktops/)
   assert.deepEqual(b.words(), ['Continue', 'Steer', 'Stop'])
   sessions.list = [waiting({state: 'working', reason: null, controls: ['stop'], revision: 2})]
   await w.advance(3000)
@@ -434,79 +355,4 @@ test('web/run-preview.js and its style are served with the revision, and loaded 
   assert.equal(w.loads.length, 1)
   b.dispose()
   assert.equal(count(script, 'sessionBlocks(engineShell)'), 1)
-})
-
-test('the browsers dialog of the portal lists the open pages and closes one', async t => {
-  const p = dialogPage(t)
-  let tabs = [
-    {tab: 't1', revision: 3, origin: 'https://one.example.org', working: false},
-    {tab: 't2', revision: 1, origin: 'https://two.example.org', working: true}
-  ]
-  let on = true
-  const calls = []
-  const client = {
-    call: async (entry, input, options) => {
-      calls.push({entry, input, options})
-      if (entry === 'browser.tabs') return {tabs: structuredClone(tabs)}
-      if (entry === 'browser.close') {
-        const closed = tabs.some(one => one.tab === input.tab)
-        tabs = tabs.filter(one => one.tab !== input.tab)
-        return {closed}
-      }
-      if (input.address.startsWith('file:')) throw Object.assign(Error('unsupported'), {code: 'unsupported'})
-      return {tab: 't3', revision: 1, address: input.address}
-    }
-  }
-  const chat = remotes(pageDoors(() => (on ? {engine: client} : null)))
-  t.after(() => chat.close())
-  const part = p.browsers.querySelector('.cr-open-page')
-  const rows = () =>
-    part
-      .querySelectorAll('li')
-      .map(row => [row.querySelector('span').textContent, row.querySelector('button').textContent])
-
-  chat.open('browsers')
-  await flush()
-  assert.deepEqual(calls, [{entry: 'browser.tabs', input: {}, options: undefined}])
-  assert.deepEqual(rows(), [
-    ['https://one.example.org', 'Close'],
-    ['https://two.example.org', 'Close and stop this work']
-  ])
-  part.querySelectorAll('li')[0].querySelector('button').click()
-  await flush()
-  assert.deepEqual(
-    calls.slice(1).map(call => [call.entry, call.input]),
-    [
-      ['browser.close', {tab: 't1'}],
-      ['browser.tabs', {}]
-    ]
-  )
-  assert.deepEqual(rows(), [['https://two.example.org', 'Close and stop this work']])
-
-  // Open a page: one try of browser.open, and a refusal in words and never as a code.
-  const form = part.querySelector('form')
-  const open = async address => {
-    form.querySelector('input').value = address
-    form.onsubmit({preventDefault() {}})
-    await flush()
-  }
-  await open('https://three.example.org/')
-  assert.deepEqual(calls[3], {
-    entry: 'browser.open',
-    input: {address: 'https://three.example.org/'},
-    options: {once: true}
-  })
-  assert.match(form.textContent, /Open\. Ask Luma in the chat to use it\./)
-  await open('file:///etc')
-  assert.match(form.textContent, /Luma’s browser is not running on this computer\./)
-  assert.doesNotMatch(form.textContent, /unsupported/)
-
-  showOpenPage(p.browsers, part, false)
-  assert.equal(p.browsers.querySelector('.cr-open-page'), null)
-  on = false
-  await assert.rejects(pageDoors(() => null).openPage('https://one.example.org/'), /not running/)
-  showOpenPage(p.browsers, part, true)
-  showOpenPage(p.browsers, part, true)
-  assert.equal(p.browsers.children[0], part)
-  assert.equal(p.browsers.querySelectorAll('.cr-open-page').length, 1)
 })

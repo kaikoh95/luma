@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import {readFile, writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import test from 'node:test'
-import {Beams} from '../../hub/beam.js'
 import {flowsOf} from '../../hub/beam-flows.js'
 import * as beam from '../../hub/import-beam.js'
 import {readToday} from '../../hub/workspace-import.js'
@@ -138,65 +137,4 @@ test('readToday of hub/workspace-import.js over a profile with Beam workflows gi
   )
   const row = JSON.parse(got.rows.find(each => each.id === 'text_flow_' + idOf(1)).text)
   assert.deepEqual(row.author, {kind: 'owner', id: 'account_1', label: 'none'})
-})
-
-// A page that answers every look alike and keeps what was clicked.
-async function replay(saved, id) {
-  const clicks = []
-  const tab = {key: 'tab_1', chat: 'chat_1', controller: 'agent'}
-  const page = {
-    url: start,
-    title: 'Paper',
-    headings: ['Paper'],
-    revision: idOf(7),
-    controls: [
-      {ref: 'r1', op: 'click', role: 'button', label: 'Add'},
-      {ref: 'r2', op: 'click', role: 'link', label: 'Basket'},
-      {ref: 'r3', op: 'click', role: 'button', label: 'Basket'}
-    ]
-  }
-  // The rules of replay are those of Beams. Only the browser behind it is made up.
-  const beams = Object.create(Beams.prototype)
-  Object.assign(beams, {
-    hub: {
-      data: {beamWorkflows: saved},
-      beamFlows: {get: key => saved[key] ?? null, list: () => Object.values(saved)}
-    },
-    tabs: new Map(),
-    running: new Map(),
-    open: async () => tab,
-    publicTab: () => ({key: tab.key}),
-    action: async (_tab, _owner, data) => {
-      if (data.op !== 'click') return page
-      data.before?.()
-      clicks.push(data.ref)
-    }
-  })
-  const answer = await beams.replay({id, chat: 'chat_1'})
-  const goOn = async () => {
-    // The person did the step and handed the tab back.
-    tab.controller = 'agent'
-    return (await beams.replay({id, chat: 'chat_1', key: tab.key, verified: true})).done === true
-  }
-  beams.tabs.set(tab.key, tab)
-  return {done: answer.done === true, index: answer.index, clicks, goOn}
-}
-
-test('a workflow that went through the import replays on a synthetic page to the same clicks', async t => {
-  const got = await read(await folder(t))
-  const imported = Object.fromEntries(flowsOf(rowsView(got.rows)).map(flow => [flow.id, flow]))
-  const today = await replay(flows, idOf(1))
-  const after = await replay(imported, idOf(1))
-  assert.deepEqual([today.done, today.clicks], [true, ['r1', 'r2']])
-  assert.deepEqual([after.done, after.clicks], [today.done, today.clicks])
-})
-
-test('a recording with a step that is not allowed any more pauses at that place, and no later click runs before the person goes on', async t => {
-  const steps = flows[idOf(1)].steps
-  const old = {op: 'click', label: 'Menu', role: 'menuitem'}
-  const got = await read(await folder(t, {[idOf(1)]: {...flows[idOf(1)], steps: [steps[2], old, steps[3]]}}))
-  const run = await replay(Object.fromEntries(flowsOf(rowsView(got.rows)).map(flow => [flow.id, flow])), idOf(1))
-  assert.deepEqual([run.done, run.index, run.clicks], [false, 1, ['r1']])
-  assert.equal(await run.goOn(), true)
-  assert.deepEqual(run.clicks, ['r1', 'r2'])
 })

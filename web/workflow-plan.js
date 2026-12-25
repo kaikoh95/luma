@@ -8,6 +8,13 @@ export const workflowAnnotation=n=>annotations.has(n.kind)
 export const workflowStep=n=>!workflowAnnotation(n) || !!n.instructions?.trim()
 export const workflowShapeSize=n=>n.w!==undefined?[n.w,n.h]:n.kind==='circle'?[96,96]:n.kind==='diamond'?[146,96]:[134,70]
 export const workflowSize={min:56,max:640}
+
+// A step of before may name Beam or a browser of Luma. Both are gone, so such a step is named and never skipped.
+export function removedUse(text){
+  const what=/@Beam\[|\bbeam\.(?:read|act|replay|manage|record)\b/.test(text)?'Beam':
+    /\bbrowser\.(?:read|act|list)\b/.test(text)?'a Luma browser':null
+  return what?'This step used '+what+', which Luma no longer has. Change or remove it.':null
+}
 const id=value=>typeof value==='string' && /^[a-zA-Z0-9_-]{1,48}$/.test(value)
 const point=value=>Number.isFinite(value) && Math.abs(value)<=8000
 const plain=(value,max)=>typeof value==='string' && value.length<=max &&

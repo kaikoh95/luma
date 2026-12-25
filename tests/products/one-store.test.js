@@ -2,7 +2,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {Beams} from '../../hub/beam.js'
 import {baseId} from '../../hub/coordinator.js'
 import {Hub} from '../../hub/core.js'
 import {handleOrganizer} from '../../hub/organizer.js'
@@ -50,15 +49,5 @@ test('with the engine shut each such request is refused with coordinator_offline
     () => hub.clipPage('owner')
   ]
   for (const request of requests) assert.throws(request, offline)
-  assert.equal(written(), before)
-})
-
-test('with the engine in fault Beams refuses and writes nothing to luma.json', async t => {
-  const {hub, folder, written} = sharingHub(t)
-  const before = written()
-  const beams = new Beams(hub, folder, {platform: 'linux'})
-  const save = {op: 'saveWorkflow', name: 'Check', url: 'https://example.com/', steps: [{op: 'check', label: 'Done'}]}
-  await assert.rejects(beams.handle(baseId, save), offline)
-  await assert.rejects(beams.handle(baseId, {op: 'delete', id: 'x', revision: 1}), offline)
   assert.equal(written(), before)
 })

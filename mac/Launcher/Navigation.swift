@@ -5,7 +5,7 @@ import WebKit
 @MainActor
 final class DashboardNavigation {
     enum Screen: String, CaseIterable {
-        case home, overview, chats, browsers, desktops, beams, pool, goals, clipboard, schedules, workflows, activity, notes, universes, advanced, usage, settings, account, install, tailscale, pair, join
+        case home, overview, chats, desktops, pool, goals, clipboard, schedules, workflows, activity, notes, universes, advanced, usage, settings, account, install, tailscale, pair, join
 
         init?(url: URL) {
             // Match the canonical spelling before decoding. No credentials, ports,
@@ -16,7 +16,8 @@ final class DashboardNavigation {
             let name = String(raw.dropFirst(prefix.count))
             // Older desktop and browser invitations used a separate Accounts page.
             let aliases = [
-                "remotes": "browsers", "remotes/browsers": "browsers", "remotes/desktops": "desktops", "remotes/beams": "beams",
+                "remotes": "desktops", "remotes/browsers": "desktops", "remotes/desktops": "desktops", "remotes/beams": "desktops",
+                "browsers": "desktops",
                 "constellation": "pool", "settings/constellation": "pool",
                 "accounts": "pool", "settings/accounts": "pool", "settings/machine-pool": "pool",
                 "settings/pool": "pool", "settings/machines": "pool", "history": "activity",
@@ -38,14 +39,13 @@ final class DashboardNavigation {
         var title: String {
             switch page {
             case .overview: return "Workspace Home"
-            case .browsers: return "Remotes"
             case .pool: return "Constellation"
             default: return page.rawValue.capitalized
             }
         }
     }
 
-    static let sidebar = [Screen.chats, .browsers, .notes, .goals, .schedules, .workflows, .clipboard]
+    static let sidebar = [Screen.chats, .desktops, .notes, .goals, .schedules, .workflows, .clipboard]
         .enumerated().map { index, page in SidebarShortcut(page: page, detail: String(index + 1)) }
         + [SidebarShortcut(page: .advanced, detail: Screen.advanced.rawValue),
            SidebarShortcut(page: .universes, detail: "8"),
@@ -111,7 +111,7 @@ final class DashboardNavigation {
         guard LocalServer.owns(url), let path = url?.path else { return false }
         if LocalServer.linked(url) { return true }
         if path == "/" || path == "/setup" || path == "/setup/tailscale" { return true }
-        if path == "/remotes" || path == "/remotes/browsers" || path == "/remotes/desktops" || path == "/remotes/beams" { return true }
+        if ["/browsers", "/remotes", "/remotes/browsers", "/remotes/desktops", "/remotes/beams"].contains(path) { return true }
         if path.hasPrefix("/notes/") { return noteID(url) != nil }
         if path.hasPrefix("/universes") { return isUniverse(url) }
         return Screen.allCases.contains { $0 != .install && path == "/" + $0.rawValue }

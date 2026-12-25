@@ -24,15 +24,7 @@ A request card shows the action, the machine and what will be sent. Choose **App
 
 A device action that matches your own request on your own machine can run without a card. A program that you set to [automatic or full access](ai.md#permissions-and-limits) also runs the simple device actions without one. A model that asks for a wider permission mode than yours, for a task or for a workflow step, always shows a card with that mode. So does a step that a model saves with no mode where it would then run wider than the turn that wrote it, unless that turn already runs in full access that you confirmed.
 
-Luma keeps, for each step of a saved workflow, who wrote it last (you, a model or a connected program) and whether full access was allowed for it. It was allowed where you wrote the step, where it was saved in a turn in your confirmed full access, or where you approved a card that says full. A model’s step without it takes your mode, but one mode below full, and a connected program’s step takes none of your modes. A step that names full without it asks when the workflow starts, and your approval allows it. Schedules and goals that run the workflow follow the same. A link that stands in your own request can open without a card, and so can one that a program in automatic or full access opens. Other links, acting in a browser or an app, and requests from a connected program need your approval unless a [standing grant](connector.md#standing-grants) covers them.
-
-## Work in a live tab
-
-To let Luma work in a browser page, choose **More → Use browsers** in a chat, open one with **Open a page for Luma**, then ask about it in the chat. The page runs without a window on the coordinator, which needs Chrome, Edge, Chromium or, on a Mac, Comet installed. Luma uses your default browser if it is one of these, with an empty profile of its own, so your sign-ins stay out. You can also attach a tab of your own browser with [Beam](control.md#work-in-a-browser-tab-with-luma-beam).
-
-In your own chat Luma reads the page without asking. Each click or typing step shows a request for your approval, also in full access. A connected program needs approval to read too. A page stays open until you close it in the browsers dialog or Luma stops.
-
-While Luma clicks or types in a page that it opened, the step in the chat can be watched. **Take over** pauses Luma and gives you the page. **Hand back** lets it continue, and it can read what the page then shows. **Private step** hides the picture until you hand back. **Stop** ends the run. Handle passwords, sign-in codes and payments yourself. Closing a tab cannot undo what a site already did.
+Luma keeps, for each step of a saved workflow, who wrote it last (you, a model or a connected program) and whether full access was allowed for it. It was allowed where you wrote the step, where it was saved in a turn in your confirmed full access, or where you approved a card that says full. A model’s step without it takes your mode, but one mode below full, and a connected program’s step takes none of your modes. A step that names full without it asks when the workflow starts, and your approval allows it. Schedules and goals that run the workflow follow the same. A link that stands in your own request can open without a card, and so can one that a program in automatic or full access opens. Other links, acting in an app, and requests from a connected program need your approval unless a [standing grant](connector.md#standing-grants) covers them.
 
 ## Read a public page
 
@@ -139,7 +131,7 @@ With each request of yours, Luma first sends a short part about itself: what its
 | Files of a chat | List, read, search, save, edit and verify text files of that chat. There is no general file browser or terminal. |
 | Analysis | Calculate, and query or save a CSV or flat JSON table. A query can group by one column and count, sum or take the mean, minimum or maximum. |
 | Machines | See your machines, apps, Shortcuts and providers, and ask for actions such as opening an app or link, a timer, the volume, a window, the clipboard, a reminder or a Shortcut. |
-| Web and screen | Read a public page, work in an open browser or Beam tab, replay a Beam workflow, and read or use controls of the app in front. |
+| Web and screen | Read a public page, and read or use controls of the app in front. |
 | Added by you | Your Luma skills and the local MCP tools that you approved. |
 
 A connected program has only what you grant it. See [what each grant allows](connector.md#what-each-grant-allows).

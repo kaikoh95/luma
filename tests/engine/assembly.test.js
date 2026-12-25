@@ -70,10 +70,8 @@ test('attach runs in the written order (providers, notes, chats, automations, ma
   const whole = await opened(t)
   assert.equal(whole.host.fault, null)
   assert.ok(whole.hub.providerLink)
-  assert.ok(whole.hub.beamFlows)
   await whole.host.close()
   assert.equal(whole.hub.providerLink, null)
-  assert.equal(whole.hub.beamFlows, null)
 
   // Learning is last. Where it fails, everything before it is closed again and the start tells the fault.
   const cut = await opened(t, engine => ({
@@ -86,7 +84,6 @@ test('attach runs in the written order (providers, notes, chats, automations, ma
   }))
   assert.equal(cut.host.fault, 'cut_here')
   assert.equal(cut.hub.providerLink, null)
-  assert.equal(cut.hub.beamFlows, null)
 })
 
 test('storage.before: the owner in the app gets the place of the folder of before, the owner\u2019s web workspace the report without it, a member and a connection 404, and a new computer null', async t => {

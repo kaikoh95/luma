@@ -12,6 +12,7 @@ const names = [
   'workflows.list',
   'workflows.now',
   'workflows.read',
+  'workflows.recordings',
   'workflows.run',
   'workflows.schedules',
   'workflows.slots'

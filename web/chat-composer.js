@@ -129,7 +129,7 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}, 
   // Both load at the first press alone.
   const {drawing = () => import('./diagram.js'), viewing = () => import('./work-preview.js')} = parts
   const call = (entry, input, options) => shell.engine.call(entry, input, options)
-  // What the shell alone can do for a chat. remotes(chat) holds {desktops, browsers, beams} that this account may open now.
+  // What the shell alone can do for a chat. remotes(chat) holds {desktops} where this account may open one now.
   // screenStep(chat, draft) is null for a message to Luma, else a promise of whether the words are done with.
   const doors = shell.doors ?? {}
 
@@ -318,26 +318,17 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}, 
   const menu = composerMenu(more, list, () => entries.filter(one => !one.hidden), {anchor: 'trigger'})
   // The preview gives the focus back to its button, which stands in a closed menu.
   look.focus = options => more.focus(options)
-  // The three chips above the box, as on Home.
+  // The chip above the box, as on Home.
   const remotes = node('div', 'remotes')
   remotes.setAttribute('role', 'group')
   remotes.setAttribute('aria-label', 'Chat remotes')
-  const chips3 = [
-    ['desktops', 'Monitor', 'Use desktops'],
-    ['browsers', 'Globe', 'Use browsers'],
-    ['beams', 'Layers3', 'Use Beams']
-  ].map(([name, icon, words]) => {
-    const made = button(name, null, () => doors.remotes?.(chat)[name]?.(mention))
-    iconed(made, icon, words)
-    made.removeAttribute('data-icon')
-    iconed(made.appendChild(node('span', 'onward')), 'ChevronRight', '')
-    return made
-  })
-  remotes.append(...chips3)
+  const desktopChip = button('desktops', null, () => doors.remotes?.(chat).desktops?.())
+  iconed(desktopChip, 'Monitor', 'Desktop')
+  desktopChip.removeAttribute('data-icon')
+  iconed(desktopChip.appendChild(node('span', 'onward')), 'ChevronRight', '')
+  remotes.append(desktopChip)
   function offer() {
-    const can = doors.remotes?.(chat) ?? {}
-    for (const made of chips3) made.hidden = !can[made.dataset.act]
-    remotes.hidden = chips3.every(made => made.hidden)
+    desktopChip.hidden = remotes.hidden = !doors.remotes?.(chat)?.desktops
   }
   offer()
   // One box: the text, and beside it the machine, More, the voice button and Send.

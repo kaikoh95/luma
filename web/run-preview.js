@@ -107,7 +107,7 @@ export const styles = ['/run-preview.css']
 export function drawSession(host, item, shell, {clock = pageClock} = {}) {
   const document = host.ownerDocument
   const ready = sheets(document, styles)
-  const {run, operation, action} = item.value
+  const {run, operation} = item.value
   const element = (tag, className = '', text) => {
     const made = document.createElement(tag)
     made.className = className
@@ -152,7 +152,6 @@ export function drawSession(host, item, shell, {clock = pageClock} = {}) {
   const controls = element('div', 'luma-session-controls')
   const note = element('p', 'luma-session-note')
   const asks = element('p', 'luma-session-note', 'This version cannot ask you')
-  const setup = button('Open setup', () => shell.go('beams'))
   const failed = element('p', 'luma-session-note')
   failed.setAttribute('role', 'alert')
   const room = element('div', 'luma-session-view')
@@ -195,7 +194,7 @@ export function drawSession(host, item, shell, {clock = pageClock} = {}) {
     return made[word]
   }
 
-  node.append(head, controls, note, asks, setup, room, typing.form, steer.form, failed)
+  node.append(head, controls, note, asks, room, typing.form, steer.form, failed)
   veil(node, ready)
   host.append(node)
 
@@ -448,9 +447,8 @@ export function drawSession(host, item, shell, {clock = pageClock} = {}) {
   }
   function sentence() {
     const {state, reason, kind, target} = view
-    if (state !== 'ended' && action === 'beam.manage') return `Finish the setup of Beam in ${target.title}`
     if (kind === 'screen' && state === 'held') {
-      if (reason === 'person_step') return `Connect to ${target.title} in Remotes`
+      if (reason === 'person_step') return `Connect to ${target.title} in Desktops`
       if (reason === 'other_session') return `A connection to ${target.title} is open`
     }
     const why = state === 'held' || state === 'ended' ? sessionWords.reason[reason] : undefined
@@ -505,8 +503,6 @@ export function drawSession(host, item, shell, {clock = pageClock} = {}) {
     }
 
     asks.hidden = !view || view.asks || view.state === 'ended'
-    setup.hidden = !view || action !== 'beam.manage' || view.state === 'ended'
-    setup.disabled = lost
     failed.hidden = !failed.textContent
     room.hidden = !watchable()
     typing.form.hidden = !open || view?.state !== 'yours' || !!view.private || !view.frames

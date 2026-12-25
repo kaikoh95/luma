@@ -22,28 +22,6 @@ export async function sessionBlocks(shell, on, load = () => import('./run-previe
   return true
 }
 
-/** The three functions that the browsers dialog asks of a page. A refusal keeps its code and leaves the words to
- * the dialog.
- * @param {{engine: any}} shell */
-export function pageDoors(shell) {
-  const call = async (entry, input, options) => {
-    const client = shell.engine
-    if (!client) throw Object.assign(new Error(''), {code: 'coordinator_offline'})
-    try {
-      return await client.call(entry, input, options)
-    } catch (error) {
-      throw Object.assign(new Error(''), {code: /** @type {any} */ (error)?.code ?? null})
-    }
-  }
-  return {
-    // One try: a tab that was opened and not answered is not opened twice.
-    openPage: address => call('browser.open', {address}, {once: true}),
-    openPages: async () =>
-      (await call('browser.tabs', {})).tabs.map(({tab, origin, working}) => ({tab, origin, working})),
-    closePage: async tab => ({closed: (await call('browser.close', {tab})).closed === true})
-  }
-}
-
 /** Open desktop on the card of this Mac: one screens.control for the machine of the host, and its outcome in words.
  * No session and no picture is made for it (Contract 3D, THIS MAC FROM ITS OWN APP).
  * @param {{engine: any}} shell
@@ -97,12 +75,4 @@ export function localCard(card, {online, busy, system, grant, said, pending, per
 export function heldCard(card, draft) {
   const held = draft && card.actions.some(action => action.key === 'request' && action.disabled)
   return held ? {...card, message: words.draft} : card
-}
-
-/** Open setup of a session block: the Beams dialog of the chat, or the page of Beams where the chat has none.
- * @param {{disabled: boolean, click: () => void}|null} trigger
- * @param {(page: string) => void} navigate */
-export function goBeams(trigger, navigate) {
-  if (trigger && !trigger.disabled) trigger.click()
-  else navigate('beams')
 }

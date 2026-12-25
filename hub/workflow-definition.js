@@ -1,7 +1,7 @@
 // @ts-check
 // Contract 5.18, 1: what the engine runs, made from a drawing. Pure. The drawing is the truth:
 // every other field is made from it at each save, and never the other way.
-import {workflowPlan, workflowStep} from '../web/workflow-plan.js'
+import {removedUse, workflowPlan, workflowStep} from '../web/workflow-plan.js'
 
 const HUMAN_CHARS = 1000
 const first = text => Array.from(text).slice(0, 80).join('')
@@ -84,6 +84,18 @@ export function definitionOf({id, revision, name, mode, prompt, drawn}) {
 }
 
 const refused = (at, say) => ({ok: false, code: 'invalid_input', at, say})
+
+// -> null, or the steps of a definition that use what Luma no longer has, with the sentence a person reads. The
+// definition stays as it is, so that it can be read, changed and backed up.
+/** @param {{nodes: any[], shared?: string | null}} body */
+export function removedSteps(body) {
+  const used = body.nodes
+    .map(node => ({node, say: removedUse(node.title + '\n' + (node.instructions ?? ''))}))
+    .filter(found => found.say)
+  if (used.length) return {say: '“' + used[0].node.title + '”: ' + used[0].say, at: used.map(found => found.node.id)}
+  const say = removedUse(body.shared ?? '')
+  return say ? {say, at: []} : null
+}
 
 // The graph of today in one column, for the steps of automations.draft. Every step is put in whole:
 // one that is over the bounds of a drawing is refused by workflowPlan, and nothing is cut.

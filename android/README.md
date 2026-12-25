@@ -8,7 +8,7 @@ The Android development build opens the [Luma workspace](https://luma.kaikoh.io/
 
 1. Choose **Continue with kaikoh.io** and sign in. For Google or a passkey, tap **↗** to open a fresh workspace in your browser. Finish there. The app and browser keep separate sign-ins. This build has no native [WebView passkey integration](https://developer.android.com/identity/sign-in/credential-manager-webview).
 2. If prompted, unlock your Constellation using a `.lumakey` file from a trusted workspace. Choose **Save browser key** from its account menu, save the file privately and use **Choose key file** on this phone. Only select your own key.
-3. Open Chats, Notes, Workflows, Remotes and Settings from the workspace sidebar. Android’s system picker handles uploads and saves supported workspace files, including browser keys, note attachments and diagram exports up to 32 MiB.
+3. Open Chats, Notes, Workflows, Desktops and Settings from the workspace sidebar. Android’s system picker handles uploads and saves supported workspace files, including browser keys, note attachments and diagram exports up to 32 MiB.
 
 Workspace sign-out and native phone pairing are independent. To stop receiving phone tasks, choose **This phone → ••• → Disconnect phone**. Switching to another app pauses native polling, including when you use the external browser.
 
@@ -57,10 +57,10 @@ While sharing, the chat receives temporary images about once a second. Luma capt
 
 Use these exact links in a shortcut or a message to open Luma. Each opens a screen only. Extra paths, query parameters, fragments and alternate spellings are ignored.
 
-For a workspace page, use `luma://open/workspace/` followed by a page name. For example, `luma://open/workspace/remotes/desktops` opens **Remotes → Desktops**. The same links work on iOS and Android, even before pairing. The workspace may ask you to sign in.
+For a workspace page, use `luma://open/workspace/` followed by a page name. For example, `luma://open/workspace/remotes/desktops` opens **Desktops**. The same links work on iOS and Android, even before pairing. The workspace may ask you to sign in.
 
 - Chat and planning pages include `chat`, `chats`, `notes`, `notes/new`, `goals`, `schedules` and `workflows`.
-- Device pages include `remotes` and `remotes/browsers` (both open Desktops), `remotes/desktops`, `clipboard`, `advanced` and `constellation`.
+- Device pages include `remotes/desktops` (`remotes`, `remotes/browsers` and `remotes/beams` open it too), `clipboard`, `advanced` and `constellation`.
 - Account and setup pages include `usage`, `settings`, `account`, `history` and `install`.
 
 | Link | Screen |
@@ -69,7 +69,7 @@ For a workspace page, use `luma://open/workspace/` followed by a page name. For 
 | `luma://open/chats` | Workspace chats |
 | `luma://open/notes` | Workspace Notes |
 | `luma://open/workflows` | Workspace Workflows |
-| `luma://open/remotes` or `luma://open/remotes/browsers` | Remote desktops |
+| `luma://open/remotes` or `luma://open/remotes/browsers` | Desktops |
 | `luma://open/remotes/desktops` | Remote desktops |
 | `luma://open/constellation` | Workspace Constellation |
 | `luma://open/account` | Workspace account |

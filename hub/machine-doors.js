@@ -1,7 +1,6 @@
 // @ts-check
-// Contract 5.20: the doors of the class browser over the sessions and the tabs of this machine. The portal reaches
+// Contract 5.20: the doors of the live sessions of this machine. The portal reaches
 // them over the relay as the app does over HTTP. None reads or writes a workflow.
-import {actor} from './engine-contract.js'
 
 const refused = code => Object.assign(Error(code), {code, status: code === 'not_found' ? 404 : 409})
 const text = value => typeof value === 'string' && value.length > 0
@@ -41,12 +40,7 @@ const read = run =>
 const live = (lane, run) =>
   Object.freeze({read: false, long: false, through: 'live', lane, run: async given => run(given)})
 
-export function machineDoors({sessions, tabs}) {
-  const open = () => {
-    const found = tabs()
-    if (!found) throw refused('unsupported')
-    return found
-  }
+export function machineDoors({sessions}) {
   return Object.freeze({
     'browser.sessions': read(async given => {
       const input = only(given.input, ['run', 'after', 'wait'])
@@ -84,51 +78,6 @@ export function machineDoors({sessions, tabs}) {
           await sessions.input(input.session, {revision: input.revision, seq: input.seq, input: input.input}, by(given))
         )
       }
-    ),
-    'browser.open': live(
-      () => 'open',
-      async given => {
-        const input = only(given.input, ['address'])
-        must(text(input.address))
-        const opened = answered(
-          await open().open({
-            address: input.address,
-            workspace: given.requester.workspace,
-            actor: actor(given.requester)
-          })
-        )
-        return {tab: opened.tab, revision: opened.revision, address: opened.address}
-      }
-    ),
-    // Never close(), which ends the whole browser. A tab of another account answers like one that is gone, so a lost
-    // reply may be sent again.
-    'browser.close': live(
-      () => 'open',
-      async given => {
-        const input = only(given.input, ['tab'])
-        must(text(input.tab))
-        const found = open()
-        if (found.held(input.tab)?.actor.account !== given.requester.account.id) return {closed: false}
-        return {closed: await found.closeTab(input.tab)}
-      }
-    ),
-    'browser.tabs': read(given => {
-      only(given.input, [])
-      const found = open(),
-        account = given.requester.account.id
-      // A session names its tab: two tabs can have one origin.
-      const busy = new Set(
-        sessions
-          .list(by(given), {run: null})
-          .filter(view => view.state !== 'ended')
-          .map(view => view.target.tab)
-      )
-      return {
-        tabs: found
-          .list()
-          .filter(({tab}) => found.held(tab)?.actor.account === account)
-          .map(({tab, revision, origin}) => ({tab, revision, origin, working: busy.has(tab)}))
-      }
-    })
+    )
   })
 }

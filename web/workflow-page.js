@@ -302,7 +302,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
       document
     })
     filled.append(field.element, note, box)
-    element.append(head, hint, offered, blank, filled)
+    element.append(head, hint, offered, blank, filled, recordings())
     return {
       element,
       list,
@@ -312,6 +312,31 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
         list.dispose()
       }
     }
+  }
+
+  // What Beam recorded before it went: to be read, and only there where there is something.
+  function recordings() {
+    const kept = node('section', 'wp-recordings')
+    kept.hidden = true
+    const said = step =>
+      step.op === 'visit' ? 'Open ' + step.url : step.op === 'click' ? 'Press ' + step.label : step.label
+    call('workflows.recordings', {})
+      .then(found => {
+        if (disposed || !found.recordings.length) return
+        kept.append(node('p', 'library-info', 'Recordings from Beam. Luma can no longer replay them.'))
+        for (const one of found.recordings) {
+          const detail = node('details')
+          const steps = node('ol')
+          steps.append(...one.steps.map(step => node('li', null, said(step))))
+          const name = node('summary', null, one.name)
+          name.dir = 'auto'
+          detail.append(name, steps)
+          kept.append(detail)
+        }
+        kept.hidden = false
+      })
+      .catch(() => {})
+    return kept
   }
 
   // The route of a drawing: in one line on a card, and with every word in the dialog of a run.
@@ -405,8 +430,11 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
         const run = instructions
           ? button('Use in chat', () => shell.go('new', {text: held.prompt}), 'btn primary')
           : button('Run workflow', () => openRun(held), 'btn primary')
-        run.dataset.online = ''
-        run.disabled = !online()
+        // A workflow that Luma cannot run says why, and does not start.
+        const refused = held.check?.refused
+        if (refused) shown.append(node('p', 'wp-refused wf-offline', refused))
+        else run.dataset.online = ''
+        run.disabled = !!refused || !online()
         const later = text =>
           button(
             text,
@@ -1003,7 +1031,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
       'primary'
     )
     function paint() {
-      go.disabled = busy || !online()
+      go.disabled = busy || !online() || !!found?.refused
     }
     view.side.push(exportsOf(held))
     view.actions.push(cancel, go)

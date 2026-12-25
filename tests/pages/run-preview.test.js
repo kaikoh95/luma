@@ -30,7 +30,7 @@ const view = (more = {}) => ({
   ...more,
   controls: more.controls ?? CONTROLS[more.state ?? 'working']
 })
-const item = (operation = 'op_1', action = 'browser.act') => ({
+const item = (operation = 'op_1', action = 'desktop.activate') => ({
   kind: 'session',
   id: operation,
   value: {run: 'run_1', step: 0, operation, action}
@@ -173,7 +173,7 @@ test('each state shows its words and exactly the controls of its VIEW. Steer onl
   assert.ok(b.text().includes(sessionWords.reason.expired))
   assert.deepEqual(b.words(), [])
 
-  const typed = world({runAction: 'browser.act'})
+  const typed = world({runAction: 'desktop.activate'})
   const other = await typed.block()
   await typed.sessions(view())
   assert.deepEqual(other.words(), ['Watch', 'Take over', 'Stop'])
@@ -367,7 +367,7 @@ test('keyboard, focus back, a label for a screen reader at each change, 320 px, 
   assert.equal(w.document.activeElement, b.button('Hand back'), 'a control that went hands the focus on')
 })
 
-test('blocked names the missing grant or permission in place of the picture. A block of kind screen shows Use this connection only at other_session. A block of beam.manage has Open setup, which calls go once', async () => {
+test('blocked names the missing grant or permission in place of the picture. A block of kind screen shows Use this connection only at other_session', async () => {
   const w = world()
   const b = await w.block()
   await w.sessions(
@@ -383,7 +383,7 @@ test('blocked names the missing grant or permission in place of the picture. A b
   const mac = {machine: 'machine_1', title: 'Studio', place: null, profile: null}
   await w.advance(1_000)
   await w.sessions(view({kind: 'screen', target: mac, state: 'held', reason: 'person_step', revision: 3}))
-  assert.match(b.text(), /Connect to Studio in Remotes/)
+  assert.match(b.text(), /Connect to Studio in Desktops/)
   assert.ok(b.button('Continue'))
   assert.equal(b.button('Use this connection'), undefined)
   await w.advance(1_000)
@@ -391,15 +391,6 @@ test('blocked names the missing grant or permission in place of the picture. A b
   assert.match(b.text(), /A connection to Studio is open/)
   assert.ok(b.button('Use this connection'))
   assert.equal(b.button('Continue'), undefined)
-
-  const beam = world()
-  const setup = await beam.block(item('op_1', 'beam.manage'))
-  await beam.sessions(
-    view({kind: 'beam', target: {machine: 'm', title: 'Chrome'}, state: 'held', reason: 'person_step', frames: false})
-  )
-  assert.match(setup.text(), /Finish the setup of Beam in Chrome/)
-  await setup.press('Open setup')
-  assert.deepEqual(beam.went, [['beams']])
 })
 
 test('a private session has no picture and takes no input', async () => {

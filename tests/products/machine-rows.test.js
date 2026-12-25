@@ -2,27 +2,8 @@ import {describe, test} from 'node:test'
 import assert from 'node:assert/strict'
 import {agent, createHarness, machine, owner, registry} from '../support/gate.js'
 
-const address = 'https://shop.example.com/cart'
-// The seven rows of machine work that run on a press, each with a real input.
+// The rows of machine work that run on a press, each with a real input.
 const ACTIONS = {
-  'browser.read': {machine, tab: 'tab_shop', revision: 7777, address},
-  'browser.act': {
-    machine,
-    tab: 'tab_shop',
-    revision: 7777,
-    address,
-    goal: 'Send the order form.',
-    steps: [{op: 'type', role: 'textbox', name: 'Your name', text: 'Ada Lovelace'}]
-  },
-  'beam.read': {machine, tab: 'beam_key_9', address},
-  'beam.act': {
-    machine,
-    tab: 'beam_key_9',
-    address,
-    goal: 'Fill the delivery note.',
-    steps: [{op: 'fill', role: 'textbox', name: 'Delivery note', text: 'Leave it at the door.'}]
-  },
-  'beam.replay': {machine, tab: 'new', workflow: 'flow_weekly', revision: 4242, address, from: 3},
   'desktop.inspect': {machine, application: 'Numbers'},
   'desktop.activate': {
     machine,
@@ -61,7 +42,7 @@ describe('gate list line 72: with real inputs each of the actions through ask ra
 
 test('a goal and a step with a hidden character are refused before a card', () => {
   const hidden = '\u202e'
-  for (const action of ['browser.act', 'beam.act', 'desktop.activate']) {
+  for (const action of ['desktop.activate']) {
     const input = ACTIONS[action]
     const h = createHarness()
     for (const [over, at] of [
@@ -78,21 +59,13 @@ test('a goal and a step with a hidden character are refused before a card', () =
   }
 })
 
-describe('desktop.inspect in a turn of the owner raises one card, before and after outside text came in. browser.read and beam.read raise none', () => {
+describe('desktop.inspect in a turn of the owner raises one card, before and after outside text came in', () => {
   test('desktop.inspect in a turn of the owner raises one card, before and after outside text came in', () => {
     for (const flagged of [false, true]) {
       const answer = createHarness().step('desktop.inspect', ACTIONS['desktop.inspect'], {flagged})
       assert.equal(answer.needs, 'press', 'flagged ' + flagged)
       assert.equal(answer.raise.card.action, 'desktop.inspect')
     }
-  })
-
-  test('browser.read and beam.read raise no card in a turn of the owner, before and after outside text came in', () => {
-    for (const flagged of [false, true])
-      for (const action of ['browser.read', 'beam.read']) {
-        const answer = createHarness().step(action, ACTIONS[action], {flagged})
-        assert.deepEqual([answer.ok, answer.needs, answer.raise], [true, 'none', null], action + ' ' + flagged)
-      }
   })
 })
 
@@ -106,17 +79,4 @@ test('screens.control has its field and stands in the turns of the owner', () =>
       .map(row => row.id)
   assert.deepEqual(offered(owner), ['screens.control'])
   assert.deepEqual(offered(agent), [])
-})
-
-test('browser.list from a connection or a run that one started is refused with needs_person', () => {
-  const h = createHarness()
-  const answer = h.step('browser.list', {machine}, {requester: agent})
-  assert.deepEqual([answer.ok, answer.code], [false, 'needs_person'])
-  const run = {...agent, kind: 'run', id: 'run_of_agent'}
-  assert.equal(h.step('browser.list', {machine}, {requester: run}).code, 'needs_person')
-})
-
-test('browser.list in a turn of the owner raises no card', () => {
-  const answer = createHarness().step('browser.list', {machine})
-  assert.deepEqual([answer.ok, answer.needs, answer.raise], [true, 'none', null])
 })

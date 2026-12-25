@@ -1,6 +1,6 @@
 // @ts-check
-// What the portal's page does for work on a machine: the block of a live session, the pages of the browser that
-// Luma runs, the pace of the held reads over the relay, and what a tmux row is told (Contracts 5.1, 5.2 and 5.20,
+// What the portal's page does for work on a machine: the block of a live session, the pace of the held reads over
+// the relay, and what a tmux row is told (Contracts 5.1, 5.2 and 5.20,
 // plans 03 and 04). Nothing here draws: the shared files of web/ do.
 
 // RELAY BUDGET (Contract 5.1): a pairing has 150 requests a minute for all that its page sends. The two reads of a
@@ -21,41 +21,6 @@ export function paced(send, {clock, gaps = GAPS}) {
     }
     return send(entry, input, options)
   }
-}
-
-const WORDS = {
-  unsupported: 'Luma’s browser is not running on this computer.',
-  machine_offline: 'This computer is offline.'
-}
-// A code is no sentence. Without one the dialog says its own.
-const inWords = error => Error(WORDS[error?.code] ?? '')
-
-// The three functions that the browsers dialog gets (Contract 5.20, browser.open, browser.tabs and browser.close).
-// shell() gives the SHELL where the class browser stands at v1 for this page, else null.
-export function pageDoors(shell) {
-  const call = async (entry, input, options) => {
-    const client = shell()?.engine
-    if (!client) throw Error(WORDS.unsupported)
-    try {
-      return await client.call(entry, input, options)
-    } catch (error) {
-      throw inWords(error)
-    }
-  }
-  return {
-    // One try: a second one would open a second tab.
-    openPage: address => call('browser.open', {address}, {once: true}),
-    openPages: async () =>
-      (await call('browser.tabs', {})).tabs.map(({tab, origin, working}) => ({tab, origin, working})),
-    closePage: async tab => ({closed: (await call('browser.close', {tab})).closed})
-  }
-}
-
-// 'Open a page for Luma' stands in the dialog only where this page has its door: a member's page has none.
-export function showOpenPage(section, part, on) {
-  if (!part) return
-  if (!on) part.remove()
-  else if (part.parentNode !== section) section.prepend(part)
 }
 
 // The block of a live session (Contract 5.20, ON THE PAGE), added once to a shell and only at v1. Its file is asked

@@ -6,15 +6,7 @@ import {sha} from './engine-identity.js'
 import {noteName, parse} from '../web/references.js'
 import {modelName} from './chat-marks.js'
 
-const SESSIONS = [
-  'tasks.run',
-  'browser.act',
-  'beam.act',
-  'beam.replay',
-  'beam.manage',
-  'desktop.activate',
-  'screens.control'
-]
+const SESSIONS = ['tasks.run', 'desktop.activate', 'screens.control']
 const ENDED = ['done', 'reported', 'denied', 'stopped', 'failed']
 const COUNTS = ['input', 'cacheRead', 'cacheWrite', 'output', 'reasoning']
 const CALL_STATES = {answered: 'done', refused: 'failed', invalid: 'failed', cancelled: 'stopped', lost: 'unknown'}

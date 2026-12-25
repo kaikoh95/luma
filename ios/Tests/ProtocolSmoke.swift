@@ -551,7 +551,7 @@ struct ProtocolSmoke {
         for name in pagesToOpen {
             let link = "luma://open/workspace/" + name
             let page = LumaURL.WorkspacePage(rawValue: name)!
-            let slug = name == "remotes" ? "remotes/browsers" : name
+            let slug = name.hasPrefix("remotes") ? "remotes/desktops" : name
             precondition(page.url.absoluteString == "https://luma.kaikoh.io/workspace/" + slug)
             precondition(PortalNavigation.destination(page.url) == .workspace)
             precondition((try? Invitation(link)) == nil)

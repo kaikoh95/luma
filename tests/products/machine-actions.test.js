@@ -108,21 +108,17 @@ test('the work holds the device actions of a machine and of a phone', () => {
   for (const type of ['open_url', 'browse', 'shortcut', 'session', 'reminder', 'ask_ai'])
     assert.ok(actions.actions.includes('devices.run.' + type), type)
   assert.equal(actions.ready(command('launch', {app: 'Numbers'})), null)
-  assert.equal(actions.ready({...command('launch', {app: 'Numbers'}), action: 'browser.act'}), 'unsupported')
+  assert.equal(actions.ready({...command('launch', {app: 'Numbers'}), action: 'agents.delegate'}), 'unsupported')
 })
 
 const requester = {account: {id: 'account_1'}, workspace: 'ws_1'}
-function kind({inventory = null, open = null} = {}) {
+function kind({inventory = null} = {}) {
   const asked = []
   const made = machineKind({
     clock: clock({at: 5000}),
     inventory: id => {
       asked.push(['inventory', id])
       return inventory
-    },
-    open: (id, workspace) => {
-      asked.push(['open', id, workspace])
-      return open
     }
   })
   const read = (action, input) => made.read({}, {action, input, requester})
@@ -144,7 +140,7 @@ test('apps.search and shortcuts.list read what the machine has told, and start n
 
 test('a machine that has told nothing is machine_offline', () => {
   const {read} = kind()
-  for (const action of ['apps.search', 'shortcuts.list', 'browser.list'])
+  for (const action of ['apps.search', 'shortcuts.list'])
     assert.deepEqual(read(action, {machine}), {ok: false, code: 'machine_offline'}, action)
 })
 
@@ -159,41 +155,9 @@ test('a long list comes by pages that keep inside the page limit', () => {
   assert.deepEqual(read('apps.search', {machine, cursor: 'x'}), {ok: false, code: 'invalid_input', at: 'cursor'})
 })
 
-const OPEN = {
-  tabs: [{tab: 'tab_1', revision: 3, address}],
-  beams: [
-    {tab: 'key_1', beam: 'Home', address},
-    {tab: 'key_2', beam: 'Home', address: null}
-  ],
-  flows: [{workflow: 'flow_1', name: 'Weekly order', revision: 2, address}]
-}
-
-describe('browser.list: open tabs with revision and address, attached Beam tabs and recordings. A private tab, one in the hands of the person and one of another workspace are not in it. A connection and a run that one started are refused with needs_person', () => {
-  test('browser.list: open tabs with revision and address, attached Beam tabs and recordings', () => {
-    const {read} = kind({open: OPEN})
-    const answer = read('browser.list', {machine})
-    assert.deepEqual(
-      answer.data.map(item => [item.kind, item.author.kind, item.value]),
-      [
-        ['tab', 'external', {tab: 'tab_1', revision: 3, address}],
-        ['tab', 'external', {tab: 'key_1', beam: 'Home', address}],
-        ['recording', 'owner', {workflow: 'flow_1', name: 'Weekly order', revision: 2, address}]
-      ]
-    )
-    // One that nobody has looked at since it changed is left out and counted.
-    assert.equal(answer.omitted, 1)
-  })
-})
-
-test('browser.list hands the workspace of the requester to open', () => {
-  const {asked, read} = kind({open: OPEN})
-  read('browser.list', {machine})
-  assert.deepEqual(asked, [['open', machine, 'ws_1']])
-})
-
 test('what the reads answer is a RESULT that the engine takes', () => {
-  const {read} = kind({open: OPEN})
-  const {data, omitted} = read('browser.list', {machine})
+  const {read} = kind({inventory: {apps: ['Notes'], shortcuts: [], seenAt: 900}})
+  const {data, omitted} = read('apps.search', {machine})
   assert.ok(
     result({
       state: 'done',
@@ -213,7 +177,7 @@ test('what the reads answer is a RESULT that the engine takes', () => {
 test('the machine reads are one file of the products door, with no kind of a row and no change', () => {
   const {made} = kind()
   assert.deepEqual(made.kinds, [])
-  assert.deepEqual(made.actions, ['apps.search', 'shortcuts.list', 'browser.list'])
+  assert.deepEqual(made.actions, ['apps.search', 'shortcuts.list'])
   assert.deepEqual(made.change({}, {}), {ok: false, code: 'unsupported'})
   assert.equal(made.find({}, 'op_1'), null)
 })

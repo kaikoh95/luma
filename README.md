@@ -16,7 +16,7 @@ Choose a device below or open [Install Luma](https://luma.kaikoh.io/install). De
 | iPhone · iOS 17+ | [iOS project](ios/) | On a Mac, open `ios/Luma.xcodeproj` in Xcode 26.1+. Select your signing team for **Luma** and **LumaQuick**, choose your iPhone and press **Run**. |
 | Android 8+ | [Android project](android/) | Open `android/` in Android Studio, select your phone and press **Run**, or [build and install with Gradle](docs/mobile.md#install-a-personal-build). |
 
-**On your phone**, sign in to **Workspace** to use chats, Notes and Remotes. To receive tasks on the phone itself, [pair it with your main computer](docs/mobile.md#connect-and-try-a-task). For browser access alone, open the [web workspace](https://luma.kaikoh.io/workspace) without installing anything.
+**On your phone**, sign in to **Workspace** to use chats, Notes and Desktops. To receive tasks on the phone itself, [pair it with your main computer](docs/mobile.md#connect-and-try-a-task). For browser access alone, open the [web workspace](https://luma.kaikoh.io/workspace) without installing anything.
 
 **Updating to Luma 1.0.0?** Stop the old Luma and copy its folder first. [Updating and first start](docs/install.md#update-to-luma-100)
 
@@ -46,11 +46,10 @@ The call stays with its original chat when you navigate. Luma can read a follow-
 
 In **Chats**, choose **Archive** on a chat to move it to **Archived**. You can open it there or **Restore** it. Archiving leaves tasks running, and the banner still shows requests that need your input.
 
-## Use a browser or desktop in chat
+## Use a desktop in chat
 
-In a chat, open **More** by the message box and choose **Use browsers** or **Use desktops**. For a desktop, select a machine or reopen the active session. **Back to chat** closes the viewer and leaves the connection open. Choose **Hand to Luma** in an available chat to continue there.
+In a chat, open **More** by the message box and choose **Desktop**, then select a machine or reopen the active session. **Back to chat** closes the viewer and leaves the connection open. Choose **Hand to Luma** in an available chat to continue there.
 
-- [Open a public website](docs/agent.md#work-in-a-live-tab) in a temporary page on your awake coordinator. Its monitor can be off. It needs Chrome, Edge, Chromium or, on a Mac, Comet installed. Use your personal browser for sign-ins.
 - [Share an unlocked desktop](docs/control.md#work-together-on-screen) with **Connect** or **Request control**. Click, scroll or type, or open **Keyboard** for on-screen keys. [App tasks](docs/control.md#run-an-app-task) can share screenshots with a compatible provider only when you opt in for that task.
 - [Follow a phone task](docs/mobile.md#see-a-phone-task-in-chat) by choosing a phone under **Machines**. Screen sharing needs approval on the phone and provides a view-only preview.
 
