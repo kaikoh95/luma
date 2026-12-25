@@ -204,6 +204,10 @@ struct LumaAction {
                 FileHandle.standardOutput.write(data + Data([10]))
                 return
             }
+            if arguments == ["--stream"] {
+                try? await LiveStream.run()
+                return
+            }
             if arguments == ["--inputs"] {
                 try? await readInputs()
                 return

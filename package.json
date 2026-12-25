@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@js-temporal/polyfill": "0.5.1",
+    "node-datachannel": "0.33.7",
     "node-forge": "1.4.5",
     "pdfjs-dist": "6.5.438",
     "qrcode": "1.5.4"

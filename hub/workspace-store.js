@@ -100,5 +100,9 @@ export function workspaceStore(hub){
   function bound(device){
     try{return allowed(device) && !!read(device)}catch{return false}
   }
-  return {run,prune,restore,bound,pool:d=>bound(d)?read(d).pool:undefined}
+  // A link with a browser key of its own: the portal stored a box that only that browser can open.
+  function privateLink(device){
+    return bound(device) && read(device).access.startsWith('LumaBrowser1')
+  }
+  return {run,prune,restore,bound,privateLink,pool:d=>bound(d)?read(d).pool:undefined}
 }

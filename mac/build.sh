@@ -85,7 +85,7 @@ if "$bundle"; then
     # certificates, persisted hub state, developer settings or local symlinks.
     mkdir -p "$resources/hub" "$resources/web" "$resources/mac/bin"
     for asset in ../hub/*.js ../hub/*.json ../web/*.js ../web/*.html ../web/*.css \
-        ../web/favicon.png ../web/orb.png ../web/inter.woff2 ../web/inter-LICENSE.txt ../web/lucide-LICENSE.txt; do
+        ../web/favicon.png ../web/orb.png ../web/inter.woff2 ../web/inter-LICENSE.txt ../web/lucide-LICENSE.txt ../web/pact-LICENSE.txt; do
         if [[ ! -f "$asset" || ! -s "$asset" || -L "$asset" ]]; then
             echo "Missing or invalid runtime asset: $asset" >&2
             exit 1
@@ -98,7 +98,14 @@ if "$bundle"; then
     # package's notices and omit build scripts, registry metadata and CLI links.
     mkdir "$stage/dependencies"
     cp -X ../package.json ../package-lock.json "$stage/dependencies/"
-    (cd "$stage/dependencies" && npm ci --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund --bin-links=false)
+    (cd "$stage/dependencies" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund --bin-links=false)
+    # The one optional package that is wanted is the direct line's signed library for this Mac. npm checks it against
+    # the lock file's hash. The canvas bindings of pdfjs are left out.
+    rm -rf "$stage/dependencies/node_modules/@napi-rs"
+    test -f "$stage/dependencies/node_modules/@node-datachannel/darwin-$(uname -m | sed s/x86_64/x64/)/node_datachannel.node" || {
+        echo 'The direct line library is missing from the install.' >&2
+        exit 1
+    }
     mv "$stage/dependencies/node_modules" "$resources/node_modules"
     # PDF previews run in the local browser. Omit the Node canvas bindings,
     # maps, examples and auxiliary distributions.
@@ -119,6 +126,10 @@ if (( $# )); then
     /usr/bin/python3 -B signing.py sign "$app" "$@"
 else
     echo "Ad hoc build. macOS may require fresh permissions after an update." >&2
+    for library in "$resources"/node_modules/@node-datachannel/darwin-*/node_datachannel.node; do
+        [[ -e "$library" ]] || continue
+        codesign --force --sign - --timestamp=none --options runtime --identifier node-datachannel "$library"
+    done
     if [[ -e "$resources/node" ]]; then
         codesign --force --sign - --timestamp=none --options runtime --identifier node --entitlements Launcher/Node.entitlements "$resources/node"
     fi

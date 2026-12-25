@@ -1383,7 +1383,8 @@ function renderScreen(next){
 }
 const taskControls=['goal','takeover','resumeGoal','stopGoal']
 const unlockOps=['unlockStart','unlock']
-const operations=new Set([...unlockOps,'request','frame','heartbeat','input','plan','run','discard','stop',...terminalOps,...taskControls])
+const directOps=['direct','directEnd']
+const operations=new Set([...unlockOps,...directOps,'request','frame','heartbeat','input','plan','run','discard','stop',...terminalOps,...taskControls])
 async function screenAPI(path,data,guard,signal){
   const current=peer, identity=binding, email=account?.email, live=assistance?.session
   const id=live?.id, op=data.op
@@ -1408,13 +1409,15 @@ async function screenAPI(path,data,guard,signal){
     await session(false,signal)
     if((guard || terminalOps.includes(op)) && !guard?.()) throw Object.assign(new Error(screenError),{status:409})
     if(!valid()) throw new Error(screenError)
+    // The direct line is for a link whose key this browser alone holds: the portal could read a standard link's.
+    if(op==='direct' && !poolAPI.privateChatKey?.(peer)) throw new Error(screenError)
     if(op==='stop'){
       dismissed=id
       clearScreen()
     }
     const result=await task('assist',data,undefined,signal)
     // A relay round trip can outlast the website session. Recheck before showing sensitive content.
-    if(op==='frame' || op==='heartbeat' || op==='plan' || taskControls.includes(op) || terminalOps.includes(op)) await session(false,signal)
+    if(op==='frame' || op==='heartbeat' || op==='plan' || op==='direct' || taskControls.includes(op) || terminalOps.includes(op)) await session(false,signal)
     if(op!=='stop' && !valid()) throw new Error(screenError)
     if(op==='frame'){
       const unchanged=result.unchanged===true && !result.image && typeof data.frameTag==='string' &&
@@ -1455,7 +1458,7 @@ async function screenAPI(path,data,guard,signal){
     return result
   }catch(error){
     // A failed unlock leaves the form and its words.
-    if(!signal?.aborted && current===peer && !unlockOps.includes(op) && id===assistance?.session?.id &&
+    if(!signal?.aborted && current===peer && !unlockOps.includes(op) && !directOps.includes(op) && id===assistance?.session?.id &&
        ((op==='frame' && error.status!==429) || error.status===403 || !error.status)){
       clearScreen()
       if(op==='frame') notice('The screen connection ended. Refresh to check access on the selected computer.')

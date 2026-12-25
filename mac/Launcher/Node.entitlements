@@ -4,5 +4,9 @@
 <dict>
     <key>com.apple.security.cs.allow-jit</key>
     <true/>
+    <!-- Node loads the direct line's native library. Luma's own signing identity has no team, and without one the
+         hardened runtime loads no library but the system's. -->
+    <key>com.apple.security.cs.disable-library-validation</key>
+    <true/>
 </dict>
 </plist>

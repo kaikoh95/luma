@@ -5,6 +5,11 @@
 .desk-mark.no{border:0;box-shadow:none;width:22px;height:22px;margin:-11px 0 0 -11px}
 .desk-mark.no::before,.desk-mark.no::after{content:'';position:absolute;left:-2px;right:-2px;top:9px;height:4px;border-radius:2px;background:#a33b3b;box-shadow:0 0 0 2px #fff;transform:rotate(45deg)}
 .desk-mark.no::after{transform:rotate(-45deg)}
-#live-frame.stale{filter:brightness(.55) saturate(.4)}
+#live-frame.stale,.desk-screen canvas.stale{filter:brightness(.55) saturate(.4)}
+.desk-screen{position:relative;width:fit-content;max-width:100%;margin:auto}
+.desk-screen canvas{display:none;max-width:100%;max-height:27dvh;margin:auto;border-radius:6px;cursor:crosshair}
+.expanded .desk-screen canvas{max-height:calc(100dvh - 168px)}
+.desk-screen.live canvas{display:block}
+.desk-screen.live img{display:none!important}
 #live-feedback .btn{margin-left:8px;padding:4px 10px;font-size:12px;vertical-align:middle}
 @media(prefers-reduced-motion:reduce){.desk-mark.sent{transition:none;transform:none}}

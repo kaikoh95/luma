@@ -1,5 +1,7 @@
 import {sealPassword,unlockForm} from './screen-unlock.js'
 import {desktopHands} from './desktop-hands.js'
+import {desktopSurface} from './desktop-view.js'
+import {canStream,directLine} from './desktop-stream.js'
 // The active screen is kept outside render() so polling never recreates
 // a pointer surface under the user's hand. No screen or keystroke is stored.
 // This copy is local to the software on the selected host. Show the same
@@ -249,6 +251,64 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   let had=null,keeping=null
   // A share that ended on an unanswered input says so once it is back.
   let checkLast=false,hands
+  // The direct line of this share, and when it may next be tried.
+  let screenSurface
+  let line,lineFor='',lineTries=0,lineAfter=0,nextCheck=0
+  function dropLine(){
+    const old=line
+    line=undefined
+    old?.close()
+  }
+  // Still pictures run on until the line draws its first one, and come back when it closes or says nothing.
+  function startLine(s,version){
+    const {surface,canvas}=screenSurface??{}
+    if(lineFor!==s.id){lineFor=s.id;lineTries=0;lineAfter=0}
+    if(line || s.direct!==true || !canvas?.isConnected || !canStream() || lineTries>=3 || performance.now()<lineAfter) return
+    const current=()=>line===made && connected(version)
+    const made=directLine({canvas,
+      signal:data=>send('direct',data),
+      picture:()=>{
+        if(!current()) return
+        surface.classList.add('live')
+        alive(version,s)
+      },
+      ended:wasLive=>{
+        surface.classList.remove('live')
+        lineTries=wasLive?0:lineTries+1
+        lineAfter=performance.now()+10000
+        if(line!==made) return
+        line=undefined
+        if(connected(version)) void send('directEnd').catch(()=>{}).finally(schedule)
+        nextRead=0
+      }
+    })
+    line=made
+  }
+  // The screen as shown is current: a press may be made on it for five seconds.
+  function alive(version,s,started=Date.now()){
+    const picture=$('#live-frame')
+    latest=started
+    picture?.classList?.remove('stale')
+    screenSurface?.canvas?.classList.remove('stale')
+    if(checkLast){
+      checkLast=false
+      feedback('Reconnected. Check the last click.')
+    }
+    throttled=0
+    updateTaskButtons()
+    awaitingFrame?.()
+    clearTimeout(stale)
+    stale=setTimeout(()=>{
+      if(version!==epoch) return
+      // The picture stays, dimmed. No press is sent on it.
+      latest=null
+      frameTag=''
+      picture?.classList?.add('stale')
+      screenSurface?.canvas?.classList.add('stale')
+      updateTaskButtons()
+      feedback('Reconnecting…')
+    },Math.min(5000+started,s.until)-Date.now())
+  }
   function awake(){
     if(!keeping) return
     clearTimeout(keeping[0])
@@ -408,6 +468,11 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     return latest!==null && Date.now()>=latest && Date.now()-latest<5000
   }
   function clearFrame(){
+    if(line){
+      dropLine()
+      if(session()?.active) void send('directEnd').catch(()=>{})
+    }
+    screenSurface?.surface.classList?.remove('live')
     clearTimeout(stale)
     latest=null
     frameTag=''
@@ -431,7 +496,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     return plan && plan.session===session()?.id && plan.chat===chatId() && viewer(session()) && !locked() && plan.until>Date.now()
   }
   function positionMarker(){
-    const marker=$('#live-marker'),image=$('#live-frame'),point=plan?.point
+    const marker=$('#live-marker'),image=line?.live?screenSurface.canvas:$('#live-frame'),point=plan?.point
     if(!marker || !image) return
     marker.hidden=!point || !latest || !image.clientWidth || !currentReview()
     if(marker.hidden) return
@@ -544,22 +609,25 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       <div id="live-terminal" class="row" hidden></div><div id="live-feedback" role="status">Connecting…</div>
       <div id="live-plan"></div>
     </div>`)
-    const image=$('#live-frame')
+    const picture=$('#live-frame')
+    const {surface:image,canvas}=desktopSurface(picture,document)
     const deck=$('#live-keyboard')
     keyboard=desktopKeyboard(image,$('#live-key'),deck,step=>input(step))
     resize=new ResizeObserver(()=>{positionMarker();keyboard?.resize()})
     resize.observe(image)
     resize.observe(image.parentElement)
+    screenSurface={surface:image,canvas}
     resize.observe(deck)
-    hands=desktopHands({image,
+    hands=desktopHands({image,layer:canvas?image:undefined,
+      size:()=>line?.live?canvas.width+'×'+canvas.height:picture.naturalWidth+'×'+picture.naturalHeight,
       view:()=>[epoch,chatId(),session()?.terminalRef].join(),
       fresh:()=>fresh() && watching(epoch),
       locked,
       busyWith:ring=>{ring?.no();working()},
       mac:()=>target()?.platform==='macos',
       // Through the relay a hover would take the one input slot and the send limit from a click.
-      hover:()=>!relay && assigned(session())==='mac' && !plan && !sending,
-      shown:()=>pictureVersion,
+      hover:()=>(line?.live || !relay && assigned(session())==='mac') && !plan && !sending,
+      shown:()=>line?.live?line.version:pictureVersion,
       deliver,
       say:feedback,
       idle:schedule
@@ -812,7 +880,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
         return
       }
       if(pending || sending || workBusy) return
-      delay=Math.max(0,(away?nextPulse:Math.max(nextRead,idleUntil))-performance.now())
+      delay=line?.live && !away?1000:Math.max(0,(away?nextPulse:Math.max(nextRead,idleUntil))-performance.now())
     }
     timer=setTimeout(tick,Math.ceil(Math.min(s.until-Date.now(),delay)))
   }
@@ -837,6 +905,18 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     if(syncSurface()) return schedule()
     if(!connected(epoch) || sending || pending || workBusy) return
     const now=performance.now()
+    if(!away) startLine(s,epoch)
+    if(!away && line?.live){
+      // Over the direct line the sign-in is still checked here, every few seconds.
+      if(now>=nextCheck){
+        const version=epoch
+        nextCheck=now+8000
+        pending=send('heartbeat',{}).catch(()=>{if(connected(version)) dropLine()})
+        await pending
+        pending=null
+      }
+      return schedule()
+    }
     if(away){
       if(now<nextPulse) return schedule()
       const version=epoch
@@ -879,26 +959,8 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       picture.src=frame.image
     }
     frameTag=typeof frame.frameTag==='string' && /^[a-f0-9-]{36}$/i.test(frame.frameTag)?frame.frameTag:''
-    latest=started
-    picture.classList?.remove('stale')
-    if(checkLast){
-      checkLast=false
-      feedback('Reconnected. Check the last click.')
-    }
-    throttled=0
-    updateTaskButtons()
-    if(!fresh()) throw new Error('Screen delayed. Waiting for a fresh view.')
-    awaitingFrame?.()
-    clearTimeout(stale)
-    stale=setTimeout(()=>{
-      if(version!==epoch) return
-      // The picture stays, dimmed. No press is sent on it.
-      latest=null
-      frameTag=''
-      picture.classList?.add('stale')
-      updateTaskButtons()
-      feedback('Reconnecting…')
-    },Math.min(5000+started,s.until)-Date.now())
+    if(Date.now()-started>=5000) throw new Error('Screen delayed. Waiting for a fresh view.')
+    alive(version,s,started)
     idle=unchanged?Math.min(5,idle+1):0
     idleUntil=performance.now()+[12,180,380,750,1250,1900][idle]
   }
@@ -930,6 +992,8 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     const current=()=>watching(version) && !locked() && session().terminalRef===terminal && ready()
     if(!current()) throw new Error('The view changed. Click again.')
     if(command.op!=='move') clearPlan()
+    // Over the direct line every input is checked by the computer as it is over the relay.
+    if(line?.live) return line.input(command)
     sending=true
     clearTimeout(timer)
     reviewState()

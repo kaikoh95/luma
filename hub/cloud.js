@@ -187,7 +187,7 @@ function lane({op,data,id},self){
   // permission change behind either operation while it is still pending.
   if(op==='agent' && (data.op==='check' || data.op==='import')) return
   if(shortRead({op,data}) || op==='unpair' || (op==='sessions' && (data.op==='stop'||data.op==='pause'||data.op==='respond'||data.op==='takeover'||data.op==='browserSurface')) ||
-    (op==='assist' && ['stop','untrust','takeover','stopGoal'].includes(data.op)) || (op==='ask' && data.steer===true)) return
+    (op==='assist' && ['stop','untrust','takeover','stopGoal','direct','directEnd'].includes(data.op)) || (op==='ask' && data.steer===true)) return
   if(['resolve','approve'].includes(op) && uuid.test(id)) return self+':job:'+id
   if(op==='shares') return self+':grants'
   if(op==='sessions' && data.op==='archive') return self+':archive'
@@ -457,6 +457,11 @@ export class CloudTasks {
   // Whether a pairing of the owner's account counts as their own on this machine.
   ownPairing(d){
     return !d.cloudPin || !!this.active && (d.platform!=='web' || this.ownLink(d))
+  }
+  // The direct line of a screen: the owner's verified web pairing whose link key this browser alone holds. A standard
+  // link's key can be derived by the portal, which could then put a certificate of its own into the offer.
+  directViewer(self){
+    return this.engineOwner(self) && this.workspace.privateLink(this.hub.clipOwner(self))
   }
   // The door takes the verified web workspace of the owner alone.
   engineOwner(self){
@@ -790,7 +795,7 @@ export class CloudTasks {
       case 'assist': {
         const status=data.op!=='host' && assistance.status(self)
         requireThat(data.op==='host'?hub.clipOwner(self)?.platform!=='web':
-          (status.available && ['request','frame','heartbeat','input','plan','run','discard','stop','unlockStart','unlock','untrust','grantStart','grant','goal','takeover','stopGoal','moveGoal','resumeGoal','terminalAttach','terminalDetach','terminalFrame','terminalInput'].includes(data.op)),403,'Screen assistance is unavailable.')
+          (status.available && ['request','frame','heartbeat','input','plan','run','discard','stop','direct','directEnd','unlockStart','unlock','untrust','grantStart','grant','goal','takeover','stopGoal','moveGoal','resumeGoal','terminalAttach','terminalDetach','terminalFrame','terminalInput'].includes(data.op)),403,'Screen assistance is unavailable.')
         return assistance.handle(self,data)
       }
       case 'engine': {

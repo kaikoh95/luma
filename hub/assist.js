@@ -1,4 +1,5 @@
 import {screenPointer} from './screen-pointer.js'
+import {DirectLine} from './screen-direct.js'
 import {dropTerminals} from './workspace-terminal.js'
 import {screenIssue,inputOps,refusals} from './screen-interruption.js'
 import {directOwner} from './paired-terminal.js'
@@ -76,6 +77,7 @@ export class Assistance {
     this.session=null
     this.busy=false
     this.relay=new ScreenRelay(this)
+    this.direct=new DirectLine(this)
     hub.data.assistAccounts??=[]
     if(!hub.data.controlRule) this.adoptRule()
     // Only the Mac app's helper can unlock, and only this Mac.
@@ -316,6 +318,7 @@ export class Assistance {
     // 'lost' is a silence: the page that had the share may connect again by itself.
     const issue=!s.nativeTask && (reason==='lost' || reason==='uncertain'?{screenReason:reason}:screenIssue(reason))
     this.session=null
+    this.direct.close()
     // Keep only an opaque, short-lived status for the two participants.
     // It never enters a session history, a receipt, or a subsequent grant.
     this.interruption=issue?{id:s.id,sender:s.sender,target:s.target,instance:s.remote?.instance,
@@ -350,7 +353,17 @@ export class Assistance {
     }else if(self!==baseId && (e.upstream || self!==e.sender || !this.allowed(self))) return
     return {id:e.id,target:e.target,reason:e.reason}
   }
-  close(){this.stop();this.unlocker?.close();this.interruption=undefined;this.link?.close();for(const id of this.relay.hosts.keys()) this.relay.forget(id)}
+  // The direct line is for the owner's own verified pairing on a link with its own key, and for no other viewer.
+  directReady(s,self){
+    return !!s && this.session===s && s.active && !s.manual && !s.remote && !s.upstream && !s.nativeTask &&
+      s.sender===self && s.target===baseId && s.hiddenSince===undefined && this.hub.directViewer?.(self)===true &&
+      this.ownSession(s)
+  }
+  mayDirect(s,self){
+    this.expire()
+    return this.directReady(s,self)
+  }
+  close(){this.direct.shutdown();this.stop();this.unlocker?.close();this.interruption=undefined;this.link?.close();for(const id of this.relay.hosts.keys()) this.relay.forget(id)}
   // A turn can ask the current viewer to take over an existing share. Drop
   // any higher privileges for the rest of this grant. Never leave an active
   // terminal or an uncertain automated action running behind a handoff.
@@ -359,6 +372,7 @@ export class Assistance {
     if(s.opening || s.runningPlan || s.pendingAction || s.terminalBusy || this.attached(s) || s.inventory?.delivered)
       return this.stop()
     s.manual=true
+    this.direct.close(s)
     s.agent=s.automation=s.canAutomate=s.terminalV1=s.terminalOffer=s.inventoryV1=false
     s.plan=s.review=s.match=s.offered=null
     if(s.chatControl || s.task?.running || s.task?.status()?.stage==='waiting' || s.task?.queue().length) s.task.stop()
@@ -484,7 +498,8 @@ export class Assistance {
       ...(owner && this.trustEligible?{trustedCount:this.candidates().filter(d=>this.full(d)).length+Number(!!this.linkedPairing()?.trusted)}:{}),
       ...(owner?{accounts:this.accounts()}:{canRequest:this.allowed(self)}),
       session:visible?{id:s.id,sender:s.sender,name:s.name,account:s.account,until:s.until,active:s.active,agent:s.agent,
-        ...(s.active?{started:s.started}:{}),...(s.permissionRequired?{permissionRequired:true}:{}),
+        ...(s.active?{started:s.started}:{}),
+        ...(this.direct.stream && this.directReady(s,self)?{direct:true}:{}),...(s.permissionRequired?{permissionRequired:true}:{}),
         ...(hosting && visible && this.pendingPairing()?{canRemember:true}:{}),
         ...(s.permissionRequired && (s.trusted || s.resumeAfterPermissions)?{resumesAfterPermissions:true}:{}),
         ...(!s.active && !s.permissionRequired && (s.trusted || s.connecting)?{connecting:true}:{}),
@@ -806,8 +821,14 @@ export class Assistance {
     if(checkOnly && data.hidden===true && this.ownSession(s)){
       s.hiddenSince??=this.now()
       s.frameAt=0
+      this.direct.close(s)
     }else if(checkOnly || op==='frame') delete s.hiddenSince
     else requireThat(s.hiddenSince===undefined,409,'Open the tab to control the screen.')
+    if(op==='directEnd'){
+      this.direct.close(s)
+      return {ok:true}
+    }
+    if(op==='direct') return this.direct.handle(s,self,data)
     if(terminalOp(op)) return this.terminal(s,self,data)
     if(s.terminalBusy && op==='input') throw new Problem(409,'Wait for the terminal to update.')
     if((s.terminalBusy || this.attached(s)) && ['plan','run','goal','resumeGoal'].includes(op))

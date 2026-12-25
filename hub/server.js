@@ -26,6 +26,7 @@ import {windowsScreen} from './windows-screen.js'
 import {macFrames} from './mac-frames.js'
 import {macInput} from './mac-input.js'
 import {inputOps} from './screen-interruption.js'
+import {screenStream} from './screen-stream.js'
 import {unlockHelper} from './screen-unlock.js'
 import {parentPipe} from './parent-pipe.js'
 import {dashboardCodes} from './dashboard-codes.js'
@@ -231,6 +232,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if((nativeMac || hostPlatform==='linux' && discoverOnLaunch) && availableTerminal(hostPlatform))
       hub.terminal=new TerminalSessions(hostPlatform)
     assistance=hub.assistance=new Assistance(hub,assistAdapter)
+    if(nativeMac && useInstalledAction) assistance.direct.stream=()=>screenStream(nativePath('action'))
     packages=downloads(releaseDir|| (existsSync(join(root,'releases'))?join(root,'releases'):join(dir,'Installers')))
     linked=new LinkedMac(dir,hub)
     await linked.link.load({key:linkKey})
@@ -258,6 +260,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     hub.universe=universeRuntime(hub,cloud,{keychain:providerKey})
     hub.workspaceOwner=id=>cloud.pairingOwner(id)
     hub.ownWeb=id=>cloud.engineOwner(id)
+    hub.directViewer=id=>cloud.directViewer(id)
     capture=clipCapture(hub,linked.link)
     hub.workspacePool=id=>cloud.workspace.pool(hub.clipOwner(id))
     if(nativeMac && assistAdapter?.begin) assistance.trustEligible=d=>cloud.ownPairing(d)

@@ -54,6 +54,10 @@ On the Mac you want to control, open **Luma → Mac permissions…** and check t
 
 **Every pairing of your own account has full control from the moment it is paired**: screen, input, unlocking, terminals and Luma's own work on the screen for your tasks, until you stop it or unpair it. A computer that you pair with this Mac by one code in your own account has the same: it can then see and use this Mac. A code made while another device drives the screen, or a code for someone else, gives none of that. A link made before 1.0.4 shows **Turn on again** under **Mac permissions** once; until then **Linked requests** ask each time, as before. What the other computer says about itself turns nothing on, and a stop also ends its terminals. See [full control](#full-control-without-going-to-the-mac). The Mac displays **Stop Sharing** while connected. Members, guests, other accounts and connected programs keep every approval.
 
+### The live picture
+
+Between a Mac and your own browser on a link with its own key, the screen arrives as live video over a direct WebRTC line: H.264 from the Mac, up to 1920 pixels on the long side and 15 pictures a second, sent only when something changes. Your clicks and keys take the same line. The offer and the certificate fingerprint travel inside the pairing's end-to-end encryption, and Stop, Stop Sharing, unpairing and a locked screen close the line. One address server, `stun.cloudflare.com`, sees the two internet addresses and nothing else. There is no relay server: where no direct line opens, or it falls silent, the still pictures carry on. A standard link, another account, a linked computer and the app keep the still pictures.
+
 ### Full control without going to the Mac
 
 There is nothing to set up, grant or confirm for your own pairings, old or new. macOS still asks once for Screen Recording and Accessibility, and a locked Mac still wants its password.
@@ -126,7 +130,7 @@ Luma checks the foreground Mac app with macOS Accessibility. The button title go
 
 Use standard native app windows. Luma declines named presses when the button is ambiguous, obscured or disabled, the app contains web content or secure fields in that window, or the window is a dialog or too complex to verify. Never use remote control for passwords, authentication or permission prompts. If you lose the connection after pressing a button, check the result before retrying.
 
-Use the signed-in workspace in mobile browsers. This version supports one assisted session per coordinator. The viewer uses still frames without system audio. You can select a trusted Mac pairing for repeat access. Changing the shared display requires a new connection.
+Use the signed-in workspace in mobile browsers. This version supports one assisted session per coordinator. The viewer has no system audio and, without a direct line, shows still pictures. You can select a trusted Mac pairing for repeat access. Changing the shared display requires a new connection.
 
 ## Chat metrics
 

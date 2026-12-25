@@ -126,7 +126,7 @@ def common(work):
     for pattern in ("hub/*.js", "hub/*.json", "web/*.js", "web/*.css", "web/*.html"):
         for item in ROOT.glob(pattern):
             files[item.relative_to(ROOT).as_posix()] = source(item)
-    for name in ("web/inter.woff2", "web/orb.png", "web/favicon.png", "web/inter-LICENSE.txt", "web/lucide-LICENSE.txt"):
+    for name in ("web/inter.woff2", "web/orb.png", "web/favicon.png", "web/inter-LICENSE.txt", "web/lucide-LICENSE.txt", "web/pact-LICENSE.txt"):
         files[name] = source(ROOT / name)
     for name in ("hub/server.js", "web/index.html", "web/peer.html", "web/install.html"):
         if name not in files:

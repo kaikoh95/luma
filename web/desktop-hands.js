@@ -15,7 +15,21 @@ export const notes = {
   hidden: 'Something here cannot be shown.'
 }
 
-export function desktopHands({image, view, fresh, locked, busyWith, mac, hover, deliver, shown, say, idle}) {
+export function desktopHands({
+  image,
+  view,
+  fresh,
+  locked,
+  busyWith,
+  mac,
+  hover,
+  deliver,
+  shown,
+  say,
+  idle,
+  size = () => `${image.naturalWidth}×${image.naturalHeight}`,
+  layer = image.parentElement
+}) {
   const queue = []
   let running = false
   /** @type {any} */
@@ -26,7 +40,7 @@ export function desktopHands({image, view, fresh, locked, busyWith, mac, hover, 
   let hoverTimer
   let changeTimer
   let nextMove = 0
-  const geometry = () => `${image.naturalWidth}×${image.naturalHeight}`
+  const geometry = size
 
   function point(e, clamp = false) {
     const r = image.getBoundingClientRect()
@@ -40,13 +54,12 @@ export function desktopHands({image, view, fresh, locked, busyWith, mac, hover, 
     if (x >= 0 && x <= 1 && y >= 0 && y <= 1) return {x, y}
   }
   function mark(at) {
-    const layer = image.parentElement
     if (!at || !layer?.append) return
     const ring = image.ownerDocument?.createElement('div') ?? document.createElement('div')
     ring.className = 'desk-mark'
     ring.setAttribute('aria-hidden', 'true')
-    ring.style.left = `${(image.offsetLeft || 0) + at.x * (image.clientWidth || 0)}px`
-    ring.style.top = `${(image.offsetTop || 0) + at.y * (image.clientHeight || 0)}px`
+    ring.style.left = `${at.x * 100}%`
+    ring.style.top = `${at.y * 100}%`
     layer.append(ring)
     const end = (name, after) => {
       ring.className = `desk-mark ${name}`
