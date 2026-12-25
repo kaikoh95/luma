@@ -165,9 +165,16 @@
     }
     return null
   }
-  // A danger or side action at the start, then Cancel, further actions, and the primary at the end.
-  const rank=node=>node.matches('.danger,[data-side]')?0:
-    node.matches('[data-do=close]')||/^(Cancel|Back|Done)$/.test(node.textContent.trim())?1:node.matches('.primary')?3:2
+  // A side action at the start, then Cancel, further actions, the danger, and the primary at the end.
+  const cancels=node=>node.matches('[data-do=close]')||/^(Cancel|Back|Done)$/.test(node.textContent.trim())
+  const rank=node=>node.matches('[data-side]')?0:cancels(node)?1:node.matches('.primary')?4:node.matches('.danger')?3:2
+  function order(footer){
+    const active=document.activeElement
+    const ordered=[...footer.children].sort((a,b)=>rank(a)-rank(b))
+    if(ordered.some((node,at)=>node!==footer.children[at])) footer.append(...ordered)
+    // Moving a button takes the focus from it.
+    if(active&&active!==document.activeElement&&footer.contains(active)) active.focus()
+  }
   // What a drawn body marks with data-actions, or else ends with, stands in the footer. A redraw brings a new
   // row, and what came from the old one goes.
   function place(body,footer){
@@ -186,8 +193,7 @@
       }
     }
     for(const old of [...footer.children]) if(old.row&&!old.row.isConnected) old.remove()
-    const ordered=[...footer.children].sort((a,b)=>rank(a)-rank(b))
-    if(ordered.some((node,at)=>node!==footer.children[at])) footer.append(...ordered)
+    order(footer)
     // Moving a button takes the focus from it.
     if(active&&active!==document.activeElement&&footer.contains(active)) active.focus()
   }
@@ -209,6 +215,12 @@
     if(intro) body.append(make('p','luma-modal-intro',intro))
     frame.append(body,issue,footer)
     dialog.append(frame)
+    // A page that hands its buttons over itself gets the same order. A question that destroys begins on Cancel.
+    new MutationObserver(()=>{
+      order(footer)
+      const [first,second,...more]=[...footer.children].filter(node=>!node.hidden)
+      if(second&&!more.length&&cancels(first)&&second.matches('.danger')&&document.activeElement===heading) first.focus()
+    }).observe(footer,{childList:true})
     // What an on-screen keyboard leaves of the window, and how far a bottom sheet is lifted over it.
     const view=window.visualViewport
     const room=()=>{
@@ -306,7 +318,7 @@
         answer=true
         sheet.close()
       }))
-      sheet.footer.append(...(danger?[go,cancel]:[cancel,go]))
+      sheet.footer.append(cancel,go)
       const ready=()=>stack.includes(sheet)&&cancel.focus()
       const drawn=fill?.(sheet)
       if(drawn?.then) void sheet.act(()=>drawn)().then(ready)

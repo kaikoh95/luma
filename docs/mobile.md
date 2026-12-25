@@ -46,7 +46,7 @@ Confirm the phone and ask before installing or replacing an app. Leave sign-in, 
 
 1. Open **Clipboard** on the paired phone. On iPhone, turn on **Shared history**. On Android, tap **Enable on this phone**. This works with both direct pairing and encrypted Luma sync.
 2. Choose **Sync copied text**, **Sync copied images and files**, or both. These switches start off and apply only to this pairing. Leave them off to share individual items manually.
-3. Copy one image or file, then return to Luma. Allow pasting if prompted. Open **Clipboard** on another enabled device or refresh it in the linked portal. Choose an item to copy or download it.
+3. Copy one image or file, then return to Luma. Allow pasting if prompted. Open **Clipboard** on another enabled device or in the linked portal, which updates by itself. Choose an item to copy or download it.
 
 Luma checks the latest accessible copy while the app is active. It can miss earlier copies made while you were away. [Android limits clipboard access to the focused app](https://developer.android.com/about/versions/10/privacy/changes#clipboard-data). [iOS reports clipboard changes when Luma becomes active](https://developer.apple.com/documentation/uikit/uipasteboard/changecount). If an app supplies only a link, a private item or multiple files, use **Files & media** on iPhone or **Choose file or media** on Android.
 

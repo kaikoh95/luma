@@ -366,3 +366,8 @@ test('the filter by kind asks clipboard.page anew with that kind and filters no 
   await page.press(filters, 'All')
   assert.deepEqual(page.asked.at(-1), {query: 'shot', before: null, limit: 50})
 })
+
+test('the box of the rows has a height of its own, so a host of no set height, as in the app, shows them', async () => {
+  const page = await mounted({clips: many(2)})
+  assert.equal(page.one('clip-rows').style.height, '60vh')
+})

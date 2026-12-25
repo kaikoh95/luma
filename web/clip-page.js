@@ -100,7 +100,9 @@ export function mount(host, shell, seed, parts = {}) {
   })
   stop.hidden = true
   const box = make('div', 'clip-rows')
-  Object.assign(box.style, {flex: '1 1 0', minHeight: '0'})
+  // The list draws the rows that fit the height of this box, so the height is a set one: a share of a flex column
+  // is none where the host has no height of its own, as in the app. It grows where the host has more.
+  Object.assign(box.style, {flex: '1 0 auto', height: '60vh'})
 
   let files = seed?.files ?? null,
     names = new Map(),
@@ -191,6 +193,10 @@ export function mount(host, shell, seed, parts = {}) {
       )
       restarted = false
       summarize()
+      if (!query && !kind) {
+        latest = got.clips[0]?.createdAt ?? null
+        sharing(shell.state())
+      }
     }
     return {items: got.clips, next: got.cursor}
   }
@@ -462,9 +468,75 @@ export function mount(host, shell, seed, parts = {}) {
     tab.setAttribute('aria-pressed', String(value === kind))
     filters.append(tab)
   }
-  root.append(head, tools, filters, line, box)
+  // Whether this computer shares, when the last copy came, and what a press may add.
+  const here = make('div', 'clip-here')
+  const words = make('span')
+  /** @type {string|null} */
+  let latest = null
+  /** @type {string} */
+  let drawn = ''
+  const send = async (op, data) => {
+    try {
+      await shell.today(op, data)
+      if (!disposed) await refresh()
+    } catch (error) {
+      if (!disposed) say(/** @type {any} */ (error)?.message || 'That did not work. Try again.')
+    }
+  }
+  // The browser asks its own permission at the press.
+  async function paste() {
+    let text
+    try {
+      text = await clipboard.readText()
+    } catch {
+      return say('The browser did not let Luma read its clipboard.')
+    }
+    if (!text?.trim()) return say('There is no text to paste.')
+    say('')
+    await (app ? send('clipboard', {paste: text}) : send('clips', {op: 'paste', text}))
+  }
+  function sharing(state) {
+    const local = app && state?.self === 'mac'
+    const on = !!(state?.clipSync && state.profile?.autoClip),
+      held = local && !!state?.clipHeld,
+      browser = state?.clipPaste
+    const stamp = JSON.stringify([local, on, held, browser, latest])
+    if (stamp === drawn) return
+    drawn = stamp
+    const at = latest ? new Date(latest) : null
+    const last =
+      at && Number.isFinite(+at)
+        ? ' Last copy ' + at.toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'}) + '.'
+        : ''
+    const parts = []
+    if (local) {
+      const label = make('label', 'clip-switch')
+      const box = /** @type {HTMLInputElement} */ (make('input'))
+      box.type = 'checkbox'
+      box.checked = on
+      box.addEventListener('change', () => void send('clipboard', {auto: box.checked}))
+      words.textContent =
+        (on ? 'Sharing what you copy on this computer is on.' : 'Sharing what you copy on this computer is off.') + last
+      label.append(box, words)
+      parts.push(label)
+    } else if (browser !== undefined) {
+      words.textContent = browser
+        ? 'Sharing is on for your computer.' + last
+        : 'Sharing is off for your computer. Turn it on there.'
+      parts.push(words)
+      if (browser) parts.push(button('clip-paste', 'Paste', () => void paste()))
+    }
+    if (held) {
+      const kept = make('p', 'clip-held', '1 copy kept on this Mac because it looks private ')
+      kept.append(button('clip-share-held', 'Share', () => void send('clipboard', {shareHeld: true})))
+      parts.push(kept)
+    }
+    here.replaceChildren(...parts)
+  }
+  root.append(head, here, tools, filters, line, box)
   host.append(root)
   named(shell.state())
+  sharing(shell.state())
 
   const list = createList(box, {
     label: 'Clipboard history',
@@ -481,6 +553,7 @@ export function mount(host, shell, seed, parts = {}) {
       if (disposed) return
       files = next?.files ?? null
       named(state)
+      sharing(state)
       if (place) {
         const to = place
         place = null

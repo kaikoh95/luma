@@ -327,6 +327,17 @@ test('Save, Run and Schedule are three buttons, and none does the work of anothe
   assert.deepEqual(on.went, [['schedules']])
 })
 
+test('Remove is the last of the row of a workflow, as the shared danger button', async () => {
+  const on = await page({
+    items: [head('w1', 'Morning', {mode: 'drawn', steps: 1})],
+    read: {w1: saved('w1', 'Morning')}
+  })
+  const remove = on.button('Remove')
+  assert.equal(remove.className, 'btn danger wf-remove')
+  assert.equal(remove.parentNode.childNodes.at(-1), remove)
+  assert.ok(remove.parentNode.childNodes.some(node => node.className === 'diagram-exports'))
+})
+
 test('a draft of a connection shows its label and all instructions before Save can be pressed', async () => {
   const long = 'Read every page of the report and note each number. '.repeat(40).trim()
   let give

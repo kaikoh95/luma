@@ -40,8 +40,8 @@ struct PermissionTests {
 
         // Opening setup works before any permission is granted. Never
         // select a replacement pairing or implicitly trust a group.
-        let web = Hub.ScreenPairings.Device(id: "web", name: "Workspace", platform: "web", trusted: false, agent: false)
-        let mac = Hub.ScreenPairings.Device(id: "mac", name: "Laptop", platform: "macos", trusted: false, agent: false)
+        let web = Hub.ScreenPairings.Device(id: "web", name: "Workspace", platform: "web", trusted: false)
+        let mac = Hub.ScreenPairings.Device(id: "mac", name: "Laptop", platform: "macos", trusted: false)
         restart.prepareControl(true)
         restart.updatePairings(.init(devices: [web], requests: true))
         precondition(restart.configuring == web && !restart.screenReady && prompts.isEmpty)
@@ -51,7 +51,7 @@ struct PermissionTests {
         restart.updatePairings(.init(devices: [web, mac], requests: false))
         precondition(restart.configuring == nil)
         let requesting = Hub.ScreenPairings.Device(id: "linked:studio", name: "Studio", platform: "coordinator",
-            trusted: false, agent: false, requestId: "pending-request")
+            trusted: false, requestId: "pending-request")
         restart.prepareControl(true)
         restart.updatePairings(.init(devices: [web, requesting, mac], requests: true))
         precondition(restart.configuring == requesting && prompts.isEmpty)
@@ -61,9 +61,9 @@ struct PermissionTests {
         precondition(restart.configuring == web)
         // A new pairing is opened by its own id, also where another row has the same name.
         let old = Hub.ScreenPairings.Device(id: "old-web", name: "Luma web account", platform: "web",
-            trusted: false, agent: false, kind: "workspace")
+            trusted: false, kind: "workspace")
         let new = Hub.ScreenPairings.Device(id: "new-web", name: "Luma web account", platform: "web",
-            trusted: false, agent: false, kind: "workspace", paired: "2026-12-25T10:00:00.000Z")
+            trusted: false, kind: "workspace", paired: "2026-12-25T10:00:00.000Z")
         restart.prepareControl(true, device: "new-web")
         restart.updatePairings(.init(devices: [old, new], requests: true))
         precondition(restart.configuring == new && prompts.isEmpty)
@@ -161,7 +161,7 @@ struct PermissionTests {
                 precondition(setup.virtualDisplayReport == expected)
             }
         }
-        let owner = Hub.ScreenPairings.Device(id: "device", name: "Paired", platform: "web", trusted: false, agent: false)
+        let owner = Hub.ScreenPairings.Device(id: "device", name: "Paired", platform: "web", trusted: false)
         for granted in [false, true] {
             precondition(!DisplaySetup.eligible(granted: granted, pairings: nil))
             for requests in [false, true] {

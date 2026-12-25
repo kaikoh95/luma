@@ -42,6 +42,7 @@ export const kept = {
     beamDefault: 'settings',
     screenLink: 'link records',
     screenLinkTrust: 'link records',
+    ownLink: 'link records',
     terminalLink: 'link records',
     linkAttempts: 'link records',
     jobs: 'jobs',

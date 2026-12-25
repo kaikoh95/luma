@@ -311,19 +311,20 @@ function desktopCards(source='desktops'){
       session:session?.id===initiatedScreen?session:null,
       queueSession:latest.assistance?.session?.target===d.id?latest.assistance.session:undefined,
       queueAction:desktopQueueAction,chatTitle:()=>undefined,
-      full:screenTarget(latest.assistance,d.id)?.fullControl,change:changeFullControl,
+      full:screenTarget(latest.assistance,d.id)?.fullControl,change:changeFullControl,unpair:()=>view.go('machines'),
       locked:screenTarget(latest.assistance,d.id)?.grant==='locked',
       getControl:screenTarget(latest.assistance,d.id)?.grant?
         ()=>getFullControl(screenTarget(latest.assistance,d.id)?.grant==='locked'):undefined,
       ready:!!screen && !working && !accessRequest && screenReady(),
       trusted:screenTarget(assistance,d.id)?.trusted,blocked:desktopBlocked(screenTarget(latest.assistance,d.id)?.blocked),
+      unlock:screenTarget(latest.assistance,d.id)?.unlock?()=>void requestControl(d.id,source):undefined,
       available:screenTarget(latest.assistance,d.id)?.canRequest===true && screenTarget(assistance,d.id)?.canRequest===true,
       occupied:!!(assistance?.session || latest.assistance?.session),
       pending:accessRequest===d.id,
       request:(trustedOnly)=>requestControl(d.id,source,trustedOnly),
       reconnect:source==='desktops' && previousDesktop(d.id)?()=>reconnectDesktop(d.id):undefined,
-      // The portal can end only its own pairing, the one with the Mac it shows.
-      unpair:d.id==='mac'?()=>$('disconnect').click():undefined,
+      // The portal can end only its own pairing, the one with the Mac it shows. The others are on Constellation.
+      unpair:d.id==='mac'?()=>$('disconnect').click():()=>view.go('machines'),
       view:id=>screen.command('assist-view',id),
       stop:id=>screen.command('assist-stop',id).catch(()=>notice('Could not confirm the end of sharing. Check the selected computer.'))
     })
@@ -673,8 +674,8 @@ function reset(){
   advancedTarget=''
   $('advanced-tmux').open=false
   $('advanced-machine').replaceChildren()
-  $('advanced-machine').disabled=$('advanced-stop').hidden=$('advanced-screen').hidden=true
-  for(const id of ['advanced-status','advanced-inventory','advanced-guide','advanced-attach']) $(id).textContent=''
+  $('advanced-machine').disabled=true
+  for(const id of ['advanced-status','advanced-inventory','advanced-attach']) $(id).textContent=''
   dropEngine()
   document.querySelector('.came-over-question')?.remove()
   generation++
@@ -819,7 +820,7 @@ function sender(stop,operation){
     // Only replaceable reads get a shorter deadline. A mutating request may
     // already be running on the machine when a response takes a long time.
     const timeout=['transcript','pools'].includes(payload.op)?8000:operation==='state' && stop?12000:50000
-    const response=await fetch('/api/tasks',{method:'POST',cache:'no-store',redirect:'error',
+    const response=await fetch('/api/tasks',{method:'POST',keepalive:leaving,cache:'no-store',redirect:'error',
       headers:{'Content-Type':'application/json','X-Luma-Binding':login},
       body:JSON.stringify(payload),signal:signalFor(timeout,stop)})
     stop?.throwIfAborted()
@@ -854,6 +855,8 @@ function invalidate(message){
   status(message,true)
   if(pools.length && !document.hidden) void selectPool(firstPool()).catch(()=>status(message,true))
 }
+// Set as the page goes away for good, so that its last words are still sent.
+let leaving=false
 async function task(op,data={},id,stop,options){
   const target=peer,version=generation
   if(!target) throw new Error(signInError)
@@ -962,10 +965,10 @@ function canRequestAccess(target,source){
     screenTarget(assistance,target)?.canRequest===true && !assistance.session && !latest.assistance.session &&
     !document.querySelector(source==='chat'?'dialog[open]:not(#chat-remote-dialog)':'dialog[open]')
 }
-let desktopGuide,desktopBlocked=()=>''
+let desktopBlocked=()=>''
 function renderAdvanced(){
   if(!latest || !peer || advancedPage.hidden) return
-  const picker=$('advanced-machine'),control=$('advanced-screen'),stop=$('advanced-stop')
+  const picker=$('advanced-machine')
   const ready=advancedReady(),owner=latest.account.id==='owner' && latest.account.role==='owner'
   const platforms={macos:'macOS',windows:'Windows',linux:'Linux'}
   const devices=latest.devices.filter(d=>d.shared===false && d.accountId===latest.account.id && Object.hasOwn(platforms,d.platform))
@@ -985,9 +988,7 @@ function renderAdvanced(){
     latest.browserSession?.inventoryV1===true:screenTarget(latest.assistance,device.id)?.inventoryV1===true)
   const authorized=here && screen && screenTarget(latest.assistance,device.id)?.canRequest===true &&
     screenTarget(assistance,device.id)?.canRequest===true
-  const occupied=assistance?.session || latest.assistance?.session
   const current=authorized && assistance.session?.target===device.id && assistance.session
-  const trusted=authorized && screenTarget(assistance,device.id)?.trusted===true
   const live=tmuxPanel.open && here && terminalScreen(device.id)
   const browse=tmuxPanel.open && here && inventoryDevice(device.id)
   set('advanced-status',!ready?'Waiting for a connection':!device?'Choose an online computer':
@@ -998,25 +999,6 @@ function renderAdvanced(){
     !supported?'Update Luma on this computer to enable session checks.':
     browse?'Session names and terminal contents stay out of chat.':
     'Enable linked tmux access on this machine for an independent connection, or approve tmux in a screen session.')
-  const help=$('advanced-help')
-  $('advanced-sharing').hidden=!here || !desktopGuide
-  if(desktopGuide && (!here || help.dataset.machine!==device.id || help.dataset.platform!==device.platform)){
-    help.replaceChildren()
-    help.dataset.machine=here?device.id:''
-    help.dataset.platform=here?device.platform:''
-    if(here) help.innerHTML=desktopGuide(device.platform)
-  }
-  control.hidden=!authorized || (!!occupied && !current)
-  const blocked=authorized && desktopBlocked(screenTarget(latest.assistance,device.id)?.blocked)
-  control.disabled=!!accessRequest || working || !!blocked
-  control.textContent=current?'View screen':trusted?'Connect':'Request control'
-  stop.hidden=!current
-  stop.textContent=current?.active?'Stop sharing':'Cancel request'
-  const sharingHint=trusted?'Full control · Connect without another approval.':'Either person can stop sharing at any time.'
-  set('advanced-guide',blocked || (current?.permissionRequired?'Open Luma → Mac permissions on the selected Mac.':
-    current && !current.active?current.connecting?'Connecting to the desktop…':'Waiting for screen approval on the selected machine.':
-    current?'Screen sharing is on.':!authorized?'Screen control is unavailable for this computer.':
-    occupied?'Finish the current screen session or handoff in chat first.':sharingHint))
   set('advanced-attach',!tmuxPanel.open || !supported?'':
     live?.direct?'Attach directly as the Constellation owner. Detach leaves the session running.':
     live?'Attach to see and type in tmux. Keep private steps off screen.':
@@ -1103,7 +1085,6 @@ async function requestControl(target,source='advanced',trustedOnly=false){
     if(scope!==generation) return
     if(source==='pool' && assistance?.session?.target===target && !$('machines').closest('[data-page]').hidden) viewScreen()
     await refreshState()
-    if(advancedReady() && !$('advanced-stop').hidden) $('advanced-stop').focus({preventScroll:true})
   }catch(error){
     if(scope===generation){
       await refreshState()
@@ -1113,17 +1094,6 @@ async function requestControl(target,source='advanced',trustedOnly=false){
   }finally{
     if(scope===generation){accessRequest=undefined;screenChoice();renderAdvanced();schedule()}
   }
-}
-$('advanced-screen').onclick=()=>{
-  if(advancedReady() && !$('advanced-screen').hidden) void requestControl(advancedTarget,'advanced',screenTarget(assistance,advancedTarget)?.trusted===true)
-}
-$('advanced-stop').onclick=async()=>{
-  const current=assistance?.session,stop=$('advanced-stop')
-  if(!current || current.target!==advancedTarget || stop.hidden || stop.disabled) return
-  stop.disabled=true
-  try{await screen.command('assist-stop',current.id)}
-  catch{status('Could not confirm the end of sharing. Check the selected computer.',true)}
-  finally{stop.disabled=false}
 }
 function clearInventory(){
   const previous=inventory
@@ -1418,6 +1388,10 @@ async function screenAPI(path,data,guard,signal){
   const current=peer, identity=binding, email=account?.email, live=assistance?.session
   const id=live?.id, op=data.op
   if(!current || !identity || path!=='assist' || !operations.has(op)) throw new Error(screenError)
+  // A hidden tab keeps its share with a word that asks for nothing: no picture and no input comes with it.
+  if(op==='heartbeat' && data.hidden===true) return task('assist',data)
+  // The page goes away: the stop is all that is left to say, with nothing of the page asked first.
+  if(op==='stop' && data.leaving===true) return task('assist',{op,id:data.id,target:data.target})
   function valid(){
     if(document.hidden || !available || !screenTarget()?.canRequest || current!==peer ||
         identity!==binding || email!==account?.email) return false
@@ -1512,9 +1486,8 @@ document.addEventListener('keydown',event=>{
 })
 // Screen assistance is optional. A missing panel must not disable the rest of the page.
 let latestAccess
-import('/assist.js').then(({assistancePanel,desktopGuide:guide,desktopBlocked:block,sharedChip})=>{
+import('/assist.js').then(({assistancePanel,desktopBlocked:block,sharedChip})=>{
   chipFor=sharedChip
-  desktopGuide=guide
   desktopBlocked=block
   screen=assistancePanel({
     relay:true,explicitButton,
@@ -2434,6 +2407,7 @@ function pause(event){
   if(peer && latest) syncLuma()
   clearInventory()
   if(event?.type==='pagehide'){
+    leaving=!event.persisted
     closeMove()
     closeComputer()
   }

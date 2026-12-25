@@ -668,51 +668,6 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         do { try await center.add(request) } catch { show() }
     }
 
-    /// A notice on the Mac for each grant of full control. It counts as told once macOS accepted it; where
-    /// notifications are off, Luma's own window says it when it is next open.
-    private func tell(_ grants: [Hub.Granted]) async {
-        var told = UserDefaults.standard.stringArray(forKey: "fullControlTold") ?? []
-        let center = UNUserNotificationCenter.current()
-        for granted in grants where !told.contains(granted.at) {
-            let title = "Full control given", body = granted.name + " can now see and use this Mac."
-            let allowed = await center.notificationSettings().authorizationStatus
-            if allowed == .authorized || allowed == .provisional {
-                let content = UNMutableNotificationContent()
-                content.title = title
-                content.body = body
-                content.sound = .default
-                let request = UNNotificationRequest(identifier: "full-control-" + granted.at, content: content,
-                                                    trigger: nil)
-                do { try await center.add(request) } catch { continue }
-            } else {
-                guard let window, window.isVisible, !window.isMiniaturized, window.attachedSheet == nil else { return }
-                let alert = NSAlert()
-                alert.messageText = title
-                alert.informativeText = body
-                // Not awaited: the status poll goes on while the sheet is open.
-                alert.beginSheetModal(for: window, completionHandler: nil)
-            }
-            told.append(granted.at)
-            UserDefaults.standard.set(Array(told.suffix(40)), forKey: "fullControlTold")
-        }
-    }
-
-    /// One notice of macOS for the pairings that had full control at the update. Where notifications are off,
-    /// the card in Luma's window says it.
-    private func tellReview() async {
-        guard !UserDefaults.standard.bool(forKey: "fullControlReviewTold") else { return }
-        let center = UNUserNotificationCenter.current()
-        let allowed = await center.notificationSettings().authorizationStatus
-        guard allowed == .authorized || allowed == .provisional else { return }
-        let content = UNMutableNotificationContent()
-        content.title = "Your pairings have full control"
-        content.body = "Open Luma to see which, and stop any of them."
-        content.sound = .default
-        let request = UNNotificationRequest(identifier: "full-control-review", content: content, trigger: nil)
-        do { try await center.add(request) } catch { return }
-        UserDefaults.standard.set(true, forKey: "fullControlReviewTold")
-    }
-
     private func updateBadge(_ count: Int) {
         pending = count
         item.button?.title = count == 0 ? "" : " \(count)"
@@ -742,10 +697,9 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
                 guard !Task.isCancelled, self.hub === hub, hub.ready else { return }
                 activity.observe(latest, requestedAt: requestedAt)
                 permissions.updateSetup(latest?.setup)
+                if let latest { clipboard.follow(latest.setup.clipboard) }
                 if let status = latest, status.pending != pending { updateBadge(status.pending) }
                 if let status = latest { await asked(status.asking) }
-                if let granted = latest?.setup.granted { await tell(granted) }
-                if latest?.setup.controlReview != nil { await tellReview() }
                 // A newer stop, console change or dashboard update takes
                 // precedence over a possibly stale status response.
                 if sharing.revision == revision { await sharing.observe(latest, requestedAt:requestedAt) }
@@ -861,8 +815,8 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             permissions.updateSetup(nil)
             updateBadge(0)
         }
+        if hub?.ready != true { clipboard.stop() }
         guard window.attachedSheet == nil else { return }
-        clipboard.stop()
         spinner.stopAnimation(nil)
         show()
         let alert = NSAlert()
@@ -942,7 +896,6 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         importPanel?.cancel(nil)
         importPanel = nil
         routes.detach()
-        clipboard.stop()
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {

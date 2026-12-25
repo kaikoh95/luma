@@ -171,8 +171,9 @@ async function api(path,data,signal,headers,again) {
   token=await key()
   if(!token) throw Object.assign(new Error('Open the dashboard again.'),{status:401})
   const res=await fetch('/v1/'+path,{
-    signal,method:data?'POST':'GET',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,...headers},
-    body:data?JSON.stringify(data):undefined
+    // A stop sent while the page goes away still reaches the Mac.
+    keepalive:data?.leaving===true,signal,method:data?'POST':'GET',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,...headers},
+    body:data?JSON.stringify(data.leaving?{...data,leaving:undefined}:data):undefined
   })
   if(res.status===401){
     // A linked path can pass on the other machine's refusal. Ask once more.
@@ -212,7 +213,7 @@ async function loadEngine(){
       online:()=>online,
       title:text=>{chatTitle=text;if(view==='chat') $('#page').textContent=text},
       mood:value=>{chats?.stand(value);assistant.redraw()},
-      doors:{remotes:chat=>chatDoors.remotes(chat),screenStep:(chat,draft)=>chatDoors.screenStep(chat,draft)}})
+      doors:{clipFiles:()=>clipFiles,remotes:chat=>chatDoors.remotes(chat),screenStep:(chat,draft)=>chatDoors.screenStep(chat,draft)}})
     // Chats (Contract 5.14, 9).
     const made=await import('./app-chats.js')
     Object.assign(pages,made.chatPages())
@@ -225,7 +226,7 @@ async function loadEngine(){
 }
 // One state read per window. If a mutation finishes mid-read, wait for a
 // fresh snapshot before acknowledging it. Ordinary focus events share the read.
-let polling,pollTimer,reread=false,lastAuto,stopped=false
+let polling,pollTimer,reread=false,stopped=false
 onLost(()=>{stopped=true;clearTimeout(pollTimer)})
 function schedulePoll(elapsed=0){
   clearTimeout(pollTimer)
@@ -283,13 +284,6 @@ async function readState() {
         toast('Your previous machine is unavailable. Choose a destination before sending.')
       }
     }
-    const opted=!!(state.clipSync && state.profile.autoClip)
-    const media=!!(state.clipSync && state.profile.autoMedia)
-    const capture=opted+'/'+media
-    if(lastAuto!==capture) {
-      handlers?.lumaClipboard?.postMessage({enabled:opted,media})
-      lastAuto=capture
-    }
     for(const t of state.timers) if(!nativeTimers.has(t.id) && t.endsAt>Date.now()) {
       handlers?.lumaTimer?.postMessage({id:t.id,endsAt:t.endsAt})
       nativeTimers.add(t.id)
@@ -341,12 +335,6 @@ function pairingCompleted(device){
   celebrate()
 }
 // Beside a code of the owner's account on a Mac that can share its screen.
-function fullControlNote(at){
-  if(!at || invite?.accountId!=='owner' || !Number.isInteger(state.assistance?.trustedCount)) return
-  const note=document.createElement('p')
-  note.textContent='The browser or computer that uses this code gets full control of this Mac, until you stop it or unpair it.'
-  at.append(note)
-}
 let countdownTimer
 function updateTimers(){
   clearTimeout(countdownTimer)
@@ -626,7 +614,7 @@ function advancedAccess(machine=advancedMachine){
   const device=desktopMachines().find(d=>d.id===machine)
   const own=ownerRow({}) && state.account.role==='owner' && device && !device.shared && device.accountId===state.account.id
   const reachable=online && device?.online && state.pool?.machines?.some(m=>m.id===machine && m.status!=='offline')
-  const local=machine==='mac'
+  const local=machine==='mac' && state.self==='mac'
   const inspect=own && reachable && pool.canInspect()
   const screen=own && reachable && !local && screenFor(state.assistance,machine)?.canRequest===true &&
     !state.assistance?.session
@@ -650,7 +638,7 @@ function advanced(){
     <select id="advanced-machine" aria-describedby="advanced-status">${device?'':'<option value="" selected disabled>Choose a machine</option>'}
       ${desktopMachines().map(d=>`<option value="${esc(d.id)}" ${d===device?'selected':''}>${deviceName(d.id)} · ${d.id==='mac'?'Coordinator':d.platform==='macos'?'Mac':d.platform==='linux'?'Linux':'Windows'}${d.online?'':' · Offline'}</option>`).join('')}
     </select>
-    ${device && own && reachable?'<div id="advanced-sharing" class="desktop-card"></div>':''}
+    ${device && own && reachable?'':''}
     <details id="advanced-tmux" class="advanced-tmux" data-key="advanced-tmux">
       <summary><h2>tmux sessions</h2></summary>
       <p id="advanced-status" role="status" ${status?'':'hidden'}>${status}</p>
@@ -667,69 +655,20 @@ function syncAdvancedSessions(){
   }
 }
 function hostShareScope(access){
-  if(view!=='desktops' && !remotes.showing('desktops') && (view!=='advanced' || advancedMachine!=='mac')) return
+  if(view!=='desktops' && !remotes.showing('desktops')) return
   const {own,reachable}=access??advancedAccess("mac"),{assistance:a,cloud}=state
   if(own && reachable && !a?.session && (a?.hostAvailable??a?.available) &&
     a?.accounts?.includes(state.account.id) && cloud?.enabled && cloud.paired)
     return JSON.stringify([scopeOf(state),cloud.machineId])
 }
-// Keep this card separate from the mounted terminal. Incoming requests,
-// access changes and trusted connections must not replace its input field.
 window.addEventListener('lumaMacDisplayChange',refreshDisplaySettings)
-function renderScreenCard(){
-  const card=$('#advanced-sharing')
-  if(!card) return
-  const access=advancedAccess(),{device,local,screen}=access,a=state.assistance
-  const s=assist.sessionFor(device.id)
-  let status,actions=''
-  if(s){
-    status=local?s.active?'Sharing with '+s.name:s.connecting?'Connecting to '+s.name:s.name+' requests screen control.':
-      s.active?'You’re viewing this screen.':s.permissionRequired?'Waiting for Mac permissions.':
-      s.connecting?'Connecting to the desktop…':'Waiting for approval on this computer.'
-    if(local && !s.active && !s.connecting) actions=button('assist-review','Review request','primary',s.id)
-    if(!local && s.active) actions=button('assist-view','View screen','primary',s.id)
-    actions+=button('assist-stop',s.active?'Stop sharing':local && !s.connecting?'Decline':'Cancel request','danger',s.id)
-  }else if(a?.session){
-    status='Finish the current screen session before starting another.'
-  }else if(!local){
-    const access=screenFor(a,device.id),blocked=desktopBlocked(access?.blocked)
-    const trusted=screen && access?.trusted===true
-    status=blocked || (trusted?'Full control · Connect without another approval.':
-      screen?'Either person can stop sharing.':'Screen control is unavailable. Check linked screen requests in Constellation on that computer.')
-    if(screen && !blocked) actions=button('advanced-screen',trusted?'Connect':'Request control','primary',device.id)
-  }else if(!(a?.hostAvailable??a?.available)){
-    status='Screen sharing is unavailable on this computer. Check the installed Luma app and its screen permissions.'
-    if(handlers?.lumaPermissions) actions=button('mac-permissions','Mac permissions…','primary')
-  }else{
-    const allowed=a.accounts?.includes(state.account.id)
-    if(!allowed){
-      status='Screen requests are off for your paired devices.'
-      actions=button('assist-access','Set up screen access','primary',state.account.id)
-    }else{
-      const paired=hostShareScope(access)
-      status=paired?'View and control this screen from your paired workspace on another device.':
-        'Request this screen from a paired device, or connect your web workspace.'
-      if(paired) actions=button('share-screen',icon('QrCode')+'Share this screen','primary')
-      else if(state.cloud) actions=button('cloud-info','Pair','primary')
-      actions+=button('assist-access','Manage access','soft',state.account.id)
-    }
-    if(a.upstream && (a.upstream.enabled || state.linkedMac?.online))
-      actions+=button('assist-upstream','Manage access','soft')
-  }
-  if(!changed('screen-card',[device.id,device.platform,status,actions]) && card.childElementCount) return
-  const guideOpen=card.querySelector('.desktop-guide')?.open
-  card.innerHTML=`<div class="screen-info"><h2>Screen sharing</h2><p class="meta" role="status">${esc(status)}</p></div>
-    ${actions?`<div class="screen-actions">${actions}</div>`:''}
-    <div class="screen-help">${desktopGuide(device.platform,local)}</div>`
-  if(guideOpen) card.querySelector('.desktop-guide').open=true
-}
 async function shareScreen(){
   const scope=hostShareScope()
   if(!scope) return toast('Check screen access and your paired workspace first.')
   const name=advancedAccess("mac").device.name
   modal('Share this screen',`<p>Scan on another device and sign in to your paired workspace.</p>
     <div id="screen-qr" role="status">Preparing link…</div>
-    <p>In <b>Desktops → Desktops</b>, find ${state.pool.configured?'<b>'+esc(name)+'</b>':'the coordinator'} and choose <b>Connect</b> or <b>Request control</b>. Review any request here.</p>
+    <p>In <b>Desktops → Desktops</b>, find ${state.pool.configured?'<b>'+esc(name)+'</b>':'the coordinator'} and choose <b>Connect</b>. Review any request here.</p>
     <p class="meta">The link opens Desktops. It doesn’t grant access or start sharing.</p>`)
   const panel=$('#screen-qr')
   const current=()=>dialog.open && panel.isConnected && scope===hostShareScope()
@@ -746,8 +685,7 @@ async function shareScreen(){
 async function openScreenControls(id,trustedOnly=false){
   const fromChat=remotes.showing('desktops')
   const chosen=fromChat || view==='desktops'?id!==state.self && advancedAccess(id).screen:view==='pool'?online && id!==state.self && id!=='mac' && targetDevice(id)?.online &&
-    screenFor(state.assistance,id)?.canRequest && !state.assistance.session:
-    view==='advanced' && id===advancedMachine && advancedAccess().screen
+    screenFor(state.assistance,id)?.canRequest && !state.assistance.session:false
   if(!chosen) return toast('Review the selected machine and screen access first.')
   if(assist.taskActive) return toast('Finish the screen task first.')
   // Preserve the draft. Never redirect it to another machine.
@@ -876,7 +814,6 @@ function desktopCards(){
   return desktopMachines().filter(d=>!d.shared && d.accountId===state.account.id).map(d=>{
     const access=advancedAccess(d.id)
     const device={...d,online:!!(online && d.online)}
-    if(!access.local) device.unpair=()=>command('people-disconnect',d.accountId+'/'+d.id).catch(e=>toast(e.message))
     const session=assist.sessionFor(d.id)
     if(!access.local) return heldDesktop(d.id,desktopControl(device,{
       session,queueAction:desktopQueueAction,chatTitle:()=>undefined,ready:!requestingDesktop && (!remotes.showing('desktops') || reviewTarget()===d.id ||
@@ -884,6 +821,7 @@ function desktopCards(){
       available:access.screen,occupied:!!a?.session,
       trusted:screenFor(a,d.id)?.trusted,blocked:desktopBlocked(screenFor(a,d.id)?.blocked),
       pending:requestingDesktop===d.id,
+      unlock:screenFor(a,d.id)?.unlock?()=>{target=d.id;renderControls();assist.showUnlock()}:undefined,
       async request(trustedOnly){
         if(requestingDesktop) return
         requestingDesktop=d.id
@@ -892,6 +830,7 @@ function desktopCards(){
         catch(error){toast(error.message)}
         finally{requestingDesktop=null;render()}
       },
+      unpair:()=>command('people-disconnect',d.accountId+'/'+d.id).catch(e=>toast(e.message)),
       view:id=>assist.command('assist-view',id),
       stop:id=>assist.command('assist-stop',id).catch(e=>toast(e.message))
     }))
@@ -908,11 +847,9 @@ function desktopCards(){
       message='Screen sharing is unavailable. Check the installed app and screen permissions.'
       if(handlers?.lumaPermissions) add('mac-permissions','Mac permissions…')
     }else if(handlers?.lumaPermissions && Number.isInteger(a.trustedCount)){
-      message=a.trustedCount?'Full control · '+a.trustedCount+' trusted '+(a.trustedCount===1?'pairing':'pairings')+'.':
-        'Each pairing of your own has full control from the start.'
-      add('mac-full-control','Manage full control')
-      if(hostShareScope(access)) add('share-screen','Share this screen','','soft')
-      add('assist-access',a.accounts?.includes(state.account.id)?'Manage requests':'Ask each time',state.account.id,'soft')
+      message=a.trustedCount?'':'Pair a phone or computer to reach this Mac from it.'
+      add('mac-full-control','Your devices…','','soft')
+      if(hostShareScope(access)) add('share-screen','Share this screen')
     }else if(!a.accounts?.includes(state.account.id)){
       message='Screen requests are off for your paired devices.'
       add('assist-access','Set up screen access',state.account.id)
@@ -922,7 +859,9 @@ function desktopCards(){
       else if(state.cloud) add('cloud-info','Pair')
       add('assist-access','Manage access',state.account.id,'soft')
     }
-    return localDesktop(a,{...device,local:true,message,actions,session,queueAction:desktopQueueAction,chatTitle:()=>undefined})
+    if(a?.upstream && !a.upstream.own && (a.upstream.enabled || state.linkedMac?.online)) add('assist-upstream','Linked requests…','','soft')
+    return localDesktop(a,{...device,local:true,message,actions,session,queueAction:desktopQueueAction,chatTitle:()=>undefined,
+      guide:handlers?.lumaDisplaySetup?desktopGuide(device.platform,true):''})
   })
 }
 // The pages of v1 stand in the place of the pages of before (Contract 6.3).
@@ -1064,8 +1003,10 @@ function pagePatch(){
 // off: today's page then says so and nothing is mounted.
 let clipDrawn
 function clipPlace(){
-  if(clipDrawn!==content.firstChild || !$('#clip-results')!==!state.clipSync){
-    content.innerHTML=media.render()
+  // The owner's paired browser is no sender of its own: it has the page, and its Paste.
+  const here=state.clipSync || state.clipPaste!==undefined
+  if(clipDrawn!==content.firstChild || !$('#clip-results')!==!here){
+    content.innerHTML=state.clipPaste===undefined?media.render():'<div id="clip-results"></div>'
     clipDrawn=content.firstChild
     content.querySelector('.filter-bar')?.remove()
     $('#clip-summary')?.replaceChildren()
@@ -1158,24 +1099,6 @@ function timerBanner({id,endsAt}){
     ${icon('Timer')}<time data-deadline="${esc(endsAt)}"></time><span class="flex"></span>
     <button type="button" data-do="stop-timer" data-id="${esc(id)}">${elapsed?'Remove timer':'Stop timer'}</button></div>`
 }
-// Once, after the update that gave each of the owner's pairings full control: which have it, and a stop for each.
-function controlReview(){
-  const held=state.assistance?.controlReview
-  if(!held?.length) return ''
-  const words=d=>d.name+(d.platform==='web'?' (browser)':'')+(d.paired?', paired '+new Date(d.paired).toLocaleDateString():'')
-  const row=d=>'<li><span>'+esc(words(d))+(d.unverified?
-    '<small>No full control: this link is not verified. Pair it again.</small></span>':
-    '</span>'+button('control-stop','Stop','soft',esc(d.id)))+'</li>'
-  return '<strong>These pairings of yours now have full control of this Mac.</strong><ul>'+held.map(row).join('')+
-    '</ul>'+button('control-done','Done','soft')
-}
-// It stands open over the page, not among the notifications that fold behind the bell.
-function renderControlReview(){
-  const review=controlReview()
-  if(!changed('control-review',review)) return
-  $('#control-review').innerHTML=review
-  $('#control-review').hidden=!review
-}
 function renderAlerts(waiting,attention){
   const displayed=chats?.opened()?.chat
   const entries=attention.filter(row=>row.chatId!==displayed).map(({chatId:id,turnId:turn,id:handoff,kind})=>({
@@ -1250,7 +1173,6 @@ function render(scroll=false) {
   renderRail(waiting.length,attention)
   renderControls()
   renderAlerts(waiting,attention)
-  renderControlReview()
   const owner=ownerRow({})?scopeOf(state):''
   assistant.sync({scope:owner,agent:state.agent,devices:state.devices,providerRevision:state.agent?.runRevision,
     available:online && canUseAgent() && state.agent.lumaAgent===true,reason:online?'':'Reconnect to use Luma.'})
@@ -1264,7 +1186,6 @@ function render(scroll=false) {
   }
   if(engineShell) products.peopleAgents(engineShell,{view,engine:state.engine,element:$('#connected-agents')})
   if(view==='advanced'){
-    renderScreenCard()
     $('#advanced-tmux').ontoggle=syncAdvancedSessions
     syncAdvancedSessions()
   }
@@ -1845,7 +1766,6 @@ async function createInvite(browser=false,cloud=false){
       <p class="sync-hint">Expires in <time data-deadline="${info.expires}"></time> · Keep this window open until connected.</p>
       <details><summary>Show QR code</summary><img class="qr" alt="One-time pairing QR code" src="${esc(info.qr)}"></details>
       <div class="row" data-actions>${button('close','Cancel pairing')}</div></div>`,'medium')
-    fullControlNote($('#modal .modal-body'))
     updateTimers()
     $('#dialog .primary')?.focus({preventScroll:true})
     return
@@ -1859,7 +1779,6 @@ async function createInvite(browser=false,cloud=false){
     <div class="row" data-actions>${button('copy-invite',icon('Copy')+'Copy pairing link','primary')}</div>
     ${!browser?'<p>In Luma on the new computer, select <b>+</b> beside <b>Machines</b>, then <b>Pair</b>. Paste the private link and keep this window open until connected.</p>':''}
     ${cloud&&browser?`<div class="sync-setup"><p>${instructions} All browsers signed in to that profile can use this membership.</p>${workspaceLink(member?'Workspace website':'Open workspace')}</div>`:''}</div>`,'medium')
-  fullControlNote($('#modal .modal-body'))
   updateTimers()
 }
 async function copy(value,valid=()=>true){
@@ -1892,10 +1811,6 @@ async function command(action,id='',pointer=false){
   for(const [screen,key] of pairSheets) if(key===action || (screen==='pair' && action==='people-pair')) writeRoute(screenPath(screen))
   if(action==='assist-view' && view==='home') return remotes.open('desktops')
   if(action.startsWith('assist-')) return assist.command(action,id)
-  if(action==='control-stop' || action==='control-done'){
-    await api('assist',action==='control-stop'?{op:'untrust',deviceId:id}:{op:'reviewed'})
-    return refresh()
-  }
   if(action.startsWith('dest-')) return destinationCommand(action,id)
   if(action==='link-browser'){
     const selected=$('#dialog[open] #pair-account')?.value || id
@@ -1935,7 +1850,6 @@ async function command(action,id='',pointer=false){
   if(action.startsWith('sched-')) return schedules.command(action,id)
   if(action.startsWith('files-')) return media.command(action,id)
   switch(action){
-    case 'advanced-screen':return openScreenControls(id)
     case 'share-screen':return shareScreen()
     case 'workflows': case 'overview': case 'chats': case 'desktops': case 'universes': case 'advanced': case 'pool': case 'usage': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'storage': case 'chat':
       navigate(action,id)
@@ -2095,11 +2009,6 @@ for(const [event,open] of [
   if(dialog.open) return
   if(!online) await refresh(true)
   if(online) open()
-})
-window.addEventListener('lumaClipboard',event=>{
-  const text=event.detail?.text
-  if(typeof text==='string' && state.clipSync && state.profile.autoClip && !text.startsWith('luma://pair?'))
-    post('clipboard',{text}).catch(e=>toast(e.message))
 })
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 document.addEventListener('pointermove',e=>{

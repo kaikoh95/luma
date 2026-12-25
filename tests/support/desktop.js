@@ -15,7 +15,7 @@ export function desktop(Assistance, {trusted = true, time = clock({at})} = {}) {
     platform: 'web',
     name: id,
     expiresAt: '2030-01-01T01:00:00.000Z',
-    ...(trusted ? {trustAgent: true} : {screenStopped: true})
+    ...(trusted ? {} : {screenStopped: true})
   }))
   const hub = {
     hostPlatform: 'macos',

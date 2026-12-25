@@ -51,7 +51,7 @@ export async function manageSession(hub,self,data,signal){
   requireThat(Object.keys(data).every(k=>[action==='create'?'name':'ref','target','action',...(self!==baseId?['client']:[])].includes(k)) &&
     (action==='create'?(name===undefined || name==='' || sessionName(name)):action==='kill' && terminalRef(ref)),400,'Choose a valid tmux session.')
   if(target===baseId){
-    requireThat(self===baseId || action==='create' && hub.workspaceOwner?.(self),403,denied)
+    requireThat(self===baseId || action==='create' && hub.ownWeb?.(self),403,denied)
     return manageLocalSession(hub,hub,data,allowed,signal)
   }
   const result=await hub.assistance.relay.direct(self,target,{op:'sessionManage',action,...(client?{client}:{}),...(action==='create'?{name}:{ref})},signal)

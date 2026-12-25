@@ -5,6 +5,7 @@
 // Contracts 5.25 and 5.26: a standing grant is given singly by the grant steps and taken back at once, a connection
 // may stop by itself after a time without the portal, and the hosted door is an argument that is null without it.
 import {NO_ACCOUNT} from './connections.js'
+import {createInstaller, INSTALLABLE} from './connector-install.js'
 import {addLines, agentRows, allowWords, grantLines, programName, reportOf} from './connector-rows.js'
 import {digestOf, lasting, read as readSwitches, wordsOf} from './connector-standing.js'
 import {createWatch} from './connector-watch.js'
@@ -122,7 +123,8 @@ export function createSetup({
   clock,
   random,
   tells = true,
-  hosted = null
+  hosted = null,
+  installer = createInstaller()
 }) {
   // Titles of workflows that were named here, so that a revision that is gone from the rows still has its own.
   const named = new Map()
@@ -658,6 +660,79 @@ export function createSetup({
     return {report}
   }
 
+  // ONE CLICK, from the Mac app alone: the program gets its entry through its own command and then all that the owner
+  // has. Nothing runs before the press, and only the app's own pipe can give it.
+  async function install({requester, input}) {
+    exactly(input, ['program'])
+    const name = input.program
+    if (!INSTALLABLE.includes(name)) refuse('invalid_input', 'program')
+    if (SURFACES[requester.kind] !== 'app') refuse('needs_person')
+    const program = (await installer.find(name)) ?? refuse('not_found')
+    const shown = programName({label: name})
+    const who = identity()
+    const own = () =>
+      live().find(record => record.door === 'local' && !record.asked?.refused && programName(record) === shown)
+    return open(
+      {
+        kind: 'grant',
+        title: `Add Luma to ${shown}?`,
+        label: name,
+        yes: 'Allow',
+        lines: [
+          {label: 'Access', text: allowWords(shown)},
+          {label: 'Program', text: program.file}
+        ],
+        digest: sha({install: name, file: program.file}),
+        connection: 'install-' + name,
+        revision: 1,
+        need: ['os'],
+        commit: async proved => {
+          if (closed) return no('busy')
+          if (identityKey(identity()) !== identityKey(who)) return no('card_changed')
+          if (!(await installer.add(name, program, launcher()))) return no('program_failed')
+          return serial(async () => {
+            if (closed) return no('busy')
+            const held = own()
+            if (held?.access === 'all') return yes(held)
+            const approved = approvedBy(requester, proved)
+            const confirmedBy = who.signedIn ? (who.account ?? 'registration:' + who.registration) : NO_ACCOUNT
+            const id = held?.id ?? newId('conn_', random)
+            const record = held
+              ? {approved, confirmedBy}
+              : {
+                  v: 1,
+                  id,
+                  account: requester.account.id,
+                  confirmedBy,
+                  constellation: requester.constellation,
+                  door: 'local',
+                  device: 'none',
+                  label: name,
+                  reportedName: name,
+                  access: 'all',
+                  scopes: [],
+                  registryRevision: host.parts.registry.revision,
+                  grantRevision: 1,
+                  limits: structuredClone(usualLimits),
+                  switches: {...PRESS_SWITCHES},
+                  approved,
+                  lastUse: null,
+                  base: 'active',
+                  holds: [],
+                  away: null
+                }
+            const change = {op: held ? 'allow' : 'make', id, record, by: null, confirmed: confirmed(proved)}
+            const done = await changeOf(requester, change, true)
+            if (!done.ok) return no(done.code)
+            await sync()
+            return yes(host.view.connection(id))
+          })
+        }
+      },
+      'app'
+    )
+  }
+
   async function setting({view, requester, input}) {
     exactly(input, ['on'])
     if (typeof input.on !== 'boolean') refuse('invalid_input', 'on')
@@ -1022,7 +1097,15 @@ export function createSetup({
     })
 
   const entries = Object.freeze({
-    'agents.list': entry(({view, input}) => (exactly(input, []), agents(view)), {read: true}),
+    'agents.list': entry(
+      async ({view, requester, input}) => {
+        exactly(input, [])
+        const installed = SURFACES[requester.kind] === 'app' ? await installer.installed() : []
+        return {...agents(view), installed}
+      },
+      {read: true}
+    ),
+    'agents.install': entry(install),
     'agents.guard': entry(({input}) => (exactly(input, []), {sentences: gates.sentences()}), {read: true}),
     'agents.state': entry(({input}) => found(proofs.state(oneInput(input))), {read: true}),
     'agents.connect': entry(connect),

@@ -132,6 +132,7 @@ export function previewHistory({runs,find,current,paint,announce,show,canSwitch,
   if(runs.row()) void refresh()
   return {
     running,
+    refresh,
     async start(data){
       // The coordinator may have accepted a job even if the reply was lost.
       // Look up that exact request and never automatically submit it again.

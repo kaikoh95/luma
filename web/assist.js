@@ -37,9 +37,22 @@ export function screenFor(a,id){
   if(id==='mac' && a?.available) return {id,platform:'macos',canRequest:a.canRequest,namedButtons:a.namedButtons}
 }
 
-// Only keys understood by all three desktop helpers. Tab and Escape on a
-// physical keyboard remain local so the viewer never traps keyboard focus.
-const desktopKeys={Enter:'return',Backspace:'backspace',ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'}
+// With the picture focused every key that the browser lets through goes to the computer. Ctrl+Option+Esc leaves it.
+const desktopKeys={Enter:'return',Backspace:'backspace',Delete:'delete',Tab:'tab',Escape:'escape',
+  ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'}
+// The step of one physical key press, or nothing where the press is not for the computer.
+export function keyStep(e){
+  const named=desktopKeys[e.key]
+  const mods=[e.metaKey && 'cmd',e.ctrlKey && 'ctrl',e.altKey && 'alt',e.shiftKey && 'shift'].filter(Boolean)
+  const printable=[...e.key].length===1 && !/[\p{C}\p{Zl}\p{Zp}]/u.test(e.key)
+  if(named) return mods.length?{op:'key',key:named,mods}:{op:'key',key:named}
+  // Option and AltGr write characters of the layout, such as @: those are text.
+  if(!e.metaKey && (!e.ctrlKey || e.getModifierState?.('AltGraph')) && (!e.altKey && !e.ctrlKey || printable && !/[a-z0-9]/i.test(e.key)))
+    return printable?{op:'type',text:e.key}:undefined
+  const code=/^(?:Key([A-Z])|Digit([0-9]))$/.exec(e.code||'')
+  const key=/^[a-z0-9\-=[\]\\;',./`]$/i.test(e.key)?e.key.toLowerCase():(code?.[1]||code?.[2])?.toLowerCase()
+  if(key) return {op:'key',key,mods}
+}
 function desktopKeyboard(image,toggle,deck,send){
   const symbols=Object.fromEntries([..."1234567890-=[]\\;',./\x60"].map((c,i)=>[c,'!@#$%^&*()_+{}|:"<>?~'[i]]))
   let shift=false,caps=false,numbers=false,small=false
@@ -176,13 +189,18 @@ function desktopKeyboard(image,toggle,deck,send){
     update()
   }
   image.onkeydown=e=>{
-    if(document.activeElement!==image || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || toggle.disabled) return
-    const key=desktopKeys[e.key]
-    if(!key && ([...e.key].length!==1 || /[\p{C}\p{Zl}\p{Zp}]/u.test(e.key))) return
+    if(document.activeElement!==image || e.isComposing || toggle.disabled) return
+    if(e.key==='Escape' && e.ctrlKey && e.altKey){
+      e.preventDefault()
+      e.stopPropagation()
+      return toggle.focus()
+    }
+    const step=keyStep(e)
+    if(!step) return
     e.preventDefault()
     e.stopPropagation()
-    if(key==='return' && e.repeat) return
-    send(key?{op:'key',key}:{op:'type',text:e.key})
+    if(step.key==='return' && e.repeat) return
+    send(step)
   }
   return {
     close(){if(!deck.hidden) show(false)},
@@ -225,6 +243,22 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   let timer,stale,epoch=0,pictureVersion=0,stopping='',scope=''
   let idle=0,idleUntil=0,budget=0,minimum=170,throttled=0
   let dismissed,away=false,nextPulse=0,unlockClosed=false
+  // The share that this page had and did not end itself, and what keeps it while the tab is hidden.
+  let had=null,keeping=null
+  function awake(){
+    if(!keeping) return
+    clearTimeout(keeping[0])
+    clearInterval(keeping[1])
+    keeping=null
+  }
+  function hide(){
+    awake()
+    if(!had) return
+    const {id,target:at}=had
+    const beat=()=>void Promise.resolve(api('assist',{op:'heartbeat',id,target:at,hidden:true})).catch(()=>{})
+    beat()
+    keeping=[setTimeout(beat,3000),setInterval(beat,30000)]
+  }
   const after=ms=>new Promise(done=>setTimeout(done,ms))
   // Sends the sealed password, and connects once the Mac says that it is open. Answers with the words to show.
   async function unlock(password){
@@ -434,6 +468,13 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     }
     if(plan && !currentReview()) clearPlan(true)
     const ended=!s && access()?.ended
+    if(id && !local) had={id,target:assigned(s)}
+    // A share that was lost to a silence or to sleep comes back by itself, under full control alone.
+    if(ended && had && ended.id===had.id && ['lost','asleep'].includes(ended.reason) && !document.hidden &&
+      had.target===destination() && selected() && target()?.trusted===true && target()?.canRequest && !target()?.blocked){
+      had=null
+      void send('request',{trustedOnly:true}).then(()=>refresh(true)).catch(()=>{})
+    }
     if(!target()?.blocked) unlockClosed=false
     // The form stays as it is while the Mac is locked: a redraw would take the typed password with it.
     const signatureNext=JSON.stringify(!s && target()?.unlock===true && !unlockClosed?['unlock',destination()]:
@@ -487,7 +528,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
         <span hidden id="live-marker" aria-hidden="true"></span>
       </div>
       <div id="live-work" hidden></div>
-      <div class="live-tools">
+      <p id="live-keys" class="live-keys">Keys go to the computer. Ctrl+Option+Esc leaves the picture.</p><div class="live-tools">
         <button class="btn" data-do="assist-zoom">Expand</button>
         <button class="btn" data-do="assist-type">Type</button>
         <button class="btn" type="button" id="live-key" aria-controls="live-keyboard" aria-expanded="false" title="Keyboard">
@@ -1020,7 +1061,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   async function command(action,id){
     const a=state()?.assistance, s=a?.session
     const local=hosting(s),mac=hostPlatform()==='macos'
-    if(action==='assist-terminal-access' && owner && a?.upstream?.terminalAvailable){
+    if(action==='assist-terminal-access' && owner && a?.upstream?.terminalAvailable && !a.upstream.own){
       const allowed=a.upstream.terminalDirect
       return modal('Linked tmux access',`<p>${esc(state().linkedMac?.accountName||'Linked Constellation')} · ${allowed?'Allowed':'Off'}</p>
         <p class="setup-notice">The Constellation owner can view terminals, type commands, create and end tmux sessions from the coordinator and its signed-in web workspace without asking each time. Commands run as your desktop user.</p>
@@ -1029,11 +1070,10 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     }
     if(['assist-terminal-on','assist-terminal-off'].includes(action) && owner && a?.upstream?.terminalAvailable &&
        (action==='assist-terminal-off' || state().linkedMac?.online)) return notify('terminalAccess',{allow:action==='assist-terminal-on'})
-    if(action==='assist-upstream' && owner && a?.upstream && (a.upstream.enabled || state().linkedMac?.online)){
+    if(action==='assist-upstream' && owner && a?.upstream && !a.upstream.own && (a.upstream.enabled || state().linkedMac?.online)){
       const allowed=a.upstream.enabled
       return modal('Linked screen requests',`<p>Allow my linked account to request this screen.</p>
-        <p class="setup-notice">${a.upstream.trusted?'Full control is on for your linked coordinator and its signed-in owner workspace. Turning off requests removes this access.':'Requests need approval here unless you grant full control.'} A viewer can see the main display, type, scroll and click until either side stops or disconnects.</p>
-        ${mac && handlers?.lumaPermissions?button('mac-full-control',a.upstream.trusted?'Manage full control…':'Set up full control…'):''}
+        <p class="setup-notice">Requests need approval here. A viewer can see the main display, type, scroll and click until either side stops or disconnects.</p>
         <div class="row">${button(allowed?'assist-disconnect':'assist-connect',allowed?'Turn off':'Allow requests',allowed?'danger':'primary')}${button('close','Cancel')}</div>`)
     }
     if(['assist-connect','assist-disconnect'].includes(action) && owner && a?.upstream && (action==='assist-disconnect' || state().linkedMac?.online))
@@ -1042,18 +1082,15 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       const account=state().accounts.find(p=>p.id===id)
       if(!account) return
       const allowed=a?.accounts?.includes(id)
-      const trust=mac && id==='owner' && Number.isInteger(a.trustedCount)
-      const count=a.trustedCount-Number(!!a.upstream?.trusted)
-      return modal('Screen control · This '+(mac?'Mac':'computer'),`<p>${esc(account.name)} · ${!allowed?'Off':trust && count?'Full control for '+count+' trusted pairing'+(count===1?'':'s'):'Ask each time'}</p>
+      return modal('Screen control · This '+(mac?'Mac':'computer'),`<p>${esc(account.name)} · ${allowed?'Ask each time':'Off'}</p>
         <p class="setup-notice">${allowed?'Turning off screen requests also ends an active session.':'Allow paired devices and signed-in browsers on this account to request screen control. This permission is separate from shared actions.'}</p>
         <p>Ask each time requires approval here. The viewer can see the main display, click, scroll and type until either side stops or disconnects.</p>
-        ${trust?'<p>Full control skips future prompts for one pairing. For a web workspace, that includes every browser signed into the linked account. Finish setup on this Mac.</p>'+
-          (window.webkit?.messageHandlers?.lumaPermissions?button('mac-full-control',a.trustedCount?'Manage full control…':'Set up full control…','primary'):'<p class="meta">In the Mac app, open Luma → Mac permissions.</p>'):''}
         ${desktopGuide(hostPlatform(),true)}
         <div class="row">${button(allowed?'assist-revoke':'assist-allow',allowed?'Turn off requests':'Allow requests',allowed?'danger':'primary',id)}${button('close','Cancel')}</div>`)
     }
     if(owner && (action==='assist-revoke'||action==='assist-allow')) return notify('access',{accountId:id,allow:action==='assist-allow'})
     if(action==='assist-stop' && s && (!id || id===s.id)){
+      had=null
       stopping=s.id
       epoch++
       clearTimeout(timer)
@@ -1190,8 +1227,24 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     clearFrame()
     idle=idleUntil=0
   }
-  document.addEventListener('visibilitychange',()=>document.hidden?pause():schedule())
-  window.addEventListener('pagehide',pause)
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden){
+      pause()
+      hide()
+    }else{
+      awake()
+      schedule()
+    }
+  })
+  window.addEventListener('pagehide',event=>{
+    pause()
+    awake()
+    // A page that will not come back ends its share, from a hidden tab too.
+    if(event?.persisted || !had) return
+    const {id,target:at}=had
+    had=null
+    void Promise.resolve(api('assist',{op:'stop',id,target:at,leaving:true})).catch(()=>{})
+  })
   window.addEventListener('pageshow',schedule)
   // Resolve the destination again at the moment a task opens. The existing
   // screen consent and Start flow are the only route to input on this desktop.

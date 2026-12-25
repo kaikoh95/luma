@@ -258,7 +258,7 @@ export class CloudTasks {
   get active(){return this.samePortal && this.hub.data.cloud?.expires>Date.now()}
   get signedIn(){return this.active && !!this.hub.data.cloud.machineId && !this.hub.data.cloud.signedOut}
   async publicNote(self,op,note,text){
-    requireThat(this.signedIn && (self===baseId || this.pairingOwner(self)),403,'Sign in on the coordinator to share a note.')
+    requireThat(this.signedIn && (self===baseId || this.engineOwner(self)),403,'Sign in on the coordinator to share a note.')
     const {key}=this.hub.data.cloud
     let result
     try{
@@ -773,7 +773,7 @@ export class CloudTasks {
             const open=this.own.status.open
             if(open?.issuer===self) state.browserSession.pairing=open
           }
-          if(hub.terminal && ['macos','linux'].includes(hub.hostPlatform)) state.browserSession.ownerTerminalV1=true
+          if(this.engineOwner(self) && hub.terminal && ['macos','linux'].includes(hub.hostPlatform)) state.browserSession.ownerTerminalV1=true
           if(hub.invite?.issuer===self && hub.invite.expires>Date.now())
             state.browserSession.openInvitation=hub.invite.invitationId
         }

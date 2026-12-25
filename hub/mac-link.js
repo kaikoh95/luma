@@ -251,12 +251,19 @@ export class MacLink {
         peer.capture={auto:start && profile.autoClip!==false,autoMedia:start && profile.autoMedia!==false}
       }
       this.#save({...peer,id:response.deviceId,name:data.name,accountName,token:response.token})
+      // Whether the code was the owner's own: the person who links then takes that computer as theirs.
+      this.ownPaired=response.account?.id==='owner' && response.account.role==='owner'
       return this.info
     } finally {this.#pairing=false}
   }
   // The device id alone is insufficient. A new pairing, restart, permission
   // change or lost connection also invalidates any pending capture.
   stopCapture(){this.#capture=null}
+  // Whether this pairing takes this Mac's own copies at all. The coordinator is asked again for each one.
+  capturing(){
+    const peer=this.#peer, may=peer?.capture && peer.host!==site && !this.#changing?peer.capture:undefined
+    return {text:may?.auto===true,media:may?.autoMedia===true}
+  }
   captureState(state){
     const peer=this.#peer
     const me=state.devices?.find(d=>d.id===peer?.id)

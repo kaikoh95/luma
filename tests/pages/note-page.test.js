@@ -651,3 +651,25 @@ test('go with the ID of a note gives the page of notes that ID in its seed, and 
   assert.equal(gone.asked('notes.heads').length, 1)
   gone.shell.dispose()
 })
+
+test('after a note was deleted from its page, Undo over the list restores it', async () => {
+  const page = world({path: one})
+  await page.draw()
+  await flush()
+  const [editor] = page.editors
+  const asked = []
+  const {store} = editor.options
+  const request = store.request.bind(store)
+  store.request = async data => (asked.push(data), data.op === 'restore' ? {} : request(data))
+  editor.options.closed(one, false, false, one)
+  await flush()
+  assert.ok(page.words().includes('Note deleted.'))
+  page
+    .named('btn')
+    .find(node => node.textContent === 'Undo')
+    .click()
+  await flush()
+  assert.deepEqual(asked.at(-1), {kind: 'notes', op: 'restore', id: one})
+  assert.ok(!page.words().includes('Note deleted.'))
+  page.shell.dispose()
+})

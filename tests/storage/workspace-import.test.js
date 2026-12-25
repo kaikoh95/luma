@@ -139,6 +139,7 @@ const full = {
   screenLink: null,
   screenLinkTrust: [],
   terminalLink: null,
+  ownLink: null,
   linkAttempts: [],
   jobs: [{id: idOf(31), action: 'made-up', status: 'done'}],
   v1: {workspace: idOf(41), account: idOf(42), state: 'imported', folder: 'before-v1-2026-12-25'},

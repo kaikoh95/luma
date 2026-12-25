@@ -23,7 +23,7 @@ export class ScreenRelay {
   ownerViewer(viewer,host){
     const {hub}=this.service
     return host.device.accountId==='owner' && host.device.platform==='macos' && inventoryOwner(hub,viewer) &&
-      (viewer===baseId || hub.workspaceOwner?.(viewer)===true && !hub.clipOwner(viewer)?.screenStopped)
+      (viewer===baseId || hub.ownWeb?.(viewer)===true && !hub.clipOwner(viewer)?.screenStopped)
   }
   eligible(viewer,target){
     const {hub,now}=this.service
@@ -234,7 +234,31 @@ export class LinkedScreen {
   constructor(service,link){
     Object.assign(this,{service,link})
   }
-  get enabled(){return !!this.link.info && this.service.hub.data.screenLink===this.link.info.id}
+  // This Mac's own yes for exactly this link, given by linking it here or by the switch. What the other computer
+  // answers about itself is never one.
+  get enabled(){
+    const id=this.link.info?.id
+    return !!id && this.service.hub.data.screenLink===id
+  }
+  // That the link is the person's own computer is a yes of its own: given by linking it as such, or by Turn on at
+  // this Mac. Requests that are on, or a later answer of the other computer, never make one.
+  get own(){
+    const id=this.link.info?.id
+    return !!id && this.service.hub.data.ownLink===id
+  }
+  adopt(own){
+    const {hub}=this.service
+    if(own){
+      if(!this.listening) this.instance=randomUUID()
+      hub.data.screenLink=hub.data.ownLink=this.link.info.id
+    }else{
+      delete hub.data.screenLink
+      delete hub.data.terminalLink
+      delete hub.data.ownLink
+    }
+    hub.save()
+    this.poll()
+  }
   get listening(){return this.enabled || this.terminal.enabled}
   get inventoryV1(){return this.listening && ['macos','linux'].includes(this.service.hub.hostPlatform)}
   get current(){
@@ -243,24 +267,28 @@ export class LinkedScreen {
   }
   // Remember only an authenticated native choice for this coordinator.
   // The linked computer can revoke screen access independently of tmux.
-  setTrust(enabled,agent){
+  setTrust(enabled){
     const {hub}=this.service
-    const wasEnabled=this.enabled
+    const wasEnabled=this.enabled,wasOwn=this.own
     if(enabled){
       if(!this.listening) this.instance=randomUUID()
-      hub.data.screenLink=this.link.info.id
-      hub.data.screenLinkTrust={id:this.link.info.id,agent}
+      hub.data.screenLink=hub.data.ownLink=this.link.info.id
       delete hub.data.screenLinkStopped
     }else{
+      delete hub.data.ownLink
       delete hub.data.screenLinkTrust
       // The stop of full control, kept until it is given again.
       hub.data.screenLinkStopped=this.link.info.id
+      delete hub.data.terminalLink
+      this.terminal.clear()
+      this.directReply=null
       this.service.stopPaired('linked:'+this.link.info.id)
       if(this.current) this.service.stop()
     }
     try{hub.save()}catch(error){
       delete hub.data.screenLinkTrust
       if(!wasEnabled) delete hub.data.screenLink
+      if(!wasOwn) delete hub.data.ownLink
       throw error
     }
     if(!this.current) this.poll()
@@ -270,8 +298,11 @@ export class LinkedScreen {
     requireThat(this.terminal.available && typeof allow==='boolean',409,'Connect a desktop with tmux first.')
     if(allow===this.terminal.enabled) return
     if(allow){
+      // The switch for the terminals alone is a yes for them: it lifts a stop and gives nothing else back.
+      const stopped=hub.data.screenLinkStopped
+      delete hub.data.screenLinkStopped
       hub.data.terminalLink=this.link.info.id
-      try{hub.save()}catch(error){delete hub.data.terminalLink;throw error}
+      try{hub.save()}catch(error){delete hub.data.terminalLink;hub.data.screenLinkStopped=stopped;throw error}
     }else{
       if(!this.enabled) return this.disconnect()
       delete hub.data.terminalLink
@@ -285,15 +316,24 @@ export class LinkedScreen {
     requireThat(this.link.info && this.service.adapter && typeof allow==='boolean',409,'Add this computer to a Constellation first.')
     if(!allow){
       if(this.current) this.service.stop()
-      if(!this.terminal.enabled) return this.disconnect()
-      delete this.service.hub.data.screenLink
-      delete this.service.hub.data.screenLinkTrust
+      const {data}=this.service.hub,id=this.link.info.id
+      // A stop that holds: it takes the terminals and what the link paired, also while the other computer is away.
+      data.screenLinkStopped=id
+      delete data.ownLink
+      delete data.terminalLink
+      this.terminal.clear()
+      this.directReply=null
+      this.service.stopPaired('linked:'+id)
+      delete data.screenLink
+      delete data.screenLinkTrust
+      if(!this.terminal.enabled) this.disconnect()
+      else this.poll()
       this.service.hub.save()
-      this.poll()
       return
     }
     if(this.enabled) return
     if(!this.listening) this.instance=randomUUID()
+    delete this.service.hub.data.screenLinkStopped
     this.service.hub.data.screenLink=this.link.info.id
     this.service.hub.save()
     this.poll()
@@ -305,7 +345,9 @@ export class LinkedScreen {
     this.directReply=null
     this.instance=randomUUID()
     clearTimeout(this.timer)
-    if(this.service.hub.data.screenLink || this.service.hub.data.terminalLink || this.service.hub.data.screenLinkTrust){
+    const {data}=this.service.hub
+    if(data.screenLink || data.ownLink || data.terminalLink || data.screenLinkTrust){
+      delete data.ownLink
       delete this.service.hub.data.terminalLink
       delete this.service.hub.data.screenLink
       delete this.service.hub.data.screenLinkTrust

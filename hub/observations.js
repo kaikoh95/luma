@@ -143,7 +143,7 @@ export async function tmuxPending(hub,self,device,select,signal){
   const reply=(text,failed=false)=>({reply:text,job:null,...(failed?{failed:true}:{}),engine:{type:'observation',name:'tmux'}})
   const sender=hub.clipOwner(self),target=hub.clipOwner(device.id)
   const valid=()=>!signal?.aborted && sender && sender===hub.clipOwner(self) && hub.identity(self).id==='owner' &&
-    target && target===hub.clipOwner(device.id) && (self===baseId || hub.workspaceOwner?.(self)) &&
+    target && target===hub.clipOwner(device.id) && (self===baseId || hub.ownWeb?.(self)) &&
     !device.shared && device.accountId==='owner' && ['macos','linux'].includes(device.platform)
   if(!valid()) return reply('Open the owner workspace and choose your Mac or Linux desktop to check tmux.',true)
   if(!device.online) return reply('This machine is offline. Reconnect it to check tmux.',true)

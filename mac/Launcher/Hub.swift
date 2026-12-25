@@ -54,11 +54,18 @@ final class Hub: PressHub {
         var trustedSession: String? = nil
         var screenRequest: String? = nil
         var screenPaired: Bool? = nil
-        var granted: [Granted]? = nil
-        var controlReview: Int? = nil
+        var clipboard: ClipWanted? = nil
     }
-    /// Full control that was given in the last day.
-    struct Granted: Decodable, Equatable { let name, at: String }
+    struct ClipWanted: Decodable, Equatable { let text, media: Bool }
+    struct ClipRoute: Decodable, Sendable {
+        struct Local: Decodable, Sendable { let text, media: Bool }
+        struct Linked: Decodable, Sendable {
+            let id, key: String
+            let autoMedia: Bool
+        }
+        let local: Local
+        var linked: Linked? = nil
+    }
     struct ScreenPermissions: Decodable, Equatable {
         let screenRecording: Bool
         let accessibility: Bool
@@ -213,7 +220,7 @@ final class Hub: PressHub {
     struct ScreenPairings: Decodable, Equatable {
         struct Device: Decodable, Equatable, Identifiable {
             let id, name, platform: String
-            let trusted, agent: Bool
+            let trusted: Bool
             var requestId: String? = nil
             var requests: Bool? = nil
             // A web pairing's kind ("workspace" or "link") and the date it was made. Older rows have no date.
@@ -239,8 +246,8 @@ final class Hub: PressHub {
     func screenPairings() async throws -> ScreenPairings {
         try JSONDecoder().decode(ScreenPairings.self, from: await hostData("trust"))
     }
-    func trust(_ device: ScreenPairings.Device, enabled: Bool, agent: Bool) async throws {
-        var change: [String: Any] = ["deviceId": device.id, "enabled": enabled, "agent": agent]
+    func trust(_ device: ScreenPairings.Device, enabled: Bool) async throws {
+        var change: [String: Any] = ["deviceId": device.id, "enabled": enabled]
         if enabled, let request = device.requestId { change["requestId"] = request }
         let body = try JSONSerialization.data(withJSONObject: change)
         _ = try await hostData("trust", body: body)
@@ -256,6 +263,15 @@ final class Hub: PressHub {
     }
     func acknowledgeIndicator(_ id: String) async throws {
         _ = try await hostData("indicator", body: JSONEncoder().encode(["id": id]))
+    }
+
+    /// A text that was copied on this Mac. The hub decides where it goes.
+    func clip(_ text: String) async throws {
+        _ = try await hostData("clip", body: JSONEncoder().encode(["text": text]), timeout: 45)
+    }
+    func clipRoute() async throws -> ClipRoute {
+        try JSONDecoder().decode(ClipRoute.self, from: await hostData("clip-route", body: Data("{}".utf8),
+                                                                                  timeout: 15))
     }
 
     func pressCard(_ handoff: String) async throws -> PressCard {
@@ -319,16 +335,14 @@ final class Hub: PressHub {
             let screenRequest: String?
             let screenPaired: Bool?
             let asking: [Asking]?
-            let granted: [Granted]?
-            let controlReview: Int?
+            let clipboard: ClipWanted?
         }
         if let status = try? JSONDecoder().decode(Summary.self, from: data) {
             guard status.pending >= 0, status.working >= 0, status.waiting >= 0,
                   (status.screenAccounts ?? 0) >= 0 else { throw StartupError("Invalid coordinator counts.") }
             let setup = SetupStatus(screenAccounts: status.screenAccounts, agent: status.agent, linked: status.linked,
                                     trustedSession: status.trustedSession, screenRequest: status.screenRequest,
-                                    screenPaired: status.screenPaired, granted: status.granted,
-                                    controlReview: status.controlReview)
+                                    screenPaired: status.screenPaired, clipboard: status.clipboard)
             return (status.pending, status.sharing, setup, status.working, status.waiting, status.asking ?? [])
         }
         // An old snapshot can still describe setup and pending requests, but

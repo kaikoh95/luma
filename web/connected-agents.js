@@ -26,6 +26,11 @@ const DEVICE_ACTIONS = {
 }
 const day = time => new Date(time).toISOString().slice(0, 10)
 const LINE_NAMES = {claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', other: 'Other agents'}
+const SAME_PROGRAM = {
+  claude: ['claude', 'claude-code'],
+  codex: ['codex', 'codex-mcp-client'],
+  gemini: ['gemini', 'gemini-cli-mcp-client']
+}
 // How often the list is read again while an agent has not been reached or has work running.
 const POLL_MS = 3000,
   FRESH_MS = 2000
@@ -171,6 +176,7 @@ export function mount(host, SHELL, seed) {
   const jobBox = h('div', {className: 'luma-agents-job', role: 'status'})
   const formBox = h('div')
   const addBox = h('div')
+  const easyBox = h('div')
   const list = h('ul', {className: 'luma-agents-list'})
   const hint = h('p', {className: 'luma-agents-status'})
   const hostedBox = h('div', {className: 'luma-agents-hosted'})
@@ -195,6 +201,7 @@ export function mount(host, SHELL, seed) {
     notice,
     jobBox,
     formBox,
+    easyBox,
     addBox,
     list,
     hostedBox
@@ -428,6 +435,7 @@ export function mount(host, SHELL, seed) {
       row => JSON.stringify([row, machineOf(row)?.union, data.sentences, data.setting])
     )
     drawHosted()
+    drawEasy()
     drawAdd()
     openChosen()
   }
@@ -439,13 +447,109 @@ export function mount(host, SHELL, seed) {
     openForm(null, row.label)
   }
 
-  // The line that a person copies into a program, there before any program has connected.
+  // The one block of lines to copy: one program chosen, one button, one block of code. It is shut until opened.
+  const add = {program: 'claude', target: '', open: false, note: ''}
   function drawAdd() {
     if (!data.add) return addBox.replaceChildren()
-    const signature = JSON.stringify(data.add)
+    // A connection with a line of its own, such as one of another computer, is named beside the program.
+    const named = data.rows.filter(
+      row => row.state !== 'ended' && row.lines && !(row.door === 'local' && AGENT_NAMES.includes(row.label))
+    )
+    if (!named.some(row => row.connection === add.target)) add.target = ''
+    const signature = JSON.stringify([data.add, named.map(row => [row.connection, row.machine.name, row.lines]), add])
     if (addBox.signature === signature) return
     addBox.signature = signature
-    swap(addBox, [copyLines(data.add, 'Add Luma to…', 'add', !data.rows.length)])
+    const lines = named.find(row => row.connection === add.target)?.lines ?? data.add
+    const choose = (key, label, name, entries) => {
+      const pick = h(
+        'select',
+        {'aria-label': label, 'data-action': name},
+        ...entries.map(([value, text]) => h('option', {value, text, selected: value === add[key]}))
+      )
+      pick.value = add[key]
+      pick.addEventListener('change', event => {
+        event.stopPropagation?.()
+        add[key] = pick.value
+        drawAdd()
+      })
+      return h('label', {className: 'field'}, h('span', {text: label}), pick)
+    }
+    const code = h('pre', {text: lines[add.program], tabIndex: 0})
+    const copy = action('copy', 'Copy', async () => {
+      try {
+        await view.navigator.clipboard.writeText(lines[add.program])
+        say('Copied.')
+      } catch {
+        view.getSelection().selectAllChildren(code)
+        say('Select the line and copy it.')
+      }
+    })
+    const node = h(
+      'details',
+      {'data-part': 'add', open: add.open, className: 'luma-agents-add'},
+      h('summary', {text: 'Add Luma to a program'}),
+      add.note && h('p', {role: 'alert', text: add.note}),
+      named.length > 0 &&
+        choose('target', 'For', 'add-target', [
+          ['', 'This computer'],
+          ...named.map(row => [row.connection, `${row.label} on ${row.machine.name}`])
+        ]),
+      choose('program', 'Program', 'add-program', Object.entries(LINE_NAMES)),
+      lines.note && h('p', {text: lines.note}),
+      code,
+      h('div', {className: 'luma-agents-actions'}, copy)
+    )
+    node.addEventListener('toggle', () => {
+      add.open = node.open
+    })
+    const focused = addBox.contains(document.activeElement) && document.activeElement.getAttribute('data-action')
+    addBox.replaceChildren(node)
+    if (focused) addBox.querySelector(`[data-action="${focused}"]`)?.focus({preventScroll: true})
+  }
+
+  // One row for each program of this computer that has no connection. Only the Mac app can press it.
+  function drawEasy() {
+    const native = view.webkit?.messageHandlers?.lumaPress
+    const held = name =>
+      data.rows.some(row => row.state !== 'ended' && row.door === 'local' && SAME_PROGRAM[name].includes(row.label))
+    const missing = SHELL.surface === 'app' && native ? (data.installed ?? []).filter(name => !held(name)) : []
+    const signature = JSON.stringify(missing)
+    if (easyBox.signature === signature) return
+    easyBox.signature = signature
+    swap(
+      easyBox,
+      missing.map(name =>
+        h(
+          'div',
+          {className: 'luma-agents-row luma-agents-easy'},
+          h('strong', {text: LINE_NAMES[name]}),
+          action('install-' + name, 'Connect', () => install(name), `Connect ${LINE_NAMES[name]}`)
+        )
+      )
+    )
+  }
+
+  // Where Luma could not add itself, the line to copy opens with one sentence.
+  function fallback(name) {
+    Object.assign(add, {program: name, target: '', open: true})
+    add.note = `Luma could not add itself to ${LINE_NAMES[name]}. Copy this line instead.`
+    say()
+    drawAdd()
+    addBox.querySelector('summary')?.focus()
+  }
+
+  async function install(name) {
+    say()
+    add.note = ''
+    let value
+    try {
+      value = await call('agents.install', {program: name})
+    } catch {
+      if (!disposed) fallback(name)
+      return
+    }
+    if (disposed) return
+    await confirm(value, {done: `${LINE_NAMES[name]} is connected.`, onFail: () => fallback(name)})
   }
 
   // The hosted door, only where the hub has its option (Contract 5.26). It is off until the owner turns it on.
@@ -601,32 +705,8 @@ export function mount(host, SHELL, seed) {
     return [
       h('h3', {text: row.label}),
       ...facts,
-      row.lines && copyLines(row.lines, 'Line to copy', 'lines', !row.reached),
       buttons.length && h('div', {className: 'luma-agents-actions'}, ...buttons)
     ]
-  }
-
-  function copyLines(lines, title, part, open) {
-    return h(
-      'details',
-      {'data-part': part, open},
-      h('summary', {text: title}),
-      lines.note && h('p', {text: lines.note}),
-      ...Object.entries(lines).map(([kind, text]) => {
-        if (kind === 'note') return null
-        const code = h('pre', {text, tabIndex: 0})
-        const copy = action('copy-' + kind, `Copy for ${LINE_NAMES[kind] ?? kind}`, async () => {
-          try {
-            await view.navigator.clipboard.writeText(text)
-            say('Copied. Paste it into the agent’s settings or terminal.')
-          } catch {
-            view.getSelection().selectAllChildren(code)
-            say('Copy did not work. The line is selected: copy it by hand.')
-          }
-        })
-        return h('div', {}, code, copy)
-      })
-    )
   }
 
   // ---------------------------------------------------------------- acting
@@ -687,7 +767,7 @@ export function mount(host, SHELL, seed) {
   }
 
   // The proofs of one confirmation. A second one takes the place of the first.
-  async function confirm(first, {done, row, onDone, toolbar: toToolbar = !onDone}) {
+  async function confirm(first, {done, row, onDone, onFail, toolbar: toToolbar = !onDone}) {
     job?.abort()
     const mine = (job = new AbortController())
     const native = view.webkit?.messageHandlers?.lumaPress
@@ -779,6 +859,7 @@ export function mount(host, SHELL, seed) {
       say(OUTCOMES[last.outcome] ?? wordsFor(last.code ?? last.state))
       await refresh()
       if (row) focusRow(row)
+      if (last.code === 'program_failed') onFail?.()
     }
   }
 
@@ -1084,14 +1165,27 @@ export function mount(host, SHELL, seed) {
     })
     labelBox.spellcheck = false
     labelBox.value = label
-    labelBox.setAttribute('list', `${prefix}-agents`)
+    const kind = h(
+      'select',
+      {id: `${prefix}-agent`, 'data-action': 'agent'},
+      ...Object.entries({...LINE_NAMES, other: 'Other'}).map(([value, text]) => h('option', {value, text}))
+    )
+    kind.value = AGENT_NAMES.includes(label) ? label : label ? 'other' : 'claude'
+    if (kind.value !== 'other') labelBox.value = kind.value
+    const named = h('label', {className: 'field'}, h('span', {text: 'Name'}), labelBox)
+    named.hidden = kind.value !== 'other'
+    kind.addEventListener('change', () => {
+      named.hidden = kind.value !== 'other'
+      labelBox.value = named.hidden ? kind.value : ''
+      if (!named.hidden) labelBox.focus()
+    })
     const card = h('dl', {className: 'luma-agents-card'})
     const problem = h('p', {className: 'luma-agents-problem', role: 'alert'})
     const accept = row?.newActions.length ? h('input', {type: 'checkbox'}) : null
 
     const scopes = data.offers.map(offer => {
       const grant = row?.scopes.find(one => one.scope === offer.scope)
-      const box = h('input', {type: 'checkbox', checked: Boolean(grant)})
+      const box = h('input', {type: 'checkbox', checked: Boolean(grant) || Boolean(row?.all)})
       const entry = {offer, grant, box, chosen: new Map(), node: null}
       const field = NEEDS_FIELD.includes(offer.needs) ? offer.needs : null
       const items = h('div', {className: 'luma-agents-items'})
@@ -1131,7 +1225,7 @@ export function mount(host, SHELL, seed) {
       const add = item => {
         if (shown.has(item.key)) return
         shown.add(item.key)
-        const stored = storedItems(field, entry.grant).some(one => one.key === item.key)
+        const stored = Boolean(row?.all) || storedItems(field, entry.grant).some(one => one.key === item.key)
         const tick = h('input', {
           type: 'checkbox',
           checked: stored,
@@ -1302,9 +1396,53 @@ export function mount(host, SHELL, seed) {
       })
       if (!row && !disposed) {
         const added = data.rows.find(one => !before.has(one.connection))
+        if (added?.lines) {
+          // Its own line is the one to copy now.
+          const program = AGENT_NAMES.includes(added.label) ? added.label : 'other'
+          Object.assign(add, {target: added.connection, program, open: true, note: ''})
+          drawAdd()
+        }
         if (added) focusRow(added.connection)
       }
     }
+
+    const actions = h(
+      'div',
+      {className: 'luma-agents-actions'},
+      h('button', {type: 'submit', text: row ? 'Save access' : 'Connect'}),
+      !row && h('button', {type: 'button', text: 'Close', onclick: closeForm})
+    )
+    const ticks = [
+      h('fieldset', {}, h('legend', {text: 'Access'}), h('ul', {}, ...scopes.map(entry => entry.node))),
+      accept &&
+        h(
+          'fieldset',
+          {},
+          h('legend', {text: 'New actions'}),
+          h('label', {className: 'check'}, accept, h('span', {text: 'Accept the new actions listed here'})),
+          ...newGroups.map(group => group.node)
+        ),
+      h('h4', {text: 'What you are confirming'}),
+      card,
+      problem,
+      actions
+    ]
+    // Allow everything is the one main button. The ticks are behind Choose…, as the connection has them today.
+    const everything =
+      row &&
+      (row.all
+        ? h('p', {text: 'It may do everything you can.'})
+        : h('button', {
+            type: 'button',
+            className: 'btn primary',
+            text: 'Allow everything',
+            'data-action': 'allow-all',
+            onclick: () => {
+              const connection = row.connection
+              closeForm()
+              act(row, 'agents.allow', {connection})
+            }
+          }))
 
     const node = h(
       'form',
@@ -1321,47 +1459,19 @@ export function mount(host, SHELL, seed) {
       },
       h('h3', {text: row ? `Change access of ${row.label}` : 'Connect an agent'}),
       row ? null : h('label', {className: 'field'}, h('span', {text: 'Machine'}), machineBox),
-      row
-        ? null
-        : h(
-            'label',
-            {className: 'field'},
-            h('span', {text: 'Agent'}),
-            labelBox,
-            h('datalist', {id: `${prefix}-agents`}, ...AGENT_NAMES.map(value => h('option', {value})))
-          ),
-      h(
-        'fieldset',
-        {},
-        h('legend', {text: 'Access'}),
-        h('p', {
-          text:
-            'Ask and look is recommended: ' +
-            data.offers
-              .filter(offer => offer.recommended)
-              .map(offer => offer.words)
-              .join('; ') +
-            '.'
-        }),
-        h('ul', {}, ...scopes.map(entry => entry.node))
-      ),
-      accept &&
-        h(
-          'fieldset',
-          {},
-          h('legend', {text: 'New actions'}),
-          h('label', {className: 'check'}, accept, h('span', {text: 'Accept the new actions listed here'})),
-          ...newGroups.map(group => group.node)
-        ),
-      h('h4', {text: 'What you are confirming'}),
-      card,
-      problem,
-      h(
-        'div',
-        {className: 'luma-agents-actions'},
-        h('button', {type: 'submit', text: row ? 'Save access' : 'Connect'}),
-        h('button', {type: 'button', text: 'Close', onclick: closeForm})
-      ),
+      row ? null : h('label', {className: 'field'}, h('span', {text: 'Agent'}), kind),
+      row ? null : named,
+      ...(row
+        ? [
+            everything,
+            h('details', {'data-part': 'choose'}, h('summary', {text: 'Choose…'}), ...ticks.filter(Boolean)),
+            h(
+              'div',
+              {className: 'luma-agents-actions'},
+              h('button', {type: 'button', text: 'Close', onclick: closeForm})
+            )
+          ]
+        : ticks),
       row && standingPart(row),
       row && awayPart(row)
     )
@@ -1370,8 +1480,8 @@ export function mount(host, SHELL, seed) {
     form = {node, connection: row?.connection ?? null}
     formBox.replaceChildren(node)
     preview()
-    if (row) node.querySelector('input')?.focus()
-    else labelBox.focus()
+    if (row) node.querySelector('button')?.focus()
+    else kind.focus()
   }
 
   let skeleton = loadingShell(host, {label: 'Loading connected agents', kind: 'compact', document})

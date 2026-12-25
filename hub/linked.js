@@ -47,9 +47,11 @@ export class LinkedMac {
     this.online=true;this.refused=false
     // A linked Mac may offer repeat access only for the current owner
     // pairing. The machine name and account label are display data only.
-    const machine=state.devices?.find(d=>d.id===state.self)
+    const machine=state.devices?.find(d=>d.id===state.self), before=this.ownerLink
     this.ownerLink=state.account?.id==='owner' && state.account.role==='owner' &&
       machine?.accountId==='owner' && !machine.shared && machine.platform==='macos'?state.self:undefined
+    // The owner's own coordinator reaches this Mac from now on, so its requests are asked for.
+    if(this.ownerLink && this.ownerLink!==before) this.ownerFound?.()
     // Capture must come from a capable local adapter, never the upstream state.
     return {...state,localTimers:this.hub.data.timers,linkedCapture:this.link.captureState?.(state)}
   }
@@ -179,12 +181,11 @@ export class LinkedMac {
     }
     this.pending=0;this.online=true;this.refused=false;this.peerId=info.id
     this.link.setHostGoals(info.id,true)
+    // A code of one's own account is this Mac's yes that the other computer is one's own, so nothing is left to turn
+    // on. A code for someone else, or one that a driven screen may have shown, never is.
+    try{this.hub.assistance?.link?.adopt(control===true && this.link.ownPaired===true)}catch{ /* This computer cannot share its screen. */ }
     this.linkChanged()
     await this.poll()
-    // Requests from the main computer, once its owner link is confirmed.
-    if(control && this.ownerLink===info.id){
-      try{this.hub.assistance?.link?.set(true)}catch{ /* This computer cannot share its screen. */ }
-    }
     return this.link.info?.accountName
   }
   async handle(path,data){
@@ -196,6 +197,7 @@ export class LinkedMac {
         this.link.setHostGoals(info.id,true)
         this.wake()
       }
+      this.hub.assistance?.link?.adopt(this.link.ownPaired===true && data.mine===true)
       this.pending=0;this.online=true;this.refused=false;this.linkChanged()
       return this.link.info
     }

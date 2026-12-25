@@ -5,3 +5,4 @@
 .note-page-signin p{margin:0 0 8px}
 .note-page-signin p:first-child{font-weight:600}
 .note-list .luma-row>.nl-card{margin-bottom:12px}
+.note-page-deleted{display:flex;flex:none;align-items:center;justify-content:space-between;gap:12px;margin:0 0 10px;padding:4px 6px 4px 14px;border:1px solid var(--line,#8884);border-radius:14px;background:var(--mint,transparent)}

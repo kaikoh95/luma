@@ -318,7 +318,7 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}, 
   const menu = composerMenu(more, list, () => entries.filter(one => !one.hidden), {anchor: 'trigger'})
   // The preview gives the focus back to its button, which stands in a closed menu.
   look.focus = options => more.focus(options)
-  // The chip above the box, as on Home.
+  // The chip above the box: a machine's screen.
   const remotes = node('div', 'remotes')
   remotes.setAttribute('role', 'group')
   remotes.setAttribute('aria-label', 'Chat remotes')

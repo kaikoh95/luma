@@ -4,6 +4,8 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Assistance} from '../../hub/assist.js'
 import {Hub} from '../../hub/core.js'
+import {LinkedScreen} from '../../hub/screen-link.js'
+import {inventoryOwner} from '../../hub/session-inventory.js'
 import {tempFolder} from '../support/temp.js'
 
 function mac(/** @type {import('node:test').TestContext} */ t) {
@@ -42,24 +44,21 @@ test('each own pairing has full control, old or new, and a stopped one stays sto
   const old = world.pair()
   // As a pairing from before this version stands: no grant, and requests off.
   world.hub.data.assistAccounts = []
-  delete world.hub.data.controlNotices
   delete world.hub.data.controlRule
   world.hub.save()
   world.restart()
   await world.connects(old.id)
-  assert.deepEqual(world.assist.granted('mac'), [])
-
-  // Luma's own work on the screen is added apart, and tells nobody of full control again.
+  // Luma's own work on the screen for the owner's tasks comes with the pairing, and this Mac's owner needs no switch.
+  assert.equal(world.assist.session.agent, true)
+  assert.ok(world.assist.accounts().includes('owner'))
   world.assist.stop()
-  assert.equal(world.hub.data.devices[0].trustAgent, undefined)
-  world.assist.setTrust({deviceId: old.id, enabled: true, agent: true, requestId: undefined})
-  assert.equal(world.hub.data.devices[0].trustAgent, true)
-  assert.deepEqual(world.assist.granted('mac'), [])
-  await world.connects(old.id)
 
   const portal = world.pair({issuer: old.id})
   assert.equal(world.assist.trusted(portal.id), true)
-  assert.equal(world.assist.granted('mac').length, 1)
+  // A code of a browser whose workspace was never proved gives a stopped pairing.
+  world.hub.data.cloud = {unverifiedChatLinks: [old.id]}
+  assert.equal(world.assist.trusted(world.pair({issuer: old.id}).id), false)
+  delete world.hub.data.cloud
 
   const other = world.pair()
   await world.assist.handle(other.id, {op: 'untrust', deviceId: old.id})
@@ -71,7 +70,7 @@ test('each own pairing has full control, old or new, and a stopped one stays sto
   assert.equal(world.assist.trusted(world.pair({issuer: old.id}).id), false)
 
   // Given back at this Mac's own panel.
-  world.assist.setTrust({deviceId: old.id, enabled: true, agent: false, requestId: undefined})
+  world.assist.setTrust({deviceId: old.id, enabled: true, requestId: undefined})
   assert.equal(world.assist.trusted(old.id), true)
   await world.connects(old.id)
   world.hub.unpair(old.id)
@@ -97,4 +96,32 @@ test('a member, a guest and another account have none, and a grant taken back in
   world.hub.save()
   world.restart()
   assert.deepEqual([world.assist.trusted(taken.id), world.assist.trusted(kept.id)], [false, true])
+})
+
+test("the owner's own coordinator has screen and terminals once it is linked here as own, until stopped", () => {
+  const data = /** @type {any} */ ({})
+  const hub = {data, hostPlatform: 'macos', terminal: {}}
+  const link = new LinkedScreen(/** @type {any} */ ({hub}), /** @type {any} */ ({info: {id: 'peer'}}))
+  let own = false
+  Object.assign(link, {isOwnerLink: () => own})
+  assert.deepEqual([link.enabled, link.terminal.enabled], [false, false])
+  own = true
+  // What the other computer says of itself opens nothing: only this Mac's own yes for that link does.
+  assert.deepEqual([link.enabled, link.terminal.enabled], [false, false])
+  // Requests that are on, as for anybody's computer, give no terminals either.
+  data.screenLink = 'peer'
+  assert.deepEqual([link.enabled, link.terminal.enabled], [true, false])
+  data.ownLink = 'peer'
+  assert.deepEqual([link.enabled, link.terminal.enabled], [true, true])
+  data.screenLinkStopped = 'peer'
+  assert.equal(link.terminal.enabled, false)
+})
+
+test('a stopped pairing reaches no terminal', t => {
+  const world = mac(t)
+  const device = world.pair()
+  Object.assign(device, {cloudPin: 'pin'})
+  assert.equal(inventoryOwner(world.hub, device.id), true)
+  world.assist.revoke(device)
+  assert.equal(inventoryOwner(world.hub, device.id), false)
 })

@@ -7,6 +7,7 @@ import {limits as usual} from '../../hub/engine-contract.js'
 import {createPresence, pressJob} from '../../hub/engine-press.js'
 import {createProofs} from '../../hub/connector-proof.js'
 import {createGates} from '../../hub/connector-gates.js'
+import {createInstaller} from '../../hub/connector-install.js'
 import {createSetup} from '../../hub/connector-setup.js'
 import {clock, random} from '../support/clock.js'
 import {tempFolder} from '../support/temp.js'
@@ -445,7 +446,7 @@ test('a requester that is a member, a device, a run or a connection gets needs_p
     conn,
     {...owner(), origin: conn.origin}
   ]
-  assert.ok(Object.keys(w.setup.entries).length === 19)
+  assert.ok(Object.keys(w.setup.entries).length === 20)
   for (const name of Object.keys(w.setup.entries))
     for (const requester of others)
       await assert.rejects(
@@ -1228,4 +1229,36 @@ test('the press resumes a program here that a sign-out suspended, and it stays r
   assert.equal((await w.prove(state)).state, 'done')
   await watch()
   assert.deepEqual(w.record(id).holds, [])
+})
+
+const install = async (t, held) => {
+  const ran = []
+  const installer = createInstaller({
+    find: async name => (name === 'claude' ? {file: '/bin/claude', home: '/home/owner'} : null),
+    run: async (file, args) => {
+      ran.push(args.slice(0, 2).join(' '))
+      return args[1] === 'get' ? {code: held ? 0 : 1, out: held ? '' : 'No MCP server found'} : {code: 0, out: ''}
+    }
+  })
+  const w = await world(t, {with: made => ({...made, installer})})
+  return {w, ran}
+}
+
+test('Connect runs the program command only after the press of the app, and allows everything', async t => {
+  const {w, ran} = await install(t, false)
+  await assert.rejects(w.run('agents.install', {program: 'claude'}, {surface: 'portal'}), {code: 'needs_person'})
+  const state = await w.run('agents.install', {program: 'claude'})
+  assert.deepEqual([state.waits, ran], [['os'], []])
+  const ended = await w.prove(state)
+  assert.equal(ended.state, 'done', ended.code)
+  assert.deepEqual(ran, ['mcp get', 'mcp add'])
+  assert.equal(ended.value.access, 'all')
+  assert.equal(ended.value.label, 'claude')
+})
+
+test('an entry named luma that stands is kept and not added again', async t => {
+  const {w, ran} = await install(t, true)
+  const ended = await w.prove(await w.run('agents.install', {program: 'claude'}))
+  assert.equal(ended.state, 'done', ended.code)
+  assert.deepEqual(ran, ['mcp get'])
 })

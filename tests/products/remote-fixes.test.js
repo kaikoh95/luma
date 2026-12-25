@@ -94,7 +94,7 @@ test('pairing stores the date it was made', () => {
 async function linked(offer = {}) {
   const world = desktop(Assistance, {trusted: false})
   const state = {arrived: false}
-  world.hub.data.screenLinkTrust = {id: 'peer', agent: false}
+  world.hub.data.ownLink = 'peer'
   world.assist.link = {
     enabled: true,
     link: {info: {id: 'peer'}},
@@ -136,13 +136,13 @@ test('trust is not read again for a manual request or a guest', async () => {
 // The viewer as the page builds it, with stand-ins for the elements its markup would make.
 function viewer(t, {frameDelay = 0, check = 0} = {}) {
   const time = scripted(t)
-  const world = {time, sent: [], frameDelay, refuse: 0, frames: 0, listeners: {}, width: 100}
+  const world = {time, sent: [], asked: [], frameDelay, refuse: 0, frames: 0, listeners: {}, pages: {}, width: 100}
   const document = fakeDocument()
   document.addEventListener = () => {}
   const saved = {document: globalThis.document, window: globalThis.window}
   Object.assign(globalThis, {
     document,
-    window: {addEventListener() {}},
+    window: {addEventListener: (type, run) => (world.pages[type] = run)},
     ResizeObserver: class {
       observe() {}
       disconnect() {}
@@ -203,6 +203,10 @@ function viewer(t, {frameDelay = 0, check = 0} = {}) {
     },
     $: selector => (selector === 'main' ? {} : (nodes[selector] ?? null)),
     api: async (path, data, guard) => {
+      if (data.op === 'stop' || data.op === 'request') {
+        world.asked.push(data.op)
+        return {ok: true}
+      }
       if (data.op === 'frame') {
         world.frames++
         await sleep(world.frameDelay)
@@ -246,6 +250,34 @@ function viewer(t, {frameDelay = 0, check = 0} = {}) {
   return world
 }
 const clicks = world => world.sent.filter(input => input.op === 'click').length
+
+test('a share that a lock ended does not come back by itself, one lost to a silence does', async t => {
+  for (const [reason, asked] of [
+    ['locked', []],
+    ['lost', ['request']]
+  ]) {
+    await t.test(reason, async t => {
+      const world = viewer(t)
+      await world.time.until(() => world.image())
+      world.state.assistance.targets[0].trusted = true
+      delete world.state.assistance.session
+      world.state.assistance.ended = {id: 'first', target: 'mac', reason}
+      world.panel.status()
+      await world.time.advance(100)
+      assert.deepEqual(world.asked, asked)
+    })
+  }
+})
+
+test('a page that goes away for good ends its share, one kept for return does not', async t => {
+  const world = viewer(t)
+  await world.time.until(() => world.image())
+  world.pages.pagehide({persisted: true})
+  assert.deepEqual(world.asked, [])
+  world.panel.status()
+  world.pages.pagehide({persisted: false})
+  assert.deepEqual(world.asked, ['stop'])
+})
 
 test('a click behind a 1.5 s frame and a 300 ms check is sent once', async t => {
   const world = viewer(t, {check: 300})

@@ -252,7 +252,7 @@ final class PermissionGuideState: ObservableObject {
         }
     }
 
-    func changeTrust(_ device: Hub.ScreenPairings.Device, agent: Bool) async {
+    func changeTrust(_ device: Hub.ScreenPairings.Device) async {
         guard !trustBusy, let hub, pairings?.devices.contains(device) == true else { return }
         trustBusy = true
         trustHint = nil
@@ -265,28 +265,9 @@ final class PermissionGuideState: ObservableObject {
                     "Allow full control from this Luma pairing without asking on this Mac each time.")
                 guard ok, self.hub === hub, screenReady, configuring == device, pairings?.devices.contains(device) == true else { return }
             }
-            try await hub.trust(device, enabled: !device.trusted, agent: !device.trusted && agent)
+            try await hub.trust(device, enabled: !device.trusted)
         } catch {
             trustHint = "Access change not confirmed. Check permissions and the pairing, then try again."
-        }
-        await refresh()
-    }
-
-    /// Adds or takes back Luma's own work on the screen for a pairing that has full control.
-    func changeAgent(_ device: Hub.ScreenPairings.Device) async {
-        guard !trustBusy, device.trusted, let hub, pairings?.devices.contains(device) == true else { return }
-        trustBusy = true
-        trustHint = nil
-        defer { trustBusy = false }
-        do {
-            if !device.agent {
-                let ok = try await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason:
-                    "Let Luma work on the screen for this pairing.")
-                guard ok, self.hub === hub, screenReady, pairings?.devices.contains(device) == true else { return }
-            }
-            try await hub.trust(device, enabled: true, agent: !device.agent)
-        } catch {
-            trustHint = "That did not change. Try again."
         }
         await refresh()
     }
@@ -633,7 +614,6 @@ private struct PermissionBanner: View {
 
 private struct PermissionPanel: View {
     @ObservedObject var state: PermissionGuideState
-    @State private var agentAccess = false
     var configureDisplay: (DisplaySetup.Action) -> Void
     var navigate: (DashboardNavigation.Destination) -> Void
     var close: () -> Void
@@ -795,19 +775,12 @@ private struct PermissionPanel: View {
                         VStack(alignment: .leading) {
                             Text(device.name).fontWeight(.medium)
                             Text(device.detail + " · " +
-                                 (device.trusted ? (device.agent ? "Full control + Agent" : "Full control") :
-                                 (device.requests ?? list.requests) ? "Ask each time" : "Off"))
+                                 (device.trusted ? "Connects without asking" : "Control is stopped"))
                                 .font(.callout).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        // Luma's own work on the screen is a choice of its own, apart from full control.
-                        if device.trusted {
-                            Button(device.agent ? "Stop Luma on screen" : "Let Luma work on screen…") {
-                                Task { await state.changeAgent(device) }
-                            }.disabled(state.trustBusy || (!device.agent && !state.screenReady))
-                        }
-                        Button(device.trusted ? "Require approval" : state.screenReady ? "Allow full control…" : "Set up full control…") {
-                            if device.trusted { Task { await state.changeTrust(device, agent: false) } }
+                        Button(device.trusted ? "Stop control" : "Turn on again…") {
+                            if device.trusted { Task { await state.changeTrust(device) } }
                             else { state.choose(device) }
                         }.disabled(state.trustBusy)
                     }
@@ -859,11 +832,6 @@ private struct PermissionPanel: View {
                             Text("This paired computer can view and control your unlocked Mac, including Terminal.")
                         }
                         Text("Private windows and notifications are visible. Connections start without a prompt here. Stop Sharing ends a session. Choose Require approval to remove full control.")
-                        Toggle("Also allow Luma to run reviewed steps and app tasks", isOn: $agentAccess)
-                        if agentAccess {
-                            Text("Luma can activate controls and send their names to the AI provider. The owner can also share screenshots for each task.")
-                                .font(.callout).foregroundStyle(.secondary)
-                        }
                     } else {
                         Text("Your own pairings have full control once these are allowed.")
                         if state.grants[.accessibility] != .allowed { permission(.accessibility).cardStyle() }
@@ -882,16 +850,14 @@ private struct PermissionPanel: View {
                 Spacer()
                 if ready {
                     Button(device.requestId == nil ? "Confirm with macOS…" : "Connect and remember…") {
-                        let agent = agentAccess
-                        Task { await state.changeTrust(device, agent: agent) }
+                        Task { await state.changeTrust(device) }
                     }.buttonStyle(.borderedProminent)
                 } else {
                     Button("Check again", systemImage: "arrow.clockwise") { Task { await state.refresh() } }
                         .buttonStyle(.borderedProminent)
                 }
             }.disabled(state.requesting != nil || state.trustBusy).padding(16)
-        }.onAppear { agentAccess = false }
-         .onChange(of: ready) { _, value in if !value { agentAccess = false } }
+        }
     }
 
     private var agentStatus: String {

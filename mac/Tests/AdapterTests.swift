@@ -53,15 +53,19 @@ struct AdapterTests {
         precondition(ClipboardFilter.permits(["public.utf8-plain-text", "com.apple.TextEdit"]))
         precondition(ClipboardFilter.permits(["public.utf8-plain-text", "com.apple.is-remote-clipboard"]))
         precondition(!ClipboardFilter.permits(["com.apple.is-remote-clipboard", "org.nspasteboard.TransientType"]))
-        for content in ["", "123456", "luma://pair?url=example", "A verification code",
+        for content in ["", " ", "luma://pair?url=example", "see http://127.0.0.1:9043/x",
                         "0123-4567-89AB-CDEF-GHJK-MNPQ", "0123456789abcdefghjkmnpq",
                         " 01234567\t89aB-cdef\nGHJKmnpq ", "Invite abcd efgh jkmn pqrs tvwx yzab",
-                        "https://example.org/?token=sample", "password: sample",
-                        String(repeating: "🐝", count: 901)] {
+                        String(repeating: "a", count: 500_001)] {
             precondition(!ClipboardFilter.permitsText(content))
         }
-        for content in ["https://apple.com", "Pick up the train at 3", "‘Apples’ & bananas", "松田", "x\ny"] {
-            precondition(ClipboardFilter.permitsText(content))
+        // What a developer copies all day goes through: a long run, a word with capitals and digits, a short number,
+        // a commit, a long text, a line that only names a password.
+        for content in ["https://apple.com", "Pick up the train at 3", "松田", "x\ny", "123456", "Release2025x",
+                        "9f8c2ab41d07e5b3c6a1f0d94e7b2c8a5d613f07", "the password field is empty",
+                        "/Users/someone/Projects/a-very-long-folder-name-without-any-space",
+                        String(repeating: "🐝", count: 901)] {
+            precondition(ClipboardFilter.permitsText(content), content)
         }
         keyReply()
         try await stubHub()
