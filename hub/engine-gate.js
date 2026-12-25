@@ -16,6 +16,7 @@ import {
   counted,
   turnEnded,
   deadDispatch,
+  approvedForComputer,
   chatApprovalName,
   chatApprovalOf
 } from './engine-contract.js'
@@ -668,13 +669,14 @@ export function createGate(parts) {
   // The owner's press on one card allowed this action for the rest of the chat: for a step of the owner's own turn in
   // that chat and for nobody else. It has ended with a null setting (Stop, taken back, a move, a sign-out), with the
   // chat, and with a restore of a backup that held it.
-  function chatApproved(view, row, requester, runId, origin) {
+  function chatApproved(view, row, requester, runId, origin, machine = null) {
     if (origin !== 'step' || requester.account.standing !== 'owner') return false
-    const action = chatApprovalOf(view, {action: row.id, requester, run: runId})
+    const action = chatApprovalOf(view, {action: row.id, requester, run: runId, origin})
     if (!action) return false
     const {chat} = view.run(runId)
     const given = view.setting(chatApprovalName(chat))
     if (!given?.actions.includes(action) || given.by.account !== requester.account.id) return false
+    if (approvedForComputer(action) && given.machine !== machine) return false
     const mark = view.text('chatmark_' + chat)
     const {deleted = null, gone = null} = mark ? JSON.parse(mark.text) : {}
     const restored = view.setting('restored')
@@ -686,6 +688,13 @@ export function createGate(parts) {
     view.run(runId)?.restrictedTo === 'none' &&
     !underCeiling(view, runId) &&
     chatApproved(view, row, requester, runId, origin)
+  // The same press, for an action on the computer of that card. Not what a restriction or an imported ceiling holds.
+  const coveredHere = (view, row, input, requester, runId, origin) =>
+    approvedForComputer(row.id) &&
+    !restrictedStep(view, runId, row, input) &&
+    !underCeiling(view, runId) &&
+    !outsideRun(view, runId, input.machine) &&
+    chatApproved(view, row, requester, runId, origin, input.machine)
   // Stop ends it at once: the entry that takes the setting away, for a run of a chat that has one.
   function chatApprovalEnd(view, runId) {
     const chat = view.run(runId)?.chat
@@ -909,7 +918,8 @@ export function createGate(parts) {
       chat,
       review = false,
       budget = budgetOf(row),
-      about = null
+      about = null,
+      origin = null
     }
   ) {
     const draft = row.effect === 'draft'
@@ -1016,7 +1026,15 @@ export function createGate(parts) {
       chat: stands,
       ai,
       limited: limitedOf(view, row, input, requester, review, runId, operation),
-      forChat: candidates.length ? null : chatApprovalOf(view, {action: row.id, requester, run: runId}),
+      forChat: candidates.length
+        ? null
+        : chatApprovalOf(view, {
+            action: row.id,
+            requester,
+            run: runId,
+            // A card that is made again reads the origin of the operation that is held by then.
+            origin: origin ?? view.operation(operation)?.origin
+          }),
       expires
     })
     if (!made.ok) no(made.code, '7')
@@ -1269,7 +1287,8 @@ export function createGate(parts) {
     if (exact && row.effect === 'draft') admission.review = false
     // Approve for this chat: the draft is saved by the order of an owner without review, as if none was asked for.
     if (admission.review && savedForChat(view, row, requester, call.run, origin?.[0])) admission.review = false
-    const allowed = row.effect !== 'draft' && chatApproved(view, row, requester, call.run, origin?.[0])
+    const covered = !call.review && !admission.review && coveredHere(view, row, input, requester, call.run, origin?.[0])
+    const allowed = covered || (row.effect !== 'draft' && chatApproved(view, row, requester, call.run, origin?.[0]))
     const unpressed =
       exact ||
       ((origin?.[0] === 'step' || (!origin && call.entry === 'start')) &&
@@ -1288,7 +1307,7 @@ export function createGate(parts) {
       origin?.[0] === 'bridge' &&
       unaskedByMode(view, {row, input, requester, runId: call.run, launchId: origin[2], review: admission.review})
     // Kept, so that the hand-over and the effect judge as this did.
-    if (unasked) admission.unasked = true
+    if (unasked || covered) admission.unasked = true
     let needs = candidates
       ? 'choice'
       : widensMode(view, {row, input, requester, runId: call.run, origin}) ||
@@ -1347,6 +1366,7 @@ export function createGate(parts) {
         operation,
         candidates: candidates ?? [],
         asker,
+        origin: origin?.[0],
         runId: call.run,
         chat: call.chat,
         review: admission.review,
@@ -1721,7 +1741,10 @@ export function createGate(parts) {
           first: false
         }))
     // The person's mode let it through, unless what its run read has been restricted since.
-    const free = admission.unasked === true && !outsideRun(view, runId, input.machine)
+    const free =
+      admission.unasked === true &&
+      !outsideRun(view, runId, input.machine) &&
+      (origin !== 'step' || coveredHere(view, row, input, requester, runId, origin))
     const need = commitStep
       ? !!approvalOf && hadCard(view, approvalOf)
       : !free &&

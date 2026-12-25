@@ -1,6 +1,14 @@
 // The durable record of a run that needs a person, and its rules (Contract H). Every function is synchronous
 // over a view of Contract J and writes nothing: its caller appends the entries and changes it returns.
-import {classes, doors, actorKey, fromConnection, chatApprovalName, chatApprovalOf} from './engine-contract.js'
+import {
+  classes,
+  doors,
+  actorKey,
+  fromConnection,
+  chatApprovalName,
+  chatApprovalOf,
+  approvedForComputer
+} from './engine-contract.js'
 import {canonical, sha} from './engine-identity.js'
 
 const surfaces = {coordinator: {via: 'app', proof: 'os-prompt'}, web: {via: 'portal', proof: 'passport-session'}}
@@ -171,7 +179,12 @@ export function createHandoffs({clock, access, presence, newId}) {
       ? {
           type: 'setting',
           name: chatApprovalName(view.run(record.run).chat),
-          value: {actions: [allows], at: clock.now(), by}
+          value: {
+            actions: [allows],
+            at: clock.now(),
+            by,
+            ...(approvedForComputer(allows) && {machine: asked.target.id})
+          }
         }
       : null
     return {
