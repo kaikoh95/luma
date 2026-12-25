@@ -1262,3 +1262,61 @@ test('an entry named luma that stands is kept and not added again', async t => {
   assert.equal(ended.state, 'done', ended.code)
   assert.deepEqual(ran, ['mcp get'])
 })
+
+test('contract.start refuses universe from a member and from a connected program', async t => {
+  const w = await world(t)
+  await w.connect('claude', [grant('ask'), tasks(w.host.machine)])
+  const start = async change => {
+    const {channel, requester} = await startCall(w, 'x')
+    const answer = await w.host.contract.start({
+      ...change({channel, requester}),
+      input: {action: 'luma.ask', input: {text: 'x'}, key: 'u'.repeat(22), universe: 'home'},
+      signal: new AbortController().signal
+    })
+    return [answer.problem, answer.data.find(item => item.kind === 'field')?.value]
+  }
+  // A Universe that is there, so that only who asks can be the reason.
+  await w.host.parts.journal.transact(() => ({
+    changes: [
+      {
+        table: 'universes',
+        id: 'home',
+        value: {
+          id: 'home',
+          kind: 'universe',
+          revision: 1,
+          title: 'Personal',
+          account,
+          workspace,
+          author: {kind: 'owner', id: account, label: 'none'},
+          draftedBy: null,
+          withheld: false,
+          restrictedTo: 'none',
+          draftOf: 'none',
+          ownerOfChat: 'none',
+          universe: 'none',
+          status: 'known',
+          operation: null,
+          digest: null,
+          body: {origin: 'local', first: true}
+        }
+      }
+    ],
+    value: null
+  }))
+  const program = await start(call => call)
+  const member = await start(({channel}) => {
+    const theirs = {
+      ...channel,
+      via: 'app',
+      account: {id: account, standing: 'member'},
+      machine: w.host.machine,
+      label: null,
+      peer: null,
+      insideRun: null
+    }
+    return {channel: theirs, requester: w.host.stamp(theirs).requester}
+  })
+  assert.deepEqual(program, ['invalid_input', 'universe'])
+  assert.deepEqual(member, ['invalid_input', 'universe'])
+})

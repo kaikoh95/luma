@@ -106,7 +106,9 @@ export function createIsolation({access}) {
       if (!shownTheCard) return true
     }
     if (connected && anothers(item, connection)) return true
-    for (const {restrictedTo: only} of entry ? bound : [item, {restrictedTo: computersOf(view, item)}]) {
+    // A program keeps what its grants give it: the computers of a Universe hide no item from it.
+    const held = entry ? bound : connected ? [item] : [item, {restrictedTo: computersOf(view, item)}]
+    for (const {restrictedTo: only} of held) {
       if (only !== 'none' && (connected || only.length === 0 || !readers.every(machine => only.includes(machine))))
         return true
     }

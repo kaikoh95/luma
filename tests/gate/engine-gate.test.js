@@ -2327,4 +2327,7 @@ test('a run in a Universe that leaves a computer out does not get it as target',
   refused(await w.check(call), 'target_not_granted', '4')
   call.universe = null
   passed(await w.check(call))
+  await w.put('universe', 'home', {restrictedTo: [other], body: {origin: 'local', first: true}})
+  call.universe = 'home'
+  passed(await w.check(call))
 })
