@@ -505,29 +505,41 @@ test('A turn gives its place in the chat back when it ends, also after a fault',
   await world.close()
 })
 
-test('A turn gives its model slot back after each call', async () => {
-  const world = await createWorld({lines: [uses(lookTool('notes.search')), uses(search()), says('Ok.')]})
-  const log = []
-  const real = world.parts.limits
-  const limits = {
-    turn: real.turn,
-    async enter(connection, lane, signal) {
-      const give = await real.enter(connection, lane, signal)
-      log.push('enter')
-      return () => {
-        log.push('give')
-        give?.()
-      }
-    }
+test('Two chats on one connection call at the same time', async () => {
+  const world = await createWorld({lines: [{hold: true}, {hold: true}]})
+  const first = (await ready(world)).go()
+  const second = (await ready(world)).go()
+  await world.settle()
+  assert.equal(world.models.calls.length, 2)
+  world.models.release()
+  await world.done(Promise.all([first, second]))
+  await world.close()
+})
+
+test('A limit that names no wait is waited for 15, 30 and 60 s, then ends the turn as limit_reached', async () => {
+  const limit = {answer: 'refused', code: 'limited'}
+  const world = await createWorld({lines: [limit, limit, limit, limit]})
+  const {run, go} = await ready(world)
+  const running = go()
+  await world.settle()
+  for (const wait of [15_000, 30_000, 60_000]) {
+    assert.deepEqual(run.events.at(-1), {type: 'progress', value: {until: world.clock.now() + wait}})
+    await world.clock.advance(wait)
+    await world.settle()
   }
-  const turns = turnsWith(world, {limits})
-  const {run, done} = await ready(world, {turns})
-  run.onStep = async () => {
-    log.push('step')
-    return stepResult()
-  }
-  assert.equal((await done()).state, 'done')
-  assert.deepEqual(log, ['enter', 'give', 'enter', 'give', 'step', 'enter', 'give'])
+  const end = await running
+  assert.deepEqual([end.state, end.code, world.models.calls.length], ['blocked', 'limit_reached', 4])
+  await world.close()
+})
+
+test('Stop ends a turn at once while it waits for a limit', async () => {
+  const world = await createWorld({lines: [{answer: 'refused', code: 'limited'}, says('Never.')]})
+  const {run, go} = await ready(world)
+  const running = go()
+  await world.settle()
+  await run.halt('stopped')
+  assert.equal((await world.done(running)).state, 'stopped')
+  assert.equal(world.models.calls.length, 1)
   await world.close()
 })
 

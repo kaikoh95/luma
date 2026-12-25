@@ -368,6 +368,7 @@ export function createPairedMachine(hub, wake) {
     advertised = false,
     /** @type {any} */ paging = null,
     /** @type {any} */ watching = null,
+    polls = 0,
     /** @type {NodeJS.Timeout | undefined} */ timer
   const stop = (/** @type {string} */ id) => {
     tasks.get(id)?.thinking.abort()
@@ -433,7 +434,9 @@ export function createPairedMachine(hub, wake) {
       /** @type {Record<string, any>} */
       const data = {op: 'machinePoll', instance, revision: table.revision, thinkV1: true}
       const done = [...tasks].find(([, entry]) => entry.thought)
-      const running = [...tasks].find(([, entry]) => !entry.thought)
+      const open = [...tasks].filter(([, entry]) => !entry.thought)
+      // Several calls can be in work and a poll names one: each in turn, so that every lease is renewed.
+      const running = open[polls++ % (open.length || 1)]
       if (done) data.done = {id: done[0], thoughtV1: done[1].thought}
       // A call in work is named, which renews its lease. A page of the rows waits for a poll with nothing to say.
       if (running) data.update = {id: running[0]}
