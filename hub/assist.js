@@ -89,6 +89,7 @@ export class Assistance {
     if(!held) return []
     const list=this.candidates().filter(d=>held.devices.includes(d.id) && this.trusted(d.id))
       .map(d=>({id:d.id,name:d.name,platform:d.platform,...(d.pairedAt?{paired:d.pairedAt}:{})}))
+    list.push(...this.unverified().filter(d=>held.devices.includes(d.id)).map(d=>({...d,unverified:true})))
     const linked=this.linkedPairing()
     if(linked?.trusted && linked.id==='linked:'+held.linked) list.push({id:linked.id,name:linked.name,platform:'coordinator'})
     return list
@@ -138,14 +139,35 @@ export class Assistance {
   }
   // Somebody who is not the owner with full control sees this Mac's screen, or is about to.
   othersWatching(){
+    const s=this.watching()
+    return !!s && !this.ownSession(s)
+  }
+  // The owner's devices that drive this screen now: a code that is made meanwhile could be of their making.
+  driving(){
+    const s=this.watching()
+    if(!s || !this.ownSession(s)) return []
+    const id=s.upstream?'linked:'+s.upstream:s.sender
+    return id===baseId?[]:[id]
+  }
+  watching(){
     this.expire()
     const s=this.session
-    return !!s && !s.remote && !s.nativeTask && !!(s.active || s.opening) && !this.ownSession(s)
+    if(s && !s.remote && !s.nativeTask && (s.active || s.opening)) return s
   }
+  // As strict as full control itself. A linked computer's word that its viewer is the owner is not enough.
   ownSession(s){
-    if(s.upstream) return !!s.ownerRequest && this.hub.data.screenLinkStopped!==s.upstream
-    const d=this.hub.clipOwner(s.sender)
-    return !!d && this.ownAccount(d) && !d.screenStopped
+    if(s.upstream){
+      const linked=this.linkedPairing()
+      return !!s.ownerRequest && !!linked?.trusted && linked.id==='linked:'+s.upstream
+    }
+    const d=this.hub.data.devices.find(d=>d.id===s.sender)
+    return !!d && this.full(d)
+  }
+  // The owner's browser links whose workspace was never verified: no full control until they are paired again.
+  unverified(){
+    const links=this.hub.data.cloud?.unverifiedChatLinks??[]
+    return this.hub.data.devices.filter(d=>this.ownAccount(d) && d.platform==='web' && links.includes(d.id))
+      .map(d=>({id:d.id,name:d.name,platform:d.platform,...(d.pairedAt?{paired:d.pairedAt}:{})}))
   }
   linkedPairing(){
     const peer=this.link?.link.info
@@ -184,7 +206,8 @@ export class Assistance {
     if(linked) devices.push({...linked,requests:this.link.enabled})
     const pending=this.pendingPairing()
     for(const d of devices) if(d.id===pending) d.requestId=this.session.id
-    return {devices,requests:direct || !!(linked && this.link.enabled)}
+    const unverified=this.unverified()
+    return {devices,requests:direct || !!(linked && this.link.enabled),...(unverified.length?{unverified}:{})}
   }
   // The native proof stands for this device, so its grant is saved even where the request
   // expired behind the macOS prompt or a share is open.
@@ -233,11 +256,24 @@ export class Assistance {
   }
   // The stop is kept with the pairing and with all that it paired, and ends what they watch on this Mac, at once.
   revoke(d){
-    for(const each of [d,...this.hub.data.devices.filter(x=>x.accountId==='owner' && x.issuedBy?.includes(d.id))]){
-      each.screenStopped=true
-      delete each.trustAgent
-      this.unpaired(each.id)
-    }
+    this.stopOne(d)
+    this.stopPaired(d.id)
+  }
+  stopOne(d){
+    d.screenStopped=true
+    delete d.trustAgent
+    this.unpaired(d.id)
+  }
+  // The owner's pairings that came of this one's codes, or of theirs.
+  issuedBy(id){
+    return this.hub.data.devices.filter(d=>d.accountId==='owner' && d.issuedBy?.includes(id))
+  }
+  stopPaired(id){
+    for(const d of this.issuedBy(id)) this.stopOne(d)
+  }
+  // Whose full control ends where this pairing is unpaired, by name, for the question that asks to unpair it.
+  pairedNames(id){
+    return this.issuedBy(id).filter(d=>this.full(d)).map(d=>d.name)
   }
   unpaired(id){
     this.unlocker?.drop(id)
@@ -752,7 +788,10 @@ export class Assistance {
       }
       s.active=true
       // A code that is open now was made to be shown on this screen, which somebody else now sees.
-      if(!this.ownSession(s) && hub.invite?.accountId==='owner') hub.invite=null
+      if(!this.ownSession(s)){
+        if(hub.invite?.accountId==='owner') hub.invite=null
+        this.cloud?.cancelPairing()
+      }
       s.permissionRequired=false
       s.started=s.host=s.viewer=this.now()
       s.until=s.started+60000

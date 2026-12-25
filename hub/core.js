@@ -183,7 +183,7 @@ export class Hub {
     }
     // While the rows cannot be reached a browser that ran out stays: its goals and schedules cannot be let go.
     for(const d of plansOffline(this)?[]:this.data.devices.slice()) if(d.platform==='web' && !(Date.parse(d.expiresAt)>Date.now())) {
-      this.unpair(d.id,false)
+      this.unpair(d.id,false,true)
       dirty=true
     }
     for (const job of this.data.jobs) {
@@ -330,10 +330,15 @@ export class Hub {
     requireThat(accountId!=='owner' || !this.assistance?.othersWatching?.(),409,
       'Somebody else is watching this screen. Stop sharing first, then pair with your own code.')
   }
+  // A code of the owner's account that is made while their device drives this screen counts as that device's.
+  driving(accountId){
+    return accountId==='owner'?this.assistance?.driving?.()??[]:[]
+  }
   createInvite(accountId='owner',host=null,code=secret()) {
     this.account(accountId)
     this.refuseWatched(accountId)
-    this.invite = {code,expires:Date.now()+300000,accountId,host}
+    const issuers=this.driving(accountId)
+    this.invite = {code,expires:Date.now()+300000,accountId,host,...(issuers.length?{issuers}:{})}
     return this.invite
   }
   startClipboard(){
@@ -377,10 +382,15 @@ export class Hub {
     }
     const device={id, accountId:i.accountId, host:i.host,...(i.cloudPin?{cloudPin:i.cloudPin}:{}), name:plainName(name), platform, capabilities:allowed, hash:digest(token),pairedAt:new Date().toISOString(),...extra}
     // Who issued the code, and who issued theirs: a stop reaches all that a pairing paired.
-    if(i.issuer) device.issuedBy=[...(this.data.devices.find(d=>d.id===i.issuer)?.issuedBy??[]),i.issuer].slice(-20)
-    // The owner's own pairing has full control at once. A code that a stopped pairing made gives a stopped one.
+    const issuers=i.issuer?[i.issuer]:i.issuers??[]
+    const known=id=>this.data.devices.find(d=>d.id===id)
+    if(issuers.length) device.issuedBy=[...new Set(issuers.flatMap(id=>[...(known(id)?.issuedBy??[]),id]))].slice(-20)
+    // The owner's own pairing has full control at once. A code of a stopped or unpaired device gives a stopped one.
+    // Only who issued this code counts: a pairing that was given control back pairs as any other.
     if(i.accountId==='owner' && this.assistance?.trustEligible){
-      if(this.data.devices.some(d=>d.screenStopped && device.issuedBy?.includes(d.id))) device.screenStopped=true
+      const stopped=issuers.some(id=>id.startsWith('linked:')?id==='linked:'+this.data.screenLinkStopped:
+        !known(id) || known(id).screenStopped)
+      if(stopped) device.screenStopped=true
       else this.assistance.notice(device)
     }
     this.data.devices.push(device)
@@ -426,7 +436,8 @@ export class Hub {
     this.seen.set(d.id,Date.now())
     return d.id
   }
-  unpair(id,persist=true) {
+  // ranOut: the hub lets an expired browser go by itself. That is no choice of the owner about what it paired.
+  unpair(id,persist=true,ranOut=false) {
     requireThat(id!==baseId,400,'The coordinator cannot unpair itself.')
     this.identity(id)
     const way=this.adapters?.workflows
@@ -448,6 +459,8 @@ export class Hub {
     this.pairedMachines?.remove?.(id)
     this.seen.delete(id)
     this.assistance?.unpaired(id)
+    // Those that it paired stay paired, without full control.
+    if(!ranOut) this.assistance?.stopPaired?.(id)
     // Contract 5.18, 8: its goals and schedules are kept as tombstones, and nothing starts them.
     if(way) told.push(way.forget(this,id))
     for (const job of this.data.jobs) {
@@ -492,6 +505,7 @@ export class Hub {
       goals:plans(this,'goals',self).filter(goal=>(goal.owner||baseId)===self),
       canThink:this.intelligence(self).enabled,
       jobs:self===baseId?this.reviewJobs(self,visible):visible,
+      ...this.unpairStops(self),
       ...(self!==baseId && this.clipOwner(self).platform==='web'?{browserSession:{expiresAt:this.clipOwner(self).expiresAt}}:{}),
       ...(self===baseId?{
         // The last publication is retrieved only by the note's own editor.
@@ -499,6 +513,17 @@ export class Hub {
         ...(notesOffline(this)?{notesOffline:true}:{}),
         timers,profile,appCatalog:this.catalog,windowsApps,macCatalogs:Object.fromEntries(this.data.devices.filter(d=>d.catalog && d.accountId===account.id).map(d=>[d.id,d.catalog])),
         managedDevices:this.data.devices.map(({id,accountId,name,platform,host,expiresAt,cloudPin})=>({id,accountId,name,platform,host,expiresAt,...(cloudPin?{cloud:true}:{})}))}: {})}
+  }
+  // For the questions that ask to unpair: whose full control each unpairing would stop.
+  unpairStops(self){
+    const names=id=>this.assistance?.pairedNames?.(id)??[]
+    if(self!==baseId){
+      const own=names(self)
+      return own.length?{unpairStops:own}:{}
+    }
+    const linked=this.assistance?.link?.link.info?.id
+    const rows=[...this.data.devices.map(d=>d.id),...(linked?['linked:'+linked]:[])].map(id=>[id,names(id)]).filter(row=>row[1].length)
+    return rows.length?{pairedBy:Object.fromEntries(rows)}:{}
   }
   clipOwner(self) {
     return self===baseId?this.data.profile:this.data.devices.find(d=>d.id===self)

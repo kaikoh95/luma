@@ -812,6 +812,14 @@ private struct PermissionPanel: View {
                         }.disabled(state.trustBusy)
                     }
                 }
+                ForEach(list.unverified ?? []) { link in
+                    Divider()
+                    VStack(alignment: .leading) {
+                        Text(link.name).fontWeight(.medium)
+                        Text("No full control: this browser link is not verified. Pair it again.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                }
                 if let hint = state.trustHint { Text(hint).font(.callout) }
             }.cardStyle()
         } else if state.fullControlFirst {

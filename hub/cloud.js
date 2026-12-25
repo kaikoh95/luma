@@ -194,6 +194,8 @@ export class CloudTasks {
     this.hub=hub
     this.workspace=workspaceStore(hub)
     this.services=services
+    // A share by somebody else cancels a sign-in code that is shown.
+    if(services?.assistance) services.assistance.cloud=this
     this.send=send
     this.routes=new Map()
     this.stopped=false
@@ -297,7 +299,10 @@ export class CloudTasks {
     const old=this.hub.data.cloud,expires=Date.now()+300000
     // A first or repeated sign-in shows one code, which pairs the browser too. A refresh of the methods does not.
     const invitation=this.signedIn?undefined:{...appInvitation(),expires}
-    if(invitation) this.hub.refuseWatched('owner')
+    if(invitation){
+      this.hub.refuseWatched('owner')
+      invitation.issuers=this.hub.driving('owner')
+    }
     const signIn={old,pool:this.ownerPool(),invitation,verifier:invitation?.verifier??randomBytes(32).toString('base64url'),expires}
     const challenge=hash(signIn.verifier),label=this.hub.hostPlatform
     requireThat(['macos','windows','linux'].includes(label),400,'Use the desktop app.')
@@ -489,6 +494,8 @@ export class CloudTasks {
     requireThat(this.active,403,'Connect Luma sync first.')
     requireThat(browser===undefined || typeof browser==='boolean',400,'Choose an invitation type.')
     const invitation=ready??appInvitation()
+    // Who drove the screen when the person asked for this code, or first saw it. A code of the portal names its own.
+    const drove=issuer?[]:[...(ready?.issuers??[]),...this.hub.driving(accountId)]
     const {pin}=invitation,key=this.hub.data.cloud.key
     const ownerWeb=browser && accountId==='owner'
     requireThat(!ownerWeb || (!this.signIn && !this.hub.data.cloud.signedOut),409,'Finish signing in before pairing your workspace.')
@@ -509,6 +516,7 @@ export class CloudTasks {
     ticket.cloudPin=pin
     if(ready) ticket.expires=Math.min(ticket.expires,ready.expires)
     ticket.browser=browser===true
+    if(drove.length) ticket.issuers=[...new Set([...drove,...(ticket.issuers??[])])]
     if(issuer) Object.assign(ticket,{issuer,invitationId:randomUUID()})
     this.delay=0
     this.wake()

@@ -196,6 +196,8 @@ const deviceName=id=>{
   const d=device(id)
   return esc(d?.shared?d.accountName+' · '+d.name:d?.name||'Unpaired device')
 }
+// What this pairing paired loses full control when it goes: say so where it asks.
+const unpairNote=()=>data.unpairStops?'<p>Full control also stops for '+esc(data.unpairStops.join(', '))+', which this one paired. They stay paired.</p>':''
 const machineLabel=d=>(d.id===coordinator(data)?'Coordinator · ':'')+deviceName(d.id)+(d.id===data.self?' · Here':'')
 const pool=poolPanel({state:()=>data,linked,button,icon,esc,modal,api,refresh,toast,$,resolved(id,result){
   const msg=messages.find(m=>m.offerId===id)
@@ -610,7 +612,7 @@ async function command(action,id) {
     Requests need approval on the receiving device. Your clipboard history belongs to this linked account.
     <strong>Appearance</strong><luma-appearance></luma-appearance>
     <div class="row">${button('dest-edit','Saved destinations')}${button('unpair','Disconnect','danger')}${data.accounts?.length>1?button('mac-share','Share this machine'):''}${button('close','Done')}</div>`)
-  if(linked && action==='unpair') return modal('Disconnect this machine?','This removes its goals and schedules from the other coordinator. You’ll need a new invite to reconnect.<div class="row">'+button('confirm-unpair','Disconnect','danger')+button('close','Cancel')+'</div>')
+  if(linked && action==='unpair') return modal('Disconnect this machine?','This removes its goals and schedules from the other coordinator. You’ll need a new invite to reconnect.<div class="row">'+unpairNote()+button('confirm-unpair','Disconnect','danger')+button('close','Cancel')+'</div>')
   if(linked && action==='mac-share') return shareMac()
   if(linked && action==='mac-save') {
     const capabilities=Array.from(document.querySelectorAll('#modal input[name=grant]:checked'),el=>el.value)
@@ -621,7 +623,7 @@ async function command(action,id) {
     This profile stays signed in ${data.browserSession?.expiresAt?'until '+when(data.browserSession.expiresAt):'for up to 30 days'} unless revoked. Chats stay in this tab. Requests are saved on the coordinator.${clipboardHint}
     <strong>Appearance</strong><luma-appearance></luma-appearance>
     <div class="row">${button('dest-edit','Saved destinations')}${button('unpair','Disconnect','danger')}${button('close','Done')}</div>`)
-  if(action==='unpair') return modal('Disconnect this browser?','Your browser’s goals and schedules will be removed. You’ll need another invite to reconnect.<div class="row">'+button('confirm-unpair','Disconnect','danger')+button('close','Cancel')+'</div>')
+  if(action==='unpair') return modal('Disconnect this browser?','Your browser’s goals and schedules will be removed. You’ll need another invite to reconnect.<div class="row">'+unpairNote()+button('confirm-unpair','Disconnect','danger')+button('close','Cancel')+'</div>')
   if(action==='confirm-unpair') {capture();await api('unpair',{});writeRoute('/',true);reset();return}
   if(action.startsWith('files-')) return media.command(action,id)
   if(action==='clip-settings'){

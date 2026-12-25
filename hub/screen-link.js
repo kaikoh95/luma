@@ -255,6 +255,7 @@ export class LinkedScreen {
       delete hub.data.screenLinkTrust
       // The stop of full control, kept until it is given again.
       hub.data.screenLinkStopped=this.link.info.id
+      this.service.stopPaired('linked:'+this.link.info.id)
       if(this.current) this.service.stop()
     }
     try{hub.save()}catch(error){

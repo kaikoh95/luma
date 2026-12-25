@@ -524,6 +524,11 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       const op=path.slice('/v1/linked/'.length)
       if(!get && op==='clips') return linked.link.upload(req)
       if(get && /^clips\/[a-f0-9-]{36}$/.test(op)) return linked.link.download(op.split('/')[1],res)
+      // Leaving a coordinator is an unpairing too: what its owner paired from here loses full control.
+      if(!get && (op==='unpair' || op==='forget') && linked.link.info?.id){
+        assistance.stopPaired('linked:'+linked.link.info.id)
+        hub.save()
+      }
       return linked.handle(op,get?undefined:await body(req))
     }
     if(!get && path==='/v1/clips') return hub.files.upload(hub,self,req)

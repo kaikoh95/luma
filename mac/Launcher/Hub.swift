@@ -231,6 +231,9 @@ final class Hub: PressHub {
         }
         let devices: [Device]
         let requests: Bool
+        // The owner's browser links that are not verified: named, with nothing to press.
+        struct Unverified: Decodable, Equatable, Identifiable { let id, name: String }
+        var unverified: [Unverified]? = nil
     }
 
     func screenPairings() async throws -> ScreenPairings {

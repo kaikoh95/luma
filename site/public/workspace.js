@@ -2389,8 +2389,9 @@ $('join').onsubmit=e=>{
 }
 $('disconnect').onclick=async()=>{
   if(working || !peer) return
-  const asked=peer.pool
-  const yes=await window.LumaModal.confirm({title:'Disconnect?',intro:'Remove this Constellation from every browser signed in to this account? The coordinator will be asked to remove the link, synced chats and pending work. If it is offline, check that computer separately.',action:'Disconnect',danger:true})
+  const asked=peer.pool,stops=latest?.unpairStops
+  const yes=await window.LumaModal.confirm({title:'Disconnect?',intro:'Remove this Constellation from every browser signed in to this account? The coordinator will be asked to remove the link, synced chats and pending work. If it is offline, check that computer separately.'+
+    (stops?' Full control also stops for '+stops.join(', ')+', which this browser paired. They stay paired.':''),action:'Disconnect',danger:true})
   // What was asked about may be gone by now, or another one may be open.
   if(!yes || working || peer?.pool!==asked) return
   run(async()=>{

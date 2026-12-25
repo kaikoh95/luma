@@ -1193,9 +1193,18 @@ function controlReview(){
   const held=state.assistance?.controlReview
   if(!held?.length) return ''
   const words=d=>d.name+(d.platform==='web'?' (browser)':'')+(d.paired?', paired '+new Date(d.paired).toLocaleDateString():'')
-  return '<div class="alert control-review" role="status"><div><strong>These pairings of yours now have full control of this Mac.</strong><ul>'+
-    held.map(d=>'<li><span>'+esc(words(d))+'</span>'+button('control-stop','Stop','soft',esc(d.id))+'</li>').join('')+
-    '</ul>'+button('control-done','Done','soft')+'</div></div>'
+  const row=d=>'<li><span>'+esc(words(d))+(d.unverified?
+    '<small>No full control: this link is not verified. Pair it again.</small></span>':
+    '</span>'+button('control-stop','Stop','soft',esc(d.id)))+'</li>'
+  return '<strong>These pairings of yours now have full control of this Mac.</strong><ul>'+held.map(row).join('')+
+    '</ul>'+button('control-done','Done','soft')
+}
+// It stands open over the page, not among the notifications that fold behind the bell.
+function renderControlReview(){
+  const review=controlReview()
+  if(!changed('control-review',review)) return
+  $('#control-review').innerHTML=review
+  $('#control-review').hidden=!review
 }
 function renderAlerts(waiting,attention){
   const displayed=chats?.opened()?.chat
@@ -1226,11 +1235,10 @@ function renderAlerts(waiting,attention){
   const machine=warning && state.pool.machines.find(m=>m.id===target)
   const pressure=machine && JSON.stringify(['pressure',target,machine.status,[...(machine.pressure||[])].sort()])
   const readingsChanged=changed('pressure-readings',warning)
-  const review=controlReview()
-  if(changed('alerts',[permission,pressure,localPrompt,state.timers,review])){
+  if(changed('alerts',[permission,pressure,localPrompt,state.timers])){
     // The queue, note activity and stack controls have their own lifetimes.
     for(const row of alerts.querySelectorAll(':scope > .alert:not(.ne-background)')) if(row!==waitingBanner) row.remove()
-    alerts.insertAdjacentHTML('beforeend',review+permission+warning+localPrompt+state.timers.map(timerBanner).join(''))
+    alerts.insertAdjacentHTML('beforeend',permission+warning+localPrompt+state.timers.map(timerBanner).join(''))
     if(warning) alerts.querySelector('.pool-warning').dataset.bannerKey=pressure
   }else if(warning && readingsChanged){
     // Refresh readings without replaying the animation or replacing a focused button.
@@ -1272,6 +1280,7 @@ function render(scroll=false) {
   renderRail(waiting.length,attention)
   renderControls()
   renderAlerts(waiting,attention)
+  renderControlReview()
   const owner=ownerRow({})?scopeOf(state):''
   assistant.sync({scope:owner,agent:state.agent,devices:state.devices,providerRevision:state.agent?.runRevision,
     available:online && canUseAgent() && state.agent.lumaAgent===true,reason:online?'':'Reconnect to use Luma.'})

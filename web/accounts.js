@@ -90,7 +90,9 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
         web?'Only the private browser <b>'+esc(d.name)+'</b> will lose access.':
         'Requests and clipboard sync will stop for <b>'+esc(d.name)+'</b>. Files already on the computer stay there.'
       const help=portal?'<br><br>To leave just one browser, choose <b>Sign out</b> in that browser instead.':''
-      return confirmModal(title,scope+' Linked goals, schedules and pending requests will be removed.'+help,
+      const also=data.pairedBy?.[d.id]
+      const stops=also?' Full control also stops for '+esc(also.join(', '))+', which it paired. They stay paired.':''
+      return confirmModal(title,scope+stops+' Linked goals, schedules and pending requests will be removed.'+help,
         'people-confirm-disconnect',portal?'Disconnect portal':'Disconnect',id)
     }
     if(action==='people-add' || action==='people-edit') {

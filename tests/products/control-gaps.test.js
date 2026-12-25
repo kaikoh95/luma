@@ -124,3 +124,71 @@ test('after the update the Mac is told once who has full control, and a refusal 
   assert.equal(world.assist.trusted(kept.id), false)
   assert.equal(review(), undefined)
 })
+
+test('unpairing stops what that pairing paired, which stays paired, and names it first', t => {
+  const world = mac(t)
+  const [own, first] = [world.pair(), world.pair()]
+  const child = world.pair({issuer: first.id})
+  const grandchild = world.pair({issuer: child.id})
+  assert.deepEqual(world.hub.unpairStops('mac').pairedBy[first.id], ['Web', 'Web'])
+  assert.equal(world.hub.unpairStops(own.id).unpairStops, undefined)
+  world.hub.unpair(first.id)
+  world.restart()
+  assert.equal(world.hub.data.devices.length, 3)
+  assert.deepEqual(
+    [own, child, grandchild].map(d => world.assist.trusted(d.id)),
+    [true, false, false]
+  )
+})
+
+test('a code made while an own device drives the screen counts as that device', async t => {
+  const world = mac(t)
+  const [own, driver] = [world.pair(), world.pair()]
+  await world.assist.handle(driver.id, {op: 'request', target: 'mac', trustedOnly: true})
+  await world.assist.confirmIndicator(world.assist.session.id)
+  const made = world.pair()
+  world.assist.stop()
+  const after = world.pair()
+  assert.deepEqual([made.issuedBy, after.issuedBy], [[driver.id], undefined])
+  await world.assist.handle(own.id, {op: 'untrust', deviceId: driver.id})
+  assert.deepEqual(
+    [made, after].map(d => world.assist.trusted(d.id)),
+    [false, true]
+  )
+})
+
+test('a sign-in code that is shown is cancelled when somebody else starts to watch', async t => {
+  const world = mac(t)
+  world.hub.data.accounts.push({id: 'member-1', role: 'member', name: 'M'})
+  world.hub.data.assistAccounts.push('member-1')
+  const cloud = /** @type {any} */ (new CloudTasks(world.hub, {assistance: world.assist}, async () => ({})))
+  cloud.signIn = {invitation: {}}
+  const member = world.pair({account: 'member-1'})
+  await world.assist.handle(member.id, {op: 'request', target: 'mac'})
+  await world.assist.handle('mac', {op: 'approve', id: world.assist.session.id})
+  assert.equal(cloud.signIn, null)
+})
+
+test('who watches is the owner only where that device or link has full control', t => {
+  const world = mac(t)
+  const link = world.pair({pin: 'a'.repeat(64)})
+  Object.assign(world.assist, {trustEligible: () => false})
+  assert.equal(world.assist.ownSession({sender: link.id}), false)
+  // A linked computer that calls its viewer the owner, on a link that is not the owner's.
+  const peer = {enabled: true, link: {info: {id: 'peer'}}, isOwnerLink: () => false}
+  Object.assign(world.assist, {link: peer})
+  assert.equal(world.assist.ownSession({upstream: 'peer', ownerRequest: true}), false)
+  peer.isOwnerLink = () => true
+  Object.assign(world.assist, {trustEligible: () => true})
+  assert.equal(world.assist.ownSession({upstream: 'peer', ownerRequest: true}), true)
+})
+
+test('a pairing that was given control back pairs as any other', t => {
+  const world = mac(t)
+  const first = world.pair()
+  const child = world.pair({issuer: first.id})
+  world.assist.revoke(first)
+  assert.equal(world.assist.trusted(world.pair({issuer: child.id}).id), false)
+  world.assist.setTrust({deviceId: child.id, enabled: true, agent: false, requestId: undefined})
+  assert.equal(world.assist.trusted(world.pair({issuer: child.id}).id), true)
+})
