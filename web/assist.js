@@ -247,6 +247,8 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   let timer,stale,epoch=0,pictureVersion=0,stopping='',scope=''
   let idle=0,idleUntil=0,budget=0,minimum=170,throttled=0
   let dismissed,away=false,nextPulse=0,unlockClosed=false
+  // The unlock form, or the row that offers it, and the row's own Unlock button.
+  let unlockBox,unlockRow,unlockPress
   // The share that this page had and did not end itself, and what keeps it while the tab is hidden.
   let had=null,keeping=null
   // A share that ended on an unanswered input says so once it is back.
@@ -366,12 +368,44 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   const reconnectable=ended=>!!ended && endedText.has(ended.reason) && ended.id!==dismissed &&
     !session() && !target()?.blocked && ended.target===destination() && selected() && !!target()?.canRequest &&
     (!owner || ended.target!==state().self) && canReconnect(ended)
+  // The card of the locked computer, where one shows: in the open popup before the page behind it.
+  function unlockCard(){
+    const cards=[...document.querySelectorAll('.remote-desktops>li')]
+      .filter(card=>card.dataset.id===destination() && card.getClientRects().length)
+    return cards.find(card=>card.closest('dialog[open]'))??cards[0]
+  }
+  // The form opens in that card, and no row beside it offers Unlock a second time.
+  function placeUnlock(){
+    if(!unlockBox && !unlockRow && !unlockPress) return
+    const card=unlockCard()
+    if(unlockBox){
+      const home=card??host,held=document.activeElement
+      if(unlockBox.parentNode!==home){
+        home.append(unlockBox)
+        if(unlockBox.contains(held)) held.focus()
+      }
+    }
+    if(unlockRow) card?unlockRow.remove():unlockRow.parentNode!==host && host.append(unlockRow)
+    if(unlockPress) card?unlockPress.button.remove():unlockPress.button.parentNode!==unlockPress.row && unlockPress.row.append(unlockPress.button)
+  }
+  function dropUnlock(){
+    unlockBox?.remove()
+    unlockBox=unlockRow=unlockPress=undefined
+  }
+  function cancelUnlock(){
+    const home=unlockBox?.parentNode
+    unlockClosed=true
+    status()
+    home?.querySelector('[data-action=unlock]')?.focus()
+  }
   function showInterruption(ended){
     host.classList.remove('expanded')
     host.replaceChildren()
     const unlockable=target()?.unlock===true
     if(unlockable && !unlockClosed){
-      host.append(unlockForm(document,{submit:unlock,cancel:()=>{unlockClosed=true;status()}}))
+      unlockBox=unlockForm(document,{submit:unlock,cancel:cancelUnlock})
+      host.append(unlockBox)
+      placeUnlock()
       return
     }
     const block=desktopBlocked(target()?.blocked)
@@ -405,11 +439,15 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       const open=document.createElement('button')
       open.type='button'
       open.textContent='Unlock'
+      open.dataset.action='unlock'
       open.onclick=()=>showUnlock()
       row.append(open)
+      if(shown) unlockPress={row,button:open}
+      else unlockRow=row
     }
     if(shown) row.append(done)
     host.append(row)
+    placeUnlock()
   }
   let work=null,workStamp='',workBusy=false,workVersion=0,hostActive=false,formChat='',formSource,taskContext,savedTask
   const wrongMachine='Choose an available computer in the machine picker to request its screen.'
@@ -570,6 +608,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     const signatureNext=JSON.stringify(!s && target()?.unlock===true && !unlockClosed?['unlock',destination()]:
       !s && (ended || target()?.blocked)?[ended?.id,ended?.target,ended?.reason,reconnectable(ended),reconnect.running,gaveUp,target()?.blocked,target()?.unlock]:s && [scope,s.id,s.target,s.active,s.agent,s.automation,s.name,s.account,local,!!visible,id,...(s.active?[]:[s.connecting,s.permissionRequired,s.resumesAfterPermissions])])
     if(signatureNext===signature){
+      placeUnlock()
       syncWork(s)
       if(syncSurface()) schedule()
       return
@@ -580,6 +619,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     resize?.disconnect()
     keyboard=undefined
     signature=signatureNext
+    dropUnlock()
     host.classList.remove('expanded')
     if(!s){
       showInterruption(ended)
@@ -1285,12 +1325,13 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   function showUnlock(){
     unlockClosed=false
     status()
+    unlockBox?.querySelector('input')?.focus()
   }
   function sessionFor(id){
     const s=session()
     if(s?.id && assigned(s)===id && s.until>Date.now() && (hosting(s) || viewer(s))) return s
   }
-  return {status,command,chat,appTask,sessionFor,showUnlock,get reviewing(){return !!currentReview()},
+  return {status,command,chat,appTask,sessionFor,showUnlock,placeUnlock,get reviewing(){return !!currentReview()},
     get taskActive(){return workBusy || liveWork() && controlsWork()},
     get chatDesktopActive(){return viewer(session()) && (controlsWork() && liveWork() ||
       session()?.control?.chatId===chatId() || session()?.queue?.some(task=>task.chatId===chatId()))},

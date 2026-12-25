@@ -975,6 +975,7 @@ function pagePatch(){
       assist.status()
     }
     updateDesktops(desktopCards())
+    assist.placeUnlock()
   }
   if(view==='overview') return ()=>{
     if(replace || !updateOverview){

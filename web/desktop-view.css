@@ -75,3 +75,46 @@
   .desk-item{min-height:44px}
 }
 @media(prefers-reduced-motion:reduce){.expanded .live-bar{transition:none}}
+
+/* A share that ended, and the unlock of a locked Mac. */
+#live-assist .share-ended{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:13px 16px;background:var(--mint);color:var(--ink);border-radius:15px;line-height:1.45;font-size:13px}
+#live-assist .share-ended p{margin:0;flex:1 1 260px}
+#live-assist .share-ended button{flex:none;min-height:42px;border-radius:10px;padding:9px 12px;background:var(--surface,#fff);color:var(--ink)}
+#live-assist .share-ended [data-do=assist-reconnect]{background:var(--primary);color:var(--primary-ink);font-weight:600}
+.screen-unlock{display:grid;gap:12px;line-height:1.45;font-size:13px}
+#live-assist .screen-unlock{max-width:420px;padding:16px;background:var(--mint);color:var(--ink);border-radius:15px}
+.screen-unlock :is(p,label,button){margin:0}
+.screen-unlock p:empty{display:none}
+.screen-unlock div{display:flex;flex-wrap:wrap;gap:12px}
+/* In the card of its Mac the form stands for the card's line and its Unlock button. The card pads it. */
+.remote-desktops li>.screen-unlock{order:1;flex:1 0 100%;min-width:0;grid-template-columns:minmax(0,420px)}
+.remote-desktops li>.screen-unlock p{margin:0}
+.remote-desktops li:has(>.screen-unlock)>div:first-of-type>p,
+.remote-desktops li:has(>.screen-unlock) .remote-actions [data-action=unlock]{display:none}
+/* Under 16 px iOS zooms the page to the field. */
+@media(pointer:coarse){
+  .screen-unlock .field input{min-height:44px;font-size:16px}
+  .screen-unlock div button.btn{min-height:44px}
+}
+
+/* What a computer's card holds beside its buttons. */
+.desktop-queue{flex:1 0 100%;min-width:0}
+.desktop-queue h3{margin:.25rem 0;font-size:.9rem}
+.desktop-queue ol{display:grid;gap:.45rem;margin:.35rem 0;padding-inline-start:1.2rem}
+.remote-desktops .desktop-queue li{display:list-item;padding:0;background:none;border:0;border-radius:0;font-size:.85rem;overflow-wrap:anywhere}
+.desktop-queue button{margin:.25rem .3rem 0 0}
+@media(pointer:coarse){.desktop-queue button{min-height:44px}}
+.desktop-guide{font-size:13px;line-height:1.5;color:var(--ink);overflow-wrap:anywhere}
+.desktop-guide summary{display:flex;gap:9px;align-items:center;list-style:none;color:var(--teal);font-weight:550;cursor:pointer;padding:6px 5px;min-height:36px}
+.desktop-guide summary::-webkit-details-marker{display:none}
+.desktop-guide summary::before{content:'';flex:none;width:6px;height:6px;border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:rotate(-45deg)}
+.desktop-guide[open] summary::before{transform:translateY(-2px) rotate(45deg)}
+.desktop-guide summary:focus-visible{outline:2px solid var(--teal);outline-offset:1px;border-radius:6px}
+.desktop-guide p{margin:6px 0;font-size:13px;color:var(--dim);max-width:72ch}
+.desktop-guide b{color:var(--ink);font-weight:550}
+.display-options{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 6px}
+.display-options .btn{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;font-size:13px;max-width:100%}
+.display-options span{color:var(--teal);font-weight:600}
+@media(max-width:520px){.display-options .btn{flex:1 1 100%}}
+@media(max-width:440px){.desktop-guide summary{min-height:40px}}
+#screen-qr p{font-size:13px;overflow-wrap:anywhere}

@@ -18,6 +18,7 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,
   void sheets(document,styles)
   const root=el('section','',{class:'universe-page'})
   const header=el('div','',{class:'library-head'})
+  const intro=el('p','Contains your vast acquired knowledge that Luma uses to drive your runs',{class:'library-info'})
   const status=el('p','',{role:'status'})
   const main=el('div'),toolbar=el('div','',{class:'universe-tools'})
   const nameplate=el('strong','',{class:'universe-name'})
@@ -116,6 +117,7 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,
   }
   function updateTitle(){
     header.replaceChildren(el('h1','Universes',{id:'universes-title'}))
+    if(!intro.isConnected) header.after(intro)
     if(!onCreate) return
     const create=button('Create Universe',()=>onCreate(create))
     create.className='btn'

@@ -109,6 +109,7 @@ export function chatRemotes({context,desktopCards,desktopTarget,screen,go}){
       machines.hidden=live && !busy.length
       updateMachines??=remoteDesktops(machines,navigate,true)
       updateMachines(live?busy:devices)
+      screen()?.placeUnlock()
     }
   }
   function open(name){

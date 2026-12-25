@@ -284,6 +284,7 @@ function showDesktops(){
     host.querySelector('.remote-desktops').before(assisted)
   }
   updateDesktops(desktopCards('desktops'))
+  screen?.placeUnlock()
 }
 async function desktopQueueAction(live,op,chatId,before){
   const scope=generation,current=peer

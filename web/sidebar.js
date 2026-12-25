@@ -443,6 +443,7 @@ export function remoteDesktops(host,go,embedded=false){
       let card=cards.get(id)
       if(!card){
         card=document.createElement('li')
+        card.dataset.id=id
         card.innerHTML='<span class="remote-icon">'+icon('Monitor')+'</span><div><h2><bdi></bdi></h2><small></small><p role="status"></p></div><div class="remote-actions"></div><section class="desktop-queue" hidden></section>'
         const more=document.createElement('details'),dots=document.createElement('summary')
         more.className='remote-more'
