@@ -309,16 +309,22 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
     reset.textContent=Math.round(zoom*100)+'%'
     detail(zoom)
   }
-  // The whole in the middle of the view. The names grow as it shrinks, so it is measured until it holds.
+  // The whole in the middle of the view. Far off the map is laid out anew, so which of the two layouts it is gets
+  // decided first, at 100%, and then holds while the zoom is measured.
   function whole(){
+    if(viewport.clientWidth<40 || viewport.clientHeight<40) return false
+    place(1)
     let box=content()
-    if(!box || viewport.clientWidth<40 || viewport.clientHeight<40) return false
-    for(let turn=0;turn<4;turn++){
-      far=Math.max(.3,Math.min(.8,fitting(box)))
-      place(fitting(box))
-      box=content()||box
+    if(!box) return false
+    if(fitting(box)>=.8) place(fitting(box))
+    else{
+      for(let turn=0;turn<5;turn++){
+        far=Math.max(.3,Math.min(.79,fitting(box)))
+        place(far)
+        box=content()||box
+      }
+      place(Math.min(.79,fitting(box)))
     }
-    place(fitting(box))
     const pan=[(viewport.clientWidth-box.width*zoom)/2-box.x*zoom,(viewport.clientHeight-box.height*zoom)/2-box.y*zoom]
     offsets.set(canvas,pan)
     canvas.style.translate=pan[0]+'px '+pan[1]+'px'
