@@ -84,7 +84,8 @@ function worker(child,signal,release,timeoutMs,idleMs){
   })
   return {signal,read(view){
     // Another part of the screen has another size. A window can be resized at any time.
-    const key=view?(view.display??0)+' '+(view.window??0):''
+    // '+' leaves the Mac's pointer out; the number reads the same without it.
+    const key=view?(view.pointer===false?'+':'')+(view.display??0)+' '+(view.window??0):''
     if(key!==looked || view?.window) width=height=undefined
     looked=key
     if(pending || closed || signal.aborted) {fail();return unavailable}

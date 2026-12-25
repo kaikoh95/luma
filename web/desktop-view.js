@@ -118,6 +118,25 @@ export function reconnector({attempt, gaveUp, now = Date.now, later = setTimeout
 /** What the computer's list of displays and windows offers in the Screen menu. */
 export const targetsOf = ({screens = [], windows = []}) => ({displays: screens, windows})
 
+/**
+ * While the page draws the pointer itself, the Mac's is left out of the pictures: `choose` is told when that changes,
+ * and each choice of the Screen menu says it again.
+ */
+export function macPointer(choose, drawn) {
+  let left = false
+  return {
+    sync() {
+      const want = !!drawn()
+      if (!choose || want === left) return
+      left = want
+      choose({keep: true, pointer: !want}).catch(() => {
+        left = !want
+      })
+    },
+    view: next => (left ? {...next, pointer: false} : next)
+  }
+}
+
 const make = (document, tag, className, text) => {
   const el = document.createElement(tag)
   el.className = className
@@ -274,6 +293,7 @@ export function desktopViewer({
     return {left: space.left - place.left, top: space.top - place.top, width: space.width, height: space.height}
   }
   let chosen = {}
+  const pointer = macPointer(choose, asPad)
   const screen = button('Screen', icon?.('Monitor'), async () => {
     if (opener === screen) return close()
     let found
@@ -284,7 +304,7 @@ export function desktopViewer({
     }
     const pick = next => () => {
       chosen = next
-      choose(next).catch(error => say(error.message))
+      choose(pointer.view(next)).catch(error => say(error.message))
     }
     const current = (el, on) => {
       if (on) el.setAttribute('aria-current', 'true')
@@ -314,6 +334,7 @@ export function desktopViewer({
       item(asPad() ? 'Tap where you touch' : 'Trackpad', () => {
         view.localStorage?.setItem('luma-touch-mode', asPad() ? 'tap' : 'pad')
         hands()?.redraw()
+        pointer.sync()
       })
     const still = why()
     open(more, [
@@ -336,6 +357,7 @@ export function desktopViewer({
   more.classList.add('desk-icon')
   for (const el of [screen, more]) el.setAttribute('aria-haspopup', 'menu')
   if (choose) tools.append(screen)
+  pointer.sync()
   if (mac)
     tools.append(
       button('Copy', icon?.('Copy'), () => void clipboard.copy()),

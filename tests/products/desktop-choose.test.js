@@ -36,3 +36,22 @@ test('only a listed window is chosen, by the own pairing, and one that closed gi
   assert.equal(reply.viewClosed, true)
   assert.equal(world.sent.at(-1).view, undefined)
 })
+
+test('the Mac’s pointer is left out for the own viewer that asks, and what is looked at stays', async t => {
+  t.mock.timers.enable({apis: ['setTimeout']})
+  const world = desktop(Assistance)
+  await world.connect()
+  const say = (extra, self = 'web-1') => world.assist.handle(self, {id: world.assist.session.id, ...extra})
+  const seen = async () => {
+    await say({op: 'frame', frameTag: ''})
+    await world.time.advance(1000)
+    return world.sent.at(-1).view
+  }
+  await assert.rejects(say({op: 'view', keep: true, pointer: false}, 'web-2'), {status: 403})
+  assert.equal(await seen(), undefined)
+  await say({op: 'view', keep: true, pointer: false})
+  assert.deepEqual(await seen(), {pointer: false})
+  await say({op: 'view', keep: true, pointer: true})
+  assert.equal(await seen(), undefined)
+  await assert.rejects(say({op: 'view', keep: true, pointer: 'no'}), {status: 400})
+})

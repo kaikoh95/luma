@@ -2,6 +2,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {clamp, trackpad} from '../../web/desktop-touch.js'
+import {macPointer} from '../../web/desktop-view.js'
 
 function pad(t) {
   t.mock.timers.enable({apis: ['setTimeout']})
@@ -101,4 +102,26 @@ test('a zoomed picture covers the room around its place and stops at its own edg
   assert.deepEqual(clamp({scale: 2, x: 50, y: 0}, 100, 50, room), {scale: 2, x: 0, y: -25})
   assert.deepEqual(clamp({scale: 6, x: -9999, y: 9999}, 100, 50, room), {scale: 6, x: -500, y: -100})
   assert.deepEqual(clamp({scale: 2, x: -40, y: -20}, 100, 50), {scale: 2, x: -40, y: -20})
+})
+
+test('the computer is told to leave its pointer out only while the page draws one', () => {
+  const told = []
+  let drawn = false
+  const pointer = macPointer(
+    async view => told.push(view),
+    () => drawn
+  )
+  pointer.sync()
+  assert.deepEqual(told, [])
+  drawn = true
+  pointer.sync()
+  pointer.sync()
+  assert.deepEqual(pointer.view({window: 5}), {window: 5, pointer: false})
+  drawn = false
+  pointer.sync()
+  assert.deepEqual(told, [
+    {keep: true, pointer: false},
+    {keep: true, pointer: true}
+  ])
+  assert.deepEqual(pointer.view({}), {})
 })

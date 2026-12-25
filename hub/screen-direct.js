@@ -99,7 +99,7 @@ export class DirectLine {
   }
   // The helper of what is looked at now. One that moved or closed its window makes way for the next.
   run(line) {
-    const stream = (line.stream = this.stream(line.s.view))
+    const stream = (line.stream = this.stream(this.assist.viewed(line.s)))
     line.needWhole = true
     line.asked = false
     // A picture of what was looked at before says nothing about where a press would land now.

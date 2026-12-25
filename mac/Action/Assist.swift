@@ -193,9 +193,12 @@ enum AssistCommand {
 
         /// The part of the display that is looked at, where it is one window of it.
         let area: CGRect
+        /// Whether the Mac's pointer is in the pictures.
+        let pointer: Bool
 
-        init(id: CGDirectDisplayID = CGMainDisplayID(), area: CGRect? = nil) {
+        init(id: CGDirectDisplayID = CGMainDisplayID(), area: CGRect? = nil, pointer: Bool = true) {
             self.id = id
+            self.pointer = pointer
             bounds = CGDisplayBounds(id)
             self.area = area ?? bounds
         }
@@ -221,7 +224,7 @@ enum AssistCommand {
                 if area != bounds { config.sourceRect = Screens.source(area, in: bounds) }
                 config.width = Int(size.width)
                 config.height = Int(size.height)
-                config.showsCursor = true
+                config.showsCursor = pointer
                 config.colorSpaceName = CGColorSpace.sRGB
                 let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
                 try verify()
@@ -326,7 +329,7 @@ enum AssistCommand {
         let bounds = CGDisplayBounds(id)
         try ShareDisplay.verify(id,bounds:bounds)
         guard CGPreflightScreenCaptureAccess() else { throw ShareDisplay.capture }
-        if case .frame = self { return try await FrameSource(id: id, area: place.area).capture() }
+        if case .frame = self { return try await FrameSource(id: id, area: place.area, pointer: view.pointer != false).capture() }
         if case .copied = self { return Self.copied() }
 
         guard AXIsProcessTrusted(), CGPreflightPostEventAccess() else {

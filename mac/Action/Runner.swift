@@ -120,14 +120,14 @@ struct LumaAction {
             guard count > 0, bytes[count - 1] == 10 else { return }
             let words = String(decoding: bytes.prefix(count - 1), as: UTF8.self).split(separator: " ")
             guard words.count == 2 || words.count == 4, words[0] == "frame", words[1] == "\(sequence)" else { return }
-            let named = words.count == 4 ? words.suffix(2).map { UInt32($0) ?? 0 } : [0, 0]
-            let view = ScreenView(display: named[0] == 0 ? nil : named[0], window: named[1] == 0 ? nil : named[1])
+            let view = ScreenView.named(Array(words.dropFirst(2)))
             alarm(8)
             var reply: AssistCommand.Reply
             do {
                 let place = try Screens.place(view)
-                if source?.id != place.display || source?.area != place.area {
-                    source = AssistCommand.FrameSource(id: place.display, area: place.area)
+                let pointer = view.pointer != false
+                if source?.id != place.display || source?.area != place.area || source?.pointer != pointer {
+                    source = AssistCommand.FrameSource(id: place.display, area: place.area, pointer: pointer)
                 }
                 reply = try await source!.capture()
             } catch is WindowGone {
@@ -221,9 +221,7 @@ struct LumaAction {
                 return
             }
             if arguments.first == "--stream", arguments.count == 1 || arguments.count == 3 {
-                let named = arguments.dropFirst().map { UInt32($0) ?? 0 }
-                let view = arguments.count == 1 ? ScreenView() :
-                    ScreenView(display: named[0] == 0 ? nil : named[0], window: named[1] == 0 ? nil : named[1])
+                let view = ScreenView.named(arguments.dropFirst().map { Substring($0) })
                 do { try await LiveStream.run(view) } catch is WindowGone { exit(6) } catch { exit(4) }
                 return
             }
