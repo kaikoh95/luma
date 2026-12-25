@@ -21,7 +21,7 @@ enum UnlockHelper {
         var verified: Bool?
         static func refused(_ code: String) -> Reply { Reply(ok: false, code: code) }
     }
-    typealias Keys = [Unicode.Scalar: (code: CGKeyCode, shift: Bool)]
+    typealias Keys = [Unicode.Scalar: (code: CGKeyCode, flags: CGEventFlags)]
     // What the Mac is asked and told, so that a test types against a made-up lock and keyboard.
     struct Mac {
         var locked: () -> Bool
@@ -32,6 +32,8 @@ enum UnlockHelper {
         // Whether this is the password of the person who is logged in. A Mac that does not say takes none.
         var check: (_ password: [UInt8]) -> Bool = { _ in false }
         var mayType: () -> Bool = { true }
+        // Whether this user's session is the one on the screen. A Mac that does not say is not typed on.
+        var console: () -> Bool = { false }
     }
 
     static func refusal(console: Bool, locked: Bool, allowed: Bool) -> String? {
@@ -61,10 +63,17 @@ enum UnlockHelper {
         }
     }
 
-    // True where all of it went to a locked screen. Before every character it asks whether the screen is still
-    // locked, and stops at once where it is not: the rest would land in the app in front.
+    // Whether the layout has a key for every character. A dead key writes none by itself.
+    static func typeable(_ password: [UInt8], with keys: Keys) -> Bool {
+        String(decoding: password, as: UTF8.self).unicodeScalars.allSatisfy { keys[$0] != nil }
+    }
+
+    // True where all of it went to the locked screen of this user. Before every character it asks again, and stops
+    // at once where either is no longer so: the rest would land in the app in front, or with another person.
     static func type(_ password: [UInt8], on mac: Mac) -> Bool {
         let keys = mac.layout()
+        guard typeable(password, with: keys) else { return false }
+        func ready() -> Bool { mac.console() && mac.locked() }
         func press(_ code: CGKeyCode, _ flags: CGEventFlags = [], _ words: [UniChar]? = nil) {
             mac.key(code, true, flags, words)
             mac.pause(8)
@@ -72,31 +81,34 @@ enum UnlockHelper {
             mac.pause(8)
         }
         // The field is there only once a key has brought it up. Backspace does, and writes nothing.
-        guard mac.locked() else { return false }
+        guard ready() else { return false }
         press(CGKeyCode(kVK_Delete))
         mac.pause(400)
         var bytes = password.makeIterator()
         var parser = Unicode.UTF8.ForwardParser()
         while case .valid(let encoded) = parser.parseScalar(from: &bytes) {
             let scalar = Unicode.UTF8.decode(encoded)
-            let found = keys[scalar]
-            let shifted = found?.shift == true
-            guard mac.locked() else { return false }
-            if shifted {
-                mac.key(CGKeyCode(kVK_Shift), true, .maskShift, nil)
+            guard let found = keys[scalar], ready() else { return false }
+            let held = [(CGEventFlags.maskShift, kVK_Shift), (.maskAlternate, kVK_Option)]
+                .filter { found.flags.contains($0.0) }
+            var down: CGEventFlags = []
+            for (flag, code) in held {
+                down.insert(flag)
+                mac.key(CGKeyCode(code), true, down, nil)
                 mac.pause(8)
             }
-            // Asked again after the wait for Shift, which is let go either way.
-            let still = mac.locked()
-            if still { press(found?.code ?? 0, shifted ? .maskShift : [], Array(String(scalar).utf16)) }
-            if shifted {
-                mac.key(CGKeyCode(kVK_Shift), false, [], nil)
+            // Asked again after the wait for Shift and Option, which are let go either way.
+            let still = ready()
+            if still { press(found.code, found.flags, Array(String(scalar).utf16)) }
+            for (flag, code) in held.reversed() {
+                down.remove(flag)
+                mac.key(CGKeyCode(code), false, down, nil)
                 mac.pause(8)
             }
             guard still else { return false }
         }
         mac.pause(60)
-        guard mac.locked() else { return false }
+        guard ready() else { return false }
         press(CGKeyCode(kVK_Return))
         return true
     }
@@ -111,16 +123,23 @@ enum UnlockHelper {
         guard !password.isEmpty, password.count <= 1024, !broken,
               !password.contains(where: { $0 < 32 || $0 == 127 }) else { return .refused("input") }
         if grant {
+            guard mac.console() else { return .refused("console") }
             // Checked before anything is typed: a wrong password reaches no screen and gives no grant.
             guard mac.check(password) else { return Reply(ok: true, verified: false) }
+            // The check takes a moment: another person may have the screen by now.
+            guard mac.console() else { return .refused("console") }
             if !mac.locked() || !mac.mayType() { return Reply(ok: true, unlocked: !mac.locked(), verified: true) }
+        }
+        // Refused before the first key. A right password that cannot be typed still gives its grant.
+        if !typeable(password, with: mac.layout()) {
+            return grant ? Reply(ok: true, unlocked: false, code: "layout", verified: true) : .refused("layout")
         }
         mac.wake()
         let typed = type(password, on: mac)
         wipe(&password)
         // macOS says nothing of a wrong password: the screen stays locked.
         for _ in 0..<50 where typed && mac.locked() { mac.pause(100) }
-        return Reply(ok: true, unlocked: !mac.locked(), verified: grant ? true : nil)
+        return Reply(ok: true, unlocked: mac.console() && !mac.locked(), verified: grant ? true : nil)
     }
 
     @MainActor static func serve(grant: Bool) {
@@ -164,7 +183,8 @@ enum UnlockHelper {
             },
             pause: { Thread.sleep(forTimeInterval: Double($0) / 1000) },
             check: verify,
-            mayType: { AXIsProcessTrusted() && CGPreflightPostEventAccess() })
+            mayType: { AXIsProcessTrusted() && CGPreflightPostEventAccess() },
+            console: { ShareDisplay.onConsole })
     }
 
     private static func verify(_ password: [UInt8]) -> Bool {
@@ -184,18 +204,20 @@ enum UnlockHelper {
         var found = Keys()
         data.withUnsafeBytes { bytes in
             guard let keyboard = bytes.bindMemory(to: UCKeyboardLayout.self).baseAddress else { return }
-            // The keys of the number pad are left out. The plain key wins over the one with Shift.
-            for shift in [true, false] {
+            // The keys of the number pad are left out. The plain key wins, then Shift, Option and both.
+            let states: [(Int, CGEventFlags)] = [(shiftKey | optionKey, [.maskShift, .maskAlternate]),
+                                                 (optionKey, .maskAlternate), (shiftKey, .maskShift), (0, [])]
+            for (modifiers, flags) in states {
                 for code in (0..<128).reversed() where !(65...92).contains(code) {
                     var dead: UInt32 = 0, length = 0
                     var written = [UniChar](repeating: 0, count: 4)
+                    // A dead key gives no character here, and so counts as missing.
                     let status = UCKeyTranslate(keyboard, UInt16(code), UInt16(kUCKeyActionDown),
-                                                shift ? UInt32(shiftKey >> 8) : 0, UInt32(LMGetKbdType()),
-                                                OptionBits(kUCKeyTranslateNoDeadKeysBit), &dead, written.count,
-                                                &length, &written)
-                    guard status == noErr, length == 1, written[0] >= 32, let scalar = Unicode.Scalar(written[0])
-                    else { continue }
-                    found[scalar] = (CGKeyCode(code), shift)
+                                                UInt32(modifiers >> 8), UInt32(LMGetKbdType()), 0, &dead,
+                                                written.count, &length, &written)
+                    guard status == noErr, dead == 0, length == 1, written[0] >= 32, written[0] != 127,
+                          let scalar = Unicode.Scalar(written[0]) else { continue }
+                    found[scalar] = (CGKeyCode(code), flags)
                 }
             }
         }

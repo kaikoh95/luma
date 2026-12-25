@@ -6,18 +6,22 @@ import Foundation
 enum UnlockTests {
     final class Screen {
         var locked = true
+        var console = true
         var typed: [String] = []
         // The screen opens once this many keys have gone down.
         var opensAfter = Int.max
         var mac: UnlockHelper.Mac {
             UnlockHelper.Mac(locked: { self.locked }, wake: {},
-                layout: { ["a": (0, false), "B": (11, true)] },
+                layout: { ["a": (0, []), "B": (11, .maskShift), "é": (14, .maskAlternate),
+                           " ": (49, []), "S": (1, .maskShift), "m": (46, []), "p": (35, []), "l": (37, []),
+                           "e": (14, []), "-": (27, []), "u": (32, []), "n": (45, []), "o": (31, []),
+                           "c": (8, []), "k": (40, []), "1": (18, [])] },
                 key: { code, down, _, words in
-                    guard down, code != 56 else { return }
+                    guard down, code != 56, code != 58 else { return }
                     self.typed.append(words.map { String(utf16CodeUnits: $0, count: $0.count) } ?? "#\(code)")
                     if self.typed.count >= self.opensAfter { self.locked = false }
                 },
-                pause: { _ in })
+                pause: { _ in }, console: { self.console })
         }
     }
 
@@ -54,6 +58,21 @@ enum UnlockTests {
         // A screen that stays locked says that the password was wrong.
         let wrong = Screen()
         precondition(UnlockHelper.answer(sealed, own: own, on: wrong.mac) == .init(ok: true, unlocked: false))
+        // Another user takes the screen under the typing: nothing more, though the screen is locked.
+        let taken = Screen()
+        var away = taken.mac
+        away.console = { taken.typed.count < 2 }
+        precondition(!UnlockHelper.type(Array("aBé".utf8), on: away) && taken.typed == ["#51", "a"])
+        // A character without a key: not one key, and for a grant the right password still counts.
+        let missing = Screen()
+        precondition(!UnlockHelper.type(Array("a@".utf8), on: missing.mac) && missing.typed.isEmpty)
+        var other2 = missing.mac
+        other2.layout = { [:] }
+        precondition(UnlockHelper.answer(sealed, own: own, on: other2) == .refused("layout"))
+        other2.check = { _ in true }
+        precondition(UnlockHelper.answer(sealed, own: own, on: other2, grant: true) ==
+            .init(ok: true, unlocked: false, code: "layout", verified: true))
+        precondition(missing.typed.isEmpty)
         // For a grant the Mac checks first, with a made-up checker here. A wrong password is never typed.
         let refused = Screen()
         precondition(UnlockHelper.answer(sealed, own: own, on: refused.mac, grant: true) ==

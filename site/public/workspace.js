@@ -312,6 +312,7 @@ function desktopCards(source='desktops'){
       queueSession:latest.assistance?.session?.target===d.id?latest.assistance.session:undefined,
       queueAction:desktopQueueAction,chatTitle:()=>undefined,
       full:screenTarget(latest.assistance,d.id)?.fullControl,untrust:stopFullControl,
+      locked:screenTarget(latest.assistance,d.id)?.grant==='locked',
       getControl:screenTarget(latest.assistance,d.id)?.grant?
         ()=>getFullControl(screenTarget(latest.assistance,d.id)?.grant==='locked'):undefined,
       ready:!!screen && !working && !accessRequest && screenReady(),
@@ -1643,11 +1644,11 @@ function renderMacWarnings(){
 }
 // Full control that was given to another of the owner's pairings in the last day.
 function renderControlNotice(){
-  const granted=latest?.assistance?.granted
-  identifyWarning($('control-notice'),granted?.at)
-  $('control-notice').hidden=!granted
-  $('control-notice-text').textContent=granted?granted.name+' · '+
-    new Date(granted.at).toLocaleString([],{dateStyle:'medium',timeStyle:'short'}):''
+  const granted=latest?.assistance?.granted||[]
+  identifyWarning($('control-notice'),granted.map(n=>n.at))
+  $('control-notice').hidden=!granted.length
+  $('control-notice-text').textContent=granted.map(n=>n.name+' · '+
+    new Date(n.at).toLocaleString([],{dateStyle:'medium',timeStyle:'short'})).join('; ')
 }
 // The Mac's password gives this pairing full control, and unlocks a locked Mac. It is sealed here for the helper.
 function getFullControl(locked){
@@ -1667,8 +1668,9 @@ function getFullControl(locked){
       if(!reply.granted) return reply.wait?'Try again in '+reply.wait+(reply.wait===1?' minute.':' minutes.'):
         'That password did not work.'
       sheet.close()
-      notice(locked && !reply.unlocked?'This browser has full control. The Mac is still locked.':
-        'This browser has full control.')
+      notice(!locked || reply.unlocked?'This browser has full control.':'This browser has full control. '+
+        (reply.layout?"This Mac's keyboard layout cannot type that password, so it is still locked.":
+          'The Mac is still locked.'))
       void refreshState()
       return ''
     }catch(error){return error.message}

@@ -21,6 +21,7 @@ import { schedulesPanel } from './schedules.js'
 import { connectionControls, validPairingCode } from './links.js'
 import { mediaPanel } from './media.js'
 import {kindOf,loadingShell,sheets} from './loading-shell.js'
+import {offerControl as pairControl} from './pair-control.js'
 
 const $ = selector=>document.querySelector(selector)
 const $$ = selector=>Array.from(document.querySelectorAll(selector))
@@ -350,26 +351,24 @@ function pairingCompleted(device){
 }
 // Beside a code of the owner's account. The Mac app alone can give full control, for a code that it shows.
 function offerControl(at){
-  const codeId=invite?.codeId,panel=handlers?.lumaPermissions
+  const shown=invite,codeId=invite?.codeId,panel=handlers?.lumaPermissions
   if(!at || !panel || !codeId || invite.accountId!=='owner') return
-  const choice=document.createElement('div'),sentence=document.createElement('p'),lead=document.createElement('strong')
-  const label=document.createElement('label'),box=document.createElement('input')
-  lead.textContent='The browser or computer that uses this code gets full control of this Mac.'
-  sentence.append(lead,' It can see and use the screen without asking again, until you unpair it or stop full control.')
-  label.className='check'
-  box.type='checkbox'
-  box.checked=true
-  box.id='invite-control'
-  label.append(box,' Give full control')
-  choice.append(sentence,label)
-  at.append(choice)
-  const post=()=>{
-    if(box.isConnected && invite?.codeId===codeId) panel.postMessage('controlInvite:'+codeId+(box.checked?'':':off'))
-  }
-  box.onchange=post
-  // The app takes this only from its front window.
-  if(document.hasFocus()) post()
-  else window.addEventListener('focus',post,{once:true})
+  void pairControl(document,{at,also:[...(sheet?.footer.children||[])],
+    post:()=>panel.postMessage('controlInvite:'+codeId),
+    ask:change=>api('invite/control',{id:codeId,...change}),
+    withdraw:async()=>{
+      await api('invite/cancel',{})
+      if(invite===shown) invite=null
+    },
+    current:()=>invite===shown && at.isConnected,
+    ready:()=>document.hasFocus()?Promise.resolve():new Promise(done=>window.addEventListener('focus',done,{once:true})),
+    held:on=>{
+      shown.held=on
+      // The button that had the focus was hidden with the code.
+      if(!on && (document.activeElement===document.body || document.activeElement===$('#modal-title')))
+        $('#workspace-signin')?.focus({preventScroll:true})
+    }
+  })
 }
 let countdownTimer
 function updateTimers(){
@@ -2089,7 +2088,7 @@ async function command(action,id='',pointer=false){
     case 'copy-code':
     case 'copy-invite':{
       const active=invite
-      if(!active || active.expires<=Date.now()) return updateTimers()
+      if(!active || active.held || active.expires<=Date.now()) return updateTimers()
       return copy(action==='copy-code'?active.shortCode:active.link,()=>active===invite && dialog.open && active.expires>Date.now())
     }
     case 'mac-display':

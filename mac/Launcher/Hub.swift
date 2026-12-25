@@ -54,7 +54,7 @@ final class Hub: PressHub {
         var trustedSession: String? = nil
         var screenRequest: String? = nil
         var screenPaired: Bool? = nil
-        var granted: Granted? = nil
+        var granted: [Granted]? = nil
     }
     /// Full control that was given in the last day.
     struct Granted: Decodable, Equatable { let name, at: String }
@@ -235,9 +235,9 @@ final class Hub: PressHub {
     func screenPairings() async throws -> ScreenPairings {
         try JSONDecoder().decode(ScreenPairings.self, from: await hostData("trust"))
     }
-    /// The full-control tick beside a code that this Mac shows.
-    func offerControl(_ code: String, _ control: Bool) async throws {
-        let change: [String: Any] = ["invite": code, "control": control]
+    /// The full-control tick beside a code that this Mac shows. The page asks the hub whether it was set.
+    func offerControl(_ code: String) async throws {
+        let change: [String: Any] = ["invite": code, "control": true]
         _ = try await hostData("trust", body: try JSONSerialization.data(withJSONObject: change))
     }
     func trust(_ device: ScreenPairings.Device, enabled: Bool, agent: Bool) async throws {
@@ -320,7 +320,7 @@ final class Hub: PressHub {
             let screenRequest: String?
             let screenPaired: Bool?
             let asking: [Asking]?
-            let granted: Granted?
+            let granted: [Granted]?
         }
         if let status = try? JSONDecoder().decode(Summary.self, from: data) {
             guard status.pending >= 0, status.working >= 0, status.waiting >= 0,

@@ -17,24 +17,23 @@ function locked() {
   const lines = []
   /** @type {{answer: object, stopped: number}} */
   const helper = {answer: {ok: true, unlocked: false}, stopped: 0}
-  world.assist.unlocker = new ScreenUnlock(
-    () => {
-      /** @type {object[]} */
-      const replies = [{key: macPoint}]
-      return {
-        read: async () => replies.shift(),
-        write: line => {
-          lines.push(line)
-          replies.push(helper.answer)
-        },
-        kill: () => helper.stopped++
-      }
-    },
-    {now: world.time.now, after: (ms, run) => world.time.every(ms, run)}
-  )
+  const launch = () => {
+    /** @type {object[]} */
+    const replies = [{key: macPoint}]
+    return {
+      read: async () => replies.shift(),
+      write: line => {
+        lines.push(line)
+        replies.push(helper.answer)
+      },
+      kill: () => helper.stopped++
+    }
+  }
+  world.assist.unlocker = new ScreenUnlock(launch, {now: world.time.now, after: (ms, run) => world.time.every(ms, run)})
   const ask = (self, data) => world.assist.handle(self, {target: 'mac', ...data})
   world.assist.observeDesktop('locked')
   return Object.assign(world, {
+    launch,
     lines,
     helper,
     ask,
@@ -140,6 +139,56 @@ test('an own pairing gets full control with the Mac password, and shares the lim
   assert.deepEqual(await attempt(), {ok: true, unlocked: true, granted: true})
   assert.equal(world.assist.trusted('web-2'), true)
   assert.ok(!JSON.stringify([world.lines, world.hub.data]).includes(marker))
+})
+
+test('an attempt that nobody sends blocks nobody for long, and starts are limited', async () => {
+  const world = locked()
+  delete world.hub.data.devices[1].screenTrusted
+  await world.ask('web-2', {op: 'grantStart'})
+  await assert.rejects(world.ask('web-1', {op: 'unlockStart'}), {status: 409})
+  await world.time.advance(10_000)
+  await world.ask('web-1', {op: 'unlockStart'})
+  await world.time.advance(10_000)
+  for (let i = 0; i < 5; i++) {
+    await world.ask('web-2', {op: 'grantStart'})
+    await world.time.advance(10_000)
+  }
+  await assert.rejects(world.ask('web-2', {op: 'grantStart'}), {status: 429})
+  await world.ask('web-1', {op: 'unlockStart'})
+})
+
+test('stopping full control or unpairing ends an attempt and its helper, and only a browser may try', async () => {
+  const world = locked()
+  const [first] = world.hub.data.devices
+  world.hub.data.devices.push({...first, id: 'mac-2', platform: 'macos'})
+  for (const op of ['unlockStart', 'grantStart']) await assert.rejects(world.ask('mac-2', {op}), {status: 403})
+
+  for (const stop of [
+    () => world.ask('web-2', {op: 'untrust', deviceId: 'web-1'}),
+    () => world.assist.unpaired('web-1')
+  ]) {
+    first.screenTrusted = true
+    const started = await world.ask('web-1', {op: 'unlockStart'})
+    const stopped = world.helper.stopped
+    await stop()
+    assert.equal(world.helper.stopped, stopped + 1)
+    await assert.rejects(world.ask('web-1', {op: 'unlock', id: started.id}), {status: first.screenTrusted ? 409 : 403})
+  }
+})
+
+test('failed tries still count after a restart, saved as device and time alone', async () => {
+  const world = locked()
+  const restart = () => {
+    const adapter = Object.assign(world.assist.adapter, {unlock: world.launch})
+    world.assist = new Assistance(world.hub, adapter, world.time.now)
+    world.assist.trustEligible = () => true
+    world.assist.observeDesktop('locked')
+  }
+  restart()
+  for (let i = 0; i < 3; i++) await world.unlock()
+  assert.deepEqual(Object.keys(world.hub.data.unlockFailures[0]), ['device', 'at'])
+  restart()
+  await assert.rejects(world.unlock(), {status: 429})
 })
 
 // mac/Tests/UnlockTests.swift opens the same box with the private half of macPoint.

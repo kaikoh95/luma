@@ -54,17 +54,19 @@ On the Mac you want to control, open **Luma → Mac permissions…** and check t
 
 ### Full control without going to the Mac
 
-A code that the Mac shows, used by your own account, gives that browser or computer full control. The sentence beside the code says so, and **Give full control** is ticked. Clear it to pair without. A code made in the portal, a member's code and a code used while somebody watches the screen give none. Luma working on the screen itself stays a separate choice on the Mac.
+A code that the Mac shows, used by your own account, gives that browser or computer full control. The sentence beside the code says so, and **Give full control** is ticked. The code shows once Luma has confirmed the tick. Clear it to pair without. A code made in the portal, a member's code and a code used while somebody watches the screen give none. Luma working on the screen itself stays a separate choice on the Mac.
 
 A pairing of your own without full control shows **Get full control** under **Remotes → Desktops** in the portal. Type the Mac's password once. The Mac checks it with macOS and answers only yes or no.
 
-To stop it, press **Stop full control** on that screen, from the Mac or any browser that has full control, or unpair the device. A session of that device ends at once. The Mac and your other browsers show a notice for a day after full control is given.
+To stop it, press **Stop full control** on that screen, from the Mac or any browser that has full control, or unpair the device. A session of that device, and an unlock under way, ends at once. Your other browsers show a notice for a day after full control is given. The Mac shows a notification, or says it in Luma's window where notifications are off.
+
+Stopping full control does not close terminals. A pairing of your own without full control can still open terminals on this Mac, as before. Unpair to remove all access. On a standard link, who runs the portal can read the access details.
 
 A person who holds an unlocked, signed-in browser with full control can see and use the whole unlocked Mac, and start a session without a press there. That is the price of never being asked.
 
 ### Unlock a locked Mac
 
-In the viewer of a browser with full control, a locked Mac shows a password field in place of the picture. Luma types the password on the lock screen and connects. It checks before every character that the screen is still locked. Three wrong tries of one device in 10 minutes, or six in all, make it wait.
+In the viewer of a browser with full control, a locked Mac shows a password field in place of the picture. Luma types the password on the lock screen and connects. It checks before every character that you are still the user on the screen and that it is still locked. Only a browser can do this, not another computer. Where the keyboard layout has no key for a character of the password, or only a dead key, Luma types nothing and says so. Three wrong tries of one device in 10 minutes, or six in all, make it wait, and so do six starts of one device. Restarting Luma does not clear the wrong tries.
 
 This needs the Mac awake, you logged in there and Accessibility allowed. It cannot work after a restart before the first login, for another user or for a Mac that sleeps.
 

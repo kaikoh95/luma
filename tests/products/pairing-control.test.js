@@ -38,7 +38,7 @@ test('only a ticked code of this Mac, used by the owner while nobody watches, gi
   const first = pair()
   assert.equal(first.trustedBy, 'pairing')
   assert.equal(assist.trusted(first.id), true)
-  assert.equal(assist.status('mac').granted.name, 'Web')
+  assert.equal(assist.status('mac').granted[0].name, 'Web')
 
   for (const options of [{tick: false}, {account: 'member-1'}, {issuer: first.id}])
     assert.equal(pair(options).screenTrusted, undefined)

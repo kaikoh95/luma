@@ -162,12 +162,14 @@ struct AssistButtonTests {
         guard let digest = located.signature, AssistButton.validSignature(digest) else { fatalError("Missing signature") }
         let payload = try JSONSerialization.jsonObject(with: JSONEncoder().encode(located)) as! [String: Any]
         precondition(Set(payload.keys) == ["ok", "x", "y", "signature", "application"] && located.application == "Fixture")
-        for change: (inout AssistButton.Match) -> Void in [
+        typealias Change = (inout AssistButton.Match) -> Void
+        let moves: [Change] = [
             { $0.pid += 1 }, { $0.launched += 1 }, { $0.display += 1 }, { $0.screen.size.width += 1 },
             { $0.windowID += 1 }, { $0.windowTitle += " changed" }, { $0.window.origin.x += 1 },
             { $0.title = "save" }, { $0.button.path = [2, 0] }, { $0.button.identifier = "replacement" },
             { $0.button.bounds.origin.x += 0.5 }, { $0.focus.path = [1] }, { $0.focus.bounds.origin.y += 1 }
-        ] {
+        ]
+        for change in moves {
             var moved = match
             change(&moved)
             denied { try moved.reply(expected: digest) { attempts += 1 } }
