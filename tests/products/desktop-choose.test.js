@@ -28,7 +28,7 @@ test('only a listed window is chosen, by the own pairing, and one that closed gi
   await say('frame', {frameTag: ''})
   assert.deepEqual(world.sent.at(-1).view, {window: 5})
   assert.equal((await say('clipboard', {text: 'words'})).ok, true)
-  assert.deepEqual(world.sent.at(-1), {op: 'paste', text: 'words', view: {window: 5}})
+  assert.deepEqual(world.sent.at(-1), {op: 'paste', text: 'words', view: {window: 5}, own: true})
   await assert.rejects(say('clipboard', {}, 'web-2'), {status: 403})
   gone = true
   await world.time.advance(1000)

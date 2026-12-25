@@ -253,7 +253,52 @@ struct AssistButtonTests {
         print("one press that needs the keyboard while the flag is set gives its own reason, and the press after it works")
     }
 
+    // The messages of a live drag, and its button with a clock that is moved by hand. Nothing is posted.
+    static func drags() throws {
+        for (op, phase) in [("dragStart", DragPhase.dragStart), ("dragMove", .dragMove), ("dragEnd", .dragEnd)] {
+            guard case .drag(phase, CGPoint(x: 0.5, y: 1)) = try AssistCommand(Data(
+                "{\"op\":\"\(op)\",\"x\":0.5,\"y\":1,\"own\":true}".utf8)) else { fatalError("Wrong drag") }
+        }
+        guard case .release = try parse(["op": "release"]) else { fatalError("Wrong release") }
+        for bad in [#"{"op":"dragStart","x":1.1,"y":0}"#, #"{"op":"dragMove","x":0}"#,
+                    #"{"op":"dragEnd","x":0,"y":0,"endX":1}"#, #"{"op":"release","x":0}"#] {
+            denied { try AssistCommand(Data(bad.utf8)) }
+        }
+        var waits: [() -> Void] = []
+        var called = 0
+        var allowed: [TimeInterval] = []
+        let button = HeldButton { seconds, work in
+            allowed.append(seconds)
+            waits.append(work)
+            return { called += 1 }
+        }
+        var ups: [CGPoint] = []
+        let area = CGRect(x: 0, y: 0, width: 101, height: 101)
+        let view = ScreenView()
+        button.begin(area: area, view: view, at: .zero) { ups.append($0) }
+        button.move(to: CGPoint(x: 1, y: 1), view: view) { _ in }
+        // The wait that the move replaced lets nothing go. The one that stands does, once, where the pointer is.
+        waits[0]()
+        precondition(ups.isEmpty)
+        waits[1]()
+        waits[1]()
+        precondition(ups == [CGPoint(x: 100, y: 100)])
+        // Nothing moves or presses after it.
+        button.move(to: .zero, view: view) { _ in fatalError("A released drag moved") }
+        button.letGo()
+        precondition(ups.count == 1)
+        button.begin(area: area, view: view, at: .zero) { ups.append($0) }
+        button.move(to: .zero, view: ScreenView(window: 7)) { _ in fatalError("Another view was dragged") }
+        precondition(ups.count == 2 && called > 0)
+        allowed = []
+        button.begin(area: area, view: view, at: .zero, silence: HeldButton.relayedSilence) { _ in }
+        button.move(to: .zero, view: view) { _ in }
+        button.letGo()
+        precondition(allowed == [4, 1.5])
+    }
+
     static func main() throws {
+        try drags()
         try consoleWithFlag()
         try refusedPress()
         try displays()

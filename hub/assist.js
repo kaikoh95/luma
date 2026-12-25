@@ -62,7 +62,7 @@ function display(c){
   return 'Type “'+c.text+'”'
 }
 const operations={click:'click',rightClick:'right click',doubleClick:'double click',secondClick:'second click',
-  middleClick:'middle click',move:'pointer move',drag:'drag',
+  middleClick:'middle click',move:'pointer move',drag:'drag',dragStart:'drag',dragMove:'drag',dragEnd:'drag',
   scroll:'scroll',type:'typing',key:'key press',pressLabel:'button press'}
 const refused=(op,reason)=>Object.assign(new Problem(409,'The '+(operations[op]||'input')+' was not sent. '+reason),{refused:true})
 // What a Mac says beside an input that it made.
@@ -372,7 +372,7 @@ export class Assistance {
     this.busy=true
     try{
       recheck()
-      const result=await this.dispatch(s,text===undefined?{op:'copied'}:{op:'paste',text})
+      const result=await this.dispatch(s,text===undefined?{op:'copied'}:{op:'paste',text},s.cancel.signal,{person:true})
       recheck()
       requireThat(result?.ok,409,(!s.remote && result?.error)||(text===undefined?'The Mac did not copy.':'The Mac did not paste.'))
       return text===undefined?{ok:true,text:typeof result.text==='string'?result.text.slice(0,20000):''}:{ok:true}
@@ -410,6 +410,7 @@ export class Assistance {
   }
   // A new part of the screen: no press is taken until a picture of it has been sent.
   look(s,view){
+    this.release(s)
     s.view=view
     s.fingerprint=undefined
     s.frameTag=undefined
@@ -421,6 +422,7 @@ export class Assistance {
     return s.bare?{...s.view,pointer:false}:s.view
   }
   viewClosed(s){
+    this.release(s)
     s.view=undefined
     s.fingerprint=undefined
     s.frameTag=undefined
@@ -465,7 +467,7 @@ export class Assistance {
     const command=control(input)
     this.busy=true
     try{
-      const result=await this.dispatch(s,command)
+      const result=await this.dispatch(s,command,s.cancel.signal,{person:true})
       const reason=oneInput(result) && (result.error||'The press was not sent.')
       if(reason) throw refused(command.op,reason)
       requireThat(result?.ok,409,'Screen input unavailable.')
@@ -488,6 +490,7 @@ export class Assistance {
     if(s.opening || s.runningPlan || s.pendingAction || s.terminalBusy || this.attached(s) || s.inventory?.delivered)
       return this.stop()
     s.manual=true
+    this.release(s)
     this.direct.close(s)
     s.agent=s.automation=s.canAutomate=s.terminalV1=s.terminalOffer=s.inventoryV1=false
     s.plan=s.review=s.match=s.offered=null
@@ -616,7 +619,9 @@ export class Assistance {
       session:visible?{id:s.id,sender:s.sender,name:s.name,account:s.account,until:s.until,active:s.active,agent:s.agent,
         ...(s.active?{started:s.started}:{}),
         ...(this.direct.stream && this.directReady(s,self) || this.mayRelayDirect(s,self)?{direct:true}:{}),
-        ...(this.ownViewer(s,self)?{clipboard:true,choose:true}:{}),...(s.permissionRequired?{permissionRequired:true}:{}),
+        ...(this.ownViewer(s,self)?{clipboard:true,choose:true}:{}),
+        // Whether the computer that is shown takes a drag as it happens, or only the whole one.
+        ...((s.remote?s.remote.liveDrag:this.hub.hostPlatform==='macos')?{liveDrag:true}:{}),...(s.permissionRequired?{permissionRequired:true}:{}),
         ...(hosting && visible && this.pendingPairing()?{canRemember:true}:{}),
         ...(s.permissionRequired && (s.trusted || s.resumeAfterPermissions)?{resumesAfterPermissions:true}:{}),
         ...(!s.active && !s.permissionRequired && (s.trusted || s.connecting)?{connecting:true}:{}),
@@ -634,12 +639,22 @@ export class Assistance {
       detail:s.chatControl.paused?'Waiting for handback':'Working in the approved window'}:
       ['running','waiting'].includes(work?.stage)?work:s.upstreamControl
   }
-  async dispatch(s,command,signal=s.cancel.signal){
+  // `person` marks what a person pressed or typed in the viewer: no plan, task or model says it. `relayed` marks what
+  // came through a relay.
+  async dispatch(s,command,signal=s.cancel.signal,{person=false,relayed=false}={}){
     requireThat(!signal.aborted && s===this.session && s.active,409,'Screen session ended.')
     if((s.view || s.bare) && !s.remote && !command.view && (command.op==='frame' || command.op==='copied' || command.op==='paste' || inputOps.has(command.op)))
       command={...command,view:this.viewed(s)}
-    // Only the hub says that a press or a key is the owner's own, which a prompt of the Mac takes from nobody else.
-    if(!s.remote && inputOps.has(command.op) && !s.runningPlan && this.ownSession(s)) command={...command,own:true}
+    // Only the hub says that a press, a key or a paste is the owner's own, which a prompt of the Mac takes from nobody else.
+    if(person && !s.remote && (inputOps.has(command.op) || command.op==='paste') && this.ownSession(s))
+      command={...command,own:true}
+    // A Mac behind this one is told which input is a person's, and says `own` itself.
+    if(person && s.remote && inputOps.has(command.op)) command={...command,person:true}
+    // Through a relay the places of a drag may be a second apart, so the helper waits longer before it lets go.
+    if(relayed && !s.remote && (command.op==='dragStart' || command.op==='dragMove')) command={...command,relayed:true}
+    // The button of a live drag may be down on this Mac from here on.
+    if(!s.remote && command.op==='dragStart') s.held=true
+    else if(command.op==='dragEnd') s.held=false
     if(s.nativeTask) requireThat(command.op==='inspect' || command.op==='activate' && command.scope===s.preview?.scope,
       403,'Choose a visible app control.')
     if(s.remote) return this.relay.forward(s,command,signal)
@@ -651,6 +666,13 @@ export class Assistance {
     }
     return result
   }
+  // Lets the button of a live drag go, where the viewer stops looking at what it was pressed on. The helper does so
+  // by itself too, after a short silence and when its pipe closes.
+  release(s){
+    if(!s?.held) return
+    s.held=false
+    void Promise.resolve(this.adapter?.({op:'release'},['--assist'],s.cancel.signal)).catch(()=>{})
+  }
   async receive(s,raw){
     // Treat upstream as untrusted. Reconstruct the exact native command on
     // this desktop. No generic native command or selector crosses the link.
@@ -660,6 +682,7 @@ export class Assistance {
     if(this.attached(s) && ['locate','pressLabel','inspect','activate'].includes(op))
       throw new Problem(403,'Detach tmux first.')
     if(op==='directEnd'){
+      this.release(s)
       this.direct.close(s)
       return {ok:true}
     }
@@ -690,13 +713,16 @@ export class Assistance {
         command={op,scope:raw.scope,signature:raw.signature}
       }
       s.offered=null
-    }else command=control(raw)
+    }else{
+      const {person,...input}=raw
+      command=control(input)
+    }
     // Only the control inspection/activation pair may rely on a task
     // refresh. It never qualifies a manual click, key or reviewed plan.
     const taskControl=op==='inspect' || op==='activate'
     if(op!=='frame') requireThat(s.frameAt && this.now()-s.frameAt<6500 ||
       taskControl && s.taskCheckedAt && this.now()-s.taskCheckedAt<6000,409,'Wait for a fresh screen.')
-    const result=await this.dispatch(s,command)
+    const result=await this.dispatch(s,command,s.cancel.signal,{person:inputOps.has(op) && raw.person===true,relayed:true})
     if(this.link.current===s && (op==='inspect' || op==='activate') && !result?.ok) return {ok:false}
     // One refused input goes back as a reply, so that the share goes on at both ends.
     if(this.link.current===s && inputOps.has(op) && oneInput(result))
@@ -774,7 +800,7 @@ export class Assistance {
       s.frameAt=0
     }
   }
-  async handle(self,data,nativeApproval){
+  async handle(self,data,nativeApproval,relayed=false){
     const {op,id}=data
     this.expire()
     const owner=self===baseId
@@ -951,6 +977,7 @@ export class Assistance {
     if(checkOnly && data.hidden===true && this.ownSession(s)){
       s.hiddenSince??=this.now()
       s.frameAt=0
+      this.release(s)
       this.direct.close(s)
     }else if(checkOnly || op==='frame') delete s.hiddenSince
     else requireThat(s.hiddenSince===undefined,409,'Open the tab to control the screen.')
@@ -958,6 +985,7 @@ export class Assistance {
       requireThat(this.session===s,403,'Screen session ended.')
     })
     if(op==='directEnd'){
+      this.release(s)
       this.direct.close(s)
       return {ok:true}
     }
@@ -1075,12 +1103,11 @@ export class Assistance {
     requireThat(!this.busy,409,'Wait for the current screen update.')
     this.busy=true
     s.controlling=true
-    s.runningPlan=op==='run'
     let note
     try{
       for(const command of controls){
         recheck()
-        const result=await this.dispatch(s,command)
+        const result=await this.dispatch(s,command,s.cancel.signal,{person:op==='input',relayed})
         recheck()
         // The helper answered no to this one input: it was not made. The share and everything else stay.
         // From another computer only one of the fixed words is taken.
@@ -1095,7 +1122,7 @@ export class Assistance {
       // An input whose answer is lost may have arrived: the share ends, and the page that had it may come back.
       if(this.session===s && !error.refused) this.stop('uncertain')
       throw error
-    } finally{this.busy=false;s.controlling=s.runningPlan=false}
+    } finally{this.busy=false;s.controlling=false}
     const done={ok:true,...(note?{note}:{})}
     if(op!=='input' || data.picture!==true) return done
     // The answer to an input brings what the screen looks like a moment later.

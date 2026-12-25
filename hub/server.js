@@ -207,7 +207,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
         const inputs=nativeMac && useInstalledAction && macInput(nativePath('action'))
         assistAdapter=Object.assign((command,args,signal)=>
           frames && command.op==='frame' ? frames(signal,command.view) :
-            inputs && inputOps.has(command.op) ? inputs(command,signal) : execute(command,args,signal),
+            inputs && (inputOps.has(command.op) || command.op==='release') ? inputs(command,signal) : execute(command,args,signal),
           {automation:hostPlatform==='macos'})
         if(nativeMac){
           if(useInstalledAction && existsSync(nativePath('action'))) assistAdapter.unlock=unlockHelper(nativePath('action'))

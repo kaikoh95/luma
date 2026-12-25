@@ -132,6 +132,8 @@ export class ScreenRelay {
     host.screenRequests=data.screenRequests!==false
     // It can stream its screen over a direct line of its own to a viewer of this computer.
     host.live=data.live===true && device.accountId==='owner' && device.platform==='macos'
+    // It takes the messages of a live drag.
+    host.liveDrag=data.liveDrag===true && device.platform==='macos'
     host.blocked=host.screenRequests?screenIssue(data.blocked)?.screenReason:undefined
     host.ownerAccess=host.screenRequests && typeof data.ownerAccess==='boolean'?data.ownerAccess:undefined
     if(host.terminalGrant!==data.terminalGrant) host.direct?.finish()
@@ -376,6 +378,7 @@ export class LinkedScreen {
       ...(!this.enabled?{screenRequests:false}:{}),
       ...(pairing?{ownerAccess:pairing.trusted}:{}),...(blocked?{blocked}:{}),
       ...(pairing?.trusted && this.service.direct.stream?{live:true}:{}),
+      ...(this.service.hub.hostPlatform==='macos'?{liveDrag:true}:{}),
       ...(directRefs?{terminalDirect:true,terminalGrant:this.terminal.grant,directRef:directRefs.at(-1),directRefs}:{}),
       automation:adapter?.automation===true,namedButtons:adapter?.namedButtons!==false,
       ...(this.inventoryV1?{inventoryV1:true}:{}),

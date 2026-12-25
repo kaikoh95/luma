@@ -34,7 +34,7 @@ test('a tap clicks, a hold right-clicks, a hold and a move drags, and one finger
   world.at('down', 30, 30)
   world.at('move', 30, 70)
   world.at('up', 30, 70)
-  assert.deepEqual(ops(world), ['click', 'rightClick', 'drag'])
+  assert.deepEqual(ops(world), ['click', 'rightClick', 'dragStart', 'dragMove', 'dragEnd'])
 })
 
 test('two fingers scroll or pinch up to six times, and a broken gesture leaves nothing behind', t => {

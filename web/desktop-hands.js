@@ -12,10 +12,27 @@ const age = 4000
 // A second press within this long and this near is the second click of a double click.
 const again = 450
 const near = 0.014
-const presses = new Set(['click', 'secondClick', 'rightClick', 'middleClick', 'doubleClick', 'drag'])
+const presses = new Set([
+  'click',
+  'secondClick',
+  'rightClick',
+  'middleClick',
+  'doubleClick',
+  'drag',
+  'dragStart',
+  'dragEnd'
+])
+// A drag that is made as it happens. The computer lets the button go where it hears nothing for a second and a half.
+const phases = new Set(['dragStart', 'dragMove', 'dragEnd'])
+const repeat = 500
+/**
+ * How long between two moves through the relay, which takes 150 messages a minute from a browser: the more that went
+ * in the last minute, the slower, so that a press or a key always has room.
+ */
+export const relayGap = sent => (sent < 60 ? 330 : sent < 90 ? 700 : 1000)
 export const notes = {
   prompt:
-    'Your Mac opened its own password or passkey window. macOS does not let it be shown or clicked from here. Choose another way to log in, or answer it at the Mac.',
+    'A window of macOS itself, such as a password or permission prompt. If it does not react, answer it at the Mac.',
   hidden: 'Something here cannot be shown.'
 }
 
@@ -39,7 +56,9 @@ export function desktopHands({
   area = image,
   asPad = () => false,
   room = /** @type {() => any} */ (() => undefined),
-  moveGap = () => 330
+  moveGap = () => 330,
+  // Whether the computer takes a drag as it happens. One that does not gets the whole drag at its end.
+  drags = () => false
 }) {
   const queue = []
   let running = false
@@ -47,9 +66,9 @@ export function desktopHands({
   let gesture = null
   /** @type {any} */
   let last = null
-  let hoverTimer
   let changeTimer
-  let nextMove = 0
+  /** @type {any} */
+  let pull = null
   const geometry = size
 
   function point(e, clamp = false) {
@@ -84,8 +103,8 @@ export function desktopHands({
   }
   function step(command, {pointer = false, quiet = false, soft = false} = {}) {
     const at = pointer && command.x !== undefined ? {x: command.x, y: command.y} : undefined
-    if (locked()) return busyWith(mark(at))
-    if (!fresh()) return refuse('Reconnecting…', at)
+    if (locked()) return void busyWith(mark(at))
+    if (!fresh()) return void refuse('Reconnecting…', at)
     const key = view()
     // A move that still waits gives way: the newest place counts, and a press carries its own.
     for (let i = queue.length - 1; i >= 0; i--) if (queue[i].soft) queue.splice(i, 1)
@@ -94,7 +113,7 @@ export function desktopHands({
       const before = tail.command
       if (before.op === 'type' && command.op === 'type' && before.text.length + command.text.length <= 500) {
         before.text += command.text
-        return
+        return true
       }
       if (
         before.op === 'scroll' &&
@@ -104,13 +123,68 @@ export function desktopHands({
         Math.abs(before.y - command.y) < 0.02
       ) {
         before.dy = Math.max(-1200, Math.min(1200, before.dy + command.dy))
-        return
+        return true
       }
     }
-    if (queue.length >= (presses.has(command.op) ? waiting : typed)) return refuse('Too fast. Click again.', at)
+    // The end of a drag is never one too many: the button is down.
+    if (command.op !== 'dragEnd' && queue.length >= (presses.has(command.op) ? waiting : typed))
+      return void refuse('Too fast. Click again.', at)
     const ring = quiet || !presses.has(command.op) ? undefined : mark(at)
     queue.push({command, pointer, key, geometry: geometry(), when: performance.now(), ring, soft})
     void pump()
+    return true
+  }
+  function stopPull() {
+    clearTimeout(pull?.timer)
+    pull = null
+  }
+  // Between two places of a drag: as moves are paced, and never so long that the computer lets go.
+  const beat = () => Math.min(moveGap(), 1000)
+  // The newest place of a live drag. A finger or a mouse that rests says it again.
+  function carry() {
+    if (!pull?.live) return
+    clearTimeout(pull.timer)
+    if (view() !== pull.key || locked() || image.isConnected === false) return stopPull()
+    if (fresh()) {
+      pull.sent = performance.now()
+      step({op: 'dragMove', ...pull.at}, {pointer: true, quiet: true, soft: true})
+    }
+    if (pull) pull.timer = setTimeout(carry, Math.max(repeat, beat()))
+  }
+  function drag({op, x, y}) {
+    const at = {x, y}
+    if (op === 'dragStart') {
+      if (pull) drag({op: 'dragEnd', ...pull.at})
+      clearTimeout(trail)
+      last = null
+      const made = {
+        from: at,
+        at,
+        key: view(),
+        live: drags() && hover(),
+        sent: performance.now(),
+        timer: /** @type {any} */ (undefined)
+      }
+      pull = made
+      if (!made.live) return
+      if (!step({op, ...at}, {pointer: true})) return stopPull()
+      made.timer = setTimeout(carry, Math.max(repeat, beat()))
+      return
+    }
+    if (!pull) return
+    if (op === 'dragMove') {
+      pull.at = at
+      if (!pull.live) return
+      const wait = pull.sent + beat() - performance.now()
+      if (wait <= 0) return carry()
+      clearTimeout(pull.timer)
+      pull.timer = setTimeout(carry, wait)
+      return
+    }
+    const made = pull
+    stopPull()
+    if (made.key !== view()) return
+    step(made.live ? {op: 'dragEnd', ...at} : {op: 'drag', ...made.from, endX: x, endY: y}, {pointer: true})
   }
   function why(item) {
     if (item.key !== view() || (item.pointer && item.geometry !== geometry()) || locked()) return changed
@@ -119,6 +193,8 @@ export function desktopHands({
   }
   function drop(text) {
     for (const item of queue.splice(0)) item.ring?.no()
+    // No more of a drag whose messages do not arrive: the computer lets the button go by itself.
+    stopPull()
     say(text)
   }
   async function pump() {
@@ -139,9 +215,9 @@ export function desktopHands({
       try {
         const {note} = await deliver(item.command, () => !why(item))
         item.ring?.sent()
-        if (item.command.op === 'move') continue
+        if (item.command.op === 'move' || item.command.op === 'dragMove') continue
         say(notes[note] ?? '')
-        if (presses.has(item.command.op) && !note)
+        if (presses.has(item.command.op) && item.command.op !== 'dragStart' && !note)
           changeTimer = setTimeout(() => {
             if (!running && fresh() && shown() === before) say('Clicked. Nothing changed on the screen.')
           }, 1000)
@@ -162,15 +238,23 @@ export function desktopHands({
     // The first press has gone already: a Mac is told that this one is the second of the two.
     step({op: second && mac() ? 'secondClick' : 'click', ...at}, {pointer: true})
   }
-  const touch = fingers({point, press, send: command => step(command, {pointer: true}), zoom, box, room})
+  function gesturing(command) {
+    clearTimeout(trail)
+    if (phases.has(command.op)) drag(command)
+    else step(command, {pointer: true})
+  }
+  const touch = fingers({point, press, send: gesturing, zoom, box, room})
   // The pointer of the trackpad: the page draws it and it moves at once, and the computer follows.
   let spot = {x: 0.5, y: 0.5}
   let arrow
   let dragging = false
   let movedAt = -Infinity
   let trail
+  let aim = spot
+  // Mouse mode: the browser holds the mouse on the picture, and the page's own pointer goes where it is moved.
+  const captured = () => !!image.ownerDocument?.pointerLockElement && image.ownerDocument.pointerLockElement === image
   function redraw() {
-    if (!asPad()) {
+    if (!asPad() && !captured()) {
       arrow?.remove()
       arrow = undefined
       return
@@ -198,18 +282,20 @@ export function desktopHands({
     const y = now.y + push(now.y + spot.y * place.height * now.scale, space.top, space.height)
     zoom(clamp({scale: now.scale, x, y}, place.width, place.height, space))
   }
+  // The computer's pointer comes after: the newest place wins, and a press, key or scroll that waits goes first.
   function tell() {
     clearTimeout(trail)
-    if (dragging || !hover() || locked() || !fresh()) return
-    const wait = movedAt + moveGap() - performance.now()
+    if (dragging || pull || !hover() || locked() || !fresh()) return
+    let wait = movedAt + moveGap() - performance.now()
+    if (wait <= 0 && queue.some(item => !item.soft)) wait = 100
     if (wait > 0) return void (trail = setTimeout(tell, wait))
     movedAt = performance.now()
-    step({op: 'move', ...spot}, {pointer: true, quiet: true, soft: true})
+    step({op: 'move', ...aim}, {pointer: true, quiet: true, soft: true})
   }
   const pad = trackpad({
     at: () => spot,
     move(at) {
-      spot = at
+      spot = aim = at
       redraw()
       follow()
       tell()
@@ -218,10 +304,7 @@ export function desktopHands({
       clearTimeout(trail)
       press(at)
     },
-    send(command) {
-      clearTimeout(trail)
-      step(command, {pointer: true})
-    },
+    send: gesturing,
     held(on) {
       dragging = on
       redraw()
@@ -258,26 +341,39 @@ export function desktopHands({
   let fingered = false
   // The view as it was when the first finger came down.
   let touched
+  // A held left button that has gone far enough drags.
+  function slide(e) {
+    const made = gesture
+    if (made.button !== 0 || !made.at || made.key !== view() || made.geometry !== geometry()) return
+    if (!made.pulling && Math.hypot(e.clientX - made.left, e.clientY - made.top) < 7) return
+    const at = point(e, true)
+    if (!at) return
+    if (!made.pulling) {
+      made.pulling = true
+      drag({op: 'dragStart', ...made.at})
+    }
+    drag({op: 'dragMove', ...at})
+  }
+  // The mouse is gone from a drag without a word of its button: the drag ends where it is.
+  function abandon() {
+    if (gesture?.pulling && pull) drag({op: 'dragEnd', ...pull.at})
+    gesture = null
+    clearTimeout(trail)
+  }
   image.addEventListener('pointermove', e => {
+    if (captured()) return
     if (e.pointerType === 'touch') return asPad() ? undefined : touch.move(e)
-    if (!hover() || !e.isTrusted || e.pointerType !== 'mouse' || e.buttons || gesture) return
+    if (e.pointerType === 'mouse' && gesture?.id === e.pointerId) return slide(e)
+    if (!e.isTrusted || e.pointerType !== 'mouse' || e.buttons || gesture) return
     const at = point(e)
     if (!at) return
-    clearTimeout(hoverTimer)
-    const key = view()
-    hoverTimer = setTimeout(
-      () => {
-        if (key !== view() || running || queue.length || locked() || !fresh()) return
-        nextMove = performance.now() + 330
-        step({op: 'move', ...at}, {pointer: true, quiet: true})
-      },
-      Math.max(95, nextMove - performance.now())
-    )
+    aim = spot = at
+    tell()
   })
-  image.addEventListener('pointerleave', () => clearTimeout(hoverTimer))
+  image.addEventListener('pointerleave', () => clearTimeout(trail))
   image.addEventListener('pointerdown', e => {
-    if (padded(e)) return
-    clearTimeout(hoverTimer)
+    if (padded(e) || captured()) return
+    clearTimeout(trail)
     fingered = e.pointerType === 'touch'
     if (fingered) {
       image.setPointerCapture?.(e.pointerId)
@@ -305,11 +401,11 @@ export function desktopHands({
   })
   image.addEventListener('pointercancel', e => {
     if (e?.pointerType === 'touch') return asPad() ? undefined : touch.cancel(e)
-    gesture = null
-    clearTimeout(hoverTimer)
+    abandon()
   })
+  image.addEventListener('lostpointercapture', e => e?.pointerType === 'mouse' && !captured() && abandon())
   image.addEventListener('pointerup', e => {
-    if (padded(e)) return
+    if (padded(e) || captured()) return
     if (e.pointerType === 'touch') {
       if (touched && (touched.key !== view() || touched.geometry !== geometry())) {
         touch.cancel(e)
@@ -320,8 +416,17 @@ export function desktopHands({
     const made = gesture
     if (!made || made.id !== e.pointerId) return
     gesture = null
-    if (made.key !== view() || made.geometry !== geometry()) return say(changed)
+    if (made.key !== view() || made.geometry !== geometry()) {
+      if (made.pulling) stopPull()
+      return say(changed)
+    }
     if (!made.at) return
+    if (made.pulling) {
+      image.focus({preventScroll: true})
+      const end = point(e, true)
+      if (end) drag({op: 'dragEnd', ...end})
+      return
+    }
     const dx = e.clientX - made.left
     const dy = Math.round(made.top - e.clientY)
     const dragged = e.pointerType === 'mouse' && made.button === 0 && Math.hypot(dx, dy) >= 7
@@ -341,9 +446,9 @@ export function desktopHands({
   image.addEventListener('contextmenu', e => {
     e.preventDefault()
     // A long press of a finger is the fingers' own.
-    if (!e.isTrusted || e.ctrlKey || fingered) return
-    clearTimeout(hoverTimer)
-    gesture = last = null
+    if (!e.isTrusted || e.ctrlKey || fingered || captured()) return
+    abandon()
+    last = null
     const at = point(e)
     if (!at) return
     image.focus({preventScroll: true})
@@ -357,7 +462,7 @@ export function desktopHands({
     'wheel',
     e => {
       if (e.ctrlKey || e.metaKey || !e.deltaY) return
-      const at = point(e)
+      const at = captured() ? spot : point(e)
       if (!at) return
       e.preventDefault()
       const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? image.clientHeight : 1
@@ -366,9 +471,58 @@ export function desktopHands({
     },
     {passive: false}
   )
+  // Mouse mode. The left button presses or drags, the others and the wheel go to the computer as they come.
+  /** @type {any} */
+  let clicking = null
+  image.addEventListener('mousedown', e => {
+    if (!captured()) return
+    e.preventDefault()
+    if (locked()) return busyWith(mark(spot))
+    clearTimeout(trail)
+    if (e.button === 0 && !e.ctrlKey) clicking = {from: spot, way: 0, pulling: false}
+    else if (e.button === 2 || e.button === 0) step({op: 'rightClick', ...spot}, {pointer: true})
+    else if (e.button === 1 && mac()) step({op: 'middleClick', ...spot}, {pointer: true})
+  })
+  image.addEventListener('mousemove', e => {
+    if (!captured()) return
+    const {width, height} = box()
+    const scale = zoom().scale
+    if (!width || !height) return
+    const within = n => Math.min(1, Math.max(0, n))
+    spot = aim = {
+      x: within(spot.x + e.movementX / (width * scale)),
+      y: within(spot.y + e.movementY / (height * scale))
+    }
+    redraw()
+    follow()
+    if (!clicking) return tell()
+    clicking.way += Math.hypot(e.movementX, e.movementY)
+    if (!clicking.pulling && clicking.way < 7) return
+    if (!clicking.pulling) {
+      clicking.pulling = true
+      drag({op: 'dragStart', ...clicking.from})
+    }
+    drag({op: 'dragMove', ...spot})
+  })
+  function release() {
+    const made = clicking
+    clicking = null
+    if (!made) return
+    if (made.pulling) drag({op: 'dragEnd', ...spot})
+    else press(spot)
+  }
+  image.addEventListener('mouseup', e => captured() && e.button === 0 && release())
   return {
     step,
     redraw,
+    /** The browser took or gave back the mouse. A button of a drag does not stay down. */
+    capture() {
+      if (!captured()) {
+        if (clicking?.pulling) release()
+        clicking = null
+      }
+      redraw()
+    },
     get busy() {
       return running
     }

@@ -1,11 +1,15 @@
 // @ts-check
 // Fingers on the live picture: one tap clicks, two taps double-click, a hold right-clicks, a hold and a move drags,
-// two fingers scroll, a pinch zooms up to six times and then one finger moves the picture. Every gesture ends as one
-// command, so a broken one leaves nothing pressed. And the phone's own keyboard, with the keys it lacks.
+// two fingers scroll, a pinch zooms up to six times and then one finger moves the picture. A drag is sent as it is
+// made: the button down, each place, the button up, also where the gesture breaks off. And the phone's own keyboard,
+// with the keys it lacks.
 
 const holding = 500
 const slop = 9
 const pinching = 24
+// A second touch this soon after a tap and this near to it drags where it slides.
+const tapAgain = 300
+const tapNear = 30
 export const most = 6
 
 /**
@@ -28,7 +32,7 @@ function pinched({start, zoom}, now, box, room) {
 }
 
 /**
- * @param {{point: (e: any) => any, press: (at: any) => void, send: (command: any) => void, box: () => any,
+ * @param {{point: (e: any, clamp?: boolean) => any, press: (at: any) => void, send: (command: any) => void, box: () => any,
  *   zoom: (next?: any) => any, room?: () => any}} to
  */
 export function fingers(to) {
@@ -40,6 +44,7 @@ export function fingers(to) {
   let timer
   function reset() {
     clearTimeout(timer)
+    if (one?.pulled) to.send({op: 'dragEnd', ...one.pulled})
     one = two = null
   }
   function pair() {
@@ -86,6 +91,14 @@ export function fingers(to) {
       }
       if (!one) return
       if (Math.hypot(e.clientX - one.x, e.clientY - one.y) >= slop) one.moved = true
+      if (one.held && one.moved && one.at) {
+        const at = to.point(e, true)
+        if (!at) return
+        if (!one.pulled) to.send({op: 'dragStart', ...one.at})
+        one.pulled = at
+        to.send({op: 'dragMove', ...at})
+        return
+      }
       const zoom = to.zoom()
       // Zoomed in, one finger moves the picture. At normal size it does nothing, so it never clicks by accident.
       if (one.moved && !one.held && zoom.scale > 1) {
@@ -103,15 +116,14 @@ export function fingers(to) {
     up(e) {
       if (!down.delete(e.pointerId)) return
       const made = one
+      if (made?.pulled) made.pulled = to.point(e, true) ?? made.pulled
       reset()
       if (!made?.at) return
       if (!made.held) {
         if (!made.moved) to.press(made.at)
         return
       }
-      const end = to.point(e)
       if (!made.moved) to.send({op: 'rightClick', ...made.at})
-      else if (end) to.send({op: 'drag', ...made.at, endX: end.x, endY: end.y})
     },
     cancel(e) {
       down.delete(e.pointerId)
@@ -122,8 +134,8 @@ export function fingers(to) {
 
 /**
  * The picture as a trackpad: one finger moves the pointer from wherever it is, a tap clicks there, two quick taps
- * double-click, a tap of two fingers right-clicks, two fingers scroll or pinch, and a hold and a slide drags. The drag
- * is sent as one command when the finger lifts, so no button is ever left down on the computer.
+ * double-click, a tap of two fingers right-clicks, two fingers scroll or pinch. A hold and a slide drags, and so does
+ * a second tap that is held and slid: the button goes down as the drag begins and up as the finger lifts.
  *
  * @param {{at: () => {x: number, y: number}, move: (at: {x: number, y: number}) => void, press: (at: any) => void,
  *   send: (command: any) => void, held: (on: boolean) => void, box: () => any, zoom: (next?: any) => any,
@@ -135,10 +147,13 @@ export function trackpad(to) {
   let one = null
   /** @type {any} */
   let two = null
+  /** @type {any} */
+  let tapped = null
   let timer
   const within = n => Math.min(1, Math.max(0, n))
   function reset() {
     clearTimeout(timer)
+    if (one?.pulling) to.send({op: 'dragEnd', ...to.at()})
     if (one?.held) to.held(false)
     one = two = null
   }
@@ -158,11 +173,15 @@ export function trackpad(to) {
     down(e) {
       down.set(e.pointerId, {x: e.clientX, y: e.clientY})
       if (down.size === 1) {
-        one = {x: e.clientX, y: e.clientY, last: e.timeStamp, moved: false, held: false}
+        const again =
+          !!tapped &&
+          e.timeStamp - tapped.when < tapAgain &&
+          Math.hypot(e.clientX - tapped.x, e.clientY - tapped.y) < tapNear
+        tapped = null
+        one = {x: e.clientX, y: e.clientY, last: e.timeStamp, moved: false, held: false, again, pulling: false}
         timer = setTimeout(() => {
           if (!one || one.moved) return
           one.held = true
-          one.from = to.at()
           to.held(true)
         }, holding - 150)
         return
@@ -193,8 +212,15 @@ export function trackpad(to) {
       if (!one) return
       if (!one.moved && Math.hypot(e.clientX - one.x, e.clientY - one.y) < slop) return
       one.moved = true
+      if ((one.held || one.again) && !one.pulling) {
+        clearTimeout(timer)
+        if (!one.held) to.held(true)
+        one.held = one.pulling = true
+        to.send({op: 'dragStart', ...to.at()})
+      }
       glide(e.clientX - was.x, e.clientY - was.y, e.timeStamp - one.last)
       one.last = e.timeStamp
+      if (one.pulling) to.send({op: 'dragMove', ...to.at()})
     },
     up(e) {
       if (!down.delete(e.pointerId)) return
@@ -207,12 +233,9 @@ export function trackpad(to) {
       const made = one
       reset()
       if (!made) return
-      if (!made.held) {
-        if (!made.moved) to.press(to.at())
-      } else if (made.moved) {
-        const end = to.at()
-        to.send({op: 'drag', ...made.from, endX: end.x, endY: end.y})
-      }
+      if (made.held || made.moved) return
+      tapped = {when: e.timeStamp, x: e.clientX, y: e.clientY}
+      to.press(to.at())
     },
     cancel(e) {
       down.delete(e.pointerId)

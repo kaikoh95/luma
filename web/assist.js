@@ -1,5 +1,5 @@
 import {sealPassword,unlockForm} from './screen-unlock.js'
-import {desktopHands,notes} from './desktop-hands.js'
+import {desktopHands,notes,relayGap} from './desktop-hands.js'
 import {desktopSurface,desktopViewer,deskClipboard,reconnector} from './desktop-view.js'
 import {canStream,directLine} from './desktop-stream.js'
 // The active screen is kept outside render() so polling never recreates
@@ -248,6 +248,13 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   let timer,stale,epoch=0,pictureVersion=0,stopping='',scope=''
   let idle=0,idleUntil=0,budget=0,minimum=170,throttled=0
   let dismissed,away=false,nextPulse=0,unlockClosed=false
+  // What went through the relay in the last minute, and whether an input of the hands is on its way.
+  const spent=[]
+  let delivering=false,pushedBack=0
+  const recentSends=()=>{
+    while(spent[0]<performance.now()-60000) spent.shift()
+    return spent.length
+  }
   // The unlock form, or the row that offers it, and the row's own Unlock button.
   let unlockBox,unlockRow,unlockPress
   // The share that this page had and did not end itself, and what keeps it while the tab is hidden.
@@ -502,6 +509,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     }
     if(!s || (op!=='stop' && (hosting(s)?!['approve','heartbeat'].includes(op):!viewer(s))))
       return Promise.reject(new Error('Screen access changed. Check your connection.'))
+    if(relay) spent.push(performance.now())
     return api('assist',{op,id:s.id,...(!hosting(s)?{target:assigned(s)}:{}),...extra},relay?guard:undefined)
   }
   function identity(s){
@@ -712,15 +720,18 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     viewer3?.state(relay?'slower':'live')
     hands=desktopHands({image,layer:canvas?image:undefined,
       ...(viewer3?{zoom:viewer3.zoom,box:viewer3.box,room:viewer3.room,area:viewer3.stage,asPad:viewer3.asPad}:{}),
-      moveGap:()=>line?.live?16:330,
+      moveGap:()=>line?.live?16:relay?relayGap(recentSends()):330,
+      drags:()=>session()?.liveDrag===true,
       size:()=>line?.live?canvas.width+'×'+canvas.height:picture.naturalWidth+'×'+picture.naturalHeight,
       view:()=>[epoch,chatId(),session()?.terminalRef].join(),
       fresh:()=>fresh() && watching(epoch),
       locked,
       busyWith:ring=>{ring?.no();working()},
       mac:()=>target()?.platform==='macos',
-      // Through the relay a hover would take the one input slot and the send limit from a click.
-      hover:()=>(line?.live || !relay && assigned(session())==='mac') && !plan && !sending,
+      // Moves and drags go through the relay to this Mac too, paced by what else was sent. A Mac behind it has them
+      // on a direct line alone: its link has a send limit of its own.
+      hover:()=>(line?.live || assigned(session())==='mac' && (!relay || target()?.platform==='macos')) &&
+        !plan && (!sending || delivering) && performance.now()>=pushedBack,
       shown:()=>line?.live?line.version:pictureVersion,
       deliver,
       say:feedback,
@@ -1095,7 +1106,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     if(command.op!=='move') clearPlan()
     // Over the direct line every input is checked by the computer as it is over the relay.
     if(line?.live) return line.input(command)
-    sending=true
+    sending=delivering=true
     clearTimeout(timer)
     reviewState()
     try{
@@ -1103,16 +1114,19 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       if(reply?.frame && watching(version) && picture?.isConnected)
         await showPicture(session(),version,picture,reply.frame,seen,Date.now()).catch(()=>{})
       idle=0
+      // The picture that came with a move stands for the next read: moves replace reads, they do not add to them.
+      if(reply?.frame && (command.op==='move' || command.op==='dragMove')) nextRead=performance.now()+900
       return {note:reply?.note,same:pictureVersion===before}
     }catch(e){
       // The pictures slow down first, so that clicks keep their share of the sends.
       if(e.status===429){
         minimum=1800
         idleUntil=performance.now()+2000
+        pushedBack=performance.now()+10000
       }
       throw e
     }finally{
-      sending=false
+      sending=delivering=false
       reviewState()
     }
   }

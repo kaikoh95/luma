@@ -1,10 +1,10 @@
 // The hands on a shared screen (web/desktop-hands.js): every press is answered. All doubles.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {desktopHands} from '../../web/desktop-hands.js'
+import {desktopHands, relayGap} from '../../web/desktop-hands.js'
 import {flush} from './dom.js'
 
-function hands(t) {
+function hands(t, more = {}) {
   let time = 0
   t.mock.method(globalThis.performance, 'now', () => time)
   t.mock.timers.enable({apis: ['setTimeout']})
@@ -45,13 +45,15 @@ function hands(t) {
     },
     shown: () => 1,
     say: text => world.said.push(text),
-    idle() {}
+    idle() {},
+    ...more
   })
   const fire = (type, more = {}) =>
     listeners[type]({pointerId: 1, isPrimary: true, button: 0, pointerType: 'mouse', clientX: 10, clientY: 10, ...more})
   return Object.assign(world, {
     control,
     after: ms => (time += ms),
+    move: more => fire('pointermove', more),
     down: more => fire('pointerdown', more),
     up: more => fire('pointerup', more),
     click(more) {
@@ -135,4 +137,49 @@ test('eight presses wait in order, and the ninth is told', async t => {
     world.sent.map(c => Math.round(c.x * 100)),
     [5, 14, 23, 32, 41, 50, 59, 68, 77]
   )
+})
+
+test('a held mouse button drags as it goes, says its place again while it rests, and lets go at the end', async t => {
+  const world = hands(t, {drags: () => true, hover: () => true, moveGap: () => 330})
+  const pass = async ms => {
+    world.after(ms)
+    t.mock.timers.tick(ms)
+    await flush()
+  }
+  world.down()
+  world.move({clientX: 30})
+  await flush()
+  world.move({clientX: 40})
+  world.move({clientX: 50})
+  await pass(330)
+  await pass(500)
+  world.up({clientX: 50})
+  await flush()
+  await pass(2000)
+  assert.deepEqual(
+    world.sent.map(c => [c.op, c.x]),
+    [
+      ['dragStart', 0.1],
+      ['dragMove', 0.5],
+      ['dragMove', 0.5],
+      ['dragEnd', 0.5]
+    ]
+  )
+})
+
+test('a computer that knows only the whole drag gets it once, and a key goes ahead of a move', async t => {
+  const world = hands(t, {hover: () => true})
+  world.down()
+  world.move({clientX: 30})
+  world.move({clientX: 50})
+  world.up({clientX: 50})
+  await flush()
+  assert.deepEqual(world.sent.splice(0), [{op: 'drag', x: 0.1, y: 0.2, endX: 0.5, endY: 0.2}])
+  world.hold = true
+  world.control.step({op: 'key', key: 'tab'})
+  world.control.step({op: 'key', key: 'return'})
+  world.after(400)
+  world.move({buttons: 0, isTrusted: true})
+  assert.equal(world.sent.length, 1)
+  assert.deepEqual([relayGap(0), relayGap(60), relayGap(90)], [330, 700, 1000])
 })

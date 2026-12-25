@@ -86,29 +86,43 @@ enum UnlockHelper {
         var parser = Unicode.UTF8.ForwardParser()
         while case .valid(let encoded) = parser.parseScalar(from: &bytes) {
             let scalar = Unicode.UTF8.decode(encoded)
-            guard let found = keys[scalar], ready() else { return false }
-            let held = [(CGEventFlags.maskShift, kVK_Shift), (.maskAlternate, kVK_Option)]
-                .filter { found.flags.contains($0.0) }
-            var down: CGEventFlags = []
-            for (flag, code) in held {
-                down.insert(flag)
-                mac.key(CGKeyCode(code), true, down, nil)
-                mac.pause(8)
-            }
-            // Asked again after the wait for Shift and Option, which are let go either way.
-            let still = ready()
-            if still { press(found.code, found.flags, Array(String(scalar).utf16)) }
-            for (flag, code) in held.reversed() {
-                down.remove(flag)
-                mac.key(CGKeyCode(code), false, down, nil)
-                mac.pause(8)
-            }
-            guard still else { return false }
+            guard let found = keys[scalar], ready(),
+                  stroke(found, words: Array(String(scalar).utf16), key: mac.key, pause: { mac.pause(8) }, ready: ready)
+            else { return false }
         }
         mac.pause(60)
         guard ready() else { return false }
         press(CGKeyCode(kVK_Return))
         return true
+    }
+
+    // One character on its own key, with Shift and Option held around it as a hand holds them. False where `ready`
+    // said no after they went down: they are let go either way. Also the typing of the owner's own viewer in front
+    // of a prompt of the Mac (Assist.swift).
+    static func stroke(_ found: (code: CGKeyCode, flags: CGEventFlags), words: [UniChar],
+                       key: (CGKeyCode, Bool, CGEventFlags, [UniChar]?) -> Void, pause: () -> Void,
+                       ready: () -> Bool = { true }) -> Bool {
+        let held = [(CGEventFlags.maskShift, kVK_Shift), (.maskAlternate, kVK_Option)]
+            .filter { found.flags.contains($0.0) }
+        var down: CGEventFlags = []
+        for (flag, code) in held {
+            down.insert(flag)
+            key(CGKeyCode(code), true, down, nil)
+            pause()
+        }
+        let still = ready()
+        if still {
+            key(found.code, true, found.flags, words)
+            pause()
+            key(found.code, false, found.flags, words)
+            pause()
+        }
+        for (flag, code) in held.reversed() {
+            down.remove(flag)
+            key(CGKeyCode(code), false, down, nil)
+            pause()
+        }
+        return still
     }
 
     static func answer(_ sealed: Sealed, own: P256.KeyAgreement.PrivateKey, on mac: Mac,
@@ -195,7 +209,7 @@ enum UnlockHelper {
 
     // Which key writes each character on the keyboard as it is set now, and whether with Shift. The locked screen
     // goes by the keys.
-    private static func layout() -> Keys {
+    static func layout() -> Keys {
         guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
               let property = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return [:] }
         let data = Unmanaged<CFData>.fromOpaque(property).takeUnretainedValue() as Data
