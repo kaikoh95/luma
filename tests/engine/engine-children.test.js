@@ -2,9 +2,10 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {consentSha, grantOf} from '../../hub/automation-holds.js'
+import {sha} from '../../hub/engine-identity.js'
 import {actor} from '../../hub/engine-contract.js'
 import {done, engineWorld, FLOW, flow, human, settle, tool, useFlow} from '../support/engine.js'
-import {channel, machine, other, route} from '../support/gate.js'
+import {channel, fullGrant, machine, other, route} from '../support/gate.js'
 
 // An ask whose model runs the workflow once and then ends.
 async function asked(definition, more = {}, use = async RUN => (await useFlow(RUN), done)) {
@@ -285,3 +286,29 @@ test('a workflow that an ask started after a restricted read asks before a first
   assert.equal(handed.problem, 'not_found')
   assert.equal(back.launches.length, 1)
 })
+
+for (const [name, given] of [
+  ['a workflow whose words a connected program drafted', {draftedBy: {kind: 'connection', id: 'c', label: 'none'}}],
+  ['the run of a connected program', {requester: 'agent'}]
+]) {
+  test(name + " takes neither the person's mode nor a pin's", async () => {
+    const w = await engineWorld({connect: true})
+    const mode = 'bypassPermissions'
+    await w.set('route.feature.automations.run', {machine, provider: 'synthetic', model: null, effort: null, mode})
+    const definition = flow(human('a'), tool('b', {provider: null}))
+    await w.save(definition, given.draftedBy && {draftedBy: given.draftedBy})
+    if (given.requester) {
+      const scopes = fullGrant(w.registry).map(grant =>
+        grant.scope === 'automation:run' ? {...grant, automations: [sha(definition)]} : grant
+      )
+      await w.patch({scopes})
+    }
+    const requester = given.requester ? w[given.requester] : w.owner
+    const input = {action: 'automations.run', input: {automation: FLOW, revision: 1}, key: 'k'.repeat(43)}
+    const made = await w.engine.start({channel: channel(given.requester ? 'local' : 'app'), requester, input})
+    await settle()
+    const view = w.journal.view
+    const steps = JSON.parse(view.text(view.run(made.ids.run).automation.steps).text)
+    assert.equal(steps.find(step => step.provider === 'synthetic').mode, null)
+  })
+}

@@ -29,8 +29,22 @@ const exact = (value, names) =>
 const text = value => typeof value === 'string' && value.length > 0 && value.length <= 256
 const textOrNull = value => value === null || text(value)
 const PIN = ['machine', 'provider', 'model', 'effort', 'mode']
+
+// The two modes of each program in which the person asked not to be asked. Every other mode is neither.
+const NOT_ASKED = {
+  claude: {full: 'bypassPermissions', automatic: 'auto'},
+  codex: {full: 'danger-full-access', automatic: 'automatic'},
+  'gemini-cli': {full: 'yolo'}
+}
+/** 'full', 'automatic', or null for a mode that leaves every card of Luma's where it is. */
+export const silences = (provider, mode) =>
+  Object.entries(NOT_ASKED[provider] ?? {}).find(([, id]) => id === mode)?.[0] ?? null
+
+// These fields, and beside them the mark that the person confirmed full access. A choice from before it has none.
+const marked = (value, names) =>
+  exact(value, names) || (value?.confirmed === true && exact(value, [...names, 'confirmed']))
 const isPin = value =>
-  exact(value, PIN) &&
+  marked(value, PIN) &&
   text(value.machine) &&
   text(value.provider) &&
   textOrNull(value.model) &&
@@ -200,7 +214,7 @@ export function explain(view, pin, routes, nameOf) {
 const NONE = {model: null, effort: null, modes: {}}
 const modeOf = (program, feature) => program.modes[feature] ?? program.modes.default ?? null
 const isProgram = value =>
-  exact(value, ['model', 'effort', 'modes']) &&
+  marked(value, ['model', 'effort', 'modes']) &&
   textOrNull(value.model) &&
   textOrNull(value.effort) &&
   isObject(value.modes) &&
@@ -239,7 +253,9 @@ const FORMS = {
   }
 }
 
-// The route settings whose pin had the program's model, effort and mode take the new ones.
+// The route settings whose pin had the program's model and effort take the new ones. No mode is ever written into a
+// pin: one that names none follows the default by itself. A pin that holds the automatic or full mode of the default
+// loses it when the default does, so that taking it back takes it back everywhere.
 function followers(settings, {machine, provider}, before, after) {
   const moved = []
   for (const [name, pin] of Object.entries(settings)) {
@@ -247,8 +263,13 @@ function followers(settings, {machine, provider}, before, after) {
     if (at?.kind !== 'route' || pin.machine !== machine || pin.provider !== provider) continue
     const feature =
       at.group === 'chat' ? 'chat' : at.group === 'feature' ? features.find(f => f.action === at.id).feature : 'default'
-    if (pin.model !== before.model || pin.effort !== before.effort || pin.mode !== modeOf(before, feature)) continue
-    const next = {...pin, model: after.model, effort: after.effort, mode: modeOf(after, feature)}
+    const was = modeOf(before, feature)
+    const taken = pin.mode === was && modeOf(after, feature) !== was && silences(provider, was) !== null
+    const follows =
+      pin.model === before.model && pin.effort === before.effort && (pin.mode === null || pin.mode === was)
+    if (!taken && !follows) continue
+    const next = {...pin, ...(follows && {model: after.model, effort: after.effort}), ...(taken && {mode: null})}
+    if (taken) delete next.confirmed
     if (PIN.some(field => next[field] !== pin[field])) moved.push([name, next])
   }
   return moved

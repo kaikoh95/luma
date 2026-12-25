@@ -1,7 +1,9 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {connectorSettings} from '../../hub/agent-connectors.js'
+import {choose} from '../../hub/provider-choices.js'
 import {providerDoors} from '../../hub/provider-doors.js'
+import {machine, route} from '../support/gate.js'
 
 // A made-up catalogue with one route of each of three providers, and a view that holds the stored consents.
 async function listed(consents) {
@@ -121,4 +123,29 @@ test('providers.check asks the AI for the owner alone and hands on no word of th
   await assert.rejects(from({kind: 'web', account: {standing: 'member'}}), {code: 'not_owner'})
   assert.equal(asked, 0)
   assert.deepEqual(await from({kind: 'coordinator', account: {standing: 'owner'}}), {ok: true})
+})
+
+test('a new default writes no mode into a pin, and taking full back clears it from the pins that hold it', () => {
+  const claude = route({provider: 'claude', type: 'cli', permissions: ['default', 'plan', 'bypassPermissions']})
+  const settings = {}
+  let index = null
+  const view = {setting: name => settings[name] ?? null, text: () => index}
+  const write = (name, value) => {
+    const made = choose(view, {name, value}, {routes: [claude], bound: () => 'to', now: 1})
+    assert.ok(made.ok, made.code)
+    index = made.changes[0]?.value ?? index
+    for (const entry of made.entries) settings[entry.name] = entry.value
+  }
+  const program = (mode, more = {}) => ({model: null, effort: null, modes: mode ? {default: mode} : {}, ...more})
+  const pin = (mode, more = {}) => ({machine, provider: 'claude', model: null, effort: null, mode, ...more})
+  settings['providers.consent.' + machine + '.claude'] = {to: 'to'}
+  write('providers.program.' + machine + '.claude', program('plan'))
+  write('route.chat.follows', pin(null))
+  write('route.chat.plans', pin('plan'))
+  write('route.chat.full', pin('bypassPermissions', {confirmed: true}))
+  write('providers.program.' + machine + '.claude', program('bypassPermissions', {confirmed: true}))
+  assert.deepEqual([settings['route.chat.follows'].mode, settings['route.chat.plans'].mode], [null, 'plan'])
+  write('providers.program.' + machine + '.claude', program(null))
+  assert.deepEqual(settings['route.chat.full'], pin(null))
+  assert.equal(settings['route.chat.plans'].mode, 'plan')
 })

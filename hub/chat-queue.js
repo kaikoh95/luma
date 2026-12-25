@@ -21,7 +21,7 @@ function scopeWith(levels, view, {chat, machine}) {
   // Where the choice that wins names no mode, the run takes the person's own: a change of that is noticed too.
   const won = choices.find(([, choice]) => choice)?.[1]
   const at = {machine: machine ?? won?.machine, provider: won?.provider, chat, action: 'luma.ask'}
-  const own = won?.mode ? null : ownMode(view, at)
+  const own = won?.mode && won.machine === at.machine ? null : ownMode(view, at)
   const permission = part(choice => choice.mode ?? null)
   return {
     machine: part(choice => choice.machine ?? null),

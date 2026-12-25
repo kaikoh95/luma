@@ -102,7 +102,12 @@ export function providerDoors({
     const routes = catalogue.routes(null, view)
     return unique([...fixed, ...names.filter(name => name.startsWith('route.')).sort()]).map(name => {
       const {pin, level} = choiceOf(view, subjectOf(name))
-      return {name, pin: pin && pick(pin, PIN), level, explained: explain(view, pin, routes, nameOf)}
+      return {
+        name,
+        pin: pin && {...pick(pin, PIN), ...(pin.confirmed && {confirmed: true})},
+        level,
+        explained: explain(view, pin, routes, nameOf)
+      }
     })
   }
 
@@ -132,7 +137,9 @@ export function providerDoors({
         ...(note ? {note} : {}),
         // Whether a yes stands, was given for another address or key, or never was. Not what was stored.
         consent: given ? (given.to === to ? 'stands' : 'changed') : null,
-        program: program ? pick(program, ['model', 'effort', 'modes']) : null,
+        program: program
+          ? {...pick(program, ['model', 'effort', 'modes']), ...(program.confirmed && {confirmed: true})}
+          : null,
         // An AI tool of this computer: the file that a yes starts, and what the tool said of itself.
         ...(id === own && tools?.has(provider) && {tool: tools.info(provider)})
       }

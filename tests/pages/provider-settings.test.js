@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {load, scoped, stepChoice} from '../../web/provider-settings.js'
+import {load, scoped, stepChoice, chosenMode} from '../../web/provider-settings.js'
 import {clock as scripted} from '../support/clock.js'
 import {fakeDocument, flush} from './dom.js'
 
@@ -590,7 +590,26 @@ test('full access is written only after its button, and the one list of AIs keep
   assert.deepEqual(at.sent(), [
     {
       name: 'providers.program.m1.claude',
-      value: {model: null, effort: null, modes: {default: 'bypassPermissions'}}
+      value: {model: null, effort: null, modes: {default: 'bypassPermissions'}, confirmed: true}
     }
   ])
+})
+
+test('the mode that a choice follows is that of the hub, and a full access that nobody pressed for is confirmed by one press', async () => {
+  const full = {model: null, effort: null, modes: {default: 'bypassPermissions'}}
+  const data = listed({
+    choices: [
+      choice('route.role.reasoning-only', pin('m1', 'claude')),
+      choice('route.role.machine-run', pin('m1', 'claude', {mode: 'plan'}))
+    ]
+  })
+  data.machines[0].providers[1].modes = ['default', 'plan', 'bypassPermissions']
+  data.machines[0].providers[1].program = full
+  const of = {machine: 'm1', provider: 'claude'}
+  assert.equal(chosenMode(data, of), null)
+  assert.equal(chosenMode(data, {...of, purpose: 'machine-run'}), 'plan')
+  const at = await page({data})
+  assert.match(at.text(), /is not used until you confirm it/)
+  await at.press('planner:mode:full:yes')
+  assert.deepEqual(at.sent(), [{name: 'providers.program.m1.claude', value: {...full, confirmed: true}}])
 })

@@ -22,7 +22,18 @@ import {
 import {canonical, sha, patchDigest, checkKey} from './engine-identity.js'
 import {exactCall, holdOf, leftOf, withinCeiling} from './automation-holds.js'
 import {addressesIn} from './engine-turns.js'
-import {LUMA_CARDS, askOn, levels, ofSchedule, runMode, silences} from './engine-levels.js'
+import {
+  LUMA_CARDS,
+  askOn,
+  levels,
+  ofDraft,
+  ofSchedule,
+  ownMode,
+  personChoice,
+  runMode,
+  silences
+} from './engine-levels.js'
+import {drawnFrom} from './workflow-definition.js'
 import {workflowPlan} from '../web/workflow-plan.js'
 import {turnReaders} from './engine-isolation.js'
 import {nameOf} from './connector-standing.js'
@@ -70,14 +81,20 @@ const DEVICE_RUN = 'devices.run.'
 const ALWAYS_PRESSED = ['devices.run.shortcut', 'devices.run.session']
 const CHOSEN = ['devices.run.launch', 'devices.run.timer', 'devices.run.volume', 'devices.run.window']
 const ADDRESSED = ['devices.run.open_url', 'devices.run.browse']
-// The modes that do no more than asking does: a model may name one.
-const MILD = ['default', 'plan', 'read-only']
-// The steps of a drawn workflow that name a mode wider than those, each with its program.
-const wideSteps = drawn => {
+// The modes that only look: a model may name one. 'default' is the program's own setting, which can do anything.
+const LOOKS = ['plan', 'read-only']
+const loose = mode => !mode || mode === 'default'
+const wide = mode => !loose(mode) && !LOOKS.includes(mode)
+// The steps of a drawn workflow by ID, each with its mode and everything that says what it does and where.
+const stepsOf = (drawn, prompt) => {
   try {
-    return workflowPlan(typeof drawn === 'string' ? JSON.parse(drawn) : drawn)
-      .steps.filter(step => step.choice?.permission && !MILD.includes(step.choice.permission))
-      .map(step => JSON.stringify([step.id, step.choice.id, step.choice.permission]))
+    const plan = workflowPlan(typeof drawn === 'string' ? JSON.parse(drawn) : drawn)
+    return plan.steps.map(step => {
+      const {references = null} = plan.graph.nodes.find(node => node.id === step.id)
+      const {kind, id, machine = null, text, labels, choice = null, machineInstructions = null} = step
+      const all = [kind, machine, text, labels, choice, machineInstructions, references, prompt]
+      return {id, machine, choice, mode: choice?.permission ?? null, all: JSON.stringify(all)}
+    })
   } catch {
     // No drawing: nothing that it names can be saved.
     return []
@@ -593,26 +610,58 @@ export function createGate(parts) {
     const launch = view.launch(launchId)?.launch
     const choice = launch && silences(launch.provider, launch.mode)
     if (!choice || (card === 'full' && choice !== 'full')) return false
+    // Full access silences a card only where the person pressed for it. A turn with no model call is a chat's message.
+    if (choice === 'full') {
+      const run = view.run(runId)
+      const purpose = run.kind === 'turn' && !run.calls.length ? 'reasoning-only' : 'machine-run'
+      const own = personChoice(view, runId, {machine: launch.machine, provider: launch.provider, purpose})
+      if (!own?.confirmed || silences(launch.provider, own.mode) !== 'full') return false
+    }
     if ([launch.machine, input.machine].some(id => catalogue.machine(id)?.account !== requester.account.id))
       return false
     if (row.id.startsWith(DEVICE_RUN) && catalogue.allows?.({machine: input.machine, action: row.id, input}) !== true)
       return false
-    return !ofSchedule(view, runId) && !underCeiling(view, runId) && !outsideRun(view, runId, input.machine)
+    return (
+      !ofSchedule(view, runId) &&
+      !ofDraft(view, runId) &&
+      !underCeiling(view, runId) &&
+      !outsideRun(view, runId, input.machine)
+    )
   }
 
-  // A mode that does more than asking is the person's word alone. A model that names one, for a task or for a step that
-  // it saves in a workflow, gets a card that shows it. A workflow's own step (no call of a model) has the saved mode.
+  // A mode that does more than asking is the person's word alone. A model that names one gets a card with it: for a
+  // task, and for a step that it saves in a workflow. A workflow's own step (no call of a model) has the saved mode.
   function widensMode(view, {row, input, requester, runId, origin}) {
     const byModel = origin?.[0] === 'bridge' || (origin?.[0] === 'step' && origin[3] !== 'none')
     if (!byModel || fromConnection(requester)) return false
-    if (row.id === 'tasks.run') {
-      if (!input.mode || MILD.includes(input.mode)) return false
-      return requester.account.standing !== 'owner' || input.mode !== runMode(view, runId, input)
-    }
-    if (row.id !== 'workflows.save' || input.drawn === undefined) return false
-    const saved = input.automation && products.item(view, {kind: 'automation', id: input.automation})
-    const held = new Set(wideSteps(saved?.body.drawn))
-    return wideSteps(input.drawn).some(step => !held.has(step))
+    if (row.id === 'workflows.save') return !!loosened(view, input)
+    if (row.id !== 'tasks.run' || !input.mode || LOOKS.includes(input.mode)) return false
+    if (input.mode === 'default') return !loose(personChoice(view, runId, input)?.mode)
+    return requester.account.standing !== 'owner' || input.mode !== runMode(view, runId, input)
+  }
+
+  // The first step that this save would let do more than the saved workflow and the person's choice do, or null. A
+  // change of anything in a step that has or had a wide mode counts, and so does one that drops a narrow mode.
+  function loosened(view, input) {
+    if (input.remove) return null
+    const item = input.automation ? products.item(view, {kind: 'automation', id: input.automation}) : null
+    const body = item?.body
+    const words = (body?.mode === 'instructions' ? body.nodes[0].instructions : body?.shared) ?? ''
+    const draft = input.draft ? view.row('drafts', input.draft) : null
+    const given = input.drawn ?? (draft ? drawnFrom(draft.body.steps) : body?.drawn)
+    const saved = new Map(stepsOf(body?.drawn, words).map(step => [step.id, step]))
+    const found = stepsOf(given, input.prompt ?? words).find(step => {
+      const was = saved.get(step.id)
+      if (was?.all === step.all) return false
+      if (wide(step.mode) || wide(was?.mode)) return true
+      if (!loose(step.mode)) return false
+      if (was?.mode) return was.mode !== 'default'
+      if (step.mode !== 'default') return false
+      const machine = !step.machine || step.machine === 'mac' ? machineId : step.machine
+      const of = {machine, provider: step.choice.id, automation: input.automation, action: 'automations.run'}
+      return !loose(ownMode(view, {...of, purpose: 'machine-run'}))
+    })
+    return found ? {...found, machine: !found.machine || found.machine === 'mac' ? machineId : found.machine} : null
   }
 
   // ---------------------------------------------------------------- Approve for this chat (Contract 6.8)
@@ -876,6 +925,17 @@ export function createGate(parts) {
     const stands = chat ?? view.run(runId)?.chat ?? null
     if (stands && view.row('chats', stands)) pinned.push(pinOf(view, {kind: 'chat', id: stands}))
     let launch = null
+    // A save that widens a step shows the step's computer, program and mode beside the drawing itself.
+    const widened = row.id === 'workflows.save' ? loosened(view, input) : null
+    if (widened)
+      launch = {
+        machine: widened.machine,
+        provider: widened.choice?.id ?? null,
+        model: null,
+        effort: null,
+        mode: widened.mode ?? 'default',
+        routeRevision: null
+      }
     if (!candidates.length && WORDS.includes(row.id)) {
       if (row.id === 'automations.run') {
         launch = {

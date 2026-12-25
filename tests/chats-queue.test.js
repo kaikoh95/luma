@@ -554,7 +554,12 @@ test('a change of the default mode of the program holds a message whose own choi
   const queue = createQueue(/** @type {any} */ ({levels}))
   const scope = () => queue.scopeOf(view, {chat: 'chat_1', machine: undefined})
   const before = scope()
-  settings['providers.program.m-1.claude'] = {model: null, effort: null, modes: {default: 'bypassPermissions'}}
+  settings['providers.program.m-1.claude'] = {
+    model: null,
+    effort: null,
+    modes: {default: 'bypassPermissions'},
+    confirmed: true
+  }
   const after = scope()
   assert.notEqual(after.permission, before.permission)
   assert.deepEqual([after.machine, after.route], [before.machine, before.route])

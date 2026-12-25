@@ -2,7 +2,7 @@
 import {asks, asText, codes, fromConnection, pageData} from './engine-contract.js'
 import {roomOf} from './engine-context.js'
 import {canonical} from './engine-identity.js'
-import {levels, ownMode, runMode} from './engine-levels.js'
+import {levels, ofSchedule, ownMode, runMode} from './engine-levels.js'
 import {mayGoWhole, runsWhole} from './engine-routes.js'
 
 // What the person is told where the AI refused for a reason of its own.
@@ -183,7 +183,8 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
     })
     if (!chosen.ok) return {ok: false, code: chosen.code, reason: chosen.reason, ...(chosen.at && {at: chosen.at})}
     if (whole && runsWhole(chosen.route)) {
-      // A connection's call is never filled: it keeps the mode 'default', which its standing grants name.
+      // A connection's call takes no mode: it keeps 'default', which its standing grants name.
+      const scheduled = requester.kind === 'schedule' || ofSchedule(view, run)
       const chosenMode = fromConnection(requester)
         ? () => null
         : machine =>
@@ -192,10 +193,11 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
               provider: chosen.route.provider,
               chat: opened?.chat ?? chat ?? input.chat ?? null,
               automation: opened?.automation?.id ?? null,
-              action: 'luma.ask'
+              action: scheduled ? 'automations.schedule' : 'luma.ask'
             })
-      const run = wholeInput(chosen, picked[chosen.why], input, known, chosenMode)
-      if (run) return {ok: true, call: null, whole: run, entries: []}
+      const pin = fromConnection(requester) ? {...picked[chosen.why], mode: null} : picked[chosen.why]
+      const message = wholeInput(chosen, pin, input, known, chosenMode, scheduled)
+      if (message) return {ok: true, call: null, whole: message, entries: []}
       // The program is not on the computer that the message names, so it takes no message and no picture of it.
       if (size.over || size.images || size.audio || size.pdf)
         return {ok: false, code: size.over?.code ?? 'unsupported', reason: null, ...(size.over && {at: size.over.at})}
@@ -233,7 +235,7 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
 
   // The input of the run that takes a message whole: on the computer that the message names, with the program, the
   // model, the effort and the permission mode that were chosen. null where that computer has not got that program.
-  function wholeInput({route}, pin, input, known, chosenMode) {
+  function wholeInput({route}, pin, input, known, chosenMode, scheduled) {
     const there = input.machine ?? route.host
     const found =
       there === route.host
@@ -241,7 +243,10 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
         : known.find(one => one.host === there && one.provider === route.provider && runsWhole(one))
     if (!found) return null
     const {provider, model} = found
-    const mode = pin?.mode ?? chosenMode(there)
+    // A pin of another computer gives no mode that does more than looking, and one of a chat none to a schedule.
+    const restricts = ['plan', 'read-only'].includes(pin?.mode)
+    const held = restricts || !pin?.machine || pin.machine === there ? pin?.mode : null
+    const mode = scheduled ? (chosenMode(there) ?? (restricts ? held : null)) : (held ?? chosenMode(there))
     return {
       machine: there,
       provider,

@@ -23,7 +23,7 @@ import {
 } from './engine-contract.js'
 import {canonical, keyed, operationId, sha} from './engine-identity.js'
 import {restriction} from './engine-isolation.js'
-import {askOn, ofSchedule, ownMode, runMode} from './engine-levels.js'
+import {askOn, ofDraft, ofSchedule, ownMode, runMode} from './engine-levels.js'
 import {choose as chooseSetting, choiceOf} from './provider-choices.js'
 import {aiNeeded} from './engine-ai.js'
 
@@ -1916,7 +1916,8 @@ export function createEngine({ports, parts}) {
 
   // WHAT A WORKFLOW IS OPENED WITH: the append that leaves nothing to ask opens its run, under the step's operation.
   function openChild(at, w, {operation, run, input, deadline, by}) {
-    const flow = compiled(at, input, by, by.kind === 'schedule' || ofSchedule(at, run))
+    const of = {scheduled: by.kind === 'schedule' || ofSchedule(at, run), drafted: ofDraft(at, run)}
+    const flow = compiled(at, input, by, of)
     if (!flow.steps) return flow
     const parent = at.run(run),
       child = newId('run_')
@@ -2011,7 +2012,10 @@ export function createEngine({ports, parts}) {
         }
         const flow =
           action === 'automations.run' && !checked.repeat
-            ? compiled(at, input, by, by.kind === 'schedule' || ofSchedule(at, run))
+            ? compiled(at, input, by, {
+                scheduled: by.kind === 'schedule' || ofSchedule(at, run),
+                drafted: ofDraft(at, run)
+              })
             : null
         if (flow && !flow.steps) {
           return {answer: refusalOf({code: 'invalid_input', at: flow.at?.join(',') ?? 'automation'})}
@@ -3153,8 +3157,9 @@ export function createEngine({ports, parts}) {
 
   // WHAT A WORKFLOW IS OPENED WITH (Contract O): 'mac' is this coordinator, a phone only shows the step there while
   // the coordinator reasons for it, and a step without a provider takes the saved choice of its machine.
-  // The mode is the person's choice too, and only their own run takes it: never a connection's or another account's.
-  function fill(at, automation, node, by, scheduled) {
+  // The mode is the person's choice too, and only their own run takes it: never a connection's or another account's,
+  // and never one of words that a connected program drafted.
+  function fill(at, automation, node, by, {scheduled, drafted}) {
     if (node.kind === 'human' || (node.kind !== 'step' && !node.instructions?.trim())) return node
     let machine = !node.machine || node.machine === 'mac' ? ports.machineId : node.machine
     let device = node.device ?? null
@@ -3163,28 +3168,33 @@ export function createEngine({ports, parts}) {
       machine = ports.machineId
     }
     const filled = {...node, machine, ...(device && {device})}
-    const own = !fromConnection(by) && by.account.standing === 'owner'
+    const own = !fromConnection(by) && by.account.standing === 'owner' && !drafted
     const action = scheduled ? 'automations.schedule' : 'automations.run'
+    const purpose = scheduled ? 'reasoning-only' : 'machine-run'
     const withMode = made => {
-      const mode = made.mode ?? (own ? ownMode(at, {machine, provider: made.provider, automation, action}) : null)
+      const of = {machine, provider: made.provider, automation, action, purpose}
+      const mode = made.mode ?? (own ? ownMode(at, of) : null)
       return mode === made.mode ? made : {...made, mode}
     }
     if (node.provider) return withMode(filled)
     const {pin} = choiceOf(at, {feature: 'goals', automation, machine, purpose: 'machine-run'})
     if (!pin || (pin.machine && pin.machine !== machine)) return filled
     const {provider, model = null, effort = null, mode = null} = pin
+    // The pin's mode is one of the AI of tasks: a schedule takes from it only one that looks and does nothing.
+    const pinned = own && (!scheduled || ['plan', 'read-only'].includes(mode)) ? mode : null
     return withMode({
       ...filled,
       provider,
       model: node.model ?? model,
       effort: node.effort ?? effort,
-      mode: node.mode ?? mode
+      mode: node.mode ?? pinned
     })
   }
-  function compiled(at, input, by, scheduled = by.kind === 'schedule') {
+  function compiled(at, input, by, {scheduled = by.kind === 'schedule', drafted = false} = {}) {
     const item = products.item(at, {kind: 'automation', id: input.automation})
     if (!item) return {at: ['automation']}
-    const nodes = item.body.nodes.map(node => fill(at, input.automation, node, by, scheduled))
+    const of = {scheduled, drafted: drafted || !!item.draftedBy}
+    const nodes = item.body.nodes.map(node => fill(at, input.automation, node, by, of))
     const made = parts.scheduler.compile({...item.body, nodes})
     if (made.refused) return {at: made.at}
     // The digest is of the row as it stands: the grant of a connection names that one.
@@ -3192,8 +3202,7 @@ export function createEngine({ports, parts}) {
   }
 
   // A workflow is compiled before the gate, for the number of steps in the ask.
-  const flowOf = (at, action, input, by, scheduled) =>
-    action === 'automations.run' ? compiled(at, input, by, scheduled) : null
+  const flowOf = (at, action, input, by, of) => (action === 'automations.run' ? compiled(at, input, by, of) : null)
   const sizeOf = (at, row, action, input, by) => askFor(row, input, flowOf(at, action, input, by))
 
   // A BRIDGE CALL is a step of the run its provider is inside (Contract M). The run is judged by arrival.
@@ -3302,7 +3311,10 @@ export function createEngine({ports, parts}) {
       (at, w) => {
         const run = newId('run_'),
           fresh = newId('op_')
-        const flow = flowOf(at, action, input, by, about?.kind === 'schedule' || by.kind === 'schedule')
+        const flow = flowOf(at, action, input, by, {
+          scheduled: about?.kind === 'schedule' || by.kind === 'schedule',
+          drafted: !!(about && products.item(at, about)?.draftedBy)
+        })
         const bound = askFor(row, input, flow)
         const checked = gate.check(
           at,

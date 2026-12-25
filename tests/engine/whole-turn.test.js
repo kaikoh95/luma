@@ -3,6 +3,9 @@ import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {createHistory} from '../../hub/chat-history.js'
 import {createAsked} from '../../hub/connector-asked.js'
+import {createRoutes} from '../../hub/engine-routes.js'
+import {createTurns} from '../../hub/engine-turns.js'
+import {machine, route} from '../support/gate.js'
 import {createWorld, ids, machineList} from '../support/world.js'
 
 // Claude Code on the desk, first in the catalogue, for a call and for a run.
@@ -119,7 +122,8 @@ test('full as the default of the program holds in a chat with its own model, in 
         set('providers.program.' + ids.desk + '.claude', {
           model: null,
           effort: null,
-          modes: {default: 'bypassPermissions'}
+          modes: {default: 'bypassPermissions'},
+          confirmed: true
         }),
         // The chat's own choice of a model, with no mode.
         set('route.chat.' + ids.chat, {machine: ids.desk, provider: 'claude', model: null, effort: null, mode: null})
@@ -149,4 +153,31 @@ test('full as the default of the program holds in a chat with its own model, in 
   )
   await w.done(w.start('tasks.run', task, {by: w.agent}))
   assert.equal(w.machines.launches.at(-1).launch.mode, 'default')
+})
+
+test('a scheduled ask takes the Schedules mode and no pin of a chat', () => {
+  const claude = route({provider: 'claude', type: 'cli', permissions: ['default', 'plan', 'bypassPermissions']})
+  const turns = createTurns({
+    context: {},
+    routes: createRoutes(),
+    limits: {},
+    models: {},
+    catalogue: {routes: () => [claude]},
+    newId: prefix => prefix + '1',
+    clock: {now: () => 1}
+  })
+  const pin = {machine, provider: 'claude', model: null, effort: null, mode: null}
+  const settings = {
+    'route.role.reasoning-only': pin,
+    ['providers.program.' + machine + '.claude']: {
+      model: null,
+      effort: null,
+      modes: {default: 'bypassPermissions', schedules: 'plan'},
+      confirmed: true
+    }
+  }
+  const view = {setting: name => settings[name] ?? null, run: () => null, row: () => null}
+  const requester = {kind: 'schedule', account: {standing: 'owner'}, grant: 'none', origin: 'none'}
+  const asked = {run: 'run_1', requester, rights: {providers: 'all'}, input: {text: 'x'}, chat: null, pinned: null}
+  assert.equal(turns.first(view, asked).whole?.mode, 'plan')
 })

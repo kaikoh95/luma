@@ -3,7 +3,9 @@
 // that the card, the call and the launch name one route. Pure: it reads settings through the view and writes nothing.
 // Contract 5.8 owns who writes them.
 
-import {features} from './provider-choices.js'
+import {features, silences} from './provider-choices.js'
+
+export {silences}
 
 const isText = value => typeof value === 'string' && value.length > 0
 const optional = value => value === null || isText(value)
@@ -21,17 +23,6 @@ const chosen = value => {
 // What is stored, and its digest, keep the word.
 export const askOn = (action, input, own) =>
   action === 'luma.ask' && input?.machine === 'mac' ? {...input, machine: own} : input
-
-// The two modes of each program in which the person asked not to be asked. Every other mode is neither.
-const NOT_ASKED = {
-  claude: {full: 'bypassPermissions', automatic: 'auto'},
-  codex: {full: 'danger-full-access', automatic: 'automatic'},
-  'gemini-cli': {full: 'yolo'}
-}
-
-/** 'full', 'automatic', or null for a mode that leaves every card of Luma's where it is. */
-export const silences = (provider, mode) =>
-  Object.entries(NOT_ASKED[provider] ?? {}).find(([, id]) => id === mode)?.[0] ?? null
 
 // What that choice does to Luma's own cards, action by action, for a program inside a chat: 'both' is no card in
 // automatic and in full, and 'full' is none in full alone: those can send, pay or change something in an app or a page.
@@ -59,46 +50,71 @@ export const LUMA_CARDS = Object.freeze({
 })
 
 /**
- * The mode that the person chose for this program on this computer, or null for the program's own setting. Only
- * settings are read, and only the owner writes them.
+ * The choice of a mode that the person made for this program on this computer, or null for the program's own setting.
+ * Only settings are read, and only the owner writes them. A pin of another computer does not count, and neither does
+ * the role's pin of another purpose. confirmed says that they pressed for full access.
  * @param {any} view
  * @param {{machine?: string | null, provider?: string | null, chat?: string | null, automation?: string | null,
- *   action?: string | null}} of
+ *   action?: string | null, purpose?: string}} of
+ * @returns {{mode: string, confirmed: boolean} | null}
  */
-export function ownMode(view, {machine, provider, chat, automation, action}) {
+export function ownChoice(view, {machine, provider, chat, automation, action, purpose = 'reasoning-only'}) {
   if (!isText(provider)) return null
-  const at = name => {
-    const pin = view.setting(name)
-    return pin?.provider === provider && isText(pin.mode) ? pin : null
-  }
-  const pins = [
-    isText(automation) ? at('route.automation.' + automation) : isText(chat) ? at('route.chat.' + chat) : null,
-    isText(action) ? at('route.feature.' + action) : null,
-    at('route.role.reasoning-only'),
-    at('route.role.machine-run'),
-    isText(machine) ? at('route.machine.' + machine) : null
-  ].filter(Boolean)
-  const pin = pins.find(one => one.machine === machine) ?? pins[0]
-  if (pin) return pin.mode
-  const modes = view.setting('providers.program.' + machine + '.' + provider)?.modes
+  const names = [
+    isText(automation) ? 'route.automation.' + automation : isText(chat) ? 'route.chat.' + chat : null,
+    isText(action) ? 'route.feature.' + action : null,
+    'route.role.' + purpose,
+    purpose === 'machine-run' && isText(machine) ? 'route.machine.' + machine : null
+  ]
+  const pin = names
+    .filter(Boolean)
+    .map(name => view.setting(name))
+    .find(one => one?.machine === machine && one.provider === provider && isText(one.mode))
+  if (pin) return {mode: pin.mode, confirmed: pin.confirmed === true}
+  const program = view.setting('providers.program.' + machine + '.' + provider)
   const feature = features.find(one => one.action === action)?.feature
-  return modes?.[feature ?? 'default'] ?? modes?.default ?? null
+  const mode = program?.modes?.[feature ?? 'default'] ?? program?.modes?.default
+  const confirmed = program?.confirmed === true
+  // A default in full that nobody pressed for is not used.
+  if (!isText(mode) || (!confirmed && silences(provider, mode) === 'full')) return null
+  return {mode, confirmed}
 }
 
-/** Whether a schedule started this run, or one that it stands in. */
-export function ofSchedule(view, runId) {
-  for (let run = view.run(runId); run; run = run.parent ? view.run(run.parent) : null)
-    if (run.kind === 'schedule' || run.about?.kind === 'schedule' || run.requester?.kind === 'schedule') return true
+export const ownMode = (view, of) => ownChoice(view, of)?.mode ?? null
+
+const chain = (view, runId, found) => {
+  for (let run = view.run(runId); run; run = run.parent ? view.run(run.parent) : null) if (found(run)) return true
   return false
 }
+/** Whether a schedule started this run, or one that it stands in. */
+export const ofSchedule = (view, runId) =>
+  chain(
+    view,
+    runId,
+    run => run.kind === 'schedule' || run.about?.kind === 'schedule' || run.requester?.kind === 'schedule'
+  )
+/** Whether this run, or one that it stands in, works from words that a connected program drafted. */
+export const ofDraft = (view, runId) => chain(view, runId, run => !!run.draftedBy)
 
-/** ownMode for a step of a run: the choices of its chat or its workflow, and of what it is for. */
-export function runMode(view, runId, {machine, provider}) {
+// The choice for a step of a run: that of its chat or its workflow, and of what it is for. A schedule never takes the
+// choice of the AI of tasks.
+export function personChoice(view, runId, {machine, provider, purpose = 'machine-run'}) {
   const run = view.run(runId)
   const automation = run?.automation?.id ?? null
-  const action = ofSchedule(view, runId) ? 'automations.schedule' : automation ? 'automations.run' : 'luma.ask'
-  return ownMode(view, {machine, provider, chat: run?.chat ?? null, automation, action})
+  const scheduled = ofSchedule(view, runId)
+  return ownChoice(view, {
+    machine,
+    provider,
+    chat: run?.chat ?? null,
+    automation,
+    action: scheduled ? 'automations.schedule' : automation ? 'automations.run' : 'luma.ask',
+    purpose: scheduled ? 'reasoning-only' : purpose
+  })
 }
+
+/** The mode that a task of the run takes where it names none. Drafted words never take the person's. */
+export const runMode = (view, runId, of) =>
+  ofDraft(view, runId) ? null : (personChoice(view, runId, of)?.mode ?? null)
 
 export function levels(view, {action, chat, automation, machine, purpose}) {
   const read = (level, name) => (isText(name) ? chosen(view.setting('route.' + level + '.' + name)) : null)
