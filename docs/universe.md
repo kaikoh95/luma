@@ -18,6 +18,12 @@ An entry for another computer stays there. A workflow step leaves out an automat
 
 Under an answer, **Went through** names what went along, with two names first and the rest behind **more**. Press a name to open it. There it also says what fitted and stayed out: too long, kept to one computer, or the Universe is locked.
 
+## Workflows come first
+
+Luma looks at your saved workflows before anything else. Those that fit a message are offered to the AI that answers it, and it takes one only for a task that the workflow does. Luma then runs its steps, as if you had pressed Run, and its result is the answer. The chat shows **Using** with the steps below it; **Stop** ends it. `@` a workflow to put it first, or say "without the workflow".
+
+Not offered: a workflow that you switched off with **Luma may use this by itself** on its page, one with words or a step from a connected program, one whose computer is offline or whose step has no AI (the line under the answer says so), and, for a schedule or a goal, one that asks you something. A step of a workflow never picks another.
+
 ## Local and linked Universes
 
 **New Universe** at the top of the list creates another one. Name it, tick its machines and choose **Create Universe**.

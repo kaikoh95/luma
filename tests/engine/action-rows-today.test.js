@@ -24,7 +24,7 @@ test('everything Luma can do today has a row, and every row stands in that list,
   )
   assert.deepEqual(
     [...ids].filter(id => !listed.has(id)),
-    ['goals.list', 'schedules.list', 'goals.change', 'notes.undo']
+    ['goals.list', 'schedules.list', 'goals.change', 'notes.undo', 'workflows.choose']
   )
 })
 
@@ -81,6 +81,7 @@ test("each action of today is offered to every turn, to the owner's turns or to 
     'sessions.control',
     'timers.list',
     'timers.change',
+    'workflows.choose',
     'workflows.activate',
     'schedules.change',
     'providers.manage',

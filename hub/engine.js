@@ -19,7 +19,8 @@ import {
   resultOf,
   turnEnded,
   whole,
-  goneWhole
+  goneWhole,
+  taken
 } from './engine-contract.js'
 import {canonical, keyed, operationId, sha} from './engine-identity.js'
 import {restriction} from './engine-isolation.js'
@@ -2306,6 +2307,8 @@ export function createEngine({ports, parts}) {
   async function turn(operation) {
     let call = firstCalls.get(operation)
     firstCalls.delete(operation)
+    // A program that took a workflow is not sent the message again.
+    if (!call && taken(view, view.operation(operation).run)) call = {whole: true}
     if (!call) {
       // After a press or a continue the route is chosen again, held to the one the card showed.
       const stored = view.operation(operation),
@@ -2419,13 +2422,15 @@ export function createEngine({ports, parts}) {
           const {machine, provider, model = null, effort = null, mode = null} = input
           // After a press the launch is held to the route that the card showed.
           const card = at.answered(operation, ['start'])?.pinned.find(p => p.kind === 'route')
+          const program = ports.catalogue.routes(null).find(one => one.host === machine && one.provider === provider)
           const along = parts.context.along(at, {
             run,
             step,
             requester: by,
             machine,
             goal: input.goal,
-            references: input.references ?? []
+            references: input.references ?? [],
+            offer: isTurn(at.run(run)) && goneWhole(at, at.run(run)) ? program?.bridge !== false : null
           })
           const made = parts.machine.prepare(at, {
             run,
@@ -2455,6 +2460,7 @@ export function createEngine({ports, parts}) {
           }
           w.add(made.entries, {run, step, operation})
           if (along.path?.length) w.add([{type: 'event', name: 'walk', value: along.path}], {run})
+          if (along.workflows) w.add([{type: 'event', name: 'offer', value: along.workflows.ids}], {run})
           w.changes.push(...made.changes)
           return {launch: made.launch, missed: along.missed}
         })
@@ -2914,6 +2920,9 @@ export function createEngine({ports, parts}) {
       return void (await finish(running.operation, {state: 'done', code: null, reply: null, entries: [], changes: []}))
     // A machine run is the turn's answer: nothing is called about it, after a restart neither.
     const last = steps.findLast(s => s.index && s.required)
+    // The workflow that the program took is still to be opened.
+    if (last?.action === 'tasks.run' && taken(view, run) && steps.find(s => s.index === 0).state === 'running')
+      return void drive(running.operation)
     if (HANDED.includes(last?.action) && steps.find(s => s.index === 0).state === 'running') {
       const done = ['done', 'reported'].includes(last.state)
       const written = await append(luma, (at, w) => {
@@ -3235,6 +3244,21 @@ export function createEngine({ports, parts}) {
   const flowOf = (at, action, input, by, of) => (action === 'automations.run' ? compiled(at, input, by, of) : null)
   const sizeOf = (at, row, action, input, by) => askFor(row, input, flowOf(at, action, input, by))
 
+  const chosenAnswer = run =>
+    result({
+      v: contractVersion,
+      state: 'done',
+      proof: null,
+      ids: {operation: null, run, chat: null, receipt: null, cursor: null, omitted: 0},
+      steps: [],
+      waiting: null,
+      problem: null,
+      next: {who: 'agent', say: nextSentences.chosen, retry: 'no', ids: []},
+      repeated: null,
+      error: false,
+      data: []
+    })
+
   // A BRIDGE CALL is a step of the run its provider is inside (Contract M). The run is judged by arrival.
   async function bridged({channel, requester: by, input: request, signal}) {
     const {
@@ -3269,6 +3293,25 @@ export function createEngine({ports, parts}) {
           held = launch && at.launch(launch)
         if (!held || held.settled || held.withdrawn) return closedOff('not_connected')
         const input = fillMode(at)
+        // A message that went whole can take a workflow that was offered with it. The engine starts it once the program
+        // has ended, so both never wait for one computer.
+        const turn = at.run(run)
+        const offer =
+          action === 'automations.run' &&
+          isTurn(turn) &&
+          goneWhole(at, turn) &&
+          turn.offer?.find(one => one.id === input.automation)
+        if (offer) {
+          try {
+            halt(at, run, at.operation(turn.operation), null, by)
+          } catch (error) {
+            if (!(error instanceof Halted)) throw error
+            return closedOff(error.code ?? (error.state === 'stopped' ? 'not_connected' : 'paused'))
+          }
+          const read = w.stepsOf(run).some(step => ['web.read', 'connectors.call'].includes(step.action))
+          if (!turn.use) w.add([{type: 'event', name: 'use', value: {...offer, review: review || read}}], {run})
+          return {answer: chosenAnswer(run)}
+        }
         const bound = sizeOf(at, row, action, input, by)
         const checked = gate.check(
           at,

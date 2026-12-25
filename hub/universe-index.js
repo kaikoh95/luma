@@ -4,7 +4,7 @@
 import {DatabaseSync} from 'node:sqlite'
 import {noteName} from '../web/references.js'
 
-const tables = ['universes', 'notes', 'goals', 'schedules']
+const tables = ['universes', 'notes', 'goals', 'schedules', 'automations']
 // What the background build reads at a time.
 const AT_ONCE = 200
 // At most this much of one text is indexed, and this many different words of one request are searched.
@@ -86,6 +86,17 @@ const forms = {
   schedules: row =>
     row.kind === 'schedule'
       ? {title: row.title, tags: [], text: row.body.template?.input?.text ?? row.body.prompt ?? ''}
+      : null,
+  automations: row =>
+    row.kind === 'automation'
+      ? {
+          title: row.title,
+          tags: [],
+          text: [row.body.shared, ...(row.body.nodes ?? []).flatMap(node => [node.title, node.instructions])]
+            .filter(Boolean)
+            .join('\n'),
+          at: row.body.updatedAt
+        }
       : null,
   universes: row =>
     row.kind === 'universe-entry'

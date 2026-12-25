@@ -321,7 +321,7 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
       facts: () => ({
         computers: machines.catalogue.list().flatMap(id => {
           const found = machines.catalogue.machine(id)
-          return found?.account === start.account ? [{name: found.name, online: found.online === true}] : []
+          return found?.account === start.account ? [{id, name: found.name, online: found.online === true}] : []
         })
       }),
       // A turn waits for a pass of the keeper that runs, so that an entry saved a moment ago is found.

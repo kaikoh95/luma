@@ -331,10 +331,20 @@ function childCard(view, parent, id) {
     .receipts(id)
     .findLast(r => r.evidence && (r.evidence.kind === 'report' || r.action === 'luma.ask'))
   const automation = child.automation && view.row('automations', child.automation.id)?.title
+  // A workflow that a turn started says so, with all its steps from the start.
+  const using = child.kind === 'workflow' && child.parent === parent.id && automation
+  const planned = using ? JSON.parse(view.text(child.automation.steps).text) : []
   return {
     kind: 'child',
     chat,
     turn,
+    ...(using && {
+      using: true,
+      steps: planned.map((one, at) => {
+        const state = steps.find(step => step.index === (one.index ?? at))?.state
+        return (one.title || 'Step') + (ENDED.includes(state) ? ' ✓' : '')
+      })
+    }),
     title: automation || firstLine(input?.goal ?? input?.text, 72) || steps[0]?.title || 'Delegated task',
     machine: steps.findLast(step => step.machine)?.machine ?? null,
     state: child.state,

@@ -237,6 +237,8 @@ export function createMachine({
     // The titles of what nearly fits are data of no row.
     const near = along?.near ?? null
     if (near !== null) inputs.push({id: 'near', revision: 1, sha: sha(near), name: REFERENCE, text: near})
+    const flows = along?.workflows?.text ?? null
+    if (flows !== null) inputs.push({id: 'workflows', revision: 1, sha: sha(flows), name: REFERENCE, text: flows})
     const guidance = along?.guidance ?? null
     const launch = {
       v: contractVersion,

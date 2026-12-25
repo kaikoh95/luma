@@ -3,7 +3,7 @@
 // then the runs of the engine. An agent and Luma's own turns get what was asked and what was answered, and nothing
 // that stands under a turn. It writes nothing. Who may read is told by allowed (Contract Q), over the row made here.
 import {hidden, readMark, turnIdOf} from './chat-marks.js'
-import {fromConnection, limits} from './engine-contract.js'
+import {fromConnection, limits, answerReceipt} from './engine-contract.js'
 import {sha} from './engine-identity.js'
 import {restriction} from './engine-isolation.js'
 
@@ -151,9 +151,7 @@ export function chatsKind({clock, history}) {
       const stored = asked && view.text(asked.input)
       const input = typeof stored?.text === 'string' ? JSON.parse(stored.text) : null
       say(stored?.author, run.at, asked?.action === 'luma.ask' ? input?.text : input?.goal, only)
-      const receipt = view
-        .receipts(id)
-        .findLast(one => one.evidence && (one.evidence.kind === 'report' || one.action === 'luma.ask'))
+      const receipt = answerReceipt(view, run)
       const reply = receipt && view.text(receipt.evidence.ref)
       say(reply?.author, receipt?.at, reply?.text, only)
     }

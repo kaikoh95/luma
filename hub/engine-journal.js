@@ -401,7 +401,7 @@ const itemRow = later(
     ownerOfChat: (value, at) => (value === 'none' ? null : ref(value, at)),
     body: (value, at) => (isObject(value) ? null : at)
   },
-  {stepMarks: nullable(mapOf(shape({writer: val, full: free})))}
+  {stepMarks: nullable(mapOf(shape({writer: val, full: free}))), byItself: free}
 )
 // A field that an earlier step did not have may be missing, and then reads as null. It is never filled in.
 // A span stands for the text, so a row never holds both.
@@ -555,6 +555,9 @@ function emptyState() {
     settings: new Map(),
     learned: new Set(),
     walks: new Map(),
+    // The workflows offered to the program of a message that went whole, and the one that it took.
+    offers: new Map(),
+    uses: new Map(),
     chats: new Map(),
     activity: [],
     // The runs about each goal and schedule, and the last time that each connection was held or ended.
@@ -953,6 +956,8 @@ function applyEntry(state, entry, group) {
       break
     case 'event':
       if (entry.name === 'learn' && entry.value === false) state.learned.add(runId)
+      if (entry.name === 'offer') state.offers.set(runId, entry.value)
+      if (entry.name === 'use') state.uses.set(runId, entry.value)
       // What the walks of a run went through, each row once.
       if (entry.name === 'walk') {
         const held = state.walks.get(runId) ?? []
@@ -1065,7 +1070,17 @@ function viewOf(now) {
     }
     const children = state().childrenOf.get(id_) ?? []
     const walk = state().walks.get(id_)
-    return copy({...run, learn: !state().learned.has(id_), addresses, children, ...(walk && {walk})})
+    const offer = state().offers.get(id_),
+      use = state().uses.get(id_)
+    return copy({
+      ...run,
+      learn: !state().learned.has(id_),
+      addresses,
+      children,
+      ...(walk && {walk}),
+      ...(offer && {offer}),
+      ...(use && {use})
+    })
   }
   const stepForm = step => ({
     index: step.index,

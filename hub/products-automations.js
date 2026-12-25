@@ -72,11 +72,28 @@ function normalised(action, input) {
   return made
 }
 
+// What a start would miss, told from rows and settings alone (Contract O, WHAT A WORKFLOW IS OPENED WITH).
+export function missing(view, id, body) {
+  const choices = view.text('text_choices')
+  const own = choices ? JSON.parse(choices.text).machine : null
+  const found = []
+  for (const node of body.nodes) {
+    if (node.kind !== 'step') continue
+    const machine = node.machine === 'mac' ? own : node.machine
+    if (node.machine !== 'mac' && view.setting('machine_removed.' + node.machine))
+      found.push({node: node.id, what: 'machine'})
+    if (node.provider) continue
+    const {pin} = choiceOf(view, {feature: 'goals', chat: null, automation: id, machine, purpose: 'machine-run'})
+    if (!pin || (node.machine !== 'mac' && pin.machine !== node.machine)) found.push({node: node.id, what: 'provider'})
+  }
+  return found
+}
+
 /** @typedef {(view: any, ask: object) => {ok: boolean, code?: string, at?: unknown}} Drawn */
 
 /** @param {{clock: {now(): number}, offered: string[], drawn?: Drawn | null, index?: any}} options */
 export function automationsKind({clock, offered, drawn = null, index = createIndex()}) {
-  const commits = ['workflows.save', 'workflows.activate', 'schedules.change', 'goals.change']
+  const commits = ['workflows.save', 'workflows.activate', 'workflows.choose', 'schedules.change', 'goals.change']
   const item = (view, {kind, id}) => (Object.hasOwn(tables, kind) ? (view.row(tables[kind], id) ?? null) : null)
 
   function at(view, {kind, id, revision}) {
@@ -193,24 +210,6 @@ export function automationsKind({clock, offered, drawn = null, index = createInd
     body.nodes
       .filter(node => node.kind === 'step' || node.kind === 'human')
       .map(({title, machine, provider, instructions, needs}) => ({title, machine, provider, instructions, needs}))
-
-  // What a start would miss, told from rows and settings alone (Contract O, WHAT A WORKFLOW IS OPENED WITH).
-  function missing(view, id, body) {
-    const choices = view.text('text_choices')
-    const own = choices ? JSON.parse(choices.text).machine : null
-    const found = []
-    for (const node of body.nodes) {
-      if (node.kind !== 'step') continue
-      const machine = node.machine === 'mac' ? own : node.machine
-      if (node.machine !== 'mac' && view.setting('machine_removed.' + node.machine))
-        found.push({node: node.id, what: 'machine'})
-      if (node.provider) continue
-      const {pin} = choiceOf(view, {feature: 'goals', chat: null, automation: id, machine, purpose: 'machine-run'})
-      if (!pin || (node.machine !== 'mac' && pin.machine !== node.machine))
-        found.push({node: node.id, what: 'provider'})
-    }
-    return found
-  }
 
   // The dry run: what a start would take, and why it would be refused.
   function checked(view, id, body, digest, fresh) {

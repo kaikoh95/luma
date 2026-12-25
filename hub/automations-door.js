@@ -271,7 +271,7 @@ export function createAutomationDoors({drawn = null, clock = realClock()} = {}) 
       ? products.read(view, {action: 'automations.check', input: {automation}, allowed: () => true})
       : null
     return {
-      row: {...head({...row, revision: old.revision}), body: old.body},
+      row: {...head({...row, revision: old.revision}), body: old.body, byItself: row.byItself !== false},
       check: checked?.ok ? checked.data[0].value : null,
       runs: runsOf(view, row.id).slice(-RUNS)
     }

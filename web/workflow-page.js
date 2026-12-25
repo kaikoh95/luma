@@ -463,6 +463,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
       prompt: (body.mode === 'instructions' ? body.nodes[0]?.instructions : body.shared) ?? '',
       graph: body.drawn ?? undefined,
       drafter: row.draftedBy ?? null,
+      byItself: row.byItself,
       steps: check?.steps ?? null,
       check,
       runs
@@ -572,6 +573,25 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     const wordsCaption = node('span')
     wordsLabel.append(wordsCaption, words)
     fields.append(nameLabel, wordsLabel)
+    // It takes effect at once, apart from Save.
+    if (held.id && !held.draft) {
+      const label = node('label', 'field')
+      const box = node('input')
+      box.type = 'checkbox'
+      box.checked = held.byItself !== false
+      box.addEventListener('change', async () => {
+        try {
+          const result = await start('workflows.choose', {automation: held.id, on: box.checked}, {base: held.revision})
+          if (result.problem) throw Object.assign(Error(result.problem), {code: result.problem})
+          held.byItself = box.checked
+        } catch (error) {
+          box.checked = !box.checked
+          warn(sayOf(error))
+        }
+      })
+      label.append(box, node('span', null, 'Luma may use this by itself'))
+      fields.append(label)
+    }
     const status = node('p', 'wp-status')
     status.setAttribute('role', 'status')
     const alert = node('div', 'wp-alert wf-error')

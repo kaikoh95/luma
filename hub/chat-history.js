@@ -1,7 +1,7 @@
 // The reader of a chat (Contract 5.13, part 2). Pure over the view. A chat is the turns of its row, which only an
 // import writes, then the runs of view.chat(id). Activity, results and sources are those of hub/chat-cards.js.
 import {createHash} from 'node:crypto'
-import {fromConnection, personTitle, goneWhole} from './engine-contract.js'
+import {fromConnection, personTitle, goneWhole, answerReceipt} from './engine-contract.js'
 import {hidden, modelName, readMark, turnIdOf} from './chat-marks.js'
 import {parse} from '../web/references.js'
 import {providers} from './usage-view.js'
@@ -62,9 +62,7 @@ function saidIn(view, run) {
     askable && stored && (words !== undefined || stored.text === null)
       ? {id: stored.id, author: stored.author, text: words ?? null, references: input?.references ?? []}
       : null
-  const receipt = view
-    .receipts(run.id)
-    .findLast(r => r.evidence && (r.evidence.kind === 'report' || r.action === 'luma.ask'))
+  const receipt = answerReceipt(view, run)
   let reply = receipt && view.text(receipt.evidence.ref)
   // What a program said when it failed, where it took the message whole.
   if (!reply && goneWhole(view, run)) {

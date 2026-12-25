@@ -261,6 +261,7 @@ export const asks = freeze({
 })
 
 export const nextSentences = freeze({
+  chosen: 'The workflow runs when you end. End your answer now and do not do the task yourself.',
   waiting: 'The owner decides this in Luma. Check {operation} later.',
   save: 'The owner saves or discards this in Luma. Check {operation} later.',
   question: 'The owner answers this in Luma. Check {operation} later.',
@@ -291,7 +292,8 @@ const SAYS = {
   savedMachine: 'agent',
   whichMachine: 'agent',
   badJson: 'agent',
-  badCsv: 'agent'
+  badCsv: 'agent',
+  chosen: 'agent'
 }
 // The title of a step that waits for a person's answer, on its card and in a result. A workflow's own word stays in data.
 export const personTitle = 'Your answer is needed'
@@ -984,4 +986,25 @@ for (const fn of [
 
 // True for a turn that went whole to a program of the owner's: it called no model, and the run of its own step is its
 // answer. Said of a run of a luma.ask alone, which has a step of a machine run only this way or by a call's use.
+export const ran = state => ['done', 'reported'].includes(state)
+// The program of a message that went whole has ended and has taken a workflow: what stands now is that workflow, and
+// nothing is sent to the program again.
+export const taken = (view, id) =>
+  !!view.run(id).use && view.steps(id).some(step => step.action === 'tasks.run' && ran(step.state))
+
 export const goneWhole = (view, run) => !run.calls.length && view.operation(run.operation)?.action === 'luma.ask'
+
+const answers = receipt => receipt.evidence && (receipt.evidence.kind === 'report' || receipt.action === 'luma.ask')
+
+/**
+ * The receipt that holds the answer of a run, or undefined. Where a turn's last step is a workflow and no model spoke
+ * of it, the last report of that workflow is the answer, and not the short note of the program that took it.
+ */
+export function answerReceipt(view, run) {
+  const own = view.receipts(run.id).findLast(answers)
+  if (own && own.action === 'luma.ask' && own.evidence.kind !== 'report') return own
+  const last = view.steps(run.id).findLast(step => step.index && step.required)
+  if (last?.action !== 'automations.run') return own
+  const child = run.children?.find(id => view.run(id).operation === last.operation && view.run(id).kind === 'workflow')
+  return (child && view.receipts(child).findLast(answers)) ?? own
+}

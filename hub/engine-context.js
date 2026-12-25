@@ -6,6 +6,7 @@ import {turnReaders} from './engine-isolation.js'
 import {picks, sendsAs, takesPdf} from './engine-routes.js'
 import {createIndex} from './universe-index.js'
 import {isSystem, walk} from './universe-walk.js'
+import {missing} from './products-automations.js'
 import {productGuide} from './universe.js'
 
 const deepFreeze = value => {
@@ -67,6 +68,15 @@ const MISSED = "The owner's standing instructions did not fit in this run and we
 const ABOUT = 'About Luma:'
 // The words that stand behind the facts of About Luma, and at the head of the titles of what nearly fits.
 const MORE = 'To find more, search with look_up or with Luma’s tools. Where two items disagree, the newer one counts.'
+// The words of an offer of workflows, and of the tool that takes one.
+const OFFER =
+  'The workflows below are the person’s own. Only if one of them does this task, call automations_run with its ID and end your answer at once: its result is the answer. For anything else, ignore them.'
+const CHOOSE = 'Run one of the offered workflows.'
+const choosing = offer => ({
+  name: 'automations_run',
+  description: CHOOSE,
+  schema: object({automation: {type: 'string', enum: offer.map(one => one.id), maxLength: 64}}, ['automation'])
+})
 const NEARLY = 'Titles of what nearly fits. Open one with Luma’s tools where it helps:'
 // What About Luma holds at most, without the owner's own file, and how many computers it names.
 const aboutBytes = 2000
@@ -315,15 +325,38 @@ export function createContext({
     return [...named, ...found, ...kept.filter(one => one.kind === 'universe')]
   }
 
+  // The computers that the steps of a workflow run on, and why it could not start now, or null.
+  const computersOf = row =>
+    row.body.nodes.flatMap(node => (node.kind === 'step' && node.machine ? [node.machine] : [])).map(here)
+  const here = machine => (machine === 'mac' ? machineId : machine)
+  function blockedOf(view, row) {
+    const lacks = missing(view, row.id, row.body)
+    if (lacks.length) return lacks.some(one => one.what === 'machine') ? 'offline' : 'no_ai'
+    const offline = facts().computers.filter(one => !one.online)
+    const away = computersOf(row).some(machine => offline.some(one => one.id === machine))
+    return away ? 'offline' : null
+  }
+  const offersFor = (view, requester, runId) => ({
+    // A schedule or a goal that runs by itself is not offered one that asks a person.
+    unattended: requester.kind === 'schedule' || view.run(runId)?.kind !== 'turn',
+    blocked: row => blockedOf(view, row),
+    computers: computersOf
+  })
+  const offered = (workflows, data) => ({
+    ids: workflows.map(({row}) => ({id: row.id, revision: row.revision})),
+    text: quote('workflows', luma, {kind: 'workflows', id: 'workflows', revision: 1, sha: sha(data)}, data)
+  })
+
   // What of the owner's own things goes along with a request, as far as the readers may have it.
-  const relevantTo = (view, {requester, readers, machine, request, references, standing}) =>
+  const relevantTo = (view, {requester, readers, machine, request, references, standing, offers = null}) =>
     walk({
       index,
       view,
       request,
       machine,
       references,
-      allowed: row => mayRead(view, requester, readers, row),
+      allowed: (row, more = []) => mayRead(view, requester, [...readers, ...more], row),
+      offers,
       standingBytes: standing ? Buffer.byteLength(standing) : 0,
       now: clock.now()
     })
@@ -349,6 +382,8 @@ export function createContext({
     if (run.automation) {
       const steps = JSON.parse(view.text(run.automation.steps).text)
       const above = run.parent ? view.run(run.parent) : null
+      // A workflow that a turn opened works from the words of the turn, not from its input.
+      if (above && !above.automation) return requestOf(view, above.id, 0)
       // A workflow that a turn or a program opened has an input that they wrote.
       const written = opened?.origin === 'bridge' || Boolean(above?.calls.length)
       const fields = written ? [] : (input.input ?? [])
@@ -376,8 +411,9 @@ export function createContext({
   // What goes from the owner's own things to the program of a run on machine, which reads it: About Luma and the
   // standing instructions as one text, and what fits, each in the form of an input of the launch.
   // missed: the standing instructions did not fit beside the goal in what one launch holds.
-  function along(view, {run, step, requester, machine, goal, references}) {
-    const out = {guidance: null, entries: [], near: null, path: [], restricted: [], missed: false}
+  // offer: for a message that goes whole, whether the program has Luma's tools. null for every other launch.
+  function along(view, {run, step, requester, machine, goal, references, offer = null}) {
+    const out = {guidance: null, entries: [], near: null, workflows: null, path: [], restricted: [], missed: false}
     const asked = requestOf(view, run, step)
     const said = []
     let room = limits.call.bytes - Buffer.byteLength(goal)
@@ -410,10 +446,27 @@ export function createContext({
               machine,
               request: asked.text,
               references,
-              standing: text && standing.text
+              standing: text && standing.text,
+              offers: offer === null ? null : offersFor(view, requester, run)
             })
-          : {items: [], near: [], left: []}
+          : {items: [], near: [], left: [], workflows: []}
       out.path.push(...found.left)
+      if (found.workflows.length && offer === false)
+        out.path.push(
+          ...found.workflows.map(({row}) => ({kind: row.kind, id: row.id, revision: row.revision, out: 'no_tools'}))
+        )
+      else if (found.workflows.length) {
+        const made = offered(
+          found.workflows,
+          found.workflows.map(one => one.value)
+        )
+        const size = Buffer.byteLength(made.text) + Buffer.byteLength(OFFER)
+        if (size <= room) {
+          room -= size
+          said.push(OFFER)
+          out.workflows = made
+        }
+      }
       for (const {row, value, how} of found.items) {
         const size = Buffer.byteLength(JSON.stringify(value))
         if (size > room) {
@@ -657,7 +710,8 @@ export function createContext({
 
   // localOnly: this run was asked with local_only. Without it, what such a run said stays out.
   // target: the machine that the input names, or null, and then the coordinator's own machine is the target.
-  function build(view, {run, requester, route, purpose, text: request, references, continues, localOnly, target}) {
+  function build(view, {run, requester, route, purpose, text: request, references, continues, ...asked}) {
+    const {localOnly, target, answerOnly} = asked
     const readers = readersOf(route, target)
     const left = [],
       manifest = [],
@@ -812,15 +866,32 @@ export function createContext({
     }
 
     // What fits is data, and only what the request itself names. A greeting takes the standing instructions alone.
+    let offer = null
     if (mine && !plain && ours(requester, readers)) {
+      // A step of a workflow never picks one, and a call without tools can start none.
+      const picks = !localOnly && !answerOnly && !view.run(run)?.automation && view.setting('providers.on') !== false
       const found = relevantTo(view, {
         requester,
         readers,
         machine: target ?? machineId,
         request,
         references,
-        standing: standing?.text
+        standing: standing?.text,
+        offers: picks ? offersFor(view, requester, run) : null
       })
+      if (found.workflows.length) {
+        const made = offered(
+          found.workflows,
+          found.workflows.map(one => one.value)
+        )
+        if (fits(OFFER + made.text)) {
+          parts.push(
+            {name: 'guidance', text: OFFER, trusted: true},
+            {name: 'knowledge', text: made.text, trusted: false}
+          )
+          offer = made.ids
+        }
+      }
       let cut = found.cut
       path.push(...found.left)
       for (const {row, value, how} of found.items) {
@@ -865,10 +936,10 @@ export function createContext({
     // The request is the last part. Whatever else a client sent with it is not read.
     parts.push({name: 'other', text: request, trusted: false})
     // While the person's switch for providers is off, a first call offers no tool.
-    const tools = view.setting('providers.on') === false ? [] : discovery
+    const tools = view.setting('providers.on') === false ? [] : offer ? [...discovery, choosing(offer)] : discovery
     const bytes = {'tool-schemas': tools.length ? Buffer.byteLength(canonical(tools)) : 0}
     for (const part of parts) bytes[part.name] = (bytes[part.name] ?? 0) + Buffer.byteLength(part.text)
-    return {parts, instructions: 'reasoning-1', tools, manifest, left, learn, restrictedTo, bytes, path}
+    return {parts, instructions: 'reasoning-1', tools, manifest, left, learn, restrictedTo, bytes, path, offer}
   }
 
   // SEARCH of Contract M over ID, title and line. The list comes in the fixed order, and the sort keeps it.

@@ -198,6 +198,7 @@ const SAVE = changed(
   {target: 'automation', size: 'large', freeText: ['name', 'prompt', 'drawn']}
 )
 const ACTIVATE = changed({schedule: id, on: flag}, ['schedule', 'on'], {target: 'schedule'})
+const CHOOSE = changed({automation: id, on: flag}, ['automation', 'on'], {target: 'automation'})
 const REFERENCE = object(
   {kind: word(['note', 'draft', 'media', 'universe-entry', 'automation', 'chat', 'file']), id, revision},
   ['kind', 'id']
@@ -477,6 +478,7 @@ export const todayRows = deepFreeze([
   person('timers.list', 'List timers', 'See the timers that run.', 'read'),
   person('timers.change', 'Change a timer', 'Change or cancel a timer.', 'commit'),
   person('workflows.save', 'Save a workflow', 'Save or change a workflow.', 'commit', SAVE, 'owner-turns'),
+  person('workflows.choose', 'Let Luma use a workflow', 'Let Luma use a workflow by itself.', 'commit', CHOOSE),
   person('workflows.activate', 'Activate a workflow', 'Activate the schedule of a workflow.', 'commit', ACTIVATE),
   person('schedules.change', 'Change a schedule', 'Change or delete a schedule.', 'commit', SCHEDULE),
   person(

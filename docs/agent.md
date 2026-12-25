@@ -115,6 +115,10 @@ A schedule offers **Pause**, **Run now**, **Edit** and **Delete**, and a single 
 
 You can also ask Luma in a chat to draft a schedule. The link to **Schedules** that it offers opens the form filled in. Set the time and repeat yourself. Nothing is saved before **Save**.
 
+## Workflows that Luma starts by itself
+
+A message of the owner can come with up to three saved workflows that fit it. An AI that takes one calls `automations_run` with its ID; Luma fills the input with the person's message and runs it. In a chat with a connected program, the program is told to end, and Luma starts the workflow once it has ended.
+
 ## What Luma knows without being asked
 
 With each request of yours, Luma first sends a short part about itself: what its pages are, the time, your computers and which are on, how many notes, goals, schedules, workflows and entries you have, and whether your Universe is open. It holds no titles, keys or addresses. Then it looks through your notes, goals, schedules and Universe entries for your words and sends what fits. [What goes along](universe.md#what-goes-along-with-a-request) says what and when. The AI can look further with the tools below.

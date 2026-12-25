@@ -4,6 +4,7 @@
 import {lstatSync, readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {nextOf} from './schedule-times.js'
+import {markOf, ofConnection} from './step-marks.js'
 import {cut, fromOutside, noteTitle, termsOf, transcriptsOf, wordsOf} from './universe-index.js'
 
 // What the named, the standing and the relevant items of one request hold together, in bytes of title and text.
@@ -14,6 +15,9 @@ const MOST_OF_A_NOTE = 4000
 const MOST_NEAR = 24
 const NEAR_BYTES = 2000
 const DAY = 86400000
+// How many workflows are offered, and what they hold together.
+const MOST_WORKFLOWS = 3
+const OFFER_BYTES = 1500
 
 /** @param {{kind: string, id: string}} reference the reference that the word @System makes */
 export const isSystem = ({kind, id}) => kind === 'universe-entry' && id === 'system'
@@ -132,16 +136,61 @@ export function toldOf(view, row, {terms, allowed} = /** @type {any} */ ({terms:
   }
 }
 
-const tables = {universes: 'universe-entry', notes: 'note', goals: 'goal', schedules: 'schedule'}
+const tables = {
+  universes: 'universe-entry',
+  notes: 'note',
+  goals: 'goal',
+  schedules: 'schedule',
+  automations: 'automation'
+}
+
+// A workflow that Luma may start by itself: none that is switched off, none with words or a step of a connection, and
+// for a run that nobody watches none that asks a person.
+const mayStart = (row, unattended) =>
+  row.status !== 'deleted' &&
+  row.byItself !== false &&
+  !fromOutside(row) &&
+  !row.body.nodes.some(node => ofConnection(markOf(row, node.id).writer)) &&
+  !(unattended && row.body.nodes.some(node => node.kind === 'human'))
+
+// The workflows that fit: those that the request names first. One that cannot start now is told to the person alone.
+function workflowsOf(view, offers, fitting, named, out) {
+  const offered = []
+  let room = OFFER_BYTES
+  const rows = [...named, ...ranked(fitting).map(one => one.row)]
+  for (const row of new Set(rows)) {
+    if (offered.length >= MOST_WORKFLOWS) break
+    if (!mayStart(row, offers.unattended)) continue
+    const blocked = offers.blocked(row)
+    if (blocked) {
+      out(row, blocked)
+      continue
+    }
+    const value = {
+      id: row.id,
+      revision: row.revision,
+      title: row.title,
+      steps: row.body.nodes.filter(node => node.kind === 'step' || node.kind === 'human').map(node => node.title),
+      human: row.body.nodes.some(node => node.kind === 'human')
+    }
+    if (bytes(value) > room) continue
+    room -= bytes(value)
+    offered.push({row, value})
+  }
+  return offered
+}
 
 /**
  * What goes along with a request. First what its words name, then what is upstream of the named, the standing and the
  * found entries. A standing instruction is never among the items: it goes along as an instruction.
  * @param {{index: any, view: any, request: string, machine: string | null, references?: any[] | null,
- *   allowed: (row: any) => boolean, standingBytes?: number, now?: number, zone?: string, locale?: string}} of
- *   allowed judges a row for the readers. standingBytes: what of the standing instructions goes along.
+ *   allowed: (row: any, more?: string[]) => boolean, standingBytes?: number, now?: number, zone?: string,
+ *   locale?: string, offers?: {unattended: boolean, blocked: (row: any) => string | null,
+ *   computers: (row: any) => string[]} | null}} of allowed judges a row for the readers, and for more computers that
+ *   will read it. standingBytes: what of the standing instructions goes along. offers: where workflows may be offered.
  * @returns {{items: {row: any, value: any, how: 'match' | 'arrow'}[], standing: any[],
- *   near: {kind: string, id: string, title: string, universe?: string}[], left: any[], cut: boolean}}
+ *   near: {kind: string, id: string, title: string, universe?: string}[], left: any[], cut: boolean,
+ *   workflows: {row: any, value: any}[]}}
  *   cut: one did not fit
  */
 export function walk({
@@ -151,6 +200,7 @@ export function walk({
   machine,
   references = [],
   allowed,
+  offers = null,
   standingBytes = 0,
   now = 0,
   zone = Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -165,8 +215,10 @@ export function walk({
   const rowOf = (table, id) => view.row(table, id)
   const entryOf = id => rowOf('universes', id)
   const inScope = row => !row.body.scope?.length || row.body.scope.some(word => wordsOf(word).length && stands(word))
+  // The computers of the steps of an offered workflow read what goes along too.
+  let more = /** @type {string[]} */ ([])
   // What may go along by itself: nothing withheld, and nothing that a connection or an outside source wrote.
-  const may = row => !!row && !row.withheld && !fromOutside(row) && allowed(row)
+  const may = row => !!row && !row.withheld && !fromOutside(row) && allowed(row, more)
   const readable = row => row?.kind === 'universe-entry' && may(row)
 
   const named = (references ?? [])
@@ -186,9 +238,24 @@ export function walk({
       ? [{kind: 'universe', id: 'locked', revision: 1, out: 'locked'}]
       : []
   const out = (row, why) => left.push({kind: row.kind, id: row.id, revision: row.revision, out: why})
+  let workflows = /** @type {{row: any, value: any}[]} */ ([])
+  if (offers) {
+    const fitting = []
+    for (const [key, hit] of hits) {
+      const form = index.form(key)
+      if (form?.table !== 'automations' || !fits(form, hit, stands, rare)) continue
+      const row = rowOf('automations', form.id)
+      if (may(row)) fitting.push({row, at: form.at, score: hit.score})
+    }
+    const mentioned = (references ?? [])
+      .filter(({kind}) => kind === 'automation')
+      .flatMap(({id}) => [rowOf('automations', id)].filter(may))
+    workflows = workflowsOf(view, offers, fitting, mentioned, out)
+    more = [...new Set(workflows.flatMap(one => offers.computers(one.row)))]
+  }
   for (const [key, hit] of hits) {
     const form = index.form(key)
-    if (!form || seen.has(form.id)) continue
+    if (!form || form.table === 'automations' || seen.has(form.id)) continue
     const row = rowOf(form.table, form.id)
     if (row.kind !== tables[form.table]) continue
     const go = fits(form, hit, stands, rare)
@@ -255,6 +322,7 @@ export function walk({
   for (const {row} of ranked(nearly)) add(row)
   const themes = new Set(whole.flatMap(one => one.row.body.themes ?? []))
   const eligible = form => {
+    if (form.table === 'automations') return null
     const row = rowOf(form.table, form.id)
     const open = may(row) && (row.kind !== 'universe-entry' || (row.body.apply === 'found' && inScope(row)))
     return open ? row : null
@@ -272,7 +340,7 @@ export function walk({
       const at = form.table === 'schedules' ? nextRun(view, row) : form.at
       if (said.days.has(said.of(at) ?? '')) add(row)
     }
-  return {items: whole, standing, near, left, cut: dropped}
+  return {items: whole, standing, near, left, workflows, cut: dropped}
 }
 
 /**

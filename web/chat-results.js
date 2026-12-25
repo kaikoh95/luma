@@ -150,16 +150,22 @@ function childCard(document, {shell}) {
   const left = element(document, 'details', 'luma-result-left')
   const list = element(document, 'ul')
   left.append(element(document, 'summary', '', 'Left to do'), list)
-  root.append(left)
+  const planned = element(document, 'ol', 'luma-result-steps')
+  root.append(planned, left)
   let card
   const open = link(() => shell.go('chat', `${card.chat}/${card.turn}`))
+  let shown
   let listed
   return {
     root,
     set(next) {
       card = next
       const word = next.left.length && ['done', 'reported'].includes(next.state) ? 'Done in part' : STATES[next.state]
-      write(title, next.title ?? 'Delegated task')
+      write(title, next.using ? 'Using ' + next.title : (next.title ?? 'Delegated task'))
+      const all = JSON.stringify(next.steps ?? [])
+      if (all !== shown) planned.replaceChildren(...(next.steps ?? []).map(one => element(document, 'li', '', one)))
+      shown = all
+      planned.hidden = !next.steps?.length
       write(state, word ?? next.state)
       write(reason, reasonText(next.reason))
       write(where, next.machine ? `Ran on ${next.machine}` : '')
@@ -168,7 +174,7 @@ function childCard(document, {shell}) {
       write(cut, part && part.text !== null && part.length > part.text.length ? 'Only the start is shown here.' : '')
       // The transcript keeps a fold open by this mark when it draws the row anew (Contract 5.14, 5).
       left.setAttribute('data-fold', keyOf(next))
-      left.hidden = !next.left.length
+      left.hidden = !next.left.length || !!next.using
       const items = JSON.stringify(next.left)
       if (items !== listed) list.replaceChildren(...next.left.map(one => element(document, 'li', '', one)))
       listed = items

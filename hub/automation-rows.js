@@ -653,7 +653,16 @@ export function marksChange(view, {account, schedule, change}) {
 }
 
 // ---------------------------------------------------------------- the one door
+// The switch of one workflow, Luma may use this by itself: a mark of the row, which leaves its revision.
+function choose(view, args) {
+  const {input} = args
+  const was = present(view, 'automations', input.automation, 'automation', args)
+  require(was, 'automation', 'not_found')
+  return {row: {...was, byItself: input.on}, was}
+}
+
 const actions = {
+  'workflows.choose': choose,
   'workflows.save': saveWorkflow,
   'workflows.activate': activate,
   'schedules.change': changeSchedule,

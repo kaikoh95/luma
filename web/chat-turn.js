@@ -383,7 +383,14 @@ export function drawTurn(
 
   // The line of what the answer went through: two names, and the rest behind a button, with what stayed out and why.
   let shownWalk = ''
-  const why = {long: 'too long', kept: 'kept to one computer', locked: 'Universe is locked'}
+  const why = {
+    long: 'too long',
+    kept: 'kept to one computer',
+    locked: 'Universe is locked',
+    offline: 'its computer is offline',
+    no_ai: 'a step has no AI',
+    no_tools: 'this program cannot start it'
+  }
   function drawWalk(list) {
     const key = JSON.stringify(list.map(one => one.id + (one.how ?? one.out)))
     if (key === shownWalk) return

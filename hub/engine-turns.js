@@ -1,5 +1,5 @@
 // Contract E, the reasoning turn: first() makes the one call of a plain request, run() drives the turn.
-import {asks, asText, codes, fromConnection, pageData} from './engine-contract.js'
+import {asks, asText, codes, fromConnection, pageData, ran, taken} from './engine-contract.js'
 import {roomOf} from './engine-context.js'
 import {canonical} from './engine-identity.js'
 import {levels, ofSchedule, ownMode, runMode} from './engine-levels.js'
@@ -213,7 +213,8 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
       references: input.references ?? [],
       continues: input.chat ?? null,
       localOnly: local,
-      target: input.machine ?? null
+      target: input.machine ?? null,
+      answerOnly: input.answer_only === true
     })
     const steers = steersFor(view, run, new Set()).map(steer => steerPart(view, steer))
     const call = withParts(
@@ -233,7 +234,7 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
       steers
     )
     const entries = [...(built.learn ? [] : [learnNot(run)]), ...walked(run, built.path)]
-    return {ok: true, call, entries: [...entries, intended(call, built.restrictedTo, 1)]}
+    return {ok: true, call: {...call, offer: built.offer}, entries: [...entries, intended(call, built.restrictedTo, 1)]}
   }
 
   // The input of the run that takes a message whole: on the computer that the message names, with the program, the
@@ -261,6 +262,17 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
     }
   }
 
+  // What a chosen workflow is started with: its one field holds the person's own message, and its references go along.
+  function flowInput(view, id, {id: automation, revision}) {
+    const asked = view.operation(view.run(id).operation)
+    const {text, references} = JSON.parse(view.text(asked.input).text)
+    return {
+      automation,
+      revision,
+      input: [{name: 'Request', value: (text ?? '').slice(0, 12288)}],
+      ...(references?.length && {references})
+    }
+  }
   // A TURN THAT GOES WHOLE: no model is called. The run on the computer is the turn, and its report is the answer.
   async function whole(RUN, input) {
     const end = (state, code = null) => ({state, code, reply: null, entries: [], changes: []})
@@ -268,9 +280,22 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
     try {
       release = await limits.turn(RUN.view().run(RUN.id).chat, RUN.signal)
       if (RUN.signal.aborted) return end('stopped')
-      const result = await RUN.step({action: 'tasks.run', input, callId: null, place: 0})
+      if (!taken(RUN.view(), RUN.id)) {
+        const sent = await RUN.step({action: 'tasks.run', input, callId: null, place: 0})
+        if (sent.state === 'waiting') return end('waiting')
+        if (!ran(sent.state)) return end(sent.state, sent.problem)
+      }
+      const {use} = RUN.view().run(RUN.id)
+      if (!use) return end('done')
+      const result = await RUN.step({
+        action: 'automations.run',
+        input: flowInput(RUN.view(), RUN.id, use),
+        callId: null,
+        place: 1,
+        ...(use.review && {review: true})
+      })
       if (result.state === 'waiting') return end('waiting')
-      return ['done', 'reported'].includes(result.state) ? end('done') : end(result.state, result.problem)
+      return ran(result.state) ? end('done') : end(result.state, result.problem)
     } catch (error) {
       if (error?.name === 'Halted' || error?.constructor?.name === 'Halted') return end(error.state, error.code)
       if (RUN.signal.aborted) return end('stopped')
@@ -393,6 +418,8 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
       attempt = 1
     let tainted = false
     const loaded = new Map()
+    const offer = CALLSPEC.offer ?? null
+    if (offer) loaded.set('automations_run', 'automations.run')
     let reach = opened.restrictedTo
     const owners = !fromConnection(RUN.requester),
       outside = fromOutside(CALLSPEC)
@@ -587,10 +614,16 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
             continue
           }
           const handOver = use.name === 'hand_over'
+          // An offered workflow is started with what the person said, and its result is the answer.
+          const chosen = use.name === 'automations_run' && offer?.find(one => one.id === use.input.automation)
           // A step has no key, and validate refuses an input that holds one.
           const {key, separate_from, wait, ...input} = use.input
           const action = handOver ? 'tasks.run' : offered.get(use.name)
-          const given = handOver ? {machine: input.machine, provider: input.provider, goal: input.goal} : input
+          const given = chosen
+            ? flowInput(view(), RUN.id, chosen)
+            : handOver
+              ? {machine: input.machine, provider: input.provider, goal: input.goal}
+              : input
           // What went along by itself and is kept from that computer stays here. That is said, and stops nothing.
           const held = action === 'tasks.run' && keptFrom(view(), RUN, CALLSPEC.manifest, given.machine)
           if (held) {
@@ -637,7 +670,7 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
             return end('unknown', result.problem ?? 'unknown_outcome')
           if (result.state === 'waiting') return end('waiting', null)
           // A machine run is the turn's answer: nothing is called about it.
-          if (handOver)
+          if (handOver || chosen)
             return ['done', 'reported'].includes(result.state) ? end('done', null) : end(result.state, result.problem)
           reach = result.data.reduce(narrowed, reach)
           const shown = action === 'connectors.call' ? within(result, spec.route) : asText(result)
