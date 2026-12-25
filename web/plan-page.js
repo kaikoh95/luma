@@ -1642,7 +1642,7 @@ function mount(host, shell, options, seed) {
   }
 
   async function begin() {
-    const loading = loadingShell(host, {label: goals ? 'Loading goals' : 'Loading schedules', document})
+    const loading = loadingShell(host, {label: goals ? 'Loading goals' : 'Loading schedules', kind: 'list', document})
     try {
       items = await read()
     } catch (error) {

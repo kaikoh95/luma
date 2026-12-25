@@ -143,7 +143,7 @@ function go(page,update=true,noteId){
   if(page==='install'){
     const host=$('install-page')
     if(!host.querySelector('.install-grid')){
-      host.innerHTML='<div class="luma-skeleton page-load" role="status" aria-label="Loading downloads"></div>'
+      host.innerHTML='<div class="luma-skeleton page-load cards-load" role="status" aria-label="Loading downloads"></div>'
       import('/install-page.js').then(({installPage})=>installPage(host,{pool:()=>go('machines'),beams:()=>go('beams')}))
         .catch(()=>{host.textContent='Could not load the installer. Reload Luma to try again.'})
     }

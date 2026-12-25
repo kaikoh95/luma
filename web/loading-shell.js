@@ -3,17 +3,78 @@
 // skeleton of theme.css, which delays its own paint, and the content takes its place in one step. The opening has
 // its own loader, Waking Luma, and nothing else does.
 
+// The shape that each route is drawn with, under the names of the app and of the portal.
+export const PAGE_KINDS = Object.freeze({
+  home: 'welcome',
+  chat: 'welcome',
+  chats: 'list',
+  clipboard: 'list',
+  clips: 'list',
+  notes: 'list',
+  organizer: 'list',
+  goals: 'list',
+  schedules: 'list',
+  workflows: 'list',
+  activity: 'list',
+  usage: 'figures',
+  universes: 'map',
+  overview: 'page',
+  pool: 'page',
+  machines: 'page',
+  browsers: 'page',
+  desktops: 'page',
+  beams: 'page',
+  storage: 'page',
+  advanced: 'page',
+  settings: 'page',
+  account: 'page',
+  install: 'page',
+  tailscale: 'page',
+  pair: 'page',
+  join: 'page',
+  'connected-agents': 'compact'
+})
+
+/** @param {string} name @param {any} [seed] */
+export function kindOf(name, seed) {
+  if (name === 'chat' && seed?.chat) return 'chat'
+  if ((name === 'notes' || name === 'organizer') && seed?.id) return 'note'
+  return PAGE_KINDS[name] ?? 'page'
+}
+
+const CLASSES = {
+  list: 'page-load list-load',
+  chat: 'page-load chat-load',
+  welcome: 'page-load welcome-load',
+  note: 'note-opening',
+  figures: 'page-load figures-load',
+  map: 'page-load map-load',
+  page: 'page-load cards-load'
+}
+/** The classes of a kind; anything else is a class of theme.css already. @param {string} kind */
+export const skeletonClass = kind => 'luma-skeleton ' + (CLASSES[kind] ?? kind)
+
+/** Rows alone, for a part of a page that stands. @param {any} document @param {string} label */
+export function loadingRows(document, label, kind = 'page-load') {
+  const element = document.createElement('div')
+  element.className = skeletonClass(kind)
+  element.setAttribute('role', 'status')
+  element.setAttribute('aria-label', label)
+  return element
+}
+
 // The loading state that stands on a host. A second call for the host takes it over and draws no second one.
 const standing = new WeakMap()
 // The lines that fail and empty drew: they are no content, and the next loading state takes them away.
 const lines = new WeakSet()
 
 /**
- * kind is the skeleton's form: page-load, page-load welcome-load for a new chat, note-opening or compact.
+ * kind is the skeleton's form: a kind of kindOf, or compact. Without one, or with page-load, a skeleton that
+ * stands keeps its form.
  * @param {any} host
  * @param {{label: string, kind?: string, document?: any}} options
  */
-export function loadingShell(host, {label, kind = 'page-load', document = globalThis.document}) {
+export function loadingShell(host, {label, kind = '', document = globalThis.document}) {
   for (const node of [...host.childNodes]) if (lines.has(node)) node.remove()
   let skeleton = standing.get(host)
   // What it stood for was taken out of the host: whoever still holds it may change nothing any more.
@@ -35,7 +96,8 @@ export function loadingShell(host, {label, kind = 'page-load', document = global
   }
   // A later caller names what it loads, so the skeleton takes its form.
   if (skeleton.element) {
-    skeleton.element.className = 'luma-skeleton ' + kind
+    if ((kind && kind !== 'page-load') || !skeleton.element.className)
+      skeleton.element.className = skeletonClass(kind || 'page-load')
     skeleton.element.setAttribute('aria-label', label)
   }
   const mine = (skeleton.owner = {})

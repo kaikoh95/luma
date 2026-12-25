@@ -450,6 +450,9 @@ test('each reason of Contract 5.13 has its sentence, with Send, Edit and Discard
   const run = await page(t, {store: busy})
   assert.equal(run.act('send').textContent, 'Queue')
   assert.ok(run.act('steer'))
+  const stop = run.act('stop')
+  busy.emit('c1')
+  assert.equal(run.act('stop'), stop, 'a repaint keeps the node under the finger')
   await run.press('stop')
   assert.deepEqual(busy.asked('stop'), [['op_1']])
   assert.doesNotMatch(run.part('composer').textContent, /does not answer/)
@@ -830,4 +833,23 @@ test('a typed @ at the start of a word picks a reference and is taken out, and o
   typed('see @')
   assert.equal(at.opened, 1)
   assert.equal(at.field.value, 'see ')
+})
+
+test('the machine options are the same nodes after a streamed piece, and new ones after a machine is added', async t => {
+  const at = await page(t)
+  const options = () => [...at.part('machine').childNodes]
+  const before = options()
+  at.store.emit('c1')
+  assert.ok(options().every((option, i) => option === before[i]))
+  const call = at.shell.engine.call
+  at.shell.engine.call = async (entry, input) => {
+    const answer = await call(entry, input)
+    if (entry === 'providers.list') answer.machines.push({...answer.machines[0], id: 'm9', name: 'New Mac'})
+    return answer
+  }
+  // A file that is added reads the machines again.
+  at.made.addFiles([file('a.txt', 'a')])
+  await flush()
+  assert.equal(options().length, before.length + 1)
+  assert.ok(options().every(option => !before.includes(option)))
 })

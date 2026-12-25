@@ -1,5 +1,6 @@
 // One bounded list for data that can grow (Contract 5.2). The arithmetic and the held rows are pure.
 // createList mounts them.
+import {loadingRows} from './loading-shell.js'
 
 // offsets[i] is the top of row i and offsets[keys.length] the height of all of them.
 export function offsetsOf(keys, heights, guess) {
@@ -101,7 +102,13 @@ export function createList(host, {label, page, key, row, height, overscan = 8, e
   content.setAttribute('aria-label', label)
   none.textContent = empty ?? ''
   none.hidden = true
-  scroller.append(content, none)
+  // Rows of a skeleton until the first page answers or fails.
+  let waiting = loadingRows(document, 'Loading ' + label)
+  scroller.append(waiting, content, none)
+  const arrived = () => {
+    waiting?.remove()
+    waiting = null
+  }
   host.append(scroller)
 
   const heights = new Map(),
@@ -265,10 +272,12 @@ export function createList(host, {label, page, key, row, height, overscan = 8, e
         const commit = await work(signal)
         if (signal.aborted) return
         pending = null
+        arrived()
         commit(mine.dropped)
       } catch (error) {
         if (signal.aborted) return
         pending = null
+        arrived()
         throw error
       }
     })()

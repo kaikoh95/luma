@@ -1,8 +1,8 @@
 // @ts-check
 // The turns of one chat (Contract 5.14, 5). A row is kept by the send key, then the turn ID, and is updated in
-// place: nothing is rebuilt. Only the rows near the view are mounted. web/chat-scroll.js alone moves the scroll
-// and the focus. What a turn looks like is the caller's row.
-import {createScroll, rowOf} from './chat-scroll.js'
+// place: nothing is rebuilt. Every loaded row stands in the flow of the page. web/chat-scroll.js alone moves the
+// scroll and the focus. What a turn looks like is the caller's row.
+import {TAIL_PX, createScroll, rowOf} from './chat-scroll.js'
 import {pageClock} from './engine-client.js'
 
 // Every set between two frames is drawn once.
@@ -49,7 +49,6 @@ export function createTranscript(host, {row, older, clock = pageClock}) {
   let lives = []
   /** @type {string[]} */
   let order = []
-  let newestTurn
   // The cursor of the older turns, and the one that older was last called for.
   /** @type {unknown} */
   let before = null,
@@ -57,6 +56,8 @@ export function createTranscript(host, {row, older, clock = pageClock}) {
   let loading = false,
     started = false,
     waiting = false,
+    // A turn that the person has just sent is waiting to be drawn.
+    sent = false,
     disposed = false
   // The newest card that the person has not seen yet.
   /** @type {{id:string, key:string}|null} */
@@ -74,7 +75,7 @@ export function createTranscript(host, {row, older, clock = pageClock}) {
   function mount(entry) {
     entry.drawn = row(entry.live)
     entry.node = make('div', 'chat-row')
-    Object.assign(entry.node.style, {position: 'absolute', left: '0', right: '0', display: 'flow-root'})
+    entry.node.style.display = 'flow-root'
     entry.node.setAttribute('role', 'article')
     entry.node.tabIndex = -1
     entry.node.dataset.key = entry.key
@@ -83,60 +84,51 @@ export function createTranscript(host, {row, older, clock = pageClock}) {
   function unmount(entry) {
     entry.drawn.dispose()
     entry.node.remove()
-    entry.node = entry.drawn = entry.shown = null
   }
 
-  function draw(keys) {
-    const wanted = new Set(keys),
-      nodes = new Map()
-    for (const entry of rows.values()) if (entry.node && !wanted.has(entry.key)) unmount(entry)
+  function draw() {
     // Only what is not in its place moves: a node that moves loses the focus and the selection.
     let at = content.firstChild
-    keys.forEach(key => {
+    order.forEach((key, i) => {
       const entry = /** @type {NonNullable<ReturnType<typeof rows.get>>} */ (rows.get(key))
       if (!entry.node) mount(entry)
       else if (entry.shown !== entry.live) entry.drawn.update(entry.live)
       if (entry.shown !== entry.live) unfold(entry)
       entry.shown = entry.live
-      entry.node.setAttribute('aria-posinset', order.indexOf(key) + 1)
+      entry.node.setAttribute('aria-posinset', i + 1)
       entry.node.setAttribute('aria-setsize', before == null ? order.length : -1)
       if (entry.node === at) at = at.nextSibling
       else content.insertBefore(entry.node, at)
-      nodes.set(key, entry.node)
     })
-    return nodes
   }
 
-  function moved({tail, own, range}) {
-    if (request) {
-      const i = order.indexOf(request.key)
-      if (i >= range.first && i <= range.last) request = null
-    }
-    const label = request ? 'Jump to the request' : tail ? '' : 'Jump to latest'
+  function moved({own}) {
+    if (request && scroll.sees(request.key)) request = null
+    const label = request ? 'Jump to the request' : scroll.away() > TAIL_PX ? 'Jump to latest' : ''
     if (label && jump.textContent !== label) jump.textContent = label
     jump.hidden = !label
-    // Older turns are asked for once for each cursor, and again when the person moves.
-    if (own) asked = undefined
-    if (before == null || before === asked || loading || range.start > 0) return
+    // Older turns are asked for once for each cursor, one view height before the top is reached. A reader who leaves
+    // that stretch and comes back asks again, for a request that failed.
+    if (scroller.scrollTop > scroller.clientHeight) {
+      if (own) asked = undefined
+      return
+    }
+    if (before == null || before === asked || loading) return
     asked = before
     loading = true
     Promise.resolve()
       .then(older)
-      .catch(() => {})
+      .catch(() => (asked = undefined))
       .finally(() => (loading = false))
   }
 
-  const scroll = createScroll(scroller, content, {
-    keys: () => order,
-    // The running one.
-    kept: () => [lives.findLast(live => !live.final)].map(live => (live ? keyOf(live) : null)),
-    draw,
-    moved
-  })
+  const scroll = createScroll(scroller, content, {moved})
 
   function apply() {
     waiting = false
     if (disposed) return
+    // What the person has done is taken in before the rows change under it.
+    scroll.read()
     order = lives.map(keyOf)
     const there = new Set(order)
     for (const entry of [...rows.values()]) {
@@ -152,23 +144,20 @@ export function createTranscript(host, {row, older, clock = pageClock}) {
       else rows.set(key, {key, live, shown: null, node: null, drawn: null})
       for (const id of live.turn.cards ?? []) open.set(id, key)
     })
-    // A card is announced once and never takes the focus. One of the newest turn is scrolled to.
-    const latest = lives.at(-1)
-    const latestKey = latest && keyOf(latest)
-    let newest = Boolean(latest && !latest.final && latestKey !== newestTurn)
-    newestTurn = latestKey
+    draw()
+    // A card is announced once, takes no focus and pulls no reader down.
     for (const [id, key] of open) {
       if (announced.has(id)) continue
       announced.add(id)
       request = {id, key}
       status.textContent = 'A request is waiting for you'
-      newest ||= key === order.at(-1)
     }
     if (request && !open.has(request.id)) request = null
     // The line goes with the last question.
     if (!open.size && status.textContent === 'A request is waiting for you') status.textContent = ''
-    if (newest) scroll.follow()
+    if (sent) scroll.follow()
     else scroll.sync()
+    sent = false
   }
   const flush = () => {
     if (waiting) apply()
@@ -206,6 +195,7 @@ export function createTranscript(host, {row, older, clock = pageClock}) {
   return {
     /** @param {any[]} turns @param {unknown} [cursor] */
     set(turns, cursor = null) {
+      sent ||= started && turns.some(live => live.turn.state === 'sending' && !rows.has(keyOf(live)))
       lives = turns
       before = cursor
       if (!started) {
@@ -215,6 +205,16 @@ export function createTranscript(host, {row, older, clock = pageClock}) {
       if (waiting) return
       waiting = true
       clock.sleep(FRAME_MS).then(flush)
+    },
+    // To the latest, as after a send of the person.
+    follow() {
+      flush()
+      scroll.follow()
+    },
+    // Every row is drawn again, where what a row shows comes from more than its turn.
+    refresh() {
+      for (const entry of rows.values()) entry.shown = null
+      apply()
     },
     /** @param {string} id @param {{focus?:boolean}} [options] */
     reveal(id, options) {

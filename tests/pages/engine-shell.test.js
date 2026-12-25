@@ -116,3 +116,27 @@ test('go with the ID of a note gives the page of notes that ID in its seed, and 
   seeds.went('workflows', 'auto_7')
   assert.equal(seeds.seed('notes', true), null)
 })
+
+test("the page's shape stands before its module loads and stays until it draws", async () => {
+  const document = fakeDocument()
+  const made = createShell({
+    surface: 'app',
+    send: async () => ({}),
+    today: async () => {},
+    state: () => ({engine: {contract: 1}}),
+    go: () => {},
+    toast: () => {},
+    modal: () => {},
+    scope: () => 'one',
+    online: () => true,
+    document
+  })
+  const host = document.createElement('div')
+  let loaded = _product => {}
+  const mounting = made.mount('usage', host, () => new Promise(done => (loaded = done)))
+  const shape = () => host.firstChild.firstChild?.className
+  assert.equal(shape(), 'luma-skeleton page-load figures-load')
+  loaded({mount: () => ({update() {}, park() {}, dispose() {}})})
+  await mounting
+  assert.equal(shape(), 'luma-skeleton page-load figures-load')
+})

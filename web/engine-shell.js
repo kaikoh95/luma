@@ -1,7 +1,7 @@
 // @ts-check
 // What a product gets from the shell it is mounted in, the same in the app and in the portal (Contract 5.2).
 import {createClient} from './engine-client.js'
-import {loadingShell} from './loading-shell.js'
+import {kindOf, loadingShell} from './loading-shell.js'
 
 const CONTRACT = 1
 
@@ -173,7 +173,8 @@ export function createShell({
   }
 
   async function start(record, load) {
-    record.loading = loadingShell(record.element, {label: 'Loading', document})
+    record.loading = loadingShell(record.element, {label: 'Loading', kind: kindOf(record.name, record.seed), document})
+    const skeleton = record.element.firstChild
     const gone = () => {
       checkScope()
       return record.dead
@@ -182,8 +183,7 @@ export function createShell({
       const product = await load()
       if (gone()) return null
       record.mount = product.mount(record.element, shell, record.seed)
-      // Where the product asked for a loading state of its own, that one took this over and this does nothing.
-      record.loading.cancel()
+      keepUntilContent(record, skeleton)
       return record.mount
     } catch (error) {
       if (gone()) return null
@@ -199,6 +199,21 @@ export function createShell({
     } finally {
       record.pending = null
     }
+  }
+
+  // The shape stays until the page has its first content. Where the product asked for a loading state of its own,
+  // that one took this over and cancel does nothing.
+  function keepUntilContent({element, loading}, skeleton) {
+    const drawn = () => [...element.childNodes].some(node => node !== skeleton)
+    if (drawn()) return loading.cancel()
+    const Observer = document.defaultView?.MutationObserver
+    if (!Observer) return
+    const watch = new Observer(() => {
+      if (!drawn()) return
+      watch.disconnect()
+      loading.cancel()
+    })
+    watch.observe(element, {childList: true})
   }
 
   function mount(name, host, load, seed) {

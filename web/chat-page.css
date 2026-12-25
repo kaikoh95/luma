@@ -154,7 +154,7 @@
 .chat-list-more{position:relative;flex:none}
 .chat-list-more>summary,.chat-list .chat-list-row>.chat-list-archive{display:flex;align-items:center;justify-content:center;width:44px;height:44px;min-height:44px;margin:0;padding:0;border:0;border-radius:13px;background:none;color:var(--cl-dim);cursor:pointer;list-style:none}
 .chat-list-more>summary::-webkit-details-marker{display:none}
-.chat-list .chat-list-row>.chat-list-archive{flex:none;margin-inline-end:6px;font-size:0}
+.chat-list .chat-list-row>.chat-list-archive{flex:none;margin-inline-end:6px;font-size:0;gap:0}
 .chat-list-archive>span,.chat-list-more span{display:flex}
 .chat-list-archive svg,.chat-list-more>summary svg{width:18px;height:18px}
 .chat-list-more>summary:hover,.chat-list .chat-list-row>.chat-list-archive:hover{background:none;color:var(--cl-accent)}

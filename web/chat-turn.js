@@ -107,7 +107,7 @@ export function drawTurn(
     if (part) made.dataset.part = part
     return made
   }
-  const root = element(document, 'article', 'luma-turn')
+  const root = element(document, 'div', 'luma-turn')
   root.dataset.frame = frame
   const mascot = make('div', 'mascot')
   mascot.setAttribute('aria-hidden', 'true')

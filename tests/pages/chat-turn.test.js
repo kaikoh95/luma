@@ -1,6 +1,7 @@
 // Contract 5.14, part 6: one turn, drawn from plain values into the document double. The store, the shell and the
 // client only record what they are asked. Widths and edges need a browser and are not shown here.
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
 import {test} from 'node:test'
 import {drawTurn} from '../../web/chat-turn.js'
 import {fakeDocument, flush} from './dom.js'
@@ -435,4 +436,17 @@ test('the actions are those the store offers: no Stop here, Send again with the 
   await flush()
   assert.deepEqual(unknown.asked, [['recheck', 'op_1']])
   assert.equal(unknown.button('Regenerate answer'), undefined)
+})
+
+test('the root of a turn is no article, and every chat button that hides its words has no gap beside its icon', () => {
+  const host = fakeDocument().createElement('div')
+  drawTurn(host, live(), {store: {}, shell: {engine: {}}})
+  assert.equal(host.firstChild.tag, 'div')
+  for (const name of ['chat-page', 'chat-turn']) {
+    const css = readFileSync(new URL(`../../web/${name}.css`, import.meta.url), 'utf8')
+    for (const rule of css.match(
+      /[^{}]*button[^{}]*\{[^}]*font-size:0[^}]*\}|[^{}]*-archive\{[^}]*font-size:0[^}]*\}/g
+    ) ?? [])
+      assert.match(rule, /[;{]gap:0/, rule)
+  }
 })

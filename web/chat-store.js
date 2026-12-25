@@ -649,13 +649,16 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
   function snapshot(c) {
     const step = stepOf(c)
     const turns = c.entries.map(entry => {
-      const {live, key} = entry
-      return {
-        ...live,
-        turn: key ? {...live.turn, key} : live.turn,
-        offers: entry === step ? [...offers(entry), 'step_done'] : offers(entry),
-        undone: entry.undone ?? null
+      const {live, key, undone = null} = entry
+      const offered = entry === step ? [...offers(entry), 'step_done'] : offers(entry)
+      const stamp = `${key} ${offered}`
+      // A turn that did not change is the same object as before, so it is not drawn again.
+      const before = entry.shown
+      if (before?.live !== live || before.stamp !== stamp || before.turn.undone !== undone) {
+        const turn = {...live, turn: key ? {...live.turn, key} : live.turn, offers: offered, undone}
+        entry.shown = {live, stamp, turn}
       }
+      return entry.shown.turn
     })
     const last = runningEntry(c)
     const undone = c.undo && {kind: c.undo.kind, key: c.undo.key, operation: c.undo.operation, until: c.undo.until}

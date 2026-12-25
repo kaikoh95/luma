@@ -7,7 +7,8 @@
 .luma-turn-column>*{grid-column:2;box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:0;overflow-wrap:anywhere}
 .luma-turn [hidden]{display:none}
 .luma-turn-column>.luma-turn-question{grid-column:1/-1;grid-row:1;display:flex;flex-direction:column;align-items:flex-end;margin-bottom:16px}
-.luma-turn-ask{margin:0;max-width:85%;white-space:pre-wrap;font-size:15.5px;line-height:1.65;font-weight:550}
+.luma-turn-ask{margin:0;max-width:85%;white-space:pre-wrap;font-size:15.5px;line-height:1.65;padding:10px 16px;border-radius:20px 20px 5px 20px;background:#f1f4f2}
+:root[data-theme=dark] .luma-turn-ask{background:#233431}
 .luma-turn-answer{font-size:15.5px;line-height:1.65;white-space:pre-wrap}
 .luma-turn-answer.chat-rich{white-space:normal}
 .luma-turn-steers{margin:4px 0 0;padding:0;list-style:none;color:var(--dim,#6d746f);font-size:13px;text-align:right}
@@ -32,13 +33,13 @@
 .luma-turn-sources ol{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px}
 .luma-turn-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--dim,#6d746f);font-size:12px}
 .luma-turn-actions .luma-turn-note{flex:1 0 100%;margin:0}
-.luma-turn .luma-turn-actions button{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:0;border-radius:8px;background:transparent;color:inherit;font-size:0;cursor:pointer}
+.luma-turn .luma-turn-actions button{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:0;border-radius:8px;background:transparent;color:inherit;font-size:0;gap:0;cursor:pointer}
 .luma-turn .luma-turn-actions button:hover{background:var(--paper,#f7f8f6);color:var(--teal,#087e71)}
 .luma-turn .luma-turn-actions button>span{display:flex}
 .luma-turn .luma-turn-actions button svg{width:15px;height:14px}
 .luma-turn :is(a,button,summary):focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
-/* Agent activity: one quiet row on a grey ground with a small arrow. Its row is today's (details.agent-activity). */
-details.luma-activity.agent-activity{box-sizing:border-box;width:100%;max-width:610px;min-width:0;margin:0;font-size:13px;line-height:1.5;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+/* Agent activity: one quiet row, with no frame or ground, and a small arrow. Its row is today's (details.agent-activity). */
+details.luma-activity.agent-activity{box-sizing:border-box;width:100%;max-width:610px;min-width:0;margin:0;padding:0;border:0;background:none;font-size:13px;line-height:1.5;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .luma-activity-body{margin-bottom:12px}
 .luma-activity-body{display:flex;flex-direction:column;gap:12px;margin-top:12px}
 .luma-activity-body>*{margin:0;min-width:0}

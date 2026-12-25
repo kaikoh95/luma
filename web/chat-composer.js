@@ -116,8 +116,11 @@ const same = (a, b) => a.kind === b.kind && a.id === b.id && a.sub === b.sub && 
 const noteKey = reference => reference.id + ':' + (reference.revision ?? '')
 const busy = turn => ['running', 'waiting', 'sending'].includes(turn.state) || turn.paused === true
 
-/** @param {any} host @param {any} options parts is for a test: the picker, the chip and the route chip. */
-export function composer(host, {store, chat, shell, frame = 'full', parts = {}}) {
+/**
+ * @param {any} host @param {any} options parts is for a test: the picker, the chip and the route chip. onSent is
+ * called when the box has cleared for a send.
+ */
+export function composer(host, {store, chat, shell, frame = 'full', parts = {}, onSent = () => {}}) {
   const document = host.ownerDocument
   const {picker = referencePicker, chip = referenceChip, scoped = routeChip} = parts
   // Both load at the first press alone.
@@ -337,6 +340,15 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
   const bar = node('div', 'composer-bar'),
     voice = node('div', 'composer-voice')
   bar.append(tools, voice, actions)
+  let sendMode = '',
+    machinesShown = '',
+    stopping = /** @type {string | undefined} */ (undefined)
+  const sendButton = button('send', 'Send', () => send('next'))
+  const stop = button('stop', 'Stop task', () => act(() => store.stop(stopping)))
+  iconed(stop, 'CircleX', 'Stop task')
+  stop.replaceChildren(node('span', 'square'))
+  stop.setAttribute('aria-label', 'Stop task')
+  actions.append(sendButton, stop)
   const box = node('div', 'composer-box')
   box.append(chips, tray, viewer, field, bar, under)
   root.append(rows, remotes, status, box)
@@ -679,6 +691,7 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     kept = undone = null
     say(queued ? 'Queued. It is sent once when this turn ends.' : 'Sent.', true)
     paint()
+    onSent()
     try {
       const answer = queued ? await store.queue(chat, message, mode) : await store.send(chat, message)
       if (disposed || !answer?.code) return
@@ -902,14 +915,19 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
       : [['', 'Luma decides', false], ...runners.map(m => [m.id, m.online ? m.name : `${m.name} (offline)`, !m.online])]
     if (chosen && !options.some(([id]) => id === chosen))
       options.push([chosen, machines.find(m => m.id === chosen)?.name ?? chosen, false])
-    machine.replaceChildren(
-      ...options.map(([id, text, off]) => {
-        const option = node('option', null, text)
-        option.value = id
-        option.disabled = off
-        return option
-      })
-    )
+    // Built again only when a choice changed: an open menu is not lost to a streamed piece.
+    const offered = JSON.stringify([options, chosen])
+    if (offered !== machinesShown) {
+      machinesShown = offered
+      machine.replaceChildren(
+        ...options.map(([id, text, off]) => {
+          const option = node('option', null, text)
+          option.value = id
+          option.disabled = off
+          return option
+        })
+      )
+    }
     machine.value = chosen
 
     const answered = snapshot()
@@ -936,26 +954,25 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}})
     const blocked =
       Boolean(recovered) || !filled(draft) || (queued && Boolean(queue)) || going.length > 0 || Boolean(sentence)
     field.placeholder = queued ? 'Queue a follow-up…' : 'Ask Luma…'
-    const out = []
-    const sendButton = button('send', queued ? 'Queue' : 'Send', () => send('next'))
-    sendButton.disabled = blocked
-    if (queued) {
-      sendButton.hidden = !filled(draft)
-      const operation = snapshot().turns.findLast(live => busy(live.turn) && live.turn.operation)?.turn.operation
-      const stop = button('stop', 'Stop task', () => act(() => store.stop(operation)))
-      iconed(stop, 'CircleX', 'Stop task')
-      stop.replaceChildren(node('span', 'square'))
-      stop.setAttribute('aria-label', 'Stop task')
-      stop.hidden = !operation
-      out.push(sendButton, stop)
-    } else {
-      iconed(sendButton, 'ArrowUp', 'Send')
-      out.push(sendButton)
+    // Send and Stop are the same two nodes for good: a press on one is not lost to a repaint.
+    const mode = queued ? 'Queue' : 'Send'
+    if (sendMode !== mode) {
+      sendMode = mode
+      if (queued) {
+        sendButton.textContent = mode
+        sendButton.removeAttribute('title')
+        delete sendButton.dataset.icon
+      } else iconed(sendButton, 'ArrowUp', mode)
     }
+    sendButton.disabled = blocked
+    sendButton.hidden = queued && !filled(draft)
+    stopping = queued
+      ? snapshot().turns.findLast(live => busy(live.turn) && live.turn.operation)?.turn.operation
+      : undefined
+    stop.hidden = !stopping
     steer.hidden = !queued
     pause.hidden = !pausable()
     steer.disabled = blocked
-    actions.replaceChildren(...out)
     // Only a message that is being written: a queued one has the words in its own row.
     if (queued && waits && !queue && filled(draft)) rows.append(node('p', 'not-approved', NOT_APPROVED))
     if (queued && queue && filled(draft)) rows.append(node('p', 'queue-full', QUEUE_FULL))

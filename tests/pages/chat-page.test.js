@@ -293,9 +293,14 @@ function world(t, {surface = 'app'} = {}) {
     window.removeEventListener = () => {}
     window.matchMedia = () => ({matches: false})
     Object.assign(window, {scrollX: 0, scrollY: 0, scrollTo() {}})
-    // A turn is as high as the test says, and the transcript is a box of its own that holds its position.
-    document.box = node =>
-      node.className === 'chat-row' ? {height: ROW} : node.className === 'luma-row' ? {height: 56} : {}
+    // A turn is as high as the test says, the turns stand one under the other, and the transcript is a box of its own
+    // that holds its position.
+    document.box = node => {
+      if (node.className === 'luma-row') return {height: 56}
+      if (node.className !== 'chat-row') return {}
+      const content = node.parentNode
+      return {top: content.childNodes.indexOf(node) * ROW - content.parentNode.scrollTop, height: ROW}
+    }
     const made = [],
       create = document.createElement
     document.createElement = tag => {
@@ -314,13 +319,19 @@ function world(t, {surface = 'app'} = {}) {
         if (name.startsWith('data-')) node.dataset[name.slice(5)] = String(value)
       }
       let top = 0
+      // What a transcript or a list holds, as high as it is.
+      const whole = () =>
+        node.className === 'chat-transcript'
+          ? node.firstChild.childNodes.length * ROW
+          : parseFloat(node.firstChild?.style.height || '0')
+      Object.defineProperty(node, 'scrollHeight', {get: whole})
       const tall = () =>
         ['chat-transcript', 'luma-list'].includes(node.className) || node.className.includes('chat-list-rows')
       Object.defineProperty(node, 'clientHeight', {get: () => (tall() ? VIEW : 0)})
       Object.defineProperty(node, 'scrollTop', {
         get: () => top,
         set(value) {
-          const most = Math.max(0, parseFloat(node.firstChild?.style.height || '0') - VIEW)
+          const most = Math.max(0, whole() - VIEW)
           top = Math.max(0, Math.min(most, value))
         }
       })
@@ -408,8 +419,8 @@ function world(t, {surface = 'app'} = {}) {
       top(within = document.body) {
         const scroller = self.scroller(within)
         const rows = scroller.firstChild.childNodes
-        const row = rows.findLast(node => parseFloat(node.style.top) <= scroller.scrollTop)
-        return [row.all().find(node => node.dataset.turn).dataset.turn, scroller.scrollTop - parseFloat(row.style.top)]
+        const row = rows.find(node => node.getBoundingClientRect().top + ROW > 0)
+        return [row.all().find(node => node.dataset.turn).dataset.turn, -row.getBoundingClientRect().top]
       },
       async scroll(to, within = document.body) {
         const scroller = self.scroller(within)
@@ -420,8 +431,8 @@ function world(t, {surface = 'app'} = {}) {
       inView(turn, within = document.body) {
         const scroller = self.scroller(within)
         const row = scroller.firstChild.childNodes.find(node => node.all().some(one => one.dataset.turn === turn))
-        const at = parseFloat(row?.style.top)
-        return at >= scroller.scrollTop && at < scroller.scrollTop + VIEW
+        const at = row?.getBoundingClientRect().top
+        return at >= 0 && at < VIEW
       },
       async type(text, within = document.body) {
         const field = self.part('text', within)

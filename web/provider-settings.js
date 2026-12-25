@@ -2,6 +2,7 @@
 // Settings, Luma intelligence: the only editor of provider choices (Contract 5.10, THE PAGE). The same file runs in
 // the app and in the portal. Every text from a provider or a person is written with textContent alone.
 import {aiChoice} from './ai-choice.js'
+import {loadingRows} from './loading-shell.js'
 import {linkStyle} from './request-card.js'
 import {searchField} from './search-field.js'
 
@@ -148,7 +149,7 @@ function editor(document, shell, {clock}, draw, local = null) {
     const out = []
     if (data) out.push(...draw())
     else if (failed) out.push(node('p', '', failed), button('retry', 'Try again', refresh))
-    else out.push(node('p', '', 'Loading…'))
+    else out.push(loadingRows(document, 'Loading Luma intelligence'))
     body.replaceChildren(...out)
     const to = wanted ?? held
     if (to) (built.get(to) ?? built.get(to.replace(/:[^:]*$/, ':provider')))?.focus()
@@ -623,7 +624,7 @@ function mount(host, shell, ports) {
         })
       )
     const tools = listed.get(id)
-    if (tools === null) box.append(node('p', '', 'Loading…'))
+    if (tools === null) box.append(loadingRows(document, 'Loading tools', 'compact'))
     if (tools?.length === 0) box.append(node('p', '', 'This server has no read-only tool.'))
     for (const tool of tools ?? [])
       box.append(

@@ -428,7 +428,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     const turn = ++loads
     if (library) return void (await (fromTop ? library.top() : library.list.refresh()).catch(() => {}))
     pane.replaceChildren()
-    const loading = loadingShell(pane, {label: 'Loading workflows', document})
+    const loading = loadingShell(pane, {label: 'Loading workflows', kind: 'list', document})
     try {
       const first = await call('workflows.list', {limit: PAGE})
       if (disposed || turn !== loads) return

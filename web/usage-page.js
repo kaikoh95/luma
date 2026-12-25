@@ -1,7 +1,7 @@
 // The Usage page of the new shell (Contract 5.10, THE PAGE). The same file runs in the app and in the portal.
 import icons from './icons.js'
 import {currentUsage, conversationUsage} from './metrics.js'
-import {loadingShell} from './loading-shell.js'
+import {loadingRows, loadingShell} from './loading-shell.js'
 import {searchField} from './search-field.js'
 import {usageChart} from './usage-chart.js'
 import {
@@ -176,8 +176,8 @@ export function mount(host, shell, seed) {
   }
   async function drill(details, item) {
     if (drills.has(item.id)) return drawDrill(details, item, drills.get(item.id))
-    const wait = node('div', 'usage-detail', 'Loading…')
-    wait.setAttribute('role', 'status')
+    const wait = loadingRows(document, 'Loading session', 'compact')
+    wait.className += ' usage-detail'
     details.querySelector('.usage-detail')?.remove()
     details.append(wait)
     try {
@@ -188,6 +188,7 @@ export function mount(host, shell, seed) {
     } catch (error) {
       if (disposed) return
       if (error.code === 'not_found') return forget(item.id)
+      wait.className = 'usage-detail'
       wait.textContent = 'This session did not load. '
       wait.append(button('Try again', () => drill(details, item), 'usage-open'))
     }
@@ -680,7 +681,7 @@ export function mount(host, shell, seed) {
   }
 
   async function start() {
-    const loading = loadingShell(host, {label: 'Loading Usage', document})
+    const loading = loadingShell(host, {label: 'Loading Usage', kind: 'figures', document})
     let first
     try {
       const [both, page] = await Promise.all([read(closing.signal), sessions({query: ''}, closing.signal)])

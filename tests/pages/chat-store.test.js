@@ -647,6 +647,20 @@ test('a queued turn that the coordinator starts when the turn before ends is sho
   assert.equal(store.chat(chat).queue, null)
 })
 
+test('a finished turn stays the same object while another one changes', async () => {
+  const {host, page, until} = world()
+  const {store} = page()
+  const chat = store.newChat()
+  await store.send(chat, draft('one'))
+  host.turns[0].state = 'done'
+  await store.open(chat)
+  await store.send(chat, draft('two'))
+  const [done, running] = rows(store, chat)
+  host.turns[1].state = 'done'
+  await until(() => rows(store, chat)[1] !== running, 25000)
+  assert.equal(rows(store, chat)[0], done)
+})
+
 // A queued text whose put the coordinator took and never answered, read back by the page.
 async function unanswered() {
   const {time, host, page} = world()

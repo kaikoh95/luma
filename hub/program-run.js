@@ -55,8 +55,7 @@ export function environment(file, home) {
   // A program looks its own sign-in up by the account's name, and without it says it is signed out.
   const {username} = userInfo()
   Object.assign(env, {USER: username, LOGNAME: username})
-  for (const key of ['TMPDIR', 'SHELL', 'LANG', 'LC_ALL', 'TZ'])
-    if (process.env[key]) env[key] = process.env[key]
+  for (const key of ['TMPDIR', 'SHELL', 'LANG', 'LC_ALL', 'TZ']) if (process.env[key]) env[key] = process.env[key]
   return env
 }
 

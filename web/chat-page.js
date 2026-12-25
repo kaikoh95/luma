@@ -395,7 +395,14 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
   function setComposer(on) {
     if (on === Boolean(written)) return
     if (on) {
-      written = composer(writing, {store, chat, shell, frame, parts: parts.composer})
+      written = composer(writing, {
+        store,
+        chat,
+        shell,
+        frame,
+        parts: parts.composer,
+        onSent: () => transcript?.follow()
+      })
       written.voice.append(ring)
       written.adopt(speak)
       dictate = createDictate({voice, insert: text => written.insert(text)})
@@ -501,6 +508,8 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
       machines = ownNames(shell, listed)
       record.own = listed.own
       paint()
+      // Finished turns are not drawn again by a paint, and their AI names are known only now.
+      transcript?.refresh()
     },
     () => {}
   )
