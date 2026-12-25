@@ -12,7 +12,19 @@ globalThis.requestAnimationFrame = run => frames.push(run)
 globalThis.cancelAnimationFrame = () => {}
 const frame = () => frames.splice(0).forEach(run => run())
 
-const ORDER = ['question', 'activity', 'status', 'before', 'answer', 'rest', 'results', 'sources', 'waiting', 'actions']
+const ORDER = [
+  'question',
+  'activity',
+  'status',
+  'before',
+  'answer',
+  'rest',
+  'walk',
+  'results',
+  'sources',
+  'waiting',
+  'actions'
+]
 const WEAKER = 'On this computer a press stops only an agent that stays inside its tools.'
 const counts = {input: 120, cacheRead: 30, cacheWrite: 10, output: 40, reasoning: 5, cost: null}
 const none = {

@@ -2454,6 +2454,7 @@ export function createEngine({ports, parts}) {
             return null
           }
           w.add(made.entries, {run, step, operation})
+          if (along.path?.length) w.add([{type: 'event', name: 'walk', value: along.path}], {run})
           w.changes.push(...made.changes)
           return {launch: made.launch, missed: along.missed}
         })

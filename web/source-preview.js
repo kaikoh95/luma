@@ -14,8 +14,13 @@ const KINDS = {
   artefact: 'File',
   web: 'Web page',
   'universe-entry': 'Universe entry',
-  chat: 'Chat'
+  chat: 'Chat',
+  automation: 'Workflow',
+  goal: 'Goal',
+  schedule: 'Schedule'
 }
+// Of these a source opens its own page.
+const PAGES = {automation: 'workflows', goal: 'goals', schedule: 'schedules'}
 const BLOCKERS = {
   offline: 'The machine that has this source is offline.',
   changed: 'This source changed since it was read. The version that was read cannot be shown.',
@@ -166,6 +171,10 @@ export function chip(citation, {preview, number = null, document = globalThis.do
 export function openSource(source, {client, shell, chat, turn, returnTo = null, parts = {}, mention = null}) {
   const entry = entryOf(source)
   if (!entry) return () => {}
+  if (Object.hasOwn(PAGES, source.kind) && source.item) {
+    shell.go(PAGES[source.kind], source.item)
+    return () => {}
+  }
   const document = returnTo?.ownerDocument ?? globalThis.document
   const view = {...PARTS, ...parts}
   const at = source.at ?? null

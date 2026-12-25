@@ -281,3 +281,15 @@ test('a standing instruction kept to a computer reaches its step and keeps no la
     [true, false]
   )
 })
+
+test('each run keeps what it went through, as IDs without titles', async t => {
+  const world = await open(t, {lines: [{text: 'Here.'}]})
+  for (const more of [{answer_only: true}, {}]) {
+    const run = await world.ask('Where is the kestrel?', more)
+    const walk = world.view.run(run.ids.run).walk
+    assert.deepEqual(
+      walk.find(one => one.id === id(2)),
+      {kind: 'universe-entry', id: id(2), revision: 1, how: 'match'}
+    )
+  }
+})

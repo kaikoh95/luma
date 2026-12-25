@@ -554,6 +554,7 @@ function emptyState() {
     connections: new Map(),
     settings: new Map(),
     learned: new Set(),
+    walks: new Map(),
     chats: new Map(),
     activity: [],
     // The runs about each goal and schedule, and the last time that each connection was held or ended.
@@ -952,6 +953,12 @@ function applyEntry(state, entry, group) {
       break
     case 'event':
       if (entry.name === 'learn' && entry.value === false) state.learned.add(runId)
+      // What the walks of a run went through, each row once.
+      if (entry.name === 'walk') {
+        const held = state.walks.get(runId) ?? []
+        const more = entry.value.filter(one => !held.some(old => old.kind === one.kind && old.id === one.id))
+        state.walks.set(runId, [...held, ...more])
+      }
       // Until when the provider asked to wait, for the person to read.
       if (entry.name === 'progress' && run && entry.value?.until) run.until = entry.value.until
       break
@@ -1057,7 +1064,8 @@ function viewOf(now) {
       for (const address of card?.addresses ?? []) if (!addresses.includes(address)) addresses.push(address)
     }
     const children = state().childrenOf.get(id_) ?? []
-    return copy({...run, learn: !state().learned.has(id_), addresses, children})
+    const walk = state().walks.get(id_)
+    return copy({...run, learn: !state().learned.has(id_), addresses, children, ...(walk && {walk})})
   }
   const stepForm = step => ({
     index: step.index,

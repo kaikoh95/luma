@@ -141,7 +141,8 @@ const tables = {universes: 'universe-entry', notes: 'note', goals: 'goal', sched
  *   allowed: (row: any) => boolean, standingBytes?: number, now?: number, zone?: string, locale?: string}} of
  *   allowed judges a row for the readers. standingBytes: what of the standing instructions goes along.
  * @returns {{items: {row: any, value: any, how: 'match' | 'arrow'}[], standing: any[],
- *   near: {kind: string, id: string, title: string, universe?: string}[], cut: boolean}} cut: one did not fit
+ *   near: {kind: string, id: string, title: string, universe?: string}[], left: any[], cut: boolean}}
+ *   cut: one did not fit
  */
 export function walk({
   index,
@@ -179,13 +180,22 @@ export function walk({
     .filter(row => !seen.has(row.id) && readable(row) && inScope(row))
 
   const matched = [],
-    nearly = []
+    nearly = [],
+    // What fits and stays out, with why: it is told to the person, never to a model.
+    left = view.heads('universes').some(head => head.status === 'locked')
+      ? [{kind: 'universe', id: 'locked', revision: 1, out: 'locked'}]
+      : []
+  const out = (row, why) => left.push({kind: row.kind, id: row.id, revision: row.revision, out: why})
   for (const [key, hit] of hits) {
     const form = index.form(key)
     if (!form || seen.has(form.id)) continue
     const row = rowOf(form.table, form.id)
-    if (row.kind !== tables[form.table] || !may(row)) continue
+    if (row.kind !== tables[form.table]) continue
     const go = fits(form, hit, stands, rare)
+    if (!may(row)) {
+      if (go && Array.isArray(row.restrictedTo) && !row.withheld && !fromOutside(row)) out(row, 'kept')
+      continue
+    }
     if (row.kind === 'universe-entry') {
       if (row.body.apply !== 'found' || (row.body.foundOn && !row.body.foundOn.includes(machine))) continue
       if (!inScope(row)) continue
@@ -215,12 +225,14 @@ export function walk({
   for (const {row, how} of items) {
     if (whole.length >= MOST_ITEMS) {
       dropped = true
+      out(row, 'long')
       continue
     }
     const value = toldOf(view, row, {terms, allowed})
     const size = row.kind === 'universe-entry' ? sizeOf(row) : bytes(value)
     if (used + size > UNIVERSE_BYTES) {
       dropped = true
+      out(row, 'long')
       continue
     }
     used += size
@@ -260,7 +272,7 @@ export function walk({
       const at = form.table === 'schedules' ? nextRun(view, row) : form.at
       if (said.days.has(said.of(at) ?? '')) add(row)
     }
-  return {items: whole, standing, near, cut: dropped}
+  return {items: whole, standing, near, left, cut: dropped}
 }
 
 /**

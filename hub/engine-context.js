@@ -328,6 +328,10 @@ export function createContext({
       now: clock.now()
     })
 
+  // The path of a walk: what went along, and what stayed out and why. IDs and revisions, no titles.
+  const wentOf = ({kind, id, revision}, how) => ({kind, id, revision, how})
+  const stayed = ({kind, id, revision}) => ({kind, id, revision, out: 'long'})
+
   // The titles of what nearly fits, as data.
   const nearby = near => {
     const source = {kind: 'near', id: 'near', revision: 1, sha: sha(near)}
@@ -373,7 +377,7 @@ export function createContext({
   // standing instructions as one text, and what fits, each in the form of an input of the launch.
   // missed: the standing instructions did not fit beside the goal in what one launch holds.
   function along(view, {run, step, requester, machine, goal, references}) {
-    const out = {guidance: null, entries: [], near: null, restricted: [], missed: false}
+    const out = {guidance: null, entries: [], near: null, path: [], restricted: [], missed: false}
     const asked = requestOf(view, run, step)
     const said = []
     let room = limits.call.bytes - Buffer.byteLength(goal)
@@ -408,12 +412,17 @@ export function createContext({
               references,
               standing: text && standing.text
             })
-          : {items: [], near: []}
-      for (const {row, value} of found.items) {
+          : {items: [], near: [], left: []}
+      out.path.push(...found.left)
+      for (const {row, value, how} of found.items) {
         const size = Buffer.byteLength(JSON.stringify(value))
-        if (size > room) continue
+        if (size > room) {
+          out.path.push(stayed(row))
+          continue
+        }
         room -= size
         out.entries.push({item: row, value})
+        out.path.push(wentOf(row, how))
       }
       const near = found.near.length ? nearby(found.near) : null
       if (near && Buffer.byteLength(near) <= room) out.near = near
@@ -657,6 +666,7 @@ export function createContext({
     let learn = !plain && !fromConnection(requester)
     // The files that a person attached have room of their own, as much as one message holds.
     let attached = limits.call.large
+    const path = []
     let room = roomOf(route) - Buffer.byteLength(request) - Buffer.byteLength(instructions['reasoning-1']),
       restrictedTo = 'none'
     const restrict = only => {
@@ -812,7 +822,8 @@ export function createContext({
         standing: standing?.text
       })
       let cut = found.cut
-      for (const {row, value} of found.items) {
+      path.push(...found.left)
+      for (const {row, value, how} of found.items) {
         const source = {kind: row.kind, id: row.id, revision: row.revision, sha: sha(row.body)}
         const given =
           row.kind === 'universe-entry'
@@ -820,8 +831,10 @@ export function createContext({
             : quote(row.kind, authorOf(row), source, value)
         if (!fits(given)) {
           cut = true
+          path.push(stayed(row))
           continue
         }
+        path.push(wentOf(row, how))
         parts.push({name: 'knowledge', text: given, trusted: false})
         restrict(restrictionOf(view, row))
         manifest.push({...source, author: authorOf(row), restrictedTo: row.restrictedTo})
@@ -855,7 +868,7 @@ export function createContext({
     const tools = view.setting('providers.on') === false ? [] : discovery
     const bytes = {'tool-schemas': tools.length ? Buffer.byteLength(canonical(tools)) : 0}
     for (const part of parts) bytes[part.name] = (bytes[part.name] ?? 0) + Buffer.byteLength(part.text)
-    return {parts, instructions: 'reasoning-1', tools, manifest, left, learn, restrictedTo, bytes}
+    return {parts, instructions: 'reasoning-1', tools, manifest, left, learn, restrictedTo, bytes, path}
   }
 
   // SEARCH of Contract M over ID, title and line. The list comes in the fixed order, and the sort keeps it.

@@ -42,6 +42,8 @@ const fromOutside = ({manifest, parts}) => {
   return foreign([...entries, ...rows])
 }
 const learnNot = run => ({type: 'event', run, name: 'learn', value: false})
+// What the walk of this call went through, kept on the run.
+const walked = (run, path) => (path.length ? [{type: 'event', run, name: 'walk', value: path}] : [])
 // The journal takes all six. What the model did not say is 'unknown'. A cost and the model's name stand only where the
 // provider told them.
 const usageOf = usage => ({
@@ -230,7 +232,8 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
       },
       steers
     )
-    return {ok: true, call, entries: [...(built.learn ? [] : [learnNot(run)]), intended(call, built.restrictedTo, 1)]}
+    const entries = [...(built.learn ? [] : [learnNot(run)]), ...walked(run, built.path)]
+    return {ok: true, call, entries: [...entries, intended(call, built.restrictedTo, 1)]}
   }
 
   // The input of the run that takes a message whole: on the computer that the message names, with the program, the

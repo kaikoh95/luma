@@ -145,6 +145,7 @@ export function drawTurn(
   const sourceList = element(document, 'ol')
   sourceList.setAttribute('aria-label', 'Sources')
   sources.append(sourceList)
+  const walk = make('p', 'walk', 'walk')
   const activityHost = make('div', 'activity')
   const actions = make('div', 'actions', 'actions')
   const note = make('p', 'note')
@@ -158,6 +159,7 @@ export function drawTurn(
     answer,
     rest,
     ...(present ? [views] : []),
+    walk,
     results,
     sources,
     waiting,
@@ -379,6 +381,40 @@ export function drawTurn(
     sources.hidden = !list.length
   }
 
+  // The line of what the answer went through: two names, and the rest behind a button, with what stayed out and why.
+  let shownWalk = ''
+  const why = {long: 'too long', kept: 'kept to one computer', locked: 'Universe is locked'}
+  function drawWalk(list) {
+    const key = JSON.stringify(list.map(one => one.id + (one.how ?? one.out)))
+    if (key === shownWalk) return
+    shownWalk = key
+    const named = citation => {
+      const chip = source?.chip(citation, {
+        preview: (cited, from) => source.openSource(cited, {...context(), returnTo: from})
+      })
+      return chip ?? element(document, 'span', '', citation.title ?? '')
+    }
+    const went = list.filter(one => one.how)
+    const stayed = list.filter(one => one.out)
+    const first = went.slice(0, 2)
+    const rest = element(document, 'span', 'luma-turn-walk-rest')
+    rest.hidden = true
+    for (const citation of went.slice(2)) rest.append(' · ', named(citation))
+    for (const citation of stayed) rest.append(' · ', [citation.title, why[citation.out]].filter(Boolean).join(': '))
+    const count = went.length - first.length + stayed.length
+    const more = button(document, count + ' more', () => {
+      rest.hidden = false
+      more.hidden = true
+    })
+    more.className = 'luma-turn-walk-more'
+    walk.replaceChildren(
+      ...(first.length ? ['Went through '] : ['Left out']),
+      ...first.flatMap((citation, at) => (at ? [' · ', named(citation)] : [named(citation)])),
+      ...(count ? [' · ', more, rest] : [])
+    )
+    walk.hidden = !list.length
+  }
+
   // The tables of a whole answer in the form that fits each, by the fixed rule, each with Save to a note.
   /** @type {string|null} */
   let shownViews = null
@@ -455,7 +491,9 @@ export function drawTurn(
     fileCards?.update(cards.filter(file))
     before.hidden = !cards.some(session)
     results.hidden = !cards.some(card => !session(card))
-    drawSources(turn.sources ?? [])
+    const all = turn.sources ?? []
+    drawSources(all.filter(one => !one.how && !one.out))
+    drawWalk(all.filter(one => one.how || one.out))
     activity.update(turn)
     drawActions()
   }

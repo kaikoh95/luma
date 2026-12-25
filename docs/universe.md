@@ -16,6 +16,8 @@ Luma matches your own words: the message, the goal, the schedule's request, a st
 
 An entry for another computer stays there. A workflow step leaves out an automatic entry that a later step's computer may not have. A standing instruction for one computer still goes to every step on it. If a chat model would hand work to a computer that such an entry may not reach, Luma says so instead. Guests, members, connected programs, words that a connected program drafted and computers that are not yours get nothing by themselves. A greeting takes your standing instructions alone. A local-only request sends nothing to a program. A step's answer goes to the later steps, also on other computers, and can repeat what the step was given. A goal that runs a workflow gives it the goal's brief, evidence and references.
 
+Under an answer, **Went through** names what went along, with two names first and the rest behind **more**. Press a name to open it. There it also says what fitted and stayed out: too long, kept to one computer, or the Universe is locked.
+
 ## Local and linked Universes
 
 **New Universe** at the top of the list creates another one. Name it, tick its machines and choose **Create Universe**.

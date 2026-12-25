@@ -706,6 +706,28 @@ function citationsOf(view, turn) {
       })
     }
   }
+  return [...found.values(), ...walkedOf(view, root, turnId)]
+}
+
+// What went along by itself, from what the runs of the turn keep of their walks. A read of the same row stands beside
+// it: that one says what was read.
+function walkedOf(view, root, turnId) {
+  const found = new Map()
+  for (const run of withSaves(view, root))
+    for (const {kind, id: key, revision, how, out} of run.walk ?? []) {
+      const row = out === 'locked' ? null : liveRow(view, TABLES[kind], key)
+      const title = row ? row.title || noteName(row.body.text ?? '') : null
+      const id = idOf('cite_', [turnId, 'walk', kind, key])
+      found.set(id, {
+        citation: {id, kind, title, machine: null, revision, sha: null, at: null, item: key, ...(out ? {out} : {how})},
+        from: {
+          kind: 'citation',
+          reference: reference(kind, run.workspace, key, revision, title),
+          at: null,
+          receipt: null
+        }
+      })
+    }
   return [...found.values()]
 }
 

@@ -31,6 +31,9 @@
 .luma-turn-orphan,.luma-turn-rest,.luma-turn-note{margin:0 0 8px;color:var(--dim,#6d746f)}
 .luma-turn-answer{overflow-x:auto}
 .luma-turn-sources ol{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px}
+.luma-turn-walk{color:var(--dim,#6d746f);font-size:12.5px}
+.luma-turn-walk button{min-height:26px;padding:2px 4px;border:0;border-radius:6px;background:transparent;color:var(--teal,#087e71);font:inherit;cursor:pointer}
+@media (pointer:coarse){.luma-turn-walk button{min-height:44px}}
 .luma-turn-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--dim,#6d746f);font-size:12px}
 .luma-turn-actions .luma-turn-note{flex:1 0 100%;margin:0}
 .luma-turn .luma-turn-actions button{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:0;border-radius:8px;background:transparent;color:inherit;font-size:0;gap:0;cursor:pointer}
