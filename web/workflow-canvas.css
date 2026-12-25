@@ -181,7 +181,7 @@
 .wc-editor .wc-step-actions{display:flex;min-width:0;max-width:100%;flex:0 1 198px}
 .wc-editor .wc-step-actions:empty{display:none}
 .wc-editor button.wc-insert-step{background:var(--wc-fill);color:var(--wc-accent)}
-.wc-editor button.wc-remove{color:var(--wc-error)}
+.wc-editor button.wc-remove{color:var(--danger,var(--wc-error));background:var(--danger-fill,transparent)}
 .wc-editor :is(.wc-hint,.wc-status){color:var(--wc-muted);font-size:13px}
 .wc-editor .wc-status:empty{display:none}
 @container workflow (max-width:740px){

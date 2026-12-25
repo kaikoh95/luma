@@ -770,15 +770,20 @@ function mount(host, shell, ports) {
     )
     if (own)
       box.append(
-        button('server:remove:' + id, removing === id ? 'Confirm removal' : 'Remove', async () => {
-          if (removing !== id) {
-            removing = id
-            return ui.render()
-          }
-          removing = null
-          listed.delete(id)
-          await change('providers.connector.remove', {id}, 'Server removed.')
-        })
+        button(
+          'server:remove:' + id,
+          removing === id ? 'Confirm removal' : 'Remove',
+          async () => {
+            if (removing !== id) {
+              removing = id
+              return ui.render()
+            }
+            removing = null
+            listed.delete(id)
+            await change('providers.connector.remove', {id}, 'Server removed.')
+          },
+          'danger'
+        )
       )
     const tools = listed.get(id)
     if (tools === null) box.append(loadingRows(document, 'Loading tools', 'compact'))
@@ -998,15 +1003,20 @@ function mount(host, shell, ports) {
           Object.assign(skill, {id, name, detail})
           ui.render()
         }),
-        button('own:remove:' + id, removing === id ? 'Confirm removal' : 'Remove ' + name, async () => {
-          if (removing !== id) {
-            removing = id
-            return ui.render()
-          }
-          removing = null
-          if (skill.id === id) Object.assign(skill, {id: null, name: '', detail: ''})
-          await drop(id)
-        })
+        button(
+          'own:remove:' + id,
+          removing === id ? 'Confirm removal' : 'Remove ' + name,
+          async () => {
+            if (removing !== id) {
+              removing = id
+              return ui.render()
+            }
+            removing = null
+            if (skill.id === id) Object.assign(skill, {id: null, name: '', detail: ''})
+            await drop(id)
+          },
+          'danger'
+        )
       )
     }
     return group(

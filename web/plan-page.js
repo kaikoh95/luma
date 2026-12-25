@@ -574,7 +574,7 @@ function mount(host, shell, options, seed) {
                   asking = null
                   return change(item, {op: 'remove'}, 'Deleted.')
                 },
-                'btn primary'
+                'btn danger'
               ),
               cancel
             )
@@ -940,7 +940,17 @@ function mount(host, shell, options, seed) {
     const shown = acts.length > 4 ? 3 : acts.length
     const row = group('row')
     row.append(
-      ...acts.slice(0, shown).map((one, n) => button(one.key, one.text, one.press, n ? 'btn' : 'btn primary', one.icon))
+      ...acts
+        .slice(0, shown)
+        .map((one, n) =>
+          button(
+            one.key,
+            one.text,
+            one.press,
+            one.text === 'Remove' ? 'btn danger' : n ? 'btn' : 'btn primary',
+            one.icon
+          )
+        )
     )
     if (acts.length > shown) row.append(more(item, acts.slice(shown)))
     return row

@@ -356,7 +356,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     const controls = node('div', 'wf-actions')
     const edit = button('Edit', () => openOne(item.id), 'btn')
     edit.dataset.edit = ''
-    const remove = button('Remove', () => askRemove(item), 'btn quiet wf-remove')
+    const remove = button('Remove', () => askRemove(item), 'btn danger wf-remove')
     remove.dataset.online = ''
     remove.disabled = !online()
     controls.append(edit, remove)
@@ -394,7 +394,8 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
             'btn'
           )
         controls.prepend(run, ...(instructions ? [later('New goal')] : []), later('Schedule'))
-        if (!instructions && held.graph) controls.append(exportsOf(held))
+        // Remove stays the last of the row, at its right end.
+        if (!instructions && held.graph) remove.before(exportsOf(held))
       },
       () => shown.append(node('p', 'wf-offline', 'This workflow did not load.'))
     )
@@ -886,7 +887,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     )
     sure.dataset.online = ''
     sure.disabled = !online()
-    view.actions.push(sure, cancel)
+    view.actions.push(cancel, sure)
     show(
       Object.assign(view, {
         escape: () => close(item.id),
