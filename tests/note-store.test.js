@@ -499,6 +499,17 @@ test('two tabs: one edits, the other reads, takes over, and loses nothing. The s
   }
 })
 
+test('words saved just before the page closes are kept on the device', async () => {
+  const w = await world()
+  await w.have('a', 'start')
+  const note = await open(w, 'a')
+  const saved = save(w, note, 'start and the last words')
+  w.notes.dispose()
+  await saved.catch(() => {})
+  assert.equal(w.replica.outbox().at(-1)?.change.fields.text, 'start and the last words')
+  await assert.rejects(open(w, 'a'), {code: 'closed'})
+})
+
 test('a change of account disposes everything and nothing of the first is left in memory', async () => {
   const w = await world()
   await w.have('a', 'secret of the first')

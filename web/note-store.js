@@ -100,6 +100,7 @@ export function createNoteStore({
     files = new Map(),
     claims = new Map()
   let disposed = false,
+    leaving = false,
     capabilities = /** @type {any} */ (null),
     wire = /** @type {any} */ (null)
 
@@ -121,7 +122,13 @@ export function createNoteStore({
   const trySync = () => replica.sync().catch(() => {})
 
   function dispose() {
-    if (disposed) return
+    if (leaving) return
+    leaving = true
+    // What was taken to be written is written first: nobody will type it again.
+    if (busy.size) void Promise.all(chains.values()).then(end)
+    else end()
+  }
+  function end() {
     disposed = true
     ending.abort()
     if (replica.sync === synced) replica.sync = sync
@@ -132,8 +139,8 @@ export function createNoteStore({
   }
   // Nothing of one account is seen by the next.
   function alive() {
-    if (!disposed && shell.scope() !== scope) dispose()
-    return !disposed
+    if (!leaving && shell.scope() !== scope) dispose()
+    return !leaving
   }
   function open_() {
     if (!alive()) throw Object.assign(Error('closed'), {code: 'closed'})
@@ -144,7 +151,7 @@ export function createNoteStore({
     busy.set(id, (busy.get(id) ?? 0) + 1)
     const done = async () => {
       try {
-        open_()
+        if (disposed) throw Object.assign(Error('closed'), {code: 'closed'})
         return await work()
       } finally {
         if (!disposed) {
@@ -341,7 +348,7 @@ export function createNoteStore({
     try {
       if (!record) {
         if (data.op !== 'create') throw fail(404, say.missing)
-        const universe = sendable(shell, data.universe)
+        const {universe} = data
         const fields = {text: data.text, ...(data.draft ? {draft: true} : {}), ...(universe && {universe})}
         await edit(id, {op: 'create', fields})
       } else {
@@ -370,7 +377,8 @@ export function createNoteStore({
       Object.assign(waiting.data, {text: data.text, draft: waiting.data.draft || data.draft})
       return waiting.result
     }
-    const next = {data: {...data}, result: null}
+    // Read now: the list of Universes may be gone by the time of the write.
+    const next = {data: {...data, universe: data.op === 'create' ? sendable(shell, data.universe) : null}, result: null}
     joining.set(data.id, next)
     next.result = inTurn(data.id, () => {
       joining.delete(data.id)
