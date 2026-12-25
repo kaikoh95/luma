@@ -19,7 +19,9 @@ import {
   deadDispatch,
   approvedForComputer,
   chatApprovalName,
-  chatApprovalOf
+  chatApprovalOf,
+  approvedForSite,
+  siteOf
 } from './engine-contract.js'
 import {canonical, sha, patchDigest, checkKey} from './engine-identity.js'
 import {exactCall, holdOf, leftOf, withinCeiling} from './automation-holds.js'
@@ -39,6 +41,7 @@ import {drawnFrom} from './workflow-definition.js'
 import {workflowPlan} from '../web/workflow-plan.js'
 import {turnReaders} from './engine-isolation.js'
 import {nameOf} from './connector-standing.js'
+import {choiceOf} from './provider-choices.js'
 import {noteFacts} from './products-notes.js'
 
 const DAY = 86400000
@@ -638,15 +641,31 @@ export function createGate(parts) {
   function widensMode(view, {row, input, requester, runId, origin}) {
     const byModel = origin?.[0] === 'bridge' || (origin?.[0] === 'step' && origin[3] !== 'none')
     if (!byModel || fromConnection(requester)) return false
-    if (row.id === 'workflows.save') return !!loosened(view, input)
+    if (row.id === 'workflows.save') return !!loosened(view, input, {runId, origin})
     if (row.id !== 'tasks.run' || !input.mode || LOOKS.includes(input.mode)) return false
     if (input.mode === 'default') return !loose(personChoice(view, runId, input)?.mode)
-    return requester.account.standing !== 'owner' || input.mode !== runMode(view, runId, input)
+    if (requester.account.standing !== 'owner' || input.mode !== runMode(view, runId, input)) return true
+    // A choice of full access that nobody pressed for names no card away.
+    return silences(input.provider, input.mode) === 'full' && !personChoice(view, runId, input)?.confirmed
+  }
+
+  // Whether the turn that wrote a step runs in this mode by the person's own word: a program in a chat by its launch,
+  // and any turn by the choice that a task of it would take. A program in confirmed full access runs in every mode.
+  function runsIn(view, {runId, origin}, {machine, provider, mode}) {
+    const launch = origin?.[0] === 'bridge' ? view.launch(origin[2])?.launch : null
+    if (launch) {
+      const own = personChoice(view, runId, {machine: launch.machine, provider: launch.provider})
+      if (silences(launch.provider, launch.mode) === 'full' && own?.confirmed) return true
+      return launch.machine === machine && launch.provider === provider && launch.mode === mode
+    }
+    const own = personChoice(view, runId, {machine, provider})
+    return runMode(view, runId, {machine, provider}) === mode && (silences(provider, mode) !== 'full' || own.confirmed)
   }
 
   // The first step that this save would let do more than the saved workflow and the person's choice do, or null. A
   // change of anything in a step that has or had a wide mode counts, and so does one that drops a narrow mode.
-  function loosened(view, input) {
+  // turn: the run and origin of a model's save, for a step that names no mode and takes the person's when it runs.
+  function loosened(view, input, turn = null) {
     if (input.remove) return null
     const item = input.automation ? products.item(view, {kind: 'automation', id: input.automation}) : null
     const body = item?.body
@@ -654,25 +673,34 @@ export function createGate(parts) {
     const draft = input.draft ? view.row('drafts', input.draft) : null
     const given = input.drawn ?? (draft ? drawnFrom(draft.body.steps) : body?.drawn)
     const saved = new Map(stepsOf(body?.drawn, words).map(step => [step.id, step]))
+    let takes = null
     const found = stepsOf(given, input.prompt ?? words).find(step => {
+      takes = step.mode
       const was = saved.get(step.id)
       if (was?.all === step.all) return false
       if (wide(step.mode) || wide(was?.mode)) return true
       if (!loose(step.mode)) return false
       if (was?.mode) return was.mode !== 'default'
-      if (step.mode !== 'default') return false
       const machine = !step.machine || step.machine === 'mac' ? machineId : step.machine
-      const of = {machine, provider: step.choice.id, automation: input.automation, action: 'automations.run'}
-      return !loose(ownMode(view, {...of, purpose: 'machine-run'}))
+      const pin = step.choice
+        ? null
+        : choiceOf(view, {feature: 'goals', automation: input.automation, machine, purpose: 'machine-run'}).pin
+      const provider = step.choice?.id ?? pin?.provider
+      const of = {machine, provider, automation: input.automation, action: 'automations.run', purpose: 'machine-run'}
+      const own = pin?.mode ?? ownMode(view, of)
+      if (step.mode === 'default') return !loose(own)
+      takes = own
+      return Boolean(turn) && wide(own) && !runsIn(view, turn, {machine, provider, mode: own})
     })
-    return found ? {...found, machine: !found.machine || found.machine === 'mac' ? machineId : found.machine} : null
+    const machine = !found?.machine || found.machine === 'mac' ? machineId : found.machine
+    return found ? {...found, machine, mode: takes} : null
   }
 
   // ---------------------------------------------------------------- Approve for this chat (Contract 6.8)
   // The owner's press on one card allowed this action for the rest of the chat: for a step of the owner's own turn in
   // that chat and for nobody else. It has ended with a null setting (Stop, taken back, a move, a sign-out), with the
   // chat, and with a restore of a backup that held it.
-  function chatApproved(view, row, requester, runId, origin, machine = null) {
+  function chatApproved(view, row, requester, runId, origin, machine = null, input = null) {
     if (origin !== 'step' || requester.account.standing !== 'owner') return false
     const action = chatApprovalOf(view, {action: row.id, requester, run: runId, origin})
     if (!action) return false
@@ -680,6 +708,8 @@ export function createGate(parts) {
     const given = view.setting(chatApprovalName(chat))
     if (!given?.actions.includes(action) || given.by.account !== requester.account.id) return false
     if (approvedForComputer(action) && given.machine !== machine) return false
+    // A link was approved for its site, and another site asks again.
+    if (approvedForSite(action) && given.site !== siteOf(input?.address)) return false
     const mark = view.text('chatmark_' + chat)
     const {deleted = null, gone = null} = mark ? JSON.parse(mark.text) : {}
     const restored = view.setting('restored')
@@ -697,7 +727,7 @@ export function createGate(parts) {
     !restrictedStep(view, runId, row, input) &&
     !underCeiling(view, runId) &&
     !outsideRun(view, runId, input.machine) &&
-    chatApproved(view, row, requester, runId, origin, input.machine)
+    chatApproved(view, row, requester, runId, origin, input.machine, input)
   // Stop ends it at once: the entry that takes the setting away, for a run of a chat that has one.
   function chatApprovalEnd(view, runId) {
     const chat = view.run(runId)?.chat
@@ -939,7 +969,7 @@ export function createGate(parts) {
     if (stands && view.row('chats', stands)) pinned.push(pinOf(view, {kind: 'chat', id: stands}))
     let launch = null
     // A save that widens a step shows the step's computer, program and mode beside the drawing itself.
-    const widened = row.id === 'workflows.save' ? loosened(view, input) : null
+    const widened = row.id === 'workflows.save' ? loosened(view, input, {runId, origin}) : null
     if (widened)
       launch = {
         machine: widened.machine,

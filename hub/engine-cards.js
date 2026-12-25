@@ -1,6 +1,6 @@
 // @ts-check
 // Contract H: what a card shows. Pure: it reads the view it is given and writes nothing.
-import {contractVersion, personTitle} from './engine-contract.js'
+import {contractVersion, personTitle, approvedForSite, siteOf} from './engine-contract.js'
 import {canonical, patchDigest, sha} from './engine-identity.js'
 import {noteName} from '../web/references.js'
 
@@ -203,6 +203,8 @@ export function createCards({registry, limits}) {
       ...(limited ? {limited} : {}),
       // Only such a card has the field too.
       ...(forChat ? {forChat} : {}),
+      // The site that Approve for this chat would cover, for the button's words.
+      ...(forChat && approvedForSite(forChat) ? {site: siteOf(input?.address)} : {}),
       // And only the card of a connected program's call that a standing yes can cover.
       ...(spec.always ? {always: spec.always} : {})
     }

@@ -660,6 +660,18 @@ const ON_A_COMPUTER = [
 ]
 /** Whether an approval for a chat of this action is one for a computer. @param {string} action */
 export const approvedForComputer = action => ON_A_COMPUTER.includes(action)
+// The actions whose approval for a chat is one for the site of the address, and what names that site.
+/** @param {string} action */
+export const approvedForSite = action => ['devices.run.open_url', 'devices.run.browse'].includes(action)
+/** @param {unknown} address its origin, or all of it where it has none */
+export const siteOf = address => {
+  try {
+    const {origin} = new URL(String(address))
+    return origin === 'null' ? String(address) : origin
+  } catch {
+    return String(address)
+  }
+}
 /** @param {string} chat */
 export const chatApprovalName = chat => 'chat_approval.' + chat
 

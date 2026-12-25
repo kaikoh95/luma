@@ -7,7 +7,9 @@ import {
   fromConnection,
   chatApprovalName,
   chatApprovalOf,
-  approvedForComputer
+  approvedForComputer,
+  approvedForSite,
+  siteOf
 } from './engine-contract.js'
 import {canonical, sha} from './engine-identity.js'
 
@@ -175,6 +177,7 @@ export function createHandoffs({clock, access, presence, newId}) {
     const sealed = decision === 'answer' ? textRow(text, requester.author) : null
     const {kind, id, account, machine, grant, origin} = requester
     const by = {kind, id, account: account.id, machine, grant, origin}
+    const site = allows && approvedForSite(allows) ? siteOf(JSON.parse(view.text(asked.input).text).address) : null
     const approval = allows
       ? {
           type: 'setting',
@@ -183,7 +186,8 @@ export function createHandoffs({clock, access, presence, newId}) {
             actions: [allows],
             at: clock.now(),
             by,
-            ...(approvedForComputer(allows) && {machine: asked.target.id})
+            ...(approvedForComputer(allows) && {machine: asked.target.id}),
+            ...(site && {site})
           }
         }
       : null
