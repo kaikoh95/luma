@@ -11,6 +11,7 @@ import {createOutbox} from './chat-outbox.js'
 import {choose, draw, saveToNote, viewer} from './chat-present.js'
 import {createChatStore} from './chat-store.js'
 import {createTranscript} from './chat-transcript.js'
+import {usedWords} from './universe-now.js'
 import {drawTurn} from './chat-turn.js'
 import {chatFiles} from './chat-files.js'
 import {pageClock} from './engine-client.js'
@@ -255,6 +256,32 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
     shownLink = '',
     /** @type {any} */ self = null
 
+  // What the Universe's label is told: what the running turn of this chat used, and that its end was seen.
+  let toldUsed = /** @type {string|null} */ (null),
+    seenTurn = /** @type {string|null} */ (null)
+  function sayUsed(text) {
+    if (text === toldUsed) return
+    toldUsed = text
+    shell.universe?.used(text)
+  }
+  function tellUniverse(snap) {
+    if (!shell.universe || paused || disposed) return
+    const running = snap.turns.findLast(live => live.turn.state === 'running' && !live.turn.paused)
+    sayUsed(running ? usedWords(running.turn.sources ?? []) : null)
+    const last = snap.turns.findLast(live => ['turn', 'child', 'workflow'].includes(live.turn.kind ?? 'turn'))
+    if (document.hidden || shell.state?.()?.engine?.role === 'member') return
+    if (!last || !['done', 'failed'].includes(last.turn.state) || last.turn.id === seenTurn) return
+    seenTurn = last.turn.id
+    Promise.resolve(shell.engine?.call('knowledge.seen', {chat})).then(
+      () => shell.universe.refresh(),
+      () => (seenTurn = null)
+    )
+  }
+  const looked = () => {
+    if (built && !document.hidden) tellUniverse(store.chat(chat))
+  }
+  document.addEventListener?.('visibilitychange', looked)
+
   // A view of the same chat that stands, in the other frame, knows the place better than what was kept.
   const others = () => [...(record.views.get(chat) ?? [])].filter(one => one !== self)
   let place = others()[0]?.place() ?? record.places.get(chat) ?? null
@@ -446,6 +473,7 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
     writing.hidden = tools.hidden = label != null
     own.hidden = label == null
     drawLink(snap)
+    tellUniverse(snap)
     feel(
       snap.turns.some(live => live.turn.state === 'waiting')
         ? 'waiting'
@@ -623,6 +651,7 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
       if (paused || disposed) return
       save()
       paused = true
+      sayUsed(null)
       greet(false)
       if (--record.live <= 0) store.park()
     },
@@ -645,6 +674,8 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
       save()
       feel('idle')
       disposed = true
+      sayUsed(null)
+      document.removeEventListener?.('visibilitychange', looked)
       greet(false)
       if (!paused) record.live--
       view?.removeEventListener?.('pagehide', save)

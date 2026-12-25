@@ -1,7 +1,8 @@
 // @ts-check
 // What a product gets from the shell it is mounted in, the same in the app and in the portal (Contract 5.2).
-import {createClient} from './engine-client.js'
+import {createClient, pageClock} from './engine-client.js'
 import {kindOf, loadingShell, sheets} from './loading-shell.js'
+import {createUniverseNow} from './universe-now.js'
 
 const CONTRACT = 1
 
@@ -21,7 +22,8 @@ export function createShell({
   mood,
   clock,
   document = globalThis.document,
-  uuid
+  uuid,
+  keep
 }) {
   const newClient = () => createClient({send, surface, clock, uuid})
   const engineOf = () => {
@@ -49,6 +51,24 @@ export function createShell({
     },
     draw: (host, item, shell) => kinds.get(item.kind)?.(host, item, shell) ?? null
   })
+  // The Universe of this window. Nothing is read until a label starts it.
+  const universe = createUniverseNow({
+    call: (entry, input) => client.call(entry, input),
+    ready: () => !disposed && engineOf() !== null,
+    member: () => state()?.engine?.role === 'member',
+    key: keep ?? (() => scope() ?? null),
+    online: () => online?.() !== false,
+    clock: clock ?? pageClock,
+    document
+  })
+  // A change of mood means that something began, waits or ended.
+  let moodNow = 'idle'
+  const felt = value => {
+    mood?.(value)
+    if (value === moodNow) return
+    moodNow = value
+    void universe.api.refresh()
+  }
   const shell = Object.freeze({
     surface,
     today,
@@ -61,7 +81,8 @@ export function createShell({
     doors,
     ...(openTab && {openTab}),
     title,
-    mood,
+    mood: felt,
+    universe: universe.api,
     blocks,
     get engine() {
       return engineOf() && !disposed ? client : null
@@ -96,6 +117,7 @@ export function createShell({
     record.element.remove()
   }
   function reset() {
+    universe.reset()
     for (const record of [...records.values()]) {
       drop(record)
       // One product that fails to dispose must not keep the others of an account alive.
@@ -251,6 +273,7 @@ export function createShell({
 
   return {
     shell,
+    universe,
     // Does this state have an engine? Every class runs on it, so the name decides nothing (Contract 6.3).
     on: () => engineOf() !== null,
     mount,
@@ -263,11 +286,13 @@ export function createShell({
       if (disposed || checkScope()) return
       for (const record of records.values()) if (record.shown) record.mount?.update(next)
       tell(next)
+      universe.update()
     },
     dispose() {
       if (disposed) return
       disposed = true
       reset()
+      universe.dispose()
       client.close()
     }
   }

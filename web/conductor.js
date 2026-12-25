@@ -42,6 +42,12 @@ export function mountConductor({chatFrame,navigate,screen=()=>undefined}){
   document.body.append(panel)
   const $=s=>panel.querySelector(s)
   const button=root.firstElementChild,bar=$('.la-bar'),foot=$('.la-foot')
+  // The place of the name of the Universe (web/universe-label.js), held from the first paint.
+  const universe=document.createElement('button')
+  universe.type='button'
+  universe.className='la-universe'
+  universe.setAttribute('data-empty','')
+  root.append(universe)
   // Found before the chat stands in the panel: the chat has a heading of its own, which this must never write.
   const hero=$('h2')
   const chatHost=document.createElement('div')
