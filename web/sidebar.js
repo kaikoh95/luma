@@ -348,7 +348,7 @@ export function remoteHeader(key,create,go){
   return header
 }
 
-export function desktopControl(device,{session,ready,available,occupied,pending,trusted,request,view,stop,reconnect,blocked,queueSession,queueAction,chatTitle,full,untrust}){
+export function desktopControl(device,{session,ready,available,occupied,pending,trusted,request,view,stop,reconnect,blocked,queueSession,queueAction,chatTitle,full,untrust,getControl}){
   const actions=[]
   let message
   if(session){
@@ -370,6 +370,7 @@ export function desktopControl(device,{session,ready,available,occupied,pending,
       'Ask each time · For repeat access, set up full control on this Mac.':'Approve the request on this computer.'
     actions.push({key:'request',text:pending?'Connecting…':trusted?'Connect':'Request control',disabled:!ready||pending,run:()=>request(trusted===true)})
   }
+  if(getControl && device.online) actions.push({key:'grant',text:'Get full control',run:getControl})
   // Who has full control of this computer, each with its stop.
   for(const grant of full||[]) actions.push({key:'untrust-'+grant.id,kind:'danger',run:()=>untrust(grant.id),
     text:grant.self?'Stop full control':'Stop full control: '+grant.name+

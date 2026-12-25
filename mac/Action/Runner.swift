@@ -144,8 +144,8 @@ struct LumaAction {
         let response: Response
         do {
             let arguments = Array(CommandLine.arguments.dropFirst())
-            if arguments == ["--unlock"] {
-                UnlockHelper.serve()
+            if arguments == ["--unlock"] || arguments == ["--grant"] {
+                UnlockHelper.serve(grant: arguments == ["--grant"])
                 return
             }
             if arguments == ["--frames"] {

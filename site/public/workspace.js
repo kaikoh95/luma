@@ -15,6 +15,7 @@ import {releaseTag,releasePage} from '/release.js'
 import {workspaceHistory} from '/workspace-history.js'
 import {agentAlerts} from '/workspace-alerts.js'
 import {destinations,labels as actionNames} from '/destinations.js'
+import {sealPassword,unlockForm} from '/screen-unlock.js'
 import {kindOf,loadingShell,skeletonClass} from '/loading-shell.js'
 const {accountKey,openPools,exchange,linkPool,pairingCode,legacyAccess,removeLegacy}=poolAPI
 let startupRequest=poolAPI.takeComputerRequest?.(true)
@@ -311,6 +312,8 @@ function desktopCards(source='desktops'){
       queueSession:latest.assistance?.session?.target===d.id?latest.assistance.session:undefined,
       queueAction:desktopQueueAction,chatTitle:()=>undefined,
       full:screenTarget(latest.assistance,d.id)?.fullControl,untrust:stopFullControl,
+      getControl:screenTarget(latest.assistance,d.id)?.grant?
+        ()=>getFullControl(screenTarget(latest.assistance,d.id)?.grant==='locked'):undefined,
       ready:!!screen && !working && !accessRequest && screenReady(),
       trusted:screenTarget(assistance,d.id)?.trusted,blocked:desktopBlocked(screenTarget(latest.assistance,d.id)?.blocked),
       available:screenTarget(latest.assistance,d.id)?.canRequest===true && screenTarget(assistance,d.id)?.canRequest===true,
@@ -1120,6 +1123,7 @@ async function reconnectDesktop(target){
 async function requestControl(target,source='advanced',trustedOnly=false){
   if(working || accessRequest || !screenReady() || !target || !screenTarget(assistance,target)?.canRequest) return
   const seen=screenTarget(latest.assistance,target)
+  if(seen?.grant==='locked') return getFullControl(true)
   if(seen?.unlock){
     wantedTarget=target
     viewScreen()
@@ -1644,6 +1648,32 @@ function renderControlNotice(){
   $('control-notice').hidden=!granted
   $('control-notice-text').textContent=granted?granted.name+' · '+
     new Date(granted.at).toLocaleString([],{dateStyle:'medium',timeStyle:'short'}):''
+}
+// The Mac's password gives this pairing full control, and unlocks a locked Mac. It is sealed here for the helper.
+function getFullControl(locked){
+  const current=peer
+  if(!current) return
+  const sheet=window.LumaModal.open({title:'Get full control',size:'small'})
+  const words=(locked?'This Mac is locked. ':'')+'Type its password to give this browser full control'+
+    (locked?' and unlock it.':'. It can then see and use the screen without asking on the Mac.')
+  async function submit(password){
+    const send=data=>task('assist',{target:'mac',...data})
+    try{
+      await session()
+      if(current!==peer) return ''
+      const started=await send({op:'grantStart'})
+      const sealed=await sealPassword(password,{id:started.id,device:current.id,key:started.key})
+      const reply=await send({op:'grant',id:started.id,...sealed})
+      if(!reply.granted) return reply.wait?'Try again in '+reply.wait+(reply.wait===1?' minute.':' minutes.'):
+        'That password did not work.'
+      sheet.close()
+      notice(locked && !reply.unlocked?'This browser has full control. The Mac is still locked.':
+        'This browser has full control.')
+      void refreshState()
+      return ''
+    }catch(error){return error.message}
+  }
+  sheet.body.append(unlockForm(document,{submit,cancel:()=>sheet.close(),words,action:'Get full control'}))
 }
 async function stopFullControl(deviceId){
   const current=peer

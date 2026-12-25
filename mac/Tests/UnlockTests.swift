@@ -54,6 +54,18 @@ enum UnlockTests {
         // A screen that stays locked says that the password was wrong.
         let wrong = Screen()
         precondition(UnlockHelper.answer(sealed, own: own, on: wrong.mac) == .init(ok: true, unlocked: false))
+        // For a grant the Mac checks first, with a made-up checker here. A wrong password is never typed.
+        let refused = Screen()
+        precondition(UnlockHelper.answer(sealed, own: own, on: refused.mac, grant: true) ==
+            .init(ok: true, verified: false))
+        precondition(refused.typed.isEmpty)
+        let right = Screen()
+        right.locked = false
+        var mac = right.mac
+        mac.check = { $0 == Array("Sample-unlock 1é".utf8) }
+        precondition(UnlockHelper.answer(sealed, own: own, on: mac, grant: true) ==
+            .init(ok: true, unlocked: true, verified: true))
+        precondition(right.typed.isEmpty)
         precondition(UnlockHelper.refusal(console: false, locked: true, allowed: true) == "console")
         precondition(UnlockHelper.refusal(console: true, locked: false, allowed: true) == "not_locked")
         precondition(UnlockHelper.refusal(console: true, locked: true, allowed: false) == "permission")

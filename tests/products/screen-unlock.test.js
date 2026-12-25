@@ -103,6 +103,45 @@ test('three wrong passwords make the device wait, and after an unlock the reques
   assert.equal(world.assist.session.active, true)
 })
 
+test('an own pairing gets full control with the Mac password, and shares the limits of the unlock', async () => {
+  const world = locked()
+  const [first, second] = world.hub.data.devices
+  delete second.screenTrusted
+  world.hub.data.accounts.push({id: 'member-1', role: 'member'}, {id: 'guest-1', role: 'guest'})
+  world.hub.data.assistAccounts.push('member-1', 'guest-1')
+  world.hub.data.devices.push(
+    {...second, id: 'web-3', accountId: 'member-1'},
+    {...second, id: 'web-4', accountId: 'guest-1'}
+  )
+  // A trusted device has nothing to get, and a member or a guest may not ask.
+  for (const self of [first.id, 'web-3', 'web-4', 'mac'])
+    await assert.rejects(world.ask(self, {op: 'grantStart'}), {status: 403})
+  assert.equal(world.assist.status('web-2').targets[0].grant, 'locked')
+
+  const attempt = async () => {
+    const started = await world.ask('web-2', {op: 'grantStart'})
+    const sealed = await sealPassword(marker, {id: started.id, device: 'web-2', key: started.key})
+    return world.ask('web-2', {op: 'grant', id: started.id, ...sealed})
+  }
+  world.helper.answer = {ok: true, verified: false}
+  assert.deepEqual(await attempt(), {ok: true, unlocked: false, granted: false})
+  await attempt()
+  assert.equal((await attempt()).wait, 10)
+  await assert.rejects(world.ask('web-2', {op: 'grantStart'}), {status: 429})
+  // The three tries count for the Mac too: three more of another device close it for everyone.
+  world.helper.answer = {ok: true, unlocked: false}
+  for (let i = 0; i < 3; i++) await world.unlock()
+  delete first.screenTrusted
+  await assert.rejects(world.ask('web-1', {op: 'grantStart'}), {status: 429})
+  assert.equal(second.screenTrusted, undefined)
+
+  await world.time.advance(10 * 60_000)
+  world.helper.answer = {ok: true, verified: true, unlocked: true}
+  assert.deepEqual(await attempt(), {ok: true, unlocked: true, granted: true})
+  assert.equal(world.assist.trusted('web-2'), true)
+  assert.ok(!JSON.stringify([world.lines, world.hub.data]).includes(marker))
+})
+
 // mac/Tests/UnlockTests.swift opens the same box with the private half of macPoint.
 test('the browser seals as the helper of the Mac opens', async () => {
   const curve = {name: 'ECDH', namedCurve: 'P-256'}

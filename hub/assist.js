@@ -82,6 +82,12 @@ export class Assistance {
   mayUnlock(id){
     return !!this.unlocker && !this.relay.hosts.has(id) && this.trusted(id)
   }
+  // The owner's own pairing without full control. The Mac's password gives it (the card, or a locked Mac).
+  mayGrant(id){
+    const d=this.candidates().find(d=>d.id===id)
+    return !!this.unlocker && !!d && d.screenTrusted!==true && !this.relay.hosts.has(id) &&
+      (d.platform!=='web'||Date.parse(d.expiresAt)>this.now())
+  }
   // Trust belongs to one current pairing. A new machine never inherits it.
   candidates(){
     return this.hub.data.devices.filter(d=>d.accountId==='owner' && this.trustEligible?.(d))
@@ -377,6 +383,7 @@ export class Assistance {
         canRequest:this.allowed(self),namedButtons,automation:!!this.adapter.automation,
         ...(this.allowed(self) && this.desktopIssue()?{blocked:this.desktopIssue().screenReason}:{}),
         ...(this.desktopIssue()?.screenReason==='locked' && this.mayUnlock(self)?{unlock:true}:{}),
+        ...(this.mayGrant(self)?{grant:this.desktopIssue()?.screenReason==='locked'?'locked':true}:{}),
         // Only report this viewer’s existing pairing. Granting trust
         // requires the native permissions panel on the receiving Mac.
         ...(this.candidates().some(d=>d.id===self)?{trusted:this.trusted(self)}:{})})
@@ -593,6 +600,18 @@ export class Assistance {
       this.revoke(d)
       hub.save()
       return this.status(self)
+    }
+    if(op==='grantStart' || op==='grant'){
+      requireThat(data.target===baseId && this.mayGrant(self),403,'This device may not get full control.')
+      if(op==='grantStart') return this.unlocker.start(self,true)
+      const reply=await this.unlocker.send(self,data,true)
+      // The pairing may have gone while the Mac checked.
+      const d=reply.granted && this.candidates().find(d=>d.id===self)
+      if(d){
+        this.grant(d,'password')
+        try{hub.save()}catch(error){this.ungrant(d);throw error}
+      }
+      return reply
     }
     if(op==='unlockStart' || op==='unlock'){
       requireThat(data.target===baseId && this.mayUnlock(self),403,'This device may not unlock this Mac.')

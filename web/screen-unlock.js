@@ -43,9 +43,12 @@ export async function sealPassword(
  * The form in place of the picture. submit answers with the words to show. The field is empty before the password
  * goes anywhere, and there is no form element, so that no browser offers to keep it.
  * @param {any} document
- * @param {{submit: (password: string) => Promise<string>, cancel: () => void}} doors
+ * @param {{submit: (password: string) => Promise<string>, cancel: () => void, words?: string, action?: string}} doors
  */
-export function unlockForm(document, {submit, cancel}) {
+export function unlockForm(
+  document,
+  {submit, cancel, action = 'Unlock', words = 'This Mac is locked. Type its password to unlock it.'}
+) {
   const make = (/** @type {string} */ tag, words = '', className = '') => {
     const node = document.createElement(tag)
     node.textContent = words
@@ -60,7 +63,7 @@ export function unlockForm(document, {submit, cancel}) {
   field.maxLength = 256
   label.append(make('span', 'Mac password'), field)
   const actions = make('div')
-  const go = make('button', 'Unlock', 'btn primary')
+  const go = make('button', action, 'btn primary')
   const no = make('button', 'Cancel', 'btn')
   go.type = no.type = 'button'
   actions.append(go, no)
@@ -72,7 +75,7 @@ export function unlockForm(document, {submit, cancel}) {
     field.value = ''
     if (!password) return
     go.disabled = field.disabled = true
-    said.textContent = 'Unlocking…'
+    said.textContent = 'Checking…'
     said.textContent = await submit(password)
     go.disabled = field.disabled = false
   }
@@ -86,6 +89,6 @@ export function unlockForm(document, {submit, cancel}) {
     field.value = ''
     cancel()
   }
-  box.append(make('p', 'This Mac is locked. Type its password to unlock it.'), label, actions, said)
+  box.append(make('p', words), label, actions, said)
   return box
 }

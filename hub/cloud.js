@@ -729,7 +729,7 @@ export class CloudTasks {
       case 'assist': {
         const status=data.op!=='host' && assistance.status(self)
         requireThat(data.op==='host'?hub.clipOwner(self)?.platform!=='web':
-          (status.available && ['request','frame','heartbeat','input','plan','run','discard','stop','unlockStart','unlock','untrust','goal','takeover','stopGoal','moveGoal','resumeGoal','terminalAttach','terminalDetach','terminalFrame','terminalInput'].includes(data.op)),403,'Screen assistance is unavailable.')
+          (status.available && ['request','frame','heartbeat','input','plan','run','discard','stop','unlockStart','unlock','untrust','grantStart','grant','goal','takeover','stopGoal','moveGoal','resumeGoal','terminalAttach','terminalDetach','terminalFrame','terminalInput'].includes(data.op)),403,'Screen assistance is unavailable.')
         return assistance.handle(self,data)
       }
       case 'engine': {

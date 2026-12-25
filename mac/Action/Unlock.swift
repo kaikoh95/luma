@@ -3,10 +3,13 @@ import CoreGraphics
 import CryptoKit
 import Foundation
 import IOKit.pwr_mgt
+import OpenDirectory
 
 // `luma-action --unlock` types the owner's password on the locked screen of this Mac, for their own paired browser
 // (hub/screen-unlock.js). The password comes sealed for a key that is made here for one attempt. It stands in no
 // argument, file or log, and no answer says anything of it.
+// `--grant` asks for the same password as the proof for full control: Open Directory says yes or no, and only a
+// right one is typed where the screen is locked.
 // The order of the typing and the look into the keyboard layout follow Pact (mac/Sources/Hand/Lock.swift,
 // Apache License 2.0).
 enum UnlockHelper {
@@ -15,6 +18,7 @@ enum UnlockHelper {
         let ok: Bool
         var unlocked: Bool?
         var code: String?
+        var verified: Bool?
         static func refused(_ code: String) -> Reply { Reply(ok: false, code: code) }
     }
     typealias Keys = [Unicode.Scalar: (code: CGKeyCode, shift: Bool)]
@@ -25,6 +29,9 @@ enum UnlockHelper {
         var layout: () -> Keys
         var key: (_ code: CGKeyCode, _ down: Bool, _ flags: CGEventFlags, _ words: [UniChar]?) -> Void
         var pause: (_ milliseconds: Int) -> Void
+        // Whether this is the password of the person who is logged in. A Mac that does not say takes none.
+        var check: (_ password: [UInt8]) -> Bool = { _ in false }
+        var mayType: () -> Bool = { true }
     }
 
     static func refusal(console: Bool, locked: Bool, allowed: Bool) -> String? {
@@ -94,23 +101,29 @@ enum UnlockHelper {
         return true
     }
 
-    static func answer(_ sealed: Sealed, own: P256.KeyAgreement.PrivateKey, on mac: Mac) -> Reply {
-        guard mac.locked() else { return .refused("not_locked") }
+    static func answer(_ sealed: Sealed, own: P256.KeyAgreement.PrivateKey, on mac: Mac,
+                       grant: Bool = false) -> Reply {
+        guard grant || mac.locked() else { return .refused("not_locked") }
         guard var password = try? open(sealed, with: own) else { return .refused("sealed") }
         defer { wipe(&password) }
         // A control character would press a key of its own.
         let broken = transcode(password.makeIterator(), from: UTF8.self, to: UTF32.self, stoppingOnError: true) { _ in }
         guard !password.isEmpty, password.count <= 1024, !broken,
               !password.contains(where: { $0 < 32 || $0 == 127 }) else { return .refused("input") }
+        if grant {
+            // Checked before anything is typed: a wrong password reaches no screen and gives no grant.
+            guard mac.check(password) else { return Reply(ok: true, verified: false) }
+            if !mac.locked() || !mac.mayType() { return Reply(ok: true, unlocked: !mac.locked(), verified: true) }
+        }
         mac.wake()
         let typed = type(password, on: mac)
         wipe(&password)
         // macOS says nothing of a wrong password: the screen stays locked.
         for _ in 0..<50 where typed && mac.locked() { mac.pause(100) }
-        return Reply(ok: true, unlocked: !mac.locked())
+        return Reply(ok: true, unlocked: !mac.locked(), verified: grant ? true : nil)
     }
 
-    @MainActor static func serve() {
+    @MainActor static func serve(grant: Bool) {
         // The process is gone after 60 seconds, whatever it waits for.
         alarm(60)
         func say<Value: Encodable>(_ value: Value) {
@@ -119,15 +132,16 @@ enum UnlockHelper {
             }
         }
         let mac = live()
-        if let code = refusal(console: ShareDisplay.onConsole, locked: mac.locked(),
-                              allowed: AXIsProcessTrusted() && CGPreflightPostEventAccess()) {
+        // A grant needs no lock and no permission to type: it may only check the password.
+        if let code = grant ? (ShareDisplay.onConsole ? nil : "console")
+            : refusal(console: ShareDisplay.onConsole, locked: mac.locked(), allowed: mac.mayType()) {
             return say(Reply.refused(code))
         }
         let own = P256.KeyAgreement.PrivateKey()
         say(["key": own.publicKey.x963Representation.base64EncodedString()])
         guard let line = readLine(), line.utf8.count <= 8192,
               let sealed = try? JSONDecoder().decode(Sealed.self, from: Data(line.utf8)) else { return }
-        say(answer(sealed, own: own, on: mac))
+        say(answer(sealed, own: own, on: mac, grant: grant))
     }
 
     @MainActor private static func live() -> Mac {
@@ -148,7 +162,17 @@ enum UnlockHelper {
                 if let words { event?.keyboardSetUnicodeString(stringLength: words.count, unicodeString: words) }
                 event?.post(tap: .cghidEventTap)
             },
-            pause: { Thread.sleep(forTimeInterval: Double($0) / 1000) })
+            pause: { Thread.sleep(forTimeInterval: Double($0) / 1000) },
+            check: verify,
+            mayType: { AXIsProcessTrusted() && CGPreflightPostEventAccess() })
+    }
+
+    private static func verify(_ password: [UInt8]) -> Bool {
+        guard let text = String(bytes: password, encoding: .utf8),
+              let node = try? ODNode(session: ODSession.default(), type: ODNodeType(kODNodeTypeLocalNodes)),
+              let user = try? node.record(withRecordType: kODRecordTypeUsers, name: NSUserName(), attributes: nil)
+        else { return false }
+        return (try? user.verifyPassword(text)) != nil
     }
 
     // Which key writes each character on the keyboard as it is set now, and whether with Shift. The locked screen

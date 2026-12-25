@@ -26,13 +26,13 @@ const shapes = {key: /^[A-Za-z0-9+/]{87}=$/, iv: /^[A-Za-z0-9+/]{16}$/, box: /^[
 
 /**
  * @typedef {{read: () => Promise<any>, write: (line: string) => void, kill: () => void}} Helper
- * @typedef {{id: string, device: string, sent: boolean, helper?: Helper, cancel?: () => void}} Attempt
+ * @typedef {{id: string, device: string, grant: boolean, sent: boolean, helper?: Helper, cancel?: () => void}} Attempt
  */
 
-/** @param {string} bin @returns {() => Helper} */
-export const unlockHelper = bin => () => {
+/** @param {string} bin @returns {(mode: string) => Helper} */
+export const unlockHelper = bin => mode => {
   const env = {HOME: homedir(), PATH: '/usr/bin:/bin', LANG: 'en_US.UTF-8'}
-  const child = spawn(bin, ['--unlock'], {env, stdio: ['pipe', 'pipe', 'ignore'], timeout: lasts + 1000})
+  const child = spawn(bin, [mode], {env, stdio: ['pipe', 'pipe', 'ignore'], timeout: lasts + 1000})
   child.on('error', () => {})
   child.stdin.on('error', () => {})
   const lines = createInterface({input: child.stdout})[Symbol.asyncIterator]()
@@ -55,7 +55,7 @@ const later = (ms, run) => {
 }
 
 export class ScreenUnlock {
-  /** @param {() => Helper} launch @param {{now?: () => number, after?: typeof later}} [clock] */
+  /** @param {(mode: string) => Helper} launch @param {{now?: () => number, after?: typeof later}} [clock] */
   constructor(launch, {now = Date.now, after = later} = {}) {
     this.launch = launch
     this.now = now
@@ -96,16 +96,17 @@ export class ScreenUnlock {
   }
 
   // One attempt at a time. A device that asks again replaces its own, where no password has gone to it.
+  // grant: the password is asked to give this device full control. The same limits count both.
   /** @param {string} device */
-  async start(device) {
+  async start(device, grant = false) {
     this.limit(device)
     const held = this.attempt
     requireThat(!held || (held.device === device && !held.sent), 409, 'Another unlock is running. Try again shortly.')
     this.end(held)
     /** @type {Attempt} */
-    const attempt = (this.attempt = {id: randomUUID(), device, sent: false})
+    const attempt = (this.attempt = {id: randomUUID(), device, grant, sent: false})
     try {
-      attempt.helper = this.launch()
+      attempt.helper = this.launch(grant ? '--grant' : '--unlock')
       attempt.cancel = this.after(lasts, () => this.end(attempt))
       const first = await attempt.helper.read()
       if (first?.code) throw refusal(first.code)
@@ -118,9 +119,16 @@ export class ScreenUnlock {
   }
 
   /** @param {string} device @param {{id?: unknown, key?: unknown, iv?: unknown, box?: unknown}} data */
-  async send(device, {id, key, iv, box}) {
+  async send(device, {id, key, iv, box}, grant = false) {
     const attempt = this.attempt
-    if (!attempt || attempt.id !== id || attempt.device !== device || attempt.sent || !attempt.helper)
+    if (
+      !attempt ||
+      attempt.id !== id ||
+      attempt.device !== device ||
+      attempt.grant !== grant ||
+      attempt.sent ||
+      !attempt.helper
+    )
       throw new Problem(409, expired)
     const {helper} = attempt
     for (const [value, shape] of /** @type {const} */ ([
@@ -138,10 +146,13 @@ export class ScreenUnlock {
     try {
       helper.write(JSON.stringify({attempt: id, device, key, iv, box}) + '\n')
       const reply = await helper.read()
-      if (reply?.ok === true && typeof reply.unlocked === 'boolean') {
-        if (reply.unlocked) forget()
+      // The password was right where the screen opened, or where the Mac checked it for a grant.
+      const right = grant ? reply?.verified : reply?.unlocked
+      if (reply?.ok === true && typeof right === 'boolean') {
+        if (right) forget()
         const minutes = this.wait(device)
-        return {ok: true, unlocked: reply.unlocked, ...(!reply.unlocked && minutes ? {wait: minutes} : {})}
+        const wait = !right && minutes ? {wait: minutes} : {}
+        return {ok: true, unlocked: reply.unlocked === true, ...(grant ? {granted: right} : {}), ...wait}
       }
       if (reply?.code === 'not_locked') forget()
       throw refusal(reply?.code)
