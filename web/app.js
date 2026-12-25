@@ -219,7 +219,8 @@ async function loadEngine(){
       doors:{clipFiles:()=>clipFiles,remotes:chat=>chatDoors.remotes(chat),screenStep:(chat,draft)=>chatDoors.screenStep(chat,draft)}})
     const {universeLabel}=await import('./universe-label.js')
     universeLabel(document.querySelector('#luma-agent .la-universe'),{now:engineShell.universe,shell:engineShell.shell,graphs})
-    const {followUniverse}=await import('./universe-now.js')
+    const {followUniverse,homeWork}=await import('./universe-now.js')
+    homeNumbers=homeWork(engineShell.shell,()=>{if(view==='overview') render()})
     followUniverse(engineShell.shell,()=>{if(view==='overview') void readHomeChats()})
     // Chats (Contract 5.14, 9).
     const made=await import('./app-chats.js')
@@ -878,7 +879,7 @@ function stoppedNote(){
   note.textContent=stoppedSentence
   return note
 }
-let homeNotice,aiLine,homeChats=[],homeRead=0
+let homeNotice,homeNumbers,aiLine,homeChats=[],homeRead=0
 async function readHomeChats(){
   const version=++homeRead,client=engineShell?.shell.engine
   if(!client) return
@@ -995,9 +996,10 @@ function pagePatch(){
       media.prune()
       updateOverview=workspaceHome(content,{go:page=>navigate(page),create:()=>navigate('new'),openChat:id=>navigate('chat',id),
         openReviews:()=>navigate('chats'),usageChart})
+      homeNumbers?.renew()
       void readHomeChats()
     }
-    updateOverview({state,chats:homeChats,devices:state.devices.filter(d=>d.platform!=='web'),name:state.profile?.name||state.account?.name})
+    updateOverview({state:homeNumbers?homeNumbers.narrow(state):state,chats:homeChats,devices:state.devices.filter(d=>d.platform!=='web'),name:state.profile?.name||state.account?.name})
     if(engineShell && !homeNotice) void import('./came-over.js').then(({cameOverNotice})=>{
       homeNotice??=cameOverNotice(engineShell.shell)
       if(view==='overview') content.prepend(homeNotice.element)

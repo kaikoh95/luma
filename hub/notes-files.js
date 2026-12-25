@@ -9,6 +9,7 @@ import {join} from 'node:path'
 import {baseId} from './coordinator.js'
 import {sha} from './engine-identity.js'
 import {todayNote} from './import-notes.js'
+import {isThere} from './universe-home.js'
 import {item} from './note-item.js'
 import {chunkSize, fileType} from './workspace-uploads.js'
 import {fitsNoteDocument} from '../web/note-lines.js'
@@ -213,6 +214,8 @@ export function createNotesFiles({journal, workspace, uploads, view, clock, newI
     if (!done) throw stale()
   }
 
+  const there = universe => universe === 'none' || (typeof universe === 'string' && isThere(view, universe))
+
   function start(account, self, row, data) {
     const {fileId, draftId, draft, version, mime = '', size, anchor, recording} = data
     const taken = view.row('media', fileId) || view.rows('uploads').some(upload => upload.file === fileId)
@@ -237,6 +240,7 @@ export function createNotesFiles({journal, workspace, uploads, view, clock, newI
       self,
       noteId: row?.id,
       draftId,
+      universe: draftId === undefined ? undefined : data.universe,
       draft,
       version,
       name,
@@ -299,7 +303,9 @@ export function createNotesFiles({journal, workspace, uploads, view, clock, newI
     }
     let row = upload.noteId ? view.row('notes', upload.noteId) : null
     if (!row) {
-      const fields = upload.draft ? {text: '', draft: true} : {text: ''}
+      // One that was deleted while the file was on its way is left out: the file is never lost over it.
+      const universe = upload.universe !== undefined && there(upload.universe) ? {universe: upload.universe} : {}
+      const fields = {text: '', ...(upload.draft && {draft: true}), ...universe}
       row = await edit(account, upload.self, upload.draftId, 'create', fields, withheld)
     } else if (upload.draft === true && !row.body.draft) {
       // Before the file changes, so that the published copy has the files of before.
@@ -384,6 +390,9 @@ export function createNotesFiles({journal, workspace, uploads, view, clock, newI
       must(data.anchor === undefined || data.anchor === upload.anchor, 409, 'The place of the file changed.')
       if (!(draft === undefined || draft === upload.draft)) throw stale()
     }
+    // Refused before anything of the file is held, so that the same piece can be sent again without it.
+    if (!upload && data.draftId !== undefined && data.universe !== undefined && !there(data.universe))
+      throw Object.assign(fail(400, 'That Universe is not there.'), {code: 'invalid_input'})
     upload ??= start(account, self, row, data)
     try {
       if (upload.version !== version) throw stale()

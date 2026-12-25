@@ -141,6 +141,14 @@ const homeTold = ({view, requester}, row) => ({
   ...(ownsUniverses(requester) && isAway(view, homeOf(view, row)) && {away: true})
 })
 
+// The operation of a run about a schedule that waits on a card, for the owner: the page shows such a schedule
+// whichever Universe is chosen.
+function waitsOf({view, requester}, row) {
+  if (!ownsUniverses(requester)) return null
+  for (const id of view.runsAbout('schedule', row.id)) if (view.waiting({run: id}).length) return view.run(id).operation
+  return null
+}
+
 // The chat of the run of an operation, of the asker's own account alone: whoever shows a run takes its chat from it
 // (Contract 5.18).
 function chatOfRun(view, requester, operation) {
@@ -345,9 +353,11 @@ export function createAutomationDoors({drawn = null, clock = realClock()} = {}) 
     const listed = page(found, {cursor, limit}, row => {
       const {grant, ...marks} = marksOf(view, row.id)
       const {consent} = row.body
+      const waits = waitsOf(call, row)
       return {
         ...head(row, holdOf(view, row, {offered}), nextOf(row, marks)),
         ...homeTold(call, row),
+        ...(waits && {waits}),
         // Nothing of a schedule whose Universe is deleted starts, so no next time is told.
         ...(isAway(view, homeOf(view, row)) && {next: null}),
         // What the schedule could use when the owner said yes is compared here, and is no part of the answer.

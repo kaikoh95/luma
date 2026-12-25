@@ -299,6 +299,24 @@ export function referenceSource(state, loadNotes, searchUniverse) {
   return source
 }
 
+/** The same source with the notes of this Universe first, and those of another one named.
+ * @param {any} source @param {(id: string) => string | null} elsewhere the other Universe of a note, else null */
+export function byUniverse(source, elsewhere) {
+  if (!source?.notes) return source
+  const wrapped = Object.assign(() => source(), source)
+  wrapped.notes = async (...args) => {
+    const here = [],
+      others = []
+    for (const row of await source.notes(...args)) {
+      const name = elsewhere(row.id)
+      if (name == null) here.push(row)
+      else others.push({...row, detail: ['In other Universes: ' + name, row.detail].filter(Boolean).join(' · ')})
+    }
+    return [...here, ...others]
+  }
+  return wrapped
+}
+
 // Keep a long note out of the conversation flow. The exact same plain text
 // sent to the provider remains available in the transcript on demand.
 export function referenceReceipt(node) {

@@ -277,11 +277,15 @@ export function noteList(host, {store, open, preview = {}, create, plan, clock, 
     const item = cards.card(shown, expanded.has(head.id), true, shares)
     if (head.draftedBy?.label)
       item.querySelector('.nl-meta')?.append(make('span', 'note-list-drafted', 'Drafted by ' + head.draftedBy.label))
+    if (head.elsewhere) item.querySelector('.nl-meta')?.append(there(head))
     item.querySelector('.nl-more')?.addEventListener('click', () => {
       if (!expanded.delete(head.id)) expanded.add(head.id)
     })
     return item
   }
+
+  // A note of another Universe stands here because it needs an answer.
+  const there = head => make('span', 'note-list-drafted', head.elsewhere + ' · Needs your choice')
 
   // The card stands with the name at once, and whole as soon as the copy gives the text.
   function row(head) {
@@ -334,6 +338,7 @@ export function noteList(host, {store, open, preview = {}, create, plan, clock, 
       meta.append(when)
     }
     if (head.draftedBy?.label) meta.append(make('span', 'note-list-drafted', 'Drafted by ' + head.draftedBy.label))
+    if (head.elsewhere) meta.append(there(head))
     top.append(meta)
     const named = (node, word) => (node.setAttribute('aria-label', word + ' · ' + name), node)
 

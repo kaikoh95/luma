@@ -84,6 +84,8 @@ const pages=Object.fromEntries(Object.entries(nativePages).map(([key,screen])=>[
 const panels=[...root.querySelectorAll('[data-page]')]
 let active='chat',deviceKey=''
 let overview,overviewState,overviewName
+// Home's goals and schedules of the chosen Universe, once the shell can say which those are.
+let numbers
 function displayOverview(){
   if(active!=='overview' || !overviewState || !$('overview')) return
   overview??=workspaceHome($('overview'),{
@@ -93,7 +95,7 @@ function displayOverview(){
     openReviews:()=>go('chats'),
     openChat:()=>go('chats')
   })
-  overview({state:overviewState,name:overviewName,
+  overview({state:numbers?numbers.narrow(overviewState):overviewState,name:overviewName,
     devices:overviewState.devices.filter(d=>d.platform!=='web')})
 }
 $('workspace-home')?.addEventListener('click',event=>{
@@ -156,7 +158,10 @@ function go(page,update=true,noteId){
   $('page').textContent=pages[page]
   document.title=page==='chat'?'Luma':'Luma · '+pages[page]
   for(const panel of panels) panel.hidden=panel.dataset.page!==page
-  if(page==='overview') displayOverview()
+  if(page==='overview'){
+    numbers?.renew()
+    displayOverview()
+  }
   selectSidebarPage(nativePages[page])
   root.dispatchEvent(new CustomEvent('workspacepage',{detail:page}))
 }
@@ -280,4 +285,7 @@ function reset(){
   for(const key of ['device-list','machine-summary','pending-count']) $(key).replaceChildren()
   go('chat',false)
 }
-export const view={go,link,render,reset,route,showMap}
+function count(next){
+  numbers=next
+}
+export const view={go,link,render,reset,route,showMap,count,recount:displayOverview}

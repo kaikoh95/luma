@@ -3,7 +3,7 @@
 // once for each of the two routes. It reads through the door of Contract 5.18, 7 and saves with start and the action.
 import icons from './icons.js'
 import {loadingShell, sheets} from './loading-shell.js'
-import {followUniverse, inUniverse, sendable} from './universe-now.js'
+import {followUniverse, inUniverse, otherName, sendable} from './universe-now.js'
 import {scoped} from './provider-settings.js'
 import {chip as referenceChip, picker as referencePicker} from './reference-card.js'
 import {requestCard} from './request-card.js'
@@ -150,7 +150,7 @@ function mount(host, shell, options, seed) {
     shell.universe?.show(universe)
   }
   // What waits for the person shows whichever Universe is chosen.
-  const waitsHere = item => !!item.hold || item.state?.attempts?.at(-1)?.state === 'waiting'
+  const waitsHere = item => !!item.hold || !!item.waits || item.state?.attempts?.at(-1)?.state === 'waiting'
   const listed = item =>
     item.kept || waitsHere(item) || item.id === linked || asking?.id === item.id || inUniverse(chosen(), item)
   // The row whose "…" menu is open.
@@ -253,7 +253,7 @@ function mount(host, shell, options, seed) {
   const lastRun = item =>
     goals
       ? (item.state.attempts.at(-1)?.operation ?? null)
-      : (item.marks.history.findLast(line => line.what === 'ran' && line.operation)?.operation ?? null)
+      : (item.waits ?? item.marks.history.findLast(line => line.what === 'ran' && line.operation)?.operation ?? null)
 
   async function loadDetail(item) {
     // What stood stays until it is read again, so that a row keeps its parts and the focus while the list is read.
@@ -734,15 +734,17 @@ function mount(host, shell, options, seed) {
     const {status, template, timing} = item.body
     const state = item.kept
       ? 'Kept'
-      : neverStarted(item)
-        ? 'Draft'
-        : item.hold
-          ? 'On hold'
-          : status === 'active'
-            ? 'Active'
-            : status === 'done'
-              ? 'No further runs'
-              : 'Paused'
+      : item.waits
+        ? RUNS.waiting
+        : neverStarted(item)
+          ? 'Draft'
+          : item.hold
+            ? 'On hold'
+            : status === 'active'
+              ? 'Active'
+              : status === 'done'
+                ? 'No further runs'
+                : 'Paused'
     const trash = !item.kept && button('remove:' + item.id, null, () => confirm(item, 'remove'), 'icon', 'Trash2')
     if (trash) {
       trash.setAttribute('aria-label', 'Remove schedule')
@@ -1027,7 +1029,9 @@ function mount(host, shell, options, seed) {
   function article(item, className, parts) {
     const made = node('article', className)
     made.id = `${one}-${item.id}`
-    made.append(...parts.filter(Boolean))
+    const [first, ...rest] = parts.filter(Boolean)
+    const there = otherName(shell, item.universe)
+    made.append(first, ...(there ? [node('p', 'pp-line', there)] : []), ...rest)
     return made
   }
 

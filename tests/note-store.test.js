@@ -742,3 +742,36 @@ test('the copy lists the chosen Universe offline, and a note of a Universe that 
   assert.deepEqual(w.server.submitted.at(-1).change.fields, {text: 'for work', universe: 'none'})
   assert.deepEqual(w.replica.outbox(), [])
 })
+
+test('a note that needs a choice stands in the list of another Universe, with its name', async () => {
+  const all = [
+    {id: 'u1', first: true},
+    {id: 'u2', name: 'Work'}
+  ]
+  const door = {'notes.heads': async () => ({items: [], next: null, total: 0})}
+  const w = await world({universe: {id: () => 'u1', all: () => all}, door})
+  await w.have('a', 'from work', {universe: 'u2'})
+  assert.deepEqual((await w.notes.heads({})).items, [])
+  w.server.answer = () => ({outcome: 'held', held: 'h1'})
+  const note = await open(w, 'a')
+  await save(w, note, 'changed here')
+  await w.replica.sync()
+  const {items, total} = await w.notes.heads({})
+  assert.deepEqual(
+    items.map(head => [head.id, head.elsewhere]),
+    [['a', 'Work']]
+  )
+  assert.equal(total, 1)
+})
+
+test('a file that makes a note names its Universe, and is sent without it where that one is gone', async () => {
+  const sent = []
+  const today = async data => {
+    sent.push(data.universe)
+    if (data.universe) throw Object.assign(Error('gone'), {code: 'invalid_input'})
+    return {fileId: data.fileId, offset: 1}
+  }
+  const w = await world({universe: {id: () => 'u2', all: () => [{id: 'u2'}]}, today})
+  const answer = await w.request({op: 'attachment', action: 'write', draftId: uuid(1), fileId: uuid(2), universe: 'u2'})
+  assert.deepEqual([sent, answer.offset], [['u2', undefined], 1])
+})

@@ -38,6 +38,67 @@ export function followUniverse(shell, run) {
  * @param {string | null} id @param {any} item */
 export const inUniverse = (id, item) => !id || !item.universe || item.universe === id || item.away === true
 
+/** The name of the Universe of an item that stands in a list of another one, else null.
+ * @param {any} shell @param {string | null | undefined} universe @param {string | null} [here] */
+export function otherName(shell, universe, here = shell.universe?.id() ?? null) {
+  if (!here || !universe || universe === here) return null
+  const found = shell.universe.all().find(one => one.id === universe)
+  return found ? found.name || (found.first ? 'Personal' : 'Universe') : null
+}
+
+/** Home's goals and schedules of the chosen Universe. The rows of the shell's state name no Universe, so the
+ * coordinator is asked which are in it, again where the rows or the choice have changed and after renew().
+ * @param {any} shell @param {() => void} redraw */
+export function homeWork(shell, redraw) {
+  let held = /** @type {any} */ (null),
+    asked = ''
+  const ids = async (entry, universe) => {
+    const found = new Set()
+    let cursor
+    do {
+      const got = await shell.engine.call(entry, {universe, limit: 50, ...(cursor && {cursor})})
+      for (const item of got.items) found.add(item.id)
+      cursor = got.next
+    } while (cursor)
+    return found
+  }
+  return {
+    renew() {
+      asked = ''
+    },
+    /** @param {any} state */
+    narrow(state) {
+      const universe = shell.universe?.id() ?? null
+      if (!universe || !shell.engine) return state
+      const goals = state.goals ?? [],
+        schedules = state.schedules ?? []
+      const key = JSON.stringify([universe, goals.map(one => one.id), schedules.map(one => one.id)])
+      if (key !== asked) {
+        asked = key
+        Promise.all([ids('workflows.goals', universe), ids('workflows.schedules', universe)]).then(
+          ([goalIds, scheduleIds]) => {
+            if (asked !== key) return
+            held = {universe, goals: goalIds, schedules: scheduleIds}
+            redraw()
+          },
+          () => {
+            if (asked === key) asked = ''
+          }
+        )
+      }
+      if (held?.universe !== universe) return state
+      // What another computer of before holds is in no Universe, so it counts with the first.
+      const first = shell.universe.all().find(one => one.id === universe)?.first
+      return {
+        ...state,
+        goals: goals.filter(one => held.goals.has(one.id)),
+        schedules: schedules.filter(one => held.schedules.has(one.id)),
+        linkedWork: first ? state.linkedWork : undefined
+      }
+    }
+  }
+}
+
 /** The ID to send with something new: none where the list says that this Universe is not there.
  * @param {any} shell @param {string | null | undefined} id */
 export function sendable(shell, id) {

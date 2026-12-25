@@ -788,3 +788,11 @@ test('the rows are those of the chosen Universe, with what is held and what name
   await flush()
   assert.deepEqual(rows(), ['b', 'c', 'd'])
 })
+
+test('a schedule that waits on a card shows in another Universe, with that name', async () => {
+  const universe = {id: () => 'work', all: () => [{id: 'home', name: 'Home'}], show() {}, on: () => () => {}}
+  const items = [schedule('a', {}, {universe: 'home', waits: 'op_1'}), schedule('b', {}, {universe: 'home'})]
+  const view = await page({items, universe})
+  assert.equal(view.card('schedule-b'), undefined)
+  assert.match(view.card('schedule-a').textContent, /Waits for you.*Home/)
+})

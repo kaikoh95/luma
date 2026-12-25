@@ -41,7 +41,7 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,below,o
       option('Add theme','Sparkles',()=>fresh.open('new-theme',undefined,add)))
     const machines=availableMachines()
     if(machines.length){
-      palette.append(el('strong','Linked machines'))
+      palette.append(el('strong','Computers'))
       for(const device of machines) palette.append(option(device.name,'Laptop',()=>{
         const key='machine:'+device.id
         if(graph.layout?.[key] || graph.entries.some(e=>e.machine===device.id)) editMachine(device.id)

@@ -13,6 +13,7 @@ import {notesDoors} from '../../hub/notes-door.js'
 import {notesToday} from '../../hub/notes-today.js'
 import {handleOrganizer} from '../../hub/organizer.js'
 import {spanOf} from '../../hub/workspace-texts.js'
+import {item} from '../support/journal-entries.js'
 import * as vault from '../../web/workspace-crypto.js'
 import {account, notesWorld, wav, workspace} from '../support/notes-world.js'
 import {tempFolder} from '../support/temp.js'
@@ -470,4 +471,34 @@ test('no note in state has the field withheld', async t => {
     hub.state(baseId).notes.some(note => 'withheld' in note),
     false
   )
+})
+
+test('a note that a file makes is in the named Universe, and an unknown one is refused before anything is held', async t => {
+  const {world, ask} = await setup(t)
+  const work = item('u-work', {
+    kind: 'universe',
+    account,
+    workspace,
+    author: {kind: 'owner', id: 'none', label: 'none'}
+  })
+  await world.put({table: 'universes', id: work.id, value: work})
+  const bytes = Buffer.from('a file')
+  const write = (draft, universe) =>
+    ask({
+      op: 'attachment',
+      action: 'write',
+      draftId: uuid(draft),
+      fileId: uuid(draft + 1),
+      name: 'a.txt',
+      mime: 'text/plain',
+      offset: 0,
+      size: bytes.length,
+      bytes: bytes.toString('base64url'),
+      ...(universe && {universe})
+    })
+  await write(700, 'u-work')
+  assert.equal(world.row('notes', uuid(700)).universe, 'u-work')
+  await assert.rejects(write(702, 'u-gone'), {code: 'invalid_input'})
+  await write(702)
+  assert.equal(world.row('notes', uuid(702)).universe, 'none')
 })
