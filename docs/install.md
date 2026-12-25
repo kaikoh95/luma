@@ -150,17 +150,16 @@ Pair only trusted devices. **Invitations are single-use and expire in five minut
 ### Direct Wi-Fi
 
 1. Connect both computers to the same trusted network.
-2. On the main computer open **Constellation → Add a computer → More options**. For your own computer, select the reachable Wi-Fi address under **Direct connection** and choose **Create private link**. No portal account is required.
+2. On the main computer open **Constellation → Pair → More options → Phone app**. For your own computer, select the reachable Wi-Fi address under **Direct connection** and choose **Create private link**. No portal account is required.
 3. Choose **Copy pairing link** and [paste it on the receiving computer](#open-the-receiving-app). For someone else, use a [member invitation](sharing.md#pair-then-grant-access).
 
 ### Encrypted Luma sync across networks
 
-1. In Luma on the coordinator, choose **Connect to portal** in the sidebar profile menu. One code appears. It works once, for five minutes.
-2. In your signed-in portal, type the code and choose **Connect**. This signs the computer in and pairs the browser. Keep **Require a browser key** checked, then choose **Settings → Account → Save browser key** and store the encrypted `.lumakey` file privately. To add another browser later, choose **Manage Luma sync → Add another browser**.
-3. For your own computer, open **Constellation → Add a computer → My computer** in the app or linked owner portal. The **+** beside **Machines** opens the same dialog.
-4. [Enter the pairing code](#open-the-receiving-app) on the new computer. The private link works too. Both redeem the same invitation.
+1. Press **Pair** in Luma on the coordinator and **Pair** in your signed-in portal. Type either code on the other side. It works once, for five minutes. This signs the computer in and pairs the browser. Then choose **Settings → Account → Save browser key** and store the encrypted `.lumakey` file privately.
+2. To add another browser later, press **Pair** in it and type one code.
+3. To add your own computer, press **Pair** on it and in a browser or on the Mac that already works with the coordinator, then type one code. The **+** beside **Machines** opens the same sheet.
 
-**My computer grants owner access**, including shared clipboard history. For another person, [add a member under People](sharing.md#pair-then-grant-access) and create a separate invitation for each app or web workspace.
+**Pairing your own computer grants owner access**, including shared clipboard history. For another person, [add a member under People](sharing.md#pair-then-grant-access) and create a separate invitation for each app or web workspace.
 
 ### Optional Tailscale
 
@@ -172,7 +171,7 @@ Use the coordinator’s Tailscale IPv4 address in the [direct pairing steps](#di
 
 ## Open the receiving app
 
-- **Desktop dashboard** — Select **+** beside **Machines**, then **I have a code**. Enter the six groups of four characters or paste the private link. Check **Computer name**. Choose **Connect with AI** to let the owner run chats and goals with this computer’s AI, or **Connect only** to keep AI sharing off.
+- **Desktop dashboard** — Press **Pair** (or **+** beside **Machines**). Type the six groups of four characters, or paste a private link, into the field of the sheet. A computer paired to your own account lends the main computer its AI; turn that off under **Linked coordinator**.
 - **Windows app** — Enter the pairing code or private link on the welcome screen, name the PC and choose **Connect to coordinator**. Leave Luma running.
 
 Choose the new machine in **New chat** and try `Set a 5 minute timer`. Check **History** and the receiving machine before retrying a timed-out request.
@@ -185,7 +184,7 @@ Open the [web workspace](https://luma.kaikoh.io/workspace) in your browser. Sign
 
 ## Return to your web workspace
 
-Sign in with the same verified identity. In a new browser, open the locked Constellation and use **Choose key file** to select your saved `.lumakey` file. The browser checks it locally. [Save another copy or recover access](portal-accounts.md#require-a-browser-key).
+Sign in with the same verified identity. In a new browser, open the locked Constellation and use **Choose key file** to select your saved `.lumakey` file. The browser checks it locally. [Save another copy or recover access](portal-accounts.md#the-browser-key).
 
 If you have multiple Constellations, select one from the sidebar profile menu. Choose a machine under **Run on**. A matching email through another sign-in provider can represent a different account.
 
@@ -295,9 +294,9 @@ Run ./Luma.sh in the extracted folder as a regular user. Keep the terminal open.
 
 Check that Luma opens. I can use one computer without an account. Ask whether to run tasks here or join another computer.
 
-To add my own computer, show me Machines → + → My computer on the main computer or in my linked workspace at https://luma.kaikoh.io/workspace. For someone else, select their membership under People in Constellation. For direct Wi-Fi pairing, choose More options → Create private link on the trusted network.
+To add my own computer, show me Pair on the main computer or in my linked workspace at https://luma.kaikoh.io/workspace. For someone else, select their membership under People in Constellation. For direct Wi-Fi pairing, choose More options → Create private link on the trusted network.
 
-On the new machine, show me Machines → + → I have a code, or Connect to coordinator on Windows. I will enter the code or private link myself within five minutes.
+On the new machine, show me Pair, or Connect to coordinator on Windows. I will enter the code or private link myself within five minutes.
 
 Open Settings → Luma intelligence → Scan again, in the app or the web workspace.
 

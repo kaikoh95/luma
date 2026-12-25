@@ -125,31 +125,11 @@
       <div class="intro">
         <div class="connect-mark"><img src="/orb.webp" alt="" width="64" height="64"><i data-icon="layers"></i></div>
         <h1 id="connect-title" tabindex="-1">Connect your computer</h1>
-        <p>In Luma on your computer, press <b>Connect to portal</b>. Type the code it shows.</p>
+        <p>Press <b>Pair</b> here and in Luma on your computer, then type one code on the other side.</p>
+        <button type="button" class="btn primary" id="pair-start" aria-haspopup="dialog">Pair</button>
       </div>
-      <article class="setup-step">
-        <div>
-          <form id="join">
-            <label class="field" for="link">Code from your computer</label>
-            <div class="row"><div class="field grow"><input id="link" type="text" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" required autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="1024" aria-describedby="join-care"></div><button class="btn primary">Connect</button></div>
-          </form>
-          <p id="join-care">Only enter a code shown on your own computer.</p>
-        </div>
-      </article>
-      <details class="setup-step">
-        <summary>Other ways</summary>
-        <button id="show-computers" class="btn" type="button" aria-haspopup="dialog"><i data-icon="monitor"></i>Signed-in computers</button>
-        <label class="check browser-lock"><input id="link-private" type="checkbox" checked><span><b>Require a browser key</b><small>Save the key file from <b>Settings</b>. Another browser needs your sign-in and this file.</small></span></label>
-        <h2>Set up a coordinator</h2>
-        <p>Open <a href="/install">Luma for desktop</a> and sign in. For manual setup, create a coordinator code here and paste it in Luma.</p>
-        <div class="row">
-          <button id="issue" class="btn"><i data-icon="monitor"></i>Connect coordinator</button>
-          <button id="copy" class="btn primary" hidden><i data-icon="copy"></i>Copy private code</button>
-        </div>
-        <div class="field"><input id="ticket" type="password" readonly hidden aria-label="One-time code" autocomplete="off"></div>
-        <small id="expires"></small>
-        <p class="note"><i data-icon="shield"></i><span>Use a portal you trust. It supplies the code your browser runs. For standard links, the portal operator can decrypt access details and web chats. The owner decides which machines and actions you can use. <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></span></p>
-      </details>
+      <div id="found-connect" class="pair-founds"></div>
+      <p class="note"><i data-icon="shield"></i><span>Use a portal you trust. It supplies the code your browser runs. The owner decides which machines and actions you can use. <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></span></p>
     </div>
   </section>
 
@@ -163,12 +143,9 @@
     <p id="computer-description"></p>
     <strong id="device-code" hidden></strong>
     <p id="computer-help"></p>
-    <label class="check browser-lock" id="pair-lock" hidden><input id="pair-private" type="checkbox" checked><span><b>Require a browser key</b><small>Save the encrypted file for other browsers or after clearing site data. Turn this off for a standard link that the portal operator can decrypt.</small></span></label>
-    <ul id="computer-list" aria-label="Signed-in computers" hidden></ul>
     <p id="computer-reply" role="status" aria-atomic="true"></p>
     </div>
     <footer class="luma-modal-foot">
-      <button id="computer-refresh" class="luma-modal-action" hidden><i data-icon="refresh"></i>Refresh computers</button>
       <button id="computer-close" class="luma-modal-action">Cancel</button>
       <button id="computer-confirm" class="luma-modal-action primary" aria-describedby="computer-description computer-help" hidden></button>
     </footer>
@@ -285,13 +262,15 @@
       </section>
 
       <section class="page" data-page="machines" hidden>
-        <div class="page-title"><h1>Constellation</h1><span id="machine-summary"></span><button id="accounts-pair" class="btn primary" type="button" aria-haspopup="dialog" hidden><i data-icon="plus"></i>Add a computer</button></div>
+        <div class="page-title"><h1>Constellation</h1><span id="machine-summary"></span><button id="accounts-pair" class="btn primary" type="button" aria-haspopup="dialog" hidden><i data-icon="plus"></i>Pair</button></div>
+        <div id="found-devices" class="pair-founds"></div>
         <div data-constellation="remote"></div>
-        <p>Choose a paired computer for chat. Signing in alone doesn’t grant access.</p>
+        <p>Choose a paired computer for chat. Signing in alone doesn’t grant access. All pairings are listed under People.</p>
         <div id="machines"></div>
         <div id="accounts"><div id="account-details"></div></div>
         <button type="button" class="btn" id="move-coordinator" aria-haspopup="dialog" aria-controls="move-dialog" hidden>Change coordinator</button>
       </section>
+      <section class="page" data-page="overview" id="found-home" aria-label="Found devices" hidden><div id="found-overview" class="pair-founds"></div></section>
       <section class="page" data-page="overview" id="overview" aria-label="Workspace" hidden></section>
       <section class="page" data-page="chats" id="chat-library" hidden></section>
       <section class="page" data-page="browsers" id="browsers" hidden></section>
@@ -377,10 +356,10 @@
           </section>
           <div class="settings-links" id="account-actions">
           <a id="account-passport" data-setup-only href="/account" target="_blank" rel="noopener noreferrer" hidden><i data-icon="shield"></i>Sign-in methods<span class="sr-only"> (opens in a new tab)</span></a>
-          <button id="account-computers" aria-haspopup="dialog"><i data-icon="monitor"></i>Signed-in computers</button>
           <a href="/"><i data-icon="home"></i>Luma home</a>
           <button id="save-pool-key" hidden><i data-icon="shield"></i>Save browser key</button>
         </div>
+        <div id="account-connections"></div>
       </section>
       <section class="page" data-page="settings" hidden>
         <div class="library-head"><h1>Settings</h1></div>
@@ -404,7 +383,7 @@
             <h2 id="headline">Your Constellation</h2>
             <p id="pool-duration" hidden></p>
             <p>Keep your coordinator online for chat. Switch Constellations in the account menu.</p>
-            <button class="btn" id="link-pool"><i data-icon="plus"></i>Link another Constellation</button>
+            <button class="btn" id="link-pool" aria-haspopup="dialog"><i data-icon="plus"></i>Pair</button>
           </div>
         </article>
         <article class="setting">
@@ -412,7 +391,7 @@
           <div>
             <h2>Access &amp; privacy</h2>
             <p>The coordinator reads requests and checks your permissions. The portal keeps account and routing records, delivers encrypted tasks and sees timing, transfer sizes and network addresses.</p>
-            <p>New pairings use a browser key by default. Existing links keep their settings. The portal’s records alone cannot unlock protected chats. For standard links, the portal operator can decrypt access details and web chats. Use a portal you trust because it supplies the workspace code. <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
+            <p>Each browser you pair gets a browser key of its own. Existing links keep their settings. The portal’s records alone cannot unlock protected chats. For standard links, the portal operator can decrypt access details and web chats. Use a portal you trust because it supplies the workspace code. <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
             <p>Clipboard shows synced items from your own devices. The portal never watches your browser clipboard. Screen control starts off. The owner can approve individual sessions or trust a paired workspace on the Mac. That permission applies to every signed-in browser that can open the Constellation.</p>
           </div>
         </article>
@@ -420,7 +399,7 @@
           <i data-icon="unlink"></i>
           <div>
             <h2>Remove this Constellation</h2>
-            <p>This revokes access across your signed-in browsers. Files and activity records can remain on your machines.</p>
+            <p>This removes this browser’s pairing; other browsers keep theirs. A link without a browser key is removed for all of them. Files and activity records can remain on your machines.</p>
             <button id="disconnect" class="btn danger">Remove Constellation access for this account</button>
           </div>
         </article>

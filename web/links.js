@@ -4,7 +4,7 @@ import {platforms,valid} from './builds.js'
 // Accept typing and pasting. The hub validates and redeems the original input.
 export const validPairingCode=value=>typeof value==='string' && value.length<=1024 && /^[0-9A-HJKMNP-TV-Z]{24}$/i.test(value.replace(/[\s-]/g,''))
 // Installed machines and browser profiles have independent invitations.
-export function connectionControls({state,button,esc,icon,modal,confirmModal,close,post,api,toast,$,canJoin,copy,createInvite,canMove,move}) {
+export function connectionControls({state,button,esc,icon,modal,confirmModal,close,post,api,toast,$,copy,createInvite,canMove,move,pair}) {
   // Change coordinator has this one entry, beside Resource settings, and only the owner on the coordinator sees it.
   const moveEntry=()=>canMove?.()?
     '<button class="btn" data-do="link-move" aria-haspopup="dialog">Change coordinator</button>':''
@@ -12,7 +12,7 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
     const {linkedMac:mac,webOrigin}=state()
     return `<section class="machines">
       <button data-do="install"><span class="tile teal">${icon('Download')}</span><span class="flex"><b>Install on another device</b><span class="meta">${webOrigin?'Private Tailscale link active':'GitHub releases and AI setup prompts'}</span></span>${icon('ChevronRight')}</button>
-      <button data-do="link-mac"><span class="tile blue">${icon('Laptop')}</span><span class="flex"><b>${mac?'Manage connection · '+esc(mac.accountName):'I have a code'}</b><span class="meta">${mac?esc(mac.name)+' · '+(mac.online?'Online':'Offline'):'Connect this computer with a code or private link'}</span></span>${icon('ChevronRight')}</button>
+      <button data-do="link-mac"><span class="tile blue">${icon('Laptop')}</span><span class="flex"><b>${mac?'Manage connection · '+esc(mac.accountName):'Pair'}</b><span class="meta">${mac?esc(mac.name)+' · '+(mac.online?'Online':'Offline'):'Connect this computer with a code or private link'}</span></span>${icon('ChevronRight')}</button>
     </section>`
   }
   async function access(){
@@ -106,70 +106,13 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
     }
     if(action==='link-invite') return createInvite(true)
     if(action==='link-mac'){
-      if(mac) return modal('Linked coordinator',`<p>This machine is linked to ${esc(mac.accountName)} as ${esc(mac.name)}. Open the linked workspace to send and approve actions, run goals and manage that account’s clipboard.</p>
+      if(!mac) return pair()
+      return modal('Linked coordinator',`<p>This machine is linked to ${esc(mac.accountName)} as ${esc(mac.name)}. Open the linked workspace to send and approve actions, run goals and manage that account’s clipboard.</p>
         <div class="private-url">${esc(mac.host)} · ${mac.online?'Online':'Offline'}</div>
         <p>${mac.hostGoals?'AI sharing is on for this connection.':'AI sharing is off.'} With AI sharing, the Constellation owner can run chats and goals using this computer’s providers and permissions, review browser actions and take over public task tabs.</p>
         <div class="row" data-actions>${button('link-goals',mac.hostGoals?'Stop sharing AI':'Share this computer’s AI')}</div>
         <div class="row" data-actions>${button('link-open','Open linked workspace','primary')}${button('link-unpair','Disconnect','danger')}</div>
         ${mac.online?'':`<div class="row" data-actions>${button('link-forget','Forget offline link')}</div>`}`)
-      const computer=state().devices.find(d=>d.id===state().self)
-      modal('I have a code',`<div id="link-panel" class="sync-setup">
-        <p id="link-hint">On the other computer or in the portal, select <b>+</b> beside <b>Machines</b> in Luma.</p>
-        <label for="link-code">Pairing code or private link</label>
-        <div class="pair-entry">
-          <input id="link-code" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="1024" aria-describedby="link-hint" placeholder="Type or paste here">
-          <button id="link-visibility" type="button" aria-controls="link-code">Show</button>
-        </div>
-        <label for="link-name">Computer name</label>
-        <input id="link-name" maxlength="60" value="${esc(computer?.name)}" placeholder="Studio computer" autocomplete="off">
-        <p>Connect only to someone you trust. Pairing shares app names, actions and resource use. Direct links can enable shared clipboard history, including files.</p>
-        <p class="sync-hint" id="goals-access"><b>Connect with AI</b> lets the Constellation owner run chats and goals with this computer’s AI permissions, see providers and results, approve browser actions and take over public task tabs. Change this later in Manage connection.</p>
-        <div class="row">${button('link-connect','Connect only','primary')}${button('link-connect-ai','Connect with AI')}</div></div>`)
-      const code=$('#link-code'),toggle=$('#link-visibility')
-      $('#dialog [data-do=link-connect-ai]').setAttribute('aria-describedby','goals-access')
-      toggle.onclick=()=>{
-        const reveal=code.type==='password'
-        code.type=reveal?'text':'password'
-        toggle.textContent=reveal?'Hide':'Show'
-      }
-      code.focus({preventScroll:true})
-      $('#link-panel').onkeydown=e=>{
-        if(e.key==='Enter' && !e.isComposing && (e.target.id==='link-code'||e.target.id==='link-name')){
-          e.preventDefault()
-          if(!e.repeat) $('#dialog [data-do=link-connect]').click()
-        }
-      }
-      return
-    }
-    if(action==='link-connect' || action==='link-connect-ai'){
-      const field=$('#link-code'),name=$('#link-name')?.value.trim(),link=field?.value.trim()
-      if(field?.disabled) return
-      if(mac || !field || !canJoin()) throw Error('Check your connection and reopen Constellation.')
-      if(!link.startsWith('luma://pair?') && !validPairingCode(link)){
-        field.focus()
-        return toast('Enter all six groups of your pairing code or paste a private Luma link.')
-      }
-      if(!name){$('#link-name').focus();return toast('Enter a name for this computer.')}
-      const controls=$('#dialog').querySelectorAll('.sync-setup input,.sync-setup button,.luma-modal-foot button')
-      const hostGoals=action==='link-connect-ai'
-      for(const control of controls) control.disabled=true
-      field.type='password'
-      $('#link-visibility').textContent='Show'
-      $('#modal-error').textContent=''
-      const connect=$('#dialog [data-do='+action+']'),label=connect.textContent
-      connect.textContent='Connecting…'
-      try{
-        await post('linked/pair',{name,link,...(hostGoals?{hostGoals:true}:{})})
-      }catch(error){
-        if(!field.isConnected || !$('#dialog').open || !canJoin()) return
-        for(const control of controls) control.disabled=false
-        connect.textContent=label
-        field.focus()
-        throw error
-      }
-      if(!field.isConnected || !$('#dialog').open || !canJoin()) return
-      close()
-      return command('link-open')
     }
     if(action==='link-goals' && mac){
       await post('linked/host-goals',{id:mac.id,enabled:!mac.hostGoals})

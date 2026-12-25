@@ -96,27 +96,34 @@ export async function importPoolKey(key,pool,file){
   }catch{throw Error('Allow storage in this browser to save your Constellation key.')}
 }
 export async function openPools(key,pools){
-  return Promise.all(pools.map(async({id,box,expires,offline},index)=>{
+  return Promise.all(pools.map(async({id,box,expires,offline,computer},index)=>{
+    const mac=typeof computer==='string' && /^[a-f0-9]{32}$/.test(computer)?{computer}:{}
     if(offline===true && box===undefined && typeof id==='string' && /^[a-f0-9]{32}$/.test(id) &&
        Number.isSafeInteger(expires) && expires>Date.now())
-      return {pool:id,expires,offline:true,title:'Constellation '+(index+1)+' · Offline'}
+      return {pool:id,expires,offline:true,title:'Constellation '+(index+1)+' · Offline',...mac}
     if(typeof id!=='string' || !/^[a-f0-9]{32}$/.test(id) || !Number.isSafeInteger(expires) || expires<=Date.now())
       throw new Error('This Constellation is unavailable. Refresh your account.')
     const marker=privateId(box)
     if(marker!==null){
       try{
         const {entry,local}=await unlock(key,box,localStorage.getItem(localName(marker)))
-        const pool={...entry,pool:id,expires}
+        const pool={...entry,pool:id,expires,...mac}
         localKeys.set(pool,local)
         return pool
       }catch{
-        return {locked:true,lockedBox:box,pool:id,expires,title:'Locked Constellation · '+id.slice(-6)}
+        return {locked:true,lockedBox:box,pool:id,expires,title:'Locked Constellation · '+id.slice(-6),...mac}
       }
     }
     const entry=await read(key,membership,box)
     if(!validPeer(entry)) throw new Error('This Constellation is unavailable. Refresh your account.')
-    return {...entry,pool:id,expires}
+    return {...entry,pool:id,expires,...mac}
   }))
+}
+// A code that this browser shows. It is read as a typed one, so that both sides derive the same.
+export async function newPairingCode(){
+  const alphabet='0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+  const key=Array.from(crypto.getRandomValues(new Uint8Array(24)),byte=>alphabet[byte&31]).join('')
+  return {...await pairingCode(key),shortCode:key.match(/.{4}/g).join('-')}
 }
 export async function pairingCode(raw){
   if(raw.startsWith('luma://pair?')) return invitation(raw)
@@ -128,7 +135,7 @@ export async function pairingCode(raw){
   const derive=async label=>new Uint8Array(await crypto.subtle.sign('HMAC',key,text.encode('luma.pair.v1:'+label)))
   const [pin,secret,verifier]=await Promise.all([derive('pin'),derive('code'),derive('device')])
   const challenge=new Uint8Array(await crypto.subtle.digest('SHA-256',text.encode(encode(verifier))))
-  return {pin:hex(pin),code:encode(secret),challenge:hex(challenge)}
+  return {pin:hex(pin),code:encode(secret),challenge:hex(challenge),verifier:encode(verifier)}
 }
 const hex=bytes=>Array.from(bytes,byte=>byte.toString(16).padStart(2,'0')).join('')
 const deadCode="That code didn't work. It may have expired. Get a new code in Luma on your computer."
@@ -158,7 +165,7 @@ export function invitation(raw){
   const pin=params.get('pin'),code=params.get('code')
   if(!raw.startsWith('luma://pair?') || params.size!==3 || params.get('url')!==location.origin ||
     !/^[a-f0-9]{64}$/.test(pin) || !tokenPattern.test(code))
-    throw new Error('Use a fresh Pair web workspace invitation from your coordinator.')
+    throw new Error('Use a fresh Pair invitation from your coordinator.')
   return {pin,code}
 }
 // A desktop sign-in challenge is a public digest. A pairing link, by contrast,
@@ -289,11 +296,11 @@ export async function exchange(target,op,data,id,send,{long}={}){
   }
   return {data:message.data,receipt:result.receipt}
 }
-export async function linkPool(key,target,send,{privateLink=false}={}){
+export async function linkPool(key,target,send,{privateLink=false,name,id}={}){
   const local=privateLink?await makeBrowserKey(key):null
   let binding=false
   try{
-    return await pair(key,target,send,local,()=>{binding=true})
+    return await pair(key,target,send,local,()=>{binding=true},{name,id})
   }catch(error){
     // After a bind has been attempted, its acknowledgement might have
     // been lost. Keep the key so reloading can still open that pool.
@@ -301,10 +308,11 @@ export async function linkPool(key,target,send,{privateLink=false}={}){
     throw error
   }
 }
-async function pair(key,target,send,local,bind){
+async function pair(key,target,send,local,bind,who={}){
   const {pin,code}=target
   if(code){
-    const {data}=await exchange(target,'pair',{platform:'web',capabilities:[],name:'Luma web account',code},undefined,send)
+    const {data}=await exchange(target,'pair',{platform:'web',capabilities:[],name:who.name||'Luma web account',
+      ...(who.id?{browserId:who.id}:{}),code},undefined,send)
     target={id:data.deviceId,pin,token:data.token}
   }
   if(!validPeer(target)) throw new Error('Could not confirm access to this Constellation.')

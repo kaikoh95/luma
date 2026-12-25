@@ -12,13 +12,17 @@ To revoke access across browsers, open **Constellation → People** on the main 
 
 **Sign-in methods.** On hosted Luma, open **Settings → Account** to check your passkey, email and password, and Google sign-in. Choose a method to set it up or manage it on kaikoh.io. Web pages check the current browser session. The desktop app shows the status from the last confirmed sign-in on this computer. Choose **Refresh status** and confirm the matching code in your browser to update it. Signing out clears the local account details.
 
-**Your computer.** In Luma, choose **Connect to portal** (or **Local** in the desktop header). Type the code it shows into your signed-in portal and choose **Connect**. This signs the computer in and pairs that browser. Only enter a code shown on your own computer. Already paired through a setup code? Sign in on the computer with the same verified account to keep the existing link.
+**Your computer.** Press **Pair** in Luma on your computer and **Pair** in your signed-in portal. Both show a code of 24 characters. Type either code on the other side. It works once, for five minutes. A computer that had no account asks once whether the account of the code is yours, with its email address. Only type a code that you can see on your own device.
 
-**Another person.** On the main computer, open **Constellation → People**. Choose **Add member** or select **Add a computer** on an existing member’s row. Choose **More options → Pair web workspace**. Send the private link only to that person. They sign in, paste it into the code field and choose **Connect**. The first verified account to redeem the link claims it. Use **Manage access** to grant specific actions. [Installed apps need their own invitation](sharing.md#pair-then-grant-access).
+**Another browser, phone or computer.** Press **Pair** on it and type one code. Each browser pairs by a code of its own. A browser that has your Mac open shows codes for that Mac, so the new computer joins it. Between two Macs, the one that already has pairings keeps your chats and notes.
 
-Setup codes and invitations last five minutes. Owners can still choose **Connect coordinator** for manual setup. Use **Settings → Link another Constellation** to add more. To migrate a saved browser pairing, choose **Link existing Constellation to my account** in the original browser.
+**Near you.** A device that is signed in to your account and open, but not paired, shows as a row with **Pair** and **Not now**. Being signed in pairs nothing.
 
-New web pairings [require a browser key](#require-a-browser-key) by default. To use another browser, sign in and open your saved key file there. Existing links keep their settings. With a standard link, every browser signed in to the same verified account can use its authorized machines and read recent web chats. Luma checks the provider, project where applicable and user ID. An email match alone cannot transfer access.
+**Another person.** On the main computer, open **Constellation → People**. Choose **Add member**, then **Pair** on the member’s row. Send the private link only to that person. They sign in and open it. The first verified account to redeem the link claims it. Use **Manage access** to grant specific actions. [Installed apps need their own invitation](sharing.md#pair-then-grant-access).
+
+Codes and invitations last five minutes. To migrate a saved browser pairing, choose **Link existing Constellation to my account** in the original browser.
+
+Every browser that you pair gets a [browser key](#the-browser-key) of its own. Links made earlier keep their settings. With such a standard link, every browser signed in to the same verified account can use its authorized machines and read recent web chats. Luma checks the provider, project where applicable and user ID. An email match alone cannot transfer access.
 
 Keep the coordinator online. It keeps your chats, notes and workflows, and the encrypted access details of each link. The portal relays encrypted messages in memory and keeps account, routing and permission records. For standard links, the portal operator can decrypt access details and web chats. Use a [portal you trust](self-hosting.md) because it supplies the code your browser runs.
 
@@ -38,15 +42,15 @@ Describe a task in chat, naming the machine if it matters. A step that needs you
 
 **Clipboard** retrieves that Luma account’s shared clips directly from the coordinator through encrypted tasks. Senders must be installed devices with clipboard sync enabled. The browser can copy text and download attachments. Add or delete clips in the installed app, including [paired phones](mobile.md#sync-copied-items). See the [workspace guide](install.md#use-clipboard-across-devices).
 
-Sign-out ends the current login. **Remove Constellation access for this account** revokes the selected link across browsers and removes older copies on the portal. If the coordinator is offline, ask its owner to remove the web pairing under **Constellation → People** and check active work. Web pairings remain until revoked or disconnected. Expired links require a new invitation.
+Sign-out ends the current login. **Remove Constellation access for this account** removes this browser’s link and its older copies on the portal; other browsers keep theirs. A standard link is one for all of them. If the coordinator is offline, ask its owner to remove the web pairing under **Constellation → People** and check active work. Web pairings remain until revoked or disconnected. Expired links require a new invitation.
 
-## Require a browser key
+## The browser key
 
-1. In a trusted browser, leave **Require a browser key** checked when pairing. Turning it off creates a standard link.
-2. Choose **Save key file**. Keep the encrypted `.lumakey` file private. To save another copy, open the Constellation in a browser that already has access and choose **Settings → Account → Save browser key**.
-3. In another trusted browser, sign in to the same account on the same portal. With the coordinator online, open the locked Constellation and select **Choose key file**. The browser checks the file locally and remembers an encrypted copy.
+1. Pairing makes a key for that browser. To keep a copy, choose **Settings → Account → Save browser key** and keep the encrypted `.lumakey` file private.
+2. In another trusted browser, the simple way is **Pair this browser** on the locked Constellation: it pairs by a code and gets its own key.
+3. Or select **Choose key file** there, with the coordinator online. The browser checks the file locally and remembers an encrypted copy.
 
-Signing out keeps the local copy. Clearing site data can erase it. If you lose every copy, choose **Link settings → Remove this Constellation link** on the locked Constellation and pair again. Removal revokes the link across browsers. Luma cannot recover old protected chats.
+Signing out keeps the local copy. Clearing site data can erase it. If you lose every copy, choose **Link settings → Remove this Constellation link** on the locked Constellation and pair again. Luma cannot recover old protected chats.
 
 Your browser creates an extra key for this link and its web chats. It stores an encrypted copy locally and checks the backup file on your device. The account key alone cannot unlock these records. The coordinator still reads your requests to do the work.
 

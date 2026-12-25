@@ -56,7 +56,7 @@ On the Mac you want to control, open **Luma → Mac permissions…** and check t
 
 ### Full control without going to the Mac
 
-Every pairing of your own account has full control from the moment it is paired, with a code of the Mac or of the portal, until you stop it or unpair it. The sheet with the code says so. A pairing made before this version needs nothing from you. Members, guests, other accounts and connected programs get none of this and keep every approval. Luma working on the screen itself stays a separate choice on the Mac.
+Every pairing of your own account has full control from the moment it is paired, with a code shown on either side, until you stop it or unpair it. The sheet with the code says so. A pairing made before this version needs nothing from you. Members, guests, other accounts and connected programs get none of this and keep every approval. Luma working on the screen itself stays a separate choice on the Mac.
 
 **Whoever uses a signed-in, paired browser of yours controls the unlocked Mac**: its files, mail, terminals and chats. No press on the Mac stands in the way.
 

@@ -52,12 +52,18 @@ function post(payload,signal){
   })
 }
 export async function service(payload,{signal,timeout=50000}={}){
-  let relayStatus
+  let relayStatus,portalCode
   try{
     const deadline=AbortSignal.timeout(timeout)
     const response=await post(payload,signal?AbortSignal.any([signal,deadline]):deadline)
     if(response.statusCode!==200){
       relayStatus=response.statusCode
+      // A pairing is refused with a short word that says what to do.
+      if(relayStatus===409 && payload.op.endsWith('Pair')){
+        const parts=[]
+        for await(const part of response){parts.push(part);if(parts.length>4) break}
+        try{portalCode=JSON.parse(Buffer.concat(parts).toString()).code}catch{}
+      }
       response.destroy()
       throw new Error()
     }
@@ -72,6 +78,7 @@ export async function service(payload,{signal,timeout=50000}={}){
   }catch{
     const error=new Problem(503,'Luma sync is unavailable. Check connectivity and the coordinator before retrying.')
     if(relayStatus) error.relayStatus=relayStatus
+    if(typeof portalCode==='string') error.portalCode=portalCode
     throw error
   }
 }
@@ -80,7 +87,7 @@ export const errorCode=e=>typeof e?.code==='string' && /^[a-z][a-z0-9_]{0,39}$/.
 export const coded=(status,code)=>Object.assign(new Problem(status,code),{code})
 // The door of the engine refuses with a plain error that has a status.
 export const doorProblem=e=>!(e instanceof Problem) && Number.isInteger(e?.status)?coded(e.status,e.code):e
-const typed=['state','pair','clipboard','ask','sessions','agent','resources','shares','placement','unpair','destinations','goals','schedules','resolve','assist','connector']
+const typed=['state','portalId','pair','clipboard','ask','sessions','agent','resources','shares','placement','unpair','destinations','goals','schedules','resolve','assist','connector']
 export async function cloudExchange(peer,path,body,send=service){
   const job=/^jobs\/([0-9a-f-]{36})\/resolve$/.exec(path)
   const op=job?'resolve':path
@@ -209,6 +216,8 @@ export class CloudTasks {
     this.polls=[]
     this.failures=0
     this.empty=0
+    // One way to pair, hub/pairing.js, set by hub/server.js.
+    this.own=null
     // The lines of Contract 5.24, set by hub/server.js. null: the word connector is refused as an unknown operation.
     this.carried=null
   }
@@ -220,6 +229,7 @@ export class CloudTasks {
   }
   // Drops a sign-in that waits for its code, and the pairing that code would make.
   cancelPairing(){
+    this.own?.reset()
     this.signIn=null
     this.signInError=null
     this.pairing=this.pairingError=null
@@ -275,6 +285,7 @@ export class CloudTasks {
       ...(this.signInError?{signInError:this.signInError}:{}),
       ...(this.pairingError?{pairingError:this.pairingError}:{}),
       paired:!!pool,
+      ...(this.own?{pairing:this.own.status}:{}),
       ...(localWork?{localWork}:{}),
       ...(this.signedIn?{machineId,email,...(name?{name}:{}),...(methods?{methods}:{}),...(profileUpdated?{profileUpdated}:{})}:{}),
       expires:this.hub.data.cloud?.expires,available:this.hub.data.devices.filter(d=>d.cloudPin).length}
@@ -295,7 +306,7 @@ export class CloudTasks {
     }
   }
   async startSignIn(){
-    requireThat(!this.enabling && !this.stopped && (!this.hub.data.cloud || this.active),409,'Check the current sync registration first.')
+    requireThat(!this.stopped && (!this.hub.data.cloud || this.active),409,'Check the current sync registration first.')
     const old=this.hub.data.cloud,expires=Date.now()+300000
     // A first or repeated sign-in shows one code, which pairs the browser too. A refresh of the methods does not.
     const invitation=this.signedIn?undefined:{...appInvitation(),expires}
@@ -332,7 +343,21 @@ export class CloudTasks {
       const update=await this.send({op:'finishDevice',verifier:entry.verifier},{signal:this.controller.signal,timeout:8000})
       if(entry!==this.signIn) return
       if(update?.pending===true) return retry()
-      requireThat(hub.data.cloud===old && this.ownerPool()===entry.pool && /^[0-9a-f]{32}$/.test(update?.id) &&
+      this.adopt(old,update,entry.pool)
+      this.signIn=null
+      this.last=Date.now()
+      if(entry.invitation) await this.pairWith(entry.invitation)
+    }catch(error){
+      if(entry!==this.signIn) return
+      if(error.relayStatus>=500 || error.status===503 && !error.relayStatus) return retry()
+      this.signIn=null
+      this.signInError='Sign-in was not completed. Check the account and try again.'
+    }
+  }
+  // What the portal said at a sign-in or a pairing: whose this computer is now.
+  adopt(old,update,pool){
+    const hub=this.hub
+      requireThat(hub.data.cloud===old && this.ownerPool()===pool && /^[0-9a-f]{32}$/.test(update?.id) &&
         (old?this.active && !update.key:credential.test(update.key) && update.expires===untilRemoved),409,'Sign-in changed.')
       const email=typeof update.email==='string' && update.email.length<=320 && !/[\p{C}]/u.test(update.email)?update.email:undefined
       const name=typeof update.name==='string' && update.name.length<=100 && !/[\p{C}]/u.test(update.name)?update.name.trim():undefined
@@ -343,11 +368,12 @@ export class CloudTasks {
       // before they can share the coordinator's interactive conversations.
       const unverified=hub.data.devices.filter(d=>d.platform==='web' && d.accountId==='owner' && d.cloudPin &&
         (!old?.machineId || old.unverifiedChatLinks?.includes(d.id)) &&
-        (!entry.pool || this.workspace.pool(d)!==entry.pool)).map(d=>d.id)
+        (!pool || this.workspace.pool(d)!==pool)).map(d=>d.id)
       const previous=old?.machineId && old.machineId!==update.id?undefined:old?.localWork
       hub.data.cloud={...(old||{key:update.key,origin:site,expires:untilRemoved}),machineId:update.id,email,
         name,methods,universeAccount:credential.test(update.universeAccount||'')?update.universeAccount:undefined,profileUpdated:Date.now(),
-        localWork:this.signedIn && previous?previous:localInventory(hub,previous)}
+        localWork:this.signedIn && previous?previous:localInventory(hub,previous),
+        ...(typeof update.proof==='string' && update.proof.length<=2048?{proof:update.proof}:{})}
       if(unverified.length) hub.data.cloud.unverifiedChatLinks=unverified
       else delete hub.data.cloud.unverifiedChatLinks
       delete hub.data.cloud.signedOut
@@ -359,26 +385,20 @@ export class CloudTasks {
         this.route(pending.cloudPin).controller.abort()
         hub.invite=null
       }
-      this.signIn=null
-      this.last=Date.now()
-      if(entry.invitation) await this.pairWith(entry.invitation)
-    }catch(error){
-      if(entry!==this.signIn) return
-      if(error.relayStatus>=500 || error.status===503 && !error.relayStatus) return retry()
-      this.signIn=null
-      this.signInError='Sign-in was not completed. Check the account and try again.'
-    }
+    this.last=Date.now()
   }
   // The sign-in stands even where its invitation fails. The page then offers a new code.
-  async pairWith(invitation){
+  async pairWith(invitation,join){
     this.pairing=invitation
-    try{await this.invite('owner',true,undefined,invitation)}
+    this.pairingError=null
+    // For a computer it is an invitation of a computer, which only the one that joins can take.
+    try{await this.invite('owner',!join?.challenge,undefined,invitation,join?.challenge)}
     catch{
       if(this.pairing===invitation) this.pairingError='Signed in, but pairing could not start. Try again.'
     }
   }
   async setup(data){
-    const {ticket,disable,op,machineId}=data
+    const {disable,op,machineId}=data
     if(op==='localWork'){
       const {revision,action}=data,hub=this.hub,cloud=hub.data.cloud
       requireThat(Object.keys(data).length===4 && (action==='share' || action==='keep') &&
@@ -395,13 +415,15 @@ export class CloudTasks {
       // A machine registration binds future sign-ins to the same account.
       // End the local profile without disconnecting existing paired clients.
       const hub=this.hub,old=hub.data.cloud
-      requireThat(this.signedIn && machineId===old.machineId && !disable && !ticket,409,'Account changed. Check the current sign-in.')
+      requireThat(this.signedIn && machineId===old.machineId && !disable,409,'Account changed. Check the current sign-in.')
       hub.data.cloud={...old,signedOut:true}
       delete hub.data.cloud.email
       delete hub.data.cloud.name
       delete hub.data.cloud.methods
       delete hub.data.cloud.profileUpdated
       try{hub.save()}catch(error){hub.data.cloud=old;throw error}
+      this.own?.report(true)
+      this.own?.reset()
       this.signIn=this.signInError=null
       if(hub.invite?.accountId==='owner' && hub.invite.browser && hub.invite.cloudPin){
         this.route(hub.invite.cloudPin).controller.abort()
@@ -422,23 +444,7 @@ export class CloudTasks {
       if(key) await this.send({op:'disable',key},{timeout:5000,signal:this.controller.signal}).catch(()=>{})
       return {ok:true}
     }
-    requireThat(!hub.data.cloud && !this.enabling,409,'Disconnect the previous cloud link first.')
-    const value=String(ticket||'').trim().replace(/^luma:\/\/sync\?/,'')
-    requireThat(credential.test(value),400,'Paste the setup code from your signed-in Luma website.')
-    localInventory(hub)
-    this.enabling=true
-    try{
-      const {signal}=this.controller
-      const {key,expires}=await this.send({op:'register',ticket:value},{signal,timeout:12000})
-      requireThat(!signal.aborted && !this.stopped,409,'Sync settings changed.')
-      requireThat(credential.test(key) && Number.isSafeInteger(expires) && expires>Date.now(),502,'Invalid registration.')
-      hub.data.cloud={key,expires,origin:site,localWork:localInventory(hub)}
-      hub.startClipboard()
-      hub.save()
-      this.delay=0
-      this.last=Date.now()
-      return {ok:true}
-    }finally{this.enabling=false}
+    requireThat(false,400,'Invalid request.')
   }
   pairingOwner(self){
     const d=this.hub.clipOwner(self)
@@ -471,8 +477,37 @@ export class CloudTasks {
     const {contract,classes,machine}=engine
     return this.engineMember(self)?{engine:{contract,classes,machine,role:'member'}}:{}
   }
+  // A device that starts to drive this screen may have seen an open code.
+  addIssuers(ids){
+    if(!ids.length) return
+    for(const i of [this.hub.invite?.accountId==='owner' && this.hub.invite,this.signIn?.invitation,this.pairing])
+      if(i) i.issuers=[...new Set([...(i.issuers??[]),...ids])]
+    this.own?.addIssuers(ids)
+  }
+  // A device that is gone or refused: what its codes would pair is dropped.
+  dropIssuer(id){
+    const made=i=>!!i && (i.issuer===id || !!i.issuers?.includes(id))
+    if(made(this.signIn?.invitation)) this.signIn=null
+    if(made(this.pairing)) this.pairing=null
+    this.own?.dropIssuer(id)
+    if(made(this.hub.invite)) this.hub.invite=null
+    this.maintain()
+  }
   async devicePairing(self,data){
     requireThat(this.pairingOwner(self),403,'Only a linked owner workspace can pair a computer.')
+    // A paired browser shows or takes a code for this Mac.
+    if(this.own && ['show','type','stop','unpair'].includes(data.op)){
+      if(data.op==='show') return this.own.show({issuer:self})
+      if(data.op==='type') return this.own.type(data.code,{issuer:self})
+      // Unpair on the last screen: only the device that this browser's own code just paired.
+      if(data.op==='unpair'){
+        const paired=this.own.open?.issuer===self ? this.own.status.open?.result?.deviceId : undefined
+        requireThat(!!paired && paired===data.id,403,'Unpair that device under People.')
+        return this.hub.unpair(paired)
+      }
+      if(this.own.open?.issuer===self) this.own.cancel()
+      return {ok:true}
+    }
     const pending=this.hub.invite
     if(data.op==='cancel'){
       requireThat(typeof data.id==='string' && uuid.test(data.id) && Object.keys(data).length===2,400,'Invalid pairing request.')
@@ -488,7 +523,7 @@ export class CloudTasks {
     return this.invite(data.accountId,false,self)
   }
   // ready is the invitation whose code the person already sees. Its 5 minutes began then.
-  async invite(accountId,browser,issuer,ready){
+  async invite(accountId,browser,issuer,ready,join){
     const account=this.hub.account(accountId),prior=this.hub.invite
     this.hub.refuseWatched(accountId)
     requireThat(this.active,403,'Connect Luma sync first.')
@@ -501,7 +536,7 @@ export class CloudTasks {
     requireThat(!ownerWeb || (!this.signIn && !this.hub.data.cloud.signedOut),409,'Finish signing in before pairing your workspace.')
     const registration=this.hub.data.cloud
     const personal=ownerWeb && this.hub.data.cloud.machineId
-    await this.send({op:personal?'createWorkspace':'create',key,pin},{signal:this.controller.signal,timeout:12000})
+    await this.send(join?{op:'createJoin',key,pin,challenge:join}:{op:personal?'createWorkspace':'create',key,pin},{signal:this.controller.signal,timeout:12000})
     requireThat(this.current(key) && (!ownerWeb || !this.signIn && registration===this.hub.data.cloud),409,'Sync settings changed.')
     this.route(pin)
     if(ready && this.pairing!==ready){
@@ -714,6 +749,16 @@ export class CloudTasks {
     if(!whole) return carriedNo(msg.data)
     return this.carried.call({device:peer,route:'relay',message:msg.data,bytes:Buffer.byteLength(JSON.stringify(msg.data)),signal})
   }
+  // Two Macs that are paired tell each other how the portal names them, so that neither shows the other as found.
+  portalId(self,data){
+    const d=this.hub.data.devices.find(d=>d.id===self)
+    requireThat(d && desktops.includes(d.platform) && typeof data.id==='string' && /^[a-f0-9]{32}$/.test(data.id),400,'Invalid request.')
+    if(d.portalId!==data.id){
+      d.portalId=data.id
+      this.hub.save()
+    }
+    return {id:this.hub.data.cloud?.machineId}
+  }
   handle(self,{op,data,id},signal){
     const hub=this.hub,{goals,schedules,assistance}=this.services
     switch(op){
@@ -724,6 +769,11 @@ export class CloudTasks {
         const state={...hub.state(self),...hub.beams?.summary(self)}
         if(state.browserSession && this.pairingOwner(self)){
           state.browserSession.pairingV1=true
+          if(this.own){
+            state.browserSession.pairingV2=true
+            const open=this.own.status.open
+            if(open?.issuer===self) state.browserSession.pairing=open
+          }
           if(hub.terminal && ['macos','linux'].includes(hub.hostPlatform)) state.browserSession.ownerTerminalV1=true
           if(hub.invite?.issuer===self && hub.invite.expires>Date.now())
             state.browserSession.openInvitation=hub.invite.invitationId
@@ -785,6 +835,7 @@ export class CloudTasks {
       case 'goals': return goals.handle(data,self)
       case 'schedules': return schedules.handle(data,self)
       case 'unpair': return hub.unpair(self)
+      case 'portalId': return this.portalId(self,data)
       default: throw new Problem(403,'This feature needs a direct private connection.')
     }
   }

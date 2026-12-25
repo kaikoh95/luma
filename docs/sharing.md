@@ -26,18 +26,18 @@ Restrict TCP 9443 to trusted devices. A connection to that port permits download
 
 ## Pair, then grant access
 
-On your main computer, open **Constellation → People → Add member**. Enter Sam’s name and choose **Add member**. For an existing member, choose **Add a computer** on their row. Check the selected name before creating an invitation.
+On your main computer, open **Constellation → People → Add member**. Enter Sam’s name and choose **Add member**. For an existing member, choose **Pair** on their row. Check the selected name before creating an invitation.
 
 | How Sam connects | What you choose |
 | --- | --- |
-| Installed app through Luma sync | **Create member code** on the main computer. From the linked owner portal, choose **Constellation → Add a computer → Someone else’s computer**, select Sam and choose **Create invitation**. |
-| Installed app on your private network | On the main computer, open **More options**, choose the Wi-Fi or Tailscale address under **Direct connection**, then **Create private link**. |
-| Web portal | On the main computer, choose **More options → Pair web workspace**. Send Sam the private web link. |
+| Installed app through Luma sync | **Create member code** on the main computer. From the linked owner portal, choose **Pair → More options → Someone else**, select Sam and choose **Create invitation**. |
+| Installed app on your private network | On the member’s row, open **More options**, choose the Wi-Fi or Tailscale address under **Direct connection**, then **Create private link**. |
+| Web portal | On the main computer, choose **Pair → More options → Someone else**, choose Sam and send Sam the private web link. |
 
-You can also open **Add a computer → More options → Someone else’s computer** on the main computer and choose Sam. Each invitation works once for five minutes. Keep it open until Sam connects. Use a separate invitation for each app and web workspace.
+Each way also starts under **Pair → More options → Someone else**. Each invitation works once for five minutes. Keep it open until Sam connects. Use a separate invitation for each app and web workspace.
 
 - **Installed app** — Sam [enters the pairing code or private link](install.md#open-the-receiving-app) on the new computer.
-- **Web portal** — Sam signs in with his own account, pastes the web link under **Pair your workspace** and chooses **Pair workspace**. If he already has a workspace, he opens **Settings → Link another Constellation** first. The first signed-in account to redeem the link claims it.
+- **Web portal** — Sam opens the web link, signs in with his own account and confirms. The first signed-in account to redeem the link claims it.
 
 A member’s requests go to a model that runs on your main computer. Installed AI programs and your other computers are never used for them. Without such a model, Luma says so.
 

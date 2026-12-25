@@ -239,7 +239,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
     const limited=p.machines.filter(m=>m.status==='limited' && !diskOnly(m)).length
     const storage=p.machines.filter(m=>m.pressure?.includes('disk')).length
     return `<div class="pool-board">
-      <div class="list-title"><h2>Constellation</h2>${owner?button('pair',icon('Plus')+'Add a computer','primary'):''}</div>
+      <div class="list-title"><h2>Constellation</h2>${owner?button('pair',icon('Plus')+'Pair','primary'):''}</div>
       <div data-constellation="${owner && !linked?'local':'remote'}"></div>
       <section class="pool-overview">
         <div class="row"><b>${online} of ${p.machines.length} online</b>${limited?`<span class="pool-status">${limited} busy</span>`:''}${storage?`<span class="pool-status">${storage} low on storage</span>`:''}</div>

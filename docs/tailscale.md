@@ -27,14 +27,14 @@ Anyone with access to TCP 9443 can download builds. [Tailscale encrypts traffic 
 
 For a native app, select your platform and download the build. Expand the filename with the shield icon and compare its SHA-256 with the downloaded file before opening. Stop on a mismatch or blocked installation.
 
-- **Second Mac** — Unzip Luma and move it to your Applications folder. Open **Machines → + → I have a code**.
+- **Second Mac** — Unzip Luma and move it to your Applications folder. Press **Pair**.
 - **Windows** — Extract the ZIP and open `Luma.exe`.
 - **Phone browser** — Open the [web workspace](https://luma.kaikoh.io/workspace).
 - **Browser** — Skip the download and request a browser invite.
 
 ## 3. Pair privately
 
-On the hub, open **Constellation**. For another person, select **Add a computer** on their row under **People**. For your own computer, choose **Add a computer** at the top. Leave each invite displayed until used. Only the latest invite works, once within five minutes.
+On the hub, open **Constellation**. For another person, select **Pair** on their row under **People**. For your own computer, choose **Pair → More options → Phone app** at the top. Leave each invite displayed until used. Only the latest invite works, once within five minutes.
 
 - **Installed apps** — Choose **More options**, select the Tailscale address under **Direct connection** and choose **Create private link**. [Paste the invitation in the receiving app](install.md#open-the-receiving-app). Apps use TCP 9044 and automatically verify the hub certificate.
 - **Browser** — Choose **More options → Link browser → Create browser invite**. Open that private invitation in a trusted browser and choose **Connect this browser**. The profile can stay signed in for up to 30 days.

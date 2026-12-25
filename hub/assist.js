@@ -791,7 +791,8 @@ export class Assistance {
       if(!this.ownSession(s)){
         if(hub.invite?.accountId==='owner') hub.invite=null
         this.cloud?.cancelPairing()
-      }
+      // The own device that drives now sees an open code.
+      }else this.cloud?.addIssuers?.(this.driving())
       s.permissionRequired=false
       s.started=s.host=s.viewer=this.now()
       s.until=s.started+60000

@@ -26,7 +26,7 @@ Choose a device below or open [Install Luma](https://luma.kaikoh.io/install). De
 2. [Scan for AI tools](docs/install.md#discover-ai-on-this-computer), choose a provider and review permissions.
 3. Start a chat. Try *Calculate 18% of 120 and save the result in tip.md.* Check the file in the reply.
 4. Choose an online computer or phone under **Machines**. Each machine offers the actions it supports. Open **Constellation** to check ownership and sharing. For access from the portal, [link your workspace](docs/install.md#encrypted-luma-sync-across-networks).
-5. To add your own computer with Luma sync, choose **Add a computer → My computer** in the app or linked owner portal. On the new computer, select **+** beside **Machines**, then **I have a code**. Enter the pairing code or private link. [Windows and direct Wi-Fi setup](docs/install.md#connect-another-device)
+5. To add your own computer with Luma sync, press **Pair** on it and on a device that already works with your Mac, then type one code. [Windows and direct Wi-Fi setup](docs/install.md#connect-another-device)
 
 **Inviting someone else?** On your main computer, use **Constellation → People → Add member**. Keep **My computer** codes private. They grant owner access, including shared clipboard history. [Invite a member and manage access](docs/sharing.md#pair-then-grant-access)
 
@@ -57,7 +57,7 @@ In a chat, open **More** by the message box and choose **Use browsers** or **Use
 ## Your machines and your data
 
 - **Direct pairing** works over a trusted network. Leave Luma sync off. No domain or portal account is required.
-- **Hosted workspace** uses [Luma’s portal](https://luma.kaikoh.io). New web pairings [require a browser key](docs/portal-accounts.md#require-a-browser-key) by default. Save the encrypted key file. Each new browser needs that file and your sign-in. Existing links keep their settings.
+- **Hosted workspace** uses [Luma’s portal](https://luma.kaikoh.io). Every paired browser has a [browser key](docs/portal-accounts.md#the-browser-key) of its own. Another browser pairs by a code, or opens with your saved key file and your sign-in.
 - **Self-hosting** uses your domain, sign-in provider and matching desktop builds. Choose a [Cloudflare Worker](docs/cloud-hosting.md) or a [Mac or Linux host with a tunnel](docs/self-hosting.md). Give your setup agent this prompt.
 
 > Start with `docs/self-hosting.md` in the Luma repo. Confirm my domain, fork and hosting choice. Set up sign-in and the portal, build the desktop apps for my domain, then verify pairing in a second browser. Keep the coordinator private and secrets outside Git.

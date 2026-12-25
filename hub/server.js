@@ -38,6 +38,7 @@ import QRCode from 'qrcode'
 import { BrowserAccess } from './browsers.js'
 import {pageFiles} from './page-files.js'
 import { LinkedMac } from './linked.js'
+import {Pairing} from './pairing.js'
 import { downloads } from './distribution.js'
 import { outline } from './outline.js'
 import { Schedules, unattended } from './schedules.js'
@@ -240,6 +241,13 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     sessions=hub.sessions=new ChatSessions(hub)
     schedules=new Schedules(hub)
     cloud=new CloudTasks(hub,{goals,schedules,assistance},cloudSend)
+    cloud.own=new Pairing(hub,cloud,{linked})
+    // What the owner of a main computer paired from here loses full control where that computer refuses the link.
+    linked.lost=id=>{
+      cloud.dropIssuer(id)
+      assistance.stopPaired(id)
+      hub.save()
+    }
     hub.publicNotes=cloud
     hub.universe=universeRuntime(hub,cloud,{keychain:providerKey})
     hub.workspaceOwner=id=>cloud.pairingOwner(id)
@@ -526,6 +534,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       if(get && /^clips\/[a-f0-9-]{36}$/.test(op)) return linked.link.download(op.split('/')[1],res)
       // Leaving a coordinator is an unpairing too: what its owner paired from here loses full control.
       if(!get && (op==='unpair' || op==='forget') && linked.link.info?.id){
+        cloud.dropIssuer('linked:'+linked.link.info.id)
         assistance.stopPaired('linked:'+linked.link.info.id)
         hub.save()
       }
@@ -591,6 +600,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if (!get && path==='/v1/assist') return assistance.handle(self,data)
     if (!get && path==='/v1/destinations') return hub.destination(self,data)
     if(!get && local && path==='/v1/cloud') return cloud.setup(data)
+    if(!get && local && path==='/v1/pairing') return cloud.own.handle(data)
     if(!get && local && path==='/v1/session-manage') return manageSession(hub,self,data)
     if(!get && local && path==='/v1/terminal'){
       requireThat(terminalOp(data.op),400,'Choose a valid terminal action.')
@@ -723,6 +733,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if(browserOrigin==='loopback') await browsers.open()
     linked.poll()
     cloud.start()
+    void cloud.own.report()
   }
   // (8) the clocks, last.
   function runClocks() {
@@ -736,9 +747,12 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       goals.tick().catch(()=>console.error('Unable to persist goal progress.'))
     },1000)
     worker.unref()
+    // What else of the account is near, as long as this Mac is signed in.
+    const nearby=setInterval(()=>void cloud.own.report(),60000)
+    nearby.unref()
     const cleanup=setInterval(reconcile,10000)
     cleanup.unref()
-    timers.push(sampling,watchPeer,worker,cleanup)
+    timers.push(sampling,watchPeer,worker,nearby,cleanup)
   }
   // Everything that was made, whichever part the start reached.
   function shut() {

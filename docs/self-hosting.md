@@ -150,14 +150,14 @@ In a second shell, use the [local health check](#check-the-move) before connecti
 
 ### Verify a fresh installation
 
-1. Choose **Sign in** on the rebuilt coordinator. Confirm the matching code at your own HTTPS origin. Verify the computer appears in **Signed-in computers** without granting control.
-2. Use **Pair this workspace** on that computer and confirm in your browser. Check that only authorized machines appear. Never paste an invitation into a chat or public log.
-3. Send a harmless message. Sign in to the same account in a second browser. With the [default browser key](portal-accounts.md#require-a-browser-key), verify the Constellation stays locked until you select the saved key file. Standard links open after sign-in. Check the message and confirm an unrelated test account cannot see the Constellation.
-4. Choose **Settings → Remove Constellation access for this account** on the test Constellation. Verify both browsers lose the link. Signing out alone ends only the current login.
+1. Press **Pair** on the rebuilt coordinator and in the portal at your own HTTPS origin, then type one code.
+2. Check that only authorized machines appear. Never paste an invitation into a chat or public log.
+3. Send a harmless message. Sign in to the same account in a second browser. With the [browser key](portal-accounts.md#the-browser-key), verify the Constellation stays locked until you pair that browser or select the saved key file. Check the message and confirm an unrelated test account cannot see the Constellation.
+4. Choose **Settings → Remove Constellation access for this account** on the test Constellation. Verify this browser loses the link. Signing out alone ends only the current login.
 
 ## Trust, data and availability
 
-New web pairings use a browser key by default. Existing links keep their settings. The browser keeps the extra key locally. A portal backup alone cannot unlock a protected link or restore a lost key. For standard links, the portal operator can decrypt access details and web chats.
+Each paired browser has a browser key of its own. Links made earlier keep their settings. The browser keeps the extra key locally. A portal backup alone cannot unlock a protected link or restore a lost key. For standard links, the portal operator can decrypt access details and web chats.
 
 The coordinator keeps your chats, notes and encrypted access details. The portal relays encrypted messages in memory. It sees network addresses, timing and message sizes, and keeps account, routing and access records plus operational keys. Older encrypted records stay on the portal until transfer is confirmed, the link expires or access is removed. Keep old state through migration.
 
@@ -170,7 +170,8 @@ When using a tunnel, the portal host must stay awake and connected. The Mac Laun
 | Resource | Limit |
 | --- | --- |
 | Website access cookie | Up to 8 hours, shorter if the database access token expires. Passport renews it on eligible portals. |
-| Setup code and pending route | 5 minutes each, one-use code |
+| Pairing code and pending route | 5 minutes each, one-use code |
+| Devices near each other | Name, kind and ID, in memory, 150 seconds after the last report, up to 32 per account |
 | Coordinator registration and linked web access | Until disconnected or revoked, up to 16 Constellation links per portal identity |
 | In-flight requests | 24 per coordinator, 256 total |
 | Request and reply | 32 KiB and 768 KiB after base64url encoding |
@@ -202,7 +203,7 @@ To move `https://portal.example.org` from one computer to another, **keep the ex
 
 - Stage the same configured Luma release, Google client or Supabase project, identity mappings and access policies. Check the configured origin and repository with `--check` above. Keep the destination portal, tunnel and any restart jobs stopped. Starting with empty state creates a different key.
 - Choose the route in advance. **Reusing the dedicated tunnel** keeps its existing proxied CNAME. Securely provision the same tunnel credential on the new host. **Using a new tunnel** requires a replacement [Cloudflare CNAME target](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/routing-to-tunnel/dns/) in the same Cloudflare account. Record the current target privately for rollback. Keep the account certificate on the admin machine.
-- Save drafts, finish in-flight work and pause new requests. A portal restart loses queued deliveries and unused setup codes. Confirm that the new host has separate private storage and a working backup destination.
+- Save drafts, finish in-flight work and pause new requests. A portal restart loses queued deliveries and unused codes. Confirm that the new host has separate private storage and a working backup destination.
 
 ### 2. Stop the original host and transfer state
 

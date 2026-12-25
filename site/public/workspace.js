@@ -12,6 +12,7 @@ import {paced,pageDoors,sessionBlocks,terminalAccess} from '/workspace-machines.
 import {CANNOT_OPEN,MEMBER_HIDDEN,boxHandover,boxName,chatPages,clearDevice,computerNotice,portalChats,unsentNote} from '/workspace-chats.js'
 import {askHandover,cameOverNotice} from '/came-over.js'
 import {releaseTag,releasePage} from '/release.js'
+import {browserId,deviceName,portalPairing} from '/workspace-pair.js'
 import {workspaceHistory} from '/workspace-history.js'
 import {agentAlerts} from '/workspace-alerts.js'
 import {destinations,labels as actionNames} from '/destinations.js'
@@ -24,6 +25,7 @@ const dialog=$('screen-dialog')
 const signInError='Sign in to open your web workspace.'
 const screenError='Screen session ended. Check access on the selected computer before reconnecting.'
 let peer,account,binding,key,pools=[],latest,working=false,timer,available=false
+let pairing,pairedOnce=false,justLinked
 let generation=0, refreshID=0, screen, assistance, dismissed='', expiry, freshness
 let online=navigator.onLine!==false, refreshRead, recheck=false, grantTimer, healthTimer
 let lastSync=0, failures=0, wakeQueued=false, paused=false, pendingPool
@@ -493,6 +495,8 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
   if(detail==='desktops') showDesktops()
   else closeDesktops()
   if(detail==='browsers') showBrowsers()
+  if(detail==='account') showConnections()
+  else closeConnections()
   screen?.status()
   paintChip()
   if(detail==='beams' && !beamPage){
@@ -636,6 +640,9 @@ function clearAccount(){
   refreshMethods()
   available=false
   pools=[]
+  pairedOnce=false
+  pairing?.reset()
+  closeConnections()
   reset()
 }
 function lostSession(problem){
@@ -745,7 +752,6 @@ function reset(){
   $('offline-pools')?.remove()
   $('backup-browser').close()
   $('save-pool-key').hidden=true
-  $('link-private').checked=true
   for(const id of ['machines','pool-picker','destinations']) $(id).replaceChildren()
   requestLog.reset()
   $('desk').hidden=true
@@ -759,9 +765,6 @@ function reset(){
   $('headline').textContent='Your Constellation'
   $('pool-duration').hidden=true
   $('pool-duration').textContent=''
-  $('ticket').value=$('link').value=''
-  $('ticket').hidden=$('copy').hidden=true
-  $('expires').textContent=''
 }
 function current(version){
   if(version!==generation || !binding) throw new Error(signInError)
@@ -880,10 +883,12 @@ function sender(stop,operation){
         throw new Error(revoked)
       }
       if(response.status===429) throw throttled(response)
+      const refused=response.status===409 && payload.op.endsWith('Pair')?await response.json().catch(()=>null):null
       const error=new Error(response.status===403?'Access has changed. Refresh to check your account.':
         ['send','chatMessage'].includes(payload.op)?'No delivery confirmation. Check your coordinator and activity before resending.':
         'Could not sync this account. Try refreshing.')
       error.status=response.status
+      if(refused?.code) error.code=refused.code
       throw error
     }
     const value=await response.json()
@@ -1847,6 +1852,8 @@ function waitForPool(selected){
   article.className='setup-step'
   actions.className='row'
   if(selected.locked){
+    // A code pairs this browser by itself. The key file of another browser is the other way.
+    button(actions,'Pair this browser',async()=>pairing.open(true))
     content.append(node('h2','Unlock this Constellation'),node('p','In a trusted browser, open this Constellation and choose Save browser key from your account menu. Select that file here. Luma checks the file on this device.'))
     const file=node('input'),choose=node('button','Choose key file'),message=node('p')
     choose.className='btn primary'
@@ -1958,8 +1965,11 @@ async function listPools(stop,includeOffline=false){
   current(version)
   // An active browser can lose a coordinator temporarily. Never mistake
   // an acknowledged, still-authorized offline grant for account revocation.
-  pools=list.map(p=>p.offline && p.pool===peer?.pool && p.expires===peer.expires ? peer : p)
-  return includeOffline?list:pools
+  // This browser's own link to a Mac stands for the links of other browsers to it.
+  const open=new Set(list.filter(p=>!p.locked && p.computer).map(p=>p.computer))
+  const shown=list.filter(p=>!(p.locked && open.has(p.computer)))
+  pools=shown.map(p=>p.offline && p.pool===peer?.pool && p.expires===peer.expires ? peer : p)
+  return includeOffline?shown:pools
 }
 const backupDialog=$('backup-browser')
 $('save-pool-key').onclick=()=>{
@@ -1988,7 +1998,7 @@ $('backup-save').onclick=()=>{
 async function connect(target,old,privateLink=false){
   status('Checking your access with the coordinator…')
   const version=generation
-  const {pool,state}=await linkPool(key,target,sender(),{privateLink})
+  const {pool,state}=await linkPool(key,target,sender(),{privateLink,name:deviceName(),id:browserId()})
   await session()
   current(version)
   if(old) removeLegacy(old)
@@ -2032,7 +2042,7 @@ $('pool-picker').onchange=e=>{
 // Retry discovery only. Never re-run a link, message, approval or any other
 // write. An offline pool stays selected even when a different one wakes first.
 function waitingForSetup(){
-  return $('ticket').value || $('link').value || document.activeElement===$('link') || document.querySelector('dialog[open]')
+  return document.querySelector('dialog[open]')
 }
 async function retryPool(){
   clearTimeout(timer)
@@ -2169,7 +2179,7 @@ async function run(fn,refresh=true){
   }
 }
 const accountView=workspaceAccounts({
-  host:$('account-details'),link:()=>view.link(),computers:()=>showComputer(),report:message=>status(message),
+  host:$('account-details'),pair:()=>pairing.open(),report:message=>status(message),
   send:async data=>{
     const version=generation
     if(!online || !peer || peer.expires<=Date.now()) throw Error('Reconnect to your Constellation.')
@@ -2183,20 +2193,12 @@ const accountView=workspaceAccounts({
 // Registration and account access are separate, single-use decisions. Bind
 // each confirmation to the displayed account. Never replay either on wake.
 const computerReview=$('computer-review'),confirmComputer=$('computer-confirm'),computerReply=$('computer-reply')
-let computerRequest,computerTimer,computerRead,recordShown
+let computerRequest,computerTimer,recordShown
 function closeComputer(){
-  recordShown?.dispose?.()
-  recordShown?.place.remove()
-  recordShown=undefined
   computerRequest=undefined
   clearTimeout(computerTimer)
-  computerRead?.abort()
-  computerRead=undefined
   if(computerReview.open) computerReview.close()
-  $('pair-lock').hidden=true
-  $('pair-private').checked=true
-  $('computer-list').replaceChildren()
-  $('computer-list').hidden=$('device-code').hidden=$('computer-refresh').hidden=confirmComputer.hidden=true
+  $('device-code').hidden=confirmComputer.hidden=true
   for(const id of ['computer-title','computer-description','computer-email','computer-help','device-code','computer-reply','signin-next']) $(id).textContent=''
   $('signin-next').hidden=true
   rememberDevice=undefined
@@ -2213,7 +2215,12 @@ async function revealWorkspace(options){
     const request=startupRequest
     startupRequest=undefined
     showComputer(request)
+  }else if(account && available && !peer && !pools.length && !pairedOnce){
+    // With nothing linked the portal opens on Pair by itself.
+    pairedOnce=true
+    pairing.open()
   }
+  void pairing.report()
 }
 function showComputer(request){
   closeComputer()
@@ -2231,17 +2238,12 @@ function showComputer(request){
   const title=$('computer-title'),description=$('computer-description'),help=$('computer-help')
   const code=$('device-code'),cancel=$('computer-close')
   cancel.textContent='Close'
-  if(!request){
-    title.textContent='Signed-in computers'
-    description.textContent='Sign-in alone grants no machine control. To connect your Constellation, choose Pair this workspace in Luma on your coordinator.'
-    $('computer-refresh').hidden=false
-  }else if(request.invalid || request.expires<=Date.now()){
+  if(request.invalid || request.expires<=Date.now()){
     title.textContent='Open a fresh link'
     description.textContent='This request is invalid or expired. Start again from Luma on your computer.'
   }else{
     const pairing=!!request.pair
-    title.textContent=pairing?'Pair this workspace?':'Check the code'
-    $('pair-lock').hidden=!pairing
+    title.textContent=pairing?'Pair this browser?':'Check the code'
     description.textContent=pairing?'This links the Constellation to your account. Only accept an invitation from a coordinator you trust.':
       'Compare this code with Luma on the computer you’re signing in to. Continue only if they match and you started this request.'
     if(!pairing){
@@ -2252,59 +2254,13 @@ function showComputer(request){
       'The computer will show your email. Signing in does not grant control. Pairing your workspace is a separate step.'
     computerRequest={...request,scope:generation}
     computerTimer=setTimeout(()=>showComputer({invalid:true}),request.expires-Date.now())
-    confirmComputer.textContent=pairing?'Pair this workspace':'Sign in on computer'
+    confirmComputer.textContent=pairing?'Pair':'Sign in on computer'
     confirmComputer.disabled=confirmComputer.hidden=false
     cancel.textContent='Cancel'
   }
   computerMessage('')
   computerReview.showModal()
   title.focus()
-  if(!request) void listComputers()
-}
-async function listComputers(wait=false){
-  if(!computerReview.open || $('computer-refresh').hidden || computerRead) return
-  const controller=computerRead=new AbortController(),scope=generation
-  const valid=()=>controller===computerRead && scope===generation && computerReview.open
-  const labels={macos:'Mac',windows:'Windows',linux:'Linux'}
-  const list=$('computer-list'),refresh=$('computer-refresh')
-  const end=Date.now()+(wait?10000:0)
-  // While no computer answers the owner still ends a connection here (Contract 5.6). recordList draws nothing
-  // where the portal refuses, so nobody else sees a row.
-  if(!recordShown){
-    const shown=recordShown={place:node('div')}
-    list.after(shown.place)
-    import('/connected-agents.js').then(page=>{
-      if(recordShown===shown) shown.dispose=page.recordList?.(shown.place,agentRecord)
-    }).catch(console.error)
-  }
-  async function read(){
-    if(!valid()) return
-    refresh.disabled=true
-    try{
-      await session(false,controller.signal)
-      const {computers}=await sender(controller.signal)({op:'myComputers'})
-      if(!valid()) return
-      if(!Array.isArray(computers)) throw Error()
-      const rows=computers.filter(c=>typeof c?.id==='string' && /^[a-f0-9]{32}$/.test(c.id) &&
-        typeof c.paired==='boolean' && typeof c.label==='string' && Object.hasOwn(labels,c.label))
-      list.replaceChildren(...rows.map(c=>{
-        const li=node('li')
-        li.append(node('strong',labels[c.label]+' · '+c.id.slice(0,6).toUpperCase()),node('small',c.paired?'Paired':'Ready to pair'))
-        return li
-      }))
-      list.hidden=!rows.length
-      computerMessage(rows.length?'':Date.now()<end?'Waiting for Luma on your computer…':'No computers are signed in yet. Open Luma on your computer to sign in.')
-      if(Date.now()<end && !document.hidden){
-        computerTimer=setTimeout(read,Math.min(2500,end-Date.now()))
-        return
-      }
-    }catch{
-      if(valid()) computerMessage('Could not refresh computers. Check your connection, then try again.',true)
-    }
-    if(valid()){refresh.disabled=false;computerRead=undefined}
-  }
-  computerMessage('Checking signed-in computers…')
-  await read()
 }
 confirmComputer.onclick=async()=>{
   const request=computerRequest
@@ -2316,7 +2272,7 @@ confirmComputer.onclick=async()=>{
   await run(async()=>{
     if(request!==computerRequest || document.hidden || request.expires<=Date.now()) return
     try{
-      if(request.pair) return await connect(request.pair,null,$('pair-private').checked)
+      if(request.pair) return await connect(request.pair,null,true)
       const result=await sender()({op:'claimDevice',challenge:request.challenge})
       if(request!==computerRequest) return
       if(result.ok!==true || typeof result.linked!=='boolean') throw Error()
@@ -2324,13 +2280,11 @@ confirmComputer.onclick=async()=>{
       $('device-code').textContent=''
       $('computer-title').textContent='Sign-in approved'
       $('computer-description').textContent=result.linked?'This computer is already paired with your account.':
-        'Return to Luma on your computer and choose Pair this workspace to connect your Constellation.'
+        'Return to Luma on your computer and choose Pair to connect your Constellation.'
       $('computer-help').textContent='Signing in does not grant machine control.'
       $('computer-close').textContent='Done'
-      $('computer-refresh').hidden=false
       $('computer-title').focus()
       computerRequest=undefined
-      void listComputers(true)
     }catch(error){
       if(request!==computerRequest) return
       if(request.pair && error.name==='BrowserStorageError') return computerMessage(error.message,true)
@@ -2347,50 +2301,82 @@ confirmComputer.onclick=async()=>{
     $('computer-close').focus()
   }
 }
-$('computer-refresh').onclick=()=>{
-  if(computerRead) return
-  void listComputers()
-}
 $('computer-close').onclick=closeComputer
 computerReview.oncancel=event=>{event.preventDefault();closeComputer()}
-$('show-computers').onclick=$('account-computers').onclick=()=>showComputer()
 window.addEventListener('hashchange',()=>{
   const request=poolAPI.takeComputerRequest?.()
   if(!request) return
   if(document.querySelector('body > [data-luma-pending]')) startupRequest=request
   else showComputer(request)
 })
-$('issue').onclick=()=>run(async()=>{
-  const {ticket}=await sender()({op:'issue'})
-  if(!/^[a-zA-Z0-9_-]{43}$/.test(ticket)) throw new Error('Try signing in again.')
-  $('ticket').value='luma://sync?'+ticket
-  $('ticket').hidden=$('copy').hidden=false
-  $('expires').textContent='Valid once for five minutes. Paste only on your coordinator.'
-  status('Paste this code in the desktop app under Use a one-time coordinator code.')
-  setTimeout(()=>{if($('ticket').value.endsWith(ticket)){$('ticket').value='';$('ticket').hidden=$('copy').hidden=true;$('expires').textContent='Code expired.'}},300000)
-})
-$('copy').onclick=async()=>{
-  try{await navigator.clipboard.writeText($('ticket').value);status('Code copied. Return to Luma on your computer and choose Connect.')}
-  catch{$('ticket').select();status('Use your keyboard to copy the selected code.')}
+// Contract 5.6: the owner ends a connection here also while no computer answers. recordList draws nothing where
+// the portal refuses, so nobody else sees a row.
+function showConnections(){
+  const place=$('account-connections')
+  if(!account || recordShown) return
+  const shown=recordShown={place}
+  import('/connected-agents.js').then(page=>{
+    if(recordShown===shown) shown.dispose=page.recordList?.(place,agentRecord)
+  }).catch(console.error)
 }
-$('join').onsubmit=e=>{
-  e.preventDefault()
-  run(async()=>{
+function closeConnections(){
+  recordShown?.dispose?.()
+  recordShown?.place.replaceChildren()
+  recordShown=undefined
+}
+// The browser's own link, and its Mac, for the sheet.
+function mainMac(){
+  if(!peer || !latest?.browserSession?.pairingV1 || latest.account?.id!=='owner') return null
+  const computer=latest.devices.find(d=>d.id===latest.pool?.coordinatorId)
+  return {name:computer?.name||'your Mac',old:!latest.browserSession.pairingV2,
+    ready:!!latest.browserSession.pairingV2 && online && !failures && peer.expires>Date.now()}
+}
+pairing=portalPairing({
+  send:payload=>sender()(payload),
+  task:async(op,data)=>{await session();return task(op,data)},
+  async link(invited){
     const version=generation
-    const target=await pairingCode($('link').value.trim())
-    await poolAPI.joinComputer(target,{
-      claim:challenge=>sender()({op:'claimDevice',challenge}),
-      link:invited=>connect(invited,null,$('link-private').checked),
-      alive:()=>current(version)
-    })
-    // A code that failed stays in the field, to be checked against the computer.
-    $('link').value=''
-  },false)
-}
+    const {pool}=await linkPool(key,invited,sender(),{privateLink:true,name:deviceName(),id:browserId()})
+    await session()
+    current(version)
+    pools=[...pools,pool]
+    justLinked=pool
+    changes?.postMessage({linked:pool.pool})
+    // The sheet stays up while the new link opens behind it.
+    if(!peer) queueMicrotask(()=>void run(restore,false))
+  },
+  main:mainMac,
+  signedIn:()=>!!account && !!binding,
+  visible:()=>!document.hidden && online && !paused,
+  macs:()=>pools.filter(p=>!p.locked && p.computer).map(p=>p.computer),
+  // Unpair on the last screen takes back the link that this sheet just made.
+  async unpair(){
+    const made=justLinked
+    if(!made) return
+    await sender()({op:'leave',id:made.pool})
+    poolAPI.forgetPoolKey?.(made)
+    if(made.computer) pairing.unpaired(made.computer)
+    void clearDevice({pool:made.pool,notes:peer?.pool===made.pool?engineShell?.shell.scope()??null:null})
+    changes?.postMessage({removed:made.pool})
+    pools=pools.filter(p=>p.pool!==made.pool)
+    justLinked=undefined
+    if(peer?.pool===made.pool) invalidate('Unpaired.')
+  },
+  more:()=>[
+    ...(mainMac()?.ready?[
+      {label:'Someone else',run:()=>accountView.someone()},
+      {label:'Phone app',run:()=>accountView.phone()}]:[]),
+    ...(peer && poolAPI.privateChatKey?.(peer)?[{label:'Key file',run:()=>$('save-pool-key').onclick()}]:[]),
+    {label:'Private network',run:()=>window.open('/install','_blank','noopener,noreferrer')}
+  ],
+  places:()=>[$('found-devices'),$('found-overview'),$('found-connect')]
+})
+$('pair-start').onclick=$('link-pool').onclick=()=>pairing.open()
+setInterval(()=>void pairing.report(),60000)
 $('disconnect').onclick=async()=>{
   if(working || !peer) return
   const asked=peer.pool,stops=latest?.unpairStops
-  const yes=await window.LumaModal.confirm({title:'Disconnect?',intro:'Remove this Constellation from every browser signed in to this account? The coordinator will be asked to remove the link, synced chats and pending work. If it is offline, check that computer separately.'+
+  const yes=await window.LumaModal.confirm({title:'Disconnect?',intro:'This removes this browser’s pairing; other browsers keep theirs. A link without a browser key is removed for all of them. Files and activity records stay on your machines.'+
     (stops?' Full control also stops for '+stops.join(', ')+', which this browser paired. They stay paired.':''),action:'Disconnect',danger:true})
   // What was asked about may be gone by now, or another one may be open.
   if(!yes || working || peer?.pool!==asked) return
@@ -2411,6 +2397,7 @@ $('disconnect').onclick=async()=>{
   },false)
 }
 async function signOutLocally(){
+  await pairing.report(true)
   const res=await fetch('/api/session',{method:'DELETE',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)})
   if(!res.ok) throw new Error()
   const result=await res.json()
@@ -2519,7 +2506,7 @@ function wake(){
   else if(account && $('offline-pools')) checkAccount()
   else if(account) void run(async()=>{
     // Switching to the installed app to copy an invitation is part of setup.
-    // Keep the form and any unexpired setup code if the pool is still unlinked.
+    // Keep the form and any unexpired code if the pool is still unlinked.
     const availablePools=await listPools()
     if(availablePools.length && !firstPool().offline) await selectPool(firstPool())
   },false)

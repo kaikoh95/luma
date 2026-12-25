@@ -674,7 +674,7 @@ export function mountSidebar(){
         <div class="machine-links" role="group" aria-label="Machine views">${machineViews.map(entry=>item(entry,true)).join('')}</div>
         <div class="side-heading rail-title">
           <span class="machine-heading"><svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m5 12 4-6m2 0 4 6M6 14h8"/><circle cx="10" cy="4" r="2.25"/><circle cx="4" cy="14" r="2.25"/><circle cx="16" cy="14" r="2.25"/></svg>Machines</span>
-          <button type="button" class="icon" ${portal?'id="pair-device-add"':'data-do="pair"'} aria-label="Add a computer" title="Add a computer">${icon('Plus')}</button>
+          <button type="button" class="icon" ${portal?'id="pair-device-add"':'data-do="pair"'} aria-label="Pair" title="Pair">${icon('Plus')}</button>
         </div>
         <div id="${portal?'device-list':'devices'}"></div>
       </div>
