@@ -29,6 +29,7 @@ export function fakeHub(folder, data = {}) {
     },
     saves: 0,
     refuseWatched() {},
+    driving: () => [],
     save() {
       this.saves++
     },
