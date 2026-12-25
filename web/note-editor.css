@@ -552,7 +552,7 @@ dialog:has(.note-editor)>div{padding:22px}
 .note-editor .ne-plan .ne-choices label{flex:1 1 0;justify-content:center;white-space:nowrap}
 @media(max-width:700px){.note-editor .ne-plan .ne-choices label{flex:1 1 30%}}
 /* Ask Luma at the selected words. It stands in the top layer, placed by the page. */
-.note-editor .ne-ask{position:fixed;inset:auto;z-index:60;margin:0;box-sizing:border-box;width:min(400px,calc(100vw - 16px));height:max-content;align-content:start;max-height:min(70dvh,460px);overflow:auto;padding:10px;display:grid;gap:9px;border:1px solid var(--ne-line);border-radius:14px;background:var(--panel,Canvas);color:var(--ink,CanvasText);box-shadow:0 14px 40px #0006;font-size:13px}
+.note-editor .ne-ask{position:fixed;inset:auto;z-index:60;margin:0;box-sizing:border-box;width:min(400px,calc(100vw - 16px));height:max-content;align-content:start;max-height:min(70dvh,460px);overflow:auto;padding:10px;display:grid;gap:9px;border:1px solid var(--ne-line);border-radius:14px;background:var(--surface,#fff);color:var(--ink,CanvasText);box-shadow:0 14px 40px #0006;font-size:13px}
 .note-editor .ne-ask[hidden]{display:none}
 .note-editor .ne-ask[data-state=button]{width:max-content;height:max-content;padding:0;border-radius:999px}
 .note-editor .ne-ask p{margin:0}
@@ -567,4 +567,16 @@ dialog:has(.note-editor)>div{padding:22px}
 .note-editor .ne-ask-error{color:var(--ne-error)}
 .note-editor .ne-ask-who{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;justify-content:space-between;font-size:12px;opacity:.8}
 .note-editor .ne-ask-link{font:inherit;padding:2px 0;border:0;background:none;color:var(--ne-accent);text-decoration:underline;cursor:pointer}
-@media(pointer:coarse){.note-editor .ne-ask :is(button,input){min-height:44px}}
+/* The answer's row stays one row, also on a phone. Discard is the X at the top right. */
+.note-editor .ne-ask .ne-ask-actions{flex-wrap:nowrap;align-items:center}
+.note-editor .ne-ask .ne-ask-actions .btn{min-height:40px;padding:0 14px;white-space:nowrap}
+.note-editor .ne-ask .ne-ask-second{border:1px solid var(--ne-line)}
+.note-editor .ne-ask .ne-ask-icon{display:grid;place-items:center;gap:0;flex:none;width:40px;height:40px;padding:0;font-size:0;border:1px solid var(--ne-line);border-radius:11px;background:transparent;color:inherit;cursor:pointer}
+.note-editor .ne-ask .ne-ask-icon:hover{background:var(--ne-tint);color:var(--ne-accent)}
+.note-editor .ne-ask .ne-ask-icon svg{width:17px;height:17px}
+.note-editor .ne-ask .ne-ask-discard{justify-self:end;width:30px;height:30px;border:0;margin:-3px -3px -6px 0}
+@media(pointer:coarse){
+  .note-editor .ne-ask :is(button,input){min-height:44px}
+  .note-editor .ne-ask .ne-ask-icon{width:44px;height:44px}
+  .note-editor .ne-ask .ne-ask-discard{width:44px}
+}

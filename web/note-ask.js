@@ -1,5 +1,7 @@
 // Ask Luma about the words that are highlighted in a note: a small button at them, a box, and the answer in
 // the same place. It holds no engine of its own. The editor asks and writes; this only shows.
+import {iconed} from './chat-composer.js'
+
 const CHIPS = [
   ['Improve', 'Improve the writing. Keep the meaning, the language and the length about the same.'],
   ['Shorten', 'Make it shorter. Keep the meaning, the language and every fact.'],
@@ -202,14 +204,20 @@ export function selectionAsk({root, draft, surfaceOf, available, model, ask, rep
     }
   }
 
-  const again = () => button('Try again', 'btn quiet', () => void run(wanted))
-  const discard = () => button('Discard', 'btn quiet', () => close(true))
+  const icon = (name, words, run) => iconed(button('', 'ne-ask-icon', run), name, words)
+  const again = () => icon('RefreshCw', 'Try again', () => void run(wanted))
+  // Stands at the top right of the popup.
+  const discard = () => {
+    const node = icon('X', 'Discard', () => close(true))
+    node.classList.add('ne-ask-discard')
+    return node
+  }
   function failed(message) {
     const said = make('p', 'ne-ask-error', message)
     said.setAttribute('role', 'alert')
     const row = make('div', 'ne-ask-actions')
-    row.append(again(), discard())
-    show('failed', said, row, who())
+    row.append(again())
+    show('failed', discard(), said, row, who())
   }
   function result(refused = '') {
     const text = make('div', 'ne-ask-answer', answer)
@@ -227,10 +235,10 @@ export function selectionAsk({root, draft, surfaceOf, available, model, ask, rep
     put.disabled = !!refused
     row.append(
       put,
-      button('Insert below', 'btn quiet', () => {
+      button('Insert below', 'btn quiet ne-ask-second', () => {
         if (insert(range, answer)) close()
       }),
-      button('Copy', 'btn quiet', async () => {
+      icon('Copy', 'Copy', async () => {
         try {
           await window.navigator.clipboard.writeText(answer)
           announce('Copied to the clipboard.')
@@ -238,10 +246,9 @@ export function selectionAsk({root, draft, surfaceOf, available, model, ask, rep
           announce('Copy was not allowed. Select the answer and copy it.', true)
         }
       }),
-      again(),
-      discard()
+      again()
     )
-    show('result', text, said, row, who())
+    show('result', discard(), text, said, row, who())
     text.focus({preventScroll: true})
   }
 
