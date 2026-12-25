@@ -140,7 +140,7 @@ function world({
     connections: () => records,
     setting: () => null,
     chat: id => (id === 'c' ? {runs: [...earlier.keys()]} : null),
-    run: id => earlier.get(id),
+    run: id => earlier.get(id) ?? (id === 'now' ? {id, parent: null, chat: null, operation: 'now'} : undefined),
     // The earlier turns ended well, so their chat has nothing open.
     steps: () => [],
     operation: id => ({action: 'luma.ask', input: 'asked_' + id.slice(1)}),
@@ -190,7 +190,7 @@ function world({
       ...more
     })
   const lookUp = ({by = person, host = A, kind, query, id, ...more}) =>
-    context.lookUp(view, {requester: by, route: {id: 'route', revision: 1, host}, kind, query, id, ...more})
+    context.lookUp(view, {run: 'now', requester: by, route: {id: 'route', revision: 1, host}, kind, query, id, ...more})
   return {build, lookUp, context, view, tables, searched, opened}
 }
 
