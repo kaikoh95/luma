@@ -1274,7 +1274,7 @@ function mount(host, shell, ports) {
     return [
       primary(),
       // The app has this switch in Chat and profile. The portal has no other place for it.
-      !app && checkbox('on', 'Luma intelligence is on', data.on, on => ui.choose('providers.on', on)),
+      checkbox('on', 'Luma intelligence is on', data.on, on => ui.choose('providers.on', on)),
       line,
       main,
       alternatives(),

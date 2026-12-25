@@ -553,6 +553,19 @@ button.veil:not(:disabled):active{transform:none}
 :root[data-theme=dark] .workspace-profile small{color:var(--dim)}
 .settings-links [data-setup-only]{display:none}
 .settings-links a{text-decoration:none}
+/* The one Settings page: five headed sections of rows, cards and fields. */
+:is(#settings-index,#workspace-account) h2:not(#methods-title){margin:26px 0 0;font-size:15px;font-weight:600;color:var(--ink)}
+:is(#settings-index,#workspace-account) .workspace-profile{margin-top:12px}
+#settings-index .field{margin:12px 0 0}
+:is(#settings-index,#workspace-account) .signin-methods{margin-top:12px}
+:is(#settings-index,#workspace-account) .settings-links{margin:12px 0 0}
+#workspace-account .meta{margin:12px 0 0}
+.settings-more>summary{margin-top:12px;min-height:44px;line-height:44px;cursor:pointer;color:var(--dim);font-size:14px}
+.settings-card{display:grid;gap:4px;margin-top:12px;padding:8px 16px;background:var(--surface,#fff);border:1px solid var(--line);border-radius:16px}
+.settings-card .check{min-height:44px;align-items:center}
+.settings-card #clip-policy:empty{display:none}
+.settings-help{display:flex;flex-wrap:wrap;gap:8px 20px;margin:28px 0 8px}
+.settings-help a{display:inline-flex;align-items:center;min-height:44px}
 .settings-links{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:12px;margin:18px 0 26px}
 .settings-links :is(button,a){display:flex;justify-content:flex-start;align-items:center;gap:12px;min-width:0;padding:18px 16px;text-align:left;border:1px solid var(--line);border-radius:17px;background:var(--surface,#fff);color:var(--ink);font-size:15px;font-weight:560;line-height:1.35;white-space:normal}
 .settings-links :is(button,a):not(:disabled):hover{background:var(--paper);border-color:var(--teal)}

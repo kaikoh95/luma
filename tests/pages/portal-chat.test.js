@@ -513,8 +513,8 @@ test('the place of the sign-out in the workspace says how many edits were not se
   assert.equal(bare.previousSibling.hidden, true)
   await flush()
 
-  // The shell asks each time that the account page is opened, and holds nothing for it.
-  assert.equal(count(script, "if(detail==='account') void unsent.ask()"), 1)
+  // The shell asks each time that the Settings page is opened, and holds nothing for it.
+  assert.equal(count(script, "if(detail==='settings') void unsent.ask()"), 1)
   assert.equal(count(script, "unsentNote($('signout'),{scope:$('logout-scope')})"), 1)
   assert.equal(count(script, 'unsent.describe()'), 1)
   assert.equal(count(script, "setAttribute('aria-describedby','logout-scope')"), 0)

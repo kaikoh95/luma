@@ -10,8 +10,7 @@ import {fakeDocument, flush} from './dom.js'
 const html = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8')
 const app = readFileSync(new URL('../../web/app.js', import.meta.url), 'utf8')
 const count = (text, part) => text.split(part).length - 1
-// The markup of one section of the page, and of one function of app.js.
-const section = id => html.split(`<section id="${id}"`)[1].split('</section>\n        <')[0]
+// One function of app.js.
 const body = start => app.split(start)[1].split('\n}\n')[0]
 
 const pages = appPages({icon: () => '', modelPicker: () => ({})})
@@ -52,22 +51,15 @@ function recorded() {
   return {calls, page}
 }
 
-test('Chat and profile is reached from Account and from Settings, and holds the name, the form for keys and local history', () => {
-  assert.equal(count(section('workspace-account'), 'data-do="preferences"'), 1)
-  assert.equal(count(section('settings-index'), 'data-do="preferences"'), 1)
-  const dialog = body('function preferences(){')
-  for (const held of ["modal('Chat and profile'", 'id="name"', 'id="character"', 'clear-history', 'modelPicker({root:'])
-    assert.equal(count(dialog, held), 1, held)
-})
-
-test('the card of Chat and profile in Account carries the status text, and no other place does', () => {
-  const entry = section('workspace-account')
-    .split('<button')
-    .find(part => part.includes('data-do="preferences"'))
-  assert.equal(count(entry ?? '', 'id="privacy"'), 1)
-  assert.equal(count(entry ?? '', 'id="privacy-status"'), 1)
-  assert.equal(count(html, 'id="privacy"'), 1)
-  assert.equal(count(html, 'id="privacy-status"'), 1)
+test('Settings is one page of five sections, and every setting of the old dialogs has its row there', () => {
+  const settings = html.slice(html.indexOf('id="settings-index"'), html.indexOf('id="found-devices"'))
+  const headings = [...settings.matchAll(/<h2[^>]*>([^<]+)<\/h2>/g)].map(found => found[1])
+  assert.deepEqual(
+    headings.filter(name => name !== 'Sign-in methods'),
+    ['You', 'AI', 'Devices', 'Clipboard', 'Data']
+  )
+  for (const id of ['your-name', 'clip-form', 'privacy-status']) assert.equal(count(settings, 'id="' + id + '"'), 1, id)
+  assert.equal(count(app, "api('edit',{kind:'profile',name})"), 1)
 })
 
 test("Luma intelligence holds today's connections form: every value set before reads the same after, with the class at today and at v1", async () => {
@@ -134,15 +126,21 @@ test('a second press of Luma intelligence opens it again, and the focus stays wh
 })
 
 test('an owner and a member each see the entries they had', () => {
-  const entries = [...section('settings-index').matchAll(/data-do="([\w-]+)"/g)].map(found => found[1])
+  const settings = html.slice(html.indexOf('id="settings-index"'), html.indexOf('</footer>'))
+  const entries = [...settings.matchAll(/data-do="([\w-]+)"/g)].map(found => found[1])
   assert.deepEqual(entries, [
-    'account-page',
-    'activity',
-    'install',
+    'show-character',
+    'refresh-methods',
+    'cloud-info',
     'agent-setup',
-    'preferences',
-    'clip-settings',
-    'mac-permissions'
+    'pair',
+    'pool',
+    'install',
+    'mac-permissions',
+    'dest-edit',
+    'storage',
+    'activity',
+    'clear-history'
   ])
 })
 
@@ -179,10 +177,6 @@ test("Add or change keys opens today's form in Luma intelligence, with the icons
   const form = await keyForm(options => (given.push(options), 'picker'), icon)()
   assert.equal(form.modelPicker({root: 'root'}), 'picker')
   assert.deepEqual(given, [{root: 'root', icon}])
-})
-
-test('the name in Chat and profile is saved with the settings', () => {
-  assert.equal(count(body('async function saveSettings(){'), "api('edit',{kind:'profile',name})"), 1)
 })
 
 // A disabled button loses the focus, and a dialog gives it back to what had it when it opened.

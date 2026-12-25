@@ -45,7 +45,7 @@ export function mediaPanel({state,api,button,small,esc,icon,modal,toast,$,empty,
   }
   function changes(){
     const {enabled,select,confirm,key}=preferences||{}
-    if(!enabled?.isConnected || !dialog.open || key!==preferenceKey(state()))
+    if(!enabled?.isConnected || key!==preferenceKey(state()))
       throw Error('Clipboard settings changed. Reopen Manage to review them.')
     const body={enabled:enabled.checked}
     if(select){

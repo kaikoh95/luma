@@ -169,7 +169,6 @@ function dropEngine(){
   productHost.remove()
 }
 const discover=(data,signal)=>task('agent',data,undefined,signal)
-$('workspace-chat-profile').onclick=()=>$('workspace-preferences').showModal()
 const settings=()=>$('agent-setup').click()
 let accountUniverse,coordinatorUniverse
 const universeRuntime={
@@ -443,14 +442,15 @@ function updatePageLoading(){
 }
 document.querySelector('.workspace').addEventListener('workspacepage',({detail})=>{
   initialPage=detail
-  if(detail==='account') void unsent.ask()
+  // Account is a part of Settings; its old address still leads there.
+  if(detail==='account') return void queueMicrotask(()=>view.go('settings'))
+  if(detail==='settings') void unsent.ask()
   // A member has no page of the owner.
   if(latest?.engine?.role==='member' && MEMBER_HIDDEN.includes(detail)) return void queueMicrotask(()=>view.go('overview'))
   // A page that a product draws is no page of today's: none of its code runs below.
   if(syncProduct(detail)) detail=''
   syncRemotes()
   syncPeople()
-  if(detail!=='settings') $('workspace-preferences').close()
   if(!peer && account){
     $('desk').hidden=true
     $('connect').hidden=false
@@ -459,7 +459,7 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
   updatePageLoading()
   if(detail==='desktops') showDesktops()
   else closeDesktops()
-  if(detail==='account') showConnections()
+  if(detail==='settings') showConnections()
   else closeConnections()
   screen?.status()
   paintChip()
@@ -662,8 +662,6 @@ function cancelRead(){
   clearTimeout(timer)
 }
 function reset(){
-  $('workspace-preferences').close()
-  $('workspace-connection').open=false
   coordinatorUniverse?.lock()
   coordinatorUniverse=undefined
   accountView.reset()
@@ -1297,7 +1295,7 @@ function button(parent,label,action,minor=true){
 }
 const requestLog=workspaceHistory({host:$('jobs'),state:()=>latest,send:(op,data,id)=>task(op,data,id),run,say:status})
 const alerts=agentAlerts({card:$('run-alert-settings'),toggle:$('run-alert-toggle'),info:$('run-alert-state'),
-  open:id=>{$('workspace-preferences').close();showChat(id)}})
+  open:id=>showChat(id)})
 // The saved destinations of this link, and the dialog of the app that changes them.
 const destinationCommand=destinations({state:()=>latest,api:(op,data)=>task(op,data),refresh:async()=>{},
   button:screenButton,esc,icon:()=>'',modal,$:selector=>document.querySelector(selector),toast:status,close:closeDialog})
