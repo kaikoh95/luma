@@ -5,31 +5,42 @@ import {screenIssue} from './screen-interruption.js'
 const unavailable=Object.freeze({ok:false,screenReason:'capture'})
 const dimension=n=>Number.isInteger(n) && n>0 && n<=1280
 
-// A session's AbortSignal is its only identity here. A failed or expired
-// worker must never be rebound to the Mac's potentially different display.
-export function macFrames(executable,{launch=spawn,timeoutMs=6000,idleMs=15000,onIdleExit}={}){
-  const used=new WeakSet()
+// A session's AbortSignal is its only identity here. One picture that fails does not end the share: a new worker takes
+// the next one, and is held to the size of the last, so that it is never bound to another display.
+export function macFrames(executable,{launch=spawn,timeoutMs=6000,idleMs=15000,onIdleExit,retries=[150,500,1500],
+  wait=ms=>new Promise(done=>setTimeout(done,ms))}={}){
+  const shapes=new WeakMap()
   let live
-  return async (signal,view)=>{
+  async function read(signal,view){
     if(!signal || signal.aborted || (live && live.signal!==signal)) return unavailable
     if(!live){
-      if(used.has(signal)) return unavailable
-      used.add(signal)
+      if(!shapes.has(signal)) shapes.set(signal,{looked:''})
       try {
         const child=launch(executable,['--frames'],{stdio:['pipe','pipe','ignore'],
           env:{HOME:homedir(),PATH:'/usr/bin:/bin',LANG:'en_US.UTF-8'}})
         live=worker(child,signal,idle=>{
           live=undefined
           if(idle && !signal.aborted) onIdleExit?.(signal)
-        },timeoutMs,idleMs)
+        },timeoutMs,idleMs,shapes.get(signal))
       } catch {return unavailable}
     }
     return live.read(view)
   }
+  return async (signal,view)=>{
+    const until=Date.now()+timeoutMs
+    let frame=await read(signal,view)
+    for(const pause of retries){
+      if(frame.screenReason!=='capture' || !signal || signal.aborted || (live && live.signal!==signal) ||
+        Date.now()+pause>=until) break
+      await wait(pause)
+      frame=await read(signal,view)
+    }
+    return frame
+  }
 }
 
-function worker(child,signal,release,timeoutMs,idleMs){
-  let sequence=0,pending,closed=false,timer,width,height,looked=''
+function worker(child,signal,release,timeoutMs,idleMs,shape){
+  let sequence=0,pending,closed=false,timer
   function stop(result=unavailable){
     if(closed) return
     closed=true
@@ -74,8 +85,8 @@ function worker(child,signal,release,timeoutMs,idleMs){
     if(frame.ok!==true || !dimension(frame.width) || !dimension(frame.height) ||
        typeof frame.image!=='string' || frame.image.length>528023 ||
        !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(frame.image)) return fail()
-    width??=frame.width
-    height??=frame.height
+    const width=shape.width??=frame.width
+    const height=shape.height??=frame.height
     if(frame.width!==width || frame.height!==height) return stop({ok:false,screenReason:'display'})
     clearTimeout(timer)
     timer=setTimeout(fail,idleMs).unref()
@@ -86,8 +97,8 @@ function worker(child,signal,release,timeoutMs,idleMs){
     // Another part of the screen has another size. A window can be resized at any time.
     // '+' leaves the Mac's pointer out; the number reads the same without it.
     const key=view?(view.pointer===false?'+':'')+(view.display??0)+' '+(view.window??0):''
-    if(key!==looked || view?.window) width=height=undefined
-    looked=key
+    if(key!==shape.looked || view?.window) shape.width=shape.height=undefined
+    shape.looked=key
     if(pending || closed || signal.aborted) {fail();return unavailable}
     return new Promise(resolve=>{
       pending={resolve,chunks:[],bytes:0}

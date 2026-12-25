@@ -409,8 +409,16 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     status()
     home?.querySelector('[data-action=unlock]')?.focus()
   }
+  // A view that is over must not stay in full screen: the browser takes no press on the page behind it.
+  function leaveFull(){
+    host.classList.remove('desk-full')
+    if(document.fullscreenElement!==host) return
+    navigator.keyboard?.unlock?.()
+    void document.exitFullscreen().catch(()=>{})
+  }
   function showInterruption(ended){
     host.classList.remove('expanded')
+    if(!reconnect.running) leaveFull()
     host.replaceChildren()
     const unlockable=target()?.unlock===true
     if(unlockable && !unlockClosed){
@@ -520,7 +528,10 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     const hidden=!!active && !hosting(session()) && !host.getClientRects().length
     if(hidden===away) return false
     away=hidden
-    if(away) expand(false) // Release the keyboard focus trap on Back or Forward.
+    if(away){
+      expand(false) // Release the keyboard focus trap on Back or Forward.
+      leaveFull()
+    }
     epoch++
     clearFrame()
     // Opening and closing the same desktop must not reset its frame limit.
@@ -602,8 +613,8 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     if(plan && !currentReview()) clearPlan(true)
     const ended=!s && access()?.ended
     if(id && !local) had={id,target:assigned(s)}
-    // A share that was lost to a silence or to sleep comes back by itself, under full control alone.
-    const silent=['lost','asleep','uncertain']
+    // A share that was lost to a silence, to sleep or to a failed picture comes back by itself, under full control alone.
+    const silent=['lost','asleep','uncertain','capture','display']
     if(s || lost && (destination()!==lost.target || ended && ended.id!==lost.id && !silent.includes(ended.reason))){
       reconnect.stop()
       lost=undefined
