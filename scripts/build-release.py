@@ -296,7 +296,7 @@ def required(name):
     return "", {"Luma.icns", "Luma.ico", "Luma.png"}
 
 
-def verify_archive(path, source=None, runtime=()):
+def verify_archive(path, source=None, runtime=(), *, prior=False):
     prefix, needed = required(path.name)
     compare, seen = {}, set()
     if prefix:
@@ -304,7 +304,11 @@ def verify_archive(path, source=None, runtime=()):
                                         "node.exe" if path.name == WIN else "node")}
         # Ship Luma's notice beside the portable launcher or inside the signed Mac app.
         notice = prefix.removesuffix("coordinator/") + "Luma-LICENSE.txt"
-        compare[notice] = digest((source or ROOT) / "LICENSE")
+        # An earlier release holds the notice of its own time.
+        if prior:
+            needed.add(notice)
+        else:
+            compare[notice] = digest((source or ROOT) / "LICENSE")
         if source:
             compare.update({prefix + n: digest(source / n) for n in runtime})
             if path.name == WIN:
@@ -419,7 +423,7 @@ def previous_app(work, signing):
         require(certificate.is_file() and
                 hashlib.sha1(certificate.read_bytes()).hexdigest().upper() == own.strip().decode("ascii"),
                 "The prior release is signed with another certificate than this Mac's ~/.luma/signing.")
-    verify_archive(archive)
+    verify_archive(archive, prior=True)
     return unpack_app(archive, work / "temp" / "previous")
 
 
