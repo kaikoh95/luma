@@ -1295,7 +1295,7 @@ function render(scroll=false) {
     content.animate([{opacity:.4,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],{duration:210,easing:'ease-out'})
   updateTimers()
 }
-const sheets=new Map([['tailscale','link-guide'],['join','link-mac'],['pair','pair']])
+const pairSheets=new Map([['tailscale','link-guide'],['join','link-mac'],['pair','pair']])
 async function restoreRoute(){
   const route=parsePage(location.pathname)
   const chat=history.state?.chat
@@ -1304,7 +1304,7 @@ async function restoreRoute(){
   const screen=route?.screen||'home'
   if(overlays.includes(screen)){
     navigate('pool',null,false)
-    return command(sheets.get(screen))
+    return command(pairSheets.get(screen))
   }
   const id=screen==='universes'?universeNodePathId(location.pathname):screen==='notes'?linkedNote():null
   if(screen==='notes' && id) seeds?.went('notes',id)
@@ -1975,7 +1975,7 @@ async function copy(value,valid=()=>true){
 async function command(action,id='',pointer=false){
   if(action==='review-outbound') return reviewOutbound(id)
   if(action==='agent-setup') return openSetupEntry()
-  for(const [screen,key] of sheets) if(key===action || (screen==='pair' && action==='people-pair')) writeRoute(screenPath(screen))
+  for(const [screen,key] of pairSheets) if(key===action || (screen==='pair' && action==='people-pair')) writeRoute(screenPath(screen))
   if(action==='assist-view' && view==='home') return remotes.open('desktops')
   if(action.startsWith('assist-')) return assist.command(action,id)
   if(action.startsWith('dest-')) return destinationCommand(action,id)
