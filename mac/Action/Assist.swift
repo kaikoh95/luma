@@ -10,6 +10,8 @@ enum DragPhase: String { case dragStart, dragMove, dragEnd }
 /// let go at the end of the drag, before any other command, when the helper ends, and by itself after silence.
 final class HeldButton: @unchecked Sendable {
     static let silence = 1.5
+    /// Through a relay the places of a drag may be a second apart.
+    static let relayedSilence = 4.0
     static let shared = HeldButton()
     /// Runs work after a time and gives back what calls it off. A test hands in its own clock.
     typealias Later = (_ seconds: TimeInterval, _ work: @escaping () -> Void) -> () -> Void
@@ -27,6 +29,7 @@ final class HeldButton: @unchecked Sendable {
     private var held: Held?
     private var callOff: (() -> Void)?
     private var turn = 0
+    private var allowed = HeldButton.silence
 
     init(later: @escaping Later = { seconds, work in
         let item = DispatchWorkItem(block: work)
@@ -36,16 +39,19 @@ final class HeldButton: @unchecked Sendable {
         self.later = later
     }
 
-    func begin(area: CGRect, view: ScreenView, at place: CGPoint, up: @escaping (CGPoint) -> Void) {
+    func begin(area: CGRect, view: ScreenView, at place: CGPoint, silence: TimeInterval = HeldButton.silence,
+               up: @escaping (CGPoint) -> Void) {
         lock.lock()
         defer { lock.unlock() }
         letGo()
         held = Held(area: area, view: view, place: place, up: up)
+        allowed = silence
         wait()
     }
 
     /// The next place of the drag. One of another view lets go instead.
-    func move(to point: CGPoint, view: ScreenView, post: (CGPoint) throws -> Void) rethrows {
+    func move(to point: CGPoint, view: ScreenView, silence: TimeInterval = HeldButton.silence,
+              post: (CGPoint) throws -> Void) rethrows {
         lock.lock()
         defer { lock.unlock() }
         guard let now = held else { return }
@@ -53,6 +59,7 @@ final class HeldButton: @unchecked Sendable {
         let location = AssistCommand.location(point, in: now.area)
         try post(location)
         held?.place = location
+        allowed = silence
         wait()
     }
 
@@ -70,7 +77,7 @@ final class HeldButton: @unchecked Sendable {
         callOff?()
         turn += 1
         let mine = turn
-        callOff = later(Self.silence) { [weak self] in
+        callOff = later(allowed) { [weak self] in
             guard let self else { return }
             lock.lock()
             defer { lock.unlock() }
@@ -116,7 +123,7 @@ enum AssistCommand {
         }
         switch raw.op {
         case "dragStart", "dragMove", "dragEnd":
-            let allowed: Set<String> = ["op", "x", "y", "view", "own"]
+            let allowed: Set<String> = ["op", "x", "y", "view", "own", "relayed"]
             guard let phase = DragPhase(rawValue: raw.op),
                   let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   Set(object.keys).isSubset(of: allowed) else { throw Failure("Unsupported drag.") }
@@ -351,7 +358,8 @@ enum AssistCommand {
 
     // Use geometry and role only. Never read a field's contents. A keyboard event
     // has no coordinates, so verify its focused destination before sending it.
-    private static func keyboardTarget(in bounds: CGRect) throws {
+    /// True where the keys go into a secure field: only the owner's own viewer may send them there.
+    private static func keyboardTarget(in bounds: CGRect, own: Bool) throws -> Bool {
         func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
             var result: CFTypeRef?
             guard AXUIElementCopyAttributeValue(element, name as CFString, &result) == .success else { return nil }
@@ -364,13 +372,13 @@ enum AssistCommand {
         guard let focused = attribute(system, kAXFocusedUIElementAttribute),
               CFGetTypeID(focused) == AXUIElementGetTypeID() else {
             // Some apps and web windows do not say what has the focus. The keys go there, unless the Mac guards them.
-            if IsSecureEventInputEnabled() { throw password }
-            return
+            let guarded = IsSecureEventInputEnabled()
+            if guarded && !own { throw password }
+            return guarded
         }
         let input = focused as! AXUIElement
-        if attribute(input, kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole {
-            throw password
-        }
+        let secure = attribute(input, kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole
+        if secure && !own { throw password }
         func visible(_ element: AXUIElement) -> Bool? {
             var point = CGPoint.zero
             var size = CGSize.zero
@@ -386,6 +394,7 @@ enum AssistCommand {
             guard let window = attribute(input, kAXWindowAttribute), CFGetTypeID(window) == AXUIElementGetTypeID(),
                   visible(window as! AXUIElement) == true else { throw unavailable }
         }
+        return secure
     }
 
     static func chunks(_ text: String) -> [[UInt16]] {
@@ -404,8 +413,9 @@ enum AssistCommand {
         return result
     }
 
-    /// `own` is the hub's word that the input is from the owner's own viewer.
-    @MainActor func run(view: ScreenView = ScreenView(), own: Bool = false) async throws -> Reply {
+    /// `own` is the hub's word that the input is from the owner's own viewer, `relayed` that it came through a relay.
+    @MainActor func run(view: ScreenView = ScreenView(), own: Bool = false, relayed: Bool = false) async throws
+        -> Reply {
         if case .release = self {
             HeldButton.shared.letGo()
             return Reply(ok: true)
@@ -415,12 +425,12 @@ enum AssistCommand {
         if case .drag(let phase, _) = self, phase != .dragStart {} else { HeldButton.shared.letGo() }
         var carriedOut = false
         defer { if !carriedOut, case .drag = self { HeldButton.shared.letGo() } }
-        let reply = try await make(view: view, own: own)
+        let reply = try await make(view: view, own: own, relayed: relayed)
         carriedOut = reply.ok
         return reply
     }
 
-    @MainActor private func make(view: ScreenView, own: Bool) async throws -> Reply {
+    @MainActor private func make(view: ScreenView, own: Bool, relayed: Bool) async throws -> Reply {
         if case .screens = self {
             try ShareDisplay.verify(CGMainDisplayID(), bounds: CGDisplayBounds(CGMainDisplayID()))
             let found = try await Screens.list()
@@ -481,7 +491,7 @@ enum AssistCommand {
         case .frame, .button, .controls, .copied, .screens, .release: throw unavailable
         case .front(let window): try Screens.front(window)
         case .paste(let text):
-            if !prompted { try Self.keyboardTarget(in: bounds) }
+            if !prompted { _ = try Self.keyboardTarget(in: bounds, own: own) }
             // Marked as passing and private, so that no clipboard history keeps it, Luma's own included.
             let board = NSPasteboard.general
             board.clearContents()
@@ -539,6 +549,7 @@ enum AssistCommand {
             }
             return Reply(ok: true, note: note)
         case .drag(let phase, let point):
+            let silence = relayed ? HeldButton.relayedSilence : HeldButton.silence
             func mouse(_ type: CGEventType, at position: CGPoint) -> CGEvent? {
                 let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: position,
                                     mouseButton: .left)
@@ -554,7 +565,7 @@ enum AssistCommand {
                 guard let down = mouse(.leftMouseDown, at: location), let up = mouse(.leftMouseUp, at: location)
                 else { throw unavailable }
                 // Held before it is down: there is no moment in which the button is down and nobody lets it go.
-                HeldButton.shared.begin(area: place.area, view: view, at: location) { last in
+                HeldButton.shared.begin(area: place.area, view: view, at: location, silence: silence) { last in
                     up.location = last
                     up.post(tap: .cghidEventTap)
                 }
@@ -562,7 +573,7 @@ enum AssistCommand {
                 return Reply(ok: true, note: note)
             }
             // A place or an end of a drag that is no longer held does nothing: it never presses the button again.
-            try HeldButton.shared.move(to: point, view: view) { try send(mouse(.leftMouseDragged, at: $0)) }
+            try HeldButton.shared.move(to: point, view: view, silence: silence) { try send(mouse(.leftMouseDragged, at: $0)) }
             if phase == .dragEnd { HeldButton.shared.letGo() }
         case .scroll(let point, let dy):
             guard let location = point.map({ Self.location($0, in: place.area) }) ?? CGEvent(source: nil)?.location,
@@ -571,9 +582,10 @@ enum AssistCommand {
             event?.location = location
             try send(event)
         case .type(let text):
-            // In front of a prompt the characters come by their keys: a secure field may not take text alone. A long
+            // In front of a prompt and into a password field the characters come by their keys: a secure field may not take text alone. A long
             // text stays text, so that the command ends in time.
-            if prompted && text.utf16.count <= 128 {
+            let secure = try prompted || Self.keyboardTarget(in: bounds, own: own)
+            if secure && text.utf16.count <= 128 {
                 let layout = UnlockHelper.layout()
                 for scalar in text.unicodeScalars {
                     let words = Array(String(scalar).utf16)
@@ -587,12 +599,11 @@ enum AssistCommand {
                     }, pause: { usleep(4000) })
                 }
             } else {
-                if !prompted { try Self.keyboardTarget(in: bounds) }
                 for chunk in Self.chunks(text) { try key(0, chunk) }
             }
         case .key(let name, let mods):
             // A shortcut goes to the app in front, with or without a focused field.
-            if mods.isEmpty && !prompted { try Self.keyboardTarget(in: bounds) }
+            if mods.isEmpty && !prompted { _ = try Self.keyboardTarget(in: bounds, own: own) }
             guard let code = Self.keyCode(name) else { throw unavailable }
             try key(code, flags: mods.reduce(into: CGEventFlags()) { $0.formUnion(Self.flags[$1] ?? []) })
         }

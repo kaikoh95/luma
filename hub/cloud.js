@@ -796,7 +796,7 @@ export class CloudTasks {
         const status=data.op!=='host' && assistance.status(self)
         requireThat(data.op==='host'?hub.clipOwner(self)?.platform!=='web':
           (status.available && ['request','frame','heartbeat','input','plan','run','discard','stop','direct','directEnd','clipboard','screens','view','unlockStart','unlock','untrust','grantStart','grant','goal','takeover','stopGoal','moveGoal','resumeGoal','terminalAttach','terminalDetach','terminalFrame','terminalInput'].includes(data.op)),403,'Screen assistance is unavailable.')
-        return assistance.handle(self,data)
+        return assistance.handle(self,data,undefined,true)
       }
       case 'engine': {
         // The account of the peer comes from its pairing. A workspace that is neither the owner's nor a member's has no door.

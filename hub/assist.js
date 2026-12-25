@@ -372,7 +372,7 @@ export class Assistance {
     this.busy=true
     try{
       recheck()
-      const result=await this.dispatch(s,text===undefined?{op:'copied'}:{op:'paste',text})
+      const result=await this.dispatch(s,text===undefined?{op:'copied'}:{op:'paste',text},s.cancel.signal,{person:true})
       recheck()
       requireThat(result?.ok,409,(!s.remote && result?.error)||(text===undefined?'The Mac did not copy.':'The Mac did not paste.'))
       return text===undefined?{ok:true,text:typeof result.text==='string'?result.text.slice(0,20000):''}:{ok:true}
@@ -467,7 +467,7 @@ export class Assistance {
     const command=control(input)
     this.busy=true
     try{
-      const result=await this.dispatch(s,command)
+      const result=await this.dispatch(s,command,s.cancel.signal,{person:true})
       const reason=oneInput(result) && (result.error||'The press was not sent.')
       if(reason) throw refused(command.op,reason)
       requireThat(result?.ok,409,'Screen input unavailable.')
@@ -639,13 +639,19 @@ export class Assistance {
       detail:s.chatControl.paused?'Waiting for handback':'Working in the approved window'}:
       ['running','waiting'].includes(work?.stage)?work:s.upstreamControl
   }
-  async dispatch(s,command,signal=s.cancel.signal){
+  // `person` marks what a person pressed or typed in the viewer: no plan, task or model says it. `relayed` marks what
+  // came through a relay.
+  async dispatch(s,command,signal=s.cancel.signal,{person=false,relayed=false}={}){
     requireThat(!signal.aborted && s===this.session && s.active,409,'Screen session ended.')
     if((s.view || s.bare) && !s.remote && !command.view && (command.op==='frame' || command.op==='copied' || command.op==='paste' || inputOps.has(command.op)))
       command={...command,view:this.viewed(s)}
     // Only the hub says that a press, a key or a paste is the owner's own, which a prompt of the Mac takes from nobody else.
-    if(!s.remote && (inputOps.has(command.op) || command.op==='paste') && !s.runningPlan && this.ownSession(s))
+    if(person && !s.remote && (inputOps.has(command.op) || command.op==='paste') && this.ownSession(s))
       command={...command,own:true}
+    // A Mac behind this one is told which input is a person's, and says `own` itself.
+    if(person && s.remote && inputOps.has(command.op)) command={...command,person:true}
+    // Through a relay the places of a drag may be a second apart, so the helper waits longer before it lets go.
+    if(relayed && !s.remote && (command.op==='dragStart' || command.op==='dragMove')) command={...command,relayed:true}
     // The button of a live drag may be down on this Mac from here on.
     if(!s.remote && command.op==='dragStart') s.held=true
     else if(command.op==='dragEnd') s.held=false
@@ -707,13 +713,16 @@ export class Assistance {
         command={op,scope:raw.scope,signature:raw.signature}
       }
       s.offered=null
-    }else command=control(raw)
+    }else{
+      const {person,...input}=raw
+      command=control(input)
+    }
     // Only the control inspection/activation pair may rely on a task
     // refresh. It never qualifies a manual click, key or reviewed plan.
     const taskControl=op==='inspect' || op==='activate'
     if(op!=='frame') requireThat(s.frameAt && this.now()-s.frameAt<6500 ||
       taskControl && s.taskCheckedAt && this.now()-s.taskCheckedAt<6000,409,'Wait for a fresh screen.')
-    const result=await this.dispatch(s,command)
+    const result=await this.dispatch(s,command,s.cancel.signal,{person:inputOps.has(op) && raw.person===true,relayed:true})
     if(this.link.current===s && (op==='inspect' || op==='activate') && !result?.ok) return {ok:false}
     // One refused input goes back as a reply, so that the share goes on at both ends.
     if(this.link.current===s && inputOps.has(op) && oneInput(result))
@@ -791,7 +800,7 @@ export class Assistance {
       s.frameAt=0
     }
   }
-  async handle(self,data,nativeApproval){
+  async handle(self,data,nativeApproval,relayed=false){
     const {op,id}=data
     this.expire()
     const owner=self===baseId
@@ -1094,12 +1103,11 @@ export class Assistance {
     requireThat(!this.busy,409,'Wait for the current screen update.')
     this.busy=true
     s.controlling=true
-    s.runningPlan=op==='run'
     let note
     try{
       for(const command of controls){
         recheck()
-        const result=await this.dispatch(s,command)
+        const result=await this.dispatch(s,command,s.cancel.signal,{person:op==='input',relayed})
         recheck()
         // The helper answered no to this one input: it was not made. The share and everything else stay.
         // From another computer only one of the fixed words is taken.
@@ -1114,7 +1122,7 @@ export class Assistance {
       // An input whose answer is lost may have arrived: the share ends, and the page that had it may come back.
       if(this.session===s && !error.refused) this.stop('uncertain')
       throw error
-    } finally{this.busy=false;s.controlling=s.runningPlan=false}
+    } finally{this.busy=false;s.controlling=false}
     const done={ok:true,...(note?{note}:{})}
     if(op!=='input' || data.picture!==true) return done
     // The answer to an input brings what the screen looks like a moment later.

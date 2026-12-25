@@ -266,7 +266,9 @@ struct AssistButtonTests {
         }
         var waits: [() -> Void] = []
         var called = 0
-        let button = HeldButton { _, work in
+        var allowed: [TimeInterval] = []
+        let button = HeldButton { seconds, work in
+            allowed.append(seconds)
             waits.append(work)
             return { called += 1 }
         }
@@ -288,6 +290,11 @@ struct AssistButtonTests {
         button.begin(area: area, view: view, at: .zero) { ups.append($0) }
         button.move(to: .zero, view: ScreenView(window: 7)) { _ in fatalError("Another view was dragged") }
         precondition(ups.count == 2 && called > 0)
+        allowed = []
+        button.begin(area: area, view: view, at: .zero, silence: HeldButton.relayedSilence) { _ in }
+        button.move(to: .zero, view: view) { _ in }
+        button.letGo()
+        precondition(allowed == [4, 1.5])
     }
 
     static func main() throws {
