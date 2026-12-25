@@ -1,6 +1,7 @@
 import {releaseTag,repository} from './release.js'
 import icons from './icons.js'
 import {sheets} from './loading-shell.js'
+import {updateLine} from './self-update.js'
 
 // Invoke the same controls as a pointer, so draft, dialog, and handoff
 // protections apply equally to native menu shortcuts and browser shortcuts.
@@ -848,7 +849,11 @@ export function bindAccountMenu(){
     Object.assign(link,{href,title,target:'_blank',rel:'noopener noreferrer',textContent:text})
     about.append(link)
   }
-  panel.append(about)
+  const update=document.createElement('div')
+  update.id='luma-update'
+  panel.append(update,about)
+  let engine=async()=>{throw new Error('not_ready')}
+  const askUpdate=updateLine({element:update,call:(entry,input)=>engine(entry,input),draft:()=>window.lumaReloadStatus?.()==='draft'})
   const original=root.parentNode,footer=rail.querySelector('.rail-bottom'),desk=document.getElementById('desk')
   const connect=document.getElementById('connect')
   // Before pairing the portal has no Account page. Keep sign-in methods,
@@ -898,11 +903,13 @@ export function bindAccountMenu(){
     panel.hidden=!open
     button.setAttribute('aria-expanded',String(open))
     if(open){
+      void askUpdate()
       position()
       if(popover && !panel.hidden) panel.showPopover()
       panel.scrollTop=0
     }
   }
+  show.updates=call=>{engine=call;void askUpdate()}
   button.onclick=()=>show(panel.hidden)
   button.addEventListener('keydown',event=>{
     if(!['ArrowDown','ArrowUp'].includes(event.key)) return

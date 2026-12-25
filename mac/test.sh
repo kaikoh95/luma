@@ -66,6 +66,7 @@ if [[ ${1:-} != --desktop ]]; then
 "${compiler[@]}" Launcher/Hub.swift Launcher/ShareDisplay.swift Launcher/ClipboardBridge.swift Launcher/MediaBridge.swift Tests/MediaTests.swift -o "$tmp/media-tests"
 "$tmp/media-tests"
 node Tests/check.mjs
+node --no-maglev-osr --test Tests/self-update.mjs
 fi
 "${compiler[@]}" Launcher/Desktop.swift Tests/DesktopTests.swift -o "$tmp/desktop-tests"
 "$tmp/desktop-tests"

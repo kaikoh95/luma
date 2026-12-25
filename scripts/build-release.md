@@ -78,6 +78,16 @@ After a stable release is published, the clean-up of older downloads verifies al
 
 Preview with `node scripts/release-retention.js`. The maintainer runs the clean-up after each release from a private workflow. If publication or cleanup was interrupted, verify the latest release first, then run it again.
 
+## What the updater relies on
+
+Luma on a Mac updates itself from the latest release. An installed app cannot be told of a change here, so keep all of it:
+
+- A release tagged `vX.Y.Z` and marked as latest, with no draft or pre-release flag.
+- The asset `Luma-macOS-arm64.dmg`, with `Luma.app` at its root.
+- The same signing certificate and the bundle ID `local.luma.mac`.
+- `/v1/start` on the local port, with `ready` and `fault`.
+- Keychain items may be added. Never replace one, or the app of before cannot read its data after going back.
+
 ## Recover an interrupted build
 
 The builder clears its generated files on exit, retaining only its ownership marker inside the fixed workspace and a separate `tmp/release.lock` file. Keep personal files out of this workspace. A forced shutdown can leave one partial build. Retry the same command to recover it. The builder takes the lock, verifies the marker against the checkout and directory, and checks for a surviving build process or mounted disk image before removing generated files.

@@ -48,6 +48,7 @@ import { outline } from './outline.js'
 import { Schedules, unattended } from './schedules.js'
 import { Goals } from './goals.js'
 import {localModels} from './intelligence.js'
+import {createUpdater} from './self-update.js'
 import {universeRuntime} from './universe.js'
 import {universeGraphLimit,universeOriginalLimit} from '../web/universe-crypto.js'
 import { Hub, Problem, requireThat, secret } from './core.js'
@@ -183,7 +184,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   }
   // No request reaches a route before the last part of the start has ended.
   let hub,pool,ai,nativeMac,assistance,packages,linked,goals,sessions,schedules,cloud,ENGINEHOST,lines,browsers
-  let capture
+  let capture,updater
   const timers=[]
   // (5) new Hub, and what stands on it. Nothing here is opened to a device.
   async function makeHub() {
@@ -527,6 +528,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       const status=hostStatus(hub,assistance,linked)
       // Which of its own copies the Mac app watches for.
       if(native) status.clipboard=capture.wanted()
+      if(native){ updater?.recording(req.headers['x-luma-recording']==='1'); status.quit=updater?.quit()===true }
       // The programs that ask to use Luma, so that the app steps forward for them.
       if(native) status.asking=ENGINEHOST.door?.info()?.agents?.asking??[]
       if(native){
@@ -720,7 +722,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   // (6) The one engine over the folder. With open true the send puts no key in and needs none.
   async function openHost(first) {
     const ports=connectorPorts({cloud,data:()=>hub.data.cloud,site})
-    const made={dir,hub,think,keychain:providerKey,fetcher:providerFetch,link:linked.madeLink}
+    updater=createUpdater({hub,dir,port})
+    const made={dir,hub,think,keychain:providerKey,fetcher:providerFetch,link:linked.madeLink,updater}
     const engine=engineOf({hub,dir,start:first,made,wrapKey})
     ENGINEHOST=await openEngine({dir,engine:{...engine,...(press && {press}),connector:{...ports,send:openSend(cloud,ports.send)}},made,
       log:code=>console.error('Engine: '+code)})
@@ -765,10 +768,11 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     const cleanup=setInterval(reconcile,10000)
     cleanup.unref()
     timers.push(sampling,watchPeer,worker,nearby,cleanup)
+    void updater.start()
   }
   // Everything that was made, whichever part the start reached.
   function shut() {
-    hub?.terminal?.close();assistance?.close();sessions?.close();cloud?.close();browsers?.close()
+    updater?.close();hub?.terminal?.close();assistance?.close();sessions?.close();cloud?.close();browsers?.close()
     for(const timer of timers) clearInterval(timer)
     for(const host of networks.keys()) closeLan(host)
     return ENGINEHOST?.close()

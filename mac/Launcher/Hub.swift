@@ -55,6 +55,7 @@ final class Hub: PressHub {
         var screenRequest: String? = nil
         var screenPaired: Bool? = nil
         var clipboard: ClipWanted? = nil
+        var quit: Bool? = nil
     }
     struct ClipWanted: Decodable, Equatable { let text, media: Bool }
     struct ClipRoute: Decodable, Sendable {
@@ -209,8 +210,9 @@ final class Hub: PressHub {
     // counts, setup hints and sharing status, without downloading the workspace.
     func pendingCount() async throws -> Int { try await status().pending }
 
-    func status(virtualDisplay: String? = nil, permissionReview: String? = nil) async throws -> Status {
-        try Self.decodeStatus(await hostData("status", virtualDisplay: virtualDisplay, permissionReview: permissionReview))
+    func status(virtualDisplay: String? = nil, permissionReview: String? = nil, recording: Bool = false) async throws -> Status {
+        try Self.decodeStatus(await hostData("status", virtualDisplay: virtualDisplay, permissionReview: permissionReview,
+                                            recording: recording))
     }
 
     func screenPermissions() async throws -> ScreenPermissions {
@@ -298,7 +300,8 @@ final class Hub: PressHub {
                            timeout:payload["op"] == "preview" ? 6 : 3)
     }
     private func hostData(_ name: String, body: Data? = nil, timeout:TimeInterval = 3,
-                          virtualDisplay: String? = nil, permissionReview: String? = nil) async throws -> Data {
+                          virtualDisplay: String? = nil, permissionReview: String? = nil,
+                          recording: Bool = false) async throws -> Data {
         guard ready, process.isRunning else { throw StartupError("Hub unavailable.") }
         var request = localRequest("host/" + name)
         if let body {
@@ -310,6 +313,7 @@ final class Hub: PressHub {
             request.setValue(permissionsProof, forHTTPHeaderField: "X-Luma-Host")
             request.setValue(virtualDisplay, forHTTPHeaderField: "X-Luma-Virtual-Display")
             request.setValue(permissionReview, forHTTPHeaderField: "X-Luma-Mac-Permission-Review")
+            request.setValue(recording ? "1" : nil, forHTTPHeaderField: "X-Luma-Recording")
             let desktopIssue = ShareDisplay.consoleIssue ?? (NSApp.isProtectedDataAvailable ? nil : .consoleUnavailable)
             request.setValue(desktopIssue?.reason ?? "ready", forHTTPHeaderField: "X-Luma-Desktop-Block")
         } else {
@@ -336,13 +340,14 @@ final class Hub: PressHub {
             let screenPaired: Bool?
             let asking: [Asking]?
             let clipboard: ClipWanted?
+            let quit: Bool?
         }
         if let status = try? JSONDecoder().decode(Summary.self, from: data) {
             guard status.pending >= 0, status.working >= 0, status.waiting >= 0,
                   (status.screenAccounts ?? 0) >= 0 else { throw StartupError("Invalid coordinator counts.") }
             let setup = SetupStatus(screenAccounts: status.screenAccounts, agent: status.agent, linked: status.linked,
                                     trustedSession: status.trustedSession, screenRequest: status.screenRequest,
-                                    screenPaired: status.screenPaired, clipboard: status.clipboard)
+                                    screenPaired: status.screenPaired, clipboard: status.clipboard, quit: status.quit)
             return (status.pending, status.sharing, setup, status.working, status.waiting, status.asking ?? [])
         }
         // An old snapshot can still describe setup and pending requests, but

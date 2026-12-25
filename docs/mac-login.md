@@ -15,6 +15,8 @@ Wait a few seconds for the first health check. If Luma is already open, the help
 
 Run `./scripts/luma-login-macos.sh pause` before you [update Luma](install.md#update-to-luma-100) or [move it](move-coordinator.md). After an update, run `enable` from the new source.
 
+An update that you start with [Update in the account menu](install.md#update-luma-on-a-mac) needs no pause. The login helper is outside the app and stays. The screen and unlock helper is inside it and comes along.
+
 ## Everyday controls
 
 Use `./scripts/luma-login-macos.sh` with one of these commands.

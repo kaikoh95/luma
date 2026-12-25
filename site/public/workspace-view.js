@@ -288,4 +288,4 @@ function reset(){
 function count(next){
   numbers=next
 }
-export const view={go,link,render,reset,route,showMap,count,recount:displayOverview}
+export const view={go,link,render,reset,route,showMap,count,recount:displayOverview,updates:call=>account.updates(call)}

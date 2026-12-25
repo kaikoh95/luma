@@ -104,7 +104,8 @@ const isObject = value => value !== null && typeof value === 'object' && !Array.
 const live = [
   ...['browser.control', 'browser.input'],
   ...['providers.connector.add', 'providers.connector.remove', 'providers.connector.allow'],
-  ...['providers.tool.add', 'providers.tool.remove']
+  ...['providers.tool.add', 'providers.tool.remove'],
+  'update.start'
 ]
 function table(entries, taken, given, added) {
   for (const name of Object.keys(given))

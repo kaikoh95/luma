@@ -32,7 +32,7 @@ MANIFESTS = {"SHA256SUMS": CORE, "Luma-Extras-SHA256SUMS": EXTRA}
 WINDOWS_INPUTS = {"Luma.exe", "README.md", "Desktop-LICENSE.txt", "Runtime-LICENSE.txt", "Third-party-notices.txt"}
 LINUX_PEERS = ("luma-peer-x64", "luma-peer-arm64")
 ASSETS = {"web/inter.woff2", "web/orb.png", "web/favicon.png", "web/inter-LICENSE.txt", "web/lucide-LICENSE.txt"}
-SOURCES = ASSETS | {"LICENSE", "package.json", "package-lock.json", "mac/build.sh", "mac/signing.py", "mac/ProviderKey.swift",
+SOURCES = ASSETS | {"LICENSE", "package.json", "package-lock.json", "mac/build.sh", "mac/self-update.sh", "mac/signing.py", "mac/ProviderKey.swift",
                     "mac/Transcribe.swift", "mac/VirtualMonitor.h", "mac/VirtualMonitor.m",
                     "scripts/verify-installers.py",
                     "mac/Launcher/Info.plist", "mac/Launcher/Luma.entitlements",

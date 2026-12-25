@@ -225,6 +225,7 @@ async function loadEngine(){
     const work=await import('./app-machines.js')
     await work.sessionBlocks(engineShell.shell,engineShell.on)
     machineWork=work
+    accountMenu.updates((entry,input)=>engineShell.shell.engine.call(entry,input))
   }catch(error){console.error(error)}
 }
 // One state read per window. If a mutation finishes mid-read, wait for a

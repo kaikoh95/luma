@@ -682,8 +682,14 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
                 let revision = sharing.revision
                 let requestedAt = ContinuousClock.now
                 let latest = try? await hub.status(virtualDisplay: permissions.virtualDisplayReport,
-                                                   permissionReview: permissions.permissionReviewReport)
+                                                   permissionReview: permissions.permissionReviewReport,
+                                                   recording: audio.active || voice.active || meeting?.clock.active == true)
                 guard !Task.isCancelled, self.hub === hub, hub.ready else { return }
+                if latest?.setup.quit == true {
+                    // Not from this task: a Quit that waits for a recording would hold the main queue it needs.
+                    NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
+                    return
+                }
                 activity.observe(latest, requestedAt: requestedAt)
                 permissions.updateSetup(latest?.setup)
                 if let latest { clipboard.follow(latest.setup.clipboard) }

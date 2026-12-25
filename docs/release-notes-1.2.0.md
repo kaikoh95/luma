@@ -10,6 +10,7 @@
 - **Several at once.** Chats no longer wait for each other on the same AI account.
 - **Standing instructions** apply in their own Universe. To keep one everywhere, switch on **Use everywhere** in it.
 - **Notes** keep the last words you typed, also when the page closes at that moment.
+- **Updates.** From this version on, Luma on a Mac tells you when a newer one is out and updates with one tap.
 - **Which version you have** stands at the bottom of the account menu, in the app and in the portal. **MIT** beside it opens the source code on GitHub.
 - **Connected programs** keep the access you gave them, in every Universe.
 - **Where it is.** Chats, notes, goals, schedules and workflows live on the computer that runs Luma. Another device shows them while that computer is on, and a browser that has opened Notes keeps a copy of your notes.
