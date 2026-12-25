@@ -333,7 +333,7 @@ test('every field and action of today is there, for an entry: copy, attachments,
   assert.equal(labelled(line, 'Label').value, '')
 })
 
-test('preview: Delete, Edit. Editor: Delete, Cancel, Save, in this order at every width. A line is drawn only where the content scrolls', async () => {
+test('preview: Delete, Edit. Editor: Cancel, Delete, Save, in this order at every width. A line is drawn only where the content scrolls', async () => {
   const {show} = await world({more: {destination: async () => null}})
   const preview = await show('entry', E1)
   assert.deepEqual(actions(preview), ['Delete', 'Edit'])
@@ -341,12 +341,12 @@ test('preview: Delete, Edit. Editor: Delete, Cancel, Save, in this order at ever
   const body = preview.querySelector('.luma-modal-body')
   for (const name of ['Download original', 'Copy to another Universe']) assert.ok(named(body, name), name)
 
-  assert.deepEqual(actions(await press(preview, 'Edit')), ['Delete', 'Cancel', 'Save'])
+  assert.deepEqual(actions(await press(preview, 'Edit')), ['Cancel', 'Delete', 'Save'])
   assert.deepEqual(actions(await show('new-entry')), ['Cancel', 'Save'])
   assert.deepEqual(actions(await show('new-theme')), ['Cancel', 'Save'])
-  assert.deepEqual(actions(await show('theme', T1)), ['Delete', 'Cancel', 'Save'])
+  assert.deepEqual(actions(await show('theme', T1)), ['Cancel', 'Delete', 'Save'])
   const line = await show('line', L1)
-  assert.deepEqual(actions(line), ['Remove connection', 'Cancel', 'Save'])
+  assert.deepEqual(actions(line), ['Cancel', 'Remove connection', 'Save'])
   // No width changes the order: the row never wraps, and no rule of the style moves an action.
   const css = readFileSync(new URL('../../web/theme.css', import.meta.url), 'utf8')
   const foot = css.match(/\.luma-modal-foot\{[^}]*\}/)[0]
@@ -441,7 +441,7 @@ test('Delete of an entry that others name lists them once, and asks again when t
   question = await press(theme, 'Delete')
   assert.equal(titleOf(question), 'Delete Wide?')
   assert.ok(question.textContent.includes('Entries will stay in this Universe.'))
-  assert.deepEqual(actions(question), ['Delete', 'Cancel'])
+  assert.deepEqual(actions(question), ['Cancel', 'Delete'])
   await press(question, 'Delete')
   assert.equal(sheets().length, 0)
   const last = await saved()
@@ -467,7 +467,7 @@ test('Cancel, Escape and a click outside ask before unsaved words are lost', asy
   assert.equal(dialogs.dirty(), true)
   let question = await press(editor, 'Cancel')
   assert.equal(titleOf(question), 'Discard unsaved changes?')
-  assert.deepEqual(actions(question), ['Discard', 'Cancel'])
+  assert.deepEqual(actions(question), ['Cancel', 'Discard'])
   await press(question, 'Cancel')
   assert.equal(top(), editor)
   assert.equal(labelled(editor, 'Title').value, 'Unsaved words')
@@ -535,7 +535,7 @@ test('with 280 px of 568 taken by a keyboard the dialog is held to the 288 px th
   viewport.height = 288
   for (const run of viewport.listeners) run()
   assert.equal(editor.style['--luma-modal-room'], '288px')
-  assert.deepEqual(actions(editor), ['Delete', 'Cancel', 'Save'])
+  assert.deepEqual(actions(editor), ['Cancel', 'Delete', 'Save'])
   // The style holds the dialog to that room, lets the content scroll and never lets the row of actions shrink away.
   const css = readFileSync(new URL('../../web/theme.css', import.meta.url), 'utf8')
   assert.match(css, /max-height:calc\(var\(--luma-modal-room,100dvh\) - 16px\)/)
@@ -596,7 +596,7 @@ test('by keyboard alone', async () => {
   assert.equal(document.activeElement, from.theme)
 })
 
-test('one action row, one form of Delete, Cancel beside it', async () => {
+test('one action row, one form of Delete, after Cancel where there is one', async () => {
   const {show} = await world()
   const seen = []
   const preview = await show('entry', E1)
@@ -612,9 +612,12 @@ test('one action row, one form of Delete, Cancel beside it', async () => {
   for (const dialog of seen) {
     assert.equal(dialog.querySelectorAll('footer').length, 1)
     const word = dialog === line ? 'Remove connection' : 'Delete'
-    assert.equal(dialog.querySelector('footer').children[0], named(dialog, word))
+    assert.equal(
+      dialog.querySelector('footer').children.find(node => node.textContent !== 'Cancel'),
+      named(dialog, word)
+    )
     assert.equal(named(dialog, word).className, 'luma-modal-action danger')
-    if (dialog.getAttribute('data-kind') === 'confirm') assert.deepEqual(actions(dialog), ['Delete', 'Cancel'])
+    if (dialog.getAttribute('data-kind') === 'confirm') assert.deepEqual(actions(dialog), ['Cancel', 'Delete'])
   }
 })
 

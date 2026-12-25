@@ -318,15 +318,11 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}, 
   const menu = composerMenu(more, list, () => entries.filter(one => !one.hidden), {anchor: 'trigger'})
   // The preview gives the focus back to its button, which stands in a closed menu.
   look.focus = options => more.focus(options)
-  // The three chips above the box, as on Home.
+  // The chip above the box: a machine's screen.
   const remotes = node('div', 'remotes')
   remotes.setAttribute('role', 'group')
   remotes.setAttribute('aria-label', 'Chat remotes')
-  const chips3 = [
-    ['desktops', 'Monitor', 'Use desktops'],
-    ['browsers', 'Globe', 'Use browsers'],
-    ['beams', 'Layers3', 'Use Beams']
-  ].map(([name, icon, words]) => {
+  const chips3 = [['desktops', 'Monitor', 'Use desktops']].map(([name, icon, words]) => {
     const made = button(name, null, () => doors.remotes?.(chat)[name]?.(mention))
     iconed(made, icon, words)
     made.removeAttribute('data-icon')

@@ -27,8 +27,47 @@
 .luma-chat :is(a,button,summary,[tabindex]):focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
 /* The popup: the same chat in today's small frame. */
 .luma-chat-popup{display:flex;flex-direction:column;box-sizing:border-box;width:min(420px,100vw);height:min(640px,100vh);min-width:0;border:1px solid var(--line,#e6e9e5);border-radius:17px;background:var(--surface,#fff);overflow:hidden}
-.luma-chat-popup-bar{display:flex;justify-content:flex-end;padding:8px 12px 0}
 .luma-chat-popup-body{flex:1 1 0;min-height:0;min-width:0}
+.luma-chat-popup-body{position:relative;display:flex;flex-direction:column}
+.luma-popup-chat{display:flex;flex-direction:column;flex:1 1 0;min-height:0}
+.luma-popup-chat>*{flex:1 1 0;min-height:0}
+/* The panel names Luma and the list names the chat: the popup does not say its title again. */
+.luma-chat-popup .luma-chat-title{display:none}
+.luma-chat-popup .luma-chat-head{height:auto;min-height:0;margin:0;padding:0 14px;border:0}
+.luma-chat-popup .luma-chat-body .chat-transcript{box-sizing:border-box;padding-inline:14px;overflow-x:hidden}
+.luma-popup-tools{display:flex;align-items:center;justify-content:flex-end;gap:2px}
+.luma-popup-tools button{display:inline-flex;align-items:center;justify-content:center;gap:0;min-width:36px;min-height:36px;padding:6px 8px;border:1px solid transparent;border-radius:12px;background:none;color:var(--dim,#6d746f);font:inherit;font-size:0;cursor:pointer}
+#la-panel .la-bar .luma-popup-tools button{gap:0;padding-inline:8px;font-size:0}
+.luma-popup-tools span{display:flex;font-size:0}
+.luma-popup-tools button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+#la-panel .luma-popup-tools .luma-popup-more svg{width:12px;height:12px}
+.luma-popup-tools button[aria-expanded=true]{background:var(--mint,#dbf4e9);color:var(--teal,#087e71)}
+.luma-popup-tools button[aria-expanded=true] .luma-popup-more{transform:rotate(180deg)}
+.luma-popup-tools button:focus-visible,.luma-popup-sheet button:focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:-2px}
+.la-bar:has(~.la-chat-frame[hidden]) .luma-popup-tools{display:none}
+.luma-popup-greeting{position:absolute;inset:0 0 auto;top:18%;display:flex;flex-direction:column;align-items:center;gap:8px;padding:0 28px;text-align:center;pointer-events:none}
+.luma-popup-greeting[hidden],.luma-popup-sheet[hidden]{display:none}
+.luma-popup-greeting h2{margin:0;font-size:22px;font-weight:600;letter-spacing:-.04em}
+.luma-popup-greeting p{margin:0;color:var(--dim,#6d746f);font-size:14px;line-height:1.5}
+.luma-popup-sheet{position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;align-items:stretch;gap:6px;min-height:0;padding:6px 12px 14px;overflow:auto;overscroll-behavior:contain;background:var(--surface,#fff)}
+.luma-popup-sheet>strong{padding:8px 10px 0;color:var(--dim,#6d746f);font-size:12px;font-weight:600}
+.luma-popup-sheet button.luma-popup-new,.luma-popup-sheet button.luma-popup-row{display:flex;flex:none;align-items:center;gap:8px;width:100%;min-height:44px;padding:10px 12px;border:0;border-radius:14px;background:transparent;color:var(--ink,#222724);font:inherit;font-size:14px;text-align:start;cursor:pointer}
+.luma-popup-sheet button.luma-popup-new{background:var(--mint,#dbf4e9);font-weight:600}
+.luma-popup-new span{display:flex}
+.luma-popup-new svg{width:18px;height:18px;fill:none;stroke:var(--teal,#087e71);stroke-width:2;stroke-linecap:round}
+.luma-popup-rows{display:grid;gap:4px}
+.luma-popup-sheet button.luma-popup-row{display:grid;justify-content:stretch;justify-items:start;gap:2px}
+.luma-popup-row:hover,.luma-popup-row[aria-current=true]{background:color-mix(in oklab,var(--teal,#087e71) 10%,transparent)!important}
+.luma-popup-row :is(bdi,small){overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.luma-popup-row small{color:var(--dim,#6d746f);font-size:12px}
+.luma-popup-row small:empty,.luma-popup-status:empty{display:none}
+.luma-popup-status{margin:0;padding:0 10px;color:var(--dim,#6d746f);font-size:13px}
+.luma-popup-sheet button.luma-popup-all{align-self:flex-end;flex:none;min-height:34px;padding:4px 10px;border:0;border-radius:10px;background:none;color:var(--teal,#087e71);font:inherit;font-size:13px;cursor:pointer}
+.luma-popup-clips{flex:1 1 0;min-height:0}
+.luma-popup-clips .clip-page{min-height:0}
+.luma-popup-clips .clip-head h1{display:none}
+@media(pointer:coarse){.luma-popup-tools button{min-width:44px;min-height:44px}}
+@media(max-width:370px){.luma-popup-more{display:none!important}}
 .luma-chat[data-frame="popup"] .luma-chat-head{padding-top:4px}
 @media (max-width:420px){.luma-chat-head,.luma-chat-foot{padding-left:8px;padding-right:8px}.luma-chat-link,.luma-chat-call{margin-left:8px;margin-right:8px}}
 @media (pointer:coarse){.luma-chat .luma-chat-button,.luma-chat-body .chat-jump{min-height:44px}}
@@ -44,7 +83,6 @@
 .luma-chat-foot .luma-chat-composer{flex:1 0 100%}
 .luma-chat-voice{flex:1 0 100%}
 .luma-chat-voice:not(:has(p:not([hidden]))){display:none}
-.luma-chat-popup-bar button{min-height:36px;padding:6px 12px;border:1px solid var(--line,#e6e9e5);border-radius:18px;background:var(--surface,#fff);color:var(--ink,#222724);font:inherit;cursor:pointer}
 /* The message box, as on Home: the chips, then one rounded box with the text and its buttons in one row. */
 .luma-composer{display:flex;flex-direction:column;box-sizing:border-box;min-width:0;container:luma-composer / inline-size}
 .luma-composer [hidden]{display:none!important}
@@ -119,9 +157,9 @@
   [data-part="composer-box"] textarea[data-part="text"]{flex-basis:100%!important;margin:4px 0 8px!important}
   [data-part="composer-bar"]{flex:0 0 100%}
   [data-part="composer-bar"] [data-part="composer-voice"]{margin-left:auto}
-  .luma-composer [data-part="remotes"] button{flex:1;font-size:12px;gap:5px;padding:6px}
+  .luma-composer [data-part="remotes"] button{font-size:12px;gap:5px;padding:6px 10px}
 }
-@media (pointer:coarse){.luma-composer [data-part="remotes"] button{min-height:44px}.luma-chat .luma-composer :is([data-part="more"],.la-voice,[data-act="send"],[data-act="stop"]):not([data-act="x"]){width:44px;height:44px;min-height:44px}.luma-chat-popup-bar button{min-height:44px}}
+@media (pointer:coarse){.luma-composer [data-part="remotes"] button{min-height:44px}.luma-chat .luma-composer :is([data-part="more"],.la-voice,[data-act="send"],[data-act="stop"]):not([data-act="x"]){width:44px;height:44px;min-height:44px}}
 /* The rows of the Chats list: one card for a chat, pressable as a whole, with its actions at the right end. */
 .chat-list{--cl-count:color-mix(in srgb,currentColor 9%,transparent);--cl-hover:color-mix(in srgb,var(--cl-soft) 50%,transparent);--cl-wait:#fff1d7;--cl-wait-ink:#794c0c}
 .chat-list .library-head{margin-top:0}

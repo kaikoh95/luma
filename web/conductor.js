@@ -42,6 +42,8 @@ export function mountConductor({chatFrame,navigate,screen=()=>undefined}){
   document.body.append(panel)
   const $=s=>panel.querySelector(s)
   const button=root.firstElementChild,bar=$('.la-bar'),foot=$('.la-foot')
+  // Found before the chat stands in the panel: the chat has a heading of its own, which this must never write.
+  const hero=$('h2')
   const chatHost=document.createElement('div')
   chatHost.className='la-chat-frame'
   chatHost.hidden=true
@@ -164,7 +166,8 @@ export function mountConductor({chatFrame,navigate,screen=()=>undefined}){
     review.hidden=!!localRun
     $('.la-permissions').hidden=desktop?.key!=='local' || !!localRun || !window.webkit?.messageHandlers?.lumaPermissions
     $('.la-cancel').hidden=!localRun
-    $('h2').textContent=desktop?desktop.name:'How can I help?'
+    const words=desktop?desktop.name:'How can I help?'
+    if(hero.textContent!==words) hero.textContent=words
     $('.la-settings').hidden=available
     const warning=issue||(!available && reason)||''
     $('.la-warning').textContent=warning
@@ -274,7 +277,7 @@ export function mountConductor({chatFrame,navigate,screen=()=>undefined}){
       if(!event.repeat) toggle(true)
       return
     }
-    if(event.target.closest?.('.luma-dropdown') || (!root.contains(event.target) && !panel.contains(event.target))) return
+    if(event.target.closest?.('.luma-dropdown,.luma-popup-sheet:not([hidden]),.luma-popup-menu[aria-expanded=true]') || (!root.contains(event.target) && !panel.contains(event.target))) return
     if(event.key==='Escape' && !panel.hidden){
       event.preventDefault()
       event.stopImmediatePropagation()

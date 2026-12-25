@@ -402,3 +402,4 @@ main[data-view=list] #chat-remotes:has(.live-stage):not(:has(.expanded,dialog[op
 @container browser-library (max-width:759px){
   .bl-start .bl-fields.bl-modes{grid-template-columns:minmax(0,1fr)}
 }
+#chat-remote-tools button[hidden]{display:none}

@@ -208,11 +208,9 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
       it.frame.addEventListener(type, () => {
         it.dirty = true
       })
+    it.actions.append(button('Cancel', '', () => void it.modal.leave()))
     if (remove) it.actions.append(button(removeWord, 'danger', guarded(it, remove)))
-    it.actions.append(
-      button('Cancel', '', () => void it.modal.leave()),
-      el('button', 'Save', {type: 'submit', class: 'luma-modal-action primary'})
-    )
+    it.actions.append(el('button', 'Save', {type: 'submit', class: 'luma-modal-action primary'}))
   }
   // After a Delete: everything closes and the page draws anew.
   function deleted() {
