@@ -16,35 +16,23 @@
 .luma-card-references{margin:3px 0;padding-left:18px}
 .luma-card-references span{display:block}
 .luma-card-controls{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
-.luma-card-controls>:is(textarea,div){flex:1 0 100%;box-sizing:border-box;min-height:44px;font:inherit;color:inherit;background:var(--surface,#fff);border:1px solid var(--line,#e6e9e5);border-radius:10px}
-.luma-card-controls>div{border:0}
-.luma-card-button{min-height:42px;padding:10px 15px;border:0;border-radius:11px;background:var(--hover,#f1f3f1);color:inherit;font:inherit;font-size:13px;font-weight:510;max-width:100%;cursor:pointer;white-space:pre-wrap}
-.luma-card-button:hover:not(:disabled){filter:brightness(.97)}
-.luma-card-button.primary{background:#222c28;color:#fff}
-.luma-card-button.primary:hover:not(:disabled){background:#0f6257;filter:none}
-/* After the dark button of the other cards: the yes to a program's own question is green. */
-.luma-card-button.primary.program,:root[data-theme=dark] .luma-card-button.primary.program{background:var(--teal,#087e71);color:var(--accent-ink,#fff)}
+.luma-card-controls>:is(.field,div){flex:1 0 100%;box-sizing:border-box;min-height:44px}
+.luma-card-controls>.btn{white-space:pre-wrap}
 :root[data-theme=dark] .luma-card{border-color:var(--edge,#39474a)}
-:root[data-theme=dark] .luma-card-button.primary{background:var(--teal);color:var(--accent-ink,#06211c)}
-.luma-card-button:disabled{opacity:.5;cursor:default}
 .luma-card :focus-visible,.luma-card:focus-visible,.luma-reference :focus-visible,.luma-reference-chip:focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
 .luma-card-status{font-weight:600;margin-top:8px!important}
 .luma-card-proof{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin-top:8px}
 .luma-card-proof:empty{display:none}
 .luma-card-proof a{display:inline-flex;align-items:center;min-height:36px;color:var(--teal,#087e71)}
 .luma-reference-list{height:min(360px,50dvh)}
-.luma-reference-row{display:block;width:100%;text-align:left;border-radius:10px;margin:4px 0}
+.btn.luma-reference-row{display:block;width:100%;text-align:left;border-radius:10px;margin:4px 0;white-space:pre-wrap}
 .luma-reference-row span{display:block;font-weight:400;color:var(--dim,#6d746f)}
-@media (pointer:coarse){.luma-card-button,.luma-card-proof a{min-height:44px}}
+@media (pointer:coarse){.luma-card-proof a{min-height:44px}}
 
 .luma-ai-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; margin: 8px 0; }
 .luma-ai-row p { flex-basis: 100%; margin: 0; }
 .luma-ai-choice > p { margin: 4px 0 10px; color: var(--dim, #6d746f); }
-.luma-ai-choice .luma-ai-foot button { margin-right: 0; }
 .luma-ai-foot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.luma-ai-choice button { min-height: 42px; margin-right: 8px; padding: 10px 15px; border: 0; border-radius: 11px; background: var(--hover, #f1f3f1); color: inherit; font: inherit; font-size: 13px; font-weight: 510; cursor: pointer; }
-.luma-ai-row button { margin-right: 0; background: #222c28; color: #fff; }
-:root[data-theme=dark] .luma-ai-row button { background: var(--teal); color: var(--accent-ink, #06211c); }
 /* The line above the message box of Home. */
 .luma-ai-home { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 3px; margin: 0 auto 8px; color: var(--teal, #087e71); }
 .luma-ai-home[hidden] { display: none; }

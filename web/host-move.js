@@ -24,6 +24,13 @@ function node(tag,cls,text){
   if(tag==='button') el.type='button'
   return el
 }
+// The caption stands before its control; the box gives the control the look of every field.
+function boxed(control){
+  const box=node('div')
+  box.className='field'
+  box.append(control)
+  return box
+}
 function docs(value){
   try{
     const u=new URL(value)
@@ -96,7 +103,7 @@ export function hostMove(host,{kind='coordinator',current='',machines=[],portalO
   custom.spellcheck=false
   custom.maxLength=48
   custom.placeholder='A short display name'
-  picker.append(label,machine,customLabel,custom)
+  picker.append(label,boxed(machine),customLabel,boxed(custom))
 
   const act=node('div','act'),elsewhere=node('div','elsewhere')
   const bring=node('button','bring','Bring Luma to this computer'),reopen=node('button','reopen','Open a backup here')
@@ -133,7 +140,7 @@ export function hostMove(host,{kind='coordinator',current='',machines=[],portalO
     input.id=title.htmlFor=id+name
     input.autocomplete='off'
     input.spellcheck=false
-    return {input,all:[title,input]}
+    return {input,all:[title,boxed(input)]}
   }
   // One press at a time. What a door refuses is said in words, and nothing of it is shown as it came.
   const press=(name,text,told,run)=>{

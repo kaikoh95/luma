@@ -127,6 +127,7 @@ export function aiChoice(document, {machine, found, unable}, {allow, other}) {
   const button = (word, run) => {
     const made = make('button', word)
     made.type = 'button'
+    made.className = 'btn'
     made.addEventListener('click', run)
     return made
   }
@@ -145,6 +146,7 @@ export function aiChoice(document, {machine, found, unable}, {allow, other}) {
   if (found.length) box.append(make('p', WHERE))
   for (const row of found) {
     const made = button('Allow', () => allow(row))
+    made.classList.add('primary')
     made.setAttribute('aria-label', `Allow ${row.label} on ${row.machineName}`)
     buttons.push(made)
     const line = make('div', undefined, 'luma-ai-row')

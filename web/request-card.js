@@ -166,7 +166,7 @@ export function element(document, tag, className, text) {
   return made
 }
 export function button(document, word, run) {
-  const made = element(document, 'button', 'luma-card-button', word)
+  const made = element(document, 'button', 'luma-card-button btn', word)
   made.type = 'button'
   made.addEventListener('click', run)
   return made
@@ -551,9 +551,6 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
       // The yes is the dark button, as on today's cards.
       const first = decision === 'choose' && choice === card.choices[0]?.id
       if (first || (['approve', 'save', 'answer', 'open'].includes(decision) && !choice)) made.classList.add('primary')
-      // The short question of an AI program has the green main button, as the card that asks for its connection.
-      if (((decision === 'approve' && !choice) || first) && programQuestion(card, value.class))
-        made.classList.add('program')
       buttons.push({made, decision})
       bar.append(made)
     }
@@ -561,7 +558,9 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
       answerText = make('textarea')
       answerText.setAttribute('aria-label', 'Your answer')
       answerText.addEventListener('input', enable)
-      bar.append(answerText)
+      const field = make('label', 'field')
+      field.append(answerText)
+      bar.append(field)
     }
     let number = 0
     for (const item of controlButtons(card, value.class)) {

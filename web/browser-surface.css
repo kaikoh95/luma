@@ -88,12 +88,7 @@
 .bs-edit .bs-field b{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 .bs-search .bs-warning{order:3}
 .bs-field{display:grid;gap:8px;text-align:start}
-:is(#agent-handoff,.br-panel) .bs-field :is(input,select){
-  box-sizing:border-box;background:var(--paper);color:var(--ink);border:1px solid var(--line);
-  border-radius:10px;min-height:42px;padding:7px 10px;width:100%;min-width:0;font:inherit;font-size:16px
-}
-:is(#agent-handoff,.br-panel) .bs-field :is(input,select):focus-visible{outline:2px solid var(--teal);outline-offset:1px}
-:is(#agent-handoff,.br-panel) .br-surface .bs-go{background:var(--teal);color:var(--accent-ink,#fff)}
+:is(#agent-handoff,.br-panel) .br-surface .bs-go{background:var(--primary);color:var(--primary-ink)}
 :is(#agent-handoff,.br-panel) .br-surface button:disabled{opacity:.55}
 @container surface (max-width:300px){
   .br-surface .bs-top b{display:none}

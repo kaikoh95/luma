@@ -177,7 +177,7 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
     steps.value=draft.steps.map(step=>step.op==='visit'?'Visit | '+step.url:step.op==='click'?
       'Click | '+step.role+' | '+step.label:(step.op==='manual'?'Manual | ':'Check | ')+step.label).join('\n')
     steps.rows=8;steps.required=true
-    const labeled=(title,data)=>{const label=el('label',title);label.append(data);return label}
+    const labeled=(title,data)=>{const label=el('label',title,'field');label.append(data);return label}
     help('Use one step per line. Check matches a page title or heading. Manual pauses the replay.')
     function help(text){editor.append(el('p',text,'meta'))}
     const save=el('button',draft.id?'Save new revision':'Save to Workflows','btn')
@@ -214,7 +214,8 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
       option.value=beam.id;choose.append(option)
     }
     const open=el('button','Open in Beam','btn')
-    form.append(el('h2','Open a tab'),el('p','Grant the site in the Beam extension on the browser machine.','meta'),address,choose,open)
+    const boxed=control=>{const box=el('label','','field');box.append(control);return box}
+    form.append(el('h2','Open a tab'),el('p','Grant the site in the Beam extension on the browser machine.','meta'),boxed(address),boxed(choose),open)
     form.onsubmit=async event=>{
       event.preventDefault()
       open.disabled=true;ops++
@@ -272,7 +273,7 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
     browser.onchange=choose
     assisted.disabled=coordinator?.online===false
     const actions=el('div','','remote-actions'),fields=el('div','','beam-setup-fields')
-    const machineLabel=el('label','Machine'),browserLabel=el('label','Browser')
+    const machineLabel=el('label','Machine','field'),browserLabel=el('label','Browser','field')
     machineLabel.append(machine)
     browserLabel.append(browser)
     fields.append(machineLabel,browserLabel)
@@ -380,7 +381,7 @@ export function mountBeams(host,{send,go,chat,portal=false,embedded=false,workfl
       if(tab.controller==='human') for(const item of view.controls||[]){
         if(item.op==='click') controls.append(button(item.label,action('click',{key:tab.key,ref:item.ref,revision:view.revision})))
         if(item.op==='fill'){
-          const field=el('input'),label=el('label',item.label)
+          const field=el('input'),label=el('label',item.label,'field')
           field.maxLength=180;label.append(field)
           controls.append(label,button('Enter search text',event=>void action('fill',{key:tab.key,ref:item.ref,revision:view.revision,value:field.value})(event)))
         }

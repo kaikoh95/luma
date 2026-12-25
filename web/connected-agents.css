@@ -18,10 +18,9 @@
 .luma-agents pre{white-space:pre-wrap;background:var(--paper,#f7f8f6);border:1px solid var(--line,#e6e9e5);border-radius:10px;padding:8px 10px;margin:6px 0}
 .luma-agents-form fieldset{border:0;padding:0;margin:10px 0;min-width:0}
 .luma-agents-form legend{font-weight:600;padding:0}
-.luma-agents-form label{display:flex;align-items:flex-start;gap:8px;padding:4px 0;min-width:0}
-.luma-agents-form label>span{min-width:0}
-.luma-agents-form>label{flex-wrap:wrap;align-items:center}
-.luma-agents-form :is(select,input[type=text]){flex:1;min-width:0;max-width:100%;min-height:36px;font:inherit;color:inherit;background:var(--surface,#fff);border:1px solid var(--line,#e6e9e5);border-radius:10px;padding:0 8px}
+.luma-agents .check>span{min-width:0}
+.luma-agents .field{margin:8px 0}
+.luma-agents-actions>.field{flex:1 1 200px;margin:0}
 .luma-agents-items{margin-left:24px;color:var(--dim,#6d746f)}
 .luma-agents-card dt{font-weight:600}
 .luma-agents-card dd{margin:0 0 4px 14px}
@@ -32,14 +31,12 @@
 .luma-agents-band>div{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:4px 0}
 .luma-agents-band span{flex:1 1 180px;min-width:0}
 @media (pointer:coarse){
-  .luma-agents button,.luma-agents-band button,.luma-agents summary,.luma-agents-form label,.luma-agents-form :is(select,input[type=text]){min-height:44px}
+  .luma-agents button,.luma-agents-band button,.luma-agents summary,.luma-agents .field :is(input,select){min-height:44px}
 }
 @media (forced-colors:active){
   .luma-agents :focus-visible,.luma-agents-band :focus-visible{outline-color:Highlight}
 }
 .luma-agents-hosted:not(:empty){background:var(--surface,#fff);border:1px solid var(--line,#e6e9e5);border-radius:18px;padding:18px;margin:14px 0}
-.luma-agents :is(select,input[type=text],input[type=date]){max-width:100%;min-width:0;min-height:36px;font:inherit;color:inherit;background:var(--surface,#fff);border:1px solid var(--line,#e6e9e5);border-radius:10px;padding:0 8px}
 .luma-agents-form fieldset li{padding:6px 0}
-.luma-ask button.primary{border:0;background:var(--teal,#087e71);color:var(--accent-ink,#fff)}
 .luma-ask summary{width:fit-content;color:var(--dim,#6d746f)}
 .luma-ask-file{color:var(--dim,#6d746f);font-family:ui-monospace,monospace;font-size:12px}

@@ -100,6 +100,14 @@ test('the weaker sentences stand on a connection’s card and Approve stays off 
   assert.equal(d.button('Approve').disabled, false)
 })
 
+test('a page of the app drawn in the portal gives its plain button btn without primary', async () => {
+  const d = await drawn(cardValue())
+  const names = word => d.button(word).className.split(' ')
+  assert.ok(names('Decline').includes('btn'))
+  assert.ok(!names('Decline').includes('primary'))
+  assert.ok(names('Approve').includes('btn'))
+})
+
 test('requestCard gets no surface from its caller and takes that of the client, app and portal', async () => {
   for (const [surface, href, target] of [
     ['portal', approve.url, '_blank'],

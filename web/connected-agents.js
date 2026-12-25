@@ -475,7 +475,7 @@ export function mount(host, SHELL, seed) {
       h(
         'div',
         {className: 'luma-agents-actions'},
-        data.hosted.on && label,
+        data.hosted.on && h('div', {className: 'field'}, label),
         data.hosted.on && action('hosted-open', 'Open', () => openHosted(label)),
         data.hosted.on
           ? action('hosted-off', 'Turn the hosted door off', () => act(null, 'agents.hosted', {on: false}))
@@ -829,7 +829,7 @@ export function mount(host, SHELL, seed) {
     if (name === 'web_address') {
       const hostBox = h('input', {type: 'text', autocomplete: 'off', autocapitalize: 'none', 'aria-label': 'Host name'})
       return {
-        nodes: [hostBox, h('p', {text: 'No end date. Take it back here at any time.'})],
+        nodes: [h('div', {className: 'field'}, hostBox), h('p', {text: 'No end date. Take it back here at any time.'})],
         covers() {
           const named = hostBox.value.trim().toLowerCase()
           return /^[a-z0-9.-]+\.[a-z][a-z0-9-]*$/.test(named)
@@ -846,7 +846,7 @@ export function mount(host, SHELL, seed) {
       )
       const ticks = Object.entries(DEVICE_ACTIONS).map(([kind, text]) => {
         const box = h('input', {type: 'checkbox'})
-        return {kind, box, node: h('label', {}, box, h('span', {text}))}
+        return {kind, box, node: h('label', {className: 'check'}, box, h('span', {text}))}
       })
       const appsBox = h('input', {type: 'text', autocomplete: 'off', 'aria-label': 'App IDs, with commas between'})
       const untilBox = h('input', {
@@ -857,10 +857,10 @@ export function mount(host, SHELL, seed) {
       })
       return {
         nodes: [
-          machineBox,
+          h('div', {className: 'field'}, machineBox),
           ...ticks.map(tick => tick.node),
-          appsBox,
-          h('label', {}, h('span', {text: 'Ends on'}), untilBox)
+          h('div', {className: 'field'}, appsBox),
+          h('label', {className: 'field'}, h('span', {text: 'Ends on'}), untilBox)
         ],
         covers() {
           const actions = ticks.filter(tick => tick.box.checked).map(tick => tick.kind)
@@ -899,7 +899,11 @@ export function mount(host, SHELL, seed) {
       }
     )
     return {
-      nodes: [pick, h('label', {}, free, h('span', {text: 'It may start with free text'})), note],
+      nodes: [
+        h('div', {className: 'field'}, pick),
+        h('label', {className: 'check'}, free, h('span', {text: 'It may start with free text'})),
+        note
+      ],
       covers() {
         const hit = found.get(pick.value) ?? (found.size === 1 ? [...found.values()][0] : null)
         if (!hit) return no('Choose a workflow.')
@@ -1099,7 +1103,12 @@ export function mount(host, SHELL, seed) {
       entry.node = h(
         'li',
         {},
-        h('label', {}, box, h('span', {text: offer.words + (offer.recommended ? ' (recommended)' : '')})),
+        h(
+          'label',
+          {className: 'check'},
+          box,
+          h('span', {text: offer.words + (offer.recommended ? ' (recommended)' : '')})
+        ),
         items
       )
       if (field) fill(entry, field, items)
@@ -1139,7 +1148,7 @@ export function mount(host, SHELL, seed) {
             preview()
           }
         })
-        const label = h('label', {}, tick, h('span', {text: item.text}))
+        const label = h('label', {className: 'check'}, tick, h('span', {text: item.text}))
         label.itemText = item.text
         label.itemKey = item.key
         choices.append(label)
@@ -1316,12 +1325,12 @@ export function mount(host, SHELL, seed) {
         }
       },
       h('h3', {text: row ? `Change access of ${row.label}` : 'Connect an agent'}),
-      row ? null : h('label', {}, h('span', {text: 'Machine'}), machineBox),
+      row ? null : h('label', {className: 'field'}, h('span', {text: 'Machine'}), machineBox),
       row
         ? null
         : h(
             'label',
-            {},
+            {className: 'field'},
             h('span', {text: 'Agent'}),
             labelBox,
             h('datalist', {id: `${prefix}-agents`}, ...AGENT_NAMES.map(value => h('option', {value})))
@@ -1346,7 +1355,7 @@ export function mount(host, SHELL, seed) {
           'fieldset',
           {},
           h('legend', {text: 'New actions'}),
-          h('label', {}, accept, h('span', {text: 'Accept the new actions listed here'})),
+          h('label', {className: 'check'}, accept, h('span', {text: 'Accept the new actions listed here'})),
           ...newGroups.map(group => group.node)
         ),
       h('h4', {text: 'What you are confirming'}),

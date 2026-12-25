@@ -29,18 +29,13 @@
 .host-move .hm-source bdi{font-weight:570;color:var(--ink);max-width:100%;text-align:end}
 .host-move .hm-target{margin:9px 0 12px}
 .host-move .hm-label{display:block;font-weight:590;font-size:13px;line-height:1.4;color:var(--ink);margin:9px 0 5px}
-.host-move .hm-target :is(.hm-machine,input.hm-custom){
-  font:inherit;display:block;min-width:0;max-width:100%;width:100%;padding:9px 11px;border-radius:11px;
-  color:var(--ink);background:var(--hm-surface);border:1px solid var(--hm-line);text-overflow:ellipsis;margin:0;min-height:42px
-}
 #screen-dialog-content .host-move input.hm-custom{margin:0}
 .host-move .hm-custom::placeholder{color:var(--hm-copy);opacity:1}
 .host-move .hm-warning{font-size:13px;color:var(--hm-warn);padding:1px 0 1px 12px;border-inline-start:2px solid currentColor;margin:11px 0}
 .host-move .hm-tools{margin-top:18px;border-top:1px solid var(--hm-line);padding-top:16px}
 .host-move .hm-tools h3{font-size:17px;letter-spacing:-.03em;font-weight:620;line-height:1.35;margin:0}
-.host-move button.hm-all{background:#096e61;color:white}
-.host-move button.hm-all:hover{background:#05584c}
-:root[data-theme=dark] .host-move button.hm-all{background:#9be7d0;color:#153e36}
+.host-move button.hm-all{background:var(--primary);color:var(--primary-ink)}
+.host-move button.hm-all:hover{background:var(--primary-over)}
 .host-move .hm-feedback{font-size:13px;font-weight:540;color:var(--hm-accent);margin-top:5px}
 .host-move .hm-steps{list-style:none;padding:0;margin:8px 0 0;counter-reset:move}
 .host-move .hm-steps li{counter-increment:move;margin:0;padding:10px 0 10px 34px;position:relative}
@@ -70,10 +65,6 @@
 :root[data-theme=dark] .host-move button.hm-confirm{background:#ffb4a9;color:#561e18}
 .host-move .hm-footer .hm-cancel{margin-inline-start:auto}
 .host-move .hm-footer .hm-cancel+button,.host-move .hm-footer .hm-continue+button{margin-inline-start:0}
-.host-move :is(.hm-act input,.hm-act .backup input){
-  font:inherit;display:block;width:100%;padding:9px 11px;min-height:42px;border-radius:11px;
-  color:var(--ink);background:var(--hm-surface);border:1px solid var(--hm-line)
-}
 .host-move .hm-act button{margin:9px 9px 0 0}
 .host-move .hm-elsewhere{display:flex;flex-wrap:wrap;gap:7px;margin:11px 0}
 .host-move .hm-pick{font:inherit;min-height:42px;margin:0 9px 7px 0;max-width:100%}
@@ -81,9 +72,7 @@
 .host-move .hm-told:empty{display:none}
 @container (max-width:380px){
   .host-move .hm-tabs .hm-tab{font-size:13px;padding:7px}
-  .host-move .hm-target :is(.hm-machine,input.hm-custom){font-size:16px}
   .host-move button{min-height:44px}
-  .host-move .hm-act input{font-size:16px}
   .host-move .hm-steps li{padding-left:29px}
   .host-move .hm-steps li:before{top:20px}
   .host-move .hm-steps li:not(:last-child):after{top:50px}
