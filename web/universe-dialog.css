@@ -82,3 +82,6 @@ dialog.universe-dialog button.luma-modal-action.link {
   border-color: transparent;
   text-decoration: underline;
 }
+.universe-dialog-linked:empty{display:none}
+.universe-dialog-linked{flex:1 1 100%}
+.universe-dialog-linked ul{margin:4px 0 0;padding-left:18px;overflow-wrap:anywhere}

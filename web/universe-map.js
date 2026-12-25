@@ -3,6 +3,7 @@ import {sheets} from './loading-shell.js'
 import {createGestures} from './canvas-gestures.js'
 import {createMapLines} from './universe-lines.js'
 import {createFlock} from './view-window.js'
+import {createRelations} from './universe-relations.js'
 import {BUILTINS,FRAMES,builtinTitles,createBuiltin} from './universe-builtin.js'
 
 // The map uses real controls for labels and an SVG layer for connections.
@@ -952,7 +953,8 @@ export const styles=['/universe-map.css']
 // today's board without today's pointer code. A press, a drag and a tap come through createGestures alone, and what
 // a drop means is asked of web/universe-lines.js at the release. What that refuses goes back to where it was.
 // stand(view, tools), where the page gives it, stands the view and line controls in the page's own toolbar.
-export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,changed,stand,builtin}){
+export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,changed,stand,builtin,SHELL}){
+  const relations=SHELL?.engine?createRelations({SHELL,say}):null
   const edit=mode!=='view'
   void sheets(document,styles)
   const bar=element('div','universe-tools universe-map-bar')
@@ -1436,6 +1438,7 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
   }
   // After each drawing of the lines: the two ends of the chosen line stand where it ends.
   function drawn(){
+    relations?.draw()
     if(active?.type==='end') return
     const row=lineOf(chosen)
     const at=row?.line.getAttribute('d')?.match(/-?\d+(\.\d+)?(e-?\d+)?/g)?.map(Number)
@@ -1485,6 +1488,7 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
       editTheme:theme=>open('theme',theme.id),editEdge:edge=>act({kind:'edge',id:edge.id}),editMachine(){},
       create:()=>{if(edit) open('new-entry')},duplicate:entry=>{if(edit) open('duplicate',entry.id)},change:update=>{if(edit) write(update)}})
     parts=inner.parts
+    relations?.attach(parts,inner.board)
     const titles=new Map([...graph.entries.map(entry=>[entry.id,entry.title]),...graph.themes.map(theme=>['theme:'+theme.id,theme.title])])
     rows=parts.paths
     for(const row of rows){
@@ -1576,6 +1580,7 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
     dispose(){
       if(disposed) return
       disposed=true
+      relations?.dispose()
       gestures?.dispose()
       inner?.dispose()
       host.replaceChildren()

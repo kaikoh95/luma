@@ -327,6 +327,7 @@ test('the page is drawn with the map and the dialogs that were handed in', async
   await flush()
   assert.deepEqual(seen.drawn, ['Garden'])
   assert.deepEqual(Object.keys(seen.map).sort(), [
+    'SHELL',
     'ask',
     'builtin',
     'changed',
