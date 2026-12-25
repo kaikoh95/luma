@@ -297,6 +297,7 @@ export class CloudTasks {
     const old=this.hub.data.cloud,expires=Date.now()+300000
     // A first or repeated sign-in shows one code, which pairs the browser too. A refresh of the methods does not.
     const invitation=this.signedIn?undefined:{...appInvitation(),expires}
+    if(invitation) this.hub.refuseWatched('owner')
     const signIn={old,pool:this.ownerPool(),invitation,verifier:invitation?.verifier??randomBytes(32).toString('base64url'),expires}
     const challenge=hash(signIn.verifier),label=this.hub.hostPlatform
     requireThat(['macos','windows','linux'].includes(label),400,'Use the desktop app.')
@@ -439,9 +440,17 @@ export class CloudTasks {
     return !!(this.active && d?.accountId==='owner' && d.platform==='web' && this.workspace.bound(d) &&
       this.hub.identity(self).role==='owner')
   }
-  // The door takes the verified web workspace of the owner alone. A link whose workspace was never proved is not one.
+  // A web link whose workspace was verified as the owner's. One whose workspace was never proved is not one.
+  ownLink(d){
+    return d?.platform==='web' && !!this.workspace.bound(d) && !this.hub.data.cloud.unverifiedChatLinks?.includes(d.id)
+  }
+  // Whether a pairing of the owner's account counts as their own on this machine.
+  ownPairing(d){
+    return !d.cloudPin || !!this.active && (d.platform!=='web' || this.ownLink(d))
+  }
+  // The door takes the verified web workspace of the owner alone.
   engineOwner(self){
-    return this.pairingOwner(self) && !this.hub.data.cloud.unverifiedChatLinks?.includes(self)
+    return this.pairingOwner(self) && this.ownLink(this.hub.clipOwner(self))
   }
   // Contract 6.5, THE DOOR: the account of a member whose web workspace is bound by its pairing, else null.
   engineMember(self){
@@ -476,6 +485,7 @@ export class CloudTasks {
   // ready is the invitation whose code the person already sees. Its 5 minutes began then.
   async invite(accountId,browser,issuer,ready){
     const account=this.hub.account(accountId),prior=this.hub.invite
+    this.hub.refuseWatched(accountId)
     requireThat(this.active,403,'Connect Luma sync first.')
     requireThat(browser===undefined || typeof browser==='boolean',400,'Choose an invitation type.')
     const invitation=ready??appInvitation()
@@ -723,7 +733,7 @@ export class CloudTasks {
       case 'assist': {
         const status=data.op!=='host' && assistance.status(self)
         requireThat(data.op==='host'?hub.clipOwner(self)?.platform!=='web':
-          (status.available && ['request','frame','heartbeat','input','plan','run','discard','stop','unlockStart','unlock','untrust','retrust','grantStart','grant','goal','takeover','stopGoal','moveGoal','resumeGoal','terminalAttach','terminalDetach','terminalFrame','terminalInput'].includes(data.op)),403,'Screen assistance is unavailable.')
+          (status.available && ['request','frame','heartbeat','input','plan','run','discard','stop','unlockStart','unlock','untrust','grantStart','grant','goal','takeover','stopGoal','moveGoal','resumeGoal','terminalAttach','terminalDetach','terminalFrame','terminalInput'].includes(data.op)),403,'Screen assistance is unavailable.')
         return assistance.handle(self,data)
       }
       case 'engine': {

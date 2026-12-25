@@ -55,6 +55,7 @@ final class Hub: PressHub {
         var screenRequest: String? = nil
         var screenPaired: Bool? = nil
         var granted: [Granted]? = nil
+        var controlReview: Int? = nil
     }
     /// Full control that was given in the last day.
     struct Granted: Decodable, Equatable { let name, at: String }
@@ -316,13 +317,15 @@ final class Hub: PressHub {
             let screenPaired: Bool?
             let asking: [Asking]?
             let granted: [Granted]?
+            let controlReview: Int?
         }
         if let status = try? JSONDecoder().decode(Summary.self, from: data) {
             guard status.pending >= 0, status.working >= 0, status.waiting >= 0,
                   (status.screenAccounts ?? 0) >= 0 else { throw StartupError("Invalid coordinator counts.") }
             let setup = SetupStatus(screenAccounts: status.screenAccounts, agent: status.agent, linked: status.linked,
                                     trustedSession: status.trustedSession, screenRequest: status.screenRequest,
-                                    screenPaired: status.screenPaired, granted: status.granted)
+                                    screenPaired: status.screenPaired, granted: status.granted,
+                                    controlReview: status.controlReview)
             return (status.pending, status.sharing, setup, status.working, status.waiting, status.asking ?? [])
         }
         // An old snapshot can still describe setup and pending requests, but

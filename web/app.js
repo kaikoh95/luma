@@ -1188,6 +1188,15 @@ function timerBanner({id,endsAt}){
     ${icon('Timer')}<time data-deadline="${esc(endsAt)}"></time><span class="flex"></span>
     <button type="button" data-do="stop-timer" data-id="${esc(id)}">${elapsed?'Remove timer':'Stop timer'}</button></div>`
 }
+// Once, after the update that gave each of the owner's pairings full control: which have it, and a stop for each.
+function controlReview(){
+  const held=state.assistance?.controlReview
+  if(!held?.length) return ''
+  const words=d=>d.name+(d.platform==='web'?' (browser)':'')+(d.paired?', paired '+new Date(d.paired).toLocaleDateString():'')
+  return '<div class="alert control-review" role="status"><div><strong>These pairings of yours now have full control of this Mac.</strong><ul>'+
+    held.map(d=>'<li><span>'+esc(words(d))+'</span>'+button('control-stop','Stop','soft',esc(d.id))+'</li>').join('')+
+    '</ul>'+button('control-done','Done','soft')+'</div></div>'
+}
 function renderAlerts(waiting,attention){
   const displayed=chats?.opened()?.chat
   const entries=attention.filter(row=>row.chatId!==displayed).map(({chatId:id,turnId:turn,id:handoff,kind})=>({
@@ -1217,10 +1226,11 @@ function renderAlerts(waiting,attention){
   const machine=warning && state.pool.machines.find(m=>m.id===target)
   const pressure=machine && JSON.stringify(['pressure',target,machine.status,[...(machine.pressure||[])].sort()])
   const readingsChanged=changed('pressure-readings',warning)
-  if(changed('alerts',[permission,pressure,localPrompt,state.timers])){
+  const review=controlReview()
+  if(changed('alerts',[permission,pressure,localPrompt,state.timers,review])){
     // The queue, note activity and stack controls have their own lifetimes.
     for(const row of alerts.querySelectorAll(':scope > .alert:not(.ne-background)')) if(row!==waitingBanner) row.remove()
-    alerts.insertAdjacentHTML('beforeend',permission+warning+localPrompt+state.timers.map(timerBanner).join(''))
+    alerts.insertAdjacentHTML('beforeend',review+permission+warning+localPrompt+state.timers.map(timerBanner).join(''))
     if(warning) alerts.querySelector('.pool-warning').dataset.bannerKey=pressure
   }else if(warning && readingsChanged){
     // Refresh readings without replaying the animation or replacing a focused button.
@@ -1981,6 +1991,10 @@ async function command(action,id='',pointer=false){
   for(const [screen,key] of pairSheets) if(key===action || (screen==='pair' && action==='people-pair')) writeRoute(screenPath(screen))
   if(action==='assist-view' && view==='home') return remotes.open('desktops')
   if(action.startsWith('assist-')) return assist.command(action,id)
+  if(action==='control-stop' || action==='control-done'){
+    await api('assist',action==='control-stop'?{op:'untrust',deviceId:id}:{op:'reviewed'})
+    return refresh()
+  }
   if(action.startsWith('dest-')) return destinationCommand(action,id)
   if(action==='link-browser'){
     const selected=$('#dialog[open] #pair-account')?.value || id

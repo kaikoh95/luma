@@ -64,18 +64,34 @@ export class Assistance {
     this.busy=false
     this.relay=new ScreenRelay(this)
     hub.data.assistAccounts??=[]
-    // Once: 1.0.2 left no mark where a grant was taken back, but its notices name who had one.
-    if(!hub.data.controlRule){
-      for(const n of hub.data.controlNotices??[]){
-        const d=hub.data.devices.find(d=>d.id===n.id)
-        if(d && !d.screenTrusted) d.screenStopped=true
-      }
-      hub.data.controlRule=2
-    }
+    if(!hub.data.controlRule) this.adoptRule()
     // Only the Mac app's helper can unlock, and only this Mac.
     this.unlocker=adapter?.unlock?new ScreenUnlock(adapter.unlock,{now,failures:hub.data.unlockFailures,
       keep:failures=>{hub.data.unlockFailures=failures;hub.save()}}):null
     if(adapter?.begin) adapter.onStop=reason=>{if(this.session && !this.session.remote) this.stop(reason)}
+  }
+  // Once, at the first start under this rule. 1.0.2 left no mark where a grant was taken back, but its notices
+  // name who had one, and a notice without the owner's screen access says that the access was turned off.
+  // Older choices left nothing behind, so the owner is shown once who has full control, with a stop beside each.
+  adoptRule(){
+    const {data}=this.hub
+    const given=data.controlNotices??[]
+    const off=given.length>0 && !data.assistAccounts.includes('owner')
+    const own=data.devices.filter(d=>d.accountId==='owner')
+    for(const d of own) if(off || !d.screenTrusted && given.some(n=>n.id===d.id)) d.screenStopped=true
+    const devices=own.filter(d=>!d.screenStopped).map(d=>d.id)
+    if(devices.length || data.screenLink) data.controlReview={devices,...(data.screenLink?{linked:data.screenLink}:{})}
+    data.controlRule=2
+  }
+  // The pairings of that one notice which still have full control.
+  review(){
+    const held=this.hub.data.controlReview
+    if(!held) return []
+    const list=this.candidates().filter(d=>held.devices.includes(d.id) && this.trusted(d.id))
+      .map(d=>({id:d.id,name:d.name,platform:d.platform,...(d.pairedAt?{paired:d.pairedAt}:{})}))
+    const linked=this.linkedPairing()
+    if(linked?.trusted && linked.id==='linked:'+held.linked) list.push({id:linked.id,name:linked.name,platform:'coordinator'})
+    return list
   }
   attach(link){
     this.link=new LinkedScreen(this,link)
@@ -100,13 +116,17 @@ export class Assistance {
   mayGrant(id){
     return this.browser(id) && this.candidates().some(d=>d.id===id && d.screenStopped)
   }
+  // Of the owner's account, while that account still has the owner's role.
+  ownAccount(d){
+    return d.accountId==='owner' && this.hub.data.accounts.some(a=>a.id==='owner' && a.role==='owner')
+  }
   // The owner's own pairings. A member, a guest or another account has none.
   candidates(){
-    return this.hub.data.devices.filter(d=>d.accountId==='owner' && this.trustEligible?.(d))
+    return this.hub.data.devices.filter(d=>this.ownAccount(d) && this.trustEligible?.(d))
   }
   // Each of them has full control from the moment it is paired, until the owner stops it or unpairs it.
   full(d){
-    return d.accountId==='owner' && !d.screenStopped && !!this.trustEligible?.(d)
+    return this.ownAccount(d) && !d.screenStopped && !!this.trustEligible?.(d)
   }
   trusted(id){
     return this.allowed(id) && this.candidates().some(d=>d.id===id && this.full(d))
@@ -115,6 +135,17 @@ export class Assistance {
   accounts(){
     const held=this.hub.data.assistAccounts
     return held.includes('owner') || !this.candidates().some(d=>this.full(d))?held:[...held,'owner']
+  }
+  // Somebody who is not the owner with full control sees this Mac's screen, or is about to.
+  othersWatching(){
+    this.expire()
+    const s=this.session
+    return !!s && !s.remote && !s.nativeTask && !!(s.active || s.opening) && !this.ownSession(s)
+  }
+  ownSession(s){
+    if(s.upstream) return !!s.ownerRequest && this.hub.data.screenLinkStopped!==s.upstream
+    const d=this.hub.clipOwner(s.sender)
+    return !!d && this.ownAccount(d) && !d.screenStopped
   }
   linkedPairing(){
     const peer=this.link?.link.info
@@ -191,7 +222,7 @@ export class Assistance {
       throw error
     }
   }
-  // Full control again, from the Mac's panel, a device that has it or the Mac's password. The caller saves.
+  // Full control again, from the Mac's panel or with the Mac's password from that device. The caller saves.
   grant(d){
     delete d.screenStopped
     this.notice(d)
@@ -200,11 +231,13 @@ export class Assistance {
     const at=new Date(this.now()).toISOString()
     this.hub.data.controlNotices=[...(this.hub.data.controlNotices??[]),{id:d.id,name:d.name,at}].slice(-20)
   }
-  // The stop is kept with the pairing, and ends what that device watches on this Mac, at once.
+  // The stop is kept with the pairing and with all that it paired, and ends what they watch on this Mac, at once.
   revoke(d){
-    d.screenStopped=true
-    delete d.trustAgent
-    this.unpaired(d.id)
+    for(const each of [d,...this.hub.data.devices.filter(x=>x.accountId==='owner' && x.issuedBy?.includes(d.id))]){
+      each.screenStopped=true
+      delete each.trustAgent
+      this.unpaired(each.id)
+    }
   }
   unpaired(id){
     this.unlocker?.drop(id)
@@ -215,7 +248,7 @@ export class Assistance {
     if(self!==baseId && this.hub.clipOwner(self)?.accountId!=='owner') return []
     return (this.hub.data.controlNotices??[]).filter(n=>n.id!==self &&
       (self===baseId || this.now()-Date.parse(n.at)<=86400000) &&
-      this.hub.data.devices.some(d=>d.id===n.id && !d.screenStopped)).map(({name,at})=>({name,at}))
+      this.hub.data.devices.some(d=>d.id===n.id && this.full(d))).map(({name,at})=>({name,at}))
   }
   // Native display preparation is a read-only preflight. It cannot approve
   // an offer, begin capture or renew the Stop Sharing indicator heartbeat.
@@ -410,8 +443,10 @@ export class Assistance {
     const control=visible && this.taskControl(s)
     const queue=visible && (s.task?.queue() || s.upstreamQueue)
     const granted=this.granted(self)
+    const review=owner?this.review():[]
     return {
       ...(ended?{ended}:{}),
+      ...(review.length?{controlReview:review}:{}),
       ...(granted.length?{granted}:{}),
       available:hostAvailable || !!targets.length,hostAvailable,hostPlatform:this.hub.hostPlatform,
       namedButtons:visible && s.remote?s.remote.namedButtons:namedButtons,targets,
@@ -603,13 +638,22 @@ export class Assistance {
       hub.save()
       return this.status(self)
     }
-    if(op==='untrust' || op==='retrust'){
-      // The stopped device is not trusted, so it cannot give itself full control here.
+    // A stop only. Full control comes back at the Mac's own panel or with its password, never from here.
+    if(op==='untrust'){
       requireThat(owner || this.trusted(self),403,'This device may not change full control.')
-      const d=hub.data.devices.find(d=>d.id===data.deviceId && d.accountId==='owner')
-      requireThat(d,404,'This pairing is gone.')
-      if(op==='untrust') this.revoke(d)
-      else this.grant(d)
+      const linked=this.linkedPairing()
+      if(linked && data.deviceId===linked.id) this.link.setTrust(false,false)
+      else{
+        const d=hub.data.devices.find(d=>d.id===data.deviceId && d.accountId==='owner')
+        requireThat(d,404,'This pairing is gone.')
+        this.revoke(d)
+        hub.save()
+      }
+      return this.status(self)
+    }
+    if(op==='reviewed'){
+      requireThat(owner,403,'This device may not change full control.')
+      delete hub.data.controlReview
       hub.save()
       return this.status(self)
     }
@@ -707,6 +751,8 @@ export class Assistance {
         }finally{s.opening=false}
       }
       s.active=true
+      // A code that is open now was made to be shown on this screen, which somebody else now sees.
+      if(!this.ownSession(s) && hub.invite?.accountId==='owner') hub.invite=null
       s.permissionRequired=false
       s.started=s.host=s.viewer=this.now()
       s.until=s.started+60000

@@ -697,6 +697,22 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         }
     }
 
+    /// One notice of macOS for the pairings that had full control at the update. Where notifications are off,
+    /// the card in Luma's window says it.
+    private func tellReview() async {
+        guard !UserDefaults.standard.bool(forKey: "fullControlReviewTold") else { return }
+        let center = UNUserNotificationCenter.current()
+        let allowed = await center.notificationSettings().authorizationStatus
+        guard allowed == .authorized || allowed == .provisional else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "Your pairings have full control"
+        content.body = "Open Luma to see which, and stop any of them."
+        content.sound = .default
+        let request = UNNotificationRequest(identifier: "full-control-review", content: content, trigger: nil)
+        do { try await center.add(request) } catch { return }
+        UserDefaults.standard.set(true, forKey: "fullControlReviewTold")
+    }
+
     private func updateBadge(_ count: Int) {
         pending = count
         item.button?.title = count == 0 ? "" : " \(count)"
@@ -729,6 +745,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
                 if let status = latest, status.pending != pending { updateBadge(status.pending) }
                 if let status = latest { await asked(status.asking) }
                 if let granted = latest?.setup.granted { await tell(granted) }
+                if latest?.setup.controlReview != nil { await tellReview() }
                 // A newer stop, console change or dashboard update takes
                 // precedence over a possibly stale status response.
                 if sharing.revision == revision { await sharing.observe(latest, requestedAt:requestedAt) }

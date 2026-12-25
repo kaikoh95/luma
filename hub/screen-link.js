@@ -23,7 +23,7 @@ export class ScreenRelay {
   ownerViewer(viewer,host){
     const {hub}=this.service
     return host.device.accountId==='owner' && host.device.platform==='macos' && inventoryOwner(hub,viewer) &&
-      (viewer===baseId || hub.workspaceOwner?.(viewer)===true)
+      (viewer===baseId || hub.workspaceOwner?.(viewer)===true && !hub.clipOwner(viewer)?.screenStopped)
   }
   eligible(viewer,target){
     const {hub,now}=this.service

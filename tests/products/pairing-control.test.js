@@ -61,16 +61,17 @@ test('each own pairing has full control, old or new, and a stopped one stays sto
   assert.equal(world.assist.trusted(portal.id), true)
   assert.equal(world.assist.granted('mac').length, 1)
 
-  await world.assist.handle(portal.id, {op: 'untrust', deviceId: old.id})
+  const other = world.pair()
+  await world.assist.handle(other.id, {op: 'untrust', deviceId: old.id})
   assert.equal(world.assist.session, null)
   world.restart()
   assert.equal(world.assist.trusted(old.id), false)
-  await assert.rejects(world.assist.handle(old.id, {op: 'retrust', deviceId: old.id}), {status: 403})
   await assert.rejects(world.connects(old.id), {status: 403})
   // Nor by a code that it made itself.
   assert.equal(world.assist.trusted(world.pair({issuer: old.id}).id), false)
 
-  await world.assist.handle(portal.id, {op: 'retrust', deviceId: old.id})
+  // Given back at this Mac's own panel.
+  world.assist.setTrust({deviceId: old.id, enabled: true, agent: false, requestId: undefined})
   assert.equal(world.assist.trusted(old.id), true)
   await world.connects(old.id)
   world.hub.unpair(old.id)
@@ -90,6 +91,8 @@ test('a member, a guest and another account have none, and a grant taken back in
   }
   const [taken, kept] = [world.pair(), world.pair()]
   delete world.hub.data.controlRule
+  // 1.0.2 turned the owner's screen access on with each grant.
+  world.hub.data.assistAccounts.push('owner')
   world.hub.data.controlNotices = [{id: taken.id, name: 'Web', at: '2030-01-01T00:00:00.000Z'}]
   world.hub.save()
   world.restart()

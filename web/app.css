@@ -109,6 +109,9 @@ main[data-view=home] #controls{margin-bottom:max(var(--composer-gap,20px),env(sa
 .alert [data-do=stop-timer]:hover{text-decoration:underline}
 #agent-handoff:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 .alert time{font-variant-numeric:tabular-nums}
+.control-review>div{flex:1;min-width:0}
+.control-review ul{margin:6px 0;padding:0;list-style:none}
+.control-review li{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:40px;overflow-wrap:anywhere}
 .chat,.chat-turn{display:flex;flex-direction:column;gap:26px}
 .chat{padding-top:16px}
 .bubble{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;font-size:15.5px}

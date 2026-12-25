@@ -1677,12 +1677,12 @@ function getFullControl(locked){
   }
   sheet.body.append(unlockForm(document,{submit,cancel:()=>sheet.close(),words,action:'Give full control'}))
 }
-async function changeFullControl(deviceId,give){
+async function changeFullControl(deviceId){
   const current=peer
   try{
     await session()
-    if(current===peer) await task('assist',{op:give?'retrust':'untrust',target:'mac',deviceId})
-  }catch{notice(give?'Full control was not given. Try again.':'Full control did not stop. Try again.')}
+    if(current===peer) await task('assist',{op:'untrust',target:'mac',deviceId})
+  }catch{notice('Full control did not stop. Try again.')}
   finally{void refreshState()}
 }
 let homeNotice

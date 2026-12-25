@@ -60,9 +60,13 @@ Every pairing of your own account has full control from the moment it is paired,
 
 **Whoever uses a signed-in, paired browser of yours controls the unlocked Mac**: its files, mail, terminals and chats. No press on the Mac stands in the way.
 
-To stop one, press **Stop full control** under **Remotes → Desktops** in the portal, from any browser that has full control, or choose **Require approval** on the Mac. A session of that device, and an unlock under way, ends at once. The stop stays after restarts and updates, and a code that a stopped browser makes gives a stopped pairing. **Give full control** takes the stop back, from a device that has full control, on the Mac, or in the stopped browser with the Mac's password. Turning your own screen access off stops all of your pairings.
+To stop one, press **Stop full control** under **Remotes → Desktops** in the portal, from any browser that has full control, or choose **Require approval** on the Mac. A session of that device, and an unlock under way, ends at once. A stop reaches everything that pairing paired, and what those paired. It stays after restarts and updates, and a code that a stopped pairing makes gives a stopped one. A stopped browser is not treated as you by a linked Mac either.
 
-A stop made in an earlier version is kept where Luma can tell it from a pairing that never had full control. That is only a grant made in 1.0.2 and then taken back. Stop any other one again.
+Full control comes back in two places only: on the Mac with **Allow full control…** and macOS confirmation, or in the stopped browser with the Mac's password. Another paired device cannot give it back, and neither can the dashboard key on its own. Turning your own screen access off stops all of your pairings.
+
+No code of your own account is made or used while somebody else is watching the Mac's screen, and a code that was open when they started is cancelled. A browser link counts as yours only when its workspace was verified as yours.
+
+At the first start after the update, Luma's window lists the pairings that now have full control, each with **Stop**, and macOS shows one notification. An earlier refusal is kept where the stored data shows it: a grant made in 1.0.2 and then taken back, or your own screen access turned off after one. Other choices from 1.0.1 and 1.0.2 look the same as never having been asked, so check that list.
 
 Stopping full control does not close terminals. A stopped pairing can still open terminals on this Mac, as before. Unpair to remove all access. On a standard link, who runs the portal can read the access details.
 

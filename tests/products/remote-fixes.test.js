@@ -84,6 +84,7 @@ test('pairing stores the date it was made', () => {
     data: {devices: []},
     seen: new Map(),
     account: () => ({id: 'owner'}),
+    refuseWatched() {},
     save() {}
   }
   Hub.prototype.pair.call(hub, {name: 'Web', platform: 'web', capabilities: [], code: 'code'}, true)

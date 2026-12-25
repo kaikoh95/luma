@@ -244,8 +244,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     hub.universe=universeRuntime(hub,cloud,{keychain:providerKey})
     hub.workspaceOwner=id=>cloud.pairingOwner(id)
     hub.workspacePool=id=>cloud.workspace.pool(hub.clipOwner(id))
-    if(nativeMac && assistAdapter?.begin) assistance.trustEligible=d=>
-      !d.cloudPin || cloud.active && (d.platform!=='web' || cloud.workspace.bound(d))
+    if(nativeMac && assistAdapter?.begin) assistance.trustEligible=d=>cloud.ownPairing(d)
     lastHost=hub.data.network
   }
   let scanned=Date.now()

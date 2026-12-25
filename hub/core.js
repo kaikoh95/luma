@@ -325,8 +325,14 @@ export class Hub {
     this.save()
     return {ok:true}
   }
+  // A code of the owner's account gives full control: none is made or used while somebody else watches.
+  refuseWatched(accountId){
+    requireThat(accountId!=='owner' || !this.assistance?.othersWatching?.(),409,
+      'Somebody else is watching this screen. Stop sharing first, then pair with your own code.')
+  }
   createInvite(accountId='owner',host=null,code=secret()) {
     this.account(accountId)
+    this.refuseWatched(accountId)
     this.invite = {code,expires:Date.now()+300000,accountId,host}
     return this.invite
   }
@@ -343,6 +349,7 @@ export class Hub {
   }
   pair({name,platform,capabilities,code,catalog,clipSync,mobileAI,phoneScreen},browser=false) {
     const i=this.invite
+    if(i?.code===code) this.refuseWatched(i.accountId)
     requireThat(i && i.expires>Date.now() && i.code===code,403,'This invite is invalid or has expired. Create a fresh code on the coordinator.')
     const supported=browser?platform==='web' && i.browser===true && []:
       !i.browser && (platform==='linux'?['timer','note']:platform==='macos'?desktop:platform==='windows'?windowsActions:phoneActions(platform))
@@ -369,9 +376,11 @@ export class Hub {
       if(i.accountId==='owner' && extra.clipSync) this.startClipboard()
     }
     const device={id, accountId:i.accountId, host:i.host,...(i.cloudPin?{cloudPin:i.cloudPin}:{}), name:plainName(name), platform, capabilities:allowed, hash:digest(token),pairedAt:new Date().toISOString(),...extra}
+    // Who issued the code, and who issued theirs: a stop reaches all that a pairing paired.
+    if(i.issuer) device.issuedBy=[...(this.data.devices.find(d=>d.id===i.issuer)?.issuedBy??[]),i.issuer].slice(-20)
     // The owner's own pairing has full control at once. A code that a stopped pairing made gives a stopped one.
     if(i.accountId==='owner' && this.assistance?.trustEligible){
-      if(i.issuer && this.data.devices.find(d=>d.id===i.issuer)?.screenStopped) device.screenStopped=true
+      if(this.data.devices.some(d=>d.screenStopped && device.issuedBy?.includes(d.id))) device.screenStopped=true
       else this.assistance.notice(device)
     }
     this.data.devices.push(device)
