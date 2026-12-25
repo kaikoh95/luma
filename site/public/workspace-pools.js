@@ -165,7 +165,7 @@ export function invitation(raw){
   const pin=params.get('pin'),code=params.get('code')
   if(!raw.startsWith('luma://pair?') || params.size!==3 || params.get('url')!==location.origin ||
     !/^[a-f0-9]{64}$/.test(pin) || !tokenPattern.test(code))
-    throw new Error('Use a fresh Pair web workspace invitation from your coordinator.')
+    throw new Error('Use a fresh Pair invitation from your coordinator.')
   return {pin,code}
 }
 // A desktop sign-in challenge is a public digest. A pairing link, by contrast,

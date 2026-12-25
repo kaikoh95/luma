@@ -8,14 +8,12 @@ export function workspaceAccounts({host,send,pair,report}){
   host.innerHTML=`<section class="wa-members"><h2>People</h2><ul id="wa-list"></ul><div id="grants"></div><p id="wa-guide"></p></section>
     <section class="wa-profile">
       <h2>Connections</h2>
-      <div class="row"><button id="wa-computers" type="button" class="btn" aria-haspopup="dialog">Signed-in computers</button>
-        <button id="wa-pool" type="button" class="btn">Link another Constellation</button>
-        <a class="btn" href="/workspace/install">Install on another device</a></div>
+      <div class="row">        <a class="btn" href="/workspace/install">Install on another device</a></div>
     </section>`
   const dialog=document.createElement('dialog')
   dialog.id='wa-dialog'
   dialog.setAttribute('aria-labelledby','wa-title')
-  dialog.innerHTML=`<h2 id="wa-title">Add a computer</h2>
+  dialog.innerHTML=`<h2 id="wa-title">Someone else’s computer</h2>
     <div id="wa-choose">
       <p>Whose computer is it?</p>
       <button type="button" class="wa-choice" id="wa-create">
@@ -40,7 +38,7 @@ export function workspaceAccounts({host,send,pair,report}){
         <label class="field" for="wa-link">Private one-time link</label>
         <input type="password" readonly autocomplete="off" id="wa-link" spellcheck="false">
       </div>
-      <p>In Luma on the new computer, select <b>+</b> beside <b>Machines</b>, then <b>I have a code</b>. <span id="wa-next"></span></p>
+      <p>In Luma on the new computer, select <b>+</b> beside <b>Machines</b>, then <b>Pair</b>. <span id="wa-next"></span></p>
       <small>On Windows, enter it on the welcome screen and choose <b>Connect to coordinator</b>.</small>
       <small id="wa-expiry"></small>
     </div>
@@ -123,8 +121,6 @@ export function workspaceAccounts({host,send,pair,report}){
     b.setAttribute('aria-haspopup','dialog')
   }
   // This dialog is for members and phone apps. Pairing one's own devices is the Pair sheet.
-  $('wa-computers').remove()
-  $('wa-pool').remove()
   copy.onclick=()=>copyValue(code.value?code:field)
   copyLink.onclick=()=>copyValue(field)
   field.onblur=()=>{field.type='password'}

@@ -482,7 +482,7 @@ function renderControls(){
   const menuFocus=menu.contains(document.activeElement)?document.activeElement.dataset:null
   menu.innerHTML='<div class="side-heading" aria-hidden="true">Run on</div>'+machines(state).map(dst=>
     `<button role="menuitemradio" aria-checked="${dst.id===target}" tabindex="-1" data-do="select" data-id="${esc(dst.id)}">${deviceIcon(dst)}<span class="cut">${deviceName(dst.id)}</span>${presence(dst)}${dst.id===target?icon('Check','icon-check'):''}</button>`).join('')+
-    '<button role="menuitem" tabindex="-1" data-do="dest-edit">'+icon('Settings')+'Saved destinations</button><button role="menuitem" tabindex="-1" data-do="pair">'+icon('Plus')+'Add a computer</button>'
+    '<button role="menuitem" tabindex="-1" data-do="dest-edit">'+icon('Settings')+'Saved destinations</button><button role="menuitem" tabindex="-1" data-do="pair">'+icon('Plus')+'Pair</button>'
   if(menuFocus){
     const same=$$('#target-menu button').find(b=>b.dataset.do===menuFocus.do && b.dataset.id===menuFocus.id)
     ;(same||menu.querySelector('button'))?.focus({preventScroll:true})
@@ -1723,12 +1723,12 @@ function syncPanel(){
   const pairedView=`<p><strong id="sync-connection" role="status">${workspaceConnection(live)}</strong></p>
     ${state.beamSetup && !state.beams?.length?'<p><a href="/remotes/beams">Set up Beam in your browser</a></p>':''}
     <p>New work syncs automatically. Keep Luma running to continue in your browser.</p>
-    <div class="row" data-actions>${workspaceLink('Open workspace')}${button('cloud-pair-workspace','Add another browser')}${button('pair','Add a computer')}</div>
+    <div class="row" data-actions>${workspaceLink('Open workspace')}${button('pair','Pair')}</div>
     ${handlers?.lumaPermissions && Number.isInteger(state.assistance?.trustedCount)?
       '<p>Your own pairings control this Mac without asking. You can stop any of them.</p>'+button('mac-full-control','Manage full control…'):''}`
   const pair=`<h3>Connect your chats</h3>
     <p>Your workspace gets owner access to recent chats, notes, workflows and shared clipboard history. Confirm in your browser.</p>
-    <div class="row" data-actions>${button('cloud-pair-workspace','Pair this workspace','primary')}${button('pair','Add a computer')}</div>`
+    <div class="row" data-actions>${button('pair','Pair')}</div>`
   const unavailable='<p>This registration expired or belongs to another portal. Disconnect it to set up Luma sync again.</p>'
   const off=connected || signedIn?button('cloud-off','Disconnect sync','danger'):''
   // Until it is signed in, the code comes first and every other way is folded under it.
@@ -1866,11 +1866,11 @@ async function createInvite(browser=false,cloud=false){
     `This invitation grants <b>owner access</b> as ${name}. Use it only for your own devices. Keep it private.`
   if(cloud && !browser){
     const linkButton=button('copy-invite',icon('Copy')+'Copy pairing link',shortCode?'':'primary')
-    modal('Add a computer',`<div id="invitation" class="sync-setup">
+    modal('Phone app',`<div id="invitation" class="sync-setup">
       <p>${access}</p>
       ${shortCode?`<div class="pair-ticket"><span>Pairing code</span><strong id="pair-code" dir="ltr">${esc(shortCode)}</strong></div>`:''}
       <div class="row" data-actions>${shortCode?button('copy-code',icon('Copy')+'Copy code','primary'):''}${linkButton}</div>
-      <p>In Luma on the new computer, select <b>+</b> beside <b>Machines</b>, then <b>I have a code</b>. ${shortCode?'Enter the pairing code or paste the private link.':'Paste the private link there.'}</p>
+      <p>In Luma on the new computer, select <b>+</b> beside <b>Machines</b>, then <b>Pair</b>. ${shortCode?'Enter the pairing code or paste the private link.':'Paste the private link there.'}</p>
       <p class="sync-hint">Expires in <time data-deadline="${info.expires}"></time> · Keep this window open until connected.</p>
       <details><summary>Show QR code</summary><img class="qr" alt="One-time pairing QR code" src="${esc(info.qr)}"></details>
       <div class="row" data-actions>${button('close','Cancel pairing')}</div></div>`,'medium')
@@ -1886,7 +1886,7 @@ async function createInvite(browser=false,cloud=false){
     <img class="qr" alt="One-time pairing QR code" src="${esc(info.qr)}">
     <p>Expires in <time data-deadline="${info.expires}"></time></p>
     <div class="row" data-actions>${button('copy-invite',icon('Copy')+'Copy pairing link','primary')}</div>
-    ${!browser?'<p>In Luma on the new computer, select <b>+</b> beside <b>Machines</b>, then <b>I have a code</b>. Paste the private link and keep this window open until connected.</p>':''}
+    ${!browser?'<p>In Luma on the new computer, select <b>+</b> beside <b>Machines</b>, then <b>Pair</b>. Paste the private link and keep this window open until connected.</p>':''}
     ${cloud&&browser?`<div class="sync-setup"><p>${instructions} All browsers signed in to that profile can use this membership.</p>${workspaceLink(member?'Workspace website':'Open workspace')}</div>`:''}</div>`,'medium')
   fullControlNote($('#modal .modal-body'))
   updateTimers()

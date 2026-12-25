@@ -67,6 +67,6 @@ export function releasePrompt(platform='',options={}){
     ...installSteps(installers),
     'Check that Luma opens. I can use one computer without an account. Ask whether to run tasks here or join another computer.',
     'To add my own computer, show me Machines → + → My computer on the main computer or in my linked workspace at '+workspace+'. For someone else, select their membership under People in Constellation. For direct Wi-Fi pairing, choose More options → Create private link on the trusted network.',
-    'On the new machine, show me Machines → + → I have a code, or Connect to coordinator on Windows. I will enter the code or private link myself within five minutes.'
+    'On the new machine, show me Machines → + → Pair, or Connect to coordinator on Windows. I will enter the code or private link myself within five minutes.'
   ])
 }

@@ -51,7 +51,7 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
           ${devices.map(d=>connection(d,a,email)).join('')}
           ${grants.map(s=>`<button class="account-device grant" data-do="people-grant" data-id="${a.id}/${s.deviceId}">${icon('Link2')}<span class="cut">${esc(own().find(d=>d.id===s.deviceId)?.name)} · ${s.capabilities.length} allowed</span>${icon('ChevronRight')}</button>`).join('')}
           ${host?`<button class="account-device screen-access" data-do="assist-access" data-id="${a.id}">${icon('Monitor')}<span>This machine · Screen control</span><span class="flex"></span><b>${me && directCount?'Full control · '+directCount:screen?'Ask each time':'Off'}</b>${icon('ChevronRight')}</button>`:''}
-          ${me?'':`<div class="row">${button('people-pair','Add a computer','',a.id)}${data.webOrigin?button('link-browser','Link browser','',a.id):''}${button('people-grant','Manage access','',a.id)}</div>`}
+          ${me?'':`<div class="row">${button('people-pair','Pair','',a.id)}${data.webOrigin?button('link-browser','Link browser','',a.id):''}${button('people-grant','Manage access','',a.id)}</div>`}
         </article>`
       }).join('')+listTitle('Connections')+connections.render()+
       '<div class="row">'+button('cloud-info',icon('Globe')+(data.cloud?.enabled?'Manage sync':'Set up Luma sync'))+

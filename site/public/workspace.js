@@ -2243,7 +2243,7 @@ function showComputer(request){
     description.textContent='This request is invalid or expired. Start again from Luma on your computer.'
   }else{
     const pairing=!!request.pair
-    title.textContent=pairing?'Pair this workspace?':'Check the code'
+    title.textContent=pairing?'Pair this browser?':'Check the code'
     description.textContent=pairing?'This links the Constellation to your account. Only accept an invitation from a coordinator you trust.':
       'Compare this code with Luma on the computer you’re signing in to. Continue only if they match and you started this request.'
     if(!pairing){
@@ -2254,7 +2254,7 @@ function showComputer(request){
       'The computer will show your email. Signing in does not grant control. Pairing your workspace is a separate step.'
     computerRequest={...request,scope:generation}
     computerTimer=setTimeout(()=>showComputer({invalid:true}),request.expires-Date.now())
-    confirmComputer.textContent=pairing?'Pair this workspace':'Sign in on computer'
+    confirmComputer.textContent=pairing?'Pair':'Sign in on computer'
     confirmComputer.disabled=confirmComputer.hidden=false
     cancel.textContent='Cancel'
   }
@@ -2280,7 +2280,7 @@ confirmComputer.onclick=async()=>{
       $('device-code').textContent=''
       $('computer-title').textContent='Sign-in approved'
       $('computer-description').textContent=result.linked?'This computer is already paired with your account.':
-        'Return to Luma on your computer and choose Pair this workspace to connect your Constellation.'
+        'Return to Luma on your computer and choose Pair to connect your Constellation.'
       $('computer-help').textContent='Signing in does not grant machine control.'
       $('computer-close').textContent='Done'
       $('computer-title').focus()
@@ -2506,7 +2506,7 @@ function wake(){
   else if(account && $('offline-pools')) checkAccount()
   else if(account) void run(async()=>{
     // Switching to the installed app to copy an invitation is part of setup.
-    // Keep the form and any unexpired setup code if the pool is still unlinked.
+    // Keep the form and any unexpired code if the pool is still unlinked.
     const availablePools=await listPools()
     if(availablePools.length && !firstPool().offline) await selectPool(firstPool())
   },false)

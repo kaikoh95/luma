@@ -38,7 +38,7 @@ export function setupSteps({origin,platform='generic',audience='both'}={}){
     (signIn[audience]||signIn.both)+' '+(deviceSteps[platform]||deviceSteps.generic),
     'Once Tailscale shows Connected, '+(url?'open '+url+' on the new device.':'ask the host for the private Luma install link and open it.')+' '+(build?.publicOnly?publicDownload(platform):'Download '+(build?'Luma for '+build.title:'the build for your platform')+'. Check the file’s SHA-256 against the page before opening it. Stop if it differs or your operating system blocks installation.'),
     ...(build?build.steps.slice(0,2):['On Mac, unzip and move Luma.app to Applications. On Windows, extract the full ZIP and open Luma.exe. Choose Start coordinator to host a dashboard. On Linux, extract the matching x64 or arm64 GitHub archive, run ./Luma.sh and keep that terminal open.']),
-    'On the main computer, open Constellation → Add a computer → More options. For a guest, choose Someone else’s computer, select the member and open More options. Choose the Tailscale address and Create private link. In Luma on the new computer, choose Machines → + → I have a code and paste the link within five minutes.'
+    'On the main computer, open Constellation → Pair → More options. For a guest, choose Someone else’s computer, select the member and open More options. Choose the Tailscale address and Create private link. In Luma on the new computer, choose Machines → + → Pair and paste the link within five minutes.'
   ]
 }
 export function setupText(options){
@@ -66,6 +66,6 @@ export function onboardingPrompt(options={}){
       'Choose the compatible build on the private installer page. Verify the downloaded file’s SHA-256 against the value displayed there before opening it. Stop on a mismatch.',
     ...(build?['Check compatibility ('+build.requirements+'). Use '+build.destination+'.',...installSteps([build]),build.verify]:
       installSteps(Object.values(platforms))),
-    'Check that Luma opens. Ask the owner to open Constellation → Add a computer → More options. For a guest, choose Someone else’s computer, select the member and open More options. Use the Tailscale address and Create private link. I will enter the five-minute link myself in Luma under Machines → + → I have a code. Verify the intended machine appears under my account. Do not run a test action.'
+    'Check that Luma opens. Ask the owner to open Constellation → Pair → More options. For a guest, choose Someone else’s computer, select the member and open More options. Use the Tailscale address and Create private link. I will enter the five-minute link myself in Luma under Machines → + → Pair. Verify the intended machine appears under my account. Do not run a test action.'
   ])
 }
