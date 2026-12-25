@@ -152,7 +152,7 @@ function saveWorkflow(view, args) {
 }
 
 // What one step says and where and how it does it, with the words that every step of the workflow is given.
-const said = (node, {shared}) =>
+const said = (node, shared) =>
   JSON.stringify(
     [
       ...'kind instructions machine provider model effort mode machineText device references'
@@ -179,6 +179,9 @@ function draftWriter(view, draft) {
 // A step that stands as it stood keeps its writer, whoever saves. A changed or new one gets the writer of this save.
 function marksOfSave(view, args, {id, revision, title, words, draft, was, body}) {
   const now = writerOf(view, args)
+  // The words that every step is given are part of each step where a model or a connection wrote them. Where the owner
+  // saves, a step that they did not touch keeps its writer.
+  const says = (node, {shared}) => said(node, now === 'owner' ? null : shared)
   const stood = (was?.body.nodes ?? []).filter(worked)
   const drafted = draft
     ? definitionOf({
@@ -190,15 +193,15 @@ function marksOfSave(view, args, {id, revision, title, words, draft, was, body})
         drawn: parsed(drawnFrom(draft.body.steps))
       }).body
     : null
-  const held = new Set((drafted?.nodes ?? []).map(node => said(node, drafted)))
+  const held = new Set((drafted?.nodes ?? []).map(node => says(node, drafted)))
   return Object.fromEntries(
     body.nodes.filter(worked).map(node => {
-      const says = said(node, body)
-      const same = one => said(one, was.body) === says
+      const words = says(node, body)
+      const same = one => says(one, was.body) === words
       // A draft numbers its steps anew, so there a step is known by what it says alone.
       const old = stood.find(one => one.id === node.id && same(one)) ?? (draft ? stood.find(same) : undefined)
       if (old) return [node.id, markOf(was, old.id)]
-      const writer = held.has(says) ? draftWriter(view, draft) : now
+      const writer = held.has(words) ? draftWriter(view, draft) : now
       const full = writer === 'owner' || (writer === 'luma' && now === 'luma' && ranFull(view, args, id, node))
       return [node.id, {writer, full}]
     })
