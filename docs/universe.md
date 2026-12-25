@@ -18,6 +18,10 @@ An entry for another computer stays there. A workflow step leaves out an automat
 
 Under an answer, **Went through** names what went along, with two names first and the rest behind **more**. Press a name to open it. There it also says what fitted and stayed out: too long, kept to one computer, or the Universe is locked.
 
+## Lines
+
+An arrow is the way Luma goes. A line says that two things belong together: a note, goal, schedule or entry that links or mentions another has a sure line to it, and one that holds another's name (two words, or one long word) has a likely one, which you can keep or remove. A removed line does not come back. With a request, what a found item has a line to goes along too, one step, behind everything that was found itself, and never a withheld entry or one you keep to mentions. Where two or more lines of an item lead into a theme it is not in, Luma suggests the theme and never moves it by itself. Lines are found on your computer; no AI is called.
+
 ## Workflows come first
 
 Luma looks at your saved workflows before anything else. Those that fit a message are offered to the AI that answers it, and it takes one only for a task that the workflow does. Luma then runs its steps, as if you had pressed Run, and its result is the answer. The chat shows **Using** with the steps below it; **Stop** ends it. `@` a workflow to put it first, or say "without the workflow".

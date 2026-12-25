@@ -119,6 +119,10 @@ You can also ask Luma in a chat to draft a schedule. The link to **Schedules** t
 
 After a chat has rested, Luma may learn one thing from it: see [Universes](universe.md). It never becomes an instruction. What you ask again and again may be proposed as a workflow draft, which runs only once you save and start it.
 
+## Lines between things
+
+What Luma found can bring what it has a [line](universe.md#lines) to.
+
 ## Workflows that Luma starts by itself
 
 A message of the owner can come with up to three saved workflows that fit it. An AI that takes one calls `automations_run` with its ID; Luma fills the input with the person's message and runs it. In a chat with a connected program, the program is told to end, and Luma starts the workflow once it has ended.

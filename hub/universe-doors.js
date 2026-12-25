@@ -1,6 +1,7 @@
 // Contract 5.21, THE DOOR: the keeper beside the host, the way of today's clients to it, the list of the Universes
 // and their rows in the index of diagrams. Everything is read from the rows: no graph is opened here.
 // No ts-check: hub/universe.js, which this file imports, holds model instructions.
+import {decide} from './relations.js'
 import {realClock} from './engine-clock.js'
 import {universeSources} from './universe.js'
 import {createUniverseKeeper, origins} from './universe-keeper.js'
@@ -67,6 +68,7 @@ export function knowledgeToday({host}) {
     },
     async lesson(op, data) {
       if (!host) throw refused('coordinator_offline', 503)
+      if (op === 'line-keep' || op === 'line-remove') return decide(host, {op, a: data.a, b: data.b})
       const learner = hosts.get(host)?.learner
       if (!learner) throw missing()
       if (op === 'lesson-choose') return learner.choose({event: data.event, universe: data.universe})

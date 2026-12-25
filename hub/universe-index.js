@@ -2,7 +2,7 @@
 // The words of what can go along with a request, in SQLite's full text search, in memory alone. It is brought up to
 // date from the rows before every search, so a row that was saved a moment ago is found in its new words.
 import {DatabaseSync} from 'node:sqlite'
-import {noteName} from '../web/references.js'
+import {noteName, parse} from '../web/references.js'
 
 const tables = ['universes', 'notes', 'goals', 'schedules', 'automations']
 // What the background build reads at a time.
@@ -112,6 +112,27 @@ const forms = {
       : null
 }
 
+/** The text that is indexed of one row. */
+export const textOfRow = (table, row, view) => String(forms[table](row, view)?.text ?? '').slice(0, MOST_TEXT)
+
+// What a row links or mentions: each by its ID, and a mention without one by the name that it says.
+const refsOf = (row, text) => [
+  ...parse(text).flatMap(({reference}) => {
+    const named = reference?.id || reference?.label?.toLowerCase()
+    return named ? [named] : []
+  }),
+  ...[row.body.sources, row.body.references, row.body.template?.input?.references].flatMap(list =>
+    (Array.isArray(list) ? list : []).map(one => one.id)
+  )
+]
+
+// A name of two words, or one long word, as it stands in a text: a short common word says nothing of which thing is
+// meant.
+const nameIn = title => {
+  const words = wordsOf(title)
+  return words.length > 1 || (words[0]?.length ?? 0) >= 8 ? ' ' + words.join(' ') + ' ' : null
+}
+
 export function createIndex() {
   let db = /** @type {any} */ (null),
     said = /** @type {any} */ (null),
@@ -156,7 +177,13 @@ export function createIndex() {
     if (!form) return
     one.n = next++
     const {text, ...rest} = form
-    one.form = {...rest, table, id: head.id}
+    one.form = {
+      ...rest,
+      table,
+      id: head.id,
+      name: nameIn(form.title),
+      refs: refsOf(row, String(text ?? '').slice(0, MOST_TEXT))
+    }
     keys.set(one.n, key)
     said.add.run(one.n, cut(form.title), cut(form.tags.join('\n')), cut(String(text ?? '').slice(0, MOST_TEXT)))
   }
@@ -249,8 +276,16 @@ export function createIndex() {
     }
   }
 
+  // The keys of the rows whose text holds these words, one after the other.
+  function mentioning(name) {
+    const words = wordsOf(name)
+    if (!words.length || !db) return []
+    return said.match.all('{body} : ' + quoted(words.join(' '))).map(({n}) => keys.get(n))
+  }
+
   return Object.freeze({
     fresh,
+    mentioning,
     warm,
     search,
     phrases,

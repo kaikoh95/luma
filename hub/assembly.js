@@ -35,6 +35,7 @@ import {commandStep} from './products-today.js'
 import {universesKind} from './products-universes.js'
 import {createIndex} from './universe-index.js'
 import {systemFile} from './universe-walk.js'
+import {lineDoors} from './relations.js'
 import {credentialIn} from './universe.js'
 import {providerPorts} from './provider-ports.js'
 import {drawnStart} from './schedule-forms.js'
@@ -362,6 +363,7 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
       beforeDoors(start.folder ?? null),
       clipDoors(),
       lessonDoors(),
+      lineDoors(index),
       lateDoors(() => kept)
     ]),
     more: machines.more,

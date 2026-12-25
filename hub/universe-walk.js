@@ -3,6 +3,7 @@
 // and task uses it. Pure but for systemFile, and it holds no model instructions.
 import {lstatSync, readFileSync} from 'node:fs'
 import {join} from 'node:path'
+import {linesOf} from './relations.js'
 import {nextOf} from './schedule-times.js'
 import {markOf, ofConnection} from './step-marks.js'
 import {cut, fromOutside, noteTitle, termsOf, transcriptsOf, wordsOf} from './universe-index.js'
@@ -191,7 +192,7 @@ function workflowsOf(view, offers, fitting, named, out) {
  *   locale?: string, offers?: {unattended: boolean, blocked: (row: any) => string | null,
  *   computers: (row: any) => string[]} | null}} of allowed judges a row for the readers, and for more computers that
  *   will read it. standingBytes: what of the standing instructions goes along. offers: where workflows may be offered.
- * @returns {{items: {row: any, value: any, how: 'match' | 'arrow' | 'lesson'}[], standing: any[],
+ * @returns {{items: {row: any, value: any, how: 'match' | 'arrow' | 'line' | 'lesson'}[], standing: any[],
  *   near: {kind: string, id: string, title: string, universe?: string}[], left: any[], cut: boolean,
  *   workflows: {row: any, value: any}[]}}
  *   cut: one did not fit
@@ -273,7 +274,7 @@ export function walk({
     const one = {row, at: form.at, score: hit.score * (row.body.arrow ? 1.25 : 1)}
     ;(go ? matched : nearly).push(one)
   }
-  /** @type {{row: any, how: 'match' | 'arrow'}[]} */
+  /** @type {{row: any, how: 'match' | 'arrow' | 'line'}[]} */
   const items = ranked(matched).map(one => ({row: one.row, how: 'match'}))
   const queue = [...named, ...standing, ...items.map(one => one.row)]
   for (const row of queue) seen.add(row.id)
@@ -288,6 +289,16 @@ export function walk({
       items.push({row: source, how: 'arrow'})
     }
   }
+
+  // One step along the lines of what was found, behind everything that was found itself.
+  for (const {row: from} of items.filter(one => one.how === 'match'))
+    for (const {row} of linesOf({view, index, id: from.id, may})) {
+      if (seen.has(row.id)) continue
+      if (row.kind === 'universe-entry' && (!inScope(row) || (row.body.foundOn && !row.body.foundOn.includes(machine))))
+        continue
+      seen.add(row.id)
+      items.push({row, how: 'line'})
+    }
 
   let used = named.reduce((sum, row) => sum + sizeOf(row), standingBytes)
   const whole = []
