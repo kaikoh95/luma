@@ -65,6 +65,8 @@ function goesAlong(world) {
   assert.deepEqual(marks(goal), [])
   assert.deepEqual(marks(guidance), ['STANDING'])
   assert.deepEqual(marks(JSON.stringify(inputs)), ['RELEVANT'])
+  // One JSON string of title and text, so that neither leaves its frame.
+  assert.deepEqual(JSON.parse(inputs[0].text), {title: 'kestrel', text: 'RELEVANT'})
 }
 
 test('a whole message takes the standing instructions and the relevant entry to the program', async t => {
@@ -178,4 +180,52 @@ test('a goal passes its brief and its evidence to its workflow, whose step reads
   const {goal: asked, inputs} = launched(world)
   assert.match(asked, /brief: Find the kestrel\\nevidence: It is found/)
   assert.deepEqual(marks(JSON.stringify(inputs)), ['RELEVANT'])
+})
+
+// Rows of one entry that is kept to one computer.
+const keptTo = only => {
+  const made = projectGraph({
+    graph: {id: universe, entries: [entry(5, 'KEPT', {title: 'kestrel', apply: 'relevant', machine: only})]},
+    version: '1',
+    origin: 'local',
+    scope: 'luma-local:' + universe,
+    account: ids.account,
+    workspace: ids.workspace,
+    machine: ids.coordinator,
+    was: () => null,
+    credential: () => false,
+    digest: sha
+  })
+  return made.rows
+}
+
+test('an entry kept to one computer does not keep a later step of a workflow off another', async t => {
+  const two = workflow('f1000000-0000-4000-8000-000000000008', [
+    stepNode('a', ids.desk, 'claude', {instructions: 'Plan the kestrel.'}),
+    stepNode('b', ids.laptop, 'codex', {instructions: 'Write it.'}),
+    resultNode('z')
+  ])
+  const world = await open(t, {rows: {universes: keptTo(ids.desk), automations: [two]}})
+  const run = await world.done(world.start('automations.run', {automation: two.id, revision: 1}))
+  assert.equal(run.state, 'reported')
+  assert.deepEqual(
+    world.machines.launches.map(({launch}) => launch.inputs.length),
+    [0, 0]
+  )
+})
+
+test('a hand-over that an entry sent along does not allow is answered with a sentence that names it', async t => {
+  const [hub, desk, laptop] = machineList()
+  const hand = {name: 'hand_over', input: {machine: ids.desk, provider: 'claude', goal: 'do it'}}
+  const world = await createWorld({
+    machines: [hub, desk, laptop],
+    rows: {universes: keptTo(ids.coordinator)},
+    kinds: clock => [universesKind({clock})],
+    lines: [{use: [hand]}]
+  })
+  t.after(() => world.close())
+  const run = await world.ask('Look after the kestrel')
+  assert.equal(run.state, 'done')
+  assert.equal(world.machines.launches.length, 0)
+  assert.match(JSON.stringify(run.data), /“kestrel” is kept to Hub, so this was not handed to Desk\./)
 })

@@ -308,7 +308,7 @@ test('a skipped slot goes into the cancelled slots and unskip takes it out, with
   assert.deepEqual(w.marks(row.id).cancelled, [])
 })
 
-test('a saved draft has the owner as author and the connection that wrote it as draftedBy, and the next save has none', () => {
+test('a saved draft has the owner as author and the connection that wrote it as draftedBy, and the next save keeps it', () => {
   const w = world()
   const connection = {kind: 'connection', id: 'conn', label: 'mine'}
   w.tables.drafts.set('draft-1', {
@@ -338,7 +338,7 @@ test('a saved draft has the owner as author and the connection that wrote it as 
     {automation: row.id, name: 'Drafted', prompt: '', drawn: JSON.stringify(row.body.drawn)},
     {base: 1}
   )
-  assert.equal(again.row.draftedBy, null)
+  assert.deepEqual(again.row.draftedBy, connection)
   assert.deepEqual(save(w, {draft: 'draft-1'}, {when: at + 2 * hour}), {ok: false, code: 'expired', at: 'draft'})
 })
 

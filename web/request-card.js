@@ -59,6 +59,7 @@ const KNOWN = new Set([
   'expires',
   'limited',
   'forChat',
+  'site',
   'ai',
   'always'
 ])
@@ -137,7 +138,11 @@ export const controlButtons = (card, held = null) => {
   const made = words.map(([decision, word]) => ({decision, word: said[decision] ?? word}))
   // Contract 6.8: the same Save or Approve, and with it the further ones of this kind in the chat.
   if (card.forChat && FOR_CHAT[card.control])
-    made.splice(1, 0, {decision: FOR_CHAT[card.control], word: 'Approve for this chat', choice: 'chat'})
+    made.splice(1, 0, {
+      decision: FOR_CHAT[card.control],
+      word: card.site ? 'Approve ' + card.site + ' for this chat' : 'Approve for this chat',
+      choice: 'chat'
+    })
   // Beside Approve on the card of a connected program.
   if (card.always && FOR_CHAT[card.control] && !draftedFlow)
     made.splice(1, 0, {decision: FOR_CHAT[card.control], word: 'Always allow', choice: 'always'})
