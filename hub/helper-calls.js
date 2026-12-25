@@ -128,7 +128,7 @@ export const hubHelper = (hub, call) => hub.helper?.(call) ?? Promise.resolve(no
  * an exact pick: see choose.
  * refs = [{text}], each quoted as data before the text. image is one picture of a screen as a JPEG data URL. It goes
  * with the person's text, only to a model that takes pictures, and is stored nowhere.
- * about = {run} counts the call as Learning of that run, and lets it wait behind the person's own.
+ * about = {run} counts the call as Learning of that run.
  * @param {{host: any, account: string, purpose: string, input: any, refs?: {text: string}[], signal?: AbortSignal,
  *   about?: {run: string}}} call
  * @returns {Promise<{ok: true, value: string, usage: any} | {ok: false, code: string}>}
@@ -177,13 +177,6 @@ export async function helperCall({host, account, purpose, input, refs = [], sign
   }
   /** @type {any} */ let usage = null
   /** @type {any} */ let outcome = no('lost')
-  let release
-  try {
-    release = await host.parts.limits.enter(route.connection, about ? 'learning' : 'owner', signal)
-  } catch {
-    // Stopped while it waited for the slot: nothing was sent, so there is nothing to count.
-    return no('stopped')
-  }
   try {
     for await (const {type, ...said} of at.models.call(spec, signal)) {
       if (type === 'usage') usage = said
@@ -193,8 +186,6 @@ export async function helperCall({host, account, purpose, input, refs = [], sign
     }
   } catch {
     outcome = no('lost')
-  } finally {
-    release()
   }
   if (signal?.aborted) {
     // What the provider had reported before the stop was spent.

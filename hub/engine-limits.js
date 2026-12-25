@@ -1,6 +1,7 @@
 // @ts-check
 // Contract L: the record of what a call takes, the guard against a program that runs wild, and the order in which
-// calls of a connection and turns of a chat go. Nothing here caps what an owner or a connected program does.
+// the turns of a chat go. Model calls do not wait for each other. Nothing here caps what an owner or a connected
+// program does.
 
 const minute = 60000
 const fields =
@@ -8,15 +9,14 @@ const fields =
     ' '
   )
 const ownerDoors = ['app', 'portal', 'device', 'schedule']
-const lanes = ['owner', 'connection', 'learning']
 const bound = key => key.startsWith('connection:')
 const refused = code => ({ok: false, code, at: null, entries: []})
 const pick = source => Object.fromEntries(fields.map(name => [name, source[name]]))
 
-// One holder for each key. Those who wait go by rank, and in order of arrival inside a rank.
-function slots() {
+// One holder for each key. Those who wait go in order of arrival.
+function queues() {
   const held = new Map()
-  return (key, rank, signal) =>
+  return (key, signal) =>
     new Promise((resolve, reject) => {
       if (signal?.aborted) return reject(signal.reason)
       const waiting = held.get(key)
@@ -38,22 +38,19 @@ function slots() {
         reject(signal.reason)
       }
       const entry = {
-        rank,
         grant: () => {
           signal?.removeEventListener('abort', abort)
           resolve(release)
         }
       }
-      const behind = waiting.findIndex(other => other.rank > rank)
-      waiting.splice(behind < 0 ? waiting.length : behind, 0, entry)
+      waiting.push(entry)
       signal?.addEventListener('abort', abort, {once: true})
     })
 }
 
 export function createLimits({clock, limits, newId}) {
   const windows = new Map()
-  const model = slots(),
-    chats = slots()
+  const chats = queues()
   // OVER THE RATE: for each connection the time of its last refused row and the calls refused since.
   const floods = new Map()
 
@@ -116,11 +113,8 @@ export function createLimits({clock, limits, newId}) {
         entries: [{type: 'limit.settled', reservation, used: used === null ? null : pick(used), bound: used === null}]
       }
     },
-    enter(connectionId, lane, signal) {
-      return model(connectionId, lanes.indexOf(lane), signal)
-    },
     turn(chat, signal) {
-      return chats(chat, 0, signal)
+      return chats(chat, signal)
     }
   })
 }

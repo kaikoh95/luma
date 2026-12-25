@@ -13,6 +13,7 @@ const PURPOSE = 'reasoning-only'
 // figure the asking would fill the journal, above the second a timer of the machine overflows.
 const SHORTEST_WAIT = 1000,
   LONGEST_TIMER = 2 ** 31 - 1
+const UNTIMED_WAITS = [15_000, 30_000, 60_000]
 // JOINED TEXT: how long a piece is held at most, and how much.
 const JOIN_MS = 150,
   JOIN_LENGTH = 4096
@@ -409,7 +410,6 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
 
   async function run(RUN, CALLSPEC) {
     const view = () => RUN.view()
-    const lane = fromConnection(RUN.requester) ? 'connection' : 'owner'
     const opened = view().run(RUN.id)
     // The machine that the input of the run names, or null: with the host of the route it reads what a look-up finds.
     const asked = view().text(view().operation(opened.operation)?.input)
@@ -419,7 +419,9 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
     let spec = CALLSPEC,
       recorded = true,
       unwritten = null,
-      attempt = 1
+      attempt = 1,
+      // How many refusals in a row were 'limited' and named no time.
+      untimed = 0
     let tainted = false
     const loaded = new Map()
     const offer = CALLSPEC.offer ?? null
@@ -493,31 +495,24 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
       for (;;) {
         if (stop.signal.aborted) return cut()
 
-        const give = await waited(limits.enter(spec.route.connection, lane, stop.signal))
-        let answer
-        try {
+        if (!recorded) {
+          spec = await RUN.record(
+            now => {
+              const steers = steersFor(now, RUN.id, given)
+              const call = withParts(
+                spec,
+                steers.map(steer => steerPart(now, steer))
+              )
+              for (const steer of steers) given.add(steer.text)
+              return {entries: [unwritten, ...unmarked(), intended(call, reach, attempt)], changes: [], value: call}
+            },
+            {flush: true, point: 'handover', claim: false}
+          )
+          recorded = true
+          unwritten = null
           if (stop.signal.aborted) return cut()
-          if (!recorded) {
-            spec = await RUN.record(
-              now => {
-                const steers = steersFor(now, RUN.id, given)
-                const call = withParts(
-                  spec,
-                  steers.map(steer => steerPart(now, steer))
-                )
-                for (const steer of steers) given.add(steer.text)
-                return {entries: [unwritten, ...unmarked(), intended(call, reach, attempt)], changes: [], value: call}
-              },
-              {flush: true, point: 'handover', claim: false}
-            )
-            recorded = true
-            unwritten = null
-            if (stop.signal.aborted) return cut()
-          }
-          answer = await ask(RUN, spec, stop.signal)
-        } finally {
-          give?.()
         }
+        let answer = await ask(RUN, spec, stop.signal)
 
         let {usage, partial} = answer
         let kept = false
@@ -541,7 +536,9 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
         if (answer.type === 'refused') {
           unwritten = settled('refused', {usage, partial})
           const asked = answer.retryAfter
-          const wait = Number.isFinite(asked) ? Math.min(Math.max(asked, SHORTEST_WAIT), LONGEST_TIMER) : null
+          let wait = Number.isFinite(asked) ? Math.min(Math.max(asked, SHORTEST_WAIT), LONGEST_TIMER) : null
+          // A limit that names no time is waited for a few times too: calls run side by side and meet it sooner.
+          if (wait === null && answer.code === 'limited') wait = UNTIMED_WAITS[untimed++] ?? null
           if (wait === null || usage) {
             if (answer.code === 'limited') return end('blocked', 'limit_reached')
             // With files in the call, a request that the provider does not take is most often the files.
@@ -567,6 +564,7 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
         }
         unwritten = settled('answered', {usage, kept})
         attempt = 1
+        untimed = 0
 
         const parts = [],
           tools = [...spec.tools]

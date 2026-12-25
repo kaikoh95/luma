@@ -137,7 +137,7 @@ test("the owner's own call is counted and never refused", async () => {
   assert.equal(w.fits(A, {runs: 2}), 'ok')
 })
 
-// Takes a slot for each name and notes the order in which they are given.
+// Takes a place for each name and notes the order in which they are given.
 const queue = take => {
   const order = []
   const releases = {}
@@ -149,61 +149,6 @@ const queue = take => {
   return {order, releases, join}
 }
 const given = () => new Promise(setImmediate)
-
-test('the owner takes a free model slot before a connection, and a connection before learning', async () => {
-  const {bound} = world()
-  const {order, releases, join} = queue(lane => bound.enter('p-1', lane))
-  join('first', 'learning')
-  for (const [name, lane] of [
-    ['learning', 'learning'],
-    ['connection', 'connection'],
-    ['owner', 'owner']
-  ])
-    join(name, lane)
-  await given()
-  for (const name of ['first', 'owner', 'connection']) {
-    releases[name]()
-    await given()
-  }
-  assert.deepEqual(order, ['first', 'owner', 'connection', 'learning'])
-})
-
-test('calls of one lane take the model slot in the order in which they came', async () => {
-  const {bound} = world()
-  const {order, releases, join} = queue(() => bound.enter('p-1', 'connection'))
-  for (const name of ['one', 'two', 'three']) join(name)
-  await given()
-  assert.deepEqual(order, ['one'])
-  releases.one()
-  await given()
-  releases.two()
-  await given()
-  assert.deepEqual(order, ['one', 'two', 'three'])
-})
-
-test('each provider connection has a model slot of its own', async () => {
-  const {bound} = world()
-  const {order, join} = queue(id => bound.enter(id, 'owner'))
-  join('a', 'p-1')
-  join('b', 'p-2')
-  join('c', 'p-1')
-  await given()
-  assert.deepEqual(order, ['a', 'b'])
-})
-
-test('a caller that gives up while it waits for the model slot holds up nobody', async () => {
-  const {bound} = world()
-  const first = await bound.enter('p-1', 'owner')
-  const gives = new AbortController()
-  const gone = bound.enter('p-1', 'owner', gives.signal)
-  const {order, join} = queue(() => bound.enter('p-1', 'owner'))
-  join('next')
-  gives.abort(new Error('gave up'))
-  await assert.rejects(gone, /gave up/)
-  first()
-  await given()
-  assert.deepEqual(order, ['next'])
-})
 
 test('one chat takes one turn at a time, in the order in which they came', async () => {
   const {bound} = world()
