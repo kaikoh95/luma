@@ -310,6 +310,7 @@ function desktopCards(source='desktops'){
       session:session?.id===initiatedScreen?session:null,
       queueSession:latest.assistance?.session?.target===d.id?latest.assistance.session:undefined,
       queueAction:desktopQueueAction,chatTitle:()=>undefined,
+      full:screenTarget(latest.assistance,d.id)?.fullControl,untrust:stopFullControl,
       ready:!!screen && !working && !accessRequest && screenReady(),
       trusted:screenTarget(assistance,d.id)?.trusted,blocked:desktopBlocked(screenTarget(latest.assistance,d.id)?.blocked),
       available:screenTarget(latest.assistance,d.id)?.canRequest===true && screenTarget(assistance,d.id)?.canRequest===true,
@@ -1636,6 +1637,22 @@ function renderMacWarnings(){
     return item
   }))
 }
+// Full control that was given to another of the owner's pairings in the last day.
+function renderControlNotice(){
+  const granted=latest?.assistance?.granted
+  identifyWarning($('control-notice'),granted?.at)
+  $('control-notice').hidden=!granted
+  $('control-notice-text').textContent=granted?granted.name+' · '+
+    new Date(granted.at).toLocaleString([],{dateStyle:'medium',timeStyle:'short'}):''
+}
+async function stopFullControl(deviceId){
+  const current=peer
+  try{
+    await session()
+    if(current===peer) await task('assist',{op:'untrust',target:'mac',deviceId})
+  }catch{notice('Full control did not stop. Try again.')}
+  finally{void refreshState()}
+}
 let homeNotice
 const computerState=$('computer-state')
 // Contract 6.9: a computer without v1 gets one sentence and no product page, and the page sends no write.
@@ -1754,6 +1771,7 @@ function render(state){
   alerts.sync(!!newChats?.on() && state.account.role==='owner')
   $('machines').replaceChildren(...(machineNodes.length?machineNodes:[node('p','Ask the Constellation owner to share a computer with you.')]))
   renderMacWarnings()
+  renderControlNotice()
   banners.sync(workspaceScope())
   if(screen) renderScreen(state.assistance)
   else latestAccess=state.assistance

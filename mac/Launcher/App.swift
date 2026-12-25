@@ -330,7 +330,10 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             DistributedNotificationCenter.default().addObserver(self, selector: #selector(lockChanged),
                 name: Notification.Name(name), object: nil)
         }
-        let entry = PermissionEntry { [weak self] fullControl, device in
+        let entry = PermissionEntry(mark: { [weak self] code, control in
+            guard let hub = self?.hub, hub.ready else { return }
+            Task { try? await hub.offerControl(code, control) }
+        }) { [weak self] fullControl, device in
             guard let self, self.hub?.ready == true else { return }
             self.permissions.open(fullControl: fullControl, device: device)
         }
@@ -668,6 +671,18 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         do { try await center.add(request) } catch { show() }
     }
 
+    /// A notice on the Mac, once for each grant of full control.
+    private func tell(_ granted: Hub.Granted) async {
+        guard UserDefaults.standard.string(forKey: "fullControlTold") != granted.at else { return }
+        UserDefaults.standard.set(granted.at, forKey: "fullControlTold")
+        let content = UNMutableNotificationContent()
+        content.title = "Full control given"
+        content.body = granted.name + " can now see and use this Mac."
+        content.sound = .default
+        let request = UNNotificationRequest(identifier: "full-control-" + granted.at, content: content, trigger: nil)
+        try? await UNUserNotificationCenter.current().add(request)
+    }
+
     private func updateBadge(_ count: Int) {
         pending = count
         item.button?.title = count == 0 ? "" : " \(count)"
@@ -699,6 +714,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
                 permissions.updateSetup(latest?.setup)
                 if let status = latest, status.pending != pending { updateBadge(status.pending) }
                 if let status = latest { await asked(status.asking) }
+                if let granted = latest?.setup.granted { await tell(granted) }
                 // A newer stop, console change or dashboard update takes
                 // precedence over a possibly stale status response.
                 if sharing.revision == revision { await sharing.observe(latest, requestedAt:requestedAt) }

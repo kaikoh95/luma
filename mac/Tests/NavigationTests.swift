@@ -548,10 +548,12 @@ struct NavigationTests {
         let other = URL(string: "https://example.invalid/settings")
         precondition(PermissionEntry.accepts("open", frame: local, page: local.appendingPathComponent("settings"), main: true))
         precondition(PermissionEntry.accepts("fullControl", frame: local, page: local, main: true))
-        let paired = "fullControl:0f8fad5b-d9cb-469f-a165-70867728950e"
+        let paired = "controlInvite:" + UUID().uuidString + ":off"
         precondition(PermissionEntry.accepts(paired, frame: local, page: local, main: true))
         precondition(!PermissionEntry.accepts(paired, frame: linked, page: local, main: true))
         precondition(!PermissionEntry.accepts("fullControl:other", frame: local, page: local, main: true))
+        precondition(PermissionEntry.code("controlInvite:" + UUID().uuidString)?.control == true)
+        precondition(PermissionEntry.code(paired)?.control == false)
         precondition(!PermissionEntry.accepts("fullControl", frame: linked, page: local, main: true))
         precondition(!PermissionEntry.accepts("fullControl", frame: local, page: local, main: false))
         for invalid: Any in ["grant", "open ", ["op": "open"], ["request": "accessibility"], true] {

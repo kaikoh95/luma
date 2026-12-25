@@ -201,6 +201,11 @@
         <div class="flex" role="status"><strong>Check Mac permissions</strong><small id="mac-summary"></small></div>
         <button type="button" id="mac-review" aria-haspopup="dialog" aria-controls="mac-guide">Review permissions <i data-icon="ChevronRight"></i></button>
       </div>
+      <div class="alert" id="control-notice" hidden>
+        <i data-icon="ShieldCheck"></i>
+        <div class="flex" role="status"><strong>Full control given</strong><small id="control-notice-text"></small></div>
+        <button type="button" data-nav="desktops">Desktops <i data-icon="ChevronRight"></i></button>
+      </div>
       <div class="alert pool-warning" id="machine-warning" hidden>
         <i data-icon="LineChart"></i>
         <div class="flex"><span id="machine-pressure" role="status"></span><small id="machine-load"></small></div>

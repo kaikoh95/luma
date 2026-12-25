@@ -265,17 +265,23 @@ enum DashboardLink {
 @MainActor
 final class PermissionEntry: NSObject, WKScriptMessageHandler {
     private let show: (Bool, String?) -> Void
-    init(show: @escaping (Bool, String?) -> Void) { self.show = show }
+    private let mark: (String, Bool) -> Void
+    init(mark: @escaping (String, Bool) -> Void = { _, _ in }, show: @escaping (Bool, String?) -> Void) {
+        self.show = show
+        self.mark = mark
+    }
 
-    /// The pairing made a moment ago, as "fullControl:<device id>". It only says which row to open.
-    static func device(_ body: Any) -> String? {
-        guard let text = body as? String, text.hasPrefix("fullControl:") else { return nil }
-        let id = String(text.dropFirst("fullControl:".count))
-        return UUID(uuidString: id) == nil ? nil : id
+    /// The tick beside a code that the page shows: "controlInvite:<code id>", with ":off" when cleared.
+    static func code(_ body: Any) -> (id: String, control: Bool)? {
+        guard let text = body as? String, text.hasPrefix("controlInvite:") else { return nil }
+        var id = String(text.dropFirst("controlInvite:".count))
+        let off = id.hasSuffix(":off")
+        if off { id.removeLast(4) }
+        return UUID(uuidString: id) == nil ? nil : (id, !off)
     }
 
     static func accepts(_ body: Any, frame: URL?, page: URL?, main: Bool) -> Bool {
-        main && (body as? String == "open" || body as? String == "fullControl" || device(body) != nil) &&
+        main && (body as? String == "open" || body as? String == "fullControl" || code(body) != nil) &&
             DashboardNavigation.isDashboard(frame) && !LocalServer.linked(frame) &&
             DashboardNavigation.isDashboard(page) && !LocalServer.linked(page)
     }
@@ -284,8 +290,8 @@ final class PermissionEntry: NSObject, WKScriptMessageHandler {
               web.window?.isKeyWindow == true, NSApp.isActive,
               Self.accepts(message.body, frame: message.frameInfo.request.url,
                            page: web.url, main: message.frameInfo.isMainFrame) else { return }
-        let device = Self.device(message.body)
-        show(device != nil || message.body as? String == "fullControl", device)
+        if let code = Self.code(message.body) { return mark(code.id, code.control) }
+        show(message.body as? String == "fullControl", nil)
     }
 }
 
