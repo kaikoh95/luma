@@ -14,7 +14,7 @@ enum LumaURL: Equatable {
         case usage, settings, account, constellation, history, install
 
         var url: URL {
-            PortalNavigation.home.appending(path: self == .remotes ? Self.browsers.rawValue : rawValue)
+            PortalNavigation.home.appending(path: [.remotes, .browsers, .beams].contains(self) ? Self.desktops.rawValue : rawValue)
         }
     }
 

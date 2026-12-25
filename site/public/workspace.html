@@ -29,8 +29,6 @@
 <script src="/theme.js"></script>
 <script type="module" src="/sidebar.js"></script>
   <link rel="stylesheet" href="/conductor.css">
-  <link rel="stylesheet" href="/browser-review.css">
-  <link id="browser-surface-css" rel="stylesheet" href="/browser-surface.css">
   <link id="workspace-home-css" rel="stylesheet" href="/workspace-home.css">
 </head>
 <body>
@@ -294,8 +292,6 @@
       </section>
       <section class="page" data-page="overview" id="overview" aria-label="Workspace" hidden></section>
       <section class="page" data-page="chats" id="chat-library" hidden></section>
-      <section class="page" data-page="browsers" id="browsers" hidden></section>
-      <section class="page" data-page="beams" id="beams" hidden></section>
       <section class="page" data-page="desktops" id="desktops" hidden></section>
       <section class="page" data-page="universes" id="universes" aria-labelledby="universes-title" hidden></section>
       <section class="page" data-page="storage" id="storage" hidden></section>
@@ -324,7 +320,7 @@
         </details>
       </section>
       <section class="page" data-page="goals" id="goals" hidden></section>
-      <section class="page" data-page="workflows" hidden><div id="workflows"></div><div id="beam-workflows"></div></section>
+      <section class="page" data-page="workflows" hidden><div id="workflows"></div></section>
       <section class="page" data-page="schedules" id="schedules" hidden></section>
       <section class="page" data-page="clips" id="clips" hidden></section>
       <section class="page" data-page="organizer" id="organizer" hidden></section>
@@ -503,18 +499,10 @@
             <div class="cr-screen"></div>
             <div class="cr-machines"></div>
           </section>
-          <section id="chat-browsers" hidden>
-            <div class="cr-current">
-              <div id="chat-browser-review"></div>
-              <div id="chat-browser-live"></div>
-            </div>
-            <div class="cr-tabs"></div>
-          </section>
         </div>
       </dialog>
       <div id="chat-remote-tools" hidden>
-        <button type="button" data-chat-remote="desktops" aria-haspopup="dialog" aria-controls="chat-remote-dialog">Use desktops</button>
-        <button type="button" id="use-beams" aria-haspopup="dialog" aria-controls="chat-remote-dialog">Use Beams</button>
+        <button type="button" data-chat-remote="desktops" aria-haspopup="dialog" aria-controls="chat-remote-dialog">Desktop</button>
       </div>
   </main>
 </div>

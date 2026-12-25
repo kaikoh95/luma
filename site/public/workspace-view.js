@@ -148,7 +148,7 @@ function go(page,update=true,noteId){
       import('/install-page.js')
         .then(async({installPage,styles})=>{
           await sheets(document,styles)
-          installPage(host,{pool:()=>go('machines'),beams:()=>go('beams')})
+          installPage(host,{pool:()=>go('machines')})
         })
         .catch(()=>{host.textContent='Could not load the installer. Reload Luma to try again.'})
     }

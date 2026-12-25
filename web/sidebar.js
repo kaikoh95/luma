@@ -8,7 +8,7 @@ const rail=globalThis.document?.querySelector('#rail, #app > aside')
 // order and shortcuts. Legacy portal routes keep existing bookmarks usable.
 const pages=[
   ['chats','Chats','MessageSquareText'],
-  ['browsers','Remotes','Monitor'],
+  ['desktops','Desktops','Monitor'],
   ['notes','Notes','StickyNote','organizer'],
   ['goals','Goals','ListChecks'],
   ['schedules','Schedules','CalendarClock'],
@@ -17,16 +17,16 @@ const pages=[
 ]
 const machineViews=[['universes','Universes','Globe'],['pool','Constellation','Sparkles','machines']]
 const screens=[...pages,...machineViews,['usage','Usage'],['storage','Storage'],['settings','Settings'],['advanced','Advanced'],
-  ['desktops','Remotes'],['beams','Beams'],['overview','Workspace'],['account','Account'],['activity','History'],['install','Install Luma']]
+  ['overview','Workspace'],['account','Account'],['activity','History'],['install','Install Luma']]
 export const titles=Object.fromEntries(screens.map(([key,label])=>[key,label]))
 export const workspaceRoutes=Object.fromEntries(screens.map(([key,,,alias=key])=>[alias,key]))
 // The portal knows some of these pages by another name.
 const portalNames=Object.fromEntries(screens.map(([key,,,alias=key])=>[key,alias]))
-const shortcutPages=['chats','browsers','notes','goals','schedules','workflows','clipboard','universes','pool']
+const shortcutPages=['chats','desktops','notes','goals','schedules','workflows','clipboard','universes','pool']
 
 // Keep the profile highlighted on its destinations and Settings subpages.
 export function selectSidebarPage(screen){
-  const target=['desktops','beams'].includes(screen)?'browsers':screen==='activity'||screen==='install'?'settings':screen
+  const target=screen==='activity'||screen==='install'?'settings':screen
   document.getElementById('account-button').classList.toggle('selected',['settings','account','usage','advanced'].includes(target))
   for(const button of document.querySelectorAll('aside :is(nav,.machine-links) button,#account-panel>button:is([data-nav],[data-do])')){
     const page=button.dataset.do==='account-page'?'account':button.dataset.do||workspaceRoutes[button.dataset.nav]
@@ -42,7 +42,6 @@ export function selectSidebarPage(screen){
 // the original event so a pointer and a keyboard open editors appropriately.
 const libraryCopy={
   chats:['chat','Start a chat','Ask a question or give your agent a task.'],
-  browsers:['browser','Open a browser','Browse a site yourself, then hand the tab to Luma with a task.'],
   notes:['note','Write a note','Capture an idea, make a checklist or record a meeting.'],
   goals:['goal','Set a goal','Describe the outcome and follow progress in chat.'],
   schedules:['schedule','Schedule a task','Run a task once or on a recurring schedule.'],
@@ -315,39 +314,6 @@ export function libraryHeader(key,create,doc=document){
   if(create) header.append(createButton(key,create,false,doc))
   return header
 }
-// These are ordinary destinations, so copy link, history and opening in
-// another tab work. Following a URL never initiates a control request.
-const remoteDescriptions={
-  browsers:'Open a page, then ask Luma in the chat to use it.',
-  desktops:'Control a paired desktop or hand an app task to Luma. Either person can stop sharing.',
-  beams:'Connect the Beam browser extension on the machine you choose. Use its tabs yourself or hand them to Luma.'
-}
-export function remoteHeader(key,create,go){
-  const header=libraryHeader(key,create)
-  if(key==='beams') header.querySelector('h1').textContent='Remotes'
-  const links=document.createElement('nav')
-  links.className='remote-tabs'
-  links.setAttribute('aria-label','Remotes')
-  for(const [id,label,glyph] of [['browsers','Browsers','Globe'],['desktops','Desktops','Monitor'],['beams','Beams','Layers3']]){
-    const link=document.createElement('a')
-    link.href=(rail?.id==='rail'?'/workspace':'')+'/remotes/'+id
-    link.innerHTML=icon(glyph)+label
-    if(id===key) link.setAttribute('aria-current','page')
-    link.onclick=event=>{
-      if(event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-      event.preventDefault()
-      if(id!==key) go(id)
-    }
-    links.append(link)
-  }
-  header.querySelector('h1').after(links)
-  const description=document.createElement('p')
-  description.className='remote-intro'
-  description.textContent=remoteDescriptions[key]
-  header.append(description)
-  return header
-}
-
 export function desktopControl(device,{session,ready,available,occupied,pending,trusted,request,view,stop,reconnect,blocked,queueSession,queueAction,chatTitle,full,change,getControl,locked}){
   const actions=[]
   let message
@@ -363,7 +329,7 @@ export function desktopControl(device,{session,ready,available,occupied,pending,
     message='An earlier connection is still open for this workspace. Reconnect to open a fresh viewer.'
     actions.push({key:'reconnect',text:pending?'Reconnecting…':'Reconnect',disabled:!ready||pending,run:reconnect})
   }else if(occupied) message='Finish the current screen session before starting another.'
-  else if(!available) message=trusted===false?'On this Mac, open Remotes → Desktops to set up full control.':
+  else if(!available) message=trusted===false?'On this Mac, open Desktops → Desktops to set up full control.':
     'Check screen access in Constellation on this computer.'
   else{
     message=trusted?'Full control · Connect without another approval.':trusted===false?
@@ -374,7 +340,7 @@ export function desktopControl(device,{session,ready,available,occupied,pending,
   // The owner's pairings, each with its stop. A stop is undone at the Mac or with its password, not from here.
   for(const grant of full||[]) if(!grant.stopped){
     const whose=grant.self?'':': '+grant.name+(grant.paired?', paired '+new Date(grant.paired).toLocaleDateString():'')
-    actions.push({key:'untrust-'+grant.id,kind:'danger',text:'Stop full control'+whose,run:()=>change(grant.id)})
+    actions.push({key:'untrust-'+grant.id,kind:'danger',text:'Stop control'+whose,run:()=>change(grant.id)})
   }
   // The button for the password stands where the words of a locked Mac stood.
   if(locked && getControl && message===blocked) message='This Mac is locked.'
@@ -382,26 +348,26 @@ export function desktopControl(device,{session,ready,available,occupied,pending,
   if(full?.some(grant=>grant.stopped))
     message+=' A stopped pairing gets full control back at the Mac, or on that device with the Mac\u2019s password.'
   const connect=trusted && ready && !pending && actions.some(action=>action.key==='request')?()=>request(true):undefined
+  // A card that can connect needs no words.
+  if(connect && !full?.some(grant=>grant.stopped)) message=''
   return {...device,message,actions,connect,session:queueSession||session,queueAction,chatTitle}
 }
 
 // Keep controls in place while state polls update individual machines.
 export function remoteDesktops(host,go,embedded=false){
-  const description=document.createElement('p'),list=document.createElement('ul')
-  description.className='library-info'
-  description.textContent=remoteDescriptions.desktops
+  const list=document.createElement('ul')
   list.className='remote-desktops'
   list.setAttribute('aria-label','Desktop computers')
   const empty=document.createElement('p')
   empty.className='luma-empty'
-  empty.textContent='No paired computers available.'
+  empty.textContent='No computer yet.'
   const pair=document.createElement('button')
   pair.type='button'
   pair.className='btn'
-  pair.textContent='Open Constellation'
+  pair.textContent='Pair a computer'
   pair.onclick=()=>go('pool')
   empty.append(pair)
-  host.replaceChildren(embedded?description:remoteHeader('desktops',null,go),list,empty)
+  host.replaceChildren(...(embedded?[]:[libraryHeader('desktops',null)]),list,empty)
   const cards=new Map()
   const queueState=new WeakMap()
   function showQueue(card,session,queueAction,chatTitle){
@@ -447,6 +413,26 @@ export function remoteDesktops(host,go,embedded=false){
     }
     panel.append(title,queue)
   }
+  // Replace a button when its session changes so a stale press cannot
+  // carry over to another request. Updates to copy preserve focus.
+  function fill(box,actions){
+    for(const [i,{key,text,kind='primary',run,disabled=false}] of actions.entries()){
+      let button=box.children[i]
+      if(button?.dataset.action!==key){
+        const next=document.createElement('button')
+        next.type='button'
+        next.dataset.action=key
+        if(button) button.replaceWith(next)
+        else box.append(next)
+        button=next
+      }
+      button.className='btn '+kind
+      if(button.textContent!==text) button.textContent=text
+      button.disabled=disabled
+      button.onclick=()=>{if(button.isConnected && !host.hidden && !button.disabled) run()}
+    }
+    while(box.children.length>actions.length) box.lastElementChild.remove()
+  }
   return machines=>{
     const ids=new Set(machines.map(machine=>machine.id))
     for(const [id,card] of cards) if(!ids.has(id)){
@@ -454,41 +440,36 @@ export function remoteDesktops(host,go,embedded=false){
       cards.delete(id)
     }
     empty.hidden=!!machines.length
-    for(const {id,name,platform,online,local,message,actions,session,queueAction,chatTitle} of machines){
+    for(const {id,name,platform,online,message,actions,session,queueAction,chatTitle,unpair} of machines){
       let card=cards.get(id)
       if(!card){
         card=document.createElement('li')
         card.innerHTML='<span class="remote-icon">'+icon('Monitor')+'</span><div><h2><bdi></bdi></h2><small></small><p role="status"></p></div><div class="remote-actions"></div><section class="desktop-queue" hidden></section>'
+        const more=document.createElement('details'),dots=document.createElement('summary')
+        more.className='remote-more'
+        dots.textContent='⋯'
+        more.append(dots,document.createElement('div'))
+        card.append(more)
         list.append(card)
         cards.set(id,card)
       }
       const label=({macos:'Mac',linux:'Linux',windows:'Windows'})[platform]||'Computer'
-      const status=[local?'This computer':label,online?'Online':'Offline'].join(' · ')
       card.classList.toggle('online',!!online)
-      for(const [selector,copy] of [['bdi',name||label],['small',status],['p',message]]){
+      for(const [selector,copy] of [['bdi',name||label],['small',online?'Online':'Offline'],['p',online?message:'Offline. Open Luma on it.']]){
         const node=card.querySelector(selector)
         if(node.textContent!==copy) node.textContent=copy
+        if(selector==='p') node.hidden=!copy
       }
       showQueue(card,session,queueAction,chatTitle)
-      const controls=card.querySelector('.remote-actions')
-      // Replace a button when its session changes so a stale press cannot
-      // carry over to another request. Updates to copy preserve focus.
-      for(const [i,{key,text,kind='primary',run,disabled=false}] of actions.entries()){
-        let button=controls.children[i]
-        if(button?.dataset.action!==key){
-          const next=document.createElement('button')
-          next.type='button'
-          next.dataset.action=key
-          if(button) button.replaceWith(next)
-          else controls.append(next)
-          button=next
-        }
-        button.className='btn '+kind
-        if(button.textContent!==text) button.textContent=text
-        button.disabled=disabled
-        button.onclick=()=>{if(button.isConnected && !host.hidden && !button.disabled) run()}
-      }
-      while(controls.children.length>actions.length) controls.lastElementChild.remove()
+      // What ends control or the pairing waits in the menu.
+      const more=card.querySelector('.remote-more')
+      const rare=actions.filter(action=>action.key.startsWith('untrust-'))
+      if(unpair) rare.push({key:'unpair',text:'Unpair',kind:'danger',run:unpair})
+      more.firstElementChild.setAttribute('aria-label','More for '+(name||label))
+      more.hidden=!rare.length
+      if(!rare.length) more.open=false
+      fill(card.querySelector('.remote-actions'),actions.filter(action=>!action.key.startsWith('untrust-')))
+      fill(more.lastElementChild,rare)
     }
   }
 }

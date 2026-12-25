@@ -3,11 +3,12 @@ package app.luma;
 /** Navigation links have an exact spelling, with no arguments or side effects. */
 enum ScreenLink {
     WORKSPACE("workspace", ""), CHATS("chats", "/chats"), NOTES("notes", "/notes"),
-    WORKFLOWS("workflows", "/workflows"), REMOTES("remotes", "/remotes/browsers"),
-    BROWSERS("remotes/browsers", "/remotes/browsers"), DESKTOPS("remotes/desktops", "/remotes/desktops"),
+    WORKFLOWS("workflows", "/workflows"), REMOTES("remotes", "/remotes/desktops"),
+    BROWSERS("remotes/browsers", "/remotes/desktops"), DESKTOPS("remotes/desktops", "/remotes/desktops"),
     CONSTELLATION("constellation", "/constellation"), ACCOUNT("account", "/account"),
-    WORKSPACE_CHAT("chat"), WORKSPACE_CHATS("chats"), WORKSPACE_REMOTES("workspace/remotes", "/remotes/browsers"),
-    WORKSPACE_BROWSERS("remotes/browsers"), WORKSPACE_DESKTOPS("remotes/desktops"), WORKSPACE_BEAMS("remotes/beams"),
+    WORKSPACE_CHAT("chat"), WORKSPACE_CHATS("chats"), WORKSPACE_REMOTES("workspace/remotes", "/remotes/desktops"),
+    WORKSPACE_BROWSERS("workspace/remotes/browsers", "/remotes/desktops"), WORKSPACE_DESKTOPS("remotes/desktops"),
+    WORKSPACE_BEAMS("workspace/remotes/beams", "/remotes/desktops"),
     WORKSPACE_NOTES("notes"), WORKSPACE_NEW_NOTE("notes/new"), WORKSPACE_GOALS("goals"),
     WORKSPACE_SCHEDULES("schedules"), WORKSPACE_WORKFLOWS("workflows"), WORKSPACE_CLIPBOARD("clipboard"),
     WORKSPACE_UNIVERSES("universes"), WORKSPACE_ADVANCED("advanced"), WORKSPACE_USAGE("usage"), WORKSPACE_SETTINGS("settings"),

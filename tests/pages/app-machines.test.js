@@ -3,7 +3,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {createShell} from '../../web/engine-shell.js'
-import {goBeams, heldCard, localCard, openDesktop, pageDoors, sessionBlocks, words} from '../../web/app-machines.js'
+import {heldCard, localCard, openDesktop, sessionBlocks, words} from '../../web/app-machines.js'
 import {accessStates} from '../../web/session-view.js'
 import {clock as scripted} from '../support/clock.js'
 import {fakeDocument, flush} from './dom.js'
@@ -106,7 +106,11 @@ async function drawn(t) {
   const shell = {surface: 'app', engine: client, online: () => true, go() {}, blocks}
   const host = document.createElement('div')
   document.body.append(host)
-  const item = {kind: 'session', id: 'op_1', value: {run: 'run_1', step: 0, operation: 'op_1', action: 'browser.act'}}
+  const item = {
+    kind: 'session',
+    id: 'op_1',
+    value: {run: 'run_1', step: 0, operation: 'op_1', action: 'desktop.activate'}
+  }
   const end = shell.blocks.draw(host, item, shell)
   t.after(() => end?.())
   assert.equal(typeof end, 'function')
@@ -262,8 +266,8 @@ test('class browser at v1: a run shows its block under the running turn, and Wat
   end()
 })
 
-test('the three dialogs, and a tmux row in every state, say what the shared files say', () => {
-  // One dialog in the page: its close control has no words of its own, and Use Beams names the same dialog.
+test('the desktop dialog, and a tmux row in every state, say what the shared files say', () => {
+  // One dialog in the page: its close control has no words of its own.
   assert.equal(count(html, '<dialog id="chat-remote-dialog"'), 1)
   assert.equal(count(html, 'chat-beams-dialog'), 0)
   assert.equal(count(html, 'Back to chat'), 0)
@@ -271,9 +275,8 @@ test('the three dialogs, and a tmux row in every state, say what the shared file
     count(html, '<button type="button" class="cr-back" aria-label="Close" title="Close" autofocus></button>'),
     1
   )
-  assert.equal(count(html, 'aria-controls="chat-remote-dialog"'), 3)
-  // The page builds none of the three itself: all come from web/chat-remotes.js.
-  assert.equal(count(app, 'const beamChat=chatBeams({'), 1)
+  assert.equal(count(html, 'aria-controls="chat-remote-dialog"'), 1)
+  // The page does not build it itself: it comes from web/chat-remotes.js.
   assert.equal(count(app, 'const remotes=chatRemotes({'), 1)
   assert.equal(count(app, 'showModal()'), count(app, 'dialog.showModal()'))
   // A tmux row takes its control and its sentence from web/session-view.js, through the pool: the page has none.
@@ -286,14 +289,10 @@ test('the three dialogs, and a tmux row in every state, say what the shared file
 })
 
 test('the old commands and links of the page land where they did', () => {
-  assert.equal(count(app, "case 'browsers': case 'desktops': case 'beams':"), 1)
-  assert.equal(
-    count(app, "installPage(host,{privateAccess:true,pool:()=>navigate('pool'),beams:()=>navigate('beams')})"),
-    1
-  )
+  assert.equal(count(app, "installPage(host,{privateAccess:true,pool:()=>navigate('pool')})"), 1)
   assert.equal(count(app, "updateDesktops=remoteDesktops($('#desktops'),navigate)"), 1)
-  assert.equal(count(app, 'screen:()=>assist,go:navigate,desktopCards,desktopTarget:reviewTarget,'), 1)
-  // The shell's go keeps every route it had, and takes beams only where the class browser is at v1.
+  assert.equal(count(app, 'screen:()=>assist,go:navigate,desktopCards,desktopTarget:reviewTarget'), 1)
+  // The shell's go keeps every route it had.
   const loader = body('async function loadEngine(){')
   assert.equal(count(loader, "if(route==='agent-setup') void openSetupEntry();"), 1)
   assert.equal(
@@ -302,35 +301,7 @@ test('the old commands and links of the page land where they did', () => {
   )
 })
 
-test('Open a page for Luma reaches browser.open once. Open setup opens the Beams dialog. A waiting connection shows Use this connection only for the session of another viewer', async t => {
-  const at = door({'browser.open': {tab: 'tab_1', revision: 1, address: 'https://example.invalid/'}})
-  const doors = pageDoors(at.shell)
-  assert.deepEqual(await doors.openPage('https://example.invalid/'), {
-    tab: 'tab_1',
-    revision: 1,
-    address: 'https://example.invalid/'
-  })
-  assert.deepEqual(at.calls, [['browser.open', {address: 'https://example.invalid/'}, {once: true}]])
-  // A refusal keeps its code, and the dialog says its own sentence.
-  const no = pageDoors(door({'browser.open': Object.assign(Error('unsupported'), {code: 'unsupported'})}).shell)
-  await assert.rejects(no.openPage('https://example.invalid/'), {message: '', code: 'unsupported'})
-  await assert.rejects(pageDoors({engine: null}).openPage('https://example.invalid/'), {code: 'coordinator_offline'})
-  assert.equal(count(app, 'openPage:address=>pageDoors.openPage(address),'), 1)
-
-  // Open setup: the trigger of the chat's Beams dialog is pressed. Where the chat has none, the page of Beams.
-  const presses = []
-  goBeams({disabled: false, click: () => presses.push('click')}, page => presses.push(page))
-  goBeams({disabled: true, click: () => presses.push('click')}, page => presses.push(page))
-  goBeams(null, page => presses.push(page))
-  assert.deepEqual(presses, ['click', 'beams', 'beams'])
-  assert.equal(
-    count(
-      body('async function loadEngine(){'),
-      "else if(route==='beams' && machineWork) machineWork.goBeams($('#use-beams'),navigate);"
-    ),
-    1
-  )
-
+test('a waiting connection shows Use this connection only for the session of another viewer', async t => {
   // A connection that waits: the block that the shell adds offers Use this connection for another viewer's alone.
   const block = await drawn(t)
   const words = () =>
@@ -345,38 +316,4 @@ test('Open a page for Luma reaches browser.open once. Open setup opens the Beams
   assert.equal(words().includes('Use this connection'), true)
   block.end()
   assert.equal(count(app, 'Use this connection'), 0)
-})
-
-test('the browsers dialog lists the open pages and closes one', async () => {
-  const at = door({
-    'browser.tabs': {
-      tabs: [
-        {tab: 'tab_1', revision: 3, origin: 'https://one.invalid', working: true},
-        {tab: 'tab_2', revision: 1, origin: 'https://two.invalid', working: false}
-      ]
-    },
-    'browser.close': input => ({closed: input.tab === 'tab_1'})
-  })
-  const doors = pageDoors(at.shell)
-  assert.deepEqual(await doors.openPages(), [
-    {tab: 'tab_1', origin: 'https://one.invalid', working: true},
-    {tab: 'tab_2', origin: 'https://two.invalid', working: false}
-  ])
-  assert.deepEqual(await doors.closePage('tab_1'), {closed: true})
-  assert.deepEqual(await doors.closePage('tab_9'), {closed: false})
-  assert.deepEqual(
-    at.calls.map(call => [call[0], call[1]]),
-    [
-      ['browser.tabs', {}],
-      ['browser.close', {tab: 'tab_1'}],
-      ['browser.close', {tab: 'tab_9'}]
-    ]
-  )
-  // At today the dialog has neither the field nor the list, and asks no door.
-  assert.equal(
-    count(app, 'openPages:async()=>pageDoors?pageDoors.openPages():[],closePage:tab=>pageDoors.closePage(tab)'),
-    1
-  )
-  assert.equal(count(app, "const openPageForm=$('#chat-browsers .cr-open-page')\nopenPageForm.remove()"), 1)
-  assert.equal(count(body('async function loadEngine(){'), "$('#chat-browsers').prepend(openPageForm)"), 1)
 })

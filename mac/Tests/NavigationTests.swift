@@ -464,16 +464,17 @@ struct NavigationTests {
     }
 
     static func run() async throws {
-        let names = ["home", "overview", "chats", "browsers", "desktops", "beams", "pool", "goals", "clipboard", "schedules", "workflows", "activity", "notes", "universes", "advanced",
+        let names = ["home", "overview", "chats", "desktops", "pool", "goals", "clipboard", "schedules", "workflows", "activity", "notes", "universes", "advanced",
                      "usage", "settings", "account", "install", "tailscale", "pair", "join"]
         precondition(Set(Screen.allCases.map(\.rawValue)) == Set(names))
         for name in names {
             precondition(Screen(url: URL(string: "luma://open/" + name)!)?.rawValue == name)
         }
         precondition(Screen(url: URL(string: "luma://open/accounts")!) == .pool)
-        precondition(Screen(url: URL(string: "luma://open/remotes")!) == .browsers)
-        precondition(Screen(url: URL(string: "luma://open/remotes/browsers")!) == .browsers)
-        precondition(Screen(url: URL(string: "luma://open/remotes/beams")!) == .beams)
+        precondition(Screen(url: URL(string: "luma://open/remotes")!) == .desktops)
+        precondition(Screen(url: URL(string: "luma://open/remotes/browsers")!) == .desktops)
+        precondition(Screen(url: URL(string: "luma://open/browsers")!) == .desktops)
+        precondition(Screen(url: URL(string: "luma://open/remotes/beams")!) == .desktops)
         precondition(Screen(url: URL(string: "luma://open/remotes/desktops")!) == .desktops)
         precondition(Screen(url: URL(string: "luma://open/settings/account")!) == .account)
         precondition(Screen(url: URL(string: "luma://open/settings/accounts")!) == .pool)
@@ -492,9 +493,9 @@ struct NavigationTests {
         checkPanelMenu()
         checkRecordingMenus()
         let shortcuts = DashboardNavigation.sidebar
-        precondition(shortcuts.map(\.page) == [.chats, .browsers, .notes, .goals, .schedules, .workflows, .clipboard,
+        precondition(shortcuts.map(\.page) == [.chats, .desktops, .notes, .goals, .schedules, .workflows, .clipboard,
                                                 .advanced, .universes, .pool, .pool, .usage, .overview])
-        precondition(shortcuts.map(\.title) == ["Chats", "Remotes", "Notes", "Goals", "Schedules", "Workflows", "Clipboard",
+        precondition(shortcuts.map(\.title) == ["Chats", "Desktops", "Notes", "Goals", "Schedules", "Workflows", "Clipboard",
                                                  "Advanced", "Universes", "Constellation", "Constellation", "Usage",
                                                  "Workspace Home"])
         let keys = shortcuts.map(\.key).filter { !$0.isEmpty }
@@ -638,8 +639,8 @@ struct NavigationTests {
         routes.request(.screen(.chats))
         try await expect("chats")
         _ = try await page.evaluateJavaScript("history.pushState(null, '', '/chats')")
-        routes.request(.screen(.browsers))
-        try await expect("browsers")
+        routes.request(.screen(.desktops))
+        try await expect("desktops")
         _ = try await page.evaluateJavaScript("history.pushState(null, '', '/remotes/browsers')")
         routes.request(.screen(.desktops))
         try await expect("desktops")

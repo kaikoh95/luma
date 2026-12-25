@@ -298,9 +298,7 @@ const PAGES = [
   'overview',
   'workflows',
   'chats',
-  'browsers',
   'desktops',
-  'beams',
   'notes',
   'universes',
   'storage',
@@ -323,8 +321,9 @@ function openCard(document, {shell}) {
   return {
     root,
     set(next) {
-      card = next
-      const there = PAGES.includes(next.page)
+      // A receipt of before names a page that Desktops took the place of.
+      card = ['browsers', 'beams'].includes(next.page) ? {...next, page: 'desktops'} : next
+      const there = PAGES.includes(card.page)
       write(title, next.title)
       write(note, there ? '' : 'This page is not available here.')
       if (there) offer(open, `Open ${next.title}`, next.title)

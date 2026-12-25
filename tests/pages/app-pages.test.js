@@ -18,19 +18,7 @@ const registry = {...appPages({icon: () => '', modelPicker: () => ({})}), ...ent
 
 test('every route, luma://open address and numbered shortcut of the design opens one v1 page that exists', () => {
   // The screens that are no product of the engine.
-  const own = [
-    'home',
-    'overview',
-    'pool',
-    'activity',
-    'advanced',
-    'browsers',
-    'desktops',
-    'beams',
-    'account',
-    'settings',
-    'install'
-  ]
+  const own = ['home', 'overview', 'pool', 'activity', 'advanced', 'desktops', 'account', 'settings', 'install']
   const sidebar = source('web/sidebar.js').split('const shortcutPages=')[1].split('\n')[0]
   const numbered = [...sidebar.matchAll(/'([a-z]+)'/g)].map(found => found[1])
   assert.equal(numbered.length, 9)

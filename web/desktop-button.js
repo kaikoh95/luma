@@ -26,7 +26,7 @@ export function macConnection(h,platform){
 
 // The verified prompt remains unchanged. Present where each step can be reviewed.
 export function connectionMessage(connection,remote){
-  const desktop=remote?'Use Remotes → Desktops to check the Mac for a USB accessory prompt.':
+  const desktop=remote?'Use Desktops → Desktops to check the Mac for a USB accessory prompt.':
     'On this Mac, review any USB accessory prompt.'
   const phone=connection.slice(macAccessory.length).trim()
   return [desktop,phone].filter(Boolean).join(' ')

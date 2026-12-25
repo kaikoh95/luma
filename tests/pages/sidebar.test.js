@@ -10,7 +10,7 @@ registerHooks({
     next(specifier === '/icons.js' ? new URL('../../web/icons.js', import.meta.url).href : specifier, context)
 })
 
-const order = ['chats', 'browsers', 'notes', 'goals', 'schedules', 'workflows', 'clipboard', 'universes', 'pool']
+const order = ['chats', 'desktops', 'notes', 'goals', 'schedules', 'workflows', 'clipboard', 'universes', 'pool']
 const portalNames = {notes: 'organizer', clipboard: 'clips', pool: 'machines'}
 
 const matches = (node, selector) =>

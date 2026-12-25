@@ -1,7 +1,7 @@
 // Only page destinations belong here. Commands, invitations and account IDs
 // deliberately have no routable equivalent.
 export const sharedScreens = ['home','pool','goals','activity','clipboard','schedules','usage']
-export const ownerScreens = [...sharedScreens,'overview','workflows','chats','browsers','desktops','beams','notes','universes','storage','advanced','settings','account','install','tailscale','pair','join']
+export const ownerScreens = [...sharedScreens,'overview','workflows','chats','desktops','notes','universes','storage','advanced','settings','account','install','tailscale','pair','join']
 export const overlays = ['tailscale','pair','join']
 // The pages that the engine draws, and what stands in their place where it does not run (Contract 6.3).
 export const enginePages = ['chat','chats','notes','goals','schedules','workflows','universes','clipboard','storage','usage']
@@ -14,7 +14,7 @@ const phoneGuides = ['ios','android']
 export function screenPath(screen,linked=false){
   const base=linked?'/linked':''
   if(screen==='home') return base || '/'
-  if(!linked && (screen==='browsers' || screen==='desktops' || screen==='beams')) return '/remotes/'+screen
+  if(!linked && screen==='desktops') return '/remotes/desktops'
   if(!linked && screen==='install') return '/setup'
   if(!linked && screen==='tailscale') return '/setup/tailscale'
   return base+'/'+screen
@@ -40,7 +40,8 @@ export function parsePage(path,privateBrowser=false){
     if(phone) return {page:'install',platform:phone,guide:false}
     if(universeNodePathId(path)) return {page:'index',screen:'universes',linked:false}
     if(notePathId(path)) return {page:'index',screen:'notes',linked:false}
-    if(path==='/browsers' || path==='/remotes') return {page:'index',screen:'browsers',linked:false}
+    // The addresses of the pages that Desktops took the place of.
+    if(['/browsers','/remotes','/remotes/browsers','/remotes/beams'].includes(path)) return {page:'index',screen:'desktops',linked:false}
     const child=new Map([['/settings/account','account'],['/settings/install','install'],['/settings/history','activity'],['/settings/activity','activity'],['/settings/accounts','pool'],['/accounts','pool'],
       ['/constellation','pool'],['/settings/constellation','pool'],['/settings/machine-pool','pool'],['/settings/pool','pool'],['/history','activity']]).get(path)
     if(child) return {page:'index',screen:child,linked:false}

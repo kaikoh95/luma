@@ -1,14 +1,14 @@
 import {explicitButton} from '/desktop-button.js'
-import {chatBeams,chatRemotes,browsersPage,remoteStyles} from '/chat-remotes.js'
+import {chatRemotes} from '/chat-remotes.js'
 import {bindReferenceNavigation,referenceSource,universeReferences} from '/workflows.js'
 import {mountConductor,wakeLuma} from '/conductor.js'
 import {workspaceAccounts} from '/workspace-accounts.js'
-import {sidebarStorage,phoneSummary,remoteHeader,remoteDesktops,desktopControl,bannerStack,profileName} from '/sidebar.js'
+import {sidebarStorage,phoneSummary,remoteDesktops,desktopControl,bannerStack,profileName} from '/sidebar.js'
 import {loadSessionView} from '/tmux-card.js'
 import {view} from '/workspace-view.js'
 import {currentWorkspace} from '/workspace-routes.js'
 import * as poolAPI from '/workspace-pools.js'
-import {paced,pageDoors,sessionBlocks,terminalAccess} from '/workspace-machines.js'
+import {paced,sessionBlocks,terminalAccess} from '/workspace-machines.js'
 import {CANNOT_OPEN,MEMBER_HIDDEN,boxHandover,boxName,chatPages,clearDevice,computerNotice,portalChats,unsentNote} from '/workspace-chats.js'
 import {askHandover,cameOverNotice} from '/came-over.js'
 import {releaseTag,releasePage} from '/release.js'
@@ -16,7 +16,7 @@ import {workspaceHistory} from '/workspace-history.js'
 import {agentAlerts} from '/workspace-alerts.js'
 import {destinations,labels as actionNames} from '/destinations.js'
 import {sealPassword,unlockForm} from '/screen-unlock.js'
-import {kindOf,loadingShell,skeletonClass} from '/loading-shell.js'
+import {kindOf,skeletonClass} from '/loading-shell.js'
 const {accountKey,openPools,exchange,linkPool,pairingCode,legacyAccess,removeLegacy}=poolAPI
 let startupRequest=poolAPI.takeComputerRequest?.(true)
 const $=id=>document.getElementById(id)
@@ -273,14 +273,12 @@ $('screen-notice').before(screenAnchor)
 const assistAnchor=document.createComment('Shared screen in chat')
 assisted.before(assistAnchor)
 function closeDesktops(){
-  closeBrowsers()
   if(!updateDesktops) return
   assistAnchor.after(assisted)
   $('desktops').replaceChildren()
   updateDesktops=null
 }
 function showDesktops(){
-  showBrowsers()
   const host=$('desktops')
   if(!peer || !latest || latest.self!==peer.id || !host || host.hidden || view.route()!=='desktops') return
   if(!updateDesktops){
@@ -322,52 +320,30 @@ function desktopCards(source='desktops'){
       pending:accessRequest===d.id,
       request:(trustedOnly)=>requestControl(d.id,source,trustedOnly),
       reconnect:source==='desktops' && previousDesktop(d.id)?()=>reconnectDesktop(d.id):undefined,
+      // The portal can end only its own pairing, the one with the Mac it shows.
+      unpair:d.id==='mac'?()=>$('disconnect').click():undefined,
       view:id=>screen.command('assist-view',id),
       stop:id=>screen.command('assist-stop',id).catch(()=>notice('Could not confirm the end of sharing. Check the selected computer.'))
     })
   })
 }
-const beamSend=data=>task('beam',data)
-const remoteDoors=pageDoors(()=>engineShell?.on('browser') && owns()?engineShell.shell:null)
-// The tab Browsers of Remotes: the same page as in the app.
-let browserPage
-function closeBrowsers(){
-  browserPage?.dispose()
-  browserPage=undefined
-}
-function showBrowsers(){
-  const host=$('browsers')
-  if(!peer || !latest || latest.self!==peer.id || !host || host.hidden || view.route()!=='browsers') return
-  const door=!!engineShell?.on('browser') && owns()
-  if(browserPage?.door===door) return
-  closeBrowsers()
-  browserPage=browsersPage(host,{doors:door?remoteDoors:null,header:remoteHeader('browsers',null,page=>view.go(page))})
-  browserPage.door=door
-}
-// The opened chat whose desktops or Beams stand, while the page it was opened from stands.
+// The opened chat whose desktop stands, while the page it was opened from stands.
 let remoteFor=null
 const owns=()=>latest?.account?.id==='owner' && latest.account.role==='owner' && latest.engine?.role!=='member'
 const doorChat=()=>remoteFor && owns() && remoteFor.route===view.route() && remoteFor.chat===newChats?.open()?.chat &&
   workspaceScope()?remoteFor.chat:null
-const beamChat=chatBeams({send:beamSend,portal:true,go:page=>view.go(page),context:()=>{
-  const chat=doorChat()
-  return {chat,scope:peer?.id,target:'mac',enabled:!!chat,active:latest?.beamChats?.includes(chat)}
-}})
 const remotes=chatRemotes({
   context:()=>{
     const chat=doorChat()
     return !!chat && JSON.stringify([workspaceScope(),chat])
   },
   desktopCards:()=>desktopCards('chat'),desktopTarget:screenDestination,screen:()=>screen,
-  go:page=>view.go(page==='pool'?'machines':page),
-  messageBox:()=>remoteFor?.write,
-  ...remoteDoors
+  go:page=>view.go(page==='pool'?'machines':page)
 })
 function syncRemotes(){
   const viewer=$('live-assist')
   if(viewer) remotes.place(viewer,screenAnchor)
   remotes.sync()
-  beamChat.sync()
   paintChip()
 }
 function paintChip(){
@@ -414,18 +390,7 @@ const chatDoors={
     desktops:()=>{
       openDesktops(chat)
       if(remotes.showing('desktops')) void desktopCards('chat').find(device=>device.id===screenDestination())?.connect?.()
-    },
-    beams:()=>{
-      remoteFor={chat,route:view.route()}
-      beamChat.sync()
-      $('use-beams').click()
-    },
-    ...(engineShell?.on('browser')?{browsers:write=>{
-      remoteFor={chat,route:view.route(),write}
-      remotes.open('browsers')
-      if(!remotes.showing('browsers')) remoteFor=null
-      syncRemotes()
-    }}:{})
+    }
   }:{},
   // The same check as in the app. Without a viewed screen the words go to Luma as any message.
   screenStep(chat,draft){
@@ -448,7 +413,6 @@ $('chat-remote-dialog').addEventListener('close',()=>{
   remoteFor=null
   syncRemotes()
 })
-let beamPage
 async function recordingKey(){
   const p=peer
   if(!p?.token || !p.pool || latest?.self!==p.id || latest.account?.id!=='owner' ||
@@ -492,20 +456,8 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
   updatePageLoading()
   if(detail==='desktops') showDesktops()
   else closeDesktops()
-  if(detail==='browsers') showBrowsers()
   screen?.status()
   paintChip()
-  if(detail==='beams' && !beamPage){
-    const host=$('beams')
-    loadingShell(host,{label:'Loading Beams',kind:kindOf('beams')})
-    Promise.all([import('/beam-view.js'),remoteStyles()]).then(([{mountBeams}])=>{
-      if(view.route()==='beams' && !beamPage) beamPage=mountBeams(host,{
-        send:beamSend,portal:true,go:page=>view.go(page),openChat:id=>showChat(id),machines:()=>latest?.devices||[],
-        async startSetup(){showChat()}
-      })
-    }).catch(()=>{if(view.route()==='beams') host.textContent='Beams could not be loaded.'})
-  }
-  else if(detail!=='beams' && beamPage){beamPage.stop();beamPage=undefined}
   if(move && move.page!==detail) closeMove()
   if(detail!=='advanced') $('advanced-tmux').open=false
   if(inventory && !inventory.active() && !inventory.kept()) clearInventory()
@@ -735,7 +687,6 @@ function reset(){
   clearTimeout(timer)
   banners.sync(workspaceScope())
   closeDesktops()
-  beamPage?.stop();beamPage=undefined
   view.reset()
   showComputerState(null)
   homeNotice?.dispose()

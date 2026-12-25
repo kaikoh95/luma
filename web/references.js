@@ -103,7 +103,6 @@ const referencePart = value =>
   )
 function token(row) {
   if (byRevision(row)) return '@Note[' + row.name.slice(0, 49) + ';v=' + row.version + ']'
-  if (row.kind === 'Beam') return '@Beam[' + row.name + ']'
   if (row.kind === 'Universe') {
     const label = row.universe && [row.name, row.universe].map(referencePart)
     return '@Universe[' + row.id + (label && label.every(Boolean) ? ';' + label.join(';') : '') + ']'
@@ -142,7 +141,7 @@ export function bindReferenceNavigation(references) {
       const url = new URL(link.href)
       if (
         url.origin !== location.origin ||
-        !/^\/(workspace\/)?(universes\/[a-z0-9-]+|notes\/[a-f0-9-]+|remotes\/beams)$/.test(url.pathname)
+        !/^\/(workspace\/)?(universes\/[a-z0-9-]+|notes\/[a-f0-9-]+)$/.test(url.pathname)
       )
         return
       event.preventDefault()
@@ -166,15 +165,6 @@ export function referenceSource(state, loadNotes, searchUniverse) {
       if (!name || !text?.trim() || !item.id) return
       rows.push({kind, id: item.id, name, text, detail})
     }
-    rows.push({
-      kind: 'Beam',
-      id: 'beam',
-      name: 'Beam',
-      text: 'Use the connected Beam profile.',
-      detail: 'Browser capability'
-    })
-    for (const beam of s.beams || [])
-      add('Beam', beam, beam.name, 'Use this Beam profile.', 'Connected browser profile')
     for (const w of s.workflows || []) {
       let prompt = w.prompt || ''
       if (w.graph)
@@ -371,7 +361,6 @@ export function markReferences(node) {
 function referenceDestination(row) {
   const prefix = location.pathname.startsWith('/workspace') ? '/workspace' : ''
   if (row.kind === 'Universe') return universeReferenceHref([...token(row).matchAll(universeReference)][0])
-  if (row.kind === 'Beam') return prefix + '/remotes/beams'
   if (row.kind === 'Note' && /^[a-f0-9-]{36}$/i.test(row.id)) return prefix + '/notes/' + row.id
 }
 

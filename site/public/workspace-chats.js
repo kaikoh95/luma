@@ -221,8 +221,6 @@ export const MEMBER_HIDDEN = Object.freeze([
   'storage',
   'workflows',
   'desktops',
-  'browsers',
-  'beams',
   'advanced'
 ])
 

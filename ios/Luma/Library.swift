@@ -103,7 +103,7 @@ struct DevicesView: View {
                 if workspace.cloud {
                     Section("Luma sync") {
                         Label("Encrypted tasks", systemImage: "lock.icloud")
-                        Text("Open Clipboard to choose what you share. For remote access to a computer, open Remotes in Workspace.")
+                        Text("Open Clipboard to choose what you share. For remote access to a computer, open Desktops in Workspace.")
                             .font(.footnote).foregroundStyle(Color.muted)
                     }
                 } else {
