@@ -104,7 +104,7 @@ npm --prefix site run build
 npm run check
 ```
 
-[Build a release](scripts/build-release.md) · [Device protocol](docs/protocol.md) · [Verification](docs/verification.md)
+[Build a release](scripts/build-release.md) · [Device protocol](docs/protocol.md)
 
 ## License
 

@@ -21,14 +21,14 @@ const product = () =>
     .map(file => readFileSync(file, 'utf8'))
     .join('\n')
 
-// The guides this build keeps true. docs/verification.md is a record and not a guide.
+// The guides this build keeps true.
 const guides = [
   'README.md',
   'mac/README.md',
   'windows/README.md',
   'scripts/build-release.md',
   ...readdirSync(join(root, 'docs'))
-    .filter(name => name.endsWith('.md') && name !== 'verification.md')
+    .filter(name => name.endsWith('.md'))
     .map(name => 'docs/' + name)
 ]
 
