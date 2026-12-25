@@ -59,7 +59,8 @@ function showDisplays(chart,rows){
   if(chart.displayKey===key && chart.displays?.isConnected) return
   chart.displays?.remove()
   chart.displayKey=key
-  if(!rows.length) return
+  // The card stands only while a virtual display is on.
+  if(!rows.some(row=>row.count)) return
   const section=chart.displays=el('section','displays')
   section.setAttribute('aria-label','Virtual displays')
   const head=el('div','display-head'),list=el('ul','display-list')

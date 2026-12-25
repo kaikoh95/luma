@@ -416,8 +416,6 @@ export function mount(host, SHELL, seed) {
 
     const buttons = []
     if (canConnect) buttons.push(action('connect', 'Connect an agent', () => openForm(null)))
-    if (live.some(row => row.state === 'active'))
-      buttons.push(action('pause-all', 'Pause all', () => act(null, 'agents.pause', {connection: 'all'})))
     if (data.setting)
       buttons.push(action('off', 'Turn Connections off', () => act(null, 'agents.setting', {on: false})))
     else if (live.length)

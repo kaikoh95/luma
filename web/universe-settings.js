@@ -180,16 +180,17 @@ export function universeSettings(page) {
     const learningControl = control('Self-improvement', learning)
     learningControl.className = 'check'
     learningControl.prepend(learning)
+    // A Universe follows Luma's default. Another AI for it is one folded row.
+    const another = el('details', '', {class: 'universe-ai'})
+    another.append(
+      el('summary', current.provider || current.model || current.effort ? 'Uses another AI' : 'Use another AI'),
+      control('AI provider', provider),
+      control('Model', model),
+      control('Effort', effort)
+    )
     const sheet = withForm(
       'Universe settings',
-      [
-        control('Universe name', name),
-        ...(machines ? [machines.group] : []),
-        learningControl,
-        control('AI provider', provider),
-        control('Model', model),
-        control('Effort', effort)
-      ],
+      [control('Universe name', name), ...(machines ? [machines.group] : []), learningControl, another],
       async () => {
         await page.client.change(data => {
           if (machines) data.members = machines.read()
