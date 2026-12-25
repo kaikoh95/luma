@@ -130,6 +130,12 @@ function page(places, tall = 900) {
       has(node, 'universe-grip') || has(node, 'universe-cluster-title') ? local(node.parentNode, zoom) : null
     if (has(node, 'universe-grip')) return frame && [frame[0] + frame[2] - 20, frame[1] + frame[3] - 20, 20, 20]
     if (has(node, 'universe-cluster-title')) return frame && [frame[0], frame[1], frame[2], 24]
+    // The grid of many entries stands below the frames, and a node in it at its place in the grid.
+    if (has(node, 'universe-flock')) return [0, 200, 448, parseFloat(node.style.height) || 0]
+    if (node.parentNode && has(node.parentNode, 'universe-flock')) {
+      const [x, y] = numbers(node.style.translate)
+      return [parseFloat(node.style.left) + x, 200 + parseFloat(node.style.top) + y, parseFloat(node.style.width), 96]
+    }
     const base = places.get(node.dataset.point)
     if (!base) return null
     const [x, y] = numbers(node.style.translate)
@@ -687,57 +693,42 @@ test('two fingers on empty canvas zoom about their middle and move no planet', a
   assert.equal(on.count('write begins'), 0)
 })
 
-test('500 planets: only what is in view is drawn, and what is dragged or has the focus stays', async () => {
+test('2,000 entries: only those in view are in the page; the focused one stays, and a line to one outside is drawn', async () => {
   const graph = {...newUniverse(), entries: [], themes: [], edges: []}
+  const id = index => '21000000-0000-4000-8000-' + String(index).padStart(12, '0')
+  for (let index = 0; index < 2000; index++) graph.entries.push(entry(id(index), 'Planet ' + index))
+  graph.edges.push({id: ids.line, from: id(0), to: id(1500), kind: 'line'})
   const places = new Map([
     ['system', [10, 0, 40, 40]],
     ['intelligence', [70, 0, 40, 40]]
   ])
-  const id = index => '21000000-0000-4000-8000-' + String(index).padStart(12, '0')
-  for (let index = 0; index < 500; index++) {
-    graph.entries.push(entry(id(index), 'Planet ' + index))
-    places.set(id(index), [5 + (index % 10) * 60, 60 + Math.floor(index / 10) * 50, 50, 40])
-  }
-  graph.edges.push(
-    {id: ids.line, from: id(0), to: id(22), kind: 'line'},
-    {id: ids.arrow, from: id(400), to: id(455), kind: 'arrow'}
-  )
   const on = await mount(graph, {places, tall: 2600})
-
-  const inView = index => {
-    const [x, y, w, h] = places.get(id(index))
-    return x <= 320 && x + w >= 0 && y <= 480 && y + h >= 0
+  const planets = () =>
+    on.host
+      .querySelector('.universe-flock')
+      .all()
+      .filter(node => node.dataset.point)
+  const inPage = () => planets().map(node => Number(node.dataset.point.slice(-12)))
+  const view = on.viewport()
+  const inView = node => {
+    const box = on.box(node)
+    return box.bottom >= 0 && box.top <= 480 + 112
   }
-  const seen = graph.entries.filter(row => !has(on.item(row.id), 'universe-culled'))
-  assert.deepEqual(
-    seen.map(row => row.id),
-    graph.entries.filter((row, index) => inView(index)).map(row => row.id)
-  )
-  assert.equal(seen.length, 54)
-  assert.ok(on.lineOf(ids.line).attributes.d)
-  assert.equal(on.lineOf(ids.arrow).attributes.d, undefined)
+  assert.ok(planets().length < 60, planets().length + ' in the page')
+  assert.equal(inPage().at(-1), 1999, 'the last one stays, so that Tab reaches the grid from behind')
+  assert.ok(planets().slice(0, -1).every(inView))
+  assert.ok(planets().length > 10, 'and those in view are there')
+  assert.equal(on.host.querySelector('.universe-flock').attributes['aria-label'], '2000 entries')
+  assert.equal(on.item(id(1)).attributes['aria-description'], '2 of 2000')
+  assert.ok(on.lineOf(ids.line).attributes.d, 'the line to an entry outside the view is drawn')
 
-  // The planet with the focus stays when the view moves away from it, and so does the one under the finger.
-  on.item(id(3)).focus()
-  on.send('pointerdown', {x: 2, y: 300, kind: 'mouse'})
-  on.send('pointermove', {x: 2, y: 100, kind: 'mouse'})
-  on.send('pointermove', {x: 2, y: -700, kind: 'mouse'})
-  on.send('pointerup', {x: 2, y: -700, kind: 'mouse'})
+  // The one with the focus stays when the view moves far from it, with those before and after it.
+  on.item(id(2)).focus()
+  for (let step = 0; step < 60; step++) view.onkeydown({target: view, key: 'ArrowDown', preventDefault() {}})
   on.frame()
-  assert.ok(on.box(on.item(id(3))).bottom < 0)
-  assert.equal(has(on.item(id(3)), 'universe-culled'), false)
-  assert.equal(has(on.item(id(4)), 'universe-culled'), true)
-  assert.equal(has(on.item(id(200)), 'universe-culled'), false)
-
-  const held = on.item(id(200)),
-    from = on.centre(held)
-  on.send('pointerdown', from)
-  on.send('pointermove', by(from, 0, -300))
-  on.frame()
-  on.frame()
-  assert.ok(on.box(held).bottom < 0)
-  assert.equal(has(held, 'universe-culled'), false)
-  on.send('pointercancel', by(from, 0, -300))
+  assert.ok(on.box(on.item(id(2))).bottom < 0)
+  for (const near of [1, 2, 3]) assert.ok(inPage().includes(near), 'entry ' + near)
+  assert.ok(!inPage().includes(6))
 })
 
 test('a slow write while the next drag runs ends with both edits', async () => {

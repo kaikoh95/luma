@@ -2,6 +2,7 @@ import icons from './icons.js'
 import {sheets} from './loading-shell.js'
 import {createGestures} from './canvas-gestures.js'
 import {createMapLines} from './universe-lines.js'
+import {createFlock} from './view-window.js'
 import {BUILTINS,FRAMES,builtinTitles,createBuiltin} from './universe-builtin.js'
 
 // The map uses real controls for labels and an SVG layer for connections.
@@ -15,6 +16,11 @@ const quiet=entry=>entry.apply==='asked' || entry.apply==='mention' && !!entry.l
 // Above this many loose entries one arrow leads to all of them. Above this many themes their ways run together.
 const MANY=12
 const THEMES=4
+// Above MANY in one place, entries stand in a grid of which only what is in view is in the page. Below this zoom the
+// rest are dots, and the whole is never shown smaller than the least one.
+const CELL={width:112,height:96}
+const DOTS=.5
+const LEAST=.1
 // Where the stars stand on the lower half of the layer, in degrees from the right. The lowest point stays free.
 function starAngles(count){
   const left=Math.ceil(count/2)
@@ -182,12 +188,34 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
   const grouped=free.length>MANY
   // With that many, their names give way far off.
   board.classList.toggle('crowded',grouped || joined.length>THEMES)
-  if(grouped){
-    // They stand together, in rows of their own, so that what is around them is theirs.
-    const rest=loose.filter(e=>!free.includes(e.id)).map(e=>e.id)
-    for(const group of [free,rest]) if(group.length)
-      constellation.append(element('div','universe-break'),...group.map(id=>positions.get(id)))
+  const flocks=[],flockOf=new Map()
+  function gather(ids,label,more){
+    const made=createFlock({document,items:ids.map(id=>({id,node:positions.get(id)})),cell:CELL,label,...more})
+    flocks.push(made)
+    for(const id of ids) flockOf.set(id,made)
+    return made
   }
+  const entries_=count=>count+(count===1?' entry':' entries')
+  for(const theme of themes){
+    const members=entries.filter(e=>e.themes.length===1 && e.themes[0]===theme.id).map(e=>e.id)
+    if(members.length>MANY) clusters.get(theme.id).lastElementChild.append(
+      gather(members,theme.title+', '+entries_(members.length),{columns:Math.min(6,Math.ceil(Math.sqrt(members.length)))}).element)
+  }
+  const rest=loose.filter(e=>!e.themes.length && !free.includes(e.id)).map(e=>e.id)
+  let gatheredFlock=null
+  if(grouped || rest.length>MANY){
+    // They stand together, in rows of their own, so that what is around them is theirs.
+    for(const group of [free,rest]) if(group.length){
+      constellation.append(element('div','universe-break'))
+      if(group.length>MANY){
+        const made=gather(group,entries_(group.length),{head:28})
+        if(group===free) gatheredFlock=made
+        constellation.append(made.element)
+      }else constellation.append(...group.map(id=>positions.get(id)))
+    }
+  }
+  // Taken out until the first drawing, which puts what is in view in.
+  for(const id of flockOf.keys()) positions.get(id).remove()
   for(const edge of graph.edges||[]) edges.push([edge.from,edge.to,edge.kind,edge])
   let mode,start
   const selected=new Set()
@@ -281,7 +309,8 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
   finder.oninput=()=>{
     const match=[...positions.values()].find(el=>el.textContent.toLowerCase().includes(finder.value.toLowerCase()))
     if(!match) return
-    const rect=match.getBoundingClientRect(),view=viewport.getBoundingClientRect()
+    const rect=rectOf(match.dataset.point),view=viewport.getBoundingClientRect()
+    bring(match.dataset.point)
     const [x,y]=offsets.get(canvas)||[0,0]
     auto=false
     move(canvas,x+view.left+view.width/2-rect.left-rect.width/2,y+view.top+view.height/2-rect.top-rect.height/2)
@@ -297,6 +326,26 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
   // auto: the view follows the whole, until a person zooms or moves it. A narrow screen opens so.
   let frame=0,drag,ignoreClick=false,zoom=1,auto=null,far=.7
   const offsets=new Map()
+  const shiftOf=el=>offsets.get(el)||[0,0]
+  const mounted=id=>!flockOf.has(id) || positions.get(id).parentNode===flockOf.get(id).element
+  // The box of a node on the screen. One that is not in the page stands where its grid says.
+  function rectOf(id,held){
+    const el=positions.get(id)
+    if(mounted(id)){
+      const r=el.getBoundingClientRect()
+      // Far off a theme is one mark: what stands in it is found where its frame is.
+      const frame=r.width?null:el.parentNode?.parentNode
+      return frame?.classList?.contains('universe-cluster')?frame.getBoundingClientRect():r
+    }
+    const flock=flockOf.get(id),from=held?.get(flock)??flock.element.getBoundingClientRect(),at=flock.box(id),[x,y]=shiftOf(el)
+    held?.set(flock,from)
+    const left=from.left+(at.left+x)*zoom,top=from.top+(at.top+y)*zoom,width=at.width*zoom,height=at.height*zoom
+    return {left,top,width,height,right:left+width,bottom:top+height}
+  }
+  // Brings the node of an id into the page and gives it.
+  function bring(id){
+    return flockOf.has(id)?flockOf.get(id).bring(id):positions.get(id)
+  }
   function body(id){
     if(id==='intelligence' || id==='workflows') return heart
     const el=positions.get(id)
@@ -326,7 +375,7 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
   function content(){
     const from=canvas.getBoundingClientRect()
     let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity
-    for(const el of canvas.querySelectorAll('.universe-node,.universe-cluster,.universe-ring,.universe-ring-name')){
+    for(const el of [...flocks.map(flock=>flock.element),...canvas.querySelectorAll('.universe-node,.universe-cluster,.universe-ring,.universe-ring-name')]){
       const r=el.getBoundingClientRect()
       if(!r.width) continue
       left=Math.min(left,r.left-from.left)
@@ -340,6 +389,7 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
   // Far off, the names keep a size that can be read and the small ones give way (universe.css).
   function detail(value){
     board.classList.toggle('far',value<.8)
+    board.classList.toggle('dots',value<DOTS)
     board.style.setProperty?.('--far',String(far))
   }
   function place(value){
@@ -362,9 +412,11 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
         place(far)
         box=content()||box
       }
-      place(Math.min(.79,fitting(box)))
+      place(Math.max(flocks.length?LEAST:0,Math.min(.79,fitting(box))))
     }
-    const pan=[(viewport.clientWidth-box.width*zoom)/2-box.x*zoom,(viewport.clientHeight-box.height*zoom)/2-box.y*zoom]
+    // A whole that is higher than the view even so begins at its top.
+    const pan=[(viewport.clientWidth-box.width*zoom)/2-box.x*zoom,
+      Math.max(8,(viewport.clientHeight-box.height*zoom)/2)-box.y*zoom]
     offsets.set(canvas,pan)
     canvas.style.translate=pan[0]+'px '+pan[1]+'px'
     zoomOut.disabled=true
@@ -556,7 +608,8 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
   }
   const built=FRAMES.map(key=>leading(strong,key))
   const themed=joined.map(key=>leading(strong,key))
-  const single=free.map(key=>leading(faint,key))
+  // Of the entries that stand in one grid, only one moved out of it has a way of its own.
+  const single=free.filter(key=>!gatheredFlock || graph.layout?.[key]).map(key=>leading(faint,key))
   const outline=grouped?svg('path',{class:'universe-group'}):null
   const gathered=grouped?leading(faint,'loose'):null
   if(outline) faint.append(outline)
@@ -684,11 +737,20 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
     const together=[]
     for(const {key,line} of single){
       const el=positions.get(key),one=below.get(el)
-      if(grouped && !one.moved){
+      if(gatheredFlock){
+        // One moved out of the grid has a way of its own.
+        const [x,y]=shiftOf(el)
+        if(!x && !y) set(line,'')
+        else{
+          const r=rectOf(key)
+          set(line,straight({left:r.left-bounds.left,top:r.top-bounds.top,width:r.width,height:r.height}))
+        }
+      }else if(grouped && !one.moved){
         together.push(one.home)
         set(line,'')
       }else branch(el,line,together.length)
     }
+    if(gatheredFlock) together.push(below.get(gatheredFlock.element).home)
     if(!grouped) return
     if(!together.length){
       set(outline,'')
@@ -701,18 +763,49 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
     set(outline,'M '+left+' '+top+' H '+right+' V '+end+' H '+left+' Z')
     reach(gathered.line,{left,top,width:right-left},top,0)
   }
+  // Which of the many are in the page: those in view, and whatever a person holds.
+  function fill(){
+    if(!flocks.length) return
+    const v=viewport.getBoundingClientRect(),focused=document.activeElement?.dataset?.point
+    const held=new Set([focused,touched,...(rule?.held?.()??[]),...selected])
+    const kept=id=>held.has(id) || positions.get(id).classList.contains('connecting')
+    for(const flock of flocks){
+      const from=flock.element.getBoundingClientRect()
+      const view=v.width?{left:(v.left-from.left)/zoom,top:(v.top-from.top)/zoom,
+        right:(v.left+v.width-from.left)/zoom,bottom:(v.top+v.height-from.top)/zoom}:null
+      flock.show({view,far:zoom<DOTS,kept,shift:shiftOf})
+    }
+  }
+  // A press on a dot brings its node, which the press then finds (web/canvas-gestures.js).
+  let touched
+  canvas.addEventListener('pointerdown',event=>{
+    for(const flock of flocks){
+      const from=flock.element.getBoundingClientRect()
+      const id=flock.at((event.clientX-from.left)/zoom,(event.clientY-from.top)/zoom)
+      if(!id) continue
+      touched=id
+      flock.bring(id)
+    }
+  },true)
+  canvas.addEventListener('focusin',()=>{if(flocks.length) schedule()})
+  viewport.addEventListener('scroll',()=>{if(flocks.length) schedule()},{passive:true})
   function draw(){
     frame=0
     if(!canvas.isConnected) return
+    for(const flock of flocks) flock.size()
     if(auto===null && viewport.clientWidth) auto=!!globalThis.matchMedia?.('(max-width: 600px)').matches
     if(auto) whole()
+    fill()
     const bounds=canvas.getBoundingClientRect()
     if(!bounds.width || !bounds.height) return
     lines.setAttribute('viewBox','0 0 '+bounds.width+' '+bounds.height)
     const points=new Map()
+    const grids=new Map()
     for(const [id,node] of positions){
-      const label=node.getBoundingClientRect()
-      const object=framed(id)?label:node.firstElementChild.getBoundingClientRect()
+      const label=rectOf(id,grids)
+      // The glyph of one that is not in the page stands in the upper middle of its place.
+      const object=framed(id)?label:mounted(id)?(node.getBoundingClientRect().width?node.firstElementChild.getBoundingClientRect():label):
+        {left:label.left+label.width/2-17*zoom,top:label.top+7*zoom,width:34*zoom,height:34*zoom}
       points.set(id,{x:object.left-bounds.left+object.width/2,y:object.top-bounds.top+object.height/2,r:Math.min(object.width,object.height)/2,
         left:label.left-bounds.left,right:label.right-bounds.left,top:label.top-bounds.top,bottom:label.bottom-bounds.top})
     }
@@ -850,7 +943,7 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
     }
     schedule()
   }
-  return {board,controls,tools,view,restore,parts:{viewport,canvas,lines,positions,clusters,paths,offsets,body,move,zoomTo,manual(){auto=false},schedule,prompt,hold(value){drag=value;schedule()}},dispose(){document.removeEventListener('keydown',locate);unwatch();observer.disconnect();cancelAnimationFrame(motion);cancelAnimationFrame(frame)}}
+  return {board,controls,tools,view,restore,parts:{viewport,canvas,lines,positions,clusters,paths,offsets,body,rectOf,bring,move,zoomTo,manual(){auto=false},schedule,prompt,hold(value){drag=value;schedule()}},dispose(){document.removeEventListener('keydown',locate);unwatch();observer.disconnect();cancelAnimationFrame(motion);cancelAnimationFrame(frame)}}
 }
 
 export const styles=['/universe-map.css']
@@ -1011,7 +1104,7 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
   function near(list,x,y){
     let found=null,least=Infinity
     for(const el of list){
-      if(el.style.display==='none') continue
+      if(el.style.display==='none' || el.isConnected===false) continue
       const r=el.getBoundingClientRect()
       const dx=Math.abs(x-r.left-r.width/2),dy=Math.abs(y-r.top-r.height/2),d=Math.hypot(dx,dy)
       if(dx<=Math.max(r.width,44)/2 && dy<=Math.max(r.height,44)/2 && d<least){
@@ -1134,8 +1227,8 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
   }
   function moveEnd(session,point){
     const {row,end}=session
-    const handle=ends[end==='from'?0:1],fixed=parts.positions.get(end==='from'?row.to:row.from)
-    const c=parts.canvas.getBoundingClientRect(),r=fixed.getBoundingClientRect(),zoom=inner.view().zoom
+    const handle=ends[end==='from'?0:1]
+    const c=parts.canvas.getBoundingClientRect(),r=parts.rectOf(end==='from'?row.to:row.from),zoom=inner.view().zoom
     const x=point.x*zoom,y=point.y*zoom
     handle.classList.add('moving')
     row.line.classList.add('moving')
@@ -1369,7 +1462,7 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
     const el=key.kind==='press'?inner.board.querySelector('[data-act="'+key.id+'"]'):
       key.grip?parts.body(key.id)?.querySelector('.universe-grip'):
       key.kind==='node' && key.id==='workflows'?parts.positions.get(key.id)?.querySelector('.universe-ring-name'):
-      key.kind==='node'?parts.positions.get(key.id):
+      key.kind==='node'?parts.bring(key.id):
       key.kind==='edge'?lineOf(key.id)?.hit:chosen===key.id?ends[key.end==='from'?0:1]:null
     el?.focus()
   }
@@ -1387,7 +1480,8 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
     active=picking=null
     selected.clear()
     for(const tool of [arrowTool,lineTool]) tool.setAttribute('aria-pressed','false')
-    inner=universeMap({graph,node,history,builtin,rule:{cull,drawn},
+    const held=()=>active?.type==='node'?[active.key,...active.others.map(other=>other.key)]:[]
+    inner=universeMap({graph,node,history,builtin,rule:{cull,drawn,held},
       editTheme:theme=>open('theme',theme.id),editEdge:edge=>act({kind:'edge',id:edge.id}),editMachine(){},
       create:()=>{if(edit) open('new-entry')},duplicate:entry=>{if(edit) open('duplicate',entry.id)},change:update=>{if(edit) write(update)}})
     parts=inner.parts
@@ -1468,9 +1562,12 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
       else render(next)
     },
     focus(kind,id){
-      const el=kind==='line'?lineOf(id)?.hit:parts?.positions.get(kind==='theme'?'theme:'+id:id)
+      const point=kind==='theme'?'theme:'+id:id
+      if(kind!=='line' && !parts?.positions.has(point)) return
+      const r=kind==='line'?lineOf(id)?.hit.getBoundingClientRect():parts.rectOf(point)
+      const el=kind==='line'?lineOf(id)?.hit:parts.bring(point)
       if(!el) return
-      const r=el.getBoundingClientRect(),v=parts.viewport.getBoundingClientRect()
+      const v=parts.viewport.getBoundingClientRect()
       const [x,y]=parts.offsets.get(parts.canvas)||[0,0]
       parts.move(parts.canvas,x+v.left+v.width/2-r.left-r.width/2,y+v.top+v.height/2-r.top-r.height/2)
       el.focus()

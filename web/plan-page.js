@@ -8,6 +8,7 @@ import {chip as referenceChip, picker as referencePicker} from './reference-card
 import {requestCard} from './request-card.js'
 import {calendar, occurrences, wallTime} from './schedule-time.js'
 import {libraryBlank, libraryHeader, rowMenu} from './sidebar.js'
+import {createList} from './list-window.js'
 
 const PAGE = 50
 const HOLDS = {
@@ -118,10 +119,12 @@ function mount(host, shell, options, seed) {
   const status = node('p', 'pp-status')
   status.setAttribute('role', 'status')
   const body = node('div', 'pp-body')
+  // The rows stand in the one bounded list: only those in view, the focused one among them, are in the page.
+  const shelf = node('div', 'pp-list')
   const head = libraryHeader(route, null, document)
   const info = node('p', 'library-info')
   info.hidden = true
-  root.append(head, info, status, body)
+  root.append(head, info, status, body, shelf)
 
   let disposed = false,
     parked = false,
@@ -366,7 +369,7 @@ function mount(host, shell, options, seed) {
       opened.add(item.id)
       loadDetail(item)
     }
-    draw()
+    return draw()
   }
 
   // ------------------------------------------------------------ parts of a row
@@ -1514,10 +1517,12 @@ function mount(host, shell, options, seed) {
         ),
         form.item ? null : button('draft', 'Save draft', () => save()),
         button('cancel', 'Cancel', () => {
-          const back = form.item ? 'open:' + form.item.id : 'new'
+          const item = form.item
+          const back = item ? 'open:' + item.id : 'new'
           form = null
-          draw()
-          built.get(back)?.focus()
+          const drawn = draw()
+          if (item) reveal(drawn, item.id, back)
+          else built.get(back)?.focus()
         })
       )
     )
@@ -1556,13 +1561,16 @@ function mount(host, shell, options, seed) {
   }
 
   // ------------------------------------------------------------ the page
-  function listOf(title, found, heading) {
-    const made = node('section', 'pp-section')
-    made.setAttribute('aria-label', title)
-    if (heading) made.append(node('h2', null, title))
-    made.append(...found.map(goals ? goalCard : scheduleCard))
-    return made
-  }
+  let rows = []
+  const list = createList(shelf, {
+    label: goals ? 'Your goals' : 'Your schedules',
+    page: async () => ({items: rows, next: null}),
+    key: entry => entry.id,
+    row: entry => (entry.item ? (goals ? goalCard : scheduleCard)(entry.item) : node('h2', 'pp-kept', entry.title)),
+    height: 160,
+    empty: '',
+    document
+  })
   const fresh = () => openForm(null)
   function creation(made, key) {
     const press = made.lastElementChild
@@ -1570,11 +1578,21 @@ function mount(host, shell, options, seed) {
     return made
   }
 
+  // The control that is to have the focus again, until the rows are drawn. In between the list may hold it on the row.
+  let owed = null,
+    turn = 0
   function draw() {
     if (disposed) return
     const active = document.activeElement,
       inside = active && (root.contains(active) || sheet?.holder.contains(active)),
-      held = inside ? active.dataset?.key : null
+      between =
+        !active ||
+        active === document.body ||
+        !document.body.contains(active) ||
+        active.classList?.contains('luma-row'),
+      held = between ? owed : inside ? active.dataset?.key : null,
+      mine = ++turn
+    owed = held
     built = new Map()
     const live = items.filter(item => !item.kept),
       kept = items.filter(item => item.kept)
@@ -1586,14 +1604,15 @@ function mount(host, shell, options, seed) {
         ...[live.length ? node('strong', null, running + ' active · ') : null, node('span', null, INFO)].filter(Boolean)
       )
     }
-    const out = [
-      live.length
-        ? listOf(goals ? 'Your goals' : 'Your schedules', live)
-        : creation(libraryBlank(route, fresh, document), 'first')
+    body.replaceChildren(...(live.length ? [] : [creation(libraryBlank(route, fresh, document), 'first')]))
+    // Rows of a removed device cannot be started, and stand apart under their own words. A new entry each time draws
+    // the rows in view anew.
+    rows = [
+      ...live.map(item => ({id: item.id, item})),
+      ...(kept.length ? [{id: 'kept', title: 'Kept from a removed device'}] : []),
+      ...kept.map(item => ({id: item.id, item}))
     ]
-    // Rows of a removed device cannot be started, and stand apart.
-    if (kept.length) out.push(listOf('Kept from a removed device', kept, true))
-    body.replaceChildren(...out)
+    shelf.hidden = !rows.length
     const question = asking
     const about = question && items.find(item => item.id === question.id)
     if (parked) hideSheet()
@@ -1606,7 +1625,21 @@ function mount(host, shell, options, seed) {
         confirmBox(about)
       )
     else hideSheet()
-    if (held) built.get(held)?.focus()
+    // The form and a question stand outside the list, and take the focus at once.
+    if (held && built.get(held)) built.get(held).focus()
+    return list.refresh().then(() => {
+      if (mine !== turn || disposed) return
+      owed = null
+      if (held) built.get(held)?.focus()
+    })
+  }
+  // Brings the row of an item into view and into the page, and then the named control of it has the focus.
+  function reveal(drawn, id, key) {
+    return drawn.then(() => {
+      if (disposed) return
+      list.focus(id)
+      built.get(key)?.focus()
+    })
   }
 
   // A seed opens the new form with its text and references, and saves nothing. The shell hands the same one over at
@@ -1618,9 +1651,7 @@ function mount(host, shell, options, seed) {
       const item = items.find(row => row.id === next.open)
       if (!item) return false
       taken = next
-      if (opened.has(item.id)) draw()
-      else toggle(item)
-      built.get('open:' + item.id)?.focus()
+      reveal(opened.has(item.id) ? draw() : toggle(item), item.id, 'open:' + item.id)
       return true
     }
     if (!next?.draft) return false
@@ -1645,7 +1676,7 @@ function mount(host, shell, options, seed) {
     loading.ready(root)
     // What a seed opened stood in no page yet when it took the focus.
     if (form) built.get(focusKey())?.focus()
-    else if (seed?.open) built.get('open:' + seed.open)?.focus()
+    else if (seed?.open) reveal(Promise.resolve(), seed.open, 'open:' + seed.open)
   }
   let ready = false
   begin()
@@ -1674,6 +1705,7 @@ function mount(host, shell, options, seed) {
       if (disposed) return
       disposed = true
       hideSheet()
+      list.dispose()
       for (const held of pickers.values()) held.handle.dispose()
       for (const held of cards.values()) held.handle.dispose()
       root.remove()
