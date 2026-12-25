@@ -1,5 +1,5 @@
 // Contract X: the small program that an agent's app or a run's provider starts. It holds no key, writes nothing and
-// starts nothing. Nothing it imports may reach hub/beam-host.js, which ends a process that has two arguments.
+// starts nothing.
 import {readFileSync, realpathSync, unlinkSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
 import {connect as connectHub} from './connector-channel.js'

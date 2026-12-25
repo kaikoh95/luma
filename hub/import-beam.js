@@ -9,7 +9,7 @@ export const keys = ['beamWorkflows']
 export const folders = []
 
 // What stands in the place of a step that today would not take: the replay stops there and shows this sentence. It is
-// cut as workflowStep of hub/beam.js cuts a label. An address never goes into it.
+// cut as a label was cut when a step was saved. An address never goes into it.
 function byHand(step) {
   const old = step?.op !== 'visit' && typeof step?.label === 'string' && !step.label.includes('://') ? step.label : ''
   const label = old ? ('Do this step yourself: ' + old).slice(0, 90).toWellFormed() : 'Do this step yourself.'

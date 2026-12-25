@@ -1,6 +1,6 @@
 // @ts-check
 // Contract 5.19: the device actions of one machine as work for its executor, and what that machine has told of its
-// apps, its Shortcuts and what is open on it. It does nothing by itself: act, inventory and open are handed in.
+// apps and its Shortcuts. It does nothing by itself: act and inventory are handed in.
 import {toolRows} from './action-registry.js'
 import {limits} from './engine-contract.js'
 import {sha} from './engine-identity.js'
@@ -62,7 +62,7 @@ export function createActions({act, clock}) {
       : []
     if (state === 'done') return answered('done', 'dispatched', request.action === 'ask_ai' ? words : [])
     if (state === 'failed') return answered('failed', 'dispatched', words)
-    // Nothing was begun, as with a browser that is not there.
+    // Nothing was begun, as with an app that is not there.
     if (state === 'refused') return answered('failed', null, words)
     throw new Error('no_answer')
   }
@@ -72,7 +72,6 @@ export function createActions({act, clock}) {
 
 const luma = {kind: 'luma', id: 'none', label: 'none'}
 const outside = {kind: 'external', id: 'none', label: 'none'}
-const owned = {kind: 'owner', id: 'none', label: 'none'}
 
 /** @param {object | null} [source] */
 const item = (kind, author, at, value, source = null) => ({
@@ -101,10 +100,9 @@ function page(all, start) {
 
 /**
  * @param {{clock: {now: () => number},
- *   inventory: (machine: string) => {apps: string[], shortcuts: string[], seenAt: number} | null,
- *   open: (machine: string, workspace: string) => {tabs: any[], beams: any[], flows: any[]} | null}} ports
+ *   inventory: (machine: string) => {apps: string[], shortcuts: string[], seenAt: number} | null}} ports
  */
-export function machineKind({clock, inventory, open}) {
+export function machineKind({clock, inventory}) {
   const offline = Object.freeze({ok: false, code: 'machine_offline'})
 
   function listed(input, field, kind, wanted) {
@@ -129,35 +127,9 @@ export function machineKind({clock, inventory, open}) {
     }
   }
 
-  function opened(input, requester) {
-    const told = open(input.machine, requester.workspace)
-    if (!told) return offline
-    const at = clock.now()
-    const source = (kind, id, revision) => ({kind, id, revision: revision ?? null, sha: null})
-    const looked = told.beams.filter(one => one.address)
-    const found = [
-      ...told.tabs.map(({tab, revision, address}) =>
-        item('tab', outside, at, {tab, revision, address}, source('tab', tab, revision))
-      ),
-      ...looked.map(({tab, beam, address}) => item('tab', outside, at, {tab, beam, address}, source('tab', tab, null))),
-      ...told.flows.map(({workflow, name, revision, address}) =>
-        item('recording', owned, at, {workflow, name, revision, address}, source('recording', workflow, revision))
-      )
-    ]
-    const {data, omitted} = page(found, 0)
-    return {
-      ok: true,
-      data,
-      omitted: omitted + told.beams.length - looked.length,
-      cursor: null,
-      evidence: {kind: 'digest', ref: 'open', sha: sha(data.map(one => one.value))}
-    }
-  }
-
   const reads = {
     'apps.search': ({input}) => listed(input, 'apps', 'app', (input.text ?? '').toLowerCase()),
-    'shortcuts.list': ({input}) => listed(input, 'shortcuts', 'shortcut', ''),
-    'browser.list': ({input, requester}) => opened(input, requester)
+    'shortcuts.list': ({input}) => listed(input, 'shortcuts', 'shortcut', '')
   }
   const unsupported = () => ({ok: false, code: 'unsupported'})
 

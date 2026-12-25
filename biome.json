@@ -9,8 +9,7 @@
       "site/connector/**/*.js",
       "site/lib/**/*.js",
       "scripts/action-tools.js",
-      "site/public/*.js",
-      "beam/*.js"
+      "site/public/*.js"
     ]
   },
   "assist": {
@@ -83,7 +82,6 @@
     {
       "includes": [
         "hub/agent-actions.js",
-        "hub/agent-browser.js",
         "hub/agent-cli.js",
         "hub/agent-connectors.js",
         "hub/agent-discovery.js",
@@ -94,8 +92,6 @@
         "hub/agent-tools.js",
         "hub/agent-workers.js",
         "hub/assist.js",
-        "hub/beam-host.js",
-        "hub/beam.js",
         "hub/browser-frame.js",
         "hub/browsers.js",
         "hub/cli-preferences.js",
@@ -165,9 +161,6 @@
         "web/app.js",
         "web/appearance.js",
         "web/assist.js",
-        "web/beam-view.js",
-        "web/browser-review.js",
-        "web/browser-surface.js",
         "web/builds.js",
         "web/chat-history.js",
         "web/chat-progress.js",
@@ -233,8 +226,7 @@
         "site/lib/tasks.js",
         "site/lib/universe.js",
         "site/public/*.js",
-        "!site/public/approve.js",
-        "beam/*.js"
+        "!site/public/approve.js"
       ],
       "formatter": {
         "enabled": false
@@ -280,12 +272,6 @@
       }
     },
     {
-      "includes": ["beam/*.js"],
-      "javascript": {
-        "globals": ["chrome"]
-      }
-    },
-    {
       "includes": ["tests/**/*.js", "!tests/release/**"],
       "linter": {
         "rules": {
@@ -319,7 +305,6 @@
                   "node:timers": "Use the scripted clock.",
                   "node:timers/promises": "Use the scripted clock.",
                   "playwright": "Browser checks belong in tests/release.",
-                  "playwright-core": "Browser checks belong in tests/release.",
                   "miniflare": "Worker checks belong in tests/release.",
                   "node:crypto": {
                     "importNames": ["randomBytes", "randomInt", "randomUUID"],

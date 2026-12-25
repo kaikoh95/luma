@@ -771,12 +771,3 @@ test('the gate at each handover', () => {
   h.rows.runs.get('run_w').restrictedTo = [machine]
   refused(at(h, 'handover', answer, owner, 'run_w'), 'needs_person')
 })
-
-// ---------------------------------------------------------------- a read on a machine
-
-test('a read on a machine is judged like web.read: its operation is reserved, whatever its retry says', () => {
-  const h = harness()
-  const answer = h.step('browser.read', {machine, tab: 'tab_1', address: 'https://a.example.com/'})
-  assert.equal(answer.ok, true, answer.code)
-  assert.ok(answer.changes.length > 0)
-})

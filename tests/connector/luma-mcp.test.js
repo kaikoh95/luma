@@ -214,7 +214,7 @@ test('a name of another form after --as ends the launcher with 2', async () => {
     )
 })
 
-test('the real file imports nothing that reaches hub/beam-host.js or a store, and writes no file', () => {
+test('the real file imports nothing that reaches a store, and writes no file', () => {
   const folder = new URL('../../hub/', import.meta.url)
   const reached = new Set()
   const walk = file => {
@@ -225,7 +225,7 @@ test('the real file imports nothing that reaches hub/beam-host.js or a store, an
   }
   walk('luma-mcp.js')
   assert.ok(reached.has('connector-route.js'))
-  const barred = readdirSync(folder).filter(file => file === 'beam-host.js' || /store|journal/.test(file))
+  const barred = readdirSync(folder).filter(file => /store|journal/.test(file))
   assert.deepEqual(
     barred.filter(file => reached.has(file)),
     []

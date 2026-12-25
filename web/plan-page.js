@@ -25,6 +25,7 @@ const CODES = {
   limit_reached: 'Something of it is still running, or a limit is reached.',
   invalid_input: 'Luma could not take that.',
   unsupported: 'That is not available here.',
+  removed_step: 'It uses a step that Luma no longer has.',
   not_found: 'It is no longer there.',
   not_owner: 'Only the owner can do that.',
   budget_reached: 'Nothing is left of its budget.',
@@ -739,6 +740,11 @@ function mount(host, shell, options, seed) {
       const prompt = node('p', 'scheduled-prompt', asked.text)
       prompt.dir = 'auto'
       out.push(prompt)
+    }
+    if (item.removed) {
+      const line = node('p', 'scheduled-prompt', item.removed)
+      line.dir = 'auto'
+      out.push(line)
     }
     if (item.kept) out.push(keptLine(item.body), ...ceilingBox(item))
     else out.push(holdBox(item), ...ceilingBox(item))

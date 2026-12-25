@@ -42,11 +42,7 @@ export const LUMA_CARDS = Object.freeze({
   'desktop.inspect': 'both',
   'devices.run.shortcut': 'full',
   'devices.run.session': 'full',
-  // These five are not among the tools that a program in a chat gets, and Luma's own models have no mode. Before
-  // browser.act is ever offered to a program: hub/engine-input.js relies on a press for a tab that the person hid.
-  'browser.act': 'asks',
-  'beam.act': 'asks',
-  'beam.replay': 'asks',
+  // These two are not among the tools that a program in a chat gets, and Luma's own models have no mode.
   'desktop.activate': 'asks',
   'machines.command': 'asks'
 })

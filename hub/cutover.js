@@ -86,6 +86,7 @@ const memberDoors = [
   'notes.choose',
   'notes.speech',
   'workflows.goals',
+  'workflows.recordings',
   'workflows.schedules',
   'clipboard.page',
   'providers.usage',
@@ -104,7 +105,7 @@ const isObject = value => value !== null && typeof value === 'object' && !Array.
 // history is what the owner says about chats, appended in the same way. live is the way of the entries named here:
 // they act on what is open on this machine, or on today's own data, and write nothing into a store.
 const live = [
-  ...['browser.control', 'browser.input', 'browser.open', 'browser.close'],
+  ...['browser.control', 'browser.input'],
   ...['providers.connector.add', 'providers.connector.remove', 'providers.connector.allow'],
   ...['providers.tool.add', 'providers.tool.remove']
 ]

@@ -267,3 +267,7 @@ textarea.lm-storage,input.lm-storage{position:absolute!important;visibility:hidd
 .ne-reference[role=button]{cursor:pointer}
 .ne-reference[role=button]:hover{text-decoration:underline}
 .lm-inspect a,.lm-preview a{color:var(--lm-green);margin-inline-end:12px}
+
+.wp-recordings{margin-top:24px}
+.wp-recordings summary{padding:13px 0;cursor:pointer;overflow-wrap:anywhere}
+.wp-recordings li{margin:4px 0;color:var(--library-copy);font-size:13px;overflow-wrap:anywhere}

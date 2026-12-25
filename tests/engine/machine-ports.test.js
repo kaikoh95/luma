@@ -1,12 +1,10 @@
 // Contract 5.19, PUT TOGETHER: what hub/machine-ports.js makes of today's hub for the engine, and the way live of
-// Contract 5.1. Today's hub, Beam, the browser and the device actions are doubles in memory.
+// Contract 5.1. Today's hub and the device actions are doubles in memory.
 import assert from 'node:assert/strict'
-import {mkdirSync, readFileSync, writeFileSync} from 'node:fs'
+import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {test} from 'node:test'
-import {Beams} from '../../hub/beam.js'
 import {openEngine} from '../../hub/cutover.js'
-import {createProducts} from '../../hub/engine-products.js'
 import {hostSecrets} from '../../hub/host-secrets.js'
 import {machineDoors} from '../../hub/machine-doors.js'
 import {machinePorts} from '../../hub/machine-ports.js'
@@ -15,7 +13,6 @@ import {eligible, matchesIntent} from '../../hub/requests.js'
 import {createSessions} from '../../hub/run-session.js'
 import {clock, random} from '../support/clock.js'
 import {createHarness} from '../support/gate.js'
-import {fakeTabs, shop} from '../support/tab.js'
 import {tempFolder} from '../support/temp.js'
 
 const ACCOUNT = '11111111-1111-4111-8111-111111111111',
@@ -100,11 +97,10 @@ const standIn = () => ({
 async function byHand(t, {hub = todayHub(), may = () => ({ok: true}), open = {}} = {}) {
   const dir = tempFolder(t)
   const tick = clock({at: START})
-  const browser = fakeTabs()
   const ports = machinePorts({
     base: base(),
     dir,
-    open: {clock: tick, browser: browser.start, serve: browser.serve, resolve: async () => '93.184.216.34', ...open}
+    open: {clock: tick, resolve: async () => '93.184.216.34', ...open}
   })
   const link = await ports.link({
     machine: OWN,
@@ -119,7 +115,7 @@ async function byHand(t, {hub = todayHub(), may = () => ({ok: true}), open = {}}
     await attached.close()
     await link.close()
   })
-  return {dir, tick, browser, ports, link}
+  return {dir, tick, ports, link}
 }
 
 const owner = {
@@ -131,7 +127,6 @@ const owner = {
   grant: 'none',
   origin: 'none'
 }
-const channel = {via: 'app', handle: null}
 
 // A host of the engine over a folder of the test, with the doors that the test hands in.
 async function hosted(t, engine) {
@@ -156,28 +151,6 @@ async function hosted(t, engine) {
   return {dir, tick, opened, call}
 }
 
-// The engine with the ports of this machine, as the caller of start() puts them together.
-function withPorts(t, {machines, hub, open} = {}) {
-  let ports
-  return hosted(t, ({dir, tick}) => {
-    ports = machinePorts({base: base(machines), dir, open: {clock: tick, ...open}})
-    return {
-      made: {dir, hub: hub ?? todayHub()},
-      engine: {
-        doors: ports.doors,
-        more: ports.more,
-        attach: ports.attach,
-        ports: {
-          link: ports.link,
-          catalogue: ports.catalogue,
-          products: createProducts({kinds: ports.kinds}),
-          web: ports.web
-        }
-      }
-    }
-  }).then(h => ({...h, ports}))
-}
-
 // ---------------------------------------------------------------- the way live
 
 test('browser.control through live writes nothing: the store has the bytes of before. An entry of another name with live is refused at the start', async t => {
@@ -186,7 +159,7 @@ test('browser.control through live writes nothing: the store has the bytes of be
   let sessions
   const h = await hosted(t, ({tick}) => {
     sessions = createSessions({clock: tick, newId: prefix => prefix + ++ids})
-    return {engine: {doors: machineDoors({sessions, tabs: () => null})}}
+    return {engine: {doors: machineDoors({sessions})}}
   })
   assert.equal(h.opened.fault, null)
   sessions.begin({
@@ -240,123 +213,7 @@ test('browser.control through live writes nothing: the store has the bytes of be
 
 // ---------------------------------------------------------------- references
 
-const reference = (kind, more) => ({
-  v: 1,
-  kind,
-  workspace: null,
-  id: null,
-  universe: null,
-  revision: null,
-  sub: null,
-  label: null,
-  ...more
-})
-
-test('a machine and a Beam are found as references by name, two of one name are ambiguous, and one of another account is not_found', async t => {
-  const machine = (name, account = ACCOUNT) => ({name, account, seenAt: START})
-  const beams = {
-    profiles: {beam_1: {name: 'Work Chrome'}, beam_2: {name: 'Pair'}, beam_3: {name: 'Pair'}},
-    tabs: new Map(),
-    links: new Map()
-  }
-  const h = await withPorts(t, {
-    machines: {
-      desk_1: machine('Studio'),
-      desk_2: machine('Twin'),
-      desk_3: machine('Twin'),
-      desk_4: machine('Guest', 'account_other')
-    },
-    open: {beams}
-  })
-  const resolve = (kind, more) => h.call('references.resolve', {reference: reference(kind, more)})
-
-  const studio = await resolve('machine', {label: 'Studio'})
-  assert.equal(studio.state, 'ok')
-  assert.deepEqual(
-    [studio.item.reference.kind, studio.item.reference.id, studio.item.reference.workspace, studio.item.title],
-    ['machine', 'desk_1', WORKSPACE, 'Studio']
-  )
-  assert.equal((await resolve('machine', {id: 'desk_3'})).item.title, 'Twin')
-  const twins = await resolve('machine', {label: 'Twin'})
-  assert.deepEqual(
-    [twins.state, twins.item, twins.candidates.map(one => one.reference.id)],
-    ['ambiguous', null, ['desk_2', 'desk_3']]
-  )
-  assert.deepEqual(await resolve('machine', {label: 'Guest'}), {state: 'not_found', item: null, candidates: []})
-  assert.equal((await resolve('machine', {id: 'desk_4'})).state, 'not_found')
-  assert.equal((await resolve('machine', {label: 'Studio', workspace: 'ws_other'})).state, 'not_found')
-
-  const work = await resolve('beam', {label: 'Work Chrome'})
-  assert.deepEqual([work.state, work.item.reference.id], ['ok', 'beam_1'])
-  assert.equal((await resolve('beam', {label: 'Pair'})).state, 'ambiguous')
-  assert.equal((await resolve('beam', {label: 'Nowhere'})).state, 'not_found')
-
-  const found = await h.call('references.search', {query: 'tw', kinds: ['machine', 'beam']})
-  assert.deepEqual(
-    found.items.map(one => one.reference.id),
-    ['desk_2', 'desk_3']
-  )
-})
-
 // ---------------------------------------------------------------- the recordings of Beam
-
-test('with the class browser at v1 the op saveWorkflow writes one row of the store, list shows it, delete takes it away, and luma.json keeps its bytes', async t => {
-  const home = tempFolder(t)
-  mkdirSync(join(home, 'apps', 'Google Chrome.app'), {recursive: true})
-  const file = join(home, 'luma.json')
-  const hub = todayHub({
-    data: {beams: {}, devices: []},
-    identity: () => ({id: 'owner'}),
-    save() {
-      writeFileSync(file, JSON.stringify(this.data))
-    }
-  })
-  hub.save()
-  const beam = new Beams(hub, home, {
-    home,
-    location: join(home, 'apps'),
-    platform: 'darwin',
-    now: () => START,
-    launch() {}
-  })
-  hub.beams = beam
-  const ask = data => beam.handle('mac', data, {local: true})
-
-  // Before attach there is no store to save into.
-  await assert.rejects(ask({op: 'saveWorkflow', name: 'Early', url: shop, steps: [{op: 'manual', label: 'Sign in'}]}), {
-    code: 'coordinator_offline'
-  })
-
-  const h = await withPorts(t, {hub})
-  const flows = () =>
-    h.opened.host.view
-      .rows('texts')
-      .filter(row => row.id.startsWith('text_flow_'))
-      .map(row => row.id)
-  const before = readFileSync(file)
-  const {workflow} = await ask({
-    op: 'saveWorkflow',
-    name: 'Look up',
-    url: shop,
-    steps: [{op: 'click', role: 'button', label: 'Show results'}]
-  })
-  assert.deepEqual(flows(), ['text_flow_' + workflow.id])
-  assert.deepEqual(h.opened.host.view.row('texts', 'text_flow_' + workflow.id).author, {
-    kind: 'owner',
-    id: ACCOUNT,
-    label: 'none'
-  })
-  const chat = '33333333-3333-4333-8333-333333333333'
-  assert.deepEqual((await ask({op: 'list', chat})).workflows, [{id: workflow.id, name: 'Look up', revision: 1}])
-  assert.deepEqual(await ask({op: 'delete', id: workflow.id, revision: 1}), {deleted: workflow.id})
-  assert.deepEqual(flows(), [])
-  assert.deepEqual((await ask({op: 'list', chat})).workflows, [])
-  assert.deepEqual(readFileSync(file), before)
-
-  // close takes the port away again.
-  await h.opened.close()
-  assert.equal(hub.beamFlows, null)
-})
 
 // ---------------------------------------------------------------- today's rules, asked by the catalogue
 
@@ -494,85 +351,6 @@ test("allows gives today's answer of eligible with direct for each action on an 
 })
 
 // ---------------------------------------------------------------- what is open
-
-const click = name => ({op: 'click', role: 'button', name})
-
-test('open gives no tab of another workspace, none that the person has in hand and none that was made private, also after its task has ended', async t => {
-  let stopped = false
-  const h = await byHand(t, {may: () => (stopped ? {ok: false, state: 'stopped', code: 'stopped'} : {ok: true})})
-  const {doors, kinds} = h.ports
-  const door = (entry, input, requester = owner) => doors[entry].run({input, requester, channel})
-  const list = (requester = owner) =>
-    kinds[1]
-      .read(null, {action: 'browser.list', input: {machine: OWN}, requester})
-      .data.filter(item => item.kind === 'tab')
-      .map(item => item.value.tab)
-
-  const first = await door('browser.open', {address: shop})
-  h.browser.pages.at(-1).state.controls.add('One')
-  const second = await door('browser.open', {address: 'https://news.example.com/today'})
-  assert.deepEqual(list(), [first.tab, second.tab])
-  // Another workspace sees nothing, and another machine is not here.
-  assert.deepEqual(list({...owner, workspace: 'ws_other'}), [])
-  assert.equal(
-    kinds[1].read(null, {action: 'browser.list', input: {machine: 'machine_2'}, requester: owner}).code,
-    'machine_offline'
-  )
-
-  // A task on the first tab, whose second control is not there, so that it waits.
-  const requester = {
-    kind: 'coordinator',
-    id: 'surface_app',
-    account: ACCOUNT,
-    machine: OWN,
-    grant: 'none',
-    origin: 'none'
-  }
-  const done = h.link.send(OWN, {
-    id: 'msg_1',
-    op: 'do',
-    body: {
-      v: 1,
-      operation: 'op_1',
-      run: 'run_1',
-      step: 0,
-      action: 'browser.act',
-      version: 2,
-      target: {kind: 'tab', id: first.tab, revision: first.revision},
-      digest: 'd1',
-      input: {machine: OWN, tab: first.tab, address: shop, goal: 'Buy', steps: [click('One'), click('Two')]},
-      requester,
-      actor: {...requester, id: 'task_1'},
-      workspace: WORKSPACE,
-      base: null,
-      policy: {},
-      epoch: 1,
-      deadline: START + 600_000,
-      receiptId: 'rcpt_1',
-      attempt: 1,
-      needsApprover: false,
-      approver: null
-    }
-  })
-  await h.tick.advance(1000)
-  const view = async () => (await door('browser.sessions', {})).sessions[0]
-  const control = async op =>
-    door('browser.control', {session: (await view()).id, revision: (await view()).revision, op})
-
-  // The person takes the tab: it is in hand, and no turn is told of it.
-  assert.equal((await control('take_over')).view.state, 'yours')
-  assert.deepEqual(list(), [second.tab])
-  assert.equal((await control('private')).view.private, true)
-  assert.deepEqual(list(), [second.tab])
-
-  // The task ends, the owner has the tab again, and it stays private.
-  stopped = true
-  await h.tick.advance(1000)
-  const reply = await done
-  assert.equal(reply.ok, true)
-  assert.equal((await view()).state, 'ended')
-  assert.deepEqual(list(), [second.tab])
-})
 
 // ---------------------------------------------------------------- the machine of a turn's device action
 

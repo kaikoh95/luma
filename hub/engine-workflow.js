@@ -3,6 +3,7 @@
 // the steps that were sealed when the run was opened, and the journal's steps, receipts and states.
 import {asks, childOf, limits, requesterOf, whole} from './engine-contract.js'
 import {canonical, sha} from './engine-identity.js'
+import {removedSteps} from './workflow-definition.js'
 
 const kinds = new Set(['step', 'human', 'result', 'shape'])
 // A step starts only when every required one stands at one of these.
@@ -20,6 +21,8 @@ function compile(definition) {
     nodes.set(node.id, node)
   }
   if (unsupported.length) return refused('unsupported-step', unsupported)
+  const removed = removedSteps(definition)
+  if (removed) return refused('unsupported-step', removed.at)
 
   const onRoute = id => nodes.has(id) && (nodes.get(id).kind === 'result' || isStep(nodes.get(id)))
   const out = new Map(),

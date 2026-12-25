@@ -10,7 +10,7 @@ import {bodyAt} from './engine-products.js'
 import {choiceOf} from './provider-choices.js'
 import {createIndex, termsOf} from './universe-index.js'
 import {toldOf} from './universe-walk.js'
-import {definitionOf, drawnFrom} from './workflow-definition.js'
+import {definitionOf, drawnFrom, removedSteps} from './workflow-definition.js'
 
 const tables = {automation: 'automations', schedule: 'schedules', goal: 'goals'}
 const day = 86400000
@@ -145,6 +145,9 @@ export function automationsKind({clock, offered, drawn = null, index = createInd
       return at(view, {...target, kind: 'automation'}) ? {ok: true} : fail('stale_revision')
     if (row.id !== 'automations.run') return {ok: true}
     if (target.revision !== null && target.revision !== held.revision) return fail('stale_revision')
+    const removed = removedSteps(held.body)
+    // A refusal's sentences are fixed ones, so the one that names the step goes as the value of the field.
+    if (removed) return fail('invalid_input', {at: removed.say})
     return drifted(held) ? fail('invalid_input', {at: 'automation'}) : {ok: true}
   }
 
@@ -238,7 +241,11 @@ export function automationsKind({clock, offered, drawn = null, index = createInd
     // A workflow of instructions alone has no drawing to refuse.
     const fresh = !draft && row.body.mode === 'instructions' ? {ok: true} : made
     const body = draft ? (made.ok ? made.body : null) : row.body
-    return one(row, checked(view, row.id, body, draft ? draft.body.digest : sha(row.body), fresh))
+    const removed = body && removedSteps(body)
+    return one(
+      row,
+      checked(view, row.id, body, draft ? draft.body.digest : sha(row.body), removed ? {ok: false, ...removed} : fresh)
+    )
   }
 
   // The goals or the schedules that the reader may read: one, those that the words find, or all of them by title.

@@ -6,7 +6,7 @@ import {openJournal} from '../../hub/engine-journal.js'
 import {done, engineWorld} from '../support/engine.js'
 import {other} from '../support/gate.js'
 
-const input = {machine: other, tab: 'tab_1', address: 'https://example.com/a'}
+const input = {machine: other, tool: 'tool_1', arguments: []}
 const receiptOf = command => ({
   v: contractVersion,
   id: command.receiptId,
@@ -33,7 +33,7 @@ test('a read on a machine goes as look, is one step with required false, reserve
   const sent = []
   let answering = false
   const w = await engineWorld({
-    script: async RUN => (await RUN.step({action: 'browser.read', input, callId: 'use_1'}), done),
+    script: async RUN => (await RUN.step({action: 'connectors.call', input, callId: 'use_1'}), done),
     link: {
       send: async (machine, message) => {
         sent.push([machine, message.op])
@@ -44,7 +44,7 @@ test('a read on a machine goes as look, is one step with required false, reserve
   })
   const {ids} = await w.ask()
   const view = w.journal.view
-  const reads = () => view.steps(ids.run).filter(one => one.action === 'browser.read')
+  const reads = () => view.steps(ids.run).filter(one => one.action === 'connectors.call')
   assert.deepEqual(sent, [[other, 'look']])
   assert.equal(reads().length, 1)
   assert.equal(reads()[0].required, false)

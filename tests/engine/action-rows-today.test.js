@@ -41,23 +41,12 @@ test('adding the rows of today leaves the 40 published tools as they were', () =
 })
 
 test("each action of today is offered to every turn, to the owner's turns or to none, as the contract lists it", () => {
-  const every = [
-    'browser.read',
-    'browser.act',
-    'beam.read',
-    'beam.act',
-    'beam.replay',
-    'data.save',
-    'desktop.inspect',
-    'desktop.activate'
-  ]
+  const every = ['data.save', 'desktop.inspect', 'desktop.activate']
   const ownerTurns = [
     'luma.navigate',
     'skills.use',
     'connectors.call',
     'workflows.save',
-    'browser.list',
-    'beam.manage',
     'screens.control',
     // Contract 6.8: the command in words, for the owner's own turns.
     'machines.command'
@@ -86,7 +75,6 @@ test("each action of today is offered to every turn, to the owner's turns or to 
     'schedules.change',
     'providers.manage',
     'history.read',
-    'beam.record',
     'screens.view',
     'phone.preview',
     'notes.publish',
@@ -144,27 +132,9 @@ test('saving, activating and running a workflow are three separate actions', () 
   assert.equal(new Set(three.map(([, id]) => id)).size, 3)
 })
 
-const step = {op: 'click', role: 'button', name: 'Go'}
-const task = {
-  machine: 'machine-1',
-  tab: 'tab-1',
-  revision: 4,
-  address: 'https://site.example/',
-  goal: 'Open the page',
-  steps: [step]
-}
-
-test('a tab task with no step, 21 steps or an unknown kind of step or role is refused with its place', () => {
-  const answer = steps => full.validate(full.action('browser.act'), {...task, steps})
-  const refused = at => ({ok: false, code: 'invalid_input', at})
-  assert.equal(answer([step]).ok, true)
-  assert.equal(answer(Array(20).fill(step)).ok, true)
-  assert.deepEqual(answer([]), refused('steps'))
-  assert.deepEqual(answer(Array(21).fill(step)), refused('steps'))
-  assert.deepEqual(answer([{...step, op: 'drag'}]), refused('steps.0.op'))
-  assert.deepEqual(answer([step, {...step, role: 'slider'}]), refused('steps.1.role'))
-})
-
-test('a tab task has its tab with its revision as the target', () => {
-  assert.deepEqual(full.targetOf(full.action('browser.act'), task), {kind: 'tab', id: 'tab-1', revision: 4})
+test('no action row is of Beam or of a Luma browser', () => {
+  assert.deepEqual(
+    rows.map(row => row.id).filter(id => /^(beam|browser)\./.test(id)),
+    []
+  )
 })

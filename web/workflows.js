@@ -100,7 +100,7 @@ export function drawingRows(engine){
 }
 export function instructionMentions(field,references){
   return mentionField(field,{references,chooseReference(from,to,value,item){
-    const addition=item?.text && !byRevision(item) && item.kind!=='Beam'?value+'\n'+item.text+'\n':value
+    const addition=item?.text && !byRevision(item)?value+'\n'+item.text+'\n':value
     const size=field.value.length-(to-from)+addition.length
     if(field.maxLength>0 && size>field.maxLength){
       field.setCustomValidity('The selected reference does not fit in this instruction.')
@@ -522,7 +522,7 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
     if(references.notes) candidates.splice(Math.min(2,candidates.filter(r=>r.kind==='Workflow').length),0,
       {kind:'Note',name:'Search Notes',detail:'Type @note and a word from your note',search:true})
     const terms=filter.split(/\s+/)
-    const category=['workflow','machine','goal','schedule','tool','chat','beam'].find(k=>terms[0]===k || terms[0]===k+'s')
+    const category=['workflow','machine','goal','schedule','tool','chat'].find(k=>terms[0]===k || terms[0]===k+'s')
     if(category) terms.shift()
     const matches=candidates.filter(r=>(!category || r.kind.toLowerCase()===category) &&
       terms.every(term=>(r.kind+' '+r.name+(r.kind==='Tool'?' '+r.id:'')).toLowerCase().includes(term)))
@@ -556,7 +556,7 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
       if(field.value.startsWith('@Universe[')) return close()
       return suggest(0,field.value.length,[searchKind,field.value].filter(Boolean).join(' '))
     }
-    if(!field.value.includes('@') || field.value.slice(0,field.selectionStart).endsWith('@Beam ')) return close()
+    if(!field.value.includes('@')) return close()
     const {selectionStart:from,selectionEnd:to}=field
     const match=from===to && /(?:^|[\s(])@([^@\r\n[\]]{0,112})$/u.exec(field.value.slice(0,to))
     if(match) suggest(to-match[1].length-1,to,match[1])

@@ -45,7 +45,6 @@ import { Goals } from './goals.js'
 import {localModels} from './intelligence.js'
 import {universeRuntime} from './universe.js'
 import {universeGraphLimit,universeOriginalLimit} from '../web/universe-crypto.js'
-import {Beams} from './beam.js'
 import { Hub, Problem, requireThat, secret } from './core.js'
 import {patientFetch} from './model-wire.js'
 
@@ -611,9 +610,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       return hub.universe.classify(baseId,data.id,data.scope==='local',data.draft)
     if(local && !get && path==='/v1/universe-enrollment')
       return hub.universe.enrollment(baseId,data)
-    if(!get && path==='/v1/beam') return hub.beams.handle(self,data,{local})
     if (get && path==='/v1/state'){
-      const snapshot={...hub.state(self),...hub.beams.summary(self),intelligence:hub.intelligence(self),pool:pool.state(self),metrics:hub.providerLink?.usage(self),assistance:assistance.status(self),...(local?{cloud:cloud.status,linkedMac:linked.info,webOrigin:browsers.origin,unattended:[...unattended],addresses:hosts(),network:networks.has(lastHost)?lastHost:null,activeNetworks:[...networks.keys()],
+      const snapshot={...hub.state(self),intelligence:hub.intelligence(self),pool:pool.state(self),metrics:hub.providerLink?.usage(self),assistance:assistance.status(self),...(local?{cloud:cloud.status,linkedMac:linked.info,webOrigin:browsers.origin,unattended:[...unattended],addresses:hosts(),network:networks.has(lastHost)?lastHost:null,activeNetworks:[...networks.keys()],
       lanProblem:[...selectedHosts()].some(h=>!networks.has(h))?'A paired address is offline. Reconnect to Wi-Fi or Tailscale, or pair again.':''}:{})}
       const field=local?ENGINEHOST.door.info():null
       if(field) snapshot.engine=field
@@ -717,8 +715,6 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   // (8) the home network, the portal and linked computers. Nothing of it runs earlier, so no device sees an empty Luma.
   async function goOutside() {
     browsers=new BrowserAccess({hub,listener,listen,loopback:browserOrigin==='loopback',hosts,isTailscaleIPv4})
-    hub.beams=new Beams(hub,dir)
-    await hub.beams.start().catch(()=>console.error('Unable to start the optional Beam service.'))
     await reconcile()
     if(browserOrigin==='loopback') await browsers.open()
     linked.poll()
@@ -742,7 +738,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   }
   // Everything that was made, whichever part the start reached.
   function shut() {
-    hub?.beams?.close();hub?.terminal?.close();assistance?.close();sessions?.close();cloud?.close();browsers?.close()
+    hub?.terminal?.close();assistance?.close();sessions?.close();cloud?.close();browsers?.close()
     for(const timer of timers) clearInterval(timer)
     for(const host of networks.keys()) closeLan(host)
     return ENGINEHOST?.close()

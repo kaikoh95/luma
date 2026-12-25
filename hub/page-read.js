@@ -5,10 +5,9 @@ import {createHash} from 'node:crypto'
 import {Resolver} from 'node:dns/promises'
 import {get as httpsGet} from 'node:https'
 import {BlockList, isIP} from 'node:net'
-import {publicStart} from '../web/browser-review.js'
 import {Problem} from './core.js'
 
-// THE ADDRESS RULE, for the reader, a task tab, Beam and a site that the owner opens.
+// THE ADDRESS RULE, for the reader and for a site that the owner opens.
 const invalid = 'Use a public HTTPS page without sign-in, credentials, ports, query parameters or fragments.'
 const maxURL = 495 // An address stays short enough to be shown whole in an approval of 500 characters.
 const privateSuffix =
@@ -122,6 +121,65 @@ export async function browserAddress(hostname, resolver = new Resolver({timeout:
     return ip
   } finally {
     resolver.cancel()
+  }
+}
+
+// Shared by the address field and the manual tab launcher. Inspect the raw
+// path before URL normalization, including query keys and hash routes.
+function publicStart(value) {
+  if (typeof value !== 'string' || value.length > 495 || !value.isWellFormed() || /[\s\\\p{C}]/u.test(value))
+    return false
+  const [base, ...suffix] = value.split(/[?#]/)
+  const match = /^https:\/\/([a-z0-9.-]+)(\/.*)?$/i.exec(base)
+  if (!match) return false
+  try {
+    const url = new URL(value),
+      host = url.hostname
+    if (
+      url.href.length > 495 ||
+      host !== match[1].toLowerCase() ||
+      host.length > 253 ||
+      !/\.[a-z]{2,63}$/.test(host) ||
+      url.pathname.includes('//') ||
+      /(?:^|\.)(?:local|localhost|localdomain|internal|intranet|home|lan|private|corp|arpa|onion|i2p|test|example|invalid|ts\.net)$/i.test(
+        host
+      )
+    )
+      return false
+    const labels = host.split('.')
+    if (!labels.every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) return false
+    const parts = suffix
+      .flatMap(s => s.split(/[&/]/))
+      .flatMap(pair => {
+        const [key, ...values] = pair.split('=')
+        const name = decodeURIComponent(key)
+          .normalize('NFKC')
+          .replace(/[-_. ]/g, '')
+        if (
+          values.length &&
+          /(?:code|token|secret|auth|signature|password|session|credential|passkey|apikey|accesskey|^(?:key|sig|pin|ticket|state|jwt|sid|pwd|otp))$/i.test(
+            name
+          )
+        )
+          throw Error()
+        return [key, ...values].map(v => v.replaceAll('+', ' '))
+      })
+    return [...labels, ...(match[2] || '').split('/'), ...parts].every(raw => {
+      const part = decodeURIComponent(raw).normalize('NFKC')
+      return (
+        part !== '.' &&
+        part !== '..' &&
+        /^[\p{L}\p{N}\p{M}._~()! '-]*$/u.test(part) &&
+        !/(?:^|[-_. ])(?:log[-_ ]?(?:in|out|on)|sign[-_ ]?(?:in|out|up)|register|sso|oauth2?|auth|authorize|authentication|callback|accounts?|admin|sessions?|password|passcode|reset|verify|activate|confirm|invites?|join|pair|unsubscribe|webhooks?|checkout|payment|billing|delete|tokens?|secret|api[-_ ]?key|bearer|private)(?:$|[-_. ])/i.test(
+          part
+        ) &&
+        !/(?:^|[._-])(?:sk-|xai-|gh[pousr]_|github_pat_|AIza|eyJ)[\w-]{8,}|[a-z\d]{32,}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}/i.test(
+          part
+        )
+      )
+    })
+  } catch {
+    return false
   }
 }
 

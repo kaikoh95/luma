@@ -11,7 +11,6 @@ import {hostSecrets} from '../../hub/host-secrets.js'
 import {machineLink} from '../../hub/machine-link.js'
 import {machinePorts} from '../../hub/machine-ports.js'
 import {clock as scripted, random} from '../support/clock.js'
-import {fakeTabs} from '../support/tab.js'
 import {tempFolder} from '../support/temp.js'
 
 const account = '11111111-1111-4111-8111-111111111111',
@@ -272,11 +271,10 @@ test('a computer with a link: the far end starts after the first HOME with the d
 test('the executor of a far coordinator keeps its own store, far.db, beside machine.db, and answers under the device of the link', async t => {
   const dir = tempFolder(t)
   const time = scripted({at: 1_800_000_000_000})
-  const browser = fakeTabs()
   const ports = machinePorts({
     base: {catalogue: {}, doors: {}, attach: async () => ({close: async () => {}})},
     dir,
-    open: {clock: time, browser: browser.start, serve: browser.serve, resolve: async () => '93.184.216.34'}
+    open: {clock: time, resolve: async () => '93.184.216.34'}
   })
   const given = {program: 'test', secret: async () => Buffer.alloc(32, 7), epoch: 1, made: false}
   const link = await ports.link({...given, machine: 'machine_own', may: () => ({ok: true})})

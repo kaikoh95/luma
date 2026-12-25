@@ -563,13 +563,13 @@ test('the page asks for nothing of the note list or of old runs before they are 
     answers: {'workflows.run': () => ({steps})}
   })
   // The card reads its workflow, and nothing of a run.
-  assert.deepEqual(on.asked(), ['workflows.list', 'workflows.read'])
+  assert.deepEqual(on.asked(), ['workflows.list', 'workflows.recordings', 'workflows.read'])
 
   on.all()
     .find(node => node.dataset.run === 'op_9')
     .click()
   await flush()
-  assert.deepEqual(on.asked(), ['workflows.list', 'workflows.read', 'workflows.run'])
+  assert.deepEqual(on.asked(), ['workflows.list', 'workflows.recordings', 'workflows.read', 'workflows.run'])
   assert.deepEqual(on.calls.at(-1)[1], {operation: 'op_9'})
   assert.equal(on.one('wp-run').querySelector('pre').textContent, 'It is there.')
 })

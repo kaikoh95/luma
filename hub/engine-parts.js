@@ -22,15 +22,11 @@ import {createReconcile} from './engine-reconcile.js'
 import {createEngine} from './engine.js'
 import {createContract, createStamp, createToolCall} from './connector.js'
 import {createExecutor} from './engine-executor.js'
-import {createTab} from './engine-tab.js'
 import {serve, connect, pair} from './connector-channel.js'
 import {run} from './luma-mcp.js'
 import {createCodec} from './connector-mcp.js'
 import {createSurfaces} from './engine-surfaces.js'
-import {createTabs} from './engine-browser.js'
-import {createInput} from './engine-input.js'
 import {createPresence, createPressDoor} from './engine-press.js'
-import {createBeamTask} from './engine-beam.js'
 import {createAppTask} from './engine-app.js'
 import {createProducts} from './engine-products.js'
 
@@ -60,15 +56,11 @@ export const engineParts = Object.freeze({
   stamp: createStamp,
   toolCall: createToolCall,
   executor: createExecutor,
-  tab: createTab,
   channel: Object.freeze({serve, connect, pair}),
   launcher: run,
   codec: createCodec,
   surfaces: createSurfaces,
-  tabs: createTabs,
-  input: createInput,
   press: Object.freeze({createPresence, createPressDoor}),
-  beam: createBeamTask,
   appTask: createAppTask,
   products: createProducts
 })
