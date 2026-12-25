@@ -6,6 +6,7 @@ import {withNamed} from './provider-catalogue.js'
 import {levels} from './engine-levels.js'
 import {restriction} from './engine-isolation.js'
 import {isSystem} from './universe-walk.js'
+import {computersOf} from './universe-home.js'
 
 const offline = new Set(['machine_offline', 'coordinator_offline'])
 // How long a poll is held where nothing asks for a shorter beat.
@@ -282,7 +283,7 @@ export function createMachine({
     const label = connection ? (view.connection(connection)?.label ?? null) : null
     // These are rows and no ITEMs, so each counts with the row of its Universe.
     const only = restriction([
-      ...all.flatMap(item => (item.universe === 'none' ? [item] : [item, view.row('universes', item.universe)])),
+      ...all.flatMap(item => [item, {restrictedTo: computersOf(view, item)}]),
       ...(along?.restricted ?? []).map(restrictedTo => ({restrictedTo}))
     ])
     return {

@@ -2318,3 +2318,13 @@ test('a removal sent again with the same key is answered with the first operatio
   await w.put('automation', 'flow_1', {restrictedTo: []})
   refused(await w.check({...call, key: null}), 'not_found', '5')
 })
+
+test('a run in a Universe that leaves a computer out does not get it as target', async () => {
+  const w = await gateWorld()
+  const call = w.call({requester: w.agent, ...task(), action: 'tasks.run'})
+  await w.put('universe', 'work', {restrictedTo: [other], body: {}})
+  call.universe = 'work'
+  refused(await w.check(call), 'target_not_granted', '4')
+  call.universe = null
+  passed(await w.check(call))
+})

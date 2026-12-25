@@ -25,6 +25,7 @@ import {
 import {canonical, keyed, operationId, sha} from './engine-identity.js'
 import {restriction} from './engine-isolation.js'
 import {askOn, ofDraft, ofSchedule, ownMode, runMode} from './engine-levels.js'
+import {openingHome} from './universe-home.js'
 import {fullMode, markOf, ofConnection} from './step-marks.js'
 import {choose as chooseSetting, choiceOf} from './provider-choices.js'
 import {aiNeeded} from './engine-ai.js'
@@ -138,6 +139,7 @@ const callOf = fields => ({
   minted: false,
   review: false,
   run: null,
+  universe: null,
   origin: null,
   operation: null,
   handoff: null,
@@ -1929,6 +1931,8 @@ export function createEngine({ports, parts}) {
     })
   }
 
+  const universeField = home => (home === 'none' ? {} : {universe: home})
+
   // Who drafted the automation or the schedule, as the journal keeps an author: with no label.
   const drafter = author => (author ? {...author, label: 'none'} : null)
 
@@ -1956,7 +1960,8 @@ export function createEngine({ports, parts}) {
           deadline: ends.length ? Math.min(...ends) : null,
           automation: {id: input.automation, revision: flow.revision, digest: flow.digest, steps: definition.id},
           draftedBy: drafter(flow.draftedBy),
-          about: null
+          about: null,
+          ...universeField(openingHome(at, {automation: input.automation, parent: run}))
         }
       ],
       {run: child, operation}
@@ -3408,7 +3413,8 @@ export function createEngine({ports, parts}) {
       deadline = null,
       minted = false,
       review = false,
-      about = null
+      about = null,
+      universe = null
     } = request
     const row = registry.action(action)
     const made = await append(
@@ -3421,6 +3427,14 @@ export function createEngine({ports, parts}) {
           drafted: !!(about && products.item(at, about)?.draftedBy)
         })
         const bound = askFor(row, input, flow)
+        const home = openingHome(at, {
+          automation: flow ? input.automation : null,
+          about,
+          chat: input.chat ?? null,
+          page: universe
+        })
+        // A plain command of the first Universe is the person's own press, and no Universe holds it back.
+        const inUniverse = flow || channel?.via === 'schedule' || action === 'luma.ask' || home !== 'none'
         const checked = gate.check(
           at,
           callOf({
@@ -3438,7 +3452,8 @@ export function createEngine({ports, parts}) {
             review,
             run,
             about,
-            ask: bound
+            ask: bound,
+            universe: inUniverse ? home : null
           })
         )
         if (!checked.ok) {
@@ -3505,7 +3520,8 @@ export function createEngine({ports, parts}) {
               draftedBy: drafter(
                 flow?.draftedBy ?? (about?.kind === 'schedule' ? products.item(at, about)?.draftedBy : null)
               ),
-              about
+              about,
+              ...universeField(home)
             }
           ],
           {run, operation}
@@ -3606,7 +3622,8 @@ export function createEngine({ports, parts}) {
         asked: [0],
         deadline: null,
         automation: null,
-        draftedBy: null
+        draftedBy: null,
+        ...universeField(openingHome(at, {parent: handoff.run}))
       }
     }
   }

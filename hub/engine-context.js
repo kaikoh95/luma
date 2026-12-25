@@ -6,6 +6,7 @@ import {turnReaders} from './engine-isolation.js'
 import {picks, sendsAs, takesPdf} from './engine-routes.js'
 import {createIndex} from './universe-index.js'
 import {isSystem, walk} from './universe-walk.js'
+import {computersOf} from './universe-home.js'
 import {missing} from './products-automations.js'
 import {productGuide} from './universe.js'
 
@@ -113,10 +114,7 @@ function quotedBody({kind, body}) {
 // Contract E: 'none' where nothing is restricted, [] where no machine is left.
 const narrow = (held, only) =>
   only === 'none' ? held : held === 'none' ? [...only] : held.filter(machine => only.includes(machine))
-const restrictionOf = (view, item) =>
-  item.universe === 'none'
-    ? item.restrictedTo
-    : narrow(item.restrictedTo, view.row('universes', item.universe)?.restrictedTo ?? 'none')
+const restrictionOf = (view, item) => narrow(item.restrictedTo, computersOf(view, item))
 
 // Who a reader is told wrote a row. What a connection drafted stays its text after the owner saved it.
 const authorOf = row => row.draftedBy ?? row.author

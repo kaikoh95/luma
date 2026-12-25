@@ -41,6 +41,7 @@ import {
 import {drawnFrom} from './workflow-definition.js'
 import {workflowPlan} from '../web/workflow-plan.js'
 import {turnReaders} from './engine-isolation.js'
+import {computersIn, resolvedIn} from './universe-home.js'
 import {nameOf} from './connector-standing.js'
 import {choiceOf} from './provider-choices.js'
 import {noteFacts} from './products-notes.js'
@@ -346,8 +347,21 @@ export function createGate(parts) {
     if (row.second !== 'none' && !rights.scopes.has(row.second)) no('scope_needed', '4')
   }
 
+  // A run in a Universe that leaves a computer out does not get it as target. A run that is not there yet is judged
+  // by the Universe that the call would open it in; a plain command of the first Universe is in none.
+  function leftOut(view, runId, opening, machine) {
+    const run = runId ? view.run(runId) : null
+    const universe = run
+      ? run.kind === 'command' && !run.universe
+        ? null
+        : resolvedIn(view, run.universe, run.account)
+      : opening && resolvedIn(view, opening)
+    const only = universe ? computersIn(view, universe) : 'none'
+    return only !== 'none' && !only.includes(machine)
+  }
+
   // 4d: a named machine or provider, then any other target.
-  function target4(view, row, rights, requester, input, target) {
+  function target4(view, row, rights, requester, input, target, runId = null, opening = null) {
     const {machine, provider, universe} = askOn(row.id, input, machineId)
     if (typeof machine === 'string') {
       const known = catalogue.machine(machine)
@@ -363,6 +377,8 @@ export function createGate(parts) {
           : rights.providers === 'all' || [...rights.providers].some(pair => pair.startsWith(machine + '/')))
       if (!granted) no('target_not_granted', '4')
       if (typeof provider === 'string' && rights.providers !== 'all' && !rights.providers.has(machine + '/' + provider))
+        no('target_not_granted', '4')
+      if (requester.account.standing === 'owner' && leftOut(view, runId, opening, machine))
         no('target_not_granted', '4')
     }
     if (typeof universe === 'string' && rights.universes !== 'all' && !rights.universes.has(universe))
@@ -570,7 +586,7 @@ export function createGate(parts) {
     const may = machine => {
       const other = {...input, machine}
       try {
-        target4(view, row, rights, requester, other, targetFrom(row, other))
+        target4(view, row, rights, requester, other, targetFrom(row, other), runId)
         return true
       } catch (error) {
         if (error instanceof No) return false
@@ -1262,7 +1278,7 @@ export function createGate(parts) {
     attended4(view, row, requester, call.run)
     scope4(row, rights)
     const input = isObject(call.input) ? call.input : {}
-    target4(view, row, rights, requester, input, targetFrom(row, input))
+    target4(view, row, rights, requester, input, targetFrom(row, input), call.run, call.universe)
     ceiling4(view, row, input, doorOf(view, admission, requester), call.run, asStep)
     // 4h: of all steps only one of an ask opens a child run.
     const opener = view.operation(view.run(call.run)?.operation)?.action
@@ -1596,7 +1612,7 @@ export function createGate(parts) {
       const row = registry.action(stored.action),
         input = inputOf(view, stored)
       scope4(row, rights)
-      target4(view, row, rights, requester, input, stored.target)
+      target4(view, row, rights, requester, input, stored.target, stored.run)
       ceiling4(view, row, input, doorOf(view, admission, requester), stored.run, false)
       read5(view, requester, row, input, stored.target, [], [], stored.operation)
     }
@@ -1722,7 +1738,7 @@ export function createGate(parts) {
     const requester = requesterOf(dispatch, dispatch.admission)
     const rights = access.rights(view, requester)
     scope4(row, rights)
-    target4(view, row, rights, requester, input, dispatch.target)
+    target4(view, row, rights, requester, input, dispatch.target, stored.run)
     ceiling4(view, row, input, doorOf(view, dispatch.admission, requester), stored.run, false)
     if (STEPS.includes(dispatch.origin)) within4j(view, stored.run, row, input)
     const readBy = readers(view, row, input, stored.run, null)
@@ -1801,7 +1817,7 @@ export function createGate(parts) {
     const rights = access.rights(view, requester)
     offered4(row, requester, asStep, rights.all)
     scope4(row, rights)
-    target4(view, row, rights, requester, input, target)
+    target4(view, row, rights, requester, input, target, stored?.run ?? call.run, call.universe)
     const runId = stored?.run ?? call.run
     ceiling4(view, row, input, doorOf(view, admission, requester), runId, asStep)
 
@@ -1989,7 +2005,7 @@ export function createGate(parts) {
     const rights = access.rights(view, judged)
     offered4(row, judged, asStep, rights.all)
     scope4(row, rights)
-    target4(view, row, rights, judged, args, target)
+    target4(view, row, rights, judged, args, target, handoff.run)
     ceiling4(view, row, args, doorOf(view, admission, judged), handoff.run, asStep)
     const to = readers(view, row, args, handoff.run, asStep ? raised.origin : null)
     read5(view, judged, row, args, target, to, handoff.pinned, raised.operation)

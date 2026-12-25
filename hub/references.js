@@ -106,7 +106,8 @@ export function createReferences({products, isolation, readers, more = {}}) {
   function hit(view, thing, {body = thing.row.body, revision = thing.row.revision, sub = null, line = null} = {}) {
     const {kind, row, diagram} = thing
     const title = titleOf(view, thing)
-    const universe = row.universe === 'none' ? null : row.universe
+    // Only an entry is named with its Universe: a note or the rest keeps its link when it moves.
+    const universe = (kind === 'universe' || kind === 'universe-entry') && row.universe !== 'none' ? row.universe : null
     return {
       reference: {
         v: 1,

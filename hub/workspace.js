@@ -7,13 +7,16 @@ import {publishedCopy} from './import-notes.js'
 import {pageOf} from './workspace-pages.js'
 import {pack} from './workspace-texts.js'
 import {textSha} from './workspace-import.js'
+import {isThere, written as storedName} from './universe-home.js'
 import {canonical, seal, wrap} from '../web/workspace-crypto.js'
 import {mergeText} from '../web/workspace-merge.js'
 import {fitsNoteDocument, moveNoteAnchor} from '../web/note-lines.js'
 import {diagrams as diagramsOf, indexBlocks, open as openIndex, reindex, stored} from '../web/note-blocks.js'
 
 const page = 200
-const fieldNames = ['text', 'title', 'pinned', 'draft']
+const fieldNames = ['text', 'title', 'pinned', 'draft', 'universe']
+// The fields that lie on the row and not in its body.
+const onRow = new Set(['status', 'title', 'universe'])
 const mediaNames = ['transcript', 'name']
 const ops = ['create', 'edit', 'delete', 'restore', 'resolve', 'publish', 'unpublish']
 const choices = ['restore', 'new', 'discard']
@@ -43,7 +46,7 @@ const has = (object, name) => object !== null && Object.hasOwn(object, name)
 const fits = value => typeof value !== 'string' || fitsNoteDocument(value)
 // A text or a title in an on. null stands for a field that the row lacks.
 const words = value => value === undefined || value === null || (typeof value === 'string' && fits(value))
-const get = (row, name) => (name === 'status' || name === 'title' ? row[name] : row.body[name]) ?? null
+const get = (row, name) => (onRow.has(name) ? row[name] : row.body[name]) ?? null
 
 // ---------------------------------------------------------------- the form of a submit
 const plainName = value =>
@@ -55,6 +58,7 @@ const plainName = value =>
   value !== '..' &&
   Buffer.byteLength(value) <= 240
 function validField(name, value) {
+  if (name === 'universe') return typeof value === 'string' && value.length > 0 && value.length <= 76
   if (name === 'transcript') return typeof value === 'string' && fits(value)
   if (name === 'name') return plainName(value)
   if (name === 'text') return typeof value === 'string' && fits(value)
@@ -114,7 +118,7 @@ const valueOf = (change, name) =>
 const lay = (row, values) => {
   const next = {...row, body: {...row.body}}
   for (const [name, value] of Object.entries(values)) {
-    if (name === 'status' || name === 'title') next[name] = value
+    if (onRow.has(name)) next[name] = value
     else next.body[name] = value
   }
   return next
@@ -345,7 +349,7 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
   function newNote(id, fields, from) {
     const at = new Date(clock.now()).toISOString()
     // A pin and a draft mark stand only where they were given, as in the copy of the device that made the note.
-    const {text = '', title = null, ...marks} = fields
+    const {text = '', title = null, universe = from?.universe ?? 'none', ...marks} = fields
     const author = member ? {kind: 'member', id: account, label: 'none'} : {kind: 'owner', id: 'none', label: 'none'}
     return {
       kind: 'note',
@@ -360,7 +364,7 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
       restrictedTo: from?.restrictedTo ?? 'none',
       draftOf: 'none',
       ownerOfChat: 'none',
-      universe: 'none',
+      universe,
       status: 'known',
       operation: null,
       digest: null,
@@ -515,7 +519,8 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
 
   // One submit inside its transaction: what it answers and what it writes.
   function apply(view, device, replica, request, {exact = false} = {}) {
-    const {operation, kind, id, base, on, line} = request
+    const {operation, kind, id, base, line} = request
+    let {on} = request
     const media = kind === 'media'
     const table = media ? 'media' : 'notes'
     // Over what was sent, also where the held row carries more.
@@ -538,10 +543,22 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
       return {changes: [...changes, edit], value: {ok: true, outcome, revision, n: edit.value.n, held, line: current}}
     }
 
-    if (request.change.op === 'resolve') return resolve(view, replica, request, digest, row, answer)
+    // The first Universe stands as 'none' in a row, so it is read so wherever a change or its on names it.
+    const stored = fields =>
+      has(fields, 'universe') ? {...fields, universe: storedName(view, fields.universe)} : fields
+    let sent = request.change
+    on = stored(on)
+    if (sent.fields) {
+      sent = {...sent, fields: stored(sent.fields)}
+      const to = sent.fields.universe
+      // A member has no Universes. A note goes only to one that is there.
+      if (to !== undefined && (member || (to !== 'none' && !isThere(view, to)))) return {value: no('invalid_input')}
+    }
+
+    if (request.change.op === 'resolve') return resolve(view, replica, {...request, on}, digest, row, answer)
 
     const otherLine = line !== null && line !== current
-    const change = otherLine && request.change.op === 'delete' ? carried(request, row) : request.change
+    const change = otherLine && sent.op === 'delete' ? carried({change: sent, on}, row) : sent
     const context = {otherLine, id, make: newNote, before: row && !media ? beforeDeletion(view, row) : () => ({})}
     // A media edit that is not held takes a proposal of an engine away, also where it says what stands.
     const judged = (change, on) => {
