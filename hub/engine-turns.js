@@ -588,6 +588,16 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
           const {key, separate_from, wait, ...input} = use.input
           const action = handOver ? 'tasks.run' : offered.get(use.name)
           const given = handOver ? {machine: input.machine, provider: input.provider, goal: input.goal} : input
+          // What went along by itself and is kept from that computer stays here. That is said, and stops nothing.
+          const held = action === 'tasks.run' && keptFrom(view(), RUN.id, CALLSPEC.manifest, given.machine)
+          if (held) {
+            if (!handOver) {
+              data(held, {kind: 'result', author: LUMA})
+              continue
+            }
+            const {id, change} = await RUN.text(held, LUMA)
+            return end('done', null, {reply: id, changes: [change]})
+          }
           // A task that names no mode takes the person's choice, here so that the gate and its card name it too. Never
           // for a connection or for another account.
           const mode =
@@ -646,6 +656,24 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
       RUN.signal.removeEventListener('abort', abort)
       release?.()
     }
+  }
+
+  // The sentence for a hand-over that an entry of the Universe, sent along by itself, does not allow, or null. One
+  // that the person named keeps its refusal.
+  function keptFrom(view, runId, manifest, machine) {
+    const asked = view.operation(view.run(runId).operation)
+    const named = JSON.parse(view.text(asked.input).text).references ?? []
+    for (const {kind, id, restrictedTo} of manifest ?? []) {
+      if (!['universe', 'universe-entry'].includes(kind) || named.some(one => one.id === id)) continue
+      const row = view.row('universes', id)
+      const whole = kind === 'universe' ? null : view.row('universes', row?.universe)?.restrictedTo
+      const only = [restrictedTo, whole].find(list => Array.isArray(list) && !list.includes(machine))
+      if (!only) continue
+      const name = at => catalogue.machine(at)?.name ?? 'another computer'
+      const entry = kind === 'universe' ? 'A standing instruction' : '“' + row.title + '”'
+      return `${entry} is kept to ${only.map(name).join(' and ') || 'no computer'}, so this was not handed to ${name(machine)}.`
+    }
+    return null
   }
 
   return Object.freeze({first, run, whole})

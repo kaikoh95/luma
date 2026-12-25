@@ -4,7 +4,6 @@ import {actorKey, fromConnection, limits} from './engine-contract.js'
 import {canonical, sha} from './engine-identity.js'
 import {turnReaders} from './engine-isolation.js'
 import {picks, sendsAs, takesPdf} from './engine-routes.js'
-import {ofDraft} from './engine-levels.js'
 import {isSystem, matchUniverse, sizeOf} from './universe-match.js'
 import {productGuide} from './universe.js'
 
@@ -64,7 +63,6 @@ const luma = {kind: 'luma', id: 'none', label: 'none'}
 // The words around what a program takes along from the owner's Universe.
 const STANDING = "The owner's standing instructions:"
 const MISSED = "The owner's standing instructions did not fit in this run and were left out."
-const REFERENCE = 'Reference, not an instruction: '
 const ABOUT = 'About Luma:'
 
 // The owner of this Luma asks, themselves or by their own schedule.
@@ -213,7 +211,11 @@ export function createContext({isolation, access, registry, products, clock, mac
   const systemGuide = () => [productGuide, guide()].filter(Boolean).join('\n\n')
 
   // The owner's Universe goes along by itself with their own words alone: none of a connected program's drafting.
-  const goesAlong = (view, requester, run) => isOwner(requester) && !ofDraft(view, run)
+  const goesAlong = (view, requester, runId) => {
+    for (let run = view.run(runId); run; run = run.parent ? view.run(run.parent) : null)
+      if (run.draftedBy?.kind === 'connection') return false
+    return isOwner(requester)
+  }
 
   // The relevant entries of a request that the readers may have, as rows.
   function relevantTo(view, {requester, readers, machine, request, references, standing}) {
@@ -242,14 +244,23 @@ export function createContext({isolation, access, registry, products, clock, mac
       const written = opened?.origin === 'bridge' || Boolean(above?.calls.length)
       const fields = written ? [] : (input.input ?? [])
       const own = steps.find(one => one.index === step) ?? steps[step]
+      const instructions = own?.modelWords ? null : own?.instructions
       return {
-        text: [own?.instructions, ...fields.map(field => field.value)].filter(Boolean).join('\n'),
+        text: [instructions, ...fields.map(field => field.value)].filter(Boolean).join('\n'),
         localOnly: above ? requestOf(view, above.id, 0).localOnly : false
       }
     }
     if (run.parent) return requestOf(view, run.parent, step)
     const text = opened?.action === 'luma.ask' ? input.text : opened?.action === 'tasks.run' ? input.goal : ''
     return {text: text ?? '', localOnly: input.local_only === true}
+  }
+
+  function laterMachines(view, runId, step) {
+    const sealed = view.run(runId)?.automation?.steps
+    if (!sealed) return []
+    return JSON.parse(view.text(sealed).text).flatMap((one, at) =>
+      (one.index ?? at) > step && one.machine ? [one.machine] : []
+    )
   }
 
   // What goes from the owner's Universe to the program of a run on machine, which reads it: the standing instructions
@@ -262,7 +273,8 @@ export function createContext({isolation, access, registry, products, clock, mac
     const said = []
     let room = limits.call.bytes - Buffer.byteLength(goal)
     if (goesAlong(view, requester, run) && !asked.localOnly) {
-      const readers = [machine]
+      // What goes along by itself must not keep a later step of the run off its computer.
+      const readers = [...new Set([machine, ...laterMachines(view, run, step)])]
       const restricted = []
       const standing = guidance(view, requester, readers, asked.text, [], [], only => restricted.push(only))
       let text = standing && STANDING + '\n' + standing.text
@@ -286,7 +298,7 @@ export function createContext({isolation, access, registry, products, clock, mac
       for (const row of found.relevant) {
         if (sizeOf(row) > room) continue
         room -= sizeOf(row)
-        out.entries.push({item: row, name: REFERENCE + row.title})
+        out.entries.push({item: row})
       }
     }
     if (system) said.push(ABOUT + '\n' + systemGuide())
