@@ -316,7 +316,7 @@ final class PermissionGuideState: ObservableObject {
     @Published private(set) var settingsHint: String?
     @Published private(set) var setup: Hub.SetupStatus?
     @Published var displaySetup: DisplaySetup?
-    @Published var showTools = false
+
     @Published var alertsFirst = false
     var notificationAccessChanged: (() -> Void)?
     var didReview: ((String) -> Void)?
@@ -449,7 +449,6 @@ final class PermissionGuide: NSObject {
     }
 
     var navigate: ((DashboardNavigation.Destination) -> Void)?
-    var configureDisplay: ((DisplaySetup.Action, NSWindow) -> Void)?
     var displayEligible: Bool { DisplaySetup.eligible(granted: state.screenReady, pairings: state.pairings) }
     var virtualDisplayReport: String? { state.displaySetup?.virtualDisplayReport }
     var permissionReviewReport: String { state.permissionReviewReport }
@@ -552,7 +551,6 @@ final class PermissionGuide: NSObject {
         checkedAtLaunch = true
         if !alertsFirst { state.markSeen() }
         state.alertsFirst = alertsFirst
-        state.showTools = false
         dismissBanner()
         if window == nil {
             let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 606, height: 600),
@@ -564,9 +562,6 @@ final class PermissionGuide: NSObject {
             panel.tabbingMode = .disallowed
             panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
             let content = NSHostingView(rootView: PermissionPanel(state: state,
-                configureDisplay: { [weak self, weak panel] action in
-                    if let panel { self?.configureDisplay?(action, panel) }
-                },
                 navigate: { [weak self, weak panel] destination in
                     panel?.close()
                     self?.navigate?(destination)
@@ -614,7 +609,6 @@ private struct PermissionBanner: View {
 
 private struct PermissionPanel: View {
     @ObservedObject var state: PermissionGuideState
-    var configureDisplay: (DisplaySetup.Action) -> Void
     var navigate: (DashboardNavigation.Destination) -> Void
     var close: () -> Void
 
@@ -640,38 +634,28 @@ private struct PermissionPanel: View {
                     }
                     Spacer()
                 }
-                Picker("Setup", selection: $state.showTools) {
-                    Text("Mac permissions").tag(false)
-                    Text("AI & devices").tag(true)
-                }.labelsHidden().pickerStyle(.segmented)
             }
             .padding(.horizontal, 22).padding(.top, 16).padding(.bottom, 12)
             Divider()
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 12) {
-                    if state.showTools {
-                        tools
-                    } else {
-                        if state.alertsFirst { alerts }
-                        if state.fullControlFirst { trustedControls }
-                        supervised
-                        if !state.fullControlFirst { trustedControls }
-                        if !state.alertsFirst { alerts }
-                        Text(state.settingsHint ?? "If macOS asks you to restart Luma, quit and reopen the app.")
-                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
+                    if state.alertsFirst { alerts }
+                    if state.fullControlFirst { trustedControls }
+                    supervised
+                    if !state.fullControlFirst { trustedControls }
+                    if !state.alertsFirst { alerts }
+                    Text(state.settingsHint ?? "If macOS asks you to restart Luma, quit and reopen the app.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }.frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 22).padding(.vertical, 12)
             }
             .scrollIndicators(.visible)
             .frame(minHeight: 0, maxHeight: .infinity)
-            .id(state.showTools ? "tools" : state.alertsFirst ? "alerts" : state.fullControlFirst ? "control" : "screen")
+            .id(state.alertsFirst ? "alerts" : state.fullControlFirst ? "control" : "screen")
             Divider()
             HStack {
-                if !state.showTools {
-                    Button("Check again", systemImage: "arrow.clockwise") { Task { await state.refresh() } }
-                        .disabled(state.requesting != nil)
-                }
+                Button("Check again", systemImage: "arrow.clockwise") { Task { await state.refresh() } }
+                    .disabled(state.requesting != nil)
                 Spacer()
                 Button("Done", action: close).keyboardShortcut(.defaultAction)
             }.padding(16)
@@ -723,25 +707,6 @@ private struct PermissionPanel: View {
         if display != .ready {
             Label(display.message, systemImage: "exclamationmark.triangle")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
-        if let setup = state.displaySetup {
-            VStack(alignment: .leading, spacing: 7) {
-                Label("Display options", systemImage: "display").font(.callout.weight(.medium))
-                Text("Let approved connections wake a sleeping monitor while this Mac stays awake and unlocked.")
-                    .font(.callout).foregroundStyle(.secondary)
-                Button(setup.displayReady ? "Turn off display wake…" : "Keep display ready…") {
-                    configureDisplay(.displayReady)
-                }
-                if setup.virtualDisplayAvailable {
-                    Text(setup.virtualDisplayAutomatic ?
-                         "Luma can add a virtual display automatically when no monitor is connected." :
-                         "No monitor? Add an experimental virtual display and choose it as the main display in System Settings.")
-                        .font(.callout).foregroundStyle(.secondary)
-                    Button(setup.virtualDisplay ? "Remove virtual display…" : "Virtual display…") {
-                        configureDisplay(.virtualDisplay)
-                    }
-                }
-            }.disabled(state.requesting != nil || state.trustBusy)
         }
     }
 
@@ -858,61 +823,6 @@ private struct PermissionPanel: View {
                 }
             }.disabled(state.requesting != nil || state.trustBusy).padding(16)
         }
-    }
-
-    private var agentStatus: String {
-        switch state.setup?.agent {
-        case .ready: return "Agent is ready. Check provider details in Luma intelligence."
-        case .local: return "Agent is ready with a local model."
-        case .external: return "Agent is ready with an external provider."
-        case .off: return "Agent is off or needs a provider."
-        case nil: return "Check Luma intelligence for provider availability."
-        }
-    }
-
-    private var tools: some View {
-        Group {
-            section("Luma intelligence", icon: "sparkles") {
-                Text(agentStatus).font(.callout.weight(.medium))
-                Text("Choose your own AI account, API connection or local model. Luma can use all available built-in tools. Optional MCP tools need your approval. Chat files and calculations work without screen sharing or Full Disk Access.")
-                Text("Luma is free. No extra subscription. Your provider’s rates and limits still apply. External providers may receive prompts, recent messages and tool results.")
-                    .font(.callout).foregroundStyle(.secondary)
-                ViewThatFits(in: .horizontal) {
-                    HStack { agentButtons }
-                    VStack(alignment: .leading) { agentButtons }
-                }
-            }
-            section("Connect another device", icon: "laptopcomputer.and.iphone") {
-                Text("Press Pair here and on your other device, then type one code on the other side.")
-                if #available(macOS 15, *) {
-                    Text("Review it in System Settings → Privacy & Security → Local Network.")
-                        .font(.callout).foregroundStyle(.secondary)
-                }
-                HStack {
-                    Button("Pair…") { navigate(.screen(.pair)) }
-                    if state.setup?.linked == true {
-                        Button("Manage connection…") { navigate(.screen(.join)) }
-                    }
-                }
-            }
-            section("Clipboard history", icon: "doc.on.clipboard") {
-                Text("Choose whether to share copied text or files with this account. Open Clipboard History and choose Manage to review automatic capture.")
-                Button("Open Clipboard History") { navigate(.history) }
-            }
-        }.fixedSize(horizontal: false, vertical: true)
-    }
-
-    @ViewBuilder private var agentButtons: some View {
-        Button("Luma intelligence…") { navigate(.agentSetup) }
-            .buttonStyle(.borderedProminent).tint(.teal)
-        Button("AI provider settings…") { navigate(.screen(.settings)) }
-    }
-
-    private func section<Body: View>(_ title: String, icon: String, @ViewBuilder controls: () -> Body) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Label(title, systemImage: icon).font(.headline).accessibilityAddTraits(.isHeader)
-            controls()
-        }.cardStyle()
     }
 
     private func permission(_ permission: MacPermission) -> some View {

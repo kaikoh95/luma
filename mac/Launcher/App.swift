@@ -78,9 +78,6 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             self?.showCoordinator(destination)
         }
         permissions.notificationAccessChanged = { [weak self] in self?.bridge.refresh() }
-        permissions.configureDisplay = { [weak self] action, panel in
-            self?.openDisplaySetup(action, on: panel)
-        }
         permissions.didReview = { [weak self] review in
             guard let self, hub?.ready == true else { return }
             updateDisplayDefaults()

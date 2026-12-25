@@ -1050,7 +1050,7 @@ $('#preview-open').onclick=async()=>{
   }catch{toast('Could not open the preview. Try reopening Luma.')}
 }
 const lumaError='That is not available now.'
-const assistant=mountConductor({chatFrame:()=>chats,navigate:navigateLuma,screen:()=>assist.appTask(),settings:requestAgentSetup})
+const assistant=mountConductor({chatFrame:()=>chats,navigate:navigateLuma,screen:()=>assist.appTask()})
 async function navigateLuma({page}){
   const dest=({organizer:'notes',machines:'pool',clips:'clipboard'})[page]||page
   if(!online || !ownerRow({}) || !ownerScreens.includes(dest) || overlays.includes(dest) || dialog.open) return

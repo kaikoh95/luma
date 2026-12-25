@@ -11,7 +11,7 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
   function render() {
     const {linkedMac:mac,webOrigin}=state()
     return `<section class="machines">
-      <button data-do="install"><span class="tile teal">${icon('Download')}</span><span class="flex"><b>Install on another device</b><span class="meta">${webOrigin?'Private Tailscale link active':'GitHub releases and AI setup prompts'}</span></span>${icon('ChevronRight')}</button>
+      
       <button data-do="link-mac"><span class="tile blue">${icon('Laptop')}</span><span class="flex"><b>${mac?'Manage connection · '+esc(mac.accountName):'Pair'}</b><span class="meta">${mac?esc(mac.name)+' · '+(mac.online?'Online':'Offline'):'Connect this computer with a code or private link'}</span></span>${icon('ChevronRight')}</button>
     </section>`
   }

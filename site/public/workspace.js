@@ -169,7 +169,6 @@ function dropEngine(){
   productHost.remove()
 }
 const discover=(data,signal)=>task('agent',data,undefined,signal)
-const settings=()=>$('agent-setup').click()
 let accountUniverse,coordinatorUniverse
 const universeRuntime={
   status:()=>task('universeEnrollment',{op:'status'}),
@@ -239,10 +238,8 @@ function workspaceScope(){
     JSON.stringify([generation,peer.pool,peer.id,latest.account?.id,latest.account?.role]):''
 }
 // The call of Luma shows the chat of v1 in its frame. Nothing of a turn of before reaches it.
-const assistant=mountConductor({discover,settings,references,
-  submit:async()=>{throw Error('Open the chat to continue.')},
-  stop:async()=>{},open:id=>showChat(id),navigate:({page}={})=>{if(page) view.go(page)},
-  popupChat:()=>{},chatFrame:()=>newChats?.on()?newChats:null,screen:()=>screen?.appTask()})
+const assistant=mountConductor({chatFrame:()=>newChats?.on()?newChats:null,navigate:({page}={})=>{if(page) view.go(page)},
+  screen:()=>screen?.appTask()})
 function syncLuma(){
   const scope=latest?.engine && !computerNotice({state:latest,release:releaseTag})?workspaceScope():''
   assistant.sync({scope,agent:latest?.agent,devices:latest?.devices,available:!!scope,sessions:[],
