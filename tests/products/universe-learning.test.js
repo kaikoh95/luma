@@ -10,6 +10,8 @@ import {newUniverse} from '../../web/universe-client.js'
 import {clock as scripted} from '../support/clock.js'
 import {head, reserved, runOpened, stateEntry, stepOpened, textRow} from '../support/journal-entries.js'
 import {createStore} from '../support/store.js'
+import {sha} from '../../hub/engine-identity.js'
+import {eventOf} from '../../hub/universe-lesson.js'
 
 const T0 = 1_800_000_000_000
 const account = 'account-ada',
@@ -129,13 +131,13 @@ async function open(t, {answers = [], graph = graphOf('Home')} = {}) {
 }
 
 // A turn of the chat that was answered by a program, so no call of Luma's stands in it.
-async function turn(w, chat, n, text, {requester = owner, learn = true, local_only} = {}) {
+async function turn(w, chat, n, text, {requester = owner, learn = true, local_only, universe} = {}) {
   const at = {machine, provider: 'claude'}
   const x = {run: 'run_' + n, operation: 'op_' + n, requester, account, workspace}
   await w.journal.transact(
     () => ({
       entries: [
-        runOpened({...x, chat, turn: 'turn_' + n, kind: 'turn', parent: null}),
+        {...runOpened({...x, chat, turn: 'turn_' + n, kind: 'turn', parent: null}), ...(universe && {universe})},
         reserved({
           ...x,
           action: 'luma.ask',
@@ -220,4 +222,54 @@ test('what is asked again and again is proposed as a draft, never a workflow, an
   await turn(w, 'chat_4', 4, text)
   await w.rest()
   assert.deepEqual(w.view.rows('drafts'), [])
+})
+
+const workId = '11111111-2222-4333-8444-555555555555'
+const two = () => graphOf('Home', {universes: [{...graphOf('Work'), id: workId}]})
+
+test('a lesson from a chat in Work lands in Work', async t => {
+  const w = await open(t, {answers: [lesson()], graph: two()})
+  await turn(w, 'chat_w', 1, 'Summarise the plan', {universe: workId})
+  await turn(w, 'chat_w', 2, 'No, shorter', {universe: workId})
+  await w.rest()
+  assert.equal(w.calls.length, 1)
+  assert.equal(w.lessons().length, 0)
+  assert.equal(w.local.graph.universes[0].entries.length, 1)
+  assert.equal(w.learner.list()[0].universe, workId)
+})
+
+test('asked twice in Work and once in Home proposes nothing, a third time in Work proposes there', async t => {
+  const w = await open(t, {graph: two()})
+  const text = 'Write the weekly sales report'
+  await turn(w, 'chat_1', 1, text, {universe: workId})
+  await turn(w, 'chat_2', 2, text, {universe: workId})
+  await w.rest()
+  await w.time.advance(86_400_000)
+  await turn(w, 'chat_3', 3, text)
+  await w.rest()
+  assert.deepEqual(w.view.rows('drafts'), [])
+  await turn(w, 'chat_4', 4, text, {universe: workId})
+  await w.rest()
+  const [draft] = w.view.rows('drafts')
+  assert.equal(draft.universe, workId)
+  assert.equal(JSON.parse(w.calls.at(-1).input.user).requests.length, 3)
+})
+
+test('a lesson that waited for a Universe to be chosen goes to the first one', async t => {
+  const w = await open(t, {answers: [lesson()], graph: two()})
+  await turn(w, 'chat_a', 1, 'Summarise the plan')
+  await turn(w, 'chat_a', 2, 'No, shorter')
+  const event = eventOf({digest: sha, workspace, run: 'run_2'})
+  const value = {event, run: 'run_2', at: T0, origin: null, universe: null, entry: null, code: null, until: T0 + 1}
+  await w.journal.transact(
+    () => ({
+      entries: [head({type: 'setting', name: 'lesson.' + event, value: {...value, state: 'pending'}}, {run: null})],
+      changes: []
+    }),
+    {flush: true, lane: 'background'}
+  )
+  await w.restart()
+  await w.rest()
+  assert.equal(w.lessons().length, 1)
+  assert.equal(w.local.graph.universes[0].entries.length, 0)
 })

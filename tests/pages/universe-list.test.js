@@ -292,7 +292,6 @@ test('a lesson that waits for a destination shows its choice, its reason and Und
   const page = await mounted({
     universes: many(3),
     lessons: [
-      {...value, event: 'les_1', state: 'pending', action: null, at: 1000, until: 2000, title: null, apply: null},
       {
         ...value,
         event: 'les_2',
@@ -320,21 +319,14 @@ test('a lesson that waits for a destination shows its choice, its reason and Und
   const cards = page.one('universe-list-lessons').querySelectorAll('.universe-list-lesson')
   assert.deepEqual(
     cards.map(card => card.dataset.event),
-    ['les_1', 'les_2', 'les_3']
+    ['les_2', 'les_3']
   )
-  // The one that waits: its reason and its choice. The learner undoes a filed one alone.
-  assert.match(cards[0].textContent, /More than one Universe could keep it/)
-  assert.deepEqual(page.words(cards[0]), ['Choose a Universe'])
-  await page.press(cards[0], 'Choose a Universe')
-  await page.press(page.sheet(), 'Universe 1 · 00000001')
-  assert.deepEqual(page.did, [['universe', {op: 'lesson-choose', event: 'les_1', universe: idOf(1)}]])
-
   const filed = page.one('universe-list-lessons').querySelectorAll('.universe-list-lesson')
-  assert.match(filed[1].textContent, /Added by Luma/)
-  assert.match(filed[1].textContent, /Prune in March/)
-  assert.match(filed[2].textContent, /Updated by Luma/)
-  assert.match(filed[2].textContent, /The source is gone/)
-  await page.press(filed[1], 'Undo')
+  assert.match(filed[0].textContent, /Added by Luma/)
+  assert.match(filed[0].textContent, /Prune in March/)
+  assert.match(filed[1].textContent, /Updated by Luma/)
+  assert.match(filed[1].textContent, /The source is gone/)
+  await page.press(filed[0], 'Undo')
   assert.deepEqual(page.did.at(-1), ['universe', {op: 'lesson-undo', event: 'les_2'}])
 })
 

@@ -102,11 +102,14 @@ export function prepareNotePreview(hub,self,data,metrics,{receipt,guard,universe
     return selected
   }
   const choice=check(),instruction=modes.get(mode)
+  // A note that is not saved has no ID, so the owner's page names its Universe. A saved note's own counts first.
+  const named=data.universe===undefined?undefined:hub.adapters?.notes?.universeNamed?.(data.universe)
+  requireThat(named!==null && (data.universe===undefined || named),400,'Choose a Universe that is there.')
   requireThat(data.target===undefined || data.target===choice.machine,400,'Choose a writing machine.')
   requireThat(provider===undefined || data.target!==undefined || choice.machine===baseId,
     400,'Choose a writing machine.')
   requireThat(instruction && data.consent===true &&
-    Object.keys(data).every(key=>['op','mode','provider','text','revision','instructions','consent','target','model','effort'].includes(key)),
+    Object.keys(data).every(key=>['op','mode','provider','text','revision','instructions','consent','target','model','effort','universe'].includes(key)),
     400,'Choose a writing tool and confirm the selected model.')
   requireThat(valid(data.text),400,'Choose valid text for the writing preview.')
   requireThat((mode!=='custom' && instructions==='') ||
@@ -132,7 +135,7 @@ export function prepareNotePreview(hub,self,data,metrics,{receipt,guard,universe
   }
   const run=async()=>{
     check()
-    const entries=receipt?.universe??await hub.universe?.retrieve(self,[instructions,data.text].filter(Boolean).join('\n\n'),[],{includeDiagramReferences:true,universe})
+    const entries=receipt?.universe??await hub.universe?.retrieve(self,[instructions,data.text].filter(Boolean).join('\n\n'),[],{includeDiagramReferences:true,universe:universe??named})
     check()
     let result
     try{

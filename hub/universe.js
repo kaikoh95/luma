@@ -165,7 +165,7 @@ export function universeRuntime(hub,cloud,{fetcher=fetch,keychain}={}){
   async function enrollment(self,data){
     if(!owner(self)) throw new Problem(403,'Sign in on this coordinator and link its owner workspace.')
     watch()
-    if(data.op==='lesson-undo' || data.op==='lesson-choose' || data.op==='proposal-no' || data.op==='line-keep' || data.op==='line-remove'){
+    if(data.op==='lesson-undo' || data.op==='proposal-no' || data.op==='line-keep' || data.op==='line-remove'){
       const adapter=hub.adapters?.knowledge
       if(!adapter) throw refused(503,'coordinator_offline')
       return adapter.lesson(data.op,data)

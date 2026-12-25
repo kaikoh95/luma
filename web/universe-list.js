@@ -303,6 +303,10 @@ export function mount(host, SHELL, seed, parts = {}) {
     }
     holder.replaceChildren(stage)
     land()
+    // The lessons of another Universe do not stay while this one's are read.
+    learned.hidden = true
+    learned.replaceChildren()
+    lessons().catch(nothing)
     if (parked) {
       current.view.park()
       current.parked = true
@@ -577,14 +581,16 @@ export function mount(host, SHELL, seed, parts = {}) {
 
   // ---------------------------------------------------------------- lessons (Contract 5.23)
   async function lessons() {
+    const universe = current?.item.id ?? null
     let got
     try {
-      got = await client.call('knowledge.lessons', {universe: null, cursor: null})
+      got = await client.call('knowledge.lessons', {universe, cursor: null})
     } catch {
       return
     }
-    if (disposed) return
-    const shown = (got?.items ?? []).filter(one => one.state === 'pending' || one.state === 'filed')
+    // Those of the Universe on the page alone.
+    if (disposed || universe !== (current?.item.id ?? null)) return
+    const shown = (got?.items ?? []).filter(one => one.state === 'filed')
     learned.hidden = !shown.length
     learned.replaceChildren(...(shown.length ? [make('h2', '', 'Learned by Luma'), ...shown.map(lesson)] : []))
   }
@@ -612,19 +618,6 @@ export function mount(host, SHELL, seed, parts = {}) {
       lessons().catch(nothing)
       reload().catch(nothing)
     })
-    if (one.state === 'pending') {
-      const until = day(one.until)
-      card.append(
-        make('strong', '', 'A lesson waits for a Universe'),
-        make(
-          'p',
-          'universe-list-reason',
-          'More than one Universe could keep it, so Luma asks.' + (until ? ' It waits until ' + until + '.' : '')
-        ),
-        button('universe-list-pick', 'Choose a Universe', from => choose(one.event, from))
-      )
-      return card
-    }
     // A lesson whose source was deleted is found by no search any more.
     const facts = [day(one.at), one.code === 'source_gone' ? 'The source is gone' : ''].filter(Boolean)
     card.append(
@@ -636,25 +629,6 @@ export function mount(host, SHELL, seed, parts = {}) {
     // The chat that it was learned in.
     if (one.chat && SHELL.go) card.append(button('universe-list-undo', 'Open chat', () => SHELL.go('chat', one.chat)))
     return card
-  }
-
-  // A lesson that waits: the person names the Universe that keeps it.
-  function choose(event, from) {
-    const asked = ask('Which Universe?', from)
-    for (const item of items.filter(one => one.id && one.can?.edit))
-      asked.body.append(
-        act('universe-list-which', titleOf(item), async () => {
-          asked.close()
-          try {
-            await SHELL.today('universe', {op: 'lesson-choose', event, universe: item.id})
-            if (!disposed) say('The lesson goes to “' + nameOf(item) + '”.')
-          } catch {
-            if (!disposed) say('The lesson was not kept. Try again.')
-          }
-          if (!disposed) lessons().catch(nothing)
-        })
-      )
-    asked.footer.append(act('', 'Cancel', () => asked.close()))
   }
 
   // ---------------------------------------------------------------- start
@@ -672,11 +646,10 @@ export function mount(host, SHELL, seed, parts = {}) {
     }
     if (disposed) return
     await open(first())
-    lessons().catch(nothing)
   }
   const view = /** @type {any} */ (document.defaultView)
   view?.addEventListener?.('pagehide', save)
-  if (seed?.go) follow(seed.go).then(() => lessons().catch(nothing))
+  if (seed?.go) follow(seed.go)
   else start()
 
   return {

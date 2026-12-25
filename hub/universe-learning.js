@@ -10,8 +10,8 @@ import {helperCall, helperRoutes} from './helper-calls.js'
 import {credentialIn} from './universe.js'
 import {keeperOf, learnerOf} from './universe-doors.js'
 import {habitOf} from './universe-habits.js'
+import {homeOf, homeOfChat, written} from './universe-home.js'
 import {
-  destinationOf,
   ENDED,
   eventOf,
   fileLesson,
@@ -30,7 +30,6 @@ import {
 const QUIET = 600_000,
   EVERY = 60_000,
   DAY = 86_400_000,
-  PENDING = 14 * DAY,
   CALLS = 10,
   WRITES = 3,
   INPUT = 8192,
@@ -38,7 +37,7 @@ const QUIET = 600_000,
   PAGE = 50
 // A state goes only forward. filed to filed is the mark that its source is gone.
 const forward = {
-  new: ['asking', 'none', 'pending'],
+  new: ['asking', 'none'],
   asking: ['filed', 'none', 'lost'],
   pending: ['asking', 'none'],
   filed: ['undone', 'filed']
@@ -250,16 +249,6 @@ export function createLearner({host, sources, clock, ask: callModel, routes = ()
       .filter(row => sources[row.body.origin]?.state() === 'open')
       .map(row => ({id: row.id, origin: row.body.origin, learning: mayLearn(row.body)}))
 
-  // The Universe of each entry that the chat read.
-  const readBy = chat =>
-    turnsOf(view, chat)
-      .flatMap(run => view.receipts(run.id))
-      .flatMap(({target}) => {
-        if (target?.kind === 'universe') return [target.id]
-        const universe = target?.kind === 'universe-entry' ? view.row('universes', target.id)?.universe : null
-        return universe && universe !== 'none' ? [universe] : []
-      })
-
   // The calls of the last 24 hours: an event that was asked has its origin, and at is the time of its asking. A
   // proposal of a workflow is one more.
   const asked = () =>
@@ -274,20 +263,26 @@ export function createLearner({host, sources, clock, ask: callModel, routes = ()
     }
   }
 
-  // (1) of the ORDER -> {none:<code>} | {pending:true} | {universe, origin, chat, found}.
-  function judge(chat, chosen = null) {
+  // Nothing of another Universe goes to the model: a receipt about a thing that stands in another one is left out.
+  const ofUniverse = (evidence, universe) =>
+    evidence.filter(({action, target}) => {
+      if (action === 'message') return true
+      if (target.kind === 'chat') return homeOfChat(view, target.id) === universe
+      const row = tables[target.kind] ? view.row(tables[target.kind], target.id) : null
+      return !row || homeOf(view, row) === universe
+    })
+
+  // (1) of the ORDER -> {none:<code>} | {universe, origin, chat, found}. A lesson goes to the Universe that the chat
+  // is in now, or nowhere.
+  function judge(chat) {
     const found = teaching(chat)
     if (!found.ok) return {none: found.why}
-    const spaces = open()
-    let where = destinationOf({read: readBy(chat), open: spaces})
-    if (chosen) {
-      const space = spaces.find(one => one.id === chosen)
-      where = space?.learning ? {universe: chosen} : {none: space ? 'off' : 'closed'}
-    }
-    if (!where.universe) return where
+    const universe = homeOfChat(view, chat)
+    const space = open().find(one => one.id === universe)
+    if (!space?.learning) return {none: space ? 'off' : 'closed'}
     if (asked() >= CALLS) return {none: 'limit'}
-    const {origin} = spaces.find(one => one.id === where.universe)
-    return {universe: where.universe, origin, chat, found}
+    const evidence = ofUniverse(found.evidence, universe)
+    return {universe, origin: space.origin, chat, found: {...found, evidence}}
   }
 
   // The model that the Universe names, else the person's choice for thinking. A named one that is not there is no
@@ -333,6 +328,7 @@ export function createLearner({host, sources, clock, ask: callModel, routes = ()
     for (let tries = 0; tries < WRITES; tries++) {
       const found = teaching(chat)
       if (!found.ok) return none(found.why)
+      if (homeOfChat(view, chat) !== universe) return none('moved')
       const source = sources[origin]
       if (source.state() !== 'open') return none('closed')
       const document = await source.read()
@@ -389,7 +385,15 @@ export function createLearner({host, sources, clock, ask: callModel, routes = ()
     if (valueOf(event)) return
     const judged = judge(chat)
     if (judged.none) return put(event, run, {state: 'none', code: judged.none})
-    if (judged.pending) return put(event, run, {state: 'pending', until: clock.now() + PENDING})
+    return ask(event, run, judged)
+  }
+
+  // A lesson of before that waited for the person to choose a Universe goes where its chat is: the first one, or the
+  // one it was moved to. It keeps waiting while that one is closed or the day has no call left.
+  async function waited(event, run) {
+    const judged = judge(view.run(run)?.chat)
+    if (judged.none === 'closed' || judged.none === 'limit') return
+    if (judged.none) return put(event, run, {state: 'none', code: judged.none})
     return ask(event, run, judged)
   }
 
@@ -449,6 +453,7 @@ export function createLearner({host, sources, clock, ask: callModel, routes = ()
         const after = next && wordsOfTurn(view, next, credentialIn)
         return {
           chat,
+          universe: homeOfChat(view, chat),
           at: run.at,
           text,
           ok: run.state === 'done' && !run.stop && !run.steers?.length,
@@ -465,18 +470,25 @@ export function createLearner({host, sources, clock, ask: callModel, routes = ()
   // At most one a day: a draft that the person opens and saves, or says no to. It never runs by itself.
   async function propose() {
     const now = clock.now()
-    if (stored().some(row => !mayLearn(row.body)) || asked() >= CALLS) return
+    if (asked() >= CALLS) return
     if ((view.setting('habit.last') ?? 0) > now - DAY) return
-    const workflows = view.rows('automations').filter(row => row.account === account && row.status !== 'deleted')
-    const found = habitOf({
-      turns: requests(now - 30 * DAY),
-      workflows,
-      known: view.setting('habit.known') ?? [],
-      now
-    })
-    if (!found) return
-    const where = found.turns.findLast(one => one.machine && one.provider)
-    const held = workflows.find(row => row.id === found.automation)
+    const all = view.rows('automations').filter(row => row.account === account && row.status !== 'deleted')
+    const turns = requests(now - 30 * DAY)
+    const known = view.setting('habit.known') ?? []
+    // Each Universe by itself, with its own chats and workflows. Where no Universe is known there is the one of before.
+    const spaces = stored().length
+      ? open()
+          .filter(one => one.learning)
+          .map(one => one.id)
+      : ['none']
+    let universe, found, where, held
+    for (universe of spaces) {
+      const workflows = all.filter(row => homeOf(view, row) === universe)
+      found = habitOf({turns: turns.filter(one => one.universe === universe), workflows, known, now})
+      where = found?.turns.findLast(one => one.machine && one.provider)
+      held = where && workflows.find(row => row.id === found.automation)
+      if (where) break
+    }
     if (!where) return
     // The call may be paid, so what it was about is remembered before it goes.
     await remember(found.sign, [{...head(), type: 'setting', name: 'habit.last', value: now}])
@@ -533,7 +545,7 @@ export function createLearner({host, sources, clock, ask: callModel, routes = ()
       restrictedTo: 'none',
       draftOf: 'none',
       ownerOfChat: 'none',
-      universe: 'none',
+      universe: written(view, universe),
       status: 'known',
       operation: null,
       digest: null,
@@ -603,8 +615,7 @@ export function createLearner({host, sources, clock, ask: callModel, routes = ()
       if (closing.signal.aborted) return
       const value = valueOf(event)
       if (value?.state === 'asking' && !flight.has(event)) await cut(event, run, value).catch(() => {})
-      else if (value?.state === 'pending' && value.until <= clock.now())
-        await put(event, run, {state: 'none', code: 'expired'})
+      else if (value?.state === 'pending') await waited(event, run).catch(() => {})
       else if (value?.state === 'filed' && value.code === null) await withdraw(event, run, value).catch(() => {})
     }
     // What still ran or was new just now is looked at again: the cursor stays behind the time of rest.
@@ -616,7 +627,7 @@ export function createLearner({host, sources, clock, ask: callModel, routes = ()
       )
   }
 
-  // One piece of work at a time: a pass, a choice or an undo.
+  // One piece of work at a time: a pass or an undo.
   const next = work => {
     const done = queue.then(work)
     queue = done.catch(() => {})
@@ -631,21 +642,6 @@ export function createLearner({host, sources, clock, ask: callModel, routes = ()
     })
     return waiting
   }
-
-  const choose = ({event, universe}) =>
-    next(async () => {
-      const value = valueOf(event)
-      if (value?.state !== 'pending') return {ok: false, code: 'not_found'}
-      const {run} = value
-      const judged = value.until <= clock.now() ? {none: 'expired'} : judge(view.run(run)?.chat, universe)
-      if (judged.none) {
-        await put(event, run, {state: 'none', code: judged.none})
-        return {ok: false, code: judged.none}
-      }
-      await ask(event, run, judged)
-      const now = valueOf(event)
-      return now.state === 'filed' ? {ok: true} : {ok: false, code: now.code ?? now.state}
-    })
 
   const undo = ({event}) =>
     next(async () => {
@@ -688,7 +684,6 @@ export function createLearner({host, sources, clock, ask: callModel, routes = ()
 
   const learner = {
     sweep,
-    choose,
     decline,
     undo,
     list,
