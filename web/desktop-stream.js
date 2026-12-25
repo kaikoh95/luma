@@ -103,6 +103,8 @@ export function directLine({canvas, signal, picture, ended, closed: gone = () =>
   let live = false
   let closed = false
   let pending
+  // How far the line came, which is what the page can say about one that did not last.
+  let reached = 'setup'
   const send = value => {
     if (channel?.readyState === 'open') channel.send(JSON.stringify(value))
   }
@@ -117,7 +119,7 @@ export function directLine({canvas, signal, picture, ended, closed: gone = () =>
     peer?.close()
     const was = live
     live = false
-    ended(was)
+    ended(was, reached)
   }
   function hear(data) {
     heard = performance.now()
@@ -144,6 +146,7 @@ export function directLine({canvas, signal, picture, ended, closed: gone = () =>
       channel = event.channel
       channel.binaryType = 'arraybuffer'
       channel.onmessage = message => {
+        if (reached === 'network') reached = 'picture'
         try {
           hear(message.data)
         } catch {
@@ -161,6 +164,7 @@ export function directLine({canvas, signal, picture, ended, closed: gone = () =>
         version++
         if (!beat) return
         live = true
+        reached = 'live'
         picture(true)
       }
     })
@@ -178,6 +182,7 @@ export function directLine({canvas, signal, picture, ended, closed: gone = () =>
     if (closed) return
     await signal({sdp: peer.localDescription.sdp})
     if (closed) return
+    reached = 'network'
     heard = performance.now()
     beat = setInterval(() => {
       // A line that was live and says nothing gives way to the still pictures at once.

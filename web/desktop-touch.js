@@ -9,15 +9,28 @@ const slop = 9
 const pinching = 24
 export const most = 6
 
-/** Keeps a zoomed picture over its whole place. */
-export function clamp({scale, x, y}, width, height) {
+/**
+ * Keeps a zoomed picture over all the room there is for it, centred while it is smaller than that. The room is counted
+ * from the picture's own corner and is its own place where none is given.
+ */
+export function clamp({scale, x, y}, width, height, room = {left: 0, top: 0, width, height}) {
   const s = Math.min(most, Math.max(1, scale))
-  return {scale: s, x: Math.min(0, Math.max(width * (1 - s), x)), y: Math.min(0, Math.max(height * (1 - s), y))}
+  const axis = (at, size, from, span) =>
+    size * s <= span ? (size * (1 - s)) / 2 : Math.min(from, Math.max(from + span - size * s, at))
+  return {scale: s, x: axis(x, width, room.left, room.width), y: axis(y, height, room.top, room.height)}
+}
+
+// The zoom of two fingers: the spot under them stays under them.
+function pinched({start, zoom}, now, box, room) {
+  const scale = Math.min(most, Math.max(1, (zoom.scale * now.d) / Math.max(1, start.d)))
+  const px = (start.x - box.left - zoom.x) / zoom.scale
+  const py = (start.y - box.top - zoom.y) / zoom.scale
+  return clamp({scale, x: now.x - box.left - px * scale, y: now.y - box.top - py * scale}, box.width, box.height, room)
 }
 
 /**
  * @param {{point: (e: any) => any, press: (at: any) => void, send: (command: any) => void, box: () => any,
- *   zoom: (next?: any) => any}} to
+ *   zoom: (next?: any) => any, room?: () => any}} to
  */
 export function fingers(to) {
   const down = new Map()
@@ -64,13 +77,7 @@ export function fingers(to) {
           else return
         }
         if (two.kind === 'pinch') {
-          const scale = Math.min(most, Math.max(1, (two.zoom.scale * now.d) / Math.max(1, two.start.d)))
-          // The spot under the two fingers stays under them.
-          const px = (two.start.x - box.left - two.zoom.x) / two.zoom.scale
-          const py = (two.start.y - box.top - two.zoom.y) / two.zoom.scale
-          to.zoom(
-            clamp({scale, x: now.x - box.left - px * scale, y: now.y - box.top - py * scale}, box.width, box.height)
-          )
+          to.zoom(pinched(two, now, box, to.room?.()))
         } else {
           const dy = Math.round(two.last.y - now.y)
           if (dy && two.at) to.send({op: 'scroll', ...two.at, dy: Math.max(-1200, Math.min(1200, dy * 2))})
@@ -88,7 +95,8 @@ export function fingers(to) {
           clamp(
             {scale: zoom.scale, x: zoom.x + e.clientX - was.x, y: zoom.y + e.clientY - was.y},
             box.width,
-            box.height
+            box.height,
+            to.room?.()
           )
         )
       }
@@ -105,6 +113,107 @@ export function fingers(to) {
       const end = to.point(e)
       if (!made.moved) to.send({op: 'rightClick', ...made.at})
       else if (end) to.send({op: 'drag', ...made.at, endX: end.x, endY: end.y})
+    },
+    cancel(e) {
+      down.delete(e.pointerId)
+      reset()
+    }
+  }
+}
+
+/**
+ * The picture as a trackpad: one finger moves the pointer from wherever it is, a tap clicks there, two quick taps
+ * double-click, a tap of two fingers right-clicks, two fingers scroll or pinch, and a hold and a slide drags. The drag
+ * is sent as one command when the finger lifts, so no button is ever left down on the computer.
+ *
+ * @param {{at: () => {x: number, y: number}, move: (at: {x: number, y: number}) => void, press: (at: any) => void,
+ *   send: (command: any) => void, held: (on: boolean) => void, box: () => any, zoom: (next?: any) => any,
+ *   room?: () => any}} to
+ */
+export function trackpad(to) {
+  const down = new Map()
+  /** @type {any} */
+  let one = null
+  /** @type {any} */
+  let two = null
+  let timer
+  const within = n => Math.min(1, Math.max(0, n))
+  function reset() {
+    clearTimeout(timer)
+    if (one?.held) to.held(false)
+    one = two = null
+  }
+  function pair() {
+    const [a, b] = [...down.values()]
+    return {d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2}
+  }
+  // A quick finger goes further than a slow one, up to two and a half times.
+  function glide(dx, dy, ms) {
+    const gain = 1 + Math.min(1.5, Math.max(0, Math.hypot(dx, dy) / Math.max(8, ms) - 0.4))
+    const {width, height} = to.box()
+    const scale = to.zoom().scale
+    const at = to.at()
+    to.move({x: within(at.x + (dx * gain) / (width * scale)), y: within(at.y + (dy * gain) / (height * scale))})
+  }
+  return {
+    down(e) {
+      down.set(e.pointerId, {x: e.clientX, y: e.clientY})
+      if (down.size === 1) {
+        one = {x: e.clientX, y: e.clientY, last: e.timeStamp, moved: false, held: false}
+        timer = setTimeout(() => {
+          if (!one || one.moved) return
+          one.held = true
+          one.from = to.at()
+          to.held(true)
+        }, holding - 150)
+        return
+      }
+      reset()
+      if (down.size === 2) two = {start: pair(), last: pair(), kind: '', since: e.timeStamp, zoom: to.zoom()}
+    },
+    move(e) {
+      const was = down.get(e.pointerId)
+      if (!was) return
+      down.set(e.pointerId, {x: e.clientX, y: e.clientY})
+      if (two) {
+        if (down.size < 2) return
+        const now = pair()
+        if (!two.kind) {
+          if (Math.abs(now.d - two.start.d) > pinching) two.kind = 'pinch'
+          else if (Math.abs(now.y - two.start.y) > slop) two.kind = 'scroll'
+          else return
+        }
+        if (two.kind === 'pinch') to.zoom(pinched(two, now, to.box(), to.room?.()))
+        else {
+          const dy = Math.round(two.last.y - now.y)
+          if (dy) to.send({op: 'scroll', ...to.at(), dy: Math.max(-1200, Math.min(1200, dy * 2))})
+        }
+        two.last = now
+        return
+      }
+      if (!one) return
+      if (!one.moved && Math.hypot(e.clientX - one.x, e.clientY - one.y) < slop) return
+      one.moved = true
+      glide(e.clientX - was.x, e.clientY - was.y, e.timeStamp - one.last)
+      one.last = e.timeStamp
+    },
+    up(e) {
+      if (!down.delete(e.pointerId)) return
+      if (two) {
+        if (down.size) return
+        if (!two.kind && e.timeStamp - two.since < holding) to.send({op: 'rightClick', ...to.at()})
+        two = null
+        return
+      }
+      const made = one
+      reset()
+      if (!made) return
+      if (!made.held) {
+        if (!made.moved) to.press(to.at())
+      } else if (made.moved) {
+        const end = to.at()
+        to.send({op: 'drag', ...made.from, endX: end.x, endY: end.y})
+      }
     },
     cancel(e) {
       down.delete(e.pointerId)

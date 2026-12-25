@@ -1,5 +1,5 @@
 import {sealPassword,unlockForm} from './screen-unlock.js'
-import {desktopHands} from './desktop-hands.js'
+import {desktopHands,notes} from './desktop-hands.js'
 import {desktopSurface,desktopViewer,deskClipboard,reconnector} from './desktop-view.js'
 import {canStream,directLine} from './desktop-stream.js'
 // The active screen is kept outside render() so polling never recreates
@@ -56,7 +56,7 @@ export function keyStep(e){
   const key=/^[a-z0-9\-=[\]\\;',./`]$/i.test(e.key)?e.key.toLowerCase():(code?.[1]||code?.[2])?.toLowerCase()
   if(key) return {op:'key',key,mods}
 }
-function desktopKeyboard(image,toggle,deck,send){
+export function desktopKeyboard(image,toggle,deck,send){
   const symbols=Object.fromEntries([..."1234567890-=[]\\;',./\x60"].map((c,i)=>[c,'!@#$%^&*()_+{}|:"<>?~'[i]]))
   let shift=false,caps=false,numbers=false,small=false
   function update(){
@@ -208,7 +208,8 @@ function desktopKeyboard(image,toggle,deck,send){
   return {
     close(){if(!deck.hidden) show(false)},
     resize(){
-      if(deck.hidden || !deck.clientWidth || small===(deck.clientWidth<580)) return
+      // A phone fills this place with its own keyboard row, which is left as it is.
+      if(deck.hidden || !deck.clientWidth || small===(deck.clientWidth<580) || !deck.querySelector('[data-key]')) return
       small=deck.clientWidth<580
       numbers=shift=caps=false
       layout()
@@ -236,7 +237,7 @@ export function sharedChip({session:s,self,initiated,name,now,onScreen}){
 }
 
 export function assistancePanel({owner=false,relay=false,state,api,refresh,button,esc,icon,modal,$,toast,close,handlers,chatId,terminal,before,screenChat,openScreenChat,
-  taskChat=()=>undefined,explicitButton=()=>undefined,canSaveScreenChat=()=>true,canReconnect=()=>true,destination=()=>'mac',selected=()=>true,machineName=()=>'Coordinator Mac'}){
+  keyless=()=>false,taskChat=()=>undefined,explicitButton=()=>undefined,canSaveScreenChat=()=>true,canReconnect=()=>true,destination=()=>'mac',selected=()=>true,machineName=()=>'Coordinator Mac'}){
   const main=$('main'), host=document.createElement('section')
   host.id='live-assist'
   if(before) before.before(host)
@@ -264,7 +265,16 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     void send('request',{trustedOnly:true}).then(()=>refresh(true)).catch(()=>{})
   }
   const reconnect=reconnector({attempt:comeBack,gaveUp:()=>{gaveUp=lost?.id??'';lost=undefined;void refresh(true)}})
-  let line,lineFor='',lineTries=0,lineAfter=0,nextCheck=0
+  let line,lineFor='',lineTries=0,lineAfter=0,nextCheck=0,lineWhy='',heldUntil=0
+  // Why this viewer elsewhere sees still pictures, as far as this page can tell.
+  function stills(){
+    if(!relay || line?.live) return ''
+    if(!canStream()) return 'This browser cannot show the live picture.'
+    if(keyless()) return 'Pair this browser again for the live picture.'
+    if(session()?.direct!==true) return 'This computer offers this browser no live picture.'
+    return ({setup:'The computer could not start the live picture.',network:'This network blocks the live picture. Try Wi-Fi.',
+      picture:'This browser could not draw the live picture.',live:'The live picture dropped. Trying again.'})[lineWhy]??'Starting the live picture.'
+  }
   function dropLine(){
     const old=line
     line=undefined
@@ -284,7 +294,8 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
         surface.classList.add('live')
         alive(version,s)
       },
-      ended:wasLive=>{
+      ended:(wasLive,why)=>{
+        lineWhy=why
         surface.classList.remove('live')
         viewer3?.state(relay?'slower':'live')
         lineTries=wasLive?0:lineTries+1
@@ -520,6 +531,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     return latest!==null && Date.now()>=latest && Date.now()-latest<5000
   }
   function clearFrame(){
+    heldUntil=0
     if(line){
       dropLine()
       if(session()?.active) void send('directEnd').catch(()=>{})
@@ -678,7 +690,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     resize.observe(image.parentElement)
     screenSurface={surface:image,canvas}
     resize.observe(deck)
-    viewer3=canvas?desktopViewer({host,surface:image,name:machineName(),icon,send:step=>input(step),
+    viewer3=canvas?desktopViewer({host,surface:image,name:machineName(),icon,why:stills,send:step=>input(step),
       ...(session()?.choose===true?{screens:()=>send('screens'),choose:view=>send('view',view)}:{}),hands:()=>hands,say:feedback,
       // Copy and Paste stand only where the computer offers them: the owner's own pairing with a Mac.
       mac:session()?.clipboard===true,lockable:target()?.platform==='macos',
@@ -688,7 +700,8 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     if(canvas && shrunk!==active) expand(true)
     viewer3?.state(relay?'slower':'live')
     hands=desktopHands({image,layer:canvas?image:undefined,
-      ...(viewer3?{zoom:viewer3.zoom,box:viewer3.box}:{}),
+      ...(viewer3?{zoom:viewer3.zoom,box:viewer3.box,room:viewer3.room,area:viewer3.stage,asPad:viewer3.asPad}:{}),
+      moveGap:()=>line?.live?16:330,
       size:()=>line?.live?canvas.width+'×'+canvas.height:picture.naturalWidth+'×'+picture.naturalHeight,
       view:()=>[epoch,chatId(),session()?.terminalRef].join(),
       fresh:()=>fresh() && watching(epoch),
@@ -707,9 +720,12 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   }
   const feedback=(text,action)=>{
     const line=$('#live-feedback')
-    if(!line) return
+    // What macOS blocks stays long enough to be read: nothing replaces it meanwhile.
+    if(!line || Date.now()<heldUntil) return
+    const holds=text===notes.prompt
+    if(holds) heldUntil=Date.now()+8000
     line.textContent=text
-    if(text) viewer3?.problem()
+    if(text) viewer3?.problem(holds?8000:5000)
     if(!action) return
     const press=document.createElement('button')
     press.type='button'
@@ -1025,7 +1041,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       next.src=frame.image
       await next.decode()
       if(!watching(version) || !picture.isConnected) return
-      if(!latest) feedback(window.matchMedia?.('(pointer: coarse)').matches?'Tap to control.':'Click to control.')
+      if(!latest) feedback(viewer3?viewer3.hint():window.matchMedia?.('(pointer: coarse)').matches?'Tap to control.':'Click to control.')
       pictureVersion++
       picture.src=frame.image
     }

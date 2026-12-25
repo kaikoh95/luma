@@ -29,6 +29,9 @@ import Foundation
         precondition(takes(7, [frame]) && takes(7, [sheet, frame]))
         precondition(!takes(7, [other]) && !takes(7, [frame], front: false) && !takes(7, []))
         precondition(!takes(9, [frame]))
+        // The pointer is left out only where the words say so, and the number reads the same for an older helper.
+        precondition(ScreenView.named(["+0", "7"]) == ScreenView(window: 7, pointer: false))
+        precondition(ScreenView.named(["3", "0"]) == ScreenView(display: 3) && UInt32("+3") == 3)
         print("ScreensTests passed")
     }
 }

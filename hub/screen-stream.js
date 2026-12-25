@@ -82,9 +82,12 @@ export function pieces(n, at, whole, data) {
 }
 
 /** The stream helper of this Mac: records in, short commands out. It ends by itself when it may show no more. */
-/** @param {string} executable @param {{launch?: typeof spawn, view?: {display?: number, window?: number}, args?: string[]}} [options] */
+/** @param {string} executable @param {{launch?: typeof spawn, view?: {display?: number, window?: number, pointer?: boolean}, args?: string[]}} [options] */
 export function screenStream(executable, {launch = spawn, view, args} = {}) {
-  args ??= ['--stream', ...(view ? [String(view.display ?? 0), String(view.window ?? 0)] : [])]
+  args ??= [
+    '--stream',
+    ...(view ? [(view.pointer === false ? '+' : '') + (view.display ?? 0), String(view.window ?? 0)] : [])
+  ]
   let child
   let ended = false
   let held = Buffer.alloc(0)

@@ -388,6 +388,14 @@ export class Assistance {
       s.listed={displays:new Set(result.screens.map(x=>x.display)),windows:new Set(result.windows.map(x=>x.window))}
       return {ok:true,screens:result.screens,windows:result.windows}
     }
+    // A viewer that draws a pointer of its own has the Mac's left out of its pictures. What is looked at stays.
+    if(data.keep===true){
+      requireThat(typeof data.pointer==='boolean',400,'Check the request.')
+      s.bare=!data.pointer
+      s.frameTag=undefined
+      this.direct.restream(s)
+      return {ok:true}
+    }
     const {display,window}=data
     requireThat(window===undefined || s.listed?.windows.has(window),409,'That window closed.')
     requireThat(display===undefined || s.listed?.displays.has(display),409,'That display is gone.')
@@ -396,6 +404,7 @@ export class Assistance {
       recheck()
       requireThat(result?.ok,409,'That window closed.')
     }
+    s.bare=data.pointer===false
     this.look(s,window!==undefined?{window}:display!==undefined?{display}:undefined)
     return {ok:true}
   }
@@ -406,6 +415,10 @@ export class Assistance {
     s.frameTag=undefined
     s.frameAt=0
     this.direct.restream(s)
+  }
+  // What the helper is told to look at.
+  viewed(s){
+    return s.bare?{...s.view,pointer:false}:s.view
   }
   viewClosed(s){
     s.view=undefined
@@ -623,8 +636,8 @@ export class Assistance {
   }
   async dispatch(s,command,signal=s.cancel.signal){
     requireThat(!signal.aborted && s===this.session && s.active,409,'Screen session ended.')
-    if(s.view && !s.remote && !command.view && (command.op==='frame' || command.op==='copied' || command.op==='paste' || inputOps.has(command.op)))
-      command={...command,view:s.view}
+    if((s.view || s.bare) && !s.remote && !command.view && (command.op==='frame' || command.op==='copied' || command.op==='paste' || inputOps.has(command.op)))
+      command={...command,view:this.viewed(s)}
     // Only the hub says that a press or a key is the owner's own, which a prompt of the Mac takes from nobody else.
     if(!s.remote && inputOps.has(command.op) && !s.runningPlan && this.ownSession(s)) command={...command,own:true}
     if(s.nativeTask) requireThat(command.op==='inspect' || command.op==='activate' && command.scope===s.preview?.scope,

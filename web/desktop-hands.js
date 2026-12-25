@@ -3,7 +3,7 @@
 // when the computer confirms it; what is not sent turns to a cross and says why. Inputs wait in order, never for a
 // picture. Nothing typed or pressed is stored.
 
-import {fingers} from './desktop-touch.js'
+import {clamp, fingers, trackpad} from './desktop-touch.js'
 
 const changed = 'The view changed. Click again.'
 const waiting = 8
@@ -14,7 +14,7 @@ const again = 450
 const near = 0.014
 const presses = new Set(['click', 'secondClick', 'rightClick', 'middleClick', 'doubleClick', 'drag'])
 export const notes = {
-  prompt: 'This is a macOS prompt. If it does not react, answer it at the Mac.',
+  prompt: 'macOS blocks remote clicks on this pop-up. Answer it at the Mac.',
   hidden: 'Something here cannot be shown.'
 }
 
@@ -32,8 +32,13 @@ export function desktopHands({
   idle,
   size = () => `${image.naturalWidth}×${image.naturalHeight}`,
   layer = image.parentElement,
-  zoom = () => ({scale: 1, x: 0, y: 0}),
-  box = () => image.getBoundingClientRect()
+  zoom = /** @type {(next?: any) => any} */ (() => ({scale: 1, x: 0, y: 0})),
+  box = () => image.getBoundingClientRect(),
+  // Where the fingers may slide as on a trackpad, whether they do, and how often the computer may be told.
+  area = image,
+  asPad = () => false,
+  room = /** @type {() => any} */ (() => undefined),
+  moveGap = () => 330
 }) {
   const queue = []
   let running = false
@@ -76,12 +81,14 @@ export function desktopHands({
     ;(ring ?? mark(at))?.no()
     say(text)
   }
-  function step(command, {pointer = false, quiet = false} = {}) {
+  function step(command, {pointer = false, quiet = false, soft = false} = {}) {
     const at = pointer && command.x !== undefined ? {x: command.x, y: command.y} : undefined
     if (locked()) return busyWith(mark(at))
     if (!fresh()) return refuse('Reconnecting…', at)
-    const tail = queue.at(-1)
     const key = view()
+    // A move that still waits gives way: the newest place counts, and a press carries its own.
+    for (let i = queue.length - 1; i >= 0; i--) if (queue[i].soft) queue.splice(i, 1)
+    const tail = queue.at(-1)
     if (tail && tail.key === key) {
       const before = tail.command
       if (before.op === 'type' && command.op === 'type' && before.text.length + command.text.length <= 500) {
@@ -101,7 +108,7 @@ export function desktopHands({
     }
     if (queue.length >= (presses.has(command.op) ? waiting : typed)) return refuse('Too fast. Click again.', at)
     const ring = quiet || !presses.has(command.op) ? undefined : mark(at)
-    queue.push({command, pointer, key, geometry: geometry(), when: performance.now(), ring})
+    queue.push({command, pointer, key, geometry: geometry(), when: performance.now(), ring, soft})
     void pump()
   }
   function why(item) {
@@ -119,6 +126,8 @@ export function desktopHands({
     while (queue.length) {
       const item = queue.shift()
       const problem = why(item)
+      // A move of the trackpad that cannot go is left out without a word: the next press says where it is.
+      if (problem && item.soft) continue
       if (problem) {
         item.ring?.no()
         drop(problem)
@@ -136,6 +145,7 @@ export function desktopHands({
             if (!running && fresh() && shown() === before) say('Clicked. Nothing changed on the screen.')
           }, 1000)
       } catch (error) {
+        if (item.soft) continue
         item.ring?.no()
         drop(why(item) ?? (error.status === 429 ? 'Slow connection. Click again.' : error.message))
       }
@@ -151,12 +161,104 @@ export function desktopHands({
     // The first press has gone already: a Mac is told that this one is the second of the two.
     step({op: second && mac() ? 'secondClick' : 'click', ...at}, {pointer: true})
   }
-  const touch = fingers({point, press, send: command => step(command, {pointer: true}), zoom, box})
+  const touch = fingers({point, press, send: command => step(command, {pointer: true}), zoom, box, room})
+  // The pointer of the trackpad: the page draws it and it moves at once, and the computer follows.
+  let spot = {x: 0.5, y: 0.5}
+  let arrow
+  let dragging = false
+  let movedAt = -Infinity
+  let trail
+  function redraw() {
+    if (!asPad()) {
+      arrow?.remove()
+      arrow = undefined
+      return
+    }
+    if (!arrow) {
+      if (!layer?.append) return
+      arrow = image.ownerDocument?.createElement('div') ?? document.createElement('div')
+      arrow.setAttribute('aria-hidden', 'true')
+      layer.append(arrow)
+    }
+    arrow.className = dragging ? 'desk-pointer held' : 'desk-pointer'
+    arrow.style.left = `${spot.x * 100}%`
+    arrow.style.top = `${spot.y * 100}%`
+  }
+  // A zoomed view goes with the pointer where it comes near an edge.
+  function follow() {
+    const now = zoom()
+    const space = room()
+    if (now.scale <= 1 || !space) return
+    const place = box()
+    const edge = 48
+    const push = (at, from, span) =>
+      at < from + edge ? from + edge - at : at > from + span - edge ? from + span - edge - at : 0
+    const x = now.x + push(now.x + spot.x * place.width * now.scale, space.left, space.width)
+    const y = now.y + push(now.y + spot.y * place.height * now.scale, space.top, space.height)
+    zoom(clamp({scale: now.scale, x, y}, place.width, place.height, space))
+  }
+  function tell() {
+    clearTimeout(trail)
+    if (dragging || !hover() || locked() || !fresh()) return
+    const wait = movedAt + moveGap() - performance.now()
+    if (wait > 0) return void (trail = setTimeout(tell, wait))
+    movedAt = performance.now()
+    step({op: 'move', ...spot}, {pointer: true, quiet: true, soft: true})
+  }
+  const pad = trackpad({
+    at: () => spot,
+    move(at) {
+      spot = at
+      redraw()
+      follow()
+      tell()
+    },
+    press(at) {
+      clearTimeout(trail)
+      press(at)
+    },
+    send(command) {
+      clearTimeout(trail)
+      step(command, {pointer: true})
+    },
+    held(on) {
+      dragging = on
+      redraw()
+    },
+    box,
+    zoom,
+    room
+  })
+  const onControl = e =>
+    !!e.target?.closest?.('button,input,textarea,.desk-menu,.live-bar,.desk-row,#live-feedback,#live-work')
+  // A finger on the trackpad, from anywhere on the page around the picture too.
+  const padded = e => e.pointerType === 'touch' && asPad()
+  let began
+  function lift(e, how) {
+    if (!padded(e)) return
+    if (how === 'up' && began !== view()) how = 'cancel'
+    pad[how](e)
+  }
+  area.addEventListener('pointerdown', e => {
+    if (!padded(e) || onControl(e)) return
+    fingered = true
+    if (e.isPrimary) began = view()
+    area.setPointerCapture?.(e.pointerId)
+    pad.down(e)
+  })
+  area.addEventListener('pointermove', e => padded(e) && pad.move(e))
+  area.addEventListener('pointerup', e => lift(e, 'up'))
+  area.addEventListener('pointercancel', e => lift(e, 'cancel'))
+  area.addEventListener('lostpointercapture', e => lift(e, 'cancel'))
+  // The phone neither scrolls the page, closes its keyboard nor opens a menu under a sliding finger.
+  area.addEventListener('touchstart', e => asPad() && !onControl(e) && e.preventDefault(), {passive: false})
+  if (area !== image) area.addEventListener('contextmenu', e => asPad() && e.preventDefault())
+  redraw()
   let fingered = false
   // The view as it was when the first finger came down.
   let touched
   image.addEventListener('pointermove', e => {
-    if (e.pointerType === 'touch') return touch.move(e)
+    if (e.pointerType === 'touch') return asPad() ? undefined : touch.move(e)
     if (!hover() || !e.isTrusted || e.pointerType !== 'mouse' || e.buttons || gesture) return
     const at = point(e)
     if (!at) return
@@ -173,6 +275,7 @@ export function desktopHands({
   })
   image.addEventListener('pointerleave', () => clearTimeout(hoverTimer))
   image.addEventListener('pointerdown', e => {
+    if (padded(e)) return
     clearTimeout(hoverTimer)
     fingered = e.pointerType === 'touch'
     if (fingered) {
@@ -200,11 +303,12 @@ export function desktopHands({
     }
   })
   image.addEventListener('pointercancel', e => {
-    if (e?.pointerType === 'touch') return touch.cancel(e)
+    if (e?.pointerType === 'touch') return asPad() ? undefined : touch.cancel(e)
     gesture = null
     clearTimeout(hoverTimer)
   })
   image.addEventListener('pointerup', e => {
+    if (padded(e)) return
     if (e.pointerType === 'touch') {
       if (touched && (touched.key !== view() || touched.geometry !== geometry())) {
         touch.cancel(e)
@@ -263,6 +367,7 @@ export function desktopHands({
   )
   return {
     step,
+    redraw,
     get busy() {
       return running
     }

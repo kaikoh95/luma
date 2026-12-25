@@ -81,7 +81,7 @@ final class LiveStream: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked S
         configuration.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(Self.rate))
         configuration.queueDepth = 5
         configuration.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-        configuration.showsCursor = true
+        configuration.showsCursor = view.pointer != false
         if area != bounds { configuration.sourceRect = Screens.source(area, in: bounds) }
         try queue.sync { try makeEncoder(width: size.width, height: size.height) }
         let made = SCStream(filter: SCContentFilter(display: display, excludingWindows: []), configuration: configuration,

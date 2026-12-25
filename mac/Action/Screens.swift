@@ -7,6 +7,17 @@ import ScreenCaptureKit
 struct ScreenView: Decodable, Equatable {
     var display: UInt32?
     var window: UInt32?
+    /// False for a viewer that draws a pointer of its own: the Mac's is then left out of its pictures.
+    var pointer: Bool?
+
+    /// From the two words of the frame pipe and of the stream, 0 for none. A "+" before the first leaves the
+    /// pointer out: it still reads as the same number, so a helper that does not know it keeps the pointer.
+    static func named(_ words: [Substring]) -> ScreenView {
+        let numbers = words.map { UInt32($0) ?? 0 }
+        guard numbers.count == 2 else { return ScreenView() }
+        return ScreenView(display: numbers[0] == 0 ? nil : numbers[0], window: numbers[1] == 0 ? nil : numbers[1],
+                          pointer: words[0].hasPrefix("+") ? false : nil)
+    }
 }
 
 struct WindowGone: Error {}
