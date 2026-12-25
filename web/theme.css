@@ -1084,3 +1084,27 @@ dialog.luma-sheet button:disabled{opacity:.6}
   .luma-modal-foot{gap:6px;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
   dialog.luma-sheet button.luma-modal-action{padding-inline:10px}
 }
+
+/* The Pair sheet and the row of a device that is found, in the app and in the portal. */
+.pair-body>*{margin-block:0 12px}
+.pair-shown:empty{display:none}
+.pair-code{display:flex;justify-content:center;flex-wrap:wrap;column-gap:.4ch;font:600 1.15rem/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em;user-select:all;white-space:nowrap}
+.pair-code i{font-style:normal}
+.pair-once{display:flex;justify-content:center;align-items:center;gap:12px;color:var(--muted)}
+.pair-type{display:grid;gap:8px}
+.pair-type input{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.pair-care,.pair-body small{color:var(--muted)}
+.pair-body small{display:block}
+.pair-reply:empty{display:none}
+.pair-reply.warn{color:var(--danger)}
+.pair-more>summary{cursor:pointer}
+.pair-more .row{flex-wrap:wrap;margin-top:8px}
+.pair-founds:empty{display:none}
+.pair-found{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px;margin-block:0 8px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.pair-found p{flex:1 1 220px;margin:0}
+@media (max-width:520px){
+  .pair-code{flex-direction:column;align-items:center;font-size:1.3rem}
+  .pair-code i{display:none}
+}
+#found-home:has(.pair-founds:empty){display:none}
+@media (max-width:520px){.pair-found p{flex-basis:100%}}

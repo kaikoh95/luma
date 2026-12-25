@@ -165,7 +165,10 @@ test('What the portal has stored stays', async t => {
   // The portal reads what is stored.
   const first = open()
   const before = await reads(first.inbox, first.publicNotes, signedIn)
-  assert.deepEqual(JSON.parse(before.pools), {pools: [{id: chat, box: 'A'.repeat(40), expires: forever}]})
+  // With the opaque ID of the Mac behind the link, which nothing stored holds.
+  const [{computer, ...listed}] = JSON.parse(before.pools).pools
+  assert.match(computer, /^[a-f0-9]{32}$/)
+  assert.deepEqual(listed, {id: chat, box: 'A'.repeat(40), expires: forever})
   assert.equal(before.chat, JSON.stringify(webChat))
   assert.equal(
     before.page.body,

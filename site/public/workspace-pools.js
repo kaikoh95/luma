@@ -119,6 +119,12 @@ export async function openPools(key,pools){
     return {...entry,pool:id,expires,...mac}
   }))
 }
+// A code that this browser shows. It is read as a typed one, so that both sides derive the same.
+export async function newPairingCode(){
+  const alphabet='0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+  const key=Array.from(crypto.getRandomValues(new Uint8Array(24)),byte=>alphabet[byte&31]).join('')
+  return {...await pairingCode(key),shortCode:key.match(/.{4}/g).join('-')}
+}
 export async function pairingCode(raw){
   if(raw.startsWith('luma://pair?')) return invitation(raw)
   // Letters that look like digits are read as the digits they stand in for.
@@ -129,7 +135,7 @@ export async function pairingCode(raw){
   const derive=async label=>new Uint8Array(await crypto.subtle.sign('HMAC',key,text.encode('luma.pair.v1:'+label)))
   const [pin,secret,verifier]=await Promise.all([derive('pin'),derive('code'),derive('device')])
   const challenge=new Uint8Array(await crypto.subtle.digest('SHA-256',text.encode(encode(verifier))))
-  return {pin:hex(pin),code:encode(secret),challenge:hex(challenge)}
+  return {pin:hex(pin),code:encode(secret),challenge:hex(challenge),verifier:encode(verifier)}
 }
 const hex=bytes=>Array.from(bytes,byte=>byte.toString(16).padStart(2,'0')).join('')
 const deadCode="That code didn't work. It may have expired. Get a new code in Luma on your computer."
@@ -290,11 +296,11 @@ export async function exchange(target,op,data,id,send,{long}={}){
   }
   return {data:message.data,receipt:result.receipt}
 }
-export async function linkPool(key,target,send,{privateLink=false}={}){
+export async function linkPool(key,target,send,{privateLink=false,name,id}={}){
   const local=privateLink?await makeBrowserKey(key):null
   let binding=false
   try{
-    return await pair(key,target,send,local,()=>{binding=true})
+    return await pair(key,target,send,local,()=>{binding=true},{name,id})
   }catch(error){
     // After a bind has been attempted, its acknowledgement might have
     // been lost. Keep the key so reloading can still open that pool.
@@ -302,10 +308,11 @@ export async function linkPool(key,target,send,{privateLink=false}={}){
     throw error
   }
 }
-async function pair(key,target,send,local,bind){
+async function pair(key,target,send,local,bind,who={}){
   const {pin,code}=target
   if(code){
-    const {data}=await exchange(target,'pair',{platform:'web',capabilities:[],name:'Luma web account',code},undefined,send)
+    const {data}=await exchange(target,'pair',{platform:'web',capabilities:[],name:who.name||'Luma web account',
+      ...(who.id?{browserId:who.id}:{}),code},undefined,send)
     target={id:data.deviceId,pin,token:data.token}
   }
   if(!validPeer(target)) throw new Error('Could not confirm access to this Constellation.')

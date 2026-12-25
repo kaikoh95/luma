@@ -4,7 +4,7 @@ import icons from '/icons.js'
 // authenticated workspace again on creation, cancellation and redemption.
 const icon=name=>`<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]}</svg>`
 const pairingCode=/^[0-9ABCDEFGHJKMNPQRSTVWXYZ]{4}(?:-[0-9ABCDEFGHJKMNPQRSTVWXYZ]{4}){5}$/
-export function workspaceAccounts({host,send,link,computers,report}){
+export function workspaceAccounts({host,send,pair,report}){
   host.innerHTML=`<section class="wa-members"><h2>People</h2><ul id="wa-list"></ul><div id="grants"></div><p id="wa-guide"></p></section>
     <section class="wa-profile">
       <h2>Connections</h2>
@@ -118,12 +118,13 @@ export function workspaceAccounts({host,send,link,computers,report}){
     create.focus()
   }
   for(const b of triggers){
-    b.onclick=open
-    b.setAttribute('aria-controls',dialog.id)
+    b.onclick=pair
+    b.setAttribute('aria-controls','pair-sheet')
     b.setAttribute('aria-haspopup','dialog')
   }
-  $('wa-computers').onclick=computers
-  $('wa-pool').onclick=link
+  // This dialog is for members and phone apps. Pairing one's own devices is the Pair sheet.
+  $('wa-computers').remove()
+  $('wa-pool').remove()
   copy.onclick=()=>copyValue(code.value?code:field)
   copyLink.onclick=()=>copyValue(field)
   field.onblur=()=>{field.type='password'}
@@ -198,6 +199,14 @@ export function workspaceAccounts({host,send,link,computers,report}){
     }
   }
   return {
+    someone(){
+      open()
+      if(active) choose(true)
+    },
+    phone(){
+      open()
+      if(active) void issue(context.state.account)
+    },
     reset(){
       clear()
       context=stamp=null

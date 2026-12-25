@@ -130,7 +130,7 @@ async function world(t) {
     return {status: res.statusCode, body: JSON.parse(res.data)}
   }
   async function signedIn(person, session) {
-    const now = Date.now() / 1000,
+    const now = AT / 1000,
       binding = session.repeat(43)
     const cookie = await new EncryptJWT({sub: person, binding, email: person + '@example.com'})
       .setProtectedHeader({alg: 'dir', enc: 'A256GCM'})

@@ -512,9 +512,15 @@ export class CloudTasks {
   async devicePairing(self,data){
     requireThat(this.pairingOwner(self),403,'Only a linked owner workspace can pair a computer.')
     // A paired browser shows or takes a code for this Mac.
-    if(this.own && ['show','type','stop'].includes(data.op)){
+    if(this.own && ['show','type','stop','unpair'].includes(data.op)){
       if(data.op==='show') return this.own.show({issuer:self})
       if(data.op==='type') return this.own.type(data.code,{issuer:self})
+      // Unpair on the last screen: only the device that this browser's own code just paired.
+      if(data.op==='unpair'){
+        const paired=this.own.open?.issuer===self ? this.own.status.open?.result?.deviceId : undefined
+        requireThat(!!paired && paired===data.id,403,'Unpair that device under People.')
+        return this.hub.unpair(paired)
+      }
       if(this.own.open?.issuer===self) this.own.cancel()
       return {ok:true}
     }
