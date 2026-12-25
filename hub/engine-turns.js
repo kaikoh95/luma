@@ -218,6 +218,8 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
       continues: input.chat ?? null,
       localOnly: local,
       target: input.machine ?? null,
+      universe: request.universe ?? opened?.universe,
+      drafted: request.drafted ?? opened?.draftedBy,
       answerOnly: input.answer_only === true
     })
     const steers = steersFor(view, run, new Set()).map(steer => steerPart(view, steer))

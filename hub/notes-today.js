@@ -10,6 +10,7 @@ import {canAttach, markLocalNote, visibleNotes} from './local-work.js'
 import {item} from './note-item.js'
 import {noteWriter} from './note-writing.js'
 import {transcriptsOf} from './note-transcripts.js'
+import {written as storedName} from './universe-home.js'
 import {createNotesFiles, noteFileLimits, speechEngine} from './notes-files.js'
 import {createNotesService, notesOf} from './notes-service.js'
 import {handlesNotes, mustAttach, page, previewsOf, removeShared, shareNote} from './organizer.js'
@@ -376,8 +377,17 @@ export function notesToday({host}) {
     return removeShared(hub, self, data.id, marks(hub), call)
   }
 
+  // The Universe that a note is in, for what goes along when a model writes in it: 'none' is the first.
+  const universeOf = id => {
+    const stored = view.row('notes', id)
+    if (!stored) return undefined
+    const universe = storedName(view, stored.universe)
+    return {id: universe, origin: universe === 'none' ? 'local' : view.row('universes', universe)?.body.origin}
+  }
+
   const api = {
     offline: false,
+    universeOf,
     handle,
     handles: handlesNotes,
     notebook,

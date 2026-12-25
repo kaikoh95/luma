@@ -70,7 +70,8 @@ function prepare(hub,self,data,metrics,project,note,sender){
       (target===baseId || !hub.device(target,self).shared) &&
       visibleNotes(hub,self).some(current=>current.id===id && current.createdAt===note.createdAt),
       403,'Open this note in its owner workspace.')
-    const plan=prepareNotePreview(hub,self,{...options,op:'insights'},metrics,{guard})
+    const universe=hub.adapters?.notes?.universeOf?.(id)
+    const plan=prepareNotePreview(hub,self,{...options,op:'insights'},metrics,{guard,universe})
     target=plan.choice.machine
     const machine=plan.choice.machineName
     const request=lf(options.instructions||'').split('\n\nLuma references\n',1)[0].trim().slice(0,200).replace(/[\uD800-\uDBFF]$/,'')

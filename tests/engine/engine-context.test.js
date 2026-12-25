@@ -98,9 +98,10 @@ const connection = (scopes, targets) => ({
 })
 
 // One earlier run in the chat 'c', which asked and was answered.
-function world(rows, {scopes = [], earlier = null} = {}) {
-  const tables = {notes: new Map(), media: new Map()}
-  for (const row of rows) tables[row.kind === 'note' ? 'notes' : 'media'].set(row.id, row)
+function world(rows, {scopes = [], earlier = null, asker = person} = {}) {
+  const tables = {notes: new Map(), media: new Map(), universes: new Map()}
+  const tableOf = {note: 'notes', universe: 'universes'}
+  for (const row of rows) tables[tableOf[row.kind] ?? 'media'].set(row.id, row)
   const texts = new Map()
   const said = (id, text) => texts.set(id, {id, author: owner, text, sha: sha(Buffer.from(text))})
   if (earlier) {
@@ -124,7 +125,7 @@ function world(rows, {scopes = [], earlier = null} = {}) {
     connections: () => records,
     setting: () => null,
     chat: id => (id === 'c' && earlier ? {runs: ['r1']} : null),
-    run: () => ({id: 'r1', requester: person, account, operation: 'o1', restrictedTo: 'none', learn: true}),
+    run: () => ({id: 'r1', requester: asker, account, operation: 'o1', restrictedTo: 'none', learn: true}),
     operation: () => ({action: 'luma.ask', input: 'asked'}),
     receipts: () => [{action: 'luma.ask', evidence: {kind: 'reply', ref: 'answer'}}],
     steps: () => []
@@ -297,4 +298,14 @@ test('a media row that the request names is given as its transcript, without spe
     to: 5,
     length: 5
   })
+})
+
+test('a Universe’s computers do not withhold a connected program’s earlier turns that name an item of it', () => {
+  const work = rowOf('universe', 'work', {origin: 'local', first: false}, {restrictedTo: [A]})
+  const rows = [work, note('n1', [], {universe: 'work'})]
+  const options = {earlier: {references: [ref('note', 'n1')]}, scopes: [['notes:read', 'notes.read']]}
+  const program = world(rows, {...options, asker: agent}).build({by: agent, host: B, continues: 'c'})
+  assert.equal(program.history.length, 2)
+  const own = world(rows, options).build({host: B, continues: 'c'})
+  assert.deepEqual(own.left, [{kind: 'history', reason: 'restricted'}])
 })

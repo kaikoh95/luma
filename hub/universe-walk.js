@@ -105,6 +105,12 @@ const nextRun = (view, row) => {
   return nextOf(row, marks ? JSON.parse(marks.text) : null)
 }
 
+// The title of the workflow that a schedule names, where this reader may have it.
+function titleOf(view, automation, allowed) {
+  const row = view.row('automations', automation)
+  return row && allowed(row) ? (row.title ?? '') : ''
+}
+
 // What is told of one row: what goes along by itself, and what a list of goals or schedules gives.
 export function toldOf(view, row, {terms, allowed} = /** @type {any} */ ({terms: [], allowed: () => false})) {
   const {body, title} = row
@@ -136,7 +142,7 @@ export function toldOf(view, row, {terms, allowed} = /** @type {any} */ ({terms:
     title,
     repeats: body.timing,
     ...(next ? {next} : {stands: body.reason ?? body.status}),
-    asks: template.input?.text ?? view.row('automations', template.input?.automation)?.title ?? ''
+    asks: template.input?.text ?? titleOf(view, template.input?.automation, allowed)
   }
 }
 
@@ -188,10 +194,10 @@ function workflowsOf(view, offers, fitting, named, out) {
  * What goes along with a request. First what its words name, then what is upstream of the named, the standing and the
  * found entries. A standing instruction is never among the items: it goes along as an instruction.
  * @param {{index: any, view: any, request: string, machine: string | null, references?: any[] | null,
- *   allowed: (row: any, more?: string[]) => boolean, standingBytes?: number, now?: number, zone?: string,
+ *   allowed: (row: any, more?: string[]) => boolean, inside?: (row: any) => boolean, standingBytes?: number, now?: number, zone?: string,
  *   locale?: string, offers?: {unattended: boolean, blocked: (row: any) => string | null,
  *   computers: (row: any) => string[]} | null}} of allowed judges a row for the readers, and for more computers that
- *   will read it. standingBytes: what of the standing instructions goes along. offers: where workflows may be offered.
+ *   will read it. inside: whether the run of this request reaches the row, by its Universe. standingBytes: what of the standing instructions goes along. offers: where workflows may be offered.
  * @returns {{items: {row: any, value: any, how: 'match' | 'arrow' | 'line' | 'lesson'}[], standing: any[],
  *   near: {kind: string, id: string, title: string, universe?: string}[], left: any[], cut: boolean,
  *   workflows: {row: any, value: any}[]}}
@@ -204,6 +210,7 @@ export function walk({
   machine,
   references = [],
   allowed,
+  inside = () => true,
   offers = null,
   standingBytes = 0,
   now = 0,
@@ -222,7 +229,8 @@ export function walk({
   // The computers of the steps of an offered workflow read what goes along too.
   let more = /** @type {string[]} */ ([])
   // What may go along by itself: nothing withheld, and nothing that a connection or an outside source wrote.
-  const may = row => !!row && !row.withheld && !fromOutside(row) && allowed(row, more)
+  const may = row => !!row && !row.withheld && !fromOutside(row) && inside(row) && allowed(row, more)
+  const told = row => inside(row) && allowed(row, more)
   const readable = row => row?.kind === 'universe-entry' && may(row)
 
   const named = (references ?? [])
@@ -238,7 +246,7 @@ export function walk({
   const matched = [],
     nearly = [],
     // What fits and stays out, with why: it is told to the person, never to a model.
-    left = view.heads('universes').some(head => head.status === 'locked')
+    left = view.heads('universes').some(head => head.status === 'locked' && inside(rowOf('universes', head.id)))
       ? [{kind: 'universe', id: 'locked', revision: 1, out: 'locked'}]
       : []
   const out = (row, why) => left.push({kind: row.kind, id: row.id, revision: row.revision, out: why})
@@ -264,7 +272,7 @@ export function walk({
     if (row.kind !== tables[form.table]) continue
     const go = fits(form, hit, stands, rare)
     if (!may(row)) {
-      if (go && Array.isArray(row.restrictedTo) && !row.withheld && !fromOutside(row)) out(row, 'kept')
+      if (go && Array.isArray(row.restrictedTo) && !row.withheld && !fromOutside(row) && inside(row)) out(row, 'kept')
       continue
     }
     if (row.kind === 'universe-entry') {
@@ -309,7 +317,7 @@ export function walk({
       out(row, 'long')
       continue
     }
-    const value = toldOf(view, row, {terms, allowed})
+    const value = toldOf(view, row, {terms, allowed: told})
     const size = row.kind === 'universe-entry' ? sizeOf(row) : bytes(value)
     if (used + size > UNIVERSE_BYTES) {
       dropped = true
@@ -333,7 +341,7 @@ export function walk({
     preferred -= sizeOf(row)
     used += sizeOf(row)
     seen.add(row.id)
-    whole.push({row, value: toldOf(view, row, {terms, allowed}), how: 'lesson'})
+    whole.push({row, value: toldOf(view, row, {terms, allowed: told}), how: 'lesson'})
   }
 
   // Titles of what nearly fits: other hits, the entries of the same themes, and what is of a day that the request names.

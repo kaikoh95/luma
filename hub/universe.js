@@ -269,7 +269,7 @@ export function universeRuntime(hub,cloud,{fetcher=fetch,keychain}={}){
     const knowledge=await retrieveGraph(self,text,inherited,options)
     return notes.length?[...knowledge,...notes]:knowledge
   }
-  async function retrieveGraph(self,text,inherited=[],{allowImage=false,includeDiagramReferences=false,machine=baseId}={}){
+  async function retrieveGraph(self,text,inherited=[],{allowImage=false,includeDiagramReferences=false,machine=baseId,universe}={}){
     const request=taskText(text,includeDiagramReferences)
     const ids=universeReferences(request)
     const localAvailable=(self===baseId || owner(self)) && local.exists()
@@ -295,7 +295,18 @@ export function universeRuntime(hub,cloud,{fetcher=fetch,keychain}={}){
       if(ids.some(id=>id!=='system' && !spaces.some(s=>s.graph.entries.some(e=>e.id===id))))
         throw new Problem(404,'A selected Universe entry is unavailable. Review the references before starting.')
       const chosen=[]
-      for(const space of spaces){
+      // Writing in a note takes its own Universe alone, what is used everywhere and what is named with @. A note whose
+      // Universe cannot be told takes all only where there is one.
+      const firstOf=space=>space.origin==='local'
+      const ofNote=space=>{
+        if(!universe) return spaces.length===1
+        if(universe.id==='none') return firstOf(space) || !spaces.some(firstOf)
+        return space.graph.id===universe.id || (universe.origin==='linked' && space.origin==='linked' &&
+          !spaces.some(s=>s.graph.id===universe.id))
+      }
+      for(const whole of spaces){
+        const space=ofNote(whole)?whole:{...whole,graph:{...whole.graph,
+          entries:whole.graph.entries.filter(e=>e.everywhere===true || ids.includes(e.id))}}
         const localIds=new Set(space.graph.entries.map(e=>e.id))
         const scoped=request.replace(/@Universe\[([a-f0-9-]{36})(?:;[^\]\r\n]*)?\]/gi,(token,id)=>localIds.has(id)?token:'')
         const {explicit,always,relevant}=chosenFrom(space.graph,scoped,machine)

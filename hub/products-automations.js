@@ -274,7 +274,7 @@ export function automationsKind({clock, offered, drawn = null, index = createInd
       const data = []
       let size = 2
       for (const row of found.slice(start)) {
-        const next = given(row, toldOf(view, row), row.kind)
+        const next = given(row, toldOf(view, row, {terms: [], allowed}), row.kind)
         size += JSON.stringify(next).length + 1
         if (data.length && size > limits.page) break
         data.push(next)
