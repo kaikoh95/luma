@@ -145,10 +145,10 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
         NSApp.isProtectedDataAvailable && ShareDisplay.state() == .ready && ShareDisplay.currentConsole
     }
     private var issue: ShareDisplay? {
-        let status = ShareDisplay.state()
-        if status != .ready { return status }
-        if let displayID, displayID != CGMainDisplayID() { return .inactive }
-        return ShareDisplay.consoleIssue ?? (NSApp.isProtectedDataAvailable ? nil : .consoleUnavailable)
+        let status = ShareDisplay.state(), console = ShareDisplay.consoleIssue
+        if console != .locked, status == .ready, let displayID, displayID != CGMainDisplayID() { return .inactive }
+        return ShareDisplay.blocked(display: status, console: console) ??
+            (NSApp.isProtectedDataAvailable ? nil : .consoleUnavailable)
     }
     // A status item can report isVisible even when macOS hides it for
     // lack of space. Require a usable button on the shared menu bar too.
@@ -299,7 +299,8 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
         if active || wakingID != nil {
             let sleeping = notification.name == NSWorkspace.willSleepNotification ||
                 notification.name == NSWorkspace.screensDidSleepNotification
-            endSharing(session:previous, issue:sleeping ? .asleep : issue ?? .consoleUnavailable)
+            let locked = issue == .locked
+            endSharing(session:previous, issue:sleeping && !locked ? .asleep : issue ?? .consoleUnavailable)
         }
     }
 

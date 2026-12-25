@@ -25,6 +25,8 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     private var retrying = false
     private var checkingReload = false
     private var badgeTask: Task<Void, Never>?
+    // The wait between two looks at the hub, which a lock or an unlock of the Mac ends early.
+    private var nap: Task<Void, Never>?
     private var pending = 0
     private var announced = Set<String>()
     private var showItem: NSMenuItem!
@@ -324,6 +326,10 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         }
         NotificationCenter.default.addObserver(self, selector: #selector(cancelTranscription(_:)),
             name: NSWindow.willCloseNotification, object: window)
+        for name in ["com.apple.screenIsLocked", "com.apple.screenIsUnlocked"] {
+            DistributedNotificationCenter.default().addObserver(self, selector: #selector(lockChanged),
+                name: Notification.Name(name), object: nil)
+        }
         let entry = PermissionEntry { [weak self] fullControl, device in
             guard let self, self.hub?.ready == true else { return }
             self.permissions.open(fullControl: fullControl, device: device)
@@ -696,8 +702,19 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
                 // A newer stop, console change or dashboard update takes
                 // precedence over a possibly stale status response.
                 if sharing.revision == revision { await sharing.observe(latest, requestedAt:requestedAt) }
-                try? await Task.sleep(nanoseconds: sharing.active ? 2_000_000_000 : 5_000_000_000)
+                let wait = Task { _ = try? await Task.sleep(nanoseconds: sharing.active ? 2_000_000_000 : 5_000_000_000) }
+                nap = wait
+                await wait.value
             }
+        }
+    }
+
+    // Tell the hub at once, and again after a second: the display and the protected data follow the lock.
+    @objc private func lockChanged() {
+        nap?.cancel()
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            self?.nap?.cancel()
         }
     }
 

@@ -28,22 +28,33 @@ enum ShareDisplay: Error {
         return current ? nil : .consoleUnavailable
     }
 
-    static var consoleIssue: Self? {
-        let session = CGSessionCopyCurrentDictionary() as? [String:Any] ?? [:]
-        let current = session[kCGSessionOnConsoleKey] as? Bool == true &&
+    private static var session: [String:Any] { CGSessionCopyCurrentDictionary() as? [String:Any] ?? [:] }
+    static var screenLocked: Bool { session["CGSSessionScreenIsLocked"] as? Bool == true }
+    // This user is at the console and has logged in.
+    static var onConsole: Bool {
+        let session = session
+        return session[kCGSessionOnConsoleKey] as? Bool == true &&
             session[kCGSessionLoginDoneKey] as? Bool == true &&
             (session[kCGSessionUserIDKey] as? NSNumber)?.uint32Value == getuid()
-        return classifyConsole(locked:session["CGSSessionScreenIsLocked"] as? Bool == true,
-                               secureInput:IsSecureEventInputEnabled(), current:current)
+    }
+
+    static var consoleIssue: Self? {
+        classifyConsole(locked:screenLocked, secureInput:IsSecureEventInputEnabled(), current:onConsole)
+    }
+
+    // A locked Mac with a dark display is locked: the browser can unlock it, and cannot wake a display.
+    static func blocked(display: Self, console: Self?) -> Self? {
+        if console == .locked { return .locked }
+        return display == .ready ? console : display
     }
 
     static var currentConsole: Bool { consoleIssue == nil }
 
     static func verify(_ id:CGDirectDisplayID, bounds:CGRect) throws {
-        let status = state(id)
-        guard status == .ready else { throw status }
+        let status = state(id), console = consoleIssue
+        if let issue = blocked(display: status, console: console), issue == .locked || status != .ready { throw issue }
         guard id == CGMainDisplayID(), bounds == CGDisplayBounds(id) else { throw Self.inactive }
-        if let issue = consoleIssue { throw issue }
+        if let console { throw console }
     }
 
     var reason: String? {

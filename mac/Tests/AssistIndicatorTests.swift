@@ -185,6 +185,10 @@ enum AssistIndicatorTests {
     }
 
     @MainActor static func main() async throws {
+        // A locked Mac with a dark display is locked: the browser shows the unlock, not a sleeping display.
+        precondition(ShareDisplay.blocked(display: .asleep, console: .locked) == .locked)
+        precondition(ShareDisplay.blocked(display: .asleep, console: nil) == .asleep)
+        precondition(ShareDisplay.blocked(display: .ready, console: .consoleUnavailable) == .consoleUnavailable)
         stopPlacement()
         oneSign()
         exposedStop()
