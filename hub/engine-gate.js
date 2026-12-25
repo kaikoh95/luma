@@ -22,7 +22,8 @@ import {
 import {canonical, sha, patchDigest, checkKey} from './engine-identity.js'
 import {exactCall, holdOf, leftOf, withinCeiling} from './automation-holds.js'
 import {addressesIn} from './engine-turns.js'
-import {askOn, levels} from './engine-levels.js'
+import {LUMA_CARDS, askOn, levels, ofSchedule, runMode, silences} from './engine-levels.js'
+import {workflowPlan} from '../web/workflow-plan.js'
 import {turnReaders} from './engine-isolation.js'
 import {nameOf} from './connector-standing.js'
 import {noteFacts} from './products-notes.js'
@@ -69,6 +70,24 @@ const DEVICE_RUN = 'devices.run.'
 const ALWAYS_PRESSED = ['devices.run.shortcut', 'devices.run.session']
 const CHOSEN = ['devices.run.launch', 'devices.run.timer', 'devices.run.volume', 'devices.run.window']
 const ADDRESSED = ['devices.run.open_url', 'devices.run.browse']
+// The modes that do no more than asking does: a model may name one.
+const MILD = ['default', 'plan', 'read-only']
+// The steps of a drawn workflow that name a mode wider than those, each with its program.
+const wideSteps = drawn => {
+  try {
+    return workflowPlan(typeof drawn === 'string' ? JSON.parse(drawn) : drawn)
+      .steps.filter(step => step.choice?.permission && !MILD.includes(step.choice.permission))
+      .map(step => JSON.stringify([step.id, step.choice.id, step.choice.permission]))
+  } catch {
+    // No drawing: nothing that it names can be saved.
+    return []
+  }
+}
+// What a run read may be for some computers alone.
+const outsideRun = (view, runId, machine) => {
+  const restrictedTo = view.run(runId)?.restrictedTo ?? 'none'
+  return restrictedTo !== 'none' && !restrictedTo.includes(machine)
+}
 const NONE = {...asks.command, runs: 0}
 const SUMMED = Object.keys(NONE).filter(name => name !== 'money')
 
@@ -562,6 +581,38 @@ export function createGate(parts) {
       return row.review.connection === 'press' && !(row.id === 'luma.ask' && input.local_only === true)
     const rule = row.review.owner
     return rule === 'today' || rule === 'person' || (rule === 'when-asked' && !!review)
+  }
+
+  // ---------------------------------------------------------------- the mode that the person chose
+  // A program inside a chat that runs in automatic or in full needs no press for an action of LUMA_CARDS. Only for the
+  // owner's own run on the owner's own computers: never a connection, a member or a guest.
+  function unaskedByMode(view, {row, input, requester, runId, launchId, review}) {
+    const card = LUMA_CARDS[row.id]
+    if (!card || card === 'asks' || review) return false
+    if (fromConnection(requester) || requester.account.standing !== 'owner') return false
+    const launch = view.launch(launchId)?.launch
+    const choice = launch && silences(launch.provider, launch.mode)
+    if (!choice || (card === 'full' && choice !== 'full')) return false
+    if ([launch.machine, input.machine].some(id => catalogue.machine(id)?.account !== requester.account.id))
+      return false
+    if (row.id.startsWith(DEVICE_RUN) && catalogue.allows?.({machine: input.machine, action: row.id, input}) !== true)
+      return false
+    return !ofSchedule(view, runId) && !underCeiling(view, runId) && !outsideRun(view, runId, input.machine)
+  }
+
+  // A mode that does more than asking is the person's word alone. A model that names one, for a task or for a step that
+  // it saves in a workflow, gets a card that shows it. A workflow's own step (no call of a model) has the saved mode.
+  function widensMode(view, {row, input, requester, runId, origin}) {
+    const byModel = origin?.[0] === 'bridge' || (origin?.[0] === 'step' && origin[3] !== 'none')
+    if (!byModel || fromConnection(requester)) return false
+    if (row.id === 'tasks.run') {
+      if (!input.mode || MILD.includes(input.mode)) return false
+      return requester.account.standing !== 'owner' || input.mode !== runMode(view, runId, input)
+    }
+    if (row.id !== 'workflows.save' || input.drawn === undefined) return false
+    const saved = input.automation && products.item(view, {kind: 'automation', id: input.automation})
+    const held = new Set(wideSteps(saved?.body.drawn))
+    return wideSteps(input.drawn).some(step => !held.has(step))
   }
 
   // ---------------------------------------------------------------- Approve for this chat (Contract 6.8)
@@ -1172,11 +1223,19 @@ export function createGate(parts) {
           reviewed: origin ? runAdmission(view, call.run)?.review : admission.review,
           first: true
         }))
+    const unasked =
+      !candidates &&
+      origin?.[0] === 'bridge' &&
+      unaskedByMode(view, {row, input, requester, runId: call.run, launchId: origin[2], review: admission.review})
+    // Kept, so that the hand-over and the effect judge as this did.
+    if (unasked) admission.unasked = true
     let needs = candidates
       ? 'choice'
-      : !unpressed &&
-          !allowed &&
-          pressNeeded(view, row, requester, input, admission.review, call.run, flagged, rights.all)
+      : widensMode(view, {row, input, requester, runId: call.run, origin}) ||
+          (!unasked &&
+            !unpressed &&
+            !allowed &&
+            pressNeeded(view, row, requester, input, admission.review, call.run, flagged, rights.all))
         ? 'press'
         : 'none'
     // NEEDS A PRESS: asked here, once, and nowhere else at this point.
@@ -1485,7 +1544,11 @@ export function createGate(parts) {
     read5(view, requester, row, input, dispatch.target, readBy, [], dispatch.operation)
     fresh5(view, input)
     precheck5(view, row, input, dispatch.target, requester, dispatch.operation)
-    const owed = dispatch.admission.review || restrictedStep(view, stored.run, row, input)
+    // A card that stood for this dispatch and was never pressed is owed again.
+    const owed =
+      dispatch.admission.review ||
+      restrictedStep(view, stored.run, row, input) ||
+      hadCard(view, dispatch.operation, ASKS)
     const press = (fromConnection(requester) && !rights.all) || (owed && !view.answered(dispatch.operation, ['start']))
     const ask = press ? {...asks.dispatch, runs: 0, raises: 1} : asks.dispatch
     const held = place(view, requester, ask, dispatch.operation, stored.run)
@@ -1597,9 +1660,12 @@ export function createGate(parts) {
           reviewed: admission.review,
           first: false
         }))
+    // The person's mode let it through, unless what its run read has been restricted since.
+    const free = admission.unasked === true && !outsideRun(view, runId, input.machine)
     const need = commitStep
       ? !!approvalOf && hadCard(view, approvalOf)
-      : !unpressed &&
+      : !free &&
+        !unpressed &&
         (pressNeeded(view, row, requester, input, admission.review, runId, undefined, rights.all) || pressed)
     let raise = null,
       standing = null
