@@ -91,7 +91,7 @@ function openPageForm({openPage,openPages,closePage},use){
   form.className='bl-start'
   fields.className='bl-fields'
   label.append('Website',field)
-  send.className='library-create'
+  send.className='btn primary library-create'
   send.textContent='Open browser'
   fields.append(label,send)
   form.append(fields,status)
@@ -120,7 +120,7 @@ function openPageForm({openPage,openPages,closePage},use){
       if(use){
         const pick=document.createElement('button')
         pick.type='button'
-        pick.className='library-create'
+        pick.className='btn primary library-create'
         pick.textContent='Use'
         pick.onclick=()=>use(origin)
         row.append(pick)

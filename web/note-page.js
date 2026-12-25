@@ -108,7 +108,7 @@ export function mount(host, shell, seed, parts = {}) {
     noteBox = make('div', 'note-page-note'),
     listHost = make('div', 'note-page-rows'),
     head = make('div', 'note-page-head library-head')
-  const create = /** @type {HTMLButtonElement} */ (make('button', 'library-create'))
+  const create = /** @type {HTMLButtonElement} */ (make('button', 'btn primary library-create'))
   create.type = 'button'
   create.innerHTML =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">' + icons.Plus + '</svg>'

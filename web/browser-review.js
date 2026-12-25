@@ -425,7 +425,7 @@ export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start
   address.placeholder='https://example.com'
   address.enterKeyHint='go'
   address.dir='ltr'
-  const submit=element('button','Open browser','library-create')
+  const submit=element('button','Open browser','btn primary library-create')
   submit.type='submit'
   const inputs=element('div',null,'bl-fields')
   const mode=element('select')
