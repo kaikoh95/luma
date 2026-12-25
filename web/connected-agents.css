@@ -40,3 +40,7 @@
 .luma-agents-form fieldset li{padding:6px 0}
 .luma-ask summary{width:fit-content;color:var(--dim,#6d746f)}
 .luma-ask-file{color:var(--dim,#6d746f);font-family:ui-monospace,monospace;font-size:12px}
+.luma-agents-easy{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.luma-agents-add:not(:empty){margin:14px 0}
+.luma-agents-add .field{max-width:320px}
+.luma-agents-form>details{margin:10px 0}

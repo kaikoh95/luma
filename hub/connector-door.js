@@ -15,6 +15,7 @@ import {createRequests} from './connector-requests.js'
 import {createPaired} from './connector-paired.js'
 import {observePeer} from './connector-peer.js'
 import {createProofs} from './connector-proof.js'
+import {createInstaller} from './connector-install.js'
 import {createSetup} from './connector-setup.js'
 import {channelOf as peerChannel, openPipeDoor, openSocket} from './connector-socket.js'
 import {revision} from './connector-tools.js'
@@ -69,6 +70,7 @@ export async function openConnector({
     clock = engine.ports.clock ?? realClock(),
     pipe = null,
     hosted: hostedOption = null,
+    installer = createInstaller(),
     socket: makeSocket = system === 'windows' ? openPipeDoor : openSocket
   } = optionsOf(engine.connector)
   const random = engine.ports.random ?? randomBytes
@@ -348,7 +350,8 @@ export async function openConnector({
     clock,
     random,
     tells,
-    hosted
+    hosted,
+    installer
   })
 
   // The watch has run before the socket opens. A socket that cannot open is tried again at each beat.
