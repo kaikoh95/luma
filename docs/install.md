@@ -46,7 +46,7 @@ Update the main computer first, then your other computers and phones. Luma 1.0.0
    | Linux | `$XDG_DATA_HOME/luma` when that is set to an absolute path, otherwise `~/.local/share/luma` |
 
    If you set `LUMA_HOME`, copy that folder.
-3. **Install 1.0.0** from the [same release and checksum list](#verify-the-download).
+3. **Install the newest version** from the [same release and checksum list](#verify-the-download).
    - **Mac** — Replace Luma in Applications and open it. Check **Settings → Mac permissions**. An ad hoc build can require new approval. If you build locally, [reuse your signing identity](../mac/README.md#keep-mac-permissions-across-local-builds).
    - **Windows** — Extract the ZIP into a new folder, open `Luma.exe` and choose **Start coordinator**. If you turned on [screen links](../windows/README.md#optional-screen-links), choose **Disable links** in the old app first.
    - **Linux** — Extract the new archive and run `./Luma.sh`.
