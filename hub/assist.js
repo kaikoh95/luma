@@ -270,8 +270,6 @@ export class Assistance {
   }
   stopPaired(id){
     for(const d of this.issuedBy(id)) this.stopOne(d)
-    // A main computer that this Mac joined with a code of that device loses its screen requests too.
-    if(this.hub.data.screenLinkIssuers?.includes(id) && this.link?.enabled) this.link.setTrust(false)
   }
   // Whose full control ends where this pairing is unpaired, by name, for the question that asks to unpair it.
   pairedNames(id){
