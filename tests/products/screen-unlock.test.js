@@ -48,7 +48,7 @@ function locked() {
 test('only a device with full control of the owner may unlock, and the password stands nowhere', async () => {
   const world = locked()
   const [first, second] = world.hub.data.devices
-  delete second.screenTrusted
+  second.screenStopped = true
   // A pairing of a member or a guest, even one that carries a grant.
   world.hub.data.accounts.push({id: 'member-1', role: 'member'})
   world.hub.data.assistAccounts.push('member-1')
@@ -105,7 +105,7 @@ test('three wrong passwords make the device wait, and after an unlock the reques
 test('an own pairing gets full control with the Mac password, and shares the limits of the unlock', async () => {
   const world = locked()
   const [first, second] = world.hub.data.devices
-  delete second.screenTrusted
+  second.screenStopped = true
   world.hub.data.accounts.push({id: 'member-1', role: 'member'}, {id: 'guest-1', role: 'guest'})
   world.hub.data.assistAccounts.push('member-1', 'guest-1')
   world.hub.data.devices.push(
@@ -130,9 +130,9 @@ test('an own pairing gets full control with the Mac password, and shares the lim
   // The three tries count for the Mac too: three more of another device close it for everyone.
   world.helper.answer = {ok: true, unlocked: false}
   for (let i = 0; i < 3; i++) await world.unlock()
-  delete first.screenTrusted
+  first.screenStopped = true
   await assert.rejects(world.ask('web-1', {op: 'grantStart'}), {status: 429})
-  assert.equal(second.screenTrusted, undefined)
+  assert.equal(second.screenStopped, true)
 
   await world.time.advance(10 * 60_000)
   world.helper.answer = {ok: true, verified: true, unlocked: true}
@@ -143,7 +143,7 @@ test('an own pairing gets full control with the Mac password, and shares the lim
 
 test('an attempt that nobody sends blocks nobody for long, and starts are limited', async () => {
   const world = locked()
-  delete world.hub.data.devices[1].screenTrusted
+  world.hub.data.devices[1].screenStopped = true
   await world.ask('web-2', {op: 'grantStart'})
   await assert.rejects(world.ask('web-1', {op: 'unlockStart'}), {status: 409})
   await world.time.advance(10_000)
@@ -167,12 +167,12 @@ test('stopping full control or unpairing ends an attempt and its helper, and onl
     () => world.ask('web-2', {op: 'untrust', deviceId: 'web-1'}),
     () => world.assist.unpaired('web-1')
   ]) {
-    first.screenTrusted = true
+    delete first.screenStopped
     const started = await world.ask('web-1', {op: 'unlockStart'})
     const stopped = world.helper.stopped
     await stop()
     assert.equal(world.helper.stopped, stopped + 1)
-    await assert.rejects(world.ask('web-1', {op: 'unlock', id: started.id}), {status: first.screenTrusted ? 409 : 403})
+    await assert.rejects(world.ask('web-1', {op: 'unlock', id: started.id}), {status: first.screenStopped ? 403 : 409})
   }
 })
 

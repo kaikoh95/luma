@@ -330,13 +330,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             DistributedNotificationCenter.default().addObserver(self, selector: #selector(lockChanged),
                 name: Notification.Name(name), object: nil)
         }
-        let entry = PermissionEntry(mark: { [weak self] code in
-            guard let hub = self?.hub, hub.ready else { return }
-            Task {
-                // The page asks the hub and says on the sheet where this did not work.
-                do { try await hub.offerControl(code) } catch { NSLog("Luma: the full-control tick was not set.") }
-            }
-        }) { [weak self] fullControl, device in
+        let entry = PermissionEntry { [weak self] fullControl, device in
             guard let self, self.hub?.ready == true else { return }
             self.permissions.open(fullControl: fullControl, device: device)
         }

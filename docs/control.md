@@ -50,19 +50,23 @@ If a pinned machine is offline, unpaired or no longer allowed, the request stops
 
 From the computer you want to share, **Advanced → Screen sharing → Share this screen** can display a QR code. Scan it on the viewing device and sign in to your paired workspace. The link opens **Remotes → Desktops**. Choose **Connect** or **Request control** to start sharing.
 
-On the Mac you want to control, open **Luma → Mac permissions…** and check the installed helper as well as the app. For repeat access, open **Remotes → Desktops → Set up full control** on that Mac. After granting access, use **Connect** from the trusted workspace. **Allow full control…** requires local macOS confirmation for an existing owner pairing. This lets that computer or every signed-in browser on that linked workspace start future sessions without another prompt on the Mac. On a linked Mac, selecting the coordinator covers its signed-in owner workspace too. During a request, **Connect and remember…** lets you confirm the current pairing for this and future connections. Select **Also allow Luma to run reviewed steps and app tasks** if you want Luma to work on screen. The Mac displays **Stop Sharing** while connected. Choose **Require approval** to restore individual prompts, or **Turn off** to disable requests. Members and guests never inherit this setting. A new pairing has it only as [full control from the code or the Mac password](#full-control-without-going-to-the-mac) says.
+On the Mac you want to control, open **Luma → Mac permissions…** and check the installed helper as well as the app. macOS asks for Screen Recording and Accessibility once. Then use **Connect** from your paired workspace.
+
+**Every pairing of your own account has full control from the moment it is paired**, until you stop it or unpair it: it starts sessions without a prompt on the Mac. See [full control](#full-control-without-going-to-the-mac). On the Mac, **Luma → Mac permissions…** lists the pairings. **Require approval** stops one, and **Allow full control…** gives it back after macOS confirmation. Select **Also allow Luma to run reviewed steps and app tasks** there if you want Luma to work on screen. The Mac displays **Stop Sharing** while connected. Members, guests and other accounts keep every approval. On a linked Mac, selecting the coordinator covers its signed-in owner workspace too, once requests from the linked coordinator are allowed.
 
 ### Full control without going to the Mac
 
-A code that the Mac shows, used by your own account, gives that browser or computer full control. The sentence beside the code says so, and **Give full control** is ticked. The code shows once Luma has confirmed the tick. Clear it to pair without. A code made in the portal, a member's code and a code used while somebody watches the screen give none. Luma working on the screen itself stays a separate choice on the Mac.
+Every pairing of your own account has full control from the moment it is paired, with a code of the Mac or of the portal, until you stop it or unpair it. The sheet with the code says so. A pairing made before this version needs nothing from you. Members, guests, other accounts and connected programs get none of this and keep every approval. Luma working on the screen itself stays a separate choice on the Mac.
 
-A pairing of your own without full control shows **Get full control** under **Remotes → Desktops** in the portal. Type the Mac's password once. The Mac checks it with macOS and answers only yes or no.
+**Whoever uses a signed-in, paired browser of yours controls the unlocked Mac**: its files, mail, terminals and chats. No press on the Mac stands in the way.
 
-To stop it, press **Stop full control** on that screen, from the Mac or any browser that has full control, or unpair the device. A session of that device, and an unlock under way, ends at once. Your other browsers show a notice for a day after full control is given. The Mac shows a notification, or says it in Luma's window where notifications are off.
+To stop one, press **Stop full control** under **Remotes → Desktops** in the portal, from any browser that has full control, or choose **Require approval** on the Mac. A session of that device, and an unlock under way, ends at once. The stop stays after restarts and updates, and a code that a stopped browser makes gives a stopped pairing. **Give full control** takes the stop back, from a device that has full control, on the Mac, or in the stopped browser with the Mac's password. Turning your own screen access off stops all of your pairings.
 
-Stopping full control does not close terminals. A pairing of your own without full control can still open terminals on this Mac, as before. Unpair to remove all access. On a standard link, who runs the portal can read the access details.
+A stop made in an earlier version is kept where Luma can tell it from a pairing that never had full control. That is only a grant made in 1.0.2 and then taken back. Stop any other one again.
 
-A person who holds an unlocked, signed-in browser with full control can see and use the whole unlocked Mac, and start a session without a press there. That is the price of never being asked.
+Stopping full control does not close terminals. A stopped pairing can still open terminals on this Mac, as before. Unpair to remove all access. On a standard link, who runs the portal can read the access details.
+
+Your other browsers show a notice for a day after a new pairing gets full control. The Mac shows a notification, or says it in Luma's window where notifications are off.
 
 ### Unlock a locked Mac
 

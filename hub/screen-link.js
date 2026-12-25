@@ -250,8 +250,11 @@ export class LinkedScreen {
       if(!this.listening) this.instance=randomUUID()
       hub.data.screenLink=this.link.info.id
       hub.data.screenLinkTrust={id:this.link.info.id,agent}
+      delete hub.data.screenLinkStopped
     }else{
       delete hub.data.screenLinkTrust
+      // The stop of full control, kept until it is given again.
+      hub.data.screenLinkStopped=this.link.info.id
       if(this.current) this.service.stop()
     }
     try{hub.save()}catch(error){

@@ -15,7 +15,7 @@ export function desktop(Assistance, {trusted = true, time = clock({at})} = {}) {
     platform: 'web',
     name: id,
     expiresAt: '2030-01-01T01:00:00.000Z',
-    ...(trusted ? {screenTrusted: true, trustAgent: true} : {})
+    ...(trusted ? {trustAgent: true} : {screenStopped: true})
   }))
   const hub = {
     hostPlatform: 'macos',
@@ -50,8 +50,15 @@ export function desktop(Assistance, {trusted = true, time = clock({at})} = {}) {
       await assist.handle(self, {op: 'request', target: 'mac'})
       await assist.confirmIndicator(assist.session.id)
     },
+    // The owner turns screen access off: no account may ask, and each pairing is stopped.
     revoke() {
       hub.data.assistAccounts = []
+      for (const d of hub.data.devices) Object.assign(d, {screenStopped: true})
+    },
+    // And turns it on again, with full control.
+    allow() {
+      hub.data.assistAccounts = ['owner']
+      for (const d of hub.data.devices) Object.assign(d, {screenStopped: undefined})
     }
   })
   return world

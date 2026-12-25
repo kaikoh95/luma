@@ -311,7 +311,7 @@ function desktopCards(source='desktops'){
       session:session?.id===initiatedScreen?session:null,
       queueSession:latest.assistance?.session?.target===d.id?latest.assistance.session:undefined,
       queueAction:desktopQueueAction,chatTitle:()=>undefined,
-      full:screenTarget(latest.assistance,d.id)?.fullControl,untrust:stopFullControl,
+      full:screenTarget(latest.assistance,d.id)?.fullControl,change:changeFullControl,
       locked:screenTarget(latest.assistance,d.id)?.grant==='locked',
       getControl:screenTarget(latest.assistance,d.id)?.grant?
         ()=>getFullControl(screenTarget(latest.assistance,d.id)?.grant==='locked'):undefined,
@@ -1654,7 +1654,7 @@ function renderControlNotice(){
 function getFullControl(locked){
   const current=peer
   if(!current) return
-  const sheet=window.LumaModal.open({title:'Get full control',size:'small'})
+  const sheet=window.LumaModal.open({title:'Give full control',size:'small'})
   const words=(locked?'This Mac is locked. ':'')+'Type its password to give this browser full control'+
     (locked?' and unlock it.':'. It can then see and use the screen without asking on the Mac.')
   async function submit(password){
@@ -1675,14 +1675,14 @@ function getFullControl(locked){
       return ''
     }catch(error){return error.message}
   }
-  sheet.body.append(unlockForm(document,{submit,cancel:()=>sheet.close(),words,action:'Get full control'}))
+  sheet.body.append(unlockForm(document,{submit,cancel:()=>sheet.close(),words,action:'Give full control'}))
 }
-async function stopFullControl(deviceId){
+async function changeFullControl(deviceId,give){
   const current=peer
   try{
     await session()
-    if(current===peer) await task('assist',{op:'untrust',target:'mac',deviceId})
-  }catch{notice('Full control did not stop. Try again.')}
+    if(current===peer) await task('assist',{op:give?'retrust':'untrust',target:'mac',deviceId})
+  }catch{notice(give?'Full control was not given. Try again.':'Full control did not stop. Try again.')}
   finally{void refreshState()}
 }
 let homeNotice

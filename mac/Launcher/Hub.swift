@@ -235,11 +235,6 @@ final class Hub: PressHub {
     func screenPairings() async throws -> ScreenPairings {
         try JSONDecoder().decode(ScreenPairings.self, from: await hostData("trust"))
     }
-    /// The full-control tick beside a code that this Mac shows. The page asks the hub whether it was set.
-    func offerControl(_ code: String) async throws {
-        let change: [String: Any] = ["invite": code, "control": true]
-        _ = try await hostData("trust", body: try JSONSerialization.data(withJSONObject: change))
-    }
     func trust(_ device: ScreenPairings.Device, enabled: Bool, agent: Bool) async throws {
         var change: [String: Any] = ["deviceId": device.id, "enabled": enabled, "agent": agent]
         if enabled, let request = device.requestId { change["requestId"] = request }

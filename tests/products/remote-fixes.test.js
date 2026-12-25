@@ -45,7 +45,7 @@ test('a grant is saved where its request has expired, and the next request of th
   const id = world.assist.session.id
   await world.time.advance(61_000)
   grant(world, id)
-  assert.equal(world.hub.data.devices[0].screenTrusted, true)
+  assert.equal(world.hub.data.devices[0].screenStopped, undefined)
   await request(world)
   assert.equal(world.assist.session.trusted, true)
   await world.assist.confirmIndicator(world.assist.session.id)
@@ -61,10 +61,10 @@ test('a grant given during another share is saved and leaves that share and its 
   await request(world, 'web-2')
   const other = world.assist.session
   grant(world, 'stale')
-  assert.equal(world.hub.data.devices[0].screenTrusted, true)
+  assert.equal(world.hub.data.devices[0].screenStopped, undefined)
   assert.equal(world.assist.session, other)
   assert.equal(other.trusted, false)
-  assert.equal(world.hub.data.devices[1].screenTrusted, undefined)
+  assert.equal(world.hub.data.devices[1].screenStopped, true)
 })
 
 test('the panel rows say what a web pairing is and when it was made', () => {

@@ -245,8 +245,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     hub.workspaceOwner=id=>cloud.pairingOwner(id)
     hub.workspacePool=id=>cloud.workspace.pool(hub.clipOwner(id))
     if(nativeMac && assistAdapter?.begin) assistance.trustEligible=d=>
-      d.platform==='web'?cloud.active && cloud.workspace.bound(d):['macos','linux','windows'].includes(d.platform) &&
-        (!d.cloudPin || cloud.active)
+      !d.cloudPin || cloud.active && (d.platform!=='web' || cloud.workspace.bound(d))
     lastHost=hub.data.network
   }
   let scanned=Date.now()
@@ -467,11 +466,6 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       if(path==='/v1/host/trust'){
         if(get) return assistance.trustList()
         const change=await body(req,{})
-        // The full-control tick beside a code that this Mac shows.
-        if(change.invite!==undefined){
-          requireThat(typeof change.invite==='string' && typeof change.control==='boolean',400,'Check the code.')
-          return assistance.offerControl([hub.invite,...cloud.invitations()].filter(i=>i?.id===change.invite),change.control)
-        }
         if(change.enabled){
           const grants=await screenPermissions(execute)
           requireThat(grants.screenRecording && grants.accessibility && grants.postEvent,409,'Check Mac permissions first.')
@@ -518,7 +512,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
         const review=req.headers['x-luma-mac-permission-review']
         if(review!==undefined) pool.observeMacPermissions(review)
         // Pairing can change while the number of authorized accounts stays the same.
-        status.screenPaired=hub.data.assistAccounts.includes('owner') && assistance.candidates().length>0 ||
+        status.screenPaired=assistance.accounts().includes('owner') && assistance.candidates().length>0 ||
           !!(assistance.link.enabled && assistance.linkedPairing())
         if(current && !current.remote && !current.nativeTask && !current.checking){
           if(current.active || current.trusted && !current.permissionRequired) status.trustedSession=current.id
@@ -664,15 +658,13 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
         return {...invite,qr:await QRCode.toDataURL(invite.link,{margin:2,width:500,errorCorrectionLevel:'M'})}
       }
       const network=await openLan(data.host || hosts()[0]?.host)
-      const {code,expires,id:codeId}=hub.createInvite(accountId,network.host)
+      const {code,expires}=hub.createInvite(accountId,network.host)
       lastHost=network.host
       idle()
       const link='luma://pair?'+new URLSearchParams({url:network.url,pin:network.pin,code})
       const qr=await QRCode.toDataURL(link,{margin:2,width:500,errorCorrectionLevel:'M'})
-      return {link,qr,expires,codeId}
+      return {link,qr,expires}
     }
-    if (!get && local && path==='/v1/invite/control')
-      return assistance.inviteControl([hub.invite,...cloud.invitations()].filter(i=>i && i.id===data.id),data)
     if (!get && local && path==='/v1/invite/cancel') { hub.invite=null;cloud.cancelPairing();cloud.maintain();idle();return {ok:true} }
     // Contract 6.4, A CALL THAT IS GONE: a paired device with a valid token never hears 401, 403 or 404 here,
     // because an older Luma gives its link up at those.

@@ -128,7 +128,7 @@ test('the person connects during the hold: the same operation ends done, once. A
   mine.revoke()
   const held = mine.run()
   await mine.time.advance(1000)
-  mine.hub.data.assistAccounts = ['owner']
+  mine.allow()
   await mine.connect('web-1')
   await mine.indicator()
   await held.end
@@ -228,7 +228,7 @@ test("this Mac from its own app: done after a fresh check of the helper, with no
   await without.time.advance(2000)
   assert.equal(held.done, false)
   assert.equal(without.view({account: HOST, viewer: 'app'})[0].reason, 'person_step')
-  without.hub.data.assistAccounts = ['owner']
+  without.allow()
   await without.time.advance(500)
   await held.end
   assert.equal(held.answer.outcome, 'done')

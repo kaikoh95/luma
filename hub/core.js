@@ -327,8 +327,7 @@ export class Hub {
   }
   createInvite(accountId='owner',host=null,code=secret()) {
     this.account(accountId)
-    // control: the Mac app sets it for a code that it shows with the full-control tick.
-    this.invite = {id:randomUUID(),control:false,code,expires:Date.now()+300000,accountId,host}
+    this.invite = {code,expires:Date.now()+300000,accountId,host}
     return this.invite
   }
   startClipboard(){
@@ -370,7 +369,11 @@ export class Hub {
       if(i.accountId==='owner' && extra.clipSync) this.startClipboard()
     }
     const device={id, accountId:i.accountId, host:i.host,...(i.cloudPin?{cloudPin:i.cloudPin}:{}), name:plainName(name), platform, capabilities:allowed, hash:digest(token),pairedAt:new Date().toISOString(),...extra}
-    if(this.assistance?.takesControl(i,platform)) this.assistance.grant(device,'pairing')
+    // The owner's own pairing has full control at once. A code that a stopped pairing made gives a stopped one.
+    if(i.accountId==='owner' && this.assistance?.trustEligible){
+      if(i.issuer && this.data.devices.find(d=>d.id===i.issuer)?.screenStopped) device.screenStopped=true
+      else this.assistance.notice(device)
+    }
     this.data.devices.push(device)
     this.invite=null
     this.seen.set(id,Date.now())
@@ -486,7 +489,7 @@ export class Hub {
         notes:(this.adapters?.notes?.notebook(this,null)??[]).map(({published,withheld,...note})=>note),
         ...(notesOffline(this)?{notesOffline:true}:{}),
         timers,profile,appCatalog:this.catalog,windowsApps,macCatalogs:Object.fromEntries(this.data.devices.filter(d=>d.catalog && d.accountId===account.id).map(d=>[d.id,d.catalog])),
-        managedDevices:this.data.devices.map(({id,accountId,name,platform,host,expiresAt,cloudPin,screenTrusted})=>({id,accountId,name,platform,host,expiresAt,...(cloudPin?{cloud:true}:{}),...(screenTrusted?{fullControl:true}:{})}))}: {})}
+        managedDevices:this.data.devices.map(({id,accountId,name,platform,host,expiresAt,cloudPin})=>({id,accountId,name,platform,host,expiresAt,...(cloudPin?{cloud:true}:{})}))}: {})}
   }
   clipOwner(self) {
     return self===baseId?this.data.profile:this.data.devices.find(d=>d.id===self)

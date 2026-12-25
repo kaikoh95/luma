@@ -832,7 +832,7 @@ private struct PermissionPanel: View {
                                 .font(.callout).foregroundStyle(.secondary)
                         }
                     } else {
-                        Text("After setup, you’ll confirm separately before anyone gets full control.")
+                        Text("Your own pairings have full control once these are allowed.")
                         if state.grants[.accessibility] != .allowed { permission(.accessibility).cardStyle() }
                         if state.grants[.screenRecording] != .allowed { permission(.screenRecording).cardStyle() }
                         Label(state.helperMessage, systemImage: "info.circle")
