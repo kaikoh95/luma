@@ -24,6 +24,7 @@ import {
 import {canonical, keyed, operationId, sha} from './engine-identity.js'
 import {restriction} from './engine-isolation.js'
 import {askOn, ofDraft, ofSchedule, ownMode, runMode} from './engine-levels.js'
+import {fullMode, markOf, narrower, ofConnection} from './step-marks.js'
 import {choose as chooseSetting, choiceOf} from './provider-choices.js'
 import {aiNeeded} from './engine-ai.js'
 
@@ -1238,7 +1239,7 @@ export function createEngine({ports, parts}) {
     }
     const made = found
       ? {ok: true, changes: []}
-      : products.change(at, {command, item, author: saved ? item.author : {...by.author, label: 'none'}})
+      : products.change(at, {command, item, hostOf, author: saved ? item.author : {...by.author, label: 'none'}})
     if (!made.ok) {
       refuse(at, w, operation, made.code, held.raise)
       return false
@@ -3173,7 +3174,11 @@ export function createEngine({ports, parts}) {
   // the coordinator reasons for it, and a step without a provider takes the saved choice of its machine.
   // The mode is the person's choice too, and only their own run takes it: never a connection's or another account's,
   // and never one of words that a connected program drafted.
-  function fill(at, automation, node, by, {scheduled, drafted}) {
+  // The computer that a step runs on: a phone's is run by this one.
+  const hostOf = machine =>
+    !machine || machine === 'mac' || ports.catalogue.machine(machine)?.class === 'phone' ? ports.machineId : machine
+
+  function fill(at, automation, node, by, {scheduled, drafted, mark}) {
     if (node.kind === 'human' || (node.kind !== 'step' && !node.instructions?.trim())) return node
     let machine = !node.machine || node.machine === 'mac' ? ports.machineId : node.machine
     let device = node.device ?? null
@@ -3182,12 +3187,21 @@ export function createEngine({ports, parts}) {
       machine = ports.machineId
     }
     const filled = {...node, machine, ...(device && {device})}
-    const own = !fromConnection(by) && by.account.standing === 'owner' && !drafted
+    const own = !fromConnection(by) && by.account.standing === 'owner' && !drafted && !ofConnection(mark.writer)
+    // A start that names full without the allowance has its card, and nothing runs before the yes to it.
+    const full = mark.full || fullMode(node.mode)
+    if (mark.writer !== 'owner') Object.assign(filled, {writer: mark.writer, ...(full && {full: true})})
     const action = scheduled ? 'automations.schedule' : 'automations.run'
     const purpose = scheduled ? 'reasoning-only' : 'machine-run'
     const withMode = made => {
       const of = {machine, provider: made.provider, automation, action, purpose}
-      const mode = made.mode ?? (own ? ownMode(at, of) : null)
+      let mode = made.mode ?? (own ? ownMode(at, of) : null)
+      // A model's step without the allowance takes the person's mode, but never full.
+      if (!node.mode && mark.writer === 'luma' && !full && fullMode(mode)) {
+        const next = narrower(made.provider)
+        const route = ports.catalogue.routes(null).find(one => one.host === machine && one.provider === made.provider)
+        mode = route?.permissions.includes(next) ? next : 'default'
+      }
       return mode === made.mode ? made : {...made, mode}
     }
     if (node.provider) return withMode(filled)
@@ -3207,8 +3221,9 @@ export function createEngine({ports, parts}) {
   function compiled(at, input, by, {scheduled = by.kind === 'schedule', drafted = false} = {}) {
     const item = products.item(at, {kind: 'automation', id: input.automation})
     if (!item) return {at: ['automation']}
-    const of = {scheduled, drafted: drafted || !!item.draftedBy}
-    const nodes = item.body.nodes.map(node => fill(at, input.automation, node, by, of))
+    const nodes = item.body.nodes.map(node =>
+      fill(at, input.automation, node, by, {scheduled, drafted, mark: markOf(item, node.id)})
+    )
     const made = parts.scheduler.compile({...item.body, nodes})
     if (made.refused) return {at: made.at}
     // The digest is of the row as it stands: the grant of a connection names that one.

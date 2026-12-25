@@ -1,6 +1,7 @@
 // Contract W: the one gate. Every effect, launch, model call, held read and sent result passes check().
 // It reads the channel, performs no effect and never waits. It writes nothing: what must be kept comes back
 // as entries and changes, and the caller appends them.
+import {allowed as allowedFull, fullMode, unallowedFull} from './step-marks.js'
 import {isSystem} from './universe-match.js'
 import {mayGoWhole} from './engine-routes.js'
 import {aiNeeded} from './engine-ai.js'
@@ -639,6 +640,7 @@ export function createGate(parts) {
   // A mode that does more than asking is the person's word alone. A model that names one gets a card with it: for a
   // task, and for a step that it saves in a workflow. A workflow's own step (no call of a model) has the saved mode.
   function widensMode(view, {row, input, requester, runId, origin}) {
+    if (row.id === 'automations.run' && startsFull(view, input)) return true
     const byModel = origin?.[0] === 'bridge' || (origin?.[0] === 'step' && origin[3] !== 'none')
     if (!byModel || fromConnection(requester)) return false
     if (row.id === 'workflows.save') return !!loosened(view, input, {runId, origin})
@@ -648,6 +650,9 @@ export function createGate(parts) {
     // A choice of full access that nobody pressed for names no card away.
     return silences(input.provider, input.mode) === 'full' && !personChoice(view, runId, input)?.confirmed
   }
+
+  // The full mode that a start of this workflow names and nobody allowed, or null.
+  const startsFull = (view, input) => unallowedFull(products.item(view, {kind: 'automation', id: input.automation}))
 
   // Whether the turn that wrote a step runs in this mode by the person's own word: a program in a chat by its launch,
   // and any turn by the choice that a task of it would take. A program in confirmed full access runs in every mode.
@@ -673,27 +678,36 @@ export function createGate(parts) {
     const draft = input.draft ? view.row('drafts', input.draft) : null
     const given = input.drawn ?? (draft ? drawnFrom(draft.body.steps) : body?.drawn)
     const saved = new Map(stepsOf(body?.drawn, words).map(step => [step.id, step]))
-    let takes = null
-    const found = stepsOf(given, input.prompt ?? words).find(step => {
-      takes = step.mode
+    const hostOf = id => (!id || id === 'mac' || catalogue.machine(id)?.class === 'phone' ? machineId : id)
+    const judged = step => {
+      let takes = step.mode
       const was = saved.get(step.id)
-      if (was?.all === step.all) return false
-      if (wide(step.mode) || wide(was?.mode)) return true
-      if (!loose(step.mode)) return false
-      if (was?.mode) return was.mode !== 'default'
-      const machine = !step.machine || step.machine === 'mac' ? machineId : step.machine
+      if (was?.all === step.all) return null
+      const machine = hostOf(step.machine)
+      const full = fullMode(step.mode)
+      // A turn in the person's confirmed full access writes full with no card.
+      if (full && turn && runsIn(view, turn, {machine, provider: step.choice?.id, mode: step.mode})) return null
+      const found = () => ({...step, machine, mode: takes})
+      if (wide(step.mode) || wide(was?.mode)) return found()
+      if (!loose(step.mode)) return null
       const pin = step.choice
         ? null
         : choiceOf(view, {feature: 'goals', automation: input.automation, machine, purpose: 'machine-run'}).pin
       const provider = step.choice?.id ?? pin?.provider
       const of = {machine, provider, automation: input.automation, action: 'automations.run', purpose: 'machine-run'}
       const own = pin?.mode ?? ownMode(view, of)
-      if (step.mode === 'default') return !loose(own)
-      takes = own
-      return Boolean(turn) && wide(own) && !runsIn(view, turn, {machine, provider, mode: own})
-    })
-    const machine = !found?.machine || found.machine === 'mac' ? machineId : found.machine
-    return found ? {...found, machine, mode: takes} : null
+      if (step.mode === 'default') return (was?.mode ? was.mode !== 'default' : !loose(own)) ? found() : null
+      // A step that gave up a narrower mode takes the person's, and its card says full where that is full.
+      const gave = was?.mode && was.mode !== 'default'
+      if (!gave && !(turn && wide(own) && !runsIn(view, turn, {machine, provider, mode: own}))) return null
+      if (!gave || fullMode(own)) takes = own
+      return found()
+    }
+    const all = stepsOf(given, input.prompt ?? words)
+      .map(judged)
+      .filter(Boolean)
+    // The card says full where one of the steps would have it.
+    return all.find(step => fullMode(step.mode)) ?? all[0] ?? null
   }
 
   // ---------------------------------------------------------------- Approve for this chat (Contract 6.8)
@@ -986,7 +1000,7 @@ export function createGate(parts) {
           provider: null,
           model: null,
           effort: null,
-          mode: null,
+          mode: startsFull(view, input),
           routeRevision: null
         }
       } else {
@@ -1365,7 +1379,7 @@ export function createGate(parts) {
             staged
           })
         : null
-    if (standing) needs = 'none'
+    if (standing && !(row.id === 'automations.run' && startsFull(view, input))) needs = 'none'
     // A commit that Luma takes for a connection with no press behind it stands on a grant alone.
     else if (commitStep && needs === 'press' && fromConnection(requester)) no('scope_needed', '7')
     const asker = needs === 'choice' && !origin
@@ -1953,6 +1967,11 @@ export function createGate(parts) {
     const entries = [],
       changes = []
     let reservation = null
+    // The yes to a start that names full allows it for those steps from now on.
+    if (raised.action === 'automations.run' && input.decision === 'approve' && startsFull(view, args)) {
+      const flow = view.row('automations', args.automation)
+      changes.push({table: 'automations', id: flow.id, value: {...flow, stepMarks: allowedFull(flow)}})
+    }
     const answered = commit
       ? {operation: commit.operation, digest: commit.digest, keySha: null, target: commit.target}
       : known

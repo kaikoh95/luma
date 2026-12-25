@@ -390,16 +390,19 @@ const stamped = ['v', 'seq', 'at']
 // A row keeps the AUTHOR of what was brought, so it is not held to the label rule of an entry.
 const rowAuthor = shape(maybe('kind id label'))
 const revision = (value, at) => (Number.isInteger(value) && value >= 1 ? null : at)
-const itemRow = shape({
-  revision,
-  ...maybe('id title account workspace withheld draftOf universe status operation digest'),
-  kind: oneOf(...itemKinds),
-  author: rowAuthor,
-  draftedBy: nullable(rowAuthor),
-  restrictedTo: free,
-  ownerOfChat: (value, at) => (value === 'none' ? null : ref(value, at)),
-  body: (value, at) => (isObject(value) ? null : at)
-})
+const itemRow = later(
+  {
+    revision,
+    ...maybe('id title account workspace withheld draftOf universe status operation digest'),
+    kind: oneOf(...itemKinds),
+    author: rowAuthor,
+    draftedBy: nullable(rowAuthor),
+    restrictedTo: free,
+    ownerOfChat: (value, at) => (value === 'none' ? null : ref(value, at)),
+    body: (value, at) => (isObject(value) ? null : at)
+  },
+  {stepMarks: nullable(mapOf(shape({writer: val, full: free})))}
+)
 // A field that an earlier step did not have may be missing, and then reads as null. It is never filled in.
 // A span stands for the text, so a row never holds both.
 const textForm = later(

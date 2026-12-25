@@ -1,7 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {gateWorld, machine, registry, route} from '../support/gate.js'
-import {command} from '../../hub/automation-rows.js'
 import {controlButtons} from '../../web/request-card.js'
 
 const FULL = 'bypassPermissions'
@@ -29,42 +28,6 @@ let asked = 0
 const byModel = (w, run, action, input) => ({
   ...w.stepCall(run, {action, input}),
   origin: ['step', run.run, ++asked, 'call_' + asked, 0]
-})
-
-test('a save keeps who drafted a workflow until the owner changes its steps by hand, and marks a model’s words', () => {
-  const owner = {kind: 'coordinator', account: {id: 'account', standing: 'owner'}, origin: 'none', workspace: 'w'}
-  const save = (origin, was, input) => {
-    const view = {
-      rows: () => (was ? [was] : []),
-      row: () => was,
-      setting: () => null,
-      operation: () => ({origin})
-    }
-    const done = command(view, {
-      action: 'workflows.save',
-      account: 'account',
-      requester: {...owner, author: {kind: 'owner', id: 'account', label: 'none'}},
-      input,
-      base: was?.revision ?? null,
-      at: 1,
-      operation: 'op_1',
-      newId: () => 'f1000000-0000-4000-8000-000000000009'
-    })
-    assert.equal(done.ok, true)
-    return done.row
-  }
-  const written = save('step', null, {name: 'Flow', drawn: drawn('Tidy')})
-  const theirs = {...written, draftedBy: {kind: 'connection', id: 'conn_1', label: 'none'}}
-  const words = row => row.body.nodes.filter(one => one.modelWords).length
-  assert.equal(words(written), 1)
-  for (const origin of ['step', 'client']) {
-    const renamed = save(origin, theirs, {automation: theirs.id, name: 'Other'})
-    assert.equal(renamed.draftedBy.kind, 'connection')
-    assert.equal(words(renamed), 1)
-  }
-  const edited = save('client', theirs, {automation: theirs.id, drawn: drawn('Tidy the notes')})
-  assert.equal(edited.draftedBy, null)
-  assert.equal(words(edited), 0)
 })
 
 test('a model’s save of a step with no mode asks where it would run wider than the turn', async () => {

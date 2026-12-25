@@ -229,3 +229,50 @@ test('a hand-over that an entry sent along does not allow is answered with a sen
   assert.equal(world.machines.launches.length, 0)
   assert.match(JSON.stringify(run.data), /“kestrel” is kept to Hub, so this was not handed to Desk\./)
 })
+
+test('the same sentence where the restriction came with the history of the chat', async t => {
+  const [hub, desk, laptop] = machineList()
+  const hand = {name: 'hand_over', input: {machine: ids.desk, provider: 'claude', goal: 'do it'}}
+  const world = await createWorld({
+    machines: [hub, desk, laptop],
+    rows: {universes: keptTo(ids.coordinator)},
+    kinds: clock => [universesKind({clock})],
+    lines: [{text: 'It is there.'}, {use: [hand]}]
+  })
+  t.after(() => world.close())
+  await world.ask('Where is the kestrel?', {chat: ids.chat})
+  const run = await world.ask('Now do it there', {chat: ids.chat})
+  assert.equal(run.state, 'done')
+  assert.equal(world.machines.launches.length, 0)
+  assert.match(JSON.stringify(run.data), /“kestrel” is kept to Hub, so this was not handed to Desk\./)
+})
+
+test('a standing instruction kept to a computer reaches its step and keeps no later step off another', async t => {
+  const two = workflow('f1000000-0000-4000-8000-000000000008', [
+    stepNode('a', ids.desk, 'claude'),
+    stepNode('b', ids.laptop, 'codex'),
+    resultNode('z')
+  ])
+  const only = projectGraph({
+    graph: {
+      id: universe,
+      entries: [entry(6, 'DESKONLY', {use: 'instruction', apply: 'always', global: true, machine: ids.desk})]
+    },
+    version: '1',
+    origin: 'local',
+    scope: 'luma-local:' + universe,
+    account: ids.account,
+    workspace: ids.workspace,
+    machine: ids.coordinator,
+    was: () => null,
+    credential: () => false,
+    digest: sha
+  }).rows
+  const world = await open(t, {rows: {universes: only, automations: [two]}})
+  const run = await world.done(world.start('automations.run', {automation: two.id, revision: 1}))
+  assert.equal(run.state, 'reported')
+  assert.deepEqual(
+    world.machines.launches.map(({launch}) => !!launch.guidance?.includes('DESKONLY')),
+    [true, false]
+  )
+})

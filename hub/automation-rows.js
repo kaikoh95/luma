@@ -2,6 +2,8 @@
 // Contract 5.18, 3: every change of a saved workflow, a goal or a schedule goes through command, whoever asks. Pure:
 // it reads rows and settings and answers the new row. The caller writes it, with the change of the marks where there is
 // one.
+import {ownMode} from './engine-levels.js'
+import {fullMode, markOf, ofConnection, worked} from './step-marks.js'
 import {Temporal} from '@js-temporal/polyfill'
 import {promptLimit} from '../web/references.js'
 import {workflowPlan} from '../web/workflow-plan.js'
@@ -139,13 +141,46 @@ function saveWorkflow(view, args) {
   const definition = definitionOf({id, revision, name: title, mode, prompt: prompt.trim(), drawn})
   require(definition.ok, nodeOf(definition))
   const body = {...definition.body, was: was?.body.was ?? null}
-  // Who saves, and whether the steps or their words differ from what was there to save.
-  const origin = view.operation?.(args.operation)?.origin
-  const {requester} = args
-  const program = requester.kind === 'connection' || (requester.origin ?? 'none') !== 'none'
-  const byHand = origin === 'client' && !program
-  const byModel = ['step', 'bridge'].includes(origin) && !program
-  const before = draft
+  const stepMarks = marksOfSave(view, args, {id, revision, title, words, draft, was, body})
+  const draftedBy = drafterOf(stepMarks, was, draft)
+  return {
+    row: was
+      ? next(was, {title, body, stepMarks, draftedBy, author: args.requester.author})
+      : {...made('automation', id, args, title, body, draftedBy), stepMarks},
+    was
+  }
+}
+
+// What one step says and where and how it does it, with the words that every step of the workflow is given.
+const said = (node, {shared}) =>
+  JSON.stringify(
+    [
+      ...'kind instructions machine provider model effort mode machineText device references'
+        .split(' ')
+        .map(name => node[name]),
+      shared
+    ].map(one => one ?? null)
+  )
+
+// The writer of this save: the owner by their own hand, Luma's model, or a connection.
+function writerOf(view, {requester, operation}) {
+  if (requester.kind === 'connection') return 'connection:' + requester.id
+  if (requester.origin && requester.origin !== 'none') return 'connection:' + requester.origin.connection
+  return ['step', 'bridge'].includes(view.operation?.(operation)?.origin) ? 'luma' : 'owner'
+}
+
+function draftWriter(view, draft) {
+  const by = [draft.draftedBy, draft.author].find(one => one?.kind === 'connection')
+  if (by) return 'connection:' + by.id
+  const origin = view.operation?.(draft.operation)?.origin
+  return draft.author?.kind !== 'luma' && origin === 'client' ? 'owner' : 'luma'
+}
+
+// A step that stands as it stood keeps its writer, whoever saves. A changed or new one gets the writer of this save.
+function marksOfSave(view, args, {id, revision, title, words, draft, was, body}) {
+  const now = writerOf(view, args)
+  const stood = (was?.body.nodes ?? []).filter(worked)
+  const drafted = draft
     ? definitionOf({
         id,
         revision,
@@ -154,42 +189,51 @@ function saveWorkflow(view, args) {
         prompt: words ?? '',
         drawn: parsed(drawnFrom(draft.body.steps))
       }).body
-    : was?.body
-  const reworked = !before || said(before) !== said(body)
-  const reviewedByHand = byHand && reworked
-  // Whoever drafted it stays with it, until the owner changes its steps by hand.
-  const drafter = draft
-    ? was?.draftedBy?.kind === 'connection'
-      ? was.draftedBy
-      : (draft.draftedBy ?? draft.author)
-    : (was?.draftedBy ?? null)
-  const draftedBy = reviewedByHand ? null : drafter
-  // Step words that a model wrote last are marked, until the owner saves them.
-  body.nodes = body.nodes.map(({modelWords, ...node}) => {
-    const old = was?.body.nodes.find(one => one.id === node.id)
-    const same = old && old.instructions === node.instructions
-    const marked = !reviewedByHand && (same ? old.modelWords : byModel && Boolean(node.instructions))
-    return marked ? {...node, modelWords: true} : node
-  })
-  return {
-    row: was
-      ? next(was, {title, body, draftedBy, author: args.requester.author})
-      : made('automation', id, args, title, body, draftedBy),
-    was
-  }
+    : null
+  const held = new Set((drafted?.nodes ?? []).map(node => said(node, drafted)))
+  return Object.fromEntries(
+    body.nodes.filter(worked).map(node => {
+      const says = said(node, body)
+      const same = one => said(one, was.body) === says
+      // A draft numbers its steps anew, so there a step is known by what it says alone.
+      const old = stood.find(one => one.id === node.id && same(one)) ?? (draft ? stood.find(same) : undefined)
+      if (old) return [node.id, markOf(was, old.id)]
+      const writer = held.has(says) ? draftWriter(view, draft) : now
+      const full = writer === 'owner' || (writer === 'luma' && now === 'luma' && ranFull(view, args, id, node))
+      return [node.id, {writer, full}]
+    })
+  )
 }
 
-// What a definition's steps say and where they do it. Its name, its titles and the places of its shapes do not count.
-const said = ({nodes, arrows, shared}) =>
-  JSON.stringify([
-    nodes.map(({kind, instructions, machine, provider, model, effort, mode, machineText, device, references}) =>
-      [kind, instructions, machine, provider, model, effort, mode, machineText, device, references].map(
-        one => one ?? null
-      )
-    ),
-    (arrows ?? []).map(({from, to}) => [from, to]),
-    shared ?? null
-  ])
+// Whether the model's save of this step was let through for full access. The gate puts a card to the owner for every
+// changed step that would run in full, unless the turn itself ran in the owner's confirmed full access.
+function ranFull(view, {requester, operation, hostOf}, automation, node) {
+  if (node.mode) return fullMode(node.mode)
+  if (node.provider) {
+    const machine = hostOf?.(node.machine) ?? (node.machine === 'mac' ? requester.machine : node.machine)
+    const of = {machine, provider: node.provider, automation, action: 'automations.run', purpose: 'machine-run'}
+    return fullMode(ownMode(view, of))
+  }
+  const card = view.answered?.(operation, ['approval'])
+  return card?.decision === 'approve' && fullMode(JSON.parse(view.text(card.card).text).mode)
+}
+
+// A row says it was drafted by a connection while one step of it is that connection's, and by a model while one is.
+function drafterOf(marks, was, draft) {
+  const writers = Object.values(marks).map(mark => mark.writer)
+  const connection = writers.find(ofConnection)?.slice('connection:'.length)
+  const known = [was?.draftedBy, draft?.draftedBy, draft?.author].filter(Boolean)
+  if (connection)
+    return (
+      known.find(one => one.kind === 'connection' && one.id === connection) ?? {
+        kind: 'connection',
+        id: connection,
+        label: 'none'
+      }
+    )
+  if (!writers.includes('luma')) return null
+  return known.find(one => one.kind !== 'connection') ?? null
+}
 
 // ---------------------------------------------------------------- what a schedule and a goal share
 // The workflow that a schedule or a goal names, pinned as it stands.

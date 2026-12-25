@@ -328,7 +328,7 @@ export function automationsKind({clock, offered, drawn = null}) {
 
   // What precheck and change both ask, so that a refusal at the start names the same code and place as one at the
   // effect. It writes nothing.
-  function judge(view, {action, input: sent, requester, account, base, operation}) {
+  function judge(view, {action, input: sent, requester, account, base, operation, hostOf = undefined}) {
     const input = normalised(action, sent)
     return (
       drawnRefusal(view, action, input, account) ??
@@ -340,12 +340,14 @@ export function automationsKind({clock, offered, drawn = null}) {
         base,
         at: clock.now(),
         newId: newIds(operation),
-        offered
+        offered,
+        operation,
+        hostOf
       })
     )
   }
 
-  function commit(view, made, author) {
+  function commit(view, made, author, hostOf) {
     const input = inputOf(view, made)
     const account = made.actor.account
     const answer = judge(view, {
@@ -354,7 +356,8 @@ export function automationsKind({clock, offered, drawn = null}) {
       requester: {...made.actor, workspace: made.workspace, author},
       account,
       base: made.base,
-      operation: made.operation
+      operation: made.operation,
+      hostOf
     })
     if (!answer.ok) return no(answer.code, answer.at === undefined ? {} : {at: answer.at})
     // A mark alone leaves the revision, but the row still says which operation it was.
@@ -373,9 +376,9 @@ export function automationsKind({clock, offered, drawn = null}) {
     }
   }
 
-  const change = (view, {command: made, author}) => {
+  const change = (view, {command: made, author, hostOf}) => {
     if (made.action === 'automations.draft') return draft(view, made, author)
-    return commits.includes(made.action) ? commit(view, made, author) : no('unsupported')
+    return commits.includes(made.action) ? commit(view, made, author, hostOf) : no('unsupported')
   }
 
   // ---------------------------------------------------------------- what stands

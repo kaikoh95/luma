@@ -211,10 +211,56 @@ export function createContext({isolation, access, registry, products, clock, mac
   const systemGuide = () => [productGuide, guide()].filter(Boolean).join('\n\n')
 
   // The owner's Universe goes along by itself with their own words alone: none of a connected program's drafting.
-  const goesAlong = (view, requester, runId) => {
+  // A step of a workflow says for itself who wrote it, so its run's own mark is not asked.
+  const goesAlong = (view, requester, runId, step = null) => {
+    if (step?.writer?.startsWith('connection:')) return false
     for (let run = view.run(runId); run; run = run.parent ? view.run(run.parent) : null)
-      if (run.draftedBy?.kind === 'connection') return false
+      if (run.draftedBy?.kind === 'connection' && !(step && run.id === runId)) return false
     return isOwner(requester)
+  }
+
+  const stepOf = (view, run, step) => {
+    if (!run?.automation) return null
+    const steps = JSON.parse(view.text(run.automation.steps).text)
+    return steps.find(one => one.index === step) ?? steps[step] ?? null
+  }
+
+  // What the earlier runs of this run's chat brought from the Universe that does not go to machine: what they named,
+  // what goes along by itself with what was asked then, and a standing instruction.
+  function keptEarlier(view, {requester, run, machine}) {
+    const chat = view.run(run)?.chat
+    if (!chat) return []
+    const onlyOf = row =>
+      [row.restrictedTo, row.kind === 'universe' ? null : view.row('universes', row.universe)?.restrictedTo].find(
+        list => Array.isArray(list) && list.length && !list.includes(machine)
+      )
+    const kept = view
+      .rows('universes')
+      .flatMap(row => (onlyOf(row) ? [{kind: row.kind, id: row.id, restrictedTo: onlyOf(row)}] : []))
+    if (!kept.length) return []
+    const asked = (view.chat(chat)?.runs ?? [])
+      .filter(id => id !== run)
+      .reverse()
+      .map(id => {
+        const stored = view.text(view.operation(view.run(id).operation)?.input)
+        const input = stored?.text != null ? JSON.parse(stored.text) : {}
+        return {named: input.references ?? [], text: requestOf(view, id, 0).text}
+      })
+    const named = kept.filter(one => asked.some(by => by.named.some(ref => ref.id === one.id)))
+    const found = kept.filter(one => {
+      const [host] = one.restrictedTo
+      return asked.some(by =>
+        relevantTo(view, {
+          requester,
+          readers: [host],
+          machine: host,
+          request: by.text,
+          references: [],
+          standing: null
+        }).relevant.some(row => row.id === one.id)
+      )
+    })
+    return [...named, ...found, ...kept.filter(one => one.kind === 'universe')]
   }
 
   // The relevant entries of a request that the readers may have, as rows.
@@ -244,7 +290,8 @@ export function createContext({isolation, access, registry, products, clock, mac
       const written = opened?.origin === 'bridge' || Boolean(above?.calls.length)
       const fields = written ? [] : (input.input ?? [])
       const own = steps.find(one => one.index === step) ?? steps[step]
-      const instructions = own?.modelWords ? null : own?.instructions
+      // A model's words match no entry without the allowance.
+      const instructions = own?.writer === 'luma' && !own.full ? null : own?.instructions
       return {
         text: [instructions, ...fields.map(field => field.value)].filter(Boolean).join('\n'),
         localOnly: above ? requestOf(view, above.id, 0).localOnly : false
@@ -272,11 +319,12 @@ export function createContext({isolation, access, registry, products, clock, mac
     const asked = requestOf(view, run, step)
     const said = []
     let room = limits.call.bytes - Buffer.byteLength(goal)
-    if (goesAlong(view, requester, run) && !asked.localOnly) {
+    if (goesAlong(view, requester, run, stepOf(view, view.run(run), step)) && !asked.localOnly) {
       // What goes along by itself must not keep a later step of the run off its computer.
       const readers = [...new Set([machine, ...laterMachines(view, run, step)])]
-      const restricted = []
-      const standing = guidance(view, requester, readers, asked.text, [], [], only => restricted.push(only))
+      // A standing instruction goes to every step on a computer that may have it, as an instruction of that step alone.
+      // It is no source of what the step answers, so it keeps no later step off another computer.
+      const standing = guidance(view, requester, [machine], asked.text, [], [], () => {})
       let text = standing && STANDING + '\n' + standing.text
       if (text && Buffer.byteLength(text) > room) {
         out.missed = true
@@ -284,7 +332,6 @@ export function createContext({isolation, access, registry, products, clock, mac
         text = null
       } else if (text) {
         said.push(text)
-        out.restricted.push(...restricted)
         room -= Buffer.byteLength(text)
       }
       const found = relevantTo(view, {
@@ -882,5 +929,5 @@ export function createContext({isolation, access, registry, products, clock, mac
     return made.sort((a, b) => a.at - b.at).map(entry => entry.trace)
   }
 
-  return Object.freeze({build, earlier, along, lookUp, trace})
+  return Object.freeze({build, earlier, along, keptEarlier, lookUp, trace})
 }

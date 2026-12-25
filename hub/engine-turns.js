@@ -589,7 +589,7 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
           const action = handOver ? 'tasks.run' : offered.get(use.name)
           const given = handOver ? {machine: input.machine, provider: input.provider, goal: input.goal} : input
           // What went along by itself and is kept from that computer stays here. That is said, and stops nothing.
-          const held = action === 'tasks.run' && keptFrom(view(), RUN.id, CALLSPEC.manifest, given.machine)
+          const held = action === 'tasks.run' && keptFrom(view(), RUN, CALLSPEC.manifest, given.machine)
           if (held) {
             if (!handOver) {
               data(held, {kind: 'result', author: LUMA})
@@ -660,10 +660,14 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
 
   // The sentence for a hand-over that an entry of the Universe, sent along by itself, does not allow, or null. One
   // that the person named keeps its refusal.
-  function keptFrom(view, runId, manifest, machine) {
-    const asked = view.operation(view.run(runId).operation)
+  function keptFrom(view, {id: runId, requester}, manifest, machine) {
+    const {operation, restrictedTo: run} = view.run(runId)
+    const asked = view.operation(operation)
     const named = JSON.parse(view.text(asked.input).text).references ?? []
-    for (const {kind, id, restrictedTo} of manifest ?? []) {
+    // A restriction that came with the chat's history has no entry in this call, and is looked for in what was asked.
+    const earlier =
+      Array.isArray(run) && !run.includes(machine) ? context.keptEarlier(view, {requester, run: runId, machine}) : []
+    for (const {kind, id, restrictedTo} of [...(manifest ?? []), ...earlier]) {
       if (!['universe', 'universe-entry'].includes(kind) || named.some(one => one.id === id)) continue
       const row = view.row('universes', id)
       const whole = kind === 'universe' ? null : view.row('universes', row?.universe)?.restrictedTo
