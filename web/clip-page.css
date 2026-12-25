@@ -22,3 +22,7 @@
   .clip-filters button[aria-pressed=true]{border-color:Highlight}
   .clip-page button:focus-visible,.clip-page select:focus-visible{outline-color:Highlight}
 }
+.clip-here{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;font-size:13px;color:var(--dim)}
+.clip-here:empty{display:none}
+.clip-switch{display:flex;gap:8px;align-items:center}
+.clip-held{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0;width:100%;color:var(--text)}

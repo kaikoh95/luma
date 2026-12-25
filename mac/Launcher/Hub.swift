@@ -56,6 +56,17 @@ final class Hub: PressHub {
         var screenPaired: Bool? = nil
         var granted: [Granted]? = nil
         var controlReview: Int? = nil
+        var clipboard: ClipWanted? = nil
+    }
+    struct ClipWanted: Decodable, Equatable { let text, media: Bool }
+    struct ClipRoute: Decodable, Sendable {
+        struct Local: Decodable, Sendable { let text, media: Bool }
+        struct Linked: Decodable, Sendable {
+            let id, key: String
+            let autoMedia: Bool
+        }
+        let local: Local
+        var linked: Linked? = nil
     }
     /// Full control that was given in the last day.
     struct Granted: Decodable, Equatable { let name, at: String }
@@ -258,6 +269,15 @@ final class Hub: PressHub {
         _ = try await hostData("indicator", body: JSONEncoder().encode(["id": id]))
     }
 
+    /// A text that was copied on this Mac. The hub decides where it goes.
+    func clip(_ text: String) async throws {
+        _ = try await hostData("clip", body: JSONEncoder().encode(["text": text]), timeout: 45)
+    }
+    func clipRoute() async throws -> ClipRoute {
+        try JSONDecoder().decode(ClipRoute.self, from: await hostData("clip-route", body: Data("{}".utf8),
+                                                                                  timeout: 15))
+    }
+
     func pressCard(_ handoff: String) async throws -> PressCard {
         try JSONDecoder().decode(PressCard.self, from: await hostData("card/" + handoff))
     }
@@ -321,6 +341,7 @@ final class Hub: PressHub {
             let asking: [Asking]?
             let granted: [Granted]?
             let controlReview: Int?
+            let clipboard: ClipWanted?
         }
         if let status = try? JSONDecoder().decode(Summary.self, from: data) {
             guard status.pending >= 0, status.working >= 0, status.waiting >= 0,
@@ -328,7 +349,7 @@ final class Hub: PressHub {
             let setup = SetupStatus(screenAccounts: status.screenAccounts, agent: status.agent, linked: status.linked,
                                     trustedSession: status.trustedSession, screenRequest: status.screenRequest,
                                     screenPaired: status.screenPaired, granted: status.granted,
-                                    controlReview: status.controlReview)
+                                    controlReview: status.controlReview, clipboard: status.clipboard)
             return (status.pending, status.sharing, setup, status.working, status.waiting, status.asking ?? [])
         }
         // An old snapshot can still describe setup and pending requests, but

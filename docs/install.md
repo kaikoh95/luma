@@ -244,13 +244,13 @@ Choose **Paste** to insert text from the phone or computer you're using. If the 
 
 ## Use Clipboard across devices
 
-Check **Clipboard → Manage** before copying sensitive items. New supported desktop pairings enable sync by default. Existing opt-outs remain. In the portal, open **Clipboard → Refresh** to copy text, preview media or download files from enabled senders on your account.
+Check **Clipboard → Manage** before copying sensitive items. New supported desktop pairings enable sync by default. Existing opt-outs remain. Clipboard says whether your computer is sharing and when the last copy came, and updates by itself while it is open. In the portal or a paired browser of your own, copy text, preview media or download files, and press **Paste** to share the text of the browser’s clipboard while sharing is on for that computer. The browser asks its own permission.
 
-Use an installed app to add or delete items. [Paired phones](mobile.md#sync-copied-items) support file transfers over a direct connection and Luma sync. Windows file uploads require a direct connection. **Keep shared history** defaults to 90 days. Shortening retention deletes older clips. The coordinator allows 32 MiB per file and 256 MiB of attachments per account.
+Use an installed app to delete items. [Paired phones](mobile.md#sync-copied-items) support file transfers over a direct connection and Luma sync. Windows file uploads require a direct connection. **Keep shared history** defaults to 90 days. Shortening retention deletes older clips. The coordinator allows 32 MiB per file and 256 MiB of attachments per account.
 
 ### Check an incoming copy
 
-Enable automatic text sharing on the sending computer, then copy a new harmless phrase. On Windows, select an older item with **Windows + V** to make it current. A linked Mac captures new copies only while its linked view is open. Check **Clipboard** in the same Constellation.
+Enable automatic text sharing on the sending computer, then copy a new harmless phrase. On a Mac the Luma app takes each new copy itself, also with its window closed, for this Mac and for a coordinator it is linked to. Copies marked concealed or temporary by an app or password manager, and Luma’s pairing codes and links, are never taken. A copy that holds a private key, a bearer token or API key with its value, a one-time-password address or a card number stays on the Mac: Clipboard shows that one copy was kept, with **Share**. Only the last such copy is kept, in memory. On Windows, select an older item with **Windows + V** to make it current.
 
 ## Known limits
 

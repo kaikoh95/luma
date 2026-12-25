@@ -8,6 +8,8 @@ import {Readable, Writable} from 'node:stream'
 import {test} from 'node:test'
 import {clipsAttach} from '../../hub/clip-store.js'
 import {clipDoors, clipsToday} from '../../hub/clips-today.js'
+import {clipCapture} from '../../hub/clip-capture.js'
+import {looksPrivate} from '../../hub/clip-private.js'
 import {baseId} from '../../hub/coordinator.js'
 import {Hub} from '../../hub/core.js'
 import {handleClips, phoneClipboard, phoneClips} from '../../hub/remote-clips.js'
@@ -558,4 +560,53 @@ test('hub.adapters with clipboard null: as a host in fault, and data.clips and t
   await allRefused(hub)
   assert.deepEqual([hub.state(baseId).clipRevision, hub.state(baseId).clipRetentionDays], [0, 90])
   await assert.rejects(async () => hub.manage({op: 'remove', accountId: member}), offline)
+})
+
+const unlinked = {capturing: () => ({text: false, media: false})}
+const texts = hub => hub.state(baseId).clips.map(clip => clip.text)
+
+test('a copy that looks private is held in memory alone, and shared by a press', async t => {
+  const {hub} = await setup(t)
+  const capture = clipCapture(hub, unlinked)
+  assert.deepEqual(await capture.text('nothing before the switch is on'), {ok: true})
+  hub.data.profile.autoClip = true
+  const secret = 'Authorization: Bearer ' + 'made-up-'.repeat(3)
+  assert.deepEqual(await capture.text(secret), {ok: true, held: true})
+  assert.equal(hub.state(baseId).clipHeld, true)
+  assert.equal(JSON.stringify(hub.data).includes(secret), false)
+  assert.equal(texts(hub).includes(secret), false)
+  await hub.clipboard(baseId, {shareHeld: true})
+  assert.equal(texts(hub).includes(secret), true)
+  assert.equal(hub.state(baseId).clipHeld, undefined)
+})
+
+test('what a developer copies all day is shared, and a real secret is not', () => {
+  for (const plain of ['9f8c2ab41d07e5b3c6a1f0d94e7b2c8a5d613f07', 'Release2025x', '123456', 'set the api key first'])
+    assert.equal(looksPrivate(plain), false, plain)
+  for (const secret of [
+    '-----BEGIN OPENSSH PRIVATE KEY-----',
+    'api_key=' + 'made-up-value',
+    'otpauth://totp/x',
+    '4242 4242 4242 4242'
+  ])
+    assert.equal(looksPrivate(secret), true, secret)
+})
+
+test("the owner's own browser pastes while sharing is on, a member's and a stopped one never", async t => {
+  const {hub} = await setup(t)
+  hub.ownWeb = () => true
+  await hub.clipboard(web, {paste: 'from the browser'})
+  assert.equal(texts(hub)[0], 'from the browser')
+  const device = hub.clipOwner(web)
+  const refused = () => assert.throws(() => hub.clipboard(web, {paste: 'no'}), {status: 403})
+  Object.assign(device, {accountId: member})
+  refused()
+  Object.assign(device, {accountId: 'owner', screenStopped: true})
+  refused()
+  delete device.screenStopped
+  hub.data.profile.clipSync = false
+  refused()
+  hub.data.profile.clipSync = true
+  hub.ownWeb = () => false
+  refused()
 })

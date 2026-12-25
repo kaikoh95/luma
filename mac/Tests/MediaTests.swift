@@ -6,24 +6,7 @@ import Foundation
 @main @MainActor
 struct MediaTests {
     static func main() async throws {
-        let home=LocalServer.origin
-        let page=home.appendingPathComponent("linked/clipboard")
-        let frame=home.appendingPathComponent("linked")
-        let alternate=URL(string:"http://127.0.0.1:9044/linked")!
-        let id=UUID().uuidString.lowercased(), key=UUID().uuidString.lowercased()
-        let prefs:[String:Any]=["id":id,"key":key,"auto":true,"autoMedia":false]
-        let linked:[String:Any]=["enabled":false,"media":false,"linked":prefs]
-        let direct:[String:Any]=["enabled":true,"media":true]
-        let policy=ClipboardCapture(frame:frame,page:page,body:linked)!
-        precondition(policy.text && !policy.media && policy.pair?.id==id && policy.pair?.key==key)
-        precondition(policy.matches(frame) && policy.matches(page))
-        precondition(!policy.matches(home) && !policy.matches(alternate) && !policy.matches(nil))
-        precondition(ClipboardCapture(frame:home,page:home,body:direct)?.matches(frame)==false)
-        precondition(ClipboardCapture(frame:frame,page:page,body:direct)==nil)
-        precondition(ClipboardCapture(frame:home,page:page,body:linked)==nil)
-        precondition(ClipboardCapture(frame:home,page:home,body:linked)==nil)
-        precondition(ClipboardCapture(frame:alternate,page:page,body:linked)==nil)
-        precondition(ClipboardCapture(frame:frame,page:page,body:["enabled":false,"media":false,"linked":["id":id]])==nil)
+        let policy=ClipboardCapture(text:true,media:false,pair:.init(id:UUID().uuidString,key:UUID().uuidString))
         precondition(MediaBridge.validArtifact("Report.md","Hello"))
         precondition(MediaBridge.validArtifact("résumé.txt",String(repeating:"a",count:65536)))
         for bad in ["bad.sh","../secret.txt","x\n.txt","file.txt\n",".env","a:bad.md","bad\\name.csv"] {
@@ -75,8 +58,8 @@ struct MediaTests {
 
         // Simulate what macOS publishes for a copy from another Apple device.
         // All reads and writes use the unique board created above.
-        let both = ClipboardCapture(frame: home, page: home, body: direct)!
-        let images = ClipboardCapture(frame: home, page: home, body: ["enabled":false,"media":true])!
+        let both = ClipboardCapture(text:true,media:true)
+        let images = ClipboardCapture(text:false,media:true)
         func incoming(_ text: String? = nil, data: Data? = nil, type: NSPasteboard.PasteboardType = .png,
                       marker: String? = nil, source: String? = nil) {
             let item = NSPasteboardItem()
@@ -98,7 +81,7 @@ struct MediaTests {
         precondition(observe(both) == received && observe(policy) == received)
         precondition(observe(images) != received)
         precondition(observe(both, "com.apple.Passwords") == .skip)
-        incoming("123456")
+        incoming("luma://pair?url=example")
         precondition(observe(both) == .skip)
         incoming("No upload", source: "com.agilebits.onepassword")
         precondition(observe(both) == .skip)

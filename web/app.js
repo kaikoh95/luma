@@ -226,7 +226,7 @@ async function loadEngine(){
 }
 // One state read per window. If a mutation finishes mid-read, wait for a
 // fresh snapshot before acknowledging it. Ordinary focus events share the read.
-let polling,pollTimer,reread=false,lastAuto,stopped=false
+let polling,pollTimer,reread=false,stopped=false
 onLost(()=>{stopped=true;clearTimeout(pollTimer)})
 function schedulePoll(elapsed=0){
   clearTimeout(pollTimer)
@@ -283,13 +283,6 @@ async function readState() {
         input.dataset.reviewTarget='required'
         toast('Your previous machine is unavailable. Choose a destination before sending.')
       }
-    }
-    const opted=!!(state.clipSync && state.profile.autoClip)
-    const media=!!(state.clipSync && state.profile.autoMedia)
-    const capture=opted+'/'+media
-    if(lastAuto!==capture) {
-      handlers?.lumaClipboard?.postMessage({enabled:opted,media})
-      lastAuto=capture
     }
     for(const t of state.timers) if(!nativeTimers.has(t.id) && t.endsAt>Date.now()) {
       handlers?.lumaTimer?.postMessage({id:t.id,endsAt:t.endsAt})
@@ -1047,8 +1040,10 @@ function pagePatch(){
 // off: today's page then says so and nothing is mounted.
 let clipDrawn
 function clipPlace(){
-  if(clipDrawn!==content.firstChild || !$('#clip-results')!==!state.clipSync){
-    content.innerHTML=media.render()
+  // The owner's paired browser is no sender of its own: it has the page, and its Paste.
+  const here=state.clipSync || state.clipPaste!==undefined
+  if(clipDrawn!==content.firstChild || !$('#clip-results')!==!here){
+    content.innerHTML=state.clipPaste===undefined?media.render():'<div id="clip-results"></div>'
     clipDrawn=content.firstChild
     content.querySelector('.filter-bar')?.remove()
     $('#clip-summary')?.replaceChildren()
@@ -2166,11 +2161,6 @@ for(const [event,open] of [
   if(dialog.open) return
   if(!online) await refresh(true)
   if(online) open()
-})
-window.addEventListener('lumaClipboard',event=>{
-  const text=event.detail?.text
-  if(typeof text==='string' && state.clipSync && state.profile.autoClip && !text.startsWith('luma://pair?'))
-    post('clipboard',{text}).catch(e=>toast(e.message))
 })
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 document.addEventListener('pointermove',e=>{

@@ -506,6 +506,8 @@ export class Hub {
       canThink:this.intelligence(self).enabled,
       jobs:self===baseId?this.reviewJobs(self,visible):visible,
       ...this.unpairStops(self),
+      ...(this.clipPaster(self)?{clipPaste:this.data.profile.clipSync===true}:{}),
+      ...(self===baseId && this.heldClip?{clipHeld:true}:{}),
       ...(self!==baseId && this.clipOwner(self).platform==='web'?{browserSession:{expiresAt:this.clipOwner(self).expiresAt}}:{}),
       ...(self===baseId?{
         // The last publication is retrieved only by the note's own editor.
@@ -546,10 +548,36 @@ export class Hub {
     requireThat(page,409,'Clipboard history changed. Return to the latest clips.')
     return page
   }
+  // The owner's own paired browser may share the text of its own clipboard, as this computer, while sharing is on
+  // here. A browser is no sender of its own: the rule of who sends stays as it is, and a member's never pastes.
+  clipPaster(self){
+    const d=self===baseId?undefined:this.clipOwner(self)
+    return d?.platform==='web' && d.accountId==='owner' && !d.screenStopped && Date.parse(d.expiresAt)>Date.now() &&
+      (!d.cloudPin || !!this.ownWeb?.(self))
+  }
+  clipShare(way,text){
+    requireThat(typeof text==='string' && text.trim(),400,'Enter some text to share.')
+    requireThat(clipTextFits(text),413,'This text is over 500 KB, the most one clip carries. Share it as a file.')
+    requireThat(!privatePairing(text),400,'Keep pairing invitations out of clipboard history.')
+    return way.send(this,baseId,text)
+  }
   clipboard(self,data) {
     const way=clipWay(this)
     this.maintain()
     let done
+    if(Object.hasOwn(data,'paste')){
+      requireThat(Object.keys(data).length===1 && this.clipPaster(self),403,'Only your own paired browser can paste here.')
+      requireThat(this.data.profile.clipSync===true,403,'Turn on clipboard sharing on that computer first.')
+      return this.clipShare(way,data.paste).then(()=>({ok:true}))
+    }
+    // The one copy that was kept on this computer because it looks private: its owner shares it with a press.
+    if(Object.hasOwn(data,'shareHeld')){
+      const text=this.heldClip
+      requireThat(Object.keys(data).length===1 && self===baseId && text,409,'That copy is no longer held.')
+      this.heldClip=undefined
+      const local=this.data.profile.clipSync===true?this.clipShare(way,text):undefined
+      return Promise.all([local,this.sendLinked?.(text)]).then(()=>({ok:true}))
+    }
     const accountId=this.identity(self).id
     const owner=this.clipOwner(self)
     if(Object.hasOwn(data,'before')){
@@ -570,7 +598,10 @@ export class Hub {
       if(data.enabled===false) this.files.cancelUploads(self)
       if(typeof data.enabled==='boolean') owner.clipSync=data.enabled
       if(self===baseId){
-        if(!owner.clipSync) owner.autoClip=owner.autoMedia=false
+        if(!owner.clipSync){
+          owner.autoClip=owner.autoMedia=false
+          this.heldClip=undefined
+        }
         else{
           if(data.auto!==undefined) owner.autoClip=data.auto
           if(data.autoMedia!==undefined) owner.autoMedia=data.autoMedia

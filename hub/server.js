@@ -1,3 +1,4 @@
+import {clipCapture} from './clip-capture.js'
 import {manageSession} from './session-manage.js'
 import {TerminalSessions,terminalOp} from './terminal.js'
 import {availableTerminal} from './tmux-client.js'
@@ -180,6 +181,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   // Contract 6.2: what the parts of the start make. Each stands from its part on, and no request reaches a route
   // before the last part has ended.
   let hub,pool,ai,nativeMac,assistance,packages,linked,goals,sessions,schedules,cloud,ENGINEHOST,lines,browsers
+  let capture
   const timers=[]
   // (5) new Hub, and what stands on it. Nothing here is opened to a device.
   async function makeHub() {
@@ -243,6 +245,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     hub.publicNotes=cloud
     hub.universe=universeRuntime(hub,cloud,{keychain:providerKey})
     hub.workspaceOwner=id=>cloud.pairingOwner(id)
+    hub.ownWeb=id=>cloud.engineOwner(id)
+    capture=clipCapture(hub,linked.link)
     hub.workspacePool=id=>cloud.workspace.pool(hub.clipOwner(id))
     if(nativeMac && assistAdapter?.begin) assistance.trustEligible=d=>cloud.ownPairing(d)
     lastHost=hub.data.network
@@ -450,7 +454,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       requireThat(found,404,'Unknown endpoint.')
       return found
     }
-    if(local && ['/v1/host/permissions','/v1/host/trust','/v1/host/indicator','/v1/host/display-ready','/v1/host/app-task','/v1/host/dashboard-code'].includes(path)){
+    if(local && ['/v1/host/permissions','/v1/host/trust','/v1/host/indicator','/v1/host/display-ready','/v1/host/app-task','/v1/host/dashboard-code','/v1/host/clip','/v1/host/clip-route'].includes(path)){
       requireThat(nativeMac && req.headers.origin===undefined && auth==='Bearer '+token+'.'+permissionsProof,
         403,'Check permissions from the Mac app.')
       if(path==='/v1/host/dashboard-code' && !get) return {code:codes.mint()}
@@ -461,6 +465,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
           /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(data.id),400,'Choose the current sharing session.')
         return assistance.displayReady(data.id)
       }
+      if(path==='/v1/host/clip' && !get) return capture.text((await body(req,{note:true})).text)
+      if(path==='/v1/host/clip-route' && !get) return capture.route()
       if(path==='/v1/host/app-task' && !get) return localAppTask(assistance,await body(req,{}))
       if(path==='/v1/host/trust'){
         if(get) return assistance.trustList()
@@ -502,6 +508,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       if(native) assistance.observeDesktop(req.headers['x-luma-desktop-block'])
       if(native) await assistance.refreshPendingPermissions().catch(()=>{})
       const status=hostStatus(hub,assistance,linked)
+      // Which of its own copies the Mac app watches for.
+      if(native) status.clipboard=capture.wanted()
       // The programs that ask to use Luma, so that the app steps forward for them.
       if(native) status.asking=ENGINEHOST.door?.info()?.agents?.asking??[]
       if(native){

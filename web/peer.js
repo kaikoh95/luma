@@ -18,24 +18,13 @@ if(linked) window.lumaNavigate=screen=>{
 const handlers=linked?window.webkit?.messageHandlers:undefined
 const base=linked?'/v1/linked/':'/v1/'
 const captureBridge=linked && handlers?.lumaClipboard
-let captureStamp,preferencesKey,changingCapture=false
+let preferencesKey
 function capturePolicy(s){
   const c=s?.linkedCapture,d=s?.devices?.find(v=>v.id===s.self)
   if(!captureBridge || s?.account?.id!=='owner' || s.account.role!=='owner' || d?.platform!=='macos' ||
      d.shared || d.accountId!=='owner' || !c || c.id!==s.self || typeof c.auto!=='boolean' || typeof c.autoMedia!=='boolean' ||
      ![c.id,c.key].every(id=>typeof id==='string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id))) return
   return {id:c.id,key:c.key,auto:s.clipSync===true && c.auto,autoMedia:s.clipSync===true && c.autoMedia}
-}
-function capture(s){
-  if(!captureBridge) return
-  const policy=!changingCapture && capturePolicy(s)
-  // Older native bridges only understand these top-level flags. Always
-  // leave their local watcher off while viewing the linked account.
-  const packet={enabled:false,media:false,...(policy?{linked:policy}:{})}
-  const stamp=JSON.stringify(packet)
-  if(stamp===captureStamp) return
-  captureBridge.postMessage(packet)
-  captureStamp=stamp
 }
 const timers=new Set()
 const join=!linked&&new URLSearchParams(location.hash.slice(1)).get('join')
@@ -52,10 +41,7 @@ const dialog=$('#dialog'), input=$('#input'), content=$('#content'), main=$('mai
 for(const el of document.querySelectorAll('[data-icon]')) el.innerHTML=icon(el.dataset.icon)
 for(const el of document.querySelectorAll('.mascot')) el.append($('#character').content.cloneNode(true))
 if(linked) {
-  // The local watcher can outlive a navigation in the native window.
-  // Never reuse its coordinator-specific consent in the linked Constellation.
-  capture()
-  window.addEventListener('pagehide',()=>{generation++;capture()})
+  window.addEventListener('pagehide',()=>{generation++})
   window.addEventListener('pageshow',event=>{if(event.persisted) void refresh(true)})
   $('#linked-status').hidden=false
   document.title='Luma · Linked coordinator'
@@ -67,7 +53,7 @@ if(linked) {
     event.preventDefault()
     void go('/').catch(e=>toast(e.message))
   }
-  onLost(()=>{generation++;capture();$('#linked-status').hidden=true;$('#app').hidden=true})
+  onLost(()=>{generation++;$('#linked-status').hidden=true;$('#app').hidden=true})
 } else {
   $('#connect').hidden=false
   $('#code').value=join||''
@@ -229,7 +215,6 @@ function toast(message) {
   timer=setTimeout(()=>$('#toast').hidden=true,3500)
 }
 function reset() {
-  capture()
   progress?.stop()
   receipts.clear()
   chatMarkup=null
@@ -292,7 +277,6 @@ async function refresh(force=false) {
       // display its new authenticated state once old work has been cleared.
       if(linked) return
     }
-    capture(next)
     const stamp=JSON.stringify(next)
     if(!force && fingerprint===stamp) return
     fingerprint=stamp
@@ -333,7 +317,6 @@ async function refresh(force=false) {
     render()
   } catch(e) {
     if(request!==generation) return
-    capture()
     if(!data) {
       if(linked) {
         $('#linked-status .luma-skeleton')?.remove()
@@ -624,7 +607,7 @@ async function command(action,id) {
     <strong>Appearance</strong><luma-appearance></luma-appearance>
     <div class="row">${button('dest-edit','Saved destinations')}${button('unpair','Disconnect','danger')}${button('close','Done')}</div>`)
   if(action==='unpair') return modal('Disconnect this browser?','Your browser’s goals and schedules will be removed. You’ll need another invite to reconnect.<div class="row">'+unpairNote()+button('confirm-unpair','Disconnect','danger')+button('close','Cancel')+'</div>')
-  if(action==='confirm-unpair') {capture();await api('unpair',{});writeRoute('/',true);reset();return}
+  if(action==='confirm-unpair') {await api('unpair',{});writeRoute('/',true);reset();return}
   if(action.startsWith('files-')) return media.command(action,id)
   if(action==='clip-settings'){
     const policy=capturePolicy(data)
@@ -661,11 +644,8 @@ async function command(action,id) {
       const current=capturePolicy(data)
       if(!current || current.key!==preferencesKey) throw Error('Linked account changed. Reopen Manage to review sharing.')
       body.localCapture={...current,auto:body.enabled && $('#linked-text').checked,autoMedia:body.enabled && $('#linked-media').checked}
-      changingCapture=true
-      capture()
     }
-    try{await api('clipboard',body)}
-    finally{if(body.localCapture) changingCapture=false}
+    await api('clipboard',body)
     await refresh(true)
     if(source?.isConnected && dialog.open) dialog.close()
     return

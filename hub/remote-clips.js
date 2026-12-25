@@ -83,6 +83,10 @@ export function handleClips(hub,self,data){
   const desktop=['macos','windows','linux'].includes(viewer?.platform)
   requireThat((desktop || (viewer?.platform==='web' && Date.parse(viewer.expiresAt)>Date.now())) &&
     viewer.cloudPin && hub.data.cloud?.expires>Date.now(),403,'Use a linked workspace or desktop to view shared clips.')
+  if(data?.op==='paste'){
+    requireThat(Object.keys(data).length===2 && typeof data.text==='string',400,'Invalid clip.')
+    return hub.clipboard(self,{paste:data.text})
+  }
   if(desktop){
     const {op,...fields}=data||{}
     if(op==='set'){

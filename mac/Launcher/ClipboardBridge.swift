@@ -35,70 +35,28 @@ enum ClipboardFilter {
         return true
     }
 
-    // Marker types carry the strongest signal. These conservative content checks
-    // reduce accidental sharing when a source app doesn't set a marker.
+    // Marker types carry the strongest signal. By its content alone a copy is refused here only when it is a pairing
+    // code or link of Luma, or longer than one clip holds. What looks like a secret is the hub's to hold back, where
+    // Clipboard says so and offers Share (hub/clip-private.js).
     static func permitsText(_ raw: String) -> Bool {
-        guard raw.utf16.count <= 1800, !raw.utf8.contains(0) else { return false }
+        guard raw.utf8.count <= 500_000, !raw.utf8.contains(0) else { return false }
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return false }
         let lower = text.lowercased()
-        let privateTerms = ["luma://", "127.0.0.1:9043", "password", "passcode",
-                            "secret", "private key", "recovery phrase", "seed phrase", "bearer ",
-                            "authorization:", "one-time code", "verification code", "otpauth:",
-                            "token=", "token:", "token =", "api_key", "apikey", "api key",
-                            "api-key", "sessionid", "set-cookie:", "access_token"]
-        if privateTerms.contains(where: lower.contains) { return false }
-        let sensitivePatterns = [
+        if ["luma://", "127.0.0.1:9043"].contains(where: lower.contains) { return false }
+        let pairingCodes = [
             #"^[\s\uFEFF-]*(?:[0-9a-hjkmnp-tv-z][\s\uFEFF-]*){24}$"#,
-            #"\b(?:[0-9a-hjkmnp-tv-z]{4}[\s\uFEFF-]*){5}[0-9a-hjkmnp-tv-z]{4}\b"#,
-            #"^\d{4,8}$"#, #"\b(?:\d[ -]?){13,19}\b"#, #"\b\d{3}-\d{2}-\d{4}\b"#,
-            #"://[^/\s]+@"#, #"[?&](?:code|pin|key|auth|sig|signature)="#,
-            #"[a-zA-Z0-9_+/=-]{30,}"#
+            #"\b(?:[0-9a-hjkmnp-tv-z]{4}[\s\uFEFF-]*){5}[0-9a-hjkmnp-tv-z]{4}\b"#
         ]
-        if sensitivePatterns.contains(where: {
-            lower.range(of: $0, options: .regularExpression) != nil
-        }) { return false }
-        if !text.contains(where: { $0.isWhitespace }), !lower.hasPrefix("https://"),
-           !lower.hasPrefix("http://"), text.count >= 8,
-           text.contains(where: { $0.isNumber }), text.contains(where: { $0.isLetter }),
-           text.contains(where: { $0.isUppercase || $0.isPunctuation || $0.isSymbol }) {
-            return false
-        }
-        return true
+        return !pairingCodes.contains { lower.range(of: $0, options: .regularExpression) != nil }
     }
 }
 
-// The local and linked workspaces share one native window and origin. Bind a
-// watcher to its original route and, for a linked Mac, one exact pairing.
+// What the watcher takes now, and for a linked Mac which pairing takes it.
 struct ClipboardCapture: Equatable, Sendable {
     struct Pair: Equatable, Sendable { let id, key: String }
     let text, media: Bool
-    let pair: Pair?
-
-    init?(frame: URL?, page: URL?, body: [String: Any]) {
-        guard LocalServer.owns(frame), LocalServer.owns(page),
-              LocalServer.linked(frame) == LocalServer.linked(page),
-              let enabled = body["enabled"] as? Bool else { return nil }
-        if LocalServer.linked(page) {
-            guard !enabled, (body["media"] as? Bool) == false,
-                  let linked = body["linked"] as? [String:Any],
-                  let id = linked["id"] as? String, UUID(uuidString:id)?.uuidString.lowercased() == id,
-                  let key = linked["key"] as? String, UUID(uuidString:key)?.uuidString.lowercased() == key,
-                  let auto = linked["auto"] as? Bool, let autoMedia = linked["autoMedia"] as? Bool else { return nil }
-            pair = Pair(id:id,key:key)
-            text = auto
-            media = autoMedia
-        } else {
-            guard body["linked"] == nil else { return nil }
-            pair = nil
-            text = enabled
-            media = (body["media"] as? Bool) == true
-        }
-    }
-
-    func matches(_ page: URL?) -> Bool {
-        LocalServer.owns(page) && LocalServer.linked(page) == (pair != nil)
-    }
+    var pair: Pair? = nil
 }
 
 // Universal Clipboard may advertise its origin before the representation
@@ -143,43 +101,35 @@ struct ClipboardObservation {
     }
 }
 
+// The app itself watches the pasteboard and hands each copy to the hub: with the window closed, on any page, and
+// for a linked Mac too. The hub's status says what to watch.
 @MainActor
 final class ClipboardBridge: NSObject, WKScriptMessageHandler {
     let media=MediaBridge()
-    private weak var webView: WKWebView?
     private var watcher: Task<Void, Never>?
     private var transfers: [UUID:Task<Void, Never>] = [:]
-    private var policy: ClipboardCapture?
+    private var wanted: Hub.ClipWanted?
     private var generation = UUID()
     private var observation = ClipboardObservation(startingAt: 0)
 
-    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.frameInfo.isMainFrame, LocalServer.owns(message.frameInfo.request.url),
-              let view = message.webView, LocalServer.owns(view.url),
-              let body = message.body as? [String: Any] else { return }
-        guard let next = ClipboardCapture(frame:message.frameInfo.request.url, page:view.url, body:body) else {
-            stop()
-            return
-        }
-        if webView === view && policy == next { return }
+    // The page's word that its settings changed. Nothing is read from it: the hub holds the settings.
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {}
+
+    func follow(_ next: Hub.ClipWanted?) {
+        let next = next.flatMap { $0.text || $0.media ? $0 : nil }
+        if next == wanted { return }
         stop()
-        webView = view
-        policy = next
-        media.linkedPair = next.pair
-        guard next.text || next.media else { return }
+        guard let next else { return }
+        wanted = next
         // A new permission starts at the next copy. Never read the contents
-        // that were on the pasteboard before this workspace connected.
+        // that were on the pasteboard before it.
         observation = ClipboardObservation(startingAt: NSPasteboard.general.changeCount)
         let stamp = generation
         watcher = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .milliseconds(500), tolerance: .milliseconds(50)) } catch { return }
                 guard let self, self.generation == stamp else { return }
-                guard let view = self.webView, next.matches(view.url), !view.isLoading else {
-                    self.stop()
-                    return
-                }
-                self.check(view, next, stamp)
+                self.check(ClipboardCapture(text: next.text, media: next.media), stamp)
             }
         }
     }
@@ -190,12 +140,11 @@ final class ClipboardBridge: NSObject, WKScriptMessageHandler {
         for transfer in transfers.values { transfer.cancel() }
         watcher = nil
         transfers.removeAll()
-        policy = nil
+        wanted = nil
         media.linkedPair = nil
-        webView = nil
     }
 
-    private func check(_ view: WKWebView, _ capture: ClipboardCapture, _ stamp: UUID) {
+    private func check(_ capture: ClipboardCapture, _ stamp: UUID) {
         let board = NSPasteboard.general
         let change = board.changeCount
         let sample = observation.poll(change: change) {
@@ -203,38 +152,27 @@ final class ClipboardBridge: NSObject, WKScriptMessageHandler {
             return ClipboardObservation.sample(board, change: change, owner: owner, policy: capture)
         }
         if sample == .skip || sample == .waiting { return }
-        let valid = { [weak self, weak view] in
-            !Task.isCancelled && self?.generation == stamp && capture.matches(view?.url) && view?.isLoading == false
-        }
-        func send(_ work: @escaping @MainActor () async throws -> Void) {
-            guard transfers.count < 5 else { return }
-            let id = UUID()
-            transfers[id] = Task { @MainActor in
-                defer { self.transfers[id] = nil }
-                guard valid() else { return }
-                do { try await work() }
-                catch {
-                    if valid() { _ = try? await view.evaluateJavaScript("window.dispatchEvent(new Event('lumaMediaSkipped'))") }
-                }
+        let valid = { [weak self] in !Task.isCancelled && self?.generation == stamp }
+        guard transfers.count < 5 else { return }
+        let id = UUID()
+        transfers[id] = Task { @MainActor in
+            defer { self.transfers[id] = nil }
+            guard valid(), let hub = self.media.hub else { return }
+            // A copy that did not arrive is not sent again: the next one is.
+            if case .text(let text) = sample {
+                try? await hub.clip(text)
+                return
+            }
+            guard board.changeCount == change, let route = try? await hub.clipRoute(), valid() else { return }
+            if route.local.media {
+                self.media.linkedPair = nil
+                try? await self.media.captureAutomatic(ClipboardCapture(text: false, media: true), valid: valid)
+            }
+            if let linked = route.linked, linked.autoMedia, board.changeCount == change, valid() {
+                let pair = ClipboardCapture.Pair(id: linked.id, key: linked.key)
+                self.media.linkedPair = pair
+                try? await self.media.captureAutomatic(ClipboardCapture(text: false, media: true, pair: pair), valid: valid)
             }
         }
-        if sample == .media {
-            send {
-                guard board.changeCount == change else { return }
-                try await self.media.captureAutomatic(capture, valid: valid)
-            }
-            return
-        }
-        guard case .text(let text) = sample else { return }
-        if let pair = capture.pair {
-            // Linked text never enters the page or the local watcher event.
-            send { try await self.media.sendText(text,to:pair,valid:valid) }
-            return
-        }
-        // Pass the value as structured data, including quotes and newlines.
-        view.callAsyncJavaScript("""
-            if (location.pathname !== '/linked' && !location.pathname.startsWith('/linked/'))
-                window.dispatchEvent(new CustomEvent('lumaClipboard', {detail: {text}}))
-            """, arguments: ["text": text], in: nil, in: .page, completionHandler: nil)
     }
 }

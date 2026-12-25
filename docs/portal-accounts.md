@@ -36,7 +36,7 @@ A browser that you pair with your own account has [full control of your Mac](con
 
 Describe a task in chat, naming the machine if it matters. A step that needs you shows as a card in the chat. A completed request does not become a schedule. You make a schedule in **Workflows**. You can also [connect another program](connector.md) from the portal.
 
-**Clipboard** retrieves that Luma account’s shared clips directly from the coordinator through encrypted tasks. Senders must be installed devices with clipboard sync enabled. The browser can copy text and download attachments. Add or delete clips in the installed app, including [paired phones](mobile.md#sync-copied-items). See the [workspace guide](install.md#use-clipboard-across-devices).
+**Clipboard** retrieves that Luma account’s shared clips directly from the coordinator through encrypted tasks. It shows the clips of your devices with clipboard sync enabled and updates by itself. The browser can copy text and download attachments. Your own browser pairing also has **Paste**, which shares the text of the browser’s clipboard as your computer while sharing is on there. A member or guest has none. Delete clips in the installed app, including [paired phones](mobile.md#sync-copied-items). See the [workspace guide](install.md#use-clipboard-across-devices).
 
 Sign-out ends the current login. **Remove Constellation access for this account** revokes the selected link across browsers and removes older copies on the portal. If the coordinator is offline, ask its owner to remove the web pairing under **Constellation → People** and check active work. Web pairings remain until revoked or disconnected. Expired links require a new invitation.
 

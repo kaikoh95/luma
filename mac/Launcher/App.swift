@@ -742,6 +742,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
                 guard !Task.isCancelled, self.hub === hub, hub.ready else { return }
                 activity.observe(latest, requestedAt: requestedAt)
                 permissions.updateSetup(latest?.setup)
+                if let latest { clipboard.follow(latest.setup.clipboard) }
                 if let status = latest, status.pending != pending { updateBadge(status.pending) }
                 if let status = latest { await asked(status.asking) }
                 if let granted = latest?.setup.granted { await tell(granted) }
@@ -861,8 +862,8 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             permissions.updateSetup(nil)
             updateBadge(0)
         }
+        if hub?.ready != true { clipboard.stop() }
         guard window.attachedSheet == nil else { return }
-        clipboard.stop()
         spinner.stopAnimation(nil)
         show()
         let alert = NSAlert()
@@ -942,7 +943,6 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         importPanel?.cancel(nil)
         importPanel = nil
         routes.detach()
-        clipboard.stop()
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
