@@ -1,4 +1,4 @@
-// Contract 6.4, THE OPPOSITE ORDER: a v1 computer that is linked to a coordinator without v1.
+// A v1 computer that is linked to a coordinator without v1.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'

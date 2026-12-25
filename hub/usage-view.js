@@ -1,5 +1,4 @@
-// Contract 5.10, THE VIEW: what Luma counted, read from the journal's usage rows and the imported block. It writes
-// nothing and is pure over the view, but for the day that "today" is.
+// It writes nothing and is pure over the view, but for the day that "today" is.
 import {createHash} from 'node:crypto'
 import {execution} from '../web/usage-report.js'
 import {sessionSearch} from '../web/usage-search.js'
@@ -32,7 +31,6 @@ const refuse = (code, status) => {
   throw Object.assign(Error(code), {code, status})
 }
 
-// ---------------------------------------------------------------- the counts of Contract 5.10
 const none = () => ({
   calls: 0,
   input: 0,
@@ -89,7 +87,6 @@ const earlierCounts = old => ({
   runs: number(old.requests)
 })
 
-// ---------------------------------------------------------------- the counters under today's names
 const counters = [
   'requests',
   'calls',
@@ -226,7 +223,6 @@ const newSession = row => ({
   here: false
 })
 
-// ---------------------------------------------------------------- reading the journal
 function routeOf(view, row) {
   if (row.kind === 'provider') {
     const found = view.launch(row.call)
@@ -561,7 +557,7 @@ export function createUsageView({names, own = () => null}) {
     }
   }
 
-  // THE USAGE ANSWER of the phone and Windows apps, made of the view alone: what the earlier version counted for
+  // The usage answer of the phone and Windows apps, made of the view alone: what the earlier version counted for
   // this account, once, and each row of the engine on top of it. self is the device that asks, under today's ID,
   // and provider the name of the model that answers it now.
   function answer(view, {account, standing, self, provider}) {

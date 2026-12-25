@@ -1,13 +1,12 @@
 // @ts-check
-// Contract 5.19, READING A PAGE: the real web port of the engine, for the anonymous reader. One public page, with a
-// chain of redirects followed by hand. No profile, no cookie, no sign-in, and nothing that names the owner.
+// No profile, no cookie, no sign-in, and nothing that names the owner.
 import {createHash} from 'node:crypto'
 import {Resolver} from 'node:dns/promises'
 import {get as httpsGet} from 'node:https'
 import {BlockList, isIP} from 'node:net'
 import {Problem} from './core.js'
 
-// THE ADDRESS RULE, for the reader and for a site that the owner opens.
+// The address rule, for the reader and for a site that the owner opens.
 const invalid = 'Use a public HTTPS page without sign-in, credentials, ports, query parameters or fragments.'
 const maxURL = 495 // An address stays short enough to be shown whole in an approval of 500 characters.
 const privateSuffix =
@@ -197,7 +196,6 @@ export const linkReasons = Object.freeze({
   busy: {reason: 'timeout', say: 'The page took too long.'},
   not_found: {reason: 'unknown', say: 'The page could not be read.'}
 })
-// ONLY (Contract 5.25, A REDIRECT): the end of a read that a standing grant for one host let begin.
 export const linkElsewhere = Object.freeze({
   code: 'target_not_granted',
   reason: 'elsewhere',

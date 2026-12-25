@@ -1,7 +1,6 @@
 // @ts-check
-// Contract 5.15, 3: a result in its fitting form. validate, choose and propose are pure. draw makes nodes and starts
-// nothing: no request, no action, no model. Every text of a value is written with textContent, so markup in a cell
-// is text. A fence of the language luma-view is a proposal like any other text: no model is told of the form.
+// validate, choose and propose are pure, and draw starts nothing.
+// Every text of a value is written with textContent, so markup in a cell is text.
 import {cellText, drawChart, timeOf} from './chat-chart.js'
 import {format, isReference} from './references.js'
 import {button, element} from './request-card.js'
@@ -471,9 +470,9 @@ export function draw(host, presentation, options = {}) {
 }
 
 /**
- * The view of createText (Contract 5.14, 4): each closed fence of luma-view is checked and drawn in its own panel.
- * A proposal that is refused shows its table, or stays the text that it is, with one line that says so. answer is
- * the text of the answer, or a function that gives it as it stands when the fence closes.
+ * The view of createText: each closed fence of luma-view is checked and drawn in its own panel. A proposal that is
+ * refused shows its table, or stays the text that it is, with one line that says so. answer is the text of the
+ * answer, or a function that gives it as it stands when the fence closes.
  * @param {{answer?: string | (() => string), results?: any[], sources?: any[], shell?: any, preview?: (source: any) => unknown, states?: Record<string, any>}} [options]
  */
 export function viewer({answer = '', results, sources, shell, preview, states} = {}) {

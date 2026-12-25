@@ -1,6 +1,4 @@
-// Contract 5.21, THE PAGE: createUniverseDialogs over the real client of a graph and a sealed document in memory.
-// The document and the editor of a note are doubles, the modal is the one of web/theme.js. A click outside a dialog reaches it as
-// the event cancel, like Escape: web/theme.js turns the one into the other, so both are sent as cancel here.
+// A click outside a dialog reaches it as the event cancel, like Escape, so both are sent as cancel here.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {registerHooks} from 'node:module'
@@ -368,7 +366,6 @@ test('focus starts on the first field, on the title and on Cancel, stays inside,
   const preview = await show('entry', E1)
   assert.equal(document.activeElement, preview.querySelector('h2'))
 
-  // Tab from the last stop goes to the first, and back with Shift.
   const stops = preview.querySelectorAll('button')
   const tab = shiftKey => {
     let prevented = 0

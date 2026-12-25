@@ -143,8 +143,7 @@ function outputType(video){
 }
 const abortFile=writer=>{try{writer?.abort().catch(()=>{})}catch{}}
 
-// Contract 5.12, the recorder with the option take. take = {journal, flow, scope, note() -> ID|null, anchor() -> number|null,
-// source(TAKE) -> Promise<address|Blob|null> of the file of the note, player: createPlayer, pickNote?(), signIn?()}.
+// take = {journal, flow, scope, note() -> ID|null, anchor() -> number|null, source(TAKE) -> Promise<address|Blob|null> of the file of the note, player: createPlayer, pickNote?(), signIn?()}
 const takeStates={recording:'Recording locally',finalising:'Finalising',here:'Saved here',sending:'Saving to note',
   saved:'Saved to note',recoverable:'Recoverable',failed:'Failed'}
 const takeReasons={note_deleted:'The note was deleted.',not_found:'Luma cannot reach this note with your sign-in.',

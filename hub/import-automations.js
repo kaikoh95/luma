@@ -1,6 +1,5 @@
 // @ts-check
-// Contract 5.18, 10: today's saved workflows, goals and schedules become rows, one way. The todayOf functions make
-// today's form of a row, for the phone and Windows apps (hub/automations-today.js). Nothing here writes a folder.
+// Nothing here writes a folder.
 import {emptyMarks, marksChange} from './automation-rows.js'
 import {consentSha} from './automation-holds.js'
 import {occurrenceOf, slotAfter} from './schedule-times.js'
@@ -12,7 +11,7 @@ export const keys = ['goals', 'schedules', 'workflows']
 export const folders = []
 
 const cadences = ['once', 'interval', 'daily', 'weekdays', 'weekly']
-// The closed list of the ceiling (Contract 5.18, 3): what each tool of today gives. Any other goes into left.
+// A closed list: any tool that is not on it goes into left.
 const same = [
   'files.list',
   'files.read',
@@ -244,7 +243,7 @@ export async function read({data, machine, account, workspace}) {
       // Saved workflows are the owner's alone.
       const of = table === 'workflows' ? account : accountOfDevice(row.owner)
       const requester = {kind: 'coordinator', id: machine, account: of, machine, grant: 'none', origin: 'none'}
-      // Holds empty names them all, so nothing from before the import holds a row (Contract 5.18, 3).
+      // holds stays empty, which names them all, so nothing from before the import holds a row.
       const reviewed = {by: requester, at, line: 'first', holds: [], automation: null}
       const made = {requester, reviewed, at, owned: of === account}
       const [title, body] =

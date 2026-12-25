@@ -1,4 +1,3 @@
-// Contract 5.4 for the saved recordings of Beam. The folder is made up and holds nothing of a person.
 import assert from 'node:assert/strict'
 import {readFile, writeFile} from 'node:fs/promises'
 import {join} from 'node:path'

@@ -1,6 +1,4 @@
 // @ts-check
-// Contract 5.22, CLIPS and THE HOME OF THE STORE: the clips of every account of a host and their files, in the table
-// clips and in sealed pieces. One store keeps, finds, ends and deletes them.
 import {randomUUID} from 'node:crypto'
 import {realClock} from './engine-clock.js'
 import {chunkSize} from './workspace-uploads.js'
@@ -271,7 +269,7 @@ export function createClipStore({journal, uploads, clock, workspace, newId}) {
 const stores = new WeakMap()
 
 /**
- * The one store of a host, an ENGINE.attach of Contract 5.1. clock and newId are for a test.
+ * clock and newId are for a test.
  * @param {{host: any, made?: any, clock?: any, newId?: (prefix: string) => string}} options
  * @returns {Promise<{close(): void}>}
  */

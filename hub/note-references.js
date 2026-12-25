@@ -18,8 +18,7 @@ export async function readNoteReferences(hub,self,revisions){
   requireThat(found.size===wanted.size,409,'A referenced note changed or was removed. Select it again.')
   const references=[]
   for(const version of revisions){
-    // Row 14: a mention of the whole note sends its text and its transcripts. A picture, a recording, a video or a
-    // file goes only when it is ticked, as a picked file of the turn, and never from here.
+    // A mention of a whole note sends its text and transcripts; a file goes only when it is ticked.
     const note=found.get(version),parts=[note.text]
     const fileRead=(fileId,data)=>adapter.handle(hub,self,{op:'attachment',kind:'notes',id:note.id,fileId,...data})
     for(const file of note.attachments||[]){

@@ -1,9 +1,5 @@
 // @ts-check
-// Contract 5.14, part 6: one turn, the same in the app, in the portal and in the popup. One grid, the mascot in
-// its gutter and one column, and in that column in one order: the question, the status line, the waiting card, the
-// answer, the results, the sources, Agent activity and the actions. Every node is made once and written over.
-// The waiting card is requestCard for each open handoff of the turn, read with inspect alone. Nothing here starts
-// or answers anything by itself.
+// Nothing here starts or answers anything by itself.
 import {drawActivity, reasonText, turnStyle} from './chat-activity.js'
 import {resultCards} from './chat-results.js'
 import {createText} from './chat-text.js'
@@ -198,7 +194,6 @@ export function drawTurn(
   }
   const text = createText(answer, present ? {view} : {})
 
-  // Open file goes to the source preview, the three other cards to the preview of a reference (Contract 5.15, 2).
   function preview(card) {
     const returnTo = document.activeElement
     if (card.kind === 'artefact') return source?.openSource(card, {...context(), returnTo})

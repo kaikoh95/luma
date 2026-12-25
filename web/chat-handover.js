@@ -1,6 +1,5 @@
 // @ts-check
-// Contract 5.13, part 9, HAND-OVER BY THE PAGE: the chats that only this browser can read go to the coordinator,
-// at most 20 turns of one chat at a time, and fewer where they are large. It goes one way. Today's store is read and never written.
+// The hand-over goes one way: today's store is read and never written.
 
 const BATCH = 20
 // The door takes 550,000 bytes of a call: the turns of one batch stay well below it.

@@ -1,5 +1,4 @@
-// Contract 5.26, part 1: hub/connector-hosted.js over a real host in a temporary folder. The Worker's side is played
-// here with the wrap and seal of web/workspace-crypto.js, and nothing is sent anywhere.
+// Nothing is sent anywhere: the Worker's side is played here.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash, createPublicKey, verify} from 'node:crypto'

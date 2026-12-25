@@ -1,6 +1,5 @@
 // @ts-check
-// Contract 4C, AUTHORITY: what the portal's record says, kept so that it holds while the portal cannot be reached.
-// It is the port authority of the gate and of hub/connections.js.
+// Keeps what the portal's record says, so that it holds while the portal cannot be reached.
 import {realClock} from './engine-clock.js'
 
 export function createAuthority({portal, record, tombstones, workspace, clock = realClock()}) {

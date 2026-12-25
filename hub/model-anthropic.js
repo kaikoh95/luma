@@ -1,4 +1,3 @@
-// Contract 5.9, THE ADAPTERS OVER HTTP, anthropic. hub/model-gemini.js takes adapter() and count() from here.
 // No word of an error that a provider sends leaves this file.
 import {post, events, names, use, prompt, patientFetch} from './model-wire.js'
 
@@ -67,7 +66,7 @@ export function adapter({request, read}, {fetcher, open}) {
           done = true
           break
         }
-        // STILL WORKING: a record that gave nothing else still tells the port that the answer goes on. It carries no
+        // A record that gave nothing else still tells the port that the answer goes on. It carries no
         // word of what the model wrote there.
         if (!gave) yield {type: 'working'}
       }

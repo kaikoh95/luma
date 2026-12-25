@@ -900,7 +900,6 @@ export class Assistance {
       // Pin the recipient alongside the provider revision. Discovery
       // advertises image support only. Each task opts in independently.
       const images=canAutomate && hub.helperTakesPictures?.({self,purpose:'desktop'})
-      // Check that the trusted pairing still has macOS permissions.
       await this.checkPermissions(offer)
       if(images && this.session===offer && !offer.manual &&
           hub.agentState?.(self,'desktop.task')?.runRevision===revision){
@@ -1058,7 +1057,6 @@ export class Assistance {
       if(commands.some(c=>!c)){
         requireThat(hub.hasAI(self),400,'Use one step per line, for example “Scroll down” or “Press tab”.')
         const prompt=requestFor({text,capabilities:[],context:'Only propose explicit instructions. Formats are Scroll up, Scroll down, Type [exact requested text], Press [tab, escape, return, left, right, up, down or backspace]. Never infer coordinates or invent content. Return an empty array if unsure.'},'--outline')
-        // Contract 6.7: one call through the engine's port.
         const result=await hub.withModel(async()=>{
           const made=await hubHelper(hub,{self,purpose:'outline',signal:s.cancel.signal,
             input:{system:prompt.system||null,user:prompt.user,schema:prompt.format??null}})
@@ -1194,9 +1192,7 @@ export class Assistance {
   }
 }
 
-// Connect as a command (screens.control, Contract 3D). It runs on the machine that is to be opened, so that machine
-// is this one. It connects under a grant that is there already, or takes the live session that this viewer opened.
-// It makes no grant and widens none, and it calls no model. sleep is handed in by a test alone.
+// Connects under an existing grant or takes the viewer's live session. It makes and widens no grant and calls no model.
 export function connectWork({assist,sessions,account:hostAccount=()=>null,sleep=ms=>new Promise(done=>setTimeout(done,ms))}){
   const answer=(outcome,code,id)=>({outcome,proof:id?'read_back':null,revision:null,
     evidence:id?{kind:'observation',ref:id,sha:'sha256:'+createHash('sha256').update(id).digest('hex')}:null,

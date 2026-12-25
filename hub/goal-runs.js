@@ -1,6 +1,5 @@
 // @ts-check
-// Contract 5.18, 6: a goal is started and taken up again here, one run for each attempt, and its state is read from
-// its runs. Nothing here starts an attempt by itself.
+// Nothing here starts an attempt by itself.
 import {createHash} from 'node:crypto'
 import {holdOf, leftOf} from './automation-holds.js'
 import {realClock} from './engine-clock.js'

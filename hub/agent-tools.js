@@ -119,7 +119,7 @@ function csv(text){
   return {cols,items}
 }
 
-// What keeps a text from being saved under a .json or .csv name, as the name of a sentence of the contract. A
+// Why a text cannot be saved under a .json or .csv name. A
 // parser's own error can quote the file, so none is passed on.
 export function brokenFormat(name,text){
   const source=text.replace(/^\uFEFF/,'')

@@ -1,6 +1,4 @@
 // @ts-check
-// Contract 5.11, 6: how a page reaches the notes of the coordinator. noteLink is the link of createReplica over the
-// door, openNotes makes the copy and enrols the device, and clearNotes and unsentNotes are for a sign-out.
 import * as vault from './workspace-crypto.js'
 import {createReplica, indexedStore} from './workspace-replica.js'
 import {clearKept} from './universe-now.js'
@@ -13,8 +11,7 @@ const encoder = new TextEncoder()
 const bytesOf = value => encoder.encode(JSON.stringify(value)).length
 const refusal = code => ({ok: false, code})
 
-// ---------------------------------------------------------------- SPAN (Contract 5.11, 2)
-// hub/workspace-texts.js makes the same with node:crypto, and a page can load no file of hub/.
+// hub/workspace-texts.js makes the same spans with node:crypto, and a page can load no file of hub/.
 const textSha = text => vault.raw(encoder.encode(JSON.stringify(text)))
 
 export async function spanOf(before, after) {

@@ -181,8 +181,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       if(Array.isArray(result.apps) && Array.isArray(result.browsers)) return result
     } catch { /* unavailable without a native helper */ }
   }
-  // Contract 6.2: what the parts of the start make. Each stands from its part on, and no request reaches a route
-  // before the last part has ended.
+  // No request reaches a route before the last part of the start has ended.
   let hub,pool,ai,nativeMac,assistance,packages,linked,goals,sessions,schedules,cloud,ENGINEHOST,lines,browsers
   let capture
   const timers=[]
@@ -236,7 +235,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     packages=downloads(releaseDir|| (existsSync(join(root,'releases'))?join(root,'releases'):join(dir,'Installers')))
     linked=new LinkedMac(dir,hub)
     await linked.link.load({key:linkKey})
-    // Contract 4I: after the first start the link credential is sealed. Without a key the file stays as it is.
+    // The link credential is sealed after the first start; without a key the file stays as it is.
     await linked.link.seal().catch(()=>console.error('Link: seal_failed'))
     assistance.attach(linked.link)
     assistance.link.isOwnerLink=id=>linked.ownerLink===id
@@ -463,9 +462,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     requireThat(get || req.method==='POST',405,'Unknown method.')
     const pair=!get && !local && path==='/v1/pair'
     const auth=req.headers.authorization
-    // The local dashboard bearer and the public health instance alone are
-    // insufficient. Never put raw native permission results in shared state.
-    // Contract 3E: the card of a press, for the app alone. Without a host, any other caller gets today's answer.
+    // The local dashboard bearer and the public health instance alone are not enough here. Never put raw native permission results in shared state.
     const card=local && /^\/v1\/host\/card\/([\w-]+)$/.exec(path)
     if(card){
       const native=nativeMac && req.headers.origin===undefined && auth==='Bearer '+token+'.'+permissionsProof
@@ -502,7 +499,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     }
     if (local) requireThat(isOwner(auth),401,'Reopen the dashboard from Luma on this computer.')
     const self=local?baseId:pair?null:browser?browsers.authenticate(req):hub.authenticate(/^Bearer (.+)$/.exec(auth)?.[1]||'')
-    // Contract 5.24: the carried call, on the paired listener alone. Without outward the path is unknown, as today.
+    // The carried call is on the paired listener alone.
     if(!get && path==='/v1/connector' && lines){
       const gone=new AbortController()
       const end=()=>gone.abort()
@@ -646,7 +643,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       lanProblem:[...selectedHosts()].some(h=>!networks.has(h))?'A paired address is offline. Reconnect to Wi-Fi or Tailscale, or pair again.':''}:{})}
       const field=local?ENGINEHOST.door.info():null
       if(field) snapshot.engine=field
-      // Contract 6.4, THE OPPOSITE ORDER: a linked computer reads here that this coordinator has v1.
+      // A linked computer reads here that this coordinator has v1.
       if(!local) snapshot.v1=true
       return local?localSnapshot(snapshot,req.headers['x-luma-snapshot']):snapshot
     }
@@ -662,7 +659,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if (!get && path==='/v1/ask') return sessions.ask(self,data)
     if (!get && (path==='/v1/sessions' || path==='/v1/agent')){
       const agent=path==='/v1/agent'
-      // engineWork of a second machine is a held read, as machineWatch is (Contract 5.24, 5).
+      // engineWork of a second machine is a held read, as machineWatch is.
       const far=agent && data.op==='engineWork' && lines
       const answer=signal=>far?lines.work(self,data,signal):
         agent?hub.agentRequest(self,data,{signal}):sessions.handle(self,data,{signal})
@@ -699,8 +696,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       return {link,qr,expires}
     }
     if (!get && local && path==='/v1/invite/cancel') { hub.invite=null;cloud.cancelPairing();cloud.maintain();idle();return {ok:true} }
-    // Contract 6.4, A CALL THAT IS GONE: a paired device with a valid token never hears 401, 403 or 404 here,
-    // because an older Luma gives its link up at those.
+    // A paired device with a valid token never hears 401, 403 or 404 here, because an older Luma gives its link up at those.
     if(!local) throw Object.assign(new Problem(409,'Update Luma on that computer'),{code:'update_needed'})
     throw new Problem(404,'Unknown endpoint.')
   }
@@ -721,8 +717,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       }
     }
   }
-  // (6) Contract 6.3: the one engine over the folder. The door for agents gets its way to the portal and the
-  // identity from the hub, and with open true the send puts no key in and needs none (Contract 5.27, recordRoot).
+  // (6) The one engine over the folder. With open true the send puts no key in and needs none.
   async function openHost(first) {
     const ports=connectorPorts({cloud,data:()=>hub.data.cloud,site})
     const made={dir,hub,think,keychain:providerKey,fetcher:providerFetch,link:linked.madeLink}
@@ -733,7 +728,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     // of the hub is opened to a device or written.
     if(ENGINEHOST.fault!==null) throw new Error(ENGINEHOST.fault)
   }
-  // (7) the adapters, and the carried call and the work of a second machine (Contract 5.24, 6).
+  // (7) The adapters, the carried call and the work of a second machine.
   function adapt(first) {
     hub.adapters=ENGINEHOST.today
     // What was made before there was a sign-in record is held back, now that its rows can be read.
@@ -779,11 +774,10 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     return ENGINEHOST?.close()
   }
   const code=({ttl}={})=>codes.mint({ttl})
-  // Contract 6.2: the start page is asked first for every request of the loopback listener.
+  // The start page is asked first for every request of the loopback listener.
   const answer=listener(true)
   let page=()=>false,startState=()=>({fault:null})
-  // Contract 6.6: the owner's answer to 'Choose which computer stays', for the mark of an old move and for a move of
-  // v1 that stands. It takes effect at the next start.
+  // The owner's answer to 'Choose which computer stays' takes effect at the next start.
   function stays(req,res) {
     const host='127.0.0.1:'+port
     if(req.method!=='POST' || req.url!=='/v1/start/stays' || !['moved','host_moving','host_retired'].includes(startState().fault?.code) ||

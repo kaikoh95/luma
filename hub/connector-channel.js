@@ -1,4 +1,4 @@
-// Contract X: the messages between the launcher and the hub, one JSON object to a line, both ends.
+// One JSON object to a line, between the launcher and the hub.
 import {homeTag, splitName} from './connector-carried.js'
 import {codes, contractVersion, limits, refusal} from './engine-contract.js'
 import {revision} from './connector-tools.js'
@@ -61,12 +61,7 @@ const hubOf = contract => {
   return hubs.get(contract)
 }
 
-// carry(tag) -> CARRY|null is asked at the hello of a name with the tag of another Constellation (Contract 5.24).
-// With a CARRY each message is handed on and nothing is stamped here.
-// ask({channel, label, name}) -> 'asked'|'not_allowed'|null is asked at the hello of a label of this hub. null says
-// that no request of the owner stands behind it, and the stamp judges it.
-// borrowed(capability, peer) -> CARRY|null is asked at the hello of a capability that a coordinator gave this computer.
-// asked is that of hub/connector-asked.js: the questions that the program may show itself. null: it shows none.
+// A name of another Constellation that carry() takes is handed on message by message, and nothing is stamped here.
 export function serve(
   {contract, stamp, toolCall, carry = null, borrowed = null, ask = null, asked = null},
   {channel, stream, clock}
@@ -156,7 +151,7 @@ export function serve(
       ...channel,
       label: (carried ? message.label : name?.label) ?? message.label ?? null,
       capability: message.capability ?? null,
-      // A capability speaks for its run and for no connection (Contract M).
+      // A capability speaks for its run and for no connection.
       ...(message.capability && {via: 'bridge'})
     }
     if (ask && !carried && asked.label !== null) {

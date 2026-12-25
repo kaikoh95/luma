@@ -1,7 +1,5 @@
 // @ts-check
-// Contract 5.18, 4: saved workflows, goals and schedules behind the product port (Contract M). It writes nothing
-// itself: change answers the rows. Every change of a row goes through command of hub/automation-rows.js, and nothing
-// here starts a run or reaches a model, a machine or the network.
+// Nothing here starts a run or reaches a model, a machine or the network.
 import {isDeepStrictEqual} from 'node:util'
 import {command, marksChange} from './automation-rows.js'
 import {limits} from './engine-contract.js'
@@ -20,7 +18,7 @@ const no = (code, more = {}) => ({ok: false, code, ...more})
 const live = row => !!row && row.status !== 'deleted'
 const rowChange = (table, value) => ({table, id: value.id, value})
 
-// -> null, or why no drawing holds these steps (Contract 5.18, 1). drawnFrom names step n 'step<n>'.
+// Answers null, or why no drawing holds these steps. drawnFrom names step n 'step<n>'.
 function undrawable(steps) {
   const made = definitionOf({
     id: 'draft',
@@ -73,7 +71,6 @@ function normalised(action, input) {
   return made
 }
 
-// What a start would miss, told from rows and settings alone (Contract O, WHAT A WORKFLOW IS OPENED WITH).
 export function missing(view, id, body) {
   const choices = view.text('text_choices')
   const own = choices ? JSON.parse(choices.text).machine : null
@@ -109,7 +106,6 @@ export function automationsKind({clock, offered, drawn = null, index = createInd
     return live(row) && row.body.steps ? row : null
   }
 
-  // ---------------------------------------------------------------- precheck
   function precheck(view, {row, input, target, requester}) {
     const fail = (code, more = {}) => no(code, {place: null, candidates: [], at: null, ...more})
     if (row.id === 'automations.draft') {
@@ -127,7 +123,7 @@ export function automationsKind({clock, offered, drawn = null, index = createInd
       return clock.now() > draft.body.expires ? fail('expired') : {ok: true}
     }
     if (commits.includes(row.id)) {
-      // The base of the call stands as the revision of the target (Contract O).
+      // The base of the call stands as the revision of the target.
       const answer = judge(view, {
         action: row.id,
         input,
@@ -152,7 +148,6 @@ export function automationsKind({clock, offered, drawn = null, index = createInd
     return drifted(held) ? fail('invalid_input', {at: 'automation'}) : {ok: true}
   }
 
-  // ---------------------------------------------------------------- reads
   const given = (row, value, kind = 'automation') => ({
     kind,
     author: row.draftedBy ?? row.author,
@@ -299,7 +294,6 @@ export function automationsKind({clock, offered, drawn = null, index = createInd
   const read = (view, request) =>
     Object.hasOwn(reads, request.action) ? reads[request.action](view, request) : no('unsupported')
 
-  // ---------------------------------------------------------------- changes
   const inputOf = (view, made) => made.input ?? JSON.parse(view.text(made.textId).text)
 
   // IDs come from the operation and their order, so that a change made again gives the same rows.
@@ -364,7 +358,6 @@ export function automationsKind({clock, offered, drawn = null, index = createInd
     }
   }
 
-  // While DRAWN is off a schedule or a goal takes no drawn workflow. With it, that rule says which (Contract 5.18, 9).
   function drawnRefusal(view, action, input, account) {
     const named =
       action === 'workflows.activate'

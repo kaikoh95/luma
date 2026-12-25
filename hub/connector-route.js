@@ -1,5 +1,4 @@
-// Contract X, the launcher's side of the private socket: where it is, what it may list and how to reach it. A reader
-// that trusts nothing it finds. It imports Node's own modules and nothing of Luma, and it writes nothing.
+// Trusts nothing that it finds, writes nothing and imports nothing of Luma.
 import {closeSync, constants, fstatSync, lstatSync, openSync, readSync} from 'node:fs'
 import {createConnection} from 'node:net'
 import {homedir} from 'node:os'

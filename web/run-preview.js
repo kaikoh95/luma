@@ -1,5 +1,4 @@
 // @ts-check
-// The preview of a live session inside the chat (Contract 5.20, ON THE PAGE). The same file in both shells.
 // A block asks for nothing while it is out of the document or the page is hidden, and keeps no picture then.
 import {pageClock} from './engine-client.js'
 import {sheets, veil} from './loading-shell.js'

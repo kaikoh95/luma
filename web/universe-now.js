@@ -1,7 +1,5 @@
 // @ts-check
-// The Universe that a window works in, for one account: SHELL.universe (plan of Universes, section 4). The list is
-// knowledge.list of the coordinator. The choice stands in sessionStorage for the window and in localStorage as the
-// start of the next one. The last list is kept sealed on the device for when the coordinator does not answer.
+// The last list is kept sealed on the device for when the coordinator does not answer.
 
 const EVERY_MS = 30000
 const PAGES = 10

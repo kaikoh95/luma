@@ -1,7 +1,5 @@
 // @ts-check
-// Contract 5.13, part 6: chats behind the product port. A chat is the turns of its row, which only an import writes,
-// then the runs of the engine. An agent and Luma's own turns get what was asked and what was answered, and nothing
-// that stands under a turn. It writes nothing. Who may read is told by allowed (Contract Q), over the row made here.
+// An agent and Luma's own turns get what was asked and answered, and nothing that stands under a turn.
 import {hidden, readMark, turnIdOf} from './chat-marks.js'
 import {fromConnection, limits, answerReceipt} from './engine-contract.js'
 import {sha} from './engine-identity.js'

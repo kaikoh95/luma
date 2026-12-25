@@ -1,4 +1,4 @@
-// Contract X, the hub's door: one socket that only its own user reaches, and the two files a launcher finds it by.
+// One socket that only its own user can reach.
 import {chmodSync, mkdtempSync, readdirSync, renameSync, rmdirSync, rmSync, unlinkSync, writeFileSync} from 'node:fs'
 import {createConnection, createServer} from 'node:net'
 import {tmpdir} from 'node:os'
@@ -157,10 +157,7 @@ export function openSocket({dir, serve, channelOf, peer, clock, root = tmpdir()}
 
 const DIAL_MS = 1000
 
-// Contract 5.28, the door on Windows. Luma.exe holds both pipes: the hub is the client of pipe.name, keeps one
-// connection waiting there and opens the next when Luma.exe takes one for an agent. openPipe writes no file, so the
-// route, with the name of the pipe for agents, and the names of each label are written here as openSocket does.
-// pipe = {name, secret, agents}, as the start line gave it. connect is what a test puts in place of the pipe.
+// Luma.exe holds both pipes: the hub keeps one connection waiting and opens the next when that one is taken.
 export function openPipeDoor({dir, pipe = null, serve, channelOf, clock, connect = createConnection}) {
   const routeFile = join(dir, 'connector-route.json')
   let wrote = false

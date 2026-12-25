@@ -1,8 +1,4 @@
-// The text of one answer while it arrives (Contract 5.14, 4). renderRich's own blocks make the markup. A block
-// that later text cannot change is drawn once and keeps its node. What may still change is read again, at most
-// once in a frame. After set(text, true) the children are those of renderRich of the whole text.
-// view(element, source) is told once of each closed luma-view fence whose element stands in host. It may draw
-// inside that element, and the element itself stays where it is.
+// After set(text, true) the children are those of renderRich of the whole text. view may draw inside the element of a luma-view fence but must not move it.
 import {MAX_BLOCK_LINES, richBlocks, richCandidate} from './chat-rich.js'
 
 export function createText(host, {view} = {}) {

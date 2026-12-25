@@ -1,4 +1,3 @@
-/* What came across: the entry of Storage, the notice of Home and the question of a browser (Contract 6.1). */
 .came-over,.came-over-notice,.came-over-question{min-width:0;padding:12px 14px;border:1px solid var(--line,#8884);border-radius:14px;background:var(--surface,transparent);color:var(--ink,inherit);overflow-wrap:anywhere}
 .came-over{display:grid;gap:8px}
 .came-over[hidden],.came-over-notice[hidden]{display:none}

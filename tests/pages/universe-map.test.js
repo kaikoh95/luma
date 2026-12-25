@@ -1,6 +1,3 @@
-// Contract 5.21, THE PAGE: createUniverseMap of web/universe-map.js over the real gestures, the real lines and the
-// real client, with one sealed document in memory. The document and its geometry are doubles: every item has a
-// place that the test gives it, moved by the translate and the scale that the map sets.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {newUniverse, universeClient} from '../../web/universe-client.js'
@@ -628,7 +625,6 @@ test('keyboard reaches every planet, theme, line and end', async () => {
   const line = (await on.stored()).edges.find(edge => edge.id === ids.line)
   assert.deepEqual([line.from, line.to, line.kind], [ids.c, ids.d, 'line'])
 
-  // Delete on a line removes it.
   await on.drawn(() => board.listeners.keydown[0]({key: 'Delete', target: on.hitOf(ids.line), preventDefault() {}}))
   assert.equal(
     (await on.stored()).edges.some(edge => edge.id === ids.line),
@@ -638,7 +634,6 @@ test('keyboard reaches every planet, theme, line and end', async () => {
 
 test('line edits on the map: the Line tool adds a line, a bend is one edit, and each is one undo step', async () => {
   const on = await mount()
-  // The Line tool: from Alpha to Other, a relation of two entries.
   on.control('Line').onclick()
   assert.equal(on.control('Line').attributes['aria-pressed'], 'true')
   on.tap(on.centre(on.item(ids.a)))

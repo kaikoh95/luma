@@ -1,5 +1,4 @@
-// One record for each route to a model, with four states, a reason and an age (Contract 5.8). Reading it answers from
-// memory and starts nothing: only refresh and advert change what it holds.
+// Reading it answers from memory and starts nothing: only refresh and advert change what it holds.
 
 import tools from './ai-tools.json' with {type: 'json'}
 import {sha} from './engine-identity.js'
@@ -201,8 +200,6 @@ function record(machine, provider, fields, {to, connection = 'own'}) {
 const detected = (machine, provider, reason, to) =>
   record(machine, provider, {model: 'undisclosed', holds: [], ready: 'no', available: 'unknown', reason}, {to})
 
-// ---------------------------------------------------------------- what a scan of the own machine says
-
 function localRecords(machine, found, before, now) {
   return ofType('local').flatMap(provider => {
     const to = hex24(['local', provider])
@@ -320,8 +317,6 @@ function programRecords(machine, found) {
   })
 }
 
-// ---------------------------------------------------------------- a name that no list has
-
 // The model that a person chose, typed or said goes to the program as it is: only the program says that it does not
 // know it. Its route is the program's route that names none, under that name. The name is kept by the route's ID, so
 // that a choice which holds the ID alone, a card's for one, still finds it.
@@ -342,8 +337,6 @@ export function withNamed(routes, pin) {
   typed.set(id, {machine, provider, model})
   return [...routes, {...base, id, model, revision: hex24([base.revision, model])}]
 }
-
-// ---------------------------------------------------------------- what a paired machine says
 
 const ROW = [
   'provider',
@@ -482,8 +475,6 @@ function beforeRecords(machine, providers, name) {
   }
   return [...made.values()].sort((a, b) => order().indexOf(a.route.provider) - order().indexOf(b.route.provider))
 }
-
-// ---------------------------------------------------------------- the catalogue
 
 export function createCatalogue({clock, scan, today, period = 900_000}) {
   const machines = new Map()

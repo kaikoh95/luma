@@ -1,5 +1,3 @@
-// Contract 5.19, READING A PAGE, over the real parts of the engine: the reader stands in the place of the scripted
-// web port, over a made-up server. The model is scripted and knows only what the engine hands it.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {createSurfaces} from '../hub/engine-surfaces.js'

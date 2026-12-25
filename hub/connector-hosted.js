@@ -1,20 +1,5 @@
 // @ts-check
-// Contract 5.26, part 1: the host's side of the hosted door. The coordinator alone makes, judges and ends the tokens of
-// the door, and its two private keys never leave the secrets of this host. It logs nothing.
-//
-// THE FORMS THAT THE WORKER BUILDS AGAINST, where the contract leaves them open:
-//   sign and seal of a VOUCHER are the raw public keys in base64url (32 bytes, and the 65 bytes of the point), and
-//   route is the SHA-256 of the 32 bytes of sign in lower-case hex. signature is base64url
-//   CALL = {id, handle, box:{envelope, sealed}}. envelope = wrap({key, keyVersion:1, workspace:route, recipient:seal})
-//   of web/workspace-crypto.js. sealed = base64url of seal(key, ['hosted', 'call', id], canonical JSON of
-//   {id, key, token, handle, op, body}), key in base64url and token null where the op has none
-//   the reply = base64url of seal(key, ['hosted', 'reply', id], JSON of the answer). receive answers null for a box
-//   that cannot be opened, because nothing could seal an answer to it
-//   answers: {ok:false, code} for every no. authorize {ok:true, approve}, and asked again with the same fields
-//   {ok:true, approve} while the owner has not answered and {ok:true, code} after. token, with body
-//   {grant:'authorization_code', code, verifier, client, document, redirect} or
-//   {grant:'refresh_token', refresh, client, document}: {ok:true, access, refresh, expires, scope}. revoke {token}:
-//   {ok:true}. list: {ok:true, revision, tools:[name]}. call {tool, input}: {ok:true, result}
+// The door's two private keys never leave the secrets of this host, and nothing is logged.
 import {
   createCipheriv,
   createDecipheriv,
@@ -103,7 +88,7 @@ const goodFile = value =>
       Object.values(row).every(one => isText(one))
   )
 
-// The copy of a new pair for THE RESEND, under a key that only the presented refresh token gives.
+// The copy of a new pair for the resend, under a key that only the presented refresh token gives.
 const resendKey = token => Buffer.from(hkdfSync('sha256', token, Buffer.alloc(0), 'luma.hosted.resend.v1', 32))
 function sealPair(token, pair, nonce) {
   const cipher = createCipheriv('aes-256-gcm', resendKey(token), nonce)
@@ -163,7 +148,7 @@ export function createHosted({
   let keys = null
   let started = false
 
-  // THE FILE. One that stands and cannot be read keeps the door shut and is never written over.
+  // A file that stands and cannot be read keeps the door shut and is never written over.
   let broken = false
   /** @type {any} */
   let state = {v: 1, generation: 0, tokens: [], pending: [], bound: []}
@@ -536,7 +521,7 @@ export function createHosted({
       })
       return answer(pair)
     }
-    // THE RESEND: the same pair once more, within 60 s and while neither of the two was used.
+    // The same pair once more, within 60 s and while neither of the two was used.
     const fresh = hash => state.tokens.some(one => one.hash === hash && one.usedAt === null)
     if (row.resend && now - row.usedAt <= LIFE.resend && row.resend.pair.every(fresh)) {
       const pair = openPair(body.refresh, row.resend.box)
@@ -564,7 +549,7 @@ export function createHosted({
     return {ok: true}
   }
 
-  // THE CEILING: a tool whose rows all say no for this door is refused here, whatever came sealed and signed. Where
+  // A tool whose rows all say no for this door is refused here, whatever came sealed and signed. Where
   // only some say no, the gate judges the row that the input names, by the same word.
   function overCeiling(tool) {
     const rows = host.parts.registry.actions.filter(
@@ -669,7 +654,7 @@ export function createHosted({
     return {reports}
   }
 
-  // THE POLL. A fresh voucher goes with each one, and each call is answered by itself.
+  // A fresh voucher goes with each one, and each call is answered by itself.
   async function reply(call) {
     const box = await receive(call)
     if (box !== null) await post('/reply', {voucher: voucher(), id: call.id, box}, {signal: ended.signal})

@@ -1,6 +1,4 @@
-// Contract 5.10, THE DOOR: the entries through which Settings and Usage reach the coordinator. They are the owner's
-// alone, take no key and give none: what is handed in is copied field by field. A server of this computer is a
-// program, so it is added and removed in the app on that computer alone.
+// These entries are the owner's alone and neither take nor give a key: what is handed in is copied field by field.
 
 import {createHash} from 'node:crypto'
 import {takesPdf} from './engine-routes.js'
@@ -13,8 +11,6 @@ const AGAIN_AFTER = 5_000
 const refused = (code, status = code === 'not_owner' ? 403 : 400) => Object.assign(Error(code), {code, status})
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const unique = values => [...new Set(values)]
-
-// ---------------------------------------------------------------- inputs
 
 const text = value => typeof value === 'string' && value.length > 0 && value.length <= 256
 const orNone = test => value => value === undefined || value === null || test(value)
@@ -49,8 +45,6 @@ function entry(fields, run, {read = true, through = null, lane = null} = {}) {
     }
   })
 }
-
-// ---------------------------------------------------------------- what the pages are told
 
 const pick = (value, names) => Object.fromEntries(names.map(name => [name, value[name]]))
 const usable = route => route.allowed === 'yes' && route.ready !== 'no' && route.available !== 'no'

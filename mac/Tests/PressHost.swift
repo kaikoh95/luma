@@ -1,9 +1,7 @@
 import AppKit
 import Foundation
 
-// The real classes Hub and PressPrompt over a made-up bundle (Contract 3F). The two answers of the person are the
-// only made-up ones: the sheet says approve, and the argument says what macOS says. It calls no LAContext.
-// Usage, with LUMA_HOME set to the folder of the run: press-host <port> yes|no
+// It calls no LAContext. Usage, with LUMA_HOME set to the folder of the run: press-host <port> yes|no
 @main
 @MainActor
 struct PressHost {

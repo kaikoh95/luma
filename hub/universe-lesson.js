@@ -1,6 +1,4 @@
-// Contract 5.23, what a lesson is: which chat teaches, the switch, the entry and its undo.
-// Pure: no model, no journal and no clock of its own. The entry itself is made by recordLesson of today's
-// hub/universe.js, whose rules stay. This file has no type check, because that file holds model instructions.
+// This file has no type check, because hub/universe.js holds model instructions.
 import {randomUUID} from 'node:crypto'
 import {recordLesson} from './universe.js'
 import {termsOf} from './universe-index.js'

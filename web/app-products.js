@@ -1,5 +1,4 @@
 // @ts-check
-// Where the pages of v1 take the place of today's in the app (Contracts 5.2, 5.6 and 5.10).
 
 /** Today's form for keys and addresses with the app's icons, as the page of Luma intelligence asks for it.
  * @param {(options: any) => any} modelPicker

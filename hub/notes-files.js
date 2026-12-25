@@ -1,7 +1,6 @@
 // @ts-check
-// The file actions of today (op attachment) over the rows of notes and media and the uploads of Contract 4G. A file
-// that a client of today sends has no checksum up front, so its chunks are held in a file until the last one, and only
-// then does the note, or the file, change. A file that a note loses keeps its row and its pieces.
+// A file of today's client has no checksum up front, so the note changes only after the last chunk. A file that a note
+// loses keeps its row and its pieces.
 import {createHash, randomUUID} from 'node:crypto'
 import {appendFileSync, readdirSync, rmSync} from 'node:fs'
 import {appendFile, open, rm} from 'node:fs/promises'
@@ -185,8 +184,7 @@ export function createNotesFiles({journal, workspace, uploads, view, clock, newI
     if (withheld) await workspace.withhold({account, held: [noteId]})
   }
 
-  // No edit of Contract 4G names the files of a note, so this is a save like one of the engine: recorded keeps the
-  // text before it and tells the replicas.
+  // No edit names the files of a note, so this saves like the engine does: recorded keeps the text before it and tells the replicas.
   async function detach(row, fileId) {
     const operation = newId('op_')
     const digest = sha(Buffer.from(canonical(['detach', row.id, row.revision, fileId])))

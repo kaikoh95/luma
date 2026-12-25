@@ -1,6 +1,5 @@
 // @ts-check
-// Contract 5.19, FILES OF A CHAT: the rows of the table files behind the product port. A file's text stands in
-// body.text, and no path of the disk is ever read. It writes nothing itself: change answers the rows.
+// No path of the disk is ever read: a file's text stands in body.text.
 import {
   brokenFormat,
   encodeCsv,

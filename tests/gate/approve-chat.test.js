@@ -1,5 +1,3 @@
-// Contract 6.8, APPROVE FOR THIS CHAT: one press on a card allows the further saves of that chat. The real gate,
-// handoffs and cards over the real journal. All of it is made up.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {asks, chatApprovalsEnded} from '../../hub/engine-contract.js'

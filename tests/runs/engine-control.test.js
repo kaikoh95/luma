@@ -1,5 +1,3 @@
-// Steer, pause, continue, withdraw, recover and open of the shipped control part (Contract O). Where a title needs a
-// card, a provider or a press, the whole engine of the world drives the run; else a run of run.js stands in the journal.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {bridgeOf, contractVersion} from '../../hub/engine-contract.js'

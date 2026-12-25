@@ -1,11 +1,9 @@
 // @ts-check
-// What the app's page does for chats where the class chat stands at v1 (Contracts 5.2, 5.13 and 5.14, 9): the two
-// pages and their seed, the chat that a route names, the send of Home, the popup of the mascot and the hand-over of
-// the browser's list. The app loads this file only where that class stands at v1.
+// The app loads this file only where the class chat stands at v1.
 
-// In the app the outbox has the one scope 'app', and nothing but the person clears it (Contract 5.14, 1).
+// The app's outbox has the one scope 'app', and nothing but the person clears it.
 export const OUTBOX = Object.freeze({scope: 'app', scopes: null})
-// The mark of the hand-over has a place of its own, never in today's store (Contract 5.13, 9).
+// The mark of the hand-over has a place of its own, never in today's store.
 const MARK = 'luma-chat-handover'
 // A hand-over that failed or was held back is tried again when a page stands after this time.
 const AGAIN_MS = 60000
@@ -28,7 +26,7 @@ export function chatAt(id) {
 
 /**
  * @param {object} given
- * @param {any} given.shell the SHELL of Contract 5.2
+ * @param {any} given.shell the shell
  * @param {() => boolean} given.on whether the class chat stands at v1 now
  * @param {(page: string, id?: string) => void} given.navigate today's navigate of the app
  * @param {{getItem(key: string): string|null, setItem(key: string, value: string): void}} given.storage
@@ -161,7 +159,6 @@ export function appChats({
     route: () => (opened ? {chat: opened.chat, ...(opened.turn && {turn: opened.turn})} : null),
     /** The ID for navigate from what history kept: a link of today holds the chat alone. */
     fromRoute: kept => (typeof kept?.chat === 'string' ? kept.chat + (kept.turn ? '/' + kept.turn : '') : null),
-    /** The seed of the pages 'chat' and 'chats' (Contract 5.14, 9). */
     seed(view) {
       if (!on()) return null
       if (view === 'chats') return {chat: null, turn: null, draft: null, outbox: OUTBOX}

@@ -1,4 +1,3 @@
-// Contract 5.18, 3: the one command of workflows, goals and schedules. The view is made up in memory.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {Temporal} from '@js-temporal/polyfill'

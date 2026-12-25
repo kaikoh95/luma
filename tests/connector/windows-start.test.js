@@ -1,6 +1,4 @@
-// Contract 5.28, the start and the relay on Windows, read as text. This is no run: nothing of Windows is compiled or
-// started here. A broken start would end the coordinator of today's people, so the start of today is held by its
-// hash, and the second start may have no caller until the connector is turned on.
+// Nothing of Windows is compiled or started here. The earlier start is held by its hash, because a broken start would end people's coordinator.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'

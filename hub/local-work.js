@@ -7,7 +7,7 @@ import {Problem} from './core.js'
 export const interactive=row=>!row.parentChatId && !row.parentTurnId && !row.scheduleId && !row.agentGoalId && !row.goalId
 const localChat=row=>row.self===baseId && row.account==='owner' && interactive(row) && !row.historyCleared && row.chatId
 
-// Notes come from the adapter alone (Contract 6.3). With none, or one with a fault, no note can be read or written.
+// With no adapter, or one with a fault, no note can be read or written.
 export const notesOffline=hub=>!hub.adapters?.notes || hub.adapters.notes.offline===true
 // The chats likewise. null: they cannot be read now.
 const engineChats=hub=>hub.adapters?.chat?.localChats()??null
@@ -20,8 +20,7 @@ export function canAttach(hub,self){
       d.cloudPin && Date.parse(d.expiresAt)>Date.now())
 }
 export const inApp=(hub,self)=>self===baseId || hub.data.devices?.some(d=>d.id===self && !d.cloudPin)
-// Saved workflows, goals and schedules on the new rows (Contract 5.18, 8). No key `workflows` in hub.adapters means
-// today's lists. null, or an adapter with a fault: no row can be read, and no old one is read in its place.
+// No workflows key means today's lists. With null or a fault nothing is read, and the old lists do not stand in.
 export const plansOffline=hub=>hub.adapters?.workflows===null || hub.adapters?.workflows?.offline===true
 export function plans(hub,kind,self=null){
   const way=hub.adapters?.workflows
@@ -112,9 +111,7 @@ export function visibleWorkflows(hub,self){
   return visible(hub,self,plans(hub,'workflows',self),'workflowIds')
 }
 
-// What the page by its door or a run by the engine writes while signed out is held back too: they know no sign-in.
-// save() calls this before it writes the file, so the save that signs in again holds those rows first. Notes are
-// named by the adapter of notes, saved workflows, goals and schedules by that of the workflows (Contract 5.18, 8).
+// What the page or a run writes while signed out is held back too, and save() calls this before writing the file.
 export function markWritten(hub){
   const {cloud}=hub.data,ways=[hub.adapters?.notes,hub.adapters?.workflows].filter(Boolean)
   if(!ways.length || !cloud || !cloud.signedOut && cloud.notesFrom===undefined) return

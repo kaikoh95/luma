@@ -1,5 +1,3 @@
-// Contract 6.2: what the hub answers while the first start runs, and the page that says so.
-// Every value below is plain data, copied from the contract.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Readable} from 'node:stream'
@@ -114,7 +112,6 @@ test('a call of a device, the relay or a page meanwhile gets 503 with a retry ti
   }
 })
 
-// The words of Contract 6.2, FAULTS. `next` is the one next step.
 const SENTENCES = {
   space: {says: 'Luma needs 1.5 GB more free on this disk.', next: 'Make room, then open Luma again'},
   copy: {says: 'The copy of your data could not be made. Nothing was changed.', next: 'Try again'},
@@ -137,7 +134,7 @@ const SENTENCES = {
 }
 const GIB = 1024 ** 3
 
-test('each fault of Contract 6.2 has its sentence and one next step. keys_locked says that the data is whole', async () => {
+test('each fault of the start has its sentence and one next step. keys_locked says that the data is whole', async () => {
   for (const [code, {says, next}] of Object.entries(SENTENCES)) {
     const fault = code === 'space' ? {code, needed: 4 * GIB, free: 2.5 * GIB} : {code, needed: null, free: null}
     const {document, view} = page({now: {...FAULT, fault}})
@@ -170,7 +167,6 @@ test('a code minted before an import of ten scripted minutes ends at Home, and a
   const codes = dashboardCodes({clock: time.now, bytes: random('ten-minutes')})
   let state = COPYING
   const handler = startPage({port: PORT, instance: INSTANCE, codes, status: () => state})
-  // The hub once it is ready, with the same codes object (Contract 4H).
   const hub = async ({method, path, headers}) => {
     const key = headers.authorization?.slice(7)
     if (method === 'POST' && path === '/v1/dashboard-code' && codes.owns(key))

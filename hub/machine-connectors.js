@@ -1,7 +1,5 @@
 // @ts-check
-// Contract R, connectors.call, as work of the coordinator's own machine (Contract 5.19, THE TABLE OF WORK): the read
-// tools of the local MCP servers that the owner has allowed. The rule itself stays in hub/agent-connectors.js, whose
-// list and call are handed in: loopback alone, read-only, the approved form of the tool, sizes.
+// The rules for what may be called stay in hub/agent-connectors.js: loopback alone and read-only.
 import {createHash} from 'node:crypto'
 
 const ACTION = 'connectors.call'

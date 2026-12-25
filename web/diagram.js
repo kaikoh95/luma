@@ -389,7 +389,7 @@ export function editDiagram({block='',maxLength=5000,signal,allowDelete=false,de
   const item=()=>shapes.find(o=>o.id===selected)
   const limit=Math.min(maxLength,8000)
   const snap=()=>({value:structuredClone(shapes),selected})
-  // An ID is given once: above the mark of the drawing and above every row that stands there (Contract 5.16, 2).
+  // A new ID is above the mark of the drawing and above every ID in its rows, so no ID is given twice.
   const rank=id=>26*(id.length>1?Number(id.slice(1))+1:0)+id.charCodeAt(0)-64
   const top=()=>shapes.reduce((most,o)=>Math.max(most,rank(o.id)),mark)
   mark=Math.max(Number(given)||0,top())

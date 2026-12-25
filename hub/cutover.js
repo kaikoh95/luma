@@ -1,6 +1,4 @@
-// Contracts 5.1, 6.2 and 6.3: the order in which the hub starts, the host of the one engine and the one door for a
-// page. The files of the engine are loaded inside openEngine, so that one that cannot be loaded is the fault of the
-// start and the start page can name it.
+// The engine's files are loaded inside openEngine, so that one that cannot be loaded is a fault of the start that the start page can name.
 import {createHash} from 'node:crypto'
 import {chmod, mkdir} from 'node:fs/promises'
 import {join} from 'node:path'
@@ -51,8 +49,7 @@ const offline = () => ({
 
 const refused = (code, status) => Object.assign(Error(code), {code, status})
 
-// Contract 6.5, THE CLOSED LIST FOR A MEMBER. Every other name, a new one too, is not the member's. A device action
-// passes here and is judged by the People grant at the gate.
+// A name that is not listed, a new one too, is not the member's. A device action is judged at the gate.
 const memberEntries = ['describe', 'inspect', 'start', 'steer', 'continue', 'stop', 'pause', 'withdraw', 'answer']
 const memberStarts = ['luma.ask', 'notes.save', 'notes.draft.new', 'notes.draft.change']
 const memberDoors = [
@@ -149,12 +146,8 @@ export function connectorPorts({cloud, data, site}) {
 const desktops = ['macos', 'windows', 'linux']
 const codeOf = (error, other) => [error?.message, error?.code].find(one => /^[a-z][a-z0-9_]{0,39}$/.test(one)) ?? other
 
-// Contract 6.2, THE ORDER. Each part is a function of start() in hub/server.js, and a test hands in scripted ones.
-// It answers as soon as the port is taken and the start page stands. ready ends when the clocks run, or with the
-// fault that the start page names. After a fault no later part runs, so nothing is opened to a device and nothing
-// is written. status is what the start page asks.
+// After a fault no later part runs, so nothing is opened to a device and nothing is written.
 const later = ['hub', 'engine', 'adapters', 'outside', 'clocks']
-// The steps that an import tells (Contract 6.1).
 const importSteps = 15
 export async function inOrder({port, page, moving, first, ended = () => false, ...parts}) {
   const taken = await port()
@@ -207,8 +200,7 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
   let doors = table({}, entries, engine.doors ?? {}, doorEntries?.({more: engine.more}) ?? {})
 
   const {account, workspace, program} = engine
-  // Contract Q asks for two distinct IDs. A hub that has no Constellation of its own gets one in the form of an ID,
-  // the same after every restart.
+  // A hub with no Constellation of its own gets a second, distinct ID that is the same after every restart.
   const constellation =
     engine.constellation ??
     (canonical
@@ -220,7 +212,7 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
   const channelOf = (host, surface, peer) => {
     const app = surface === 'app'
     if (!app && (surface !== 'portal' || !peer?.id)) throw refused('invalid_input', 400)
-    // Contract 6.5, THE DOOR: hub/cloud.js names the account of a member's verified web workspace. The body never does.
+    // hub/cloud.js names the member's account from the verified web workspace. The body never does.
     const member = app ? undefined : peer.account
     if (member !== undefined && (typeof member !== 'string' || !member || member === account || member === 'owner'))
       throw refused('invalid_input', 400)
@@ -244,8 +236,7 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
   const ways = Object.entries(engine.today ?? {}).filter(([name]) => classes.includes(name))
   let adapters = []
 
-  // Contract 5.6: the devices of today's hub with their share rows, read anew at each call. A device of the owner has
-  // the account as the engine names it, so that a paired connection is compared with its own account.
+  // Read anew at each call.
   const devices = () => {
     const data = made?.hub?.data
     return (data?.devices ?? []).map(device => ({
@@ -270,7 +261,6 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
     attached = null,
     connector = null,
     fault = null,
-    // Contract 5.24, 5: the coordinator's side of the work of a second machine, and this machine's far end.
     far = null,
     farEnd = null,
     turning = Promise.resolve(),
@@ -361,7 +351,6 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
     await mkdir(folder, {recursive: true, mode: 0o700})
     await chmod(folder, 0o700)
     const presence = engine.ports.presence ?? createPresence()
-    // Every product runs on the engine. s6-moved takes the port out.
     const moved = () => true
     clock = engine.ports.clock ?? (await import('./engine-clock.js')).realClock()
     // The portal's record: the port that was handed in, or with true the one over the send of the connector. The same
@@ -424,8 +413,7 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
         ...(engine.connector ? {moved} : {})
       }
     })
-    // Contract 6.5, RIGHTS: the People grants of today's hub, read anew at each call. A capability is the last word
-    // of its device action.
+    // Read anew at each call.
     host.parts.access.people(member =>
       (made?.hub?.data?.shares ?? [])
         .filter(share => share.accountId === member)
@@ -619,7 +607,7 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
     })
   })
 
-  // Contract 5.24, 6: the names between today's hub and the engine. null without the door for agents or with a fault.
+  // null without the door for agents or with a fault.
   const outward = connector
     ? Object.freeze({
         paired: connector.paired,

@@ -1,4 +1,3 @@
-// Which model a call may use (Contract E, choose; Contract D, routes.changed). The routes are synthetic.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {createRoutes} from '../../hub/engine-routes.js'

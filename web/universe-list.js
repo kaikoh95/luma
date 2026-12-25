@@ -1,7 +1,4 @@
 // @ts-check
-// The page of Universes (Contract 5.21, THE PAGE). It opens on the map of the Universe that the window works in
-// (SHELL.universe). The entry knowledge.list, which opens no graph, says which there are and what each holds, and
-// today's page draws one (mountUniverse of web/universe-page.js).
 import {loadingShell, sheets} from './loading-shell.js'
 
 const PAGE = 50
@@ -9,10 +6,9 @@ const count = (n, one, many) => n + ' ' + (n === 1 ? one : many)
 const nothing = () => {}
 const is = value => typeof value === 'function'
 
-// The whole address stays one string (Contract 5.2).
+// Each address stays one whole string.
 export const styles = ['/universe-list.css']
 
-// Today's page of one graph, with the new map and the new dialogs as its tools (Contract 5.21).
 async function graphPage(document) {
   const [page, map, dialog] = await Promise.all([
     import('./universe-page.js'),
@@ -28,7 +24,7 @@ async function graphPage(document) {
 
 /**
  * @param {HTMLElement} host
- * @param {any} SHELL of Contract 5.2
+ * @param {any} SHELL
  * @param {{go: {universe: string|null, entry: string|null}|null, graphs: {open(origin: string): Promise<any>}}} seed
  * @param {any} [parts] for a test: clock, document and page() -> Promise<{mountUniverse, tools}>
  */
@@ -570,7 +566,7 @@ export function mount(host, SHELL, seed, parts = {}) {
     reload().catch(nothing)
   }
 
-  // ---------------------------------------------------------------- lessons (Contract 5.23)
+  // ---------------------------------------------------------------- lessons
   async function lessons() {
     const universe = current?.item.id ?? null
     let got

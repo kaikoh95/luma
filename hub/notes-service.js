@@ -1,7 +1,5 @@
 // @ts-check
-// Contract 5.11, 4: the notes of today's clients (phones, members, older pages) over the rows of Contract 4G. The
-// answers and refusals are those of today's organizer. What only the hub knows (timers, the writer, sharing, files
-// that may be added, preview history) the adapter of hub/notes-today.js adds to an answer.
+// The answers and refusals are those of today's organizer.
 import {randomBytes, randomUUID} from 'node:crypto'
 import {baseId} from './coordinator.js'
 import {newId as identityId, sha} from './engine-identity.js'

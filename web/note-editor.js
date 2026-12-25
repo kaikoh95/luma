@@ -136,7 +136,6 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
   // Deleted or thrown away: nothing of this editor is written from here on.
   let gone=false,removedId
   const active=()=>!closedPage && page.isConnected
-  // Contract 5.11, 6: every request of a note is answered from the copy of this device.
   const ask=(data,...more)=>more.length?request(data,...more):store.request(data)
   let unhear,release,claiming=false,taking=false,where
   const placed=at=>{
@@ -824,8 +823,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
     }
     return moved || one?{start,end,one}:null
   }
-  // Contract 5.16: the ID and the mark of a drawing are the coordinator's. The page asks for that one block of the
-  // saved note, and gets none while the note on the coordinator is not the text of this page.
+  // The ID and mark of a drawing are the coordinator's, which gives none while its saved note differs from this page's text.
   async function drawingOf({start,end,source}){
     const note=link?.id()
     if(!note) return null
@@ -1615,8 +1613,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
       }})
   }
   let selectingCommand=false
-  // Contract 5.11, 6, with the option store: the label is the store's, and it says Saved only after the
-  // coordinator's receipt. While something typed is not yet in the copy it says Saving.
+  // The label says Saved only after the coordinator's receipt.
   const told={text:'',error:false}
   let cardKey='',closeCard,choiceHost,readBar,byLine
   if(store){
@@ -1689,7 +1686,6 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
       saver?.changed()
     }
   }
-  // Contract 5.12, THE MAC'S RECORDER: what the next take from the screen is bound to.
   const mac=!!take && !!link && document.documentElement.dataset.lumaMeeting==='available'
   let takeBlock
   function aim(){
@@ -1792,7 +1788,6 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
   }
   media=noteMedia(root,draft,rich,recorder,transcript,blocked,highlight,id=>{
     let anchor=files.list().find(file=>file.id===id)?.anchor
-    // Contract 4G, choose: a file without an anchor stands with the note at no place in its text.
     if(store && anchor==null) return
     const source=files.source?.()??original
     if(anchor!==undefined && source.includes('\r\n')) anchor=source.slice(0,anchor).replaceAll('\r\n','\n').length

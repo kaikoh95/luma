@@ -1,4 +1,3 @@
-// Contract 5.6, 4: the rows and the words of the connections, and how long the row of an ended one stays in the list.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {homeTag} from '../../hub/connector-carried.js'
@@ -49,7 +48,6 @@ test('an ended connection that was approved and last used 100 days ago stays for
   assert.deepEqual(listed({endedAt: null, at: now - 70 * day}), ['conn_a'])
 })
 
-// From part 5i on: paired machines, their lines and the standing grants (Contracts 5.24, 1 and 5.25, SEEN).
 const owner = '11111111-1111-4111-8111-111111111111',
   mac = '22222222-2222-4222-8222-222222222222'
 const machines = [

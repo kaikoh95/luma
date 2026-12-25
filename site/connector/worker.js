@@ -1,13 +1,6 @@
-// Contract 5.26, part 2 and the Worker's side of part 3: the hosted door, luma-connector. NOT DEPLOYED.
-// A Worker of its own: no cookie and no secret of the portal. It holds a call only sealed to the host's key, asks
-// the portal before each step whether the route still stands, and is closed whenever it cannot ask.
+// Not deployed.
+// A Worker of its own with no cookie and no secret of the portal, closed whenever it cannot ask the portal.
 // No type check in this file: it imports the shipped tool list, whose text a type message could quote.
-//
-// THE ADDRESS OF A HOST is <ADDRESS>/<route>: the route, the hash of the host's sign key, is the first part of every
-// path but /poll and /reply, whose voucher names it. So an address is bound to one key by its own text.
-// BINDINGS: ADDRESS (this Worker's origin), CLIENTS (a JSON list of client ID hosts), DOOR (the object below) and
-// PORTAL (the portal's entrypoint HostedDoor). wrangler.json sets the object alone: without the others every
-// answer is a refusal.
 import {createCodec} from '../../hub/connector-mcp.js'
 import * as shipped from '../../hub/connector-tools.js'
 import {refusal} from '../../hub/engine-contract.js'
@@ -133,7 +126,7 @@ function handleIn(token) {
 }
 
 /**
- * THE OBJECT, one for each route. Kept: the voucher with the highest epoch and generation, and for a sign-in that
+ * The object, one for each route. Kept: the voucher with the highest epoch and generation, and for a sign-in that
  * waits the hashes of its browser, its question and its client document. In memory: the waiting calls, as
  * ciphertext, and the counts. It is reached through the binding alone.
  */
@@ -160,7 +153,7 @@ export class Door {
     return this.voucher
   }
 
-  // THE QUESTION TO THE PORTAL. Nothing keeps the answer, and everything but a plain yes within 2 s is a no.
+  // Nothing keeps the answer, and everything but a plain yes within 2 s is a no.
   async current(route, epoch, handle) {
     const stop = new AbortController()
     try {
@@ -233,7 +226,7 @@ export class Door {
     return true
   }
 
-  // THE POLL, held for at most 25 s. A second poller ends the first, which then takes nothing.
+  // The poll is held for at most 25 s. A second poller ends the first, which then takes nothing.
   async poll({route, voucher}) {
     if (!(await this.take(route, voucher))) return {status: 403}
     if (!(await this.current(route, voucher.epoch, null))) {
@@ -264,7 +257,7 @@ export class Door {
     return {status: 200}
   }
 
-  // A SIGN-IN THAT WAITS: hashes alone, so that the page that asks again fetches no document again.
+  // A sign-in that waits keeps hashes alone, so that the page that asks again fetches no document again.
   async flow({handle}) {
     const kept = await this.storage.get('flow:' + handle)
     if (kept && kept.expires > this.clock.now()) return {flow: kept}
@@ -461,7 +454,7 @@ async function handle(request, env, ports, note) {
     return reply === null ? empty(202) : json(200, reply)
   }
 
-  // THE SIGN-IN. Each step counts for its address and asks the portal before anything is fetched or sent.
+  // Each step counts for its address and asks the portal before anything is fetched or sent.
   const enter = async to => {
     const entered = await ask(route, 'enter', {handle: to, address: network, bearer: false})
     return entered.verdict === 'ok' && !entered.live ? {verdict: 'closed'} : entered

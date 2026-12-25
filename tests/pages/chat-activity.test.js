@@ -1,4 +1,3 @@
-// Contract 5.15, part 1: Agent activity of one turn, drawn from plain values into the document double.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {drawActivity} from '../../web/chat-activity.js'

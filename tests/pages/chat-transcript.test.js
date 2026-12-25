@@ -1,5 +1,3 @@
-// The transcript and its one scroll owner (Contract 5.14, 5), over a document whose layout is scripted: a row is
-// as high as the test says, the rows stand one under the other, and the scroller holds its position inside them.
 import assert from 'node:assert/strict'
 import {existsSync, readFileSync} from 'node:fs'
 import {test} from 'node:test'

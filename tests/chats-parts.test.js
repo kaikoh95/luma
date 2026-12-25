@@ -1,5 +1,3 @@
-// Contract 5.13, part 8: the parts of chats put together by chatParts, in one real host in a temporary folder, with a
-// real Hub and its sessions beside it. Nothing listens. The model is scripted.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {attachAll, chatParts} from '../hub/chat-parts.js'
@@ -214,7 +212,6 @@ test('a follow-up put while the host runs goes once when the turn before it ends
   assert.equal(w.model.calls.length, 2)
 })
 
-// ---------------------------------------------------------------- a delete against a start at the same moment
 const asked = (chat, n, more = {}) => ({
   ...typed('luma.ask', {text: 'and now', references: [], chat, answer_only: false, local_only: false}),
   key: uuid(800 + n),

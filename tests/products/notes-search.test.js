@@ -1,4 +1,3 @@
-// Contract 5.12: the search of notes, over the rows of a real workspace in a temporary folder.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {notesKind} from '../../hub/products-notes.js'

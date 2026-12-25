@@ -1,4 +1,4 @@
-// Contracts 5.4, 6.1 and 6.3: the importers read and write nothing old. All data is made up.
+// The importers read and write nothing old.
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {existsSync} from 'node:fs'
@@ -216,7 +216,7 @@ async function scripts(folder) {
 }
 
 test('no caller of a removed name is left. todayNote and publishedCopy still give their answers', async t => {
-  // The chats are the piece s6-member-data's: its file still names write and change, as null.
+  // The chats importer still names write and change, as null.
   for (const importer of importers.filter(importer => importer.name !== 'chats'))
     for (const name of ['write', 'change', 'today', 'back', 'asis'])
       assert.equal(name in importer, false, importer.name + ' ' + name)

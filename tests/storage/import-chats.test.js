@@ -1,4 +1,3 @@
-// Contract 5.13, part 9: the chats of today come into the new store. The folder is made up and holds nothing of a person.
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {mkdir, symlink, writeFile} from 'node:fs/promises'

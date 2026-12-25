@@ -77,6 +77,5 @@ export function manageAgentGoal(hub,goal,op,t=table(hub,'goals',goal.owner)){
   return {goal}
 }
 
-// Nothing of a start changes a goal or a schedule (Contract 6.3). hub/server.js still calls this, until s6-switch
-// takes the call out.
+// Does nothing, because starting changes no goal or schedule. hub/server.js still calls this.
 export function retireOwnerPlans(){}

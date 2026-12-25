@@ -1,5 +1,3 @@
-// Contract 5.13, part 4: the queued follow-up. The queue's rows are real rows of a real journal in a folder of the
-// test's own, the runs they are bound to are scripted, and so is the contract that a send goes through.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {join} from 'node:path'
@@ -135,7 +133,6 @@ function world(t) {
     return text ? JSON.parse(text) : null
   }
   const write = (chat, item) => journal.transact(view => writeQueue(view, item, chat), {flush: true})
-  // What the door writes at a put (Contract 5.13, PUT, TAKE, SEND).
   const put = async (made, chat, more = {}) => {
     const item = {
       v: 1,

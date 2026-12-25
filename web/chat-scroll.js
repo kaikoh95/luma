@@ -1,7 +1,5 @@
 // @ts-check
-// The one owner of the scroll of a chat (Contract 5.14, 5). Nothing else sets scrollTop, calls scrollIntoView or
-// moves the focus in the transcript. The rows stand in the flow of the page. At the tail it follows. Else the row at
-// the top of the view keeps its place, whatever changes above it. A move is always at once, so nothing here animates.
+// Nothing else sets scrollTop, calls scrollIntoView or moves the focus in the transcript.
 
 export const TAIL_PX = 48
 
@@ -34,7 +32,6 @@ export function createScroll(scroller, content, {moved}) {
   const most = () => Math.max(0, scroller.scrollHeight - scroller.clientHeight)
   const rows = () => [...content.childNodes]
   const rowFor = key => rows().find(row => row.dataset.key === key) ?? null
-  // Where the top of a node stands, from the top of the view.
   const topOf = node => node.getBoundingClientRect().top - scroller.getBoundingClientRect().top
 
   function mark() {
@@ -147,7 +144,6 @@ export function createScroll(scroller, content, {moved}) {
       mark()
       tail = false
     },
-    // To the tail, and it follows from there.
     follow() {
       read()
       tail = true
@@ -173,12 +169,10 @@ export function createScroll(scroller, content, {moved}) {
       done()
       if (focus) target.focus({preventScroll: true})
     },
-    // Whether any of the row is in view.
     sees(key) {
       const row = rowFor(key)
       return Boolean(row) && topOf(row) < scroller.clientHeight && topOf(row) + row.getBoundingClientRect().height > 0
     },
-    // How far the view is from the end.
     away: () => most() - scroller.scrollTop,
     // The focus goes to the transcript itself, for a button of it that hides while it has the focus.
     focus: () => scroller.focus({preventScroll: true}),

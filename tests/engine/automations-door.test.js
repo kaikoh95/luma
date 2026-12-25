@@ -1,5 +1,3 @@
-// Contract 5.18, 7: the entries of workflows, goals and schedules at the door of Contract 5.1, and the keeper that
-// starts and ends with the host. Over the real host of the graph world, with its scripted clock, models and machines.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {automationDoors, automationsAttach} from '../../hub/automations-door.js'
@@ -87,7 +85,6 @@ test('the app and the verified portal are served, and a phone, a member and a li
   const asked = who => ({view: w.view, host: w.host, products: w.products, channel, requester: who, input: {}})
   const phone = {...requester, kind: 'device'}
   const member = {...requester, account: {...requester.account, standing: 'member'}}
-  // A member reads the own goals and schedules (Contract 6.5).
   for (const name of names)
     for (const who of [phone, member])
       if (who !== member || !['workflows.goals', 'workflows.schedules'].includes(name))

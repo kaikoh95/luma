@@ -1,6 +1,4 @@
 // @ts-check
-// Contract 5.11, 4: every place of the hub that reads or writes a note, over the rows of Contract 4G. The hub asks
-// this ADAPTER as hub.adapters.notes. It adds what only the hub knows to the answers of hub/notes-service.js.
 import {randomBytes} from 'node:crypto'
 import {baseId} from './coordinator.js'
 import {notesRefused, Problem} from './core.js'
@@ -287,7 +285,6 @@ export function notesToday({host}) {
     return turn
   }
 
-  // ---------------------------------------------------------------- today's requests
   const marks = hub => {
     const change = edit =>
       aside(hub, 'shared_notes', before => {
@@ -319,7 +316,7 @@ export function notesToday({host}) {
 
     if (previewOps.includes(op)) return previewsOf(hub, self, data, metrics, project)
     if (shareOps.includes(op)) {
-      // Row 15: Share shows the last published version, and nothing of a draft that was never published.
+      // Share shows the last published version, and nothing of a draft that was never published.
       const shows = note => (note.draft ? (note.published?.text ?? '') : note.text)
       return shareNote(hub, self, data, {
         readable: () => visibleNotes(hub, self),

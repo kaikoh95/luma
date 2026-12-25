@@ -491,8 +491,7 @@ private final class World {
     func bytes(_ count: Int) -> Data { Data((0..<count).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ 7) }) }
 }
 
-/// A made-up coordinator behind the door: the entries of notes that a take uses, as Contract 4G gives them, in
-/// memory. No port, no process.
+/// A made-up coordinator in memory: no port, no process.
 @MainActor
 private final class MadeUpDoor {
     struct Upload {

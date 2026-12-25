@@ -1,5 +1,4 @@
-// Contract 5.6, part 4: what a connection may do, did and lost, in the words that both surfaces and the approval
-// page share. Pure: it reads what it is given and writes nothing. Nothing here is cut.
+// Pure: it writes nothing and cuts nothing short.
 import {createRegistry, toolRows} from './action-registry.js'
 import {todayRows} from './action-rows-today.js'
 import {holdsOf} from './automation-holds.js'
@@ -133,7 +132,7 @@ function rightsWords(rights, machines, titles) {
     )
 }
 
-// Each standing grant of a record in words (Contract 5.25, SEEN). A record whose switches cannot be read has none.
+// A record whose switches cannot be read has no standing grants.
 function standingOf(record, machines, titles, now) {
   const read = readSwitches(record)
   if (!read.ok) return []
@@ -179,14 +178,13 @@ export function grantLines(record, {machines, gates, union, titles}) {
   if (record.access === 'all' || record.scopes.some(grant => grant.scope === 'tasks:run'))
     lines.push(line('Shell', SHELL))
   lines.push(...gates.sentences().map(text => line('Note', text)))
-  // Every standing grant of the record, so the grant steps after a restore name each (Contract 5.25).
+  // Every standing grant, so that the grant steps after a restore name each one.
   const standing = standingOf(record, machines, titles, 0)
   if (standing.length)
     lines.push(...standing.map(grant => line('Without a press', grant.words)), line('Who can use it', EVERY_LABEL))
   return lines
 }
 
-// The copied line, in the four forms of plan 12, Install. It holds the program, the file and the label.
 function copied({node, script}, label) {
   const args = [script, '--as', label]
   const quoted = word => `'${word.replaceAll("'", `'\\''`)}'`
@@ -207,7 +205,7 @@ export const addLines = launcher =>
     ])
   )
 
-// A hit is a refused row that kept its code: a limit, a budget or a route with no price (Contract L).
+// A hit is a refused row that kept its code.
 function hitsOf(entries) {
   const hits = new Map()
   for (const {at, kind, row} of entries) {
@@ -343,8 +341,6 @@ export function agentRows({
   }
 }
 
-// The active goals that the connection started and the active schedules whose current revision it drafted, which its
-// pause or its end now holds (Contract 5.18, 3).
 const CONNECTION_HOLDS = ['connection_ended', 'connection_paused']
 function heldBy(after, connection) {
   const mine = by => by?.kind === 'connection' && by.id === connection

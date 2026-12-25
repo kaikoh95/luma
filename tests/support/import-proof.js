@@ -1,6 +1,4 @@
-// The read-back proof of an import (Contract 5.4, PROOF 1, and Contract 6.1): importWorkspace fills a new store and
-// its folder, and then the store is opened once more and compared with a reading of the source that owes nothing to
-// the import. Proof 4 stands beside it: every item of the source is a row or is named. Every value is made up.
+// The read-back proof of an import compares the new store with a reading of the source that owes nothing to the import.
 import {createHash} from 'node:crypto'
 import {readFile} from 'node:fs/promises'
 import {join} from 'node:path'
@@ -28,8 +26,7 @@ const listsOf = value =>
 // A list whose items have no ID is looked at whole.
 const plain = list => list.every(entry => (entry?.id ?? entry?.turnId ?? null) === null)
 
-// Contract 5.4, PROOF 4: each thing of the source is a row or is named in unresolved, and each key that no class
-// names and that does not stay stands there once as no_class. ids are the IDs of the rows of each class.
+// Each thing of the source is a row or is named in unresolved, and each unknown key that does not stay is named once as no_class.
 function unnamedOf({data, ids, unresolved}) {
   const places = []
   const named = place => unresolved.some(entry => entry.place === place || entry.place.startsWith(place + '/'))

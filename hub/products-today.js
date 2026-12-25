@@ -1,7 +1,4 @@
-// Contract R, THE LAST FOUR ROWS OF TODAY: a link to a page of Luma, and the skills that the owner switched on.
-// Both are reads of the coordinator. Nothing is opened and no stored text goes anywhere but into the answer.
-// Contract 6.8, A WHOLE COMMAND TO A MACHINE: commandStep, below. This file holds its instruction for the model, so
-// it bears no type check: a type message could quote it.
+// This file has no type check, because a type message could quote the model instruction it holds.
 import {toolRows} from './action-registry.js'
 import {codes, limits} from './engine-contract.js'
 import {sha} from './engine-identity.js'
@@ -149,8 +146,6 @@ export function todayKind({clock, installed}) {
     find: () => null
   })
 }
-
-// ------------------------------------------------------------------ a whole command to a machine (Contract 6.8)
 
 const DEVICE = 'devices.run.'
 // The closed list of devices.run, with the fields that each type has beside the machine, the type and the key.

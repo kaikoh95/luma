@@ -1,4 +1,3 @@
-// Contract 5.22, STORAGE: one item for one thing, over a view of plain maps. Rows of Universes and clips are handed in.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createDiagramIndex} from '../../hub/diagram-index.js'

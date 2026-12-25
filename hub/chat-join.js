@@ -1,5 +1,4 @@
 // @ts-check
-// Joining the copies of a chat, and a run in the form of today (Contract 5.13, part 9). Pure.
 import {isDeepStrictEqual} from 'node:util'
 import {activityOf} from './chat-cards.js'
 import {baseId} from './coordinator.js'
@@ -131,7 +130,6 @@ function fold(turns) {
   return turns.filter(turn => !gone.has(turn.turn)).map(turn => byId.get(turn.turn))
 }
 
-// What a reader of step 2 sees.
 const said = (turns, author) =>
   turns.flatMap(turn => [
     ...(turn.ask ? [{author, text: turn.ask.text, at: turn.at}] : []),

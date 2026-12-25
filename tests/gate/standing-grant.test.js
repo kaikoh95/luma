@@ -1,5 +1,3 @@
-// Contract 5.25, standing grants through the engine: the shipped parts over the scripted world. A press falls away for
-// exactly what the owner named, and the receipt says so.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {digestOf} from '../../hub/connector-standing.js'
@@ -83,8 +81,6 @@ const draftNew = async (w, title = 'Agent note') => {
   return drafted.data.find(item => item.kind === 'draft').source.id
 }
 
-// ---------------------------------------------------------------- web_address
-
 // A web port of the test's own: it keeps what the engine handed it.
 const webOf = (pages, asked) => clock => ({
   async fetch(address, {only}) {
@@ -144,8 +140,6 @@ test('the reader gets only with the host of the grant, and null for a read that 
   assert.deepEqual(requests, [PAGE])
   assert.equal(cards(real), 0)
 })
-
-// ---------------------------------------------------------------- the five names
 
 // The coordinator can also run a task, and both of its routes can hold a hard limit on cost.
 const capped = () =>
@@ -292,8 +286,6 @@ test('standing-grant-only-what-it-names', async () => {
   }
 })
 
-// ---------------------------------------------------------------- what is never covered
-
 const lookTool = id => ({name: 'look_up', input: {kind: 'tool', id}})
 const deviceGrant = (w, over = {}) =>
   grant(w, 'device_action', {machine: ids.desk, actions: ['timer'], until: w.clock.now() + DAY, ...over})
@@ -404,8 +396,6 @@ test('all that is never covered still waits, one case for each line of NEVER', a
 })
 const KEY = '4e700000-0000-4000-8000-000000990001'
 
-// ---------------------------------------------------------------- a record of a wrong form
-
 // The record of the agent, written into the store behind every part, and the engine started again over it.
 async function planted(w, changed) {
   const seeded = w.entries('connection').findLast(entry => entry.record.id === AGENT)
@@ -466,8 +456,6 @@ test('a value, a name or a grant of a wrong form planted in the store and in a b
     assert.equal(w.machines.effects.length, 0)
   }
 })
-
-// ---------------------------------------------------------------- taken back
 
 test('taken back between start and effect: a card at the effect, nothing handed over. Taken back within a dispatch: no further call of the model', async () => {
   // A Save: the grant goes between the commit's admission and its effect.
@@ -541,8 +529,6 @@ test('taken back between start and effect: a card at the effect, nothing handed 
   }
 })
 
-// ---------------------------------------------------------------- the setting
-
 test('setting hosted true and false writes that setting alone, and true and false as before write connections', async () => {
   const w = await world()
   const set = async setting => {
@@ -565,8 +551,6 @@ test('setting hosted true and false writes that setting alone, and true and fals
   ])
   assert.deepEqual(w.parts.access.settings(w.view), {connections: false, hosted: false})
 })
-
-// ---------------------------------------------------------------- a steer
 
 const steerKey = n => '4e700000-0000-4000-8000-' + String(980000 + n).padStart(12, '0')
 const carried = (w, marker) => w.models.calls.map(call => call.parts.filter(part => part.text === marker).length)
@@ -599,8 +583,6 @@ test('a steer by a connection on an ask that a grant started, with no start card
   assert.deepEqual(carried(w, 'later-marker'), [0, 0, 0])
   assert.equal(cards(w), 0)
 })
-
-// ---------------------------------------------------------------- a note of the connection, in a real workspace
 
 // A real host over a temporary folder, with one local connection that may draft and save notes.
 async function realNotes(t) {
@@ -679,7 +661,7 @@ async function realNotes(t) {
   return {...n, id, held, agent, ownNote, saveAgain}
 }
 
-test('a note that is shared, and another that the owner edits, by the real ways of Contract 5.11: the next save of the connection waits for its press', async t => {
+test('a note that is shared, and another that the owner edits, by the real ways of notes: the next save of the connection waits for its press', async t => {
   const w = await realNotes(t)
   const {host} = w
   // While nothing has happened to its note, the agent's later change is saved too.

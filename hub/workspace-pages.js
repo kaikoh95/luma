@@ -1,5 +1,4 @@
-// Contract 4G, PAGES: one answer of the feed cut into pages whose rows stay within a number of bytes, and the join of
-// those pages at the other end. Both are pure. A box is base64url, so one of its characters is one byte of the JSON.
+// A box is base64url, so one of its characters is one byte of the JSON.
 const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
 const order = (a, b) => compare(a.table, b.table) || compare(a.id, b.id)
 const cuttable = box => typeof box === 'string' && box.length > 1
@@ -70,7 +69,6 @@ export function pageOf(input, {bytes, more = null}) {
   return {rows: page, more: {next, after: [last.table, last.id], at: 0, revision: last.revision}}
 }
 
-// ---------------------------------------------------------------- the other end
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const isCount = value => Number.isInteger(value) && value >= 0
 

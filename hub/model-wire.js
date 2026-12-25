@@ -1,5 +1,4 @@
-// THE WIRE of Contract 5.9, for every adapter over HTTP. No word of an error body, a fetch error, an address
-// or a key leaves this file: a failure is a code or one of the errors 'invalid_answer', 'unavailable' and 'lost'.
+// No word of an error body, a fetch error, an address or a key leaves this file.
 import http from 'node:http'
 import https from 'node:https'
 import {Readable} from 'node:stream'

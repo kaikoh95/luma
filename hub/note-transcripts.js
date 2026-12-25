@@ -1,6 +1,5 @@
 // @ts-check
-// Contract 5.12, TRANSCRIPT: one queue of jobs of speech over the media rows. The row is the job: finish writes it as
-// queued, so that no end of the process loses it, and every step of a job is written back to it by transcribed.
+// The media row is the job and every step is written back to it, so that no end of the process loses it.
 import {sha} from './engine-identity.js'
 import {textSha} from './workspace-import.js'
 import {canonical} from '../web/workspace-crypto.js'
@@ -257,7 +256,6 @@ export function transcriptsOf(host) {
   return queue
 }
 
-// ---------------------------------------------------------------- the two entries of the door (Contract 5.11, 3)
 const fail = (code, status) => Object.assign(Error(code), {code, status})
 
 // The rule of the door of notes: the owner's own row, in the portal only for an enrolled pairing and never a withheld

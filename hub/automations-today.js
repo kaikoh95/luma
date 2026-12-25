@@ -1,7 +1,5 @@
 // @ts-check
-// Contract 5.18, 8: today's clients over the rows of saved workflows, goals and schedules. The hub asks this ADAPTER
-// as hub.adapters.workflows. Today's code reads rows of today from it and hands whole rows back, and each of them
-// becomes one change of the new row through workspace.keep. The three lists of luma.json are never written.
+// The three lists of luma.json are never written: each row of today that comes back becomes a change of the new row.
 import {createHash, randomBytes} from 'node:crypto'
 import {isDeepStrictEqual} from 'node:util'
 import {emptyMarks} from './automation-rows.js'

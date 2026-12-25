@@ -1,6 +1,3 @@
-// Today's hub over the chats of the engine (Contract 5.13, part 7): a real host in a temporary folder with the class
-// chat at v1, and a real Hub with its sessions in another one. Nothing listens. The clients are the functions that
-// the routes of the hub call: sessions.ask, sessions.handle, sessions.list, clearHistory and remove.
 import assert from 'node:assert/strict'
 import {chatToday} from '../../hub/chat-today.js'
 import {baseId} from '../../hub/coordinator.js'
@@ -29,7 +26,7 @@ export const textRow = (id, words) => {
   const bytes = Buffer.from(words)
   return {table: 'texts', id, value: {id, author: owner, text: words, bytes: bytes.length, sha: sha(bytes)}}
 }
-/** A turn as an import leaves it (OLD of Contract 5.13). */
+/** A turn as an import leaves it. */
 export const old = (turn, more = {}) => ({
   turn,
   at: 1000,

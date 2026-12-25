@@ -1,6 +1,5 @@
 // @ts-check
-// The one index of authored drawings and its two doors (Contract 5.16, 4): the drawings of notes, the drawn
-// workflows and the rows of more. Everything is made from the source rows, kept in memory and never stored.
+// Everything is made from the source rows, kept in memory and never stored.
 import {workflowSource} from './diagram-source.js'
 import {homeOf} from './universe-home.js'
 import {askedUniverse, takes} from './universe-lists.js'

@@ -1,6 +1,3 @@
-// The workflow page (Contract 5.18, 4 and 7, over Contract 5.2): the library, the canvas, the check, who drafted a
-// revision, Save, Run and Schedule, and the steps of a run. The journeys run over the real host of the graph world,
-// through the door of each surface. The other tests hand the page answers in the form of that door.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'

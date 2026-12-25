@@ -9,7 +9,6 @@ import {createStore} from '../support/store.js'
 import {clock} from '../support/clock.js'
 import {tempFolder} from '../support/temp.js'
 
-// The two forms of a row of clips, as plain data copied from Contract 5.22.
 const clip = {
   form: 'clip',
   id: 'clip_1',
@@ -285,9 +284,6 @@ test('a range with a field too many or too few, or a number that is not whole an
     await assert.rejects(h.write({entries: [read('run_a', ['machine_1'], {range})]}), {code: 'invalid_entry', at})
 })
 
-// ---------------------------------------------------------------- the journal over the store of the tests
-
-// Contract S, moves.
 const others = [
   'done',
   'running',
@@ -312,7 +308,6 @@ const moves = {
   stopped: [],
   failed: []
 }
-// Contract J, PINNING: contractVersion 1 and the one before it.
 const versions = [1, 0]
 
 const openOn = (store, time) => openJournal({store, clock: time, moves, versions})
@@ -389,7 +384,6 @@ const launchSettled = (x, body) =>
     },
     {step: 0, ...x}
   )
-// The ROW and the usage row of Contract L, without seq and at.
 const actRow = x => ({
   connection: 'conn_a',
   action: 'web.read',
@@ -427,7 +421,7 @@ const price = x => ({
   ...x
 })
 
-// One whole entry of each of the 30 types of Contract J, TYPES. Each is taken after run.opened of run_1.
+// Each entry is taken after run.opened of run_1.
 const samples = () => ({
   'run.opened': make.runOpened({run: 'run_2'}),
   'operation.reserved': make.reserved(),
@@ -649,7 +643,6 @@ test('a crash at every append point leaves the state before or after it and noth
     states.push(picture(clean.store))
   }
   await clean.journal.close()
-  // The store faults of Contract J but after-changes, and how many of the appends each leaves.
   const faults = [
     ['before', -1],
     ['after-entries', -1],
@@ -758,7 +751,6 @@ test('closing the journal lets the append in hand end and refuses what waits beh
   store.close()
 })
 
-// Contract J, TYPES, the mark F.
 const marked = [
   'run.opened',
   'operation.reserved',
@@ -882,8 +874,6 @@ test('an entry, a receipt or an approver that lacks a field is refused with the 
   await journal.close()
 })
 
-// Contract J, TYPES, and the forms of Contracts Q, S, U and L: for each type the fields that take null, and the
-// fields that do not.
 const nulls = () => {
   const receipt = make.receipt({approver: make.approver()})
   const inReceipt = 'run step proof revision evidence approver target.revision'.split(' ').map(n => 'receipt.' + n)
@@ -1001,7 +991,6 @@ test('a row of a table that is not named, or under another ID than its own, is r
   await journal.close()
 })
 
-// Contract J, ITEM ROW.
 const itemFields =
   'kind id revision title account workspace author draftedBy withheld restrictedTo draftOf ownerOfChat universe status operation digest body'.split(
     ' '
@@ -1200,7 +1189,6 @@ test('what a reader changes in an answer does not change the journal', async () 
   await journal.close()
 })
 
-// Contract J, VIEW: each function, with what it takes.
 const finds = {
   row: ['notes', 'x'],
   text: ['x'],
@@ -1645,7 +1633,6 @@ test('a card that was answered, withdrawn, expired, replaced or stopped no longe
     journal.view.waiting({}).map(card => card.id),
     ['open']
   )
-  // Contract H: one closed with how stopped reads withdrawn.
   assert.deepEqual(
     ids.map(id => journal.view.handoff(id).state),
     ['answered', 'withdrawn', 'expired', 'replaced', 'withdrawn', 'open']
@@ -2050,7 +2037,6 @@ test('a usage row from before cache writes were counted is read with that number
   await journal.close()
 })
 
-// Contract N, limits, whole.
 const limits = {
   callsPerMinute: {local: 1200, paired: 1200, hosted: 1200, allLocal: 1200},
   drafts: {days: 7},
@@ -2117,7 +2103,6 @@ test('a row of clips in each of its two forms is taken and a mixed one is refuse
   assert.deepEqual(h.rows('clips'), [clip, policy])
 })
 
-// One standing grant of Contract 5.25 for the connection of the support file, with the digest that fits.
 const standingGrant = (name, what, x = {}) => {
   const {id = 'stand_' + 'g'.repeat(22), connection = 'conn_a'} = x
   const given = {by: '00000000-0000-4000-8000-000000000001', at: 500, surface: 'app'}

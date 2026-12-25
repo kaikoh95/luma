@@ -1,7 +1,5 @@
 // @ts-check
-// Contract 5.13, part 7: the way of today. Phones, Windows, a paired Mac's page and every older page go on through
-// the ops ask, sessions and agent and get today's answers, made from the runs of the engine. The hub asks this
-// ADAPTER as hub.adapters.chat. Today's store gets no row from here.
+// Today's store gets no row from here.
 import {createHash, randomUUID} from 'node:crypto'
 import {checkedAttachments} from './agent-tools.js'
 import {todayTurn, turnOfRun} from './chat-join.js'
@@ -95,8 +93,7 @@ export function chatToday({host}) {
     .digest('hex')
     .slice(0, 32)
 
-  // ---------------------------------------------------------------- who asks
-  // Contract 6.5: the account of a sender, the owner's or a member's. hub.identity refuses every other one.
+  // hub.identity refuses every sender but the owner and members.
   /** @param {any} hub @param {string} self */
   function accountOf(hub, self) {
     const {id} = hub.identity(self)
@@ -275,8 +272,6 @@ export function chatToday({host}) {
     return {self, chatId: run.chat, turnId: todayTurn(view, run), rootChatId: root.chat}
   }
 
-  // ---------------------------------------------------------------- writes
-  // As the way 'history' appends (Contract 5.1): one flushed transact in lane owner.
   /** @param {Who} who @param {(view: any) => any} change */
   async function write(who, change) {
     const done = await journal.transact(
@@ -296,8 +291,7 @@ export function chatToday({host}) {
   /** @param {any} run */
   const newestEntry = run => journal.after(run.id, 0).at(-1) ?? null
 
-  // A card that this sender may answer with the buttons of today: a press or an answer in words. A device answers
-  // for a turn that it asked for itself (Contract H).
+  // A device answers only for a turn that it asked for itself.
   /** @param {Who} who @param {any} run @param {any} card */
   const answerable = (who, run, card) =>
     ['press', 'answer'].includes(card.control) && (who.via !== 'device' || senderOf(run) === who.self)
@@ -556,10 +550,10 @@ export function chatToday({host}) {
       return answered(turn)
     }
 
-    // The app showed who would read the request. One shown under other settings is not sent (Contract 6.4).
+    // The app showed who would read the request, so one shown under other settings is not sent.
     if (input.agentRevision !== undefined && input.agentRevision !== hub.agentState(self)?.runRevision)
       throw new Problem(409, 'The machine or provider changed. Review your selection and try again.')
-    // A turn that today retired is not taken again, however old its pair is (Contract 6.5, IMPORT).
+    // A turn that was retired is not taken again, however old its pair is.
     const pairs = JSON.parse(view.text('chatretired')?.text ?? '{"pairs":[]}').pairs
     const proofs = [self, who.pair].filter(Boolean).map(sender => retiredId(sender, turnId))
     if (pairs.some(([id]) => proofs.includes(id))) throw new Problem(409, said.retired)
@@ -780,8 +774,7 @@ export function chatToday({host}) {
     }
   }
 
-  // Contract 6.5, LEAVING: the removal of a member's account empties every chat of that account, one that the removal
-  // of a device has hidden too. What still runs is stopped first. A chat that cannot be emptied is told to the owner.
+  // Running work is stopped first, hidden chats are emptied too, and the owner is told of a chat that cannot be emptied.
   /** @param {any} hub @param {string} member */
   async function forgetMember(hub, member) {
     if (typeof member !== 'string' || !member || member === account || member === 'owner')

@@ -1,6 +1,5 @@
 // @ts-check
-// The notes, drafts and media of step 4 behind the product port (Contract M, Contract 5.11, 5, and Contract 5.12). It
-// writes nothing itself: change answers the rows. Who may read is told by allowed (Contract Q).
+// Nothing is written here: change answers the rows.
 import {randomBytes} from 'node:crypto'
 import {findSource, sourceSha} from './diagram-source.js'
 import {limits} from './engine-contract.js'
@@ -49,7 +48,7 @@ const answered = fn => {
   }
 }
 
-// Owner-account notes only (12:97). A member's row under the owner's account is none of them.
+// Owner-account notes only. A member's row under the owner's account is none of them.
 const listed = row => row.status !== 'deleted' && row.author?.kind !== 'member'
 // A split or a label: the changes that go on over a note that moved, and that are compared after the save.
 const onDrawing = change => change.op === 'split-edge' || change.op === 'set-label'
@@ -66,8 +65,7 @@ const connectionOf = requester =>
   requester?.kind === 'connection' ? requester.id : (requester?.origin?.connection ?? null)
 
 /**
- * Contract 5.25, WHERE THE FACTS COME FROM: what the gate asks about a note before a standing grant for own_note_save
- * counts. Pure, over the view. A fact that cannot be read gives null for the whole, and null is a no.
+ * A fact that cannot be read gives null for the whole, and null is a no.
  * @param {any} view
  * @param {string} note
  * @param {string} connection
@@ -108,7 +106,7 @@ export function notesKind({clock, diagram = null, index = createIndex()}) {
     return found ? {...row, ...found} : null
   }
 
-  // Today's notes have no title. They are named as their markers are (Contract 5.3).
+  // Today's notes have no title, so they are named as their markers are.
   function nameOf(view, row) {
     if (row.title) return row.title
     const file = (row.body.files ?? [])
@@ -136,7 +134,6 @@ export function notesKind({clock, diagram = null, index = createIndex()}) {
     return at(view, {kind, id, revision}) ?? refuse('stale_revision')
   }
 
-  // ---- search
   const wordsOf = wanted => [...new Set(wanted.toLowerCase().match(/[\p{L}\p{N}]+/gu))]
 
   // At most 160 characters around the first match, from that one line alone, cut at word ends where the match allows.
@@ -240,7 +237,7 @@ export function notesKind({clock, diagram = null, index = createIndex()}) {
       const title = nameOf(view, row)
       return ranged(row, text => ({title, text, diagrams: marks}), row.body.text, input)
     },
-    // No image and no sound goes with it (Contract 5.12). consumed says whether the text of a transcript is given.
+    // No image or sound goes with it. consumed says whether the text of a transcript is given.
     'media.read'(view, {input, allowed}) {
       const row = readableRow(view, allowed, 'media', input.media)
       const {type, name = null, duration = null, transcript} = row.body
@@ -255,7 +252,6 @@ export function notesKind({clock, diagram = null, index = createIndex()}) {
   const read = (view, request) =>
     Object.hasOwn(reads, request.action) ? answered(() => reads[request.action](view, request)) : no('unsupported')
 
-  // ---- drawings over a note that moved
   const blockOf = (body, id) => open(body.text, body.blocks)?.blocks.find(block => block.id === id) ?? null
   /** @returns {any} */
   const projectionOf = (body, id) => {
@@ -294,7 +290,7 @@ export function notesKind({clock, diagram = null, index = createIndex()}) {
     return found
   }
 
-  // Contract 5.16, 5: the changes to make on the present note where every one can be made on it, else null.
+  // Every change, to make on the present note, or null if any one of them cannot be made on it.
   function rebased(view, note, base, patch) {
     if (!diagram || !drawingPatch(patch)) return null
     const before = at(view, {kind: 'note', id: note.id, revision: base})?.body
@@ -338,7 +334,6 @@ export function notesKind({clock, diagram = null, index = createIndex()}) {
     })
   }
 
-  // ---- precheck
   function precheck(view, {row, input, target}) {
     const fail = code => no(code, {place: null, candidates: [], at: null})
     if (target.id === 'new' || !Object.hasOwn(tables, target.kind)) return {ok: true}
@@ -362,7 +357,6 @@ export function notesKind({clock, diagram = null, index = createIndex()}) {
     return {ok: true}
   }
 
-  // ---- changes
   const inputOf = (view, command) => command.input ?? JSON.parse(view.text(command.textId).text)
   // Block IDs come from the operation and their order, so that a change made again gives the same rows.
   const blockIds = operation => {
@@ -477,7 +471,6 @@ export function notesKind({clock, diagram = null, index = createIndex()}) {
     sha: sha(Buffer.from(text))
   })
 
-  // DRAFT AND PUBLISHED (Contract 4G): the copy of the note before, in a text of its own.
   function publication(view, note) {
     const medias = (note.body.files ?? []).map(id => view.row('media', id)).filter(Boolean)
     const held = 'text_' + randomBytes(24).toString('base64url')
@@ -605,7 +598,6 @@ export function notesKind({clock, diagram = null, index = createIndex()}) {
       return no('unsupported')
     })
 
-  // ---- what stands
   const carrying = (view, operation) =>
     ['drafts', 'notes'].flatMap(table => view.rows(table)).find(row => row.operation === operation) ?? null
   // A draft by its row. A save by the edit of recorded, or without one by the note that carries the operation.

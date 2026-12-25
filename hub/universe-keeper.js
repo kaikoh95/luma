@@ -1,7 +1,4 @@
-// Contract 5.21, THE KEEPER: the rows of the table universes follow the sealed documents. A pass reads a document
-// that moved on, projects it and writes what differs. When access ends the rows of that origin are emptied at once.
-// The document is the truth and can always be read again, so nothing here is kept for a crash.
-// No ts-check: hub/universe.js, which this file imports, holds model instructions.
+// The sealed document is the truth, so nothing here is kept for a crash. No ts-check: hub/universe.js, which this file imports, holds model instructions.
 import {canonical, sha} from './engine-identity.js'
 import {credentialIn} from './universe.js'
 import {formOf, projectGraph, SHAPE} from './universe-rows.js'
@@ -14,7 +11,7 @@ const earlier = 5
 const uprev = (id, revision) => `uprev_${id}_${revision}`
 const isEmptied = row => row.status === 'locked' && row.body.form !== undefined
 
-// The rows of one origin as they stand: its Universes by body.origin, and the entries of those. THE DOCUMENT ROW
+// The rows of one origin as they stand: its Universes by body.origin, and the entries of those. The document row
 // names no origin and is never among them.
 export function rowsOf(view, origin) {
   const rows = view.rows('universes')
@@ -105,7 +102,7 @@ export function createUniverseKeeper({
     }
   }
 
-  // ACCESS ENDS: one flushed transact, before any work that waits. A row that is emptied already stays as it is.
+  // When access ends, one flushed transact, before any work that waits. A row that is emptied already stays as it is.
   // What was made from the rows for searching goes in the same moment.
   const end = origin => {
     forget()

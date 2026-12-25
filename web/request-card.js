@@ -1,4 +1,3 @@
-// Contract 5.2: one card for every request, in both shells. The exports above the DOM part are pure.
 // Everything that comes from a request is written with textContent, so no quote is ever markup.
 import {aiChoice} from './ai-choice.js'
 import {proofFlow} from './connector-proof.js'
@@ -32,7 +31,7 @@ const commandOf = words => {
   }
 }
 
-// The fields of CARD (Contract H). Any other one is shown by name and keeps Approve off.
+// A field not listed here is shown by name and keeps Approve off.
 const KNOWN = new Set([
   'v',
   'title',
@@ -106,7 +105,6 @@ const STANDS = {
   expired: 'Expired',
   replaced: 'Replaced by a newer request'
 }
-// Why a confirmation of a connection's card sent nothing (Contract 5.6).
 const NOT_SENT = {
   cancelled: 'Cancelled.',
   interrupted: 'The Mac slept or was locked. Press again.',
@@ -128,7 +126,7 @@ export const controlButtons = (card, held = null) => {
       // A choice can always be refused.
       {decision: 'decline', word: 'No'}
     ]
-  // The draft of a workflow is saved from its page, which Open leads to (Contract 5.2).
+  // The draft of a workflow is saved from its page, which Open leads to.
   const draftedFlow = card.control === 'save-discard' && card.target?.kind === 'automation'
   // A card that asks for a yes to an AI has an Allow in each row, so only the refusal stands below it.
   const offered = card.ai ? [['decline', 'No']] : (WORDS[card.control] ?? [])
@@ -136,7 +134,6 @@ export const controlButtons = (card, held = null) => {
   const asked = programQuestion(card, held)
   const said = asked ? {approve: 'Allow once', decline: 'No'} : {}
   const made = words.map(([decision, word]) => ({decision, word: said[decision] ?? word}))
-  // Contract 6.8: the same Save or Approve, and with it the further ones of this kind in the chat.
   if (card.forChat && FOR_CHAT[card.control])
     made.splice(1, 0, {
       decision: FOR_CHAT[card.control],
@@ -180,7 +177,7 @@ export function button(document, word, run) {
 export const styles = ['/request-card.css']
 export const linkStyle = document => sheets(document, styles)
 
-// Keys in order, as Contract H writes a field that is not a string.
+// Keys are sorted, as in a card field that is not a string.
 const canonical = value =>
   Array.isArray(value)
     ? `[${value.map(canonical).join(',')}]`
@@ -304,7 +301,7 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
     }
     const files = new Map(card.files.map(file => [file.name, file]))
 
-    // A QUOTE, inline or, where it is named in files, opened from the card.
+    // A quote, inline or, where it is named in files, opened from the card.
     const quote = (text, name, what = 'text') => {
       const file = files.get(`${name}.txt`)
       const box = make('div')
@@ -659,7 +656,6 @@ function drawn({document, node, content, status, said, proof, options, held}, fi
     else await redraw(next)
   }
 
-  // A card with a connection behind it is answered by a confirmation with its proofs (Contract 5.6).
   async function confirm(decision, choice, text) {
     const stop = (job = new AbortController())
     const at = {drawn: null}
@@ -818,7 +814,7 @@ export function cards(host, values, options) {
   const stack = element(document, 'section', 'luma-card-stack')
   const heading = element(document, 'h2')
   const list = element(document, 'div')
-  // Drafts and their cards are left: Decline all closes the other cards of the connection (Contract H).
+  // Decline all closes the other cards of the connection and leaves drafts and their cards.
   const all = button(document, 'Decline all', async () => {
     all.disabled = true
     // One after the other: each card of a connection asks for its own proof, and the app shows one prompt at a time.

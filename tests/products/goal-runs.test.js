@@ -1,5 +1,3 @@
-// Contract 5.18, 6 and Contract 5.6, REPORT: a goal over a real host and its journal. The run owner is scripted: it
-// opens the run that a start asks for, finds a repeat by its key, and refuses as the gate does for a goal.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {holdOf, leftOf} from '../../hub/automation-holds.js'

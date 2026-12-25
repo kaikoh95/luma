@@ -1,5 +1,3 @@
-// The reasoning turn (Contract E) over the shipped turns part. Most tests drive it alone over a run handle of
-// run.js; the address and card titles go through the whole engine, which is where a press is raised.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {result} from '../../hub/engine-contract.js'

@@ -1,5 +1,3 @@
-// One bounded list for data that can grow (Contract 5.2). The arithmetic and the held rows are pure.
-// createList mounts them.
 import {loadingRows, sheets} from './loading-shell.js'
 
 // offsets[i] is the top of row i and offsets[keys.length] the height of all of them.

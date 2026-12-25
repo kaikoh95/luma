@@ -1,6 +1,5 @@
 // @ts-check
-// Contract 5.4, IMPORT of the saved recordings of Beam. Profiles, the default Beam
-// and the grants stay in luma.json.
+// Profiles, the default Beam and the grants stay in luma.json.
 import {flowOfInput, flowRow, flowStep} from './beam-flows.js'
 import {addRow, isObject, unread} from './workspace-import.js'
 

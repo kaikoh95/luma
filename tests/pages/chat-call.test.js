@@ -1,5 +1,4 @@
-// The call of a chat (Contract 5.14, part 8) with the real voice session over a scripted recogniser, a scripted
-// voice and the scripted clock. The store is plain data in the forms of the contract. No microphone is opened.
+// No microphone is opened: the recogniser, the voice and the clock are scripted.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {createCall, createDictate} from '../../web/chat-call.js'
@@ -78,7 +77,7 @@ function world() {
   }
 }
 
-// STORE of the contract, as far as a call reads it. refuse: the code of the next send.
+// The store, as far as a call reads it. refuse: the code of the next send.
 function fakeStore() {
   const turns = [],
     sends = [],

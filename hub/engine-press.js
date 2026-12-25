@@ -1,7 +1,4 @@
-// Contract 3E, the hub side of a press. The app shows a card, macOS asks for the owner, and the app writes one line
-// into the stdin pipe of the hub that it started. No key, token or header is a proof. pressJob makes the same press
-// a job of Contract 5.6, for the surfaces that collect their proofs first. Nothing here logs anything, so that no
-// line ends up in a log.
+// A press counts only as a line on the stdin of the hub that the app started, never a key, token or header. Nothing here logs.
 import {canonical} from './engine-identity.js'
 
 const PARTS = ['handoff', 'digest', 'decision']
@@ -135,7 +132,6 @@ async function inspected(contract, {channel, requester, handoff, signal}) {
   return value?.handoff === handoff ? value : null
 }
 
-// The decisions of each control (Contract H) and the word on the button for each.
 const DECISIONS = {
   press: ['approve', 'decline'],
   'save-discard': ['save', 'discard'],

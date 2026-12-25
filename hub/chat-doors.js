@@ -1,7 +1,5 @@
 // @ts-check
-// The entries of chats at the door (Contract 5.13, part 5). The door of Contract 5.1 has made the channel and stamped
-// it: what is left here is the form of each input, what goes by which way, and the two reads of sources. An entry of
-// the way 'history' gives {write, after}: write is pure and the door appends what it answers.
+// An entry of the way 'history' gives {write, after}: write is pure and the door appends what it answers.
 import {isDeepStrictEqual} from 'node:util'
 import {checkedAttachments} from './agent-tools.js'
 import {join, todayTurn} from './chat-join.js'
@@ -38,8 +36,7 @@ const need = (...checks) => {
   if (!checks.every(Boolean)) throw invalid()
 }
 
-// The owner's two surfaces: the app as the coordinator, the portal as the web. With member, the web workspace of a
-// member too (Contract 6.5, THE CLOSED LIST). Every row is then judged by its account, as for the owner.
+// For the owner's surfaces, and with member a member's web workspace too. Every row is still judged by its account.
 const owned = (run, member) => given => {
   const {kind, account} = given.requester
   const owner = ['coordinator', 'web'].includes(kind) && account.standing === 'owner'
@@ -223,7 +220,7 @@ export function chatDoors({history, sources, local, queue, now = Date.now}) {
     const universe = askedUniverse(requester, input.universe)
     need(isChat(chat), isString(key), isString(text), Array.isArray(references), isStringOrNull(machine))
     need(typeof answer_only === 'boolean', typeof local_only === 'boolean')
-    // The early answer. The one that holds is the gate's (Contract W, 5a).
+    // An early answer only: the gate's answer is the one that holds.
     if (!sendable(view, requester, chat)) throw missing()
     takesWords(view, chat)
     keep(channel, chat)

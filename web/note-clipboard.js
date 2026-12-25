@@ -1,7 +1,6 @@
 // @ts-check
-// What a copied range of a note puts on the clipboard, and what a paste takes from it (Contract 5.11, 6). Pure but
-// for DOMParser. The text of a note is the one truth: the private fragment carries it as it is, and html is only
-// what other programs show.
+// The text of a note is the one truth: the private fragment carries it as it is, and html is only what other programs
+// show.
 import {noteRows} from './note-lines.js'
 import {plain as unreferenced} from './references.js'
 

@@ -1,6 +1,3 @@
-// The work of a second machine (Contract 5.24, 5): both ends of hub/machine-far.js over a scripted clock. The pair
-// joins them by a way that copies as JSON, takes its time and can be made to fail. The executor and the guard of
-// the far end are the shipped ones, over a scripted store.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {limits} from '../../hub/engine-contract.js'

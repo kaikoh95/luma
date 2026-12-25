@@ -1,6 +1,4 @@
-// The one form of a reference and the one reading of today's markers (Contract 5.3). It runs in the browser and in Node
-// and imports nothing. The middle of this file is the marker code of web/workflows.js, moved here: only the naming of a
-// note became a function of its own. What that code took from around it is handed in through markerTools.
+// Runs in the browser and in Node and imports nothing. The marker code takes what it needs of web/workflows.js through markerTools.
 let workflowPlan
 let showDrawings = async () => {}
 export function markerTools(tools) {
@@ -476,7 +474,7 @@ const decode = text =>
   new TextDecoder('utf-8', {fatal: true}).decode(
     Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0))
   )
-// The canonical JSON of Contract I for a flat record of strings, whole numbers and nulls, the label left out.
+// Canonical JSON of a flat record of strings, whole numbers and nulls, the label left out.
 const payload = r =>
   JSON.stringify(
     Object.fromEntries(

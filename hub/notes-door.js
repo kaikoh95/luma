@@ -1,7 +1,4 @@
 // @ts-check
-// Contract 5.11, 3: the entries of notes at the door of Contract 5.1. They ask host.workspace, host.uploads and the
-// view alone. The door makes the channel and has stamped it: what is left here is whose device it is, what that
-// surface may see, and the two forms in which an edit crosses (SPAN and parts).
 import {randomBytes} from 'node:crypto'
 import {newId as identityId} from './engine-identity.js'
 import {sendsAs} from './engine-routes.js'
@@ -14,10 +11,9 @@ import {indexBlocks, open as openIndex, ranges} from '../web/note-blocks.js'
 import {noteRows, noteSearch, noteTags} from '../web/note-lines.js'
 import {noteName} from '../web/references.js'
 
-// Contract 5.1: a body with a piece of a file, and every other one, which has to fit a sealed box of the relay.
+// Every body but one with a piece of a file has to fit a sealed box of the relay.
 const fileBody = 550_000,
   usualBody = 32_768
-// The bytes of rows in one page of the feed (Contract 4G, PAGES).
 const feedBytes = 500_000
 const partKept = 5 * 60_000,
   // An edit of the longest note (web/note-lines.js) with its frame, in parts of about 270,000 characters.
@@ -78,7 +74,6 @@ const filesOf = (view, channel, body) =>
   (body.files ?? [])
     .map(id => view.row('media', id))
     .filter(media => readable(channel, media) && media.status !== 'deleted')
-// What Contract 4G takes as its channel.
 const channelOf = (channel, device) => ({device, account: channel.account.id, workspace: channel.workspace})
 // An upload of a chat's file keeps no copy of notes, so it asks for no device.
 const chatUpload = ({view, input}) => Boolean(input.chat ?? view.row('uploads', input.upload)?.chat)
@@ -264,7 +259,6 @@ function open({view, channel, requester, input, device}) {
 
 const itemKinds = {audio: 'recording', video: 'video', image: 'image'}
 
-// What a reference to the whole note hands to a run (Contract 5.11, 7).
 function manifest({view, channel, input, device}) {
   mayRead(view, channel, device)
   const row = noteOf(view, channel, input.note)
@@ -274,7 +268,7 @@ function manifest({view, channel, input, device}) {
   for (const media of filesOf(view, channel, body)) {
     const {kind, name, size, transcript, type} = media.body
     const item = itemKinds[kind] ?? 'file'
-    // A file goes only when a person picks it, and only a type that THE PICKED FILES of Contract E can send.
+    // A file goes only when a person picks it, and only if its type can be sent.
     items.push({kind: item, id: media.id, name, bytes: size, sends: sendsAs(type) === null ? 'nothing' : 'when picked'})
     if (transcript)
       items.push({kind: 'transcript', id: media.id, name, bytes: Buffer.byteLength(transcript), sends: 'text'})
@@ -338,7 +332,6 @@ function partStore(now) {
   }
 }
 
-// ---------------------------------------------------------------- submit
 const isSpan = value => isObject(value)
 
 // The text that a SPAN of a text with itself, or of a change, was cut from: the present one or an earlier one.
@@ -398,10 +391,9 @@ function submitOf(parts) {
   }
 }
 
-// ---------------------------------------------------------------- the entries
 const laneOf = id => (isId(id) ? 'note:' + id : 'notes')
 
-// A member's writes and files go over a workspace and uploads of the member's own (Contract 4G).
+// A member's writes and files go over a workspace and uploads of the member's own.
 const notebooks = new WeakMap()
 export function notebookOf(host, id) {
   let held = notebooks.get(host)
@@ -420,7 +412,7 @@ export function notebookOf(host, id) {
   return own
 }
 
-// The owner, and a member for the own notebook (Contract 6.5). An entry that needs a device is refused without one.
+// An entry that needs a device is refused without one.
 /**
  * @param {string} name
  * @param {{read?: boolean, long?: false | 'file', lane?: (input: any) => string, needsDevice?: boolean,

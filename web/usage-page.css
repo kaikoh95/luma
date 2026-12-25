@@ -1,5 +1,4 @@
-/* The Usage page (Contract 5.10). The chart and the drill-down keep their own styles. The rules of the figures, the
-   heading and the sessions are those of the earlier version: the app holds them in its own sheets, the portal in part. */
+/* The app holds the rules of the figures, heading and sessions in its own sheets, and the portal only in part. */
 .usage-page{min-width:0;color:var(--ink,inherit);overflow-wrap:anywhere}
 .usage-page [hidden]{display:none}
 .usage-page>.library-head>h1{min-height:0}

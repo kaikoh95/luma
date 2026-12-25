@@ -1,5 +1,3 @@
-// Contract 5.15, 2: the result cards of a turn, drawn from plain values. The store, the shell and the preview only
-// record what they are asked.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {resultCards, speakable} from '../../web/chat-results.js'

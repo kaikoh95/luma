@@ -1,5 +1,4 @@
-// Contract E, THE PICKED FILES: a file of a note that a person picked reaches the model, and nothing else does. The
-// provider is a function in memory. No assertion reads a part that holds text written for a model.
+// No assertion here reads a part that holds text written for a model.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {requester} from '../../hub/engine-contract.js'

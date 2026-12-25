@@ -1,6 +1,5 @@
 // @ts-check
-// Settings, Luma intelligence: the only editor of provider choices (Contract 5.10, THE PAGE). The same file runs in
-// the app and in the portal. Every text from a provider or a person is written with textContent alone.
+// Every text from a provider or a person is written with textContent alone.
 import {aiChoice} from './ai-choice.js'
 import {styles as listStyles} from './list-window.js'
 import {loadingRows, sheets, veil} from './loading-shell.js'
@@ -1252,8 +1251,7 @@ export function scoped(host, {level, name, shell, clock}) {
   return {dispose: () => ui.dispose()}
 }
 
-// The picker of one workflow step (Contract 5.18). Nothing is kept as a setting: the answer goes back to the step, as
-// {choice} to set, {choice: null} to follow the default, or nothing where it was closed.
+// Nothing is kept as a setting: the answer is {choice} to set, {choice: null} to follow the default, or nothing where it was closed.
 /** @param {{shell: any, document: any, target: string, choice?: any, inherited?: any, signal?: AbortSignal, clock?: any}} step */
 export function stepChoice({shell, document, target, choice, inherited, signal, clock}) {
   if (signal?.aborted) return Promise.resolve(undefined)

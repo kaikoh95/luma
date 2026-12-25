@@ -1,4 +1,3 @@
-// Contract L, the activity list (hub/engine-activity.js): rows stored by the real journal on the store in memory.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createActivity} from '../../hub/engine-activity.js'

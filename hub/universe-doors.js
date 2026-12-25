@@ -1,6 +1,3 @@
-// Contract 5.21, THE DOOR: the keeper beside the host, the way of today's clients to it, the list of the Universes
-// and their rows in the index of diagrams, the move of a thing to another one and the mark of a chat that was seen.
-// Everything is read from the rows: no graph is opened here.
 // No ts-check: hub/universe.js, which this file imports, holds model instructions.
 import {hidden, readMark} from './chat-marks.js'
 import {freeName} from './automation-rows.js'
@@ -314,7 +311,6 @@ function list({view, host, channel, requester, input, history}) {
   }
 }
 
-// ---------------------------------------------------------------- where a new chat seems to belong
 const LONGEST = 20000
 
 // The answer is an ID or nothing: no title and no text of another Universe leaves here.
@@ -340,7 +336,6 @@ function fitsElsewhere({view, host, channel, requester, input, index}) {
   return {universe: found && isThere(view, found) ? found : null}
 }
 
-// ---------------------------------------------------------------- a move and the mark of what was seen
 const isKey = value => typeof value === 'string' && value.length > 0 && value.length <= 128
 const exactly = (input, names) =>
   !!input && typeof input === 'object' && Object.keys(input).every(key => names.includes(key))
@@ -428,7 +423,7 @@ export const universeDoors = ({history = null, index = null} = {}) => {
   })
 }
 
-// The rows of Contract 5.16 for the index of diagrams: what the list shows and no more, for the same two surfaces.
+// The index of diagrams gets what the list shows and no more, for the same two surfaces.
 export function universeRows(view, asked) {
   if (!owners(asked.requester)) return []
   const keeper = views.get(view)

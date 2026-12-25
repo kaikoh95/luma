@@ -73,8 +73,7 @@ function universeClients(universeClient,universeHttp){
   localUniverse??=universeClient(universeHttp('/v1/local-universe',headers))
   linkedUniverse??=universeClient(universeHttp('/v1/universe',headers))
 }
-// OPENED of Contract 5.21 for the page of Universes of v1: what universePage gets today, the clients of today
-// among them, so that a graph that is open for a mention is not unlocked twice.
+// Today's clients are handed to the Universe page, so that a graph already open for a mention is not unlocked twice.
 const graphs={async open(choice){
   const [{universeClient,universeHttp},spaces]=await Promise.all([import('./universe-client.js'),api('universe-spaces',{recording:true})])
   universeClients(universeClient,universeHttp)
@@ -184,7 +183,6 @@ async function api(path,data,signal,headers,again) {
   if(!res.ok) throw Object.assign(new Error(result.error||'Unable to reach Luma.'),{status:res.status,...(result.code&&{code:result.code})})
   return result
 }
-// Where a product of v1 takes the place of a page of today (Contract 5.2): <page>:{class,load}.
 const pages={}
 let chatTitle='',engineShell,enginePage,seeds,products,entries,universeAsk=null,machineWork,chats,usageChat=null,thisMac=null,openingMac=false
 // The shell draws Luma intelligence in a dialog, so its host is no part of the page.
@@ -194,7 +192,6 @@ async function loadEngine(){
     const {createShell,pageSeeds}=await import('./engine-shell.js')
     seeds=pageSeeds()
     products=await import('./app-products.js')
-    // Universes, Clipboard and Storage of v1 (Contracts 5.21 and 5.22).
     entries=await import('./page-entries.js')
     Object.assign(pages,products.appPages({icon,modelPicker}))
     Object.assign(pages,entries.entryPages())
@@ -222,11 +219,9 @@ async function loadEngine(){
     const {followUniverse,homeWork}=await import('./universe-now.js')
     homeNumbers=homeWork(engineShell.shell,()=>{if(view==='overview') render()})
     followUniverse(engineShell.shell,()=>{if(view==='overview') void readHomeChats()})
-    // Chats (Contract 5.14, 9).
     const made=await import('./app-chats.js')
     Object.assign(pages,made.chatPages())
     chats=made.appChats({shell:engineShell.shell,on:()=>engineShell.on('chat'),navigate,storage:localStorage,list:()=>JSON.parse(localChats())})
-    // Work on a machine (Contract 5.20).
     const work=await import('./app-machines.js')
     await work.sessionBlocks(engineShell.shell,engineShell.on)
     machineWork=work
@@ -790,11 +785,9 @@ async function desktopQueueAction(session,op,chatId,before){
   catch(error){toast(error.message)}
   finally{void refresh(true)}
 }
-// A card that a draft holds back says why (plan 04, Blocked navigation).
 function heldDesktop(id,card){
   return machineWork?machineWork.heldCard(card,remotes.showing('desktops') && reviewTarget()!==id && !!(input.value || uploads.pending)):card
 }
-// This Mac opens from its own card: one screens.control, with no session and no picture (Contract 3D).
 function localDesktop(a,card){
   if(!machineWork) return card
   const said=thisMac && thisMac.view===view?thisMac:null
@@ -871,7 +864,6 @@ function desktopCards(){
       guide:handlers?.lumaDisplaySetup?desktopGuide(device.platform,true):''})
   })
 }
-// The pages of v1 stand in the place of the pages of before (Contract 6.3).
 function stoppedNote(){
   const note=document.createElement('p')
   note.className='luma-empty'
@@ -1013,9 +1005,7 @@ function pagePatch(){
     media.prune()
   }
 }
-// At v1 the clipboard of the app is today's page without its rows (Contract 5.22): today's sender and the way to
-// the switches of the device stay, and the page of v1 stands in the place of today's list. Null where sharing is
-// off: today's page then says so and nothing is mounted.
+// Today's sender and device switches stay, and only the list is replaced. Null where sharing is off, so that today's page says so.
 let clipDrawn
 function clipPlace(){
   // The owner's paired browser is no sender of its own: it has the page, and its Paste.
@@ -1417,7 +1407,6 @@ async function ask(message){
     if(taken===true && input.value.trim()===text){input.value='';adjust()}
     return
   }
-  // Home (Contract 5.14, 9): a new chat with this draft, sent.
   if(!chats?.on()) return toast(stoppedSentence)
   return void chats.send({text:message.trim(),
     machine:target==='mac' || target===state.self?null:target,more:text!==message.trim() || !!uploads.pending},()=>startBlankChat(firstDraft()))
@@ -2128,8 +2117,6 @@ const openPair=()=>pairing.open()
 const people=accountsPanel({...ui,connections}),schedules=schedulesPanel({...ui,api,references,ownerRow,
   openScheduled:chatId=>navigate('chat',chatId),
   scope:()=>scopeOf(state),online:()=>online}),media=mediaPanel({...ui,api,token:key})
-// What today's page does for Download, Copy image and Preview of a clip's file, for the page of v1 (Contract 5.22):
-// the native way where the app has it.
 const clipFiles=(native=>{
   const send=(op,clip)=>native.postMessage({op,id:clip.id,name:clip.name,asFile:'false'})
   return {

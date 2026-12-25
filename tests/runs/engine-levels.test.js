@@ -1,4 +1,3 @@
-// The choice that each level holds for one call (Contract E, levels). The settings are synthetic.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {levels, ownChoice, ownMode} from '../../hub/engine-levels.js'

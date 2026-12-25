@@ -1,4 +1,4 @@
-// The row of the web. A change of a row raises its version (Contract R).
+// A change of a row raises its version.
 import {chars, PRESS, keyed} from './action-row-forms.js'
 
 export const rows = [

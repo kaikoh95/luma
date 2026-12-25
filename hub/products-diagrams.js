@@ -1,6 +1,5 @@
 // @ts-check
-// The questions about the drawings of a note behind the product port (Contract 5.16, 5). It answers from the
-// projection of each block and writes nothing. A change of a drawing is a draft of the note (hub/products-notes.js).
+// Nothing is written here: a change of a drawing is a draft of the note.
 import {sha} from './engine-identity.js'
 import {ask, project} from '../web/diagram-model.js'
 import {patchDiagram} from '../web/diagram-patch.js'

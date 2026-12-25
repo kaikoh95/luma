@@ -1,5 +1,3 @@
-// Contract 5.26, part 2: the hosted Worker with a made-up host, a made-up portal binding and a made-up object
-// store, in this process. Nothing is sent anywhere, and every value is made up.
 import assert from 'node:assert/strict'
 import {createHash, generateKeyPairSync, sign as signWith} from 'node:crypto'
 import test from 'node:test'

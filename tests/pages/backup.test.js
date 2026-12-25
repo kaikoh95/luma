@@ -1,4 +1,3 @@
-// Contract 6.6, BACKUP: the section of the Storage page and 'Open a backup', over stand-ins of the entries.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {backupPanel, openBackupForm} from '../../web/backup.js'

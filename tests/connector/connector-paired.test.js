@@ -1,5 +1,3 @@
-// Contract 5.24, the coordinator's end: hub/connector-paired.js over a real host in a temporary folder. The sender is
-// plain data, as the caller makes it from an authenticated pairing, and no listener or relay is opened.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createCarried, homeTag} from '../../hub/connector-carried.js'
@@ -104,7 +102,7 @@ async function world(t, {fence = false} = {}) {
     return id
   }
 
-  // The watch of Contract 5.6 is the caller's: here it lets through, or holds until the test lets go.
+  // The watch here lets through, or holds until the test lets go.
   const watch = {gate: null, calls: 0}
   const taken = []
   const queue = createCarried()
@@ -273,7 +271,7 @@ test('a device that is removed while its message waits for watch() gets the one 
   await w.send(sender(deviceA), 'list')
   assert.equal(w.paired.served(onA), 'sha256:two')
 
-  // The message waits for the watch. The watch finds the device gone and ends its connection, as Contract 5.6 says.
+  // The watch finds the device gone and ends its connection while the message waits for it.
   let release
   w.watch.gate = new Promise(resolve => {
     release = resolve

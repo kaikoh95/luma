@@ -1,5 +1,3 @@
-// Contract 4J as part 5i mends it, and part 1 of Contract 5.24: the words of the carried call, its pure queue and
-// the name of a connection on a paired machine.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'

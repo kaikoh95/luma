@@ -1,5 +1,4 @@
-// Contract 5.28, the peer: where hub/connector-peer.js takes its helper from on each system. The helper is a double
-// that keeps how it was started and answers one line, so no test starts a process.
+// The helper is a double, so no test starts a process.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {EventEmitter} from 'node:events'

@@ -1,4 +1,3 @@
-// Contract 5.18, 10: today's workflows, goals and schedules become rows. All data is made up.
 import assert from 'node:assert/strict'
 import {mkdir, readFile, writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
@@ -38,7 +37,7 @@ const graph = {
   ],
   edges: [line('1', 'A', 'B'), line('2', 'B', 'C'), line('3', 'C', 'H'), line('4', 'H', 'E'), line('5', 'E', 'D')]
 }
-// A drawing with two starts, which the plan of today refuses.
+// A drawing with two starts, which is refused.
 const refused = {nodes: [node('X', 'human', 0, ''), node('Y', 'human', 100, 'x')], edges: []}
 
 const storedTools = [

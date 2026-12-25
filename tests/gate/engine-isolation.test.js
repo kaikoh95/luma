@@ -1,4 +1,3 @@
-// Contract Q, the data rule: who may read an item (hub/engine-isolation.js), over the real access and journal.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {registry} from '../../hub/action-registry.js'

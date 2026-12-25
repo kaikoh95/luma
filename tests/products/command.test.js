@@ -1,5 +1,3 @@
-// Contract 6.8, A WHOLE COMMAND TO A MACHINE: the words go to Luma's own model once, and one typed action that the
-// planner's rules take is admitted as a step. The ports are doubles: the helper call, the rules and the step.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {openRows} from '../../hub/action-registry.js'

@@ -68,7 +68,6 @@ const refuses = (fn, code, at) =>
       error instanceof Refusal && error.code === code && error.check === 'form' && (at === undefined || error.at === at)
   )
 
-// A view with the functions Contract J names, over plain objects.
 function plainView({
   operations = {},
   runs = {},
@@ -1071,7 +1070,7 @@ test('kinds, effects, scopes, states, proofs, classes, doors and entry points ar
   ])
 })
 
-// Code, where it is raised, sentence, who acts next, retry. Copied from Contract N, THE CODES.
+// Code, where it is raised, sentence, who acts next, retry.
 const CODE_TABLE = [
   ['not_connected', 'gate 1, 2', 'Luma does not know this connection. The owner can add it in Luma.', 'owner', 'no'],
   [

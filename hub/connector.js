@@ -1,5 +1,4 @@
-// Contract C: the one contract that every door calls. describe and inspect are reads and are answered here. The
-// other eight go to the engine. It knows nothing of the protocol that a door speaks.
+// It knows nothing of the protocol that a door speaks.
 import {actorKey, codes, doors, entries, fromConnection, limits, refusal, result, resultOf} from './engine-contract.js'
 import {keyed, operationId} from './engine-identity.js'
 import {isThere} from './universe-home.js'
@@ -144,7 +143,6 @@ export function createContract({engine, parts, ports}) {
     grant: r.grant,
     origin: r.origin
   })
-  // The head of an entry: that of its operation where it names one, else the one who called (Contract J).
   function head(view, requester, operation = null) {
     const op = operation ? view.operation(operation) : null
     return {
@@ -157,8 +155,7 @@ export function createContract({engine, parts, ports}) {
       operation: op ? operation : null
     }
   }
-  // THE JOURNAL LANE of Contract L: 'owner' for the coordinator's app, the owner's portal and the runs that they
-  // opened, else 'usual'. A bridge's requester is of kind run, so who opened its run is read from the view.
+  // A bridge requester is of kind run, so who opened its run is read from the view.
   const openedByOwner = requester => {
     const opener = journal.view.run(requester.id)?.requester
     return requester.account.standing === 'owner' && OWNER_OPENERS.includes(opener?.kind) && opener.origin === 'none'
@@ -172,7 +169,7 @@ export function createContract({engine, parts, ports}) {
 
   const fieldRefusal = (code, at) => refusal(code, {data: at ? [item('field', LUMA, now(), at)] : []})
 
-  // Contract W, THE ENTRIES THAT START NOTHING. Of a refusal the activity row is appended and nothing else.
+  // A refusal appends its activity row and nothing else.
   async function judge({channel, requester}, entry, operation, point = channel.via === 'bridge' ? 'arrive' : 'admit') {
     const checked = await journal.transact(
       view => {
@@ -382,7 +379,7 @@ export function createContract({engine, parts, ports}) {
     return {data, last}
   }
 
-  // FINAL of Contract S: nothing goes on by itself. A blocked state with no problem is a paused run.
+  // Final means that nothing goes on by itself; a blocked run with no problem is only paused.
   const isFinal = ({state, problem}) => !['running', 'waiting'].includes(state) && !(state === 'blocked' && !problem)
 
   // Returns at the first new event, at the limit, or when the signal ends.
@@ -562,8 +559,7 @@ export function createContract({engine, parts, ports}) {
   )
 }
 
-// The stamp of a door. A call over an agent's door that no connection stands behind is refused before the gate can
-// see it, so it is counted here (Contract L).
+// A call with no connection behind it is refused before the gate sees it, so it is counted here.
 export function createStamp({parts}) {
   function count(channel) {
     const {via, account, workspace = null, machine = 'none'} = channel
@@ -613,8 +609,7 @@ export function createStamp({parts}) {
   }
 }
 
-// OVER THE RATE of Contract L. The door calls this in its beat, and with all before it closes: one row for what
-// each connection was refused since its last row.
+// The door calls this in its beat and before it closes.
 export function createOver({parts, ports}) {
   return async ({all = false} = {}) => {
     const left = parts.limits.over({all})
@@ -652,7 +647,7 @@ export function createOver({parts, ports}) {
   }
 }
 
-// THE 36 TOOLS. The one place that turns a tool's name and arguments into an entry point and its input.
+// The one place that turns a tool's name and arguments into an entry point and its input.
 const toolName = row => (row.family === 'none' ? row.id.replaceAll('.', '_') : row.family)
 
 export function createToolCall({contract, parts}) {

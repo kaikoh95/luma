@@ -1,5 +1,3 @@
-// Contract 5.15, part 4: the chip and the modal of a source, over plain values as the contract gives them. The
-// client answers as chats.source and chats.artefact do, by range, and the viewers of today are recorded doubles.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {chip, openSource} from '../../web/source-preview.js'

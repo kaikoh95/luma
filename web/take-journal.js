@@ -1,6 +1,6 @@
 // @ts-check
-// Contract 5.12: a take, kept on the device piece by piece and sealed under a key of this browser that cannot be
-// exported, and the flow that brings it into its note. A record changes in the same transaction as its piece.
+// A take is kept on the device piece by piece, sealed under a key that cannot be exported. A record changes in the
+// same transaction as its piece.
 import {raw} from './workspace-crypto.js'
 
 const encoder = new TextEncoder(),

@@ -171,7 +171,7 @@ function launchDirectory(dir,create=false){
       return rel && !rel.startsWith('..') && !win32.isAbsolute(rel)
     })) return
   }
-  // Contract 6.2: a folder of v1's own. A Luma of before does not answer there, so its status is never an answer.
+  // An older Luma does not answer in this folder, so its status is never taken as a reply.
   const path=join(dir,'.launcher-v1')
   if(!privateEntry(dir,true)) return
   if(create) mkdirSync(path,{mode:0o700,recursive:true})
@@ -292,14 +292,13 @@ export async function launchCoordinator({dir,port=9043,start,open=openDashboard,
   return {status:'started',close,canReopen:Boolean(stop),ready:app.ready}
 }
 
-// What a move has to find at rest, and the marks that a move leaves in a folder (Contract 6.6).
 const describe=(checks)=>({ready:checks.every(c=>c.ok),checks})
 export function readiness(data,{sharing=false,terminal=false,invite=false,hub=null}={}){
   const checks=[]
   function add(ok,label){checks.push({ok,label})}
   const count=(list,fn)=>(list||[]).filter(fn).length
   const jobs=count(data.jobs,r=>['running','pending'].includes(r.status))
-  // Contract 5.18, 8: with the new rows the lists of luma.json stand still, and the rows are counted.
+  // The lists of luma.json no longer change, so the rows are counted.
   const way=hub?.adapters?.workflows
   const rows=kind=>way===undefined?data[kind]:way && !way.offline?way.rows(hub,kind,null):[]
   const goals=count(rows('goals'),r=>r.state==='active')
@@ -319,8 +318,7 @@ const entry=file=>lstatSync(file,{throwIfNoEntry:false})
 const ownMark=file=>{try{return readFileSync(file,'utf8')===moveMark}catch{return false}}
 const ownEntry=stat=>process.platform==='win32'||(stat.uid===process.getuid() && !(stat.mode & 0o077))
 
-// v1 passes over its own mark. Every other content, and .move-source, is a move of the earlier version, and the
-// start stops before it reads anything else (Contract 6.1, THE OLD APP).
+// Any other mark, and .move-source, is a move by an earlier version, so the start stops before it reads anything else.
 export function assertNotMoving(dir){
   const mark=join(dir,'coordinator-move.json'),stat=entry(mark)
   if(entry(join(dir,'.move-source')) || stat && !ownMark(mark)) throw new Error('moved')
@@ -328,7 +326,7 @@ export function assertNotMoving(dir){
   takeOver(dir)
 }
 
-// 'This computer stays' (Contract 6.6, THE OLD MARK): the mark of an old move goes, and nothing else. v1's own stays.
+// Only the mark of an old move is removed here, never this version's own.
 export function keepHere(dir){
   const mark=join(dir,'coordinator-move.json'),stat=entry(mark)
   if(stat && !ownMark(mark)) rmSync(mark)
@@ -347,7 +345,6 @@ export function recordingKey(dir){
   }catch{ return undefined }
 }
 
-// ---------------------------------------------------------------- Contract 6.6: HOUSEHOLD, and a move that came
 
 const pick=(row,names)=>Object.fromEntries(names.filter(name=>row?.[name]!==undefined).map(name=>[name,row[name]]))
 const rowsOf=(list,names)=>(Array.isArray(list)?list:[]).map(row=>pick(row,names))
@@ -386,8 +383,7 @@ function takeHousehold(data,household,at){
     destinations:list('destinations'),jobs:list('jobs')}
 }
 
-// A device that has paired again gets the People grants it had (Contract 6.6): device is its ID here, was the one
-// it had on the earlier computer. It has to belong to the same account, and no grant goes to a member who is gone.
+// A device that pairs again gets back its People grants only for the same account, and never for a member who is gone.
 export function matchDevice(data,{device,was}){
   const waiting=data.household?.devices||[],old=waiting.find(row=>row.id===was)
   const now=(data.devices||[]).find(row=>row.id===device)

@@ -1,5 +1,3 @@
-// Contract 4G, createUploads: a file of a note that arrives in sealed pieces and is joined to the note once. A file
-// of a chat comes the same way, names its chat in place of a note and becomes a row of media of that chat.
 // Each piece is flushed before its name stands in the journal, so a cut upload goes on where it stopped.
 import {createHash} from 'node:crypto'
 import {access, mkdir, open, readdir, readFile, rename, rm} from 'node:fs/promises'
@@ -9,7 +7,7 @@ import {moveNoteAnchor} from '../web/note-lines.js'
 import {sha} from './engine-identity.js'
 import {readMark} from './chat-marks.js'
 
-// Contract 4G: a piece has 384 KiB, the last one less. The free disk is the bound of a file.
+// The free disk is the bound of a file.
 export const chunkSize = 384 * 1024
 // The kind and type of an attachment as fileType of hub/files.js says them. That file loads hub/core.js, which the
 // engine's host must not.
@@ -94,7 +92,6 @@ const author = Object.freeze({kind: 'owner', id: 'none', label: 'none'})
 const beforeId = upload => 'upload_' + upload
 const receiptId = upload => 'upload.' + upload
 const lost = ['writer_held', 'closed', 'not_stored']
-// The empty file that marks the folder of a file of clips (Contract 4G, put).
 const mark = 'clip'
 // put and drop refuse by rejecting: the message and the code of the error are the code.
 const coded = code => Object.assign(new Error(code), {code})
@@ -489,7 +486,7 @@ export function createUploads({journal, clock, workspace, account, folder, keys,
         duration,
         was: null,
         ...(block === null ? {} : {block}),
-        // Queued in this same append, so that no end of the process loses the job (Contract 5.12).
+        // Queued in this same append, so that no end of the process loses the job.
         ...(sound === null
           ? {}
           : {

@@ -1,7 +1,5 @@
 // @ts-check
-// One loading state for one route (01, Loading; Contract 5.2). The room for the content is taken at once by the
-// skeleton of theme.css, which delays its own paint, and the content takes its place in one step. The opening has
-// its own loader, Waking Luma, and nothing else does.
+// The opening has its own loader, Waking Luma, and nothing else does.
 
 // The shape that each route is drawn with, under the names of the app and of the portal.
 export const PAGE_KINDS = Object.freeze({

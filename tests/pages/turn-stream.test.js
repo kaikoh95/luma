@@ -1,4 +1,3 @@
-// The reader of one turn (Contract 5.14, 2) over the real client and the scripted clock.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {createClient} from '../../web/engine-client.js'

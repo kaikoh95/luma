@@ -1,5 +1,3 @@
-// Contract 6.3: the fence is on wherever there is a portal, and a host without a portal account works alone. A real
-// host in a temporary folder, over the simulated portal and the scripted clock.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {verify} from '../../hub/engine-fence.js'

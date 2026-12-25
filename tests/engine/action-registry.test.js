@@ -251,7 +251,7 @@ test('a grant that holds everything is offered the 40 tools in their fixed order
   assert.deepEqual(names(tools), TOOLS)
 })
 
-// Contract R, THE 40 TOOLS AND THEIR FIELDS. A bare word is a type of which the table states no limit.
+// A bare word is a type of which the table states no limit.
 const chars = max => ['chars', max]
 const bytes = max => ['bytes', max]
 const int = (min, max) => ['int', min, max]
@@ -404,7 +404,7 @@ function holds(spec, schema) {
   )
 }
 
-test("each of the 40 tools has exactly the fields, required fields and limits of the contract's table", () => {
+test('each of the 40 tools has exactly the fields, required fields and limits of the expected table', () => {
   assert.deepEqual(Object.keys(TABLE), TOOLS)
   const wrong = []
   for (const {name, inputSchema} of tools) {

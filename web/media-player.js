@@ -1,6 +1,4 @@
-// The one player for a take, a saved recording and a video (Contract 5.12).
-// All times are in seconds. It never starts by itself and never shows a place
-// that the element's seekable ranges do not name.
+// All times are in seconds. The player never starts by itself and never shows a place outside the element's seekable ranges.
 import icons from './icons.js'
 import {sheets, veil} from './loading-shell.js'
 

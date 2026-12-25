@@ -1,5 +1,5 @@
 // @ts-check
-// Contract H: what a card shows. Pure: it reads the view it is given and writes nothing.
+// Pure: it reads the view it is given and writes nothing.
 import {contractVersion, personTitle, approvedForSite, siteOf} from './engine-contract.js'
 import {canonical, patchDigest, sha} from './engine-identity.js'
 import {noteName} from '../web/references.js'
@@ -75,7 +75,6 @@ export function createCards({registry, limits}) {
 
   function card(view, spec) {
     const {action, target, input, requester, launch, prompt, candidates, references, chat, limited, expires} = spec
-    // Contract 6.8: the action that one press on this card can allow for the rest of the chat. The gate says it.
     const forChat = spec.forChat ?? null
     let refused = false
     const files = []
@@ -153,7 +152,7 @@ export function createCards({registry, limits}) {
     if (prompt?.choices.some(({id}) => hidden(id))) refused = true
     const offered = prompt?.choices.length
       ? prompt.choices.map(({id, label}) => ({id, label}))
-      : // Stored titles and labels are never refused (Contract H), unlike what a provider offers.
+      : // Stored titles and labels are never refused, unlike what a provider offers.
         candidates.map(item => ({id: item.source.id, label: escaped(choiceLabel(item))}))
     const choices = offered.map(({id, label}) => ({id, label: quote(label, `choices.${id}`)}))
 

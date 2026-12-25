@@ -1,7 +1,4 @@
 // @ts-check
-// The page of notes of v1, one for the app and the portal (Contract 5.11, 6; Contract 5.2). It opens the copy of this
-// device, shows the list or the note that the route names under one loading state, hands the editor of today the
-// store of the copy, and calls sync.
 import {pageClock} from './engine-client.js'
 import icons from './icons.js'
 import {styles as listStyles} from './list-window.js'
@@ -76,7 +73,7 @@ function routeOf(portal, view) {
 }
 
 /**
- * MOUNT of Contract 5.2. parts is for a test: the files that the page loads, its clock, document and window.
+ * parts is for a test: the files that the page loads, its clock, document and window.
  * @param {HTMLElement} host
  * @param {any} shell
  * @param {any} [seed]
@@ -258,7 +255,7 @@ export function mount(host, shell, seed, parts = {}) {
     }
   }
 
-  // ---------------------------------------------------------------- sync (Contract 5.11, 6, SYNC)
+  // ---------------------------------------------------------------- sync
   let syncing = /** @type {Promise<void>|null} */ (null),
     again = false
   function sync() {
@@ -323,8 +320,7 @@ export function mount(host, shell, seed, parts = {}) {
     return opening
   }
 
-  // ---------------------------------------------------------------- one loading state (Contract 5.2)
-  // The first load stands in the host, where the shell's own loading state is taken over, and a later one in its box.
+  // ---------------------------------------------------------------- one loading state
   function begin(kind) {
     loading?.cancel()
     const box = root.parentNode ? (kind === 'list' ? listBox : noteBox) : host
@@ -477,7 +473,6 @@ export function mount(host, shell, seed, parts = {}) {
     else old.dispose()
   }
 
-  // What a take needs of the page (Contract 5.12, THE RECORDER), made once.
   function takeParts(made) {
     if (shell.state()?.engine?.classes?.media !== 'v1') return null
     if (takes) return takes

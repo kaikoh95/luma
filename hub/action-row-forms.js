@@ -1,5 +1,3 @@
-// The small makers of the rows in hub/action-rows-*.js (Contract R, Contract 5.4). It imports nothing.
-
 export const BYTES = 'bytes in UTF-8.'
 export const MAX = Number.MAX_SAFE_INTEGER
 export const object = (properties = {}, required = []) => ({
@@ -33,7 +31,7 @@ export const references = {
     ['kind', 'id']
   )
 }
-// Stands for the whole RESULT of Contract S, whose own validator checks it. So it closes nothing, and it is not published.
+// Left open and unpublished, because the whole result has a validator of its own.
 export const result = {type: 'object', properties: {state: chars(16)}, required: ['state']}
 
 export const NONE = {connection: 'none', owner: 'none'}

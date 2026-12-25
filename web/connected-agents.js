@@ -1,5 +1,4 @@
-// Connected agents (Contract 5.6, part 5): one screen, the same in the app and in the portal. Every text that an
-// agent or the hub brings is written with textContent alone.
+// Text that an agent or the hub brings is written with textContent alone.
 import {loadingShell, sheets} from './loading-shell.js'
 import {proofFlow} from './connector-proof.js'
 import {pageClock} from './engine-client.js'
@@ -55,7 +54,6 @@ const WORDS = {
   cancelled: 'Cancelled. Press again when you are ready.',
   closed: 'This page is no longer signed in. Open People again.'
 }
-// What the app's native prompt said, where it did not send the answer (Contract 5.6, web/connector-proof.js).
 const OUTCOMES = {
   interrupted: 'The Mac slept or was locked. Press again.',
   busy: 'Another request is open in Luma.',
@@ -143,8 +141,7 @@ export function choose(connection) {
   for (const page of pages) page()
 }
 
-// seed is null in the app. The portal hands {record: {state(), disconnect(workspace, connection)}}, the two ops of
-// its own record (Contract 5.27), so that an agent can be ended while the computer is off. clock is for tests.
+// seed.record lets the portal end an agent while the computer is off. It is null in the app, and clock is for tests.
 export function mount(host, SHELL, seed) {
   const document = host.ownerDocument,
     view = document.defaultView
@@ -550,7 +547,7 @@ export function mount(host, SHELL, seed) {
     await confirm(value, {done: `${LINE_NAMES[name]} is connected.`, onFail: () => fallback(name)})
   }
 
-  // The hosted door, only where the hub has its option (Contract 5.26). It is off until the owner turns it on.
+  // The hosted door is off until the owner turns it on.
   function drawHosted() {
     if (!data.hosted) {
       hostedBox.signature = null
@@ -987,8 +984,7 @@ export function mount(host, SHELL, seed) {
     }
   }
 
-  // Standing grants (Contract 5.25): what stands, each with Take back, and one new one at a time. Nothing is ticked
-  // and nothing is recommended. Where the gate has not passed there is one sentence and no part.
+  // Nothing is ticked and nothing is recommended.
   function standingPart(row) {
     const all = data.standings ?? []
     if (!all.length || row.door === 'hosted') return null
@@ -1052,7 +1048,7 @@ export function mount(host, SHELL, seed) {
     )
   }
 
-  // WITHOUT THE PORTAL: off at first. A shorter time only takes away, so it counts at once.
+  // Off at first without the portal. A shorter time only takes away, so it counts at once.
   function awayPart(row) {
     if (data.portal !== true || row.door === 'hosted') return null
     const now = row.away?.after ?? null
@@ -1518,7 +1514,6 @@ export function mount(host, SHELL, seed) {
 
 const bands = new WeakMap()
 
-// One band for every new or changed connection that the shell hands over (Contract 5.6).
 export function news(SHELL, items) {
   const document = globalThis.document
   const h = maker(document)

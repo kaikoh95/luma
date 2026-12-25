@@ -1,4 +1,3 @@
-// One search field with one timing rule and one clear control (Contract 5.2).
 import icons from './icons.js'
 import {style} from './list-window.js'
 

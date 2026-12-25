@@ -1,5 +1,4 @@
-// Contracts 5.4 and 5.22 for the local Universe and the clipboard on the way in. The folder is made up and holds
-// nothing of a person. Both classes come in and never go out.
+// Local Universes and clips come in and never go out.
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {mkdir, readFile, readdir, writeFile} from 'node:fs/promises'

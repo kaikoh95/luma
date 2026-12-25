@@ -1,6 +1,4 @@
-// The ports of this machine put together (Contract 5.19): a launch goes through the link to the executor, to the
-// runner and to a program. The program is a made-up child in memory that speaks just enough of its protocol, and
-// process.kill is replaced, so that a signal to a process group reaches that child alone.
+// process.kill is replaced, so that a signal to a process group reaches only the made-up child.
 import assert from 'node:assert/strict'
 import {EventEmitter} from 'node:events'
 import {rmSync} from 'node:fs'

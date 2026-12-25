@@ -246,7 +246,7 @@ test('web: a hop to another host, a port, a number address, a sub-domain: no. Ea
     no(ask('web', {union: ['web:read', scope]}), scope)
 })
 
-test('read refuses the whole record for each bad form of Contract 5.25, and version 1 with five times press is good', () => {
+test('read refuses the whole record for each bad form of a standing grant, and version 1 with five times press is good', () => {
   const press = Object.fromEntries(NAMES.map(name => [name, 'press']))
   assert.deepEqual(read(record({version: 1, ...press})), {ok: true, switches: pressed()})
   assert.deepEqual(read(record(pressed())), {ok: true, switches: pressed()})

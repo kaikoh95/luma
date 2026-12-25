@@ -1,5 +1,4 @@
-// Contract 5.18, 3: the one rule for why a schedule or a goal must wait, and what the run of an imported schedule
-// may use. Pure: it reads rows and settings by ID and writes nothing.
+// Pure: it reads rows and settings by ID and writes nothing.
 
 import {isDeepStrictEqual} from 'node:util'
 import {sha} from './engine-identity.js'
@@ -108,7 +107,7 @@ function automationHold(view, {automation, reviewed}) {
   return same(automation) || same(reviewed?.automation) ? null : 'automation_changed'
 }
 
-// Every word that stands, in the order of the contract, each once.
+// Every word that stands, in a fixed order, each once.
 export function holdsOf(view, row, {offered = null} = {}) {
   const {body} = row
   const connected = connectionHolds(view, row)

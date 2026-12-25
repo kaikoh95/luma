@@ -1,5 +1,3 @@
-// Contract 5.18, 8: today's clients over the rows of saved workflows, goals and schedules, with a real host in a
-// temporary folder. Nothing listens: the clients are the functions of the hub that their requests reach.
 import assert from 'node:assert/strict'
 import {readFileSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
@@ -329,7 +327,6 @@ test('a sessions.remove and a sessions.clearHistory that fail are told to the ca
   hub.data.jobs = [{id: 'j-1', from: baseId, target: baseId, status: 'done'}]
   await assert.rejects(async () => hub.unpair(ios.id), refusedOffline)
   await assert.rejects(async () => hub.edit({kind: 'history'}), refusedOffline)
-  // Nothing else was cleared.
   assert.equal(hub.data.jobs.length, 1)
   hub.sessions.clearHistory = () => Promise.resolve()
   assert.deepEqual(await hub.edit({kind: 'history'}), {ok: true})

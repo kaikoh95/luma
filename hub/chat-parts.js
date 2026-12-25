@@ -1,6 +1,4 @@
 // @ts-check
-// Contract 5.13, part 8: the one place that puts the files of chats together. The caller of start() hands kinds to
-// createProducts, doors to ENGINE.doors, today to ENGINE.today, names to providerPorts and attach to ENGINE.attach.
 // Nothing here is loaded by a hub without the start option.
 import {chatDoors} from './chat-doors.js'
 import {createHistory} from './chat-history.js'
@@ -127,7 +125,7 @@ export function chatParts({clock = realClock(), hub = null, words = {}, kinds = 
   async function attach({host, made, channelOf}) {
     const today = made?.hub ?? hub
     history = readerOf(host.machine)
-    // The arguments of Contract 5.13, 4. hub/chat-queue.js reads no time and names no clock, so the type is told.
+    // hub/chat-queue.js names no clock, so the type is told.
     const parts = {
       journal: host.parts.journal,
       contract: host.contract,

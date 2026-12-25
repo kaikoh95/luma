@@ -1,4 +1,3 @@
-// The coordinator's side of a machine run (Contract M). It prepares the one LAUNCH, sends it once and follows it.
 // A launch is never sent twice: what was lost is looked up, and only the owner starts another attempt.
 import {asks, contractVersion, fromConnection, actor, states} from './engine-contract.js'
 import {canonical, sha} from './engine-identity.js'
@@ -63,7 +62,7 @@ export function createMachine({
     return facts.online ? null : 'machine_offline'
   }
 
-  // Contract M, MACHINES: what the catalogue knows of the machines that a grant names. Nothing is probed.
+  // Nothing is probed.
   function inspect(view, request) {
     const {action, input, requester, rights, via} = request
     const named = rights.targets.get('machines:read')
@@ -74,7 +73,7 @@ export function createMachine({
         ? named.has(id)
         : rights.providers === 'all' || [...rights.providers].some(pair => pair.startsWith(id + '/')))
     const no = code => ({ok: false, code, at: null, entries: []})
-    // Contract 6.5: a device that the People grant lends for this action counts beside the requester's own.
+    // A device that the People grant lends for this action counts beside the requester's own.
     const lent = id => rights.devices?.get(id)?.has(action) === true
     const owned = id => lent(id) || catalogue.machine(id)?.account === requester.account.id
     if (input.machine !== undefined) {
@@ -535,7 +534,7 @@ export function createMachine({
         },
         {claim: true, flush: true}
       )
-    // Contract O, 6: what it says is in hand, so a record that the store did not take is written once more.
+    // What it says is in hand, so a record that the store did not take is written once more.
     const reply = await store().catch(error => {
       if (error.message !== 'not_stored') throw error
       return store()

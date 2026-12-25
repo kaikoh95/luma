@@ -1,7 +1,5 @@
 // @ts-check
-// Contract 5.18, 3: every change of a saved workflow, a goal or a schedule goes through command, whoever asks. Pure:
-// it reads rows and settings and answers the new row. The caller writes it, with the change of the marks where there is
-// one.
+// Every change of a saved workflow, a goal or a schedule goes through command. Pure: the caller writes the new row.
 import {ownMode} from './engine-levels.js'
 import {fullMode, markOf, ofConnection, worked} from './step-marks.js'
 import {Temporal} from '@js-temporal/polyfill'
@@ -366,7 +364,6 @@ const words = (text, at) =>
   require(typeof text === 'string' && text.trim() && text.length <= promptLimit(text) && !text.includes('\0'), at) &&
   text
 
-// One item of the input of automations.run, as its row takes it (Contract R).
 const runInput = item =>
   isObject(item) &&
   Object.keys(item).length === 2 &&
@@ -592,7 +589,7 @@ const from = {
   resume: ['active', 'stopped']
 }
 const becomes = {stop: 'stopped', accept: 'accepted', cancel: 'cancelled', start: 'active', resume: 'active'}
-// A run goes on until it is final (Contract S). A blocked one with no reason is a paused run.
+// A blocked run with no reason is a paused run, and a run goes on until it is final.
 const underWay = (view, id) =>
   view.runsAbout('goal', id).some(at => {
     const run = view.run(at)

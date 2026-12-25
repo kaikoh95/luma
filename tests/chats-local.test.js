@@ -1,4 +1,3 @@
-// Contract 5.13, LOCAL and THE LIST KEEPS THE NEW CHATS. The adapter of the chats is a double over a list.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {createLocal} from '../hub/chat-local.js'

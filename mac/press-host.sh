@@ -1,5 +1,5 @@
 #!/bin/bash
-# The app's own Hub and PressPrompt with Tests/PressHost.swift, for a press in a test (Contract 3F).
+# The app's own Hub and PressPrompt with Tests/PressHost.swift, for a press in a test.
 # The flags are those of test.sh.
 set -euo pipefail
 [[ $# == 1 ]] || { echo 'usage: press-host.sh <output file>' >&2; exit 2; }

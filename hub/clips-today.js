@@ -1,7 +1,5 @@
 // @ts-check
-// Contract 5.22, THE WAY OF TODAY and THE DOOR: today's clipboard of the hub over the one clip store of the host. The
-// hub asks this ADAPTER as hub.adapters.clipboard. Each check of a device and each word of a refusal stays in
-// hub/core.js, hub/files.js and hub/remote-clips.js, which call it after them.
+// Device checks and refusal messages stay in hub/core.js, hub/files.js and hub/remote-clips.js, which call this adapter after them.
 import {createReadStream} from 'node:fs'
 import {clipsOf, fitClips} from './clip-store.js'
 import {baseId} from './coordinator.js'

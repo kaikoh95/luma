@@ -1,5 +1,3 @@
-// Contracts 5.1 and 5.24, 6: what one start option opens beyond this computer. openEngine runs over a real host in a
-// temporary folder. The socket, the link, the portal and the second machine are doubles in memory.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {existsSync} from 'node:fs'

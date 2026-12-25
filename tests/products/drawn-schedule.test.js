@@ -1,6 +1,3 @@
-// Contract 5.18, 9: the switch DRAWN. drawnStart of hub/schedule-forms.js is handed to the kind, the keeper, the goals
-// and the door of the graph world, over its real host, scripted clock, models and machines. With the switch off the
-// same world refuses a drawn workflow at create, activate and start.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {sha} from '../../hub/engine-identity.js'
@@ -49,7 +46,6 @@ test('off: create, activate and start with a drawn workflow are refused with uns
   const flow = await w.workflow([step('Look', ids.desk, 'claude')])
   assert.equal(w.row('automations', flow).body.mode, 'drawn')
 
-  // Create, of a schedule and of a goal.
   assert.equal((await w.start('schedules.change', create(w, flow))).problem, 'unsupported')
   assert.equal((await w.start('goals.change', {op: 'create', brief: 'Do', automation: flow})).problem, 'unsupported')
   assert.deepEqual([w.view.rows('schedules'), w.view.rows('goals')], [[], []])

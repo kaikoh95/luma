@@ -1,7 +1,4 @@
-// A skill or connector that lives in another program, such as Codex or Claude Code: Luma cannot run it. It gives the
-// owner a text to take there, and takes the answer that the owner pastes back. That answer is what the owner
-// reported: Luma has not checked it, and the mark says so wherever it goes.
-// Parity register, row 43: this paste way stays until Kai answers.
+// A pasted answer is what the owner reported: Luma has not checked it, and its mark says so wherever it goes.
 import {sensitive} from './agent-handoffs.js'
 
 const plain = (text, max) =>

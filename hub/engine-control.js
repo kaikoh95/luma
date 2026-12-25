@@ -1,7 +1,5 @@
 // @ts-check
-// Contract O, THE OTHER ENTRIES and RECOVER: what steer, pause, continue and withdraw write, and what is open after a
-// restart. Every function is synchronous over a view with the functions of Contract J. It performs no effect and writes
-// no state entry and no limit.settled: the run owner adds them for the state that is answered here.
+// Performs no effect and writes no state entry or limit.settled: the run owner adds them.
 import {actorKey, fromConnection} from './engine-contract.js'
 import {sha} from './engine-identity.js'
 
@@ -125,7 +123,7 @@ export function createControl({handoffs, limits}) {
 
   const namedDraft = (view, op) => view.draft(JSON.parse(view.text(op.input).text).draft)
 
-  // Contract H: a Save that a refusal left blocked still counts as waiting, while the card of its draft is open.
+  // A Save that a refusal left blocked still counts as waiting while the card of its draft is open.
   function refusedSave(view, {op, run}, own) {
     const blocked = view
       .steps(run.id)
@@ -143,8 +141,7 @@ export function createControl({handoffs, limits}) {
     return !!draft && view.waiting({operation: draft.operation}).some(card => card.class === 'save')
   }
 
-  // Contract H: a commit that a pause holds before its effect counts as waiting too: blocked, with no reason. It ends
-  // no run whose launch is open (Contract C): a provider that has begun is ended by stop alone.
+  // A commit held by a pause counts as waiting. It ends no run with an open launch: only stop ends a provider that has begun.
   const heldSave = (view, {op, run}, own) =>
     !!run.paused &&
     (own ||
@@ -170,7 +167,7 @@ export function createControl({handoffs, limits}) {
     if (op.origin === 'commit') {
       // A run in a final state has nothing to withdraw, and its stored text may be gone.
       if (!['running', 'waiting', 'blocked'].includes(run.state)) return answered(run.state)
-      // Contract O answers a Save with its commit, so naming that of the owner's own draft names the run it was made in.
+      // A Save answers with its commit, so naming the commit of the owner's own draft names the run it was made in.
       const draft = namedDraft(view, op)
       if (draft && !fromConnection(draft.requester) && view.operation(draft.operation).run === run.id) single = false
       // A run made for the commit alone stays while the card is open: a later Save takes it up again.

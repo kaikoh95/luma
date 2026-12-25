@@ -1,5 +1,3 @@
-// SOURCES of Contract 5.21: the states of the local and the linked graph, the calls of changed, the ops of a lesson
-// and the rule of credentials of hub/universe.js. Everything is made up, and each world lies in a folder of its own.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'

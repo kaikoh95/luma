@@ -1,6 +1,4 @@
 // @ts-check
-// The words of the carried connector call, and the pure queue that gives its waiting calls a place.
-// The name of a connection on a paired machine stands here too (Contract 5.24, 1).
 import {codes, limits as contract} from './engine-contract.js'
 import {sha} from './engine-identity.js'
 
@@ -36,7 +34,7 @@ export function classOf({action, effect}) {
   return effect === 'read' ? 'read' : 'work'
 }
 
-// THE NAME AND ITS HOME. The tag of a Constellation chooses a way and gives no right.
+// The tag of a Constellation chooses a way and gives no right.
 const DIGEST = 'sha256:'.length
 /** @param {string} constellation */
 export const homeTag = constellation => sha(['luma.home.v1', constellation]).slice(DIGEST, DIGEST + 8)

@@ -1,4 +1,3 @@
-/* Backups: the section of the Storage page and 'Open a backup' of a new Luma (Contract 6.6). */
 .backup{display:grid;gap:8px;min-width:0;padding:12px 14px;border:1px solid var(--line,#8884);border-radius:14px;background:var(--surface,transparent);color:var(--ink,inherit);overflow-wrap:anywhere}
 .backup[hidden],.backup [hidden]{display:none}
 .backup h2,.backup p,.backup ul{margin:0}

@@ -16,8 +16,7 @@ beforeEach(() => {
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 const bytesOf = (size, value) => new Uint8Array(size).fill(value)
 
-// The door entries as Contract 4G says they answer, as far as a take asks. cut() loses one call, before or after
-// its work, and everything after it until online().
+// cut() loses one call, before or after its work, and everything after it until online().
 function coordinator() {
   const uploads = new Map(),
     files = new Map(),

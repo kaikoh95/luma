@@ -1,6 +1,4 @@
-// A turn that runs, as the page holds it: a pure reducer over the events of its run (Contract 5.14, 2; Contract C,
-// EVENTS) and the one held read that feeds it. It draws nothing and sends nothing: it reads with inspect,
-// chats.page, chats.list and chats.text alone, so no loss can start or answer anything.
+// Reads only with inspect, chats.page, chats.list and chats.text, so that no loss can start or answer anything.
 
 // each: the gap between two reads for each page of the scope that holds one, so that all of them together stay at
 // 100 a minute. alone: the gap where the pages cannot be counted.
@@ -26,7 +24,7 @@ export function open(turn = null) {
   return {turn, seq: 0, text, final: Boolean(turn?.answer), link: 'live', code: null, gap: short(turn, text)}
 }
 
-// A TURN of chats.page: what the coordinator says wins over what was added up.
+// A turn of chats.page: what the coordinator says wins over what was added up.
 function settled(live, turn) {
   const {answer} = turn
   let {text, final, gap} = live

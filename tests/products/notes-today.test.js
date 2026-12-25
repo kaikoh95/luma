@@ -1,5 +1,3 @@
-// Contract 5.11, 4: today's hub over the rows of notes, with a real host in a temporary folder. Nothing listens, and
-// the only clients are functions of the hub and the door.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'

@@ -1,6 +1,4 @@
-// What the app's page does for chats where the class chat stands at v1 (Contracts 5.2, 5.13 and 5.14, 9). The
-// chat page, the popup and the hand-over are doubles that record. Failures give counts and names, and print no
-// source.
+// Failures give counts and names, and print no source.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {test} from 'node:test'

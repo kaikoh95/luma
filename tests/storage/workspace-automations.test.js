@@ -1,4 +1,3 @@
-// Contract 5.18, 3 and Contract 5.16, 3: keep, the marks and where a drawing came from, on a real host.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {Temporal} from '@js-temporal/polyfill'

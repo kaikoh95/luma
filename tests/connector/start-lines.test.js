@@ -1,5 +1,4 @@
-// Contract 4H and Contract 6.2: the wrapping key in the start line, and the start lines of the two apps. The native
-// sources are read as text: nothing of Swift or C# is compiled or started here.
+// The native sources are read as text: nothing of Swift or C# is compiled or started here.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'

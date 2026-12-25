@@ -1,4 +1,4 @@
-// The rows of workflows, goals and schedules. A change of a row raises its version (Contract R).
+// A change of a row raises its version.
 import {
   object,
   chars,

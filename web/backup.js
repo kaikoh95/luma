@@ -1,7 +1,5 @@
 // @ts-check
-// Backups (Contract 6.6, BACKUP; plan 06, Lost host). Two parts of a page: the section of Storage in the app, over
-// the entries backup.*, and 'Open a backup' of a new, empty Luma. The recovery key is shown once, in the answer
-// that made it, and is taken off the page when the owner says that it is kept.
+// The recovery key is shown once and is taken off the page when the owner says that it is kept.
 
 import {sheets, veil} from './loading-shell.js'
 

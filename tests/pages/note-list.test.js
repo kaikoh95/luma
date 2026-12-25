@@ -1,5 +1,3 @@
-// Contract 5.11, 6: the list of notes over a scripted store. The list, the search field and today's preview are the
-// real ones. The renderer of a note's text is a double that writes the text.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
@@ -19,7 +17,7 @@ const served = {
 registerHooks({resolve: (specifier, context, next) => next(served[specifier] ?? specifier, context)})
 const {noteList} = await import('../../web/note-list.js')
 
-// HEAD of Contract 5.11, 3, as plain data. The newest note has the lowest number.
+// The newest note has the lowest number.
 const idOf = n => 'note-' + String(n).padStart(4, '0')
 const head = (n, more = {}) => ({
   id: idOf(n),
@@ -47,7 +45,7 @@ const ROW = 96,
   VIEW = 600,
   OVERSCAN = 8,
   PAGE = 60
-// Never more than in view + 2 * overscan + 2 (Contract 5.2).
+// Never more than in view + 2 * overscan + 2.
 const BOUND = Math.ceil(VIEW / ROW) + 1 + 2 * OVERSCAN + 2
 
 // The list in a document, over a store that answers heads as notes.heads does and records what it is asked.

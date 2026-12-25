@@ -1,8 +1,7 @@
-// Contract 6.3, THE LISTS: built files that wait for a caller, each with the piece that will call it. What such a
-// file imports waits with it. The piece that calls a file takes its line out.
+// What a waiting file imports waits with it, and whoever starts calling a file removes its line.
 export const notYetCalled = Object.freeze({})
 
-// Imports of a file that its piece has not merged yet, each with that piece.
+// Imports of files that are not there yet.
 export const notYetThere = Object.freeze({
   'hub/connector-hosted.js': 's5i-host'
 })

@@ -1,6 +1,5 @@
 // @ts-check
-// Contract 5.10, PUT TOGETHER: the one place where the files of providers, models and usage become the ports of the
-// engine. Nothing here is loaded by a hub without the start option.
+// Nothing here is loaded by a hub without the start option.
 import {discoverCLI} from './agent-cli.js'
 import {createTools} from './ai-tools.js'
 import {connectorSettings} from './agent-connectors.js'
@@ -72,7 +71,6 @@ export function connectionsOf(rows, ai, {rates = true} = {}) {
 }
 
 /**
- * scan of Contract 5.8 over what this machine has.
  * @param {{states: Record<string, {state(): Promise<any>}>, fetcher: typeof fetch, think: Function|null|undefined,
  *   connections: () => any[], clients?: () => Promise<any[]>, tools?: any}} parts
  */
@@ -122,7 +120,7 @@ export function machineScan({states, fetcher, think, connections, clients = disc
 }
 
 /**
- * today of Contract 5.8 over today's hub. The coordinator's row goes under the machine ID of the host.
+ * The coordinator's row goes under the machine ID of the host.
  * @param {() => {hub: any, own: string}|null} at null before attach
  * @param {(id: string) => any} [inventory] what a paired machine told, of hub/installed.js
  */
@@ -235,7 +233,7 @@ export function providerPorts({
     return {key: (await store.open(provider, row)) ?? null, base: row.endpoint}
   }
 
-  // THE PICKED FILES: the bytes of a finished file of a note, read at the call. null where the file is not there or
+  // The bytes of a finished file of a note, read at the call. null where the file is not there or
   // is not the one of its row.
   /** @param {string} id @param {AbortSignal} signal */
   async function files(id, signal) {
@@ -405,7 +403,7 @@ export function providerPorts({
       connections: saved
     })
 
-    // THE HOST'S OWN CALL for a coordinator: one reasoning call, and no turn, tool, handoff or machine run.
+    // The host's own call for a coordinator: one reasoning call, and no turn, tool, handoff or machine run.
     async function think(input, signal) {
       const route = withNamed(catalogue.routes(machine), {machine, provider: input.provider, model: input.model}).find(
         each =>

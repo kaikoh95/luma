@@ -1,6 +1,5 @@
 // @ts-check
-// Contract 5.19: the link of one home, the executor of this machine over a store of its own, and the table of
-// work. Nothing that the started hub loads imports it: machine-ports.js hands it in.
+// Nothing that the started hub loads may import this file: machine-ports.js hands it in.
 import {mkdirSync} from 'node:fs'
 import {join} from 'node:path'
 import {createExecutor} from './engine-executor.js'
@@ -130,7 +129,7 @@ export async function machineExecutor({
     ready: work.ready,
     provider,
     carries,
-    // The command goes with it: the far end of a second machine reads the epoch of it (Contract 5.24, 5).
+    // The command goes with it, because the far end of a second machine reads its epoch.
     authority: {epoch, may: command => may(command.operation, command)}
   })
   if (!held) {

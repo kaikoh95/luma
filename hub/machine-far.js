@@ -1,9 +1,6 @@
 // @ts-check
-// Contract 5.24, 5: work on a second machine. The coordinator cannot call a paired machine, so the machine keeps
-// one call waiting there. createFar is the coordinator's side and createFarEnd the machine's. A message of
-// Contract U and its reply travel as parts, one in each call or answer, and the coordinator's word on an open
-// operation comes back with every answer. A part goes again with every call or answer until the other side names
-// it in got, so a call that fails loses none.
+// The coordinator cannot call a paired machine, so the machine keeps one call waiting there. A part goes again until
+// the other side names it in got, so a call that fails loses none.
 import {canonical, sha} from './engine-identity.js'
 
 const pieceBytes = 11000
@@ -139,9 +136,6 @@ const isAnswer = answer =>
   isGot(answer.got)
 
 /**
- * The coordinator's side. link is the LINK PORT of Contract U for the machines that are linked here, and work
- * answers the call that such a machine keeps waiting. lost is told of a machine that is not there any more.
- *
  * @param {{clock: import('../types/engine.d.ts').Clock, may: (operation: string) => any,
  *   machines: () => string[], lost?: (machine: string) => void}} options
  */

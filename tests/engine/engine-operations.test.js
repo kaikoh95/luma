@@ -8,7 +8,6 @@ import {clock as scripted} from '../support/clock.js'
 import {createStore} from '../support/store.js'
 import {actorRef, admission, head, intended, runOpened} from '../support/journal-entries.js'
 
-// Plain data copied from the contracts. No file of another piece is imported.
 const DAY = 86400000
 const limits = {keyDays: 30, declineMs: DAY, declinesToPause: 3}
 const secret = Buffer.alloc(32, 7)
@@ -37,7 +36,6 @@ const agent = (id = 'conn_1') => ({
 })
 const actorKey = r => (r.origin === 'none' ? r.kind + ':' + r.id : 'connection:' + r.origin.connection)
 
-// The smallest view with the functions Contract J names, filled from the entries under test
 function store(clock) {
   const rows = {
     operations: new Map(),

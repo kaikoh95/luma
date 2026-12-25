@@ -1,4 +1,3 @@
-// Contract 5.15, part 4: the inert HTML reader, over one synthetic document. The parser is the stand-in of dom.js.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {drawHtml, plainText, readHtml} from '../../web/html-reader.js'

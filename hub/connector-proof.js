@@ -1,5 +1,4 @@
-// Contract 5.6, part 2: the store of jobs. A job is one change while its proofs are collected. No proof is ever a field of
-// an input: only this store says which are there, and it calls commit once, when none is missing. It logs nothing.
+// A proof is never a field of an input: only this store says which are there. It logs nothing.
 
 const lifetime = 300000,
   answeredFor = 600000

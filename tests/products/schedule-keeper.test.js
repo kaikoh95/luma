@@ -1,5 +1,3 @@
-// Contract 5.18, 5: the keeper over the real engine, gate, journal and rows of the small world. The host is a stand-in
-// with the fields that the keeper uses, and its doors shut as those of Contract 4E do.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {Temporal} from '@js-temporal/polyfill'

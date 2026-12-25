@@ -1,6 +1,4 @@
-// Contract 5.24, the coordinator's end of the carried call: what a paired machine's agent sends is judged here, by
-// the pairing that carried it and never by what the message says. There is no session: each message is stamped anew.
-// No type check here: this file imports the registry, whose rows hold the words for a model.
+// A message is judged by the pairing that carried it, never by what it says. No type check: the registry it imports holds words for a model.
 import {registry} from './action-registry.js'
 import {classOf} from './connector-carried.js'
 import {revision} from './connector-tools.js'
@@ -57,14 +55,13 @@ function placeOf(tool) {
 }
 
 export function createPaired({host, home, prove, watch, carried, clock, constellation}) {
-  // Kept by the connection ID of each good stamp, as the local door keeps them (Contract 5.6).
   const served = new Map(),
     seen = new Set()
 
   async function receive({sender, message, bytes, signal = new AbortController().signal}) {
     const re = isObject(message) && typeof message.id === 'string' && ID.test(message.id) ? message.id : null
     const answer = body => ({v: contractVersion, re, ...body})
-    // THE ONE NO: for every refusal of the sender and of the stamp, an unknown label among them.
+    // One and the same no for every refusal of the sender and of the stamp, an unknown label among them.
     const no = () => answer({code: 'not_connected'})
 
     // 1. The sender, as the authenticated pairing shows it.
@@ -116,8 +113,7 @@ export function createPaired({host, home, prove, watch, carried, clock, constell
     try {
       // 4. The watch first, so that a device that was removed or an account that ended counts before this message.
       await watch()
-      // A caller that may stand inside a run of Luma is not connected on this door by a name. A run's capability is
-      // judged as one that came to the door of this computer (Contract M).
+      // A caller that may stand inside a run of Luma is not connected here by a name.
       if (!lent && message.inside !== false) return no()
       const named = {
         via: 'paired',

@@ -562,7 +562,7 @@ const WAITS = {
   'provider-prompt': 'question'
 }
 const SINGLE = ['step', 'bridge', 'commit']
-// Contract I: a draft takes the 32 characters of the operation that staged it.
+// A draft takes the 32 characters of the operation that staged it.
 const draftIdOf = operation => `draft_${operation.slice(3)}`
 /** @returns {Item} */
 const item = (kind, author, at, value, source, sources = []) => ({
@@ -604,11 +604,7 @@ export function noEffect(view, step, operation = step?.operation) {
   return !goesOn && !view.intents(operation).length
 }
 
-// Contract O, A STEP THAT A LATER ONE REPLACED: a step with no effect gives way to the newest later step of its run
-// with the same action and digest. A workflow's own steps replace none of each other, and a step with no stored
-// operation, as a read has none, is the same as no other. Answers that later step, or null.
-// run: the row of the run, or null for one that this append opens. digestOf: for a caller that knows of operations
-// that are not stored yet.
+// A step with no effect gives way to the newest later step of its run with the same action and digest, except among a workflow's own steps.
 export function replacedBy(view, run, steps, step, digestOf = id => view.operation(id)?.digest) {
   if (run?.kind === 'workflow' || !step.operation) return null
   // What costs a read of the view comes last: most steps have no later one with their action.
@@ -622,21 +618,17 @@ export function replacedBy(view, run, steps, step, digestOf = id => view.operati
 export const counted = (view, run, steps, digestOf) =>
   steps.filter(step => !replacedBy(view, run, steps, step, digestOf))
 
-// Contract O, WHEN A TURN HAS ENDED: its own step is done, or blocked for a reason, or unavailable. One that is paused
-// in the middle has more to say.
+// A turn paused in the middle has not ended.
 export function turnEnded(steps) {
   const own = steps.find(step => step.index === 0)
   return own?.state === 'done' || own?.state === 'unavailable' || (own?.state === 'blocked' && !!own.reason)
 }
 
-// Contract O, AFTER A BLOCKED DISPATCH: a dispatch (action tasks.run) that did not start or did not end, blocked for
-// a reason or unavailable. One at blocked with no reason was cut by a pause. Only the owner's continue starts its next
-// attempt.
+// Only the owner's continue starts the next attempt. One blocked with no reason was cut by a pause.
 export const deadDispatch = step =>
   step.action === 'tasks.run' && (step.state === 'unavailable' || (step.state === 'blocked' && !!step.reason))
 
-// Contract 6.8, APPROVE FOR THIS CHAT. One press on a card allows the further actions of that kind in the chat. The
-// setting chat_approval.<chat> holds {actions: [one action ID], at, by}, and null once it has ended.
+// chat_approval.<chat> holds {actions, at, by}, and null once it has ended.
 const NOTE_DRAFTS = ['notes.draft.new', 'notes.draft.change']
 const HANDS = ['coordinator', 'web', 'device']
 // The actions of Luma's own models that one press covers for one computer. Not here, and so always asked: a Shortcut
@@ -846,7 +838,6 @@ export function resultOf(view, operation, {includeText = true} = {}) {
     else if (saved) next = say('owner', nextSentences.undo, 'no', saved)
   }
 
-  // Contract F: a workflow that stopped before a handover also names the run of that step.
   if (run.kind === 'workflow' && state === 'blocked' && ['invalid_input', 'not_found'].includes(problem))
     next = {.../** @type {NonNullable<Result['next']>} */ (next), ids: [operation, op.run]}
 

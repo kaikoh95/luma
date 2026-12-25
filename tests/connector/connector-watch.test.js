@@ -1,5 +1,3 @@
-// Contract 5.6, WATCH, from part 5i on: devices and share rows, the handles that the portal is told, and the time
-// without the portal (Contract 5.25). The real host over the simulated portal, on the scripted clock.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {agentRows} from '../../hub/connector-rows.js'
@@ -315,7 +313,6 @@ test('tell goes out at a make, an end and nothing else, never with a label. With
   assert.deepEqual(rows(quiet.host, false), [true])
 })
 
-// The task's sentence 'A portal that answers no_record is contact.' is not built (main, 24 December 2026, 22:52).
 test('WITHOUT THE PORTAL, on the simulated clock with the real host and the simulated portal: one ms before the limit nothing, at the limit a pause that withdraws the waiting card and stops the run. The same with a restart in between. A computer that slept and gets its answer by the one wake() goes on', async t => {
   const stopped = async (w, restart) => {
     await connect(w.host, 'conn_1', {away: {after: AFTER, since: START}})

@@ -1,7 +1,4 @@
-// Contract 5.9, THE ADAPTERS OVER HTTP, ollama: the Ollama on this machine and a saved address, by api/chat. A saved
-// address that ends in /v1/ is called by chat completions, as today, and the compatible adapter does that.
-// The Ollama of this machine is asked for its list before each call, and a saved address is not. No word of an error
-// that a server sends leaves this file.
+// No word of an error that a server sends leaves this file.
 import {post, records, names, use, prompt, patientFetch} from './model-wire.js'
 import {count} from './model-anthropic.js'
 import {createCompatible} from './model-compatible.js'

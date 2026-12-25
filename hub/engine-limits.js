@@ -1,7 +1,5 @@
 // @ts-check
-// Contract L: the record of what a call takes, the guard against a program that runs wild, and the order in which
-// the turns of a chat go. Model calls do not wait for each other. Nothing here caps what an owner or a connected
-// program does.
+// Nothing here caps what an owner or a connected program does.
 
 const minute = 60000
 const fields =
@@ -51,7 +49,7 @@ function queues() {
 export function createLimits({clock, limits, newId}) {
   const windows = new Map()
   const chats = queues()
-  // OVER THE RATE: for each connection the time of its last refused row and the calls refused since.
+  // For each connection the time of its last refused row and the calls refused since.
   const floods = new Map()
 
   // The count of the row that this refusal gets, 0 for none.

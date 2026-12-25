@@ -1,5 +1,3 @@
-// Contract 5.24, 6: with ENGINEHOST.outward null, as after a fault of the engine's start, the word connector is
-// refused as an unknown operation and engineWork is an unknown agent op. And no page can send the word at all.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {Hub, Problem} from '../../hub/core.js'

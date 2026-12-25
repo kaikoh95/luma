@@ -1,6 +1,5 @@
 // @ts-check
-// Contracts 5.4 and 5.22, IMPORT of the clipboard: each clip of today becomes a CLIP row with its file, and the choice
-// of days of an account a POLICY row. Clips come in and never go out.
+// Clips come in and never go out.
 import {join} from 'node:path'
 import {addRow, bundleFile, isId, isObject, unread} from './workspace-import.js'
 

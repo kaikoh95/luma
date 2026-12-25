@@ -1,7 +1,5 @@
 // @ts-check
-// The turns of one chat (Contract 5.14, 5). A row is kept by the send key, then the turn ID, and is updated in
-// place: nothing is rebuilt. Every loaded row stands in the flow of the page. web/chat-scroll.js alone moves the
-// scroll and the focus. What a turn looks like is the caller's row.
+// web/chat-scroll.js alone moves the scroll and the focus.
 import {TAIL_PX, createScroll, rowOf} from './chat-scroll.js'
 import {pageClock} from './engine-client.js'
 
@@ -206,7 +204,6 @@ export function createTranscript(host, {row, older, clock = pageClock}) {
       waiting = true
       clock.sleep(FRAME_MS).then(flush)
     },
-    // To the latest, as after a send of the person.
     follow() {
       flush()
       scroll.follow()

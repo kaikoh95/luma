@@ -1,5 +1,3 @@
-// Contract 5.22, THE WAY OF TODAY and THE DOOR: today's hub over the clip store of a real host in a temporary folder.
-// Nothing listens: the clients are the functions that the routes of the hub call. All data is made up.
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {readdirSync, readFileSync, writeFileSync} from 'node:fs'
@@ -298,7 +296,6 @@ test('each function of the adapter answers the same fields, status and words as 
   assert.equal(listed.clipCursor, listed.clips[49].id)
   assert.equal(handleClips(hub, web, {op: 'list', before: listed.clipCursor}).clips.length, 3)
 
-  // Delete, and the choice of days.
   assert.deepEqual(await hub.clipboard(win, {delete: image.id}), {ok: true})
   assert.deepEqual(hub.clipboard(baseId, {before: first.clipCursor}), {clips: [file, text]})
   assert.notEqual(hub.state(baseId).clipRevision, first.clipRevision)
@@ -539,7 +536,7 @@ test('Clear, a text that is a private pairing, the same text from a browser and 
   assert.equal(hub.state(baseId).clipRetentionDays, 90)
 })
 
-test('Cases that requirements_map names for this piece, each covered by a test above or by one of its own: the old cases and the comparison with today’s functions; a device that opted out, and automatic copying off; today’s start value stays, open in the plan; unpaired in the middle of an upload, another account; the three node files, and s5h-clippage and s5h-clips for the large history', async t => {
+test('Further cases, each covered by a test above or by one of its own: the old cases and the comparison with today’s functions; a device that opted out, and automatic copying off; today’s start value stays, still undecided; unpaired in the middle of an upload, another account; the three node files, and the page and store tests for the large history', async t => {
   // Today's start value: a new machine starts sharing, and an opt-out is never undone.
   const {hub} = await setup(t)
   delete hub.data.profile.clipSync

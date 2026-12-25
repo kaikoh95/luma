@@ -1,5 +1,4 @@
-// The one client of the engine's door, the same in the app and in the portal (Contract 5.2). It holds no key
-// over a reload: that is the outbox of a later part, which hands its own key in as input.key.
+// The client holds no key over a reload: the outbox hands its own in as input.key.
 
 const ENTRIES = new Set([
   'describe',
@@ -82,7 +81,7 @@ export function shown(signal) {
 
 const BLANK = {text: '', final: false, state: null, cards: [], usage: null, seq: 0}
 
-// One event of a run (Contract C, EVENTS) into a turn. seq is the last event taken, so a repeat changes nothing.
+// seq is the last event taken, so a repeat changes nothing.
 export function reduce(turn, event) {
   const before = {...BLANK, ...turn}
   const {seq, type, value} = event.value

@@ -1,11 +1,7 @@
 // @ts-check
-// What the portal's page does for work on a machine: the block of a live session, the pace of the held reads over
-// the relay, and what a tmux row is told (Contracts 5.1, 5.2 and 5.20,
-// plans 03 and 04). Nothing here draws: the shared files of web/ do.
+// Nothing here draws: the shared files of web/ do.
 
-// RELAY BUDGET (Contract 5.1): a pairing has 150 requests a minute for all that its page sends. The two reads of a
-// session answer as often as a task changes, so each held one starts no sooner than its gap after the one before. That
-// leaves 30 and 60 a minute for them, and the rest for the page.
+// A pairing has 150 requests a minute for all that its page sends, so each held read of a session starts no sooner than its gap after the one before.
 const GAPS = {'browser.sessions': 2000, 'browser.frame': 1000}
 
 export function paced(send, {clock, gaps = GAPS}) {
@@ -23,8 +19,7 @@ export function paced(send, {clock, gaps = GAPS}) {
   }
 }
 
-// The block of a live session (Contract 5.20, ON THE PAGE), added once to a shell and only at v1. Its file is asked
-// for when the first block is drawn.
+// Its file is asked for when the first block is drawn.
 const added = new WeakSet()
 export function sessionBlocks(engine, {load = () => import('/run-preview.js')} = {}) {
   if (!engine.on('browser') || added.has(engine.shell)) return
@@ -42,8 +37,7 @@ export function sessionBlocks(engine, {load = () => import('/run-preview.js')} =
   })
 }
 
-// A run that waits for a connection to this machine (Contract 3D: held with person_step). One read, at the press.
-// device is the ID of the card. The page knows the coordinator as mac, and a session by the engine's machine ID.
+// The page knows the coordinator as mac, and a session by the engine's machine ID.
 export async function waitsOn(shell, device) {
   const client = shell()?.engine
   if (!client) return false
@@ -62,9 +56,7 @@ export async function waitsOn(shell, device) {
   }
 }
 
-// What a tmux row is told, in the words that accessOf of web/session-view.js takes (plan 03, One reading).
-// live: the terminal this page may use now. session: the screen session of this page to that machine, if one is on.
-// had: this view began with a terminal.
+// live: the terminal this page may use now. session: its screen session to that machine, if one is on. had: this view began with a terminal.
 export function terminalAccess({browserOnline, device, live, session, had}) {
   return {
     online: browserOnline && device?.online === true,

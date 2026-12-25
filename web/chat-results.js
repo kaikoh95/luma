@@ -1,7 +1,5 @@
 // @ts-check
-// Contract 5.15, part 2, as the page draws it: what a turn brought stands in that turn, one card each. A card is
-// made once for its key and written over after that, so focus and an open detail stay. Every text of a value is
-// written with textContent.
+// Every text of a value is written with textContent.
 import ICONS from './icons.js'
 import {plain} from './references.js'
 import {button, element, sizeText} from './request-card.js'
@@ -18,7 +16,7 @@ const STATES = {
   reported: 'Reported',
   failed: 'Failed'
 }
-// The reasons are codes of Contract N. The page says them in its own words, and one it does not know by its name.
+// A reason code that the page does not know is shown by its name.
 const REASONS = {
   needs_person: 'Only you can do this.',
   declined: 'You declined this.',
@@ -172,7 +170,7 @@ function childCard(document, {shell}) {
       const part = next.summary
       write(summary, part?.text ?? '')
       write(cut, part && part.text !== null && part.length > part.text.length ? 'Only the start is shown here.' : '')
-      // The transcript keeps a fold open by this mark when it draws the row anew (Contract 5.14, 5).
+      // The transcript keeps a fold open by this mark when it draws the row anew.
       left.setAttribute('data-fold', keyOf(next))
       left.hidden = !next.left.length || !!next.using
       const items = JSON.stringify(next.left)
@@ -286,7 +284,7 @@ function leftCard(document, {store, preview}) {
   }
 }
 
-// The pages of luma.navigate, by the name that SHELL.go takes (Contract 5.2). The app and the portal have each.
+// Both the app and the portal have each of these pages.
 const PAGES = [
   'home',
   'pool',

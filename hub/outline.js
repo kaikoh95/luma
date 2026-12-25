@@ -19,7 +19,6 @@ export async function outline(hub,{brief,target=baseId},self=baseId) {
   const capabilities=device.capabilities.filter(k=>Object.hasOwn(catalog,k))
   const context=capabilities.map(k=>catalog[k]).concat('Wait [integer] minutes between actions').join('\n')
   return hub.withModel(async()=>{
-    // Contract 6.7: one call through the engine's port. The instruction is that of hub/intelligence.js:98.
     const prompt=requestFor({text:brief,capabilities,context},'--outline')
     const made=await hubHelper(hub,{self,purpose:'outline',
       input:{system:prompt.system||null,user:prompt.user,schema:prompt.format??null}})

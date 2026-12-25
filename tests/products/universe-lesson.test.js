@@ -1,5 +1,3 @@
-// What a lesson is (Contract 5.23): where it goes, the entry and its undo. The graphs are made by hand, and every value
-// is made up.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {sha} from '../../hub/engine-identity.js'

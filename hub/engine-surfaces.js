@@ -1,6 +1,5 @@
 // @ts-check
-// What belongs to Luma. Every executor of step 3 asks this file, so there is no second list (Contract 3A).
-// It fails closed: an address or app that it cannot judge is refused.
+// Fails closed: an address or app that it cannot judge is refused.
 
 export const passport = 'https://kaikoh.io'
 

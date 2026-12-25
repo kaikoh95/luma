@@ -1,5 +1,3 @@
-// Contract 5.15, 3: a result in its fitting form. Every value is plain data copied from the contract. The client,
-// the shell and the preview only record what they are asked.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {choose, draw, propose, saveToNote, toCsv, validate, viewer} from '../../web/chat-present.js'
@@ -567,7 +565,7 @@ test('diagram draws through the shell where a part added it, else the source tex
   assert.equal(named(none.host, 'Copy'), undefined)
 })
 
-// The fixed set of Contract 5.15, SCORE: an answer, what it was made from, and the format that fits it.
+// Each fixture is an answer, what it was made from, and the format that fits it.
 const md = (head, rows) =>
   [
     `| ${head.join(' | ')} |`,

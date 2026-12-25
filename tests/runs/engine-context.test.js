@@ -1,5 +1,4 @@
-// Contract E: the shipped context part over the shipped access and isolation and a view made of plain data.
-// The fixed instructions are compared by length or as a yes or no alone, so that no failed check prints them.
+// Fixed instructions are compared by length or as yes or no alone, so that a failed check never prints them.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {cacheKey, createContext, discovery, instructions} from '../../hub/engine-context.js'
@@ -519,7 +518,6 @@ test("A connection's look-up finds only what its read rights cover, and so does 
   }
 })
 
-// Contract 5.21, IN A TURN: the readers of a turn are the host of the model and the target machine.
 const entriesFor = (...sets) =>
   sets.map(([id, ...machines]) => entry(id, {universe: 'u1', restrictedTo: machines, body: {text: 'words of ' + id}}))
 const three = () => [universe('u1', null), ...entriesFor(['eA', A], ['eB', B], ['eAB', A, B])]
@@ -574,7 +572,7 @@ test('a guidance item of a locked Universe and a restricted one are named in lef
     assert.ok(!JSON.stringify(built).includes(words))
 })
 
-test('a greeting: guidance as before and no entry, counted as Contract E says', () => {
+test('a greeting: guidance as before and no entry', () => {
   const made = world({
     rows: [universe('u1', {text: 'Keep it short', revision: 1}), ...entriesFor(['e1'])].map(row =>
       row.kind === 'universe-entry' ? {...row, restrictedTo: 'none'} : row
@@ -614,7 +612,7 @@ test('a mention of a restricted entry does not bring it in', () => {
   assert.ok(!JSON.stringify(built).includes('words of eB'))
 })
 
-test('each case of the tests of step 2 and of 5e stays', () => {
+test('each case of the earlier tests stays', () => {
   // A part made without machineId, asked without a target: the host of the route is the one reader, as before.
   const made = world({
     rows: [...three(), universe('u2', {text: 'Use pounds', revision: 1}, {restrictedTo: [B]})],

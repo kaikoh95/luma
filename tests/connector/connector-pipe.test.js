@@ -1,6 +1,4 @@
-// Contract 5.28, the hub's side on Windows: hub/connector-pipe.js over a pair of streams in memory, because a
-// deterministic test opens no socket. The test stands where Luma.exe would: it hands a connection over, writes the
-// secret and the peer line, and then the agent's bytes.
+// The streams are in memory, because a deterministic test opens no socket; the test stands where Luma.exe would.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {once} from 'node:events'

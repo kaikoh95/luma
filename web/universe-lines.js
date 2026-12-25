@@ -1,6 +1,5 @@
 // @ts-check
-// Contract 5.21, WHAT A DROP MEANS. The map draws and calls this at the release of a drag. No drawing and no
-// pointer code is here, and nothing about rights is decided here: check and effect of the client do that.
+// Nothing about rights is decided here: check and effect of the client do that.
 import {universeId} from './universe-crypto.js'
 
 /** @typedef {string[]|'none'} Readers the machines an entry is held to, or 'none' where it is not narrowed */

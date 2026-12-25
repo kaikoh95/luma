@@ -130,7 +130,6 @@ test('a reply that comes before its question ends in the question’s turn, and 
   assert.deepEqual(early.body, joined(question, answer).body)
 })
 
-// A view of one run, with the functions of Contract J that the join reads.
 function viewOf({state = 'done', reason = null, requester = {kind: 'coordinator', id: 'm1'}, calls = [], rows = {}}) {
   const run = {
     id: 'run_a',

@@ -1,5 +1,4 @@
 // @ts-check
-// Contract 5.18, 2: the calendar of a schedule and the ID of an occurrence. Pure.
 // TIMING = {cadence, firstAt, timeZone, minutes|null}, as today's schedule has them.
 
 import {createHash} from 'node:crypto'

@@ -1,7 +1,5 @@
 // @ts-check
-// Contract 5.14, part 3: what one page holds of its chats. The page and the popup read the same store. Send, queue,
-// steer, stop, undo and send again each do one thing once: what has to leave is in the outbox under its key before
-// the first request, and every later try carries that key. It draws nothing.
+// What has to leave is in the outbox under its key before the first request, and every later try carries that key.
 import {apply, open as openLive} from './turn-stream.js'
 import {pageClock} from './engine-client.js'
 import {firstOf, sendable} from './universe-now.js'
@@ -409,7 +407,7 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
     return work
   }
 
-  // keep: an utterance of a call never touches the draft (Contract 5.14, 8), so nothing is there to undo either.
+  // keep: an utterance of a call never touches the draft, so there is nothing to undo.
   async function post(c, draft, {queued = /** @type {any} */ (null), keep = false} = {}) {
     const key = uuid()
     made.add(key)

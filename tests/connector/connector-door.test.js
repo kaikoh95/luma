@@ -1,5 +1,4 @@
-// Contract 5.6 put together: hub/connector-door.js over a real host in a temporary folder, its channels in memory. The
-// socket is a double that writes a route file and keeps what it was told, so no test opens a socket.
+// The socket is a double, so no test opens a socket.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {existsSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
@@ -626,10 +625,10 @@ test('the launcher holds a call while Luma asks, and goes on with it after Allow
   assert.equal((await held).problem, null)
 })
 
-// What the program shows in its own window (mender-77).
+// What the program shows in its own window.
 const forms = {elicitation: {}}
 const taskOf = (w, key) => ({machine: w.host.machine, provider: 'codex', goal: 'Tidy up', key: key.repeat(22)})
-// The door's own parts, over a view in which the record has access 'all' (hub/connections.js of mender-75 writes it).
+// The door's own parts, over a view in which the record has access 'all'.
 const allowAll = w => () => {
   const {host, time} = w
   const channel = w.socket.channelOf(peer)

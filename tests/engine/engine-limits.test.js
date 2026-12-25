@@ -1,4 +1,3 @@
-// Contract L, OVER THE RATE: what admit counts of the calls it refuses, and what over() takes out.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createLimits} from '../../hub/engine-limits.js'

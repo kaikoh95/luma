@@ -1,6 +1,5 @@
 // @ts-check
-// Contract 5.19: the device actions of one machine as work for its executor, and what that machine has told of its
-// apps and its Shortcuts. It does nothing by itself: act and inventory are handed in.
+// It does nothing by itself: act and inventory are handed in.
 import {toolRows} from './action-registry.js'
 import {limits} from './engine-contract.js'
 import {sha} from './engine-identity.js'

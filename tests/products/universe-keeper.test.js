@@ -1,6 +1,4 @@
-// Contract 5.21, THE KEEPER and THE DOOR: the rows follow the document, and are empty when access ends. A journal
-// over the simulated store, the scripted clock and two made-up sources. Two tests use today's own routes over a
-// folder of their own.
+// The rows follow the document and are empty once access ends.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {join} from 'node:path'
@@ -38,7 +36,7 @@ const entry = (n, more = {}) => ({
 })
 const graphOf = (name, entries, universes = []) => ({schema: 1, name, entries, themes: [], edges: [], universes})
 
-// A SOURCE whose state, version and document a test sets, and which counts what is asked of it.
+// A source whose state, version and document a test sets, and which counts what is asked of it.
 function source(scope) {
   const s = {
     state: 'none',

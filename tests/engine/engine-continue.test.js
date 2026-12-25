@@ -1,5 +1,4 @@
-// Contract E, CONTEXT, what a follow-up knows. No assertion here reads a part other than history and references:
-// the others hold text that is written for a model.
+// No assertion here reads a part other than history and references: the others hold text that is written for a model.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {join} from 'node:path'

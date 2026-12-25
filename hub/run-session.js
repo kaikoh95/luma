@@ -1,15 +1,4 @@
-// Contract 5.20: the live sessions of this machine. A session is the thing that one running operation works on.
-// It lives in memory, only while the operation runs, and nothing of it is written anywhere. This file imports
-// nothing: the clock, the ids and everything that touches a target are handed in.
-//
-// THE HOOKS, as the one who begins a session gives them. A hook that is null takes its control away.
-//   takeover(by)          raises the generation of the lease. {ok:false, code} or a throw: nothing is taken
-//   handback(by)          looks at the target afresh -> {ok:true} | {ok:false, code}
-//   frame()               -> Promise<{data, width, height} | null>, as tabs.frame
-//   input({seq, input})   -> Promise<{ok, applied, code}>, as tabs.touch. The provider adds its own target
-//   private(by)           hides the target. {ok:false, code} or a throw keeps it hidden all the same
-//   allowed(by)           -> null | code, synchronous
-// end('expired') is how the work says that its deadline passed in a hold. Every other outcome shows no reason.
+// A session lives in memory only and nothing of it is written anywhere. A hook that is null takes its control away.
 
 const kinds = ['tab', 'beam', 'app', 'screen', 'program']
 const reasons = [

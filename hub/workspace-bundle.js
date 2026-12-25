@@ -1,5 +1,4 @@
-// Contract 4F, BUNDLE: a folder that carries a workspace sealed. head.json is neither secret nor trusted.
-// records and chunks/<file>/<index> hold boxes, and inventory is the sealed list of what has to be there.
+// head.json is neither secret nor trusted, and inventory is the sealed list of what has to be there.
 import {createDecipheriv, createHash, randomUUID} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 import {lstat, mkdir, open, readFile, readdir, rename, rm} from 'node:fs/promises'

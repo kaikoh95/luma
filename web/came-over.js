@@ -1,7 +1,5 @@
 // @ts-check
-// What came across at the first start of v1 (Contract 6.1, the report; 6.6, WHERE THE KEY LIES; 6.9, OLD WEB CHATS
-// THAT ARE LOCKED). Three parts of a page: the entry 'From before the update' of Storage, the one notice of Home,
-// and the question that a browser asks before its locked chats leave it. Nothing here removes the folder of before.
+// Nothing here removes the folder of before.
 import {sheets, veil} from './loading-shell.js'
 import {sizeText} from './request-card.js'
 
@@ -240,7 +238,7 @@ export function cameOverNotice(shell, parts = {}) {
     }
     if (disposed || !before || store.get(SEEN + before.at)) return
     await sheets(document, styles)
-    // Where the key lies in the keychain, a recovery key is the one next step (Contract 6.6). It is never forced.
+    // A recovery key is offered as the next step and is never forced.
     let key = false
     if (shell.surface === 'app')
       try {
@@ -288,8 +286,8 @@ export function cameOverNotice(shell, parts = {}) {
 }
 
 /**
- * The question of a browser that holds locked chats of before (Contract 6.9, row 19). It asks once. run, the
- * hand-over, is called only after a clear yes, then and at every later visit. A no leaves the box as it is.
+ * The question of a browser that holds locked chats of before. It asks once. run, the hand-over, is called only
+ * after a clear yes, then and at every later visit. A no leaves the box as it is.
  * @template T
  * @param {{box: string, run: () => Promise<T>, host: any, document?: Document, store?: any}} given box is the file
  *   name of the box of this browser, host the element that takes the question

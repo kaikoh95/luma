@@ -1,4 +1,3 @@
-// Contract 5.26, part 2: sign-in at the hosted Worker, the pure checks. Every value is made up.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {isPrivate} from '../../site/connector/address.js'

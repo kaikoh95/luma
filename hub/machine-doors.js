@@ -1,6 +1,5 @@
 // @ts-check
-// Contract 5.20: the doors of the live sessions of this machine. The portal reaches
-// them over the relay as the app does over HTTP. None reads or writes a workflow.
+// None of these doors reads or writes a workflow.
 
 const refused = code => Object.assign(Error(code), {code, status: code === 'not_found' ? 404 : 409})
 const text = value => typeof value === 'string' && value.length > 0

@@ -1,5 +1,3 @@
-// The page of goals and schedules (Contract 5.18), in a document of the tests, over a client that records what it
-// is asked and answers in the forms of the door (Contract 5.18, 7).
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'

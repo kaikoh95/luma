@@ -1,7 +1,5 @@
 // @ts-check
-// Contract 5.6, WATCH: what a sign-out, a sign-in, 90 idle days, a device that is gone and a time without the portal
-// do to the connections. It writes through host.change and host.end alone, so that cards, runs and bridges end in the
-// append that holds the connection.
+// Writes through host.change and host.end alone, so that cards, runs and bridges end in the same append.
 import {NO_ACCOUNT} from './connections.js'
 
 const idleMs = 90 * 86400000
@@ -26,7 +24,7 @@ export function createWatch({host, identity, clock, devices = null, tells = true
     closed = false,
     tail = Promise.resolve()
 
-  // CONFIRMED BY: the account that confirmed, or the registration where the account was not known.
+  // Confirmed by: the account that confirmed, or the registration where the account was not known.
   const sameOne = (by, who) =>
     (who.account !== null && by === who.account) || (who.registration !== null && by === registered + who.registration)
   // Only two known accounts can be known to differ, and only that ends a connection: an end is final.
@@ -64,7 +62,7 @@ export function createWatch({host, identity, clock, devices = null, tells = true
     return !device || device.native !== true || device.accountId !== record.account || device.shares !== 0
   }
 
-  // Contract 5.25, WHEN: the time that was set has passed since the later of its setting and the last contact.
+  // Counted from the later of the setting and the last contact.
   function late(record) {
     const contact = host.contact()
     return (

@@ -1,4 +1,4 @@
-// What the portal draws (Contract 6.9). Failures give counts and names, and print no source.
+// Failures give counts and names and never print source.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import test from 'node:test'

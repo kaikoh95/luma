@@ -1,5 +1,3 @@
-// The one product file that names every real part of the engine (Contract O). It puts nothing together: whoever
-// starts an engine calls these with its own ports. Nothing that hub/server.js loads imports it.
 import {openJournal} from './engine-journal.js'
 import {createRegistry, toolRows} from './action-registry.js'
 import {todayRows} from './action-rows-today.js'

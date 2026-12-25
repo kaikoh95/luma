@@ -1,6 +1,5 @@
 // @ts-check
-// Contract 5.9, PHONE: a phone's own AI as a route. The phone gets the person's newest text and nothing else: no
-// history, no instruction and no tool. Its answer is shown as written and nothing in it is run.
+// The phone gets the person's newest text and nothing else, and nothing in its answer is run.
 import {count} from './model-anthropic.js'
 
 const MOST = 1300

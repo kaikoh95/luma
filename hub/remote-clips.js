@@ -6,7 +6,6 @@ import {requireThat,clipWay} from './core.js'
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
 const unavailable='This attachment is no longer available.'
 
-// Contract 5.22: the clips and their files come from the rows, in today's form.
 const clipsFor=(hub,self,way)=>way.page(hub,self,{whole:true}).clips
 const chunk=(hub,self,way,clip,offset)=>way.download(hub,self,clip.id,offset).then(part=>{
   requireThat(part,404,unavailable)

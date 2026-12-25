@@ -1,8 +1,6 @@
 // @ts-check
-// Contract 5.15, part 1, as the page draws it: Agent activity of one turn, one component for both shells and the
-// popup, for a live turn and an old one. One order: summary, reason, steps, calls,
-// usage behind its own line. A value that is not known has no row and is never 0. Every node is made once and written over, so
-// nothing moves while details arrive. Every text of a value is written with textContent.
+// A value that is not known is never shown as 0.
+// Every text of a value is written with textContent.
 import {sheets} from './loading-shell.js'
 import {element} from './request-card.js'
 
@@ -20,7 +18,7 @@ export const STATES = {
   blocked: 'Blocked',
   reported: 'Reported'
 }
-// The reasons are codes of Contract N. The page says them in its own words, and one it does not know by its name.
+// A reason code that the page does not know is shown by its name.
 const REASONS = {
   needs_person: 'Only you can do this.',
   declined: 'You declined this.',
@@ -45,7 +43,7 @@ const REASONS = {
 }
 export const reasonText = code => (code ? (REASONS[code] ?? `Reason: ${String(code).replaceAll('_', ' ')}.`) : '')
 
-// The whole address stays one string (Contract 5.2).
+// The address stays one whole string.
 export const styles = ['/chat-turn.css']
 export const turnStyle = document => sheets(document, styles)
 

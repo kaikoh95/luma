@@ -1,5 +1,4 @@
-// Contract E, the context part: what a model is given, what it may look up, and the trace of what was sent.
-// It reads the view and the parts it is handed, and writes nothing.
+// Reads the view and the parts it is handed, and writes nothing.
 import {actorKey, fromConnection, limits} from './engine-contract.js'
 import {canonical, sha} from './engine-identity.js'
 import {turnReaders} from './engine-isolation.js'
@@ -112,7 +111,7 @@ function quotedBody({kind, body}) {
   return body
 }
 
-// Contract E: 'none' where nothing is restricted, [] where no machine is left.
+// 'none' where nothing is restricted, [] where no machine is left.
 const narrow = (held, only) =>
   only === 'none' ? held : held === 'none' ? [...only] : held.filter(machine => only.includes(machine))
 // A Universe's computers hide no item from a connected program: its grants say what it has (hub/engine-isolation.js).
@@ -187,7 +186,7 @@ export function createContext({
     }
     return held
   }
-  // The machines that read this turn: the one rule of Contract 5.21. machineId is the coordinator's own.
+  // machineId is the coordinator's own.
   const readersOf = (route, target) => turnReaders({host: route.host, target: target ?? null, coordinator: machineId})
   const mayRead = (view, requester, readers, item) => isolation.mayRead(view, requester, item, readers) === true
   const passes = (readers, only) =>
@@ -786,7 +785,7 @@ export function createContext({
     if (open) room -= Buffer.byteLength(open)
 
     // What a part of references leaves behind, besides the part.
-    // file: what the port reads at the call (THE PICKED FILES). No byte stands in a part.
+    // file: what the port reads at the call. No byte stands in a part.
     const giveReference = (item, given, file = null) => {
       const {kind, id, revision} = item
       parts.push({name: 'references', text: given, trusted: false, ...(file && {file})})
@@ -838,7 +837,7 @@ export function createContext({
               ? 'stale_revision'
               : null
         if (!reason && kind === 'media') {
-          // THE PICKED FILES: a person's pick goes as the file where this route takes it. A recording that it does
+          // A person's pick goes as the file where this route takes it. A recording that it does
           // not take goes as its transcript, as for every other requester.
           const as = picks(requester) ? sendsAs(item.body.type) : null
           const whole =
@@ -971,7 +970,7 @@ export function createContext({
     return {parts, instructions: 'reasoning-1', tools, manifest, left, learn, restrictedTo, bytes, path, offer}
   }
 
-  // SEARCH of Contract M over ID, title and line. The list comes in the fixed order, and the sort keeps it.
+  // The list comes in a fixed order, and the sort keeps it.
   function findTools(rights, requester, query) {
     const asked = [...new Set(words(query))]
     return registry

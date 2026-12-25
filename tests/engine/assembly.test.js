@@ -1,4 +1,3 @@
-// Contract 6.3: engineOf puts the engine together, in one fixed order, with the IDs of the first start.
 import assert from 'node:assert/strict'
 import {writeFileSync} from 'node:fs'
 import {test} from 'node:test'

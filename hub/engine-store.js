@@ -1,7 +1,4 @@
-// The container of the journal (Contract 4A): one SQLite file that one handle holds, with every text sealed. It is the
-// store port of Contract J. Nothing that the started hub loads today imports it.
-// A killed process loses nothing that was answered. A power cut may lose what was appended without flush, and no
-// test here cuts the power.
+// A killed process loses nothing that was answered, but a power cut may lose what was appended without flush.
 import {createCipheriv, createDecipheriv, randomBytes, randomUUID} from 'node:crypto'
 import {closeSync, existsSync, fsyncSync, openSync, statSync, unlinkSync} from 'node:fs'
 import {DatabaseSync} from 'node:sqlite'

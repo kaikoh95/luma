@@ -1,5 +1,3 @@
-// Contracts 5.24 part 3, 5.26 part 3 and 5.27 part 2: the class connector, the ops of the record, the wake and an
-// account link that ends, through the handler that both portals build from tasks(). Every value is made up.
 import assert from 'node:assert/strict'
 import {createHash, createHmac} from 'node:crypto'
 import {writeFileSync} from 'node:fs'

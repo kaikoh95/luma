@@ -1,5 +1,3 @@
-// Contract 5.18, 4: the actions of workflows, goals and schedules as a product of the engine. The store is made up
-// in memory, and nothing here takes a model, a machine or a network.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {Temporal} from '@js-temporal/polyfill'

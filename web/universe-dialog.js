@@ -1,7 +1,4 @@
 // @ts-check
-// Contract 5.21, THE PAGE: one dialog to look and to edit, for an entry, a theme and a line of an OPENED graph.
-// The frame, the stacking, Escape and the focus are LumaModal of web/theme.js: what is known about the item and its
-// content scroll in the body, and Delete stands at the start of the footer with the primary action at its end.
 import {BUILTINS, builtinTitles, builtinTotals} from './universe-builtin.js'
 import {notePreview} from './note-rich.js'
 import {noteEditor} from './note-editor.js'

@@ -1,4 +1,4 @@
-// The rows of the files of a chat. A change of a row raises its version (Contract R).
+// A change of a row raises its version.
 import {chars, id, row, keyed, cursor, revision, position, written} from './action-row-forms.js'
 
 export const rows = [

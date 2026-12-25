@@ -1,7 +1,5 @@
 // @ts-check
-// The Storage page (Contract 5.22; plan 05, Storage page). It owns no data: it lists what storage.list answers over
-// the bounded list and the search field of Contract 5.2, opens an original through SHELL.go, and sends an act only
-// after one question with the words of that act. It asks for no preview of any row.
+// This page owns no data, and sends an act only after one question.
 import {backupPanel} from './backup.js'
 import {cameOverPanel} from './came-over.js'
 import {pageClock} from './engine-client.js'
@@ -34,7 +32,6 @@ const KINDS = {
 }
 const STATES = {saved: 'Saved', draft: 'Draft', recoverable: 'Recoverable', unknown: 'Unknown'}
 const VERBS = {delete: 'Delete', recover: 'Recover'}
-// The words of the states of a take (Contract 5.12).
 const TAKES = {
   recording: 'Recording locally',
   finalising: 'Finalising',
@@ -68,7 +65,7 @@ const PAGE = 50,
 
 /**
  * Where the original of an item stands: the page and the ID that SHELL.go takes, or null where no surface has it.
- * @param {any} reference REFERENCE of Contract 5.3
+ * @param {any} reference REFERENCE
  * @param {any} item STORAGE ITEM
  * @returns {[string, string] | null}
  */
@@ -108,7 +105,7 @@ const deviceOf = shell => (shell.surface === 'portal' ? (shell.state()?.self ?? 
 export const styles = ['/storage.css', ...listStyles]
 
 /**
- * MOUNT of Contract 5.2. parts is for a test: the clock, the document, the opener and the store of the browser.
+ * parts is for a test: the clock, the document, the opener and the store of the browser.
  * @param {HTMLElement} host
  * @param {any} shell
  * @param {{takes: (() => Promise<{id: string, title: string, size: number, at: number, state: string}[]>) | null} | null} [seed]
@@ -121,9 +118,8 @@ export function mount(host, shell, seed, parts = {}) {
     client = shell.engine,
     ending = new AbortController()
   void sheets(document, styles)
-  // Backups are the owner's, in the app alone (Contract 6.6).
+  // Backups are the owner's, in the app alone.
   const backups = shell.surface === 'app' ? backupPanel(shell, {document}) : null
-  // What came across at the first start of v1 (Contract 6.1). Hidden on a new computer.
   const before = cameOverPanel(shell, {document, store: parts.store})
 
   /** @returns {HTMLElement} */

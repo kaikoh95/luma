@@ -21,8 +21,7 @@ const account = byId('account')
 const accountButton = byId('account-button')
 const accountPanel = byId('account-panel')
 const methodsVisible = () => !!methodsPanel && !settings.hidden && !methodsPanel.hidden
-// What this browser keeps of the workspace is cleared and counted by the workspace's own file (Contract 5.11, 6).
-// Nothing of it loads before the account menu opens.
+// Nothing of the workspace's own file loads before the account menu opens.
 const kept = () => import('/workspace-chats.js')
 let unsent
 // The sentence on edits that were not sent stands beside Sign out, and is asked each time the menu opens.

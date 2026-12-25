@@ -1,5 +1,3 @@
-// Contract 4E, WITH later, and Contract 5.27, WHAT A HOST DOES WITH EACH ANSWER: a real host in a temporary folder
-// over the simulated portal and the scripted clock.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {verify} from '../../hub/engine-fence.js'

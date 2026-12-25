@@ -1,4 +1,3 @@
-// What happened after a lost reply, read from the far end (Contract M, RECONCILER), over the world and its machines.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {contractVersion} from '../../hub/engine-contract.js'

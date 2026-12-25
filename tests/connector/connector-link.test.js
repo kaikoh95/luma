@@ -1,5 +1,3 @@
-// Contract 5.24, parts 2 to 6, as far as they stand in hub/cloud.js, hub/mac-link.js, hub/linked.js and
-// hub/server.js: the switch lines of the carried call and of the work of a second machine.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {openSend} from '../../hub/cloud.js'

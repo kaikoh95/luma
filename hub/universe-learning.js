@@ -1,7 +1,4 @@
-// Contract 5.23, THE LEARNER: a chat that rests teaches at most one lesson, in the last lane, with its source and an
-// undo that holds. The event of a chat's last turn has one value in the journal, which only goes forward, so no repeat,
-// restart or restore files twice. No ts-check: this file holds model instructions, and hub/universe.js, which it
-// imports, does too.
+// An event's value only goes forward, so no repeat, restart or restore files twice. No ts-check: this file and hub/universe.js hold model instructions.
 import {createHash, randomUUID} from 'node:crypto'
 import {limits} from './engine-contract.js'
 import {realClock} from './engine-clock.js'
@@ -117,7 +114,6 @@ const isObject = value => value !== null && typeof value === 'object' && !Array.
 const bytes = value => Buffer.byteLength(value)
 const refused = (code, status) => Object.assign(Error(code), {code, status})
 
-// The ID of the first graph of a document, by IDS of Contract 5.21.
 function firstId(origin, scope) {
   if (origin === 'local') return scope.slice('luma-local:'.length)
   const hex = createHash('sha256').update(scope).digest('hex')
@@ -145,7 +141,7 @@ function material({messages, evidence}, lessons) {
   return made()
 }
 
-// THE ANSWER of the model -> {lesson} | {none:<code>}.
+// The answer of the model -> {lesson} | {none:<code>}.
 function answered(reply, evidence, lessons) {
   if (bytes(reply) > ANSWER) return {none: 'too_long'}
   let said
@@ -284,8 +280,7 @@ export function createLearner({host, sources, clock, ask: callModel, routes = ()
     return home === 'none' && !firstUniverse(view) && spaces.length === 1 ? spaces[0].id : home
   }
 
-  // (1) of the ORDER -> {none:<code>} | {universe, origin, chat, found}. A lesson goes to the Universe that the chat
-  // is in now, or nowhere.
+  // -> {none:<code>} | {universe, origin, chat, found}. A lesson goes to the Universe that the chat is in now, or nowhere.
   function judge(chat) {
     const found = teaching(chat)
     if (!found.ok) return {none: found.why}
@@ -310,7 +305,7 @@ export function createLearner({host, sources, clock, ask: callModel, routes = ()
     return {route: {route: found.id, revision: found.revision, effort: fits ? effort : null}}
   }
 
-  // (3) to (5): one call -> {lesson} | {none} | {lost:true}.
+  // One call -> {lesson} | {none} | {lost:true}.
   async function call(run, {universe, origin, found}) {
     const graph = graphIn(await sources[origin].read(), origin, universe)
     if (!graph) return {none: 'closed'}
@@ -335,7 +330,7 @@ export function createLearner({host, sources, clock, ask: callModel, routes = ()
     evidence: evidence.find(one => one.receipt === entry.learning.evidence) ?? null
   })
 
-  // (6) to (8): everything is asked again, and the document is written under the version that was read.
+  // Everything is asked again, and the document is written under the version that was read.
   async function commit(event, run, lesson, {universe, origin, chat}) {
     const none = code => put(event, run, {state: 'none', code})
     for (let tries = 0; tries < WRITES; tries++) {
@@ -376,7 +371,7 @@ export function createLearner({host, sources, clock, ask: callModel, routes = ()
     return none('stale_revision')
   }
 
-  // (2) and what follows it. An error leaves asking, which the next sweep ends as filed or lost.
+  // An error leaves asking, which the next sweep ends as filed or lost.
   const flight = new Set()
   async function ask(event, run, judged) {
     flight.add(event)

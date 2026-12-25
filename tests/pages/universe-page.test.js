@@ -1,5 +1,3 @@
-// Contract 5.21, THE PAGE: the Universe page in parts. The page, its dialogs and its settings are the real files.
-// The map, the dialogs, the editor of a note, the client of a graph and the document are doubles.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'

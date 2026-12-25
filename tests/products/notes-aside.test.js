@@ -1,4 +1,3 @@
-// Contract 5.11, 4 and 7: previews and references of notes over an ADAPTER.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {handleNotePreviews} from '../../hub/note-previews.js'
@@ -38,7 +37,7 @@ const image = {id: 'image', name: 'view.png', kind: 'image', mime: 'image/png', 
 const file = {id: 'file', name: 'list.txt', kind: 'file', mime: 'text/plain', size: 5}
 const files = {sound: 'noise', heard: 'What was said', image: 'png', file: 'eggs!'}
 
-test("a message that names a long note with a transcript and a file gets its text and transcript from retrieve of hub/universe.js and no file (row 14), and a stale version is today's 409", async t => {
+test("a message that names a long note with a transcript and a file gets its text and transcript from retrieve of hub/universe.js and no file, and a stale version is today's 409", async t => {
   const long = 'A long note. '.repeat(4000)
   const row = note('n1', long, {attachments: [{...sound, size: 5}, image, file]})
   const hub = fakeHub(tempFolder(t))

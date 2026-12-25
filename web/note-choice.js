@@ -1,5 +1,4 @@
 // @ts-check
-// Contract 5.11, 6: the question that a held or refused change asks. It draws, and the caller acts.
 
 const element = (tag, className, text) => {
   const node = document.createElement(tag)

@@ -30,7 +30,7 @@ export function localUniverse(dir,keychain){
     connection(){
       return pending??=(async()=>{
         let saved=vault.all().local
-        // Never a fresh graph where one may have been (Contract 5.21). A first use that was cut left its mark, and goes on
+        // Never a fresh graph where one may have been. A first use that was cut left its mark and goes on.
         const mark=join(folder,'.new')
         if(saved?!read(graphPath) && !read(mark):!!read(graphPath))
           throw new Problem(503,'The local Universe cannot be opened on this machine.')

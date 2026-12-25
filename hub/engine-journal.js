@@ -1,7 +1,5 @@
 // @ts-check
-// The one serial writer of the engine (Contract J). Everything it must remember goes through transact.
-// The store, the clock, the state table and the contract versions are passed in. Its one import is read of
-// connector-standing.js, which is pure: the journal writes no switches that it refuses (Contracts Q and 5.25).
+// The one serial writer of the engine: everything it must remember goes through transact.
 /** @import {Clock, Entry, Store} from '../types/engine.js' */
 /** @typedef {{fn: (view: any) => any, flush: boolean, resolve: (value: any) => void, reject: (error: unknown) => void}} Job */
 import {read} from './connector-standing.js'
@@ -43,7 +41,7 @@ const isObject = value =>
   value !== null && typeof value === 'object' && [Object.prototype, null].includes(Object.getPrototypeOf(value))
 const isScalar = value =>
   value === null || typeof value === 'string' || typeof value === 'boolean' || Number.isFinite(value)
-// A field holds null only where Contract J, or the contract of the form it holds, gives it none: maybe and nullable.
+// A field holds null only through maybe and nullable.
 const sc = (value, at) => (isScalar(value) ? null : at)
 const val = (value, at) => (value !== null && isScalar(value) ? null : at)
 const id = (value, at) => (typeof value === 'string' ? null : at)
@@ -125,8 +123,7 @@ const ref = shape({...words('kind id account machine grant'), origin})
 const author = shape({...words('kind id'), label: oneOf('none')})
 const target = shape({...words('kind id'), ...maybe('revision')})
 const executor = shape(words('kind machine'))
-// All of the switches of a connection, by name. What a value may be is judged by read of Contract 5.25, for the
-// record or the admission that holds them.
+// What a value may be is judged by read() of hub/connector-standing.js.
 const switches = shape(
   fields('version reasoning_start task_and_workflow_start device_action own_note_save web_address', () => null)
 )
@@ -143,7 +140,7 @@ const admission = goodSwitches(
   ),
   ({connection, switches}) => ({id: connection, switches})
 )
-// A person's, or the standing grant that let the call through (Contract 5.25): that one has no surface and no card.
+// A standing grant has no surface and no card.
 const personApprover = later(words('kind id surface proofClass card digest at'), {answeredIn: val})
 const standingApprover = shape({
   ...words('kind id digest at'),
@@ -163,7 +160,7 @@ const receipt = shape({
   requester: ref
 })
 const usageFields = words('input cacheRead cacheWrite output reasoning source')
-// PRICE and COST of Contract L: whole micro-units of the currency, for a million tokens and for one row.
+// Whole micro-units of the currency: a price is for a million tokens, a cost for one row.
 const micro = (value, at) => (Number.isSafeInteger(value) && value >= 0 ? null : at)
 const priceForm = {currency: oneOf('USD'), source: id, at: micro}
 const orUnpriced = fields => (value, at) => (value === 'unpriced' ? null : within(fields, value, at))
@@ -209,7 +206,7 @@ const launch = later(
   },
   {guidance: id}
 )
-// The caps of Contract N, by name. A connection may hold any part of them. channels.label is a number of channels.
+// channels.label is a number of channels.
 const count = (value, at) => (Number.isFinite(value) ? null : at)
 const counts = names => some(Object.fromEntries(names.split(' ').map(name => [name, count])))
 const caps = some({
@@ -246,7 +243,7 @@ const connection = goodSwitches(
       approved: nullable(shape({by: present, at: val, surface: val})),
       holds: list(shape(words('kind by at')))
     },
-    // The time without the portal (Contract 5.25). An entry from before it has none, and reads as null.
+    // An entry from before this field has none and reads as null.
     {
       away: nullable(shape({after: oneOf(900000, 3600000, 86400000), since: count})),
       // Allow gave all that the owner has. asked is the request of a program that the owner has not allowed.
@@ -434,7 +431,7 @@ const uploadRow = (value, at) => {
   return wrong ? at + '.' + wrong : null
 }
 
-// A row of clips is a clip or the choice of days of an account (Contract 5.22). No engine part reads either.
+// A row of clips is a clip or an account's choice of days. No engine part reads either.
 const clipForm = shape({
   form: oneOf('clip'),
   ...words('id account workspace device createdAt'),
@@ -447,8 +444,7 @@ const clipForm = shape({
 const policyForm = shape({form: oneOf('policy'), ...words('id account workspace'), revision, days: oneOf(7, 30, 90, 0)})
 const clipRow = (value, at) => (value.form === 'policy' ? policyForm : clipForm)(value, at)
 
-// The rows of the other five tables (Contracts 4G and 5.22). Every field is there, and null only where the contract
-// says so. The sha of an edits row alone may be left out: only a save by the engine has one.
+// Only a save by the engine has the sha of an edits row, so it may be left out.
 const fourRows = {
   edits: later(
     {
@@ -911,7 +907,7 @@ function applyEntry(state, entry, group) {
       if (run) state.chats.get(run.chat).revision = entry.seq
       break
     case 'activity': {
-      // A usage row from before step 5 has no cacheWrite.
+      // An older usage row has no cacheWrite.
       const row =
         entry.kind === 'usage' && !Object.hasOwn(entry.row, 'cacheWrite') ? {...entry.row, cacheWrite: null} : entry.row
       state.activity.push({seq: entry.seq, at, kind: entry.kind, run: runId, row})
@@ -1173,7 +1169,6 @@ function viewOf(now) {
           (actor === null || actorKey(row.requester) === actor) &&
           (['waiting', 'running'].includes(standing(row)) || (since !== null && state().newestAt.get(row.run) >= since))
       ),
-    // Contract 4A: what a recovery has to look at, in the order of recent(null, 0).
     unsettled: () =>
       sorted(
         [...state().operations.values()].filter(

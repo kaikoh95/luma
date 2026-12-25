@@ -4,7 +4,7 @@ import {composer, REASONS} from '../../web/chat-composer.js'
 import {codes} from '../../hub/engine-contract.js'
 import {fakeDocument, flush} from './dom.js'
 
-// Plain data in the forms of the contracts: REFERENCE (5.3), QUEUE (5.13), providers.list and notes.manifest.
+// Plain data: a reference, the queue, providers.list and notes.manifest.
 const reference = (kind, id, more = {}) => ({
   v: 1,
   kind,
@@ -101,7 +101,7 @@ const queued = (state, reason = null, more = {}) => ({
   ...more
 })
 
-// A STORE of Contract 5.14, 3, as far as the composer asks it. holdUndo keeps the Undo over a change of the draft.
+// holdUndo keeps the Undo over a change of the draft.
 function storeDouble({holdUndo = false, where = 'device'} = {}) {
   const chats = new Map(),
     listeners = new Set(),
@@ -399,7 +399,7 @@ test('another draft there: Replace, Put behind and Keep mine. Another chat: no U
   assert.ok(shared.of('c1').undo)
 })
 
-test('each reason of Contract 5.13 has its sentence, with Send, Edit and Discard. While a card waits: Send as steering, and the words that nothing is approved', async t => {
+test('each reason of a held follow-up has its sentence, with Send, Edit and Discard. While a card waits: Send as steering, and the words that nothing is approved', async t => {
   const own = [
     'stopped',
     'unknown',
@@ -413,7 +413,6 @@ test('each reason of Contract 5.13 has its sentence, with Send, Edit and Discard
   const reasons = [...own, ...Object.keys(codes)]
   assert.equal(reasons.length, 42)
   assert.deepEqual(Object.keys(REASONS), reasons)
-  // The codes of Contract N say their fixed sentence, with 'this request' where an operation is named.
   for (const code of Object.keys(codes))
     assert.equal(REASONS[code], codes[code].sentence.replaceAll('{operation}', 'this request'))
   assert.equal(new Set(Object.values(REASONS)).size, reasons.length)

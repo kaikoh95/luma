@@ -1,4 +1,3 @@
-// The store port of Contract J, on the store of the product.
 import assert from 'node:assert/strict'
 import {join} from 'node:path'
 import {test} from 'node:test'

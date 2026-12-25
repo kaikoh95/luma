@@ -1,4 +1,4 @@
-// The rows of chats. A change of a row raises its version (Contract R).
+// A change of a row raises its version.
 import {int, id, LOCAL, row, cursor} from './action-row-forms.js'
 
 const chats = (name, title, line, properties, required, over) =>

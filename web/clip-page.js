@@ -1,7 +1,5 @@
 // @ts-check
-// The clipboard history of v1, one page for the app and the portal (Contract 5.22; Contract 5.2). One bounded list
-// over clipboard.page, whose search asks the door over every clip. What changes a clip goes through SHELL.today
-// with today's operations, each only on the surface that has it today: the portal reads clips and deletes none.
+// The portal reads clips and deletes none.
 import {pageClock} from './engine-client.js'
 import {createList, styles as listStyles} from './list-window.js'
 import {sheets} from './loading-shell.js'
@@ -57,7 +55,7 @@ async function asPNG(blob) {
 }
 
 /**
- * MOUNT of Contract 5.2. The app's shell may hand in seed.files = {download(clip), copyImage(clip),
+ * The app's shell may hand in seed.files = {download(clip), copyImage(clip),
  * preview(clip, signal) -> Promise<Blob>}, today's own ways to the bytes of a file there. parts is for a test.
  * @param {HTMLElement} host
  * @param {any} shell
@@ -200,7 +198,7 @@ export function mount(host, shell, seed, parts = {}) {
     return {items: got.clips, next: got.cursor}
   }
 
-  // One refresh at a time: a burst of changes asks once more after the one that runs (Contract 5.2).
+  // One refresh at a time: a burst of changes asks once more after the one that runs.
   function refresh() {
     if (running) {
       again = true

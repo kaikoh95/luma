@@ -104,7 +104,7 @@ export function createHarness(over = {}) {
     },
     activity: {refused: () => ({entries: []})},
     cards: createCards({registry: reg, limits}),
-    // The gate asks size for every ask (THE PICKED FILES), so a stand-in that brings none gets the real one.
+    // The gate asks size for every ask, so a stand-in that brings none gets the real one.
     routes: {size: createRoutes().size, ...over.routes},
     catalogue: {machine: () => ({account}), routes: () => [], ...over.catalogue},
     products: {item: () => null, precheck: () => ({ok: true}), ...over.products},

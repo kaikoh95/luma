@@ -1,7 +1,5 @@
 // @ts-check
-// Contract 6.6, BACKUP: the six entries of the Storage page, the one backup a day while Luma runs, and the opening of
-// a backup on an empty folder. All of it stands over backup, checkBackup and restore of Contract 4F. The recovery
-// key is given once, in the answer of the call that made it. Luma keeps its public half alone.
+// The recovery key is given once, in the answer that made it. Luma keeps only its public half.
 import {existsSync, readFileSync} from 'node:fs'
 import {readdir, rm, stat} from 'node:fs/promises'
 import {basename, isAbsolute, join} from 'node:path'
@@ -42,8 +40,7 @@ function headOf(dir) {
 
 /**
  * @param {{host: any, clock?: import('../types/engine.js').Clock, carry?: any, keyIn?: 'keychain'|'file'}} given
- *   host is that of startHost. carry is the CARRY of Contract 5.21, so that the local Universe goes along with its
- *   key. keyIn says where the wrapping key of this host lies.
+ *   carry lets the local Universe go along with its key. keyIn says where the wrapping key of this host lies.
  */
 export function createBackups({host, clock = realClock(), carry = null, keyIn = 'file'}) {
   const {record} = host.inside
@@ -260,8 +257,7 @@ export function createBackups({host, clock = realClock(), carry = null, keyIn = 
 }
 
 /**
- * 'Open a backup' of a new, empty Luma: restore of Contract 4F with the key that the owner kept. from is one backup,
- * or the folder that holds them, and then the newest is taken.
+ * from is one backup, or the folder that holds them, and then the newest is taken.
  * @param {{dir: string, from: string, secret: string, secrets: any, program: string, carry?: any, portal?: any,
  *   fence?: boolean, onStep?: (name: string) => unknown}} given
  * @returns {Promise<{epoch: number, backupAt: number, lost: string[], locked: string[]}>}

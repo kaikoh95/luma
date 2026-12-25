@@ -21,7 +21,6 @@ const keys = {key: chars(64), separate_from: chars(64)}
 const role = chars(32),
   name = chars(200)
 
-// Contract R as changed by part 5g, copied as data.
 const INPUTS = {
   'desktop.inspect': object({machine: chars(64), application: chars(120)}, ['machine', 'application']),
   'desktop.activate': object(

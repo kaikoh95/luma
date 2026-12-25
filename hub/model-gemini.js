@@ -1,4 +1,4 @@
-// Contract 5.9, THE ADAPTERS OVER HTTP, gemini. No word of an error that a provider sends leaves this file.
+// No word of an error that a provider sends leaves this file.
 import {adapter, count, effortOf} from './model-anthropic.js'
 import {prompt} from './model-wire.js'
 

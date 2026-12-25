@@ -1,4 +1,4 @@
-/* The page of notes of v1 (Contract 5.11, 6). What bounds the list is set by note-page.js itself. */
+/* What bounds the list is set by note-page.js itself. */
 .note-page-root{gap:12px}
 .note-page-note{min-width:0}
 .note-page-signin{padding:24px 16px;text-align:center}

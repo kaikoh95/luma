@@ -1,5 +1,4 @@
 // @ts-check
-// Where the pages of v1 take the place of today's in the portal (Contracts 5.2, 5.6 and 5.10).
 
 // The shell mounts an entry only while its class stands at v1, so nothing of it loads before.
 export function productPages() {

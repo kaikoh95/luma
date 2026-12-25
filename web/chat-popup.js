@@ -1,7 +1,4 @@
 // @ts-check
-// Contract 5.14, part 9: the popup is the same chat in a smaller frame. It draws the view of web/chat-page.js from
-// the same store, so turns, composer, call, place, folds and draft are those of the full chat. Its controls (Chats,
-// Clipboard and the full chat) stand in the bar of the panel around it, as they did before v1.
 import {iconed} from './chat-composer.js'
 import {ENDS, STATES} from './chat-list.js'
 import {chatView, styles} from './chat-page.js'
