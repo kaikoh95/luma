@@ -1,4 +1,4 @@
-// Contract 5.23, what a lesson is: which chat teaches, the switch, where the lesson goes, the entry and its undo.
+// Contract 5.23, what a lesson is: which chat teaches, the switch, the entry and its undo.
 // Pure: no model, no journal and no clock of its own. The entry itself is made by recordLesson of today's
 // hub/universe.js, whose rules stay. This file has no type check, because that file holds model instructions.
 import {randomUUID} from 'node:crypto'
@@ -101,20 +101,6 @@ export const eventOf = ({digest, workspace, run}) =>
   digest(['lesson', workspace, run])
     .replace(/^sha256:/, '')
     .slice(0, 32)
-
-// read: the Universe of each entry that the chat read. open: the Universes that are open, learning true where each may
-// learn. Two graphs are never two destinations.
-export function destinationOf({read, open}) {
-  const may = open.filter(one => one.learning)
-  const sources = [...new Set(read)]
-  if (sources.length === 1) {
-    const source = open.find(one => one.id === sources[0])
-    return source?.learning ? {universe: source.id} : {none: source ? 'off' : 'closed'}
-  }
-  if (sources.length > 1) return sources.some(id => may.some(one => one.id === id)) ? {pending: true} : {none: 'off'}
-  if (may.length === 1) return {universe: may[0].id}
-  return may.length ? {pending: true} : {none: open.length ? 'off' : 'closed'}
-}
 
 // The lessons of a graph that are nearest to the words, best first.
 export function nearest(graph, words, most = 3) {

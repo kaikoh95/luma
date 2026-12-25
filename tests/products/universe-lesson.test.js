@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import {sha} from '../../hub/engine-identity.js'
 import {credentialIn} from '../../hub/universe.js'
 import {newUniverse} from '../../web/universe-client.js'
-import {destinationOf, eventOf, fileLesson, undoLesson, withdrawSource} from '../../hub/universe-lesson.js'
+import {eventOf, fileLesson, undoLesson, withdrawSource} from '../../hub/universe-lesson.js'
 
 // 24 December 2026, 10:00 UTC
 const T0 = 1798106400000
@@ -52,25 +52,6 @@ const filing = x => ({
 })
 const at = t => t.mock.timers.enable({apis: ['Date'], now: T0})
 const copy = value => structuredClone(value)
-
-test('one Universe read, two read, none read with one open, and none that may learn', () => {
-  const a = {id: 'uni-a', learning: true},
-    b = {id: 'uni-b', learning: true},
-    off = {id: 'uni-off', learning: false}
-  // Every entry read belongs to one Universe: there, whatever else is open.
-  assert.deepEqual(destinationOf({read: ['uni-a', 'uni-a'], open: [a, b]}), {universe: 'uni-a'})
-  // Two graphs read are not two destinations: the owner chooses.
-  assert.deepEqual(destinationOf({read: ['uni-a', 'uni-b'], open: [a, b]}), {pending: true})
-  assert.deepEqual(destinationOf({read: [], open: [a]}), {universe: 'uni-a'})
-  assert.deepEqual(destinationOf({read: [], open: [a, off]}), {universe: 'uni-a'})
-  assert.deepEqual(destinationOf({read: [], open: [a, b]}), {pending: true})
-  // None that may learn: an opt-out, a source that is not open, and nothing at all.
-  assert.deepEqual(destinationOf({read: [], open: [off]}), {none: 'off'})
-  assert.deepEqual(destinationOf({read: ['uni-off'], open: [a, off]}), {none: 'off'})
-  assert.deepEqual(destinationOf({read: ['uni-off', 'uni-b'], open: [off, {...b, learning: false}]}), {none: 'off'})
-  assert.deepEqual(destinationOf({read: ['uni-locked'], open: [a]}), {none: 'closed'})
-  assert.deepEqual(destinationOf({read: [], open: []}), {none: 'closed'})
-})
 
 test('one event for a run, and another for another run', () => {
   const event = eventOf({digest: sha, workspace: 'ws-1', run: 'run_1'})

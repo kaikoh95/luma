@@ -10,7 +10,7 @@ import {canAttach, markLocalNote, visibleNotes} from './local-work.js'
 import {item} from './note-item.js'
 import {noteWriter} from './note-writing.js'
 import {transcriptsOf} from './note-transcripts.js'
-import {written as storedName} from './universe-home.js'
+import {isThere, written as storedName} from './universe-home.js'
 import {createNotesFiles, noteFileLimits, speechEngine} from './notes-files.js'
 import {createNotesService, notesOf} from './notes-service.js'
 import {handlesNotes, mustAttach, page, previewsOf, removeShared, shareNote} from './organizer.js'
@@ -378,16 +378,21 @@ export function notesToday({host}) {
   }
 
   // The Universe that a note is in, for what goes along when a model writes in it: 'none' is the first.
-  const universeOf = id => {
-    const stored = view.row('notes', id)
-    if (!stored) return undefined
-    const universe = storedName(view, stored.universe)
+  const described = name => {
+    const universe = storedName(view, name)
     return {id: universe, origin: universe === 'none' ? 'local' : view.row('universes', universe)?.body.origin}
   }
+  const universeOf = id => {
+    const stored = view.row('notes', id)
+    return stored ? described(stored.universe) : undefined
+  }
+  // The same for a note that is not saved yet, whose page names the Universe by its ID.
+  const universeNamed = id => (isThere(view, id) ? described(id) : null)
 
   const api = {
     offline: false,
     universeOf,
+    universeNamed,
     handle,
     handles: handlesNotes,
     notebook,

@@ -373,7 +373,7 @@ test('no function of a SOURCE makes a key, a graph or a file over an empty folde
 
 test('hub.adapters with knowledge null: strict is true, and lesson-undo and lesson-choose are refused with 503 coordinator_offline', async t => {
   const w = world(t, {adapters: {knowledge: null}})
-  for (const op of ['lesson-undo', 'lesson-choose'])
+  for (const op of ['lesson-undo', 'proposal-no'])
     await assert.rejects(w.runtime.enrollment('web', {op, event: 'les_made_up'}), refusal(503, 'coordinator_offline'))
 
   // changed does nothing, and the other routes of today over a graph go on.
@@ -387,17 +387,17 @@ test('hub.adapters with knowledge null: strict is true, and lesson-undo and less
   assert.equal(w.sources.local.state(), 'open')
 })
 
-test('lesson-undo and lesson-choose go to the adapter for the owner alone, and with no adapter they are refused', async t => {
+test('lesson-undo and proposal-no go to the adapter for the owner alone, and with no adapter they are refused', async t => {
   const asked = []
   const lesson = async (op, data) => (asked.push([op, data]), {ok: true, op})
   const w = world(t, {adapters: {knowledge: {changed() {}, lesson}}})
   const undo = {op: 'lesson-undo', event: 'les_made_up'}
-  const choose = {op: 'lesson-choose', event: 'les_made_up', universe: first}
+  const no = {op: 'proposal-no', draft: 'draft_made_up'}
   assert.deepEqual(await w.runtime.enrollment('mac', undo), {ok: true, op: 'lesson-undo'})
-  assert.deepEqual(await w.runtime.enrollment('web', choose), {ok: true, op: 'lesson-choose'})
+  assert.deepEqual(await w.runtime.enrollment('web', no), {ok: true, op: 'proposal-no'})
   assert.deepEqual(asked, [
     ['lesson-undo', undo],
-    ['lesson-choose', choose]
+    ['proposal-no', no]
   ])
   await assert.rejects(w.runtime.enrollment('guest', undo), error => error.status === 403)
   assert.equal(asked.length, 2)

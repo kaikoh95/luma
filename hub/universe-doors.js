@@ -94,7 +94,6 @@ export function knowledgeToday({host}) {
       if (op === 'line-keep' || op === 'line-remove') return decide(host, {op, a: data.a, b: data.b})
       const learner = hosts.get(host)?.learner
       if (!learner) throw missing()
-      if (op === 'lesson-choose') return learner.choose({event: data.event, universe: data.universe})
       if (op === 'lesson-undo') return learner.undo({event: data.event})
       if (op === 'proposal-no') return learner.decline({draft: data.draft})
       throw missing()
