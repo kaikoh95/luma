@@ -2,7 +2,7 @@
 import {asks, asText, codes, fromConnection, pageData} from './engine-contract.js'
 import {roomOf} from './engine-context.js'
 import {canonical} from './engine-identity.js'
-import {levels} from './engine-levels.js'
+import {levels, ownMode, runMode} from './engine-levels.js'
 import {mayGoWhole, runsWhole} from './engine-routes.js'
 
 // What the person is told where the AI refused for a reason of its own.
@@ -183,7 +183,18 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
     })
     if (!chosen.ok) return {ok: false, code: chosen.code, reason: chosen.reason, ...(chosen.at && {at: chosen.at})}
     if (whole && runsWhole(chosen.route)) {
-      const run = wholeInput(chosen, picked[chosen.why], input, known)
+      // A connection's call is never filled: it keeps the mode 'default', which its standing grants name.
+      const chosenMode = fromConnection(requester)
+        ? () => null
+        : machine =>
+            ownMode(view, {
+              machine,
+              provider: chosen.route.provider,
+              chat: opened?.chat ?? chat ?? input.chat ?? null,
+              automation: opened?.automation?.id ?? null,
+              action: 'luma.ask'
+            })
+      const run = wholeInput(chosen, picked[chosen.why], input, known, chosenMode)
       if (run) return {ok: true, call: null, whole: run, entries: []}
       // The program is not on the computer that the message names, so it takes no message and no picture of it.
       if (size.over || size.images || size.audio || size.pdf)
@@ -222,7 +233,7 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
 
   // The input of the run that takes a message whole: on the computer that the message names, with the program, the
   // model, the effort and the permission mode that were chosen. null where that computer has not got that program.
-  function wholeInput({route}, pin, input, known) {
+  function wholeInput({route}, pin, input, known, chosenMode) {
     const there = input.machine ?? route.host
     const found =
       there === route.host
@@ -230,6 +241,7 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
         : known.find(one => one.host === there && one.provider === route.provider && runsWhole(one))
     if (!found) return null
     const {provider, model} = found
+    const mode = pin?.mode ?? chosenMode(there)
     return {
       machine: there,
       provider,
@@ -237,7 +249,7 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
       ...(input.references?.length && {references: input.references}),
       ...(model !== 'undisclosed' && {model}),
       ...(pin?.effort && {effort: pin.effort}),
-      ...(pin?.mode && {mode: pin.mode})
+      ...(mode && {mode})
     }
   }
 
@@ -570,9 +582,16 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
           // A step has no key, and validate refuses an input that holds one.
           const {key, separate_from, wait, ...input} = use.input
           const action = handOver ? 'tasks.run' : offered.get(use.name)
+          const given = handOver ? {machine: input.machine, provider: input.provider, goal: input.goal} : input
+          // A task that names no mode takes the person's choice, here so that the gate and its card name it too. Never
+          // for a connection or for another account.
+          const mode =
+            action === 'tasks.run' && given.mode === undefined && owners && RUN.requester.account.standing === 'owner'
+              ? runMode(view(), RUN.id, given)
+              : null
           const result = await RUN.step({
             action,
-            input: handOver ? {machine: input.machine, provider: input.provider, goal: input.goal} : input,
+            input: mode ? {...given, mode} : given,
             callId: spec.call,
             place,
             ...review,

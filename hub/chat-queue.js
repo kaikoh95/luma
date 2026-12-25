@@ -3,6 +3,7 @@
 // it stands behind has ended, and otherwise it is held with its reason and its text. The key of the send is the ID of
 // the item, so a send that a crash cut off gives the same run and never a second one. It answers no card.
 import {queue as writeQueue} from './chat-marks.js'
+import {ownMode} from './engine-levels.js'
 import {createHandoffs} from './engine-handoffs.js'
 import {sha} from './engine-identity.js'
 import {toInput} from '../web/references.js'
@@ -17,10 +18,15 @@ const {stale} = createHandoffs(/** @type {any} */ ({}))
 function scopeWith(levels, view, {chat, machine}) {
   const choices = Object.entries(levels(view, {action: 'luma.ask', chat, automation: null, machine, purpose: PURPOSE}))
   const part = of => sha(Object.fromEntries(choices.map(([level, choice]) => [level, choice ? of(choice) : null])))
+  // Where the choice that wins names no mode, the run takes the person's own: a change of that is noticed too.
+  const won = choices.find(([, choice]) => choice)?.[1]
+  const at = {machine: machine ?? won?.machine, provider: won?.provider, chat, action: 'luma.ask'}
+  const own = won?.mode ? null : ownMode(view, at)
+  const permission = part(choice => choice.mode ?? null)
   return {
     machine: part(choice => choice.machine ?? null),
     route: part(({machine: _, mode: __, ...rest}) => rest),
-    permission: part(choice => choice.mode ?? null),
+    permission: own ? sha([permission, own]) : permission,
     epoch: view.epoch()
   }
 }
