@@ -1,3 +1,4 @@
+import {releaseTag,repository} from './release.js'
 import icons from './icons.js'
 import {sheets} from './loading-shell.js'
 
@@ -836,6 +837,15 @@ export function bindAccountMenu(){
        rel="noopener noreferrer" referrerpolicy="no-referrer" aria-description="Opens in your browser">
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8h11v6a4 4 0 0 1-4 4h-3a4 4 0 0 1-4-4V8Zm11 1h2a2 2 0 0 1 0 4h-2M3 22h18M8 2v2m4-2v2m4-2v2"/></svg>Buy me a coffee
     </a>`)
+  // Which Luma this is, in the app and in the portal alike. It leads to what is new in it.
+  const version=document.createElement('a')
+  version.id='luma-version'
+  version.href=repository+'/releases/tag/'+releaseTag
+  version.target='_blank'
+  version.rel='noopener noreferrer'
+  version.textContent='Luma '+releaseTag.slice(1)
+  version.title='What’s new'
+  panel.append(version)
   const original=root.parentNode,footer=rail.querySelector('.rail-bottom'),desk=document.getElementById('desk')
   const connect=document.getElementById('connect')
   // Before pairing the portal has no Account page. Keep sign-in methods,
