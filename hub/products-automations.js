@@ -8,6 +8,8 @@ import {limits} from './engine-contract.js'
 import {patchDigest, sha} from './engine-identity.js'
 import {bodyAt} from './engine-products.js'
 import {choiceOf} from './provider-choices.js'
+import {createIndex, termsOf} from './universe-index.js'
+import {toldOf} from './universe-walk.js'
 import {definitionOf, drawnFrom} from './workflow-definition.js'
 
 const tables = {automation: 'automations', schedule: 'schedules', goal: 'goals'}
@@ -72,8 +74,8 @@ function normalised(action, input) {
 
 /** @typedef {(view: any, ask: object) => {ok: boolean, code?: string, at?: unknown}} Drawn */
 
-/** @param {{clock: {now(): number}, offered: string[], drawn?: Drawn | null}} options */
-export function automationsKind({clock, offered, drawn = null}) {
+/** @param {{clock: {now(): number}, offered: string[], drawn?: Drawn | null, index?: any}} options */
+export function automationsKind({clock, offered, drawn = null, index = createIndex()}) {
   const commits = ['workflows.save', 'workflows.activate', 'schedules.change', 'goals.change']
   const item = (view, {kind, id}) => (Object.hasOwn(tables, kind) ? (view.row(tables[kind], id) ?? null) : null)
 
@@ -130,8 +132,8 @@ export function automationsKind({clock, offered, drawn = null}) {
   }
 
   // ---------------------------------------------------------------- reads
-  const given = (row, value) => ({
-    kind: 'automation',
+  const given = (row, value, kind = 'automation') => ({
+    kind,
     author: row.draftedBy ?? row.author,
     at: clock.now(),
     value,
@@ -240,7 +242,53 @@ export function automationsKind({clock, offered, drawn = null}) {
     return one(row, checked(view, row.id, body, draft ? draft.body.digest : sha(row.body), fresh))
   }
 
-  const reads = {'automations.list': list, 'automations.read': readOne, 'automations.check': check}
+  // The goals or the schedules that the reader may read: one, those that the words find, or all of them by title.
+  const listOf =
+    table =>
+    (view, {input, allowed}) => {
+      let start = 0
+      if (input.cursor !== undefined) {
+        const form = /^p1\.(\d{1,9})$/.exec(input.cursor)
+        if (!form) return no('invalid_input', {at: 'cursor'})
+        start = Number(form[1])
+      }
+      const one = input.goal ?? input.schedule
+      let hits = /** @type {Map<string, {score: number}> | null} */ (null)
+      if (input.text !== undefined) {
+        index.fresh(view)
+        hits = index.search(termsOf(input.text), {partial: true}).hits
+      }
+      const score = row => hits?.get(table + '/' + row.id)?.score ?? 0
+      const found = view
+        .rows(table)
+        .filter(row => live(row) && (one === undefined || row.id === one) && allowed(row))
+        .filter(row => !hits || hits.has(table + '/' + row.id))
+        .sort((a, b) => score(b) - score(a) || a.title.localeCompare(b.title, 'en') || (a.id < b.id ? -1 : 1))
+      const data = []
+      let size = 2
+      for (const row of found.slice(start)) {
+        const next = given(row, toldOf(view, row), row.kind)
+        size += JSON.stringify(next).length + 1
+        if (data.length && size > limits.page) break
+        data.push(next)
+      }
+      const omitted = Math.max(0, found.length - start - data.length)
+      return {
+        ok: true,
+        data,
+        omitted,
+        cursor: omitted ? 'p1.' + (start + data.length) : null,
+        evidence: {kind: 'digest', ref: table, sha: sha(data.map(found => found.source))}
+      }
+    }
+
+  const reads = {
+    'automations.list': list,
+    'automations.read': readOne,
+    'automations.check': check,
+    'goals.list': listOf('goals'),
+    'schedules.list': listOf('schedules')
+  }
   const read = (view, request) =>
     Object.hasOwn(reads, request.action) ? reads[request.action](view, request) : no('unsupported')
 
@@ -416,6 +464,8 @@ export function automationsKind({clock, offered, drawn = null}) {
       'automations.draft',
       'automations.check',
       'automations.run',
+      'goals.list',
+      'schedules.list',
       ...commits
     ],
     item,

@@ -115,11 +115,15 @@ A schedule offers **Pause**, **Run now**, **Edit** and **Delete**, and a single 
 
 You can also ask Luma in a chat to draft a schedule. The link to **Schedules** that it offers opens the form filled in. Set the time and repeat yourself. Nothing is saved before **Save**.
 
+## What Luma knows without being asked
+
+With each request of yours, Luma first sends a short part about itself: what its pages are, the time, your computers and which are on, how many notes, goals, schedules, workflows and entries you have, and whether your Universe is open. It holds no titles, keys or addresses. Then it looks through your notes, goals, schedules and Universe entries for your words and sends what fits. [What goes along](universe.md#what-goes-along-with-a-request) says what and when. The AI can look further with the tools below.
+
 ## What the tools can do
 
 | Group | What Agent can use |
 | --- | --- |
-| Your content | Search and read your notes, chats, workflows and Universes, and draft notes and workflows. |
+| Your content | Search and read your notes, chats, workflows and Universes, list your goals and schedules, and draft notes and workflows. |
 | Files of a chat | List, read, search, save, edit and verify text files of that chat. There is no general file browser or terminal. |
 | Analysis | Calculate, and query or save a CSV or flat JSON table. A query can group by one column and count, sum or take the mean, minimum or maximum. |
 | Machines | See your machines, apps, Shortcuts and providers, and ask for actions such as opening an app or link, a timer, the volume, a window, the clipboard, a reminder or a Shortcut. |

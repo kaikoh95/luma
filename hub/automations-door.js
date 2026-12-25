@@ -9,7 +9,7 @@ import {limits, refusal} from './engine-contract.js'
 import {bodyAt} from './engine-products.js'
 import {startGoal, stateOf} from './goal-runs.js'
 import {createKeeper} from './schedule-keeper.js'
-import {slotAfter, slots} from './schedule-times.js'
+import {nextOf, slots} from './schedule-times.js'
 
 const PAGE = 25,
   MOST = 50,
@@ -108,23 +108,6 @@ const head = (row, hold = null, next = null) => ({
 const marksOf = (view, id) => {
   const row = view.text('timing_' + id)
   return row ? JSON.parse(row.text) : emptyMarks()
-}
-
-// The slot that runs next: the first one after the last that ran, the activation and a review that lifted a hold,
-// which is not cancelled. Only an active schedule has one.
-function nextOf(row, marks) {
-  const {timing, status, reviewed} = row.body
-  if (!live(row) || status !== 'active') return null
-  const cancelled = new Set(marks.cancelled.map(millis))
-  const times = [marks.last, marks.from, reviewed?.holds.length ? reviewed.at : null].filter(at => at != null)
-  let after = Math.max(Number.NEGATIVE_INFINITY, ...times.map(millis))
-  for (let n = 0; n <= MOST; n++) {
-    const slot = slotAfter(timing, after)
-    if (slot === null) return null
-    after = millis(slot)
-    if (!cancelled.has(after)) return slot
-  }
-  return null
 }
 
 const offeredOf = host => host.parts.registry.actions.filter(row => row.exposure.models !== 'none').map(row => row.id)

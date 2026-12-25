@@ -444,13 +444,11 @@ export function universeClient(storage,{removedDays=null,now=Date.now}={}){
       return universeEncode(entry.raw)
     },
     lock(){epoch++;active?.raw.fill(0);active=undefined},
-    async search(query,signal,includeSystem=false){
+    async search(query,signal){
       if(!active) return []
       const {graph}=await read(signal)
       return [graph,...(graph.universes||[])].flatMap(space=>{
         const entries=space.entries.filter(entry=>matchUniverse(entry,query))
-        if(includeSystem && (!query || 'system luma intelligence guidance'.includes(query.toLowerCase())))
-          entries.unshift({id:'system',title:'System',kind:'Luma Intelligence guidance'})
         return entries.map(entry=>space.id?{...entry,universe:space.name+' · '+space.id.slice(0,8)}:entry)
       })
     }}
@@ -459,7 +457,7 @@ export function universeClient(storage,{removedDays=null,now=Date.now}={}){
 }
 
 // Include the origin alongside each result. Entries with the same title in
-// different universes stay distinct, including each universe's System node.
+// different universes stay distinct.
 const pendingSearchUnlocks=new WeakMap()
 export async function searchUniverses(spaces,query,signal){
   const results=await Promise.allSettled(spaces.map(async({label,client,unlock})=>{
@@ -472,7 +470,7 @@ export async function searchUniverses(spaces,query,signal){
       }
       await pending
     }
-    const entries=await client.search(query,signal,true)
+    const entries=await client.search(query,signal)
     return entries.map(entry=>({...entry,universe:entry.universe||label}))
   }))
   signal?.throwIfAborted()

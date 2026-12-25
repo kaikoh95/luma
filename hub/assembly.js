@@ -214,10 +214,10 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
     clock,
     hub,
     kinds: [
-      notesKind({clock, diagram: noteDiagram}),
+      notesKind({clock, diagram: noteDiagram, index}),
       diagramKind({clock}),
       // Row 25: a schedule or a goal may start a drawn workflow that asks no person, pinned to its revision.
-      automationsKind({clock, offered, drawn: drawnStart}),
+      automationsKind({clock, offered, drawn: drawnStart, index}),
       ...machines.kinds,
       universesKind({clock, index})
     ]
@@ -288,6 +288,7 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
     at = given.host
     try {
       const made = await all(given)
+      index.warm(given.host.view)
       const backups = transfer(given)
       return {
         async close() {
@@ -316,6 +317,13 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
       clock,
       systemGuide: () => systemFile(dir, credentialIn),
       index,
+      owns: id => machines.catalogue.machine(id)?.account === start.account,
+      facts: () => ({
+        computers: machines.catalogue.list().flatMap(id => {
+          const found = machines.catalogue.machine(id)
+          return found?.account === start.account ? [{name: found.name, online: found.online === true}] : []
+        })
+      }),
       // A turn waits for a pass of the keeper that runs, so that an entry saved a moment ago is found.
       universeReady: () => keeperOf(at)?.waiting(300),
       products: createProducts({kinds: chats.kinds}),

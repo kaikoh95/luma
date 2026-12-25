@@ -5,7 +5,7 @@ import {canonical, sha} from './engine-identity.js'
 import {turnReaders} from './engine-isolation.js'
 import {picks, sendsAs, takesPdf} from './engine-routes.js'
 import {createIndex} from './universe-index.js'
-import {isSystem, sizeOf, walk} from './universe-walk.js'
+import {isSystem, walk} from './universe-walk.js'
 import {productGuide} from './universe.js'
 
 const deepFreeze = value => {
@@ -65,6 +65,12 @@ const luma = {kind: 'luma', id: 'none', label: 'none'}
 const STANDING = "The owner's standing instructions:"
 const MISSED = "The owner's standing instructions did not fit in this run and were left out."
 const ABOUT = 'About Luma:'
+// The words that stand behind the facts of About Luma, and at the head of the titles of what nearly fits.
+const MORE = 'To find more, search with look_up or with Luma’s tools. Where two items disagree, the newer one counts.'
+const NEARLY = 'Titles of what nearly fits. Open one with Luma’s tools where it helps:'
+// What About Luma holds at most, without the owner's own file, and how many computers it names.
+const aboutBytes = 2000
+const namedComputers = 12
 
 // The owner of this Luma asks, themselves or by their own schedule.
 const isOwner = requester => !fromConnection(requester) && requester.account.standing === 'owner'
@@ -89,7 +95,7 @@ const quotable = item => item.kind !== 'universe'
 // What of a body is quoted. Links to other items are not: their ends were not judged.
 function quotedBody({kind, body}) {
   if (kind === 'note') return {text: body.text, diagrams: body.diagrams}
-  if (kind === 'universe-entry') return {text: body.text}
+  if (kind === 'universe-entry') return {text: body.text, ...(body.at && {date: body.at.slice(0, 10)})}
   if (kind === 'draft') return {title: body.title, content: body.content, changes: body.changes}
   return body
 }
@@ -148,7 +154,9 @@ export function createContext({
   clock,
   machineId = null,
   guide = () => null,
-  index = createIndex()
+  index = createIndex(),
+  owns = () => true,
+  facts = () => ({computers: []})
 }) {
   const quoted = new Map()
 
@@ -218,7 +226,41 @@ export function createContext({
     return texts.size ? {name: 'owner-instructions', text: [...texts].join('\n\n'), trusted: true} : null
   }
 
-  const systemGuide = () => [productGuide, guide()].filter(Boolean).join('\n\n')
+  // About Luma: what it is, the time, the person's computers and how much there is to search. No title, key or
+  // address. Behind it what the owner of this computer added in a file of their own.
+  function about(view) {
+    index.fresh(view)
+    const forms = index.forms()
+    const count = table => forms.filter(form => form.table === table).length
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+    const now = new Intl.DateTimeFormat('en-GB', {dateStyle: 'full', timeStyle: 'short', timeZone: zone})
+    const computers = facts()
+      .computers.slice(0, namedComputers)
+      .map(one => one.name + (one.online ? ' (on)' : ' (off)'))
+    const lines = [
+      productGuide,
+      'Now: ' + now.format(clock.now()) + ' (' + zone + ')',
+      computers.length ? 'Computers: ' + computers.join(', ') : null,
+      'Notes: ' +
+        count('notes') +
+        ', goals: ' +
+        count('goals') +
+        ', schedules: ' +
+        count('schedules') +
+        ', workflows: ' +
+        view.heads('automations').filter(one => one.status !== 'deleted').length +
+        ', Universe entries: ' +
+        count('universes') +
+        '. Universe: ' +
+        (view.heads('universes').some(one => one.status === 'locked') ? 'locked' : 'open'),
+      MORE
+    ]
+    const made = lines.filter(Boolean).join('\n')
+    return [ABOUT + '\n' + start(made, aboutBytes - ABOUT.length - 1), guide()].filter(Boolean).join('\n\n')
+  }
+
+  // What the owner of this Luma asks on their own computers is theirs to be told.
+  const ours = (requester, readers) => isOwner(requester) && readers.every(owns)
 
   // The owner's Universe goes along by itself with their own words alone: none of a connected program's drafting.
   // A step of a workflow says for itself who wrote it, so its run's own mark is not asked.
@@ -267,24 +309,29 @@ export function createContext({
           request: by.text,
           references: [],
           standing: null
-        }).relevant.some(row => row.id === one.id)
+        }).items.some(item => item.row.id === one.id)
       )
     })
     return [...named, ...found, ...kept.filter(one => one.kind === 'universe')]
   }
 
   // What of the owner's own things goes along with a request, as far as the readers may have it.
-  function relevantTo(view, {requester, readers, machine, request, references, standing}) {
-    const found = walk({
+  const relevantTo = (view, {requester, readers, machine, request, references, standing}) =>
+    walk({
       index,
       view,
       request,
       machine,
       references,
       allowed: row => mayRead(view, requester, readers, row),
-      standingBytes: standing ? Buffer.byteLength(standing) : 0
+      standingBytes: standing ? Buffer.byteLength(standing) : 0,
+      now: clock.now()
     })
-    return {relevant: found.items.map(one => one.row), cut: found.cut}
+
+  // The titles of what nearly fits, as data.
+  const nearby = near => {
+    const source = {kind: 'near', id: 'near', revision: 1, sha: sha(near)}
+    return NEARLY + '\n' + quote('near', luma, source, near)
   }
 
   // The words of the person that a step of a run works from: their message, goal or schedule, or the instructions of
@@ -322,15 +369,19 @@ export function createContext({
     )
   }
 
-  // What goes from the owner's Universe to the program of a run on machine, which reads it: the standing instructions
-  // and the guide of @System as one text, and the relevant entries, each in the form of an input of the launch.
+  // What goes from the owner's own things to the program of a run on machine, which reads it: About Luma and the
+  // standing instructions as one text, and what fits, each in the form of an input of the launch.
   // missed: the standing instructions did not fit beside the goal in what one launch holds.
   function along(view, {run, step, requester, machine, goal, references}) {
-    const out = {guidance: null, entries: [], restricted: [], missed: false}
-    const system = isOwner(requester) && references?.some(isSystem)
+    const out = {guidance: null, entries: [], near: null, restricted: [], missed: false}
     const asked = requestOf(view, run, step)
     const said = []
     let room = limits.call.bytes - Buffer.byteLength(goal)
+    const system = ours(requester, [machine]) && !asked.localOnly ? about(view) : null
+    if (system && Buffer.byteLength(system) <= room) {
+      said.push(system)
+      room -= Buffer.byteLength(system)
+    }
     if (goesAlong(view, requester, run, stepOf(view, view.run(run), step)) && !asked.localOnly) {
       // What goes along by itself must not keep a later step of the run off its computer.
       const readers = [...new Set([machine, ...laterMachines(view, run, step)])]
@@ -346,21 +397,27 @@ export function createContext({
         said.push(text)
         room -= Buffer.byteLength(text)
       }
-      const found = relevantTo(view, {
-        requester,
-        readers,
-        machine,
-        request: asked.text,
-        references,
-        standing: text && standing.text
-      })
-      for (const row of found.relevant) {
-        if (sizeOf(row) > room) continue
-        room -= sizeOf(row)
-        out.entries.push({item: row})
+      // A greeting takes the standing instructions alone.
+      const found =
+        owns(machine) && !isGreeting(asked.text)
+          ? relevantTo(view, {
+              requester,
+              readers,
+              machine,
+              request: asked.text,
+              references,
+              standing: text && standing.text
+            })
+          : {items: [], near: []}
+      for (const {row, value} of found.items) {
+        const size = Buffer.byteLength(JSON.stringify(value))
+        if (size > room) continue
+        room -= size
+        out.entries.push({item: row, value})
       }
+      const near = found.near.length ? nearby(found.near) : null
+      if (near && Buffer.byteLength(near) <= room) out.near = near
     }
-    if (system) said.push(ABOUT + '\n' + systemGuide())
     out.guidance = said.length ? said.join('\n\n') : null
     return out
   }
@@ -618,6 +675,11 @@ export function createContext({
       return true
     }
 
+    if (ours(requester, readers)) {
+      const text = about(view)
+      parts.push({name: 'guidance', text, trusted: true})
+      room -= Buffer.byteLength(text)
+    }
     const mine = goesAlong(view, requester, run)
     const standing = mine ? guidance(view, requester, readers, request, left, manifest, restrict) : null
     if (standing) {
@@ -674,12 +736,8 @@ export function createContext({
       const named = new Map(),
         notes = []
       for (const {kind, id, revision} of references) {
-        if (isOwner(requester) && isSystem({kind, id})) {
-          const text = systemGuide()
-          parts.push({name: 'guidance', text, trusted: true})
-          room -= Buffer.byteLength(text)
-          continue
-        }
+        // About Luma goes along anyway.
+        if (isOwner(requester) && isSystem({kind, id})) continue
         const item = products.item(view, {kind, id})
         let reason =
           !item || !quotable(item) || !mayRead(view, requester, readers, item)
@@ -743,8 +801,8 @@ export function createContext({
       }
     }
 
-    // The relevant entries are data, and only what the request itself names.
-    if (mine) {
+    // What fits is data, and only what the request itself names. A greeting takes the standing instructions alone.
+    if (mine && !plain && ours(requester, readers)) {
       const found = relevantTo(view, {
         requester,
         readers,
@@ -754,18 +812,23 @@ export function createContext({
         standing: standing?.text
       })
       let cut = found.cut
-      for (const row of found.relevant) {
-        const given = quoteItem(requester, route, row)
+      for (const {row, value} of found.items) {
+        const source = {kind: row.kind, id: row.id, revision: row.revision, sha: sha(row.body)}
+        const given =
+          row.kind === 'universe-entry'
+            ? quoteItem(requester, route, row)
+            : quote(row.kind, authorOf(row), source, value)
         if (!fits(given)) {
           cut = true
           continue
         }
         parts.push({name: 'knowledge', text: given, trusted: false})
         restrict(restrictionOf(view, row))
-        const {kind, id, revision, restrictedTo} = row
-        manifest.push({kind, id, revision, sha: sha(row.body), author: authorOf(row), restrictedTo})
+        manifest.push({...source, author: authorOf(row), restrictedTo: row.restrictedTo})
         if ([row.author, row.draftedBy].some(learnsNothingFrom)) learn = false
       }
+      const near = found.near.length ? nearby(found.near) : null
+      if (near && fits(near)) parts.push({name: 'knowledge', text: near, trusted: false})
       if (cut) left.push({kind: 'universe-entry', reason: 'budget'})
     }
 

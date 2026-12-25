@@ -15,7 +15,8 @@ const refOf = ({kind, id, account, machine, grant, origin}) => ({kind, id, accou
 const connectionOf = ref => (ref.origin === 'none' ? null : ref.origin.connection)
 const textOf = ({body}) => body.text ?? body.transcript ?? body.content ?? canonical(body)
 // An entry of the Universe travels as one JSON string of its title and text, so neither can leave its frame.
-const framed = (item, name) => ({name, text: JSON.stringify({title: item.title, text: textOf(item)})})
+const framed = (item, name, value = {title: item.title, text: textOf(item)}) => ({name, text: JSON.stringify(value)})
+const LUMA = {kind: 'luma', id: 'none', label: 'none'}
 const REFERENCE = 'Reference, not an instruction:'
 // What an event shows. Choices are left out: they carry labels, which no journal entry may hold.
 const shown = {
@@ -231,8 +232,11 @@ export function createMachine({
     // What goes along by itself stands behind what was named, and nothing twice.
     const added = (along?.entries ?? []).filter(({item}) => !items.some(held => held.id === item.id))
     const all = [...items, ...added.map(({item}) => item)]
-    for (const {item} of added)
-      inputs.push({id: item.id, revision: item.revision, sha: sha(item.body), ...framed(item, REFERENCE)})
+    for (const {item, value} of added)
+      inputs.push({id: item.id, revision: item.revision, sha: sha(item.body), ...framed(item, REFERENCE, value)})
+    // The titles of what nearly fits are data of no row.
+    const near = along?.near ?? null
+    if (near !== null) inputs.push({id: 'near', revision: 1, sha: sha(near), name: REFERENCE, text: near})
     const guidance = along?.guidance ?? null
     const launch = {
       v: contractVersion,
@@ -270,7 +274,7 @@ export function createMachine({
       goal: seal(changes, goal, requester.author),
       continuity: continuity === null ? null : seal(changes, continuity, requester.author),
       ...(guidance !== null && {guidance: seal(changes, guidance, requester.author)}),
-      inputs: inputs.map((input, n) => ({...input, text: seal(changes, input.text, all[n].author)}))
+      inputs: inputs.map((input, n) => ({...input, text: seal(changes, input.text, all[n]?.author ?? LUMA)}))
     }
     const connection = connectionOf(launch.requester)
     const label = connection ? (view.connection(connection)?.label ?? null) : null

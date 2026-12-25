@@ -52,3 +52,52 @@ test('every entry takes part, but not one kept to being mentioned, nor a lesson 
   )
   assert.deepEqual(titles(found).sort(), ['editor default', 'kept and edited'])
 })
+
+const note = (id, text, more = {}) => ({
+  id,
+  kind: 'note',
+  revision: 1,
+  status: 'known',
+  title: '',
+  author: {kind: 'owner', id: 'a', label: 'none'},
+  draftedBy: null,
+  withheld: false,
+  restrictedTo: 'none',
+  body: {text, files: [], updatedAt: '2026-01-01T00:00:00Z'},
+  ...more
+})
+const notesAlong = (notes, request) =>
+  walk({
+    index: createIndex(),
+    view: {
+      heads: table => (table === 'notes' ? notes : []),
+      row: (_, id) => notes.find(one => one.id === id),
+      text: () => null
+    },
+    request,
+    machine: 'desk',
+    allowed: () => true
+  })
+
+test('a note goes along by itself, but not a withheld one and not one that a connection or an outside source wrote', () => {
+  const found = notesAlong(
+    [
+      note('own', 'Kestrel nest'),
+      note('held', 'Kestrel tax', {withheld: true}),
+      note('drafted', 'Kestrel mail', {draftedBy: {kind: 'connection', id: 'c', label: 'x'}}),
+      note('outside', 'Kestrel page', {author: {kind: 'external', id: 'w', label: 'x'}})
+    ],
+    'the kestrel'
+  )
+  assert.deepEqual([...found.items.map(one => one.row.id), ...found.near.map(one => one.id)], ['own'])
+})
+
+test('a long note goes along as the passages around the words, at most 4,000 bytes, marked as a part', () => {
+  const filler = Array.from({length: 40}, (_, n) => 'Paragraph ' + n + ' ' + 'x '.repeat(150))
+  filler[30] = 'The kestrel hunts over the meadow.'
+  const found = notesAlong([note('long', ['Kestrel', ...filler].join('\n\n'))], 'kestrel')
+  const [{value}] = found.items
+  assert.match(value.text, /hunts over the meadow/)
+  assert.ok(Buffer.byteLength(value.text) <= 4000)
+  assert.deepEqual([value.part, value.id], [true, 'long'])
+})

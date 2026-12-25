@@ -395,17 +395,19 @@ const TOOLS = [
   'automations_draft',
   'automations_check',
   'automations_run',
+  'goals_list',
+  'schedules_list',
   'universe_search',
   'universe_read'
 ]
 
-test('the 36 tools are the shipped ones, and status, asking, machines and tasks work', async t => {
+test('the 38 tools are the shipped ones, and status, asking, machines and tasks work', async t => {
   const w = await world(t)
   assert.deepEqual(
     TOOLS,
     shipped.tools.map(tool => tool.name)
   )
-  assert.equal(TOOLS.length, 36)
+  assert.equal(TOOLS.length, 38)
   const named = scope =>
     ({
       'machines:read': {targets: [w.host.machine]},

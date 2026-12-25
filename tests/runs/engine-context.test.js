@@ -101,7 +101,16 @@ const table = {note: 'notes', universe: 'universes', 'universe-entry': 'universe
 // rows are item rows. runs are the earlier runs of the chat 'c', oldest first. scopes and targets are the grant of
 // the connection 'agent'. hits are what a search of each action finds. coordinator is the machineId that the part is
 // made with, left out where it is undefined. opened holds each item that was asked of the products.
-function world({rows = [], runs = [], scopes = [], targets = 'all', hits = {}, tools = registry, coordinator} = {}) {
+function world({
+  rows = [],
+  runs = [],
+  scopes = [],
+  targets = 'all',
+  hits = {},
+  tools = registry,
+  coordinator,
+  owns
+} = {}) {
   const tables = {notes: new Map(), universes: new Map(), media: new Map(), chats: new Map()}
   for (const row of rows) tables[table[row.kind]].set(row.id, row)
   const texts = new Map(),
@@ -165,7 +174,8 @@ function world({rows = [], runs = [], scopes = [], targets = 'all', hits = {}, t
     registry: tools,
     products,
     clock: time,
-    ...(coordinator && {machineId: coordinator})
+    ...(coordinator && {machineId: coordinator}),
+    ...(owns && {owns})
   })
   const build = ({by = person, host = A, text = 'sum it up', references = [], continues = null, ...more} = {}) =>
     context.build(view, {
@@ -197,10 +207,11 @@ test('A plain greeting gets the fixed instructions, its own words and two look-u
   const built = world({runs: [{}]}).build({text: 'Good morning!', continues: 'c'})
   assert.deepEqual(shapeOf(built), [
     ['wrapper', true],
+    ['guidance', true],
     ['other', false]
   ])
   assert.ok(built.parts[0].text === fixed(), 'the wrapper is not the fixed instructions')
-  assert.equal(built.parts[1].text, 'Good morning!')
+  assert.equal(built.parts.at(-1).text, 'Good morning!')
   assert.deepEqual(
     built.tools.map(tool => tool.name),
     ['look_up', 'hand_over']
@@ -241,6 +252,7 @@ test('Each part of a request is counted in bytes under its own name', () => {
   for (const part of built.parts) expected[part.name] = (expected[part.name] ?? 0) + Buffer.byteLength(part.text)
   assert.deepEqual(built.bytes, expected)
   assert.deepEqual(Object.keys(built.bytes).sort(), [
+    'guidance',
     'history',
     'other',
     'owner-instructions',
@@ -305,7 +317,7 @@ test('A reference that does not fit the size limit is left out as budget', () =>
 })
 
 test('References take room before history does', () => {
-  const rows = [note('n1', {}, 'a'.repeat(contextBytes - 1000))]
+  const rows = [note('n1', {}, 'a'.repeat(contextBytes - 2000))]
   const make = () => world({rows, runs: [{answered: 'b'.repeat(2000)}]})
   assert.equal(said(make().build({continues: 'c'})).length, 2)
   const built = make().build({references: [ref('note', 'n1')], continues: 'c'})
@@ -573,6 +585,7 @@ test('a greeting: guidance as before and no entry, counted as Contract E says', 
   const built = made.build({text: 'Hello!', continues: 'c'})
   assert.deepEqual(shapeOf(built), [
     ['wrapper', true],
+    ['guidance', true],
     ['owner-instructions', true],
     ['other', false]
   ])
@@ -585,7 +598,8 @@ test('a greeting: guidance as before and no entry, counted as Contract E says', 
   // Counted apart: the 1,500 of the greeting are judged without the guidance.
   const {'owner-instructions': standing, ...rest} = built.bytes
   assert.equal(standing, Buffer.byteLength('Keep it short'))
-  assert.deepEqual(Object.keys(rest).sort(), ['other', 'tool-schemas', 'wrapper'])
+  assert.deepEqual(Object.keys(rest).sort(), ['guidance', 'other', 'tool-schemas', 'wrapper'])
+  assert.ok(rest.guidance <= 2000)
   const bytes = Object.values(rest).reduce((a, b) => a + b, 0)
   assert.ok(Math.ceil(bytes / 4) < 1500, `${Math.ceil(bytes / 4)} tokens`)
   // No entry, and nothing was looked for.
@@ -765,4 +779,12 @@ test('A model with a large context gets more than 64 KiB', () => {
   })
   assert.deepEqual(referenced(built), ['large'])
   assert.deepEqual(built.left, [])
+})
+
+test('a computer of another account gets nothing of the owner by itself, not even About Luma', () => {
+  const built = world({rows: [universe('u1', {text: 'Keep it short', revision: 1})], owns: () => false}).build()
+  assert.deepEqual(
+    built.parts.filter(part => part.name === 'guidance' || part.name === 'knowledge'),
+    []
+  )
 })

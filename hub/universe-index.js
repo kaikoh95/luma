@@ -2,8 +2,11 @@
 // The words of what can go along with a request, in SQLite's full text search, in memory alone. It is brought up to
 // date from the rows before every search, so a row that was saved a moment ago is found in its new words.
 import {DatabaseSync} from 'node:sqlite'
+import {noteName} from '../web/references.js'
 
-const tables = ['universes']
+const tables = ['universes', 'notes', 'goals', 'schedules']
+// What the background build reads at a time.
+const AT_ONCE = 200
 // At most this much of one text is indexed, and this many different words of one request are searched.
 const MOST_TEXT = 65536
 const MOST_WORDS = 100
@@ -39,15 +42,60 @@ const quoted = word => '"' + word.replaceAll('"', '""') + '"'
 // A word of six or more characters is also looked for without its last two, for the endings that porter does not know.
 const prefixOf = word => ([...word].length >= 6 ? quoted([...word].slice(0, -2).join('')) + '*' : null)
 
+// A connection or an outside source wrote it, or asked for it: it is found when somebody searches, and it never goes
+// along by itself.
+const outsiders = ['connection', 'external']
+export const fromOutside = row =>
+  [row.author, row.draftedBy].some(author => outsiders.includes(author?.kind)) ||
+  row.body?.requester?.kind === 'connection' ||
+  !!row.body?.requester?.origin?.connection
+
+// The recordings of a note whose transcript is the owner's own text.
+export const transcriptsOf = (view, note) =>
+  (note.body.files ?? [])
+    .map(id => view.row('media', id))
+    .filter(row => row && row.status !== 'deleted' && row.body.transcript && !fromOutside(row))
+
+export const noteTitle = (view, row) => {
+  if (row.title) return row.title
+  const file = (row.body.files ?? []).map(id => view.row('media', id)).find(one => one && one.status !== 'deleted')
+  return noteName(row.body.text, file?.title)
+}
+
 /** What is indexed of one row: its title, its tags, its text, and what the walk asks without reading the row. */
 const forms = {
+  notes: (row, view) =>
+    row.kind === 'note' && row.author?.kind !== 'member'
+      ? {
+          title: noteTitle(view, row),
+          tags: row.body.tags ?? [],
+          text: [row.body.text, ...transcriptsOf(view, row).map(one => one.body.transcript)].join('\n'),
+          files: row.body.files ?? [],
+          at: row.body.updatedAt
+        }
+      : null,
+  goals: row =>
+    row.kind === 'goal'
+      ? {
+          title: row.title,
+          tags: [],
+          text: [row.body.brief, row.body.evidence].filter(Boolean).join('\n'),
+          at: row.body.createdAt
+        }
+      : null,
+  schedules: row =>
+    row.kind === 'schedule'
+      ? {title: row.title, tags: [], text: row.body.template?.input?.text ?? row.body.prompt ?? ''}
+      : null,
   universes: row =>
     row.kind === 'universe-entry'
       ? {
           title: row.title,
           tags: [...(row.body.tags ?? []), ...(row.body.themes ?? [])],
           text: row.body.text,
-          standing: row.body.apply === 'always'
+          standing: row.body.apply === 'always',
+          themes: row.body.themes ?? [],
+          at: row.body.at
         }
       : null
 }
@@ -86,10 +134,12 @@ export function createIndex() {
     held.delete(key)
   }
 
-  function put(key, table, row, head) {
+  function put(view, key, table, head, heard) {
     remove(key)
-    const form = row && !['locked', 'deleted'].includes(row.status) ? forms[table](row) : null
-    const one = {revision: head.revision, status: head.status, n: 0, form: null}
+    const row = view.row(table, head.id)
+    const form = row && !['locked', 'deleted'].includes(row.status) ? forms[table](row, view) : null
+    const one = {revision: head.revision, status: head.status, n: 0, form: null, files: form?.files, heard: ''}
+    one.heard = heard(one.files)
     held.set(key, one)
     if (!form) return
     one.n = next++
@@ -99,21 +149,42 @@ export function createIndex() {
     said.add.run(one.n, cut(form.title), cut(form.tags.join('\n')), cut(String(text ?? '').slice(0, MOST_TEXT)))
   }
 
-  // Only what differs is written: a row is known by its revision and its status.
-  function fresh(view) {
+  // Only what differs is written: a row is known by its revision and its status, and a note by those of its files too.
+  // Answers whether rows are left, where at most so many were to be written.
+  function fresh(view, most = Number.POSITIVE_INFINITY) {
     open()
     const seen = new Set()
+    let media = /** @type {Map<string, string> | null} */ (null),
+      left = false
+    const heard = files => {
+      if (!files?.length) return ''
+      const map = (media ??= new Map(view.heads('media').map(one => [one.id, one.revision + one.status])))
+      return files.map(id => map.get(id)).join()
+    }
     db.exec('BEGIN')
     for (const table of tables)
       for (const head of view.heads(table)) {
         const key = table + '/' + head.id
         seen.add(key)
         const one = held.get(key)
-        if (!one || one.revision !== head.revision || one.status !== head.status)
-          put(key, table, view.row(table, head.id), head)
+        if (one && one.revision === head.revision && one.status === head.status && one.heard === heard(one.files))
+          continue
+        if (most-- > 0) put(view, key, table, head, heard)
+        else left = true
       }
     for (const key of [...held.keys()]) if (!seen.has(key)) remove(key)
     db.exec('COMMIT')
+    return left
+  }
+
+  // The first build, behind everything else. A search that comes before it ended writes the rest at once.
+  let warming = /** @type {object | null} */ (null)
+  function warm(view) {
+    const mine = (warming = {})
+    const step = () => {
+      if (warming === mine && fresh(view, AT_ONCE)) setImmediate(step)
+    }
+    setImmediate(step)
   }
 
   // Every row that one of the terms is found in, with the terms of each column, and how many rows each term has.
@@ -168,12 +239,15 @@ export function createIndex() {
 
   return Object.freeze({
     fresh,
+    warm,
     search,
     phrases,
     form: key => held.get(key)?.form ?? null,
-    standing: () => [...held.values()].filter(one => one.form?.standing).map(one => one.form),
+    // Of every row that is indexed.
+    forms: () => [...held.values()].flatMap(one => (one.form ? [one.form] : [])),
     // The words go with the access to them: everything is dropped at once, and built again at the next search.
     clear() {
+      warming = null
       db?.close()
       db = said = null
       held = new Map()

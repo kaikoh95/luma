@@ -93,9 +93,9 @@ test('a connected agent, a schedule, a member and a run of a connection never se
   }
 })
 
-test('openRows is empty, and the tools of a connected agent stay the 36', () => {
+test('openRows is empty, and the tools of a connected agent stay the 38', () => {
   assert.deepEqual(openRows(registry.actions), [])
-  assert.equal(registry.toolsFor(everythingOf(), 'local').length, 36)
+  assert.equal(registry.toolsFor(everythingOf(), 'local').length, 38)
   const row = registry.action('machines.command')
   assert.deepEqual(
     [row.version, row.effect, row.target, row.freeText, row.exposure.agent, row.exposure.models],

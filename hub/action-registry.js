@@ -72,6 +72,8 @@ const ORDER = [
   'automations_draft',
   'automations_check',
   'automations_run',
+  'goals_list',
+  'schedules_list',
   'universe_search',
   'universe_read'
 ]

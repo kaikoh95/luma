@@ -4,15 +4,17 @@
 
 ## What goes along with a request
 
-Your Universe counts wherever you ask: a message, a goal, a schedule and each step of a workflow, whether an API or local model answers or a program such as Claude Code or Codex does.
+Your Universe, notes, goals and schedules count wherever you ask: a message, a goal, a schedule and each step of a workflow, whether an API or local model answers or a program such as Claude Code or Codex does.
 
 - **What you mention** with `@` goes along. A mention that may not go to the chosen computer stops the request.
 - **Standing instructions** go along by themselves, marked as yours and apart from the request. One with scope words needs one of them in the request. If a program's run has no room for them, the run says so.
+- **Your notes, goals and schedules** go along the same way, as reference material. A short note goes whole, a long one as the passages around your words, up to 4,000 bytes. A goal goes with its brief, its evidence and its state, a schedule with what it asks, how often and when next. A withheld note never goes by itself, and neither does anything that a connected program or an outside source wrote. Mention it, or ask the AI to search.
+- **Titles of what nearly fits** go along, so that the AI can open one: up to 24, among them the entries of the same theme and what changed or is due on a day you name, such as yesterday or Tuesday.
 - **Relevant entries** go along as reference material, never as instructions. Every entry takes part, except one with **Only when I mention it** ticked, and a lesson whose source was deleted. An entry goes along when its title, a tag or a theme stands in your words, when at least half of its title's words do and one of them is rare, or when three rare words of its text do. Other forms of a word count too (invoice, invoices), in Chinese and Japanese too. An entry with scope words needs one of them in your words. An entry with an arrow to a computer and none to Intelligence goes along on that computer alone. Entries upstream of the ones that go along follow. Where two fit about equally, the newer one goes first. Luma keeps the words it searches in memory, and drops them when the Universe locks.
 
 Luma matches your own words: the message, the goal, the schedule's request, a step's instructions and the run's input. Step instructions that a model wrote match nothing unless full access was allowed for that step, or until you change and save it. It never matches text from outside or from another step. Mentioned entries count first, then standing instructions, then relevant ones. At most eight relevant entries go along. One is left out whole when the three together would pass 16,000 bytes.
 
-An entry for another computer stays there. A workflow step leaves out an automatic entry that a later step's computer may not have. A standing instruction for one computer still goes to every step on it. If a chat model would hand work to a computer that such an entry may not reach, Luma says so instead. Guests, members, connected programs and words that a connected program drafted get nothing by themselves. A local-only request sends nothing to a program. A step's answer goes to the later steps, also on other computers, and can repeat what the step was given. A goal that runs a workflow gives it the goal's brief, evidence and references.
+An entry for another computer stays there. A workflow step leaves out an automatic entry that a later step's computer may not have. A standing instruction for one computer still goes to every step on it. If a chat model would hand work to a computer that such an entry may not reach, Luma says so instead. Guests, members, connected programs, words that a connected program drafted and computers that are not yours get nothing by themselves. A greeting takes your standing instructions alone. A local-only request sends nothing to a program. A step's answer goes to the later steps, also on other computers, and can repeat what the step was given. A goal that runs a workflow gives it the goal's brief, evidence and references.
 
 ## Local and linked Universes
 
@@ -36,7 +38,7 @@ Luma selects a discovered small model on the selected compatible provider when o
 
 With **Self-improvement** on, Luma can file a lesson from a proven outcome as reference material, listed as **Learned by Luma**. You can edit or delete it, or undo the lesson. In 1.0.0 this goes on only in a Universe where Self-improvement had already run. Elsewhere, including a new Universe, nothing is learned. Turning it off stops it.
 
-The System node explains how to ask about Luma Intelligence. As the owner, mention `@System` to include a short guide to what Luma can do. A coordinator can supplement this guide with its owner-only `universe-system-guidance.txt` beside its data file. Set the file to mode `0600`. Luma reads it as runtime guidance when System is explicitly mentioned. The System panel, reference catalogue, and public notes do not display the file or internal product prompts.
+**System** goes along with every request of yours by itself: a short guide to what Luma can do, the time, your computers and how much there is to search. You no longer need to mention `@System`. A coordinator can supplement it with its owner-only `universe-system-guidance.txt` beside its data file. Set the file to mode `0600`. The System panel, reference catalogue, and public notes do not display the file or internal product prompts.
 
 ## Install
 

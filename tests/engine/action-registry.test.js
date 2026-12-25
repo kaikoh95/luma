@@ -79,6 +79,8 @@ const TOOLS = [
   'automations_draft',
   'automations_check',
   'automations_run',
+  'goals_list',
+  'schedules_list',
   'universe_search',
   'universe_read'
 ]
@@ -243,11 +245,11 @@ test('a row or a schema that is not there is reported and does not throw', () =>
   assert.deepEqual(problems(good({result: undefined})), one('result', 'missing'))
 })
 
-test('a grant that holds everything is offered the 36 tools in their fixed order', () => {
+test('a grant that holds everything is offered the 38 tools in their fixed order', () => {
   assert.deepEqual(names(tools), TOOLS)
 })
 
-// Contract R, THE 36 TOOLS AND THEIR FIELDS. A bare word is a type of which the table states no limit.
+// Contract R, THE 38 TOOLS AND THEIR FIELDS. A bare word is a type of which the table states no limit.
 const chars = max => ['chars', max]
 const bytes = max => ['bytes', max]
 const int = (min, max) => ['int', min, max]
@@ -365,6 +367,8 @@ const TABLE = {
   },
   automations_check: {automation: 'id', draft: 'id'},
   automations_run: {'automation!': 'id', 'revision!': revision, input: list(16, ['name', 'value']), references, ...k},
+  goals_list: {goal: 'id', text: chars(200), cursor: 'string'},
+  schedules_list: {schedule: 'id', text: chars(200), cursor: 'string'},
   universe_search: {universe: 'id', 'text!': chars(200), kind: 'string', limit: int(1, 20), cursor: 'string'},
   universe_read: {'universe!': 'id', 'entry!': 'id', revision}
 }
@@ -396,7 +400,7 @@ function holds(spec, schema) {
   )
 }
 
-test("each of the 36 tools has exactly the fields, required fields and limits of the contract's table", () => {
+test("each of the 38 tools has exactly the fields, required fields and limits of the contract's table", () => {
   assert.deepEqual(Object.keys(TABLE), TOOLS)
   const wrong = []
   for (const {name, inputSchema} of tools) {
@@ -695,6 +699,8 @@ test('for a connection, asking, tasks, workflows, saves and web pages wait for a
       'automations.read',
       'automations.draft',
       'automations.check',
+      'goals.list',
+      'schedules.list',
       'universe.search',
       'universe.read'
     ]

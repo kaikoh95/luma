@@ -41,6 +41,24 @@ export function occurrenceOf(scheduleId, slot) {
   )
 }
 
+// The slot that runs next: the first one after the last that ran, the activation and a review that lifted a hold,
+// which is not cancelled. Only an active schedule has one.
+export function nextOf(row, marks) {
+  const {timing, status, reviewed} = row.body
+  if (!timing || row.status === 'deleted' || status !== 'active') return null
+  const millis = at => new Date(at).getTime()
+  const cancelled = new Set((marks?.cancelled ?? []).map(millis))
+  const times = [marks?.last, marks?.from, reviewed?.holds.length ? reviewed.at : null].filter(at => at != null)
+  let after = Math.max(Number.NEGATIVE_INFINITY, ...times.map(millis))
+  for (let n = 0; n <= 50; n++) {
+    const slot = slotAfter(timing, after)
+    if (slot === null) return null
+    after = millis(slot)
+    if (!cancelled.has(after)) return slot
+  }
+  return null
+}
+
 // The next `count` slots that are strictly later than `from`, at most 50.
 export function slots(timing, from, count) {
   const list = []

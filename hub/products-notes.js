@@ -5,6 +5,7 @@ import {randomBytes} from 'node:crypto'
 import {findSource, sourceSha} from './diagram-source.js'
 import {limits} from './engine-contract.js'
 import {patchDigest, sha} from './engine-identity.js'
+import {createIndex, termsOf} from './universe-index.js'
 import {publishedCopy} from './import-notes.js'
 import {textAt} from './workspace-texts.js'
 import {project} from '../web/diagram-model.js'
@@ -95,8 +96,8 @@ export function noteFacts(view, note, connection) {
   }
 }
 
-/** @param {{clock: any, diagram?: any}} options */
-export function notesKind({clock, diagram = null}) {
+/** @param {{clock: any, diagram?: any, index?: any}} options */
+export function notesKind({clock, diagram = null, index = createIndex()}) {
   const item = (view, {kind, id}) => (Object.hasOwn(tables, kind) ? (view.row(tables[kind], id) ?? null) : null)
 
   function at(view, {kind, id, revision}) {
@@ -168,15 +169,13 @@ export function notesKind({clock, diagram = null}) {
 
   function search(view, {input, allowed}) {
     const words = wordsOf(input.text)
-    const found = view
-      .rows('notes')
-      .filter(row => listed(row) && allowed(row))
-      .map(row => {
-        const title = nameOf(view, row),
-          held = (title + '\n' + row.body.text).toLowerCase()
-        return {row, title, score: words.filter(word => held.includes(word)).length}
+    index.fresh(view)
+    const found = [...index.search(termsOf(input.text), {partial: true}).hits]
+      .flatMap(([key, {score}]) => {
+        const form = index.form(key)
+        const row = form?.table === 'notes' ? view.row('notes', form.id) : null
+        return row && listed(row) && allowed(row) ? [{row, title: nameOf(view, row), score}] : []
       })
-      .filter(hit => hit.score)
       .sort((a, b) => b.score - a.score || (a.row.id < b.row.id ? -1 : 1))
     let start = 0
     if (input.cursor !== undefined) {

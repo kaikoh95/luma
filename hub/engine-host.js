@@ -262,7 +262,9 @@ export async function startHost({
       clock,
       machineId: record.machine,
       guide: ports.systemGuide,
-      index: ports.index
+      index: ports.index,
+      owns: ports.owns,
+      facts: ports.facts
     })
     const handoffs = (parts.handoffs = made.handoffs({
       clock,

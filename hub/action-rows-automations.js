@@ -96,6 +96,22 @@ export const rows = [
       freeText: ['input']
     }
   ),
+  row(
+    'goals.list',
+    'List goals',
+    'List goals, or find them by words.',
+    {goal: id, text: chars(200), cursor},
+    [],
+    automation('automation:read')
+  ),
+  row(
+    'schedules.list',
+    'List schedules',
+    'List schedules and when they run next, or find them by words.',
+    {schedule: id, text: chars(200), cursor},
+    [],
+    automation('automation:read')
+  ),
   // It stays with the owner: no grant and no door holds it.
   keyed(
     'goals.change',

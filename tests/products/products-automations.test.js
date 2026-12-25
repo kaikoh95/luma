@@ -216,12 +216,12 @@ test('workflows.save has fields and freeText and is out of the list of open rows
   assert.equal(registry.validate(row, {drawn: 'x'.repeat(60001)}).at, 'drawn')
 })
 
-test('the tool list has the same 36 names', () => {
+test('the tool list has the same 38 names', () => {
   const everything = {
     actions: new Set(registry.actions.map(row => row.id)),
     scopes: new Set(registry.actions.flatMap(row => [row.scope, row.second]))
   }
-  assert.equal(registry.toolsFor(everything, 'local').length, 36)
+  assert.equal(registry.toolsFor(everything, 'local').length, 38)
 })
 
 test('automations.draft with a step that no drawing holds is invalid_input with the sentence of the drawing and at the step, and no draft is written', () => {
@@ -397,4 +397,27 @@ test('a save from a draft takes the draft’s row away, and a second save from i
   assert.equal(w.view.row('drafts', draft.id), null)
   const again = w.save({draft: draft.id})
   assert.deepEqual([again.ok, again.code, again.at], [false, 'not_found', 'draft'])
+})
+
+test('goals.list and schedules.list give what the reader may read, and schedules say when they run next', () => {
+  const w = world()
+  w.view.heads = w.view.rows
+  const made = w.schedule()
+  w.tables.schedules.set(made.id, {...made, body: {...made.body, status: 'active'}})
+  w.tables.goals.set('goal_1', {
+    id: 'goal_1',
+    kind: 'goal',
+    revision: 1,
+    status: 'known',
+    title: 'Inbox',
+    author: {kind: 'owner', id: 'acct', label: 'none'},
+    restrictedTo: 'none',
+    body: {brief: 'Empty the inbox', evidence: 'Nothing is unread', status: 'active', attempt: 2}
+  })
+  const [goal] = w.read('goals.list', {text: 'inbox'}).data
+  assert.deepEqual([goal.value.brief, goal.value.state, goal.value.attempt], ['Empty the inbox', 'active', 2])
+  const [schedule] = w.read('schedules.list', {}).data
+  assert.deepEqual([schedule.value.asks, schedule.value.next], ['Water the plants', iso(start + hour)])
+  assert.deepEqual(w.read('goals.list', {}, () => false).data, [])
+  assert.deepEqual(w.read('goals.list', {goal: 'other'}).data, [])
 })

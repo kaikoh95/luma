@@ -67,7 +67,7 @@ function goesAlong(world) {
   assert.deepEqual(marks(guidance), ['STANDING'])
   assert.deepEqual(marks(JSON.stringify(inputs)), ['RELEVANT'])
   // One JSON string of title and text, so that neither leaves its frame.
-  assert.deepEqual(JSON.parse(inputs[0].text), {title: 'kestrel', text: 'RELEVANT'})
+  assert.deepEqual(JSON.parse(inputs.find(one => one.id === id(2)).text), {title: 'kestrel', text: 'RELEVANT'})
 }
 
 test('a whole message takes the standing instructions and the relevant entry to the program', async t => {
@@ -214,7 +214,7 @@ test('an entry kept to one computer does not keep a later step of a workflow off
   const run = await world.done(world.start('automations.run', {automation: two.id, revision: 1}))
   assert.equal(run.state, 'reported')
   assert.deepEqual(
-    world.machines.launches.map(({launch}) => launch.inputs.length),
+    world.machines.launches.map(({launch}) => launch.inputs.filter(one => one.id === id(5)).length),
     [0, 0]
   )
 })

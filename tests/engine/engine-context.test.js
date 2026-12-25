@@ -155,7 +155,7 @@ function world(rows, {scopes = [], earlier = null} = {}) {
         .map(part => JSON.parse(part.text).value)
         .filter(value => typeof value === 'string'),
       bytes: of('references')
-        .concat(of('history'))
+        .concat(of('history'), of('guidance'))
         .reduce((sum, part) => sum + Buffer.byteLength(part.text), 0)
     }
   }
