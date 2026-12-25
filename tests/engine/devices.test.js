@@ -19,8 +19,9 @@ function hubOf() {
   const hub = {
     gone,
     seen: new Map(),
+    assistance: {trusted: id => id === 'device-1'},
     data: {
-      devices: [device(1, 'owner', {screenTrusted: true}), device(2, 'owner', {platform: 'ios'}), device(3, 'member-1')]
+      devices: [device(1, 'owner'), device(2, 'owner', {platform: 'ios'}), device(3, 'member-1')]
     },
     unpair(id) {
       gone.push(id)

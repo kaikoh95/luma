@@ -312,7 +312,8 @@ enum AssistCommand {
         return result
     }
 
-    @MainActor func run(view: ScreenView = ScreenView()) async throws -> Reply {
+    /// `own` is the hub's word that the input is from the owner's own viewer.
+    @MainActor func run(view: ScreenView = ScreenView(), own: Bool = false) async throws -> Reply {
         if case .screens = self {
             try ShareDisplay.verify(CGMainDisplayID(), bounds: CGDisplayBounds(CGMainDisplayID()))
             let found = try await Screens.list()
@@ -338,10 +339,11 @@ enum AssistCommand {
             return try AssistButton.run(label: nil, expected: signature, scope: scope, display: id, bounds: bounds)
         }
         let unavailable = Failure("Couldn’t send input. Check Accessibility access and the main display.")
-        // No typing while the Mac asks for a password or a yes. A press is made, and may or may not be taken.
+        // No typing while the Mac asks for a password or a yes. The owner's own press is made, and may or may not be
+        // taken. Nobody else's input reaches such a prompt.
         let keys: Bool
         switch self { case .type, .key, .paste: keys = true; default: keys = false }
-        if keys, Self.systemAsks() {
+        if keys || !own, Self.systemAsks() {
             return Reply(ok: false, error: "macOS accepts this only at the Mac.", screenReason: "secure-input")
         }
         guard let source = CGEventSource(stateID: .privateState) else { throw unavailable }
@@ -362,6 +364,8 @@ enum AssistCommand {
             }
             try send(down, up, flags: flags)
         }
+        // A window is looked at: keys that would land in another one are not sent.
+        if keys, let window = view.window, !Screens.takesKeys(window) { throw Failure("Click the window first.") }
         switch self {
         case .frame, .button, .controls, .copied, .screens: throw unavailable
         case .front(let window): try Screens.front(window)
@@ -402,7 +406,7 @@ enum AssistCommand {
                 defer { if !released { up?.post(tap: .cghidEventTap) } }
                 await pause(30)
                 if let end {
-                    let destination = Self.location(end, in: bounds)
+                    let destination = Self.location(end, in: place.area)
                     for step in 1...12 {
                         let part = CGFloat(step) / 12
                         held = CGPoint(x: location.x + (destination.x - location.x) * part,
@@ -425,7 +429,7 @@ enum AssistCommand {
             return Reply(ok: true, note: note)
         case .scroll(let point, let dy):
             guard let location = point.map({ Self.location($0, in: place.area) }) ?? CGEvent(source: nil)?.location,
-                  bounds.contains(location) else { throw Failure("Move the pointer to the main display first.") }
+                  place.area.contains(location) else { throw Failure("Move the pointer to the main display first.") }
             let event = CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 1, wheel1: -dy, wheel2: 0, wheel3: 0)
             event?.location = location
             try send(event)

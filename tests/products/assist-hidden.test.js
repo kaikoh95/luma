@@ -68,7 +68,7 @@ test('a hidden viewer puts nothing in, and after its return only behind a fresh 
   assert.equal(s.world.sent.filter(c => /** @type {any} */ (c).op === 'key').length, 0)
   await s.say({op: 'frame'})
   await s.say({op: 'input', input: {op: 'key', key: 'c', mods: ['cmd']}})
-  assert.deepEqual(s.world.sent.at(-1), {op: 'key', key: 'c', mods: ['cmd']})
+  assert.deepEqual(s.world.sent.at(-1), {op: 'key', key: 'c', mods: ['cmd'], own: true})
 })
 
 test('physical keys go to the computer: Tab, Esc, shortcuts by their letter, and layout characters as text', () => {

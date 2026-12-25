@@ -175,7 +175,7 @@ export class Assistance {
       .map(d=>({id:d.id,name:d.name,platform:d.platform,...(d.pairedAt?{paired:d.pairedAt}:{})}))
   }
   linkedPairing(){
-    const peer=this.link?.link.info
+    const peer=this.link?.link?.info
     if(!this.trustEligible || !peer?.id || !this.link.isOwnerLink?.(peer.id)) return
     const trusted=this.link.enabled && this.hub.data.ownLink===peer.id && this.hub.data.screenLinkStopped!==peer.id
     return {id:'linked:'+peer.id,name:peer.accountName||'Linked account',platform:'coordinator',
@@ -274,7 +274,7 @@ export class Assistance {
   }
   unpaired(id){
     this.unlocker?.drop(id)
-    if(this.session?.sender===id && !this.session.remote) this.stop()
+    if(this.session?.sender===id) this.stop()
   }
   // Native display preparation is a read-only preflight. It cannot approve
   // an offer, begin capture or renew the Stop Sharing indicator heartbeat.
@@ -374,7 +374,7 @@ export class Assistance {
       recheck()
       const result=await this.dispatch(s,text===undefined?{op:'copied'}:{op:'paste',text})
       recheck()
-      requireThat(result?.ok,409,text===undefined?'The Mac did not copy.':'The Mac did not paste.')
+      requireThat(result?.ok,409,(!s.remote && result?.error)||(text===undefined?'The Mac did not copy.':'The Mac did not paste.'))
       return text===undefined?{ok:true,text:typeof result.text==='string'?result.text.slice(0,20000):''}:{ok:true}
     }finally{this.busy=false}
   }
@@ -625,6 +625,8 @@ export class Assistance {
     requireThat(!signal.aborted && s===this.session && s.active,409,'Screen session ended.')
     if(s.view && !s.remote && !command.view && (command.op==='frame' || command.op==='copied' || command.op==='paste' || inputOps.has(command.op)))
       command={...command,view:s.view}
+    // Only the hub says that a press or a key is the owner's own, which a prompt of the Mac takes from nobody else.
+    if(!s.remote && inputOps.has(command.op) && !s.runningPlan && this.ownSession(s)) command={...command,own:true}
     if(s.nativeTask) requireThat(command.op==='inspect' || command.op==='activate' && command.scope===s.preview?.scope,
       403,'Choose a visible app control.')
     if(s.remote) return this.relay.forward(s,command,signal)

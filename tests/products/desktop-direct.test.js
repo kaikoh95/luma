@@ -83,6 +83,20 @@ test('after a picture was left out, a whole one is asked for and no change goes 
   )
 })
 
+test('a picture from before the view changed takes no press, also when the new one says that nothing is new', async t => {
+  const {world, made, open} = await shared(t)
+  await open()
+  made.record(1, picture)
+  world.assist.direct.restream(world.assist.session)
+  made.record(2, Buffer.alloc(0))
+  made.hear({t: 'input', seq: 1, n: 1, input: {op: 'click', x: 0, y: 0}})
+  assert.equal(made.sent.at(-1).t, 'no')
+  assert.equal(
+    world.sent.some(c => c.op === 'click'),
+    false
+  )
+})
+
 test('a line that falls behind is given less', () => {
   const pace = new Pace()
   let now = 0

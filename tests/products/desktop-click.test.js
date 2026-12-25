@@ -65,3 +65,18 @@ test('another device, a stale picture and a stopped pairing get nothing', async 
   await assert.rejects(world.assist.handle('web-1', {op: 'frame', id: 'gone'}), {status: 403})
   assert.equal(clicks(world), 0)
 })
+
+test('a press is marked as the owner’s own by the hub alone, and not for another viewer', async t => {
+  const world = await shared(t)
+  const press = () =>
+    world.assist.handle('web-1', {
+      op: 'input',
+      id: world.assist.session.id,
+      input: {op: 'click', x: 0, y: 0, own: true}
+    })
+  await press()
+  assert.equal(world.sent.at(-1).own, true)
+  world.assist.ownSession = () => false
+  await press()
+  assert.equal('own' in world.sent.at(-1), false)
+})

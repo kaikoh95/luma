@@ -175,8 +175,12 @@ struct LumaAction {
                 }
             }
             if check { return .init(ok: true) }
-            struct Looked: Decodable { let view: ScreenView? }
-            return try await request.run(view: (try? JSONDecoder().decode(Looked.self, from: data))?.view ?? ScreenView())
+            struct Looked: Decodable {
+                let view: ScreenView?
+                let own: Bool?
+            }
+            let looked = try? JSONDecoder().decode(Looked.self, from: data)
+            return try await request.run(view: looked?.view ?? ScreenView(), own: looked?.own == true)
         } catch is WindowGone {
             return .init(ok: false, error: "That window closed.", code: "window_gone")
         } catch let display as ShareDisplay {

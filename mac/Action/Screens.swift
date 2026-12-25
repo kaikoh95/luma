@@ -81,6 +81,47 @@ enum Screens {
         }
     }
 
+    /// Keys go to the focused window of the app in front. For a window that is looked at this has to be that one, or
+    /// a sheet of it; an open menu leaves the focus where it was. `focused` is the focused window and what it hangs
+    /// from, `windows` is front to back: of two windows in the same place, the upper one has the focus.
+    static func takesKeys(_ window: CGWindowID, frontmost: Bool, focused: [CGRect], windows: [[String: Any]]) -> Bool {
+        func place(_ row: [String: Any]) -> CGRect? {
+            (row[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
+        }
+        let chosen = windows.first { $0[kCGWindowNumber as String] as? CGWindowID == window }
+        guard frontmost, let chosen, let bounds = place(chosen), focused.contains(bounds),
+              let pid = chosen[kCGWindowOwnerPID as String] as? pid_t else { return false }
+        let upper = windows.first {
+            $0[kCGWindowOwnerPID as String] as? pid_t == pid && $0[kCGWindowLayer as String] as? Int == 0
+                && place($0) == bounds
+        }
+        return upper?[kCGWindowNumber as String] as? CGWindowID == window
+    }
+
+    static func takesKeys(_ window: CGWindowID) -> Bool {
+        guard let found = info(window) else { return false }
+        func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+            var result: CFTypeRef?
+            return AXUIElementCopyAttributeValue(element, name as CFString, &result) == .success ? result : nil
+        }
+        let app = AXUIElementCreateApplication(found.pid)
+        AXUIElementSetMessagingTimeout(app, 0.5)
+        var focused: [CGRect] = []
+        var next = attribute(app, kAXFocusedWindowAttribute)
+        while let element = next, CFGetTypeID(element) == AXUIElementGetTypeID(), focused.count < 4 {
+            let current = element as! AXUIElement
+            var at = CGPoint.zero, span = CGSize.zero
+            guard let position = attribute(current, kAXPositionAttribute), let size = attribute(current, kAXSizeAttribute),
+                  AXValueGetValue(position as! AXValue, .cgPoint, &at),
+                  AXValueGetValue(size as! AXValue, .cgSize, &span) else { break }
+            focused.append(CGRect(origin: at, size: span))
+            next = attribute(current, kAXParentAttribute)
+        }
+        return takesKeys(window, frontmost: attribute(app, kAXFrontmostAttribute) as? Bool == true, focused: focused,
+                         windows: CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID)
+                             as? [[String: Any]] ?? [])
+    }
+
     struct Display: Encodable {
         let display: UInt32
         let name, image: String

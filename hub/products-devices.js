@@ -35,7 +35,7 @@ export function devicesKind({hub, clock, ended}) {
     name: device.name,
     kind: kindOf(device.platform),
     lastSeen: hub.seen.has(device.id) ? new Date(hub.seen.get(device.id)).toISOString() : null,
-    fullControl: device.screenTrusted === true
+    fullControl: hub.assistance?.trusted(device.id) === true
   })
 
   const isOwner = requester => requester.account.standing === 'owner'

@@ -102,6 +102,8 @@ export class DirectLine {
     const stream = (line.stream = this.stream(line.s.view))
     line.needWhole = true
     line.asked = false
+    // A picture of what was looked at before says nothing about where a press would land now.
+    line.sent.clear()
     stream.start(
       (flags, data) => {
         if (line.stream === stream) this.picture(line, flags, data)
@@ -136,7 +138,7 @@ export class DirectLine {
     if (!this.holds(line) || !line.channel.isOpen()) return
     const now = this.assist.now()
     if (flags === 2) {
-      if (!line.n) return
+      if (!line.sent.has(line.n)) return
       line.sent.set(line.n, now)
       line.s.frameAt = now
       return this.say(line, {t: 'still', n: line.n})

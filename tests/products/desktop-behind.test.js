@@ -32,3 +32,14 @@ test('the main computer passes the offer on for its own viewer alone, and the ot
   assist.direct.load = async () => assert.fail('Nothing is loaded for a link that is not the own one.')
   assert.deepEqual(await assist.receive(s, {op: 'direct'}), {ok: false})
 })
+
+test('unpairing the viewer at the main computer ends its share of the Mac behind at once', async () => {
+  const world = desktop(Assistance)
+  await world.connect()
+  const {assist} = world
+  assist.session.remote = {}
+  assist.unpaired('web-2')
+  assert.ok(assist.session)
+  assist.unpaired('web-1')
+  assert.equal(assist.session, null)
+})
