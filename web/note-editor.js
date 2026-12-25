@@ -1,3 +1,4 @@
+import {DELETE_NOTE} from './note-list.js'
 import icons from '/icons.js'
 import {previewHistory} from '/note-previews.js'
 import {bufferDraft,keptNote,noteRich,notePreview} from '/note-rich.js'
@@ -131,6 +132,8 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
   const scroll=portal?host.closest('.stage'):host
   const top=scroll?.scrollTop||0
   let row=note,editor,didSave=false,closedPage=false,copyId
+  // Deleted or thrown away: nothing of this editor is written from here on.
+  let gone=false,removedId
   const active=()=>!closedPage && page.isConnected
   // Contract 5.11, 6: every request of a note is answered from the copy of this device.
   const ask=(data,...more)=>more.length?request(data,...more):store.request(data)
@@ -141,7 +144,7 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
   }
   // What is typed goes to the copy before the page or the editor goes. Nothing is awaited.
   function leave(){
-    if(closedPage || !editor?.unsaved) return
+    if(closedPage || gone || !editor?.unsaved) return
     if(!row) copyId??=crypto.randomUUID()
     void store.request({...(row?{op:'edit',id:row.id,version:row.version}:{op:'create',draftId:copyId}),
       checkpoint:true,...(publishV1?{draft:true}:{}),kind:'notes',text:editor.value}).catch(()=>{})
@@ -154,11 +157,16 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
     if(!force && store.state(id)!=='Saved') return
     taking=true
     editor.hold(true)
-    let next
-    try{next=await store.open(id)}catch{}
+    let next,lost=false
+    try{next=await store.open(id)}catch(error){lost=error?.status===404}
     taking=false
     if(closedPage) return
     editor.hold(false)
+    if(lost && !gone && active() && row?.id===id){
+      gone=true
+      editor.removed()
+      return
+    }
     if(!next || !active() || row?.id!==id) return
     row={...next,author:row.author,draftedBy:row.draftedBy}
     editor.arrive(next.text)
@@ -257,7 +265,7 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
     window.removeEventListener('beforeunload',guard)
     if(leaving) return
     route.list()
-    closed(row?.id,didSave,publishV1?!!row && !row.draft:undefined)
+    closed(row?.id,didSave && !gone,publishV1?!!row && !row.draft:undefined,removedId)
     if(prev?.isConnected) prev.focus({preventScroll:true})
     if(scroll) scroll.scrollTop=top
   }
@@ -273,6 +281,8 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
     editor?.stored()
   }
   async function save(text,asCopy=false){
+    // A save that was under way when the note went is dropped, not written back.
+    if(gone) return
     if(!active()) throw Error('Reopen Notes before saving.')
     if(!row || asCopy) copyId??=crypto.randomUUID()
     const action=row && !asCopy?{op:'edit',id:row.id,version:row.version}:{op:'create'}
@@ -297,6 +307,31 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
       refresh(result)
       didSave=true
     }
+  }
+  // Delete for a note that has its row, Discard for one that was never saved. The same question as in the list.
+  async function remove(more=''){
+    const kept=!!row
+    const yes=await window.LumaModal.confirm(kept
+      ?{...DELETE_NOTE,intro:[DELETE_NOTE.intro,more].filter(Boolean).join(' ')}
+      :{title:'Discard this note?',intro:['What you wrote is not kept.',more].filter(Boolean).join(' '),action:'Discard',danger:true})
+    if(!yes || !active() || gone) return
+    // What is typed goes to the note first, so that Undo brings all of it back.
+    try{await editor.flush()}catch{}
+    if(!active()) return
+    gone=true
+    if(row){
+      try{
+        await ask({op:'remove',kind:'notes',id:row.id,version:row.version})
+        removedId=row.id
+      }catch(error){
+        if(error?.status!==404){
+          gone=false
+          editor.failed(error?.message||'The note was not deleted.')
+          return
+        }
+      }
+    }
+    close()
   }
   const publish=publishV1?async()=>{
     if(!row || !active()) throw Error('Save a draft before publishing.')
@@ -328,7 +363,7 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
       if(!active()) throw Error('Reopen the note to check its link.')
       return result
     }:undefined
-    editor=noteEditor(body,{recordingKey,onActivity,publicShare,existing:!!note,text:note?.text||'',writing,references,autosave:!!autosave,save,close,publish,runs,isDraft:()=>row?.draft,
+    editor=noteEditor(body,{recordingKey,onActivity,publicShare,existing:!!note,text:note?.text||'',writing,references,autosave:!!autosave,save,close,remove,publish,runs,isDraft:()=>row?.draft,
       store,take,player,workspace,speech,engine,link:{arrive:()=>arrive(true),id:()=>row?.id,note:()=>row?.id||(copyId??=crypto.randomUUID()),placed,
         byline:()=>[row?.author?.label,row?.draftedBy?.label],editHere:()=>claim(true)},
       files:autosave && attachmentsV1?{
@@ -391,7 +426,7 @@ export function notePage(host,{recordingKey,note,autosave,publishV1,previewHisto
     open:reference=>editor.open(reference)}
 }
 
-export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,text='',existing=!!text,writing,references,save,close,generate,configure,files,publish,runs,isDraft,publicShare,autosave=false,store,take,player,workspace,speech,link,engine}){
+export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,text='',existing=!!text,writing,references,save,close,remove,generate,configure,files,publish,runs,isDraft,publicShare,autosave=false,store,take,player,workspace,speech,link,engine}){
   editors.get(host)?.dispose()
   const root=document.createElement('div')
   root.className='note-editor'
@@ -535,8 +570,8 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
   const hasPreview=()=>!find('result').hidden && (!reviewed || preview.value!==reviewed.text) && !!preview.value.trim() && added!==preview.value
   let transferring=false,attachments,publishing=false,pendingFiles=0
   // away: a change from elsewhere is being read. reader: another tab edits this note.
-  let away=0,reader=false,aiming=false
-  const blocked=store?()=>!!away || reader || !current() || saving || transferring || !!confirming:
+  let away=0,reader=false,aiming=false,removed=false
+  const blocked=store?()=>!!away || reader || removed || !current() || saving || transferring || !!confirming:
     ()=>!current() || saving || transferring || !!confirming
   const announce=(message='',error=false)=>{
     if(!current()) return
@@ -545,12 +580,24 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
     if(error && !confirming) status.scrollIntoView({block:'nearest'})
   }
   const stalePreview=()=>!!reviewed && runs.row()?.version!==reviewed.version
+  const drop=remove?document.createElement('button'):null
+  if(drop){
+    drop.type='button'
+    drop.className='btn danger ne-delete'
+    drop.hidden=true
+  }
   function paint(){
     find('count').textContent=draft.value.length.toLocaleString()+' characters'
     undo.hidden=!addition
     find('copy-note').disabled=!valid()
     submit.disabled=saving || transferring || !!(runs && generating) || !canSave()
     submit.textContent=publish?(publishing?'Publishing…':'Publish'):saving?'Saving…':'Save note'
+    if(drop){
+      drop.hidden=removed || !existing && !draft.value.trim()
+      drop.textContent=existing?'Delete':'Discard'
+      drop.disabled=saving || transferring || reader
+      submit.hidden=removed
+    }
     const limit=passage && (passage.original && passage.original!==draft.value?'The note changed. Select the passage again before sending.':
       !passage.text.trim()?'Enter some text to send.':'')
     find('excerpt-error').hidden=!limit
@@ -1393,6 +1440,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
   }
   let closeAfterStart,afterConfirm,failedSave=false
   function requestClose(resume){
+    if(removed){finish();resume?.();return}
     if(fileBusy() || transcript.reading) return announce('Finish or cancel the file transfer first.')
     if(!current() || saving) return
     if(confirming) return keep()
@@ -1470,6 +1518,14 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
   }
   if(publish) find('cancel').textContent='Close'
   find('cancel').onclick=()=>requestClose()
+  if(drop){
+    submit.before(drop)
+    drop.onclick=()=>{
+      if(blocked() || drop.disabled) return
+      // What runs ends with the note, and the question says so.
+      void remove(recorder.busy?'The recording stops and is not kept.':generating || hasPreview()?'The AI preview is discarded.':'')
+    }
+  }
   find('title').textContent=existing?'Edit note':'New note'
   const releaseDraft=longNoteSource(text)?bufferDraft(draft):undefined
   draft.value=text.replace(/\r\n?/g,'\n')
@@ -1774,6 +1830,15 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
   const editor={dispose,requestClose,get value(){return draft.value},
     // For the page with the option store.
     stored,make,flush:()=>saver?.flush(),hold(on){away+=on?1:-1},
+    failed:message=>announce(message,true),
+    // Deleted on another device while it is open: said, and nothing more is written.
+    removed(){
+      saver?.dispose()
+      removed=true
+      recorder.stop?.()
+      paint()
+      announce('This note was deleted on another device. You can restore it under Deleted.',true)
+    },
     get unsaved(){return !disposed && draft.value!==original && canSave()},
     get waiting(){return disposed || draft.value!==original || !!saver?.pending},
     get caret(){return rich.selection()?.end??draft.selectionEnd},

@@ -649,3 +649,22 @@ test('a note that another tab edits is read here until Edit here, and a note tha
   view.type('?')
   assert.equal(view.draft.value, 'text! of the other tab')
 })
+
+test('a note that is deleted from its page is not written back by a save that comes late, and is kept for Undo', async t => {
+  const store = scriptedStore([stored('Buy tea')])
+  const asked = []
+  window.LumaModal = {confirm: async question => (asked.push(question.action), true)}
+  const view = await mounted(t, {note: stored('Buy tea'), store})
+  view.caret(7)
+  view.type(' now')
+  view.press('Delete')
+  await flush()
+  await view.saved()
+  assert.deepEqual(asked, ['Delete'])
+  const ops = store.asked.map(data => data.op)
+  // What was typed went to the note before it went, and nothing follows the removal.
+  assert.equal(ops.at(-1), 'remove')
+  assert.equal(store.notes.get(noteId).text, 'Buy tea now')
+  // The page hands the list the ID, for Undo.
+  assert.equal(view.closed.at(-1)[3], noteId)
+})

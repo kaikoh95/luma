@@ -26,6 +26,14 @@ const ROW_HEIGHT = 130
 
 const count = (n, one, many) => n + ' ' + (n === 1 ? one : many)
 
+// The one question before a note goes, for the list and for the open note.
+export const DELETE_NOTE = {
+  title: 'Delete this note?',
+  intro: 'You can restore it later from Deleted.',
+  action: 'Delete',
+  danger: true
+}
+
 /**
  * @param {HTMLElement} host
  * @param {{store: any, open: (id: string) => void,
@@ -216,10 +224,7 @@ export function noteList(host, {store, open, preview = {}, create, plan, clock, 
   }
   async function ask(note) {
     const yes = await /** @type {any} */ (window).LumaModal.confirm({
-      title: 'Delete this note?',
-      intro: 'You can restore it later from Deleted.',
-      action: 'Delete',
-      danger: true,
+      ...DELETE_NOTE,
       fill: sheet => {
         question = sheet
       }

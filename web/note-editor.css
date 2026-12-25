@@ -534,3 +534,20 @@ dialog:has(.note-editor)>div{padding:22px}
 .note-editor .nc-button:is(:hover,:focus-visible){border-color:var(--ne-focus)}
 .note-editor :is(.nc-carried,.nc-lines){margin:0;max-height:240px;overflow:auto;font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
 .note-editor .nc-label{display:block;margin-bottom:4px}
+/* The foot: Close at the left, Delete beside the main action at the right. */
+.note-editor .ne-foot .ne-cancel{margin-inline-end:auto}
+.note-editor .ne-foot [hidden]{display:none}
+@media(max-width:560px){
+  /* Publish has its own line on top, so no thumb meets Delete on the way to it. */
+  .note-editor .ne-foot{flex-wrap:wrap;row-gap:16px}
+  .note-editor .ne-foot .ne-save{order:-1;flex:1 0 100%}
+  .note-editor .ne-foot .ne-cancel,.note-editor .ne-foot .ne-delete{flex:0 0 auto}
+}
+/* The writing tools: even room between the parts, and the choices share the width. */
+.note-editor .ne-plan{display:flex;flex-direction:column;gap:14px}
+.note-editor .ne-plan>*{margin:0}
+.note-editor .ne-plan>[hidden]{display:none}
+.note-editor .ne-plan p.ne-description{margin-top:-6px}
+.note-editor .ne-plan .ne-choices{display:flex;flex-wrap:wrap;gap:6px}
+.note-editor .ne-plan .ne-choices label{flex:1 1 0;justify-content:center;white-space:nowrap}
+@media(max-width:700px){.note-editor .ne-plan .ne-choices label{flex:1 1 30%}}
