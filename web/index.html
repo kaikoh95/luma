@@ -87,46 +87,42 @@
         <section id="settings-index" aria-label="Settings" hidden>
           <div class="library-head"><h1>Settings</h1></div>
           <h2>You</h2>
-          <div class="workspace-profile">
-            <span class="account-avatar" aria-hidden="true"></span>
-            <div><strong></strong><small></small></div>
-          </div>
-          <label class="field" for="your-name">Name<input id="your-name" maxlength="60" autocomplete="name"></label>
-          <p class="meta" id="plain-set" hidden>Set earlier: the animated character is hidden. <button type="button" class="btn quiet" data-do="show-character">Reset</button></p>
+          <div class="settings-list">
+            <button type="button" class="settings-row" data-do="edit-name"><i data-icon="UsersRound"></i><span class="settings-label">Name</span><span class="settings-value" id="name-value"></span><span class="settings-act">Edit</span></button>
+            <div class="settings-row" id="plain-set" hidden><i data-icon="Sparkles"></i><span class="settings-label">Animated character</span><span class="settings-value">Hidden, set earlier</span><button type="button" class="btn quiet" data-do="show-character">Reset</button></div>
             <section id="passport-settings" class="signin-methods" aria-labelledby="methods-title" hidden>
             <div class="method-heading"><h2 id="methods-title">Sign-in methods</h2><small>Manage on kaikoh.io</small></div>
             <ul aria-live="polite" aria-busy="true"></ul>
             <div class="method-update"><span></span><button type="button" data-do="refresh-methods">Refresh status</button></div>
           </section>
-          <div class="settings-links" id="account-actions">
-            <button id="workspace-link" data-do="cloud-info" aria-haspopup="dialog" hidden><i data-icon="Link2"></i><span>Sign in or create account</span></button>
+            <div id="account-actions">
+              <button type="button" class="settings-row" id="workspace-link" data-do="cloud-info" aria-haspopup="dialog" hidden><i data-icon="Link2"></i><span class="settings-label">Luma sync</span><span class="settings-value"></span><i data-icon="ChevronRight"></i></button>
+            </div>
           </div>
           <h2>AI</h2>
-          <div class="settings-links">
-            <button type="button" id="privacy" data-do="agent-setup"><i data-icon="ShieldCheck"></i><span>Luma intelligence<small id="privacy-status">Connecting…</small></span><i data-icon="ChevronRight"></i></button>
+          <div class="settings-list">
+            <button type="button" class="settings-row" id="privacy" data-do="agent-setup"><i data-icon="ShieldCheck"></i><span class="settings-label">Luma intelligence</span><span class="settings-value" id="privacy-status">Connecting…</span><i data-icon="ChevronRight"></i></button>
           </div>
           <h2>Devices</h2>
-          <div id="settings-links" class="settings-links">
-            <button data-do="pair"><i data-icon="Plus"></i><span>Pair<small>A computer, phone or browser</small></span><i data-icon="ChevronRight"></i></button>
-            <button data-do="pool"><i data-icon="UsersRound"></i><span>Constellation<small>Devices, people and connected agents</small></span><i data-icon="ChevronRight"></i></button>
-            <button data-do="install"><i data-icon="Download"></i><span>Install Luma<small>Computer and phone setup</small></span><i data-icon="ChevronRight"></i></button>
-            <button id="settings-permissions" data-do="mac-permissions" hidden><i data-icon="ShieldCheck"></i><span>Mac permissions<small>Review system access</small></span><i data-icon="ChevronRight"></i></button>
+          <div id="settings-links" class="settings-list">
+            <button type="button" class="settings-row" data-do="pair"><i data-icon="Plus"></i><span class="settings-label">Pair</span><span class="settings-value"></span><i data-icon="ChevronRight"></i></button>
+            <button type="button" class="settings-row" data-do="pool"><i data-icon="UsersRound"></i><span class="settings-label">Constellation</span><span class="settings-value"></span><i data-icon="ChevronRight"></i></button>
+            <button type="button" class="settings-row" data-do="install"><i data-icon="Download"></i><span class="settings-label">Install Luma</span><span class="settings-value"></span><i data-icon="ChevronRight"></i></button>
+            <button type="button" class="settings-row" id="settings-permissions" data-do="mac-permissions" hidden><i data-icon="ShieldCheck"></i><span class="settings-label">Mac permissions</span><span class="settings-value"></span><i data-icon="ChevronRight"></i></button>
+            <details class="settings-more"><summary class="settings-row"><i data-icon="Settings"></i><span class="settings-label">More</span><span class="settings-value"></span><i data-icon="ChevronRight"></i></summary>
+              <button type="button" class="settings-row" data-do="dest-edit"><i data-icon="MapPin"></i><span class="settings-label">Saved destinations</span><span class="settings-value"></span><i data-icon="ChevronRight"></i></button>
+            </details>
           </div>
-          <details class="settings-more"><summary>More</summary>
-            <div class="settings-links">
-              <button data-do="dest-edit"><i data-icon="Settings"></i><span>Saved destinations<small>Which computer does what</small></span><i data-icon="ChevronRight"></i></button>
-            </div>
-          </details>
           <h2>Clipboard</h2>
-          <div class="settings-card" id="clip-form"></div>
+          <div class="settings-list" id="clip-form"></div>
           <h2>Data</h2>
-          <div class="settings-links">
-            <button data-do="storage" id="settings-backups" hidden><i data-icon="Archive"></i><span>Backups<small>Keep a copy of your data</small></span><i data-icon="ChevronRight"></i></button>
-            <button data-do="activity"><i data-icon="History"></i><span>History<small>Requests, approvals and results</small></span><span id="count"></span><i data-icon="ChevronRight"></i></button>
-            <button data-do="clear-history"><i data-icon="Trash2"></i><span>Clear chat history<small>Removes chats and drafts here</small></span><i data-icon="ChevronRight"></i></button>
+          <div class="settings-list">
+            <button type="button" class="settings-row" data-do="storage" id="settings-backups" hidden><i data-icon="Archive"></i><span class="settings-label">Backups</span><span class="settings-value"></span><i data-icon="ChevronRight"></i></button>
+            <button type="button" class="settings-row" data-do="activity"><i data-icon="History"></i><span class="settings-label">History</span><span class="settings-value" id="count"></span><i data-icon="ChevronRight"></i></button>
+            <button type="button" class="settings-row" data-do="clear-history"><i data-icon="Trash2"></i><span class="settings-label">Clear chat history</span><span class="settings-value"></span><i data-icon="ChevronRight"></i></button>
+            <a id="self-hosting-guide" class="settings-row" href="https://github.com/kaikoh95/luma/blob/main/docs/self-hosting.md" target="_blank" rel="noopener noreferrer"><i data-icon="Globe"></i><span class="settings-label">Privacy &amp; self-hosting</span><span class="settings-value"></span><i data-icon="ArrowUpRight"></i></a>
           </div>
           <footer class="settings-help" aria-label="Help and support">
-            <a id="self-hosting-guide" href="https://github.com/kaikoh95/luma/blob/main/docs/self-hosting.md" target="_blank" rel="noopener noreferrer">Privacy &amp; self-hosting <span aria-hidden="true">↗</span></a>
             <a id="support-luma" href="https://buymeacoffee.com/kaikoh" target="_blank" rel="noopener noreferrer">Buy Me a Coffee <span aria-hidden="true">↗</span></a>
           </footer>
         </section>

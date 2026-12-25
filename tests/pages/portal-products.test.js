@@ -93,7 +93,7 @@ test('each setting has one entry: the one Settings page has the five sections of
     .split('<footer class="workspace-resources"')[0]
   const headings = [...page.matchAll(/<h2(?![^>]*methods)[^>]*>([^<]+)<\/h2>/g)].map(found => found[1])
   assert.deepEqual(headings, ['You', 'AI', 'Devices', 'Clipboard', 'Data'])
-  for (const held of ['Agent task alerts', 'Saved destinations', 'Remove this Constellation'])
+  for (const held of ['Agent task alerts', 'Saved destinations', 'Remove Constellation access for this account'])
     assert.equal(count(page, held), 1, held)
   for (const other of ['agent-provider', 'type="password"', '<input']) assert.equal(count(page, other), 0, other)
   assert.equal(count(html, 'id="agent-setup"'), 1)

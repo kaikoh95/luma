@@ -1665,7 +1665,7 @@ function render(state){
   const agent=state.account.id==='owner' && state.account.role==='owner' && state.agent?.canConfigure===true?state.agent:null
   $('agent-management').hidden=!agent
   const summary=!agent?'':(agent.enabled && [agent.name,agent.external?'External':''].filter(Boolean).join(' · ')) ||
-    'Choose an AI account, API connection or local model on your coordinator.'
+    'Not set'
   if($('agent-summary').textContent!==summary) $('agent-summary').textContent=summary
   accountView.render(state,account.email,generation,online && peer.expires>Date.now())
   syncMove()

@@ -1122,14 +1122,7 @@ function mount(host, shell, ports) {
     const row = node('div', 'ls-checking')
     const press = button('check', 'Check again', again)
     press.disabled = checked?.busy === true
-    row.append(
-      node(
-        'small',
-        'ls-hint',
-        'Sends one synthetic prompt to the saved provider. Uses no chats, files or Luma tools. Allow up to 20 seconds. External charges may apply.'
-      ),
-      press
-    )
+    row.append(node('small', 'ls-hint', 'Sends one short test message. Your provider may charge for it.'), press)
     const result = node('p', checked?.problem ? 'ls-problem' : 'ls-hint', checked?.text ?? '')
     result.setAttribute('role', 'status')
     return checked ? [row, result] : [row]

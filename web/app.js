@@ -427,7 +427,7 @@ function renderRail(waiting,attention){
     $('#local-badge').hidden=$('#account-signin').hidden=!hasSync || signedIn
     $('#signout').hidden=$('#desktop-signout-note').hidden=!hasSync || !signedIn || !state.cloud.machineId
     entry.hidden=!hasSync
-    entry.querySelector('span').textContent=signedIn?'Manage Luma sync':'Luma sync'
+    entry.querySelector('.settings-value').textContent=signedIn?(state.cloud.paired?'Paired':'Signed in'):'Off'
     entry.dataset.do=signedIn?'cloud-info':'cloud-sign-in'
   }
   renderAccountMethods()
@@ -1501,20 +1501,24 @@ async function saveKeys(){
 }
 // The rows of the Settings page save themselves. The clipboard's own are drawn here, again only when a saved value
 // changes, so that a question that is open stays open.
+// The Constellation's name of its owner, and else the name the greeting uses.
+function shownName(){
+  const owner=state.accounts?.find(a=>a.id===state.account.id)
+  return (ownerRow({}) && owner?.name) || state.profile.name || state.account.name || ''
+}
 function renderSettings(){
   if(view!=='settings' && view!=='account') return
-  const name=$('#your-name'),owner=state.accounts?.find(a=>a.id===state.account.id)
-  if(document.activeElement!==name) name.value=(ownerRow({}) && owner?.name) || state.profile.name || state.account.name || ''
+  $('#name-value').textContent=shownName()
   $('#plain-set').hidden=localStorage.getItem('plain')!=='true'
   $('#settings-backups').hidden=!engineShell?.on('storage')
   const form=$('#clip-form'),copies=!!handlers?.lumaClipboard
   if(!changed('clip-form',[copies,state.clipSync,state.clipRetentionDays,state.profile.autoClip,state.profile.autoMedia]) &&
     form.childElementCount) return
-  const tick=(id,words,on,off)=>'<label class="check"><input type="checkbox" id="'+id+'"'+(on?' checked':'')+(off?' disabled':'')+
-    '><span>'+words+'</span></label>'
-  form.innerHTML=tick('enabled','Share clipboard',state.clipSync)+
-    (copies?tick('automatic','Share copied text by itself',state.profile.autoClip,!state.clipSync)+
-      tick('automatic-media','Share copied images and files by itself',state.profile.autoMedia,!state.clipSync):'')+
+  const tick=(id,name,words,on,off)=>'<label class="settings-row">'+icon(name)+'<span class="settings-label">'+words+
+    '</span><span class="settings-value"></span><input type="checkbox" id="'+id+'"'+(on?' checked':'')+(off?' disabled':'')+'></label>'
+  form.innerHTML=tick('enabled','Clipboard','Share clipboard',state.clipSync)+
+    (copies?tick('automatic','AlignLeft','Share copied text by itself',state.profile.autoClip,!state.clipSync)+
+      tick('automatic-media','Image','Share copied images and files by itself',state.profile.autoMedia,!state.clipSync):'')+
     '<div id="clip-policy"></div><button type="button" data-do="save-clips" hidden>Save</button>'
   media.settings($('#enabled'),true)
 }
@@ -1524,6 +1528,7 @@ async function saveName(){
   await api('edit',{kind:'profile',name})
   const owner=state.accounts?.find(a=>a.id===state.account.id)
   if(ownerRow({}) && owner && owner.name!==name) await post('accounts',{op:'rename',accountId:owner.id,name})
+  close()
   await refresh(true)
   toast('Name saved')
 }
@@ -1878,6 +1883,11 @@ async function command(action,id='',pointer=false){
       if(handlers?.lumaPermissions){close();handlers.lumaPermissions.postMessage(action==='mac-full-control'?'fullControl':'open')}
       break
     case 'preferences':return openSetupEntry()
+    case 'edit-name':
+      modal('Your name','<label class="field">Name<input id="your-name" maxlength="60" autocomplete="name" value="'+
+        esc(shownName())+'"></label><div class="row">'+button('save-name','Save','primary')+button('close','Cancel')+'</div>')
+      break
+    case 'save-name':await saveName();break
     case 'show-character':localStorage.removeItem('plain');$('#plain-set').hidden=true;render();break
     case 'save-keys':await saveKeys();break
     case 'settings':navigate('settings');break
@@ -1936,7 +1946,6 @@ document.addEventListener('input',e=>{
   if(e.target.id==='enabled') for(const field of $$('#automatic, #automatic-media')) field.disabled=!e.target.checked
 })
 document.addEventListener('change',e=>{
-  if(e.target.id==='your-name') void saveName().catch(error=>toast(error.message))
   if(e.target.closest?.('#clip-form') && !$('#clip-form [data-do=save-clips]').disabled)
     void command('save-clips').catch(error=>toast(error.message))
   if(view==='advanced' && e.target.id==='advanced-machine'){

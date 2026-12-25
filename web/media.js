@@ -24,11 +24,11 @@ export function mediaPanel({state,api,button,small,esc,icon,modal,toast,$,empty,
       policy.textContent='Shared history · '+durations.get(days)+'. Manage retention in a desktop app.'
       return
     }
-    policy.innerHTML=`<label for="clip-retention">Keep shared history</label>
+    policy.innerHTML=`<div class="settings-row">${icon('Clock3')}<label class="settings-label" for="clip-retention">Keep for</label><span class="settings-value"></span>
       <select id="clip-retention" aria-describedby="clip-limits">${[...durations].map(([n,name])=>
-        '<option value="'+n+'" '+(n===days?'selected':'')+'>'+name+'</option>').join('')}</select>
-      <p class="meta" id="clip-limits">For every device on this account. Unlimited keeps clips until deleted. Files still share a 256 MiB allowance.</p>
-      <label class="check" hidden><input type="checkbox" id="clip-confirm"><span></span></label>`
+        '<option value="'+n+'" '+(n===days?'selected':'')+'>'+name+'</option>').join('')}</select></div>
+      <p class="sr-only" id="clip-limits">For every device on this account. Unlimited keeps clips until deleted. Files still share a 256 MiB allowance.</p>
+      <label class="check settings-row" hidden><input type="checkbox" id="clip-confirm"><span></span></label>`
     const select=$('#clip-retention'),confirm=$('#clip-confirm')
     const update=()=>{
       select.disabled=!enabled.checked

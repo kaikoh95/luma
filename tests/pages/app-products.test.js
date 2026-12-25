@@ -58,7 +58,8 @@ test('Settings is one page of five sections, and every setting of the old dialog
     headings.filter(name => name !== 'Sign-in methods'),
     ['You', 'AI', 'Devices', 'Clipboard', 'Data']
   )
-  for (const id of ['your-name', 'clip-form', 'privacy-status']) assert.equal(count(settings, 'id="' + id + '"'), 1, id)
+  for (const id of ['name-value', 'clip-form', 'privacy-status'])
+    assert.equal(count(settings, 'id="' + id + '"'), 1, id)
   assert.equal(count(app, "api('edit',{kind:'profile',name})"), 1)
 })
 
@@ -129,6 +130,7 @@ test('an owner and a member each see the entries they had', () => {
   const settings = html.slice(html.indexOf('id="settings-index"'), html.indexOf('</footer>'))
   const entries = [...settings.matchAll(/data-do="([\w-]+)"/g)].map(found => found[1])
   assert.deepEqual(entries, [
+    'edit-name',
     'show-character',
     'refresh-methods',
     'cloud-info',

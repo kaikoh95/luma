@@ -46,9 +46,9 @@ export function agentAlerts({
 
   function paint(message = '') {
     const blocked = !Notice
-      ? 'This browser cannot show notifications.'
+      ? 'Not supported'
       : Notice.permission === 'denied'
-        ? 'Notifications are blocked. Allow them in the browser settings.'
+        ? 'Blocked'
         : ''
     toggle.disabled = !!blocked
     toggle.setAttribute('aria-checked', String(on))
@@ -97,7 +97,7 @@ export function agentAlerts({
       }
     } catch {
       reset()
-      paint('This browser could not show a notification.')
+      paint('Did not work')
     }
   }
 
@@ -113,7 +113,7 @@ export function agentAlerts({
     if (asked !== round) return
     on = answer === 'granted'
     if (on) remember(true)
-    paint(on ? 'On.' : '')
+    paint('')
   }
 
   return {
@@ -138,7 +138,7 @@ export function agentAlerts({
       else if (on && !allowed()) reset()
       else if (eligible && !on && kept() && allowed()) {
         on = true
-        paint('On.')
+        paint('')
       }
     },
     reset
