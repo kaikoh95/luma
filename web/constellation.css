@@ -32,9 +32,11 @@
   .cs-displays button.cs-display-remove{min-height:44px}
 }
 @media(max-width:480px){.cs-displays{padding:14px}}
-.cs-map{
+.cs-map,.cs-node-sheet{
   --sky:#effaf7;--space:#e6f3fc;--ocean:#3adabb36;--glow:#c5b8fa49;--star:#08765d;
   --orbit:#278875;--link:#198874;--share:#7853bd;--text:#123a35;--shade:#3f625e;
+}
+.cs-map{
   position:relative;isolation:isolate;overflow:hidden;color:var(--text);
   border-radius:22px;border:1px solid color-mix(in srgb,var(--orbit) 23%,transparent);
   margin:0 0 16px;background:
@@ -43,7 +45,7 @@
     linear-gradient(130deg,var(--sky),var(--space));
   font-size:13px;line-height:1.35;text-align:start;container:constellation / inline-size
 }
-:root[data-theme=dark] .cs-map{
+:root[data-theme=dark] :is(.cs-map,.cs-node-sheet){
   --sky:#0c2326;--space:#142130;--ocean:#20ab9e2f;--glow:#7564bb38;--star:#befce9;
   --orbit:#71e3c4;--link:#7aefd2;--share:#c7acff;--text:#f2fffb;--shade:#bad5d2
 }
@@ -130,12 +132,5 @@
   .cs-map .cs-wires path{stroke:CanvasText}
   .cs-map .cs-node[aria-pressed=true]{outline:2px solid Highlight}
 }
-.cs-map .cs-node-dialog{
-  width:min(430px,calc(100vw - 32px));padding:0;border:1px solid var(--line);border-radius:20px;
-  color:var(--ink);background:var(--surface,#fff);box-shadow:0 16px 56px #0003;overflow-wrap:anywhere
-}
-.cs-node-dialog::backdrop{background:#06151988;backdrop-filter:blur(5px)}
-.cs-node-body{padding:clamp(16px,4vw,24px)}
-.cs-node-dialog .cs-icon{width:48px;height:48px}
-.cs-node-dialog .cs-art{width:40px;height:40px;fill:none;stroke:none}
-.cs-node-body p{margin:8px 0 0}
+.luma-modal-head .cs-icon{width:48px;height:48px}
+.luma-modal-head .cs-art{width:40px;height:40px;fill:none;stroke:none}

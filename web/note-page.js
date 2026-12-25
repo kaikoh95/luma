@@ -409,6 +409,7 @@ export function mount(host, shell, seed, parts = {}) {
   async function openNote(id) {
     if (at === id) return
     const held = [...background].find(editing => editing.id === id)
+    list?.shut?.()
     if (list && !listBox.hidden) place = list.place()
     leaveNote()
     at = id
@@ -577,6 +578,7 @@ export function mount(host, shell, seed, parts = {}) {
         loading = null
         at = last = null
       }
+      list?.shut?.()
       if (list && !listBox.hidden) place = list.place()
       if (handle && !handle.parked && !handle.park()) void Promise.resolve(handle.flush()).catch(() => {})
     },

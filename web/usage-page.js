@@ -599,7 +599,7 @@ export function mount(host, shell, seed) {
       info: node('div', 'up-info'),
       earlier: node('p', 'meta'),
       log: node('section', 'usage-log'),
-      empty: node('p', 'up-empty'),
+      empty: node('p', 'luma-empty'),
       status: node('span'),
       more: button('Load more', more, 'usage-open up-more'),
       machines: node('details', 'up-machines'),

@@ -76,7 +76,8 @@ function noteLoading(){
 
 // Keep the article selectable. Its named button is the keyboard equivalent
 // of clicking empty space or text, separate from pin, tag and task controls.
-export function viewNoteButton(row,note,{edit,copy,status,blocked,load}){
+// previews holds the sheets that are open, so that a list can wait for them and shut them. closed follows each one.
+export function viewNoteButton(row,note,{edit,copy,status,blocked,load,previews,closed}){
   const view=button('View note','view',open,'view')
   view.append(make('span','','View note'))
   view.setAttribute('aria-haspopup','dialog')
@@ -87,14 +88,9 @@ export function viewNoteButton(row,note,{edit,copy,status,blocked,load}){
     open()
   }
   function open(){
-    if(!row.isConnected || blocked() || row.querySelector('dialog[open]')) return
-    const dialog=make('dialog','preview')
-    dialog.setAttribute('aria-label','View note')
-    dialog.onkeydown=event=>event.stopPropagation()
-    const close=()=>{
-      dialog.close()
-      dialog.remove()
-    }
+    if(!row.isConnected || blocked() || row.dataset.preview!==undefined) return
+    let sheet
+    const close=()=>sheet.close()
     const action=(label,name,handler)=>button(label,name,async event=>{
       if(blocked() || !row.isConnected) return
       close()
@@ -104,13 +100,30 @@ export function viewNoteButton(row,note,{edit,copy,status,blocked,load}){
     let shown=note,attachments,fullDraft=note.excerpt?undefined:note,published=false
     const versions=note.draft===true && note.hasPublished && load
     const editNote=action(versions?'Edit draft':'Edit note','edit',edit)
-    editNote.append(make('span','',versions?'Edit draft':'Edit'))
-    const dismiss=button('Close preview','dismiss',close,'clear')
-    dismiss.autofocus=true
+    editNote.textContent=versions?'Edit draft':'Edit'
+    editNote.className='luma-modal-action primary'
     const copyNote=action('Copy','copy',(_,event)=>copy(shown,event))
-    const {head,name:title}=window.LumaModal.header(dialog,'Note preview',{actions:[copyNote,editNote],dismiss})
-    head.classList.add('nl-bar')
-    title.classList.add('nl-title')
+    copyNote.textContent='Copy'
+    copyNote.className='luma-modal-action'
+    // Its own block: the colours of the notebook, outside the flex boxes of the frame.
+    const line=make('div'),stage=make('div')
+    line.className=stage.className='note-library'
+    row.dataset.preview=''
+    view.focus({preventScroll:true})
+    sheet=window.LumaModal.open({title:'Note preview',size:'large',from:view,subtitle:line,closed:()=>{
+      delete row.dataset.preview
+      previews?.delete(sheet)
+      attachments?.dispose()
+      closed?.()
+    }})
+    previews?.add(sheet)
+    const {dialog}=sheet
+    dialog.classList.add('nl-preview')
+    dialog.addEventListener('keydown',event=>event.stopPropagation())
+    const cross=dialog.querySelector('.luma-dismiss')
+    cross.setAttribute('aria-label','Close preview')
+    cross.title='Close preview'
+    sheet.body.append(stage)
     if(versions){
       const message=make('span','revision-status','Private to your notebook')
       message.setAttribute('role','status')
@@ -136,20 +149,18 @@ export function viewNoteButton(row,note,{edit,copy,status,blocked,load}){
         message.textContent=!published?'Private to your notebook':'Last published version'
       })
       toggle.classList.add('luma-modal-action')
-      dialog.append(make('div','revisions',message,toggle))
+      toggle.dataset.side=''
+      stage.append(make('div','revisions',message))
+      sheet.footer.append(toggle)
     }
-    row.append(dialog)
-    // Restore focus on Escape and backdrop dismissal even after a row click.
-    view.focus({preventScroll:true})
-    dialog.onclose=()=>{attachments?.dispose();dialog.remove()}
-    dialog.showModal()
+    sheet.footer.append(copyNote,editNote)
     void displayDraft()
     async function displayDraft(){
       if(fullDraft || !load) return display(fullDraft || note)
       copyNote.disabled=true
       const loading=make('div','read',noteLoading())
-      dialog.querySelector('.nl-read')?.remove()
-      dialog.append(loading)
+      stage.querySelector('.nl-read')?.remove()
+      stage.append(loading)
       try{
         const result=await load({op:'draft',kind:'notes',id:note.id})
         if(!dialog.open || !loading.isConnected) return
@@ -167,16 +178,15 @@ export function viewNoteButton(row,note,{edit,copy,status,blocked,load}){
       attachments?.dispose()
       attachments=undefined
       shown=revision
-      title.querySelector('.nl-meta')?.remove()
-      title.append(noteMeta(revision))
+      line.replaceChildren(noteMeta(revision))
       const body=make('div','read')
       body.tabIndex=0
       body.setAttribute('role','region')
       body.setAttribute('aria-label','Note text')
       body.setAttribute('aria-busy','true')
       // A slow diagram or file read must never paint onto another revision.
-      dialog.querySelector('.nl-read')?.remove()
-      dialog.append(body)
+      stage.querySelector('.nl-read')?.remove()
+      stage.append(body)
       const live=()=>dialog.open && body.isConnected
       const anchors=[]
       try{await notePreview(body,revision.text.trim()?revision.text:'Untitled',{anchors})}
@@ -219,9 +229,13 @@ export function openNoteShare({request,trigger,onClose}){
     '<button type="button" data-revoke hidden>Stop sharing</button><button type="button" data-share class="nl-share-primary">Create public link</button>'+
     '<button type="button" data-close>Close</button></div>'
   sheet.body.querySelector('[data-close]').remove()
+  sheet.body.querySelector('.nl-share-actions').setAttribute('data-actions','')
   const input=panel.querySelector('input'),feedback=panel.querySelector('[role=status]')
   const get=name=>panel.querySelector('[data-'+name+']')
   const create=get('share'),revoke=get('revoke'),copy=get('copy'),retry=get('retry')
+  input.parentElement.classList.add('field')
+  create.classList.add('primary')
+  sheet.actions()
   let slug,busy=false,lastError
   function show(){
     const live=typeof slug==='string' && /^[\w-]{24}$/.test(slug)
@@ -268,7 +282,7 @@ export function noteExcerpt(body,text,options){
 
 // A card of the list, as the notebook draws it: pin, dates, the text of the note, its files and its open tasks.
 // The list owns the data: mutate changes a note, remove asks before it deletes, findTag searches a tag.
-export function noteCards({root,load,edit,copy,remove,status,plan,canSchedule,mutate,findTag:searchFor,blocked,active}){
+export function noteCards({root,load,edit,copy,remove,status,plan,canSchedule,mutate,findTag:searchFor,blocked,active,previews,closed}){
   let planner,sharing
   function openPlan(row,trigger,note,tasks){
     if(planner?.row===row) return planner.close(true)
@@ -418,7 +432,7 @@ export function noteCards({root,load,edit,copy,remove,status,plan,canSchedule,mu
     pencil.dataset.id=note.id
     pencil.append(make('span','','Edit'))
     const node=make('article','card')
-    const view=viewNoteButton(node,note,{edit,copy,status,blocked,load,publishV1})
+    const view=viewNoteButton(node,note,{edit,copy,status,blocked,load,publishV1,previews,closed})
     const head=make('div','head',pin,noteMeta(note,publishV1),view,pencil)
     if(publicShareV1){
       const share=button('Share note','share',()=>{
@@ -527,7 +541,11 @@ export function noteEmpty(empty,filter,query,showAll){
         filter==='tasks'?['No open tasks','Start a line with [ ] and a space to add a task.']:
         ['No notes yet','Capture an idea or make a checklist.']
   empty.replaceChildren(make('strong','',title),make('span','',detail))
-  if(filter!=='all' || query) empty.append(button('Show all notes','retry',showAll))
+  if(filter!=='all' || query){
+    const back=button('Show all notes','retry',showAll)
+    back.className='btn quiet'
+    empty.append(back)
+  }
 }
 
 export const noteIcon=icon

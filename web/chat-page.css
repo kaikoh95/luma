@@ -151,20 +151,13 @@
 .chat-list-row[data-state=waiting] .chat-list-state{padding:5px 9px;background:var(--cl-wait);color:var(--cl-wait-ink)}
 .chat-list-go{display:flex;flex:none}
 .chat-list-go svg{width:16px;height:16px}
-.chat-list-more{position:relative;flex:none}
-.chat-list-more>summary,.chat-list .chat-list-row>.chat-list-archive{display:flex;align-items:center;justify-content:center;width:44px;height:44px;min-height:44px;margin:0;padding:0;border:0;border-radius:13px;background:none;color:var(--cl-dim);cursor:pointer;list-style:none}
-.chat-list-more>summary::-webkit-details-marker{display:none}
+.chat-list .chat-list-row>.chat-list-archive{display:flex;align-items:center;justify-content:center;width:44px;height:44px;min-height:44px;margin:0;padding:0;border:0;border-radius:13px;background:none;color:var(--cl-dim);cursor:pointer;list-style:none}
 .chat-list .chat-list-row>.chat-list-archive{flex:none;margin-inline-end:6px;font-size:0;gap:0}
-.chat-list-archive>span,.chat-list-more span{display:flex}
-.chat-list-archive svg,.chat-list-more>summary svg{width:18px;height:18px}
-.chat-list-more>summary:hover,.chat-list .chat-list-row>.chat-list-archive:hover{background:none;color:var(--cl-accent)}
-.chat-list-menu{position:absolute;z-index:5;top:100%;right:0;display:grid;min-width:150px;padding:6px;border:1px solid var(--cl-line);border-radius:13px;background:var(--cl-bg);box-shadow:0 10px 30px #0002}
-.chat-list .chat-list-menu button{display:flex;align-items:center;justify-content:flex-start;gap:8px;min-height:40px;margin:0;padding:8px 10px;border:0;border-radius:9px;background:none;color:var(--cl-ink);font:inherit;font-size:14px;cursor:pointer}
-.chat-list .chat-list-menu button:hover{background:var(--cl-soft)}
-.chat-list-menu svg{width:17px;height:17px}
+.chat-list-archive>span{display:flex}
+.chat-list-archive svg{width:18px;height:18px}
+.chat-list .chat-list-row>.chat-list-archive:hover{background:none;color:var(--cl-accent)}
 .chat-list button:focus-visible,.chat-list summary:focus-visible{outline:2px solid var(--cl-accent);outline-offset:-3px}
 .chat-list .chat-list-title-field{flex:1;min-width:0;min-height:44px;margin:10px;font:inherit}
-@media (pointer:coarse){.chat-list .chat-list-menu button{min-height:44px}}
 @media(max-width:760px){.chat-library .cl-bar button{min-height:40px;padding:6px 9px;font-size:12.5px}.chat-list .chat-list-open{gap:8px;padding:14px 4px 14px 12px}.chat-list-go{display:none}}
 @media(forced-colors:active){.chat-library .cl-bar button[aria-pressed=true]{outline:2px solid Highlight}}
 /* The portal hosts a page in a block of its content's height. A chat and the list take the rest of the window, so that

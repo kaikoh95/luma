@@ -237,6 +237,16 @@ test('pin, tag, drafts, files, recordings and deleted filter as today does, and 
   assert.equal(page.asked.length, before)
 })
 
+test('Edit in the footer of the preview opens the note, and the sheet is gone', async () => {
+  const page = await mounted({notes: many(3)})
+  await page.press(page.row(1), 'View note')
+  const [dialog] = page.dialogs()
+  const footer = dialog.all().find(node => node.tag === 'footer')
+  await page.press(footer, 'Edit note')
+  assert.deepEqual(page.did, [['open', idOf(1)]])
+  assert.equal(page.dialogs().length, 0)
+})
+
 test('a slow preview: one body skeleton, one status, no visible placeholder. Close, reopen and switch: only the newest shows. A failure stands in the body alone. No motion where that is asked', async () => {
   const texts = slow()
   const page = await mounted({notes: many(3), draft: texts.draft})

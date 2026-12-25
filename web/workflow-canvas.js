@@ -512,6 +512,7 @@ export function workflowCanvas(host,{graph,devices=[],configure,references,onCha
     const caption=link?edgeName(link)+' label':n.kind==='machine'?'Machine':captions[n.kind]||'Annotation'
     const field=el(link?'input':n.kind==='machine'?'select':'textarea')
     field.setAttribute('aria-label',caption)
+    label.classList.add('field')
     label.append(el('span',null,caption),field)
     if(n?.kind==='machine'){
       if(!device(n)){
@@ -544,6 +545,7 @@ export function workflowCanvas(host,{graph,devices=[],configure,references,onCha
     instructions.rows=2
     instructions.setAttribute('aria-label','Instructions')
     instructions.placeholder='Add instructions (optional)'
+    extra.classList.add('field')
     extra.append(el('span',null,'Instructions'),instructions,context)
     // The references of one step stand on its node. What they name is read only at a run.
     const refs=references && n && el('div','step-actions')

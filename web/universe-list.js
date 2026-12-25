@@ -239,10 +239,12 @@ export function mount(host, SHELL, seed, parts = {}) {
   // The fields and the write of a new Universe.
   function newForm(opened, {newUniverse, universeName}, from) {
     const asked = ask('Create Universe', from, true)
+    // A tick box stands before its words.
     const field = (text, input) => {
-      const label = make('label')
+      const label = make('label', input.type === 'checkbox' ? 'check' : 'field')
       input.setAttribute('aria-label', text)
-      label.append(make('span', '', text), input)
+      const words = make('span', '', text)
+      label.append(...(input.type === 'checkbox' ? [input, words] : [words, input]))
       return label
     }
     const name = /** @type {HTMLInputElement} */ (make('input'))

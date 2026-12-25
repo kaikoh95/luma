@@ -24,9 +24,17 @@ function button(name, variant, run = null) {
 }
 /** @param {string} title @param {any} input @returns {any} */
 function field(title, input) {
-  const label = el('label')
+  const label = el('label', '', {class: 'field'})
   label.append(el('span', title), input)
   input.setAttribute('aria-label', title)
+  return label
+}
+// A tick box stands before its words.
+/** @param {string} title @param {any} box @returns {any} */
+function check(title, box) {
+  const label = field(title, box)
+  label.className = 'check'
+  label.prepend(box)
   return label
 }
 /** @param {string[]} names */
@@ -556,8 +564,7 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
     })
     addIcon(suggest, 'Sparkles')
     if (opened.classify) heading.append(suggest)
-    const follow = field('Use as a standing instruction', always)
-    follow.className = 'luma-toggle'
+    const follow = check('Use as a standing instruction', always)
     const details = el('section', '', {class: 'universe-dialog-details'})
     details.append(
       heading,
@@ -572,8 +579,7 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
     it.content.append(field('Title', title), writeup)
     if (!learned) it.content.append(files)
     if (entry?.original) {
-      const remove = field('Remove attachments', removeOriginal)
-      remove.className = 'luma-toggle'
+      const remove = check('Remove attachments', removeOriginal)
       it.content.append(remove)
     }
     it.content.append(details)

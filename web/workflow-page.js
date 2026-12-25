@@ -172,36 +172,36 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
   offline.hidden = online()
 
   // ---------------------------------------------------------------- the dialog
-  // One modal of today's form: what is read scrolls, and the buttons stand under it.
-  function sheet(cls, title) {
-    const dialog = node('dialog', 'wf-edit ' + cls)
-    const form = node('form')
-    const top = node('div', 'wf-top')
-    const heading = node('h2', null, title)
-    heading.id = 'wf-heading-' + uuid()
-    dialog.setAttribute('aria-labelledby', heading.id)
-    top.append(heading)
-    const body = node('div', 'wf-form-body')
-    body.append(top)
-    const footer = node('footer', 'wf-actions wf-footer')
-    const buttons = node('div', 'wf-confirmation')
-    footer.append(buttons)
-    form.append(body, footer)
-    dialog.append(form)
-    form.addEventListener('submit', event => event.preventDefault())
-    dialog.addEventListener('keydown', event => event.stopPropagation())
-    return {dialog, top, heading, body, footer, buttons}
+  // What a dialog of the page holds. The nodes outlive the frame, so that a paused or parked editor comes back as it
+  // was. side stands at the start of the footer, actions at its end.
+  function sheet(title, size = 'medium') {
+    /** @type {any} */
+    const view = {title, size, body: node('div', 'wf-edit wf-form-body'), side: [], actions: [], sheet: null}
+    return view
+  }
+  // A button of the footer of the shared frame.
+  const act = (text, press, kind = '') => button(text, press, ('luma-modal-action ' + kind).trim())
+  // Stands the nodes of a dialog in the shared frame. Escape, the cross and a click outside ask escape().
+  function stand(next) {
+    const made = /** @type {any} */ (window).LumaModal.open({
+      title: next.title,
+      size: next.size,
+      leave: () => {
+        next.escape()
+        return false
+      }
+    })
+    next.sheet = made
+    made.dialog.addEventListener('keydown', event => event.stopPropagation())
+    for (const one of next.side) one.dataset.side = ''
+    made.footer.append(...next.side, ...next.actions)
+    made.body.append(next.body)
+    next.body.prepend(offline)
   }
   function show(next) {
     drop()
     modal = next
-    next.dialog.addEventListener('cancel', event => {
-      event.preventDefault()
-      next.escape()
-    })
-    document.body.append(next.dialog)
-    next.dialog.showModal()
-    next.dialog.querySelector('.wf-form-body').prepend(offline)
+    stand(next)
   }
   // Takes the dialog off the page. What it holds is disposed unless it is kept.
   function drop(keep = false) {
@@ -209,8 +209,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     if (!was) return
     modal = null
     pane.before(offline)
-    was.dialog.close()
-    was.dialog.remove()
+    was.sheet.close()
     if (!keep) was.dispose()
   }
   function close(focus) {
@@ -265,7 +264,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
           if (!signal.aborted && !disposed)
             note.replaceChildren(
               'Workflows did not load. ',
-              button('Try again', () => list.refresh())
+              button('Try again', () => list.refresh(), 'btn')
             )
           throw error
         }
@@ -363,9 +362,9 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     title.dir = 'auto'
     const shown = node('div', 'wp-shown')
     const controls = node('div', 'wf-actions')
-    const edit = button('Edit', () => openOne(item.id))
+    const edit = button('Edit', () => openOne(item.id), 'btn')
     edit.dataset.edit = ''
-    const remove = button('Remove', () => askRemove(item), 'wf-remove')
+    const remove = button('Remove', () => askRemove(item), 'btn quiet wf-remove')
     remove.dataset.online = ''
     remove.disabled = !online()
     controls.append(edit, remove)
@@ -388,16 +387,20 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
         if (held.runs.length) shown.append(runList(held))
         // Instructions have no steps to run: they go into the message box of a new chat, not sent.
         const run = instructions
-          ? button('Use in chat', () => shell.go('new', {text: held.prompt}), 'wf-primary')
-          : button('Run workflow', () => openRun(held), 'wf-primary')
+          ? button('Use in chat', () => shell.go('new', {text: held.prompt}), 'btn primary')
+          : button('Run workflow', () => openRun(held), 'btn primary')
         run.dataset.online = ''
         run.disabled = !online()
         const later = text =>
-          button(text, () => {
-            const page = text === 'New goal' ? 'goals' : 'schedules'
-            if (instructions) shell.go(page, {draft: {text: held.prompt}})
-            else shell.go(page)
-          })
+          button(
+            text,
+            () => {
+              const page = text === 'New goal' ? 'goals' : 'schedules'
+              if (instructions) shell.go(page, {draft: {text: held.prompt}})
+              else shell.go(page)
+            },
+            'btn'
+          )
         controls.prepend(run, ...(instructions ? [later('New goal')] : []), later('Schedule'))
         if (!instructions && held.graph) controls.append(exportsOf(held))
       },
@@ -413,8 +416,10 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     const rows = node('div', 'wf-actions')
     for (const one of [...held.runs].reverse()) {
       const by = one.draftedBy ? ' · drafted by ' + authorName(one.draftedBy) : ''
-      const open = button(stateWord(one.state) + ' · revision ' + one.revision + by, () =>
-        showRun(held, one.operation, one.state)
+      const open = button(
+        stateWord(one.state) + ' · revision ' + one.revision + by,
+        () => showRun(held, one.operation, one.state),
+        'btn'
       )
       open.dataset.run = one.operation
       rows.append(open)
@@ -514,9 +519,9 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
       show(editor)
       return editor.shown()
     }
-    const holder = sheet('wf-builder', 'Edit workflow')
-    holder.buttons.append(button('Cancel', () => close(id)))
-    show({...holder, escape: () => close(id), paint() {}, dispose() {}})
+    const holder = sheet('Edit workflow', 'wide')
+    holder.actions.push(act('Cancel', () => close(id)))
+    show(Object.assign(holder, {escape: () => close(id), paint() {}, dispose() {}}))
     const place = node('div')
     holder.body.append(place)
     const loading = loadingShell(place, {label: 'Loading workflow', document})
@@ -554,7 +559,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
 
   // `from` is what the page was asked to open, and what Escape keeps it under.
   function drawEditor(held, from = null) {
-    const view = sheet('wf-builder', held.id ? 'Edit workflow' : 'New workflow')
+    const view = sheet(held.id ? 'Edit workflow' : 'New workflow', 'wide')
     const fields = node('div')
     const name = node('input', 'wp-name')
     name.type = 'text'
@@ -568,10 +573,10 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     words.dir = 'auto'
     words.value = held.prompt
     const drawnMode = () => held.mode === 'drawn'
-    const nameLabel = node('label')
+    const nameLabel = node('label', 'field')
     const nameCaption = node('span')
     nameLabel.append(nameCaption, name)
-    const wordsLabel = node('label')
+    const wordsLabel = node('label', 'field')
     const wordsCaption = node('span')
     wordsLabel.append(wordsCaption, words)
     fields.append(nameLabel, wordsLabel)
@@ -595,28 +600,30 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
       reviewed = !held.drafter,
       gone = false
 
-    const checkButton = button('Check', check)
-    const cancelButton = button('Cancel', () => close(held.id))
-    const saveButton = button('Save', save, 'wf-primary')
+    const checkButton = act('Check', check)
+    const cancelButton = act('Cancel', () => close(held.id))
+    const saveButton = act('Save', save, 'primary')
     const wordsOnly = button('Instructions only', () => {
       held.mode = 'instructions'
       canvas?.dispose()
       canvas = null
       exports?.remove()
+      view.side = view.side.filter(one => one !== exports)
       canvasHost.hidden = true
       paint()
       words.focus()
     })
-    view.top.append(wordsOnly)
-    view.footer.prepend(checkButton)
-    view.buttons.append(cancelButton, saveButton)
-    view.body.append(fields, status, review, canvasHost, checked, alert)
+    wordsOnly.className = 'btn quiet wp-only'
+    view.side.push(checkButton)
+    view.actions.push(cancelButton, saveButton)
+    view.body.append(wordsOnly, fields, status, review, canvasHost, checked, alert)
 
     function paint() {
       const on = online(),
         drawn = drawnMode()
       offline.hidden = on
-      view.dialog.className = 'wf-edit' + (drawn ? ' wf-builder' : '')
+      view.size = drawn ? 'wide' : 'medium'
+      view.sheet?.dialog.setAttribute('data-size', view.size)
       fields.className = drawn ? 'wf-fields' : ''
       nameCaption.textContent = drawn ? 'Name' : 'Name (optional)'
       name.placeholder = drawn ? 'Weekly review' : 'Use the first line'
@@ -721,7 +728,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
       if (result.problem === 'stale_revision')
         return warn(
           SAYS.stale_revision + ' ',
-          button('Load the newest', () => openOne(held.draft ?? held.id))
+          button('Load the newest', () => openOne(held.draft ?? held.id), 'btn')
         )
       if (result.problem === 'invalid_input' && typeof at === 'string' && FIELDS[at]) {
         if (at === 'name') name.focus()
@@ -788,8 +795,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     }
 
     paint()
-    return {
-      ...view,
+    return Object.assign(view, {
       paint,
       // Escape pauses the editing. What was changed is there again when it is opened.
       escape() {
@@ -824,7 +830,10 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
             }),
             document
           )
-          view.footer.prepend(exports)
+          // At the start of the footer, before Check.
+          view.side.unshift(exports)
+          exports.dataset.side = ''
+          view.sheet.footer.prepend(exports)
         } else canvasHost.hidden = true
         reviewed = true
         paint()
@@ -836,7 +845,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
         gone = true
         canvas?.dispose()
       }
-    }
+    })
   }
 
   const missingSays = (one, nameOf) =>
@@ -845,7 +854,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
 
   // ---------------------------------------------------------------- remove
   function askRemove(item) {
-    const view = sheet('', 'Remove workflow?')
+    const view = sheet('Remove workflow?', 'small')
     const alert = node('p', 'wp-alert wf-error')
     alert.setAttribute('role', 'alert')
     view.body.append(
@@ -856,14 +865,14 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
       ),
       alert
     )
-    const cancel = button('Cancel', () => close(item.id))
-    const sure = button(
+    const cancel = act('Cancel', () => close(item.id))
+    const sure = act(
       'Remove',
       async () => {
         sure.disabled = cancel.disabled = true
         try {
           const result = await start('workflows.save', {automation: item.id, remove: true}, {base: item.revision})
-          if (modal?.dialog !== view.dialog) return
+          if (modal !== view) return
           if (result.problem) {
             alert.textContent = sayOf({code: result.problem})
             if (result.problem === 'stale_revision') forget(item.id)
@@ -881,26 +890,27 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
           sure.disabled = cancel.disabled = false
         }
       },
-      'wf-remove'
+      'danger'
     )
     sure.dataset.online = ''
     sure.disabled = !online()
-    view.buttons.append(cancel, sure)
-    show({
-      ...view,
-      escape: () => close(item.id),
-      paint: () => {
-        sure.disabled = !online()
-      },
-      dispose() {}
-    })
+    view.actions.push(sure, cancel)
+    show(
+      Object.assign(view, {
+        escape: () => close(item.id),
+        paint: () => {
+          sure.disabled = !online()
+        },
+        dispose() {}
+      })
+    )
     cancel.focus()
   }
 
   // ---------------------------------------------------------------- run
   // What a run gets, shown before it starts.
   function openRun(held) {
-    const view = sheet('wf-review', 'Run ' + held.name + '?')
+    const view = sheet('Run ' + held.name + '?')
     const plan = held.mode === 'instructions' ? null : planOf(held.graph)
     const given = node('textarea', 'wp-given')
     given.rows = 2
@@ -908,7 +918,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     given.dir = 'auto'
     given.placeholder = 'Add context for the phases…'
     given.setAttribute('aria-label', 'Input for this run')
-    const label = node('label')
+    const label = node('label', 'field')
     label.append(node('span', null, 'Input for this run (optional)'), given)
     const alert = node('p', 'wp-alert wf-error')
     alert.setAttribute('role', 'alert')
@@ -921,8 +931,8 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
       view.body.append(node('p', 'wp-refused wf-offline', missingSays(one, nameOf)))
     view.body.append(label, alert)
     let busy = false
-    const cancel = button('Cancel', () => close(held.id))
-    const go = button(
+    const cancel = act('Cancel', () => close(held.id))
+    const go = act(
       'Run',
       async () => {
         if (go.disabled) return
@@ -939,7 +949,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
             },
             {wait: 0}
           )
-          if (modal?.dialog !== view.dialog) return
+          if (modal !== view) return
           const operation = result.ids?.operation
           if (result.problem && !operation) {
             alert.textContent = sayOf({code: result.problem})
@@ -954,36 +964,35 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
           paint()
         }
       },
-      'wf-primary'
+      'primary'
     )
     function paint() {
       go.disabled = busy || !online()
     }
-    view.footer.prepend(exportsOf(held))
-    view.buttons.append(cancel, go)
+    view.side.push(exportsOf(held))
+    view.actions.push(cancel, go)
     paint()
-    show({...view, escape: () => close(held.id), paint, dispose() {}})
+    show(Object.assign(view, {escape: () => close(held.id), paint, dispose() {}}))
     cancel.focus()
   }
 
   // The steps of one run with their results, and while it goes on, its card and what follows the answer.
   function showRun(held, operation, state) {
-    const view = sheet('wf-review', 'Run of ' + held.name)
+    const view = sheet('Run of ' + held.name)
     const mine = new AbortController()
     const signal = AbortSignal.any([mine.signal, closing.signal])
     const line = node('p', 'wp-status', stateWord(state))
     line.setAttribute('role', 'status')
     const list = node('ol', 'wp-steps wf-route wf-full')
     const cardHost = node('div', 'wp-cards')
-    const stop = button('Stop', () => act('stop'))
-    const go = button('Continue', () => act('continue'))
+    const stop = button('Stop', () => steer('stop'), 'btn')
+    const go = button('Continue', () => steer('continue'), 'btn')
     const controls = node('div', 'wf-actions')
     controls.append(stop, go)
     const section = node('section', 'wp-run')
     section.append(line, controls, list, cardHost)
     view.body.append(section)
-    const done = button('Close', () => close(held.id))
-    view.buttons.append(done)
+    view.actions.push(act('Close', () => close(held.id)))
     /** @type {any} */
     let card = null,
       /** @type {string | null} */
@@ -993,17 +1002,16 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
       go.hidden = !['blocked', 'stopped'].includes(now)
       line.textContent = stateWord(now)
     }
-    show({
-      ...view,
-      escape: () => close(held.id),
-      paint() {},
-      dispose() {
-        mine.abort()
-      }
-    })
+    show(
+      Object.assign(view, {
+        escape: () => close(held.id),
+        paint() {},
+        dispose() {
+          mine.abort()
+        }
+      })
+    )
     controlsFor(state)
-    view.heading.tabIndex = -1
-    view.heading.focus()
 
     // Why a blocked run stands, where a step names something that this account can no longer read.
     async function unread() {
@@ -1019,7 +1027,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
         }
       return found.join(' ')
     }
-    async function act(entry) {
+    async function steer(entry) {
       stop.disabled = go.disabled = true
       try {
         const result = await call(entry, {operation}, signal)
@@ -1050,10 +1058,14 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
             if (reply.rest)
               item.append(
                 node('p', 'wp-note', 'The first ' + reply.text.length + ' of ' + reply.length + ' characters. '),
-                button('Read the rest in its chat', () => {
-                  close()
-                  shell.go('chat', reply.rest.chat)
-                })
+                button(
+                  'Read the rest in its chat',
+                  () => {
+                    close()
+                    shell.go('chat', reply.rest.chat)
+                  },
+                  'btn'
+                )
               )
           }
           for (const made of step.items) {
@@ -1142,8 +1154,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
       place = null
       if (hidden && modal) {
         hidden = false
-        document.body.append(modal.dialog)
-        modal.dialog.showModal()
+        stand(modal)
       }
       if (next?.id && next.id !== wanted) return void openOne(next.id)
       offline.hidden = online()
@@ -1155,8 +1166,8 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
       // A dialog left open would hold the page that comes next.
       if (modal) {
         hidden = true
-        modal.dialog.close()
-        modal.dialog.remove()
+        pane.before(offline)
+        modal.sheet.close()
       }
     },
     dispose() {

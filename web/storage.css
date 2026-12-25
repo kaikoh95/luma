@@ -6,10 +6,6 @@
 .storage-page h2{font-size:14px}
 .storage-usage,.storage-status,.storage-facts{color:var(--dim,#6d746f);font-size:12.5px;line-height:1.45;font-variant-numeric:tabular-nums}
 .storage-status:empty{display:none}
-.storage-page .storage-status.library-blank{color:var(--library-copy)}
-.storage-page .library-blank h2{font-size:20px}
-.storage-blank{display:grid;place-items:center;width:63px;height:63px;margin:0 0 9px;border-radius:22px;background:var(--mint);color:var(--teal)}
-.storage-blank svg{width:29px;height:29px}
 .storage-takes{display:grid;gap:8px;padding:12px 14px;border:1px solid var(--line,#8884);border-radius:14px;background:var(--surface,transparent)}
 .storage-takes ul{display:grid;gap:6px;padding:0;list-style:none}
 .storage-takes li{display:grid;gap:2px;min-width:0}

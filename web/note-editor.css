@@ -45,10 +45,10 @@ dialog:has(.note-editor)>div{padding:22px}
 .note-editor :is(.ne-append,.ne-generate){background:var(--ne-tint);border-color:transparent;color:var(--ne-accent)}
 .note-editor .ne-checklist{gap:7px}
 .note-editor .ne-undo{border-color:transparent;background:transparent;color:var(--ne-accent)}
-.note-editor .ne-primary{background:#087365;color:#fff;border-color:transparent;padding-inline:20px}
+.note-editor .ne-primary{background:var(--primary,#087e71);color:var(--primary-ink,#fff);border-color:transparent;padding-inline:20px}
 .note-editor .ne-btn:disabled{opacity:.56;cursor:default}
 .note-editor .ne-btn:hover:enabled{border-color:currentColor}
-.note-editor .ne-primary:hover:enabled{background:#075d51;border-color:transparent}
+.note-editor .ne-primary:hover:enabled{background:var(--primary-over,#066257);border-color:transparent}
 .note-editor :is(.ne-btn,.ne-choices input):focus-visible{outline:2px solid var(--ne-focus);outline-offset:2px}
 /* The summary sits inside horizontal padding. Follow the rounded disclosure
    itself, and leave its controls with their own focus rings once inside. */
@@ -321,8 +321,8 @@ dialog:has(.note-editor)>div{padding:22px}
 .note-editor .ne-providers :is(.ne-writer-error:empty,.ne-options:empty,.ne-buttons:not(:has(button:not([hidden])))){display:none}
 .note-editor .ne-providers .ne-writer-error{color:var(--ne-error)}
 .note-editor .ne-providers :is(select,input),.note-editor .ne-instruct textarea{
-  flex:1;min-width:0;width:100%;min-height:42px;max-width:100%;font:inherit;border:1px solid var(--ne-line);
-  padding:9px 12px;border-radius:12px;background:var(--ne-surface);color:var(--ne-text);box-sizing:border-box
+  flex:1;min-width:0;width:100%;min-height:42px;max-width:100%;font:inherit;font-size:15px;line-height:1.4;
+  border:1px solid var(--ne-line);padding:9px 13px;border-radius:12px;background:var(--ne-surface);color:var(--ne-text);box-sizing:border-box
 }
 .note-editor .ne-instruct{display:grid;gap:6px;min-width:0;font-size:13px}
 .note-editor .ne-instruct textarea{box-sizing:border-box;resize:vertical;line-height:1.5;min-height:70px;font-size:16px}
@@ -505,13 +505,7 @@ dialog:has(.note-editor)>div{padding:22px}
 .note-editor .ne-date-dialog .ne-buttons{justify-content:space-between;border-top:1px solid var(--ne-line);padding-top:12px}
 .note-editor .ne-date-dialog .ne-buttons button:first-child{background:var(--ne-tint);border-color:transparent;color:var(--ne-accent)}
 .note-editor .ne-link-dialog h3{font:inherit;font-size:18px;font-weight:630;margin:0 0 18px}
-.note-editor .ne-link-dialog label{display:grid;gap:6px;margin:12px 0;font-size:13px;font-weight:560;color:inherit}
-.note-editor .ne-link-dialog input{
-  box-sizing:border-box;width:100%;min-width:0;min-height:42px;padding:8px 11px;border-radius:11px;
-  font-family:inherit;font-size:16px;font-weight:400;line-height:1.45;color:inherit;
-  background:var(--ne-soft);border:1px solid var(--ne-line)
-}
-.note-editor .ne-link-dialog input:focus{outline:2px solid var(--ne-focus);outline-offset:1px}
+.note-editor .ne-link-dialog label{margin:12px 0}
 .note-editor .ne-link-error{color:var(--ne-error);font-size:13px}
 .note-editor .ne-link-dialog .ne-buttons{justify-content:flex-end;margin-top:18px}
 

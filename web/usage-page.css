@@ -15,7 +15,6 @@
 .usage-page .usage-row summary>svg{width:15px;height:15px;flex:none}
 .usage-page .usage-row small{display:block}
 .usage-page .usage-detail .usage-open{display:flex}
-.usage-page .up-empty{padding:21px 10px;text-align:center;color:var(--dim)}
 .usage-page .up-more{margin-top:10px}
 .up-machines .up-tabs{display:flex;flex-wrap:wrap;gap:2px;width:fit-content;max-width:100%;margin-bottom:8px;padding:3px;border-radius:13px;background:var(--surface,#fff)}
 .up-tab{max-width:100%;min-height:34px;padding:5px 13px;border:0;border-radius:10px;background:none;color:var(--dim);font:inherit;font-size:13px;font-weight:520;overflow-wrap:anywhere;cursor:pointer}
