@@ -11,7 +11,7 @@
   border:0;background:none;padding:8px 12px;margin:0;font:inherit;font-size:14px;font-weight:550;
   color:var(--ink);border-radius:12px;cursor:pointer
 }
-.workspace-home :is(button[data-home],li button,.wh-empty)>svg{
+.workspace-home :is(button[data-home],li button,.luma-empty)>svg{
   width:18px;height:18px;stroke-width:1.8;flex:none
 }
 .workspace-home .wh-summary{
@@ -62,10 +62,6 @@
 .workspace-home li bdi{font-weight:540}
 .workspace-home li small{color:var(--library-copy);font-size:13px}
 .workspace-home li :is([data-state=busy],[data-state=attention]) small{color:var(--teal);font-weight:600}
-.workspace-home .wh-empty{
-  display:flex;align-items:center;justify-content:center;gap:10px;padding:36px 12px;
-  color:var(--library-copy);font-size:14px;background:var(--paper);border-radius:16px
-}
 .workspace-home :is(button[data-home],li button):hover{background:var(--mint)}
 .workspace-home :is(button[data-home],li button):focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
 @container workspace-home (max-width:740px){

@@ -698,9 +698,9 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
         <textarea id="live-goal" rows="2" maxlength="1000" autocomplete="off" spellcheck="false" placeholder="For example, switch to the week view"></textarea>
         <p>The AI provider receives your task, app name and visible control labels. Luma can press buttons in this window without asking again. It skips text fields.</p>
         <p class="meta">Keep private details out. Take over or stop at any time.</p>
-        ${s.vision===true?`<label class="toggle"><input type="checkbox" id="live-vision" aria-describedby="live-vision-hint"><span>Share desktop screenshots with ${esc(s.visionName||'the AI provider')} for this task</span></label>
+        ${s.vision===true?`<label class="check"><input type="checkbox" id="live-vision" aria-describedby="live-vision-hint"><span>Share desktop screenshots with ${esc(s.visionName||'the AI provider')} for this task</span></label>
           <p class="meta" id="live-vision-hint">Requires image support. This sends your entire display, including notifications, even in the background. Take over or end the task to stop.</p>`:''}
-        ${screenChat?`<label class="toggle"><input type="checkbox" id="live-save-chat" ${busy?'disabled aria-describedby="live-save-hint"':formSource?'checked':''}><span>Save task, app name and progress in ${formSource!==undefined?'this chat':'a new chat'}</span></label>
+        ${screenChat?`<label class="check"><input type="checkbox" id="live-save-chat" ${busy?'disabled aria-describedby="live-save-hint"':formSource?'checked':''}><span>Save task, app name and progress in ${formSource!==undefined?'this chat':'a new chat'}</span></label>
           <p class="meta" id="live-save-hint" role="status" ${busy?'':'hidden'}>Chat history is unavailable. Start without saving, or try again later.</p>`:''}
         <div class="row">${button('assist-goal','Start task','primary',id)}${button('close','Cancel')}</div>`)
       const field=$('dialog[open] #live-goal')
@@ -1031,11 +1031,11 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
         <p class="setup-notice">Close private windows first. This person can click, type and scroll. Stay nearby and use Stop${mac?' Sharing in the menu bar':''} at any time.</p>
         ${canReview()?`${remember?`<p>Connect without asking again for this pairing. Choose Luma access separately when you confirm on this Mac.</p>
           ${button('mac-full-control','Connect and remember…','primary')}<hr><p>For this session only</p>`:''}
-          ${s.manual?'<p>Manual control only. Agent stays paused during this handoff.</p>':`<label class="toggle"><input type="checkbox" id="allow-agent">Also allow reviewed agent steps</label>
+          ${s.manual?'<p>Manual control only. Agent stays paused during this handoff.</p>':`<label class="check"><input type="checkbox" id="allow-agent">Also allow reviewed agent steps</label>
           <p class="meta">The viewer must confirm each plan before Luma sends input.</p>`}
-          ${a.automation===true?`<label class="toggle"><input type="checkbox" id="allow-automation">Allow app tasks</label>
+          ${a.automation===true?`<label class="check"><input type="checkbox" id="allow-automation">Allow app tasks</label>
             <p class="meta">Includes reviewed steps. Luma can press buttons in one window without asking at each step. The AI provider receives app and control names. The owner can also share screenshots for each task.</p>`:''}
-          ${s.terminalOffer && !s.manual?`<label class="toggle"><input type="checkbox" id="allow-terminal">Allow tmux attachment</label>
+          ${s.terminalOffer && !s.manual?`<label class="check"><input type="checkbox" id="allow-terminal">Allow tmux attachment</label>
             <p class="meta">The owner can view and type in an existing tmux session inside Luma, including content outside your shared window. Agent screen actions pause while attached. Stopping sharing disconnects this client.</p>`:''}
           ${mac?'':'<p class="meta">Choose what to share in the system picker after approval. The session starts only when you confirm there.</p>'}
           <div class="row">${button('assist-approve',remember?'Share once':'Share screen',remember?'soft':'primary',s.id)}${button('assist-stop','Decline','danger',s.id)}</div>`:

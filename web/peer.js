@@ -1,5 +1,5 @@
 import {key,go,lost,onLost} from './local-key.js'
-import {chartView} from './sidebar.js'
+import {chartView,blankMarkup} from './sidebar.js'
 import {poolPanel} from './pool.js'
 import {parsePage,writeRoute,screenPath,ownerScreens} from './routes.js'
 import {destinations,machines} from './destinations.js'
@@ -46,7 +46,7 @@ const icon=(key,cls='')=>`<svg aria-hidden="true" class="${cls}" viewBox="0 0 24
 const button=(action,title,style='',id='')=>`<button class="btn ${style}" data-do="${action}" data-id="${esc(id)}">${title}</button>`
 const small=(action,key,title,id='')=>`<button class="icon" data-do="${action}" title="${title}" aria-label="${title}" data-id="${esc(id)}">${icon(key)}</button>`
 const listTitle=(title,actions='')=>`<div class="list-title"><h2>${title}</h2>${actions}</div>`
-const empty=(key,title,detail)=>`<div class="empty">${icon(key)}<strong>${title}</strong><p>${detail}</p></div>`
+const empty=blankMarkup
 const when=date=>new Date(date).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
 const dialog=$('#dialog'), input=$('#input'), content=$('#content'), main=$('main')
 for(const el of document.querySelectorAll('[data-icon]')) el.innerHTML=icon(el.dataset.icon)
@@ -628,10 +628,10 @@ async function command(action,id) {
     const policy=capturePolicy(data)
     preferencesKey=policy?.key
     modal('Clipboard sync',`Share clips with authorized devices and web workspaces on ${esc(data.account.name)}. Turning sync off hides shared clips here. Existing clips stay on the coordinator until deleted or expired.${clipboardHint}
-      <label class="toggle"><input type="checkbox" id="clip-sync" ${data.clipSync?'checked':''}>Enable on this ${linked?'machine':'browser'}</label>
+      <label class="check"><input type="checkbox" id="clip-sync" ${data.clipSync?'checked':''}>Enable on this ${linked?'machine':'browser'}</label>
       <div id="clip-policy"></div>
-      ${policy?`<label class="toggle"><input type="checkbox" id="linked-text" ${policy.auto?'checked':''}>Automatically share new text copies</label>
-        <label class="toggle"><input type="checkbox" id="linked-media" ${policy.autoMedia?'checked':''}>Automatically share copied images and files</label>
+      ${policy?`<label class="check"><input type="checkbox" id="linked-text" ${policy.auto?'checked':''}>Automatically share new text copies</label>
+        <label class="check"><input type="checkbox" id="linked-media" ${policy.autoMedia?'checked':''}>Automatically share copied images and files</label>
         <p class="meta">While this linked workspace is open, new copies including Universal Clipboard items go to ${esc(data.account.name)}. Files are shared in full, up to 32 MiB each. Protected copies are skipped. Filters can miss sensitive data.</p>`:
         '<p class="meta">Share manually with Paste, Add files or Share text. This view does not monitor your clipboard.</p>'}
       <div class="row">${button('save-clips','Save','primary')}</div>`)
@@ -768,7 +768,7 @@ function shareMac() {
   account.onchange=()=>{
     const granted=data.shares.find(s=>s.deviceId===data.self && s.accountId===account.value)?.capabilities||[]
     $('.grant-grid').innerHTML=Object.keys(actions).filter(k=>device(data.self).capabilities.includes(k)).map(k=>
-      `<label class="toggle"><input type="checkbox" name="grant" value="${k}" ${granted.includes(k)?'checked':''}>${actions[k][1]}</label>`).join('')
+      `<label class="check"><input type="checkbox" name="grant" value="${k}" ${granted.includes(k)?'checked':''}>${actions[k][1]}</label>`).join('')
   }
   account.onchange()
 }

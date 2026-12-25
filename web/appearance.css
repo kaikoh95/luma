@@ -60,8 +60,8 @@
 :root[data-theme=dark] #target:is(:hover,[aria-expanded=true]) {background:var(--hover)}
 :root[data-theme=dark] #target svg:last-child {color:var(--dim)}
 :root[data-theme=dark] #send:disabled {background:var(--edge);color:#b3c3c0}
-:root[data-theme=dark] :is(#send:not(:disabled),.btn.primary) {background:var(--teal);color:var(--accent-ink)}
-:root[data-theme=dark] :is(#send,.btn.primary):not(:disabled):hover {background:#a2f1d9}
+:root[data-theme=dark] #send:not(:disabled) {background:var(--teal);color:var(--accent-ink)}
+:root[data-theme=dark] #send:not(:disabled):hover {background:#a2f1d9}
 :root[data-theme=dark] .chip {color:#d1dcd9;background:var(--paper);border-color:#303d3e}
 :root[data-theme=dark] .chip:hover {background:var(--raised);border-color:#4b5e5c}
 :root[data-theme=dark] .user {background:#233431}
@@ -80,16 +80,12 @@
 }
 :root[data-theme=dark] dialog::backdrop,
 :root[data-theme=dark] .veil {background:#03080b99}
-:root[data-theme=dark] :is(.modal-body input:not([type=checkbox]),.modal-body textarea,select,.search) {
+:root[data-theme=dark] .search {
   background:var(--canvas);
   border-color:var(--edge);
   outline-color:var(--teal);
 }
 :root[data-theme=dark] :is(.choices,#target-menu) button:hover {background:var(--hover)}
-:root[data-theme=dark] .btn {background:var(--hover)}
-:root[data-theme=dark] .btn:hover {background:var(--edge)}
-:root[data-theme=dark] .btn.danger {color:var(--error);background:#412929}
-:root[data-theme=dark] .btn.danger:hover {background:#533330}
 :root[data-theme=dark] .qr {background:white;border-radius:10px}
 :root[data-theme=dark] #toast {color:var(--canvas);background:var(--ink);box-shadow:0 5px 26px #0005}
 

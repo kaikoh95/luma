@@ -21,8 +21,7 @@ h2 {font-size:23px;letter-spacing:-.047em;line-height:1.25;font-weight:590}
 h3 {font-size:15px;letter-spacing:-.027em;font-weight:580;gap:7px}
 #recommended {font-size:11px;color:var(--teal);background:var(--mint);padding:4px 8px;border-radius:20px;font-weight:560}
 #requirements {margin-top:6px}
-.btn {min-height:44px;flex-shrink:0;padding-inline:16px;font-size:14px;font-weight:550;gap:9px;letter-spacing:-.023em}
-.btn svg {width:17px}
+body :is(button,a).btn {min-height:44px;flex-shrink:0;padding-inline:16px;font-size:14px;font-weight:550;gap:9px;letter-spacing:-.023em}
 #availability {display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:16px}
 summary {display:inline-flex;align-items:center;font-size:13px;color:var(--teal);gap:6px;cursor:pointer;min-height:32px;line-height:1.5;overflow-wrap:anywhere;max-width:100%;list-style:none}
 summary::-webkit-details-marker {display:none}

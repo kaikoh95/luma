@@ -28,7 +28,7 @@ export function mediaPanel({state,api,button,small,esc,icon,modal,toast,$,empty,
       <select id="clip-retention" aria-describedby="clip-limits">${[...durations].map(([n,name])=>
         '<option value="'+n+'" '+(n===days?'selected':'')+'>'+name+'</option>').join('')}</select>
       <p class="meta" id="clip-limits">For every device on this account. Unlimited keeps clips until deleted. Files still share a 256 MiB allowance.</p>
-      <label class="toggle" hidden><input type="checkbox" id="clip-confirm"><span></span></label>`
+      <label class="check" hidden><input type="checkbox" id="clip-confirm"><span></span></label>`
     const select=$('#clip-retention'),confirm=$('#clip-confirm')
     const update=()=>{
       select.disabled=!enabled.checked

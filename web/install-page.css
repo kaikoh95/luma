@@ -31,7 +31,7 @@
 #install-page [data-platform] small{display:block;color:var(--dim);font-size:12px;font-weight:450;margin-top:3px}
 #install-page [aria-pressed=true]{border-color:var(--teal);color:var(--teal);background:var(--mint)}
 #install-page [aria-pressed=true] small{color:inherit}
-#install-page #download{background:var(--teal);color:var(--accent-ink,#fff);border:0;min-height:46px;width:100%;margin:16px 0}
+#install-page #download{background:var(--primary);color:var(--primary-ink);border:0;min-height:46px;width:100%;margin:16px 0}
 :root[data-theme=dark] #install-page #download{color:#102b27}
 #install-page #download:hover{filter:brightness(.94)}
 #install-page ol{padding:0 0 0 22px;margin:2px 0;font-size:14px;line-height:1.6;overflow-wrap:anywhere}

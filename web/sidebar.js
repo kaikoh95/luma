@@ -381,10 +381,11 @@ export function remoteDesktops(host,go,embedded=false){
   list.className='remote-desktops'
   list.setAttribute('aria-label','Desktop computers')
   const empty=document.createElement('p')
-  empty.className='remote-empty'
+  empty.className='luma-empty'
   empty.textContent='No paired computers available.'
   const pair=document.createElement('button')
   pair.type='button'
+  pair.className='btn'
   pair.textContent='Open Constellation'
   pair.onclick=()=>go('pool')
   empty.append(pair)
@@ -470,7 +471,7 @@ export function remoteDesktops(host,go,embedded=false){
           else controls.append(next)
           button=next
         }
-        button.className=kind
+        button.className='btn '+kind
         if(button.textContent!==text) button.textContent=text
         button.disabled=disabled
         button.onclick=()=>{if(button.isConnected && !host.hidden && !button.disabled) run()}
@@ -1149,7 +1150,7 @@ export function workspaceHome(root,{go,create,openChat,openReviews,usageChart}){
         <div class="wh-title"><h2>Recent chats</h2>
           <button type="button" data-home="chats" aria-label="View all chats">View all ${icon('ArrowRight')}</button></div>
         <ul></ul>
-        <div class="wh-empty" hidden>${icon('MessageSquareText')}No recent chats</div>
+        <div class="luma-empty" hidden>${icon('MessageSquareText')}No recent chats</div>
       </section>
     </div>
     <section class="wh-usage">
@@ -1157,7 +1158,7 @@ export function workspaceHome(root,{go,create,openChat,openReviews,usageChart}){
         <button type="button" data-home="usage">Full usage ${icon('ArrowUpRight')}</button></div>
       <div class="wh-totals"></div>
       <div class="wh-chart" hidden></div>
-      <div class="wh-empty" hidden></div>
+      <div class="luma-empty" hidden></div>
     </section>`
   const find=q=>home.querySelector(q)
   find('.library-head').append(createButton('chats',create))
@@ -1165,7 +1166,7 @@ export function workspaceHome(root,{go,create,openChat,openReviews,usageChart}){
     button.onclick=button.dataset.home==='reviews'?openReviews:()=>go(button.dataset.home)
   root.replaceChildren(home)
   const list=find('ul'),map=find('[data-constellation]')
-  const chart=find('.wh-chart'),totals=find('.wh-totals'),empty=find('.wh-usage .wh-empty')
+  const chart=find('.wh-chart'),totals=find('.wh-totals'),empty=find('.wh-usage .luma-empty')
   const date=new Intl.DateTimeFormat(undefined,{weekday:'long',month:'long',day:'numeric'})
   const text=(node,value)=>{if(node.textContent!==value) node.textContent=value}
   const count=(n,label)=>n.toLocaleString()+' '+label+(n===1?'':'s')
@@ -1216,7 +1217,7 @@ export function workspaceHome(root,{go,create,openChat,openReviews,usageChart}){
     for(const [id,item] of buttons) if(!next.has(id)) item.remove()
     buttons=next
     if(list.contains(focus) && focus!==document.activeElement) focus.focus({preventScroll:true})
-    find('.wh-columns .wh-empty').hidden=!!buttons.size
+    find('.wh-columns .luma-empty').hidden=!!buttons.size
     list.hidden=!buttons.size
   }
 }

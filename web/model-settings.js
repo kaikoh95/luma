@@ -67,7 +67,7 @@ export function modelPicker({root,api,dialog,icon,state,refresh}){
     </details>
     <p id="model-scope"></p>
     <div id="model-approval" hidden>
-      <label class="toggle"><input type="checkbox" id="model-consent"><span id="consent-copy"></span></label>
+      <label class="check"><input type="checkbox" id="model-consent"><span id="consent-copy"></span></label>
     </div>
     <p id="model-error" role="alert"></p></details>`
   const manual=el('model-manual')

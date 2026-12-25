@@ -250,3 +250,17 @@ test('a sheet shows the picture and the subtitle it is given, and hands out the 
     ['Note preview', 'Saved today']
   )
 })
+
+test('the button and the field have their base rules in theme.css alone', () => {
+  const bare = /^(\.btn|:is\(button,a\)\.btn|\.field)$/
+  const found = new Set()
+  for (const folder of ['../../web/', '../../site/public/']) {
+    const at = new URL(folder, import.meta.url)
+    for (const file of readdirSync(at).filter(name => name.endsWith('.css'))) {
+      const css = readFileSync(new URL(file, at), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+      for (const [, selector] of css.matchAll(/([^{}]+)\{/g))
+        if (bare.test(selector.trim())) found.add(`${file} ${selector.trim()}`)
+    }
+  }
+  assert.deepEqual([...found].sort(), ['theme.css .field', 'theme.css :is(button,a).btn'])
+})

@@ -13,7 +13,7 @@ import {loadSessionView} from './tmux-card.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute,notePathId,universeNodePathId,pageOf,stoppedSentence} from './routes.js'
 import {destinations,machines} from './destinations.js'
 import {assistancePanel,screenFor,desktopGuide,desktopBlocked,refreshDisplaySettings} from './assist.js'
-import {remoteDesktops,desktopControl,workspaceHome,chartView,mountSidebar,sidebarStorage,inputQueue,bannerStack,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,libraryHeader,remoteHeader} from './sidebar.js'
+import {remoteDesktops,desktopControl,workspaceHome,chartView,mountSidebar,sidebarStorage,inputQueue,bannerStack,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,libraryHeader,remoteHeader,blankMarkup} from './sidebar.js'
 import {usageChart} from './usage-chart.js'
 import icons from './icons.js'
 import { accountsPanel } from './accounts.js'
@@ -151,7 +151,7 @@ const when=value=>{
 const button=(action,title,style='',id='')=>`<button class="btn ${style}" data-do="${action}" data-id="${esc(id)}">${title}</button>`
 const small=(action,key,title,id='')=>`<button class="icon" data-do="${action}" aria-label="${title}" title="${title}" data-id="${esc(id)}">${icon(key)}</button>`
 const tile=key=>`<span class="tile ${actions[key]?.[1]||'teal'}">${icon(actions[key]?.[0])}</span>`
-const empty=(key,title,detail)=>`<div class="empty">${icon(key)}<strong>${title}</strong><p>${detail}</p></div>`
+const empty=blankMarkup
 const pending=()=>online?state.jobs.filter(j=>j.status==='pending' && !j.approvedUntil && (j.target==='mac' || canReview(j))):[]
 const nativeTimers=new Set()
 function toast(message) {
@@ -933,7 +933,7 @@ function desktopCards(){
 // The pages of v1 stand in the place of the pages of before (Contract 6.3).
 function stoppedNote(){
   const note=document.createElement('p')
-  note.className='empty'
+  note.className='luma-empty'
   note.setAttribute('role','alert')
   note.textContent=stoppedSentence
   return note
@@ -1583,7 +1583,7 @@ function preferences(){
     <section class="model-settings" aria-label="AI settings"></section>
     <div class="profile-fields">
     <label for="name">Your first name</label><input id="name" maxlength="80" autocomplete="name" value="${esc(state.profile?.name||'')}"></div>
-    <label class="toggle"><input type="checkbox" id="character" ${localStorage.getItem('plain')==='true'?'':'checked'}>Animated character</label>
+    <label class="check"><input type="checkbox" id="character" ${localStorage.getItem('plain')==='true'?'':'checked'}>Animated character</label>
     <div class="row" data-actions>${button('save-settings','Save settings','primary')}${button('clip-settings','Clipboard sync')}</div>
     <details class="local-history"><summary>Local history</summary>
       <p class="meta">Clearing history removes this browser’s chats and the coordinator’s finished requests. Goals, notes, timers, shared clips and separate web workspace chats stay.</p>
@@ -1597,7 +1597,7 @@ function preferences(){
   const scope=$('#modal #model-scope')
   if(state.engine) api('engine',{entry:'providers.list',input:{}}).then(({value})=>{
     if(!scope.isConnected) return
-    scope.insertAdjacentHTML('beforebegin','<label class="toggle"><input type="checkbox" id="ai">Luma intelligence is on</label>')
+    scope.insertAdjacentHTML('beforebegin','<label class="check"><input type="checkbox" id="ai">Luma intelligence is on</label>')
     const box=$('#modal #ai')
     box.checked=box.defaultChecked=value.on
   }).catch(()=>{}) // Only the owner may read or turn it.
@@ -1635,11 +1635,11 @@ async function saveKeys(){
 function clipSettings(){
   modal('Clipboard sync',`<p>Share text, images and files across linked devices and web workspaces on your account.</p>
     <p class="meta">Desktop apps need a direct connection with sync turned on. Your linked web workspaces can view, copy and download shared clips, including automatic captures.</p>
-    <label class="toggle"><input type="checkbox" id="enabled" ${state.clipSync?'checked':''}>Enable shared clipboard</label>
+    <label class="check"><input type="checkbox" id="enabled" ${state.clipSync?'checked':''}>Enable shared clipboard</label>
     <div id="clip-policy"></div>
-    ${handlers?.lumaClipboard?`<label class="toggle"><input type="checkbox" id="automatic" ${state.profile.autoClip?'checked':''} ${state.clipSync?'':'disabled'}>Automatically share new text copies</label>
+    ${handlers?.lumaClipboard?`<label class="check"><input type="checkbox" id="automatic" ${state.profile.autoClip?'checked':''} ${state.clipSync?'':'disabled'}>Automatically share new text copies</label>
     <p class="meta">Includes new text delivered by Apple Universal Clipboard while Luma is running. Filters can miss sensitive text.</p>
-    <label class="toggle"><input type="checkbox" id="automatic-media" ${state.profile.autoMedia?'checked':''} ${state.clipSync?'':'disabled'}>Automatically share copied images and files</label>
+    <label class="check"><input type="checkbox" id="automatic-media" ${state.profile.autoMedia?'checked':''} ${state.clipSync?'':'disabled'}>Automatically share copied images and files</label>
     <p class="meta">Includes incoming clipboard images and entire local files, up to 32 MiB each. This can include confidential documents. Leave off to choose each file.</p>`:
     '<p class="meta">Paste to share manually here. Luma.app on Mac also supports optional automatic capture.</p>'}
     <p class="meta">Turning off sync hides this device’s clips from the web workspace. Existing clips stay on the coordinator until deleted or expired.</p>
