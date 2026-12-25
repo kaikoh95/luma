@@ -88,6 +88,8 @@ const storageOf = name => {
   }
 }
 
+const UNWRITTEN = Object.freeze({id: '', name: 'Personal', state: 'open', colour: 'sea', first: true, default: true})
+
 /**
  * @param {object} given
  * @param {(entry: string, input: object) => Promise<any>} given.call
@@ -157,11 +159,14 @@ export function createUniverseNow({
     return found?.id ?? null
   }
 
+  // The first Universe is written when it is first opened. Until then everything is in it, and it is named all the
+  // same. It has no ID yet, so nothing sends one.
+  const unwritten = () => known && !member() && !items.length
   const state = () => ({
     member: member(),
     known: known && !member(),
-    items: known && !member() ? items : [],
-    chosen: id(),
+    items: unwritten() ? [structuredClone(UNWRITTEN)] : known && !member() ? items : [],
+    chosen: unwritten() ? UNWRITTEN.id : id(),
     shown,
     used
   })
@@ -270,7 +275,7 @@ export function createUniverseNow({
     /** SHELL.universe. */
     api: Object.freeze({
       id,
-      all: () => structuredClone(state().items),
+      all: () => structuredClone(known && !member() ? items : []),
       /** @param {string} next */
       choose(next) {
         if (typeof next !== 'string' || !next || next === 'away') return

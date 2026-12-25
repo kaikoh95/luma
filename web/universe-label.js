@@ -59,7 +59,10 @@ export function universeLabel(button, {now, shell, graphs, document = globalThis
   function draw() {
     const {member, items, chosen, shown, used} = now.state()
     button.hidden = member
-    const item = items.find(one => one.id === (shown ?? chosen))
+    // An open item whose Universe is deleted or not connected says so.
+    const item =
+      items.find(one => one.id === (shown ?? chosen)) ??
+      (shown && items.length ? {id: shown, name: 'Universe not available', state: 'open'} : null)
     if (member || !item) {
       drawn = ''
       return empty()

@@ -28,12 +28,21 @@ test('the name of the one Universe stands under the circle, and its place is emp
   await flush()
   const text = () => button.childNodes.map(node => node.textContent).join('')
   assert.equal(text(), 'Personal')
+  // Before the first Universe is written everything is in it: it has its name, and no ID that a page could send.
+  items = []
+  await now.api.refresh()
+  assert.equal(text(), 'Personal')
+  assert.deepEqual([now.api.id(), now.api.all()], [null, []])
+  items = [one('a', {name: 'Personal', first: true, default: true})]
+  await now.api.refresh()
   now.api.used('3 notes')
   assert.equal(text(), 'Personal· 3 notes')
   items = [one('a'), one('b', {now: {running: 2}})]
   await now.api.refresh()
   now.api.show('b')
   assert.equal(text(), 'b· 3 notes')
+  now.api.show('gone')
+  assert.equal(text(), 'Universe not available· 3 notes')
 })
 
 test('the words of a row', () => {
