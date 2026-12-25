@@ -163,18 +163,6 @@ def bundled_node(app):
     return path
 
 
-def bundled_library(app):
-    """The direct line's native library, which Node loads. It comes from npm and is signed here like Node."""
-    found = sorted(app.glob("Contents/Resources/node_modules/@node-datachannel/darwin-*/node_datachannel.node"))
-    require(len(found) <= 1, "Unknown bundled library.")
-    if not found:
-        return None
-    path = found[0]
-    require(path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(app.resolve()),
-            "Missing or linked library")
-    return path
-
-
 def apple_requirement(identifier, team=None):
     requirement = f'identifier "{identifier}" and anchor apple generic'
     if team:
@@ -212,9 +200,6 @@ def continuity(previous, current):
 def check(app, team=None, fingerprint=None, previous=None, before=False, local=False):
     files = components(app, before)
     # The app before keeps whatever signature its Node came with.
-    library = None if before else bundled_library(app)
-    if library:
-        files["node-datachannel"] = library
     node = None if before else bundled_node(app)
     if node:
         files["node"] = node
@@ -236,10 +221,6 @@ def sign(app, fingerprint, team=None, previous=None, keychain=None):
              "--timestamp" if team else "--timestamp=none"]
     if keychain:
         flags.extend(["--keychain", keychain])
-    library = bundled_library(app)
-    if library:
-        files["node-datachannel"] = library
-        files[APP_ID] = files.pop(APP_ID)
     node = bundled_node(app)
     if node:
         files["node"] = node

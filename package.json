@@ -20,7 +20,6 @@
   },
   "dependencies": {
     "@js-temporal/polyfill": "0.5.1",
-    "node-datachannel": "0.33.7",
     "node-forge": "1.4.5",
     "pdfjs-dist": "6.5.438",
     "qrcode": "1.5.4"
@@ -34,5 +33,9 @@
     "lucide": "1.91.0",
     "playwright": "1.66.0",
     "typescript": "7.1.2"
+  },
+  "optionalDependencies": {
+    "@node-datachannel/darwin-arm64": "0.33.7",
+    "@node-datachannel/darwin-x64": "0.33.7"
   }
 }

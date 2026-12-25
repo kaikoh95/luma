@@ -4,6 +4,7 @@
 // owner of the screen session is asked again for every picture and every message. The shape of the line is adapted
 // from Pact's direct.ts. From Pact, Apache-2.0.
 import {Problem, requireThat} from './core.js'
+import {directLibrary} from './direct-library.js'
 import {Pace, most, pieces} from './screen-stream.js'
 
 // An address server alone: it sees the two internet addresses, never a picture. There is no relay server.
@@ -18,7 +19,7 @@ const backlog = 1 << 20
 
 export class DirectLine {
   /** @param {any} assist @param {{load?: () => Promise<any>}} [options] */
-  constructor(assist, {load = () => import('node-datachannel')} = {}) {
+  constructor(assist, {load = () => directLibrary()} = {}) {
     this.assist = assist
     this.load = load
     /** Set by the hub where this computer can stream its screen. */
@@ -46,7 +47,7 @@ export class DirectLine {
     this.close()
     const line = (this.line = {s, self, pace: new Pace(), n: 0, sent: new Map(), needWhole: true, asked: false})
     try {
-      this.library ??= (await this.load()).default
+      this.library ??= await this.load()
     } catch {
       this.line = undefined
       throw new Problem(409, 'This Mac has no direct line.')

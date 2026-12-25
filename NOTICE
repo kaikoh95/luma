@@ -5,5 +5,5 @@ hub/screen-direct.js, hub/screen-stream.js and web/desktop-stream.js are adapted
 so. The licence text ships as web/pact-LICENSE.txt.
 
 node-datachannel 0.33.7 (https://github.com/murat-dogan/node-datachannel), MPL-2.0, with libdatachannel 0.24.6
-(https://github.com/paullouisageneau/libdatachannel), MPL-2.0. The Mac app contains the unchanged library as npm
-publishes it, re-signed with the app. Its source is at the addresses above.
+(https://github.com/paullouisageneau/libdatachannel), MPL-2.0. The Mac app contains the library unchanged, as npm
+publishes it in @node-datachannel/darwin-arm64 or darwin-x64. Its source is at the addresses above.

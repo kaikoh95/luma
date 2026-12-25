@@ -3,6 +3,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Assistance} from '../../hub/assist.js'
+import {directLibrary} from '../../hub/direct-library.js'
 import {Pace, pieces} from '../../hub/screen-stream.js'
 import {desktop} from '../support/desktop.js'
 
@@ -35,7 +36,7 @@ function doubles() {
     setRemoteDescription() {}
     close() {}
   }
-  made.load = async () => ({default: {PeerConnection}})
+  made.load = async () => ({PeerConnection})
   made.stream = () => ({
     start: (record, ended) => Object.assign(made, {record, ended}),
     command: value => made.commands.push(value.op),
@@ -113,4 +114,15 @@ test('only the own link gets a line, and Stop, unpairing and a locked screen clo
     share.made.record(1, picture)
     assert.deepEqual(share.made.sent, [])
   }
+})
+
+test('a library that is not the pinned one is never loaded, and the still pictures stay', async t => {
+  const loaded = []
+  const load = () => directLibrary({arch: 'arm64', read: async () => Buffer.from('other'), load: f => loaded.push(f)})
+  await assert.rejects(load(), /not the pinned one/)
+  const {world, say} = await shared(t)
+  world.assist.direct.load = load
+  await assert.rejects(say('direct'), {status: 409})
+  assert.deepEqual(loaded, [])
+  assert.equal(world.assist.session.active, true)
 })

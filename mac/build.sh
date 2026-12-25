@@ -99,11 +99,14 @@ if "$bundle"; then
     mkdir "$stage/dependencies"
     cp -X ../package.json ../package-lock.json "$stage/dependencies/"
     (cd "$stage/dependencies" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund --bin-links=false)
-    # The one optional package that is wanted is the direct line's signed library for this Mac. npm checks it against
-    # the lock file's hash. The canvas bindings of pdfjs are left out.
+    # The optional package that is wanted is the direct line's library for this Mac. It stays as npm publishes it,
+    # and Luma loads it only with the SHA-256 that hub/direct-library.js pins. The canvas bindings of pdfjs are left out.
     rm -rf "$stage/dependencies/node_modules/@napi-rs"
-    test -f "$stage/dependencies/node_modules/@node-datachannel/darwin-$(uname -m | sed s/x86_64/x64/)/node_datachannel.node" || {
-        echo 'The direct line library is missing from the install.' >&2
+    library_arch=$(uname -m | sed s/x86_64/x64/)
+    library="$stage/dependencies/node_modules/@node-datachannel/darwin-$library_arch/node_datachannel.node"
+    library_hash=$(shasum -a 256 "$library" | cut -d' ' -f1)
+    grep -q "$library_arch: '$library_hash'" ../hub/direct-library.js || {
+        echo 'The direct line library is missing or is not the pinned one.' >&2
         exit 1
     }
     mv "$stage/dependencies/node_modules" "$resources/node_modules"
@@ -126,16 +129,21 @@ if (( $# )); then
     /usr/bin/python3 -B signing.py sign "$app" "$@"
 else
     echo "Ad hoc build. macOS may require fresh permissions after an update." >&2
-    for library in "$resources"/node_modules/@node-datachannel/darwin-*/node_datachannel.node; do
-        [[ -e "$library" ]] || continue
-        codesign --force --sign - --timestamp=none --options runtime --identifier node-datachannel "$library"
-    done
     if [[ -e "$resources/node" ]]; then
         codesign --force --sign - --timestamp=none --options runtime --identifier node --entitlements Launcher/Node.entitlements "$resources/node"
     fi
     codesign --force --sign - --timestamp=none --entitlements Launcher/Luma.entitlements "$app"
 fi
 codesign --verify --deep --strict "$app"
+# One binary alone may load a library that carries no signature of ours or Apple's: Luma's Node, for the direct line.
+while IFS= read -r -d '' binary; do
+    rights=$(codesign --display --entitlements - --xml "$binary" 2>/dev/null || true)
+    if [[ "$rights" == *allow-dyld-environment-variables* ]] ||
+        [[ "$rights" == *disable-library-validation* && "$binary" != "$resources/node" ]]; then
+        echo "A binary has an entitlement it must not have: $binary" >&2
+        exit 1
+    fi
+done < <(find "$app" -type f -perm +111 -print0)
 for helper in "$stage"/luma-*; do mv -f "$helper" bin/; done
 if [[ -e bin/Luma.app ]]; then mv bin/Luma.app "$stage/previous.app"; fi
 mv "$app" bin/Luma.app
