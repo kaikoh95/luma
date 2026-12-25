@@ -564,7 +564,7 @@ test('copy to another Universe asks for the destination', async () => {
   const choice = labelled(question, 'Copy to')
   assert.deepEqual(
     choice.options.map(option => option.textContent),
-    ['Choose a Universe', 'My Universe · This computer', 'Work · This computer']
+    ['Choose a Universe', 'Personal · This computer', 'Work · This computer']
   )
   assert.deepEqual(actions(question), ['Cancel', 'Copy'])
 

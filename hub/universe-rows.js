@@ -3,6 +3,7 @@
 // Pure: no store, no clock and no key. The caller hands in was, credential and digest.
 import {createHash} from 'node:crypto'
 import {parse} from '../web/references.js'
+import {colourOf} from '../web/universe-colours.js'
 import {universeId} from '../web/universe-crypto.js'
 import {canonical} from './engine-identity.js'
 
@@ -12,6 +13,9 @@ const sourceKinds = new Map([
   ['chats', 'chat'],
   ['workflows', 'automation']
 ])
+
+// What a Universe row says. A keeper writes anew every row of an older shape.
+export const SHAPE = 2
 
 const unique = list => [...new Set(list)]
 const text = value => String(value ?? '')
@@ -108,6 +112,8 @@ export function projectGraph({graph, version, origin, scope, account, workspace,
     id: space.id || (i ? null : firstId(origin, scope))
   }))
   const spaces = all.filter(one => one.id && take(one.id))
+  // The default is the one that the root names as home, else the first. Only the local document has one.
+  const home = spaces.some(one => one.id === graph.home) ? graph.home : all[0].id
 
   for (const {space, id: universe} of spaces) {
     const entries = space.entries || []
@@ -217,18 +223,27 @@ export function projectGraph({graph, version, origin, scope, account, workspace,
             : null,
           original: original ? {id: original.id, name: text(original.name), type: text(original.type)} : null,
           foundOn: apply === 'found' && !everywhere && onMachines.length ? onMachines : null,
+          ...(entry.everywhere === true && {everywhere: true}),
           ...(changed && {at: String(changed)}),
           ...(ends.includes('intelligence') && {arrow: true})
         }
       })
       listed.push(entry.id)
-      if (apply === 'always') guidance.push({text: written, revision: made.revision, restrictedTo, scope: words})
+      if (apply === 'always')
+        guidance.push({
+          text: written,
+          revision: made.revision,
+          restrictedTo,
+          scope: words,
+          ...(entry.everywhere === true && {everywhere: true})
+        })
     }
 
+    const first = origin === 'local' && space === graph
     row({
       kind: 'universe',
       id: universe,
-      title: text(space.name).trim() || (origin === 'local' ? 'My Universe' : 'Linked Universe'),
+      title: text(space.name).trim() || (origin === 'linked' ? 'Linked Universe' : first ? 'Personal' : 'My Universe'),
       universe: 'none',
       restrictedTo: members || 'none',
       body: {
@@ -237,6 +252,10 @@ export function projectGraph({graph, version, origin, scope, account, workspace,
         guidance: guidance.length ? guidance : null,
         origin,
         version,
+        first,
+        colour: colourOf(space.colour),
+        shape: SHAPE,
+        ...(origin === 'local' && universe === home && {default: true}),
         learning: space.settings?.learning !== false
       }
     })

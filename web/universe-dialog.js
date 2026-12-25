@@ -283,7 +283,7 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
   }
 
   /** @param {any} graph @param {string} id */
-  function entryPreview(graph, id) {
+  function entryPreview(graph, id, others = []) {
     const entry = graph.entries.find((/** @type {any} */ row) => row.id === id)
     const fixed = /** @type {Record<string, string[]>} */ ({
       system: ['System', 'Luma Intelligence guidance on features and how to use them.'],
@@ -405,12 +405,20 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
       beside.append(download)
     }
     if (!reading) {
-      if (opened.destination)
+      if (opened.destination || others.length)
         beside.append(
           button(
             'Copy to another Universe',
             '',
-            guarded(it, () => copy(entry))
+            guarded(it, () => copy(entry, others))
+          )
+        )
+      if (others.length)
+        beside.append(
+          button(
+            'Move to another Universe',
+            '',
+            guarded(it, () => move(entry, others))
           )
         )
       const modify = button('Edit', 'primary', () => entryEditor(graph, {entry}))
@@ -428,18 +436,32 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
     return ready(it)
   }
 
-  // The copy names where it goes: the other graph, and the Universe in it that the person chose.
-  /** @param {any} entry */
-  async function copy(entry) {
+  /** @param {{name: string, first: boolean}} space */
+  const spaceName = space => space.name || (space.first ? 'Personal' : 'My Universe')
+
+  // The copy names where it goes: another Universe of this graph, or one of the other graph.
+  /** @param {any} entry @param {any[]} others the other Universes of this graph */
+  async function copy(entry, others) {
     const other = opened.runtime?.local ? 'Linked workspace' : 'This computer'
-    const destination = await opened.destination()
-    if (!destination?.unlocked()) throw Error('Open ' + other + ' to unlock it, then try again.')
-    const root = await destination.snapshot()
-    const spaces = [root, ...(root.universes || [])]
+    const destination = opened.destination ? await opened.destination() : null
+    const open = !!destination?.unlocked()
+    // Without the other graph the Universes of this one are still offered.
+    if (opened.destination && !open && !others.length) throw Error('Open ' + other + ' to unlock it, then try again.')
+    const root = open ? await destination.snapshot() : null
+    const places = [
+      ...others.map(space => ({label: spaceName(space), where: '', to: () => opened.client.scoped(space.id)})),
+      ...(root ? [root, ...(root.universes || [])] : []).map((space, at) => ({
+        // The first of this computer has a name of its own here too, where the other graph is the local one.
+        label: (space.name || (!at && !opened.runtime?.local ? 'Personal' : 'My Universe')) + ' · ' + other,
+        where: other,
+        to: () => (at ? destination.scoped(space.id) : destination)
+      }))
+    ]
     const choice = el('select')
-    if (spaces.length > 1) choice.append(new Option('Choose a Universe', ''))
-    spaces.forEach((space, at) => choice.append(new Option((space.name || 'My Universe') + ' · ' + other, String(at))))
-    choice.value = spaces.length > 1 ? '' : '0'
+    if (places.length > 1) choice.append(new Option('Choose a Universe', ''))
+    places.forEach((place, at) => choice.append(new Option(place.label, String(at))))
+    choice.value = places.length > 1 ? '' : '0'
+    let went = ''
     const done = await confirm({
       title: 'Copy ' + entry.title + '?',
       action: 'Copy',
@@ -450,12 +472,14 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
           el('p', 'This keeps the original and adds the copy as reference material.')
         ),
       async run() {
-        const space = spaces[Number(choice.value || -1)]
-        if (!space) throw Error('Choose the Universe to copy to.')
+        const place = places[Number(choice.value || -1)]
+        if (!place) throw Error('Choose the Universe to copy to.')
         const originals = await Promise.all(
           [entry.original, ...(entry.files || [])].filter(Boolean).map(file => client.original(entry.id, file.id))
         )
-        await (space === root ? destination : destination.scoped(space.id)).add(
+        // The copy is held to the computers that could read the entry.
+        const readers = await client.readers(entry.id)
+        await place.to().add(
           {
             title: entry.title,
             kind: entry.kind,
@@ -466,16 +490,47 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
             themes: [],
             use: 'reference',
             apply: 'mention',
-            scope: ''
+            scope: '',
+            ...(readers !== 'none' && {kept: readers})
           },
           originals.map(file => new File([file.blob], file.name, {type: file.type})),
           {unique: true}
         )
+        went = place.where || place.label
       }
     })
     if (!done) return
     if (stack[0]) drop(stack[0])
-    say('Copied to ' + other + '.')
+    say('Copied to ' + went + '.')
+  }
+
+  // A move inside one graph: the same entry, under another Universe.
+  /** @param {any} entry @param {any[]} others */
+  async function move(entry, others) {
+    const choice = el('select')
+    if (others.length > 1) choice.append(new Option('Choose a Universe', ''))
+    others.forEach(space => choice.append(new Option(spaceName(space), space.id)))
+    choice.value = others.length > 1 ? '' : others[0].id
+    let went = ''
+    const done = await confirm({
+      title: 'Move ' + entry.title + '?',
+      action: 'Move',
+      variant: 'primary',
+      fill: it =>
+        it.content.append(
+          field('Move to', choice),
+          el('p', 'Its themes and lines stay behind. It reaches no computer that it was kept from.')
+        ),
+      async run() {
+        const space = others.find(one => one.id === choice.value)
+        if (!space) throw Error('Choose a Universe.')
+        await client.moveEntry(entry.id, space.id)
+        went = spaceName(space)
+      }
+    })
+    if (!done) return
+    deleted()
+    say('Moved to ' + went + '.')
   }
 
   // Delete of an entry names once who else names it, and asks again where that changed before the write.
@@ -649,6 +704,8 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
     })
     addIcon(suggest, 'Sparkles')
     if (opened.classify) heading.append(suggest)
+    const everywhere = el('input', '', {type: 'checkbox'})
+    everywhere.checked = initial?.everywhere === true
     const follow = check('Use as a standing instruction', always)
     const named = check('Only when I mention it', only)
     const details = el('section', '', {class: 'universe-dialog-details'})
@@ -658,6 +715,8 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
       hint,
       newGroup,
       field('Use on', machine),
+      check('Use everywhere', everywhere),
+      el('small', 'Luma can use it in your other Universes too.'),
       follow,
       named,
       el('small', 'Apply this instruction to matching tasks on the selected machines, even without an @ mention.')
@@ -708,7 +767,9 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
                 ? entry.apply
                 : 'mention',
           scope: preserve ? entry.scope : '',
-          global: preserve ? !!entry.global : always.checked
+          global: preserve ? !!entry.global : always.checked,
+          // Stored only where on. An entry that had it keeps no such field once it is off.
+          everywhere: everywhere.checked || undefined
         }
         if (!data.title) throw Error('Enter a title.')
         if (themeName.value.trim()) data.newTheme = universeName(themeName.value)
@@ -737,7 +798,10 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
             })
             current.proposals = current.proposals.filter((/** @type {any} */ row) => row.id !== learned.id)
           })
-        if (!entry) return client.add(data, selectedFiles)
+        if (!entry) {
+          const readers = copied ? await client.readers(copied.id) : 'none'
+          return client.add(readers === 'none' ? data : {...data, kept: readers}, selectedFiles)
+        }
         if (entry.learning) data.learning = {...entry.learning, edited: true}
         // More machines could read it: they are named and the person is asked before anything is written.
         const wide = await widened((/** @type {any} */ current) => {
@@ -934,7 +998,16 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
     }
     if (first === 'machine') {
       const tied = graph.entries.filter((/** @type {any} */ row) => row.machine === second).length
+      const joined =
+        tied > 0 || graph.edges?.some((/** @type {any} */ edge) => edge.from === point || edge.to === point)
+      const usable =
+        graph.machines.some((/** @type {any} */ row) => row.id === second && !row.former) &&
+        (!graph.members || graph.members.includes(second))
+      const actions = /** @type {any[]} */ ([])
+      if (!reading && usable) actions.push(['Add an entry for this computer', () => void draw('new-entry', second)])
+      if (!reading && !joined && graph.layout?.[point]) actions.push(['Take off the map', () => void takeOff(point)])
       return {
+        actions,
         title: machineName(graph, second),
         sentence: 'One of your computers. The entries tied to it are used there.',
         state: counted(tied, 'entry', 'entries')
@@ -949,6 +1022,19 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
       state: themes.length ? 'In ' + list(themes.map((/** @type {any} */ row) => row.title)) : '',
       link: {page: 'universes', id: point, word: 'Open this entry'},
       actions: [['Details', () => void draw('entry', point)]]
+    }
+  }
+
+  // A computer that nothing is joined to leaves the map. It stays one of the person's computers.
+  /** @param {string} point */
+  async function takeOff(point) {
+    try {
+      await client.change((/** @type {any} */ data) => {
+        if (data.layout) delete data.layout[point]
+      })
+      deleted()
+    } catch (error) {
+      say(oneLine(error))
     }
   }
 
@@ -1047,7 +1133,17 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
       if (mine !== turn || disposed) return
       if (stack[0]) end(stack[0])
       if (kind === 'about') return about(graph, id)
-      if (kind === 'entry') return entryPreview(graph, id)
+      if (kind === 'entry') {
+        const all = reading ? [] : ((await opened.client.universes?.()) ?? [])
+        if (mine !== turn || disposed) return
+        // The one that is open is the one that holds this graph: the first has no ID in it.
+        const here = universe && all.some(space => space.id === universe) ? universe : all[0]?.id
+        return entryPreview(
+          graph,
+          id,
+          all.filter(space => space.id !== here)
+        )
+      }
       if (kind === 'new-entry') return entryEditor(graph, {machine: id})
       if (kind === 'proposal') {
         const learned = graph.proposals.find((/** @type {any} */ row) => row.id === id)

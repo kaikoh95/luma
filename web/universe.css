@@ -306,3 +306,28 @@
 .universe-graph.dots.crowded .universe-planets>.universe-node:not(:focus,.connecting),
 .universe-graph.dots.crowded .universe-planets>.universe-flock,
 .universe-graph.dots.crowded .universe-cluster :is(.universe-grip,.universe-cluster-orbit){display:none}
+
+/* The colour of a Universe (web/universe-colours.js holds the same values). Sea is the map as it was. */
+.universe-surface[data-colour=azure]{--orbit:#2563c9}
+.universe-surface[data-colour=amber]{--orbit:#a15c00}
+.universe-surface[data-colour=ember]{--orbit:#c2412d}
+.universe-surface[data-colour=lilac]{--orbit:#7a4fc4}
+.universe-surface[data-colour=rose]{--orbit:#b8326f}
+:root[data-theme=dark] .universe-surface[data-colour=azure]{--orbit:#7fb2ff}
+:root[data-theme=dark] .universe-surface[data-colour=amber]{--orbit:#f5b94a}
+:root[data-theme=dark] .universe-surface[data-colour=ember]{--orbit:#ff8f7a}
+:root[data-theme=dark] .universe-surface[data-colour=lilac]{--orbit:#c3a2ff}
+:root[data-theme=dark] .universe-surface[data-colour=rose]{--orbit:#ff8fbd}
+.universe-colours label{align-items:center}
+.universe-colour-dot{width:14px;height:14px;flex:none;border-radius:50%;background:var(--teal,#087e71)}
+.universe-colour-dot[data-colour=azure]{background:#2563c9}
+.universe-colour-dot[data-colour=amber]{background:#a15c00}
+.universe-colour-dot[data-colour=ember]{background:#c2412d}
+.universe-colour-dot[data-colour=lilac]{background:#7a4fc4}
+.universe-colour-dot[data-colour=rose]{background:#b8326f}
+:root[data-theme=dark] .universe-colour-dot[data-colour=azure]{background:#7fb2ff}
+:root[data-theme=dark] .universe-colour-dot[data-colour=amber]{background:#f5b94a}
+:root[data-theme=dark] .universe-colour-dot[data-colour=ember]{background:#ff8f7a}
+:root[data-theme=dark] .universe-colour-dot[data-colour=lilac]{background:#c3a2ff}
+:root[data-theme=dark] .universe-colour-dot[data-colour=rose]{background:#ff8fbd}
+@media(forced-colors:active){.universe-colour-dot{forced-color-adjust:none}}

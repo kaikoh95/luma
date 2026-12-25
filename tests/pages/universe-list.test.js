@@ -350,13 +350,17 @@ test('a park and an update keep the open graph, and dispose ends it', async () =
 })
 
 test('Create Universe writes one with the chosen name and machines into the local graph, and opens it', async () => {
-  await import('../../web/universe-client.js')
-  const root = {universes: []}
+  await import('../../web/universe-new.js')
+  const root = {entries: [], universes: []}
   const page = await mounted({
     universes: [],
     opened: {
       local: {
-        client: {unlocked: () => true, change: async update => update(root)},
+        client: {
+          unlocked: () => true,
+          universes: async () => [{id: 'first', name: '', first: true, default: true, colour: 'sea', entries: []}],
+          change: async update => update(root)
+        },
         devices: () => [
           {id: 'studio', name: 'Studio Mac'},
           {id: 'laptop', name: 'Laptop'}
@@ -367,7 +371,11 @@ test('Create Universe writes one with the chosen name and machines into the loca
   page.pages[0].given.onCreate(null)
   await flush()
   const sheet = page.sheet()
-  const [name, , laptop] = sheet.all().filter(node => node.tag === 'input')
+  const input = label => sheet.all().find(node => node.getAttribute?.('aria-label') === label)
+  const name = input('Universe name'),
+    laptop = input('Laptop')
+  assert.equal(name.value, 'My Second Workspace')
+  assert.ok(sheet.textContent.includes('Your current Universe is called Personal'))
   name.value = 'Project X'
   laptop.checked = false
   sheet

@@ -4,7 +4,7 @@
 // No ts-check: hub/universe.js, which this file imports, holds model instructions.
 import {canonical, sha} from './engine-identity.js'
 import {credentialIn} from './universe.js'
-import {formOf, projectGraph} from './universe-rows.js'
+import {formOf, projectGraph, SHAPE} from './universe-rows.js'
 
 export const origins = Object.freeze(['local', 'linked'])
 const ended = ['locked', 'paused', 'expired', 'none']
@@ -62,13 +62,26 @@ export function createUniverseKeeper({
   function emptied(row) {
     const form = digest(formOf(row))
     if (row.kind === 'universe') {
-      const {origin, version, learning, guidance} = row.body
+      const {origin, version, learning, guidance, first, colour, shape, default: chosen} = row.body
       return {
         ...row,
         status: 'locked',
         // The names of a document cannot be read without its key.
         title: origin === 'linked' ? 'Linked Universe' : '',
-        body: {entries: [], links: [], guidance: guidance ? [] : null, origin, version, learning, form}
+        body: {
+          entries: [],
+          links: [],
+          guidance: guidance ? [] : null,
+          origin,
+          version,
+          learning,
+          // Which one is the oldest, and its colour, are not content: where a thing belongs still needs them.
+          first,
+          colour,
+          shape,
+          ...(chosen && {default: true}),
+          form
+        }
       }
     }
     return {
@@ -193,7 +206,11 @@ export function createUniverseKeeper({
       const version = await source.version()
       if (version === null) return
       const spaces = rowsOf(view, origin).filter(row => row.kind === 'universe')
-      if (spaces.length && spaces.every(row => row.status === 'known' && row.body.version === version)) return
+      if (
+        spaces.length &&
+        spaces.every(row => row.status === 'known' && row.body.version === version && row.body.shape === SHAPE)
+      )
+        return
       const read = await source.read()
       const problems = await write(origin, {...read, graph: await withWords(source, read.graph)})
       if (problems) last[origin] = {at: clock.now(), problems}

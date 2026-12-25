@@ -1,10 +1,13 @@
 import {BUILTINS} from './universe-builtin.js'
+import {colourOf} from './universe-colours.js'
 import {createUniverseRecovery,openUniverseBytes,openUniverseGraph,sealUniverseBytes,sealUniverseGraph,
   importUniverseKey,universeDecode,universeEncode,universeId,universeKeyBytes,universeOriginalLimit} from './universe-crypto.js'
 
 export const newUniverse=()=>({schema:1,entries:[],themes:[],machines:[],proposals:[],reviewed:[],garbage:[],
   settings:{learning:true,provider:'',model:'',effort:''}})
 export const universeKinds=['Note','Chat','Workflow','Diagram','File','Media','Skill']
+// The name that is filled in for one more Universe, where there are count of them.
+export const suggestedName=count=>count===1?'My Second Workspace':count===2?'My Third Workspace':'Workspace '+(count+1)
 export const planetDesigns=['amber','azure','ember','lilac','sage','ivory']
 export {universeReference,universeReferences} from './workflows.js'
 export const universeName=(text,limit=120)=>String(text||'').trim().replace(/[\p{C}]/gu,' ').slice(0,limit)
@@ -304,6 +307,7 @@ export function universeClient(storage,{removedDays=null,now=Date.now}={}){
       const space=root.universes?.find(item=>item.id===id)
       if(!space) throw Error('That Universe is no longer here.')
       root.universes=root.universes.filter(item=>item!==space)
+      if(root.home===id) delete root.home
       root.removed=[...(root.removed||[]),{at,id,name:space.name||'',graph:space}]
     },{whole:true})
   }
@@ -329,6 +333,47 @@ export function universeClient(storage,{removedDays=null,now=Date.now}={}){
       return {id:space.id,further}
     },{whole:true})
   }
+  // The Universes of this document: first is the oldest, default the one that new chats start in.
+  async function universes(){
+    const {graph,entry}=await read()
+    const first=await firstUniverseId(entry.scope)
+    const spaces=[graph,...(graph.universes||[])]
+    const home=graph.home && spaces.some(space=>space.id===graph.home)?graph.home:first
+    const local=entry.scope.startsWith('luma-local:')
+    return spaces.map((space,at)=>{
+      const id=space.id||first
+      return {id,name:universeName(space.name),first:local && !at,default:local && id===home,
+        colour:colourOf(space.colour),members:space.members??null,entries:space.entries}
+    })
+  }
+  async function makeDefault(id){
+    const first=await firstUniverseId(verify(active).scope)
+    return commit(root=>{
+      if(!id || id===first) delete root.home
+      else if(root.universes?.some(space=>space.id===id)) root.home=id
+      else throw Error('That Universe is not there.')
+    },{whole:true})
+  }
+  // One entry goes to another Universe of this document with its ID, original and files. Its themes and lines stay
+  // behind. The guard of every write keeps it from reaching a computer that could not read it before.
+  async function moveEntry(id,to){
+    const first=await firstUniverseId(verify(active).scope)
+    return commit(root=>{
+      const spaces=[root,...(root.universes||[])]
+      const from=spaces.find(space=>space.entries.some(entry=>entry.id===id))
+      const into=spaces.find(space=>(space.id||first)===to)
+      if(!from) throw Error('This entry was removed.')
+      if(!into || into===from) throw Error('Choose another Universe.')
+      const entry=from.entries.find(entry=>entry.id===id)
+      from.entries=from.entries.filter(row=>row!==entry)
+      for(const row of from.entries) row.related=row.related.filter(other=>other!==id)
+      if(from.edges) from.edges=from.edges.filter(edge=>edge.from!==id && edge.to!==id)
+      if(from.layout) delete from.layout[id]
+      into.entries.push({...entry,themes:[],related:[],changedAt:new Date().toISOString()})
+    },{whole:true})
+  }
+  // The computers that can read an entry, or 'none' where it is not narrowed.
+  const readers=async id=>restrictions((await read()).graph).get(id)??'none'
   async function removed(){
     const {graph,entry}=await read()
     const first=await firstUniverseId(entry.scope)
@@ -437,6 +482,7 @@ export function universeClient(storage,{removedDays=null,now=Date.now}={}){
   return {scoped,unlock,unlockWithDataKey,add,edit,change,original,clean,createRecovery:createUniverseRecovery,
     line:input=>commit(lineEdits.line(input)),moveLine:(...input)=>commit(lineEdits.moveLine(input)),
     removeLine:id=>commit(lineEdits.removeLine(id)),check:checkEnds,effect,confirmWider,removeUniverse,restoreUniverse,removed,
+    universes,makeDefault,moveEntry,readers,
     snapshot:signal=>read(signal).then(({graph})=>project(graph)),
     status:async()=>({exists:!!(await storage.read()).row}),
     unlocked:()=>!!active,
