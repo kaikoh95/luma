@@ -7,8 +7,7 @@
 .universe-setup h2{font-size:18px;font-weight:600;letter-spacing:-.02em}
 .universe-setup p{max-width:65ch;color:var(--library-copy,var(--dim));line-height:1.55}
 .universe-setup label{display:grid;gap:6px;width:min(100%,36rem)}
-.universe-setup button,.universe-setup-action{display:inline-flex;align-items:center;min-height:44px;margin:0;padding:8px 16px;border-radius:12px;font-weight:600;color:var(--accent-ink,white);background:var(--teal);text-decoration:none}
-.universe-page button{margin:.25rem}
+.universe-page button:where(:not(.btn,.icon)){margin:.25rem}
 .universe-page [role=status]:empty{display:none}
 .universe-tools{margin-block:1rem}
 .universe-tools input{flex:1;min-width:10rem}
@@ -105,15 +104,6 @@
 .universe-search:focus-within{outline:2px solid var(--orbit);outline-offset:2px}
 .universe-search input:focus{outline:none}
 .universe-control-group{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px}
-.universe-page :is(button.universe-primary,button.universe-secondary){
-  min-height:42px;margin:0;padding:8px 13px;border:1px solid transparent;
-  border-radius:11px;font:inherit;font-weight:600;cursor:pointer
-}
-.universe-page button.universe-primary{color:#fff;background:#087765}
-:root[data-theme=dark] .universe-page button.universe-primary{color:#0d342e;background:#83dfc5}
-.universe-page button.universe-secondary{color:inherit;background:var(--surface,#fff);border-color:var(--line)}
-.universe-page :is(button.universe-primary,button.universe-secondary):hover{filter:brightness(1.1)}
-.universe-page :is(button.universe-primary,button.universe-secondary):focus-visible{outline:2px solid var(--orbit,var(--teal));outline-offset:2px}
 .universe-page button:disabled{cursor:default;opacity:.55}
 .universe-surface .universe-list{padding:14px}
 .universe-graph{position:relative}
@@ -133,8 +123,7 @@
 }
 .universe-map-controls{margin-inline-start:auto}
 .universe-canvas{transform-origin:center center}
-.universe-page :is(.universe-primary,.universe-secondary):has(svg){display:inline-flex;align-items:center;gap:6px}
-.universe-page .universe-secondary svg,.universe-control-group svg{display:block;width:16px;height:16px;stroke-width:1.8}
+.universe-control-group svg{display:block;width:16px;height:16px;stroke-width:1.8}
 .universe-tools .universe-map-controls button{margin:0}
 .universe-name{
   font-size:14px;font-weight:600;line-height:1.35

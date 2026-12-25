@@ -1328,7 +1328,7 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
     dialog.setAttribute('aria-label',title.textContent)
     dialog.append(title)
     function field(name,value,placeholder){
-      const label=node('label'),input=node('input')
+      const label=node('label','field'),input=node('input')
       label.textContent=name
       Object.assign(input,{value,placeholder,autocomplete:'off',maxLength:noteDocumentBytes})
       label.append(input)

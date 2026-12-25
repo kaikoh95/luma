@@ -9,6 +9,7 @@ import icons from './icons.js'
 import {createList} from './list-window.js'
 import {loadingShell} from './loading-shell.js'
 import {searchField} from './search-field.js'
+import {blankPage} from './sidebar.js'
 
 const FILTERS = [
   [null, 'All'],
@@ -171,7 +172,7 @@ export function mount(host, shell, seed, parts = {}) {
   const filters = make('div', 'storage-filters')
   filters.setAttribute('role', 'group')
   filters.setAttribute('aria-label', 'Which kind')
-  const status = make('p', 'storage-status')
+  const status = make('div', 'storage-status')
   status.setAttribute('role', 'status')
   const box = make('div', 'storage-rows')
   Object.assign(box.style, {flex: '1 1 0', minHeight: '0'})
@@ -214,12 +215,18 @@ export function mount(host, shell, seed, parts = {}) {
     // With nothing kept at all the page is the empty page, with no search and no filter over nothing.
     const bare = !total && !query && !kind
     field.element.hidden = filters.hidden = box.hidden = bare
-    status.className = bare ? 'storage-status library-blank' : 'storage-status'
+    // The empty page brings its own looks, so the small print of the status line is not on it.
+    status.className = bare ? '' : 'storage-status'
     if (bare)
       status.replaceChildren(
-        icon('storage-blank', 'Archive'),
-        make('h2', '', 'Luma keeps nothing here yet.'),
-        make('p', '', 'Recordings, attachments, drafts and clips show here.')
+        blankPage(
+          {
+            icon: 'Archive',
+            title: 'Luma keeps nothing here yet.',
+            text: 'Recordings, attachments, drafts and clips show here.'
+          },
+          document
+        )
       )
     else status.textContent = total ? '' : 'Nothing matches.'
   }

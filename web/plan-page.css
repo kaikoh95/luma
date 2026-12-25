@@ -32,24 +32,12 @@ button.pp-disclose[aria-expanded=true]::before{content:"▼"}
 .pp-exact{font-weight:550}
 .pp-reference{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .pp-form button.lm-trigger{justify-self:start;min-height:32px;padding:4px 6px;border:0;background:transparent;color:var(--teal);font:inherit;font-size:13px;font-weight:580;cursor:pointer}
-.pp-form .pp-field>span{display:block;margin-bottom:5px;color:var(--ink);font-size:13px;font-weight:530}
-.pp-form .pp-field{margin-top:18px}
-.pp-form .schedule-fields .pp-field,.pp-form .schedule-destination .pp-field{margin-top:12px}
-.pp-form .pp-field span{margin-top:0}
-.pp-form .pp-field textarea{display:block;font-size:14px}
+.pp-form .field{margin-top:18px}
+.pp-form .schedule-fields .field,.pp-form .schedule-destination .field{margin-top:12px}
 .pp-form .meta{margin:6px 0 0}
 .pp-form>.row,.pp-confirm>.row{margin-top:12px;flex-wrap:wrap}
-.goal .chat-list-more{position:relative;flex:none}
-.goal .chat-list-more>summary{display:flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:13px;color:var(--dim);cursor:pointer;list-style:none}
-.goal .chat-list-more>summary::-webkit-details-marker{display:none}
-.goal .chat-list-more>summary:hover{color:var(--teal)}
-.goal .chat-list-more>summary svg{width:18px;height:18px}
-.goal .chat-list-menu{position:absolute;z-index:5;top:100%;left:0;display:grid;min-width:180px;padding:6px;border:1px solid var(--line);border-radius:13px;background:var(--surface,#fff);box-shadow:0 10px 30px #0002}
-.goal .chat-list-menu button{display:flex;align-items:center;justify-content:flex-start;gap:8px;min-height:40px;margin:0;padding:8px 10px;border:0;border-radius:9px;background:none;color:var(--ink);font:inherit;font-size:14px;text-align:left;cursor:pointer}
-.goal .chat-list-menu button:hover{background:var(--mint)}
-.goal .chat-list-menu svg{width:17px;height:17px}
 .plan-page button:disabled,.pp-sheet button:disabled{opacity:.55;cursor:default}
 .plan-page button:focus-visible,.pp-sheet button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 @media(min-width:880px){.pp-open{column-gap:24px}}
 @media(max-width:800px){.plan-page>.library-head{margin-bottom:16px}}
-@media(pointer:coarse){.plan-page .btn,.pp-sheet .btn,button.pp-disclose{min-height:44px}}
+@media(pointer:coarse){button.pp-disclose{min-height:44px}}

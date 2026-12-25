@@ -7,7 +7,7 @@ import {scoped} from './provider-settings.js'
 import {chip as referenceChip, picker as referencePicker} from './reference-card.js'
 import {requestCard} from './request-card.js'
 import {calendar, occurrences, wallTime} from './schedule-time.js'
-import {libraryBlank, libraryHeader} from './sidebar.js'
+import {libraryBlank, libraryHeader, rowMenu} from './sidebar.js'
 
 const PAGE = 50
 const HOLDS = {
@@ -952,55 +952,36 @@ function mount(host, shell, options, seed) {
     return row
   }
   function more(item, acts) {
-    const details = node('details', 'chat-list-more')
-    details.open = menu === item.id
-    const summary = keyed(node('summary'), 'more:' + item.id)
-    summary.innerHTML = glyph('Ellipsis')
-    summary.title = 'More'
-    summary.setAttribute('aria-label', 'More · ' + item.title)
-    const list = node('div', 'chat-list-menu')
-    list.append(
-      ...acts.map(one =>
-        button(
-          one.key,
-          one.text,
-          () => {
-            menu = null
-            details.open = false
-            return one.press()
-          },
-          '',
-          one.icon
-        )
+    const items = acts.map(one =>
+      button(
+        one.key,
+        one.text,
+        () => {
+          menu = null
+          made.details.open = false
+          return one.press()
+        },
+        '',
+        one.icon
       )
     )
-    details.append(summary, list)
-    details.addEventListener('toggle', () => {
-      if (details.open) {
-        const other = menu !== item.id && menu
-        menu = item.id
-        if (other) draw()
-      } else if (menu === item.id) menu = null
-    })
-    details.addEventListener('keydown', event => {
-      if (event.key !== 'Escape' || !details.open) return
-      event.preventDefault()
-      menu = null
-      details.open = false
-      summary.focus()
-    })
-    return details
+    // The page draws itself again, so it holds which row has its menu open.
+    const made = rowMenu(
+      {
+        name: item.title,
+        items,
+        open: menu === item.id,
+        toggle(open) {
+          if (open) menu = item.id
+          else if (menu === item.id) menu = null
+        }
+      },
+      document
+    )
+    made.details.classList.add('start')
+    keyed(made.summary, 'more:' + item.id)
+    return made.details
   }
-  // A press outside the open menu shuts it.
-  const outside = event => {
-    if (!menu) return
-    const open = root.querySelector('.chat-list-more[open]')
-    if (open && !open.contains(event.target)) {
-      menu = null
-      open.open = false
-    }
-  }
-  document.addEventListener?.('pointerdown', outside)
 
   function article(item, className, parts) {
     const made = node('article', className)
@@ -1011,7 +992,7 @@ function mount(host, shell, options, seed) {
 
   // ------------------------------------------------------------ the form
   function field(name, label, made, more = {}) {
-    const wrap = node('label', 'pp-field')
+    const wrap = node('label', 'field')
     if (made.tagName === 'TEXTAREA') made.dir = 'auto'
     keyed(made, 'f:' + name)
     Object.assign(made, more)
@@ -1687,7 +1668,6 @@ function mount(host, shell, options, seed) {
     dispose() {
       if (disposed) return
       disposed = true
-      document.removeEventListener?.('pointerdown', outside)
       hideSheet()
       for (const held of pickers.values()) held.handle.dispose()
       for (const held of cards.values()) held.handle.dispose()

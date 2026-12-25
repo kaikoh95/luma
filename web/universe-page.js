@@ -56,8 +56,8 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,
   function availableMachines(){
     return graph.machines.filter(m=>!m.former && (!graph.members || graph.members.includes(m.id)))
   }
-  add.className='universe-primary'
-  preferences.className='universe-secondary'
+  add.className='btn primary'
+  preferences.className='btn'
   addIcon(add,'Plus')
   addIcon(preferences,'SlidersHorizontal')
   root.append(header,status,main)
@@ -123,7 +123,7 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,
     header.replaceChildren(el('h1','Universes',{id:'universes-title'}))
     if(!onCreate) return
     const create=button('Create Universe',()=>onCreate(create))
-    create.className='universe-secondary'
+    create.className='btn'
     addIcon(create,'Plus')
     header.append(create)
   }
@@ -146,7 +146,7 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,
     if(!toolbar.parentNode){
       if(mode!=='view') controls.append(add,preferences)
       togglePalette(false)
-      preferences.className='universe-secondary'
+      preferences.className='btn'
       toolbar.append(nameplate,controls)
       surface.append(toolbar,palette)
     }
@@ -196,7 +196,7 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,
           const card=el('section','',{class:'universe-setup'})
           card.append(el('h2','Connect the linked Universe'),
             el('p','Open Universes in your linked workspace. Once you unlock your Universe, it syncs to this paired computer.'),
-            el('a','Open linked workspace',{class:'primary universe-setup-action',href:runtime.link,rel:'noopener noreferrer',target:'_blank','data-universe-portal':''}))
+            el('a','Open linked workspace',{class:'btn primary universe-setup-action',href:runtime.link,rel:'noopener noreferrer',target:'_blank','data-universe-portal':''}))
           main.replaceChildren(card)
         }
         return
@@ -211,6 +211,7 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,
       recovery.maxLength=43
       const unlock=button('Unlock',perform(async()=>{await client.unlock(recovery.value.trim());await load()}))
       recovery.onkeydown=event=>{if(event.key==='Enter') unlock.click()}
+      unlock.className='btn primary'
       card.append(el('h2','Unlock Universe'),control('Recovery key',recovery),unlock)
       main.replaceChildren(card)
       return

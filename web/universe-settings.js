@@ -115,7 +115,8 @@ export function universeSettings(page) {
       const box = el('input', '', {type: 'checkbox'})
       box.checked = !members || members.includes(device.id)
       const label = control(device.name, box)
-      label.className = 'luma-toggle'
+      label.className = 'check'
+      label.prepend(box)
       group.append(label)
       return {id: device.id, box}
     })
@@ -177,7 +178,8 @@ export function universeSettings(page) {
     learning.checked = current.learning !== false
     effort.value = current.effort
     const learningControl = control('Self-improvement', learning)
-    learningControl.className = 'luma-toggle'
+    learningControl.className = 'check'
+    learningControl.prepend(learning)
     const sheet = withForm(
       'Universe settings',
       [

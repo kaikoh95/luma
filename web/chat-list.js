@@ -5,7 +5,7 @@ import {iconed} from './chat-composer.js'
 import icons from './icons.js'
 import {createList} from './list-window.js'
 import {searchField} from './search-field.js'
-import {libraryBlank, libraryHeader} from './sidebar.js'
+import {libraryBlank, libraryHeader, rowMenu} from './sidebar.js'
 
 // The tabs, the words and the parts are the chat list of before (web/sidebar.js chatLibrary).
 const FILTERS = [
@@ -87,9 +87,6 @@ export function chatList(host, {client, open, archive, remove, create, clock, do
   const numbers = {}
   /** @type {any} the counts of the tabs, as the first page told them */
   let held = null
-  // The row whose menu is open.
-  /** @type {any} */
-  let menu = null
   const nothing = () => {}
   const glyph = name => {
     const node = make('span')
@@ -197,47 +194,29 @@ export function chatList(host, {client, open, archive, remove, create, clock, do
     else status.replaceChildren('That did not work. Try again.')
   }
 
-  function shut(focus = false) {
-    if (!menu) return
-    menu.details.open = false
-    if (focus) menu.summary.focus()
-    menu = null
-  }
-
   // Rename and Delete, behind the one button that the row of before had no place for.
   function more(head, main) {
-    const details = /** @type {HTMLDetailsElement} */ (make('details', 'chat-list-more'))
-    const summary = make('summary')
-    summary.setAttribute('aria-label', 'More · ' + head.title)
-    summary.title = 'More'
-    summary.append(glyph('Ellipsis'))
-    const items = make('div', 'chat-list-menu')
+    /** @type {any} */
+    let menu = null
     const choice = (name, icon, word, run) => {
       const node = button(name, word, () => {
-        shut()
+        menu.shut()
         run()
       })
       node.setAttribute('aria-label', word + ' · ' + head.title)
       return iconed(node, icon, word)
     }
-    items.append(
-      choice('chat-list-rename', 'Pencil', 'Rename', () => rename(head, main)),
-      choice('chat-list-delete', 'Trash2', 'Delete', () => ask(head, summary))
+    menu = rowMenu(
+      {
+        name: head.title,
+        items: [
+          choice('chat-list-rename', 'Pencil', 'Rename', () => rename(head, main)),
+          choice('chat-list-delete', 'Trash2', 'Delete', () => ask(head, menu.summary))
+        ]
+      },
+      document
     )
-    details.append(summary, items)
-    details.addEventListener('toggle', () => {
-      if (details.open) {
-        if (menu && menu.details !== details) shut()
-        menu = {details, summary}
-      } else if (menu?.details === details) menu = null
-    })
-    details.addEventListener('keydown', event => {
-      if (event.key !== 'Escape' || !details.open) return
-      event.preventDefault()
-      event.stopPropagation()
-      shut(true)
-    })
-    return details
+    return menu.details
   }
 
   function row(head) {
@@ -396,12 +375,6 @@ export function chatList(host, {client, open, archive, remove, create, clock, do
   blank.hidden = true
   root.append(head, field.element, bar, status, box, blank, foot)
   host.append(root)
-  // A press outside an open menu shuts it.
-  const outside = event => {
-    if (menu && !menu.details.contains(event.target)) shut()
-  }
-  document.addEventListener?.('pointerdown', outside)
-
   const list = createList(box, {
     label: 'Chats',
     page,
@@ -432,7 +405,6 @@ export function chatList(host, {client, open, archive, remove, create, clock, do
     dispose() {
       disposed = true
       question?.close()
-      document.removeEventListener?.('pointerdown', outside)
       field.dispose()
       list.dispose()
       root.remove()
