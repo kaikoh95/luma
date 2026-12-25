@@ -51,7 +51,7 @@ export function updateLine({element, call, draft = () => false}) {
       stop &&
       !(await /** @type {any} */ (window).LumaModal.confirm({
         title: 'Luma is busy',
-        intro: 'Something still runs or is not sent. Updating closes Luma, and it opens again.',
+        intro: 'Something is still running or not sent yet. To update, Luma closes and opens again.',
         action: 'Stop and update',
         cancel: 'Later',
         from: button
