@@ -631,7 +631,7 @@ function advancedAccess(machine=advancedMachine){
   const device=desktopMachines().find(d=>d.id===machine)
   const own=ownerRow({}) && state.account.role==='owner' && device && !device.shared && device.accountId===state.account.id
   const reachable=online && device?.online && state.pool?.machines?.some(m=>m.id===machine && m.status!=='offline')
-  const local=machine==='mac'
+  const local=machine==='mac' && state.self==='mac'
   const inspect=own && reachable && pool.canInspect()
   const screen=own && reachable && !local && screenFor(state.assistance,machine)?.canRequest===true &&
     !state.assistance?.session
@@ -655,7 +655,7 @@ function advanced(){
     <select id="advanced-machine" aria-describedby="advanced-status">${device?'':'<option value="" selected disabled>Choose a machine</option>'}
       ${desktopMachines().map(d=>`<option value="${esc(d.id)}" ${d===device?'selected':''}>${deviceName(d.id)} · ${d.id==='mac'?'Coordinator':d.platform==='macos'?'Mac':d.platform==='linux'?'Linux':'Windows'}${d.online?'':' · Offline'}</option>`).join('')}
     </select>
-    ${device && own && reachable?'<div id="advanced-sharing" class="desktop-card"></div>':''}
+    ${device && own && reachable?'':''}
     <details id="advanced-tmux" class="advanced-tmux" data-key="advanced-tmux">
       <summary><h2>tmux sessions</h2></summary>
       <p id="advanced-status" role="status" ${status?'':'hidden'}>${status}</p>
@@ -672,62 +672,13 @@ function syncAdvancedSessions(){
   }
 }
 function hostShareScope(access){
-  if(view!=='desktops' && !remotes.showing('desktops') && (view!=='advanced' || advancedMachine!=='mac')) return
+  if(view!=='desktops' && !remotes.showing('desktops')) return
   const {own,reachable}=access??advancedAccess("mac"),{assistance:a,cloud}=state
   if(own && reachable && !a?.session && (a?.hostAvailable??a?.available) &&
     a?.accounts?.includes(state.account.id) && cloud?.enabled && cloud.paired)
     return JSON.stringify([scopeOf(state),cloud.machineId])
 }
-// Keep this card separate from the mounted terminal. Incoming requests,
-// access changes and trusted connections must not replace its input field.
 window.addEventListener('lumaMacDisplayChange',refreshDisplaySettings)
-function renderScreenCard(){
-  const card=$('#advanced-sharing')
-  if(!card) return
-  const access=advancedAccess(),{device,local,screen}=access,a=state.assistance
-  const s=assist.sessionFor(device.id)
-  let status,actions=''
-  if(s){
-    status=local?s.active?'Sharing with '+s.name:s.connecting?'Connecting to '+s.name:s.name+' requests screen control.':
-      s.active?'You’re viewing this screen.':s.permissionRequired?'Waiting for Mac permissions.':
-      s.connecting?'Connecting to the desktop…':'Waiting for approval on this computer.'
-    if(local && !s.active && !s.connecting) actions=button('assist-review','Review request','primary',s.id)
-    if(!local && s.active) actions=button('assist-view','View screen','primary',s.id)
-    actions+=button('assist-stop',s.active?'Stop sharing':local && !s.connecting?'Decline':'Cancel request','danger',s.id)
-  }else if(a?.session){
-    status='Finish the current screen session before starting another.'
-  }else if(!local){
-    const access=screenFor(a,device.id),blocked=desktopBlocked(access?.blocked)
-    const trusted=screen && access?.trusted===true
-    status=blocked || (trusted?'Full control · Connect without another approval.':
-      screen?'Either person can stop sharing.':'Screen control is unavailable. Check linked screen requests in Constellation on that computer.')
-    if(screen && !blocked) actions=button('advanced-screen',trusted?'Connect':'Request control','primary',device.id)
-  }else if(!(a?.hostAvailable??a?.available)){
-    status='Screen sharing is unavailable on this computer. Check the installed Luma app and its screen permissions.'
-    if(handlers?.lumaPermissions) actions=button('mac-permissions','Mac permissions…','primary')
-  }else{
-    const allowed=a.accounts?.includes(state.account.id)
-    if(!allowed){
-      status='Screen requests are off for your paired devices.'
-      actions=button('assist-access','Set up screen access','primary',state.account.id)
-    }else{
-      const paired=hostShareScope(access)
-      status=paired?'View and control this screen from your paired workspace on another device.':
-        'Request this screen from a paired device, or connect your web workspace.'
-      if(paired) actions=button('share-screen',icon('QrCode')+'Share this screen','primary')
-      else if(state.cloud) actions=button('cloud-info','Connect workspace','primary')
-      actions+=button('assist-access','Manage access','soft',state.account.id)
-    }
-    if(a.upstream && (a.upstream.enabled || state.linkedMac?.online))
-      actions+=button('assist-upstream','Manage access','soft')
-  }
-  if(!changed('screen-card',[device.id,device.platform,status,actions]) && card.childElementCount) return
-  const guideOpen=card.querySelector('.desktop-guide')?.open
-  card.innerHTML=`<div class="screen-info"><h2>Screen sharing</h2><p class="meta" role="status">${esc(status)}</p></div>
-    ${actions?`<div class="screen-actions">${actions}</div>`:''}
-    <div class="screen-help">${desktopGuide(device.platform,local)}</div>`
-  if(guideOpen) card.querySelector('.desktop-guide').open=true
-}
 async function shareScreen(){
   const scope=hostShareScope()
   if(!scope) return toast('Check screen access and your paired workspace first.')
@@ -751,8 +702,7 @@ async function shareScreen(){
 async function openScreenControls(id,trustedOnly=false){
   const fromChat=remotes.showing('desktops')
   const chosen=fromChat || view==='desktops'?id!==state.self && advancedAccess(id).screen:view==='pool'?online && id!==state.self && id!=='mac' && targetDevice(id)?.online &&
-    screenFor(state.assistance,id)?.canRequest && !state.assistance.session:
-    view==='advanced' && id===advancedMachine && advancedAccess().screen
+    screenFor(state.assistance,id)?.canRequest && !state.assistance.session:false
   if(!chosen) return toast('Review the selected machine and screen access first.')
   if(assist.taskActive) return toast('Finish the screen task first.')
   // Preserve the draft. Never redirect it to another machine.
@@ -888,6 +838,7 @@ function desktopCards(){
       available:access.screen,occupied:!!a?.session,
       trusted:screenFor(a,d.id)?.trusted,blocked:desktopBlocked(screenFor(a,d.id)?.blocked),
       pending:requestingDesktop===d.id,
+      unlock:screenFor(a,d.id)?.unlock?()=>{target=d.id;renderControls();assist.showUnlock()}:undefined,
       async request(trustedOnly){
         if(requestingDesktop) return
         requestingDesktop=d.id
@@ -926,7 +877,9 @@ function desktopCards(){
       else if(state.cloud) add('cloud-info','Connect workspace')
       add('assist-access','Manage access',state.account.id,'soft')
     }
-    return localDesktop(a,{...device,local:true,message,actions,session,queueAction:desktopQueueAction,chatTitle:()=>undefined})
+    if(a?.upstream && (a.upstream.enabled || state.linkedMac?.online)) add('assist-upstream','Linked requests…','','soft')
+    return localDesktop(a,{...device,local:true,message,actions,session,queueAction:desktopQueueAction,chatTitle:()=>undefined,
+      guide:handlers?.lumaDisplaySetup?desktopGuide(device.platform,true):''})
   })
 }
 // The pages of v1 stand in the place of the pages of before (Contract 6.3).
@@ -1294,7 +1247,6 @@ function render(scroll=false) {
   }
   if(engineShell) products.peopleAgents(engineShell,{view,engine:state.engine,element:$('#connected-agents')})
   if(view==='advanced'){
-    renderScreenCard()
     $('#advanced-tmux').ontoggle=syncAdvancedSessions
     syncAdvancedSessions()
   }
@@ -2055,7 +2007,6 @@ async function command(action,id='',pointer=false){
   if(action.startsWith('sched-')) return schedules.command(action,id)
   if(action.startsWith('files-')) return media.command(action,id)
   switch(action){
-    case 'advanced-screen':return openScreenControls(id)
     case 'share-screen':return shareScreen()
     case 'workflows': case 'overview': case 'chats': case 'browsers': case 'desktops': case 'beams': case 'universes': case 'advanced': case 'pool': case 'usage': case 'schedules': case 'new': case 'activity': case 'goals': case 'notes': case 'clipboard': case 'storage': case 'chat':
       navigate(action,id)

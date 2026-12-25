@@ -348,7 +348,7 @@ export function remoteHeader(key,create,go){
   return header
 }
 
-export function desktopControl(device,{session,ready,available,occupied,pending,trusted,request,view,stop,reconnect,blocked,queueSession,queueAction,chatTitle,full,change,getControl,locked}){
+export function desktopControl(device,{session,ready,available,occupied,pending,trusted,request,view,stop,reconnect,blocked,unlock,queueSession,queueAction,chatTitle,full,change,getControl,locked}){
   const actions=[]
   let message
   if(session){
@@ -358,7 +358,10 @@ export function desktopControl(device,{session,ready,available,occupied,pending,
     if(active) actions.push({key:'view-'+id,text:'View screen',run:()=>view(id)})
     actions.push({key:'stop-'+id,text:active?'Stop sharing':'Cancel request',kind:'danger',run:()=>stop(id)})
   }else if(!device.online) message='Reconnect this computer to request control.'
-  else if(blocked) message=blocked
+  else if(unlock){
+    message='This Mac is locked.'
+    actions.push({key:'unlock',text:'Unlock',run:unlock})
+  }else if(blocked) message=blocked
   else if(reconnect){
     message='An earlier connection is still open for this workspace. Reconnect to open a fresh viewer.'
     actions.push({key:'reconnect',text:pending?'Reconnecting…':'Reconnect',disabled:!ready||pending,run:reconnect})
@@ -454,7 +457,7 @@ export function remoteDesktops(host,go,embedded=false){
       cards.delete(id)
     }
     empty.hidden=!!machines.length
-    for(const {id,name,platform,online,local,message,actions,session,queueAction,chatTitle} of machines){
+    for(const {id,name,platform,online,local,message,actions,session,queueAction,chatTitle,guide=''} of machines){
       let card=cards.get(id)
       if(!card){
         card=document.createElement('li')
@@ -470,6 +473,17 @@ export function remoteDesktops(host,go,embedded=false){
         if(node.textContent!==copy) node.textContent=copy
       }
       showQueue(card,session,queueAction,chatTitle)
+      // Redrawn only when it changes, so that a guide that was opened stays open.
+      if((card.guide||'')!==guide){
+        card.guide=guide
+        card.querySelector('.desktop-guide-slot')?.remove()
+        if(guide){
+          const slot=document.createElement('div')
+          slot.className='desktop-guide-slot'
+          slot.innerHTML=guide
+          card.append(slot)
+        }
+      }
       const controls=card.querySelector('.remote-actions')
       // Replace a button when its session changes so a stale press cannot
       // carry over to another request. Updates to copy preserve focus.
