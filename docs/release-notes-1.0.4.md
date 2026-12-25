@@ -7,3 +7,7 @@
 - **Clipboard.** The Mac app shares what you copy, with its window closed too; what looks like a secret waits for Share; your own browser has Paste.
 - **Your devices just work.** Your own pairings, and a computer you link to as your own, have full control, terminals and Luma's screen work with nothing to set up.
 - **Clipboard list.** The rows of the Clipboard page show in the Mac app.
+- **Chat popup.** Chats, Clipboard and the full chat are in its header again, and its title no longer flickers.
+- **Notes.** Delete a note from its own page, with Undo. Select words and choose **Ask Luma** to change them right there.
+- **Buttons.** Remove, Delete and Disconnect look the same everywhere and come last.
+- **Safer.** Stop control also ends open terminals, and only a computer you linked as your own gets control of this one.
