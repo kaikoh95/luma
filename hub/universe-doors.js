@@ -10,6 +10,7 @@ import {universeSources} from './universe.js'
 import {homeOf, homeOfChat, isThere, written} from './universe-home.js'
 import {createUniverseKeeper, origins} from './universe-keeper.js'
 import {away} from './universe-lists.js'
+import {clearlyElsewhere} from './universe-walk.js'
 
 const MOST = 50
 // What moves besides a chat, and where its row stands.
@@ -233,6 +234,8 @@ function list({view, host, channel, requester, input, history}) {
   // person's is out of reach. What names one that is not there is gathered in one item.
   const listed = new Set(all.map(one => one.row.id))
   const lost = empty()
+  // What each deleted Universe still holds, for the list of the deleted ones.
+  const putAway = {}
   let isLost = false
   for (const [home, held] of tally) {
     if (home === 'none' || listed.has(home)) continue
@@ -242,6 +245,7 @@ function list({view, host, channel, requester, input, history}) {
       continue
     }
     isLost = true
+    putAway[home] = held.holds
     for (const name of Object.keys(lost.holds)) lost.holds[name] += held.holds[name]
     for (const name of ['waiting', 'unseen', 'running']) lost[name].push(...held[name])
   }
@@ -290,6 +294,7 @@ function list({view, host, channel, requester, input, history}) {
       first: false,
       default: false,
       holds: lost.holds,
+      of: putAway,
       now: nowOf(lost),
       origin: null,
       place: null,
@@ -306,6 +311,32 @@ function list({view, host, channel, requester, input, history}) {
     total: found.length,
     linked: {state: states.linked.state, until: states.linked.until}
   }
+}
+
+// ---------------------------------------------------------------- where a new chat seems to belong
+const LONGEST = 20000
+
+// The answer is an ID or nothing: no title and no text of another Universe leaves here.
+function fitsElsewhere({view, host, channel, requester, input, index}) {
+  if (!owners(requester)) throw missing()
+  if (!exactly(input, ['text', 'universe']) || !isKey(input.universe)) throw invalid()
+  if (typeof input.text !== 'string' || input.text.length > LONGEST) throw invalid()
+  if (!index || !isThere(view, input.universe)) return {universe: null}
+  const may = row =>
+    row.account === requester.account.id &&
+    row.status !== 'deleted' &&
+    row.author?.kind !== 'member' &&
+    !(channel.via === 'portal' && row.withheld !== false) &&
+    (host.parts.isolation?.mayRead(view, requester, row, [host.machine]) ?? true) === true
+  const found = clearlyElsewhere({
+    index,
+    view,
+    request: input.text,
+    here: input.universe,
+    home: row => homeOf(view, row),
+    may
+  })
+  return {universe: found && isThere(view, found) ? found : null}
 }
 
 // ---------------------------------------------------------------- a move and the mark of what was seen
@@ -384,14 +415,15 @@ function seen({requester, input, history}) {
   }
 }
 
-// history says which chats a surface reads.
-export const universeDoors = ({history = null} = {}) => {
+// history says which chats a surface reads, index is that of what can go along.
+export const universeDoors = ({history = null, index = null} = {}) => {
   const entry = (run, {read = false, through = null, lane = () => null} = {}) =>
     Object.freeze({read, long: false, through, lane, run: async call => run({...call, history})})
   return Object.freeze({
     'knowledge.list': entry(list, {read: true}),
     'knowledge.move': entry(move, {through: 'notes', lane: input => input?.kind + ':' + input?.id}),
-    'knowledge.seen': entry(seen, {through: 'history', lane: input => 'chat:' + input?.chat})
+    'knowledge.seen': entry(seen, {through: 'history', lane: input => 'chat:' + input?.chat}),
+    'knowledge.fits': entry(call => fitsElsewhere({...call, index}), {read: true})
   })
 }
 

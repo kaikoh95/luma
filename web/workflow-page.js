@@ -8,8 +8,9 @@ import {loadingShell, sheets} from './loading-shell.js'
 import {diagramDevices} from './references.js'
 import {authorName, requestCard} from './request-card.js'
 import {searchField} from './search-field.js'
-import {libraryBlank, libraryHeader} from './sidebar.js'
+import {libraryBlank, libraryHeader, rowMenu} from './sidebar.js'
 import {followUniverse, sendable} from './universe-now.js'
+import {moveItem, openTransfer, why, words} from './universe-move.js'
 import {workflowCanvas} from './workflow-canvas.js'
 import {workflowPlan, workflowTarget} from './workflow-plan.js'
 
@@ -435,6 +436,8 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     remove.dataset.online = ''
     remove.disabled = !online()
     controls.append(edit, remove)
+    const transfer = transferMenu(item)
+    if (transfer) controls.append(transfer)
     article.append(title)
     if (item.draftedBy) article.append(node('small', 'wp-note', 'Drafted by ' + authorName(item.draftedBy)))
     if (item.away) article.append(node('p', 'wp-note', 'Its Universe is deleted'))
@@ -486,6 +489,93 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
       () => shown.append(node('p', 'wf-offline', 'This workflow did not load.'))
     )
     return article
+  }
+
+  // ---------------------------------------------------------------- to another Universe
+  // The goals and schedules that run this workflow, in any Universe.
+  async function usersOf(id) {
+    const found = []
+    for (const [kind, entry] of [
+      ['goal', 'workflows.goals'],
+      ['schedule', 'workflows.schedules']
+    ]) {
+      let cursor = /** @type {string | null} */ (null)
+      do {
+        const got = await call(entry, {limit: PAGE, ...(cursor != null && {cursor})})
+        for (const row of got.items) {
+          const runs = kind === 'goal' ? row.body.automation : row.body.template?.input?.automation
+          if ((kind === 'goal' ? runs?.id : runs) === id) found.push({kind, row})
+        }
+        cursor = got.next
+      } while (cursor)
+    }
+    return found
+  }
+
+  async function moveWorkflow(item, from) {
+    let users
+    try {
+      users = await usersOf(item.id)
+    } catch (error) {
+      return shell.toast(why(error?.code), true)
+    }
+    const named = users.map(one => one.kind + ' “' + (one.row.title || 'Untitled') + '”')
+    openTransfer({
+      shell,
+      verb: 'Move',
+      name: item.title,
+      home: item.universe,
+      from,
+      document,
+      lines: users.length ? ['Used by ' + named.join(', ') + '.'] : [],
+      take: users.length ? 'Take ' + (users.length === 1 ? 'it' : 'them') + ' along' : null,
+      async run(to, along) {
+        const {row} = await call('workflows.read', {automation: item.id})
+        const failed = await moveItem(shell, 'automation', item.id, row.revision, to)
+        if (failed) return failed
+        let left = 0
+        for (const one of along ? users : [])
+          if (await moveItem(shell, one.kind, one.row.id, one.row.revision, to)) left++
+        if (left) shell.toast(left + ' of its goals and schedules did not move.', true)
+      },
+      done: () => void library?.renew().catch(() => {})
+    })
+  }
+
+  // A workflow is saved anew, as it stands.
+  function copyWorkflow(item, from) {
+    openTransfer({
+      shell,
+      verb: 'Copy',
+      name: item.title,
+      home: item.universe,
+      from,
+      document,
+      async run(to) {
+        const held = await readSaved(item.id)
+        const universe = sendable(shell, to)
+        if (!universe) return why('invalid_input')
+        const input = {name: held.name, prompt: held.prompt.trim()}
+        if (held.mode !== 'instructions') input.drawn = JSON.stringify(held.graph ?? drawnOf(held.steps))
+        const result = await start('workflows.save', input, {base: null, universe})
+        if (result.problem) return sayOf({code: result.problem})
+      },
+      done: () => void library?.renew().catch(() => {})
+    })
+  }
+
+  function transferMenu(item) {
+    const to = words(shell, item.universe)
+    if (!to) return null
+    /** @type {any} */
+    let made = null
+    const choice = (word, run) =>
+      button(word, () => {
+        made.shut()
+        run(item, made.summary)
+      })
+    made = rowMenu({name: item.title, items: [choice(to.move, moveWorkflow), choice(to.copy, copyWorkflow)]}, document)
+    return made.details
   }
 
   // Newest first. Nothing of a run is asked for before it is opened.

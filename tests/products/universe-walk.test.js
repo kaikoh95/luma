@@ -2,7 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {projectGraph} from '../../hub/universe-rows.js'
 import {createIndex} from '../../hub/universe-index.js'
-import {walk} from '../../hub/universe-walk.js'
+import {clearlyElsewhere, walk} from '../../hub/universe-walk.js'
 
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const entry = (n, title, more = {}) => ({id: uuid(n), title, text: 'x', themes: [], tags: [], ...more})
@@ -141,4 +141,31 @@ test('a learned preference goes along with a request that shares no word with it
     found.items.map(one => [one.row.title, one.how]),
     [['Short', 'lesson']]
   )
+})
+
+test('fits asks only when it is clear: two things elsewhere, none here and none in a third Universe', () => {
+  const thing = (id, universe, title) => ({
+    id,
+    kind: 'universe-entry',
+    universe,
+    revision: 1,
+    status: 'known',
+    title,
+    restrictedTo: 'none',
+    body: {text: title, apply: 'found', foundOn: null, scope: [], tags: [], themes: [], next: []}
+  })
+  const asked = rows => {
+    const view = {
+      heads: table => (table === 'universes' ? rows : []),
+      row: (_, id) => rows.find(row => row.id === id)
+    }
+    const given = {index: createIndex(), view, request: 'kestrel nest', here: 'work'}
+    return clearlyElsewhere({...given, home: row => row.universe, may: () => true})
+  }
+  const two = [thing('a', 'home', 'kestrel'), thing('b', 'home', 'nest')]
+  assert.equal(asked(two), 'home')
+  assert.equal(asked(two.slice(0, 1)), null)
+  assert.equal(asked([...two, thing('c', 'work', 'kestrel')]), null)
+  assert.equal(asked([...two, thing('c', 'garden', 'kestrel')]), null)
+  assert.equal(asked([two[0], {...two[1], body: {...two[1].body, everywhere: true}}]), null)
 })

@@ -94,6 +94,11 @@
 .luma-composer [data-part="remotes"] [data-part="onward"]{display:flex}
 .luma-composer [data-part="composer-box"]{display:flex;flex-direction:column;gap:6px;box-sizing:border-box;min-width:0;padding:9px 10px 9px 15px;border:1px solid var(--line,#dbe1dd);border-radius:28px;background:var(--surface,#fff);box-shadow:0 10px 35px #243b3010,0 2px 6px #233e3008,0 1px 2px #2d51390b;flex-direction:row;flex-wrap:wrap;align-items:center}
 .luma-composer [data-part="composer-box"]:focus-within{border-color:var(--box-focus,#a6c9bf)}
+.luma-composer [data-part="universe-ask"]{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0 0 8px;padding-inline:6px}
+.luma-composer [data-part="universe-ask"][hidden]{display:none}
+.luma-composer [data-part="universe-ask"] span{flex:1 1 160px;min-width:0;overflow-wrap:anywhere}
+.luma-composer [data-part="universe-ask"] button{min-height:36px}
+@media(pointer:coarse){.luma-composer [data-part="universe-ask"] button{min-height:44px}}
 .luma-composer [data-part="composer-box"]:has([data-part="text"]:focus-visible:not([data-quiet-focus])){outline:2px solid var(--teal,#087e71);outline-offset:2px}
 .luma-composer [data-part="composer-box"]>:is([data-part="references"],[data-part="files"],[data-part="preview"],[data-part="kept"]){flex:1 0 100%}
 .luma-chat .luma-composer textarea[data-part="text"]{flex:1 1 200px;box-sizing:border-box;width:auto;min-width:0;min-height:24px;max-height:112px;margin:6px 0;padding:0 5px;border:0;border-radius:0;outline:0;background:transparent;box-shadow:none;resize:none;field-sizing:content;color:inherit;font:inherit;font-size:16px;line-height:24px;letter-spacing:-.022em}

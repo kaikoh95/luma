@@ -4,6 +4,7 @@
 import icons from './icons.js'
 import {searchField} from './search-field.js'
 import {colourOf} from './universe-colours.js'
+import {useGraphs} from './universe-move.js'
 
 /** @param {any} item */
 export const universeLabelName = item =>
@@ -22,6 +23,7 @@ export function universeStatus(item) {
  */
 export function universeLabel(button, {now, shell, graphs, document = globalThis.document, modal, openNew}) {
   const api = now.api
+  useGraphs(graphs)
   let sheet = /** @type {any} */ (null),
     disposed = false
 

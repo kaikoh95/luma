@@ -12,6 +12,7 @@ import {choose, draw, saveToNote, viewer} from './chat-present.js'
 import {createChatStore} from './chat-store.js'
 import {createTranscript} from './chat-transcript.js'
 import {followUniverse, usedWords} from './universe-now.js'
+import {moveItem, openTransfer} from './universe-move.js'
 import {drawTurn} from './chat-turn.js'
 import {chatFiles} from './chat-files.js'
 import {pageClock} from './engine-client.js'
@@ -753,6 +754,18 @@ export function mount(host, shell, seed, parts = {}) {
       create: () => shell.go('chat', session.newChat()),
       ...(parts.clock && {clock}),
       universe: () => shell.universe?.id() ?? null,
+      shell,
+      move: (head, from) =>
+        openTransfer({
+          shell,
+          verb: 'Move',
+          name: head.title,
+          home: head.universe,
+          from,
+          document,
+          run: to => moveItem(shell, 'chat', head.id, null, to),
+          done: () => list.renew()
+        }),
       document
     })
     shown = {key: 'list', list, stage, off: followUniverse(shell, () => list.renew())}
