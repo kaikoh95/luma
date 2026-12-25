@@ -28,11 +28,21 @@ export function createBuiltin({SHELL, narrow = () => false} = {}) {
     BUILTINS.map(key => [key, {items: [], total: 0, limit: 0, loaded: false, failed: false, turn: 0}])
   )
   const watchers = new Set()
+  // A browser reads notes once it is enrolled, which the page of notes does at its first visit. The map does the
+  // same, once, so that Notes is not out of reach before that visit.
+  /** @type {Promise<void> | null} */
+  let joining = null
+  const join = () =>
+    (joining ??= (async () => {
+      const [{openNotes}, {pageClock}] = await Promise.all([import('./note-link.js'), import('./engine-client.js')])
+      const found = await openNotes({shell: SHELL, client: SHELL.engine, clock: pageClock})
+      found.dispose()
+    })())
   const tell = key => {
     for (const run of watchers) run(key)
   }
 
-  async function load(key) {
+  async function load(key, joined = false) {
     const engine = SHELL?.engine
     if (!engine) return
     const node = nodes[key]
@@ -55,6 +65,11 @@ export function createBuiltin({SHELL, narrow = () => false} = {}) {
       Object.assign(node, {items: items.slice(0, node.limit), total, loaded: true, failed: false})
     } catch {
       if (turn !== node.turn) return
+      if (key === 'notes' && SHELL.surface === 'portal' && !joined) {
+        // Whatever this cannot mend, the second read says.
+        await join().catch(() => {})
+        return load(key, true)
+      }
       Object.assign(node, {loaded: true, failed: true})
     }
     tell(key)

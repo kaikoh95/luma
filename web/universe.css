@@ -122,7 +122,7 @@
   .universe-tools{padding:10px}
 }
 .universe-map-controls{margin-inline-start:auto}
-.universe-canvas{transform-origin:center center}
+.universe-canvas{transform-origin:0 0}
 .universe-control-group svg{display:block;width:16px;height:16px;stroke-width:1.8}
 .universe-tools .universe-map-controls button{margin:0}
 .universe-name{
@@ -200,9 +200,8 @@
 .universe-ring{position:absolute;inset:0;border-radius:50%}
 .universe-ring>svg{display:block;width:100%;height:100%;overflow:visible;pointer-events:none}
 .universe-ring>svg>*{vector-effect:non-scaling-stroke}
-.universe-ring-dome{fill:color-mix(in srgb,var(--layer) 15%,transparent);pointer-events:visiblePainted;cursor:pointer}
+.universe-ring-dome{fill:color-mix(in srgb,var(--layer) 15%,transparent);stroke:none;pointer-events:visiblePainted;cursor:pointer}
 .universe-ring-line{fill:none;stroke:var(--layer);stroke-width:2;pointer-events:stroke;cursor:pointer}
-.universe-ring-light{fill:none;stroke:var(--layer);stroke-width:5;stroke-linecap:round;stroke-dasharray:14 86;opacity:.45}
 .universe-heart>.universe-node{position:relative;z-index:3}
 .universe-graph .universe-ring button{position:absolute;margin:0;z-index:4}
 .universe-graph .universe-ring-name{
@@ -255,12 +254,21 @@
   .universe-core [data-design=hole]{justify-self:center}
   .universe-heart{width:min(100%,300px);height:200px}
   .universe-builtins{grid-template-columns:minmax(0,1fr)}
+  .universe-graph .universe-ring-name{left:calc(50% + 12px);translate:0 -50%}
   .universe-stars{min-height:104px}
 }
-@media(prefers-reduced-motion:no-preference){
-  .universe-graph.seen .universe-ring-light{animation:universe-turn 24s linear infinite}
-  @keyframes universe-turn{to{stroke-dashoffset:-100}}
+/* Far off: the names of nodes and built-in parts and the counts keep their size on the screen, and the rest gives way. */
+.universe-graph.far :is(.universe-label,.universe-cluster-name,.universe-cluster-count,.universe-ring-name){
+  font-size:calc(12px / var(--far,.7))
 }
-@media(prefers-reduced-motion:reduce){
-  .universe-ring-light{display:none}
+.universe-graph.far .universe-canvas .universe-node{max-width:100%}
+.universe-graph.far :is(.universe-star-name,.universe-kind,.universe-builtin-foot,.universe-builtin-none){display:none}
+.universe-graph.far .universe-stars{grid-template-columns:repeat(6,minmax(0,1fr));min-height:34px}
+.universe-graph.far .universe-stars .universe-star{min-height:30px}
+.universe-graph.far .universe-builtin .universe-cluster-title{padding-block:2px}
+.universe-graph.far .universe-core{margin-bottom:calc(30px + 24px / var(--far,.7))}
+.universe-graph.far .universe-ring .universe-ring-name{left:50%;top:100%;translate:-50% -30%}
+@container (max-width:600px){
+  .universe-graph .universe-viewport{max-height:70dvh;min-height:min(70dvh,620px)}
+  .universe-surface .universe-tools .universe-map-controls button{min-height:44px}
 }

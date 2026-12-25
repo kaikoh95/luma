@@ -479,12 +479,13 @@ test('an end on nothing, a theme on a theme, and a machine or Intelligence dropp
   for (const [node, from, to] of cases) {
     const was = on.box(node),
       told = on.said().length
-    on.send('pointerdown', from)
-    on.send('pointermove', to)
+    // With a mouse: a finger on Luma moves the map and not Luma.
+    on.send('pointerdown', {...from, kind: 'mouse'})
+    on.send('pointermove', {...to, kind: 'mouse'})
     on.frame()
     assert.notDeepEqual(on.box(node), was)
     assert.deepEqual(lit(), [])
-    on.send('pointerup', to)
+    on.send('pointerup', {...to, kind: 'mouse'})
     await until(() => on.said().length > told, 'the refusal in a theme')
     await until(() => on.box(node).left === was.left, 'the item back')
     assert.match(on.said().at(-1), words)
@@ -790,4 +791,34 @@ test('the built-in nodes stand on an empty map, take no line, and Delete on one 
   const client = universeClient({})
   for (const to of ['workflows', 'notes', 'goals', 'schedules'])
     assert.equal(client.check({from: 'intelligence', to, arrow: true}).ok, false, to)
+})
+
+test('two fingers zoom about the point between them, and out as far as the whole is in view', async () => {
+  const on = await mount()
+  const canvas = on.host.querySelector('.universe-canvas')
+  // The point of the canvas that stands at a point of the page.
+  const under = ({x, y}) => {
+    const r = canvas.getBoundingClientRect(),
+      zoom = Number(canvas.style.scale || 1)
+    return [(x - r.left) / zoom, (y - r.top) / zoom]
+  }
+  const pinch = (from, to) => {
+    on.send('pointerdown', {id: 1, x: 160 - from, y: 240})
+    on.send('pointerdown', {id: 2, x: 160 + from, y: 240})
+    on.send('pointermove', {id: 1, x: 160 - to, y: 240})
+    on.send('pointermove', {id: 2, x: 160 + to, y: 240})
+    on.send('pointerup', {id: 1, x: 160 - to, y: 240})
+    on.send('pointerup', {id: 2, x: 160 + to, y: 240})
+    on.frame()
+  }
+  const before = under({x: 160, y: 240})
+  pinch(60, 90)
+  assert.ok(Number(canvas.style.scale) > 1.4)
+  const after = under({x: 160, y: 240})
+  assert.ok(Math.hypot(after[0] - before[0], after[1] - before[1]) < 1, String([before, after]))
+  pinch(150, 1)
+  // The graph stands on 320 by 390 points and more of a view of 320 by 480, so the floor stays at a half.
+  assert.equal(Number(canvas.style.scale), 0.5)
+  pinch(20, 150)
+  assert.equal(Number(canvas.style.scale), 1.75)
 })
