@@ -200,6 +200,12 @@ For encrypted browser history, `transcript` can send the current `revision` and 
 
 Status requests can finish while a model is working. After losing a chat acknowledgement, look up the same `chatId` and `turnId` before retrying. Never assign a new turn ID to a retry. A turn ID that was cleared or forgotten is refused with 409 for good.
 
+## Pairing by a code
+
+One side shows a 24-character code, the other takes it. PIN, secret and verifier are HMACs of the code under `luma.pair.v1:`; the challenge is the SHA-256 of the verifier. The portal ops are `offerPair`, `lookPair`, `takePair`, `waitPair` and `cancelPair`, for a signed-in browser or a registered computer. A refusal of these ops is HTTP 409 with a `code`: `other_browser`, `update_needed`, `no_account` or `no_proof`. `createJoin` and `joinMac` let one computer make an invitation that only the computer with its key can redeem, between two Macs. `near` reports that a device is open and returns the devices of the same account that are not paired; the portal holds it in memory for 150 seconds.
+
+A paired browser drives its Mac's codes with the encrypted `devicePairing` operation: `show`, `type`, `stop`, and `unpair` for the device its own code just paired. The dashboard on the same computer uses POST `/v1/pairing` with `show`, `type`, `confirm`, `status`, `cancel` and `notNow`.
+
 ## Browser profiles and installation
 
 The authenticated administrator on loopback can GET `/v1/browser/status` and POST `/v1/browser/access` with `enabled` plus the exact returned numeric origin for activation. The install link is `http://<verified Tailscale IPv4>:9443/install`. GET `/v1/browser/qr` returns a QR image of that link alone. Closing web access removes the network listener. It does not unpair clients. The listener can resume only on the same verified numeric address. Traffic between nodes uses Tailscale encryption. The browser sees HTTP and some secure-context APIs are unavailable.
