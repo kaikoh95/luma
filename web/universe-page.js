@@ -10,7 +10,7 @@ export const styles=['/universe.css','/universe-dialog.css','/note-editor.css','
 
 // The page of one graph. given is an OPENED of Contract 5.21, tools the map and the dialogs it is drawn with.
 // below is what stands under the map, and it is the list's (web/universe-list.js).
-function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,below,onCreate,onDelete,onDisconnect}){
+function universeView(host,given,{universe,workspaces=true,mode='edit',entry,SHELL,tools,below,onCreate,onDelete,onDisconnect}){
   let {client}=given
   const {runtime,recordingKey,devices=()=>[],deviceScope=()=>'',references=()=>[],mentionReferences,classify,destination}=given
   const navigate=id=>show(id)
@@ -91,7 +91,8 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,below,o
   const goTo=next=>SHELL.go?.('universes',next+'/')
   const follow=here?.on(()=>{
     const next=here.id()
-    if(next===chosen) return
+    // One that was just made is gone to when the list holds it.
+    if(next===chosen || next && here.all?.().length && !here.all().some(one=>one.id===next)) return
     const before=chosen
     chosen=next
     if(before===null || !next) return
@@ -140,7 +141,7 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,below,o
   const say=text=>{status.textContent=text}
   const changed=()=>void load().catch(error)
   let drawing,parked=false
-  const builtin=createBuiltin({SHELL,universe,narrow:()=>(host.clientWidth||window.innerWidth)<=480})
+  const builtin=createBuiltin({SHELL,universe:workspaces?universe:null,narrow:()=>(host.clientWidth||window.innerWidth)<=480})
   const fresh=tools.dialogs({SHELL,opened:given,universe,mode,say,changed,builtin,closed:()=>{opened=undefined}})
   // The question of the map. true: Continue.
   const ask=text=>{

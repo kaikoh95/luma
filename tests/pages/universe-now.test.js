@@ -1,7 +1,7 @@
 // A window keeps its Universe, one that is gone gives way to the default one, and no account sees another's.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {createUniverseNow, homeWork, usedWords} from '../../web/universe-now.js'
+import {createUniverseNow, homeWork, sendable, usedWords} from '../../web/universe-now.js'
 import {flush} from './dom.js'
 
 const storage = () => {
@@ -113,4 +113,31 @@ test('Home counts the goals and schedules of the chosen Universe alone', async (
   await flush()
   const seen = numbers.narrow(state)
   assert.deepEqual([drawn, seen.goals, seen.schedules, seen.linkedWork], [1, [{id: 'g1'}], [{id: 's2'}], undefined])
+})
+
+test('a computer that knows no Universes gets none chosen, and its list is not kept', async () => {
+  const {at, now} = world()
+  at.items = [{id: 'a', name: 'a', state: 'open'}]
+  await now.start()
+  await flush()
+  assert.deepEqual([now.api.id(), now.api.all(), now.state().items], [null, [], []])
+  assert.deepEqual([now.api.old(), sendable({universe: now.api}, 'a'), at.kept.size], [true, null, 0])
+  // An empty list may be a new computer's: the first one is named all the same.
+  at.items = []
+  await now.api.refresh()
+  assert.deepEqual([now.api.old(), now.state().items.map(item => item.name)], [false, ['Personal']])
+})
+
+test('the kept list is known before the computer answers, and not_found for a moment does not drop it', async () => {
+  const {at, now} = world()
+  at.kept.set('luma-universe:one', [one('k', {first: true})])
+  at.fail = Object.assign(Error('starting'), {code: 'not_found'})
+  const read = now.start()
+  await flush()
+  assert.equal(now.api.id(), 'k')
+  await read
+  assert.equal(now.api.id(), 'k')
+  at.fail = null
+  await now.api.refresh()
+  assert.equal(now.api.id(), 'b')
 })

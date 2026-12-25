@@ -4,7 +4,7 @@
 // the first request, and every later try carries that key. It draws nothing.
 import {apply, open as openLive} from './turn-stream.js'
 import {pageClock} from './engine-client.js'
-import {sendable} from './universe-now.js'
+import {firstOf, sendable} from './universe-now.js'
 
 const RETRY_MS = 500,
   MOST_RETRY_MS = 12000,
@@ -865,7 +865,9 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
     /** The Universe of this chat, or null while it has none of its own. */
     universe(id) {
       const c = chats.get(id)
-      return c?.head?.universe ?? c?.universe ?? null
+      const own = c?.head?.universe ?? c?.universe
+      // One that the computer holds and that names none is the first one's.
+      return own && own !== 'none' ? own : c?.head ? firstOf(shell) : null
     },
     on(listener) {
       listeners.add(listener)

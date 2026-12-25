@@ -3,7 +3,7 @@
 // once for each of the two routes. It reads through the door of Contract 5.18, 7 and saves with start and the action.
 import icons from './icons.js'
 import {loadingShell, sheets} from './loading-shell.js'
-import {followUniverse, inUniverse, otherName, sendable} from './universe-now.js'
+import {firstOf, followUniverse, inUniverse, otherName, sendable} from './universe-now.js'
 import {moveItem, openTransfer, words} from './universe-move.js'
 import {scoped} from './provider-settings.js'
 import {chip as referenceChip, picker as referencePicker} from './reference-card.js'
@@ -149,6 +149,11 @@ function mount(host, shell, options, seed) {
     if (universe === told) return
     told = universe
     shell.universe?.show(universe)
+  }
+  // The open form, else the row that a link opened. One that names no Universe is the first one's.
+  function nameOpen() {
+    const open = parked ? null : (form ?? items.find(item => item.id === linked))
+    tell(open ? (open.universe ?? firstOf(shell)) : null)
   }
   // What waits for the person shows whichever Universe is chosen.
   const waitsHere = item => !!item.hold || !!item.waits || item.state?.attempts?.at(-1)?.state === 'waiting'
@@ -378,6 +383,10 @@ function mount(host, shell, options, seed) {
     // A row of the Universe before closes. An open form and an open question stay as they are.
     for (const id of [...opened]) if (!items.some(item => item.id === id && listed(item))) close(id)
     if (ready) draw()
+  })
+
+  const offName = shell.universe?.on?.(() => {
+    if (!disposed && told === null && (form || linked)) nameOpen()
   })
 
   function close(id) {
@@ -1698,7 +1707,7 @@ function mount(host, shell, options, seed) {
     const here = items.filter(listed)
     const live = here.filter(item => !item.kept),
       kept = here.filter(item => item.kept)
-    tell(parked ? null : form ? form.universe : (items.find(item => item.id === linked)?.universe ?? null))
+    nameOpen()
     head.replaceChildren(...creation(libraryHeader(route, fresh, document), 'new').childNodes)
     if (!goals) {
       info.hidden = !here.length
@@ -1816,6 +1825,7 @@ function mount(host, shell, options, seed) {
       disposed = true
       tell(null)
       offUniverse()
+      offName?.()
       hideSheet()
       list.dispose()
       for (const held of pickers.values()) held.handle.dispose()

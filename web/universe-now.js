@@ -99,11 +99,30 @@ export function homeWork(shell, redraw) {
   }
 }
 
-/** The ID to send with something new: none where the list says that this Universe is not there.
+/** The ID to send with something new: none where the list says that this Universe is not there, and none to a
+ * computer that knows no Universes. One just made, which the window works in, is sent before the list holds it.
  * @param {any} shell @param {string | null | undefined} id */
 export function sendable(shell, id) {
+  if (shell.universe?.old?.()) return null
   const all = shell.universe?.all() ?? []
-  return id && (!all.length || all.some(one => one.id === id)) ? id : null
+  return id && (!all.length || all.some(one => one.id === id) || shell.universe.id?.() === id) ? id : null
+}
+
+/** The Universe of an open item that names none: the first one, once a list says which that is.
+ * @param {any} shell @returns {string | null} */
+export const firstOf = shell => shell.universe?.all().find(one => one.first)?.id ?? null
+
+const pause = ms => new Promise(done => setTimeout(done, ms))
+
+/** The hub writes a new Universe a moment after it was made. false where the list does not hold it in the end.
+ * @param {any} shell @param {string} id @param {(ms: number) => Promise<any>} [wait] */
+export async function listed(shell, id, wait = pause) {
+  for (let at = 0; at < 20; at++) {
+    await shell.universe.refresh?.()
+    if (shell.universe.all().some(one => one.id === id)) return true
+    await wait(250)
+  }
+  return false
 }
 
 /** A list of chats of one Universe. What waits for the person in another one stands in it all the same.
@@ -182,11 +201,21 @@ export function keptLists({indexedDB = globalThis.indexedDB, crypto = globalThis
   }
 }
 
-/** Takes every kept list from this device, at a sign-out. */
-export function clearKept({indexedDB = globalThis.indexedDB} = {}) {
+/** Takes every kept list and every chosen ID from this device, at a sign-out. */
+export function clearKept(
+  /** @type {{indexedDB?: any, local?: any, session?: any}} */ {indexedDB = globalThis.indexedDB, local, session} = {}
+) {
   try {
     indexedDB?.deleteDatabase?.(DATABASE)
   } catch {}
+  for (const storage of [local ?? storageOf('localStorage'), session ?? storageOf('sessionStorage')]) {
+    try {
+      for (let at = storage.length - 1; at >= 0; at--) {
+        const name = storage.key(at)
+        if (name?.startsWith('luma-universe:')) storage.removeItem(name)
+      }
+    } catch {}
+  }
 }
 
 const storageOf = name => {
@@ -225,6 +254,8 @@ export function createUniverseNow({
   const listeners = new Set()
   let items = /** @type {any[]} */ ([]),
     known = false,
+    old = false,
+    made = /** @type {any} */ (null),
     live = false,
     shown = /** @type {string | null} */ (null),
     used = /** @type {string | null} */ (null),
@@ -259,22 +290,29 @@ export function createUniverseNow({
     } catch {}
   }
 
+  // The list, and one that was just made and that it does not hold yet.
+  const rows = () =>
+    made && !items.some(one => one.id === made.id)
+      ? [...items, {name: null, colour: 'sea', ...made, state: 'open', first: false, default: false}]
+      : items
+
   // A choice that is not there gives way to the default one. It is not forgotten: its Universe may come back.
   function id() {
     if (!known || member()) return null
     const chosen = get(session) ?? get(local)
+    const list = rows()
     const found =
-      items.find(one => one.id === chosen) ?? items.find(one => one.default) ?? items.find(one => one.first) ?? items[0]
+      list.find(one => one.id === chosen) ?? list.find(one => one.default) ?? list.find(one => one.first) ?? list[0]
     return found?.id ?? null
   }
 
   // The first Universe is written when it is first opened. Until then everything is in it, and it is named all the
   // same. It has no ID yet, so nothing sends one.
-  const unwritten = () => known && !member() && !items.length
+  const unwritten = () => known && !member() && !rows().length
   const state = () => ({
     member: member(),
     known: known && !member(),
-    items: unwritten() ? [structuredClone(UNWRITTEN)] : known && !member() ? items : [],
+    items: unwritten() ? [structuredClone(UNWRITTEN)] : known && !member() ? rows() : [],
     chosen: unwritten() ? UNWRITTEN.id : id(),
     shown,
     used
@@ -306,7 +344,7 @@ export function createUniverseNow({
     })
   }
 
-  async function listed() {
+  async function fetched() {
     const found = []
     let cursor = null
     for (let at = 0; at < PAGES; at++) {
@@ -319,38 +357,44 @@ export function createUniverseNow({
     return found.filter(one => one.state !== 'away')
   }
 
+  // A computer of before lists Universes without saying which is the first. An empty list may be either's.
+  const knows = one => typeof one.first === 'boolean'
+
   async function read() {
     const mine = generation,
       name = slot()
     attempted = clock.now()
-    try {
-      const found = await listed()
+    // The kept list stands until the computer answers, so that a page knows its choice at once.
+    if (!known && !old && name) {
+      const held = await kept.read(name)
       if (mine !== generation) return
-      items = found
-      known = live = true
+      if (held?.some(knows)) {
+        items = held
+        known = true
+        emit()
+      }
+    }
+    try {
+      const found = await fetched()
+      if (mine !== generation) return
+      old = found.length > 0 && !found.some(knows)
+      items = old ? [] : found
+      known = !old
+      live = true
+      if (made && items.some(one => one.id === made.id)) made = null
       const chosen = id()
       if (chosen && !get(session)) put(session, chosen)
-      const short = found.map(({id, name, colour, first, default: home}) => ({id, name, colour, first, default: home}))
+      const short = items.map(({id, name, colour, first, default: home}) => ({id, name, colour, first, default: home}))
       const text = JSON.stringify(short)
-      if (name && text !== written) {
+      if (name && items.some(knows) && text !== written) {
         written = text
         void kept.write(name, short)
       }
       wait()
-    } catch (/** @type {any} */ error) {
+    } catch {
       if (mine !== generation) return
+      // A computer that is starting again may answer not_found for a moment: a known list stays.
       live = false
-      if (error?.code === 'not_found' || error?.code === 'unsupported') {
-        known = false
-        items = []
-      } else if (!known && name) {
-        const held = await kept.read(name)
-        if (mine !== generation || known) return
-        if (held?.length) {
-          items = held
-          known = true
-        }
-      }
       wait()
     }
     emit()
@@ -380,35 +424,50 @@ export function createUniverseNow({
   }
   document?.addEventListener?.('visibilitychange', seen)
 
+  const api = {
+    old: () => old,
+    /** One just made: chosen and named at once, and waited for. @param {{id: string, name?: string, colour?: string}} one
+     * @param {(ms: number) => Promise<any>} [pauses] */
+    async enter(one, pauses) {
+      made = one
+      api.choose(one.id)
+      const found = await listed({universe: api}, one.id, pauses)
+      if (made === one) {
+        made = null
+        emit()
+      }
+      return found
+    },
+    id,
+    all: () => structuredClone(known && !member() ? items : []),
+    /** @param {string} next */
+    choose(next) {
+      if (typeof next !== 'string' || !next || next === 'away') return
+      put(session, next)
+      put(local, next)
+      emit()
+    },
+    /** @param {string | null} next */
+    show(next) {
+      shown = next ?? null
+      emit()
+    },
+    /** @param {string | null} text */
+    used(text) {
+      used = text ?? null
+      emit()
+    },
+    /** @param {() => void} run @returns {() => void} */
+    on(run) {
+      listeners.add(run)
+      return () => listeners.delete(run)
+    },
+    refresh
+  }
+
   return {
     /** SHELL.universe. */
-    api: Object.freeze({
-      id,
-      all: () => structuredClone(known && !member() ? items : []),
-      /** @param {string} next */
-      choose(next) {
-        if (typeof next !== 'string' || !next || next === 'away') return
-        put(session, next)
-        put(local, next)
-        emit()
-      },
-      /** @param {string | null} next */
-      show(next) {
-        shown = next ?? null
-        emit()
-      },
-      /** @param {string | null} text */
-      used(text) {
-        used = text ?? null
-        emit()
-      },
-      /** @param {() => void} run @returns {() => void} */
-      on(run) {
-        listeners.add(run)
-        return () => listeners.delete(run)
-      },
-      refresh
-    }),
+    api: Object.freeze(api),
     state,
     start() {
       started = true
@@ -432,7 +491,8 @@ export function createUniverseNow({
       generation++
       rest()
       items = []
-      known = live = false
+      known = live = old = false
+      made = null
       shown = used = null
       attempted = null
       written = ''

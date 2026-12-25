@@ -19,9 +19,9 @@ export function universeStatus(item) {
 /**
  * @param {any} button the .la-universe button under the circle
  * @param {{now: any, shell: any, graphs?: any, document?: any, modal?: any,
- *   openNew?: (ports: any) => Promise<any>}} ports
+ *   openNew?: (ports: any) => Promise<any>, wait?: (ms: number) => Promise<any>}} ports
  */
-export function universeLabel(button, {now, shell, graphs, document = globalThis.document, modal, openNew}) {
+export function universeLabel(button, {now, shell, graphs, document = globalThis.document, modal, openNew, wait}) {
   const api = now.api
   useGraphs(graphs)
   let sheet = /** @type {any} */ (null),
@@ -97,10 +97,7 @@ export function universeLabel(button, {now, shell, graphs, document = globalThis
         from: button,
         document,
         still: () => !disposed,
-        made: async id => {
-          api.choose(id)
-          await api.refresh()
-        }
+        made: async (id, _shown, one) => void (await api.enter(one ?? {id}, wait))
       })
     } catch {
       shell.toast?.('A Universe could not be made here.', true)

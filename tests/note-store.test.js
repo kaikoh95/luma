@@ -775,3 +775,27 @@ test('a file that makes a note names its Universe, and is sent without it where 
   const answer = await w.request({op: 'attachment', action: 'write', draftId: uuid(1), fileId: uuid(2), universe: 'u2'})
   assert.deepEqual([sent, answer.offset], [['u2', undefined], 1])
 })
+
+test('a move made offline into a Universe that is gone leaves the note where it was', async () => {
+  const w = await world()
+  await w.have('a', 'kept', {universe: 'u2'})
+  await w.replica.edit({kind: 'note', id: 'a', change: {op: 'edit', fields: {universe: 'gone'}}})
+  w.server.answer = () => ({ok: false, code: 'invalid_input'})
+  await w.replica.sync()
+  assert.deepEqual([w.server.submitted.length, w.replica.outbox()], [1, []])
+  assert.equal(w.replica.rows().find(record => record.id === 'a').row.universe, 'u2')
+})
+
+test('of two moves of one note the last one wins, and the person is asked nothing', async () => {
+  const w = await world()
+  await w.have('a', 'kept', {universe: 'u2'})
+  const change = {op: 'edit', fields: {universe: 'u3'}}
+  await w.server.push('held', 'h1', 0, {id: 'h1', item: 'a', base: 2, change, on: {universe: 'none'}, closed: null})
+  w.server.answer = () => ({ok: false, code: 'coordinator_offline'})
+  await w.replica.sync()
+  assert.deepEqual([w.notes.choice('a'), w.notes.state('a')], [null, 'Saved on this device'])
+  w.server.answer = () => ({})
+  await w.replica.sync()
+  const sent = w.server.submitted.at(-1)
+  assert.deepEqual([sent.change, sent.on.universe], [{op: 'resolve', held: 'h1', choice: 'restore'}, 'u2'])
+})

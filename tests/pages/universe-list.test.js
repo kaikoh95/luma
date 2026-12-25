@@ -32,6 +32,7 @@ const universe = (n, more = {}) => ({
   place: 'Local on Studio Mac',
   state: 'open',
   entries: 3,
+  first: false,
   version: 'v1',
   problems: 0,
   can: ALL,
@@ -60,6 +61,7 @@ async function mounted({
     pages = [],
     writes = [],
     toasts = [],
+    entered = [],
     state = {dirty: false, release: null}
   globalThis.window = {}
   loadModal(document, globalThis.window)
@@ -84,7 +86,7 @@ async function mounted({
     }
   }
   const SHELL = {
-    universe: {id: () => chosen, refresh: async () => {}, all: () => universes},
+    universe: {id: () => chosen, refresh: async () => {}, all: () => universes, enter: async one => entered.push(one)},
     surface: 'app',
     engine,
     today: async (op, data) => (did.push([op, data]), {ok: true}),
@@ -148,6 +150,7 @@ async function mounted({
     pages,
     writes,
     toasts,
+    entered,
     state,
     shown,
     one,
@@ -398,4 +401,6 @@ test('Create Universe writes one with the chosen name and machines into the loca
     [['Project X', ['studio'], []]]
   )
   assert.equal(page.pages.at(-1).given.universe, root.universes[0].id)
+  // And it is the one that the window works in.
+  assert.deepEqual(page.entered, [{id: root.universes[0].id, name: 'Project X', colour: root.universes[0].colour}])
 })

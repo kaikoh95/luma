@@ -36,8 +36,8 @@ function parts(document) {
 /**
  * Opens the dialog over the local graph. Hand in graphs of Contract 5.21, or the OPENED of the local one.
  * Throws where that graph cannot be opened.
- * @param {{graphs?: any, opened?: any, from?: any, made?: (id: string, shown: boolean) => unknown, closed?: () => void, still?: () => boolean, document?: any}} ports
- * made gets the ID of the new Universe, and shown false where the dialog was closed while it was written.
+ * @param {{graphs?: any, opened?: any, from?: any, made?: (id: string, shown: boolean, one: {id: string, name: string, colour: string}) => unknown, closed?: () => void, still?: () => boolean, document?: any}} ports
+ * made gets the ID of the new Universe, itself, and shown false where the dialog was closed while it was written.
  * @returns {Promise<any>} the dialog, or null where still() said no
  */
 export async function openNewUniverse(ports) {
@@ -147,7 +147,7 @@ export async function openNewUniverse(ports) {
     }
     const was = shown
     if (was) sheet.close()
-    await made?.(id, was)
+    await made?.(id, was, {id, name: title, colour})
   })
   name.focus()
   name.select?.()

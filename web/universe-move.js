@@ -2,9 +2,9 @@
 // Move to… and Copy to… for a chat, note, workflow, goal or schedule: one dialog, whose last choice makes a
 // Universe. A member is offered none of it.
 
+import {listed} from './universe-now.js'
+
 const NEW = 'new'
-const WAIT_MS = 250
-const WAITS = 20
 const WHY = {
   busy: 'Something is running in it. Try again when that has ended.',
   stale_revision: 'It changed meanwhile. Try again.',
@@ -33,6 +33,8 @@ export function titled(one, all) {
  */
 export function places(shell, home) {
   if (!shell?.universe || !shell.engine || shell.state?.()?.engine?.role === 'member') return null
+  // A computer that knows no Universes cannot move anything into one.
+  if (shell.universe.old?.()) return null
   const all = shell.universe.all()
   const from = home ?? shell.universe.id()
   return all.filter(one => one.id !== from && one.id !== 'away').map(one => ({id: one.id, name: titled(one, all)}))
@@ -55,18 +57,6 @@ export async function moveItem(shell, kind, id, base, universe) {
   } catch (/** @type {any} */ error) {
     return why(error?.code)
   }
-}
-
-const pause = ms => new Promise(done => setTimeout(done, ms))
-
-// One that was just made is used once the list of the window has it.
-async function listed(shell, id, wait) {
-  for (let at = 0; at < WAITS; at++) {
-    await shell.universe.refresh?.()
-    if (shell.universe.all().some(one => one.id === id)) return true
-    await wait(WAIT_MS)
-  }
-  return false
 }
 
 /**
@@ -96,7 +86,7 @@ export function openTransfer({
   from,
   document = globalThis.document,
   openNew,
-  wait = pause
+  wait
 }) {
   const to = places(shell, home)
   if (!to) return null

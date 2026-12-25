@@ -9,7 +9,7 @@ import {loadingShell, sheets} from './loading-shell.js'
 import {openNotes} from './note-link.js'
 import {noteList} from './note-list.js'
 import {createNoteStore} from './note-store.js'
-import {followUniverse, otherName} from './universe-now.js'
+import {firstOf, followUniverse, otherName} from './universe-now.js'
 import {openTransfer, words} from './universe-move.js'
 
 const UNDO_MS = 12000,
@@ -156,6 +156,11 @@ export function mount(host, shell, seed, parts = {}) {
   // The Universe of each editor: a note keeps its own, and a new one that of the moment it was begun.
   const homes = new WeakMap()
   const offUniverse = followUniverse(shell, () => list?.renew?.())
+  // A note that was opened or begun before a list said which the first Universe is gets its name when one does.
+  const offName = shell.universe?.on?.(() => {
+    if (!shown || !handle || handle.parked || named !== null) return
+    tell(homes.get(handle) ?? store?.universeOf?.(handle.id) ?? firstOf(shell))
+  })
 
   // What the editor asks the store: what it makes goes into the Universe of its note. A preview is told of it while
   // the note is not saved.
@@ -707,6 +712,7 @@ export function mount(host, shell, seed, parts = {}) {
       disposed = true
       tell(null)
       offUniverse()
+      offName?.()
       turns++
       reads?.abort()
       ending.abort()

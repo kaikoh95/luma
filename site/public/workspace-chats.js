@@ -6,7 +6,7 @@
 const ID = /^[A-Za-z0-9_-]{1,128}$/
 const KEPT = 'luma-portal-chat'
 const MARK = 'luma-chat-handover:'
-const DATABASES = ['luma.notes', 'luma-chat-outbox']
+const DATABASES = ['luma.notes', 'luma-chat-outbox', 'luma.universes']
 
 export const CANNOT_OPEN = 'This browser cannot open the earlier chats of this Constellation.'
 
@@ -344,6 +344,21 @@ async function holds(indexedDB) {
   }
 }
 
+function forgetUniverses(indexedDB, stores = ['localStorage', 'sessionStorage']) {
+  try {
+    indexedDB?.deleteDatabase?.('luma.universes')
+  } catch {}
+  for (const store of stores) {
+    try {
+      const storage = typeof store === 'string' ? globalThis[store] : store
+      for (let at = storage.length - 1; at >= 0; at--) {
+        const name = storage.key(at)
+        if (name?.startsWith('luma-universe:')) storage.removeItem(name)
+      }
+    } catch {}
+  }
+}
+
 /**
  * A sign-out, with nothing: the notes and the outbox of every scope. A link that the owner removes in this browser,
  * with {pool, notes}: the outbox of that Constellation, and the notes of that scope of the shell where the page
@@ -353,10 +368,13 @@ async function holds(indexedDB) {
  */
 export async function clearDevice(
   removed = null,
-  {files = FILES, clock = timer, indexedDB = globalThis.indexedDB, log = console.error, limit = 2000} = {}
+  {files = FILES, clock = timer, indexedDB = globalThis.indexedDB, log = console.error, limit = 2000, stores} = {}
 ) {
   const work = (async () => {
-    if (!(await holds(indexedDB))) return
+    const kept = await holds(indexedDB)
+    // The kept names of the Universes and the chosen IDs go at every sign-out and unpairing.
+    forgetUniverses(indexedDB, stores)
+    if (!kept) return
     const [{clearNotes}, {clearOutbox}] = await Promise.all([files.notes(), files.outbox()])
     await Promise.all([
       removed === null ? clearNotes() : removed.notes === null ? null : clearNotes({scope: removed.notes}),
