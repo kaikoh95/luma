@@ -139,7 +139,38 @@ function saveWorkflow(view, args) {
   const definition = definitionOf({id, revision, name: title, mode, prompt: prompt.trim(), drawn})
   require(definition.ok, nodeOf(definition))
   const body = {...definition.body, was: was?.body.was ?? null}
-  const draftedBy = draft ? (draft.draftedBy ?? draft.author) : null
+  // Who saves, and whether the steps or their words differ from what was there to save.
+  const origin = view.operation?.(args.operation)?.origin
+  const {requester} = args
+  const program = requester.kind === 'connection' || (requester.origin ?? 'none') !== 'none'
+  const byHand = origin === 'client' && !program
+  const byModel = ['step', 'bridge'].includes(origin) && !program
+  const before = draft
+    ? definitionOf({
+        id,
+        revision,
+        name: title,
+        mode: 'drawn',
+        prompt: words ?? '',
+        drawn: parsed(drawnFrom(draft.body.steps))
+      }).body
+    : was?.body
+  const reworked = !before || said(before) !== said(body)
+  const reviewedByHand = byHand && reworked
+  // Whoever drafted it stays with it, until the owner changes its steps by hand.
+  const drafter = draft
+    ? was?.draftedBy?.kind === 'connection'
+      ? was.draftedBy
+      : (draft.draftedBy ?? draft.author)
+    : (was?.draftedBy ?? null)
+  const draftedBy = reviewedByHand ? null : drafter
+  // Step words that a model wrote last are marked, until the owner saves them.
+  body.nodes = body.nodes.map(({modelWords, ...node}) => {
+    const old = was?.body.nodes.find(one => one.id === node.id)
+    const same = old && old.instructions === node.instructions
+    const marked = !reviewedByHand && (same ? old.modelWords : byModel && Boolean(node.instructions))
+    return marked ? {...node, modelWords: true} : node
+  })
   return {
     row: was
       ? next(was, {title, body, draftedBy, author: args.requester.author})
@@ -147,6 +178,18 @@ function saveWorkflow(view, args) {
     was
   }
 }
+
+// What a definition's steps say and where they do it. Its name, its titles and the places of its shapes do not count.
+const said = ({nodes, arrows, shared}) =>
+  JSON.stringify([
+    nodes.map(({kind, instructions, machine, provider, model, effort, mode, machineText, device, references}) =>
+      [kind, instructions, machine, provider, model, effort, mode, machineText, device, references].map(
+        one => one ?? null
+      )
+    ),
+    (arrows ?? []).map(({from, to}) => [from, to]),
+    shared ?? null
+  ])
 
 // ---------------------------------------------------------------- what a schedule and a goal share
 // The workflow that a schedule or a goal names, pinned as it stands.

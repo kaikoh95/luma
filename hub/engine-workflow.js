@@ -79,7 +79,7 @@ function compile(definition) {
     digest: sha(definition),
     revision: definition.revision,
     steps: route.map((node, index) => {
-      const {kind, title, instructions, machine, provider, model, mode, effort, machineText, device} = node
+      const {kind, title, instructions, machine, provider, model, mode, effort, machineText, device, modelWords} = node
       // By kind and ID alone, so that each run reads what stands then.
       const references = node.references?.map(({kind, id}) => ({kind, id}))
       const whole = {
@@ -97,7 +97,7 @@ function compile(definition) {
             provider,
             model,
             mode,
-            ...given({effort, machineText, device, references}),
+            ...given({effort, machineText, device, references, modelWords}),
             ...whole
           }
     })
