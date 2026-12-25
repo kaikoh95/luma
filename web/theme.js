@@ -156,6 +156,41 @@
   // closing one closes all that lie over it. Escape, the cross and a click outside ask leave, which may refuse.
   const stack=[]
   const make=(tag,name,text='')=>{const node=document.createElement(tag);node.className=name;node.textContent=text;return node}
+  // The row that ends a drawn body: nothing but buttons and links that look like them.
+  function lastRow(node){
+    while((node=node.lastElementChild)&&!node.hidden){
+      const all=[...node.children]
+      if(node.matches('.row')&&all.length&&all.every(one=>one.matches('button,a.btn'))) return node
+      if(!node.matches('div,form')) return null
+    }
+    return null
+  }
+  // A danger or side action at the start, then Cancel, further actions, and the primary at the end.
+  const rank=node=>node.matches('.danger,[data-side]')?0:
+    node.matches('[data-do=close]')||/^(Cancel|Back|Done)$/.test(node.textContent.trim())?1:node.matches('.primary')?3:2
+  // What a drawn body marks with data-actions, or else ends with, stands in the footer. A redraw brings a new
+  // row, and what came from the old one goes.
+  function place(body,footer){
+    lastRow(body)?.setAttribute('data-actions','')
+    const active=document.activeElement
+    for(const row of body.querySelectorAll('[data-actions]')){
+      const found=[...row.children]
+      if(!found.length) continue
+      for(const old of [...footer.children]) if(old.row===row) old.remove()
+      const form=row.closest('form')
+      for(const node of found){
+        node.row=row
+        node.classList.add('luma-modal-action')
+        if(form&&node.type==='submit') node.setAttribute('form',form.id||(form.id='luma-modal-form'))
+        footer.append(node)
+      }
+    }
+    for(const old of [...footer.children]) if(old.row&&!old.row.isConnected) old.remove()
+    const ordered=[...footer.children].sort((a,b)=>rank(a)-rank(b))
+    if(ordered.some((node,at)=>node!==footer.children[at])) footer.append(...ordered)
+    // Moving a button takes the focus from it.
+    if(active&&active!==document.activeElement&&footer.contains(active)) active.focus()
+  }
   // host is a dialog of the page that scripts hold on to: the sheet takes its content over, and the next one replaces it.
   function open({title,intro,size='medium',form=false,leave,from=document.activeElement,closed,host}={}){
     const held=host&&stack.find(one=>one.dialog===host),listening=host&&new AbortController()
@@ -182,6 +217,11 @@
     }
     let busy=false,asking=false
     const sheet={dialog,heading,body,footer,issue,from,off:()=>listening?.abort(),form:form?frame:null,get busy(){return busy},
+      // For a body that a script draws: its actions go to the footer now, and again after every redraw.
+      actions(){
+        place(body,footer)
+        new MutationObserver(()=>place(body,footer)).observe(body,{childList:true,subtree:true})
+      },
       // One press is one run. What it throws stays in the dialog.
       act:run=>async(...given)=>{
         if(busy) return

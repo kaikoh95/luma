@@ -216,6 +216,7 @@ function modal(title,body,size='small') {
   content.className='modal-body'
   content.innerHTML=body
   sheet.body.append(content)
+  sheet.actions()
   content.querySelector('[autofocus]')?.focus()
 }
 function toast(message) {

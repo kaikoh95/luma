@@ -332,7 +332,7 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
       save.disabled=true
       save.textContent=action
       $('#modal-error').textContent=message
-      if(moveFocus) form.querySelector('[data-do=close]').focus()
+      if(moveFocus) dialog.querySelector('[data-do=close].btn').focus()
     }
     function valid(){
       if(!active()) return false
@@ -489,7 +489,7 @@ export function schedulesPanel({state,button,small,esc,icon,modal,confirmModal,c
     const stale=()=>{
       skipReviews.delete(confirm)
       confirm.hidden=true
-      const cancel=$('#dialog .row [data-do=close]')
+      const cancel=$('#dialog [data-do=close].btn')
       cancel.textContent='Close'
       cancel.focus()
       throw new Error('This schedule changed. Review the latest times before skipping a run.')

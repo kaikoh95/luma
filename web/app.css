@@ -264,6 +264,7 @@ dialog::backdrop{background:#16261e35;backdrop-filter:blur(5px)}
 #link-panel .row .btn{flex:1 1 auto}
 #link-panel #goals-access{padding:12px 14px;background:var(--mint);color:var(--ink);border-radius:14px}
 .pair-ticket{margin:14px 0;padding:12px;text-align:center;border-radius:16px;font-size:12px;background:var(--mint)}
+.pair-ticket .btn{display:flex;width:max-content;margin:10px auto 0;gap:6px;align-items:center}
 #pair-code{max-width:17ch;margin:5px auto 0;color:var(--sync-accent,#0d6758);font:600 clamp(18px,5vw,23px)/1.48 ui-monospace,SFMono-Regular,monospace;letter-spacing:.07em;user-select:all}
 @media(max-width:460px){
   #link-panel .row .btn{flex-basis:100%}

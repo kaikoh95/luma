@@ -1017,10 +1017,10 @@ dialog .luma-modal-head button.luma-dismiss{
 }
 dialog .luma-modal-head button.luma-dismiss:hover{background:var(--paper);color:var(--ink)}
 dialog .luma-modal-head .luma-dismiss svg{width:18px;height:18px;margin:0;fill:none;stroke:currentColor}
-dialog.luma-modal button.luma-modal-action{display:inline-flex;align-items:center;justify-content:center;
+dialog.luma-modal :is(button,a).luma-modal-action{text-decoration:none;display:inline-flex;align-items:center;justify-content:center;
   font:inherit;font-weight:560;color:var(--teal);padding:7px 13px;border:1px solid var(--line);
   background:var(--surface,#fff);border-radius:11px;min-height:38px;white-space:nowrap}
-dialog.luma-modal button.luma-modal-action:hover{background:var(--mint)}
+dialog.luma-modal :is(button,a).luma-modal-action:hover{background:var(--mint)}
 
 /* The one modal (LumaModal.open): the head and the footer stay, the body scrolls. */
 dialog.luma-sheet{display:none;flex-direction:column;box-sizing:border-box;width:min(608px,calc(100vw - 16px));max-width:none;max-height:calc(var(--luma-modal-room,100dvh) - 16px);margin:auto;padding:0;overflow:hidden}
@@ -1040,13 +1040,20 @@ dialog.luma-sheet[data-under]{visibility:hidden}
 .luma-sheet label.luma-toggle input{flex:none;accent-color:var(--teal)}
 .luma-sheet :is(input:not([type=checkbox]),select){box-sizing:border-box;width:100%;min-height:40px;padding:8px 10px;font:inherit;color:var(--ink);background:var(--surface,#fff);border:1px solid var(--line);border-radius:10px}
 .luma-sheet small{color:var(--dim);font-size:13px}
-dialog.luma-sheet button.luma-modal-action{min-width:0;margin:0;white-space:normal}
-dialog.luma-sheet button.luma-modal-action.primary{color:#fff;background:#222c28;border-color:transparent}
-dialog.luma-sheet button.luma-modal-action.primary:hover{background:#0f6257}
-:root[data-theme=dark] dialog.luma-sheet button.luma-modal-action.primary{color:var(--accent-ink,#0d342e);background:var(--teal,#83dfc5)}
+dialog.luma-sheet :is(button,a).luma-modal-action{min-width:0;margin:0;white-space:normal}
+dialog.luma-sheet :is(button,a).luma-modal-action.primary{color:#fff;background:#222c28;border-color:transparent}
+dialog.luma-sheet :is(button,a).luma-modal-action.primary:hover{background:#0f6257}
+:root[data-theme=dark] dialog.luma-sheet :is(button,a).luma-modal-action.primary{color:var(--accent-ink,#0d342e);background:var(--teal,#83dfc5)}
 /* The destructive action is plain words at the start, tinted under the pointer. */
 dialog.luma-sheet button.luma-modal-action.danger{color:var(--red,#b93838);background:transparent;border-color:transparent}
-dialog.luma-sheet .luma-modal-foot button.danger{margin-inline-end:auto}
+dialog.luma-sheet .luma-modal-foot :is(.danger,[data-side]){margin-inline-end:auto}
+/* Four or more do not stand in one line on a phone. */
+.luma-modal-foot:has(>:nth-child(4)){flex-wrap:wrap}
+.luma-modal-foot [hidden],.luma-modal-body [data-actions]{display:none!important}
+/* The body's padding alone stands between the head and the first line, however deep that line is wrapped. */
+.luma-modal-body>:first-child,.luma-modal-body>:first-child>:first-child,.luma-modal-body>:first-child>:first-child>:first-child,
+.luma-modal-body>:first-child>:first-child>:first-child>:first-child,
+.luma-modal-body>:first-child>:first-child>:first-child>:first-child>:first-child{margin-top:0!important}
 :root[data-theme=dark] dialog.luma-sheet button.luma-modal-action.danger{color:#ffa99c}
 dialog.luma-sheet button.luma-modal-action.danger:hover{background:color-mix(in srgb,currentColor 10%,transparent)}
 dialog.luma-sheet button.luma-modal-action svg{width:16px;height:16px;vertical-align:-3px;stroke-width:1.8}

@@ -189,3 +189,21 @@ test('what a shell is given is named by its label, or by the heading it starts w
   assert.equal(headed.children.length, 0)
   assert.equal(modal.titleOf(headed), 'Luma')
 })
+
+test('what a drawn body ends with stands in the footer: danger, Cancel, the others, the primary last', () => {
+  const {modal} = world()
+  const sheet = modal.open({title: 'New goal'})
+  const content = sheet.body.ownerDocument.createElement('div')
+  content.innerHTML =
+    '<form id="goal"><input><div class="row"><button type="submit" class="btn primary">Start goal</button>' +
+    '<button type="button" class="btn">Save draft</button><button type="button" class="btn" data-do="close">Cancel</button>' +
+    '<button type="button" class="btn danger">Remove</button></div></form>'
+  sheet.body.append(content)
+  sheet.actions()
+  assert.deepEqual(
+    sheet.footer.children.map(node => node.textContent),
+    ['Remove', 'Cancel', 'Save draft', 'Start goal']
+  )
+  // The submit button left its form and still sends it.
+  assert.equal(sheet.footer.children.at(-1).getAttribute('form'), 'goal')
+})

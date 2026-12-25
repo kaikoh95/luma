@@ -704,3 +704,14 @@ test('one press of Create schedule or Start goal saves it and starts exactly wha
   await goals.press('save')
   assert.deepEqual(goals.asked('workflows.goal'), [{goal: 'g9', op: 'start'}])
 })
+
+test('a new schedule names the machine that it runs on, and never its ID', async () => {
+  const own = '7a7a637d-de2d-4825-9b5e-a944fffb9d24'
+  const listed = {...providers([]), own, machines: [{id: own, name: 'This Mac', online: true}]}
+  const at = await page({replies: {'providers.list': listed}})
+  at.mounted.update({}, {draft: {text: 'Water the plants', references: []}})
+  await flush()
+  const said = at.document.body.textContent
+  assert.match(said, /Run on This Mac/)
+  assert.doesNotMatch(said, /7a7a637d/)
+})

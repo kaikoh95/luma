@@ -217,9 +217,12 @@ export function hostMove(host,{kind='coordinator',current='',machines=[],portalO
   const tools=node('div','tools'),all=node('button','all','Copy all prompts'),steps=node('ol','steps')
   tools.append(node('h3',null,'Move plan'),all)
   const footer=node('div','footer'),guide=node('a','guide','Read the guide ↗'),done=node('button','close','Done')
+  footer.setAttribute('data-actions','')
+  guide.setAttribute('data-side','')
   guide.target='_blank'
   guide.rel='noopener noreferrer'
   const cancel=node('button','cancel','Cancel'),next=node('button','continue','Continue'),confirm=node('button','confirm')
+  for(const button of [next,confirm,done]) button.classList.add('primary')
   cancel.onclick=done.onclick=()=>{if(!disposed) close?.()}
   // Cancel has the focus at the last step, never the red button.
   next.onclick=()=>{if(disposed) return;stage='confirm';update();cancel.focus()}

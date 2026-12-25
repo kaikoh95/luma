@@ -91,3 +91,6 @@
   .host-move .hm-copy{padding:6px 9px}
   .host-move .hm-preview summary{padding:12px 0}
 }
+/* In the shared footer of a dialog the last step keeps its red. */
+dialog.luma-sheet .luma-modal-foot button.luma-modal-action.hm-confirm{background:#b3261e;color:#fff}
+:root[data-theme=dark] dialog.luma-sheet .luma-modal-foot button.luma-modal-action.hm-confirm{background:#ffb4a9;color:#561e18}

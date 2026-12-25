@@ -233,8 +233,6 @@ main:has(#chat-remotes>#live-assist #live-frame)[data-view=home] #workspace{padd
 #model-approval input{margin-top:2px}
 #forget-confirm p{margin:0;color:var(--ink)}
 #forget-confirm .row{margin:8px 0 0;justify-content:flex-start}
-.modal-body .save-preferences{position:sticky;bottom:-1px;z-index:1;background:var(--surface,#fff);padding:12px 0;margin-top:4px}
-.modal-body .save-preferences+.local-history{margin-top:4px}
 @media(max-width:480px){
   .model-settings{padding:12px}
   .profile-fields :is(label,strong){margin-top:12px}

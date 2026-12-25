@@ -145,7 +145,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
       ? null
       : (devices().find(d => d.id === id)?.name ??
         names.get(id) ??
-        (id === 'mac' ? 'Luma' : listed ? 'a computer that was removed' : 'a computer'))
+        (id === 'mac' ? 'Luma' : listed ? 'a computer that was removed' : 'another computer'))
 
   const root = node('div', 'workflow-page')
   const offline = node('p', 'wp-offline', 'Luma is offline. Saving and running wait until it is back.')

@@ -205,7 +205,7 @@ function mount(host, shell, options, seed) {
   const machineName = id =>
     shell.state()?.devices?.find(device => device.id === id)?.name ??
     names.get(id) ??
-    (id === 'mac' ? 'the coordinator' : id)
+    (id === 'mac' && shell.surface !== 'portal' ? 'This Mac' : 'another computer')
   function nameMachines() {
     ask('providers.list', {})
       .then(({machines}) => {
@@ -1117,6 +1117,7 @@ function mount(host, shell, options, seed) {
       .then(({machines, own, choices}) => {
         if (disposed || form !== held) return
         held.level = levelOf(choices, null)
+        for (const machine of machines) names.set(machine.id, machine.name)
         held.machines = [...machines].sort((a, b) => Number(b.id === own) - Number(a.id === own))
         if (!held.item && !chosen && held.values.machine === before && held.machines.length)
           held.values.machine = held.machines[0].id

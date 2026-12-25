@@ -531,14 +531,14 @@ function reviewOutbound(id){
     <div class="outbound-label" id="outbound-label">${valueTitle(job.action)}</div>
     <pre id="outbound-value" dir="auto" tabindex="0" aria-labelledby="outbound-label"></pre>
     <p id="outbound-hint" role="status">${grant?'For this chat only · '+esc(grant):'The destination can run this once without another prompt. Wait for its receipt to confirm it ran.'}</p>
-    <div class="row"><button type="button" class="btn primary" id="outbound-confirm" aria-describedby="outbound-hint">
+    <div class="row" data-actions><button type="button" class="btn primary" id="outbound-confirm" aria-describedby="outbound-hint">
       <span>${grant?'Approve once':'Approve &amp; run on <bdi>'+esc(device.name)+'</bdi>'}</span></button>
       ${grant?'<button type="button" class="btn" id="outbound-chat" aria-describedby="outbound-hint">Approve for this chat</button>':''}
       ${button('close','Back')}</div>
   </section>`,'medium')
   // Setting the text node directly preserves CRLF and leading newlines too.
   $('#outbound-value').textContent=job.value
-  const confirm=$('#outbound-confirm'),hint=$('#outbound-hint'),back=$('#outbound-review [data-do=close]')
+  const confirm=$('#outbound-confirm'),hint=$('#outbound-hint'),back=$('#dialog [data-do=close].btn')
   let sent=false,stale=false
   const mounted=()=>outboundReview?.validate===validate && dialog.open && confirm.isConnected
   function invalidate(message){
@@ -1541,12 +1541,16 @@ function modal(title,html,size='small'){
   content.className='modal-body'
   content.innerHTML=html
   sheet.body.append(content)
+  sheet.actions()
   pairingSession=$('#pair-panel,#link-code,#pair-account')?pairingIdentity():null
 }
 function close(sync=true){
   if($('#sync-ticket')) $('#sync-ticket').value=''
   workspacePanel=null
-  if(pairingSession || $('#workspace-signin,#sync-panel,#invitation')) $('#modal').replaceChildren()
+  if(pairingSession || $('#workspace-signin,#sync-panel,#invitation')){
+    $('#modal').replaceChildren()
+    sheet?.footer.replaceChildren()
+  }
   pairingSession=null
   const review=outboundReview
   outboundReview=null
@@ -1580,7 +1584,7 @@ function preferences(){
     <div class="profile-fields">
     <label for="name">Your first name</label><input id="name" maxlength="80" autocomplete="name" value="${esc(state.profile?.name||'')}"></div>
     <label class="toggle"><input type="checkbox" id="character" ${localStorage.getItem('plain')==='true'?'':'checked'}>Animated character</label>
-    <div class="row save-preferences">${button('save-settings','Save settings','primary')}${button('clip-settings','Clipboard sync')}</div>
+    <div class="row" data-actions>${button('save-settings','Save settings','primary')}${button('clip-settings','Clipboard sync')}</div>
     <details class="local-history"><summary>Local history</summary>
       <p class="meta">Clearing history removes this browser’s chats and the coordinator’s finished requests. Goals, notes, timers, shared clips and separate web workspace chats stay.</p>
       ${button('clear-history','Clear history','danger')}</details>`)
@@ -1613,7 +1617,7 @@ async function saveSettings(){
 // The one form that takes a key: under today's dialog of Luma intelligence, or alone where that one is refused.
 function connectionsForm(alone){
   if(alone) modal('Luma intelligence','','medium')
-  $('#modal .modal-body').insertAdjacentHTML('beforeend','<section class="connections" aria-label="Connections"><h3>Connections</h3><div class="model-settings"></div>'+button('save-keys','Save connection','primary')+'</section>')
+  $('#modal .modal-body').insertAdjacentHTML('beforeend','<section class="connections" aria-label="Connections"><h3>Connections</h3><div class="model-settings"></div><div class="row" data-actions>'+button('save-keys','Save connection','primary')+'</div></section>')
   picker=modelPicker({root:$('#modal .model-settings'),api,dialog,icon,state:()=>state,refresh})
 }
 function openSetupEntry(){
@@ -1655,7 +1659,7 @@ function signInFailure(message){
   if(!root || !workspacePanel) return
   delete workspacePanel.deadline
   if(invite?.signIn) invite=null
-  root.innerHTML='<p role="status"></p>'+button(workspacePanel.refresh?'refresh-methods':'cloud-sign-in','Try again','primary')
+  root.innerHTML='<p role="status"></p><div class="row" data-actions>'+button(workspacePanel.refresh?'refresh-methods':'cloud-sign-in','Try again','primary')+'</div>'
   root.firstElementChild.textContent=message
 }
 function workspaceConnection(live){
@@ -1699,7 +1703,7 @@ function updateSyncPanel(){
      live.enabled!==panel.enabled || live.email!==panel.email ||
      live.localWork?.revision!==panel.localRevision){
     syncPanel()
-    $('#sync-panel :is([data-do=cloud-pair-workspace],#workspace-signin,[data-do=cloud-sign-in])')?.focus()
+    $('#dialog :is([data-do=cloud-pair-workspace],#workspace-signin,[data-do=cloud-sign-in])')?.focus()
   }else if(panel.deadline && live.signInError && !live.signInPending)
     signInFailure(String(live.signInError).slice(0,240))
 }
@@ -1729,25 +1733,34 @@ function syncPanel(start=false){
     <div class="row">${button('cloud-enable','Connect','primary')}${button('cloud-copy','Copy website link')}</div></details>`
   const signIn=`${start?'':'<p>'+(live.paired?'Sign in with your linked account to manage this computer.':'Get one code here and type it in your signed-in portal.')+'</p>'}
     <div id="sync-signin">${start?'<p role="status">Getting your code…</p>':
-      button('cloud-sign-in','Connect to portal','primary')}</div>${fallback}`
+      '<div class="row" data-actions>'+button('cloud-sign-in','Connect to portal','primary')+'</div>'}</div>`
   const pairedView=`<p><strong id="sync-connection" role="status">${workspaceConnection(live)}</strong></p>
     ${state.beamSetup && !state.beams?.length?'<p><a href="/remotes/beams">Set up Beam in your browser</a></p>':''}
     <p>New work syncs automatically. Keep Luma running to continue in your browser.</p>
-    <div class="row">${workspaceLink('Open workspace')}${button('cloud-pair-workspace','Add another browser')}${button('pair','Add a computer')}</div>
+    <div class="row" data-actions>${workspaceLink('Open workspace')}${button('cloud-pair-workspace','Add another browser')}${button('pair','Add a computer')}</div>
     ${handlers?.lumaPermissions && Number.isInteger(state.assistance?.trustedCount)?
       '<p>Choose which pairings can control this Mac without asking each time.</p>'+button('mac-full-control','Set up full control…'):''}`
   const pair=`<h3>Connect your chats</h3>
     <p>Your workspace gets owner access to recent chats, notes, workflows and shared clipboard history. Confirm in your browser.</p>
-    <div class="row">${button('cloud-pair-workspace','Pair this workspace','primary')}${button('pair','Add a computer')}</div>`
+    <div class="row" data-actions>${button('cloud-pair-workspace','Pair this workspace','primary')}${button('pair','Add a computer')}</div>`
   const unavailable='<p>This registration expired or belongs to another portal. Disconnect it to set up Luma sync again.</p>'
-  modal(signedIn?'Luma sync':'Sign in to Luma',`<div id="sync-panel" class="sync-setup">
-    ${identity}${review}${!signedIn?signIn:!live.enabled?unavailable:live.paired?pairedView:pair}
-    ${!signedIn && live.enabled?`<div class="row">${button('pair','Add a computer')}</div>`:''}
-    <details><summary>How Luma sync works</summary>
+  const how=`<details><summary>How Luma sync works</summary>
       <p>Keep codes and links private. The portal relays encrypted tasks and sees connection times, IP addresses and message sizes. Keep this computer online. Your coordinator stays linked until you disconnect.</p>
-      <p>On a new Mac, shared clipboard history can start with future text, image and file copies. Review Clipboard settings first if needed.</p></details>
+      <p>On a new Mac, shared clipboard history can start with future text, image and file copies. Review Clipboard settings first if needed.</p></details>`
+  const off=connected || signedIn?button('cloud-off','Disconnect sync','danger'):''
+  // Until it is signed in, the code comes first and every other way is folded under it.
+  modal(signedIn && live.paired?'Luma sync':'Connect to portal',signedIn?`<div id="sync-panel" class="sync-setup">
+    ${identity}${review}${!live.enabled?unavailable:live.paired?pairedView:pair}
+    ${how}
     ${join}
-    ${connected || signedIn?'<div class="row">'+button('cloud-off','Disconnect sync','danger')+'</div>':''}</div>`,'medium')
+    <div class="row" data-actions>${off}</div></div>`:`<div id="sync-panel" class="sync-setup">
+    ${signIn}
+    <details><summary>Other ways</summary>
+    ${identity}${fallback}
+    ${live.enabled?`<div class="row">${button('pair','Add a computer')}</div>`:''}
+    ${how}
+    ${join}
+    ${off?'<div class="row">'+off+'</div>':''}</details></div>`,'medium')
   const {paired,enabled,machineId,email}=live
   workspacePanel={scope:scopeOf(state),signedIn:live.signedIn,paired,enabled,machineId,email,localRevision:work?.revision}
   const field=$('#sync-ticket')
@@ -1788,10 +1801,11 @@ async function signIn(refresh=false){
       <div class="row">${workspaceLink('Open sign-in','#device='+challenge)}</div>`
     else{
       invite={signIn:true,shortCode,expires,accountId:'owner',ids:state.managedDevices.map(d=>d.id),scope:scopeOf(state)}
-      root.innerHTML=`<div class="pair-ticket"><span>Pairing code</span><strong id="pair-code" dir="ltr">${esc(shortCode)}</strong></div>
-        <p>Expires in <time data-deadline="${expires}"></time></p>
-        <p role="status">Sign in at <b>${esc(new URL(workspaceURL).host)}</b>, type this code and press <b>Connect</b>.</p>
-        <div class="row">${button('copy-code',icon('Copy')+'Copy code','primary')}${workspaceLink('Open portal')}</div>`
+      root.innerHTML=`<div class="pair-ticket"><span>Pairing code</span><strong id="pair-code" dir="ltr">${esc(shortCode)}</strong>${button('copy-code',icon('Copy')+'Copy code')}</div>
+        <p><b dir="ltr">${esc(new URL(workspaceURL).host)}</b></p>
+        <p role="status">Sign in there, type this code and press <b>Connect</b>.</p>
+        <p class="sync-hint">Expires in <time data-deadline="${expires}"></time></p>
+        <div class="row" data-actions>${workspaceLink('Open portal')}</div>`
     }
     updateTimers()
     if(document.activeElement===document.body || document.activeElement===$('#modal-title'))
@@ -1842,9 +1856,8 @@ function pairForm(accountId=state.account?.id){
     <p id="pair-access" role="status"></p>
     <div class="row">${button('people-add',icon('Plus')+'Add member')}</div>
     <div id="member-options" hidden>
-      <div class="row">${enabled?button('cloud-app','Create member code','primary'):state.cloud?button('cloud-info','Set up Luma sync','primary'):''}</div>
       ${advanced}
-    </div><div class="row">${button('pair','Back')}</div></div>`,'medium')
+    </div><div class="row" data-actions>${button('pair','Back')}${enabled?button('cloud-app','Create member code','primary'):state.cloud?button('cloud-info','Set up Luma sync','primary'):''}</div></div>`,'medium')
   const choice=$('#pair-account')
   const describe=()=>{
     const account=accounts.find(a=>a.id===choice?.value)
@@ -1852,6 +1865,8 @@ function pairForm(accountId=state.account?.id){
       account.name+' joins as a member with their own sign-in and clipboard. They can only use their computers and what you share.':
       'Members have their own clipboard and start without access to your computers.'
     $('#member-options').hidden=!account
+    const make=$('#dialog .primary')
+    if(make) make.hidden=!account
     if(!enabled && account) $('#pair-options').open=true
   }
   if(choice) choice.onchange=describe
@@ -1895,7 +1910,7 @@ async function createInvite(browser=false,cloud=false,owner=false){
     /^[A-Z0-9]{4}(?:-[A-Z0-9]{4}){5}$/.test(info.shortCode)?info.shortCode:''
   invite={link:info.link,expires:info.expires,shortCode,ids,accountId,workspace,scope,cloud:identity}
   if(owner){
-    modal(state.cloud.paired?'Add another browser':'Pair this workspace',`<div class="sync-setup" id="invitation">
+    modal(state.cloud.paired?'Add another browser':'Connect to portal',`<div class="sync-setup" id="invitation">
       <p>Enter the pairing code in your signed-in workspace. Pairing grants owner access to your devices.</p>
       ${shortCode?`<div class="pair-ticket"><span>Pairing code</span><strong id="pair-code" dir="ltr">${esc(shortCode)}</strong></div>`:''}
       <p>Expires in <time data-deadline="${info.expires}"></time></p>
@@ -1912,13 +1927,13 @@ async function createInvite(browser=false,cloud=false,owner=false){
     modal('Add a computer',`<div id="invitation" class="sync-setup">
       <p>${access}</p>
       ${shortCode?`<div class="pair-ticket"><span>Pairing code</span><strong id="pair-code" dir="ltr">${esc(shortCode)}</strong></div>`:''}
-      <div class="row">${shortCode?button('copy-code',icon('Copy')+'Copy code','primary'):''}${linkButton}</div>
+      <div class="row" data-actions>${shortCode?button('copy-code',icon('Copy')+'Copy code','primary'):''}${linkButton}</div>
       <p>In Luma on the new computer, select <b>+</b> beside <b>Machines</b>, then <b>I have a code</b>. ${shortCode?'Enter the pairing code or paste the private link.':'Paste the private link there.'}</p>
       <p class="sync-hint">Expires in <time data-deadline="${info.expires}"></time> · Keep this window open until connected.</p>
       <details><summary>Show QR code</summary><img class="qr" alt="One-time pairing QR code" src="${esc(info.qr)}"></details>
-      <div class="row">${button('close','Cancel pairing')}</div></div>`,'medium')
+      <div class="row" data-actions>${button('close','Cancel pairing')}</div></div>`,'medium')
     updateTimers()
-    $('#invitation .primary')?.focus({preventScroll:true})
+    $('#dialog .primary')?.focus({preventScroll:true})
     return
   }
   const instructions=member?
@@ -1926,8 +1941,8 @@ async function createInvite(browser=false,cloud=false,owner=false){
     'In your browser, paste the link under <b>Pair your workspace</b>, then choose <b>Pair workspace</b>.'
   modal(cloud&&browser?'Link web workspace':browser?'Sign in to this browser':'Scan with your device',`<div class="center" id="invitation"><p>${access}</p>
     <img class="qr" alt="One-time pairing QR code" src="${esc(info.qr)}">
-    <p>Expires in <time data-deadline="${info.expires}"></time></p><br>
-    ${button('copy-invite',icon('Copy')+'Copy pairing link','primary')}
+    <p>Expires in <time data-deadline="${info.expires}"></time></p>
+    <div class="row" data-actions>${button('copy-invite',icon('Copy')+'Copy pairing link','primary')}</div>
     ${!browser?'<p>In Luma on the new computer, select <b>+</b> beside <b>Machines</b>, then <b>I have a code</b>. Paste the private link and keep this window open until connected.</p>':''}
     ${cloud&&browser?`<div class="sync-setup"><p>${instructions} All browsers signed in to that profile can use this membership.</p>${workspaceLink(member?'Workspace website':'Open workspace')}</div>`:''}</div>`,'medium')
   updateTimers()

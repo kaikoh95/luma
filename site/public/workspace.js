@@ -1479,6 +1479,7 @@ function modal(title,content,size='small'){
   body.id='screen-dialog-content'
   body.innerHTML=content
   sheet.body.append(body)
+  sheet.actions()
   ;($('live-text')||$('live-goal'))?.focus()
 }
 const actions=new Set(['assist-open-chat','assist-save-chat','assist-request','assist-reconnect','assist-stop','assist-type','assist-send','assist-up','assist-down',
