@@ -6,6 +6,48 @@
 import icons from './icons.js'
 import {universeName} from './universe-client.js'
 
+// All computers as they were ticked: nothing about them is written.
+const SAME = Symbol('same')
+/** @param {string[]} names */
+const listed = names => (names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names.at(-1))
+
+/**
+ * Which computers a Universe has: a list, or undefined for all of them, later ones too. Entries that could then be
+ * read on more computers are named and the person is asked first. false: nothing was written.
+ * @param {{client: any, members: string[]|undefined, name: (id: string) => string, ask: (lines: string[]) => Promise<boolean>, more?: (data: any) => void}} given
+ */
+export async function changeMembers({client, members, name, ask, more}) {
+  /** @param {any} data */
+  const update = data => {
+    if (members) data.members = members
+    else delete data.members
+    more?.(data)
+  }
+  const effect = await client.effect(update)
+  const {entries} = await client.snapshot()
+  // What was held back before stays held: only what this change would open is asked, and lifted after.
+  const wide = entries.flatMap(entry => {
+    const change = effect[entry.id]
+    if (entry.kept || !change || change.before === 'none') return []
+    const added = change.after === 'none' ? ['*'] : change.after.filter(id => !change.before.includes(id))
+    return added.length ? [{id: entry.id, title: entry.title, added}] : []
+  })
+  if (wide.length) {
+    const lines = wide.map(
+      one =>
+        '“' +
+        one.title +
+        '” can then also be used on ' +
+        listed(one.added.map(id => (id === '*' ? 'every computer' : name(id)))) +
+        '.'
+    )
+    if (!(await ask(lines))) return false
+  }
+  await client.change(update)
+  if (wide.length) await client.confirmWider(wide.map(one => one.id))
+  return true
+}
+
 /** @returns {any} */
 export function el(tag, text = '', attrs = {}) {
   const node = document.createElement(tag)
@@ -108,8 +150,8 @@ export function universeSettings(page) {
   function membership(members) {
     const group = el('fieldset', '', {class: 'universe-members'})
     group.append(
-      el('legend', 'Machines'),
-      el('small', 'Luma uses this Universe for tasks and learning on the selected machines.')
+      el('legend', 'Computers'),
+      el('small', 'With all of them ticked, computers that you add later are in this Universe too.')
     )
     const choices = devices().map(device => {
       const box = el('input', '', {type: 'checkbox'})
@@ -118,13 +160,15 @@ export function universeSettings(page) {
       label.className = 'check'
       label.prepend(box)
       group.append(label)
-      return {id: device.id, box}
+      return {id: device.id, box, before: box.checked}
     })
     return {
       group,
       read() {
         const ids = choices.filter(item => item.box.checked).map(item => item.id)
+        if (ids.length && choices.every(item => item.box.checked === item.before)) return SAME
         if (!ids.length) throw Error('Choose at least one paired machine.')
+        if (ids.length === choices.length) return undefined
         return [...ids, ...(members || []).filter(id => !choices.some(item => item.id === id))]
       }
     }
@@ -132,7 +176,15 @@ export function universeSettings(page) {
   function settings() {
     const machines = runtime?.local && devices().length ? membership(page.graph.members) : null
     const name = el('input', '', {maxlength: '120'})
-    name.value = page.graph.name || 'My Universe'
+    const unnamed = page.first ? 'Personal' : 'My Universe'
+    const before = page.graph.name || unnamed
+    name.value = before
+    const home = el('input', '', {type: 'checkbox'})
+    home.checked = !!page.isDefault
+    home.disabled = !!page.isDefault
+    const homeControl = control('Default Universe', home)
+    homeControl.className = 'check'
+    homeControl.prepend(home)
     const current = page.graph.settings,
       learning = el('input', '', {type: 'checkbox'})
     const provider = el('select'),
@@ -190,18 +242,38 @@ export function universeSettings(page) {
     )
     const sheet = withForm(
       'Universe settings',
-      [control('Universe name', name), ...(machines ? [machines.group] : []), learningControl, another],
+      [
+        control('Universe name', name),
+        ...(runtime?.local && page.makeDefault ? [homeControl] : []),
+        ...(machines ? [machines.group] : []),
+        learningControl,
+        another
+      ],
       async () => {
-        await page.client.change(data => {
-          if (machines) data.members = machines.read()
-          data.name = universeName(name.value)
+        const members = machines ? machines.read() : SAME
+        /** @param {any} data */
+        const rest = data => {
+          // The name that stands in for none is not stored as one.
+          if (name.value !== before) data.name = universeName(name.value)
           data.settings = {
             learning: learning.checked,
             provider: provider.value,
             model: model.value,
             effort: effort.value
           }
-        })
+        }
+        if (members === SAME) await page.client.change(rest)
+        else if (
+          !(await changeMembers({
+            client: page.client,
+            members,
+            more: rest,
+            name: id => devices().find(device => device.id === id)?.name || id,
+            ask: page.askWider
+          }))
+        )
+          throw Error('Nothing was changed.')
+        if (home.checked && !page.isDefault) await page.makeDefault()
         await load()
       }
     )

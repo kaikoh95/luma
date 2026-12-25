@@ -4,8 +4,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {Temporal} from '@js-temporal/polyfill'
 import {chosenFrom} from '../../hub/universe.js'
-import {newUniverse, universeClient} from '../../web/universe-client.js'
+import {newUniverse, suggestedName, universeClient} from '../../web/universe-client.js'
 import {openUniverseGraph, sealUniverseGraph, universeKey} from '../../web/universe-crypto.js'
+import {changeMembers} from '../../web/universe-settings.js'
 import {clock as scripted} from '../support/clock.js'
 
 const recovery = 'A'.repeat(43)
@@ -472,4 +473,56 @@ test('a copy of an entry that is there already is refused in words', async () =>
   assert.equal((await document()).entries.length, 2)
   await client.add({...copy, text: 'Another text'}, undefined, {unique: true})
   assert.equal((await document()).entries.length, 3)
+})
+
+test('a new Universe is offered a name by how many there are', () => {
+  assert.deepEqual([1, 2, 3, 4].map(suggestedName), [
+    'My Second Workspace',
+    'My Third Workspace',
+    'Workspace 4',
+    'Workspace 5'
+  ])
+})
+
+test('a move keeps the ID, leaves themes behind and reaches no computer that the entry was kept from', async () => {
+  const store = memory()
+  const client = universeClient(store)
+  await client.unlock(recovery, true)
+  await client.change(root => {
+    root.entries.push(entry(ids.a, 'Held', {themes: [ids.space]}))
+    root.themes.push({id: ids.space, title: 'Group'})
+    root.members = ['mac']
+    root.universes = [{...newUniverse(), id: ids.b, name: 'Work'}]
+  })
+  await client.moveEntry(ids.a, ids.b)
+  const [first, work] = await client.universes()
+  assert.deepEqual(first.entries, [])
+  assert.deepEqual([work.entries[0].id, work.entries[0].themes, work.entries[0].kept], [ids.a, [], ['mac']])
+  await client.makeDefault(ids.b)
+  assert.deepEqual(
+    (await client.universes()).map(one => one.default),
+    [false, true]
+  )
+  await client.removeUniverse(ids.b)
+  assert.deepEqual(
+    (await client.universes()).map(one => one.default),
+    [true]
+  )
+})
+
+test('a list of computers does not widen by being saved, and widening asks first', async () => {
+  const client = universeClient(memory())
+  await client.unlock(recovery, true)
+  await client.change(root => {
+    root.entries.push(entry(ids.a, 'Held'))
+    root.members = ['mac']
+  })
+  const given = {client, name: id => id, members: ['mac', 'mini']}
+  assert.equal(await changeMembers({...given, ask: async () => false}), false)
+  assert.deepEqual((await client.snapshot()).members, ['mac'])
+  const asked = []
+  await changeMembers({...given, ask: async lines => (asked.push(...lines), true)})
+  assert.equal(asked.length, 1)
+  const after = await client.snapshot()
+  assert.deepEqual([after.members, after.entries[0].kept], [['mac', 'mini'], undefined])
 })

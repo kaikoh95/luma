@@ -63,7 +63,7 @@ export function mount(host, SHELL, seed, parts = {}) {
     node.addEventListener('click', () => run(node))
     return node
   }
-  const nameOf = item => item.name || 'Linked Universe'
+  const nameOf = item => item.name || (item.origin === 'local' ? 'Personal' : 'Linked Universe')
   const titleOf = item => nameOf(item) + ' · ' + item.short
   const day = at => {
     const date = new Date(at)
@@ -202,6 +202,7 @@ export function mount(host, SHELL, seed, parts = {}) {
         sun.setAttribute('aria-hidden', 'true')
         const facts = [
           item.short,
+          item.default && items.length > 1 ? 'Default' : null,
           STATES[item.state],
           item.problems ? count(item.problems, 'problem', 'problems') : null
         ]
@@ -215,92 +216,34 @@ export function mount(host, SHELL, seed, parts = {}) {
   async function newOne(from) {
     const mine = turn
     if (from) from.disabled = true
-    let opened, client
+    let asked = null
     try {
-      ;[opened, client] = await Promise.all([graph('local'), import('./universe-client.js')])
-      if (!opened.client?.unlocked()) throw Error('locked')
+      const [opened, {openNewUniverse}] = await Promise.all([graph('local'), import('./universe-new.js')])
+      if (disposed) return
+      sheet?.close()
+      asked = await openNewUniverse({
+        document,
+        opened,
+        from,
+        still: () => !disposed && !parked && mine === turn,
+        closed: () => {
+          if (sheet === asked) sheet = null
+        },
+        made: async (id, shown) => {
+          if (disposed) return
+          // Closed while it was written: the list shows it, and nothing is opened over what the person does now.
+          if (!shown) return void reload().catch(nothing)
+          await fetchItems().catch(nothing)
+          const made = items.find(one => one.id === id)
+          open(made ?? {id, origin: 'local', name: null, short: id.slice(0, 8), state: 'open', can: {edit: true}})
+        }
+      })
+      if (asked) sheet = asked
     } catch {
       if (!disposed) say('The local Universe is not reachable.')
-      return
     } finally {
       if (from) from.disabled = false
     }
-    if (disposed || parked || mine !== turn) return
-    newForm(opened, client, from)
-  }
-
-  // The fields and the write of a new Universe.
-  function newForm(opened, {newUniverse, universeName}, from) {
-    const asked = ask('Create Universe', from, true)
-    // A tick box stands before its words.
-    const field = (text, input) => {
-      const label = make('label', input.type === 'checkbox' ? 'check' : 'field')
-      input.setAttribute('aria-label', text)
-      const words = make('span', '', text)
-      label.append(...(input.type === 'checkbox' ? [input, words] : [words, input]))
-      return label
-    }
-    const name = /** @type {HTMLInputElement} */ (make('input'))
-    name.required = true
-    name.maxLength = 120
-    name.placeholder = 'Project or team name'
-    const machines = make('fieldset')
-    machines.append(
-      make('legend', '', 'Machines'),
-      make('small', '', 'Luma uses this Universe for tasks and learning on the selected machines.')
-    )
-    const choices = opened.devices().map(device => {
-      const tick = /** @type {HTMLInputElement} */ (make('input'))
-      tick.type = 'checkbox'
-      tick.checked = true
-      machines.append(field(device.name, tick))
-      return {id: device.id, tick}
-    })
-    const {form, issue} = asked
-    const submit = /** @type {HTMLButtonElement} */ (make('button', '', 'Create Universe'))
-    submit.type = 'submit'
-    submit.className = 'luma-modal-action primary'
-    asked.body.append(
-      field('Universe name', name),
-      machines,
-      make('p', '', 'Selected machines share this knowledge. Your existing Universes stay separate.')
-    )
-    asked.footer.append(
-      act('', 'Cancel', () => asked.close()),
-      submit
-    )
-    form.addEventListener('submit', async event => {
-      event.preventDefault()
-      if (submit.disabled) return
-      const title = universeName(name.value)
-      const members = choices.filter(one => one.tick.checked).map(one => one.id)
-      issue.textContent = !title
-        ? 'Enter a Universe name.'
-        : members.length
-          ? ''
-          : 'Choose at least one paired machine.'
-      if (issue.textContent) return
-      submit.disabled = true
-      const id = crypto.randomUUID()
-      try {
-        await opened.client.change(root => {
-          root.universes ??= []
-          root.universes.push({...newUniverse(), id, name: title, members})
-        })
-      } catch (error) {
-        issue.textContent = error.message
-        submit.disabled = false
-        return
-      }
-      if (disposed) return
-      // Closed while it was written: the list shows it, and nothing is opened over what the person does now.
-      if (sheet !== asked) return void reload().catch(nothing)
-      asked.close()
-      await fetchItems().catch(nothing)
-      const made = items.find(one => one.id === id)
-      open(made ?? {id, origin: 'local', name: title, short: id.slice(0, 8), state: 'open', can: {edit: true}})
-    })
-    name.focus()
   }
 
   // ---------------------------------------------------------------- one graph
@@ -409,9 +352,21 @@ export function mount(host, SHELL, seed, parts = {}) {
 
   // A new name of the drawn graph stands in the strip at once.
   function named(graphDrawn) {
+    marks().catch(nothing)
     if (!current || !graphDrawn.name || graphDrawn.name === current.item.name) return
     current.item.name = graphDrawn.name
     drawStrip()
+  }
+
+  // Which Universe new chats start in, as the graph says it: the strip marks it.
+  async function marks() {
+    if (current?.item.origin !== 'local') return
+    const found = await (await graph('local')).client?.universes?.()
+    if (disposed || !found) return
+    const home = found.find(one => one.default)?.id
+    const changed = items.filter(one => one.origin === 'local' && !!one.default !== (one.id === home))
+    for (const item of changed) item.default = item.id === home
+    if (changed.length) drawStrip()
   }
 
   // ---------------------------------------------------------------- a link

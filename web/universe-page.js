@@ -3,7 +3,8 @@ export {universeClient,universeHttp,universeRelay} from './universe-client.js'
 import {universeId} from './universe-crypto.js'
 import {createBuiltin} from './universe-builtin.js'
 import {loadingShell, sheets} from './loading-shell.js'
-import {addIcon,button,control,el,universeSettings} from './universe-settings.js'
+import {addIcon,button,changeMembers,control,el,universeSettings} from './universe-settings.js'
+import {colourOf} from './universe-colours.js'
 
 export const styles=['/universe.css','/universe-dialog.css','/note-editor.css','/constellation.css']
 
@@ -18,7 +19,7 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,
   void sheets(document,styles)
   const root=el('section','',{class:'universe-page'})
   const header=el('div','',{class:'library-head'})
-  const intro=el('p','Contains your vast acquired knowledge that Luma uses to drive your runs',{class:'library-info'})
+  const intro=el('p','Contains the vast knowledge Luma has acquired and uses to drive your runs: your notes, goals, schedules, workflows and what it learns from you. Each Universe is its own workspace, so work and home stay apart.',{class:'library-info'})
   const status=el('p','',{role:'status'})
   const main=el('div'),toolbar=el('div','',{class:'universe-tools'})
   const nameplate=el('strong','',{class:'universe-name'})
@@ -47,6 +48,32 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,
         else void place(key)
       }))
     }
+    const others=leftOut()
+    if(others.length){
+      palette.append(el('strong','Add a computer to this Universe'))
+      for(const device of others) palette.append(option(device.name,'Laptop',()=>void join(device)))
+    }
+  }
+  // The computers that were left out of this Universe: each can be added at any time.
+  function leftOut(){
+    if(!runtime?.local || !graph.members) return []
+    return devices().filter(device=>!graph.members.includes(device.id))
+  }
+  const askWider=lines=>window.LumaModal.confirm({title:'Use these on more computers?',action:'Allow',
+    fill:sheet=>{sheet.body.append(...lines.map(line=>el('p',line)))}})
+  async function join(device){
+    const ids=[...graph.members,device.id]
+    // All of them: the list goes, so that later ones are in this Universe too.
+    const members=devices().every(one=>ids.includes(one.id))?undefined:ids
+    try{
+      const done=await changeMembers({client,members,ask:askWider,
+        name:id=>devices().find(one=>one.id===id)?.name||id,
+        more:data=>{
+          data.layout??={}
+          data.layout['machine:'+device.id]??=[0,0]
+        }})
+      if(done) changed()
+    }catch(err){error(err)}
   }
   function availableMachines(){
     return graph.machines.filter(m=>!m.former && (!graph.members || graph.members.includes(m.id)))
@@ -60,6 +87,7 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,
   if(below) root.append(below)
   host.replaceChildren(root)
   let graph,pending,dialog,opened,revision=0,disposed=false,needsSync=false,checkedSync=false
+  let isFirst=false,isDefault=false
   async function syncCoordinator(){
     if(disposed || !runtime?.enroll || checkedSync) return
     checkedSync=true
@@ -88,7 +116,10 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,
   const page={navigate,runtime,devices,load,availableMachines,mode,SHELL,
     review:id=>fresh.open('proposal',id,add),addEntry:id=>fresh.open('new-entry',id,add),
     get graph(){return graph},get client(){return client},get dialog(){return dialog},set dialog(value){dialog=value},
-    remove:onDelete,disconnect:onDisconnect,
+    get first(){return isFirst},get isDefault(){return isDefault},
+    makeDefault:()=>storage.makeDefault(selected),askWider,
+    // The first Universe cannot be deleted.
+    get remove(){return isFirst?null:onDelete},disconnect:onDisconnect,
     get disposed(){return disposed}}
   const {close,settings,proposal,editMachine}=universeSettings(page)
   const say=text=>{status.textContent=text}
@@ -135,7 +166,8 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,
   function paint(){
     if(!graph || parked) return
     updateTitle()
-    const name=graph.name||'My Universe'
+    const name=graph.name||(isFirst?'Personal':'My Universe')
+    surface.setAttribute('data-colour',colourOf(graph.colour))
     const code=selected?.slice(0,8)||identity
     nameplate.textContent=name+(code?' · '+code:'')
     nameplate.hidden=!!picker && !picker.hidden
@@ -218,6 +250,9 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,
     const all=[contents,...(contents.universes||[])]
     const chosen=all.find(space=>space.id===universe)||contents
     selected=chosen.id
+    isFirst=!!runtime?.local && chosen===all[0]
+    const home=all[0].home
+    isDefault=all.some(space=>space!==all[0] && space.id===home)?chosen.id===home:chosen===all[0]
     client=selected?storage.scoped(selected):storage
     contents=chosen
     if(disposed || current!==revision) return
