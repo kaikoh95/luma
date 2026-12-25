@@ -16,13 +16,26 @@ import {
   counted,
   turnEnded,
   deadDispatch,
+  approvedForComputer,
   chatApprovalName,
   chatApprovalOf
 } from './engine-contract.js'
 import {canonical, sha, patchDigest, checkKey} from './engine-identity.js'
 import {exactCall, holdOf, leftOf, withinCeiling} from './automation-holds.js'
 import {addressesIn} from './engine-turns.js'
-import {askOn, levels} from './engine-levels.js'
+import {
+  LUMA_CARDS,
+  askOn,
+  levels,
+  ofDraft,
+  ofSchedule,
+  ownMode,
+  personChoice,
+  runMode,
+  silences
+} from './engine-levels.js'
+import {drawnFrom} from './workflow-definition.js'
+import {workflowPlan} from '../web/workflow-plan.js'
 import {turnReaders} from './engine-isolation.js'
 import {nameOf} from './connector-standing.js'
 import {noteFacts} from './products-notes.js'
@@ -69,6 +82,30 @@ const DEVICE_RUN = 'devices.run.'
 const ALWAYS_PRESSED = ['devices.run.shortcut', 'devices.run.session']
 const CHOSEN = ['devices.run.launch', 'devices.run.timer', 'devices.run.volume', 'devices.run.window']
 const ADDRESSED = ['devices.run.open_url', 'devices.run.browse']
+// The modes that only look: a model may name one. 'default' is the program's own setting, which can do anything.
+const LOOKS = ['plan', 'read-only']
+const loose = mode => !mode || mode === 'default'
+const wide = mode => !loose(mode) && !LOOKS.includes(mode)
+// The steps of a drawn workflow by ID, each with its mode and everything that says what it does and where.
+const stepsOf = (drawn, prompt) => {
+  try {
+    const plan = workflowPlan(typeof drawn === 'string' ? JSON.parse(drawn) : drawn)
+    return plan.steps.map(step => {
+      const {references = null} = plan.graph.nodes.find(node => node.id === step.id)
+      const {kind, id, machine = null, text, labels, choice = null, machineInstructions = null} = step
+      const all = [kind, machine, text, labels, choice, machineInstructions, references, prompt]
+      return {id, machine, choice, mode: choice?.permission ?? null, all: JSON.stringify(all)}
+    })
+  } catch {
+    // No drawing: nothing that it names can be saved.
+    return []
+  }
+}
+// What a run read may be for some computers alone.
+const outsideRun = (view, runId, machine) => {
+  const restrictedTo = view.run(runId)?.restrictedTo ?? 'none'
+  return restrictedTo !== 'none' && !restrictedTo.includes(machine)
+}
 const NONE = {...asks.command, runs: 0}
 const SUMMED = Object.keys(NONE).filter(name => name !== 'money')
 
@@ -564,17 +601,82 @@ export function createGate(parts) {
     return rule === 'today' || rule === 'person' || (rule === 'when-asked' && !!review)
   }
 
+  // ---------------------------------------------------------------- the mode that the person chose
+  // A program inside a chat that runs in automatic or in full needs no press for an action of LUMA_CARDS. Only for the
+  // owner's own run on the owner's own computers: never a connection, a member or a guest.
+  function unaskedByMode(view, {row, input, requester, runId, launchId, review}) {
+    const card = LUMA_CARDS[row.id]
+    if (!card || card === 'asks' || review) return false
+    if (fromConnection(requester) || requester.account.standing !== 'owner') return false
+    const launch = view.launch(launchId)?.launch
+    const choice = launch && silences(launch.provider, launch.mode)
+    if (!choice || (card === 'full' && choice !== 'full')) return false
+    // Full access silences a card only where the person pressed for it. A turn with no model call is a chat's message.
+    if (choice === 'full') {
+      const run = view.run(runId)
+      const purpose = run.kind === 'turn' && !run.calls.length ? 'reasoning-only' : 'machine-run'
+      const own = personChoice(view, runId, {machine: launch.machine, provider: launch.provider, purpose})
+      if (!own?.confirmed || silences(launch.provider, own.mode) !== 'full') return false
+    }
+    if ([launch.machine, input.machine].some(id => catalogue.machine(id)?.account !== requester.account.id))
+      return false
+    if (row.id.startsWith(DEVICE_RUN) && catalogue.allows?.({machine: input.machine, action: row.id, input}) !== true)
+      return false
+    return (
+      !ofSchedule(view, runId) &&
+      !ofDraft(view, runId) &&
+      !underCeiling(view, runId) &&
+      !outsideRun(view, runId, input.machine)
+    )
+  }
+
+  // A mode that does more than asking is the person's word alone. A model that names one gets a card with it: for a
+  // task, and for a step that it saves in a workflow. A workflow's own step (no call of a model) has the saved mode.
+  function widensMode(view, {row, input, requester, runId, origin}) {
+    const byModel = origin?.[0] === 'bridge' || (origin?.[0] === 'step' && origin[3] !== 'none')
+    if (!byModel || fromConnection(requester)) return false
+    if (row.id === 'workflows.save') return !!loosened(view, input)
+    if (row.id !== 'tasks.run' || !input.mode || LOOKS.includes(input.mode)) return false
+    if (input.mode === 'default') return !loose(personChoice(view, runId, input)?.mode)
+    return requester.account.standing !== 'owner' || input.mode !== runMode(view, runId, input)
+  }
+
+  // The first step that this save would let do more than the saved workflow and the person's choice do, or null. A
+  // change of anything in a step that has or had a wide mode counts, and so does one that drops a narrow mode.
+  function loosened(view, input) {
+    if (input.remove) return null
+    const item = input.automation ? products.item(view, {kind: 'automation', id: input.automation}) : null
+    const body = item?.body
+    const words = (body?.mode === 'instructions' ? body.nodes[0].instructions : body?.shared) ?? ''
+    const draft = input.draft ? view.row('drafts', input.draft) : null
+    const given = input.drawn ?? (draft ? drawnFrom(draft.body.steps) : body?.drawn)
+    const saved = new Map(stepsOf(body?.drawn, words).map(step => [step.id, step]))
+    const found = stepsOf(given, input.prompt ?? words).find(step => {
+      const was = saved.get(step.id)
+      if (was?.all === step.all) return false
+      if (wide(step.mode) || wide(was?.mode)) return true
+      if (!loose(step.mode)) return false
+      if (was?.mode) return was.mode !== 'default'
+      if (step.mode !== 'default') return false
+      const machine = !step.machine || step.machine === 'mac' ? machineId : step.machine
+      const of = {machine, provider: step.choice.id, automation: input.automation, action: 'automations.run'}
+      return !loose(ownMode(view, {...of, purpose: 'machine-run'}))
+    })
+    return found ? {...found, machine: !found.machine || found.machine === 'mac' ? machineId : found.machine} : null
+  }
+
   // ---------------------------------------------------------------- Approve for this chat (Contract 6.8)
   // The owner's press on one card allowed this action for the rest of the chat: for a step of the owner's own turn in
   // that chat and for nobody else. It has ended with a null setting (Stop, taken back, a move, a sign-out), with the
   // chat, and with a restore of a backup that held it.
-  function chatApproved(view, row, requester, runId, origin) {
+  function chatApproved(view, row, requester, runId, origin, machine = null) {
     if (origin !== 'step' || requester.account.standing !== 'owner') return false
-    const action = chatApprovalOf(view, {action: row.id, requester, run: runId})
+    const action = chatApprovalOf(view, {action: row.id, requester, run: runId, origin})
     if (!action) return false
     const {chat} = view.run(runId)
     const given = view.setting(chatApprovalName(chat))
     if (!given?.actions.includes(action) || given.by.account !== requester.account.id) return false
+    if (approvedForComputer(action) && given.machine !== machine) return false
     const mark = view.text('chatmark_' + chat)
     const {deleted = null, gone = null} = mark ? JSON.parse(mark.text) : {}
     const restored = view.setting('restored')
@@ -586,6 +688,13 @@ export function createGate(parts) {
     view.run(runId)?.restrictedTo === 'none' &&
     !underCeiling(view, runId) &&
     chatApproved(view, row, requester, runId, origin)
+  // The same press, for an action on the computer of that card. Not what a restriction or an imported ceiling holds.
+  const coveredHere = (view, row, input, requester, runId, origin) =>
+    approvedForComputer(row.id) &&
+    !restrictedStep(view, runId, row, input) &&
+    !underCeiling(view, runId) &&
+    !outsideRun(view, runId, input.machine) &&
+    chatApproved(view, row, requester, runId, origin, input.machine)
   // Stop ends it at once: the entry that takes the setting away, for a run of a chat that has one.
   function chatApprovalEnd(view, runId) {
     const chat = view.run(runId)?.chat
@@ -809,7 +918,8 @@ export function createGate(parts) {
       chat,
       review = false,
       budget = budgetOf(row),
-      about = null
+      about = null,
+      origin = null
     }
   ) {
     const draft = row.effect === 'draft'
@@ -825,6 +935,17 @@ export function createGate(parts) {
     const stands = chat ?? view.run(runId)?.chat ?? null
     if (stands && view.row('chats', stands)) pinned.push(pinOf(view, {kind: 'chat', id: stands}))
     let launch = null
+    // A save that widens a step shows the step's computer, program and mode beside the drawing itself.
+    const widened = row.id === 'workflows.save' ? loosened(view, input) : null
+    if (widened)
+      launch = {
+        machine: widened.machine,
+        provider: widened.choice?.id ?? null,
+        model: null,
+        effort: null,
+        mode: widened.mode ?? 'default',
+        routeRevision: null
+      }
     if (!candidates.length && WORDS.includes(row.id)) {
       if (row.id === 'automations.run') {
         launch = {
@@ -905,7 +1026,15 @@ export function createGate(parts) {
       chat: stands,
       ai,
       limited: limitedOf(view, row, input, requester, review, runId, operation),
-      forChat: candidates.length ? null : chatApprovalOf(view, {action: row.id, requester, run: runId}),
+      forChat: candidates.length
+        ? null
+        : chatApprovalOf(view, {
+            action: row.id,
+            requester,
+            run: runId,
+            // A card that is made again reads the origin of the operation that is held by then.
+            origin: origin ?? view.operation(operation)?.origin
+          }),
       expires
     })
     if (!made.ok) no(made.code, '7')
@@ -1158,7 +1287,8 @@ export function createGate(parts) {
     if (exact && row.effect === 'draft') admission.review = false
     // Approve for this chat: the draft is saved by the order of an owner without review, as if none was asked for.
     if (admission.review && savedForChat(view, row, requester, call.run, origin?.[0])) admission.review = false
-    const allowed = row.effect !== 'draft' && chatApproved(view, row, requester, call.run, origin?.[0])
+    const covered = !call.review && !admission.review && coveredHere(view, row, input, requester, call.run, origin?.[0])
+    const allowed = covered || (row.effect !== 'draft' && chatApproved(view, row, requester, call.run, origin?.[0]))
     const unpressed =
       exact ||
       ((origin?.[0] === 'step' || (!origin && call.entry === 'start')) &&
@@ -1172,11 +1302,19 @@ export function createGate(parts) {
           reviewed: origin ? runAdmission(view, call.run)?.review : admission.review,
           first: true
         }))
+    const unasked =
+      !candidates &&
+      origin?.[0] === 'bridge' &&
+      unaskedByMode(view, {row, input, requester, runId: call.run, launchId: origin[2], review: admission.review})
+    // Kept, so that the hand-over and the effect judge as this did.
+    if (unasked || covered) admission.unasked = true
     let needs = candidates
       ? 'choice'
-      : !unpressed &&
-          !allowed &&
-          pressNeeded(view, row, requester, input, admission.review, call.run, flagged, rights.all)
+      : widensMode(view, {row, input, requester, runId: call.run, origin}) ||
+          (!unasked &&
+            !unpressed &&
+            !allowed &&
+            pressNeeded(view, row, requester, input, admission.review, call.run, flagged, rights.all))
         ? 'press'
         : 'none'
     // NEEDS A PRESS: asked here, once, and nowhere else at this point.
@@ -1228,6 +1366,7 @@ export function createGate(parts) {
         operation,
         candidates: candidates ?? [],
         asker,
+        origin: origin?.[0],
         runId: call.run,
         chat: call.chat,
         review: admission.review,
@@ -1485,7 +1624,11 @@ export function createGate(parts) {
     read5(view, requester, row, input, dispatch.target, readBy, [], dispatch.operation)
     fresh5(view, input)
     precheck5(view, row, input, dispatch.target, requester, dispatch.operation)
-    const owed = dispatch.admission.review || restrictedStep(view, stored.run, row, input)
+    // A card that stood for this dispatch and was never pressed is owed again.
+    const owed =
+      dispatch.admission.review ||
+      restrictedStep(view, stored.run, row, input) ||
+      hadCard(view, dispatch.operation, ASKS)
     const press = (fromConnection(requester) && !rights.all) || (owed && !view.answered(dispatch.operation, ['start']))
     const ask = press ? {...asks.dispatch, runs: 0, raises: 1} : asks.dispatch
     const held = place(view, requester, ask, dispatch.operation, stored.run)
@@ -1597,9 +1740,15 @@ export function createGate(parts) {
           reviewed: admission.review,
           first: false
         }))
+    // The person's mode let it through, unless what its run read has been restricted since.
+    const free =
+      admission.unasked === true &&
+      !outsideRun(view, runId, input.machine) &&
+      (origin !== 'step' || coveredHere(view, row, input, requester, runId, origin))
     const need = commitStep
       ? !!approvalOf && hadCard(view, approvalOf)
-      : !unpressed &&
+      : !free &&
+        !unpressed &&
         (pressNeeded(view, row, requester, input, admission.review, runId, undefined, rights.all) || pressed)
     let raise = null,
       standing = null

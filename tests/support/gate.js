@@ -623,7 +623,7 @@ export async function gateWorld({registry = shipped, connect = true} = {}) {
     })
 
   // A launch of the run, open until it is settled, and with it the capability of its tool calls.
-  w.seedLaunch = async (seeded, {operation = 'op_launch', on = machine, under = seeded.operation} = {}) => {
+  w.seedLaunch = async (seeded, {operation = 'op_launch', on = machine, under = seeded.operation, more = {}} = {}) => {
     const started = launch({
       operation,
       run: seeded.run,
@@ -631,7 +631,8 @@ export async function gateWorld({registry = shipped, connect = true} = {}) {
       provider: 'synthetic',
       workspace,
       requester: actor(seeded.requester),
-      actor: actor(seeded.requester)
+      actor: actor(seeded.requester),
+      ...more
     })
     await w.append([{type: 'launch.intended', launch: started, attempt: 1, label: null}], [], {
       requester: seeded.requester,

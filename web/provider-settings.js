@@ -15,10 +15,77 @@ const SCAN_WAITS = [2000, 8000]
 const PLATFORMS = {macos: 'macOS', windows: 'Windows', linux: 'Linux'}
 
 // The labels of today (hub/cli-preferences.js:34-50), by provider and mode ID.
+const AUTOMATIC_NAME = 'Automatic, asks rarely',
+  FULL_NAME = 'Full access',
+  OWN_SETTING = 'Program’s own setting'
 const MODES = {
-  codex: {automatic: 'Automatic review', 'read-only': 'Read only', 'workspace-write': 'Workspace write'},
-  claude: {dontAsk: 'Don’t ask', auto: 'Automatic review', plan: 'Plan only', acceptEdits: 'Accept edits'},
-  'gemini-cli': {auto_edit: 'Automatic edits', plan: 'Plan only', default: 'Standard review'}
+  codex: {
+    automatic: AUTOMATIC_NAME,
+    'danger-full-access': FULL_NAME,
+    'read-only': 'Read only',
+    'workspace-write': 'Workspace write'
+  },
+  claude: {
+    auto: AUTOMATIC_NAME,
+    bypassPermissions: FULL_NAME,
+    manual: 'Ask each time',
+    dontAsk: 'Refuse what is not allowed yet',
+    plan: 'Plan only',
+    acceptEdits: 'Accept edits'
+  },
+  'gemini-cli': {yolo: FULL_NAME, auto_edit: 'Automatic edits', plan: 'Plan only', default: 'Standard review'}
+}
+const AUTOMATIC = ['auto', 'automatic'],
+  FULL = ['bypassPermissions', 'danger-full-access', 'yolo']
+// Automatic first, then full access, then the rest as the program names them.
+const rank = id => (AUTOMATIC.includes(id) ? 0 : FULL.includes(id) ? 1 : 2)
+// What full access means, and what Luma no longer asks in it (the 'full' lines of LUMA_CARDS in hub/engine-levels.js).
+const fullWords = (program, computer) =>
+  `On ${computer}, ${program} runs any command as you, changes and deletes any file and does not ask, also where that sends or pays. Schedules that use this choice do the same with nobody watching.`
+// A full access from before the button: what it does until the person presses it.
+const PIN_WAITS = 'Not confirmed yet: the program has full access, and Luma still asks its own questions.',
+  DEFAULT_WAITS = 'Not confirmed yet: this is not used until you confirm it.'
+const FULL_REACH =
+  'Luma stops asking too, also before a Shortcut or a new terminal session. A Shortcut can send messages or pay.'
+
+/**
+ * The mode that a run takes where its own choice names none, or null for the program's own setting. As ownChoice in
+ * hub/engine-levels.js, over what providers.list says: only this computer's pins, only the role of this purpose, and
+ * a default in full only where the person confirmed it.
+ * @param {any} listed
+ * @param {{name?: string | null, machine: string, provider: string, feature?: string | null, purpose?: string}} of
+ */
+export function chosenMode(listed, {name = null, machine, provider, feature = 'chat', purpose = 'reasoning-only'}) {
+  const action = listed.features?.find(one => one.feature === feature)?.action
+  const names = [name, action && 'route.feature.' + action, 'route.role.' + purpose]
+  if (purpose === 'machine-run') names.push('route.machine.' + machine)
+  const pin = names
+    .map(one => listed.choices.find(choice => choice.name === one)?.pin)
+    .find(one => one?.machine === machine && one.provider === provider && one.mode)
+  if (pin) return pin.mode
+  const program = listed.machines
+    .find(one => one.id === machine)
+    ?.providers.find(one => one.provider === provider)?.program
+  const mode = program?.modes?.[feature ?? 'default'] ?? program?.modes?.default ?? null
+  return FULL.includes(mode) && !program.confirmed ? null : mode
+}
+
+// A choice with a mode, and the mark that the person pressed for full access where that is the mode.
+const withMode = (pin, mode) => {
+  const {confirmed: _, ...rest} = pin
+  return {...rest, mode, ...(FULL.includes(mode) && {confirmed: true})}
+}
+// A program's defaults with new modes. The mark stays only while one of them is full, and a press sets it.
+const withModes = (program, modes, pressed) => {
+  const {confirmed, ...rest} = program
+  const full = Object.values(modes).some(mode => FULL.includes(mode))
+  return {...rest, modes, ...(full && (pressed || confirmed) && {confirmed: true})}
+}
+
+/** The quiet line of a chat whose program does not ask, or null where it asks as usual. */
+export function modeLine(program, mode) {
+  if (FULL.includes(mode)) return `${program} has full access in this chat.`
+  return AUTOMATIC.includes(mode) ? `${program} runs on automatic in this chat.` : null
 }
 const WORDS = {
   consent_needed: 'Agree to this connection first.',
@@ -69,6 +136,9 @@ function editor(document, shell, {clock}, draw, local = null) {
   let failed = null
   /** @type {any} */
   let asking = null
+  // A full access that was picked and not yet pressed: nothing is written before the button.
+  /** @type {any} */
+  let widening = null
   let disposed = false,
     queue = /** @type {Promise<any>} */ (Promise.resolve()),
     reads = 0,
@@ -339,15 +409,100 @@ function editor(document, shell, {clock}, draw, local = null) {
       change(next || null)
     )
   }
-  const modeSelect = (key, label, provider, value, change) => {
+  const modeName = (provider, id) => MODES[provider.provider]?.[id] ?? id
+  // computer says where full access would hold. follows is the mode that an empty choice takes, and own offers the
+  // program's own setting beside it.
+  // unconfirmed says that the value shown is a full access that nobody pressed for, and what that means here.
+  const modeSelect = (
+    key,
+    label,
+    provider,
+    value,
+    change,
+    {computer, follows = null, own = false, unconfirmed = /** @type {string | null} */ (null)}
+  ) => {
     const names = MODES[provider.provider] ?? {}
     // 'default' is the program's own, unless the program has a mode of that name.
-    const ids = provider.modes.filter(id => id !== 'default' || names.default)
-    if (value && !ids.includes(value)) ids.push(value)
+    const ids = provider.modes.filter(id => id !== 'default' || names.default).sort((a, b) => rank(a) - rank(b))
+    if (value && value !== 'default' && !ids.includes(value)) ids.push(value)
     if (!ids.length) return null
-    return select(key, label, [['', 'Program default'], ...ids.map(id => [id, names[id] ?? id])], value ?? '', next =>
-      change(next || null)
+    const applies = follows && (follows !== 'default' || names.default) ? follows : null
+    const options = [['', applies ? `Follow the default (${modeName(provider, applies)})` : OWN_SETTING]]
+    if (!names.default && (value === 'default' || (own && applies))) options.push(['default', OWN_SETTING])
+    options.push(...ids.map(id => [id, modeName(provider, id)]))
+    const field = select(key, label, options, value ?? '', next => {
+      widening = null
+      if (!FULL.includes(next)) return change(next || null)
+      // The mode that stands already is written by its button alone.
+      if (next === value) return
+      widening = {key, mode: next}
+      wanted = key + ':full:no'
+      render()
+    })
+    const asked = widening?.key === key ? widening.mode : null
+    const waits = !asked && unconfirmed && FULL.includes(value) ? value : null
+    if (!asked && !waits) return field
+    const box = node('div', 'ls-consent')
+    if (waits) box.append(node('p', 'ls-problem', unconfirmed))
+    box.append(node('p', '', fullWords(provider.label, computer)), node('p', '', FULL_REACH))
+    box.append(
+      button(key + ':full:yes', 'Use full access', () => {
+        widening = null
+        wanted = key
+        change(asked ?? waits)
+      })
     )
+    if (asked)
+      box.append(
+        button(key + ':full:no', 'Cancel', () => {
+          widening = null
+          wanted = key
+          render()
+        })
+      )
+    const both = node('div', 'ls-picker')
+    both.append(field, box)
+    return both
+  }
+
+  // The mode of a picker's pin. The one list of AIs keeps it as the program's default, so that it holds in every chat
+  // and after a change of the AI and back.
+  function pinMode(key, name, main, pin, p, pick) {
+    const machine = machineOf(pin.machine)
+    const program = {model: null, effort: null, modes: {}, ...p.program}
+    const computer = machine?.name ?? pin.machine
+    if (!main) {
+      const feature = data.features.find(one => name === 'route.feature.' + one.action)?.feature
+      const listed = {...data, choices: data.choices.filter(one => one.name !== name)}
+      // A step of a workflow reads what the workflows do, and it and the tasks read the AI of tasks.
+      const tasks = name === 'step' || name === AGENTS || name.startsWith('route.machine.')
+      const follows = chosenMode(listed, {
+        machine: pin.machine,
+        provider: pin.provider,
+        feature: name === 'step' ? 'goals' : (feature ?? 'chat'),
+        purpose: tasks && feature !== 'schedules' ? 'machine-run' : 'reasoning-only'
+      })
+      return modeSelect(key, 'Permission mode', p, pin.mode, mode => pick(withMode(pin, mode)), {
+        computer,
+        follows,
+        own: name.startsWith('route.chat.'),
+        // A step holds no mark: its drawing keeps the mode alone.
+        unconfirmed: name === 'step' || pin.confirmed ? null : PIN_WAITS
+      })
+    }
+    const change = async mode => {
+      const modes = {...program.modes}
+      if (mode) modes.default = mode
+      else delete modes.default
+      if (pin.mode) await pick(withMode(pin, null))
+      const pressed = FULL.includes(mode)
+      await choose(`providers.program.${pin.machine}.${pin.provider}`, withModes(program, modes, pressed))
+    }
+    const confirmed = pin.mode ? pin.confirmed : program.confirmed
+    return modeSelect(key, 'Permission mode', p, pin.mode ?? program.modes.default ?? null, change, {
+      computer,
+      unconfirmed: confirmed ? null : pin.mode ? PIN_WAITS : DEFAULT_WAITS
+    })
   }
 
   // One choice of a route: provider, then model, effort and mode.
@@ -407,7 +562,7 @@ function editor(document, shell, {clock}, draw, local = null) {
           moreModels(key, pin.machine, pin.provider),
           p.type === 'cli' ? otherModel(key, model => set({model})) : null,
           effortSelect(key + ':effort', efforts, pin.effort, effort => set({effort})),
-          modeSelect(key + ':mode', 'Permission mode', p, pin.mode, mode => set({mode}))
+          pinMode(key + ':mode', name, main, pin, p, pick)
         ].filter(Boolean)
       )
     }
@@ -757,12 +912,26 @@ function mount(host, shell, ports) {
     const value = {model: null, effort: null, modes: {}, ...p.program}
     const set = change => ui.choose(name, {...value, ...change})
     const mode = (which, label) =>
-      ui.modeSelect(`${key}:mode:${which}`, label, p, value.modes[which] ?? null, next => {
-        const modes = {...value.modes}
-        if (next) modes[which] = next
-        else delete modes[which]
-        set({modes})
-      })
+      ui.modeSelect(
+        `${key}:mode:${which}`,
+        label,
+        p,
+        value.modes[which] ?? null,
+        next => {
+          const modes = {...value.modes}
+          if (next) modes[which] = next
+          else delete modes[which]
+          ui.choose(name, withModes(value, modes, FULL.includes(next)))
+        },
+        {
+          computer: machine.name,
+          follows:
+            which === 'default' || (FULL.includes(value.modes.default) && !value.confirmed)
+              ? null
+              : (value.modes.default ?? null),
+          unconfirmed: value.confirmed ? null : DEFAULT_WAITS
+        }
+      )
     const box = node('div', 'ls-picker')
     box.append(
       ...[

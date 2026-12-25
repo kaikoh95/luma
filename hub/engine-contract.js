@@ -637,15 +637,40 @@ export const deadDispatch = step =>
 // setting chat_approval.<chat> holds {actions: [one action ID], at, by}, and null once it has ended.
 const NOTE_DRAFTS = ['notes.draft.new', 'notes.draft.change']
 const HANDS = ['coordinator', 'web', 'device']
+// The actions of Luma's own models that one press covers for one computer. Not here, and so always asked: a Shortcut
+// and a new terminal session, and the actions in a page or a Beam tab, since a card cannot bind the website that a
+// later step of the same tab stands on.
+const ON_A_COMPUTER = [
+  ...[
+    'timer',
+    'launch',
+    'volume',
+    'window',
+    'open_url',
+    'browse',
+    'maps',
+    'clipboard',
+    'reminder',
+    'ask_ai',
+    'note'
+  ].map(name => 'devices.run.' + name),
+  'desktop.inspect',
+  'desktop.activate',
+  'machines.command'
+]
+/** Whether an approval for a chat of this action is one for a computer. @param {string} action */
+export const approvedForComputer = action => ON_A_COMPUTER.includes(action)
 /** @param {string} chat */
 export const chatApprovalName = chat => 'chat_approval.' + chat
 
 // The action that a press on the card of this call can allow for the rest of its chat, else null. The call is a step
 // of the owner's own turn in a chat: asked in words by the owner's own hand, with no connection, schedule, goal,
 // member or delegated run behind it. A draft of a note stands for its Save.
-/** @param {any} view @param {{action: string, requester: any, run: string | null}} call */
-export function chatApprovalOf(view, {action, requester, run: runId}) {
-  const allows = NOTE_DRAFTS.includes(action) ? 'notes.save' : action === 'notes.publish' ? action : null
+// An action on a computer is covered only as a step of a model of Luma's: a program in a chat has its own mode.
+/** @param {any} view @param {{action: string, requester: any, run: string | null, origin?: string | null}} call */
+export function chatApprovalOf(view, {action, requester, run: runId, origin}) {
+  const direct = action === 'notes.publish' || (origin === 'step' && approvedForComputer(action)) ? action : null
+  const allows = NOTE_DRAFTS.includes(action) ? 'notes.save' : direct
   const run = allows && runId ? view.run(runId) : null
   if (!run?.chat || run.kind !== 'turn' || run.parent || run.automation || run.draftedBy || run.about) return null
   if (!HANDS.includes(requester.kind) || requester.origin !== 'none') return null

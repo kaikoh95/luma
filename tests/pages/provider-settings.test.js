@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {load, scoped, stepChoice} from '../../web/provider-settings.js'
+import {load, scoped, stepChoice, chosenMode} from '../../web/provider-settings.js'
 import {clock as scripted} from '../support/clock.js'
 import {fakeDocument, flush} from './dom.js'
 
@@ -407,11 +407,11 @@ test('a pin that nobody agreed to shows why and asks for the yes, without saying
   assert.doesNotMatch(at.text(), /This connection has changed/)
 })
 
-test('each mode that hub/cli-preferences.js can give shows its label of today, and an unknown one its ID', async () => {
+test('each mode that hub/cli-preferences.js can give shows its name, automatic and full access first, and an unknown one its ID', async () => {
   const modes = {
     codex: ['automatic', 'read-only', 'workspace-write'],
-    claude: ['dontAsk', 'auto', 'plan', 'acceptEdits', 'brandNew'],
-    'gemini-cli': ['auto_edit', 'plan', 'default']
+    claude: ['dontAsk', 'auto', 'plan', 'acceptEdits', 'bypassPermissions', 'manual', 'brandNew'],
+    'gemini-cli': ['auto_edit', 'plan', 'default', 'yolo']
   }
   const data = listed({
     machines: [
@@ -428,9 +428,17 @@ test('each mode that hub/cli-preferences.js can give shows its label of today, a
       .options(`program:m1:${name}:mode:default`)
       .slice(1)
       .map(option => option[1])
-  assert.deepEqual(labels('codex'), ['Automatic review', 'Read only', 'Workspace write'])
-  assert.deepEqual(labels('claude'), ['Don’t ask', 'Automatic review', 'Plan only', 'Accept edits', 'brandNew'])
-  assert.deepEqual(labels('gemini-cli'), ['Automatic edits', 'Plan only', 'Standard review'])
+  assert.deepEqual(labels('codex'), ['Automatic, asks rarely', 'Read only', 'Workspace write'])
+  assert.deepEqual(labels('claude'), [
+    'Automatic, asks rarely',
+    'Full access',
+    'Refuse what is not allowed yet',
+    'Plan only',
+    'Accept edits',
+    'Ask each time',
+    'brandNew'
+  ])
+  assert.deepEqual(labels('gemini-cli'), ['Full access', 'Automatic edits', 'Plan only', 'Standard review'])
   await at.pick('program:m1:claude:mode:chat', 'plan')
   assert.deepEqual(at.sent(), [
     {name: 'providers.program.m1.claude', value: {model: null, effort: null, modes: {chat: 'plan'}}}
@@ -564,4 +572,44 @@ test('choosing an AI sets the AI that answers and the AI of tasks, and grants no
     {name: 'route.role.reasoning-only', value: pin('m1', 'claude')},
     {name: 'route.role.machine-run', value: pin('m1', 'claude')}
   ])
+})
+
+test('full access is written only after its button, and the one list of AIs keeps it as the program default', async () => {
+  const data = listed({
+    choices: [choice('route.role.reasoning-only', pin('m1', 'claude')), choice('route.role.machine-run')]
+  })
+  data.machines[0].providers[1].modes = ['default', 'auto', 'bypassPermissions']
+  const at = await page({data})
+  await at.pick('planner:mode', 'bypassPermissions')
+  assert.deepEqual(at.sent(), [])
+  assert.match(at.text(), /Luma stops asking too, also before a Shortcut/)
+  await at.press('planner:mode:full:no')
+  assert.deepEqual(at.sent(), [])
+  await at.pick('planner:mode', 'bypassPermissions')
+  await at.press('planner:mode:full:yes')
+  assert.deepEqual(at.sent(), [
+    {
+      name: 'providers.program.m1.claude',
+      value: {model: null, effort: null, modes: {default: 'bypassPermissions'}, confirmed: true}
+    }
+  ])
+})
+
+test('the mode that a choice follows is that of the hub, and a full access that nobody pressed for is confirmed by one press', async () => {
+  const full = {model: null, effort: null, modes: {default: 'bypassPermissions'}}
+  const data = listed({
+    choices: [
+      choice('route.role.reasoning-only', pin('m1', 'claude')),
+      choice('route.role.machine-run', pin('m1', 'claude', {mode: 'plan'}))
+    ]
+  })
+  data.machines[0].providers[1].modes = ['default', 'plan', 'bypassPermissions']
+  data.machines[0].providers[1].program = full
+  const of = {machine: 'm1', provider: 'claude'}
+  assert.equal(chosenMode(data, of), null)
+  assert.equal(chosenMode(data, {...of, purpose: 'machine-run'}), 'plan')
+  const at = await page({data})
+  assert.match(at.text(), /is not used until you confirm it/)
+  await at.press('planner:mode:full:yes')
+  assert.deepEqual(at.sent(), [{name: 'providers.program.m1.claude', value: {...full, confirmed: true}}])
 })

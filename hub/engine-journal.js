@@ -133,10 +133,14 @@ const switches = shape(
 const goodSwitches = (schema, recordOf) => (value, at) =>
   schema(value, at) ?? (value.switches === null || read(recordOf(value)).ok ? null : at + '.switches')
 const admission = goodSwitches(
-  shape({
-    ...words('via connection grant epoch registry standing constellation review at'),
-    switches: nullable(switches)
-  }),
+  // unasked: the mode that the person chose let this step through without a press.
+  later(
+    {
+      ...words('via connection grant epoch registry standing constellation review at'),
+      switches: nullable(switches)
+    },
+    {unasked: oneOf(true)}
+  ),
   ({connection, switches}) => ({id: connection, switches})
 )
 // A person's, or the standing grant that let the call through (Contract 5.25): that one has no surface and no card.

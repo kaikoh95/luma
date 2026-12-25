@@ -3,12 +3,16 @@ import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {createHistory} from '../../hub/chat-history.js'
 import {createAsked} from '../../hub/connector-asked.js'
+import {createRoutes} from '../../hub/engine-routes.js'
+import {createTurns} from '../../hub/engine-turns.js'
+import {machine, route} from '../support/gate.js'
 import {createWorld, ids, machineList} from '../support/world.js'
 
 // Claude Code on the desk, first in the catalogue, for a call and for a run.
 async function open(t, options) {
   const [hub, desk, laptop] = machineList()
-  const claude = {...desk.providers[0], holds: ['reasoning-only', 'machine-run']}
+  const permissions = ['default', 'plan', 'bypassPermissions']
+  const claude = {...desk.providers[0], holds: ['reasoning-only', 'machine-run'], permissions}
   const w = await createWorld({machines: [{...desk, providers: [claude]}, hub, laptop], ...options})
   t.after(() => w.close())
   return w
@@ -96,4 +100,84 @@ test("An allowed program's message and task both run to their end, with the AI p
   const ran = await w.done(w.start('tasks.run', task, {by: w.agent}))
   assert.equal(ran.state, 'reported', ran.problem?.code)
   assert.equal(w.machines.launches.length, 2)
+})
+
+test('full as the default of the program holds in a chat with its own model, in a hand-over and for no connection', async t => {
+  const hand = {name: 'hand_over', input: {machine: ids.desk, provider: 'claude', goal: 'Run the checks.'}}
+  const w = await open(t, {lines: [{use: [hand]}]})
+  w.machines.script(says('One.'), says('Two.'), says('Three.'))
+  const hubRequester = {
+    kind: 'coordinator',
+    id: ids.coordinator,
+    account: ids.account,
+    machine: ids.coordinator,
+    grant: 'none',
+    origin: 'none'
+  }
+  const head = {epoch: 1, workspace: ids.workspace, account: ids.account, run: null, step: null, operation: null}
+  const set = (name, value) => ({...head, requester: hubRequester, type: 'setting', name, value})
+  await w.parts.journal.transact(
+    () => ({
+      entries: [
+        set('providers.program.' + ids.desk + '.claude', {
+          model: null,
+          effort: null,
+          modes: {default: 'bypassPermissions'},
+          confirmed: true
+        }),
+        // The chat's own choice of a model, with no mode.
+        set('route.chat.' + ids.chat, {machine: ids.desk, provider: 'claude', model: null, effort: null, mode: null})
+      ],
+      changes: []
+    }),
+    {flush: true, lane: 'owner'}
+  )
+
+  await w.ask('hi', {chat: ids.chat})
+  // The chat then takes a model of Luma's, which hands its task over.
+  const luma = {machine: ids.coordinator, provider: 'model', model: null, effort: null, mode: null}
+  await w.parts.journal.transact(() => ({entries: [set('route.chat.' + ids.chat, luma)], changes: []}), {
+    flush: true,
+    lane: 'owner'
+  })
+  await w.ask('check it', {chat: ids.chat})
+  assert.equal(w.models.calls.length, 1)
+  const modes = w.machines.launches.map(started => started.launch.mode)
+  assert.deepEqual(modes, ['bypassPermissions', 'bypassPermissions'])
+
+  const task = {goal: 'List the folder', machine: ids.desk, provider: 'claude'}
+  const record = {...w.view.connection('conn_agent'), access: 'all'}
+  await w.parts.journal.transact(
+    () => ({entries: [{...head, requester: hubRequester, type: 'connection', record}], changes: []}),
+    {flush: true, lane: 'owner'}
+  )
+  await w.done(w.start('tasks.run', task, {by: w.agent}))
+  assert.equal(w.machines.launches.at(-1).launch.mode, 'default')
+})
+
+test('a scheduled ask takes the Schedules mode and no pin of a chat', () => {
+  const claude = route({provider: 'claude', type: 'cli', permissions: ['default', 'plan', 'bypassPermissions']})
+  const turns = createTurns({
+    context: {},
+    routes: createRoutes(),
+    limits: {},
+    models: {},
+    catalogue: {routes: () => [claude]},
+    newId: prefix => prefix + '1',
+    clock: {now: () => 1}
+  })
+  const pin = {machine, provider: 'claude', model: null, effort: null, mode: null}
+  const settings = {
+    'route.role.reasoning-only': pin,
+    ['providers.program.' + machine + '.claude']: {
+      model: null,
+      effort: null,
+      modes: {default: 'bypassPermissions', schedules: 'plan'},
+      confirmed: true
+    }
+  }
+  const view = {setting: name => settings[name] ?? null, run: () => null, row: () => null}
+  const requester = {kind: 'schedule', account: {standing: 'owner'}, grant: 'none', origin: 'none'}
+  const asked = {run: 'run_1', requester, rights: {providers: 'all'}, input: {text: 'x'}, chat: null, pinned: null}
+  assert.equal(turns.first(view, asked).whole?.mode, 'plan')
 })

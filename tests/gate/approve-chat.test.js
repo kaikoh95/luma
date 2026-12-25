@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {asks, chatApprovalsEnded} from '../../hub/engine-contract.js'
 import {sha} from '../../hub/engine-identity.js'
-import {account, channel, gateWorld, ownerAuthor} from '../support/gate.js'
+import {account, channel, gateWorld, machine, other, ownerAuthor, registry} from '../support/gate.js'
 
 const NAME = 'chat_approval.chat_1'
 const MEMBER = 'a11ce000-0000-4000-8000-0000000000b1'
@@ -102,4 +102,43 @@ test('it is refused for every action that needs proof of presence', async () => 
   assert.deepEqual([pressed.ok, pressed.code, pressed.entries], [false, 'invalid_input', []])
   assert.equal(w.view.handoff(handoff.id).state, 'open')
   assert.equal(w.view.setting('chat_approval.chat_agent'), null)
+})
+
+test('one press covers the same action on the same computer in that chat, and nothing beside it', async () => {
+  const w = await gateWorld({registry})
+  w.catalogue.allows = () => true
+  const app = (seeded, on = machine, more = {}) => ({
+    ...w.stepCall(seeded, {
+      action: 'devices.run.launch',
+      input: {machine: on, action: 'launch', app: 'App ' + ++count},
+      ...more
+    }),
+    origin: ['step', seeded.run, count, 'call_' + count, 0]
+  })
+  const seeded = await w.seedRun()
+  const call = app(seeded)
+  const answer = await w.admit(call, {step: 1})
+  assert.equal(answer.raise.card.forChat, 'devices.run.launch')
+  const pressed = await w.answer(await w.raise(call, answer, {step: 1}), {decision: 'approve', choice: 'chat'})
+  assert.equal(pressed.ok, true, pressed.code)
+
+  const next = app(seeded)
+  const covered = await w.admit(next, {step: 2})
+  assert.deepEqual([covered.needs, covered.admission.unasked], ['none', true], covered.code)
+  const effect = await w.check({
+    ...next,
+    point: 'effect',
+    channel: null,
+    operation: covered.operation,
+    origin: null,
+    admission: null
+  })
+  assert.deepEqual([effect.ok, effect.needsApprover], [true, false], effect.code)
+
+  await w.put('chat', 'chat_2')
+  const pressNeeded = async call => (await w.check(call)).needs
+  assert.equal(await pressNeeded(app(await w.seedRun({chat: 'chat_2'}))), 'press')
+  assert.equal(await pressNeeded(app(seeded, other)), 'press')
+  assert.equal(await pressNeeded(app(await w.seedRun({requester: w.schedule}))), 'press')
+  assert.equal(await pressNeeded(app(seeded, machine, {review: true})), 'press')
 })
