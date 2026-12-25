@@ -208,7 +208,12 @@ export function projectGraph({graph, version, origin, scope, account, workspace,
           scope: words,
           kind: text(entry.kind || 'Note'),
           learned: learning
-            ? {event: learning.event ?? null, action: learning.action ?? null, at: learning.date ?? null}
+            ? {
+                event: learning.event ?? null,
+                action: learning.action ?? null,
+                at: learning.date ?? null,
+                ...(learning.kind && {kind: learning.kind})
+              }
             : null,
           original: original ? {id: original.id, name: text(original.name), type: text(original.type)} : null,
           foundOn: apply === 'found' && !everywhere && onMachines.length ? onMachines : null,

@@ -105,6 +105,7 @@ const forms = {
           tags: [...(row.body.tags ?? []), ...(row.body.themes ?? [])],
           text: row.body.text,
           standing: row.body.apply === 'always',
+          preference: row.body.learned?.kind === 'preference',
           themes: row.body.themes ?? [],
           at: row.body.at
         }

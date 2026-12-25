@@ -101,3 +101,17 @@ test('a long note goes along as the passages around the words, at most 4,000 byt
   assert.ok(Buffer.byteLength(value.text) <= 4000)
   assert.deepEqual([value.part, value.id], [true, 'long'])
 })
+
+test('a learned preference goes along with a request that shares no word with it', () => {
+  const found = along(
+    [
+      entry(1, 'Short', {text: 'Keep it short.', learning: {event: 'les_1', kind: 'preference'}}),
+      entry(2, 'Harbour', {text: 'Moorings.', learning: {event: 'les_2', kind: 'way'}})
+    ],
+    'the kestrel'
+  )
+  assert.deepEqual(
+    found.items.map(one => [one.row.title, one.how]),
+    [['Short', 'lesson']]
+  )
+})

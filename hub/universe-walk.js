@@ -18,6 +18,9 @@ const DAY = 86400000
 // How many workflows are offered, and what they hold together.
 const MOST_WORKFLOWS = 3
 const OFFER_BYTES = 1500
+// The newest preferences that Luma learned go along each time, for they match no word of a request.
+const MOST_PREFERENCES = 5
+const PREFERENCE_BYTES = 1000
 
 /** @param {{kind: string, id: string}} reference the reference that the word @System makes */
 export const isSystem = ({kind, id}) => kind === 'universe-entry' && id === 'system'
@@ -188,7 +191,7 @@ function workflowsOf(view, offers, fitting, named, out) {
  *   locale?: string, offers?: {unattended: boolean, blocked: (row: any) => string | null,
  *   computers: (row: any) => string[]} | null}} of allowed judges a row for the readers, and for more computers that
  *   will read it. standingBytes: what of the standing instructions goes along. offers: where workflows may be offered.
- * @returns {{items: {row: any, value: any, how: 'match' | 'arrow'}[], standing: any[],
+ * @returns {{items: {row: any, value: any, how: 'match' | 'arrow' | 'lesson'}[], standing: any[],
  *   near: {kind: string, id: string, title: string, universe?: string}[], left: any[], cut: boolean,
  *   workflows: {row: any, value: any}[]}}
  *   cut: one did not fit
@@ -304,6 +307,22 @@ export function walk({
     }
     used += size
     whole.push({row, value, how})
+  }
+
+  let preferred = PREFERENCE_BYTES
+  const preferences = index
+    .forms()
+    .filter(form => form.preference)
+    .map(form => entryOf(form.id))
+    .filter(row => !seen.has(row.id) && readable(row) && row.body.apply === 'found' && inScope(row))
+    .filter(row => !row.body.foundOn || row.body.foundOn.includes(machine))
+    .sort((a, b) => String(b.body.at ?? '').localeCompare(String(a.body.at ?? '')))
+  for (const row of preferences.slice(0, MOST_PREFERENCES)) {
+    if (sizeOf(row) > preferred || used + sizeOf(row) > UNIVERSE_BYTES) continue
+    preferred -= sizeOf(row)
+    used += sizeOf(row)
+    seen.add(row.id)
+    whole.push({row, value: toldOf(view, row, {terms, allowed}), how: 'lesson'})
   }
 
   // Titles of what nearly fits: other hits, the entries of the same themes, and what is of a day that the request names.

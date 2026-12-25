@@ -14,6 +14,8 @@ const FEATURE = Object.freeze({
   outline: 'automations.run',
   goal: 'automations.run',
   theme: null,
+  // What a chat that rests teaches: the person's choice for thinking, unless the Universe names a model.
+  learn: null,
   command: 'luma.ask',
   desktop: 'desktop.task'
 })
@@ -126,10 +128,12 @@ export const hubHelper = (hub, call) => hub.helper?.(call) ?? Promise.resolve(no
  * an exact pick: see choose.
  * refs = [{text}], each quoted as data before the text. image is one picture of a screen as a JPEG data URL. It goes
  * with the person's text, only to a model that takes pictures, and is stored nowhere.
- * @param {{host: any, account: string, purpose: string, input: any, refs?: {text: string}[], signal?: AbortSignal}} call
+ * about = {run} counts the call as Learning of that run, and lets it wait behind the person's own.
+ * @param {{host: any, account: string, purpose: string, input: any, refs?: {text: string}[], signal?: AbortSignal,
+ *   about?: {run: string}}} call
  * @returns {Promise<{ok: true, value: string, usage: any} | {ok: false, code: string}>}
  */
-export async function helperCall({host, account, purpose, input, refs = [], signal}) {
+export async function helperCall({host, account, purpose, input, refs = [], signal, about}) {
   const at = ports.get(host)
   if (!at) return no('coordinator_offline')
   if (
@@ -175,7 +179,7 @@ export async function helperCall({host, account, purpose, input, refs = [], sign
   /** @type {any} */ let outcome = no('lost')
   let release
   try {
-    release = await host.parts.limits.enter(route.connection, 'owner', signal)
+    release = await host.parts.limits.enter(route.connection, about ? 'learning' : 'owner', signal)
   } catch {
     // Stopped while it waited for the slot: nothing was sent, so there is nothing to count.
     return no('stopped')
@@ -205,9 +209,9 @@ export async function helperCall({host, account, purpose, input, refs = [], sign
   const row = {
     requester: {kind: 'coordinator', id: machine, account, machine, grant: 'none', origin: 'none'},
     // A helper call has no run. It stands as one of its own, so that it is counted once.
-    run: id,
+    run: about?.run ?? id,
     call: id,
-    kind: 'turn',
+    kind: about ? 'learning' : 'turn',
     input: count(read),
     cacheRead: count(cacheRead),
     cacheWrite: count(cacheWrite),

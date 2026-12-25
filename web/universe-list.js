@@ -677,6 +677,8 @@ export function mount(host, SHELL, seed, parts = {}) {
       make('p', 'universe-list-reason', facts.join(' · ')),
       undo
     )
+    // The chat that it was learned in.
+    if (one.chat && SHELL.go) card.append(button('universe-list-undo', 'Open chat', () => SHELL.go('chat', one.chat)))
     return card
   }
 

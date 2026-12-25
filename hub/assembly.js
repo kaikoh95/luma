@@ -262,8 +262,7 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
     machines: machines.attach,
     universes: given => universesAttach({...given, clock, sources: open.sources ?? null, forget: () => index.clear()}),
     clips: given => clipsAttach({...given, clock}),
-    // Row 27, open with Kai: learning goes on only where it ran before. The stored choice is not changed.
-    learning: learningAttach({models: providers.models, catalogue: machines.catalogue, clock, release: true})
+    learning: learningAttach({clock})
   }
   const all = attachAll(order.map(name => steps[name]))
   // Contract 6.6: the backups of this host and the doors of a move. The HOUSEHOLD of a bundle is read from the hub.

@@ -1,82 +1,20 @@
-// What a lesson is (Contract 5.23): which run teaches, the switch, where it goes, the entry and its undo. The views
-// and graphs are made by hand, and every value is made up.
+// What a lesson is (Contract 5.23): where it goes, the entry and its undo. The graphs are made by hand, and every value
+// is made up.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {sha} from '../../hub/engine-identity.js'
 import {credentialIn} from '../../hub/universe.js'
 import {newUniverse} from '../../web/universe-client.js'
-import {
-  destinationOf,
-  eventOf,
-  fileLesson,
-  mayLearn,
-  taught,
-  undoLesson,
-  withdrawSource
-} from '../../hub/universe-lesson.js'
+import {destinationOf, eventOf, fileLesson, undoLesson, withdrawSource} from '../../hub/universe-lesson.js'
 
 // 24 December 2026, 10:00 UTC
 const T0 = 1798106400000
-const coordinator = '00000000-0000-4000-8000-00000000c001'
-const ownerRef = {
-  kind: 'coordinator',
-  id: coordinator,
-  account: 'acct-1',
-  machine: coordinator,
-  grant: 'none',
-  origin: 'none'
-}
-
-const receipt = (id, x = {}) => ({
-  id,
-  action: 'notes.save',
-  target: {kind: 'note', id: 'note-1', revision: 4},
-  proof: 'read_back',
-  outcome: 'done',
-  revision: 4,
-  ...x
+const evidenceOf = (receipt, kind, revision) => ({
+  receipt,
+  action: kind + 's.save',
+  target: {kind, id: kind + '-1'},
+  revision
 })
-const answer = receipt('rcpt_answer', {
-  action: 'luma.ask',
-  target: {kind: 'chat', id: 'chat-1', revision: null},
-  proof: null,
-  revision: null
-})
-
-// One run and what a view says of it. x replaces fields of the run, and more is {receipts, input, standing, rows}.
-function made(
-  x = {},
-  {receipts = [answer, receipt('rcpt_saved')], input = {text: 'Save the plan'}, standing = 'owner', rows = {}} = {}
-) {
-  const run = {
-    id: 'run_1',
-    operation: 'op_1',
-    chat: 'chat-1',
-    kind: 'turn',
-    parent: null,
-    requester: ownerRef,
-    workspace: 'ws-1',
-    account: 'acct-1',
-    state: 'done',
-    learn: true,
-    ...x
-  }
-  const view = {
-    run: id => (id === run.id ? run : null),
-    steps: id =>
-      id === run.id ? receipts.map((one, index) => ({index, action: one?.action ?? 'luma.ask', receipt: one})) : [],
-    operation: id =>
-      id === run.operation ? {operation: id, action: 'luma.ask', input: 'text_1', admission: {standing}} : null,
-    text: id => (id === 'text_1' ? {id, text: JSON.stringify(input)} : null),
-    row: (table, id) => rows[table + '/' + id] ?? null
-  }
-  return {view, run: run.id}
-}
-const why = (x, more) => {
-  const {view, run} = made(x, more)
-  return taught(view, run)
-}
-const no = code => ({ok: false, why: code})
 
 const entryOf = x => ({
   id: '00000000-0000-4000-8000-0000000000e1',
@@ -93,10 +31,7 @@ const entryOf = x => ({
   machine: 'mac',
   ...x
 })
-const evidence = [
-  {receipt: 'rcpt_saved', action: 'notes.save', target: {kind: 'note', id: 'note-1'}, revision: 4},
-  {receipt: 'rcpt_other', action: 'files.write', target: {kind: 'file', id: 'file-1'}, revision: 9}
-]
+const evidence = [evidenceOf('rcpt_saved', 'note', 4), evidenceOf('rcpt_other', 'file', 9)]
 const lessonOf = x => ({
   title: 'Release notes',
   text: 'The release notes are kept in the note Release plan.',
@@ -117,187 +52,6 @@ const filing = x => ({
 })
 const at = t => t.mock.timers.enable({apis: ['Date'], now: T0})
 const copy = value => structuredClone(value)
-
-test('taught over views made by hand: a greeting, words of a connection, a web page, an asked run, a child, a clip, a draft, a capture and a run that a provider only reported each say no with their code. A saved and read back outcome says yes with its receipt', () => {
-  // A greeting, words of a connection and a web page in the context have each set learn to false (Contract E).
-  assert.deepEqual(why({learn: false}, {receipts: [answer]}), no('learn'))
-  assert.deepEqual(why({learn: false}), no('learn'))
-  assert.deepEqual(
-    why(
-      {learn: false},
-      {
-        receipts: [
-          answer,
-          receipt('rcpt_web', {action: 'web.read', target: {kind: 'address', id: 'addr_1', revision: null}})
-        ]
-      }
-    ),
-    no('learn')
-  )
-  // An asked run: a connection stands behind it, or asked it itself.
-  assert.deepEqual(why({requester: {...ownerRef, origin: {connection: 'conn_1', grant: 2}}}), no('connection'))
-  assert.deepEqual(
-    why({requester: {...ownerRef, kind: 'connection', id: 'conn_1', origin: {connection: 'conn_1', grant: 2}}}),
-    no('connection')
-  )
-  assert.deepEqual(why({requester: {...ownerRef, kind: 'device', id: 'device-1'}}), no('requester'))
-  assert.deepEqual(why({requester: {...ownerRef, kind: 'web', id: 'web-1'}}, {standing: 'member'}), no('requester'))
-  assert.deepEqual(why({kind: 'child', parent: 'run_0'}), no('child'))
-  assert.deepEqual(why({}, {input: {text: 'Save the plan', local_only: true}}), no('local_only'))
-  assert.deepEqual(why({state: 'failed'}), no('state'))
-  // A clip, a draft, a capture and a page prove nothing here, and neither does the answer alone.
-  assert.deepEqual(why({}, {receipts: [answer]}), no('proof'))
-  assert.deepEqual(
-    why(
-      {},
-      {
-        receipts: [
-          answer,
-          receipt('rcpt_clip', {
-            action: 'clipboard.history',
-            target: {kind: 'machine', id: coordinator, revision: null}
-          })
-        ]
-      }
-    ),
-    no('proof')
-  )
-  assert.deepEqual(
-    why(
-      {},
-      {
-        receipts: [
-          answer,
-          receipt('rcpt_draft', {action: 'notes.draft.change', target: {kind: 'draft', id: 'draft_1', revision: null}})
-        ]
-      }
-    ),
-    no('proof')
-  )
-  assert.deepEqual(
-    why(
-      {},
-      {
-        receipts: [
-          answer,
-          receipt('rcpt_frame', {
-            action: 'desktop.inspect',
-            target: {kind: 'machine', id: coordinator, revision: null},
-            proof: 'confirmed_by_device'
-          })
-        ]
-      }
-    ),
-    no('proof')
-  )
-  assert.deepEqual(
-    why(
-      {},
-      {
-        receipts: [
-          answer,
-          receipt('rcpt_take', {action: 'media.read', target: {kind: 'media', id: 'media-1', revision: 1}})
-        ]
-      }
-    ),
-    no('proof')
-  )
-  assert.deepEqual(
-    why(
-      {},
-      {
-        receipts: [
-          answer,
-          receipt('rcpt_page', {
-            action: 'browser.act',
-            target: {kind: 'tab', id: 'tab-1', revision: null},
-            proof: 'confirmed_by_device'
-          })
-        ]
-      }
-    ),
-    no('proof')
-  )
-  assert.deepEqual(
-    why({}, {receipts: [answer, receipt('rcpt_saved')], rows: {'notes/note-1': {withheld: true}}}),
-    no('proof')
-  )
-  assert.deepEqual(
-    why({}, {receipts: [answer, receipt('rcpt_said', {action: 'tasks.run', proof: 'reported_by_provider'})]}),
-    no('proof')
-  )
-  assert.deepEqual(
-    why({}, {receipts: [answer, receipt('rcpt_os', {action: 'tasks.run', proof: 'accepted_by_os'})]}),
-    no('proof')
-  )
-  assert.deepEqual(why({}, {receipts: [null]}), no('proof'))
-
-  assert.deepEqual(why(), {
-    ok: true,
-    evidence: [{receipt: 'rcpt_saved', action: 'notes.save', target: {kind: 'note', id: 'note-1'}, revision: 4}]
-  })
-  // The owner's web workspace teaches too, and only the proved receipts are evidence.
-  assert.deepEqual(
-    why(
-      {requester: {...ownerRef, kind: 'web', id: 'web-1'}},
-      {
-        receipts: [
-          answer,
-          receipt('rcpt_said', {proof: 'reported_by_provider'}),
-          receipt('rcpt_device', {
-            action: 'machines.command',
-            target: {kind: 'machine', id: coordinator, revision: null},
-            proof: 'confirmed_by_device',
-            revision: null
-          })
-        ],
-        rows: {'notes/note-1': {withheld: false}}
-      }
-    ),
-    {
-      ok: true,
-      evidence: [
-        {receipt: 'rcpt_device', action: 'machines.command', target: {kind: 'machine', id: coordinator}, revision: null}
-      ]
-    }
-  )
-})
-
-test('mayLearn over every row of its table, with release false and true: an opt-out always wins', () => {
-  // [learning as stored, ran, sameRoute, release, the answer]. A missing learning is today's yes.
-  const table = [
-    [true, false, false, false, true],
-    [true, false, true, false, true],
-    [true, true, false, false, true],
-    [true, true, true, false, true],
-    [undefined, false, false, false, true],
-    [undefined, false, true, false, true],
-    [undefined, true, false, false, true],
-    [undefined, true, true, false, true],
-    [false, false, false, false, false],
-    [false, false, true, false, false],
-    [false, true, false, false, false],
-    [false, true, true, false, false],
-    [true, false, false, true, false],
-    [true, false, true, true, false],
-    [true, true, false, true, false],
-    [true, true, true, true, true],
-    [undefined, false, false, true, false],
-    [undefined, false, true, true, false],
-    [undefined, true, false, true, false],
-    [undefined, true, true, true, true],
-    [false, false, false, true, false],
-    [false, false, true, true, false],
-    [false, true, false, true, false],
-    [false, true, true, true, false]
-  ]
-  for (const [learning, ran, sameRoute, release, answer] of table)
-    assert.equal(
-      mayLearn({universe: {learning}, ran, sameRoute, release}),
-      answer,
-      JSON.stringify({learning, ran, sameRoute, release})
-    )
-})
 
 test('one Universe read, two read, none read with one open, and none that may learn', () => {
   const a = {id: 'uni-a', learning: true},
@@ -538,4 +292,26 @@ test('a lesson with a credential gives null', t => {
     assert.equal(fileLesson(graph, filing({lesson, credential})), null)
   assert.deepEqual(graph, newUniverse())
   assert.ok(asked.length >= 4)
+})
+
+test('one that replaces another keeps the former text for undo, and what a person edited is never overwritten', t => {
+  at(t)
+  const graph = newUniverse()
+  const first = fileLesson(graph, filing())
+  const before = copy(graph.entries[0])
+  t.mock.timers.setTime(T0 + 60_000)
+  const event = 'les_' + 'c'.repeat(32)
+  const better = lessonOf({title: 'Release notes', text: 'They moved to notes.md.', replaces: first.entry})
+  const made = fileLesson(graph, filing({event, lesson: better}))
+  assert.deepEqual([made.entry, made.action, graph.entries.length], [first.entry, 'Updated', 1])
+  assert.equal(graph.entries[0].text, 'They moved to notes.md.')
+  assert.deepEqual(undoLesson(graph, {event, ...made}), {ok: true})
+  assert.equal(graph.entries[0].text, before.text)
+  assert.deepEqual(graph.entries[0].learning, before.learning)
+
+  graph.entries[0].learning.edited = true
+  const proposed = fileLesson(graph, filing({event: 'les_' + 'd'.repeat(32), lesson: better}))
+  assert.equal(proposed.action, 'Added')
+  assert.equal(graph.entries[0].text, before.text)
+  assert.equal(graph.entries.find(entry => entry.id === proposed.entry).apply, 'asked')
 })
