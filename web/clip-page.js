@@ -100,7 +100,9 @@ export function mount(host, shell, seed, parts = {}) {
   })
   stop.hidden = true
   const box = make('div', 'clip-rows')
-  Object.assign(box.style, {flex: '1 1 0', minHeight: '0'})
+  // The list draws the rows that fit the height of this box, so the height is a set one: a share of a flex column
+  // is none where the host has no height of its own, as in the app. It grows where the host has more.
+  Object.assign(box.style, {flex: '1 0 auto', height: '60vh'})
 
   let files = seed?.files ?? null,
     names = new Map(),
