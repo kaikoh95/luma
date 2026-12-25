@@ -94,8 +94,13 @@ function stage({view = 600, height = id => 80 + ((Number(id.slice(1)) * 37) % 14
     node,
     element: id => elements.get(id),
     button: () => host.childNodes[1],
-    // The person moves the view.
+    // The person moves the view with the wheel.
     scroll(to) {
+      scroller.dispatch('wheel', {deltaY: to - top})
+      this.drift(to)
+    },
+    // The view moves with no hand on it, as WebKit does when the page around it changes.
+    drift(to) {
       top = Math.max(0, Math.min(most(), to))
       scroller.dispatch('scroll')
     },
@@ -131,6 +136,11 @@ test('every loaded turn stands in the flow. 10 px up from the end stays there, a
 
   // At the end a growing answer stays in view.
   s.resize('t199', 900)
+  assert.equal(s.scroller.scrollTop, s.most())
+
+  // A move that nobody made does not end the following.
+  s.drift(0)
+  s.resize('t199', 920)
   assert.equal(s.scroller.scrollTop, s.most())
 
   s.scroll(s.most() - 10)

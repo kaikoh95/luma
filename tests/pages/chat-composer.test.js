@@ -835,6 +835,16 @@ test('a typed @ at the start of a word picks a reference and is taken out, and o
   assert.equal(at.field.value, 'see ')
 })
 
+test('the Undo row above the field is the same node after a streamed piece, so the chat above it does not move', async t => {
+  const at = await page(t)
+  await at.type('Hello')
+  await at.press('send')
+  const row = at.part('undo')
+  assert.ok(row)
+  at.store.emit('c1')
+  assert.equal(at.part('undo'), row)
+})
+
 test('the machine options are the same nodes after a streamed piece, and new ones after a machine is added', async t => {
   const at = await page(t)
   const options = () => [...at.part('machine').childNodes]

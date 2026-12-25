@@ -56,7 +56,8 @@ export function createScroll(scroller, content, {moved}) {
     const top = scroller.scrollTop
     if (Math.abs(top - last) <= 0.5) return
     const left = most() - top
-    if (top < last && left > 0.5) tail = false
+    // WebKit moves the view up by itself when the page around it changes. Only the person's own hand ends the following.
+    if (top < last && left > 0.5 && touched) tail = false
     else if (top > last && left <= TAIL_PX) tail = true
     last = top
     own = true
@@ -84,6 +85,11 @@ export function createScroll(scroller, content, {moved}) {
     done()
   }
 
+  // The person asks to go up: it stops following, unless there is nothing above to go to.
+  const up = () => {
+    if (most() > 0.5) tail = false
+  }
+
   const sizes = new view.ResizeObserver(() => sync())
   sizes.observe(scroller)
   sizes.observe(content)
@@ -99,10 +105,20 @@ export function createScroll(scroller, content, {moved}) {
   scroller.addEventListener(
     'wheel',
     event => {
-      if (event.deltaY < 0 && most() - scroller.scrollTop > 0.5) tail = false
+      if (event.deltaY < 0) up()
     },
     {passive: true}
   )
+  scroller.addEventListener('keydown', event => {
+    if (['ArrowUp', 'PageUp', 'Home'].includes(event.key) || (event.key === ' ' && event.shiftKey)) up()
+  })
+  // The scroll bar: a press on the scroller itself, held until it is let go anywhere.
+  scroller.addEventListener('pointerdown', event => {
+    if (event.target !== scroller || event.pointerType === 'touch') return
+    read()
+    touched = true
+    for (const end of ['pointerup', 'pointercancel']) view.addEventListener(end, lifted, {once: true})
+  })
   scroller.addEventListener(
     'touchstart',
     () => {

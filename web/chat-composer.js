@@ -780,6 +780,16 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}, 
     under.hidden = !under.textContent
   }
 
+  // Drawn again only when one of its parts is another one. A row that goes and comes back on every streamed piece moves
+  // the chat above it, and takes a press on it along.
+  const drawn = new Map()
+  function redraw(host, parts, make) {
+    const old = drawn.get(host)
+    if (old?.length === parts.length && old.every((part, i) => part === parts[i])) return
+    drawn.set(host, parts)
+    host.replaceChildren(...make())
+  }
+
   function queueRow(queue, waits) {
     const row = node('div', 'queue')
     row.setAttribute('role', 'group')
@@ -815,6 +825,7 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}, 
       queued = running(),
       waits = cardWaits()
     const top = []
+    const parts = []
     const inQueue = Boolean(queue) && undo?.kind === 'queued'
     if (undo && !inQueue && !faded.has(undo.key)) {
       if (timed !== undo.key) {
@@ -826,47 +837,73 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}, 
         }, UNDO_SHOWN_MS)
         fading.unref?.()
       }
-      const row = node('div', 'undo')
-      row.append(
-        node('span', null, undo.kind === 'queued' ? 'Queued just now.' : 'Sent just now.'),
-        button('undo', 'Undo', takeBack)
-      )
-      top.push(row)
+      parts.push('undo', undo.key, undo.kind)
+      top.push(() => {
+        const row = node('div', 'undo')
+        row.append(
+          node('span', null, undo.kind === 'queued' ? 'Queued just now.' : 'Sent just now.'),
+          button('undo', 'Undo', takeBack)
+        )
+        return row
+      })
     }
     const sentence = untaken()
     if (sentence) {
-      const row = node('div', 'untaken')
-      row.append(
-        node('span', null, sentence),
-        button('other-ai', 'Choose another AI', () => shell.modal(route))
-      )
-      top.push(row)
+      parts.push('untaken', sentence)
+      top.push(() => {
+        const row = node('div', 'untaken')
+        row.append(
+          node('span', null, sentence),
+          button('other-ai', 'Choose another AI', () => shell.modal(route))
+        )
+        return row
+      })
     }
     if (queue) {
-      const row = queueRow(queue, waits)
-      if (inQueue) row.append(button('undo', 'Undo', takeBack))
-      top.push(row)
+      parts.push('queue', queue.text, queue.state, queue.reason, waits, inQueue)
+      top.push(() => {
+        const row = queueRow(queue, waits)
+        if (inQueue) row.append(button('undo', 'Undo', takeBack))
+        return row
+      })
     }
     if (recovered) {
-      const ask = node('div', 'question')
-      ask.setAttribute('role', 'group')
-      ask.append(
-        node('p', null, 'The composer holds other text. Where should the recovered message go?'),
-        node('p', 'question-text', recovered.text),
-        button('replace', 'Replace', () => place('replace')),
-        button('behind', 'Put behind', () => place('behind')),
-        button('keep', 'Keep mine', () => place('keep'))
-      )
-      top.push(ask)
+      parts.push('question', recovered.text)
+      top.push(() => {
+        const ask = node('div', 'question')
+        ask.setAttribute('role', 'group')
+        ask.append(
+          node('p', null, 'The composer holds other text. Where should the recovered message go?'),
+          node('p', 'question-text', recovered.text),
+          button('replace', 'Replace', () => place('replace')),
+          button('behind', 'Put behind', () => place('behind')),
+          button('keep', 'Keep mine', () => place('keep'))
+        )
+        return ask
+      })
     }
-    rows.replaceChildren(...top)
+    // Only a message that is being written: a queued one has the words in its own row.
+    const more =
+      queued && filled(draft)
+        ? queue
+          ? ['queue-full', QUEUE_FULL]
+          : waits
+            ? ['not-approved', NOT_APPROVED]
+            : null
+        : null
+    if (more) {
+      parts.push(more[0])
+      top.push(() => node('p', more[0], more[1]))
+    }
+    redraw(rows, parts, () => top.map(make => make()))
 
     // A tick shows at its note. Every other reference has a chip of its own.
     const ticked = new Set()
     for (const reference of draft.references)
       if (reference.kind === 'note')
         for (const item of manifests.get(noteKey(reference))?.items ?? []) ticked.add(item.id)
-    chips.replaceChildren(
+    const notes = draft.references.map(reference => reference.kind === 'note' && manifests.get(noteKey(reference)))
+    redraw(chips, [...draft.references, ...notes, JSON.stringify([draft.references, notes])], () => [
       ...draft.references
         .filter(reference => !(reference.kind === 'media' && ticked.has(reference.id)))
         .map(reference => {
@@ -883,8 +920,8 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}, 
           )
           return box
         })
-    )
-    tray.replaceChildren(
+    ])
+    redraw(tray, [...draft.files, null, ...going.flatMap(one => [one, one.part])], () => [
       ...draft.files.map(file =>
         chipOf(file, file.reference ? file.size : file.bytes.length, () => {
           draft.files = draft.files.filter(one => one !== file)
@@ -903,7 +940,7 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}, 
         made.append(bar)
         return made
       })
-    )
+    ])
 
     // One machine: there is nothing to decide, so its name stands there.
     // A browser and a phone run no task, so neither is a choice.
@@ -973,9 +1010,6 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}, 
     steer.hidden = !queued
     pause.hidden = !pausable()
     steer.disabled = blocked
-    // Only a message that is being written: a queued one has the words in its own row.
-    if (queued && waits && !queue && filled(draft)) rows.append(node('p', 'not-approved', NOT_APPROVED))
-    if (queued && queue && filled(draft)) rows.append(node('p', 'queue-full', QUEUE_FULL))
     paintKept()
   }
 

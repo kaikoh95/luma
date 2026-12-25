@@ -424,6 +424,7 @@ function world(t, {surface = 'app'} = {}) {
       },
       async scroll(to, within = document.body) {
         const scroller = self.scroller(within)
+        scroller.dispatch('wheel', {deltaY: to - scroller.scrollTop})
         scroller.scrollTop = to
         scroller.dispatch('scroll')
         await settle()
