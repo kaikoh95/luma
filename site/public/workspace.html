@@ -122,24 +122,22 @@
       <div class="intro">
         <div class="connect-mark"><img src="/orb.webp" alt="" width="64" height="64"><i data-icon="layers"></i></div>
         <h1 id="connect-title" tabindex="-1">Connect your computer</h1>
-        <p>Signing in lists your computer here. You choose when to pair it and allow access.</p>
-        <button id="show-computers" class="minor" type="button" aria-haspopup="dialog"><i data-icon="monitor"></i>Signed-in computers</button>
+        <p>In Luma on your computer, press <b>Connect to portal</b>. Type the code it shows.</p>
       </div>
       <article class="setup-step">
         <div>
-          <h2>Pair your workspace</h2>
-          <p>In Luma on your coordinator, choose <b>Pair this workspace</b>. Enter the code shown there.</p>
           <form id="join">
-            <label for="link">Pairing code</label>
-            <div class="row"><input id="link" type="password" placeholder="Enter pairing code" required autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="1024"><button>Pair workspace</button></div>
+            <label for="link">Code from your computer</label>
+            <div class="row"><input id="link" type="text" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" required autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="1024" aria-describedby="join-care"><button>Connect</button></div>
           </form>
-          <details><summary>Browser key settings</summary>
-            <label class="browser-lock"><input id="link-private" type="checkbox" checked><span><b>Require a browser key</b><small>Save the encrypted key file after pairing. Another browser needs your sign-in and this file.</small></span></label>
-          </details>
+          <p id="join-care">Only enter a code shown on your own computer.</p>
         </div>
       </article>
       <details class="setup-step">
-        <summary>Set up a coordinator</summary>
+        <summary>Other ways</summary>
+        <button id="show-computers" class="minor" type="button" aria-haspopup="dialog"><i data-icon="monitor"></i>Signed-in computers</button>
+        <label class="browser-lock"><input id="link-private" type="checkbox" checked><span><b>Require a browser key</b><small>Save the key file from <b>Settings</b>. Another browser needs your sign-in and this file.</small></span></label>
+        <h2>Set up a coordinator</h2>
         <p>Open <a href="/install">Luma for desktop</a> and sign in. For manual setup, create a coordinator code here and paste it in Luma.</p>
         <div class="row">
           <button id="issue" class="minor"><i data-icon="monitor"></i>Connect coordinator</button>
@@ -147,8 +145,8 @@
         </div>
         <input id="ticket" type="password" readonly hidden aria-label="One-time code" autocomplete="off">
         <small id="expires"></small>
+        <p class="note"><i data-icon="shield"></i><span>Use a portal you trust. It supplies the code your browser runs. For standard links, the portal operator can decrypt access details and web chats. The owner decides which machines and actions you can use. <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></span></p>
       </details>
-      <p class="note"><i data-icon="shield"></i><span>Use a portal you trust. It supplies the code your browser runs. For standard links, the portal operator can decrypt access details and web chats. The owner decides which machines and actions you can use. <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></span></p>
     </div>
   </section>
 

@@ -212,6 +212,18 @@ final class Hub: PressHub {
             let trusted, agent: Bool
             var requestId: String? = nil
             var requests: Bool? = nil
+            // A web pairing's kind ("workspace" or "link") and the date it was made. Older rows have no date.
+            var kind: String? = nil
+            var paired: String? = nil
+
+            var detail: String {
+                let what = kind == "workspace" ? "This workspace" : kind == "link" ? "Private link" :
+                    platform == "web" ? "Signed-in workspace" : platform == "coordinator" ? "Linked coordinator" : platform
+                let reader = ISO8601DateFormatter()
+                reader.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+                guard let paired, let date = reader.date(from: paired) else { return what }
+                return what + " · paired " + date.formatted(date: .abbreviated, time: .shortened)
+            }
         }
         let devices: [Device]
         let requests: Bool

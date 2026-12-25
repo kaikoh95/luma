@@ -59,6 +59,18 @@ struct PermissionTests {
         precondition(restart.configuring == nil && restart.trustHint != nil)
         restart.choose(web)
         precondition(restart.configuring == web)
+        // A new pairing is opened by its own id, also where another row has the same name.
+        let old = Hub.ScreenPairings.Device(id: "old-web", name: "Luma web account", platform: "web",
+            trusted: false, agent: false, kind: "workspace")
+        let new = Hub.ScreenPairings.Device(id: "new-web", name: "Luma web account", platform: "web",
+            trusted: false, agent: false, kind: "workspace", paired: "2026-12-25T10:00:00.000Z")
+        restart.prepareControl(true, device: "new-web")
+        restart.updatePairings(.init(devices: [old, new], requests: true))
+        precondition(restart.configuring == new && prompts.isEmpty)
+        restart.prepareControl(true, device: "gone")
+        restart.updatePairings(.init(devices: [old], requests: true))
+        precondition(restart.configuring == nil)
+        precondition(old.detail == "This workspace" && new.detail.hasPrefix("This workspace · paired "))
         restart.prepareControl(false)
         precondition(restart.configuring == nil && !restart.fullControlFirst)
         // Do not silently change the requested prompt if Settings changed
@@ -164,14 +176,14 @@ struct PermissionTests {
             }
         }
         let setup = Hub.SetupStatus(screenAccounts: 1, agent: nil, linked: false)
-        var status: Hub.Status = (0, false, setup, 0, 0)
+        var status: Hub.Status = (0, false, setup, 0, 0, [])
         precondition(DisplaySetup.canPrepare(status))
         for change: (inout Hub.Status) -> Void in [
             { $0.pending = 1 }, { $0.sharing = true }, { $0.working = 1 }, { $0.waiting = 1 },
             { $0.setup.screenRequest = "request" }, { $0.setup.trustedSession = "approved" },
             { $0.setup.screenPaired = false }
         ] {
-            status = (0, false, setup, 0, 0)
+            status = (0, false, setup, 0, 0, [])
             change(&status)
             precondition(!DisplaySetup.canPrepare(status))
         }

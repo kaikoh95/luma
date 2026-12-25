@@ -11,7 +11,8 @@ export function pairingSecrets(text){
   const key=compact(text)
   if(!valid.test(key)) return null
   const derive=label=>createHmac('sha256',key.toUpperCase()).update('luma.pair.v1:'+label)
-  return {pin:derive('pin').digest('hex'),code:derive('code').digest('base64url')}
+  // verifier signs the Mac in to the portal, so that one typed code does both.
+  return {pin:derive('pin').digest('hex'),code:derive('code').digest('base64url'),verifier:derive('device').digest('base64url')}
 }
 
 export function appInvitation(){

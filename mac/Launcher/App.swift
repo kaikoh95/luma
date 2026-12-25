@@ -324,9 +324,9 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         }
         NotificationCenter.default.addObserver(self, selector: #selector(cancelTranscription(_:)),
             name: NSWindow.willCloseNotification, object: window)
-        let entry = PermissionEntry { [weak self] fullControl in
+        let entry = PermissionEntry { [weak self] fullControl, device in
             guard let self, self.hub?.ready == true else { return }
-            self.permissions.open(fullControl: fullControl)
+            self.permissions.open(fullControl: fullControl, device: device)
         }
         web.configuration.userContentController.add(entry, name: "lumaPermissions")
         let displays = DisplaySetupEntry { [weak self] action in

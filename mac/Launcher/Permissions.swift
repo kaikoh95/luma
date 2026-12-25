@@ -214,16 +214,21 @@ final class PermissionGuideState: ObservableObject {
     @Published var fullControlFirst = false
     private var selectSingle = false
 
-    func prepareControl(_ focus: Bool) {
+    // The pairing that has just been made here. Only that exact one is opened, whatever its name.
+    private var selectID: String?
+
+    func prepareControl(_ focus: Bool, device: String? = nil) {
         configuring = nil
         trustHint = nil
         fullControlFirst = focus
-        selectSingle = focus
+        selectSingle = focus && device == nil
+        selectID = focus ? device : nil
     }
 
     func choose(_ device: Hub.ScreenPairings.Device) {
         guard !trustBusy, !device.trusted, pairings?.devices.contains(device) == true else { return }
         selectSingle = false
+        selectID = nil
         trustHint = nil
         configuring = device
     }
@@ -235,6 +240,10 @@ final class PermissionGuideState: ObservableObject {
             fullControlFirst = true
             trustHint = devices.devices.contains(where: { $0.id == selected.id && $0.trusted }) ?
                 "Full control is on for \(selected.name)." : "Pairing changed. Choose a current pairing."
+        }
+        if let wanted = selectID, let devices {
+            selectID = nil
+            if let device = devices.devices.first(where: { $0.id == wanted }) { choose(device) }
         }
         if selectSingle, let devices {
             selectSingle = false
@@ -537,9 +546,9 @@ final class PermissionGuide: NSObject {
         }
     }
 
-    func open(alertsFirst: Bool = false, fullControl: Bool = false) {
+    func open(alertsFirst: Bool = false, fullControl: Bool = false, device: String? = nil) {
         guard !state.trustBusy else { window?.makeKeyAndOrderFront(nil); return }
-        state.prepareControl(fullControl)
+        state.prepareControl(fullControl, device: device)
         checkedAtLaunch = true
         if !alertsFirst { state.markSeen() }
         state.alertsFirst = alertsFirst
@@ -766,8 +775,7 @@ private struct PermissionPanel: View {
                     HStack {
                         VStack(alignment: .leading) {
                             Text(device.name).fontWeight(.medium)
-                            Text((device.platform == "web" ? "Signed-in workspace" :
-                                  device.platform == "coordinator" ? "Linked coordinator" : device.platform) + " · " +
+                            Text(device.detail + " · " +
                                  (device.trusted ? (device.agent ? "Full control + Agent" : "Full control") :
                                  (device.requests ?? list.requests) ? "Ask each time" : "Off"))
                                 .font(.callout).foregroundStyle(.secondary)
@@ -793,6 +801,7 @@ private struct PermissionPanel: View {
             VStack(alignment: .leading, spacing: 7) {
                 Label("Full control · " + device.name, systemImage: "person.badge.key.fill")
                     .font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                Text(device.detail).font(.callout).foregroundStyle(.secondary)
                 Text(ready ? "Step 2 of 2  ·  Review access and confirm on this Mac" :
                      "Step 1 of 2  ·  Allow screen and input access in macOS").foregroundStyle(.secondary)
                 ProgressView(value: ready ? 1.0 : Double(state.screenGrantCount ?? 0) / 3)

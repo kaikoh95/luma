@@ -169,6 +169,10 @@ enum AssistIndicatorTests {
         // A place that comes back: the bar parks a new sign off the screen while it settles.
         precondition(!ends(parked,settling:true) && !ends(sign))
         precondition(AssistIndicator.shareMustEnd(available:false,settling:true,exposed:true))
+        // The floating Stop Sharing panel stands in for a sign that is away. With neither, the share ends.
+        precondition(!AssistIndicator.shareMustEnd(available:true,settling:false,exposed:false,panel:true))
+        precondition(AssistIndicator.shareMustEnd(available:true,settling:false,exposed:false,panel:false))
+        precondition(AssistIndicator.shareMustEnd(available:false,settling:false,exposed:false,panel:true))
         print("the check of an exposed Stop with made-up places: a notch, a full screen and a full bar each end the share where no Stop can be reached. A place that comes back does not")
     }
 

@@ -368,7 +368,7 @@ export class Hub {
       extra.clipSync=clipSync!==false
       if(i.accountId==='owner' && extra.clipSync) this.startClipboard()
     }
-    this.data.devices.push({id, accountId:i.accountId, host:i.host,...(i.cloudPin?{cloudPin:i.cloudPin}:{}), name:plainName(name), platform, capabilities:allowed, hash:digest(token),...extra})
+    this.data.devices.push({id, accountId:i.accountId, host:i.host,...(i.cloudPin?{cloudPin:i.cloudPin}:{}), name:plainName(name), platform, capabilities:allowed, hash:digest(token),pairedAt:new Date().toISOString(),...extra})
     this.invite=null
     this.seen.set(id,Date.now())
     this.save()

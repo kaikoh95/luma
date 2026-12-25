@@ -664,7 +664,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       const qr=await QRCode.toDataURL(link,{margin:2,width:500,errorCorrectionLevel:'M'})
       return {link,qr,expires}
     }
-    if (!get && local && path==='/v1/invite/cancel') { hub.invite=null;cloud.maintain();idle();return {ok:true} }
+    if (!get && local && path==='/v1/invite/cancel') { hub.invite=null;cloud.cancelPairing();cloud.maintain();idle();return {ok:true} }
     // Contract 6.4, A CALL THAT IS GONE: a paired device with a valid token never hears 401, 403 or 404 here,
     // because an older Luma gives its link up at those.
     if(!local) throw Object.assign(new Problem(409,'Update Luma on that computer'),{code:'update_needed'})

@@ -127,6 +127,7 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
     private var stopItem: NSStatusItem?
     private var stopLayout: Task<Void, Never>?
     private var requestPanel: NSPanel?
+    private var stopPanel: NSPanel?
     var onReview: (() -> Void)?
     private var presence = AssistPresence()
     private let menuItem = NSMenuItem(title: AssistSign.Stop.sharing.rawValue, action: nil, keyEquivalent: "")
@@ -160,14 +161,16 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
         guard let rightArea else { return true }
         return frame.minX >= rightArea.minX && frame.maxX <= rightArea.maxX
     }
-    // The share ends where no Stop can be reached. A new sign is parked off
-    // the screen while the bar settles: that alone ends nothing.
-    static func shareMustEnd(available: Bool, settling: Bool, exposed: Bool) -> Bool {
-        !available || (!settling && !exposed)
+    // The share ends where no Stop can be reached. A new sign or panel is parked off
+    // the screen while it settles: that alone ends nothing.
+    static func shareMustEnd(available: Bool, settling: Bool, exposed: Bool, panel: Bool = false) -> Bool {
+        !available || (!settling && !exposed && !panel)
     }
     private var visibleStop: Bool {
-        guard active, stopTask == nil, stopLayout == nil,
-              let item = stopItem, item.isVisible, let button = item.button,
+        active && stopTask == nil && stopLayout == nil && (signExposed || panelExposed)
+    }
+    private var signExposed: Bool {
+        guard let item = stopItem, item.isVisible, let button = item.button,
               button.isEnabled, !button.isHiddenOrHasHiddenAncestor, button.alphaValue > 0,
               item.menu?.items.contains(where: { $0.target === self && $0.action == #selector(stop) && !$0.isHidden }) == true,
               !button.bounds.isEmpty, button.visibleRect.contains(button.bounds.insetBy(dx:1,dy:1)),
@@ -175,6 +178,54 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
               let screen = NSScreen.screens.first, window.screen == screen else { return false }
         return Self.stopExposed(frame:window.frame,display:screen.frame,rightArea:screen.auxiliaryTopRightArea,
                                 menuVisible:NSMenu.menuBarVisible(),unobscured:window.occlusionState.contains(.visible))
+    }
+    private var panelExposed: Bool {
+        guard let panel = stopPanel, panel.isVisible, panel.alphaValue > 0, !panel.ignoresMouseEvents,
+              panel.occlusionState.contains(.visible), let screen = NSScreen.screens.first,
+              let button = panel.contentView as? NSButton, button.isEnabled, !button.isHidden else { return false }
+        return screen.frame.contains(panel.frame)
+    }
+    // A full-screen app or a crowded menu bar can take the sign away. A small floating
+    // panel then holds Stop Sharing, and stays until the share ends.
+    private func placeStop() {
+        guard active, stopTask == nil, stopLayout == nil, stopPanel == nil, !signExposed,
+              let area = NSScreen.screens.first?.visibleFrame else { return }
+        let frame = NSRect(x: area.maxX - 176, y: area.maxY - 48, width: 160, height: 36)
+        let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+        panel.title = "Luma is sharing this screen"
+        panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
+        panel.canHide = false
+        panel.level = .statusBar
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        let button = NSButton(title: AssistSign.Stop.sharing.rawValue, target: self, action: #selector(stop))
+        button.image = menuItem.image
+        button.imagePosition = .imageLeading
+        button.setAccessibilityLabel(AssistSign.Stop.sharing.rawValue)
+        button.frame = NSRect(origin: .zero, size: frame.size)
+        panel.contentView = button
+        NotificationCenter.default.addObserver(self, selector: #selector(displaysChanged(_:)),
+            name: NSWindow.didChangeOcclusionStateNotification, object: panel)
+        stopPanel = panel
+        panel.orderFrontRegardless()
+        settleStop()
+    }
+    // AppKit can report intermediate frames. Withhold acknowledgements until they settle.
+    private func settleStop() {
+        stopLayout = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for:.milliseconds(400)) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            self.stopLayout = nil
+            self.checkStop()
+        }
+    }
+    private func dismissStop() {
+        if let stopPanel {
+            NotificationCenter.default.removeObserver(self, name: nil, object: stopPanel)
+            stopPanel.orderOut(nil)
+        }
+        stopPanel = nil
     }
     var onStart: (() -> Void)?
 
@@ -208,7 +259,9 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
     }
 
     private func checkStop() {
-        if active && Self.shareMustEnd(available:available,settling:stopLayout != nil,exposed:visibleStop) {
+        if available { placeStop() }
+        if active && Self.shareMustEnd(available:available,settling:stopLayout != nil,
+                                       exposed:signExposed,panel:panelExposed) {
             endSharing(issue:issue ?? .inactive)
         }
     }
@@ -333,6 +386,9 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
             let before = revision
             await stopLayout?.value
             guard !Task.isCancelled, self.hub === hub, revision == before, stopTask == nil else { return }
+            placeStop()
+            await stopLayout?.value
+            guard !Task.isCancelled, self.hub === hub, revision == before, stopTask == nil else { return }
             guard available, visibleStop else { endSharing(issue:issue); return }
             guard let session else { return }
             do { try await hub.acknowledgeIndicator(session) }
@@ -428,15 +484,9 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
         displayID = CGMainDisplayID()
         sign.sharing = true
         guard drawSign() else { endSharing(issue:.inactive); return }
-        // AppKit first parks the item offscreen and may report several
-        // intermediate frames. Withhold acknowledgements until it settles.
-        // Also check dashboard-initiated sharing without waiting for a poll.
-        stopLayout = Task { @MainActor [weak self] in
-            do { try await Task.sleep(for:.milliseconds(400)) } catch { return }
-            guard let self, !Task.isCancelled else { return }
-            self.stopLayout = nil
-            self.checkStop()
-        }
+        // AppKit first parks the item offscreen. Also check dashboard-initiated sharing
+        // without waiting for a poll.
+        settleStop()
     }
 
     func clear() {
@@ -445,6 +495,7 @@ final class AssistIndicator: NSObject, WKScriptMessageHandler {
         actionGrant = nil
         displayID = nil
         dismissRequest()
+        dismissStop()
         revision += 1
         stopTask?.cancel()
         stopTask = nil

@@ -15,6 +15,7 @@ import {releaseTag,releasePage} from '/release.js'
 import {workspaceHistory} from '/workspace-history.js'
 import {agentAlerts} from '/workspace-alerts.js'
 import {destinations,labels as actionNames} from '/destinations.js'
+import {kindOf,loadingShell,skeletonClass} from '/loading-shell.js'
 const {accountKey,openPools,exchange,linkPool,pairingCode,legacyAccess,removeLegacy}=poolAPI
 let startupRequest=poolAPI.takeComputerRequest?.(true)
 const $=id=>document.getElementById(id)
@@ -118,9 +119,15 @@ async function loadEngine(){
     // Every page gets the menu of this shell, also one that has no product.
     if({...pages,...window.lumaPages}[portalNames[view.route()]||view.route()]) view.go(view.route(),false)
     else syncProduct()
+    engineFailed=false
+    updatePageLoading()
     syncPeople()
   }catch(error){
-    if(version===generation) engineLoading=undefined
+    if(version===generation){
+      engineLoading=undefined
+      engineFailed=true
+      updatePageLoading()
+    }
     console.error(error)
   }
 }
@@ -409,17 +416,19 @@ async function recordingKey(){
   const hash=await crypto.subtle.digest('SHA-256',bytes)
   if(peer===p) return btoa(String.fromCharCode(...new Uint8Array(hash))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
 }
-let initialPage='chat'
+let initialPage='chat',engineFailed=false
+const PRODUCT_PAGES=['chat','chats','organizer','goals','schedules','workflows','universes','clips','storage','usage']
 function updatePageLoading(){
   // Keep existing content in place during all later reads.
   const waiting=peer && online && !failures && !paused && !$('status').classList.contains('warn') &&
-    !latest && !['settings','account'].includes(initialPage)
+    (!latest || (latest.engine && !engineShell && !engineFailed && PRODUCT_PAGES.includes(initialPage)))
   const loader=$('page-loading')
   if(!loader) return
   if(waiting){
     const message='Loading '+$('page').textContent+'…'
     if(loader.firstElementChild.textContent!==message) loader.firstElementChild.textContent=message
-    loader.classList.toggle('welcome-load',initialPage==='chat')
+    const shape=skeletonClass(kindOf(initialPage))
+    if(loader.className!==shape) loader.className=shape
   }
   const hidden=!waiting
   if(loader.hidden!==hidden) loader.hidden=hidden
@@ -446,6 +455,7 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
   screen?.status()
   if(detail==='beams' && !beamPage){
     const host=$('beams')
+    loadingShell(host,{label:'Loading Beams',kind:kindOf('beams')})
     import('/beam-view.js').then(({mountBeams})=>{
       if(view.route()==='beams' && !beamPage) beamPage=mountBeams(host,{
         send:beamSend,portal:true,go:page=>view.go(page),openChat:id=>showChat(id),machines:()=>latest?.devices||[],
@@ -1882,7 +1892,6 @@ async function connect(target,old,privateLink=false){
   pools=[...pools,pool]
   await selectPool(pool,state)
   changes?.postMessage({linked:pool.pool})
-  if(privateLink && peer===pool && !backupDialog.open) backupDialog.showModal()
 }
 async function restore(){
   const version=generation
@@ -1999,8 +2008,9 @@ async function refreshState(verify=false){
     }
   }catch(e){
     if(id!==refreshID) return
-    clearScreen()
     failures++
+    // One failed read leaves the viewer to its own stale timers. A refusal or a second failure removes it.
+    if(failures>1 || [401,403].includes(e.status)) clearScreen()
     stateAfter=Math.max(stateAfter>Date.now()?stateAfter:0,retryAt(e,failures))
     const said=computerNotice({state:latest,error:e,release:releaseTag,kept:!!poolAPI.privateChatKey?.(peer)})
     if(e.code==='preparing' && said) showNotice(said)
@@ -2263,9 +2273,15 @@ $('copy').onclick=async()=>{
 $('join').onsubmit=e=>{
   e.preventDefault()
   run(async()=>{
-    const raw=$('link').value.trim()
+    const version=generation
+    const target=await pairingCode($('link').value.trim())
+    await poolAPI.joinComputer(target,{
+      claim:challenge=>sender()({op:'claimDevice',challenge}),
+      link:invited=>connect(invited,null,$('link-private').checked),
+      alive:()=>current(version)
+    })
+    // A code that failed stays in the field, to be checked against the computer.
     $('link').value=''
-    await connect(await pairingCode(raw),null,$('link-private').checked)
   },false)
 }
 $('disconnect').onclick=()=>{

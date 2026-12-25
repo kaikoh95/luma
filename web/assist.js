@@ -202,6 +202,9 @@ const endedText=new Map([
   ['capture','Screen frames stopped. Check display power and capture permissions before reconnecting.']
 ])
 
+// The frame in flight and the sign-in check come out of this. The hub gives a command 6 s.
+const inputLimit=4000
+
 export const desktopBlocked=reason=>endedText.get(reason)||''
 
 export function assistancePanel({owner=false,relay=false,state,api,refresh,button,esc,icon,modal,$,toast,close,handlers,chatId,terminal,before,screenChat,openScreenChat,
@@ -214,7 +217,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   let active='',signature='',pending=null,latest=null,plan=null,revision=0,awaitingFrame
   let resize,keyboard,expires,sending=false,cursorSending=false,appendInput,frameTag='',nextRead=0
   let timer,stale,epoch=0,pictureVersion=0,stopping='',scope=''
-  let idle=0,idleUntil=0,budget=0,minimum=170
+  let idle=0,idleUntil=0,budget=0,minimum=170,throttled=0
   let dismissed,away=false,nextPulse=0
   const reconnectable=ended=>!!ended && endedText.has(ended.reason) && ended.id!==dismissed &&
     !session() && !target()?.blocked && ended.target===destination() && selected() && !!target()?.canRequest &&
@@ -408,6 +411,15 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       (target()?.platform==='macos'?'Waiting for Mac approval · ':'Waiting for approval · ')+machineName()
     host.innerHTML=`<div class="live-bar">${icon('Monitor')}<span class="cut" title="${esc(title)}">${esc(title)}</span>
       <time id="live-time"></time>${!s.active&&local&&s.resumesAfterPermissions?button('mac-permissions','Mac permissions…','primary'):!s.active&&local&&!s.connecting?button('assist-review','Review','primary',s.id):''}${button('assist-stop',s.active?'Stop':local?'Decline':'Cancel','danger',s.id)}</div>`
+    // A request that waits for a press says where, and how to need none.
+    if(!local && visible && !s.active && !s.permissionRequired && !s.connecting && target()?.platform==='macos'){
+      const tip=document.createElement('p')
+      tip.setAttribute('role','status')
+      tip.textContent=target().trusted===false?
+        'Allow this on '+machineName()+'. To skip this, open Luma there and give this device full control.':
+        'Allow this on '+machineName()+'.'
+      host.append(tip)
+    }
     if(s.permissionRequired && !s.active){
       const tip=document.createElement('p')
       tip.className='setup-notice live-setup-notice'
@@ -454,11 +466,14 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     let gesture,hoverTimer,clickTimer,lastClick,touchSwipe=false,nextMove=0
     const geometry=()=>image.naturalWidth+'×'+image.naturalHeight
     const matches=press=>image.isConnected && press.epoch===epoch && press.geometry===geometry()
+    const unsent=()=>feedback('The screen changed, so the click was not sent.')
     function flushClick(){
       const press=lastClick
       clearTimeout(clickTimer)
       lastClick=null
-      if(press && matches(press)) input({op:'click',...press.at},false,true)
+      if(!press) return
+      if(matches(press)) input({op:'click',...press.at},false,true)
+      else unsent()
     }
     function mouseClick(at){
       const stamp={epoch,geometry:geometry(),at}
@@ -472,6 +487,8 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       clickTimer=setTimeout(flushClick,220)
     }
     image.addEventListener('pointermove',e=>{
+      // Through the relay a hover would take the one input slot and the send limit from a click.
+      if(relay || assigned(session())!=='mac') return
       if(!e.isTrusted || e.pointerType!=='mouse' || e.buttons || gesture || lastClick ||
           pending || sending || locked() || plan || !fresh() || !watching(epoch)) return
       const at=point(e)
@@ -504,7 +521,8 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       const press=gesture
       if(!press || press.id!==e.pointerId) return
       gesture=null
-      if(!matches(press) || !press.at || locked()) return
+      if(!matches(press)) return unsent()
+      if(!press.at || locked()) return
       const dx=e.clientX-press.left,dy=Math.round(press.top-e.clientY)
       if(e.pointerType==='touch' && Math.max(Math.abs(dx),Math.abs(dy))>=9){
         touchSwipe=true
@@ -853,6 +871,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       }
       frameTag=typeof frame.frameTag==='string' && /^[a-f0-9-]{36}$/i.test(frame.frameTag)?frame.frameTag:''
       latest=started
+      throttled=0
       updateTaskButtons()
       if(!fresh()) throw new Error('Screen delayed. Waiting for a fresh view.')
       awaitingFrame?.()
@@ -868,9 +887,13 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       if(!watching(version)) return
       // On reopen there is no picture to invalidate yet. A newly requested
       // review stays disabled until a fresh frame arrives after the throttle.
-      if(e.status!==429 || latest!==null) clearFrame()
-      if(e.status===429) minimum=450 // Compatible with older coordinators.
-      idleUntil=performance.now()+1000
+      // A throttle says nothing about the picture: it stays until the stale timer.
+      if(e.status!==429) clearFrame()
+      else{
+        minimum=450 // Compatible with older coordinators.
+        throttled=Math.min(throttled+1,4)
+      }
+      idleUntil=performance.now()+(e.status===429?1000*throttled:1000)
       feedback(e.message)
     }
   }
@@ -918,7 +941,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       }else if(continuous && command.op!=='key') await new Promise(resolve=>setTimeout(resolve,42))
       if(!watching(version) || request!==revision || chat!==chatId() || locked()) return
       if(!command && (review!==plan || !currentReview())) return
-      if(!fresh() || performance.now()-start>1200) return feedback('Screen delayed. Check the view before trying again.')
+      if(!fresh() || performance.now()-start>inputLimit) return feedback('Screen delayed. Check the view before trying again.')
       if(!sameView() || terminal!==session().terminalRef)
         return feedback('Screen changed. Check the view before trying again.')
       // The relay verifies sign-in asynchronously. Recheck the original
@@ -931,7 +954,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       if(command){
         while(steps.length){
           const {command:step,at}=steps.shift()
-          const readyToSend=()=>current() && performance.now()-at<1200
+          const readyToSend=()=>current() && performance.now()-at<inputLimit
           if(!readyToSend()) return feedback('Input paused. Check the current screen before continuing.')
           await send('input',{input:step},readyToSend)
         }

@@ -216,9 +216,14 @@ export class CloudTasks {
     if(!this.routes.has(pin)) this.routes.set(pin,{controller:new AbortController()})
     return this.routes.get(pin)
   }
-  cancel(){
+  // Drops a sign-in that waits for its code, and the pairing that code would make.
+  cancelPairing(){
     this.signIn=null
     this.signInError=null
+    this.pairing=this.pairingError=null
+  }
+  cancel(){
+    this.cancelPairing()
     clearTimeout(this.timer)
     this.timer=null
     this.controller.abort()
@@ -266,6 +271,7 @@ export class CloudTasks {
     return {enabled:this.active,connected:this.active && this.last>Date.now()-65000,
       signedIn:this.signedIn,signInPending:!!this.signIn,
       ...(this.signInError?{signInError:this.signInError}:{}),
+      ...(this.pairingError?{pairingError:this.pairingError}:{}),
       paired:!!pool,
       ...(localWork?{localWork}:{}),
       ...(this.signedIn?{machineId,email,...(name?{name}:{}),...(methods?{methods}:{}),...(profileUpdated?{profileUpdated}:{})}:{}),
@@ -288,19 +294,23 @@ export class CloudTasks {
   }
   async startSignIn(){
     requireThat(!this.enabling && !this.stopped && (!this.hub.data.cloud || this.active),409,'Check the current sync registration first.')
-    const old=this.hub.data.cloud,signIn={old,pool:this.ownerPool(),verifier:randomBytes(32).toString('base64url'),expires:Date.now()+300000}
+    const old=this.hub.data.cloud,expires=Date.now()+300000
+    // A first or repeated sign-in shows one code, which pairs the browser too. A refresh of the methods does not.
+    const invitation=this.signedIn?undefined:{...appInvitation(),expires}
+    const signIn={old,pool:this.ownerPool(),invitation,verifier:invitation?.verifier??randomBytes(32).toString('base64url'),expires}
     const challenge=hash(signIn.verifier),label=this.hub.hostPlatform
     requireThat(['macos','windows','linux'].includes(label),400,'Use the desktop app.')
     // A list that cannot be made is refused before the relay hears of this device.
     localInventory(this.hub,this.hub.data.cloud?.localWork)
     this.signIn=signIn
     this.signInError=null
+    this.pairing=this.pairingError=null
     try{
       const result=await this.send(old?{op:'verifyDevice',key:old.key,id:signIn.pool||'0'.repeat(32),challenge,label}:
         {op:'startDevice',challenge,label},{signal:this.controller.signal,timeout:10000})
       requireThat(this.signIn===signIn && result?.ok===true,409,'Sign-in has changed.')
       void this.finishSignIn(signIn)
-      return {challenge,expires:signIn.expires}
+      return {challenge,expires,...(invitation?{shortCode:invitation.shortCode}:{})}
     }catch(err){if(this.signIn===signIn) this.signIn=null;throw err}
   }
   async finishSignIn(entry){
@@ -345,11 +355,20 @@ export class CloudTasks {
       }
       this.signIn=null
       this.last=Date.now()
+      if(entry.invitation) await this.pairWith(entry.invitation)
     }catch(error){
       if(entry!==this.signIn) return
       if(error.relayStatus>=500 || error.status===503 && !error.relayStatus) return retry()
       this.signIn=null
       this.signInError='Sign-in was not completed. Check the account and try again.'
+    }
+  }
+  // The sign-in stands even where its invitation fails. The page then offers a new code.
+  async pairWith(invitation){
+    this.pairing=invitation
+    try{await this.invite('owner',true,undefined,invitation)}
+    catch{
+      if(this.pairing===invitation) this.pairingError='Signed in, but pairing could not start. Try again.'
     }
   }
   async setup(data){
@@ -454,11 +473,12 @@ export class CloudTasks {
     requireThat(this.hub.data.devices.length<20,409,'Remove a device on the coordinator before adding another.')
     return this.invite(data.accountId,false,self)
   }
-  async invite(accountId,browser,issuer){
+  // ready is the invitation whose code the person already sees. Its 5 minutes began then.
+  async invite(accountId,browser,issuer,ready){
     const account=this.hub.account(accountId),prior=this.hub.invite
     requireThat(this.active,403,'Connect Luma sync first.')
     requireThat(browser===undefined || typeof browser==='boolean',400,'Choose an invitation type.')
-    const invitation=appInvitation()
+    const invitation=ready??appInvitation()
     const {pin}=invitation,key=this.hub.data.cloud.key
     const ownerWeb=browser && accountId==='owner'
     requireThat(!ownerWeb || (!this.signIn && !this.hub.data.cloud.signedOut),409,'Finish signing in before pairing your workspace.')
@@ -467,12 +487,17 @@ export class CloudTasks {
     await this.send({op:personal?'createWorkspace':'create',key,pin},{signal:this.controller.signal,timeout:12000})
     requireThat(this.current(key) && (!ownerWeb || !this.signIn && registration===this.hub.data.cloud),409,'Sync settings changed.')
     this.route(pin)
+    if(ready && this.pairing!==ready){
+      this.maintain()
+      throw new Problem(409,'This code was cancelled.')
+    }
     if(issuer && (!this.pairingOwner(issuer) || prior!==this.hub.invite || !this.hub.data.accounts.includes(account))){
       this.maintain()
       throw new Problem(409,'Pairing changed. Check the account and try again.')
     }
     const ticket=this.hub.createInvite(accountId,null,invitation.code)
     ticket.cloudPin=pin
+    if(ready) ticket.expires=Math.min(ticket.expires,ready.expires)
     ticket.browser=browser===true
     if(issuer) Object.assign(ticket,{issuer,invitationId:randomUUID()})
     this.delay=0

@@ -264,11 +264,18 @@ enum DashboardLink {
 /// This bridge can reveal the guide. Only its native buttons request access.
 @MainActor
 final class PermissionEntry: NSObject, WKScriptMessageHandler {
-    private let show: (Bool) -> Void
-    init(show: @escaping (Bool) -> Void) { self.show = show }
+    private let show: (Bool, String?) -> Void
+    init(show: @escaping (Bool, String?) -> Void) { self.show = show }
+
+    /// The pairing made a moment ago, as "fullControl:<device id>". It only says which row to open.
+    static func device(_ body: Any) -> String? {
+        guard let text = body as? String, text.hasPrefix("fullControl:") else { return nil }
+        let id = String(text.dropFirst("fullControl:".count))
+        return UUID(uuidString: id) == nil ? nil : id
+    }
 
     static func accepts(_ body: Any, frame: URL?, page: URL?, main: Bool) -> Bool {
-        main && (body as? String == "open" || body as? String == "fullControl") &&
+        main && (body as? String == "open" || body as? String == "fullControl" || device(body) != nil) &&
             DashboardNavigation.isDashboard(frame) && !LocalServer.linked(frame) &&
             DashboardNavigation.isDashboard(page) && !LocalServer.linked(page)
     }
@@ -277,7 +284,8 @@ final class PermissionEntry: NSObject, WKScriptMessageHandler {
               web.window?.isKeyWindow == true, NSApp.isActive,
               Self.accepts(message.body, frame: message.frameInfo.request.url,
                            page: web.url, main: message.frameInfo.isMainFrame) else { return }
-        show(message.body as? String == "fullControl")
+        let device = Self.device(message.body)
+        show(device != nil || message.body as? String == "fullControl", device)
     }
 }
 

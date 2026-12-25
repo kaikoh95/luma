@@ -20,6 +20,7 @@ import { accountsPanel } from './accounts.js'
 import { schedulesPanel } from './schedules.js'
 import { connectionControls, validPairingCode } from './links.js'
 import { mediaPanel } from './media.js'
+import {kindOf,loadingShell} from './loading-shell.js'
 
 const $ = selector=>document.querySelector(selector)
 const $$ = selector=>Array.from(document.querySelectorAll(selector))
@@ -300,13 +301,8 @@ async function readState() {
       nativeTimers.delete(id)
     }
     updateSyncPanel()
-    if(invite && state.managedDevices.some(d=>d.accountId===invite.accountId && !invite.ids.includes(d.id))){
-      const paired=state.managedDevices.find(d=>d.accountId===invite.accountId && !invite.ids.includes(d.id))
-      invite=null
-      close()
-      toast(paired.name+' connected')
-      celebrate()
-    }
+    const added=invite && state.managedDevices.find(d=>d.accountId===invite.accountId && !invite.ids.includes(d.id))
+    if(added) pairingCompleted(added)
     if(!routed) {
       routed=true
       if(location.pathname==='/' && !history.state?.chat && (state.cloud?.signedIn || state.cloud?.paired))
@@ -337,6 +333,27 @@ async function post(path,data) {
   const result=await api(path,data)
   await refresh(true)
   return result
+}
+// Every pairing started here ends in this one place, when its new device appears.
+function pairingCompleted(device){
+  const own=invite.signIn || invite.workspace
+  invite=null
+  // Made here, so the Mac app opens Full control on exactly this device. macOS still asks for the grant.
+  const panel=handlers?.lumaPermissions
+  if(panel && device.accountId==='owner' && ['web','macos','linux','windows'].includes(device.platform)){
+    const offer=()=>panel.postMessage('fullControl:'+device.id)
+    // The app takes this only from its front window.
+    if(document.hasFocus()) offer()
+    else window.addEventListener('focus',offer,{once:true})
+  }
+  if(own){
+    syncPanel()
+    toast('Workspace paired')
+  }else{
+    close()
+    toast(device.name+' connected')
+  }
+  celebrate()
 }
 let countdownTimer
 function updateTimers(){
@@ -430,8 +447,8 @@ function renderRail(waiting,attention){
     $('#local-badge').hidden=$('#account-signin').hidden=!hasSync || signedIn
     $('#signout').hidden=$('#desktop-signout-note').hidden=!hasSync || !signedIn || !state.cloud.machineId
     entry.hidden=!hasSync
-    entry.querySelector('span').textContent=signedIn?(state.cloud.paired?'Manage Luma sync':'Pair this workspace'):'Sign in or create account'
-    entry.dataset.do=signedIn?'cloud-info':'cloud-sign-in'
+    entry.querySelector('span').textContent=signedIn && state.cloud.paired?'Manage Luma sync':'Connect to portal'
+    entry.dataset.do=signedIn && state.cloud.paired?'cloud-info':'cloud-sign-in'
   }
   renderAccountMethods()
   if(changed('devices',[state.devices,state.linkedMac?.accountName,state.linkedMac?.online])){
@@ -985,7 +1002,7 @@ function pagePatch(){
   const replace=changed('page',[view,data])
   if(view==='install' && replace) return ()=>{
     media.prune()
-    content.innerHTML='<div id="install-page"><div class="luma-skeleton page-load" role="status" aria-label="Loading downloads"></div></div>'
+    content.innerHTML='<div id="install-page"><div class="luma-skeleton page-load cards-load" role="status" aria-label="Loading downloads"></div></div>'
     const host=$('#install-page')
     import('/install-page.js').then(({installPage})=>{
       if(host.isConnected) installPage(host,{privateAccess:true,pool:()=>navigate('pool'),beams:()=>navigate('beams')})
@@ -1022,6 +1039,7 @@ function pagePatch(){
     if(replace && !beamPage){
       content.replaceChildren(document.createElement('section'))
       const host=content.firstChild
+      loadingShell(host,{label:'Loading Beams',kind:kindOf('beams')})
       import('/beam-view.js').then(({mountBeams,beamSetupPrompt})=>{
         if(view==='beams' && host.isConnected && !beamPage) beamPage=mountBeams(host,{
           send:beamSend,go:navigate,openChat:id=>navigate('chat',id),machines:()=>state.devices||[],
@@ -1503,6 +1521,11 @@ async function openHostMove(){
   $('#host-move [aria-selected=true]').focus({preventScroll:true})
 }
 function modal(title,html){
+  // Another sheet takes the place of the pairing code, so the code is cancelled.
+  if(invite?.signIn){
+    invite=null
+    api('invite/cancel',{}).catch(()=>{})
+  }
   workspacePanel=null
   pool.dismissInventory()
   outboundReview=null
@@ -1620,11 +1643,12 @@ const pairScope=a=>a && JSON.stringify([scopeOf(state),a.id,a.role,a.name])
 let workspacePanel,pairingSession,issuingInvite=false
 const workspaceIdentity=()=>JSON.stringify([scopeOf(state),state.cloud?.machineId,state.cloud?.email,state.cloud?.signedIn])
 const pairingIdentity=()=>JSON.stringify([workspaceIdentity(),state.account?.role,state.cloud?.enabled,state.accounts?.map(a=>[a.id,a.role,a.name])])
-const canPairWorkspace=()=>online && ownerRow({}) && state.cloud?.signedIn===true && state.cloud.enabled && !state.cloud.paired
+const canPairWorkspace=()=>online && ownerRow({}) && state.cloud?.signedIn===true && state.cloud.enabled
 function signInFailure(message){
   const root=$('#sync-signin')
   if(!root || !workspacePanel) return
   delete workspacePanel.deadline
+  if(invite?.signIn) invite=null
   root.innerHTML='<p role="status"></p>'+button(workspacePanel.refresh?'refresh-methods':'cloud-sign-in','Try again','primary')
   root.firstElementChild.textContent=message
 }
@@ -1641,22 +1665,23 @@ function workCount({chats,notes,workflows,goals,schedules}){
 function updateSyncPanel(){
   const live=state.cloud,panel=workspacePanel
   if((pairingSession && (!ownerRow({}) || pairingSession!==pairingIdentity())) ||
-    (invite && (!ownerRow({}) || invite.scope!==pairScope(pairAccount(invite.accountId)) ||
+    (invite && (!ownerRow({}) || invite.scope!==(invite.signIn?scopeOf(state):pairScope(pairAccount(invite.accountId))) ||
       invite.cloud && (!live?.enabled || invite.cloud!==workspaceIdentity())))){
     close()
     return toast('Account or connection changed. Open Constellation and try again.')
   }
   if(invite?.workspace && (!canPairWorkspace() || workspaceIdentity()!==invite.workspace)){
-    if(live?.paired===true && invite.workspace===workspaceIdentity()){
-      invite=null
-      syncPanel()
-      toast('Workspace paired')
-      celebrate()
-    }else close(false)
+    close(false)
     return
   }
   if(!panel || !dialog.open) return
   if(!live || panel.scope!==scopeOf(state) || !ownerRow({})) return close(false)
+  // The code stays up through the sign-in, until the browser has paired.
+  if(invite?.signIn){
+    const failed=live.signInError||live.pairingError
+    if(failed && !live.signInPending) signInFailure(String(failed).slice(0,240))
+    return
+  }
   if(panel.refresh && live.signedIn && panel.machineId===live.machineId && panel.updated!==live.profileUpdated){
     close()
     toast(live.methods?'Sign-in methods updated':'Couldn’t confirm sign-in methods. Try again later.')
@@ -1696,13 +1721,13 @@ function syncPanel(start=false){
     <input type="password" id="sync-ticket" placeholder="luma://sync?…" maxlength="90" autocomplete="off" spellcheck="false" aria-describedby="sync-hint">
     <p id="sync-hint">Paste the code here within five minutes. Pairing is a separate step.</p>
     <div class="row">${button('cloud-enable','Connect','primary')}${button('cloud-copy','Copy website link')}</div></details>`
-  const signIn=`<p>${live.paired?'Sign in with your linked account to manage this computer.':'Use Google, email or a passkey in your browser. You choose when to pair this workspace.'}</p>
-    <div id="sync-signin">${start?'<p role="status">Getting a matching code…</p>':
-      button('cloud-sign-in','Sign in','primary')}</div>${fallback}`
+  const signIn=`${start?'':'<p>'+(live.paired?'Sign in with your linked account to manage this computer.':'Get one code here and type it in your signed-in portal.')+'</p>'}
+    <div id="sync-signin">${start?'<p role="status">Getting your code…</p>':
+      button('cloud-sign-in','Connect to portal','primary')}</div>${fallback}`
   const pairedView=`<p><strong id="sync-connection" role="status">${workspaceConnection(live)}</strong></p>
     ${state.beamSetup && !state.beams?.length?'<p><a href="/remotes/beams">Set up Beam in your browser</a></p>':''}
     <p>New work syncs automatically. Keep Luma running to continue in your browser.</p>
-    <div class="row">${workspaceLink('Open workspace')}${button('pair','Add a computer')}</div>
+    <div class="row">${workspaceLink('Open workspace')}${button('cloud-pair-workspace','Add another browser')}${button('pair','Add a computer')}</div>
     ${handlers?.lumaPermissions && Number.isInteger(state.assistance?.trustedCount)?
       '<p>Choose which pairings can control this Mac without asking each time.</p>'+button('mac-full-control','Set up full control…'):''}`
   const pair=`<h3>Connect your chats</h3>
@@ -1732,20 +1757,36 @@ async function signIn(refresh=false){
     const {signedIn,paired,enabled,machineId,email,localWork,profileUpdated}=state.cloud
     workspacePanel={scope:scopeOf(state),signedIn,paired,enabled,machineId,email,localRevision:localWork?.revision,
       refresh:true,updated:profileUpdated}
-  }else if(state.cloud.signedIn) return syncPanel()
-  else syncPanel(true)
+  }else if(state.cloud.signedIn){
+    syncPanel()
+    // Signed in and not yet paired: straight to the code.
+    if(canPairWorkspace() && !state.cloud.paired) return createInvite(true,true,true)
+    return
+  }else syncPanel(true)
   const panel=workspacePanel,root=$('#sync-signin')
   const valid=()=>panel===workspacePanel && dialog.open && root.isConnected && panel.scope===scopeOf(state) && ownerRow({})
   try{
-    const {challenge,expires}=await api('cloud',{op:'signIn'},AbortSignal.timeout(18000))
-    if(!valid()) return
-    if(typeof challenge!=='string' || !/^[a-f0-9]{64}$/.test(challenge) || !Number.isSafeInteger(expires) || expires<=Date.now())
+    const {challenge,expires,shortCode}=await api('cloud',{op:'signIn'},AbortSignal.timeout(18000))
+    if(!valid()){
+      // Closed while the code was on its way: nobody has seen it.
+      if(!refresh && !dialog.open) api('invite/cancel',{}).catch(()=>{})
+      return
+    }
+    if(typeof challenge!=='string' || !/^[a-f0-9]{64}$/.test(challenge) || !Number.isSafeInteger(expires) || expires<=Date.now() ||
+       !refresh && !(validPairingCode(shortCode) && /^[A-Z0-9]{4}(?:-[A-Z0-9]{4}){5}$/.test(shortCode)))
       return signInFailure('Couldn’t verify this code. Start a new sign-in.')
     panel.deadline=expires
-    root.innerHTML=`<div class="sync-match"><span>Matching code</span><strong>${challenge.slice(0,8).toUpperCase()}</strong>
+    if(refresh) root.innerHTML=`<div class="sync-match"><span>Matching code</span><strong>${challenge.slice(0,8).toUpperCase()}</strong>
       <span>Expires in <time data-deadline="${expires}"></time></span></div>
       <p role="status">Match this code in your browser before choosing <b>Sign in on computer</b>.</p>
       <div class="row">${workspaceLink('Open sign-in','#device='+challenge)}</div>`
+    else{
+      invite={signIn:true,shortCode,expires,accountId:'owner',ids:state.managedDevices.map(d=>d.id),scope:scopeOf(state)}
+      root.innerHTML=`<div class="pair-ticket"><span>Pairing code</span><strong id="pair-code" dir="ltr">${esc(shortCode)}</strong></div>
+        <p>Expires in <time data-deadline="${expires}"></time></p>
+        <p role="status">Sign in at <b>${esc(new URL(workspaceURL).host)}</b>, type this code and press <b>Connect</b>.</p>
+        <div class="row">${button('copy-code',icon('Copy')+'Copy code','primary')}${workspaceLink('Open portal')}</div>`
+    }
     updateTimers()
     if(document.activeElement===document.body || document.activeElement===$('#modal [data-do=close]'))
       $('#workspace-signin').focus({preventScroll:true})
@@ -1848,7 +1889,7 @@ async function createInvite(browser=false,cloud=false,owner=false){
     /^[A-Z0-9]{4}(?:-[A-Z0-9]{4}){5}$/.test(info.shortCode)?info.shortCode:''
   invite={link:info.link,expires:info.expires,shortCode,ids,accountId,workspace,scope,cloud:identity}
   if(owner){
-    modal('Pair this workspace',`<div class="sync-setup" id="invitation">
+    modal(state.cloud.paired?'Add another browser':'Pair this workspace',`<div class="sync-setup" id="invitation">
       <p>Enter the pairing code in your signed-in workspace. Pairing grants owner access to your devices.</p>
       ${shortCode?`<div class="pair-ticket"><span>Pairing code</span><strong id="pair-code" dir="ltr">${esc(shortCode)}</strong></div>`:''}
       <p>Expires in <time data-deadline="${info.expires}"></time></p>

@@ -120,13 +120,38 @@ export async function openPools(key,pools){
 }
 export async function pairingCode(raw){
   if(raw.startsWith('luma://pair?')) return invitation(raw)
-  const code=raw.replace(/[\s-]/g,'')
-  if(raw.length>1024 || !/^[0-9A-HJKMNP-TV-Z]{24}$/i.test(code))
+  // Letters that look like digits are read as the digits they stand in for.
+  const code=raw.replace(/[\s-]/g,'').toUpperCase().replaceAll('O','0').replace(/[IL]/g,'1')
+  if(raw.length>1024 || !/^[0-9A-HJKMNP-TV-Z]{24}$/.test(code))
     throw new Error('Enter the pairing code shown in Luma on your computer.')
-  const key=await crypto.subtle.importKey('raw',text.encode(code.toUpperCase()),{name:'HMAC',hash:'SHA-256'},false,['sign'])
+  const key=await crypto.subtle.importKey('raw',text.encode(code),{name:'HMAC',hash:'SHA-256'},false,['sign'])
   const derive=async label=>new Uint8Array(await crypto.subtle.sign('HMAC',key,text.encode('luma.pair.v1:'+label)))
-  const [pin,secret]=await Promise.all([derive('pin'),derive('code')])
-  return {pin:Array.from(pin,byte=>byte.toString(16).padStart(2,'0')).join(''),code:encode(secret)}
+  const [pin,secret,verifier]=await Promise.all([derive('pin'),derive('code'),derive('device')])
+  const challenge=new Uint8Array(await crypto.subtle.digest('SHA-256',text.encode(encode(verifier))))
+  return {pin:hex(pin),code:encode(secret),challenge:hex(challenge)}
+}
+const hex=bytes=>Array.from(bytes,byte=>byte.toString(16).padStart(2,'0')).join('')
+const deadCode="That code didn't work. It may have expired. Get a new code in Luma on your computer."
+// One typed code signs the computer in and pairs this browser. A 409 says the computer is signed in
+// already or the code is dead, so only linking can tell. A claimed computer needs a moment to make
+// its invitation, and linking answers 403 until it has.
+export async function joinComputer({pin,code,challenge},{claim,link,alive=()=>{},
+  wait=ms=>new Promise(resolve=>setTimeout(resolve,ms)),now=Date.now}){
+  let claimed=false
+  if(challenge){
+    try{claimed=(await claim(challenge))?.ok===true}
+    catch(error){if(error.status!==409) throw error}
+  }
+  const until=now()+20000
+  for(;;){
+    try{return await link({pin,code})}
+    catch(error){
+      if(error.status!==403) throw error
+      if(!claimed || now()>=until) throw new Error(deadCode)
+    }
+    await wait(2000)
+    alive()
+  }
 }
 export function invitation(raw){
   const params=new URLSearchParams(raw.slice('luma://pair?'.length))

@@ -113,20 +113,25 @@ export class Assistance {
     const linked=this.linkedPairing()
     const devices=this.candidates().map(d=>({id:d.id,name:d.name,platform:d.platform,
       ...(linked?{requests:direct}:{}),
+      // Every web pairing has the same name: say what it is and when it was made.
+      ...(d.platform==='web'?{kind:d.cloudPin?'workspace':'link'}:{}),...(d.pairedAt?{paired:d.pairedAt}:{}),
       trusted:this.trusted(d.id),agent:this.trusted(d.id) && !!d.trustAgent}))
     if(linked) devices.push({...linked,requests:this.link.enabled})
     const pending=this.pendingPairing()
     for(const d of devices) if(d.id===pending) d.requestId=this.session.id
     return {devices,requests:direct || !!(linked && this.link.enabled)}
   }
+  // The native proof stands for this device, so its grant is saved even where the request
+  // expired behind the macOS prompt or a share is open.
   setTrust({deviceId,enabled,agent,requestId}){
     this.expire()
     const linked=this.linkedPairing()
     const upstream=!!linked && deviceId===linked.id
     const d=this.candidates().find(d=>d.id===deviceId)
     requireThat((d || upstream) && typeof enabled==='boolean' && typeof agent==='boolean',400,'Check the selected pairing.')
-    const pending=enabled && typeof requestId==='string' && requestId===this.session?.id && this.pendingPairing()===deviceId
-    requireThat(!enabled || pending || (!this.session && requestId===undefined),409,'Screen request changed. Review the current pairing.')
+    // Only a request of this same pairing that still waits goes on without a press.
+    // A manual one does so only where the confirmation named it.
+    const pending=enabled && this.pendingPairing()===deviceId && (!this.session.manual || requestId===this.session.id)
     if(upstream){
       this.link.setTrust(enabled,agent)
     }else{
@@ -261,6 +266,7 @@ export class Assistance {
       this.manualOnly(s)
     }
     if(this.session!==s) return
+    this.rereadTrust(s)
     const authorized=s.upstream?this.link.current===s:s.remote?
       this.relay.eligible(s.sender,s.target)===s.remote:this.allowed(s.sender)
     if(s.until<=now || !authorized || (s.trusted && !this.pairingFor(s)?.trusted) ||
@@ -271,6 +277,15 @@ export class Assistance {
     // alone never extends it. Both sides must still be in contact.
     if(s.active) s.until=Math.min(s.host,s.viewer)+60000
     if(s.active && s.remote) s.until=Math.min(s.until,s.hostUntil)
+  }
+  // A linked computer that has just restarted gets its owner link after a request can
+  // arrive. A guest has no pairing here, and a manual share always takes a press.
+  rereadTrust(s){
+    if(s.active || s.opening || s.checking || s.trusted || s.manual || s.remote || s.until<=this.now() ||
+      !this.pairingFor(s)?.trusted) return
+    s.trusted=true
+    // A failed check ends the request.
+    this.checkPermissions(s).catch(()=>{})
   }
   async incoming(offer){
     this.interruption=undefined

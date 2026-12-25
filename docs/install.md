@@ -155,8 +155,8 @@ Pair only trusted devices. **Invitations are single-use and expire in five minut
 
 ### Encrypted Luma sync across networks
 
-1. In the coordinator’s sidebar profile menu, choose **Sign in or create account**. Check the account and compare the code in your browser.
-2. Choose **Pair this workspace** on the computer and confirm in your browser. Keep **Require a browser key** checked and choose **Save key file**. Store the encrypted `.lumakey` file privately. Signing in alone grants no machine access.
+1. In Luma on the coordinator, choose **Connect to portal** in the sidebar profile menu. One code appears. It works once, for five minutes.
+2. In your signed-in portal, type the code and choose **Connect**. This signs the computer in and pairs the browser. Keep **Require a browser key** checked, then choose **Settings → Account → Save browser key** and store the encrypted `.lumakey` file privately. To add another browser later, choose **Manage Luma sync → Add another browser**.
 3. For your own computer, open **Constellation → Add a computer → My computer** in the app or linked owner portal. The **+** beside **Machines** opens the same dialog.
 4. [Enter the pairing code](#open-the-receiving-app) on the new computer. The private link works too. Both redeem the same invitation.
 
