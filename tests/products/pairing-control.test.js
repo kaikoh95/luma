@@ -49,6 +49,14 @@ test('each own pairing has full control, old or new, and a stopped one stays sto
   await world.connects(old.id)
   assert.deepEqual(world.assist.granted('mac'), [])
 
+  // Luma's own work on the screen is added apart, and tells nobody of full control again.
+  world.assist.stop()
+  assert.equal(world.hub.data.devices[0].trustAgent, undefined)
+  world.assist.setTrust({deviceId: old.id, enabled: true, agent: true, requestId: undefined})
+  assert.equal(world.hub.data.devices[0].trustAgent, true)
+  assert.deepEqual(world.assist.granted('mac'), [])
+  await world.connects(old.id)
+
   const portal = world.pair({issuer: old.id})
   assert.equal(world.assist.trusted(portal.id), true)
   assert.equal(world.assist.granted('mac').length, 1)

@@ -272,6 +272,25 @@ final class PermissionGuideState: ObservableObject {
         await refresh()
     }
 
+    /// Adds or takes back Luma's own work on the screen for a pairing that has full control.
+    func changeAgent(_ device: Hub.ScreenPairings.Device) async {
+        guard !trustBusy, device.trusted, let hub, pairings?.devices.contains(device) == true else { return }
+        trustBusy = true
+        trustHint = nil
+        defer { trustBusy = false }
+        do {
+            if !device.agent {
+                let ok = try await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason:
+                    "Let Luma work on the screen for this pairing.")
+                guard ok, self.hub === hub, screenReady, pairings?.devices.contains(device) == true else { return }
+            }
+            try await hub.trust(device, enabled: true, agent: !device.agent)
+        } catch {
+            trustHint = "That did not change. Try again."
+        }
+        await refresh()
+    }
+
     var screenReady: Bool {
         screenGrantCount == 2 && helper?.screenRecording == true && helper?.accessibility == true && helper?.postEvent == true
     }
@@ -781,6 +800,12 @@ private struct PermissionPanel: View {
                                 .font(.callout).foregroundStyle(.secondary)
                         }
                         Spacer()
+                        // Luma's own work on the screen is a choice of its own, apart from full control.
+                        if device.trusted {
+                            Button(device.agent ? "Stop Luma on screen" : "Let Luma work on screen…") {
+                                Task { await state.changeAgent(device) }
+                            }.disabled(state.trustBusy || (!device.agent && !state.screenReady))
+                        }
                         Button(device.trusted ? "Require approval" : state.screenReady ? "Allow full control…" : "Set up full control…") {
                             if device.trusted { Task { await state.changeTrust(device, agent: false) } }
                             else { state.choose(device) }

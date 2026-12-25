@@ -180,7 +180,7 @@ export class Assistance {
   setDeviceTrust(d,enabled,agent){
     const before={...d}
     if(enabled){
-      this.grant(d)
+      if(d.screenStopped) this.grant(d)
       d.trustAgent=agent
     }else this.revoke(d)
     try{this.hub.save()}catch(error){
