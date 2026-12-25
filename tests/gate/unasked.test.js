@@ -110,6 +110,11 @@ test('a model that names a wider mode than the person chose gets a card with tha
   assert.equal((await w.check(save('plan'))).needs, 'none')
 })
 
+test('an action that no program is offered keeps its card in full', async () => {
+  const {w, calls} = await world()
+  assert.equal((await w.check(calls('machines.command', {machine, text: 'run the report'}))).needs, 'press')
+})
+
 test('a run that works from drafted words keeps its card', async () => {
   const {w, calls} = await world()
   const call = calls('devices.run.launch', app)

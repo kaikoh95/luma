@@ -25,7 +25,7 @@ export const askOn = (action, input, own) =>
   action === 'luma.ask' && input?.machine === 'mac' ? {...input, machine: own} : input
 
 // What that choice does to Luma's own cards, action by action, for a program inside a chat: 'both' is no card in
-// automatic and in full, and 'full' is none in full alone: those can send, pay or change something in an app or a page.
+// automatic and in full, 'full' is none in full alone (those can send or pay), and 'asks' keeps the card.
 // An action that is not named here always asks.
 export const LUMA_CARDS = Object.freeze({
   'devices.run.timer': 'both',
@@ -42,11 +42,13 @@ export const LUMA_CARDS = Object.freeze({
   'desktop.inspect': 'both',
   'devices.run.shortcut': 'full',
   'devices.run.session': 'full',
-  'browser.act': 'full',
-  'beam.act': 'full',
-  'beam.replay': 'full',
-  'desktop.activate': 'full',
-  'machines.command': 'full'
+  // These five are not among the tools that a program in a chat gets, and Luma's own models have no mode. Before
+  // browser.act is ever offered to a program: hub/engine-input.js relies on a press for a tab that the person hid.
+  'browser.act': 'asks',
+  'beam.act': 'asks',
+  'beam.replay': 'asks',
+  'desktop.activate': 'asks',
+  'machines.command': 'asks'
 })
 
 /**
