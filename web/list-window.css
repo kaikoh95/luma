@@ -1,7 +1,6 @@
 /* The list and the search field (Contract 5.2). What bounds the list is set by list-window.js itself. */
 .luma-list{overscroll-behavior:contain}
 .luma-row:focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:-2px}
-.luma-empty{padding:16px;color:var(--dim,#6d746f);text-align:center}
 .luma-search{display:flex;align-items:center;gap:8px;box-sizing:border-box;min-width:0;min-height:48px;padding:5px 10px 5px 14px;border:1px solid var(--line,#dce4e0);border-radius:15px;background:var(--surface,#fff);color:var(--library-copy,#53635d)}
 .luma-search:focus-within{outline:2px solid var(--teal,#087e71);outline-offset:1px}
 .luma-search-icon{display:flex;flex:none}

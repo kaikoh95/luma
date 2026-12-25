@@ -237,3 +237,16 @@ test('what a drawn body ends with stands in the footer: danger, Cancel, the othe
   // The submit button left its form and still sends it.
   assert.equal(sheet.footer.children.at(-1).getAttribute('form'), 'goal')
 })
+
+test('a sheet shows the picture and the subtitle it is given, and hands out the node of its title', () => {
+  const {document, modal} = world()
+  const icon = document.createElement('img')
+  const sheet = modal.open({title: 'Note preview', size: 'wide', icon, subtitle: 'Saved today'})
+  const head = sheet.dialog.querySelector('header')
+  assert.equal(head.children[0], icon)
+  assert.equal(head.children[1], sheet.name)
+  assert.deepEqual(
+    sheet.name.childNodes.map(node => node.textContent),
+    ['Note preview', 'Saved today']
+  )
+})

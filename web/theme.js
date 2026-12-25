@@ -193,7 +193,7 @@
   }
   // host is a dialog of the page that scripts hold on to: the sheet takes its content over, and the next one replaces it.
   // free: it may be closed while its action still waits for an answer.
-  function open({title,intro,size='medium',form=false,free=false,leave,from=document.activeElement,closed,host}={}){
+  function open({title,intro,size='medium',form=false,free=false,leave,from=document.activeElement,closed,host,icon,subtitle}={}){
     const held=host&&stack.find(one=>one.dialog===host),listening=host&&new AbortController()
     const dialog=host||make('dialog','luma-sheet'),dismiss=make('button','')
     const on=(type,run)=>dialog.addEventListener(type,run,listening?{signal:listening.signal}:undefined)
@@ -201,7 +201,7 @@
     if(host){host.classList.add('luma-sheet');host.replaceChildren()}
     dialog.setAttribute('aria-label',title)
     dialog.setAttribute('data-size',size)
-    header(dialog,title,{dismiss})
+    const {name}=header(dialog,title,{dismiss,icon,subtitle})
     const heading=dialog.querySelector('h2'),frame=make(form?'form':'div','luma-modal-frame')
     const body=make('div','luma-modal-body'),issue=make('p','luma-modal-issue'),footer=make('footer','luma-modal-foot')
     heading.tabIndex=-1
@@ -217,7 +217,7 @@
       dialog.style.setProperty('--luma-modal-lift',(Math.max(0,Math.round(window.innerHeight-view.height-view.offsetTop))||0)+'px')
     }
     let busy=false,asking=false
-    const sheet={dialog,heading,body,footer,issue,from,off:()=>listening?.abort(),form:form?frame:null,get busy(){return busy},
+    const sheet={dialog,heading,name,body,footer,issue,from,off:()=>listening?.abort(),form:form?frame:null,get busy(){return busy},
       // For a body that a script draws: its actions go to the footer now, and again after every redraw.
       actions(){
         place(body,footer)

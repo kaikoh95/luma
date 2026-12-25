@@ -298,7 +298,7 @@ export function inputQueue(button){
 export function createButton(key,create,first=false,doc=document){
   const button=doc.createElement('button')
   button.type='button'
-  button.className='library-create'
+  button.className='btn primary library-create'
   button.innerHTML=icon('Plus')
   button.append(first?libraryCopy[key][1]:'New '+libraryCopy[key][0])
   if(key!=='chats' && key!=='notes') button.setAttribute('aria-haspopup','dialog')
@@ -523,18 +523,73 @@ export function openingNotePage(host){
     if(document.activeElement===document.body && focus?.isConnected) focus.focus({preventScroll:true})
   }
 }
-export function libraryBlank(key,create,doc=document){
-  const root=doc.createElement('div'),title=doc.createElement('h2'),detail=doc.createElement('p')
+// The one empty page: a picture, a heading, one sentence and at most one button.
+export function blankPage({icon:symbol,title,text,action},doc=document){
+  const root=doc.createElement('div'),heading=doc.createElement('h2'),detail=doc.createElement('p')
   root.className='library-blank'
-  const symbol=key==='timers'?'Clock3':pages.find(([id])=>id===key)[2]
   root.innerHTML=icon(symbol)
-  title.textContent='No '+key+' yet'
-  detail.textContent=libraryCopy[key][2]
-  root.append(title,detail)
-  if(create) root.append(createButton(key,create,true,doc))
+  heading.textContent=title
+  detail.textContent=text
+  root.append(heading,detail)
+  if(action) root.append(action)
   return root
 }
+// The same for a page that is written as HTML. The text may hold markup; the caller escapes the title.
+export const blankMarkup=(symbol,title,text)=>'<div class="library-blank">'+icon(symbol)+'<h2>'+title+'</h2><p>'+text+'</p></div>'
+export function libraryBlank(key,create,doc=document){
+  const symbol=key==='timers'?'Clock3':pages.find(([id])=>id===key)[2]
+  const action=create?createButton(key,create,true,doc):undefined
+  return blankPage({icon:symbol,title:'No '+key+' yet',text:libraryCopy[key][2],action},doc)
+}
 
+// The one "…" of a row. One is open at a time; a press outside and Escape shut it.
+let openMenu=null
+const menuDocuments=new WeakSet()
+// name is the row's title. items are finished buttons, so a page keeps its own keys and presses.
+// toggle(open) tells a page that draws itself again.
+export function rowMenu({name,items,open=false,toggle},doc=document){
+  if(!menuDocuments.has(doc)){
+    menuDocuments.add(doc)
+    doc.addEventListener('pointerdown',event=>{
+      if(openMenu && !openMenu.details.contains(event.target)) openMenu.shut()
+    })
+  }
+  const details=doc.createElement('details'),summary=doc.createElement('summary'),list=doc.createElement('div')
+  details.className='row-menu'
+  summary.innerHTML=icon('Ellipsis')
+  summary.title='More'
+  summary.setAttribute('aria-label','More · '+name)
+  list.append(...items)
+  details.append(summary,list)
+  const menu={details,summary,shut(focus=false){
+    details.open=false
+    if(openMenu===menu) openMenu=null
+    toggle?.(false)
+    if(focus) summary.focus()
+  }}
+  details.addEventListener('toggle',()=>{
+    if(details.open){
+      if(openMenu && openMenu!==menu) openMenu.shut()
+      openMenu=menu
+      toggle?.(true)
+    }else if(openMenu===menu){
+      openMenu=null
+      toggle?.(false)
+    }
+  })
+  details.addEventListener('keydown',event=>{
+    if(event.key!=='Escape' || !details.open) return
+    event.preventDefault()
+    event.stopPropagation()
+    menu.shut(true)
+  })
+  // A page that drew itself again shows its open menu as it was.
+  if(open){
+    details.open=true
+    openMenu=menu
+  }
+  return menu
+}
 export function phoneSummary(device){
   if(!['ios','android'].includes(device.platform)) return ''
   const names={note:'Notes',maps:'Maps',clipboard:'Clipboard',timer:'Timers',reminder:'Reminders',open_url:'Links'}

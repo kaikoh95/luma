@@ -350,20 +350,25 @@ main:is([data-page=overview],[data-page=chats],[data-page=browsers],[data-page=d
 :is(.page,#content) .library-blank p.library-info{
   margin:12px 0 0;font-size:13px;max-width:430px
 }
-:is(.library-head,.library-blank) button.library-create{
-  display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:12px;
-  padding:9px 16px;min-height:42px;max-width:100%;line-height:1.4;font-size:14px;font-weight:560;
-  letter-spacing:-.015em;background:var(--teal);color:var(--accent-ink,#fff)
-}
+/* Nothing matches, inside a list or a panel. */
+.luma-empty{display:grid;justify-items:center;gap:6px;margin:0;padding:24px 16px;color:var(--dim);font-size:14px;line-height:1.55;text-align:center}
+.luma-empty strong{color:var(--ink);font-size:15px;font-weight:560}
+/* The one menu of a row: rowMenu of sidebar.js. It hangs at the right, with .start at the left. */
+.row-menu{position:relative;flex:none}
+.row-menu>summary{display:flex;align-items:center;justify-content:center;width:44px;height:44px;min-height:44px;margin:0;padding:0;border:0;border-radius:13px;background:none;color:var(--dim);cursor:pointer;list-style:none}
+.row-menu>summary::-webkit-details-marker{display:none}
+.row-menu span{display:flex}
+.row-menu>summary svg{width:18px;height:18px}
+.row-menu>summary:hover{background:none;color:var(--teal)}
+.row-menu>div{position:absolute;z-index:5;top:100%;right:0;display:grid;min-width:150px;padding:6px;border:1px solid var(--line);border-radius:13px;background:var(--surface,#fff);box-shadow:0 10px 30px #0002}
+.row-menu.start>div{right:auto;left:0;min-width:180px}
+.row-menu>div button{display:flex;align-items:center;justify-content:flex-start;gap:8px;min-height:40px;margin:0;padding:8px 10px;border:0;border-radius:9px;background:none;color:var(--ink);font:inherit;font-size:14px;text-align:start;cursor:pointer}
+.row-menu>div button:hover{background:var(--mint)}
+.row-menu>div svg{width:17px;height:17px}
+.row-menu :is(button,summary):focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
+@media(pointer:coarse){.row-menu>div button{min-height:44px}}
+:is(.library-head,.library-blank) button.library-create{min-height:42px;font-size:14px}
 .library-blank button.library-create,.library-blank>.btn{margin-top:12px}
-:is(.library-head,.library-blank) button.library-create svg{
-  width:17px;height:17px;stroke-width:2;color:inherit
-}
-:is(.library-head,.library-blank) button.library-create:enabled:hover{
-  background:var(--accent-hover,#08675d);color:var(--accent-ink,#fff)
-}
-:root[data-theme=dark] :is(.library-head,.library-blank) button.library-create:enabled:hover{background:#a2efd6}
-.library-head .library-create:disabled{cursor:default;opacity:.55}
 .chat-library{--cl-ink:var(--ink,#24332e);--cl-dim:var(--library-copy);--cl-line:var(--line,#dce4e0);--cl-bg:var(--surface,#fff);--cl-soft:var(--mint,#dbf4e9);--cl-accent:var(--teal,#08745d);min-width:0;color:var(--cl-ink)}
 :is(.clip-filters,.filter-bar) .cl-count{display:inline-grid;place-items:center;min-width:19px;height:19px;padding-inline:5px;background:color-mix(in srgb,currentColor 9%,transparent);color:inherit;font-size:11.5px;font-weight:620;font-variant-numeric:tabular-nums;border-radius:12px}
 .chat-library .cl-list{list-style:none;border:1px solid var(--cl-line);padding:0;margin:0;background:var(--cl-bg);border-radius:18px;overflow:hidden}
@@ -382,7 +387,7 @@ main:is([data-page=overview],[data-page=chats],[data-page=browsers],[data-page=d
 @media(max-width:800px){
   :root{--gutter:16px;--library-top:16px}
   .library-head{margin-bottom:16px}
-  :is(.library-head,.library-blank) button.library-create{min-height:44px;font-size:13.5px;padding-inline:13px;gap:6px}
+  :is(.library-head,.library-blank) button.library-create{min-height:44px}
 }
 @media(max-width:430px){
   .library-blank>p:first-of-type{max-width:238px;min-height:2lh}
@@ -392,7 +397,6 @@ main:is([data-page=overview],[data-page=chats],[data-page=browsers],[data-page=d
   .library-head button.library-create{padding-inline:10px}
 }
 @media(max-height:550px){.library-blank{padding-top:12px}}
-@media(forced-colors:active){:is(.library-head,.library-blank) button.library-create{border:1px solid ButtonText}}
 
 /* Keep a single focus indicator on the visible boundary of a disclosure.
    A focused control inside an open panel still owns its own ring. */
@@ -764,6 +768,20 @@ main[data-view] #desktop-loading,main:not([data-view]) #desktop-loading~:is(#con
     :root :is(body,#agent-config) select#advanced-machine{font-size:16px}
   }
 }
+/* The one form field, and the one tick box. */
+.field{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-width:0;margin:0;font-size:13px;font-weight:530;line-height:1.45;color:var(--ink)}
+.field>small,.check small,.luma-sheet small{color:var(--dim);font-size:13px;font-weight:420}
+:is(.field,.luma-modal-body) :is(input,textarea):where(:not([type=checkbox],[type=radio],[type=range],[type=file],.luma-search *,.lm-storage)){box-sizing:border-box;width:100%;min-width:0;min-height:42px;margin:0;padding:9px 13px;border:1px solid color-mix(in srgb,var(--line),var(--ink) 13%);border-radius:12px;background:var(--surface,#fff);color:var(--ink);font:inherit;font-size:15px;font-weight:420;line-height:1.4}
+:is(.field,.luma-modal-body) textarea{resize:vertical;line-height:1.5}
+:is(.field,.luma-modal-body) select{width:100%;font-size:15px}
+:is(.field,.luma-modal-body) :is(input,textarea)[aria-invalid=true]{border-color:var(--danger)}
+:is(.field,.luma-modal-body) :is(input,select,textarea):focus-visible{outline:2px solid var(--teal);outline-offset:1px}
+.check{display:flex;align-items:flex-start;gap:9px;min-width:0;min-height:36px;margin:0;padding:6px 0;box-sizing:border-box;font-size:14px;line-height:1.5;color:var(--ink);cursor:pointer}
+.check>input{flex:none;width:18px;height:18px;margin:2px 0 0;accent-color:var(--teal)}
+.field[hidden],.check[hidden]{display:none}
+@media(pointer:coarse){.check{min-height:44px}}
+@media(max-width:560px),(pointer:coarse){:is(.field,.luma-modal-body) :is(input,select,textarea){font-size:16px}}
+
 .luma-dropdown[popover]{
   position:fixed;inset:auto;margin:0;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;height:max-content;
   padding:5px;scroll-padding:5px;border-radius:15px;border:1px solid var(--line);
@@ -1001,6 +1019,21 @@ details.agent-activity>summary:focus-visible{outline:2px solid var(--teal);outli
 .settings-section>summary{cursor:pointer;padding:14px 0;font-weight:550}
 .settings-section[open]{padding-bottom:16px}
 
+/* The one button. Plain, primary, danger or quiet; .icon is a button of one picture. */
+:root{--primary:var(--teal,#087e71);--primary-ink:var(--accent-ink,#fff);--primary-over:#066257;--btn:#f1f3f1;--btn-over:#e6eae6;--danger:#a03535;--danger-fill:#fff1ee}
+:root[data-theme=dark]{--primary-over:#a2efd6;--btn:var(--hover);--btn-over:var(--edge);--danger:var(--error);--danger-fill:#412929}
+:is(button,a).btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;max-width:100%;min-height:38px;margin:0;padding:9px 15px;border:0;border-radius:11px;background:var(--btn);color:var(--ink);font:inherit;font-size:13px;font-weight:550;line-height:1.4;text-decoration:none;cursor:pointer}
+:is(button,a).btn:where(:not(:disabled):hover){background:var(--btn-over)}
+:is(button,a).btn:where(.primary){background:var(--primary);color:var(--primary-ink)}
+:is(button,a).btn:where(.primary:not(:disabled):hover){background:var(--primary-over)}
+:is(button,a).btn:where(.danger){background:var(--danger-fill);color:var(--danger)}
+:is(button,a).btn:where(.quiet){background:transparent;color:var(--teal)}
+:is(button,a).btn:where(.quiet:not(:disabled):hover){background:var(--mint)}
+:is(button,a).btn:where(:disabled){opacity:.55;cursor:default}
+:is(button,a).btn svg{width:17px;height:17px;flex:none}
+@media(pointer:coarse){:is(button,a).btn{min-height:44px}}
+@media(forced-colors:active){:is(button,a).btn{border:1px solid ButtonText}}
+
 /* Shared preview, editor and confirmation dialog shell. */
 dialog::backdrop{background:#0b191966;backdrop-filter:blur(5px)}
 dialog.luma-dialog,dialog.luma-modal{border-radius:20px;box-shadow:0 18px 70px #08181740}
@@ -1026,6 +1059,7 @@ dialog.luma-modal :is(button,a).luma-modal-action:hover{background:var(--mint)}
 dialog.luma-sheet{display:none;flex-direction:column;box-sizing:border-box;width:min(608px,calc(100vw - 16px));max-width:none;max-height:calc(var(--luma-modal-room,100dvh) - 16px);margin:auto;padding:0;overflow:hidden}
 dialog.luma-sheet[data-size=small]{width:min(430px,calc(100vw - 16px))}
 dialog.luma-sheet[data-size=large]{width:min(820px,calc(100vw - 16px))}
+dialog.luma-sheet[data-size=wide]{width:min(1160px,calc(100vw - 16px))}
 dialog.luma-sheet[open]{display:flex}
 dialog.luma-sheet[data-under]{visibility:hidden}
 .luma-modal-frame{display:contents}

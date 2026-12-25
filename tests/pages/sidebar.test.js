@@ -2,6 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {registerHooks} from 'node:module'
+import {fakeDocument} from './dom.js'
 
 // The page imports its icons by the path the server serves them from.
 registerHooks({
@@ -179,4 +180,30 @@ test('the Windows list has the numbers of the sidebar, and none for Companion, U
   const windows = /Numbered = \[([^\]]*)\]/.exec(read('windows/ScreenLinks.cs'))?.[1]
   const pages = windows?.split(',').map(entry => entry.trim().replace('ScreenPage.', ''))
   assert.deepEqual(pages, ['Chats', 'null', 'Notes', 'Goals', 'Schedules', 'null', 'Clipboard', 'null', 'Accounts'])
+})
+
+test('one row menu is open at a time, and Escape shuts it and gives the focus back to its button', async () => {
+  const document = fakeDocument()
+  const {rowMenu} = await import('../../web/sidebar.js?menus')
+  const heard = []
+  const [first, second] = ['One', 'Two'].map(name => {
+    const menu = rowMenu(
+      {name, items: [document.createElement('button')], toggle: open => heard.push(name, open)},
+      document
+    )
+    document.body.append(menu.details)
+    return menu
+  })
+  const press = menu => {
+    menu.details.open = true
+    menu.details.dispatch('toggle')
+  }
+  press(first)
+  press(second)
+  assert.equal(first.details.open, false)
+  assert.equal(second.details.open, true)
+  assert.deepEqual(heard, ['One', true, 'One', false, 'Two', true])
+  second.details.dispatch('keydown', {key: 'Escape'})
+  assert.equal(second.details.open, false)
+  assert.equal(document.activeElement, second.summary)
 })
