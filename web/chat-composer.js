@@ -363,7 +363,7 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}, 
   const box = node('div', 'composer-box')
   const asksWords = node('span'),
     asksChange = button('mode', 'Change', openSettings)
-  asksChange.className = 'ls-link'
+  asksChange.className = 'btn quiet'
   asksChange.setAttribute('aria-label', 'Change the permission mode')
   asks.append(asksWords, ' ', asksChange)
   asks.hidden = true

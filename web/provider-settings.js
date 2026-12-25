@@ -156,15 +156,15 @@ function editor(document, shell, {clock}, draw, local = null) {
     built.set(key, made)
     return made
   }
-  function button(key, text, press) {
-    const made = keyed(node('button', 'ls-button', text), key)
+  function button(key, text, press, kind = '') {
+    const made = keyed(node('button', ('btn ' + kind).trim(), text), key)
     made.type = 'button'
     made.addEventListener('click', press)
     return made
   }
   /** @param {any[][]} options each [value, text, disabled] */
   function select(key, label, options, value, change) {
-    const wrap = node('label', 'ls-field')
+    const wrap = node('label', 'field')
     const made = keyed(node('select'), key)
     for (const [id, text, off] of options) {
       const option = node('option', '', text)
@@ -178,7 +178,7 @@ function editor(document, shell, {clock}, draw, local = null) {
     return wrap
   }
   function checkbox(key, label, checked, change) {
-    const wrap = node('label', 'ls-check')
+    const wrap = node('label', 'check')
     const made = keyed(node('input'), key)
     made.type = 'checkbox'
     made.checked = checked
@@ -326,7 +326,8 @@ function editor(document, shell, {clock}, draw, local = null) {
       }
     )
     const answers = [card.buttons[0], card.node.childNodes[card.node.childNodes.length - 1]]
-    for (const [at, made] of answers.entries()) keyed(made, at ? 'consent:no' : 'consent:yes').className = 'ls-button'
+    for (const [at, made] of answers.entries())
+      keyed(made, at ? 'consent:no' : 'consent:yes').className = at ? 'btn' : 'btn primary'
     box.append(card.node)
     return box
   }
@@ -364,7 +365,7 @@ function editor(document, shell, {clock}, draw, local = null) {
   }
   // A name that the list has not: the program says whether it knows it.
   function otherModel(key, change) {
-    const wrap = node('label', 'ls-field')
+    const wrap = node('label', 'field')
     const made = keyed(node('input'), key + ':other')
     made.type = 'text'
     made.maxLength = 120
@@ -442,11 +443,16 @@ function editor(document, shell, {clock}, draw, local = null) {
     if (waits) box.append(node('p', 'ls-problem', unconfirmed))
     box.append(node('p', '', fullWords(provider.label, computer)), node('p', '', FULL_REACH))
     box.append(
-      button(key + ':full:yes', 'Use full access', () => {
-        widening = null
-        wanted = key
-        change(asked ?? waits)
-      })
+      button(
+        key + ':full:yes',
+        'Use full access',
+        () => {
+          widening = null
+          wanted = key
+          change(asked ?? waits)
+        },
+        'primary'
+      )
     )
     if (asked)
       box.append(
@@ -626,7 +632,7 @@ function mount(host, shell, ports) {
   // The page in the form of the dialog it took the place of: the line of news and Close stand under it.
   ui.root.className += ' ls-page'
   const foot = node('footer', 'ls-foot')
-  const closing = node('button', 'ls-button', 'Close')
+  const closing = node('button', 'btn', 'Close')
   closing.type = 'button'
   closing.addEventListener('click', () => shut())
   foot.append(ui.root.childNodes[0], closing)
@@ -710,7 +716,7 @@ function mount(host, shell, ports) {
 
   // A field that keeps its text in the draft.
   function field(key, label, draft, name, tag = 'input') {
-    const wrap = node('label', 'ls-field')
+    const wrap = node('label', 'field')
     const made = ui.keyed(node(tag), key)
     made.value = draft[name]
     made.addEventListener('input', () => {
@@ -797,13 +803,18 @@ function mount(host, shell, ports) {
       field('server:name', 'Server name', server, 'name'),
       field('server:endpoint', 'Server address, such as http://127.0.0.1:3000/mcp', server, 'endpoint'),
       yes,
-      button('server:add', 'Add server', async () => {
-        if (!server.trust) return ui.say('Tick the box to trust this server first.')
-        const input = {name: server.name.trim(), endpoint: server.endpoint.trim(), consent: true}
-        if (!(await change('providers.connector.add', input, 'Server added. Choose its tools.'))) return
-        Object.assign(server, {name: '', endpoint: '', trust: false})
-        ui.render()
-      })
+      button(
+        'server:add',
+        'Add server',
+        async () => {
+          if (!server.trust) return ui.say('Tick the box to trust this server first.')
+          const input = {name: server.name.trim(), endpoint: server.endpoint.trim(), consent: true}
+          if (!(await change('providers.connector.add', input, 'Server added. Choose its tools.'))) return
+          Object.assign(server, {name: '', endpoint: '', trust: false})
+          ui.render()
+        },
+        'primary'
+      )
     ]
   }
 
@@ -833,8 +844,11 @@ function mount(host, shell, ports) {
     for (const said of [p.note, signIn]) if (said) box.append(node('p', 'ls-hint', said))
     if (p.state.allowed !== 'yes')
       box.append(
-        button('tool:allow:' + p.provider, `Allow ${p.label}`, () =>
-          ui.choose(`providers.consent.${machine.id}.${p.provider}`, {name: p.label, to: p.to})
+        button(
+          'tool:allow:' + p.provider,
+          `Allow ${p.label}`,
+          () => ui.choose(`providers.consent.${machine.id}.${p.provider}`, {name: p.label, to: p.to}),
+          'primary'
         )
       )
     if (tool.own && shell.surface === 'app')
@@ -856,17 +870,22 @@ function mount(host, shell, ports) {
             field('tool:name', 'Tool name', added, 'name'),
             field('tool:file', 'Program file', added, 'file'),
             field('tool:args', 'Arguments that start its agent protocol', added, 'args'),
-            button('tool:add', 'Add an AI tool', async () => {
-              const input = {
-                name: added.name.trim(),
-                file: added.file.trim(),
-                args: added.args.split(/\s+/).filter(Boolean)
-              }
-              if (!input.name || !input.file) return ui.say('Give the tool a name and its program file.')
-              if (!(await change('providers.tool.add', input, 'Added.'))) return
-              Object.assign(added, {name: '', file: '', args: ''})
-              await scan()
-            })
+            button(
+              'tool:add',
+              'Add an AI tool',
+              async () => {
+                const input = {
+                  name: added.name.trim(),
+                  file: added.file.trim(),
+                  args: added.args.split(/\s+/).filter(Boolean)
+                }
+                if (!input.name || !input.file) return ui.say('Give the tool a name and its program file.')
+                if (!(await change('providers.tool.add', input, 'Added.'))) return
+                Object.assign(added, {name: '', file: '', args: ''})
+                await scan()
+              },
+              'primary'
+            )
           ]
         : [node('p', 'ls-hint', `Add one in Luma on ${machine?.name ?? 'the coordinator'}`)]
     return [node('h3', '', 'AI tools'), ...rows, ...form]
@@ -1024,7 +1043,7 @@ function mount(host, shell, ports) {
       node('h4', '', skill.id ? 'Change the skill' : 'New skill'),
       field('own:name', 'Skill name', skill, 'name'),
       field('own:detail', 'Instructions', skill, 'detail', 'textarea'),
-      button('own:save', 'Save skill', save),
+      button('own:save', 'Save skill', save, 'primary'),
       skill.id &&
         button('own:cancel', 'Cancel', () => {
           Object.assign(skill, {id: null, name: '', detail: ''})
@@ -1043,7 +1062,7 @@ function mount(host, shell, ports) {
     const own = data.machines.find(m => m.id === data.own)?.name ?? 'the coordinator'
     const form = []
     if (shell.surface !== 'app') form.push(node('p', 'ls-hint', `Add keys in Luma on ${own}`))
-    else if (keys) form.push(keys.root, button('keys:save', 'Save', saveKeys))
+    else if (keys) form.push(keys.root, button('keys:save', 'Save', saveKeys, 'primary'))
     else if (data.canConnect && ports.keyForm) form.push(button('keys', 'Add or change keys', openKeys))
     return group('connections', 'Manage AI connections', '', list, ...form)
   }
@@ -1385,7 +1404,7 @@ export function stepChoice({shell, document, target, choice, inherited, signal, 
       shell,
       {clock: timed},
       () => {
-        const apply = ui.button('step:apply', 'Apply', () => finish(answer()))
+        const apply = ui.button('step:apply', 'Apply', () => finish(answer()), 'primary')
         apply.disabled = !!ui.asking
         return [
           ui.picker({
@@ -1400,7 +1419,7 @@ export function stepChoice({shell, document, target, choice, inherited, signal, 
       },
       local
     )
-    const back = ui.node('button', 'ls-button', 'Cancel')
+    const back = ui.node('button', 'btn', 'Cancel')
     back.type = 'button'
     back.addEventListener('click', cancel)
     ui.root.append(back)

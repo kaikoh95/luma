@@ -13,16 +13,8 @@
 .ls-line{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px;margin:14px 0 0}
 .ls-line b{font-size:14px;font-weight:580}
 .ls-picker{display:flex;flex-direction:column;gap:6px;min-width:0;margin:8px 0}
-.luma-settings label.ls-field{display:flex;flex-direction:column;gap:5px;min-width:0;font-weight:540}
-.luma-settings label.ls-check{display:flex;align-items:center;gap:8px;min-width:0;min-height:36px}
-.ls-check>span{min-width:0}
-.ls-check input{flex:none;margin:0}
-.luma-settings select{box-sizing:border-box;width:100%;min-width:0;min-height:40px;font:inherit;font-size:14px;font-weight:450;color:inherit;background:var(--surface,#fff);border:1px solid var(--line,#d9e7e1);border-radius:10px;padding:8px 10px}
-.luma-settings :is(input:not([type=checkbox]),textarea){min-height:40px;width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid var(--line,#d9e7e1);border-radius:10px;background:var(--surface,#fff);color:inherit;font:inherit;font-size:14px}
-.luma-settings textarea{min-height:120px;resize:vertical}
-.ls-button{align-self:flex-start;min-height:36px;max-width:100%;padding:8px 15px;margin:4px 4px 4px 0;border:0;border-radius:11px;background:#f1f3f1;color:var(--ink,#222724);font:inherit;font-weight:510;cursor:pointer}
-.ls-button:hover{background:#e6eae6}
-:root[data-theme=dark] .luma-settings .ls-button{background:var(--paper,#2a312d)}
+/* The shared button, field and check of theme.css: here only where a button stands. */
+.luma-settings .btn{align-self:flex-start;margin:4px 4px 4px 0}
 .ls-link{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;min-height:30px;border:0;padding:3px 0;background:transparent;color:var(--teal,#087e71);font:inherit;font-weight:550;cursor:pointer}
 .ls-link:hover{text-decoration:underline}
 .ls-scan::before{content:'';width:14px;height:14px;background:currentColor;mask:url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>') center/contain no-repeat}
@@ -30,19 +22,18 @@
 .ls-list{margin:4px 0;padding:0;list-style:none}
 /* The one list of AIs stands under its heading, which names it. */
 .ls-main{margin-top:6px}
-.luma-settings .ls-main>.ls-field:first-child{margin-top:0}
-.ls-main>.ls-field:first-child>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.ls-main>.field:first-child>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .ls-others{margin:9px 0;min-width:0;font-size:13px}
 .ls-others>div{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .ls-others>div>span{margin-right:3px}
-.ls-others .ls-button{margin:0;min-height:36px;text-align:left;padding:6px 12px;border-radius:16px;border:1px solid transparent;color:#125c4e;background:#e0f4ed;font-weight:550}
-:root[data-theme=dark] .ls-others .ls-button{color:#96e8d2;background:#203f38}
-.ls-others .ls-button:hover{border-color:currentColor}
+.ls-others .btn{margin:0;text-align:left;padding:6px 12px;border-radius:16px;border:1px solid transparent;color:#125c4e;background:#e0f4ed;font-weight:550}
+:root[data-theme=dark] .ls-others .btn{color:#96e8d2;background:#203f38}
+.ls-others .btn:hover{border-color:currentColor}
 .ls-others details{margin:4px 0}
 .ls-others summary{padding:6px 0;cursor:pointer}
 .ls-checking{display:flex;align-items:center;gap:12px;margin:8px 0}
 .ls-checking>small{flex:1;min-width:0}
-.luma-settings .ls-checking .ls-button{flex:none;align-self:center;margin:0;background:var(--mint,#eaf7f2);color:var(--teal,#176856)}
+.luma-settings .ls-checking .btn{flex:none;align-self:center;margin:0}
 .ls-ready{color:var(--teal,#087e71);font-size:12.5px}
 .ls-found{padding:0;margin:0;list-style:none}
 .ls-found li{display:flex;gap:10px;align-items:flex-start;padding:10px 0}
@@ -84,11 +75,8 @@
 
 .ls-foot{position:sticky;bottom:-1px;display:flex;flex-direction:column;background:var(--surface,#fff);padding:8px 0 4px}
 .luma-settings :focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
-@media(max-width:510px){
-  .luma-settings :is(select,input:not([type=checkbox]),textarea){font-size:16px}
-}
 @media(pointer:coarse){
-  .luma-settings :is(select,.ls-button,.ls-link),.ls-check{min-height:44px}
+  .luma-settings :is(select,.ls-link){min-height:44px}
 }
 @media(forced-colors:active){
   .luma-settings :focus-visible{outline-color:Highlight}
