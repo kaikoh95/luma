@@ -93,18 +93,18 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,
   const {close,settings,proposal,editMachine}=universeSettings(page)
   const say=text=>{status.textContent=text}
   const changed=()=>void load().catch(error)
-  const fresh=tools.dialogs({SHELL,opened:given,universe,mode,say,changed,closed:()=>{opened=undefined}})
   let drawing,parked=false
   const builtin=createBuiltin({SHELL,narrow:()=>(host.clientWidth||window.innerWidth)<=480})
+  const fresh=tools.dialogs({SHELL,opened:given,universe,mode,say,changed,builtin,closed:()=>{opened=undefined}})
   // The question of the map. true: Continue.
   const ask=text=>{
     close()
     return window.LumaModal.confirm({title:text,action:'Continue',fill:sheet=>{dialog=sheet}})
   }
   function reveal(id){fresh.open('entry',id,document.activeElement)}
-  function openItem(kind,id){
+  function openItem(kind,id,from){
     if(kind==='entry') return navigate(id)
-    return fresh.open(kind,id,document.activeElement)
+    return fresh.open(kind,id,from??document.activeElement)
   }
   async function place(key){
     try{

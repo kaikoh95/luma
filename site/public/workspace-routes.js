@@ -18,12 +18,17 @@ for(const [page,slug] of paths){
 }
 const validNote=/^(?:new|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i
 const validUniverse=/^(?:system|intelligence|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/
+// One goal, schedule or workflow by its opaque ID.
+const items=['goals','schedules','workflows']
+const validItem=/^[A-Za-z0-9_-]{1,64}$/
 export function workspacePath(page,id){
   const slug=paths.get(page)
   if(!slug) return '/workspace'
   const note=page==='organizer' && typeof id==='string' && validNote.test(id)
   const universe=page==='universes' && typeof id==='string' && validUniverse.test(id)
-  return '/workspace/'+slug+(note||universe?'/'+id:'')
+  const key=id?.open??id
+  const item=items.includes(page) && typeof key==='string' && validItem.test(key)
+  return '/workspace/'+slug+(note||universe?'/'+id:item?'/'+key:'')
 }
 function parse(name){
   const page=names.get(name)
@@ -32,6 +37,8 @@ function parse(name){
   if(universe && validUniverse.test(universe)) return {page:'universes',id:universe,path:workspacePath('universes',universe)}
   const id=/^(?:notes|organizer\/note)\/(.+)$/.exec(name)?.[1]
   if(id && validNote.test(id)) return {page:'organizer',id,path:workspacePath('organizer',id)}
+  const [,kind,item]=/^(goals|schedules|workflows)\/(.+)$/.exec(name)||[]
+  if(item && validItem.test(item)) return {page:kind,id:item,path:workspacePath(kind,item)}
 }
 export function workspaceRoute(path){
   if(path==='/workspace') return parse('')
@@ -40,6 +47,23 @@ export function workspaceRoute(path){
 // Public install links select a device on the same page on both portal hosts.
 export function installPlatformRoute(path){
   return /^\/install\/(?:macos|windows|linux-x64|linux-arm64|ios|android)$/.test(path)
+}
+// A link to one thing outlives the way through sign-in, which returns to the page alone. Only the path is kept,
+// which holds opaque IDs, in this tab and for ten minutes.
+const LINK='luma.link'
+export function keepLink(storage,now=Date.now()){
+  try{
+    if(workspaceRoute(location.pathname)?.id) storage.setItem(LINK,JSON.stringify([location.pathname,now]))
+  }catch{}
+}
+export function resumeLink(storage,now=Date.now()){
+  try{
+    const [path,at]=JSON.parse(storage.getItem(LINK))
+    if(now-at>600000) return storage.removeItem(LINK)
+    if(!path.startsWith(location.pathname+'/') || !workspaceRoute(path)?.id) return
+    storage.removeItem(LINK)
+    history.replaceState(history.state,'',path)
+  }catch{}
 }
 // Convert old bookmarks in place so Back never revisits a redirect.
 export function currentWorkspace(){

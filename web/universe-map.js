@@ -1426,6 +1426,12 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
     choose(null)
     asked(()=>row.edge?lines.remove(row.edge.id):lines.join({entry:row.from,from:row.to,to:null}))
   }
+  // Every node answers a press with the same card beside it, and the map stays as it is (web/universe-dialog.js).
+  function card(point,act){
+    const found=()=>act?inner.board.querySelector('[data-act="'+act+'"]'):
+      point==='workflows'?parts.positions.get(point)?.querySelector('.universe-ring-name'):parts.positions.get(point)
+    open('about',point,found())
+  }
   // A tap and a key on an item both end here.
   function act(target,event){
     if(!target){
@@ -1434,8 +1440,12 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
       return
     }
     const {kind,id,end}=target
-    if(kind==='press') builtin?.press(id)
-    else if(kind==='handle'){
+    if(kind==='press'){
+      const [what,key]=id.split(':')
+      if(what==='star') card(id,id)
+      else if(what==='open') card(key,id)
+      else builtin?.press(id)
+    }else if(kind==='handle'){
       if(end && edit && lineOf(id)) pickEnd(lineOf(id),end)
     }else if(kind==='edge'){
       const row=lineOf(id)
@@ -1451,10 +1461,10 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
       mark(null)
     }else if(BUILTINS.includes(id)){
       // The layer opens wherever it is pressed, a frame at its name.
-      if(id==='workflows' || under?.closest?.('.universe-cluster-title')) builtin?.press('open:'+id)
+      if(id==='workflows' || under?.closest?.('.universe-cluster-title')) card(id)
     }else if(id.startsWith('theme:')){
-      if(under?.closest?.('.universe-cluster-title')) open('theme',id.slice(6))
-    }else if(!id.startsWith('machine:')) open('entry',id)
+      if(under?.closest?.('.universe-cluster-title')) card(id)
+    }else card(id)
   }
   for(const tool of [arrowTool,lineTool]) tool.onclick=()=>{
     const arrow=tool===arrowTool

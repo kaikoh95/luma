@@ -604,7 +604,7 @@ test('keyboard reaches every planet, theme, line and end', async () => {
     assert.equal(on.item(id).tag, 'button')
   on.press(on.item(ids.c))
   on.press(on.title('three'))
-  assert.deepEqual(on.events.slice(-2), ['open: entry ' + ids.c, 'open: theme ' + ids.three])
+  assert.deepEqual(on.events.slice(-2), ['open: about ' + ids.c, 'open: about ' + theme('three')])
 
   // Each line can take the focus: the stored ones and the memberships of an entry in several themes.
   const lines = board.all().filter(node => has(node, 'universe-edge-hit'))
@@ -647,7 +647,7 @@ test('line edits on the map: the Line tool adds a line, a bend is one edit, and 
   const added = (await on.stored()).edges.find(edge => edge.from === ids.a && edge.to === ids.d)
   assert.equal(added.kind, 'line')
   assert.equal(on.control('Line').attributes['aria-pressed'], 'false')
-  assert.equal(on.count('open: entry ' + ids.a) + on.count('open: entry ' + ids.d), 0)
+  assert.equal(on.count('open: about ' + ids.a) + on.count('open: about ' + ids.d), 0)
 
   // The arrow is dragged by its middle: the bend moves by the way of the finger.
   const middle = on.centre(on.hitOf(ids.arrow))
@@ -675,7 +675,7 @@ test('in View a drag of an entry pans and writes nothing, there is no tool and n
   on.tap(by(from, 30, 20))
   on.drag(by(from, 30, 20), from)
   on.tap(from)
-  assert.equal(on.events.at(-1), 'open: entry ' + ids.c)
+  assert.equal(on.events.at(-1), 'open: about ' + ids.c)
   on.tap(on.centre(on.hitOf(ids.arrow)))
   assert.equal(on.events.at(-1), 'open: line ' + ids.arrow)
   assert.equal(on.end('to').style.display, 'none')

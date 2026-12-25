@@ -6,7 +6,7 @@ import {workspaceAccounts} from '/workspace-accounts.js'
 import {sidebarStorage,phoneSummary,remoteDesktops,desktopControl,bannerStack,profileName} from '/sidebar.js'
 import {loadSessionView} from '/tmux-card.js'
 import {view} from '/workspace-view.js'
-import {currentWorkspace} from '/workspace-routes.js'
+import {currentWorkspace,keepLink,resumeLink} from '/workspace-routes.js'
 import * as poolAPI from '/workspace-pools.js'
 import {paced,sessionBlocks,terminalAccess} from '/workspace-machines.js'
 import {CANNOT_OPEN,MEMBER_HIDDEN,boxHandover,boxName,chatPages,clearDevice,computerNotice,portalChats,unsentNote} from '/workspace-chats.js'
@@ -37,6 +37,7 @@ const revoked='Your access to this Constellation expired or was removed.'
 let initiatedScreen,initiatedTarget,wantedTarget='mac'
 // Where a product of v1 takes the place of a page of today (Contract 5.2): <page>:{class,load}.
 const pages={}
+resumeLink(window.sessionStorage)
 let engineShell,engineLoading,enginePage,seeds,products,entries,universeAsk=null,newChats
 // The sentence of unsent edits stands beside the button of the sign-out (Contract 5.11, 6).
 const unsent=unsentNote($('signout'),{scope:$('logout-scope')})
@@ -72,6 +73,8 @@ function syncProduct(page=view.route()){
   // The sheet gives the page of a product the place of its heading by this name.
   productHost.dataset.product=name
   if(!productHost.isConnected) panels[0].before(productHost)
+  const at=currentWorkspace()
+  seeds.linked(name,at.page===page?at.id:null)
   const seed=seeds.seed(name,enginePage!==page)
   enginePage=page
   // Universes get what a link or an opener asked for and the graphs, Storage the takes of this device.
@@ -510,7 +513,7 @@ function configureLogin(project){
   $('workspace-login').hidden=!!guestProject
   $('workspace-signup').hidden=!!guestProject || !registration
 }
-for(const link of [$('workspace-login'),$('workspace-signup')]) link.addEventListener('click',()=>rememberDevice?.())
+for(const link of [$('workspace-login'),$('workspace-signup')]) link.addEventListener('click',()=>{keepLink(window.sessionStorage);rememberDevice?.()})
 function releaseLogin(){
   clearTimeout(loginAttempt?.timer)
   loginAttempt=null
@@ -520,6 +523,7 @@ function releaseLogin(){
 window.addEventListener('pagehide',releaseLogin)
 headerLogin.onclick=continueLogin.onclick=async event=>{
   if(account || $('signin').hidden || loginAttempt) return
+  keepLink(window.sessionStorage)
   if(!guestProject) return $('workspace-login').click()
   const trigger=event.currentTarget
   const attempt=loginAttempt={project:guestProject,version:generation,page:view.route()}

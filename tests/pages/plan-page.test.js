@@ -759,3 +759,10 @@ test('only the rows in view are in the page, a focused one stays, and a seed bri
   await flush()
   assert.equal(at.document.activeElement, at.find('open:s90'))
 })
+
+test('an address that names a schedule that is gone says so, over the list', async () => {
+  const at = await page({items: [schedule('s1')]})
+  at.mounted.update({}, {open: 'rowGone'})
+  await flush()
+  assert.match(at.text(), /That schedule is not here\. It may have been deleted\./)
+})

@@ -1665,7 +1665,12 @@ function mount(host, shell, options, seed) {
     if (next === taken) return false
     if (next?.open) {
       const item = items.find(row => row.id === next.open)
-      if (!item) return false
+      const gone = 'That ' + one + ' is not here. It may have been deleted.'
+      if (!item) {
+        say(gone)
+        return false
+      }
+      if (status.textContent === gone) say('')
       taken = next
       reveal(opened.has(item.id) ? draw() : toggle(item), item.id, 'open:' + item.id)
       return true

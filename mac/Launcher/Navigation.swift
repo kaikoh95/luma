@@ -113,6 +113,8 @@ final class DashboardNavigation {
         if path == "/" || path == "/setup" || path == "/setup/tailscale" { return true }
         if ["/browsers", "/remotes", "/remotes/browsers", "/remotes/desktops", "/remotes/beams"].contains(path) { return true }
         if path.hasPrefix("/notes/") { return noteID(url) != nil }
+        // One goal, schedule or workflow by its opaque ID.
+        if path.range(of: "^/(goals|schedules|workflows)/[A-Za-z0-9_-]{1,64}$", options: .regularExpression) != nil { return true }
         if path.hasPrefix("/universes") { return isUniverse(url) }
         return Screen.allCases.contains { $0 != .install && path == "/" + $0.rawValue }
     }

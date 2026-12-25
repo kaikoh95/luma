@@ -1,4 +1,4 @@
-import {key,go,lost,onLost} from './local-key.js'
+import {key,go,lost,onLost,openTab} from './local-key.js'
 import {explicitButton} from '/desktop-button.js'
 import {chatRemotes} from '/chat-remotes.js'
 import {composerFiles,composerMenu} from './agent-files.js'
@@ -10,7 +10,7 @@ import {readChats,localConversation,screenTaskTurn,recordScreenTask} from './cha
 import {localReader} from './local-snapshot.js'
 import {poolPanel} from './pool.js'
 import {loadSessionView} from './tmux-card.js'
-import {ownerScreens,overlays,screenPath,parsePage,writeRoute,notePathId,universeNodePathId,pageOf,stoppedSentence} from './routes.js'
+import {ownerScreens,overlays,screenPath,parsePage,writeRoute,notePathId,universeNodePathId,itemPathId,itemTail,pageOf,stoppedSentence} from './routes.js'
 import {destinations,machines} from './destinations.js'
 import {assistancePanel,screenFor,desktopGuide,desktopBlocked,refreshDisplaySettings} from './assist.js'
 import {remoteDesktops,desktopControl,workspaceHome,chartView,mountSidebar,sidebarStorage,inputQueue,bannerStack,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,libraryHeader,blankMarkup} from './sidebar.js'
@@ -202,7 +202,10 @@ async function loadEngine(){
       send:(entry,input,{signal}={})=>api('engine',{entry,input},signal),
       today:(op,data,signal)=>api(op,data,signal),
       state:()=>state,
-      go:(route,id)=>{seeds.went(route,id);if(route==='universes'){universeAsk=id||null;id=universeNodePathId('/universes/'+id)};if(route==='agent-setup') void openSetupEntry(); else if(route==='chat' || route==='new' || ownerScreens.includes(route)) navigate(route,id)},
+      // Where the page has no tabs of its own, a link of the map opens in place and Back leads to the map again.
+      openTab:handlers?.lumaKey?undefined:path=>void openTab(path).catch(e=>toast(e.message)),
+      go:(route,id,back)=>{seeds.went(route,id);if(route==='universes'){universeAsk=id||null;id=universeNodePathId('/universes/'+id)};if(route==='agent-setup') void openSetupEntry(); else if(route==='chat' || route==='new' || ownerScreens.includes(route)) navigate(route,id)
+        if(back){history.replaceState({...history.state,back:true},'');backButton()}},
       toast,
       modal:(element,{title,size='medium'}={})=>{
         modal(title||window.LumaModal.titleOf(element),'',size)
@@ -903,6 +906,8 @@ function pagePatch(){
   // A product reads its place while its nodes still stand in the page, so it is parked before anything draws.
   if(enginePage && (!mounts || enginePage!==view)){engineShell.park(enginePage);enginePage=undefined}
   if(mounts){
+    const item=itemPathId(location.pathname)
+    seeds.linked(view,item?.page===view?item.id:null)
     const seed=seeds.seed(view,enginePage!==view),name=enginePage=view
     sections.delete('page')
     // The pages of chats get their chat and the outbox, and the browser's list is handed over in the background
@@ -1221,6 +1226,7 @@ async function restoreRoute(){
   navigate(screen,id,false)
   if(screen==='desktops') writeRoute(screenPath(view),true)
 }
+$('#page-back').onclick=()=>history.back()
 window.addEventListener('popstate',()=>{if(online) restoreRoute().catch(e=>toast(e.message))})
 function requestAgentSetup(){
   agentSetupQueued=!online
@@ -1288,6 +1294,8 @@ function restoreFirstDraft(){
   }
   return position
 }
+// Shown on a page that was opened from the map, where there is no Back of a browser.
+function backButton(){$('#page-back').hidden=!history.state?.back}
 function navigate(next,id,push=true) {
   $('#app').classList.remove('nav-open')
   machinePicker.close()
@@ -1313,10 +1321,11 @@ function navigate(next,id,push=true) {
     advancedMachine=id && desktopMachines().some(d=>d.id===id)?id:session?.active && session.hosting===false && session.target===target?target:'mac'
   }
   view=next
-  const tail=id && (next==='universes' || next==='notes' && notePathId('/notes/'+id))?'/'+id:''
+  const tail=itemTail(next,id)
   if(push) writeRoute(screenPath(next==='chat'?'home':next)+tail,false,next==='chat'?chats.route():null)
   document.title=titles[next]?'Luma · '+titles[next]:'Luma'
   render(true)
+  backButton()
   if(view==='advanced' && id && id===advancedMachine) $('#advanced-tmux').open=true
   if(view==='home'){adjust();focusComposer(position)}
 }

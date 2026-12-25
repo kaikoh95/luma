@@ -173,7 +173,14 @@ async function stored(graph, scope) {
   return {store, client, document: () => openUniverseGraph(key, store.row)}
 }
 
-async function world({mode = 'edit', more = {}, references = () => [], graph: start = graphOf()} = {}) {
+async function world({
+  mode = 'edit',
+  more = {},
+  references = () => [],
+  graph: start = graphOf(),
+  builtin,
+  shell = {}
+} = {}) {
   globalThis.document = fakeDocument({markup: true})
   loadModal(document, globalThis.window)
   viewport.height = 568
@@ -186,7 +193,8 @@ async function world({mode = 'edit', more = {}, references = () => [], graph: st
     surface: 'app',
     engine: null,
     go: (route, item) => went.push([route, item]),
-    today: () => events.push('today')
+    today: () => events.push('today'),
+    ...shell
   }
   const opened = {
     client: tracked(client),
@@ -212,6 +220,7 @@ async function world({mode = 'edit', more = {}, references = () => [], graph: st
     mode,
     say: text => events.push('say: ' + text),
     changed: () => events.push('changed'),
+    builtin,
     closed: () => events.push('closed')
   })
   // What a dialog is opened from: a planet, a theme and a line of the map.
@@ -715,4 +724,63 @@ test('a learning proposal becomes an entry only by Save, and then leaves the lis
   assert.equal(graph.entries.at(-1).title, 'Cut late')
   assert.equal(graph.entries.at(-1).text, 'Cut after the frost')
   assert.equal(graph.themes.at(-1).title, 'Pruning')
+})
+
+// What the four built-in parts of the map have read.
+const NOTE = id(4, 1)
+const builtins = () => {
+  const items = {
+    workflows: [{id: 'rowFlow', title: 'Morning', steps: 2}],
+    notes: [{id: NOTE, title: 'Soil'}],
+    goals: [{id: 'rowGoal', title: 'Dig', body: {status: 'planned'}}],
+    schedules: [{id: 'rowPlan', title: 'Water', body: {status: 'paused'}}]
+  }
+  return {node: key => ({items: items[key], total: 1, loaded: true, failed: false}), press() {}}
+}
+const linkOf = dialog => dialog.querySelectorAll('a')[0]
+
+test('the card of a node says what it is and links to its page where it has one', async () => {
+  const {show, went, from} = await world({builtin: builtins()})
+  for (const [point, href] of [
+    ['workflows', '/workflows'],
+    ['notes', '/notes'],
+    ['goals', '/goals'],
+    ['schedules', '/schedules'],
+    ['star:workflows:rowFlow', '/workflows/rowFlow'],
+    ['star:notes:' + NOTE, '/notes/' + NOTE],
+    ['star:goals:rowGoal', '/goals/rowGoal'],
+    ['star:schedules:rowPlan', '/schedules/rowPlan'],
+    [E1, '/universes/' + E1],
+    ['system', null],
+    ['intelligence', null],
+    ['theme:' + T1, null]
+  ]) {
+    const card = await show('about', point)
+    assert.equal(sheets().length, 1, point)
+    assert.ok(card.querySelector('p').textContent, point)
+    assert.equal(linkOf(card)?.getAttribute('href') ?? null, href, point)
+    await escape(card)
+    assert.equal(document.activeElement, from.planet, point)
+  }
+  assert.deepEqual(went, [])
+})
+
+test('the link of a card opens a new tab in a browser and the same window in an app without tabs', async () => {
+  const tabs = []
+  for (const [shell, href, target] of [
+    [{surface: 'portal'}, '/workspace/goals/rowGoal', '_blank'],
+    [{openTab: path => tabs.push(path)}, '/goals/rowGoal', '_blank'],
+    [{}, '/goals/rowGoal', null]
+  ]) {
+    const went = []
+    const {show} = await world({builtin: builtins(), shell: {...shell, go: (...given) => went.push(given)}})
+    const link = linkOf(await show('about', 'star:goals:rowGoal'))
+    assert.equal(link.getAttribute('href'), href)
+    assert.equal(link.getAttribute('target'), target)
+    if (shell.surface === 'portal') assert.equal(link.onclick ?? null, null)
+    else link.click()
+    await settle()
+    assert.deepEqual(went, shell.surface || shell.openTab ? [] : [['goals', {open: 'rowGoal'}, true]])
+  }
+  assert.deepEqual(tabs, ['/goals/rowGoal'])
 })
