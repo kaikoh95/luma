@@ -310,7 +310,7 @@ test('a click whose session changes while it waits is not sent', async t => {
   assert.equal(world.sent.length, 0)
 })
 
-test('through the relay 50 pointer moves then a click send one click and no move', async t => {
+test('through the relay 50 pointer moves then a click send the newest place once and one click', async t => {
   const world = viewer(t)
   await world.time.until(() => world.image())
   await world.time.advance(20)
@@ -321,7 +321,7 @@ test('through the relay 50 pointer moves then a click send one click and no move
   await world.time.until(() => clicks(world) === 1)
   assert.deepEqual(
     world.sent.map(input => input.op),
-    ['click']
+    ['move', 'click']
   )
 })
 
