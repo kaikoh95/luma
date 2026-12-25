@@ -46,13 +46,13 @@ Use ⌘ 1 through ⌘ 8 in sidebar order for Chats, Desktops, Notes, Goals, Sche
 
 Luma’s shortcuts work in its focused window or portal tab. You can click the circular menu bar icon to open its commands while using another app.
 
-## Keep the Mac awake during Agent work
+## Keep the Mac awake
 
 When Agent tasks are running or waiting for approval on this coordinator, the menu bar icon shows their counts. Select the counts to open the dashboard. Luma checks these counts even with its window closed.
 
-**Keep Mac awake during Agent work** is off by default. Turn it on in the **Luma** menu to temporarily prevent idle system sleep while Agent tasks run. This may use more power. Display sleep and screen locking stay unchanged. The option cannot wake a sleeping Mac for a future schedule.
+**Keep Mac awake while in use** is off by default. Turn it on in the **Luma** menu to prevent idle system sleep while Agent tasks run or a paired device shares the screen. This may use more power. Display sleep and screen locking stay unchanged. It cannot wake a sleeping Mac for a future schedule. If an earlier version had it on for only one of the two, the tick shows a dash and that one goes on until you press it.
 
-Luma releases its request when the coordinator reports no active work, including when every task is waiting for approval. It also releases on disconnect, stale status, restart, quit or when you turn the option off. Luma remembers your choice and waits for a fresh status after launch.
+For agent work, Luma releases its request when the coordinator reports no active work, including when every task is waiting for approval, and on disconnect, stale status, restart, quit or when you turn the option off. It remembers your choice and waits for a fresh status after launch.
 
 ## Sharing with the monitor off
 
@@ -60,7 +60,6 @@ Your monitor can be switched off if macOS still reports an [active display](http
 
 Open **Advanced → Screen sharing** on this Mac. Display controls are also in **Manage access**. Once an eligible owner device is paired, screen requests are enabled and Luma and its helper have screen and input access, Luma turns on display readiness and automatic virtual display setup. Your manual choices take priority.
 
-- **Luma → Keep Mac awake during screen sharing** is a separate opt-in setting. It pauses idle system sleep during active sharing.
 - **Keep display ready for screen sharing** lets a pairing with full control request a sleeping display on an awake, unlocked Mac. It also keeps the display from idling during approved sharing. **The monitor may light up and show your desktop to people nearby.** Requests awaiting your approval cannot wake it.
 
 Both options can use more power. Neither switches on a disconnected monitor or unlocks the Mac. Locking, system sleep, [display sleep](https://developer.apple.com/documentation/coregraphics/cgdisplayisasleep%28_%3A%29) during a session or losing the main display ends sharing. Use **Stop Sharing** to release control and return to your normal power settings.

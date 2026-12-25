@@ -39,7 +39,6 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     }
     private var workItem: NSMenuItem!
     private var awakeItem: NSMenuItem!
-    private var sharingAwakeItem: NSMenuItem!
     private static let sharingAwakeKey = "keepMacAwakeDuringScreenSharing"
     private var displayReadyItem: NSMenuItem!
     private var checkingDisplayPreference = false
@@ -440,23 +439,16 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     @objc private func openWork() { fromStatus(.screen(.activity)) }
 
     private func installAwakeOption(in menu: NSMenu) {
-        let entry = menu.addItem(withTitle: "Keep Mac awake during Agent work", action: #selector(toggleAwake), keyEquivalent: "")
+        let entry = menu.addItem(withTitle: "Keep Mac awake while in use", action: #selector(toggleAwake), keyEquivalent: "")
         entry.target = self
-        let help = "Temporarily prevents idle sleep while tasks run. May use more power. Display sleep and screen lock stay unchanged."
+        let help = "While agents work or a paired device uses the screen, this Mac does not go to sleep."
         entry.toolTip = help
         entry.setAccessibilityHelp(help)
         if #unavailable(macOS 14.4) {
             menu.addItem(withTitle: "Idle sleep only · May use more power", action: nil, keyEquivalent: "")
         }
         awakeItem = entry
-        let screen = menu.addItem(withTitle:"Keep Mac awake during screen sharing",
-                                  action:#selector(toggleSharingAwake),keyEquivalent:"")
-        screen.target = self
-        let message = "Pause idle system sleep only while sharing an active desktop. Display sleep and screen lock still end sharing. May use more power."
-        screen.toolTip = message
-        screen.setAccessibilityHelp(message)
-        sharingAwakeItem = screen
-        sharing.power.changed = { [weak self] in self?.updateSharingPower() }
+        sharing.power.changed = { [weak self] in self?.updateAwake() }
         sharing.power.setEnabled(UserDefaults.standard.bool(forKey:Self.sharingAwakeKey))
 
         let display = menu.addItem(withTitle:"Keep display ready for screen sharing",
@@ -592,16 +584,15 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         }
     }
 
-    private func updateSharingPower() {
-        sharingAwakeItem.state = sharing.power.enabled ? .on : .off
+    // One tick stands for both reasons to stay awake. A choice made for only one of them shows a dash and goes on
+    // doing what it did until the tick is pressed.
+    private func updateAwake() {
+        let work = activity.enabled, screen = sharing.power.enabled
+        awakeItem.state = work && screen ? .on : work || screen ? .mixed : .off
         if #available(macOS 14.4, *) {
-            sharingAwakeItem.subtitle = sharing.power.holding ?
-                "Idle sleep paused · Lock still ends sharing" : "Display sleep and lock stay unchanged"
+            awakeItem.subtitle = activity.keepingAwake || sharing.power.holding
+                ? "Keeping this Mac awake now" : "While agents work or a screen is shared"
         }
-    }
-    @objc private func toggleSharingAwake() {
-        sharing.power.setEnabled(!sharing.power.enabled)
-        UserDefaults.standard.set(sharing.power.enabled,forKey:Self.sharingAwakeKey)
     }
 
     private func updateWorkMenu() {
@@ -610,15 +601,16 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             workItem.title = activity.summary
             workItem.setAccessibilityLabel(activity.summary)
         }
-        awakeItem.state = activity.enabled ? .on : .off
-        if #available(macOS 14.4, *) {
-            awakeItem.subtitle = activity.keepingAwake ? "Idle sleep paused · May use more power" : "Idle sleep only · May use more power"
-        }
+        updateAwake()
     }
 
     @objc private func toggleAwake() {
-        activity.setEnabled(!activity.enabled)
-        UserDefaults.standard.set(activity.enabled, forKey: Self.awakeKey)
+        let on = !(activity.enabled && sharing.power.enabled)
+        activity.setEnabled(on)
+        sharing.power.setEnabled(on)
+        UserDefaults.standard.set(on, forKey: Self.awakeKey)
+        UserDefaults.standard.set(on, forKey: Self.sharingAwakeKey)
+        updateAwake()
     }
 
     private func showCoordinator(_ destination: DashboardNavigation.Destination) {
