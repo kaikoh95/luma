@@ -14,7 +14,7 @@ const again = 450
 const near = 0.014
 const presses = new Set(['click', 'secondClick', 'rightClick', 'middleClick', 'doubleClick', 'drag'])
 export const notes = {
-  prompt: 'This is a macOS prompt. If it does not react, answer it at the Mac.',
+  prompt: 'macOS blocks remote clicks on this pop-up. Answer it at the Mac.',
   hidden: 'Something here cannot be shown.'
 }
 
@@ -32,8 +32,9 @@ export function desktopHands({
   idle,
   size = () => `${image.naturalWidth}×${image.naturalHeight}`,
   layer = image.parentElement,
-  zoom = () => ({scale: 1, x: 0, y: 0}),
-  box = () => image.getBoundingClientRect()
+  zoom = /** @type {(next?: any) => any} */ (() => ({scale: 1, x: 0, y: 0})),
+  box = () => image.getBoundingClientRect(),
+  room = /** @type {() => any} */ (() => undefined)
 }) {
   const queue = []
   let running = false
@@ -151,7 +152,7 @@ export function desktopHands({
     // The first press has gone already: a Mac is told that this one is the second of the two.
     step({op: second && mac() ? 'secondClick' : 'click', ...at}, {pointer: true})
   }
-  const touch = fingers({point, press, send: command => step(command, {pointer: true}), zoom, box})
+  const touch = fingers({point, press, send: command => step(command, {pointer: true}), zoom, box, room})
   let fingered = false
   // The view as it was when the first finger came down.
   let touched

@@ -18,6 +18,7 @@ import {agentAlerts} from '/workspace-alerts.js'
 import {destinations,labels as actionNames} from '/destinations.js'
 import {sealPassword,unlockForm} from '/screen-unlock.js'
 import {kindOf,skeletonClass} from '/loading-shell.js'
+import icons from '/icons.js'
 const {accountKey,openPools,exchange,linkPool,pairingCode,legacyAccess,removeLegacy}=poolAPI
 let startupRequest=poolAPI.takeComputerRequest?.(true)
 const $=id=>document.getElementById(id)
@@ -1521,7 +1522,8 @@ import('/assist.js').then(({assistancePanel,desktopBlocked:block,sharedChip})=>{
         if(active()) notice('Terminal detached from this screen.',true)
       }
     },
-    icon:()=>'<svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="3"/><path d="M8 21h8m-4-4v4"/></svg>'
+    keyless:()=>!poolAPI.privateChatKey?.(peer),
+    icon:name=>`<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]||''}</svg>`
   })
   if(peer && latestAccess) renderScreen(latestAccess)
   renderAdvanced()

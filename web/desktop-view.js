@@ -40,6 +40,8 @@ export function deskClipboard({clipboard, Item, send, say}) {
         // Safari writes only inside the press: it is handed the text that is still to come. From Pact, Apache-2.0.
         if (Item && clipboard?.write) {
           const blob = text.then(words => new globalThis.Blob([words], {type: 'text/plain'}))
+          // A write that is refused at once never takes the text: its failure is said below, not thrown twice.
+          blob.catch(() => {})
           written = clipboard.write([new Item({'text/plain': blob})])
         } else written = text.then(words => clipboard.writeText(words))
         written.catch(() => {})
@@ -113,6 +115,9 @@ export function reconnector({attempt, gaveUp, now = Date.now, later = setTimeout
   }
 }
 
+/** What the computer's list of displays and windows offers in the Screen menu. */
+export const targetsOf = ({screens = [], windows = []}) => ({displays: screens, windows})
+
 const make = (document, tag, className, text) => {
   const el = document.createElement(tag)
   el.className = className
@@ -140,6 +145,7 @@ export function desktopViewer({
   lockable = mac,
   screens,
   choose,
+  why = () => '',
   say
 }) {
   const document = host.ownerDocument
@@ -251,6 +257,7 @@ export function desktopViewer({
   function zoom(next) {
     if (!next) return zoomed
     zoomed = next
+    surface.style.setProperty?.('--zoom', String(next.scale))
     surface.style.transform = next.scale > 1 ? `translate(${next.x}px, ${next.y}px) scale(${next.scale})` : ''
   }
   function actual() {
@@ -258,12 +265,17 @@ export function desktopViewer({
     zoom({scale: 1, x: 0, y: 0})
   }
 
+  function room() {
+    const space = stage.getBoundingClientRect()
+    const place = box()
+    return {left: space.left - place.left, top: space.top - place.top, width: space.width, height: space.height}
+  }
   let chosen = {}
   const screen = button('Screen', icon?.('Monitor'), async () => {
     if (opener === screen) return close()
     let found
     try {
-      found = await screens()
+      found = targetsOf(await screens())
     } catch (error) {
       return say(error.message)
     }
@@ -291,17 +303,29 @@ export function desktopViewer({
   const more = button('More', icon?.('Ellipsis') || '', () => {
     if (opener === more) return close()
     const key = toggle && item('Keyboard', () => toggle.onclick?.())
+    const task = host.querySelector('#live-work:not([hidden]) [data-do="assist-task"]')
+    const hand = task && item('Hand to Luma', () => task.click())
+    if (hand) hand.disabled = task.disabled
+    const still = why()
     open(more, [
-      coarse && choose ? [item('Screen', () => screen.onclick())] : [],
+      hand ? [hand] : [],
       [item(host.classList.contains('desk-actual') ? 'Fit' : 'Actual size', actual)],
       key ? [key] : [],
-      terminal && !terminal.hidden ? [terminal] : [],
-      lockable ? [item('Lock Mac', () => send({op: 'key', key: 'q', mods: ['ctrl', 'cmd']}))] : []
+      terminal && !terminal.hidden
+        ? [...terminal.querySelectorAll('button')].map(b => {
+            const el = item(b.textContent, () => b.click())
+            el.disabled = b.disabled
+            return el
+          })
+        : [],
+      lockable ? [item('Lock Mac', () => send({op: 'key', key: 'q', mods: ['ctrl', 'cmd']}))] : [],
+      // Why the pictures are still ones, in one line.
+      still ? [make(document, 'p', 'desk-why', still)] : []
     ])
   })
   more.classList.add('desk-icon')
   for (const el of [screen, more]) el.setAttribute('aria-haspopup', 'menu')
-  if (choose && !coarse) tools.append(screen)
+  if (choose) tools.append(screen)
   if (mac)
     tools.append(
       button('Copy', icon?.('Copy'), () => void clipboard.copy()),
@@ -319,10 +343,6 @@ export function desktopViewer({
       keys.show(!keys.open)
       toggle.setAttribute('aria-expanded', String(keys.open))
     }
-    if (!view.localStorage?.getItem('luma-touch-hint')) {
-      say('Tap to click. Two fingers scroll. Pinch to zoom.')
-      view.localStorage?.setItem('luma-touch-hint', '1')
-    }
   }
 
   stage.addEventListener('pointermove', e => {
@@ -336,9 +356,21 @@ export function desktopViewer({
   })
   for (const type of ['pointerdown', 'pointerup', 'click', 'contextmenu', 'wheel'])
     feedback.addEventListener(type, e => e.stopPropagation())
-  surface.addEventListener('pointerdown', e => {
+  const onControl = e => !!e.target?.closest?.('button,input,textarea,.desk-menu,.desk-row,#live-feedback,#live-work')
+  // A touch that closes a menu does only that.
+  stage.addEventListener(
+    'pointerdown',
+    e => {
+      if (menu.hidden || onControl(e)) return
+      close()
+      e.stopImmediatePropagation()
+    },
+    true
+  )
+  stage.addEventListener('pointerdown', e => {
+    if (onControl(e)) return
     close()
-    // On a phone the bar goes with the first touch of the picture, and the handle brings it back.
+    // On a phone the bar goes with the first touch, and the handle brings it back.
     if (coarse && e.pointerType === 'touch') {
       bar.classList.add('gone')
       handle.hidden = false
@@ -391,6 +423,10 @@ export function desktopViewer({
   return {
     zoom,
     box,
+    room,
+    stage,
+    /** What is said with the first picture. */
+    hint: () => (coarse ? 'Tap to control.' : 'Click to control.'),
     /** One dot with one word: live, slower, reconnecting or stopped. */
     state(word) {
       if (state.textContent !== words[word]) state.textContent = words[word]
@@ -405,13 +441,13 @@ export function desktopViewer({
       chosen = {}
     },
     /** A problem brings the bar back. What only informs goes again after a few seconds. */
-    problem() {
+    problem(lasts = 5000) {
       show()
       view.clearTimeout(passing)
       feedback.classList.remove('gone')
       passing = view.setTimeout(() => {
         if (!feedback.textContent.endsWith('…') && !feedback.querySelector('button')) feedback.classList.add('gone')
-      }, 5000)
+      }, lasts)
     }
   }
 }

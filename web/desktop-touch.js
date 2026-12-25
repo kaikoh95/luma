@@ -9,15 +9,28 @@ const slop = 9
 const pinching = 24
 export const most = 6
 
-/** Keeps a zoomed picture over its whole place. */
-export function clamp({scale, x, y}, width, height) {
+/**
+ * Keeps a zoomed picture over all the room there is for it, centred while it is smaller than that. The room is counted
+ * from the picture's own corner and is its own place where none is given.
+ */
+export function clamp({scale, x, y}, width, height, room = {left: 0, top: 0, width, height}) {
   const s = Math.min(most, Math.max(1, scale))
-  return {scale: s, x: Math.min(0, Math.max(width * (1 - s), x)), y: Math.min(0, Math.max(height * (1 - s), y))}
+  const axis = (at, size, from, span) =>
+    size * s <= span ? (size * (1 - s)) / 2 : Math.min(from, Math.max(from + span - size * s, at))
+  return {scale: s, x: axis(x, width, room.left, room.width), y: axis(y, height, room.top, room.height)}
+}
+
+// The zoom of two fingers: the spot under them stays under them.
+function pinched({start, zoom}, now, box, room) {
+  const scale = Math.min(most, Math.max(1, (zoom.scale * now.d) / Math.max(1, start.d)))
+  const px = (start.x - box.left - zoom.x) / zoom.scale
+  const py = (start.y - box.top - zoom.y) / zoom.scale
+  return clamp({scale, x: now.x - box.left - px * scale, y: now.y - box.top - py * scale}, box.width, box.height, room)
 }
 
 /**
  * @param {{point: (e: any) => any, press: (at: any) => void, send: (command: any) => void, box: () => any,
- *   zoom: (next?: any) => any}} to
+ *   zoom: (next?: any) => any, room?: () => any}} to
  */
 export function fingers(to) {
   const down = new Map()
@@ -64,13 +77,7 @@ export function fingers(to) {
           else return
         }
         if (two.kind === 'pinch') {
-          const scale = Math.min(most, Math.max(1, (two.zoom.scale * now.d) / Math.max(1, two.start.d)))
-          // The spot under the two fingers stays under them.
-          const px = (two.start.x - box.left - two.zoom.x) / two.zoom.scale
-          const py = (two.start.y - box.top - two.zoom.y) / two.zoom.scale
-          to.zoom(
-            clamp({scale, x: now.x - box.left - px * scale, y: now.y - box.top - py * scale}, box.width, box.height)
-          )
+          to.zoom(pinched(two, now, box, to.room?.()))
         } else {
           const dy = Math.round(two.last.y - now.y)
           if (dy && two.at) to.send({op: 'scroll', ...two.at, dy: Math.max(-1200, Math.min(1200, dy * 2))})
@@ -88,7 +95,8 @@ export function fingers(to) {
           clamp(
             {scale: zoom.scale, x: zoom.x + e.clientX - was.x, y: zoom.y + e.clientY - was.y},
             box.width,
-            box.height
+            box.height,
+            to.room?.()
           )
         )
       }
