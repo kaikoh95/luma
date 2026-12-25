@@ -26,3 +26,6 @@
 .wf-library button:disabled{opacity:.5;cursor:default}
 .wf-library :is(button,summary):focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
 @media(forced-colors:active){.wf-library :is(button,summary):focus-visible{outline-color:Highlight}}
+.wf-suggested p{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 8px}
+.wf-byitself{display:flex;flex-direction:row;align-items:center;gap:8px}
+.wf-byitself input{flex:none;width:auto;min-height:0;margin:0}

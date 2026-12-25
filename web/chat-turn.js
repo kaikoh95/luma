@@ -408,6 +408,8 @@ export function drawTurn(
     rest.hidden = true
     for (const citation of went.slice(2)) rest.append(' · ', named(citation))
     for (const citation of stayed) rest.append(' · ', [citation.title, why[citation.out]].filter(Boolean).join(': '))
+    // The line already has a dot before the button, which stands for the first one of the rest.
+    rest.firstChild?.remove()
     const count = went.length - first.length + stayed.length
     const more = button(document, count + ' more', () => {
       rest.hidden = false

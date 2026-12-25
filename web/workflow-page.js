@@ -599,7 +599,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     fields.append(nameLabel, wordsLabel)
     // It takes effect at once, apart from Save.
     if (held.id && !held.draft) {
-      const label = node('label', 'field')
+      const label = node('label', 'field wf-byitself')
       const box = node('input')
       box.type = 'checkbox'
       box.checked = held.byItself !== false
