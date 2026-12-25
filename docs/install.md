@@ -27,6 +27,12 @@ The [latest release](https://github.com/kaikoh95/luma/releases/latest) includes 
 
 Linux requires kernel 4.18+, glibc 2.28+, the `libatomic` runtime library and `xdg-open` for automatic browser launch. The library’s package is `libatomic1` on Debian and Ubuntu and `libatomic` on Fedora and RHEL.
 
+## Update Luma on a Mac
+
+When a newer release is out, the account menu in the app and in the portal shows it to the owner. Press **Update**. If something runs, choose **Stop and update** or **Later**. Luma downloads and checks the new version, closes and opens again. If it did not work, Luma is as it was and **Update** is still there. To know of a new version, Luma asks GitHub for the latest release once a day. It sends no version and no ID.
+
+This needs a signed app in a folder that you can write to, such as Applications, on an Apple silicon Mac. A power cut in the middle of the change can leave the earlier app in `/Applications/.Luma-update/old.app` and a copy of your data in `Luma.before-update` beside the Luma folder. Nothing is lost, and the next update removes both.
+
 ## Update to Luma 1.0.0
 
 Update the main computer first, then your other computers and phones. Luma 1.0.0 has no way back to an earlier app.

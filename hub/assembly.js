@@ -22,6 +22,7 @@ import {abortMove, createMoveDoors, finishMove} from './engine-transfer.js'
 import {machinePorts} from './machine-ports.js'
 import {findFile} from './program-places.js'
 import {speechDoors} from './note-transcripts.js'
+import {updateDoors} from './self-update.js'
 import {createNotesDoors} from './notes-door.js'
 import {notesToday} from './notes-today.js'
 import {createPortal} from './portal-port.js'
@@ -170,7 +171,8 @@ export async function stays({dir, wrapKey = null, send, answer, accept = false})
  * @param {{hub: any, dir: string, start: {workspace: string, account: string, folder?: string|null}, ports?: any, made?: any,
  *   wrapKey?: any}} given
  */
-export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
+export function engineOf({hub, dir, start, ports = {}, wrapKey = null, made: parts = null}) {
+  const updater = parts?.updater
   const {open = {}, ...own} = ports
   const clock = own.clock ?? realClock()
   // The host and the clip store, from the attach to its close.
@@ -282,6 +284,7 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
     try {
       const made = await all(given)
       index.warm(given.host.view)
+      updater?.watch(given.host.view)
       const backups = transfer(given)
       return {
         async close() {
@@ -350,7 +353,8 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
       clipDoors(),
       lessonDoors(),
       lineDoors(index),
-      lateDoors(() => kept)
+      lateDoors(() => kept),
+      ...(updater ? [updateDoors(updater)] : [])
     ]),
     more: machines.more,
     today: Object.freeze({

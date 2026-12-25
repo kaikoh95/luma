@@ -93,6 +93,7 @@ if "$bundle"; then
         cp -X "$asset" "$resources/${asset#../}"
     done
     cp -X "$stage"/luma-* "$resources/mac/bin/"
+    cp -X self-update.sh "$resources/mac/"
 
     # Install from the locked production graph outside the app. Retain each
     # package's notices and omit build scripts, registry metadata and CLI links.

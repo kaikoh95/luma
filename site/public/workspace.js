@@ -122,6 +122,7 @@ async function loadEngine(){
     await chatsNow.restore().catch(console.error)
     if(version!==generation){chatsNow.dispose();made.dispose();return}
     engineShell=made
+    view.updates((entry,input)=>made.shell.engine.call(entry,input))
     newChats=chatsNow
     universeShown=universeLabel(document.querySelector('#luma-agent .la-universe'),{now:made.universe,shell:made.shell,graphs})
     const {followUniverse,homeWork}=await import('./universe-now.js')

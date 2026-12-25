@@ -302,7 +302,7 @@
     return sheet
   }
   // One question. True only after run has succeeded. fill draws into the body what an intro cannot say.
-  function confirm({title,intro,action,danger=false,run,fill,from}){
+  function confirm({title,intro,action,cancel:later='Cancel',danger=false,run,fill,from}){
     return new Promise(done=>{
       let answer=false
       const sheet=open({title,intro,from,size:'small',free:true,closed:()=>done(answer)})
@@ -312,7 +312,7 @@
         node.onclick=click
         return node
       }
-      const cancel=press('Cancel','',()=>void sheet.leave())
+      const cancel=press(later,'',()=>void sheet.leave())
       const go=press(action,danger?'danger':'primary',sheet.act(async()=>{
         await run?.(sheet)
         answer=true
