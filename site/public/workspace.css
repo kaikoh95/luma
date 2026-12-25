@@ -556,15 +556,13 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   *,*::after,*::before{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }
 
-#resume-assist{display:none;background:#fff1eb;color:#984125}
-.workspace:has(#chat[hidden] #live-assist:not(:empty)) #resume-assist{display:inline-flex}
-.workspace:has(#live-assist:not(:empty)) #link-pool{display:none}
+#screen-chip{display:inline-flex;width:max-content;flex:none;align-items:center;gap:2px;padding:2px;border:1px solid var(--line);border-radius:22px;background:white;color:#404d46}
+#screen-chip .btn{display:inline-flex;align-items:center;gap:6px;border:0;border-radius:20px;background:none;color:inherit;white-space:nowrap}
+#screen-chip svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+@media(max-width:700px){#screen-chip .btn{min-width:40px;min-height:40px;justify-content:center;padding:0 8px}#screen-chip span{display:none}}
+#link-pool.chipped{display:none}
 #status.warn{max-height:24dvh;overflow:auto}
 #rail button,.setting button,#offers button,#machines button,#jobs button{max-width:100%;overflow-wrap:anywhere}
-@media(max-width:800px){
-  #resume-assist{order:11;flex-basis:100%}
-  .workspace:has(#chat[hidden] #live-assist:not(:empty)) #resume-assist{font-size:13px}
-}
 
 #destinations{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px 18px;margin-block:16px 8px}
 #destinations label{display:grid;min-width:0;gap:6px;font-size:13px;font-weight:500}
@@ -795,7 +793,7 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   & #account-panel #workspace-update a:hover{background:#2a514a}
   & #sync-age,& #status:not(.warn){color:var(--dim)}
   & #sync-health:is([data-state=offline],[data-state=retry],[data-state=stale]){color:var(--warning)}
-  & #status.warn,& #resume-assist{background:var(--error-bg);color:var(--error)}
+  & #status.warn{background:var(--error-bg);color:var(--error)}
   & .workspace-resources .apps-link{color:var(--teal)}
   & .workspace-resources .apps-link:hover{background:#2b554c;color:#a2efd6}
   & .workspace-resources .coffee-link{background:var(--amber-bg);color:var(--warning)}
@@ -808,7 +806,7 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   & #ask{background:var(--surface);border-color:var(--edge);box-shadow:0 12px 35px #0002}
   & #ask:focus-within{border-color:#65988d}
   & #text{background:transparent}
-  & :is(.picker,#chat-session button){color:var(--copy);background:var(--raised);border-color:var(--edge)}
+  & :is(.picker,#chat-session button,#screen-chip){color:var(--copy);background:var(--raised);border-color:var(--edge)}
   & :is(.picker,#chat-session button):hover{background:var(--hover);border-color:#55716b}
   & #ask:has(#text:placeholder-shown) #send{background:var(--ink)}
   & :is(#live-machine,#agent-log .agent-brief,#agent-log .agent-usage dd){color:var(--teal)}

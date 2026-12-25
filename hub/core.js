@@ -327,7 +327,8 @@ export class Hub {
   }
   createInvite(accountId='owner',host=null,code=secret()) {
     this.account(accountId)
-    this.invite = {code,expires:Date.now()+300000,accountId,host}
+    // control: the Mac app sets it for a code that it shows with the full-control tick.
+    this.invite = {id:randomUUID(),control:false,code,expires:Date.now()+300000,accountId,host}
     return this.invite
   }
   startClipboard(){
@@ -368,7 +369,9 @@ export class Hub {
       extra.clipSync=clipSync!==false
       if(i.accountId==='owner' && extra.clipSync) this.startClipboard()
     }
-    this.data.devices.push({id, accountId:i.accountId, host:i.host,...(i.cloudPin?{cloudPin:i.cloudPin}:{}), name:plainName(name), platform, capabilities:allowed, hash:digest(token),pairedAt:new Date().toISOString(),...extra})
+    const device={id, accountId:i.accountId, host:i.host,...(i.cloudPin?{cloudPin:i.cloudPin}:{}), name:plainName(name), platform, capabilities:allowed, hash:digest(token),pairedAt:new Date().toISOString(),...extra}
+    if(this.assistance?.takesControl(i,platform)) this.assistance.grant(device,'pairing')
+    this.data.devices.push(device)
     this.invite=null
     this.seen.set(id,Date.now())
     this.save()
@@ -432,6 +435,7 @@ export class Hub {
     const told=[this.sessions?.remove(id)]
     this.pairedMachines?.remove?.(id)
     this.seen.delete(id)
+    this.assistance?.unpaired(id)
     // Contract 5.18, 8: its goals and schedules are kept as tombstones, and nothing starts them.
     if(way) told.push(way.forget(this,id))
     for (const job of this.data.jobs) {
@@ -482,7 +486,7 @@ export class Hub {
         notes:(this.adapters?.notes?.notebook(this,null)??[]).map(({published,withheld,...note})=>note),
         ...(notesOffline(this)?{notesOffline:true}:{}),
         timers,profile,appCatalog:this.catalog,windowsApps,macCatalogs:Object.fromEntries(this.data.devices.filter(d=>d.catalog && d.accountId===account.id).map(d=>[d.id,d.catalog])),
-        managedDevices:this.data.devices.map(({id,accountId,name,platform,host,expiresAt,cloudPin})=>({id,accountId,name,platform,host,expiresAt,...(cloudPin?{cloud:true}:{})}))}: {})}
+        managedDevices:this.data.devices.map(({id,accountId,name,platform,host,expiresAt,cloudPin,screenTrusted})=>({id,accountId,name,platform,host,expiresAt,...(cloudPin?{cloud:true}:{}),...(screenTrusted?{fullControl:true}:{})}))}: {})}
   }
   clipOwner(self) {
     return self===baseId?this.data.profile:this.data.devices.find(d=>d.id===self)

@@ -23,6 +23,7 @@ import { Assistance } from './assist.js'
 import { localAppTask } from './local-app-task.js'
 import {windowsScreen} from './windows-screen.js'
 import {macFrames} from './mac-frames.js'
+import {unlockHelper} from './screen-unlock.js'
 import {parentPipe} from './parent-pipe.js'
 import {dashboardCodes} from './dashboard-codes.js'
 import {releasePage} from '../web/release.js'
@@ -202,6 +203,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
           frames && command.op==='frame' ? frames(signal) : execute(command,args,signal),
           {automation:hostPlatform==='macos'})
         if(nativeMac){
+          if(useInstalledAction && existsSync(nativePath('action'))) assistAdapter.unlock=unlockHelper(nativePath('action'))
           assistAdapter.checkAccess=async signal=>{
             try{
               const {screenRecording,accessibility,postEvent}=await screenPermissions(execute,signal)
@@ -465,6 +467,11 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       if(path==='/v1/host/trust'){
         if(get) return assistance.trustList()
         const change=await body(req,{})
+        // The full-control tick beside a code that this Mac shows.
+        if(change.invite!==undefined){
+          requireThat(typeof change.invite==='string' && typeof change.control==='boolean',400,'Check the code.')
+          return assistance.offerControl([hub.invite,...cloud.invitations()].filter(i=>i?.id===change.invite),change.control)
+        }
         if(change.enabled){
           const grants=await screenPermissions(execute)
           requireThat(grants.screenRecording && grants.accessibility && grants.postEvent,409,'Check Mac permissions first.')
@@ -657,12 +664,12 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
         return {...invite,qr:await QRCode.toDataURL(invite.link,{margin:2,width:500,errorCorrectionLevel:'M'})}
       }
       const network=await openLan(data.host || hosts()[0]?.host)
-      const {code,expires}=hub.createInvite(accountId,network.host)
+      const {code,expires,id:codeId}=hub.createInvite(accountId,network.host)
       lastHost=network.host
       idle()
       const link='luma://pair?'+new URLSearchParams({url:network.url,pin:network.pin,code})
       const qr=await QRCode.toDataURL(link,{margin:2,width:500,errorCorrectionLevel:'M'})
-      return {link,qr,expires}
+      return {link,qr,expires,codeId}
     }
     if (!get && local && path==='/v1/invite/cancel') { hub.invite=null;cloud.cancelPairing();cloud.maintain();idle();return {ok:true} }
     // Contract 6.4, A CALL THAT IS GONE: a paired device with a valid token never hears 401, 403 or 404 here,

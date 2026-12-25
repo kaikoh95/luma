@@ -338,22 +338,38 @@ async function post(path,data) {
 function pairingCompleted(device){
   const own=invite.signIn || invite.workspace
   invite=null
-  // Made here, so the Mac app opens Full control on exactly this device. macOS still asks for the grant.
-  const panel=handlers?.lumaPermissions
-  if(panel && device.accountId==='owner' && ['web','macos','linux','windows'].includes(device.platform)){
-    const offer=()=>panel.postMessage('fullControl:'+device.id)
-    // The app takes this only from its front window.
-    if(document.hasFocus()) offer()
-    else window.addEventListener('focus',offer,{once:true})
-  }
+  const full=device.fullControl?'Paired. This '+(device.platform==='web'?'browser':'computer')+' has full control.':''
   if(own){
     syncPanel()
-    toast('Workspace paired')
+    toast(full||'Workspace paired')
   }else{
     close()
-    toast(device.name+' connected')
+    toast(full||device.name+' connected')
   }
   celebrate()
+}
+// Beside a code of the owner's account. The Mac app alone can give full control, for a code that it shows.
+function offerControl(at){
+  const codeId=invite?.codeId,panel=handlers?.lumaPermissions
+  if(!at || !panel || !codeId || invite.accountId!=='owner') return
+  const choice=document.createElement('div'),sentence=document.createElement('p'),lead=document.createElement('strong')
+  const label=document.createElement('label'),box=document.createElement('input')
+  lead.textContent='The browser or computer that uses this code gets full control of this Mac.'
+  sentence.append(lead,' It can see and use the screen without asking again, until you unpair it or stop full control.')
+  label.className='check'
+  box.type='checkbox'
+  box.checked=true
+  box.id='invite-control'
+  label.append(box,' Give full control')
+  choice.append(sentence,label)
+  at.append(choice)
+  const post=()=>{
+    if(box.isConnected && invite?.codeId===codeId) panel.postMessage('controlInvite:'+codeId+(box.checked?'':':off'))
+  }
+  box.onchange=post
+  // The app takes this only from its front window.
+  if(document.hasFocus()) post()
+  else window.addEventListener('focus',post,{once:true})
 }
 let countdownTimer
 function updateTimers(){
@@ -1786,7 +1802,7 @@ async function signIn(refresh=false){
   const panel=workspacePanel,root=$('#sync-signin')
   const valid=()=>panel===workspacePanel && dialog.open && root.isConnected && panel.scope===scopeOf(state) && ownerRow({})
   try{
-    const {challenge,expires,shortCode}=await api('cloud',{op:'signIn'},AbortSignal.timeout(18000))
+    const {challenge,expires,shortCode,codeId}=await api('cloud',{op:'signIn'},AbortSignal.timeout(18000))
     if(!valid()){
       // Closed while the code was on its way: nobody has seen it.
       if(!refresh && !dialog.open) api('invite/cancel',{}).catch(()=>{})
@@ -1801,13 +1817,14 @@ async function signIn(refresh=false){
       <p role="status">Match this code in your browser before choosing <b>Sign in on computer</b>.</p>
       <div class="row">${workspaceLink('Open sign-in','#device='+challenge)}</div>`
     else{
-      invite={signIn:true,shortCode,expires,accountId:'owner',ids:state.managedDevices.map(d=>d.id),scope:scopeOf(state)}
+      invite={signIn:true,codeId,shortCode,expires,accountId:'owner',ids:state.managedDevices.map(d=>d.id),scope:scopeOf(state)}
       root.innerHTML=`<div class="pair-ticket"><span>Pairing code</span><strong id="pair-code" dir="ltr">${esc(shortCode)}</strong>${button('copy-code',icon('Copy')+'Copy code')}</div>
         <p><b dir="ltr">${esc(new URL(workspaceURL).host)}</b></p>
         <p role="status">Sign in there, type this code and press <b>Connect</b>.</p>
         <p class="sync-hint">Expires in <time data-deadline="${expires}"></time></p>
         <div class="row" data-actions>${workspaceLink('Open portal')}</div>`
     }
+    if(!refresh) offerControl(root)
     updateTimers()
     if(document.activeElement===document.body || document.activeElement===$('#modal-title'))
       $('#workspace-signin').focus({preventScroll:true})
@@ -1909,13 +1926,14 @@ async function createInvite(browser=false,cloud=false,owner=false){
   }
   const shortCode=cloud && validPairingCode(info.shortCode) &&
     /^[A-Z0-9]{4}(?:-[A-Z0-9]{4}){5}$/.test(info.shortCode)?info.shortCode:''
-  invite={link:info.link,expires:info.expires,shortCode,ids,accountId,workspace,scope,cloud:identity}
+  invite={link:info.link,codeId:info.codeId,expires:info.expires,shortCode,ids,accountId,workspace,scope,cloud:identity}
   if(owner){
     modal(state.cloud.paired?'Add another browser':'Connect to portal',`<div class="sync-setup" id="invitation">
       <p>Enter the pairing code in your signed-in workspace. Pairing grants owner access to your devices.</p>
       ${shortCode?`<div class="pair-ticket"><span>Pairing code</span><strong id="pair-code" dir="ltr">${esc(shortCode)}</strong></div>`:''}
       <p>Expires in <time data-deadline="${info.expires}"></time></p>
       <div class="row">${shortCode?button('copy-code',icon('Copy')+'Copy code','primary'):''}${workspaceLink('Open workspace',shortCode?'':'#pair='+encodeURIComponent(info.link))}</div></div>`,'medium')
+    offerControl($('#modal .modal-body'))
     updateTimers()
     $('#workspace-signin').focus()
     return
@@ -1933,6 +1951,7 @@ async function createInvite(browser=false,cloud=false,owner=false){
       <p class="sync-hint">Expires in <time data-deadline="${info.expires}"></time> · Keep this window open until connected.</p>
       <details><summary>Show QR code</summary><img class="qr" alt="One-time pairing QR code" src="${esc(info.qr)}"></details>
       <div class="row" data-actions>${button('close','Cancel pairing')}</div></div>`,'medium')
+    offerControl($('#modal .modal-body'))
     updateTimers()
     $('#dialog .primary')?.focus({preventScroll:true})
     return
@@ -1946,6 +1965,7 @@ async function createInvite(browser=false,cloud=false,owner=false){
     <div class="row" data-actions>${button('copy-invite',icon('Copy')+'Copy pairing link','primary')}</div>
     ${!browser?'<p>In Luma on the new computer, select <b>+</b> beside <b>Machines</b>, then <b>I have a code</b>. Paste the private link and keep this window open until connected.</p>':''}
     ${cloud&&browser?`<div class="sync-setup"><p>${instructions} All browsers signed in to that profile can use this membership.</p>${workspaceLink(member?'Workspace website':'Open workspace')}</div>`:''}</div>`,'medium')
+  offerControl($('#modal .modal-body'))
   updateTimers()
 }
 async function copy(value,valid=()=>true){

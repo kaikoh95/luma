@@ -216,6 +216,8 @@ export class CloudTasks {
     if(!this.routes.has(pin)) this.routes.set(pin,{controller:new AbortController()})
     return this.routes.get(pin)
   }
+  // The codes of a sign-in that have no invitation yet.
+  invitations(){return [this.signIn?.invitation,this.pairing]}
   // Drops a sign-in that waits for its code, and the pairing that code would make.
   cancelPairing(){
     this.signIn=null
@@ -296,7 +298,7 @@ export class CloudTasks {
     requireThat(!this.enabling && !this.stopped && (!this.hub.data.cloud || this.active),409,'Check the current sync registration first.')
     const old=this.hub.data.cloud,expires=Date.now()+300000
     // A first or repeated sign-in shows one code, which pairs the browser too. A refresh of the methods does not.
-    const invitation=this.signedIn?undefined:{...appInvitation(),expires}
+    const invitation=this.signedIn?undefined:{...appInvitation(),expires,id:randomUUID(),control:false}
     const signIn={old,pool:this.ownerPool(),invitation,verifier:invitation?.verifier??randomBytes(32).toString('base64url'),expires}
     const challenge=hash(signIn.verifier),label=this.hub.hostPlatform
     requireThat(['macos','windows','linux'].includes(label),400,'Use the desktop app.')
@@ -310,7 +312,7 @@ export class CloudTasks {
         {op:'startDevice',challenge,label},{signal:this.controller.signal,timeout:10000})
       requireThat(this.signIn===signIn && result?.ok===true,409,'Sign-in has changed.')
       void this.finishSignIn(signIn)
-      return {challenge,expires,...(invitation?{shortCode:invitation.shortCode}:{})}
+      return {challenge,expires,...(invitation?{shortCode:invitation.shortCode,codeId:invitation.id}:{})}
     }catch(err){if(this.signIn===signIn) this.signIn=null;throw err}
   }
   async finishSignIn(entry){
@@ -497,13 +499,17 @@ export class CloudTasks {
     }
     const ticket=this.hub.createInvite(accountId,null,invitation.code)
     ticket.cloudPin=pin
-    if(ready) ticket.expires=Math.min(ticket.expires,ready.expires)
+    if(ready){
+      ticket.expires=Math.min(ticket.expires,ready.expires)
+      // The same code as the person saw, so the same tick.
+      if(ready.id) Object.assign(ticket,{id:ready.id,control:ready.control===true})
+    }
     ticket.browser=browser===true
     if(issuer) Object.assign(ticket,{issuer,invitationId:randomUUID()})
     this.delay=0
     this.wake()
     return {link:'luma://pair?'+new URLSearchParams({url:site,pin,code:ticket.code}),expires:ticket.expires,
-      shortCode:invitation.shortCode,...(issuer?{id:ticket.invitationId}:{})}
+      shortCode:invitation.shortCode,...(issuer?{id:ticket.invitationId}:{codeId:ticket.id})}
   }
   // Hold a queue slot only during ordered work. Slow result uploads must
   // never serialize subsequent changes or repeats of an already claimed ID.
@@ -723,7 +729,7 @@ export class CloudTasks {
       case 'assist': {
         const status=data.op!=='host' && assistance.status(self)
         requireThat(data.op==='host'?hub.clipOwner(self)?.platform!=='web':
-          (status.available && ['request','frame','heartbeat','input','plan','run','discard','stop','goal','takeover','stopGoal','moveGoal','resumeGoal','terminalAttach','terminalDetach','terminalFrame','terminalInput'].includes(data.op)),403,'Screen assistance is unavailable.')
+          (status.available && ['request','frame','heartbeat','input','plan','run','discard','stop','unlockStart','unlock','untrust','grantStart','grant','goal','takeover','stopGoal','moveGoal','resumeGoal','terminalAttach','terminalDetach','terminalFrame','terminalInput'].includes(data.op)),403,'Screen assistance is unavailable.')
         return assistance.handle(self,data)
       }
       case 'engine': {

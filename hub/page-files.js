@@ -12,6 +12,7 @@ export const pageFiles = Object.freeze([
   'release.js',
   'destinations.js',
   'assist.js',
+  'screen-unlock.js',
   'chat-progress.js',
   'agent-files.js',
   'metrics.js',

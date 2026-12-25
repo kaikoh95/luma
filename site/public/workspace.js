@@ -15,6 +15,7 @@ import {releaseTag,releasePage} from '/release.js'
 import {workspaceHistory} from '/workspace-history.js'
 import {agentAlerts} from '/workspace-alerts.js'
 import {destinations,labels as actionNames} from '/destinations.js'
+import {sealPassword,unlockForm} from '/screen-unlock.js'
 import {kindOf,loadingShell,skeletonClass} from '/loading-shell.js'
 const {accountKey,openPools,exchange,linkPool,pairingCode,legacyAccess,removeLegacy}=poolAPI
 let startupRequest=poolAPI.takeComputerRequest?.(true)
@@ -27,6 +28,8 @@ let generation=0, refreshID=0, screen, assistance, dismissed='', expiry, freshne
 let online=navigator.onLine!==false, refreshRead, recheck=false, grantTimer, healthTimer
 let lastSync=0, failures=0, wakeQueued=false, paused=false, pendingPool
 let stateAfter=0
+// Set once the screen module has loaded. endingChip is a share whose End was pressed.
+let chipFor=()=>null, chipID, endingChip=''
 const revoked='Your access to this Constellation expired or was removed.'
 let initiatedScreen,initiatedTarget,wantedTarget='mac'
 // Where a product of v1 takes the place of a page of today (Contract 5.2): <page>:{class,load}.
@@ -44,6 +47,7 @@ const portalNames={clips:'clipboard',organizer:'notes'}
 const sections=page=>document.querySelectorAll('.workspace [data-page="'+page+'"]')
 // Draws the product of this page in place of today's, or leaves the product that was there. True where one is drawn.
 function syncProduct(page=view.route()){
+  queueMicrotask(paintChip)
   // Storage stands in the menu only where its class is at v1.
   const storage=sidebarStorage(!!(latest?.engine && engineShell?.on('storage')))
   if(storage) storage.onclick=()=>view.go('storage')
@@ -307,6 +311,9 @@ function desktopCards(source='desktops'){
       session:session?.id===initiatedScreen?session:null,
       queueSession:latest.assistance?.session?.target===d.id?latest.assistance.session:undefined,
       queueAction:desktopQueueAction,chatTitle:()=>undefined,
+      full:screenTarget(latest.assistance,d.id)?.fullControl,untrust:stopFullControl,
+      getControl:screenTarget(latest.assistance,d.id)?.grant?
+        ()=>getFullControl(screenTarget(latest.assistance,d.id)?.grant==='locked'):undefined,
       ready:!!screen && !working && !accessRequest && screenReady(),
       trusted:screenTarget(assistance,d.id)?.trusted,blocked:desktopBlocked(screenTarget(latest.assistance,d.id)?.blocked),
       available:screenTarget(latest.assistance,d.id)?.canRequest===true && screenTarget(assistance,d.id)?.canRequest===true,
@@ -360,6 +367,39 @@ function syncRemotes(){
   if(viewer) remotes.place(viewer,screenAnchor)
   remotes.sync()
   beamChat.sync()
+  paintChip()
+}
+function paintChip(){
+  const s=assistance?.session
+  const chip=s?chipFor({session:s,self:peer?.id,initiated:initiatedScreen,name:screenName(),now:Date.now(),
+    onScreen:!!$('live-assist')?.getClientRects().length}):null
+  const shown=!!chip && chip.id!==endingChip
+  chipID=chip?.id
+  $('screen-chip').hidden=!shown
+  if(shown) $('screen-chip-show').setAttribute('aria-label','Show the shared screen of '+chip.name)
+  $('link-pool')?.classList.toggle('chipped',shown)
+}
+$('screen-chip-show').onclick=()=>{
+  const id=chipID
+  if(!id || !screen) return
+  view.go('desktops')
+  void screen.command('assist-view',id)
+}
+$('screen-chip-end').onclick=async()=>{
+  const id=chipID
+  if(!id || !screen) return
+  endingChip=id
+  paintChip()
+  try{await screen.command('assist-stop',id)}
+  catch{
+    // The share may still run: show it again at the next state.
+    if(dismissed===id) dismissed=''
+    status('Screen sharing did not stop. Try again.',true)
+    await refreshState()
+  }finally{
+    endingChip=''
+    paintChip()
+  }
 }
 function openDesktops(chat){
   remoteFor={chat,route:view.route()}
@@ -453,6 +493,7 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
   else closeDesktops()
   if(detail==='browsers') showBrowsers()
   screen?.status()
+  paintChip()
   if(detail==='beams' && !beamPage){
     const host=$('beams')
     loadingShell(host,{label:'Loading Beams',kind:kindOf('beams')})
@@ -1081,7 +1122,15 @@ async function reconnectDesktop(target){
 }
 async function requestControl(target,source='advanced',trustedOnly=false){
   if(working || accessRequest || !screenReady() || !target || !screenTarget(assistance,target)?.canRequest) return
-  const blocked=desktopBlocked(screenTarget(latest.assistance,target)?.blocked)
+  const seen=screenTarget(latest.assistance,target)
+  if(seen?.grant==='locked') return getFullControl(true)
+  if(seen?.unlock){
+    wantedTarget=target
+    viewScreen()
+    screen.showUnlock()
+    return
+  }
+  const blocked=desktopBlocked(seen?.blocked)
   if(blocked) return notice(blocked)
   if(assistance?.session?.target===target && assistance.session.id===initiatedScreen) return viewScreen()
   wantedTarget=target
@@ -1406,7 +1455,8 @@ function renderScreen(next){
   screenChoice()
 }
 const taskControls=['goal','takeover','resumeGoal','stopGoal']
-const operations=new Set(['request','frame','heartbeat','input','plan','run','discard','stop',...terminalOps,...taskControls])
+const unlockOps=['unlockStart','unlock']
+const operations=new Set([...unlockOps,'request','frame','heartbeat','input','plan','run','discard','stop',...terminalOps,...taskControls])
 async function screenAPI(path,data,guard,signal){
   const current=peer, identity=binding, email=account?.email, live=assistance?.session
   const id=live?.id, op=data.op
@@ -1416,7 +1466,7 @@ async function screenAPI(path,data,guard,signal){
         identity!==binding || email!==account?.email) return false
     if(!screenSelected() || data.target!==screenDestination()) return false
     if(taskControls.includes(op) && (!assistance.session?.automation || !guard?.(data.chatId))) return false
-    if(op==='request') return !assistance.session
+    if(op==='request' || unlockOps.includes(op)) return !assistance.session
     if(op!=='stop' && (id!==initiatedScreen || initiatedTarget!==screenDestination())) return false
     const s=assistance.session
     return s && !s.hosting && (s.target||'mac')===initiatedTarget && id===initiatedScreen && s.id===id && id===data.id && s.sender===current.id && s.until>Date.now() &&
@@ -1457,7 +1507,8 @@ async function screenAPI(path,data,guard,signal){
     }
     return result
   }catch(error){
-    if(!signal?.aborted && current===peer && id===assistance?.session?.id &&
+    // A failed unlock leaves the form and its words.
+    if(!signal?.aborted && current===peer && !unlockOps.includes(op) && id===assistance?.session?.id &&
        ((op==='frame' && error.status!==429) || error.status===403 || !error.status)){
       clearScreen()
       if(op==='frame') notice('The screen connection ended. Refresh to check access on the selected computer.')
@@ -1504,7 +1555,8 @@ document.addEventListener('keydown',event=>{
 })
 // Screen assistance is optional. A missing panel must not disable the rest of the page.
 let latestAccess
-import('/assist.js').then(({assistancePanel,desktopGuide:guide,desktopBlocked:block})=>{
+import('/assist.js').then(({assistancePanel,desktopGuide:guide,desktopBlocked:block,sharedChip})=>{
+  chipFor=sharedChip
   desktopGuide=guide
   desktopBlocked=block
   screen=assistancePanel({
@@ -1588,6 +1640,48 @@ function renderMacWarnings(){
     item.append(node('strong',name),node('span',hint))
     return item
   }))
+}
+// Full control that was given to another of the owner's pairings in the last day.
+function renderControlNotice(){
+  const granted=latest?.assistance?.granted
+  identifyWarning($('control-notice'),granted?.at)
+  $('control-notice').hidden=!granted
+  $('control-notice-text').textContent=granted?granted.name+' · '+
+    new Date(granted.at).toLocaleString([],{dateStyle:'medium',timeStyle:'short'}):''
+}
+// The Mac's password gives this pairing full control, and unlocks a locked Mac. It is sealed here for the helper.
+function getFullControl(locked){
+  const current=peer
+  if(!current) return
+  const sheet=window.LumaModal.open({title:'Get full control',size:'small'})
+  const words=(locked?'This Mac is locked. ':'')+'Type its password to give this browser full control'+
+    (locked?' and unlock it.':'. It can then see and use the screen without asking on the Mac.')
+  async function submit(password){
+    const send=data=>task('assist',{target:'mac',...data})
+    try{
+      await session()
+      if(current!==peer) return ''
+      const started=await send({op:'grantStart'})
+      const sealed=await sealPassword(password,{id:started.id,device:current.id,key:started.key})
+      const reply=await send({op:'grant',id:started.id,...sealed})
+      if(!reply.granted) return reply.wait?'Try again in '+reply.wait+(reply.wait===1?' minute.':' minutes.'):
+        'That password did not work.'
+      sheet.close()
+      notice(locked && !reply.unlocked?'This browser has full control. The Mac is still locked.':
+        'This browser has full control.')
+      void refreshState()
+      return ''
+    }catch(error){return error.message}
+  }
+  sheet.body.append(unlockForm(document,{submit,cancel:()=>sheet.close(),words,action:'Get full control'}))
+}
+async function stopFullControl(deviceId){
+  const current=peer
+  try{
+    await session()
+    if(current===peer) await task('assist',{op:'untrust',target:'mac',deviceId})
+  }catch{notice('Full control did not stop. Try again.')}
+  finally{void refreshState()}
 }
 let homeNotice
 const computerState=$('computer-state')
@@ -1707,6 +1801,7 @@ function render(state){
   alerts.sync(!!newChats?.on() && state.account.role==='owner')
   $('machines').replaceChildren(...(machineNodes.length?machineNodes:[node('p','Ask the Constellation owner to share a computer with you.')]))
   renderMacWarnings()
+  renderControlNotice()
   banners.sync(workspaceScope())
   if(screen) renderScreen(state.assistance)
   else latestAccess=state.assistance
@@ -2428,7 +2523,11 @@ function wake(){
   else if($('signin').hidden) void run(restore,false)
   else checkAccount()
 }
-document.addEventListener('visibilitychange',()=>document.hidden?pause():wake())
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden) pause()
+  else wake()
+  paintChip()
+})
 window.addEventListener('offline',()=>{
   online=false
   cancelRead()

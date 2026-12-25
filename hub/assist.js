@@ -10,6 +10,7 @@ import {DesktopTask,permittedLabel} from './desktop-task.js'
 import {localTaskReady} from './local-app-task.js'
 import {Problem,requireThat} from './core.js'
 import {hubHelper} from './helper-calls.js'
+import {ScreenUnlock} from './screen-unlock.js'
 import {parseAnswer,requestFor} from './intelligence.js'
 
 const point=n=>Number.isFinite(n) && n>=0 && n<=1
@@ -63,6 +64,8 @@ export class Assistance {
     this.busy=false
     this.relay=new ScreenRelay(this)
     hub.data.assistAccounts??=[]
+    // Only the Mac app's helper can unlock, and only this Mac.
+    this.unlocker=adapter?.unlock?new ScreenUnlock(adapter.unlock,{now}):null
     if(adapter?.begin) adapter.onStop=reason=>{if(this.session && !this.session.remote) this.stop(reason)}
   }
   attach(link){
@@ -73,6 +76,16 @@ export class Assistance {
     const d=this.hub.data.devices.find(d=>d.id===self)
     return !!this.adapter && !!d && this.hub.data.accounts.some(a=>a.id===d.accountId) &&
       this.hub.data.assistAccounts.includes(d.accountId) &&
+      (d.platform!=='web'||Date.parse(d.expiresAt)>this.now())
+  }
+  // Full control of the owner's own pairing. A linked computer that shows its screen here is none.
+  mayUnlock(id){
+    return !!this.unlocker && !this.relay.hosts.has(id) && this.trusted(id)
+  }
+  // The owner's own pairing without full control. The Mac's password gives it (the card, or a locked Mac).
+  mayGrant(id){
+    const d=this.candidates().find(d=>d.id===id)
+    return !!this.unlocker && !!d && d.screenTrusted!==true && !this.relay.hosts.has(id) &&
       (d.platform!=='web'||Date.parse(d.expiresAt)>this.now())
   }
   // Trust belongs to one current pairing. A new machine never inherits it.
@@ -145,19 +158,58 @@ export class Assistance {
   }
   setDeviceTrust(d,enabled,agent){
     if(enabled){
-      if(!this.hub.data.assistAccounts.includes('owner')) this.hub.data.assistAccounts.push('owner')
-      d.screenTrusted=true
+      this.grant(d,'mac')
       d.trustAgent=agent
-    }else{
-      delete d.screenTrusted
-      delete d.trustAgent
-      if(this.session?.sender===d.id) this.stop()
-    }
+    }else this.revoke(d)
     try{this.hub.save()}catch(error){
-      delete d.screenTrusted
-      delete d.trustAgent
+      this.ungrant(d)
       throw error
     }
+  }
+  // Full control of one pairing: from its code, the Mac's panel or the Mac's password. The caller saves.
+  grant(d,by){
+    if(!this.hub.data.assistAccounts.includes('owner')) this.hub.data.assistAccounts.push('owner')
+    const at=new Date(this.now()).toISOString()
+    Object.assign(d,{screenTrusted:true,trustedBy:by,trustedAt:at})
+    this.hub.data.controlNotice={id:d.id,name:d.name,at}
+  }
+  ungrant(d){
+    for(const key of ['screenTrusted','trustAgent','trustedBy','trustedAt']) delete d[key]
+  }
+  // A withdrawn grant ends what that device watches on this Mac, at once.
+  revoke(d){
+    this.ungrant(d)
+    this.unpaired(d.id)
+  }
+  unpaired(id){
+    if(this.session?.sender===id && !this.session.remote) this.stop()
+  }
+  // Somebody sees this Mac's screen, or a task works on it.
+  watched(){
+    this.expire()
+    const s=this.session
+    return !!s && !s.remote && !!(s.active || s.opening)
+  }
+  // The tick beside a shown code. No code gets it while the screen is watched: a visitor could make a lasting grant.
+  offerControl(codes,control){
+    requireThat(!control || !this.watched(),409,'End the screen session first.')
+    requireThat(codes.length,404,'This code has expired.')
+    for(const code of codes) code.control=control
+    return {ok:true}
+  }
+  // A code that this Mac showed, with its tick on, used by the owner's own account. A code made in the
+  // portal has an issuer and gives none, and neither does one that is used while the screen is watched.
+  takesControl(invite,platform){
+    return !!this.trustEligible && invite.control===true && invite.accountId==='owner' && !invite.issuer &&
+      ['web','macos','linux','windows'].includes(platform) && !this.watched()
+  }
+  // Told for a day to the Mac and to the owner's other devices.
+  granted(self){
+    const n=this.hub.data.controlNotice
+    if(!n || n.id===self || this.now()-Date.parse(n.at)>86400000 ||
+      self!==baseId && this.hub.clipOwner(self)?.accountId!=='owner' ||
+      !this.hub.data.devices.some(d=>d.id===n.id && d.screenTrusted===true)) return
+    return {name:n.name,at:n.at}
   }
   // Native display preparation is a read-only preflight. It cannot approve
   // an offer, begin capture or renew the Stop Sharing indicator heartbeat.
@@ -236,7 +288,7 @@ export class Assistance {
     }else if(self!==baseId && (e.upstream || self!==e.sender || !this.allowed(self))) return
     return {id:e.id,target:e.target,reason:e.reason}
   }
-  close(){this.stop();this.interruption=undefined;this.link?.close();for(const id of this.relay.hosts.keys()) this.relay.forget(id)}
+  close(){this.stop();this.unlocker?.close();this.interruption=undefined;this.link?.close();for(const id of this.relay.hosts.keys()) this.relay.forget(id)}
   // A turn can ask the current viewer to take over an existing share. Drop
   // any higher privileges for the rest of this grant. Never leave an active
   // terminal or an uncertain automated action running behind a handoff.
@@ -325,8 +377,13 @@ export class Assistance {
     if(!owner && hostAvailable){
       const d=this.hub.allDevices()[0]
       targets.push({id:baseId,name:this.hub.data.pool?.name||d.name,platform:d.platform,
+        // A device with full control sees who else has it, and may stop it.
+        ...(this.trusted(self)?{fullControl:this.candidates().filter(c=>c.screenTrusted===true).map(c=>
+          ({id:c.id,name:c.name,self:c.id===self,...(c.pairedAt?{paired:c.pairedAt}:{})}))}:{}),
         canRequest:this.allowed(self),namedButtons,automation:!!this.adapter.automation,
         ...(this.allowed(self) && this.desktopIssue()?{blocked:this.desktopIssue().screenReason}:{}),
+        ...(this.desktopIssue()?.screenReason==='locked' && this.mayUnlock(self)?{unlock:true}:{}),
+        ...(this.mayGrant(self)?{grant:this.desktopIssue()?.screenReason==='locked'?'locked':true}:{}),
         // Only report this viewer’s existing pairing. Granting trust
         // requires the native permissions panel on the receiving Mac.
         ...(this.candidates().some(d=>d.id===self)?{trusted:this.trusted(self)}:{})})
@@ -346,8 +403,10 @@ export class Assistance {
     const work=visible && s.task?.status(),ended=this.ended(self)
     const control=visible && this.taskControl(s)
     const queue=visible && (s.task?.queue() || s.upstreamQueue)
+    const granted=this.granted(self)
     return {
       ...(ended?{ended}:{}),
+      ...(granted?{granted}:{}),
       available:hostAvailable || !!targets.length,hostAvailable,hostPlatform:this.hub.hostPlatform,
       namedButtons:visible && s.remote?s.remote.namedButtons:namedButtons,targets,
       automation:!!(hostAvailable && this.adapter.automation && (!s || hosting && s.canAutomate)),
@@ -528,14 +587,35 @@ export class Assistance {
       else {
         grants.delete(account.id)
         if(this.interruption && hub.clipOwner(this.interruption.sender)?.accountId===account.id) this.interruption=undefined
-        for(const d of hub.data.devices) if(d.accountId===account.id){
-          delete d.screenTrusted
-          delete d.trustAgent
-        }
+        for(const d of hub.data.devices) if(d.accountId===account.id) this.ungrant(d)
       }
       hub.data.assistAccounts=[...grants]
       hub.save()
       return this.status(self)
+    }
+    if(op==='untrust'){
+      requireThat(owner || this.trusted(self),403,'This device may not change full control.')
+      const d=hub.data.devices.find(d=>d.id===data.deviceId && d.accountId==='owner')
+      requireThat(d,404,'This pairing is gone.')
+      this.revoke(d)
+      hub.save()
+      return this.status(self)
+    }
+    if(op==='grantStart' || op==='grant'){
+      requireThat(data.target===baseId && this.mayGrant(self),403,'This device may not get full control.')
+      if(op==='grantStart') return this.unlocker.start(self,true)
+      const reply=await this.unlocker.send(self,data,true)
+      // The pairing may have gone while the Mac checked.
+      const d=reply.granted && this.candidates().find(d=>d.id===self)
+      if(d){
+        this.grant(d,'password')
+        try{hub.save()}catch(error){this.ungrant(d);throw error}
+      }
+      return reply
+    }
+    if(op==='unlockStart' || op==='unlock'){
+      requireThat(data.target===baseId && this.mayUnlock(self),403,'This device may not unlock this Mac.')
+      return op==='unlockStart'?this.unlocker.start(self):this.unlocker.send(self,data)
     }
     requireThat(!s?.nativeTask,409,'Screen sharing is busy. Try again shortly.')
     if(owner && op==='stop' && !id && !s?.remote){this.stop();return {ok:true}}
