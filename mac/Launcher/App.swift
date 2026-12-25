@@ -330,9 +330,12 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             DistributedNotificationCenter.default().addObserver(self, selector: #selector(lockChanged),
                 name: Notification.Name(name), object: nil)
         }
-        let entry = PermissionEntry(mark: { [weak self] code, control in
+        let entry = PermissionEntry(mark: { [weak self] code in
             guard let hub = self?.hub, hub.ready else { return }
-            Task { try? await hub.offerControl(code, control) }
+            Task {
+                // The page asks the hub and says on the sheet where this did not work.
+                do { try await hub.offerControl(code) } catch { NSLog("Luma: the full-control tick was not set.") }
+            }
         }) { [weak self] fullControl, device in
             guard let self, self.hub?.ready == true else { return }
             self.permissions.open(fullControl: fullControl, device: device)
@@ -671,16 +674,33 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         do { try await center.add(request) } catch { show() }
     }
 
-    /// A notice on the Mac, once for each grant of full control.
-    private func tell(_ granted: Hub.Granted) async {
-        guard UserDefaults.standard.string(forKey: "fullControlTold") != granted.at else { return }
-        UserDefaults.standard.set(granted.at, forKey: "fullControlTold")
-        let content = UNMutableNotificationContent()
-        content.title = "Full control given"
-        content.body = granted.name + " can now see and use this Mac."
-        content.sound = .default
-        let request = UNNotificationRequest(identifier: "full-control-" + granted.at, content: content, trigger: nil)
-        try? await UNUserNotificationCenter.current().add(request)
+    /// A notice on the Mac for each grant of full control. It counts as told once macOS accepted it; where
+    /// notifications are off, Luma's own window says it when it is next open.
+    private func tell(_ grants: [Hub.Granted]) async {
+        var told = UserDefaults.standard.stringArray(forKey: "fullControlTold") ?? []
+        let center = UNUserNotificationCenter.current()
+        for granted in grants where !told.contains(granted.at) {
+            let title = "Full control given", body = granted.name + " can now see and use this Mac."
+            let allowed = await center.notificationSettings().authorizationStatus
+            if allowed == .authorized || allowed == .provisional {
+                let content = UNMutableNotificationContent()
+                content.title = title
+                content.body = body
+                content.sound = .default
+                let request = UNNotificationRequest(identifier: "full-control-" + granted.at, content: content,
+                                                    trigger: nil)
+                do { try await center.add(request) } catch { continue }
+            } else {
+                guard let window, window.isVisible, !window.isMiniaturized, window.attachedSheet == nil else { return }
+                let alert = NSAlert()
+                alert.messageText = title
+                alert.informativeText = body
+                // Not awaited: the status poll goes on while the sheet is open.
+                alert.beginSheetModal(for: window, completionHandler: nil)
+            }
+            told.append(granted.at)
+            UserDefaults.standard.set(Array(told.suffix(40)), forKey: "fullControlTold")
+        }
     }
 
     private func updateBadge(_ count: Int) {

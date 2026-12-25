@@ -348,7 +348,7 @@ export function remoteHeader(key,create,go){
   return header
 }
 
-export function desktopControl(device,{session,ready,available,occupied,pending,trusted,request,view,stop,reconnect,blocked,queueSession,queueAction,chatTitle,full,untrust,getControl}){
+export function desktopControl(device,{session,ready,available,occupied,pending,trusted,request,view,stop,reconnect,blocked,queueSession,queueAction,chatTitle,full,untrust,getControl,locked}){
   const actions=[]
   let message
   if(session){
@@ -375,7 +375,10 @@ export function desktopControl(device,{session,ready,available,occupied,pending,
   for(const grant of full||[]) actions.push({key:'untrust-'+grant.id,kind:'danger',run:()=>untrust(grant.id),
     text:grant.self?'Stop full control':'Stop full control: '+grant.name+
       (grant.paired?', paired '+new Date(grant.paired).toLocaleDateString():'')})
+  // The button for the password stands where the words of a locked Mac stood.
+  if(locked && getControl && message===blocked) message='This Mac is locked.'
   if(full?.some(grant=>grant.self)) message='Full control. '+message
+  if(full?.length) message+=' Terminals stay available. Unpair to remove all access.'
   const connect=trusted && ready && !pending && actions.some(action=>action.key==='request')?()=>request(true):undefined
   return {...device,message,actions,connect,session:queueSession||session,queueAction,chatTitle}
 }

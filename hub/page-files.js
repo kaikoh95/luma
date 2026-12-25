@@ -13,6 +13,7 @@ export const pageFiles = Object.freeze([
   'destinations.js',
   'assist.js',
   'screen-unlock.js',
+  'pair-control.js',
   'chat-progress.js',
   'agent-files.js',
   'metrics.js',

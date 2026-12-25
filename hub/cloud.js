@@ -181,7 +181,7 @@ function lane({op,data,id},self){
   if(op==='beam') return
   if(op==='agent' && (data.op==='check' || data.op==='import')) return
   if(shortRead({op,data}) || op==='unpair' || (op==='sessions' && (data.op==='stop'||data.op==='pause'||data.op==='respond'||data.op==='takeover'||data.op==='browserSurface')) ||
-    (op==='assist' && ['stop','takeover','stopGoal'].includes(data.op)) || (op==='ask' && data.steer===true)) return
+    (op==='assist' && ['stop','untrust','takeover','stopGoal'].includes(data.op)) || (op==='ask' && data.steer===true)) return
   if(['resolve','approve'].includes(op) && uuid.test(id)) return self+':job:'+id
   if(op==='shares') return self+':grants'
   if(op==='sessions' && data.op==='archive') return self+':archive'
