@@ -917,17 +917,15 @@ private struct PermissionPanel: View {
                 }
             }
             section("Connect another device", icon: "laptopcomputer.and.iphone") {
-                Text("To let another computer control this Mac, add it here. To request control of another Mac, enter a pairing code from that Mac.")
-                Text("macOS may request Local Network access when connecting over Wi-Fi.")
-                    .font(.callout).foregroundStyle(.secondary)
+                Text("Press Pair here and on your other device, then type one code on the other side.")
                 if #available(macOS 15, *) {
                     Text("Review it in System Settings → Privacy & Security → Local Network.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 HStack {
-                    Button("Add a computer…") { navigate(.screen(.pair)) }
-                    Button(state.setup?.linked == true ? "Manage connection…" : "I have a code…") {
-                        navigate(.screen(.join))
+                    Button("Pair…") { navigate(.screen(.pair)) }
+                    if state.setup?.linked == true {
+                        Button("Manage connection…") { navigate(.screen(.join)) }
                     }
                 }
             }

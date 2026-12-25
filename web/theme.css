@@ -1108,3 +1108,4 @@ dialog.luma-sheet button:disabled{opacity:.6}
 }
 #found-home:has(.pair-founds:empty){display:none}
 @media (max-width:520px){.pair-found p{flex-basis:100%}}
+#app #found-devices{margin-inline:12px}

@@ -298,13 +298,30 @@ export class Pairing {
     return {ok: true}
   }
 
+  async privateLink(text) {
+    requireThat(!this.hub.assistance?.othersWatching?.(), 409, watched)
+    requireThat(
+      !this.linked.link.connected,
+      409,
+      'This Mac already works with another computer. Unpair it there first.'
+    )
+    await this.linked.handle('pair', {link: String(text).trim(), name: deviceName()})
+    this.reset()
+    const info = this.linked.link.info
+    this.open = {state: 'done', result: {name: info?.accountName || info?.name || 'that computer', joined: true}}
+    return this.status.open
+  }
+
   // POST /v1/pairing, for the app on this Mac alone.
   handle(data) {
     switch (data?.op) {
+      case 'status':
+        return this.status
       case 'show':
         return this.show()
       case 'type':
-        return this.type(data.code)
+        // Somebody else's private link, typed where a code is.
+        return String(data.code).trim().startsWith('luma://pair?') ? this.privateLink(data.code) : this.type(data.code)
       case 'confirm':
         return this.confirm()
       case 'cancel':
