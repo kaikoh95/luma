@@ -265,6 +265,9 @@ export function desktopViewer({
     zoom({scale: 1, x: 0, y: 0})
   }
 
+  // On a phone or tablet without a mouse the picture is a trackpad, unless this browser chose to tap where it touches.
+  const touchOnly = coarse && !view.matchMedia?.('(any-pointer: fine)').matches
+  const asPad = () => touchOnly && view.localStorage?.getItem('luma-touch-mode') !== 'tap'
   function room() {
     const space = stage.getBoundingClientRect()
     const place = box()
@@ -306,9 +309,16 @@ export function desktopViewer({
     const task = host.querySelector('#live-work:not([hidden]) [data-do="assist-task"]')
     const hand = task && item('Hand to Luma', () => task.click())
     if (hand) hand.disabled = task.disabled
+    const mode =
+      touchOnly &&
+      item(asPad() ? 'Tap where you touch' : 'Trackpad', () => {
+        view.localStorage?.setItem('luma-touch-mode', asPad() ? 'tap' : 'pad')
+        hands()?.redraw()
+      })
     const still = why()
     open(more, [
       hand ? [hand] : [],
+      mode ? [mode] : [],
       [item(host.classList.contains('desk-actual') ? 'Fit' : 'Actual size', actual)],
       key ? [key] : [],
       terminal && !terminal.hidden
@@ -425,8 +435,15 @@ export function desktopViewer({
     box,
     room,
     stage,
-    /** What is said with the first picture. */
-    hint: () => (coarse ? 'Tap to control.' : 'Click to control.'),
+    asPad,
+    /** What is said with the first picture. The trackpad explains itself once. */
+    hint() {
+      const key = asPad() ? 'luma-trackpad-hint' : 'luma-touch-hint'
+      const seen = view.localStorage?.getItem(key)
+      view.localStorage?.setItem(key, '1')
+      if (asPad()) return seen ? '' : 'Slide to move the pointer. Tap to click.'
+      return coarse ? 'Tap to control.' : 'Click to control.'
+    },
     /** One dot with one word: live, slower, reconnecting or stopped. */
     state(word) {
       if (state.textContent !== words[word]) state.textContent = words[word]

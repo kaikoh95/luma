@@ -660,7 +660,8 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     if(canvas && shrunk!==active) expand(true)
     viewer3?.state(relay?'slower':'live')
     hands=desktopHands({image,layer:canvas?image:undefined,
-      ...(viewer3?{zoom:viewer3.zoom,box:viewer3.box,room:viewer3.room}:{}),
+      ...(viewer3?{zoom:viewer3.zoom,box:viewer3.box,room:viewer3.room,area:viewer3.stage,asPad:viewer3.asPad}:{}),
+      moveGap:()=>line?.live?16:330,
       size:()=>line?.live?canvas.width+'×'+canvas.height:picture.naturalWidth+'×'+picture.naturalHeight,
       view:()=>[epoch,chatId(),session()?.terminalRef].join(),
       fresh:()=>fresh() && watching(epoch),

@@ -121,6 +121,107 @@ export function fingers(to) {
   }
 }
 
+/**
+ * The picture as a trackpad: one finger moves the pointer from wherever it is, a tap clicks there, two quick taps
+ * double-click, a tap of two fingers right-clicks, two fingers scroll or pinch, and a hold and a slide drags. The drag
+ * is sent as one command when the finger lifts, so no button is ever left down on the computer.
+ *
+ * @param {{at: () => {x: number, y: number}, move: (at: {x: number, y: number}) => void, press: (at: any) => void,
+ *   send: (command: any) => void, held: (on: boolean) => void, box: () => any, zoom: (next?: any) => any,
+ *   room?: () => any}} to
+ */
+export function trackpad(to) {
+  const down = new Map()
+  /** @type {any} */
+  let one = null
+  /** @type {any} */
+  let two = null
+  let timer
+  const within = n => Math.min(1, Math.max(0, n))
+  function reset() {
+    clearTimeout(timer)
+    if (one?.held) to.held(false)
+    one = two = null
+  }
+  function pair() {
+    const [a, b] = [...down.values()]
+    return {d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2}
+  }
+  // A quick finger goes further than a slow one, up to two and a half times.
+  function glide(dx, dy, ms) {
+    const gain = 1 + Math.min(1.5, Math.max(0, Math.hypot(dx, dy) / Math.max(8, ms) - 0.4))
+    const {width, height} = to.box()
+    const scale = to.zoom().scale
+    const at = to.at()
+    to.move({x: within(at.x + (dx * gain) / (width * scale)), y: within(at.y + (dy * gain) / (height * scale))})
+  }
+  return {
+    down(e) {
+      down.set(e.pointerId, {x: e.clientX, y: e.clientY})
+      if (down.size === 1) {
+        one = {x: e.clientX, y: e.clientY, last: e.timeStamp, moved: false, held: false}
+        timer = setTimeout(() => {
+          if (!one || one.moved) return
+          one.held = true
+          one.from = to.at()
+          to.held(true)
+        }, holding - 150)
+        return
+      }
+      reset()
+      if (down.size === 2) two = {start: pair(), last: pair(), kind: '', since: e.timeStamp, zoom: to.zoom()}
+    },
+    move(e) {
+      const was = down.get(e.pointerId)
+      if (!was) return
+      down.set(e.pointerId, {x: e.clientX, y: e.clientY})
+      if (two) {
+        if (down.size < 2) return
+        const now = pair()
+        if (!two.kind) {
+          if (Math.abs(now.d - two.start.d) > pinching) two.kind = 'pinch'
+          else if (Math.abs(now.y - two.start.y) > slop) two.kind = 'scroll'
+          else return
+        }
+        if (two.kind === 'pinch') to.zoom(pinched(two, now, to.box(), to.room?.()))
+        else {
+          const dy = Math.round(two.last.y - now.y)
+          if (dy) to.send({op: 'scroll', ...to.at(), dy: Math.max(-1200, Math.min(1200, dy * 2))})
+        }
+        two.last = now
+        return
+      }
+      if (!one) return
+      if (!one.moved && Math.hypot(e.clientX - one.x, e.clientY - one.y) < slop) return
+      one.moved = true
+      glide(e.clientX - was.x, e.clientY - was.y, e.timeStamp - one.last)
+      one.last = e.timeStamp
+    },
+    up(e) {
+      if (!down.delete(e.pointerId)) return
+      if (two) {
+        if (down.size) return
+        if (!two.kind && e.timeStamp - two.since < holding) to.send({op: 'rightClick', ...to.at()})
+        two = null
+        return
+      }
+      const made = one
+      reset()
+      if (!made) return
+      if (!made.held) {
+        if (!made.moved) to.press(to.at())
+      } else if (made.moved) {
+        const end = to.at()
+        to.send({op: 'drag', ...made.from, endX: end.x, endY: end.y})
+      }
+    },
+    cancel(e) {
+      down.delete(e.pointerId)
+      reset()
+    }
+  }
+}
+
 const named = [
   ['escape', 'esc'],
   ['tab', 'tab'],

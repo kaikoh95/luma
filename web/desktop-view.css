@@ -72,6 +72,12 @@
 /* Hand to Luma is a row behind ⋯. The strip stands only while there is a task to see or to take over. */
 .expanded:has(.desk-screen) #live-work:has([data-do=assist-task]):has(.work-state[data-stage=""]):not(:has([data-do=assist-save-chat],[data-do=assist-open-chat])){display:none}
 .desk-why{margin:0;padding:8px 10px;font-size:12px;line-height:1.4;color:var(--dim)}
+/* The trackpad's pointer keeps its size while the picture is zoomed. */
+.desk-pointer{position:absolute;z-index:2;width:18px;height:24px;pointer-events:none;transform:scale(calc(1/var(--zoom,1)));transform-origin:0 0;filter:drop-shadow(0 1px 2px #0008)}
+.desk-pointer::before,.desk-pointer::after{content:"";position:absolute;inset:0;background:#fff;clip-path:polygon(0 0,0 88%,26% 66%,45% 100%,64% 91%,46% 58%,82% 56%)}
+.desk-pointer::after{background:#111;transform:scale(.74);transform-origin:18% 26%}
+.desk-pointer.held{width:18px}
+.desk-pointer.held::after{background:var(--teal)}
 
 @media(pointer:coarse),(max-width:600px){
   .expanded:has(.desk-screen) .live-bar{top:auto;bottom:8px;flex-direction:column;gap:4px;width:calc(100% - 16px);padding:6px}
