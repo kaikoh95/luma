@@ -144,7 +144,7 @@
   // Keep form ownership and existing close handlers, including method=dialog.
   function prepare(panel){
     panel.classList.add('luma-dialog')
-    const head=panel.querySelector(':scope > :is(header,.modal-head,.dialog-head,.toolbar,.ar-chat-heading,.cr-header,.auto-bar,.wf-top),:scope > #modal > .modal-head,:scope > form > header')
+    const head=panel.querySelector(':scope > :is(header,.modal-head,.dialog-head,.toolbar,.ar-chat-heading,.cr-header,.auto-bar,:scope > #modal > .modal-head,:scope > form > header')
     if(!head || head.classList.contains('luma-modal-head')) return
     const dismiss=[...head.querySelectorAll('button')].find(button=>
       button.dataset.do==='close' || /^Close(?:$| )/i.test(button.getAttribute('aria-label')||button.title||button.textContent.trim()))
@@ -320,7 +320,7 @@
     first.remove()
     return first.textContent
   }
-  window.LumaModal=Object.freeze({header,prepare,open,confirm,titleOf})
+  window.LumaModal=Object.freeze({prepare,open,confirm,titleOf})
   document.addEventListener('beforetoggle',event=>{
     if(event.newState==='open' && event.target instanceof HTMLDialogElement) prepare(event.target)
   },true)

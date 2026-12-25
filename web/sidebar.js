@@ -525,7 +525,7 @@ export function openingNotePage(host){
   }
 }
 // The one empty page: a picture, a heading, one sentence and at most one button.
-export function blankPage({icon:symbol,title,text,action},doc=document){
+export function blankPage({icon:symbol,title,text,action=undefined},doc=document){
   const root=doc.createElement('div'),heading=doc.createElement('h2'),detail=doc.createElement('p')
   root.className='library-blank'
   root.innerHTML=icon(symbol)
@@ -548,7 +548,7 @@ let openMenu=null
 const menuDocuments=new WeakSet()
 // name is the row's title. items are finished buttons, so a page keeps its own keys and presses.
 // toggle(open) tells a page that draws itself again.
-export function rowMenu({name,items,open=false,toggle},doc=document){
+export function rowMenu({name,items,open=false,toggle=undefined},doc=document){
   if(!menuDocuments.has(doc)){
     menuDocuments.add(doc)
     doc.addEventListener('pointerdown',event=>{
