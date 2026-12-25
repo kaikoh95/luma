@@ -219,6 +219,8 @@ async function loadEngine(){
       doors:{clipFiles:()=>clipFiles,remotes:chat=>chatDoors.remotes(chat),screenStep:(chat,draft)=>chatDoors.screenStep(chat,draft)}})
     const {universeLabel}=await import('./universe-label.js')
     universeLabel(document.querySelector('#luma-agent .la-universe'),{now:engineShell.universe,shell:engineShell.shell,graphs})
+    const {followUniverse}=await import('./universe-now.js')
+    followUniverse(engineShell.shell,()=>{if(view==='overview') void readHomeChats()})
     // Chats (Contract 5.14, 9).
     const made=await import('./app-chats.js')
     Object.assign(pages,made.chatPages())
@@ -881,7 +883,10 @@ async function readHomeChats(){
   const version=++homeRead,client=engineShell?.shell.engine
   if(!client) return
   try{
-    const {items}=await client.call('chats.list',{limit:50})
+    const {chatsIn}=await import('./universe-now.js')
+    // Recent is of the chosen Universe, and what waits for an answer in another one stands with it.
+    const chosen=engineShell.shell.universe?.id()??null
+    const {items}=await chatsIn(input=>client.call('chats.list',input),{filter:'open',limit:50},chosen)
     if(version!==homeRead) return
     homeChats=items.map(c=>({id:c.id,title:c.title,time:c.at,archived:c.archived,
       input:c.state==='waiting' || c.state==='attention'?'Your turn':undefined,phase:c.state==='running'?'running':undefined}))

@@ -80,7 +80,7 @@ const noteRow = (id, text, more = {}, body = {}) => ({
   body: {text, files: [], createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z', ...body}
 })
 
-async function world({server, store = memoryStore(), locks = null, channel, today, door = {}} = {}) {
+async function world({server, store = memoryStore(), locks = null, channel, today, door = {}, universe} = {}) {
   server ??= await coordinator()
   const replica = replicaOf(server, store)
   await replica.open()
@@ -94,6 +94,7 @@ async function world({server, store = memoryStore(), locks = null, channel, toda
   const shell = {
     scope: () => state.scope,
     online: () => state.online,
+    ...(universe && {universe}),
     async today(op, data) {
       state.today.push({op, data})
       if (!state.online) throw lost()
@@ -718,4 +719,26 @@ test('restore of a deleted note sends the change restore on the whole deleted ro
   assert.equal(v.server.submitted.length, 1)
   assert.equal(back.saved.id, 'b')
   assert.equal(back.saved.text, 'back')
+})
+
+test('the copy lists the chosen Universe offline, and a note of a Universe that is gone keeps its words', async () => {
+  const all = [{id: 'u1', first: true}, {id: 'u2'}]
+  let chosen = 'u2'
+  const w = await world({universe: {id: () => chosen, all: () => all}})
+  await w.have('old', 'from before', {universe: 'none'})
+  w.state.online = false
+  await w.request({op: 'create', draftId: uuid(1), text: 'for work', universe: 'u2'})
+  const lines = async () => (await w.notes.heads({})).items.map(head => head.id)
+  assert.deepEqual(await lines(), [uuid(1)])
+  chosen = 'u1'
+  assert.deepEqual(await lines(), ['old'])
+  // The coordinator no longer knows that Universe: the note goes to the first one, with its words.
+  w.server.link.submit = async entry =>
+    entry.change.fields?.universe === 'u2'
+      ? {ok: false, code: 'invalid_input'}
+      : (w.server.submitted.push(entry), {ok: true, outcome: 'applied', revision: 1, n: 9, held: null, line: 'first'})
+  w.state.online = true
+  await w.replica.sync()
+  assert.deepEqual(w.server.submitted.at(-1).change.fields, {text: 'for work', universe: 'none'})
+  assert.deepEqual(w.replica.outbox(), [])
 })

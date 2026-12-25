@@ -19,9 +19,9 @@ const PAGE = 50
 
 /**
  * @typedef {{items: {id: string, title?: string}[], total: number, limit: number, loaded: boolean, failed: boolean, turn: number}} Built
- * @param {{SHELL?: any, narrow?: () => boolean}} [ports]
+ * @param {{SHELL?: any, narrow?: () => boolean, universe?: string | null}} [ports] universe is that of the map
  */
-export function createBuiltin({SHELL, narrow = () => false} = {}) {
+export function createBuiltin({SHELL, narrow = () => false, universe = null} = {}) {
   const first = key => (key === 'workflows' ? (narrow() ? 5 : 8) : narrow() ? 6 : 12)
   /** @type {Record<string, Built>} */
   const nodes = Object.fromEntries(
@@ -55,7 +55,8 @@ export function createBuiltin({SHELL, narrow = () => false} = {}) {
       do {
         const found = await engine.call(doors[key], {
           limit: Math.min(PAGE, node.limit - items.length),
-          ...(cursor ? {cursor} : {})
+          ...(cursor ? {cursor} : {}),
+          ...(universe && {universe})
         })
         items.push(...found.items)
         cursor = found.next

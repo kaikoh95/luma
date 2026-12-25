@@ -9,7 +9,9 @@ const facts = hit =>
     hit.reference.kind,
     hit.archived && 'Archived',
     hit.published && 'Published',
-    hit.universe && `Universe: ${hit.universe}`
+    hit.here === false
+      ? 'In other Universes' + (hit.universe ? ': ' + hit.universe : '')
+      : !hit.here && hit.universe && `Universe: ${hit.universe}`
   ]
     .filter(Boolean)
     .join(' · ')
@@ -106,7 +108,7 @@ export function mentioned(event, field) {
   return /(?:^|\s)@$/.test(field.value.slice(0, end)) ? end - 1 : -1
 }
 
-export function picker({client, anchor, kinds, onPick}) {
+export function picker({client, anchor, kinds, onPick, universe = /** @type {() => any} */ (() => null)}) {
   const document = anchor.ownerDocument
   let open = null
   const close = () => open?.close()
@@ -130,7 +132,9 @@ export function picker({client, anchor, kinds, onPick}) {
       list = results(shown.body, {
         page: async ({cursor, query: text, signal}) => {
           try {
-            const answer = await client.call('references.search', {query: text, kinds, cursor, limit: 25}, {signal})
+            const chosen = universe()
+            const input = {query: text, kinds, cursor, limit: 25, ...(chosen && {universe: chosen})}
+            const answer = await client.call('references.search', input, {signal})
             return {items: answer.items, next: answer.cursor}
           } catch (error) {
             if (error.code === 'closed') shown.close()

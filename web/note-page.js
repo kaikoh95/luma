@@ -9,6 +9,7 @@ import {loadingShell, sheets} from './loading-shell.js'
 import {openNotes} from './note-link.js'
 import {noteList} from './note-list.js'
 import {createNoteStore} from './note-store.js'
+import {followUniverse} from './universe-now.js'
 
 const UNDO_MS = 12000,
   SYNC_MS = 5000,
@@ -143,6 +144,32 @@ export function mount(host, shell, seed, parts = {}) {
   const background = new Set()
 
   const over = () => disposed || shell.scope() !== scope
+  // The label names the Universe of the note that is open, and the chosen one again when it is left.
+  let named = /** @type {string|null} */ (null)
+  function tell(universe) {
+    if (universe === named) return
+    named = universe
+    shell.universe?.show(universe)
+  }
+  // The Universe of each editor: a note keeps its own, and a new one that of the moment it was begun.
+  const homes = new WeakMap()
+  const offUniverse = followUniverse(shell, () => list?.renew?.())
+
+  // What the editor asks the store: what it makes goes into the Universe of its note. A preview is told of it while
+  // the note is not saved.
+  function storeIn(home, fresh) {
+    if (!home) return store
+    let saved = !fresh
+    return {
+      ...store,
+      request(data) {
+        const makes = data.op === 'create' || (data.op === 'attachment' && data.id === undefined)
+        const previews = data.op === 'insights' && !saved
+        if (data.op === 'create') saved = true
+        return store.request(makes || previews ? {...data, universe: home} : data)
+      }
+    }
+  }
   const closed = () => Object.assign(Error('closed'), {code: 'closed'})
 
   // ---------------------------------------------------------------- the door
@@ -298,6 +325,7 @@ export function mount(host, shell, seed, parts = {}) {
   async function showList() {
     if (at === 'list') return
     leaveNote()
+    tell(null)
     at = 'list'
     const turn = ++turns
     reads?.abort()
@@ -317,8 +345,11 @@ export function mount(host, shell, seed, parts = {}) {
       await ready()
       if (turn !== turns) return
       // The first page is read under the loader, so that the list stands with its rows at once.
+      const chosen = shell.universe?.id() ?? null
       let first = await store.heads({query: '', filter: {}, cursor: null, signal})
       if (turn !== turns) return
+      // Another Universe was chosen meanwhile: that page is of the one before.
+      if (chosen !== (shell.universe?.id() ?? null)) first = null
       land(under, listBox)
       list = makeList(listHost, {
         store: {
@@ -444,6 +475,7 @@ export function mount(host, shell, seed, parts = {}) {
       background.delete(held)
       handle = held
       show(noteBox)
+      tell(homes.get(held) ?? null)
       held.resume()
       return
     }
@@ -469,6 +501,8 @@ export function mount(host, shell, seed, parts = {}) {
       const recordingKey = typeof key === 'function' ? await Promise.resolve(key()).catch(() => undefined) : key
       if (turn !== turns) return
       land(load, noteBox)
+      const home = note ? (store.universeOf?.(note.id) ?? null) : (shell.universe?.id() ?? null)
+      tell(home)
       /** @type {any} */
       let mine = null
       mine = made.notePage(noteBox, {
@@ -483,7 +517,7 @@ export function mount(host, shell, seed, parts = {}) {
             (query, signal) => shell.today('organizer', query, signal)
           ),
         portal,
-        store,
+        store: storeIn(home, !note),
         player: made.createPlayer,
         workspace: opened.workspace,
         ...(take && {
@@ -520,6 +554,7 @@ export function mount(host, shell, seed, parts = {}) {
         }
       })
       handle = mine
+      homes.set(mine, home)
     } catch (error) {
       if (turn !== turns || over()) return
       at = null
@@ -574,6 +609,7 @@ export function mount(host, shell, seed, parts = {}) {
       if (disposed) return
       if (!shown) {
         shown = true
+        if (handle) tell(homes.get(handle) ?? null)
         if (signedOut) {
           signedOut = false
           host.replaceChildren()
@@ -593,6 +629,7 @@ export function mount(host, shell, seed, parts = {}) {
     park() {
       if (disposed || !shown) return
       shown = false
+      tell(null)
       // A load that is still out ends here, and nothing of it shows later.
       if (loading) {
         turns++
@@ -608,6 +645,8 @@ export function mount(host, shell, seed, parts = {}) {
     dispose() {
       if (disposed) return
       disposed = true
+      tell(null)
+      offUniverse()
       turns++
       reads?.abort()
       ending.abort()

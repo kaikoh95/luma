@@ -4,6 +4,7 @@
 // when the coordinator has answered and nothing younger waits.
 import {noteRows, noteSearch, noteTags} from './note-lines.js'
 import {noteName} from './references.js'
+import {sendable} from './universe-now.js'
 
 // The sentences of today's organizer for the same refusals.
 const say = {
@@ -256,9 +257,20 @@ export function createNoteStore({
       title: head.title,
       author: head.author,
       draftedBy: head.draftedBy,
+      ...(head.universe && {universe: head.universe}),
       body: {...body, text}
     })
     open_()
+  }
+
+  // ---------------------------------------------------------------- Universes
+  // The Universe of a row of the copy. 'none', and a row that names none, is the first one; null where no list
+  // says which that is.
+  const homeIn = (row, all) =>
+    row?.universe && row.universe !== 'none' ? row.universe : (all.find(one => one.first)?.id ?? null)
+  const universeOf = id => {
+    const record = noteOf(copy(), id)
+    return record ? homeIn(record.row, shell.universe?.all() ?? []) : null
   }
 
   // ---------------------------------------------------------------- the list without the coordinator
@@ -270,8 +282,13 @@ export function createNoteStore({
     const matches = noteSearch(query)
     const tagged = filter.tag ? noteSearch('#' + filter.tag.replace(/^#/, '')) : null
     const found = []
+    const chosen = shell.universe?.id() ?? null,
+      all = chosen ? shell.universe.all() : []
     for (const {table, revision, row} of now.rows) {
       if (table !== 'notes' || (row.status === 'deleted') !== (filter.deleted === true)) continue
+      // With no first Universe known nothing of before is left out.
+      const home = chosen && homeIn(row, all)
+      if (home && home !== chosen) continue
       const body = row.body ?? {}
       const text = typeof body.text === 'string' ? body.text : null
       const attached = (body.files ?? []).map(id => media.get(id)).filter(file => file && file.status !== 'deleted')
@@ -319,7 +336,9 @@ export function createNoteStore({
     try {
       if (!record) {
         if (data.op !== 'create') throw fail(404, say.missing)
-        await edit(id, {op: 'create', fields: {text: data.text, ...(data.draft ? {draft: true} : {})}})
+        const universe = sendable(shell, data.universe)
+        const fields = {text: data.text, ...(data.draft ? {draft: true} : {}), ...(universe && {universe})}
+        await edit(id, {op: 'create', fields})
       } else {
         const {base} = current(id)
         const drafts = data.draft === true && !record.row.body.draft
@@ -384,23 +403,35 @@ export function createNoteStore({
     if (note?.text !== base.text) throw fail(409, say.changed)
     return note.version
   }
-  async function today(data) {
+  async function today({universe: named, ...data}) {
     if (data.id !== undefined) await flushNote(data.id)
     const sent = data.version === undefined ? data : {...data, version: await todayVersion(data.id, data.version)}
+    // A preview for a note that is not saved yet learns from the Universe that the note will be in.
+    const universe = sendable(shell, named)
+    if (universe && data.op === 'insights') sent.universe = universe
     const answer = await shell.today('organizer', sent)
     open_()
     if (!answer?.saved) return answer
     await trySync()
     open_()
-    const now = copy()
-    const record = noteOf(now, answer.saved.id)
+    let now = copy()
+    let record = noteOf(now, answer.saved.id)
     if (!record) return answer
+    // A file made this note on the coordinator, which put it in the first Universe: it moves where it was written.
+    if (universe && data.op === 'attachment' && homeIn(record.row, shell.universe.all()) !== universe) {
+      await edit(record.id, {op: 'edit', fields: {universe}}, {universe: record.row.universe ?? 'none'})
+      open_()
+      now = copy()
+      record = noteOf(now, record.id)
+    }
     const saved = {...answer.saved, version: versionOf(record, now.outbox)}
     return {...answer, saved: hand(saved, record)}
   }
 
   async function attachment(data) {
     const {action, id, fileId} = data
+    // Only a note that the call makes takes a Universe.
+    if (id !== undefined) delete data.universe
     if (data.published === true || id === undefined) return today(data)
     if (action === 'read') {
       const media = copy().rows.find(record => record.table === 'media' && record.id === fileId)
@@ -456,7 +487,7 @@ export function createNoteStore({
     create(data) {
       const id = data.draftId ?? crypto.randomUUID()
       const text = data.checkpoint ? data.text : data.text.trim()
-      return save({op: 'create', id, text, draft: data.draft})
+      return save({op: 'create', id, text, draft: data.draft, universe: data.universe})
     },
     edit(data) {
       const text = data.checkpoint ? data.text : data.text.trim()
@@ -534,7 +565,7 @@ export function createNoteStore({
   async function request(data) {
     open_()
     const run = data.kind === undefined || data.kind === 'notes' ? operations[data.op] : undefined
-    return run ? run(data) : today(data)
+    return run ? run({...data}) : today(data)
   }
 
   // ---------------------------------------------------------------- what waits, what is held, and what is refused
@@ -640,7 +671,9 @@ export function createNoteStore({
     const noteId = await noteIdOf(found.id)
     open_()
     const record = noteOf(copy(), noteId)
-    if (!record) await edit(noteId, {op: 'create', fields: {text: found.mine}})
+    const universe = sendable(shell, noteOf(copy(), found.item)?.row.universe)
+    if (!record)
+      await edit(noteId, {op: 'create', fields: {text: found.mine, ...(universe && universe !== 'none' && {universe})}})
     else if (record.row.body.text !== found.mine) await edit(noteId, {op: 'edit', fields: {text: found.mine}})
     await replica.drop(found.id, {following: true})
     return noteId
@@ -751,7 +784,8 @@ export function createNoteStore({
     async heads({query = '', filter = {}, cursor = null, signal} = /** @type {any} */ ({})) {
       open_()
       const asked = signal ?? ending.signal
-      const input = {device, query, filter, cursor, limit: 60}
+      const universe = shell.universe?.id() ?? null
+      const input = {device, query, filter, cursor, limit: 60, ...(universe && {universe})}
       // The coordinator has no filter of open tasks: the copy of this device answers it.
       if (filter.tasks) return headsOfCopy(query, filter)
       try {
@@ -767,6 +801,7 @@ export function createNoteStore({
       }
     },
     open,
+    universeOf,
     // How many notes each filter holds, as far as the copy of this device knows them. Open tasks counts the tasks.
     counts() {
       open_()
