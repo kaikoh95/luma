@@ -112,3 +112,38 @@ test('the switch of a workflow is a mark of its row: the revision stays, and it 
   await world.settle()
   assert.equal(children(world).length, 0)
 })
+
+test('a restart while the program still runs after it picked one runs it once', async t => {
+  const world = await open(t)
+  const [pick, end] = picks.events
+  world.machines.script({events: [pick]}, {events: []})
+  const run = await world.ask(asked)
+  await world.settle()
+  await world.restart()
+  await world.settle()
+  await world.machines.launches[0].emit(end)
+  await world.settle()
+  assert.equal(children(world).length, 1)
+  // Once more while the workflow's step is out: it is neither lost nor opened again.
+  await world.restart()
+  await world.settle()
+  await world.machines.launches[1].emit(report('the plan').events[0])
+  await world.settle()
+  assert.equal(children(world).length, 1)
+  assert.equal(world.machines.launches.length, 2)
+  assert.equal(answer(world, run), 'the plan')
+})
+
+test('Stop ends a workflow that was picked', async t => {
+  const world = await open(t)
+  world.machines.script(picks, {events: []})
+  const run = await world.ask(asked)
+  await world.settle()
+  const [child] = children(world)
+  await world.call('stop', {operation: run.ids.operation})
+  await world.clock.advance(60000)
+  await world.settle()
+  assert.equal(world.view.run(child).state, 'stopped')
+  assert.equal(world.view.run(run.ids.run).state, 'stopped')
+  assert.equal(world.machines.launches.length, 2)
+})

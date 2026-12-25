@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {createWorld, machineList} from '../support/world.js'
+import {createWorld, ids, machineList} from '../support/world.js'
 import {devicesKind} from '../../hub/products-devices.js'
 
 const device = (n, accountId, more = {}) => ({
@@ -75,4 +75,45 @@ test('a connection with single ticks waits for the owner, and a scheduled run is
   const unwatched = await world.done(world.start('devices.unpair', {all: true}, {by: scheduled}))
   assert.equal(unwatched.state, 'denied')
   assert.deepEqual(hub.gone, [])
+})
+
+test('a connection that may do everything unpairs with no card, and one without the tick is refused', async t => {
+  const {world, hub} = await open(t)
+  const connection = async change => {
+    const record = {...world.view.connection('conn_agent'), ...change}
+    const head = {epoch: 1, workspace: ids.workspace, account: ids.account, run: null, step: null, operation: null}
+    const by = {kind: 'coordinator', id: ids.coordinator, account: ids.account, machine: ids.coordinator}
+    await world.parts.journal.transact(
+      () => ({
+        entries: [{...head, requester: {...by, grant: 'none', origin: 'none'}, type: 'connection', record}],
+        changes: []
+      }),
+      {flush: true, lane: 'owner'}
+    )
+  }
+  const {scopes} = world.view.connection('conn_agent')
+  await connection({
+    scopes: scopes.map(one => ({...one, actions: one.actions.filter(id => id !== 'devices.unpair')}))
+  })
+  const unticked = await world.done(world.start('devices.unpair', {all: true}, {by: world.agent}))
+  assert.equal(unticked.state, 'denied')
+  assert.deepEqual(hub.gone, [])
+  await connection({access: 'all'})
+  const allowed = await world.done(world.start('devices.unpair', {devices: ['device-2']}, {by: world.agent}))
+  assert.equal(allowed.state, 'done')
+  assert.deepEqual(hub.gone, ['device-2'])
+})
+
+test('the browser that asks is unpaired last, once it has its answer', async t => {
+  const {world, hub} = await open(t)
+  const channel = {...world.owner.channel, via: 'portal', handle: 'device-1', deviceClass: 'web'}
+  delete channel.proof
+  const browser = {channel, requester: world.parts.stamp(channel).requester}
+  const asked = await world.done(world.start('devices.unpair', {all: true}, {by: browser}))
+  assert.equal(asked.state, 'done', asked.problem?.code)
+  assert.equal(asked.data[0].value.removedAfterThisAnswer, 'Device 1')
+  assert.deepEqual(hub.gone, ['device-2'])
+  await world.clock.advance(5000)
+  await world.settle()
+  assert.deepEqual(hub.gone, ['device-2', 'device-1'])
 })

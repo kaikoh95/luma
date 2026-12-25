@@ -1357,7 +1357,10 @@ export function openJournal({store, clock, moves, versions}) {
     )
     const rows = JSON.parse(JSON.stringify(changes))
     const onlyEvents = !rows.length && entries.every(entry => entry.type === 'event')
-    const mustFlush = !onlyEvents && (Boolean(answer.flush ?? flush) || entries.some(entry => flushed.has(entry.type)))
+    // The workflow a program took is told to it at once, so it has to outlast a crash.
+    const mustFlush =
+      entries.some(entry => entry.type === 'event' && entry.name === 'use') ||
+      (!onlyEvents && (Boolean(answer.flush ?? flush) || entries.some(entry => flushed.has(entry.type))))
     try {
       await store.append({entries, changes: rows, flush: mustFlush})
     } catch {
