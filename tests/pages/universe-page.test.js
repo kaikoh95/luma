@@ -295,7 +295,7 @@ test('the Universe that was named is the one that opens', async () => {
     globalThis.maps[0].options.graph.entries.map(row => row.title),
     ['Pears']
   )
-  assert.equal(host.querySelector('.universe-name').textContent, 'Orchard · ' + U2.slice(0, 8))
+  assert.equal(host.querySelector('.universe-name').textContent, 'Orchard')
 })
 
 test('the page is drawn with the map and the dialogs that were handed in', async () => {

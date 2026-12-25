@@ -12,7 +12,7 @@ export const styles=['/universe.css','/universe-dialog.css','/note-editor.css','
 // below is what stands under the map, and it is the list's (web/universe-list.js).
 function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,below,onCreate,onDelete,onDisconnect}){
   let {client}=given
-  const {runtime,recordingKey,identity,devices=()=>[],deviceScope=()=>'',references=()=>[],mentionReferences,classify,destination}=given
+  const {runtime,recordingKey,devices=()=>[],deviceScope=()=>'',references=()=>[],mentionReferences,classify,destination}=given
   const navigate=id=>show(id)
   const storage=client
   let selected
@@ -183,8 +183,7 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,below,o
     updateTitle()
     const name=graph.name||(isFirst?'Personal':'My Universe')
     surface.setAttribute('data-colour',colourOf(graph.colour))
-    const code=selected?.slice(0,8)||identity
-    nameplate.textContent=name+(code?' · '+code:'')
+    nameplate.textContent=name
     nameplate.hidden=false
     if(!toolbar.parentNode){
       if(mode!=='view') controls.append(add,preferences)

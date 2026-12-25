@@ -100,6 +100,7 @@ function world(graphs, {records = [], others = [], texts = []} = {}) {
   const held = new Map(texts.map(one => [one.id, one]))
   const view = {
     row: (table, id) => tables[table]?.get(id) ?? null,
+    run: () => null,
     rows: table => [...(tables[table]?.values() ?? [])],
     heads: table => [...(tables[table]?.values() ?? [])],
     text: id => held.get(id) ?? null,

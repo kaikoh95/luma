@@ -232,7 +232,6 @@ const graphs={async open(choice){
   if(found?.available) coordinatorUniverse??=universeClient(universeRelay(send))
   return {client:(local?coordinatorUniverse:accountUniverse)??null,recordingKey:recording,
     runtime:local?{local:true,unlock:()=>send({op:'key'})}:target?universeRuntime:null,
-    identity:(local?found?.id:found?.linkedId)??null,
     devices:()=>(latest?.devices||[]).filter(d=>d.platform!=='web' && !d.shared && d.accountId==='owner'),
     deviceScope:()=>local?found?.id:target?.pool,
     references:id=>(latest?.workflows||[]).filter(row=>universeReferences(JSON.stringify(row)).includes(id)).map(row=>row.name),

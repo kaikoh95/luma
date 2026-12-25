@@ -80,7 +80,7 @@ const graphs={async open(choice){
   universeClients(universeClient,universeHttp)
   const local=choice==='local'
   return {client:local?localUniverse:linkedUniverse,runtime:local?localUniverseRuntime:universeRuntime,
-    identity:local?spaces.id:spaces.linkedId,recordingKey:spaces.recordingKey,
+    recordingKey:spaces.recordingKey,
     devices:()=>state.devices.filter(d=>d.platform!=='web' && !d.shared && d.accountId==='owner'),
     deviceScope:()=>local?spaces.id:state.cloud?.machineId,
     references:id=>(state.workflows||[]).filter(row=>universeReferences(JSON.stringify(row)).includes(id)).map(row=>row.name),
