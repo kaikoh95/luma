@@ -6,6 +6,7 @@ import {iconed} from './chat-composer.js'
 import {ENDS, STATES} from './chat-list.js'
 import {chatView, styles} from './chat-page.js'
 import {sheets} from './loading-shell.js'
+import {chatsIn} from './universe-now.js'
 
 const RECENT = 20
 
@@ -150,7 +151,8 @@ export function chatPopup(host, {store, shell, chat, create, switched = () => {}
     fresh.focus()
     let found
     try {
-      found = await shell.engine.call('chats.list', {limit: RECENT, filter: 'open'})
+      const input = {limit: RECENT, filter: 'open'}
+      found = await chatsIn(asked => shell.engine.call('chats.list', asked), input, shell.universe?.id() ?? null)
     } catch {
       if (mine === turn && !disposed) status.textContent = 'Chats did not load.'
       return

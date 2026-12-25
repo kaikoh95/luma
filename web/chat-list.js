@@ -6,6 +6,7 @@ import icons from './icons.js'
 import {createList} from './list-window.js'
 import {searchField} from './search-field.js'
 import {libraryBlank, libraryHeader, rowMenu} from './sidebar.js'
+import {chatsIn} from './universe-now.js'
 
 // The tabs, the words and the parts are the chat list of before (web/sidebar.js chatLibrary).
 const FILTERS = [
@@ -42,9 +43,11 @@ const count = (n, one, many) => n + ' ' + (n === 1 ? one : many)
 /**
  * @param {HTMLElement} host
  * @param {{client: any, open: (id: string) => void, archive: (id: string, archived: boolean) => Promise<any>,
- *   remove: (id: string) => Promise<any>, create?: () => void, clock?: any, document?: Document}} options
+ *   remove: (id: string) => Promise<any>, create?: () => void, clock?: any, document?: Document,
+ *   universe?: () => string | null}} options
  */
-export function chatList(host, {client, open, archive, remove, create, clock, document = globalThis.document}) {
+export function chatList(host, options) {
+  const {client, open, archive, remove, create, clock, universe, document = globalThis.document} = options
   /** @returns {HTMLElement} */
   const make = (tag, name = '', text = '') => {
     const node = document.createElement(tag)
@@ -99,10 +102,10 @@ export function chatList(host, {client, open, archive, remove, create, clock, do
     const asked = filter
     let found
     try {
-      found = await client.call(
-        'chats.list',
+      found = await chatsIn(
+        input => client.call('chats.list', input, {signal}),
         {limit: PAGE, filter: asked, ...(cursor != null && {cursor}), ...(query && {query})},
-        {signal}
+        universe?.() ?? null
       )
     } catch (error) {
       if (!signal.aborted && !disposed)
@@ -115,7 +118,7 @@ export function chatList(host, {client, open, archive, remove, create, clock, do
     if (cursor == null && !signal.aborted && !disposed) {
       // A person who has never chatted gets the empty tile in place of the search and the tabs.
       const total = found.counts?.total
-      const first = asked === 'open' && !query && total && !total.open && !total.archived
+      const first = asked === 'open' && !query && total && !total.open && !total.archived && !found.items.length
       field.element.hidden = bar.hidden = box.hidden = Boolean(first)
       blank.hidden = !first
       const said = found.items.length || first ? '' : query ? 'No chat matches this search.' : EMPTY[asked]
@@ -394,6 +397,8 @@ export function chatList(host, {client, open, archive, remove, create, clock, do
 
   return {
     refresh,
+    // Another Universe: asked from the start, which drops what is still under way for the one before.
+    renew: () => list.search(field.value()).catch(nothing),
     remove: id => list.remove(id),
     place: () => ({...list.place(), filter}),
     // The field of this list says what is searched: a place of another search goes to the top.

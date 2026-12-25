@@ -4,6 +4,7 @@
 // the first request, and every later try carries that key. It draws nothing.
 import {apply, open as openLive} from './turn-stream.js'
 import {pageClock} from './engine-client.js'
+import {sendable} from './universe-now.js'
 
 const RETRY_MS = 500,
   MOST_RETRY_MS = 12000,
@@ -302,7 +303,11 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
     if (signal.aborted || stands?.state !== 'sending') return
     asked.add(item.key)
     if (marker && bound) return putQueue(c, item, {bound, mode: marker.mode, references})
+    /** @type {Record<string, any>} */
     const input = {chat: item.chat, key: item.key, text: item.text, references, ...flagsOf(item)}
+    // The Universe of a new chat. One that was deleted meanwhile is left out, and the text goes all the same.
+    const universe = sendable(shell, item.universe)
+    if (universe) input.universe = universe
     const {result, turn} = await call('chats.send', input, {long: true, once: true})
     if (signal.aborted) return
     const operation = result.ids?.operation
@@ -410,8 +415,11 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
     made.add(key)
     if (queued) queuedKeys.add(key)
     if (queued) await outbox.draft(QUEUED + key, {text: '', references: [], files: [], ...queued})
+    // A chat that is not there yet is in the Universe that its first words were written in, also when it goes late.
+    if (!c.head) c.universe ??= shell.universe?.id() ?? null
     const item = await outbox.put({
       key,
+      ...(!c.head && c.universe && {universe: c.universe}),
       chat: c.id,
       text: draft.text,
       references: draft.references ?? [],
@@ -621,6 +629,7 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
     const target = choice === 'send_new_chat' ? chatOf(uuid()) : c
     let draft
     const item = c.sending.find(one => one.key === entry.key)
+    if (target !== c) target.universe = item?.universe ?? c.head?.universe ?? c.universe
     if (turn.state === 'refused' && item) {
       // New IDs: a file ID belongs to one chat.
       const files = item.draft.files.map(({id, ...file}) => file)
@@ -835,14 +844,28 @@ export function createChatStore({shell, outbox, reader, history, clock = pageClo
     // Without a value it reads the draft. With one it keeps it and answers where it stands.
     async draft(id, value) {
       check()
-      if (value === undefined) return outbox.draft(id)
       const c = chatOf(id)
+      if (value === undefined) {
+        const kept = await outbox.draft(id)
+        if (kept?.universe && !c.head) c.universe ??= kept.universe
+        return kept
+      }
+      // A new chat keeps the Universe of its first words, over a switch and over a reload. Empty, it follows again.
+      if (!c.head && !c.sending.length && !c.entries.length) {
+        c.universe = filled(value) ? (c.universe ?? shell.universe?.id() ?? null) : null
+        if (value && c.universe) value = {...value, universe: c.universe}
+      }
       // A change by the person ends the undo of the last send.
       if (c.undo && filled(value)) {
         c.undo = null
         emit(c)
       }
       return outbox.draft(id, value)
+    },
+    /** The Universe of this chat, or null while it has none of its own. */
+    universe(id) {
+      const c = chats.get(id)
+      return c?.head?.universe ?? c?.universe ?? null
     },
     on(listener) {
       listeners.add(listener)

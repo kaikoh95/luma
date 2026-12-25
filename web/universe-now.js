@@ -18,6 +18,54 @@ export function usedWords(sources) {
   return went.length + ' ' + (went.length === 1 ? one : many)
 }
 
+// ---------------------------------------------------------------- what the pages ask of SHELL.universe
+
+/** Runs run when the Universe that is worked in changes, and not for the other things that SHELL.universe tells.
+ * @param {any} shell @param {(id: string | null) => void} run @returns {() => void} */
+export function followUniverse(shell, run) {
+  let last = shell.universe?.id() ?? null
+  return (
+    shell.universe?.on(() => {
+      const next = shell.universe.id()
+      if (next === last) return
+      last = next
+      run(next)
+    }) ?? (() => {})
+  )
+}
+
+/** Whether a list of this Universe holds the item. One whose Universe is deleted stays, and one that names none.
+ * @param {string | null} id @param {any} item */
+export const inUniverse = (id, item) => !id || !item.universe || item.universe === id || item.away === true
+
+/** The ID to send with something new: none where the list says that this Universe is not there.
+ * @param {any} shell @param {string | null | undefined} id */
+export function sendable(shell, id) {
+  const all = shell.universe?.all() ?? []
+  return id && (!all.length || all.some(one => one.id === id)) ? id : null
+}
+
+/** A list of chats of one Universe. What waits for the person in another one stands in it all the same.
+ * @param {(input: any) => Promise<any>} call chats.list
+ * @param {{filter: string, limit: number, cursor?: string, query?: string}} input @param {string | null} universe */
+export async function chatsIn(call, input, universe) {
+  const waits = input.filter === 'waiting'
+  // Every page of what waits is of all Universes, and only a first page tells counts and takes what waits along.
+  if (!universe || input.cursor != null) return call(universe && !waits ? {...input, universe} : input)
+  const [found, waiting] = await Promise.all([
+    call({...input, universe}),
+    call({limit: input.limit, filter: 'waiting', ...(input.query && {query: input.query})}).catch(() => null)
+  ])
+  if (!waiting) return found
+  const counts = found.counts && {...found.counts, waiting: waiting.counts?.waiting ?? found.counts.waiting}
+  if (waits) return {...found, items: waiting.items, next: waiting.next, ...(counts && {counts})}
+  const elsewhere =
+    input.filter === 'open'
+      ? waiting.items.filter(one => !one.archived && one.universe && one.universe !== universe)
+      : []
+  return {...found, items: [...elsewhere, ...found.items], ...(counts && {counts})}
+}
+
 /** The last list of each account, sealed under a key of this device that cannot be exported. */
 export function keptLists({indexedDB = globalThis.indexedDB, crypto = globalThis.crypto} = {}) {
   const done = request =>

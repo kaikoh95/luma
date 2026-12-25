@@ -3,6 +3,7 @@
 // once for each of the two routes. It reads through the door of Contract 5.18, 7 and saves with start and the action.
 import icons from './icons.js'
 import {loadingShell, sheets} from './loading-shell.js'
+import {followUniverse, inUniverse, sendable} from './universe-now.js'
 import {scoped} from './provider-settings.js'
 import {chip as referenceChip, picker as referencePicker} from './reference-card.js'
 import {requestCard} from './request-card.js'
@@ -138,6 +139,20 @@ function mount(host, shell, options, seed) {
   /** @type {{id: string, what: 'activate' | 'remove' | 'skip', slot?: string, following?: string} | null} */
   let asking = null
   const opened = new Set()
+  /** @type {string | null} the row that a link opened: it is shown also where another Universe is chosen */
+  let linked = null
+  const chosen = () => shell.universe?.id() ?? null
+  // The label names the Universe of the open form or of the row that a link opened.
+  let told = /** @type {string | null} */ (null)
+  function tell(universe) {
+    if (universe === told) return
+    told = universe
+    shell.universe?.show(universe)
+  }
+  // What waits for the person shows whichever Universe is chosen.
+  const waitsHere = item => !!item.hold || item.state?.attempts?.at(-1)?.state === 'waiting'
+  const listed = item =>
+    item.kept || waitsHere(item) || item.id === linked || asking?.id === item.id || inUniverse(chosen(), item)
   // The row whose "…" menu is open.
   let menu = null
   // What an open row asked for: its next slots, the card it waits on and the level of its provider.
@@ -324,8 +339,8 @@ function mount(host, shell, options, seed) {
 
   // ------------------------------------------------------------ saving
   // A page saves with start and the action. base is the revision that the page showed.
-  function start(action, input, base) {
-    const sent = {action, input, key: uuid(), wait: 20, review: false}
+  function start(action, input, base, universe = /** @type {string | null} */ (null)) {
+    const sent = {action, input, key: uuid(), wait: 20, review: false, ...(universe && {universe})}
     return ask('start', base == null ? sent : {...sent, base})
   }
   function refused(result) {
@@ -357,7 +372,15 @@ function mount(host, shell, options, seed) {
   const change = (item, input, done) =>
     act(() => start(goals ? 'goals.change' : 'schedules.change', {[one]: item.id, ...input}, item.revision), done)
 
+  const offUniverse = followUniverse(shell, () => {
+    linked = null
+    // A row of the Universe before closes. An open form and an open question stay as they are.
+    for (const id of [...opened]) if (!items.some(item => item.id === id && listed(item))) close(id)
+    if (ready) draw()
+  })
+
   function close(id) {
+    if (linked === id) linked = null
     opened.delete(id)
     details.delete(id)
     pickers.get(id)?.handle.dispose()
@@ -382,13 +405,14 @@ function mount(host, shell, options, seed) {
     !item.marks.from &&
     !item.marks.history.length
   const notStarted = () => node('p', 'pp-line', 'Not started yet')
+  const awayLine = () => node('p', 'pp-line', 'Its Universe is deleted')
   function holdBox(item) {
     if (!item.hold) return null
     if (!goals && neverStarted(item))
       return group(
         'pp-hold schedule-grant',
         notStarted(),
-        button('activate:' + item.id, 'Activate', () => confirm(item, 'activate'), 'btn primary')
+        item.away ? null : button('activate:' + item.id, 'Activate', () => confirm(item, 'activate'), 'btn primary')
       )
     const date = item.hold === 'restored' ? (restoredAt ?? backup()) : null
     const text =
@@ -398,6 +422,7 @@ function mount(host, shell, options, seed) {
     const box = group('pp-hold schedule-grant', node('p', 'pp-line', 'On hold. ' + text))
     box.setAttribute('role', 'group')
     // Consent is given by activating, every other hold by a review of its own.
+    if (item.hold === 'consent' && item.away) return box
     if (item.hold === 'consent')
       box.append(button('activate:' + item.id, 'Activate', () => confirm(item, 'activate'), 'btn primary'))
     else
@@ -727,6 +752,7 @@ function mount(host, shell, options, seed) {
       top(state, state !== 'Active', `${cadenceOf(timing)} · ${timing.timeZone}`, trash),
       node('h3', null, item.title || 'Untitled schedule')
     ]
+    if (item.away) out.push(awayLine())
     if (item.next && !item.kept) out.push(nextRun(item.next, timing.timeZone))
     const asked = template.action === 'luma.ask' ? template.input : null
     const what = asked ? 'Luma' : template.action === 'automations.run' ? 'Workflow' : 'Command'
@@ -778,7 +804,7 @@ function mount(host, shell, options, seed) {
   function scheduleActs(item) {
     const {status, template} = item.body
     const acts = group('row')
-    if (template.action !== 'classic' && !item.hold)
+    if (template.action !== 'classic' && !item.hold && !item.away)
       acts.append(
         button(
           'now:' + item.id,
@@ -791,14 +817,15 @@ function mount(host, shell, options, seed) {
     if (status === 'active') {
       const next = item.next
       const skipped = (item.marks.cancelled ?? []).some(slot => Date.parse(slot) === Date.parse(next))
-      if (next && !item.hold && !skipped && item.body.timing.cadence !== 'once')
+      if (next && !item.hold && !item.away && !skipped && item.body.timing.cadence !== 'once')
         acts.append(button('skipnext:' + item.id, 'Skip next', () => confirm(item, 'skip')))
       acts.append(
         button('pause:' + item.id, 'Pause', () =>
           act(() => start('workflows.activate', {schedule: item.id, on: false}, item.revision), 'Paused.')
         )
       )
-    } else if (!item.hold) acts.append(button('activate:' + item.id, 'Activate', () => confirm(item, 'activate')))
+    } else if (!item.hold && !item.away)
+      acts.append(button('activate:' + item.id, 'Activate', () => confirm(item, 'activate')))
     acts.append(button('edit:' + item.id, 'Edit', () => openForm(item)))
     return acts
   }
@@ -863,6 +890,7 @@ function mount(host, shell, options, seed) {
     ]
     if (brief && brief !== title) out.push(node('p', 'scheduled-prompt', brief))
     if (evidence) out.push(node('p', 'meta', 'Evidence asked for: ' + evidence))
+    if (item.away) out.push(awayLine())
     if (item.kept) out.push(keptLine(item.body))
     else out.push(holdBox(item) ?? (status === 'planned' ? notStarted() : null))
     const count = attempts.length
@@ -928,7 +956,7 @@ function mount(host, shell, options, seed) {
     const idle = !last || final(last.state)
     const over = !['planned', 'active', 'stopped'].includes(status)
     if (last?.chat) add('view', 'View chat', () => shell.go('chat', last.chat), 'MessageSquareText')
-    if (status === 'planned' && !item.hold) add('start', 'Start', () => go('start', 'Started.'))
+    if (status === 'planned' && !item.hold && !item.away) add('start', 'Start', () => go('start', 'Started.'))
     if (status === 'active' && !idle)
       add('stop', 'Stop', () =>
         act(async () => {
@@ -937,7 +965,7 @@ function mount(host, shell, options, seed) {
           return result
         }, 'Stopped.')
       )
-    if ((status === 'stopped' || (status === 'active' && idle && last)) && !item.hold)
+    if ((status === 'stopped' || (status === 'active' && idle && last)) && !item.hold && !item.away)
       add('resume', 'Resume', () => go('resume', 'A new attempt has started.'))
     if (['active', 'stopped'].includes(status) && idle)
       add('accept', 'Accept', () => change(item, {op: 'accept'}, 'Accepted.'))
@@ -1040,6 +1068,8 @@ function mount(host, shell, options, seed) {
     const stored = goals ? was?.references : was?.template.input?.references
     form = {
       item: item ?? null,
+      // What is made goes to the Universe that the form was opened in, also after a switch.
+      universe: item ? (item.universe ?? null) : chosen(),
       values: {},
       error: null,
       preview: null,
@@ -1171,6 +1201,7 @@ function mount(host, shell, options, seed) {
       held.add.setAttribute('aria-label', 'Add reference')
       held.picker = makePicker({
         client: shell.engine,
+        universe: () => form?.universe ?? null,
         anchor: held.add,
         kinds: KINDS,
         onPick: reference => {
@@ -1372,11 +1403,12 @@ function mount(host, shell, options, seed) {
           : 'Saved. It is paused until you activate it.'
     const sent = item ? {[one]: item.id, op: 'edit', ...input} : {op: 'create', ...input}
     const held = form
+    const universe = item ? null : sendable(shell, held.universe)
     const before = new Set(items.map(row => row.id))
     let why = null
     form = null
     const ok = await act(async () => {
-      const result = await start(goals ? 'goals.change' : 'schedules.change', sent, item?.revision ?? null)
+      const result = await start(goals ? 'goals.change' : 'schedules.change', sent, item?.revision ?? null, universe)
       // What was saved stays, whatever becomes of its start.
       if (go && !refused(result)) why = await startMade(before, input)
       return result
@@ -1420,7 +1452,11 @@ function mount(host, shell, options, seed) {
       // Enter never says yes: only the edit of one that exists is saved by it.
       if (form?.item) save()
     })
-    const flows = (form.workflows ?? []).map(flow => [flow.id, flow.title])
+    // Those of the form's Universe, and the one that the row already names.
+    const named = goals ? form.values.workflow : form.values.what
+    const flows = (form.workflows ?? [])
+      .filter(flow => flow.id === named || (!flow.away && inUniverse(form.universe, flow)))
+      .map(flow => [flow.id, flow.title])
     const hint = () => node('p', 'meta', 'Leave out secrets and passwords.')
     const number = (name, label) => field(name, label, node('input'), {type: 'number', min: '0', inputMode: 'numeric'})
     const grant = []
@@ -1610,11 +1646,13 @@ function mount(host, shell, options, seed) {
       mine = ++turn
     owed = held
     built = new Map()
-    const live = items.filter(item => !item.kept),
-      kept = items.filter(item => item.kept)
+    const here = items.filter(listed)
+    const live = here.filter(item => !item.kept),
+      kept = here.filter(item => item.kept)
+    tell(parked ? null : form ? form.universe : (items.find(item => item.id === linked)?.universe ?? null))
     head.replaceChildren(...creation(libraryHeader(route, fresh, document), 'new').childNodes)
     if (!goals) {
-      info.hidden = !items.length
+      info.hidden = !here.length
       const running = live.filter(item => item.body.status === 'active').length
       info.replaceChildren(
         ...[live.length ? node('strong', null, running + ' active · ') : null, node('span', null, INFO)].filter(Boolean)
@@ -1672,6 +1710,7 @@ function mount(host, shell, options, seed) {
       }
       if (status.textContent === gone) say('')
       taken = next
+      linked = item.id
       reveal(opened.has(item.id) ? draw() : toggle(item), item.id, 'open:' + item.id)
       return true
     }
@@ -1718,6 +1757,7 @@ function mount(host, shell, options, seed) {
     },
     park() {
       parked = true
+      tell(null)
       const active = document.activeElement
       place = active && root.contains(active) ? (active.dataset?.key ?? null) : null
       hideSheet()
@@ -1725,6 +1765,8 @@ function mount(host, shell, options, seed) {
     dispose() {
       if (disposed) return
       disposed = true
+      tell(null)
+      offUniverse()
       hideSheet()
       list.dispose()
       for (const held of pickers.values()) held.handle.dispose()

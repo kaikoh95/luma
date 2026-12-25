@@ -454,6 +454,12 @@ export function noteList(host, {store, open, preview = {}, create, plan, clock, 
   })
   return {
     refresh,
+    // Another Universe: asked from the start, which drops what is still under way for the one before. A preview or a
+    // task form that is open holds the rows until it closes.
+    renew() {
+      if (previews.size || box.querySelector('.nl-planner')) return void (stale = true)
+      list.search(field.value()).catch(nothing)
+    },
     // The page shows something else: no preview stays over it.
     shut,
     remove: id => list.remove(id),

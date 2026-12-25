@@ -245,6 +245,7 @@ export function createOutbox({
       machine: input.machine ?? null,
       answer_only: !!input.answer_only,
       local_only: !!input.local_only,
+      ...(input.universe && {universe: input.universe}),
       at: input.at ?? clock.now(),
       state: 'sending',
       code: null,

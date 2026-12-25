@@ -158,11 +158,6 @@
   .universe-tools .universe-map-controls{width:100%;justify-content:center}
   .universe-page>.library-head{flex-wrap:wrap;gap:8px}
 }
-.universe-origins:not([hidden]){display:flex;overflow-x:auto;gap:16px;padding:14px;border-bottom:1px solid var(--line)}
-.universe-origins button{position:relative;display:grid;justify-items:center;flex:1 0 125px;gap:4px;margin:0;padding:10px 6px;color:inherit;background:transparent;border:1px solid transparent;border-radius:14px;overflow-wrap:anywhere}
-.universe-origins button[aria-pressed=true]{background:color-mix(in srgb,var(--orbit) 10%,transparent);border-color:color-mix(in srgb,var(--orbit) 42%,transparent)}
-.universe-origins button:not(:last-child)::after{content:'';position:absolute;left:calc(50% + 22px);width:calc(100% - 25px);top:26px;border-top:2px dotted var(--link);pointer-events:none}
-.universe-origins small{font-size:12px;color:var(--shade)}
 .universe-page .universe-control-group,.universe-draw,.universe-palette{
   display:flex;align-items:center;flex-wrap:wrap;gap:8px
 }

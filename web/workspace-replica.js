@@ -284,7 +284,9 @@ export function join() {
 
 // What an edit can change in a row, and what a change names with the values that it gives them.
 function fieldsOf(row) {
-  const found = {title: row.title, text: row.body?.text, pinned: row.body?.pinned, draft: row.body?.draft}
+  // 'none' is the first Universe, and no field of its own: a change does not have to name it.
+  const universe = row.universe === 'none' ? undefined : row.universe
+  const found = {title: row.title, text: row.body?.text, pinned: row.body?.pinned, draft: row.body?.draft, universe}
   return Object.fromEntries(Object.entries(found).filter(([, value]) => value !== undefined))
 }
 const namedBy = ({op, fields}) =>
@@ -305,17 +307,22 @@ function madeOn(row, {op, fields = {}}) {
   if (!row) return null
   if (!['edit', 'publish', 'unpublish'].includes(op)) return wholeOf(row)
   return Object.fromEntries(
-    Object.keys(fields).map(name => [name, (name === 'title' ? row.title : row.body?.[name]) ?? null])
+    Object.keys(fields).map(name => [
+      name,
+      (name === 'title' ? row.title : name === 'universe' ? (row.universe ?? 'none') : row.body?.[name]) ?? null
+    ])
   )
 }
 
 function changed(row, {op, fields = {}}) {
   // The body stays with the copy until the feed brings the row, so that an undone deletion can name it.
   if (op === 'delete') return {...row, status: 'deleted'}
-  const {title = row.title, ...body} = fields
+  // The title and the Universe lie on the row, all else in its body.
+  const {title = row.title, universe = row.universe, ...body} = fields
   return {
     ...row,
     ...(title !== undefined && {title}),
+    ...(universe !== undefined && {universe}),
     status: op === 'restore' ? 'known' : row.status,
     body: {...row.body, ...body, ...(op === 'publish' && {published: null})}
   }
@@ -539,6 +546,21 @@ export function createReplica({store, link, device, account, workspace, newId}) 
       state.outbox = state.outbox.map(entry => (entry.operation === operation ? {...entry, refused: code} : entry))
     })
 
+  // A Universe that was deleted, or that the coordinator does not know, takes no note. The note and its words stay:
+  // it goes to the first Universe.
+  const rehome = operation =>
+    transact(state => {
+      const entry = state.outbox.find(other => other.operation === operation)
+      if (!entry) return false
+      const change = {...entry.change, fields: {...entry.change.fields, universe: 'none'}}
+      state.outbox = state.outbox.map(other => (other === entry ? {...entry, change} : other))
+      state.rows = state.rows.map(record =>
+        record.table === 'notes' && record.id === entry.id
+          ? {...record, row: {...record.row, universe: 'none'}}
+          : record
+      )
+    })
+
   // Sends the outbox in its order. false where this device is not connected or the coordinator is not reached: the
   // sync ends there.
   async function send(tally) {
@@ -556,6 +578,11 @@ export function createReplica({store, link, device, account, workspace, newId}) 
       if (!answer || answer.code === 'not_connected' || answer.code === 'coordinator_offline') return false
       // What follows an entry that is refused waits, for the same item alone.
       if (!answer.ok) {
+        const named = entry.change.fields?.universe
+        if (answer.code === 'invalid_input' && named && named !== 'none') {
+          await rehome(operation)
+          continue
+        }
         blocked.add(id)
         if (refusedForGood.includes(answer.code)) await refuse(operation, answer.code)
         continue

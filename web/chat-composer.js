@@ -368,9 +368,23 @@ export function composer(host, {store, chat, shell, frame = 'full', parts = {}, 
     status.dataset.quiet = String(quiet)
   }
   const snapshot = () => store.chat(chat)
-  const references = picker({client: shell.engine, anchor, kinds: undefined, onPick: reference => pick(reference)})
+  // What the Universe of this chat holds comes first in the search.
+  const universe = () => store.universe?.(chat) ?? shell.universe?.id() ?? null
+  const references = picker({
+    client: shell.engine,
+    anchor,
+    kinds: undefined,
+    universe,
+    onPick: reference => pick(reference)
+  })
   // A typed @ opens the same picker from the text field, so that Escape gives the caret back.
-  const mentions = picker({client: shell.engine, anchor: field, kinds: undefined, onPick: reference => pick(reference)})
+  const mentions = picker({
+    client: shell.engine,
+    anchor: field,
+    kinds: undefined,
+    universe,
+    onPick: reference => pick(reference)
+  })
   // Where the @ that opened the picker stands, or -1.
   let at = -1
   const chosen = scoped(route, {level: 'chat', name: 'route.chat.' + chat, shell})

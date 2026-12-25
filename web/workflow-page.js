@@ -9,6 +9,7 @@ import {diagramDevices} from './references.js'
 import {authorName, requestCard} from './request-card.js'
 import {searchField} from './search-field.js'
 import {libraryBlank, libraryHeader} from './sidebar.js'
+import {followUniverse, sendable} from './universe-now.js'
 import {workflowCanvas} from './workflow-canvas.js'
 import {workflowPlan, workflowTarget} from './workflow-plan.js'
 
@@ -121,6 +122,25 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     if (!client) return Promise.reject(Object.assign(Error('closed'), {code: 'closed'}))
     return client.call(entry, input, {signal})
   }
+  const chosen = () => shell.universe?.id() ?? null
+  // The label names the Universe of the workflow whose dialog is open.
+  let told = /** @type {string | null} */ (null)
+  function tell(universe) {
+    if (universe === told) return
+    told = universe
+    shell.universe?.show(universe)
+  }
+  // The list of the chosen Universe. On its first page, what names a deleted Universe follows, so that it stays.
+  async function listOf(input, signal) {
+    const universe = chosen()
+    if (!universe) return call('workflows.list', input, signal)
+    const first = input.cursor == null
+    const [found, away] = await Promise.all([
+      call('workflows.list', {...input, universe}, signal),
+      first ? call('workflows.list', {...input, universe: 'away'}, signal).catch(() => null) : null
+    ])
+    return away?.items.length ? {...found, items: [...found.items, ...away.items]} : found
+  }
   // An action of the registry, with one key for one press.
   const start = (action, input, more = {}) => call('start', {action, input, key: uuid(), ...more})
   const devices = () => diagramDevices(shell.state())
@@ -186,6 +206,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
       }
     })
     next.sheet = made
+    tell(next.universe ?? null)
     made.dialog.addEventListener('keydown', event => event.stopPropagation())
     for (const one of next.side) one.dataset.side = ''
     made.footer.append(...next.side, ...next.actions)
@@ -202,6 +223,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     const was = modal
     if (!was) return
     modal = null
+    tell(null)
     pane.before(offline)
     was.sheet.close()
     if (!keep) was.dispose()
@@ -270,11 +292,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
         }
         given = null
         try {
-          const found = await call(
-            'workflows.list',
-            {limit: PAGE, ...(cursor != null && {cursor}), ...(query && {query})},
-            signal
-          )
+          const found = await listOf({limit: PAGE, ...(cursor != null && {cursor}), ...(query && {query})}, signal)
           note.replaceChildren()
           if (cursor == null && !query) fill(found)
           return found
@@ -308,6 +326,12 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     return {
       element,
       list,
+      // Another Universe: what was proposed and what the list holds are of the one before.
+      renew() {
+        given = null
+        suggest([])
+        return list.search(field.value())
+      },
       top: () => list.search(field.value()),
       dispose() {
         field.dispose()
@@ -413,6 +437,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     controls.append(edit, remove)
     article.append(title)
     if (item.draftedBy) article.append(node('small', 'wp-note', 'Drafted by ' + authorName(item.draftedBy)))
+    if (item.away) article.append(node('p', 'wp-note', 'Its Universe is deleted'))
     article.append(shown, controls)
     readCard(item).then(
       held => {
@@ -434,7 +459,10 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
           : button('Run workflow', () => openRun(held), 'btn primary')
         // A workflow that Luma cannot run says why, and does not start.
         const refused = held.check?.refused
-        if (refused) shown.append(node('p', 'wp-refused wf-offline', refused))
+        // One whose Universe is deleted does not run. Instructions stay to be used.
+        if (item.away && !instructions) {
+          if (refused) shown.append(node('p', 'wp-refused wf-offline', refused))
+        } else if (refused) shown.append(node('p', 'wp-refused wf-offline', refused))
         else run.dataset.online = ''
         run.disabled = !!refused || !online()
         const later = text =>
@@ -447,7 +475,11 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
             },
             'btn'
           )
-        controls.prepend(run, ...(instructions ? [later('New goal')] : []), later('Schedule'))
+        controls.prepend(
+          ...(item.away && !instructions ? [] : [run]),
+          ...(instructions ? [later('New goal')] : []),
+          later('Schedule')
+        )
         // Remove stays the last of the row, at its right end.
         if (!instructions && held.graph) remove.before(exportsOf(held))
       },
@@ -482,8 +514,11 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     pane.replaceChildren()
     const loading = loadingShell(pane, {label: 'Loading workflows', kind: 'list', document})
     try {
-      const first = await call('workflows.list', {limit: PAGE})
+      const asked = chosen()
+      const first = await listOf({limit: PAGE})
       if (disposed || turn !== loads) return
+      // Another Universe was chosen meanwhile.
+      if (asked !== chosen()) return (loading.cancel(), showLibrary(fromTop))
       library = makeLibrary(first)
       loading.ready(library.element)
     } catch (error) {
@@ -493,7 +528,9 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
   }
 
   // ---------------------------------------------------------------- one workflow
+  // A new workflow goes to the Universe that it was begun in.
   const blank = () => ({
+    universe: chosen(),
     id: null,
     draft: null,
     revision: null,
@@ -514,6 +551,8 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
       id,
       revision: row.revision,
       mode: body.mode,
+      universe: row.universe ?? null,
+      away: row.away === true,
       name: row.title,
       prompt: (body.mode === 'instructions' ? body.nodes[0]?.instructions : body.shared) ?? '',
       graph: body.drawn ?? undefined,
@@ -589,7 +628,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
   async function pick(anchor, onPick) {
     const {picker: cardPicker} = await import('./reference-card.js')
     const kinds = ['note', 'media', 'universe-entry', 'automation', 'chat', 'file']
-    cardPicker({client: {call}, anchor, kinds, onPick}).open()
+    cardPicker({client: {call}, anchor, kinds, universe: () => modal?.universe ?? chosen(), onPick}).open()
   }
 
   function drawSteps(steps) {
@@ -608,6 +647,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
   // `from` is what the page was asked to open, and what Escape keeps it under.
   function drawEditor(held, from = null) {
     const view = sheet(held.id ? 'Edit workflow' : 'New workflow', 'wide')
+    view.universe = held.universe
     const fields = node('div')
     const name = node('input', 'wp-name')
     name.type = 'text'
@@ -841,7 +881,9 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
       paint()
       say('Saving…')
       try {
-        const result = await start('workflows.save', input, {base: held.revision})
+        // A draft has its Universe already, and a saved workflow keeps its own.
+        const universe = held.id === null && !held.draft ? sendable(shell, held.universe) : null
+        const result = await start('workflows.save', input, {base: held.revision, ...(universe && {universe})})
         if (gone) return
         if (result.problem) {
           say('')
@@ -922,6 +964,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
   // ---------------------------------------------------------------- remove
   function askRemove(item) {
     const view = sheet('Remove workflow?', 'small')
+    view.universe = item.universe
     const alert = node('p', 'wp-alert wf-error')
     alert.setAttribute('role', 'alert')
     view.body.append(
@@ -978,6 +1021,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
   // What a run gets, shown before it starts.
   function openRun(held) {
     const view = sheet('Run ' + held.name + '?')
+    view.universe = held.universe
     const plan = held.mode === 'instructions' ? null : planOf(held.graph)
     const given = node('textarea', 'wp-given')
     given.rows = 2
@@ -1046,6 +1090,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
   // The steps of one run with their results, and while it goes on, its card and what follows the answer.
   function showRun(held, operation, state) {
     const view = sheet('Run of ' + held.name)
+    view.universe = held.universe
     const mine = new AbortController()
     const signal = AbortSignal.any([mine.signal, closing.signal])
     const line = node('p', 'wp-status', stateWord(state))
@@ -1208,6 +1253,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     })
   }
 
+  const offUniverse = followUniverse(shell, () => void library?.renew().catch(() => {}))
   if (wanted) void openOne(wanted)
   void showLibrary()
 
@@ -1233,6 +1279,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     },
     park() {
       place = library ? library.list.place() : null
+      tell(null)
       // A dialog left open would hold the page that comes next.
       if (modal) {
         hidden = true
@@ -1243,6 +1290,8 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     dispose() {
       if (disposed) return
       disposed = true
+      offUniverse()
+      tell(null)
       closing.abort()
       drop()
       for (const one of paused.values()) one.dispose()

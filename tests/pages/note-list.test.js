@@ -316,6 +316,17 @@ test('a slow preview: one body skeleton, one status, no visible placeholder. Clo
   assert.equal(page.dialogs().length, 0)
 })
 
+test('another Universe is asked from the start', async () => {
+  const notes = many(3)
+  const {shown, asked} = await mounted({notes})
+  const before = asked.length
+  notes.splice(0, 3, head(7))
+  shown.renew()
+  await flush()
+  assert.equal(asked.length, before + 1)
+  assert.equal(asked.at(-1).cursor, null)
+})
+
 test('Restore brings back the note under its ID', async () => {
   const notes = many(4)
   Object.assign(notes[2], {deleted: true, title: 'Winter plans'})

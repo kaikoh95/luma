@@ -11,7 +11,7 @@ import {createOutbox} from './chat-outbox.js'
 import {choose, draw, saveToNote, viewer} from './chat-present.js'
 import {createChatStore} from './chat-store.js'
 import {createTranscript} from './chat-transcript.js'
-import {usedWords} from './universe-now.js'
+import {followUniverse, usedWords} from './universe-now.js'
 import {drawTurn} from './chat-turn.js'
 import {chatFiles} from './chat-files.js'
 import {pageClock} from './engine-client.js'
@@ -259,6 +259,15 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
   // What the Universe's label is told: what the running turn of this chat used, and that its end was seen.
   let toldUsed = /** @type {string|null} */ (null),
     seenTurn = /** @type {string|null} */ (null)
+  // The label names the Universe of the chat that is open in full, and the chosen one again when it is left.
+  let toldShown = /** @type {string|null} */ (null),
+    offUniverse = () => {}
+  function sayShown(id) {
+    if (frame !== 'full' || id === toldShown) return
+    toldShown = id
+    shell.universe?.show(id)
+  }
+  const nameUniverse = () => sayShown(disposed || paused ? null : (store.universe?.(chat) ?? null))
   function sayUsed(text) {
     if (text === toldUsed) return
     toldUsed = text
@@ -473,6 +482,7 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
     writing.hidden = tools.hidden = label != null
     own.hidden = label == null
     drawLink(snap)
+    nameUniverse()
     tellUniverse(snap)
     feel(
       snap.turns.some(live => live.turn.state === 'waiting')
@@ -567,6 +577,7 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
     offStore = store.on(id => {
       if (id === null || id === chat) paint()
     })
+    offUniverse = shell.universe?.on(nameUniverse) ?? offUniverse
     bindCall()
     paint()
     drawCall()
@@ -652,6 +663,7 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
       save()
       paused = true
       sayUsed(null)
+      sayShown(null)
       greet(false)
       if (--record.live <= 0) store.park()
     },
@@ -675,6 +687,8 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
       feel('idle')
       disposed = true
       sayUsed(null)
+      sayShown(null)
+      offUniverse()
       document.removeEventListener?.('visibilitychange', looked)
       greet(false)
       if (!paused) record.live--
@@ -720,6 +734,7 @@ export function mount(host, shell, seed, parts = {}) {
   function leave() {
     if (!shown) return
     if (shown.list) listPlace = shown.list.place()
+    shown.off?.()
     ;(shown.list ?? shown.view).dispose()
     shown.stage?.remove()
     shown = null
@@ -737,9 +752,10 @@ export function mount(host, shell, seed, parts = {}) {
       remove: id => store.remove(id),
       create: () => shell.go('chat', session.newChat()),
       ...(parts.clock && {clock}),
+      universe: () => shell.universe?.id() ?? null,
       document
     })
-    shown = {key: 'list', list, stage}
+    shown = {key: 'list', list, stage, off: followUniverse(shell, () => list.renew())}
     if (listPlace) list.restore(listPlace).catch(() => {})
   }
 

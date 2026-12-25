@@ -169,6 +169,7 @@ async function page({
   restored = null,
   go = () => {},
   view = 10_000,
+  universe,
   ...options
 } = {}) {
   const document = fakeDocument(),
@@ -198,6 +199,7 @@ async function page({
       },
       answer: async () => done
     },
+    ...(universe && {universe}),
     state: () => ({devices: [{id: 'm1', name: 'Desk Mac'}]}),
     go,
     toast() {},
@@ -765,4 +767,24 @@ test('an address that names a schedule that is gone says so, over the list', asy
   at.mounted.update({}, {open: 'rowGone'})
   await flush()
   assert.match(at.text(), /That schedule is not here\. It may have been deleted\./)
+})
+
+test('the rows are those of the chosen Universe, with what is held and what names a deleted one', async () => {
+  let chosen = 'work'
+  const listeners = new Set()
+  const universe = {id: () => chosen, all: () => [], show() {}, on: run => (listeners.add(run), () => {})}
+  const items = [
+    schedule('a', {}, {universe: 'work'}),
+    schedule('b', {}, {universe: 'home'}),
+    schedule('c', {}, {universe: 'home', hold: 'consent'}),
+    schedule('d', {}, {universe: 'gone', away: true})
+  ]
+  const view = await page({items, universe})
+  const rows = () => ['a', 'b', 'c', 'd'].filter(id => view.card('schedule-' + id))
+  assert.deepEqual(rows(), ['a', 'c', 'd'])
+  assert.match(view.card('schedule-d').textContent, /Its Universe is deleted/)
+  chosen = 'home'
+  for (const run of listeners) run()
+  await flush()
+  assert.deepEqual(rows(), ['b', 'c', 'd'])
 })

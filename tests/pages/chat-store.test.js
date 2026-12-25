@@ -171,7 +171,7 @@ function world() {
   const uuid = () => `00000000-0000-4000-8000-${String(++drawn).padStart(12, '0')}`
   const crypto = unsealed()
   // One page of the browser. A reload is another one over the same database.
-  function page({shellScope = () => 'one'} = {}) {
+  function page({shellScope = () => 'one', universe} = {}) {
     const engine = createClient({send: host.send, surface: 'app', clock: time, uuid})
     const history = {
       page: (input, signal) => engine.call('chats.page', input, {signal}),
@@ -180,7 +180,7 @@ function world() {
     }
     const outbox = createOutbox({scope, store: indexedStore(factory), crypto, clock: time, uuid})
     const reader = createReader({client: engine, history, clock: time, paces: PACES.app, hidden: () => false})
-    const shell = {surface: 'app', engine, scope: shellScope}
+    const shell = {surface: 'app', engine, scope: shellScope, ...(universe && {universe})}
     const store = createChatStore({shell, outbox, reader, history, clock: time, uuid})
     return {store, outbox}
   }
@@ -817,4 +817,16 @@ test('a program that reported offers its step on the newest turn alone, and the 
   // Pressed for a turn that is no longer the newest one, it sends nothing.
   await store.stepDone('op_1')
   assert.equal(host.turns.length, 2)
+})
+
+test('a new chat is sent into the Universe that its first words were written in, also after a switch', async () => {
+  const {host, page} = world()
+  let chosen = 'work'
+  const {store} = page({universe: {id: () => chosen, all: () => [{id: 'work'}, {id: 'home'}]}})
+  const chat = store.newChat()
+  await store.draft(chat, draft('plan'))
+  chosen = 'home'
+  assert.equal(store.universe(chat), 'work')
+  await store.send(chat, draft('plan'))
+  assert.equal(host.of('chats.send')[0].input.universe, 'work')
 })

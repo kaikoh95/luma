@@ -9,8 +9,8 @@ import {colourOf} from './universe-colours.js'
 export const styles=['/universe.css','/universe-dialog.css','/note-editor.css','/constellation.css']
 
 // The page of one graph. given is an OPENED of Contract 5.21, tools the map and the dialogs it is drawn with.
-// picker is the strip of Universes and below what stands under the map: both are the list's (web/universe-list.js).
-function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,below,onCreate,onDraw,onDelete,onDisconnect}){
+// below is what stands under the map, and it is the list's (web/universe-list.js).
+function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,below,onCreate,onDraw,onDelete,onDisconnect}){
   let {client}=given
   const {runtime,recordingKey,identity,devices=()=>[],deviceScope=()=>'',references=()=>[],mentionReferences,classify,destination}=given
   const navigate=id=>show(id)
@@ -83,7 +83,22 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,
   addIcon(add,'Plus')
   addIcon(preferences,'SlidersHorizontal')
   root.append(header,status,main)
-  if(picker) main.before(picker)
+  // The label under the circle is where a Universe is chosen. While this map stands the label names its Universe, and
+  // another choice asks the list for that one. A parked map does neither.
+  const here=SHELL?.universe
+  let chosen=here?.id()??null,moved=false
+  // '<universe>/' names a Universe to the list: without the stroke an ID names an entry.
+  const goTo=next=>SHELL.go?.('universes',next+'/')
+  const follow=here?.on(()=>{
+    const next=here.id()
+    if(next===chosen) return
+    const before=chosen
+    chosen=next
+    if(before===null || !next) return
+    if(parked) moved=true
+    else if(next!==universe) goTo(next)
+  })
+  here?.show(universe??null)
   if(below) root.append(below)
   host.replaceChildren(root)
   let graph,pending,dialog,opened,revision=0,disposed=false,needsSync=false,checkedSync=false
@@ -125,7 +140,7 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,
   const say=text=>{status.textContent=text}
   const changed=()=>void load().catch(error)
   let drawing,parked=false
-  const builtin=createBuiltin({SHELL,narrow:()=>(host.clientWidth||window.innerWidth)<=480})
+  const builtin=createBuiltin({SHELL,universe,narrow:()=>(host.clientWidth||window.innerWidth)<=480})
   const fresh=tools.dialogs({SHELL,opened:given,universe,mode,say,changed,builtin,closed:()=>{opened=undefined}})
   // The question of the map. true: Continue.
   const ask=text=>{
@@ -170,7 +185,7 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,
     surface.setAttribute('data-colour',colourOf(graph.colour))
     const code=selected?.slice(0,8)||identity
     nameplate.textContent=name+(code?' · '+code:'')
-    nameplate.hidden=!!picker && !picker.hidden
+    nameplate.hidden=false
     onDraw?.(graph)
     if(!toolbar.parentNode){
       if(mode!=='view') controls.append(add,preferences)
@@ -185,7 +200,6 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,
       drawing=tools.map({host:mapHost,client,universe,mode,devices,open:openItem,say,ask,changed,stand,builtin,SHELL})
     }
     drawing.draw(graph)
-    if(picker && surface.firstChild!==picker) surface.prepend(picker)
     const content=[surface]
     if(graph.proposals.length){
       const proposals=el('section','',{class:'universe-proposals'})
@@ -294,11 +308,18 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,
     void fresh.close()
     opened=keep
     parked=true
+    here?.show(null)
     window.removeEventListener('focus',resumeSync)
   }
   function update(){
     if(!parked || disposed) return
     parked=false
+    here?.show(universe??null)
+    // Another was chosen while the map was away. Asked for after this draw, which may be the list's own.
+    if(moved){
+      moved=false
+      if(chosen!==universe) queueMicrotask(()=>{if(!disposed && !parked) goTo(chosen)})
+    }
     if(runtime?.link) window.addEventListener('focus',resumeSync)
     if(!graph) return void load().catch(error)
     builtin.start(true)
@@ -306,7 +327,7 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,
     if(opened) reveal(opened)
   }
   function dispose(){
-    disposed=true;revision++;drawing?.dispose();fresh.dispose();window.removeEventListener('focus',resumeSync);close();host.replaceChildren()
+    disposed=true;revision++;follow?.();here?.show(null);drawing?.dispose();fresh.dispose();window.removeEventListener('focus',resumeSync);close();host.replaceChildren()
   }
   return {show,dispose,update,park,dirty:()=>!!dialog?.touched || !!fresh.dirty()}
 }
