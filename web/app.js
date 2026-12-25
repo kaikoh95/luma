@@ -1009,6 +1009,8 @@ function clipPlace(){
     content.innerHTML=state.clipPaste===undefined?media.render():'<div id="clip-results"></div>'
     clipDrawn=content.firstChild
     content.querySelector('.filter-bar')?.remove()
+    // The page of v1 draws its own search field.
+    content.querySelector('#search')?.remove()
     $('#clip-summary')?.replaceChildren()
     const more=$('#clip-more')
     if(more) more.hidden=true
