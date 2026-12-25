@@ -19,6 +19,9 @@ export class LinkedMac {
     this.attempted=new Map(hub.data.linkAttempts||[])
     this.outward=null
     this.refused=false
+    // Set by hub/server.js: told once when the main computer refuses this link.
+    this.lost=null
+    this.peerId=undefined
   }
   get info() {
     return this.link.connected?{...this.link.info,pending:this.pending,online:this.online}:null
@@ -71,6 +74,7 @@ export class LinkedMac {
   refusedBy(){
     if(this.refused) return
     this.refused=true
+    if(this.peerId) this.lost?.('linked:'+this.peerId)
     this.linkChanged()
   }
   // made.link of Contract 5.24, 6. It reads the link at each call. No page reaches it: handle() never takes the word.
@@ -100,8 +104,10 @@ export class LinkedMac {
     if(!this.link.connected || this.polling || this.hub.sessions?.closed) return
     clearTimeout(this.followUp)
     this.polling=true
+    this.peerId=this.link.info?.id
     try{
       const current=await this.snapshot()
+      await this.tellPortalId(current)
       await this.machine.poll(this.link,current).catch(()=>{})
       const row=this.hub.pool?.readings.get(baseId)
       const mine=current.devices?.find(d=>d.id===current.self)
@@ -144,6 +150,42 @@ export class LinkedMac {
         this.followUp.unref()
       }
     }
+  }
+  // Through the portal the two Macs tell each other how the portal names them.
+  async tellPortalId(current){
+    const info=this.link.info,own=this.hub.data.cloud?.machineId
+    if(!info || info.host!=='https://luma.kaikoh.io' || !own || !current.v1 || this.hub.data.linkedPortal?.peer===info.id) return
+    try{
+      const {id}=await this.link.call('portalId',{id:own})
+      this.hub.data.linkedPortal={peer:info.id,...(typeof id==='string'?{id}:{})}
+      this.hub.save()
+    }catch{ /* A main computer before the update has no such word. */ }
+  }
+  // Joins the main computer with the code of a pairing. Its invitation is there a moment later.
+  async joinByCode({pin,code},{relay,name,control,current=()=>true,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))}){
+    const mac=this.hub.device(baseId)
+    const link='luma://pair?'+new URLSearchParams({url:'https://luma.kaikoh.io',pin,code})
+    let info
+    for(let n=0;;n++){
+      requireThat(current(),409,'This code was cancelled.')
+      try{
+        info=await this.link.pair(link,name,this.hub.catalog,mac.capabilities,mac.platform,this.hub.data.profile,relay)
+        break
+      }catch(error){
+        // 403: the main computer has not made its invitation yet.
+        if(error.relayStatus!==403 || n>=20) throw error
+      }
+      await wait(1500)
+    }
+    this.pending=0;this.online=true;this.refused=false;this.peerId=info.id
+    this.link.setHostGoals(info.id,true)
+    this.linkChanged()
+    await this.poll()
+    // Requests from the main computer, once its owner link is confirmed.
+    if(control && this.ownerLink===info.id){
+      try{this.hub.assistance?.link?.set(true)}catch{ /* This computer cannot share its screen. */ }
+    }
+    return this.link.info?.accountName
   }
   async handle(path,data){
     if(path==='engine') throw Object.assign(new Problem(409,'not_here'),{code:'not_here'})

@@ -270,6 +270,8 @@ export class Assistance {
   }
   stopPaired(id){
     for(const d of this.issuedBy(id)) this.stopOne(d)
+    // A main computer that this Mac joined with a code of that device loses its screen requests too.
+    if(this.hub.data.screenLinkIssuers?.includes(id) && this.link?.enabled) this.link.setTrust(false)
   }
   // Whose full control ends where this pairing is unpaired, by name, for the question that asks to unpair it.
   pairedNames(id){
@@ -791,7 +793,8 @@ export class Assistance {
       if(!this.ownSession(s)){
         if(hub.invite?.accountId==='owner') hub.invite=null
         this.cloud?.cancelPairing()
-      }
+      // The own device that drives now sees an open code.
+      }else this.cloud?.addIssuers?.(this.driving())
       s.permissionRequired=false
       s.started=s.host=s.viewer=this.now()
       s.until=s.started+60000

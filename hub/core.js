@@ -352,7 +352,7 @@ export class Hub {
       profile.autoMedia??=true
     }
   }
-  pair({name,platform,capabilities,code,catalog,clipSync,mobileAI,phoneScreen},browser=false) {
+  pair({name,platform,capabilities,code,catalog,clipSync,mobileAI,phoneScreen,browserId},browser=false) {
     const i=this.invite
     if(i?.code===code) this.refuseWatched(i.accountId)
     requireThat(i && i.expires>Date.now() && i.code===code,403,'This invite is invalid or has expired. Create a fresh code on the coordinator.')
@@ -365,6 +365,8 @@ export class Hub {
     // independent sign-in sessions and an explicit, revocable pairing.
     const expiry=i.cloudPin && this.data.cloud?.expires===Date.UTC(9999,11,31)?this.data.cloud.expires:Date.now()+30*86400000
     const extra=browser?{expiresAt:new Date(expiry).toISOString()}:{}
+    // How the portal names this browser, so that it is not shown as found again.
+    if(browser && typeof browserId==='string' && /^[a-f0-9]{32}$/.test(browserId)) extra.browserId=browserId
     if(ai) extra.mobileAI=ai
     if(phoneActions(platform) && i.accountId==='owner' && phoneScreen===true) extra.phoneScreen=true
     if(platform==='macos'){
@@ -382,7 +384,7 @@ export class Hub {
     }
     const device={id, accountId:i.accountId, host:i.host,...(i.cloudPin?{cloudPin:i.cloudPin}:{}), name:plainName(name), platform, capabilities:allowed, hash:digest(token),pairedAt:new Date().toISOString(),...extra}
     // Who issued the code, and who issued theirs: a stop reaches all that a pairing paired.
-    const issuers=i.issuer?[i.issuer]:i.issuers??[]
+    const issuers=[...new Set([...(i.issuer?[i.issuer]:[]),...(i.issuers??[])])]
     const known=id=>this.data.devices.find(d=>d.id===id)
     if(issuers.length) device.issuedBy=[...new Set(issuers.flatMap(id=>[...(known(id)?.issuedBy??[]),id]))].slice(-20)
     // The owner's own pairing has full control at once. A code of a stopped or unpaired device gives a stopped one.
@@ -453,6 +455,9 @@ export class Hub {
       cloud.removals=[...new Set([...(cloud.removals||[]),pin])].slice(-64)
     this.data.shares=this.data.shares.filter(s=>s.deviceId!==id)
     this.data.devices=this.data.devices.filter(d=>d.id!==id)
+    // What is unpaired is shown as found again.
+    const near=device.browserId||device.portalId
+    if(near && this.data.foundLater) this.data.foundLater=this.data.foundLater.filter(one=>one!==near)
     this.data.destinations=this.data.destinations.filter(d=>d.sender!==id)
     this.files.cancelUploads(id)
     const told=[this.sessions?.remove(id)]

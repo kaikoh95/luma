@@ -225,7 +225,7 @@ export class MacLink {
       this.#sealed=sealed
     } finally {rmSync(temp,{force:true})}
   }
-  async pair(link,name,catalog,capabilities,platform='macos',profile={}){
+  async pair(link,name,catalog,capabilities,platform='macos',profile={},via){
     const {peer,code}=invitation(link)
     requireThat(!this.connected && !this.#pairing,409,'Disconnect the coordinator before pairing again.')
     // Refused before anything is sent: once seal() has run, a token is never stored in clear.
@@ -240,7 +240,7 @@ export class MacLink {
     while(apps.length && Buffer.byteLength(JSON.stringify(data))>16384) apps.pop()
     this.#pairing=true
     try {
-      const response=await exchange(peer,'pair',json(data),{},false,undefined,this.#relay)
+      const response=await exchange(peer,'pair',json(data),{},false,undefined,via??this.#relay)
       requireThat(uuid.test(response.deviceId) && credential.test(response.token),502,'Invalid response from the coordinator.')
       const accountName=typeof response.account?.name==='string'?response.account.name:''
       // Only a new, direct owner pairing can acquire automatic capture.
@@ -329,7 +329,7 @@ export class MacLink {
   }
   async call(path,data){
     const resolve=typeof path==='string' && /^jobs\/[a-f0-9-]{36}\/resolve$/.test(path) && uuid.test(path.split('/')[1])
-    requireThat(data===undefined?path==='state':resolve || ['ask','sessions','agent','assist','destinations','shares','goals','schedules','clipboard','resources','placement','unpair','connector'].includes(path),
+    requireThat(data===undefined?path==='state':resolve || ['ask','sessions','agent','assist','destinations','shares','goals','schedules','clipboard','resources','placement','unpair','connector','portalId'].includes(path),
       400,'Unsupported pool link operation.')
     const result=await this.#send(path,json(data,requestBytes))
     if(path==='unpair') this.forget()
