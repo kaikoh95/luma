@@ -164,7 +164,8 @@ export function createGate(parts) {
     products,
     authority,
     clock,
-    machineId
+    machineId,
+    ownFull = () => null
   } = parts
 
   // ---------------------------------------------------------------- what the view says
@@ -629,7 +630,8 @@ export function createGate(parts) {
     if (choice === 'full') {
       const run = view.run(runId)
       const purpose = run.kind === 'turn' && !run.calls.length ? 'reasoning-only' : 'machine-run'
-      const own = personChoice(view, runId, {machine: launch.machine, provider: launch.provider, purpose})
+      const of = {machine: launch.machine, provider: launch.provider}
+      const own = personChoice(view, runId, {...of, purpose, otherwise: ownFull(view, {requester, runId, ...of})})
       if (!own?.confirmed || silences(launch.provider, own.mode) !== 'full') return false
     }
     if ([launch.machine, input.machine].some(id => catalogue.machine(id)?.account !== requester.account.id))
@@ -653,9 +655,13 @@ export function createGate(parts) {
     if (row.id === 'workflows.save') return !!loosened(view, input, {runId, origin, review})
     if (row.id !== 'tasks.run' || !input.mode || LOOKS.includes(input.mode)) return false
     if (input.mode === 'default') return !loose(personChoice(view, runId, input)?.mode)
-    if (requester.account.standing !== 'owner' || input.mode !== runMode(view, runId, input)) return true
+    const of = {
+      ...input,
+      otherwise: ownFull(view, {requester, runId, machine: input.machine, provider: input.provider})
+    }
+    if (requester.account.standing !== 'owner' || input.mode !== runMode(view, runId, of)) return true
     // A choice of full access that nobody pressed for names no card away.
-    return silences(input.provider, input.mode) === 'full' && !personChoice(view, runId, input)?.confirmed
+    return silences(input.provider, input.mode) === 'full' && !personChoice(view, runId, of)?.confirmed
   }
 
   // The full mode that a start of this workflow names and nobody allowed, or null.
@@ -666,14 +672,16 @@ export function createGate(parts) {
   // A turn that read text from outside has nobody's word for a mode: review says so.
   function runsIn(view, {runId, origin, review}, {machine, provider, mode}) {
     if (review) return false
+    const withDefault = of => ({...of, otherwise: ownFull(view, {runId, ...of})})
     const launch = origin?.[0] === 'bridge' ? view.launch(origin[2])?.launch : null
     if (launch) {
-      const own = personChoice(view, runId, {machine: launch.machine, provider: launch.provider})
+      const own = personChoice(view, runId, withDefault({machine: launch.machine, provider: launch.provider}))
       if (silences(launch.provider, launch.mode) === 'full' && own?.confirmed) return true
       return launch.machine === machine && launch.provider === provider && launch.mode === mode
     }
-    const own = personChoice(view, runId, {machine, provider})
-    return runMode(view, runId, {machine, provider}) === mode && (silences(provider, mode) !== 'full' || own.confirmed)
+    const of = withDefault({machine, provider})
+    const own = personChoice(view, runId, of)
+    return runMode(view, runId, of) === mode && (silences(provider, mode) !== 'full' || own.confirmed)
   }
 
   // The first step that this save would let do more than the saved workflow and the person's choice do, or null. A

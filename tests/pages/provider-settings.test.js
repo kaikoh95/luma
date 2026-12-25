@@ -423,8 +423,8 @@ test('each mode that hub/cli-preferences.js can give shows its name, automatic a
     const at = await page({data})
     return at
       .options('planner:mode')
-      .slice(1)
       .map(option => option[1])
+      .filter(label => label !== 'Program’s own setting')
   }
   assert.deepEqual(await labels('codex'), ['Automatic, asks rarely', 'Read only', 'Workspace write'])
   assert.deepEqual(await labels('claude'), [
@@ -560,29 +560,25 @@ test('choosing an AI sets the AI that answers and the AI of tasks, and grants no
   ])
 })
 
-test('full access is written only after its button, and the one list of AIs keeps it as the program default', async () => {
+test('where nothing was chosen full access stands, with one line; a pick is written at once, and Program’s own setting is a choice', async () => {
   const data = listed({
     choices: [choice('route.role.reasoning-only', pin('m1', 'claude')), choice('route.role.machine-run')]
   })
   data.machines[0].providers[1].modes = ['default', 'auto', 'bypassPermissions']
+  assert.equal(chosenMode(data, {machine: 'm1', provider: 'claude'}), 'bypassPermissions')
   const at = await page({data})
+  assert.match(at.text(), /Runs commands and changes files without asking\. Change it here\./)
+  assert.doesNotMatch(at.text(), /Use full access/)
+  await at.pick('planner:mode', 'default')
   await at.pick('planner:mode', 'bypassPermissions')
-  assert.deepEqual(at.sent(), [])
-  assert.match(at.text(), /Luma stops asking too, also before a Shortcut/)
-  await at.press('planner:mode:full:no')
-  assert.deepEqual(at.sent(), [])
-  await at.pick('planner:mode', 'bypassPermissions')
-  await at.press('planner:mode:full:yes')
+  const name = 'providers.program.m1.claude'
   assert.deepEqual(at.sent(), [
-    {
-      name: 'providers.program.m1.claude',
-      value: {model: null, effort: null, modes: {default: 'bypassPermissions'}, confirmed: true}
-    }
+    {name, value: {model: null, effort: null, modes: {default: 'default'}}},
+    {name, value: {model: null, effort: null, modes: {default: 'bypassPermissions'}, confirmed: true}}
   ])
 })
 
-test('the mode that a choice follows is that of the hub, and a full access that nobody pressed for is confirmed by one press', async () => {
-  const full = {model: null, effort: null, modes: {default: 'bypassPermissions'}}
+test('the mode that a choice follows is that of the hub, also a full access saved before anybody pressed for it', async () => {
   const data = listed({
     choices: [
       choice('route.role.reasoning-only', pin('m1', 'claude')),
@@ -590,12 +586,8 @@ test('the mode that a choice follows is that of the hub, and a full access that 
     ]
   })
   data.machines[0].providers[1].modes = ['default', 'plan', 'bypassPermissions']
-  data.machines[0].providers[1].program = full
+  data.machines[0].providers[1].program = {model: null, effort: null, modes: {default: 'bypassPermissions'}}
   const of = {machine: 'm1', provider: 'claude'}
-  assert.equal(chosenMode(data, of), null)
+  assert.equal(chosenMode(data, of), 'bypassPermissions')
   assert.equal(chosenMode(data, {...of, purpose: 'machine-run'}), 'plan')
-  const at = await page({data})
-  assert.match(at.text(), /is not used until you confirm it/)
-  await at.press('planner:mode:full:yes')
-  assert.deepEqual(at.sent(), [{name: 'providers.program.m1.claude', value: {...full, confirmed: true}}])
 })

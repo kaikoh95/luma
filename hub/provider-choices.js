@@ -36,6 +36,8 @@ const NOT_ASKED = {
   codex: {full: 'danger-full-access', automatic: 'automatic'},
   'gemini-cli': {full: 'yolo'}
 }
+/** The mode of the program in which it does not ask at all, or null. */
+export const fullModeOf = provider => (Object.hasOwn(NOT_ASKED, provider) ? NOT_ASKED[provider].full : null)
 /** 'full', 'automatic', or null for a mode that leaves every card of Luma's where it is. */
 export const silences = (provider, mode) =>
   Object.entries(NOT_ASKED[provider] ?? {}).find(([, id]) => id === mode)?.[0] ?? null

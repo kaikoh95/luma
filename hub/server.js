@@ -260,6 +260,11 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     hub.universe=universeRuntime(hub,cloud,{keychain:providerKey})
     hub.workspaceOwner=id=>cloud.pairingOwner(id)
     hub.ownWeb=id=>cloud.engineOwner(id)
+    // A paired device that counts as the owner's own, as for full control, and that shares nothing.
+    hub.ownDevice=id=>{
+      const device=hub.data.devices.find(d=>d.id===id)
+      return device?.accountId==='owner' && !hub.data.shares?.some(s=>s.deviceId===id) && cloud.ownPairing(device)
+    }
     hub.directViewer=id=>cloud.directViewer(id)
     capture=clipCapture(hub,linked.link)
     hub.workspacePool=id=>cloud.workspace.pool(hub.clipOwner(id))

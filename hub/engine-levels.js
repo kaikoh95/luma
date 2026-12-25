@@ -3,7 +3,8 @@
 // that the card, the call and the launch name one route. Pure: it reads settings through the view and writes nothing.
 // Contract 5.8 owns who writes them.
 
-import {features, silences} from './provider-choices.js'
+import {fromConnection} from './engine-contract.js'
+import {features, fullModeOf, silences} from './provider-choices.js'
 
 export {silences}
 
@@ -50,13 +51,18 @@ export const LUMA_CARDS = Object.freeze({
 /**
  * The choice of a mode that the person made for this program on this computer, or null for the program's own setting.
  * Only settings are read, and only the owner writes them. A pin of another computer does not count, and neither does
- * the role's pin of another purpose. confirmed says that they pressed for full access.
+ * the role's pin of another purpose. confirmed says that they pressed for full access. otherwise is what ownFull
+ * answers for the run: where it is a mode, the run is the owner's own, so it is taken where nothing was chosen, and a
+ * full access that they chose counts without a press.
  * @param {any} view
  * @param {{machine?: string | null, provider?: string | null, chat?: string | null, automation?: string | null,
- *   action?: string | null, purpose?: string}} of
+ *   action?: string | null, purpose?: string, otherwise?: string | null}} of
  * @returns {{mode: string, confirmed: boolean} | null}
  */
-export function ownChoice(view, {machine, provider, chat, automation, action, purpose = 'reasoning-only'}) {
+export function ownChoice(
+  view,
+  {machine, provider, chat, automation, action, purpose = 'reasoning-only', otherwise = null}
+) {
   if (!isText(provider)) return null
   const names = [
     isText(automation) ? 'route.automation.' + automation : isText(chat) ? 'route.chat.' + chat : null,
@@ -68,13 +74,14 @@ export function ownChoice(view, {machine, provider, chat, automation, action, pu
     .filter(Boolean)
     .map(name => view.setting(name))
     .find(one => one?.machine === machine && one.provider === provider && isText(one.mode))
-  if (pin) return {mode: pin.mode, confirmed: pin.confirmed === true}
+  if (pin) return {mode: pin.mode, confirmed: pin.confirmed === true || !!otherwise}
   const program = view.setting('providers.program.' + machine + '.' + provider)
   const feature = features.find(one => one.action === action)?.feature
   const mode = program?.modes?.[feature ?? 'default'] ?? program?.modes?.default
-  const confirmed = program?.confirmed === true
-  // A default in full that nobody pressed for is not used.
-  if (!isText(mode) || (!confirmed && silences(provider, mode) === 'full')) return null
+  if (!isText(mode)) return otherwise ? {mode: otherwise, confirmed: true} : null
+  const confirmed = program?.confirmed === true || !!otherwise
+  // For a run that is not the owner's own, a default in full that nobody pressed for is not used.
+  if (!confirmed && silences(provider, mode) === 'full') return null
   return {mode, confirmed}
 }
 
@@ -94,9 +101,42 @@ export const ofSchedule = (view, runId) =>
 /** Whether this run, or one that it stands in, works from words that a connected program drafted. */
 export const ofDraft = (view, runId) => chain(view, runId, run => !!run.draftedBy)
 
+/**
+ * The full mode of a program for a run that is the owner's own and was started from their own device, where that
+ * program on that computer lists it; else null. So a member, a guest, a connected program, a paired device that does
+ * not count as the owner's own, and words that another one drafted never reach it, nor do the runs that they start.
+ * proven(id) says of a paired device whether it counts as the owner's own, as for full control.
+ * @param {{catalogue: any, proven?: (id: string) => boolean}} given
+ * @returns {(view: any, of: {requester?: any, runId?: string | null, automation?: string | null,
+ *   machine?: string | null, provider?: string | null}) => string | null}
+ */
+export function createOwnFull({catalogue, proven = () => false}) {
+  return (view, {requester = null, runId = null, automation = null, machine, provider}) => {
+    const full = fullModeOf(provider)
+    if (!full) return null
+    const theirs = ref =>
+      !ref ||
+      (!fromConnection(ref) &&
+        (ref.kind !== 'device' || proven(ref.id) === true) &&
+        (ref.kind !== 'schedule' || theirs(view.row('schedules', ref.id)?.body.requester)))
+    const made = id => !id || theirs(view.row('automations', id)?.body.requester)
+    if (requester && (requester.account.standing !== 'owner' || !theirs(requester))) return null
+    if (!made(automation)) return null
+    for (let run = runId ? view.run(runId) : null; run; run = run.parent ? view.run(run.parent) : null) {
+      const standing = view.operation(run.operation)?.admission?.standing
+      if (run.draftedBy || (standing && standing !== 'owner') || !theirs(run.requester)) return null
+      if (!made(run.automation?.id)) return null
+    }
+    const listed = catalogue
+      .routes(null)
+      .some(route => route.host === machine && route.provider === provider && route.permissions?.includes(full))
+    return listed ? full : null
+  }
+}
+
 // The choice for a step of a run: that of its chat or its workflow, and of what it is for. A schedule never takes the
 // choice of the AI of tasks.
-export function personChoice(view, runId, {machine, provider, purpose = 'machine-run'}) {
+export function personChoice(view, runId, {machine, provider, purpose = 'machine-run', otherwise = null}) {
   const run = view.run(runId)
   const automation = run?.automation?.id ?? null
   const scheduled = ofSchedule(view, runId)
@@ -106,7 +146,8 @@ export function personChoice(view, runId, {machine, provider, purpose = 'machine
     chat: run?.chat ?? null,
     automation,
     action: scheduled ? 'automations.schedule' : automation ? 'automations.run' : 'luma.ask',
-    purpose: scheduled ? 'reasoning-only' : purpose
+    purpose: scheduled ? 'reasoning-only' : purpose,
+    otherwise
   })
 }
 

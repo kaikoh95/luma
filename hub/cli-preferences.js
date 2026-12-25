@@ -1,6 +1,6 @@
 // Expose model IDs and supported effort labels only, never a command line,
 // account configuration or the raw contents of a vendor's discovery cache.
-import {open,constants} from 'node:fs/promises'
+import {open,constants,readFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {ProviderError} from './providers.js'
 
@@ -173,9 +173,32 @@ export function discoveredModelOptions(options,entries){
     Object.values(byModel).some(supported=>supported.includes(level)))}
 }
 
+// Whether a setting that this computer is managed with forbids the program's full mode. Such a mode is not listed, so
+// a run takes the program's own setting instead of failing. A file that is not there or not readable forbids nothing.
+export async function forbidsFull(id,home,read=file=>readFile(file,'utf8')){
+  const text=file=>read(file).catch(()=>'')
+  if(id==='codex'){
+    const allowed=/^\s*allowed_sandbox_modes\s*=\s*\[([^\]]*)\]/m.exec(await text('/etc/codex/requirements.toml'))
+    return !!allowed && !allowed[1].includes('danger-full-access')
+  }
+  if(id!=='claude') return false
+  const files=['/Library/Application Support/ClaudeCode/managed-settings.json',
+    ...(home?[join(home,'.claude','settings.json')]:[])]
+  for(const file of files){
+    try{
+      if(JSON.parse(await text(file)).permissions?.disableBypassPermissionsMode==='disable') return true
+    }catch{}
+  }
+  return false
+}
+
 export async function cliOptions(id,help,home,native=true){
   const lines=help.split(/\r?\n/),model=optionHelp(lines,'--model')
   const policy=native?permissions(id,lines):{}
+  if(policy.permissionModes && await forbidsFull(id,home)){
+    policy.permissionModes=policy.permissionModes.filter(m=>m.id!=='bypassPermissions' && m.id!=='danger-full-access')
+    policy.defaultPermission=policy.permissionModes[0]?.id
+  }
   if(model===undefined) return policy.permissionModes?
     {models:[],efforts:[],byModel:{},customModel:false,...policy}:undefined
   const models=[...versionedHelpModels(id,model),...(listedValues(model)??(id==='claude'?claudeAliases(model):[]))],byModel={}

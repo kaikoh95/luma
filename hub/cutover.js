@@ -415,6 +415,7 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
         ...engine.ports,
         link: linking,
         presence,
+        ownDevice: id => made?.hub?.ownDevice?.(id) === true,
         ...(engine.connector ? {moved} : {})
       }
     })

@@ -145,7 +145,7 @@ const within = (result, route) => {
 const cutSentence =
   'The answer is longer than this model can take, so its end is left out. For the rest, call the tool again for a narrower part.'
 
-export function createTurns({context, routes, limits, models, catalogue, newId, clock}) {
+export function createTurns({context, routes, limits, models, catalogue, newId, clock, ownFull = () => null}) {
   function first(view, request) {
     const {run, requester, rights, input, chat, pinned} = request
     const local = input.local_only === true
@@ -189,8 +189,11 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
       const scheduled = requester.kind === 'schedule' || ofSchedule(view, run)
       const chosenMode = fromConnection(requester)
         ? () => null
-        : machine =>
+        : (machine, fallback = true) =>
             ownMode(view, {
+              otherwise: fallback
+                ? ownFull(view, {requester, runId: run, machine, provider: chosen.route.provider})
+                : null,
               machine,
               provider: chosen.route.provider,
               chat: opened?.chat ?? chat ?? input.chat ?? null,
@@ -250,7 +253,8 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
     // A pin of another computer gives no mode that does more than looking, and one of a chat none to a schedule.
     const restricts = ['plan', 'read-only'].includes(pin?.mode)
     const held = restricts || !pin?.machine || pin.machine === there ? pin?.mode : null
-    const mode = scheduled ? (chosenMode(there) ?? (restricts ? held : null)) : (held ?? chosenMode(there))
+    // A pin of a mode that only looks stands before the default of full access.
+    const mode = scheduled ? (chosenMode(there, !restricts) ?? (restricts ? held : null)) : (held ?? chosenMode(there))
     return {
       machine: there,
       provider,
@@ -638,7 +642,15 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
           // for a connection or for another account.
           const mode =
             action === 'tasks.run' && given.mode === undefined && owners && RUN.requester.account.standing === 'owner'
-              ? runMode(view(), RUN.id, given)
+              ? runMode(view(), RUN.id, {
+                  ...given,
+                  otherwise: ownFull(view(), {
+                    requester: RUN.requester,
+                    runId: RUN.id,
+                    machine: given.machine,
+                    provider: given.provider
+                  })
+                })
               : null
           const result = await RUN.step({
             action,

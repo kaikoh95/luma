@@ -155,6 +155,7 @@ export function createEngine({ports, parts}) {
     products: ports.products
   }
   const {clock, newId} = ports
+  const ownFull = parts.ownFull ?? (() => null)
   const view = journal.view
   const inFlight = new Map()
   // The first call of a turn that was admitted here, and the signal of each run that has a driver.
@@ -3213,7 +3214,8 @@ export function createEngine({ports, parts}) {
     const purpose = scheduled ? 'reasoning-only' : 'machine-run'
     const withMode = made => {
       const of = {machine, provider: made.provider, automation, action, purpose}
-      let mode = made.mode ?? (own ? ownMode(at, of) : null)
+      const otherwise = own ? ownFull(at, {requester: by, automation, machine, provider: made.provider}) : null
+      let mode = made.mode ?? (own ? ownMode(at, {...of, otherwise}) : null)
       // A model's step without the allowance takes the person's mode, but never full.
       if (!node.mode && mark.writer === 'luma' && !full && fullMode(mode)) {
         const next = narrower(made.provider)
@@ -3286,7 +3288,8 @@ export function createEngine({ports, parts}) {
     const owns = !fromConnection(by) && by.account.standing === 'owner'
     const fillMode = at => {
       if (action !== 'tasks.run' || input.mode !== undefined || !owns) return input
-      const mode = runMode(at, run, input)
+      const otherwise = ownFull(at, {requester: by, runId: run, machine: input.machine, provider: input.provider})
+      const mode = runMode(at, run, {...input, otherwise})
       return mode ? {...input, mode} : input
     }
     const made = await append(

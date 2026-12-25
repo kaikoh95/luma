@@ -7,6 +7,7 @@ import {join} from 'node:path'
 import {createAuthority} from './engine-authority.js'
 import {realClock} from './engine-clock.js'
 import {endConnection, leftBehind, regrantAllowed, removeMachine} from './engine-continuity.js'
+import {createOwnFull} from './engine-levels.js'
 import {contractVersion, doors, limits, moves, refusal} from './engine-contract.js'
 import {fencedLink, prove} from './engine-fence.js'
 import {newId as identityId} from './engine-identity.js'
@@ -254,6 +255,8 @@ export async function startHost({
     parts.activity = made.activity({clock, secret: own.secret})
     const cards = (parts.cards = made.cards({registry, limits}))
     const routes = (parts.routes = made.routes({clock}))
+    // The full mode that a run of the owner's own takes where they chose none (hub/engine-levels.js).
+    const ownFull = (parts.ownFull = createOwnFull({catalogue: ports.catalogue, proven: ports.ownDevice}))
     parts.context = made.context({
       isolation,
       access,
@@ -276,6 +279,7 @@ export async function startHost({
       limits
     }))
     parts.gate = made.gate({
+      ownFull,
       access,
       isolation,
       registry,
@@ -291,6 +295,7 @@ export async function startHost({
       machineId: record.machine
     })
     parts.turns = made.turns({
+      ownFull,
       context: parts.context,
       routes,
       limits: parts.limits,
