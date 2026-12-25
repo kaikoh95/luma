@@ -31,7 +31,7 @@
 .desk-controls .desk-icon .desk-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .desk-controls .desk-icon:not(:has(svg))::before{content:"⋯";font-size:17px}
 .desk-menu{position:absolute;z-index:4;width:264px;max-width:calc(100% - 16px);max-height:min(70%,460px);overflow:auto;padding:6px;background:var(--surface,var(--paper));color:var(--ink);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 32px #0004}
-.desk-menu[hidden],.desk-handle[hidden]{display:none}
+.desk-menu[hidden],.desk-handle[hidden],.desk-controls .btn[hidden]{display:none}
 .desk-group+.desk-group{border-top:1px solid var(--line);margin-top:4px;padding-top:4px}
 .desk-item{display:flex;align-items:center;justify-content:flex-start;gap:10px;width:100%;min-height:36px;padding:6px 10px;border-radius:9px;text-align:left;font-size:13px;color:inherit}
 .desk-item:is(:hover,:focus-visible){background:var(--mint)}
@@ -84,6 +84,8 @@
   .desk-controls{align-self:stretch;justify-content:space-between;gap:4px}
   .desk-controls .btn{height:44px;min-width:44px;padding:0 10px}
   .desk-controls .desk-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  /* A button that has words and no sign keeps them. */
+  .desk-controls .desk-words .desk-label{position:static;width:auto;height:auto;clip-path:none;white-space:nowrap}
   .desk-controls [data-do=assist-stop]{margin-left:auto}
   .desk-item{min-height:44px}
 }

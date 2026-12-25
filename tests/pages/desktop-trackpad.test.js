@@ -74,7 +74,7 @@ test('two fingers tap for a right click, slide to scroll and pinch to zoom', t =
   assert.deepEqual(world.made, [])
 })
 
-test('a hold and a slide drags once the finger lifts, and a cancelled touch leaves no button down', t => {
+test('a hold and a slide drags as it goes, and a cancelled touch leaves no button down', t => {
   const world = pad(t)
   world.fire('down', 0, 0)
   world.wait(360)
@@ -84,16 +84,53 @@ test('a hold and a slide drags once the finger lifts, and a cancelled touch leav
   assert.equal(world.held, false)
   assert.deepEqual(
     world.made.map(c => [c.op, c.x, c.y]),
-    [['drag', 0.5, 0.5]]
+    [
+      ['dragStart', 0.5, 0.5],
+      ['dragMove', 0.6, 0.5],
+      ['dragEnd', 0.6, 0.5]
+    ]
   )
-  assert.equal(world.made[0].endX, world.at.x)
+  world.made.length = 0
   world.fire('down', 0, 0)
   world.wait(360)
   world.fire('move', 20, 0)
   world.fire('cancel', 20, 0)
   world.fire('up', 20, 0)
   assert.equal(world.held, false)
-  assert.equal(world.made.length, 1)
+  assert.deepEqual(
+    world.made.map(c => c.op),
+    ['dragStart', 'dragMove', 'dragEnd']
+  )
+})
+
+test('a second tap that slides drags, and one that comes late only moves the pointer', t => {
+  const world = pad(t)
+  const tap = () => {
+    world.fire('down', 0, 0)
+    world.wait(60)
+    world.fire('up', 0, 0)
+  }
+  tap()
+  world.wait(100)
+  world.fire('down', 2, 0)
+  world.wait(20)
+  world.fire('move', 30, 0)
+  world.fire('up', 30, 0)
+  assert.deepEqual(
+    world.made.splice(0).map(c => c.op),
+    ['click', 'dragStart', 'dragMove', 'dragEnd']
+  )
+  assert.equal(world.held, false)
+  tap()
+  world.wait(400)
+  world.fire('down', 0, 0)
+  world.wait(20)
+  world.fire('move', 30, 0)
+  world.fire('up', 30, 0)
+  assert.deepEqual(
+    world.made.map(c => c.op),
+    ['click']
+  )
 })
 
 test('a zoomed picture covers the room around its place and stops at its own edges', () => {

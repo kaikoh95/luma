@@ -62,7 +62,7 @@ function display(c){
   return 'Type “'+c.text+'”'
 }
 const operations={click:'click',rightClick:'right click',doubleClick:'double click',secondClick:'second click',
-  middleClick:'middle click',move:'pointer move',drag:'drag',
+  middleClick:'middle click',move:'pointer move',drag:'drag',dragStart:'drag',dragMove:'drag',dragEnd:'drag',
   scroll:'scroll',type:'typing',key:'key press',pressLabel:'button press'}
 const refused=(op,reason)=>Object.assign(new Problem(409,'The '+(operations[op]||'input')+' was not sent. '+reason),{refused:true})
 // What a Mac says beside an input that it made.
@@ -410,6 +410,7 @@ export class Assistance {
   }
   // A new part of the screen: no press is taken until a picture of it has been sent.
   look(s,view){
+    this.release(s)
     s.view=view
     s.fingerprint=undefined
     s.frameTag=undefined
@@ -421,6 +422,7 @@ export class Assistance {
     return s.bare?{...s.view,pointer:false}:s.view
   }
   viewClosed(s){
+    this.release(s)
     s.view=undefined
     s.fingerprint=undefined
     s.frameTag=undefined
@@ -488,6 +490,7 @@ export class Assistance {
     if(s.opening || s.runningPlan || s.pendingAction || s.terminalBusy || this.attached(s) || s.inventory?.delivered)
       return this.stop()
     s.manual=true
+    this.release(s)
     this.direct.close(s)
     s.agent=s.automation=s.canAutomate=s.terminalV1=s.terminalOffer=s.inventoryV1=false
     s.plan=s.review=s.match=s.offered=null
@@ -616,7 +619,9 @@ export class Assistance {
       session:visible?{id:s.id,sender:s.sender,name:s.name,account:s.account,until:s.until,active:s.active,agent:s.agent,
         ...(s.active?{started:s.started}:{}),
         ...(this.direct.stream && this.directReady(s,self) || this.mayRelayDirect(s,self)?{direct:true}:{}),
-        ...(this.ownViewer(s,self)?{clipboard:true,choose:true}:{}),...(s.permissionRequired?{permissionRequired:true}:{}),
+        ...(this.ownViewer(s,self)?{clipboard:true,choose:true}:{}),
+        // Whether the computer that is shown takes a drag as it happens, or only the whole one.
+        ...((s.remote?s.remote.liveDrag:this.hub.hostPlatform==='macos')?{liveDrag:true}:{}),...(s.permissionRequired?{permissionRequired:true}:{}),
         ...(hosting && visible && this.pendingPairing()?{canRemember:true}:{}),
         ...(s.permissionRequired && (s.trusted || s.resumeAfterPermissions)?{resumesAfterPermissions:true}:{}),
         ...(!s.active && !s.permissionRequired && (s.trusted || s.connecting)?{connecting:true}:{}),
@@ -638,8 +643,12 @@ export class Assistance {
     requireThat(!signal.aborted && s===this.session && s.active,409,'Screen session ended.')
     if((s.view || s.bare) && !s.remote && !command.view && (command.op==='frame' || command.op==='copied' || command.op==='paste' || inputOps.has(command.op)))
       command={...command,view:this.viewed(s)}
-    // Only the hub says that a press or a key is the owner's own, which a prompt of the Mac takes from nobody else.
-    if(!s.remote && inputOps.has(command.op) && !s.runningPlan && this.ownSession(s)) command={...command,own:true}
+    // Only the hub says that a press, a key or a paste is the owner's own, which a prompt of the Mac takes from nobody else.
+    if(!s.remote && (inputOps.has(command.op) || command.op==='paste') && !s.runningPlan && this.ownSession(s))
+      command={...command,own:true}
+    // The button of a live drag may be down on this Mac from here on.
+    if(!s.remote && command.op==='dragStart') s.held=true
+    else if(command.op==='dragEnd') s.held=false
     if(s.nativeTask) requireThat(command.op==='inspect' || command.op==='activate' && command.scope===s.preview?.scope,
       403,'Choose a visible app control.')
     if(s.remote) return this.relay.forward(s,command,signal)
@@ -651,6 +660,13 @@ export class Assistance {
     }
     return result
   }
+  // Lets the button of a live drag go, where the viewer stops looking at what it was pressed on. The helper does so
+  // by itself too, after a short silence and when its pipe closes.
+  release(s){
+    if(!s?.held) return
+    s.held=false
+    void Promise.resolve(this.adapter?.({op:'release'},['--assist'],s.cancel.signal)).catch(()=>{})
+  }
   async receive(s,raw){
     // Treat upstream as untrusted. Reconstruct the exact native command on
     // this desktop. No generic native command or selector crosses the link.
@@ -660,6 +676,7 @@ export class Assistance {
     if(this.attached(s) && ['locate','pressLabel','inspect','activate'].includes(op))
       throw new Problem(403,'Detach tmux first.')
     if(op==='directEnd'){
+      this.release(s)
       this.direct.close(s)
       return {ok:true}
     }
@@ -951,6 +968,7 @@ export class Assistance {
     if(checkOnly && data.hidden===true && this.ownSession(s)){
       s.hiddenSince??=this.now()
       s.frameAt=0
+      this.release(s)
       this.direct.close(s)
     }else if(checkOnly || op==='frame') delete s.hiddenSince
     else requireThat(s.hiddenSince===undefined,409,'Open the tab to control the screen.')
@@ -958,6 +976,7 @@ export class Assistance {
       requireThat(this.session===s,403,'Screen session ended.')
     })
     if(op==='directEnd'){
+      this.release(s)
       this.direct.close(s)
       return {ok:true}
     }

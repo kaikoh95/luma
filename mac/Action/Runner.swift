@@ -149,8 +149,27 @@ struct LumaAction {
     }
 
     // The one helper that makes the inputs of a session, in order: one command on each line, one answer for each.
-    // Each command lets go of what it pressed before it ends. When the pipe closes, the helper ends.
+    // Each command lets go of what it pressed before it ends, save the button of a live drag (HeldButton). When the
+    // pipe closes, the helper ends.
     @MainActor private static func readInputs() async throws {
+        // However the helper ends, a held button is let go first. A closed pipe to the hub is an error to write to.
+        signal(SIGPIPE, SIG_IGN)
+        let ends = [SIGTERM, SIGINT, SIGHUP, SIGALRM].map { number in
+            signal(number, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+            source.setEventHandler {
+                // The helper ends, also where the release itself does not.
+                DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) { _exit(1) }
+                HeldButton.shared.letGo()
+                _exit(1)
+            }
+            source.resume()
+            return source
+        }
+        defer {
+            HeldButton.shared.letGo()
+            ends.forEach { $0.cancel() }
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.withoutEscapingSlashes]
         while let line = readLine(strippingNewline: true) {
@@ -170,10 +189,12 @@ struct LumaAction {
             let request = try AssistCommand(data)
             if inputs {
                 switch request {
-                case .pointer, .scroll, .type, .key: break
+                case .pointer, .drag, .release, .scroll, .type, .key: break
                 default: return .init(ok: false, error: "Only an input is taken here.")
                 }
             }
+            // A button may be held only by the helper that stays, and so can let it go.
+            if !inputs, !check, case .drag = request { return .init(ok: false, error: "Only an input is taken here.") }
             if check { return .init(ok: true) }
             struct Looked: Decodable {
                 let view: ScreenView?

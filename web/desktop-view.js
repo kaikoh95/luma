@@ -286,51 +286,84 @@ export function desktopViewer({
 
   // On a phone or tablet without a mouse the picture is a trackpad, unless this browser chose to tap where it touches.
   const touchOnly = coarse && !view.matchMedia?.('(any-pointer: fine)').matches
-  const asPad = () => touchOnly && view.localStorage?.getItem('luma-touch-mode') !== 'tap'
+  // With a touch screen beside a mouse the choice is offered too, and taps go where they touch until it is made.
+  const touch = coarse || !!view.matchMedia?.('(any-pointer: coarse)').matches || view.navigator?.maxTouchPoints > 0
+  const asPad = () => {
+    const mode = view.localStorage?.getItem('luma-touch-mode')
+    return touch && (mode === 'pad' || (touchOnly && mode !== 'tap'))
+  }
+  // Mouse mode, where the browser can hold the mouse on the picture.
+  const lockMouse = !touchOnly && typeof surface.requestPointerLock === 'function'
+  const holdsMouse = () => document.pointerLockElement === surface
   function room() {
     const space = stage.getBoundingClientRect()
     const place = box()
     return {left: space.left - place.left, top: space.top - place.top, width: space.width, height: space.height}
   }
   let chosen = {}
-  const pointer = macPointer(choose, asPad)
-  const screen = button('Screen', icon?.('Monitor'), async () => {
-    if (opener === screen) return close()
+  const pointer = macPointer(choose, () => asPad() || holdsMouse())
+  const pick = next => () => {
+    const was = chosen
+    chosen = next
+    mark()
+    choose(pointer.view(next)).catch(error => {
+      chosen = was
+      mark()
+      say(error.message)
+    })
+  }
+  const whole = button('Whole screen', '', () => pick({})())
+  whole.classList.add('desk-words')
+  const mark = () => (whole.hidden = !chosen.window)
+  mark()
+  // The Displays button stands only where there is more than one. With one, the windows are under More.
+  async function targets(from) {
+    if (opener === from) return close()
     let found
     try {
       found = targetsOf(await screens())
     } catch (error) {
       return say(error.message)
     }
-    const pick = next => () => {
-      chosen = next
-      choose(pointer.view(next)).catch(error => say(error.message))
-    }
+    const many = found.displays.length > 1
+    screen.hidden = !many
     const current = (el, on) => {
       if (on) el.setAttribute('aria-current', 'true')
       return el
     }
-    const one = found.displays.length === 1
-    open(screen, [
-      found.displays.map(d => {
-        const el = item(one ? 'Whole screen' : d.name, pick(one ? {} : {display: d.display}))
-        const small = make(document, 'img', 'desk-thumb')
-        small.alt = ''
-        if (/^data:image\/jpeg;base64,/.test(d.image)) small.src = d.image
-        el.prepend(small)
-        return current(el, !chosen.window && (one || (chosen.display ?? found.displays[0].display) === d.display))
-      }),
-      found.windows.map(w => current(item(w.app, pick({window: w.window}), w.title), chosen.window === w.window))
+    const shown = found.displays.map(d => {
+      const el = item(d.name, pick({display: d.display}))
+      const small = make(document, 'img', 'desk-thumb')
+      small.alt = ''
+      if (/^data:image\/jpeg;base64,/.test(d.image)) small.src = d.image
+      el.prepend(small)
+      return current(el, !chosen.window && (chosen.display ?? found.displays[0].display) === d.display)
+    })
+    const windows = found.windows.map(w =>
+      current(item(w.app, pick({window: w.window}), w.title), chosen.window === w.window)
+    )
+    open(screen.hidden ? more : from, [
+      many ? shown : [],
+      windows.length ? windows : many ? [] : [make(document, 'p', 'desk-why', 'No window to show.')]
     ])
-  })
+  }
+  const screen = button('Displays', icon?.('Monitor'), () => void targets(screen))
+  screen.hidden = true
   const more = button('More', icon?.('Ellipsis') || '', () => {
     if (opener === more) return close()
     const key = toggle && item('Keyboard', () => toggle.onclick?.())
     const task = host.querySelector('#live-work:not([hidden]) [data-do="assist-task"]')
     const hand = task && item('Hand to Luma', () => task.click())
     if (hand) hand.disabled = task.disabled
+    const mouse =
+      lockMouse &&
+      item('Mouse', () => {
+        surface.focus?.({preventScroll: true})
+        say('Press Esc to leave mouse mode.')
+        Promise.resolve(surface.requestPointerLock()).catch(() => say('This browser did not give the mouse.'))
+      })
     const mode =
-      touchOnly &&
+      touch &&
       item(asPad() ? 'Tap where you touch' : 'Trackpad', () => {
         view.localStorage?.setItem('luma-touch-mode', asPad() ? 'tap' : 'pad')
         hands()?.redraw()
@@ -339,7 +372,8 @@ export function desktopViewer({
     const still = why()
     open(more, [
       hand ? [hand] : [],
-      mode ? [mode] : [],
+      [mode, mouse].filter(Boolean),
+      choose && screen.hidden ? [item('Show one window…', () => void targets(more))] : [],
       [item(host.classList.contains('desk-actual') ? 'Fit' : 'Actual size', actual)],
       key ? [key] : [],
       terminal && !terminal.hidden
@@ -356,7 +390,12 @@ export function desktopViewer({
   })
   more.classList.add('desk-icon')
   for (const el of [screen, more]) el.setAttribute('aria-haspopup', 'menu')
-  if (choose) tools.append(screen)
+  if (choose) {
+    tools.append(screen, whole)
+    void Promise.resolve(screens())
+      .then(found => (screen.hidden = targetsOf(found).displays.length < 2))
+      .catch(() => {})
+  }
   pointer.sync()
   if (mac)
     tools.append(
@@ -419,6 +458,24 @@ export function desktopViewer({
     }
   })
 
+  const captureChanged = () => {
+    if (!surface.isConnected) return document.removeEventListener('pointerlockchange', captureChanged)
+    hands()?.capture()
+    pointer.sync()
+  }
+  if (lockMouse) document.addEventListener('pointerlockchange', captureChanged)
+  // Esc leaves mouse mode and is not sent, also in full view, where the page gets Esc.
+  picture.addEventListener(
+    'keydown',
+    e => {
+      if (e.key !== 'Escape' || !holdsMouse()) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      document.exitPointerLock()
+    },
+    true
+  )
+
   // ⌘V here pastes what is copied here; ⌘C and ⌘X on the Mac also copy here.
   picture.addEventListener(
     'keydown',
@@ -478,6 +535,7 @@ export function desktopViewer({
     /** The chosen window closed: the whole screen is looked at. */
     whole() {
       chosen = {}
+      mark()
     },
     /** A problem brings the bar back. What only informs goes again after a few seconds. */
     problem(lasts = 5000) {
