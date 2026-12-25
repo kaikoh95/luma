@@ -12,7 +12,7 @@ const builtinIcons={workflows:'Layers3',notes:'StickyNote',goals:'ListChecks',sc
 // An entry that goes along only where it is mentioned: the person said so, or it is a lesson of Luma whose source is
 // gone. The same rule as the rows of the entries (hub/universe-rows.js).
 const quiet=entry=>entry.apply==='asked' || entry.apply==='mention' && !!entry.learning && !entry.learning.edited
-// Above this many loose entries one arrow leads to all of them, and above this many themes they hang from one trunk.
+// Above this many loose entries one arrow leads to all of them. Above this many themes their ways run together.
 const MANY=12
 const THEMES=4
 // Where the stars stand on the lower half of the layer, in degrees from the right. The lowest point stays free.
@@ -562,7 +562,7 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
   if(outline) faint.append(outline)
   const set=(line,path)=>{if(line.getAttribute('d')!==path) line.setAttribute('d',path)}
   // Each of Notes, Goals and Schedules has an arrow of its own: side by side from three points of the layer, one below
-  // another each in a lane of its own. So has each theme while they are few. What is many hangs from one trunk.
+  // another each in a lane of its own. No line runs around the outside of what stands side by side.
   function lead(bounds){
     const box=el=>{
       const r=el.getBoundingClientRect()
@@ -622,53 +622,72 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
       else row.bottom=Math.max(row.bottom,home.top+home.height)
       rows.set(el,row)
     }
-    // Side by side the trunks leave the layer under System and its arrow, one below another from its upper flank.
-    const sun=box(hole)
-    const leave=n=>stacked?cy+6*unit-n*7*unit:Math.max(cy+ry*.5,sun.top+sun.height+4*zoom)-n*6*zoom
-    // From a lane beside the map over the gap above its row, and down to it.
-    const down=(line,at,y,side,x,start)=>{
-      const tx=at.left+at.width/2
-      set(line,y>start+4?'M '+onLayer(side,start)+' '+start+' H '+x+' V '+y+' H '+tx+' V '+(at.top-1):straight(at))
-    }
     const topOf=el=>{
       const one=below.get(el)
       return one.moved || !rows.get(el)?one.at.top:rows.get(el).top
     }
     const above=n=>Math.max(4+n*3,(6+n*5)*zoom)
-    const own=themed.length<=THEMES
-    // Of two on one side, the one that goes deeper and then the one nearer to that side takes the outer lane, so that
-    // no two cross.
-    // Half of them go down the left and half down the right, each half those that stand on its side.
-    const listed=(own?themed:[]).map(({key,line})=>({el:clusters.get(key.slice(6)),line})).filter(item=>below.has(item.el))
-      .map(item=>({...item,at:below.get(item.el).at,top:topOf(item.el)}))
-    listed.sort((a,b)=>(a.at.left+a.at.width/2)-(b.at.left+b.at.width/2))
-    const half=Math.ceil(listed.length/2)
-    const sides=[listed.slice(0,half),listed.slice(half)]
-    const most=Math.max(sides[0].length,sides[1].length)
-    sides.forEach((list,index)=>{
-      const side=index?1:-1
-      list.sort((a,b)=>b.top-a.top || side*((b.at.left+b.at.width/2)-(a.at.left+a.at.width/2)))
-      // n counts from the lane nearest to the map. Lane 0 is that of Goals and Schedules where the frames are stacked.
-      list.forEach((item,i)=>{
-        const n=list.length-1-i,first=stacked?1:0
-        down(item.line,item.at,item.top-above(n+1),side,lane(side,n+first),leave(stacked?n+1:list.length-1-n))
-      })
-    })
-    // The one trunk, outside all other lanes.
-    const trunkLane=lane(-1,sides[0].length+(stacked?1:0)),trunkStart=leave(stacked?sides[0].length+1:most)
-    const branch=(el,line)=>{
-      const one=below.get(el)
-      // A shared entry stands above the others and has no arrow of its own.
-      if(one) down(line,one.at,topOf(el)-above(0),-1,trunkLane,trunkStart)
+    // The rows of what stands below, from the top, each with the places its items take.
+    const bands=[...new Set(rows.values())].sort((a,b)=>a.top-b.top).map(one=>({...one,spans:[]}))
+    for(const [el,row] of rows){
+      const {home}=below.get(el)
+      bands.find(band=>band.top===row.top).spans.push([home.left,home.left+home.width])
     }
-    for(const {key,line} of own?[]:themed) branch(clusters.get(key.slice(6)),line)
+    for(const band of bands) band.spans.sort((a,b)=>a[0]-b[0])
+    // Where a way down passes a row: where it is, if nothing stands there, or else the nearest gap.
+    const passage=({spans},x)=>{
+      if(spans.every(([left,right])=>x<left-3 || x>right+3)) return x
+      const free=[spans[0][0]-8*unit,Math.max(...spans.map(span=>span[1]))+8*unit]
+      for(let i=1;i<spans.length;i++) if(spans[i][0]-spans[i-1][1]>6) free.push((spans[i-1][1]+spans[i][0])/2)
+      return free.sort((a,b)=>Math.abs(a-x)-Math.abs(b-x))[0]
+    }
+    // On from a point to another, gently curved, leaving and arriving downwards.
+    const bend=(x,y,tx,ty)=>Math.abs(tx-x)<1?' L '+tx+' '+ty:' C '+x+' '+(y+ty)/2+' '+tx+' '+(y+ty)/2+' '+tx+' '+ty
+    const frameTop=Math.min(...ends.map(end=>end.home.top)),frameEnd=Math.max(...ends.map(end=>end.home.top+end.home.height))
+    // To what stands below, whose row begins at top. Side by side the way goes through a gap between the frames and on
+    // through the gaps of the rows above; one below another it runs in the one lane on that side.
+    const reach=(line,at,top,index,shift=0)=>{
+      const tx=at.left+at.width/2,side=tx<cx-1?0:tx>cx+1?1:index%2
+      if(stacked){
+        const way=side?1:-1,x=lane(way,0),y=cy+6*unit,turn=top-above(0)
+        set(line,turn>y+4?'M '+onLayer(way,y)+' '+y+' H '+x+' V '+turn+' H '+tx+' V '+(at.top-1):straight(at))
+        return
+      }
+      const [first,second]=[ends[side].home,ends[side+1].home]
+      let x=(first.left+first.width+second.left)/2+shift*zoom,y=frameEnd
+      // Its start lies between the arrows to the two frames beside the gap, clear of the stars.
+      const [low,high]=side?[clear(stars,48)+4,86]:[94,clear(stars,132)-4]
+      const open=[.5,.3,.7,.1,.9].map(part=>low+(high-low)*part).find(a=>stars.every(star=>Math.abs(star-a)>5))
+      const angle=((open??(low+high)/2)-shift)*Math.PI/180
+      const from=cx+rx*Math.cos(angle),leave=cy+ry*Math.sin(angle)+3
+      let path='M '+from+' '+leave+bend(from,leave,x,frameTop)+' L '+x+' '+y
+      for(const band of bands){
+        if(band.bottom>=top) break
+        const next=passage(band,x)
+        path+=bend(x,y,next,band.top-above(0))+' L '+next+' '+band.bottom
+        x=next
+        y=band.bottom
+      }
+      const turn=Math.max(y+4,top-above(0))
+      set(line,frameTop>leave && at.top>y+4?path+bend(x,y,tx,turn)+' L '+tx+' '+Math.max(turn,at.top-1):straight(at))
+    }
+    // A shared entry stands above the others and has no arrow of its own.
+    const branch=(el,line,index,shift)=>{
+      const one=below.get(el)
+      if(!one) return
+      if(one.moved) set(line,straight(one.at))
+      else reach(line,one.at,topOf(el),index,shift)
+    }
+    // Each theme has a way of its own, side by side while they are few.
+    themed.forEach(({key,line},index)=>branch(clusters.get(key.slice(6)),line,index,
+      themed.length>THEMES?0:(index%2?4:-4)))
     const together=[]
     for(const {key,line} of single){
       const el=positions.get(key),one=below.get(el)
       if(grouped && !one.moved){
         together.push(one.home)
         set(line,'')
-      }else branch(el,line)
+      }else branch(el,line,together.length)
     }
     if(!grouped) return
     if(!together.length){
@@ -680,7 +699,7 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
     const left=Math.min(...together.map(r=>r.left))-pad,top=Math.min(...together.map(r=>r.top))-pad
     const right=Math.max(...together.map(r=>r.left+r.width))+pad,end=Math.max(...together.map(r=>r.top+r.height))+pad
     set(outline,'M '+left+' '+top+' H '+right+' V '+end+' H '+left+' Z')
-    down(gathered.line,{left,top,width:right-left},top-above(0),-1,trunkLane,trunkStart)
+    reach(gathered.line,{left,top,width:right-left},top,0)
   }
   function draw(){
     frame=0
