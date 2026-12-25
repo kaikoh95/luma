@@ -140,6 +140,42 @@ struct LumaAction {
         }
     }
 
+    // The one helper that makes the inputs of a session, in order: one command on each line, one answer for each.
+    // Each command lets go of what it pressed before it ends. When the pipe closes, the helper ends.
+    @MainActor private static func readInputs() async throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        while let line = readLine(strippingNewline: true) {
+            guard line.utf8.count <= 32768 else { return }
+            alarm(8)
+            let reply = await answer(Data(line.utf8), only: true)
+            var out = try encoder.encode(reply)
+            out.append(10)
+            try FileHandle.standardOutput.write(contentsOf: out)
+            alarm(0)
+        }
+    }
+
+    @MainActor private static func answer(_ data: Data, only inputs: Bool = false, check: Bool = false) async
+        -> AssistCommand.Reply {
+        do {
+            let request = try AssistCommand(data)
+            if inputs {
+                switch request {
+                case .pointer, .scroll, .type, .key: break
+                default: return .init(ok: false, error: "Only an input is taken here.")
+                }
+            }
+            return check ? .init(ok: true) : try await request.run()
+        } catch let display as ShareDisplay {
+            return .init(ok: false, error: display.message, screenReason: display.reason)
+        } catch let field as AssistCommand.PasswordField {
+            return .init(ok: false, error: field.errorDescription, code: "password_field")
+        } catch {
+            return .init(ok: false, error: (error as? Failure)?.detail ?? "Could not read the assistance request.")
+        }
+    }
+
     @MainActor static func main() async {
         let response: Response
         do {
@@ -168,15 +204,16 @@ struct LumaAction {
                 FileHandle.standardOutput.write(data + Data([10]))
                 return
             }
+            if arguments == ["--inputs"] {
+                try? await readInputs()
+                return
+            }
             if arguments == ["--assist"] || arguments == ["--assist", "--check"] {
                 let reply: AssistCommand.Reply
                 do {
-                    let request = try AssistCommand(readRequest())
-                    reply = arguments.last == "--check" ? .init(ok: true) : try await request.run()
-                } catch let display as ShareDisplay {
-                    reply = .init(ok:false,error:display.message,screenReason:display.reason)
+                    reply = await answer(try readRequest(), check: arguments.last == "--check")
                 } catch {
-                    reply = .init(ok: false, error: (error as? Failure)?.detail ?? "Could not read the assistance request.")
+                    reply = .init(ok: false, error: "Could not read the assistance request.")
                 }
                 let encoder = JSONEncoder()
                 encoder.outputFormatting = .withoutEscapingSlashes

@@ -11,8 +11,9 @@ const reasons=new Map([
 ])
 // The inputs of a person or of Luma that may be refused one at a time, and the fixed words with which a computer at
 // the other end of a relay says why. A picture is none of them.
-export const inputOps=new Set(['click','rightClick','doubleClick','move','drag','scroll','type','key'])
+export const inputOps=new Set(['click','rightClick','doubleClick','secondClick','middleClick','move','drag','scroll','type','key'])
 export const refusals=new Map([
+  ['password_field','Luma does not type into password fields. Type it at the Mac.'],
   ['secure_input','Secure Input is on for that computer.'],
   ['refused','That computer did not accept it.']
 ])

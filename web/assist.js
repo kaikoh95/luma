@@ -1,4 +1,5 @@
 import {sealPassword,unlockForm} from './screen-unlock.js'
+import {desktopHands} from './desktop-hands.js'
 // The active screen is kept outside render() so polling never recreates
 // a pointer surface under the user's hand. No screen or keystroke is stored.
 // This copy is local to the software on the selected host. Show the same
@@ -218,6 +219,7 @@ const endedText=new Map([
   ['locked','Locked desktop. Unlock the computer before connecting.'],
   ['console','The shared login session became unavailable. Return to that session, then reconnect.'],
   ['display','The shared display changed. Check the connected display before reconnecting.'],
+  ['uncertain','The connection was lost before the computer answered. Check the last click.'],
   ['capture','Screen frames stopped. Check display power and capture permissions before reconnecting.']
 ])
 
@@ -239,12 +241,14 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   else main.querySelector('header').after(host)
   const bridge=owner ? handlers?.lumaAssist : undefined
   let active='',signature='',pending=null,latest=null,plan=null,revision=0,awaitingFrame
-  let resize,keyboard,expires,sending=false,cursorSending=false,appendInput,frameTag='',nextRead=0
+  let resize,keyboard,expires,sending=false,frameTag='',nextRead=0
   let timer,stale,epoch=0,pictureVersion=0,stopping='',scope=''
   let idle=0,idleUntil=0,budget=0,minimum=170,throttled=0
   let dismissed,away=false,nextPulse=0,unlockClosed=false
   // The share that this page had and did not end itself, and what keeps it while the tab is hidden.
   let had=null,keeping=null
+  // A share that ended on an unanswered input says so once it is back.
+  let checkLast=false,hands
   function awake(){
     if(!keeping) return
     clearTimeout(keeping[0])
@@ -470,9 +474,10 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     const ended=!s && access()?.ended
     if(id && !local) had={id,target:assigned(s)}
     // A share that was lost to a silence or to sleep comes back by itself, under full control alone.
-    if(ended && had && ended.id===had.id && ['lost','asleep'].includes(ended.reason) && !document.hidden &&
+    if(ended && had && ended.id===had.id && ['lost','asleep','uncertain'].includes(ended.reason) && !document.hidden &&
       had.target===destination() && selected() && target()?.trusted===true && target()?.canRequest && !target()?.blocked){
       had=null
+      if(ended.reason==='uncertain') checkLast=true
       void send('request',{trustedOnly:true}).then(()=>refresh(true)).catch(()=>{})
     }
     if(!target()?.blocked) unlockClosed=false
@@ -541,128 +546,44 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     </div>`)
     const image=$('#live-frame')
     const deck=$('#live-keyboard')
-    keyboard=desktopKeyboard(image,$('#live-key'),deck,step=>{
-      flushClick()
-      input(step,true)
-    })
+    keyboard=desktopKeyboard(image,$('#live-key'),deck,step=>input(step))
     resize=new ResizeObserver(()=>{positionMarker();keyboard?.resize()})
     resize.observe(image)
     resize.observe(image.parentElement)
     resize.observe(deck)
-    function point(e){
-      const r=image.getBoundingClientRect()
-      if(!r.width || !r.height) return
-      const x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height
-      if(x>=0 && x<=1 && y>=0 && y<=1) return {x,y}
-    }
-    let gesture,hoverTimer,clickTimer,lastClick,touchSwipe=false,nextMove=0
-    const geometry=()=>image.naturalWidth+'×'+image.naturalHeight
-    const matches=press=>image.isConnected && press.epoch===epoch && press.geometry===geometry()
-    const unsent=()=>feedback('The screen changed, so the click was not sent.')
-    function flushClick(){
-      const press=lastClick
-      clearTimeout(clickTimer)
-      lastClick=null
-      if(!press) return
-      if(matches(press)) input({op:'click',...press.at},false,true)
-      else unsent()
-    }
-    function mouseClick(at){
-      const stamp={epoch,geometry:geometry(),at}
-      if(lastClick && matches(lastClick) && Math.abs(lastClick.at.x-at.x)<.014 && Math.abs(lastClick.at.y-at.y)<.014){
-        clearTimeout(clickTimer)
-        lastClick=null
-        return input({op:'doubleClick',...at},false,true)
-      }
-      flushClick()
-      lastClick=stamp
-      clickTimer=setTimeout(flushClick,220)
-    }
-    image.addEventListener('pointermove',e=>{
+    hands=desktopHands({image,
+      view:()=>[epoch,chatId(),session()?.terminalRef].join(),
+      fresh:()=>fresh() && watching(epoch),
+      locked,
+      busyWith:ring=>{ring?.no();working()},
+      mac:()=>target()?.platform==='macos',
       // Through the relay a hover would take the one input slot and the send limit from a click.
-      if(relay || assigned(session())!=='mac') return
-      if(!e.isTrusted || e.pointerType!=='mouse' || e.buttons || gesture || lastClick ||
-          pending || sending || locked() || plan || !fresh() || !watching(epoch)) return
-      const at=point(e)
-      if(!at) return
-      clearTimeout(hoverTimer)
-      const stamp={epoch,geometry:geometry()}
-      hoverTimer=setTimeout(()=>{
-        if(matches(stamp) && !pending && !sending && !locked() && !plan){
-          nextMove=performance.now()+330
-          input({op:'move',...at},true,true)
-        }
-      },Math.max(95,nextMove-performance.now()))
+      hover:()=>!relay && assigned(session())==='mac' && !plan && !sending,
+      shown:()=>pictureVersion,
+      deliver,
+      say:feedback,
+      idle:schedule
     })
-    image.addEventListener('pointerleave',()=>clearTimeout(hoverTimer))
-    image.addEventListener('pointerdown',e=>{
-      clearTimeout(hoverTimer)
-      if(!e.isPrimary || e.button!==0) return
-      if(locked()) return feedback('Take over the app task before sending input.')
-      if(!fresh()) return feedback('Wait for a fresh screen.')
-      gesture={id:e.pointerId,epoch,geometry:geometry(),at:point(e),left:e.clientX,top:e.clientY}
-      if(e.pointerType==='mouse'){
-        image.focus({preventScroll:true})
-        image.setPointerCapture(e.pointerId)
-      }
-      // Leave a short gap for a tap before beginning the next capture.
-      idleUntil=Math.max(idleUntil,performance.now()+190)
-    })
-    image.addEventListener('pointercancel',()=>{gesture=null;clearTimeout(hoverTimer)})
-    image.addEventListener('pointerup',e=>{
-      const press=gesture
-      if(!press || press.id!==e.pointerId) return
-      gesture=null
-      if(!matches(press)) return unsent()
-      if(!press.at || locked()) return
-      const dx=e.clientX-press.left,dy=Math.round(press.top-e.clientY)
-      if(e.pointerType==='touch' && Math.max(Math.abs(dx),Math.abs(dy))>=9){
-        touchSwipe=true
-        queueMicrotask(()=>{touchSwipe=false})
-        if(Math.abs(dy)>=Math.abs(dx))
-          input({op:'scroll',...press.at,dy:Math.max(-1200,Math.min(1200,dy))},true,true)
-        return
-      }
-      const at=point(e)
-      if(!at) return
-      image.focus({preventScroll:true})
-      if(e.pointerType==='mouse' && Math.hypot(dx,dy)>=7){
-        clearTimeout(clickTimer)
-        lastClick=null
-        input({op:'drag',...press.at,endX:at.x,endY:at.y},false,true)
-      }else if(e.pointerType==='mouse' && e.ctrlKey) input({op:'rightClick',...at},false,true)
-      else if(e.pointerType==='mouse') mouseClick(at)
-      else input({op:'click',...at},false,true)
-    })
-    image.addEventListener('contextmenu',e=>{
-      e.preventDefault()
-      if(!e.isTrusted || locked() || e.ctrlKey) return
-      clearTimeout(hoverTimer)
-      clearTimeout(clickTimer)
-      lastClick=gesture=null
-      const at=point(e)
-      if(!at) return
-      image.focus({preventScroll:true})
-      input({op:'rightClick',...at},false,true)
-    })
-    // Preserve the keyboard/generated activation path separately from the
-    // physical pointer gesture handled above.
-    image.addEventListener('click',e=>{
-      if(!touchSwipe && e.detail===0 && image.isConnected && !locked()) input({op:'click',x:.5,y:.5})
-    })
-    image.addEventListener('wheel',e=>{
-      if(e.ctrlKey || e.metaKey || locked() || !e.deltaY || !fresh()) return
-      const at=point(e)
-      if(!at) return
-      e.preventDefault()
-      const scale=e.deltaMode===1?16:e.deltaMode===2?image.clientHeight:1
-      const dy=Math.round(e.deltaY*scale)
-      if(dy) input({op:'scroll',...at,dy:Math.max(-1200,Math.min(1200,dy))},true,true)
-    },{passive:false})
     syncWork(s)
     schedule()
   }
-  const feedback=text=>{if($('#live-feedback')) $('#live-feedback').textContent=text}
+  const feedback=(text,action)=>{
+    const line=$('#live-feedback')
+    if(!line) return
+    line.textContent=text
+    if(!action) return
+    const press=document.createElement('button')
+    press.type='button'
+    press.className='btn'
+    press.textContent=action.label
+    press.onclick=action.run
+    line.append?.(press)
+  }
+  // Luma works on this screen: a press says so, with the way to take over.
+  function working(){
+    const mine=controlsWork() && work.stage==='running'
+    feedback('Luma is working. Take over to click.',mine?{label:'Take over',run:()=>void taskControl('takeover',active)}:undefined)
+  }
   const liveWork=()=>['running','waiting'].includes(work?.stage)
   // Only a confirmed task with an explicit save choice may write to a chat.
   // Repeated frames often carry the same status. Serialize changes to this
@@ -940,6 +861,47 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       schedule()
     }
   }
+  // A picture of the screen, from a read of it or with the answer to an input. An older one than the shown is left.
+  async function showPicture(s,version,picture,frame,seen,started){
+    const same=seen && frame.unchanged===true && seen===frame.frameTag && !frame.image
+    const unchanged=picture.complete && picture.naturalWidth && (same && seen===frameTag ||
+      typeof frame.image==='string' && picture.getAttribute('src')===frame.image)
+    if(latest!==null && started<latest) return
+    if(!unchanged){
+      if(typeof frame.image!=='string' || !frame.image.startsWith('data:image/jpeg;base64,'))
+        throw new Error('The screen changed. Refreshing the view.')
+      const next=new Image()
+      next.src=frame.image
+      await next.decode()
+      if(!watching(version) || !picture.isConnected) return
+      if(!latest) feedback(s.agent?'Click to control. Keep passwords private.':'Click to control. Agent steps are off.')
+      pictureVersion++
+      picture.src=frame.image
+    }
+    frameTag=typeof frame.frameTag==='string' && /^[a-f0-9-]{36}$/i.test(frame.frameTag)?frame.frameTag:''
+    latest=started
+    picture.classList?.remove('stale')
+    if(checkLast){
+      checkLast=false
+      feedback('Reconnected. Check the last click.')
+    }
+    throttled=0
+    updateTaskButtons()
+    if(!fresh()) throw new Error('Screen delayed. Waiting for a fresh view.')
+    awaitingFrame?.()
+    clearTimeout(stale)
+    stale=setTimeout(()=>{
+      if(version!==epoch) return
+      // The picture stays, dimmed. No press is sent on it.
+      latest=null
+      frameTag=''
+      picture.classList?.add('stale')
+      updateTaskButtons()
+      feedback('Reconnecting…')
+    },Math.min(5000+started,s.until)-Date.now())
+    idle=unchanged?Math.min(5,idle+1):0
+    idleUntil=performance.now()+[12,180,380,750,1250,1900][idle]
+  }
   async function readFrame(s,version){
     const started=Date.now(),taskVersion=workVersion,picture=$('#live-frame')
     try {
@@ -947,34 +909,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       const frame=await send('frame',{frameTag:seen})
       if(!watching(version) || !picture?.isConnected) return
       if(frame.work && !workBusy && taskVersion===workVersion) setWork(frame.work)
-      const same=seen && frame.unchanged===true && seen===frame.frameTag && !frame.image
-      const unchanged=picture.complete && picture.naturalWidth && (same && seen===frameTag ||
-        typeof frame.image==='string' && picture.getAttribute('src')===frame.image)
-      if(!unchanged){
-        if(typeof frame.image!=='string' || !frame.image.startsWith('data:image/jpeg;base64,'))
-          throw new Error('The screen changed. Refreshing the view.')
-        const next=new Image()
-        next.src=frame.image
-        await next.decode()
-        if(!watching(version) || !picture.isConnected) return
-        if(!latest) feedback(s.agent?'Click to control. Keep passwords private.':'Click to control. Agent steps are off.')
-        pictureVersion++
-        picture.src=frame.image
-      }
-      frameTag=typeof frame.frameTag==='string' && /^[a-f0-9-]{36}$/i.test(frame.frameTag)?frame.frameTag:''
-      latest=started
-      throttled=0
-      updateTaskButtons()
-      if(!fresh()) throw new Error('Screen delayed. Waiting for a fresh view.')
-      awaitingFrame?.()
-      clearTimeout(stale)
-      stale=setTimeout(()=>{
-        if(version!==epoch) return
-        clearFrame()
-        feedback('Waiting for a fresh screen.')
-      },Math.min(5000+started,s.until)-Date.now())
-      idle=unchanged?Math.min(5,idle+1):0
-      idleUntil=performance.now()+[12,180,380,750,1250,1900][idle]
+      await showPicture(s,version,picture,frame,seen,started)
     }catch(e){
       if(!watching(version)) return
       // On reopen there is no picture to invalidate yet. A newly requested
@@ -989,74 +924,60 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       feedback(e.message)
     }
   }
-  async function input(command,continuous=false,pointer=false){
-    if(!active) return
-    if(locked()) return feedback('Take over the app task before sending input.')
-    if(!watching(epoch)) return feedback(wrongMachine)
-    if(sending){
-      if((continuous || pointer && cursorSending) && appendInput?.(command)) return
-      return feedback('Wait for the previous input to finish.')
-    }
-    if(command && command.op!=='move') clearPlan()
-    if(!command && !currentReview()) return reviewState()
-    if(!command && pending) return feedback('Screen updating. Review the new frame before running these steps.')
-    if(!fresh()) return feedback('Wait for a fresh screen.')
-    const version=epoch,review=plan,chat=chatId(),request=revision,frame=pictureVersion
-    const picture=$('#live-frame')
-    const width=picture?.naturalWidth,height=picture?.naturalHeight
-    const sameView=()=>pointer?picture?.isConnected && !!width && width===picture.naturalWidth &&
-      height===picture.naturalHeight:frame===pictureVersion
-    const start=performance.now(),terminal=session().terminalRef
-    const steps=[{command,at:start}]
-    // Only coalesce typing and scrolling for the same uninterrupted view.
-    // Pointer clicks and reviewed plans never wait in an input queue.
-    if(continuous || command?.op==='click') appendInput=next=>{
-      if(!sameView() || version!==epoch || chat!==chatId() || request!==revision ||
-        !fresh() || terminal!==session().terminalRef) return false
-      const last=steps.at(-1)?.command
-      if(last?.op==='type' && next.op==='type' && last.text.length+next.text.length<=500) last.text+=next.text
-      else if(last?.op==='scroll' && next.op==='scroll' && Math.sign(last.dy)===Math.sign(next.dy) &&
-          Math.abs(last.x-next.x)<.02 && Math.abs(last.y-next.y)<.02) last.dy=Math.max(-1200,Math.min(1200,last.dy+next.dy))
-      else if(steps.length>=16) return false
-      else steps.push({command:next,at:performance.now()})
-      return true
-    }
+  async function deliver(command,ready){
+    const version=epoch,picture=$('#live-frame'),before=pictureVersion,terminal=session().terminalRef
+    const seen=latest?frameTag:''
+    const current=()=>watching(version) && !locked() && session().terminalRef===terminal && ready()
+    if(!current()) throw new Error('The view changed. Click again.')
+    if(command.op!=='move') clearPlan()
     sending=true
-    cursorSending=command?.op==='move'
     clearTimeout(timer)
     reviewState()
     try{
-      // Finish the capture already in flight before dispatching input.
-      if(pending){
-        feedback('Checking screen…')
-        await pending
-      }else if(continuous && command.op!=='key') await new Promise(resolve=>setTimeout(resolve,42))
-      if(!watching(version) || request!==revision || chat!==chatId() || locked()) return
-      if(!command && (review!==plan || !currentReview())) return
-      if(!fresh() || performance.now()-start>inputLimit) return feedback('Screen delayed. Check the view before trying again.')
-      if(!sameView() || terminal!==session().terminalRef)
-        return feedback('Screen changed. Check the view before trying again.')
-      // The relay verifies sign-in asynchronously. Recheck the original
-      // picture and chat after that lookup, immediately before dispatch.
-      if(!command) clearPlan()
+      const reply=await send('input',{input:command,picture:true,frameTag:seen},current)
+      if(reply?.frame && watching(version) && picture?.isConnected)
+        await showPicture(session(),version,picture,reply.frame,seen,Date.now()).catch(()=>{})
+      idle=0
+      return {note:reply?.note,same:pictureVersion===before}
+    }catch(e){
+      // The pictures slow down first, so that clicks keep their share of the sends.
+      if(e.status===429){
+        minimum=1800
+        idleUntil=performance.now()+2000
+      }
+      throw e
+    }finally{
+      sending=false
+      reviewState()
+    }
+  }
+  // Inputs go through the hands. The steps of a reviewed plan run alone, on a fresh picture.
+  async function input(command){
+    if(!active) return
+    if(command) return hands?.step(command)
+    if(locked()) return working()
+    if(!watching(epoch)) return feedback(wrongMachine)
+    if(sending || hands?.busy) return feedback('Wait for the previous input to finish.')
+    if(!currentReview()) return reviewState()
+    if(pending) return feedback('Screen updating. Review the new frame before running these steps.')
+    if(!fresh()) return feedback('Reconnecting…')
+    const version=epoch,review=plan,chat=chatId(),frame=pictureVersion
+    const terminal=session().terminalRef
+    sending=true
+    clearTimeout(timer)
+    reviewState()
+    try{
+      clearPlan()
       const ready=revision
-      const current=()=>watching(version) && !locked() && chat===chatId() && sameView() &&
-        ready===revision && fresh() && session().terminalRef===terminal && (!!command || review.until>Date.now())
-      if(!continuous) feedback('Sending…')
-      if(command){
-        while(steps.length){
-          const {command:step,at}=steps.shift()
-          const readyToSend=()=>current() && performance.now()-at<inputLimit
-          if(!readyToSend()) return feedback('Input paused. Check the current screen before continuing.')
-          await send('input',{input:step},readyToSend)
-        }
-      }else await send('run',{plan:review.id,chatId:review.chat},current)
+      const current=()=>watching(version) && !locked() && chat===chatId() && frame===pictureVersion &&
+        ready===revision && fresh() && session().terminalRef===terminal && review.until>Date.now()
+      feedback('Sending…')
+      await send('run',{plan:review.id,chatId:review.chat},current)
       if(!watching(version)) return
       idle=0
-      idleUntil=continuous && Date.now()-latest<600?performance.now()+110:0
-      if(command?.op!=='move') feedback(command?'Input sent':'Steps sent. Check the screen.')
+      feedback('Steps sent. Check the screen.')
     }catch(e){if(watching(version)) feedback(e.message)}
-    finally{sending=cursorSending=false;appendInput=null;reviewState();schedule()}
+    finally{sending=false;reviewState();schedule()}
   }
   async function command(action,id){
     const a=state()?.assistance, s=a?.session

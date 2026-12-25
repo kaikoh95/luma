@@ -58,9 +58,12 @@ function display(c){
   if(c.op==='key') return 'Press '+c.key
   return 'Type “'+c.text+'”'
 }
-const operations={click:'click',rightClick:'right click',doubleClick:'double click',move:'pointer move',drag:'drag',
+const operations={click:'click',rightClick:'right click',doubleClick:'double click',secondClick:'second click',
+  middleClick:'middle click',move:'pointer move',drag:'drag',
   scroll:'scroll',type:'typing',key:'key press',pressLabel:'button press'}
 const refused=(op,reason)=>Object.assign(new Problem(409,'The '+(operations[op]||'input')+' was not sent. '+reason),{refused:true})
+// What a Mac says beside an input that it made.
+const notes=new Set(['prompt','hidden'])
 // A screenReason ends the share, save that of Secure Input, which only says why this one input was not made.
 const oneInput=result=>result?.ok===false && (!result.screenReason || result.screenReason==='secure-input')
 // Only the grants persist. A live session, frames, control events and plans
@@ -311,7 +314,7 @@ export class Assistance {
     const s=this.session
     if(!s) return
     // 'lost' is a silence: the page that had the share may connect again by itself.
-    const issue=!s.nativeTask && (reason==='lost'?{screenReason:reason}:screenIssue(reason))
+    const issue=!s.nativeTask && (reason==='lost' || reason==='uncertain'?{screenReason:reason}:screenIssue(reason))
     this.session=null
     // Keep only an opaque, short-lived status for the two participants.
     // It never enters a session history, a receipt, or a subsequent grant.
@@ -552,7 +555,7 @@ export class Assistance {
     if(this.link.current===s && (op==='inspect' || op==='activate') && !result?.ok) return {ok:false}
     // One refused input goes back as a reply, so that the share goes on at both ends.
     if(this.link.current===s && inputOps.has(op) && oneInput(result))
-      return {ok:false,code:result.screenReason?'secure_input':'refused'}
+      return {ok:false,code:result.code==='password_field'?'password_field':result.screenReason?'secure_input':'refused'}
     requireThat(result?.ok && this.link.current===s,409,'Screen input unavailable.')
     if(op==='frame'){
       requireThat(typeof result.image==='string' && result.image.length<=530000 &&
@@ -590,7 +593,7 @@ export class Assistance {
       s.offered=new Set(controls.map(c=>c.signature))
       return {ok:true,application:result.application,scope:s.scope,controls}
     }
-    return {ok:true}
+    return {ok:true,...(inputOps.has(op) && notes.has(result.note)?{note:result.note}:{})}
   }
   terminalStatus(s){
     return s.remote?terminalState(s.terminalRef,s.terminalRefs):this.hub.terminal?.status(s)
@@ -821,7 +824,7 @@ export class Assistance {
     requireThat(capture || !s.task?.running && (!s.chatControl || s.chatControl.paused),409,'Take over the app task before sending input.')
     if(s.task?.status()?.stage==='waiting' || s.chatControl?.paused) requireThat(!['plan','run'].includes(op),409,'End the paused task before planning other input.')
     s.viewer=this.now()
-    if(checkOnly && (this.busy || s.viewer-Math.max(s.lastFrame||0,s.lastCheck||0)<1500)) return {ok:true}
+    if(checkOnly && (this.busy || s.capturing || s.viewer-Math.max(s.lastFrame||0,s.lastCheck||0)<1500)) return {ok:true}
     const recheck=()=>{
       this.expire()
       requireThat(this.session===s,403,'Screen session ended.')
@@ -883,85 +886,119 @@ export class Assistance {
       requireThat(commands.length>0 && commands.length<=6 && commands.every(Boolean),422,'Use up to six explicit scroll, key or typing steps.')
       return reviewed(commands,commands.map(display))
     }
-    // Wait for an inspection or heartbeat when returning to the viewer.
-    // Re-read after it finishes, without queuing input or reusing its data.
-    if(op==='frame' && this.busy){
-      const pending=s.pendingAction || s.pendingCheck
-      if(pending) await pending
+    if(capture){
+      if(op==='frame'){
+        // Pictures are taken one after another.
+        for(let pending;(pending=s.capturing || this.busy && s.pendingAction);){
+          await pending
+          recheck()
+        }
+        // Through a relay there is one command at a time.
+        requireThat(!s.remote || !this.busy,409,'Wait for the current screen update.')
+        requireThat(!s.lastFrame || this.now()-s.lastFrame>=110,429,'Wait for the next frame.')
+      }
+      return this.capture(s,data,checkOnly,recheck)
+    }
+    requireThat(s.frameAt && this.now()-s.frameAt<6000,409,'Wait for a fresh screen before sending input.')
+    let controls
+    if(op==='run'){
+      requireThat(s.agent && s.plan && s.plan.id===data.plan,403,'Review a current plan first.')
+      requireThat(s.plan.expires>this.now() && s.plan.chatId===data.chatId,409,'This review expired or the chat changed. Ask again.')
+      controls=s.plan.commands
+    }else{
+      requireThat(op==='input',400,'Unknown screen operation.')
+      controls=[control(data.input)]
+    }
+    s.review=null
+    s.plan=null
+    // A click of a person does not wait for a picture on this Mac. Through a relay it takes its turn after one.
+    for(;s.remote && s.capturing;){
+      await s.capturing
       recheck()
     }
     requireThat(!this.busy,409,'Wait for the current screen update.')
-    let controls
-    if(checkOnly){
-      s.lastCheck=this.now()
-      controls=[s.remote?{op:'frame',checkOnly:true}:{op:'frame'}]
-    } else if(op==='frame'){
-      requireThat(!s.lastFrame || this.now()-s.lastFrame>=110,429,'Wait for the next frame.')
-      s.lastFrame=this.now()
-      const known=s.remote && s.frameTag && data.frameTag===s.frameTag && s.receivedTag
-      controls=[{op:'frame',...(known?{known}:{})}]
-    } else {
-      requireThat(s.frameAt && this.now()-s.frameAt<6000,409,'Wait for a fresh screen before sending input.')
-      if(op==='run'){
-        requireThat(s.agent && s.plan && s.plan.id===data.plan,403,'Review a current plan first.')
-        requireThat(s.plan.expires>this.now() && s.plan.chatId===data.chatId,409,'This review expired or the chat changed. Ask again.')
-        controls=s.plan.commands
-      } else {
-        requireThat(op==='input',400,'Unknown screen operation.')
-        controls=[control(data.input)]
-      }
-      s.review=null
-      s.plan=null
-    }
     this.busy=true
-    s.controlling=!capture
+    s.controlling=true
     s.runningPlan=op==='run'
+    let note
     try{
       for(const command of controls){
         recheck()
-        const call=this.dispatch(s,command)
-        if(checkOnly) s.pendingCheck=call.then(()=>{},()=>{})
-        const result=await call
+        const result=await this.dispatch(s,command)
         recheck()
         // The helper answered no to this one input: it was not made. The share and everything else stay.
-        if(!capture){
-          // From another computer only one of the fixed words is taken.
-          const reason=s.remote?result?.ok===false && inputOps.has(command.op) && refusals.get(result.code):
-            oneInput(result) && (result.error||(result.screenReason?'Secure Input is on for this Mac.':'This computer did not accept it.'))
-          if(reason) throw refused(command.op,reason)
-        }
+        // From another computer only one of the fixed words is taken.
+        const reason=s.remote?result?.ok===false && inputOps.has(command.op) && refusals.get(result.code):
+          oneInput(result) && (result.error||(result.screenReason?'Secure Input is on for this Mac.':'This computer did not accept it.'))
+        if(reason) throw refused(command.op,reason)
         requireThat(result?.ok,409,(!s.remote && result?.error)||'Check screen access on the sharing computer.')
-        if(checkOnly) return {ok:true}
-        if(op==='frame'){
-          if(s.remote && command.known && result.unchanged===true && result.tag===command.known){
-            s.frameAt=this.now()
-            return {unchanged:true,frameTag:s.frameTag,...(s.task?{work:s.task.status()}:{})}
-          }
-          if(s.remote) s.receivedTag=typeof result.tag==='string' && /^[a-f0-9-]{36}$/.test(result.tag)?result.tag:undefined
-          requireThat(typeof result.image==='string' && result.image.length<650000 && result.image.startsWith('data:image/jpeg;base64,'),502,'Screen image unavailable.')
-          s.frameAt=this.now()
-          // Keep a private fingerprint for one live session only. Return a
-          // random tag so viewers cannot compare screens across sessions.
-          const work=s.task?{work:s.task.status()}:{}
-          if(data.frameTag!==undefined){
-            const fingerprint=createHash('sha256').update(result.image).digest('hex')
-            const same=fingerprint===s.fingerprint
-            if(!same){
-              s.fingerprint=fingerprint
-              s.frameTag=randomUUID()
-            }
-            if(same && s.frameTag===data.frameTag) return {unchanged:true,frameTag:s.frameTag,...work}
-            return {image:result.image,frameTag:s.frameTag,...work}
-          }
-          return {image:result.image,...work}
-        }
+        if(notes.has(result.note)) note=result.note
         if(controls.length>1) await new Promise(done=>setTimeout(done,350))
       }
-      return {ok:true}
     } catch(error){
-      if(this.session===s && !error.refused) this.stop()
+      // An input whose answer is lost may have arrived: the share ends, and the page that had it may come back.
+      if(this.session===s && !error.refused) this.stop('uncertain')
       throw error
-    } finally{this.busy=false;s.pendingCheck=null;s.controlling=s.runningPlan=false}
+    } finally{this.busy=false;s.controlling=s.runningPlan=false}
+    const done={ok:true,...(note?{note}:{})}
+    if(op!=='input' || data.picture!==true) return done
+    // The answer to an input brings what the screen looks like a moment later.
+    await new Promise(next=>setTimeout(next,120))
+    try{
+      for(;s.capturing;) await s.capturing
+      recheck()
+      if(s.remote && this.busy) return done
+      return {...done,frame:await this.capture(s,{frameTag:data.frameTag},false,recheck)}
+    }catch{return done}
+  }
+  async capture(s,data,checkOnly,recheck){
+    let taken
+    s.capturing=new Promise(resolve=>taken=resolve)
+    if(s.remote) this.busy=true
+    try{
+      recheck()
+      let command
+      if(checkOnly){
+        s.lastCheck=this.now()
+        command=s.remote?{op:'frame',checkOnly:true}:{op:'frame'}
+      }else{
+        s.lastFrame=this.now()
+        const known=s.remote && s.frameTag && data.frameTag===s.frameTag && s.receivedTag
+        command={op:'frame',...(known?{known}:{})}
+      }
+      const result=await this.dispatch(s,command)
+      recheck()
+      requireThat(result?.ok,409,(!s.remote && result?.error)||'Check screen access on the sharing computer.')
+      if(checkOnly) return {ok:true}
+      if(s.remote && command.known && result.unchanged===true && result.tag===command.known){
+        s.frameAt=this.now()
+        return {unchanged:true,frameTag:s.frameTag,...(s.task?{work:s.task.status()}:{})}
+      }
+      if(s.remote) s.receivedTag=typeof result.tag==='string' && /^[a-f0-9-]{36}$/.test(result.tag)?result.tag:undefined
+      requireThat(typeof result.image==='string' && result.image.length<650000 && result.image.startsWith('data:image/jpeg;base64,'),502,'Screen image unavailable.')
+      s.frameAt=this.now()
+      // Keep a private fingerprint for one live session only. Return a
+      // random tag so viewers cannot compare screens across sessions.
+      const work=s.task?{work:s.task.status()}:{}
+      if(data.frameTag!==undefined){
+        const fingerprint=createHash('sha256').update(result.image).digest('hex')
+        const same=fingerprint===s.fingerprint
+        if(!same){
+          s.fingerprint=fingerprint
+          s.frameTag=randomUUID()
+        }
+        if(same && s.frameTag===data.frameTag) return {unchanged:true,frameTag:s.frameTag,...work}
+        return {image:result.image,frameTag:s.frameTag,...work}
+      }
+      return {image:result.image,...work}
+    } catch(error){
+      if(this.session===s) this.stop()
+      throw error
+    } finally{
+      if(s.remote) this.busy=false
+      s.capturing=null
+      taken()
+    }
   }
 }
 

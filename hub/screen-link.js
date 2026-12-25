@@ -76,7 +76,7 @@ export class ScreenRelay {
         signal.removeEventListener('abort',cancel)
         s[slot]=null
         if(value) resolve(value)
-        else {reject(new Problem(409,gone));if(service.session===s) service.stop()}
+        else {reject(new Problem(409,gone));if(service.session===s) service.stop(inputOps.has(command.op)?'uncertain':undefined)}
       }
       s[slot]={key:randomUUID(),command,finish,at:service.now(),delivered:false,valid}
       s.cancel.signal.addEventListener('abort',abort,{once:true})

@@ -1422,6 +1422,22 @@ async function screenAPI(path,data,guard,signal){
       if(!unchanged && (typeof result.image!=='string' || result.image.length>650000 || !result.image.startsWith('data:image/jpeg;base64,')))
         throw new Error('Screen image unavailable.')
     }
+    // The picture that comes with the answer of an input is shown under the same checks as one that was asked for.
+    if(op==='input' && result?.frame){
+      const {frame}=result
+      const still=frame.unchanged===true && !frame.image && frame.frameTag===data.frameTag
+      const picture=typeof frame.image==='string' && frame.image.length<=650000 && frame.image.startsWith('data:image/jpeg;base64,')
+      // The input has been made. A sign-in that cannot be checked now only keeps the picture back.
+      const checked=(still || picture) && await session(false,signal).then(valid,()=>false)
+      if(!checked) delete result.frame
+      else{
+        clearTimeout(freshness)
+        freshness=setTimeout(()=>{
+          if(assistance?.session?.id!==id) return
+          clearScreen()
+        },12000)
+      }
+    }
     if(op==='heartbeat' && result?.ok!==true) throw new Error(screenError)
     if(op==='frame' || op==='heartbeat'){
       clearTimeout(freshness)

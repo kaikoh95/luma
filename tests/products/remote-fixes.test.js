@@ -152,6 +152,8 @@ function viewer(t, {frameDelay = 0, check = 0} = {}) {
     }
   })
   let src = ''
+  const classes = new Set()
+  world.stale = () => classes.has('stale')
   const image = {
     isConnected: true,
     complete: true,
@@ -169,6 +171,10 @@ function viewer(t, {frameDelay = 0, check = 0} = {}) {
     },
     addEventListener: (type, run) => {
       world.listeners[type] = run
+    },
+    classList: {
+      add: name => classes.add(name),
+      remove: name => classes.delete(name)
     },
     getBoundingClientRect: () => ({left: 0, top: 0, width: 100, height: 50}),
     focus() {},
@@ -328,7 +334,8 @@ test('a throttled frame keeps the picture until it is stale and asks more slowly
   await world.time.until(() => world.frames > seen)
   await world.time.advance(100)
   assert.ok(world.image())
-  await world.time.until(() => !world.image(), 9000)
+  await world.time.until(() => world.stale(), 9000)
+  assert.ok(world.image(), 'the last picture stays, dimmed')
   assert.ok(world.time.passed() - at > 3500)
   assert.ok(world.frames - seen <= 4, String(world.frames - seen))
 })
@@ -339,7 +346,7 @@ test('a press on a view that has changed says the click was not sent', async t =
   world.fire('pointerdown')
   world.width = 120
   world.fire('pointerup')
-  assert.match(world.feedback(), /not sent/)
+  assert.equal(world.feedback(), 'The view changed. Click again.')
   assert.equal(world.sent.length, 0)
 })
 

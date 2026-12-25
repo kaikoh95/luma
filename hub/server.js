@@ -24,6 +24,8 @@ import { Assistance } from './assist.js'
 import { localAppTask } from './local-app-task.js'
 import {windowsScreen} from './windows-screen.js'
 import {macFrames} from './mac-frames.js'
+import {macInput} from './mac-input.js'
+import {inputOps} from './screen-interruption.js'
 import {unlockHelper} from './screen-unlock.js'
 import {parentPipe} from './parent-pipe.js'
 import {dashboardCodes} from './dashboard-codes.js'
@@ -201,8 +203,10 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
             if(hub.assistance?.session?.cancel.signal===signal) assistAdapter.onStop?.('capture')
           }
         })
+        const inputs=nativeMac && useInstalledAction && macInput(nativePath('action'))
         assistAdapter=Object.assign((command,args,signal)=>
-          frames && command.op==='frame' ? frames(signal) : execute(command,args,signal),
+          frames && command.op==='frame' ? frames(signal) :
+            inputs && inputOps.has(command.op) ? inputs(command,signal) : execute(command,args,signal),
           {automation:hostPlatform==='macos'})
         if(nativeMac){
           if(useInstalledAction && existsSync(nativePath('action'))) assistAdapter.unlock=unlockHelper(nativePath('action'))

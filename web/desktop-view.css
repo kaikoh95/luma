@@ -1,0 +1,10 @@
+/* A shared screen, on every surface that shows one. */
+.live-picture{position:relative}
+.desk-mark{position:absolute;pointer-events:none;width:26px;height:26px;margin:-13px 0 0 -13px;border:2px solid #0d705c;border-radius:50%;box-shadow:0 0 0 2px #fff,inset 0 0 0 2px #fff,0 2px 7px #0006;z-index:2}
+.desk-mark.sent{opacity:0;transform:scale(.6);transition:opacity .4s ease,transform .4s ease}
+.desk-mark.no{border:0;box-shadow:none;width:22px;height:22px;margin:-11px 0 0 -11px}
+.desk-mark.no::before,.desk-mark.no::after{content:'';position:absolute;left:-2px;right:-2px;top:9px;height:4px;border-radius:2px;background:#a33b3b;box-shadow:0 0 0 2px #fff;transform:rotate(45deg)}
+.desk-mark.no::after{transform:rotate(-45deg)}
+#live-frame.stale{filter:brightness(.55) saturate(.4)}
+#live-feedback .btn{margin-left:8px;padding:4px 10px;font-size:12px;vertical-align:middle}
+@media(prefers-reduced-motion:reduce){.desk-mark.sent{transition:none;transform:none}}

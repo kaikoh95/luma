@@ -51,7 +51,7 @@ enum AssistCommand {
                 throw Failure("Choose one exact button label and review the step again.")
             }
             self = .button(label: label, signature: raw.signature)
-        case "click", "rightClick", "doubleClick", "move", "drag":
+        case "click", "rightClick", "doubleClick", "secondClick", "middleClick", "move", "drag":
             var end: CGPoint?
             if raw.op == "drag" {
                 guard let x = raw.endX, let y = raw.endY, (0...1).contains(x), (0...1).contains(y)
@@ -114,6 +114,24 @@ enum AssistCommand {
         return windows.contains { ["SecurityAgent", "coreautha"].contains($0[kCGWindowOwnerName as String] as? String) }
     }
 
+    /// The processes that draw the Mac's own prompts (the list is from Pact, Apache-2.0).
+    static let promptOwners: Set<String> = ["coreautha", "SecurityAgent", "AuthenticationServicesAgent",
+                                            "UserNotificationCenter", "CoreServicesUIAgent"]
+
+    /// What the viewer should know about the window under a press: one of the Mac's prompts, which may not react, or
+    /// a window that forbids capture and so is not in the picture. The list is front to back.
+    static func note(at location: CGPoint, in windows: [[String: Any]]) -> String? {
+        for window in windows {
+            guard (window[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                  (window[kCGWindowLayer as String] as? Int ?? 0) < 1000,
+                  let raw = window[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: raw), frame.contains(location) else { continue }
+            if promptOwners.contains(window[kCGWindowOwnerName as String] as? String ?? "") { return "prompt" }
+            return window[kCGWindowSharingState as String] as? Int == 0 ? "hidden" : nil
+        }
+        return nil
+    }
+
     static func location(_ point: CGPoint, in bounds: CGRect) -> CGPoint {
         // The right and bottom edges belong to the adjacent display.
         CGPoint(x: bounds.minX + (point.x * (bounds.width - 1)).rounded(),
@@ -137,6 +155,7 @@ enum AssistCommand {
         var scope: String?
         var controls: [AssistButton.Item]?
         var frameSequence: Int?
+        var note, code: String?
     }
 
     static func encodeFrame(_ image: CGImage) throws -> Reply {
@@ -199,6 +218,10 @@ enum AssistCommand {
         }
     }
 
+    struct PasswordField: LocalizedError {
+        var errorDescription: String? { "Luma does not type into password fields. Type it at the Mac." }
+    }
+
     // Use geometry and role only. Never read a field's contents. A keyboard event
     // has no coordinates, so verify its focused destination before sending it.
     private static func keyboardTarget(in bounds: CGRect) throws {
@@ -210,11 +233,16 @@ enum AssistCommand {
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, 0.5)
         let unavailable = Failure("Focus a window on the Mac’s main display before typing.")
+        let password = PasswordField()
         guard let focused = attribute(system, kAXFocusedUIElementAttribute),
-              CFGetTypeID(focused) == AXUIElementGetTypeID() else { throw unavailable }
+              CFGetTypeID(focused) == AXUIElementGetTypeID() else {
+            // Some apps and web windows do not say what has the focus. The keys go there, unless the Mac guards them.
+            if IsSecureEventInputEnabled() { throw password }
+            return
+        }
         let input = focused as! AXUIElement
         if attribute(input, kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole {
-            throw Failure("Remote input is unavailable in secure fields.")
+            throw password
         }
         func visible(_ element: AXUIElement) -> Bool? {
             var point = CGPoint.zero
@@ -266,7 +294,10 @@ enum AssistCommand {
             return try AssistButton.run(label: nil, expected: signature, scope: scope, display: id, bounds: bounds)
         }
         let unavailable = Failure("Couldn’t send input. Check Accessibility access and the main display.")
-        if Self.systemAsks() {
+        // No typing while the Mac asks for a password or a yes. A press is made, and may or may not be taken.
+        let keys: Bool
+        switch self { case .type, .key: keys = true; default: keys = false }
+        if keys, Self.systemAsks() {
             return Reply(ok: false, error: "macOS accepts this only at the Mac.", screenReason: "secure-input")
         }
         guard let source = CGEventSource(stateID: .privateState) else { throw unavailable }
@@ -291,26 +322,53 @@ enum AssistCommand {
         case .frame, .button, .controls: throw unavailable
         case .pointer(let action, let point, let end):
             let location = Self.location(point, in: bounds)
-            let right = action == "rightClick"
-            let down: CGEventType = right ? .rightMouseDown : .leftMouseDown
-            let up: CGEventType = right ? .rightMouseUp : .leftMouseUp
+            let button: CGMouseButton = action == "rightClick" ? .right : action == "middleClick" ? .center : .left
+            let kinds: (down: CGEventType, up: CGEventType, drag: CGEventType) = button == .right
+                ? (.rightMouseDown, .rightMouseUp, .rightMouseDragged) : button == .center
+                ? (.otherMouseDown, .otherMouseUp, .otherMouseDragged) : (.leftMouseDown, .leftMouseUp, .leftMouseDragged)
             func mouse(_ type: CGEventType, at position: CGPoint, count: Int64 = 1) -> CGEvent? {
                 let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: position,
-                                    mouseButton: right ? .right : .left)
+                                    mouseButton: button)
                 event?.setIntegerValueField(.mouseEventClickState, value: count)
                 return event
             }
-            if action == "move" {
-                try send(mouse(.mouseMoved, at: location, count: 0))
-            } else if let end {
-                let destination = Self.location(end, in: bounds)
-                try send(mouse(down, at: location), mouse(.leftMouseDragged, at: destination), mouse(up, at: destination))
-            } else if action == "doubleClick" {
-                try send(mouse(down, at: location), mouse(up, at: location),
-                         mouse(down, at: location, count: 2), mouse(up, at: location, count: 2))
-            } else {
-                try send(mouse(down, at: location), mouse(up, at: location))
+            func pause(_ milliseconds: UInt64) async { try? await Task.sleep(nanoseconds: milliseconds * 1_000_000) }
+            let note = action == "move" ? nil : Self.note(at: location, in: CGWindowListCopyWindowInfo(
+                [.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? [])
+            try send(mouse(.mouseMoved, at: location, count: 0))
+            if action == "move" { return Reply(ok: true) }
+            // The Mac takes a press as a hand makes it: move, a moment, down, a moment, up.
+            var held = location
+            func press(_ count: Int64) async throws {
+                await pause(16)
+                let up = mouse(kinds.up, at: location, count: count)
+                try send(mouse(kinds.down, at: location, count: count))
+                // Whatever happens next, the button does not stay down.
+                var released = false
+                defer { if !released { up?.post(tap: .cghidEventTap) } }
+                await pause(30)
+                if let end {
+                    let destination = Self.location(end, in: bounds)
+                    for step in 1...12 {
+                        let part = CGFloat(step) / 12
+                        held = CGPoint(x: location.x + (destination.x - location.x) * part,
+                                       y: location.y + (destination.y - location.y) * part)
+                        try send(mouse(kinds.drag, at: held))
+                        await pause(8)
+                    }
+                    await pause(30)
+                }
+                up?.location = held
+                try send(up)
+                released = true
             }
+            if action == "doubleClick" {
+                try await press(1)
+                try await press(2)
+            } else {
+                try await press(action == "secondClick" ? 2 : 1)
+            }
+            return Reply(ok: true, note: note)
         case .scroll(let point, let dy):
             guard let location = point.map({ Self.location($0, in: bounds) }) ?? CGEvent(source: nil)?.location,
                   bounds.contains(location) else { throw Failure("Move the pointer to the main display first.") }
