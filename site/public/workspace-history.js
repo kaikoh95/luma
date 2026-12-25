@@ -51,7 +51,7 @@ export function workspaceHistory({host, state, send, run, say, ask = question =>
   const button = (text, press) => {
     const element = make('button', text)
     element.type = 'button'
-    element.className = 'minor'
+    element.className = 'btn'
     element.onclick = press
     return element
   }

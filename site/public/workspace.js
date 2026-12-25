@@ -1315,7 +1315,7 @@ moveDialog.oncancel=event=>{event.preventDefault();closeMove()}
 moveDialog.onclose=()=>{if(!moveDialog.open) closeMove()}
 function button(parent,label,action,minor=true){
   const el=node('button',label)
-  if(minor) el.className='minor'
+  el.className=minor?'btn':'btn primary'
   el.onclick=()=>run(action)
   parent.append(el)
 }
@@ -1330,7 +1330,7 @@ function renderDestinations(state){
   const rows=(state.destinations||[]).map(r=>node('p',(actionNames[r.action]||r.action)+' · '+name(r.target)))
   const edit=node('button','Saved destinations')
   edit.type='button'
-  edit.className='minor'
+  edit.className='btn'
   edit.onclick=()=>run(()=>destinationCommand('dest-edit',''),false)
   $('destinations').replaceChildren(...rows,edit)
 }
@@ -1374,7 +1374,7 @@ function addScreenControl(card,id,access){
   const target=screenTarget(access,id)
   if(!target) return
   const control=node('button')
-  control.className='minor'
+  control.className='btn'
   control.dataset.screenTarget=id
   control.disabled=true
   labelScreenControl(control,target)
@@ -1674,7 +1674,7 @@ function render(state){
     if(phone) card.append(node('small',phone))
     if(d.online && d.capabilities.length){
       const chat=node('button','Chat on '+d.name)
-      chat.className='minor'
+      chat.className='btn'
       // The computer that answers has another ID in the list of the chat.
       chat.onclick=async()=>{
         const listed=d.id==='mac' && await engineShell?.shell.engine?.call('providers.list',{}).catch(()=>null)
@@ -1752,6 +1752,7 @@ function waitForPool(selected){
   if(selected.locked){
     content.append(node('h2','Unlock this Constellation'),node('p','In a trusted browser, open this Constellation and choose Save browser key from your account menu. Select that file here. Luma checks the file on this device.'))
     const file=node('input'),choose=node('button','Choose key file'),message=node('p')
+    choose.className='btn primary'
     file.type='file'
     file.hidden=true
     file.accept='.lumakey'

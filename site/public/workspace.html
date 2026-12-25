@@ -69,7 +69,7 @@
     </div>
     <div class="la-header-actions">
       <div data-notification-control hidden></div>
-      <button id="account-login" type="button" class="primary" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5M3 12h12m-4-4 4 4-4 4"/></svg>Login</button>
+      <button id="account-login" type="button" class="btn primary" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5M3 12h12m-4-4 4 4-4 4"/></svg>Login</button>
       <div id="account">
         <button id="account-button" aria-label="Account" title="Account" aria-controls="account-panel" aria-expanded="false" aria-describedby="update-status"><i data-icon="user"></i><span class="member-account-label">Account</span></button>
         <span class="sr-only" id="update-status" role="status" aria-atomic="true"></span>
@@ -82,7 +82,7 @@
             <a href="/workspace" target="_blank" rel="noopener noreferrer" aria-describedby="update-hint">Open latest workspace <i data-icon="arrow"></i></a>
           </div>
           <div class="pool-choice linked">
-            <label for="pool-picker">Constellation</label>
+            <label class="field" for="pool-picker">Constellation</label>
             <div class="picker"><i data-icon="layers"></i><select id="pool-picker"></select><i data-icon="down"></i></div>
           </div>
           <button class="linked" data-nav="account"><i data-icon="user"></i>Account</button>
@@ -100,25 +100,25 @@
   <section id="load-failed" hidden>
     <h1>Workspace unavailable</h1>
     <p>Check your connection, then try opening your workspace again.</p>
-    <a class="primary" href="/workspace">Try again</a>
+    <a class="btn primary" href="/workspace">Try again</a>
   </section>
   <main id="signin" aria-labelledby="auth-title" hidden>
     <img src="/orb.webp" alt="" width="84" height="84">
     <h1 id="auth-title">Sign in to Luma</h1>
     <p id="auth-subtitle">Access your workspace, devices and chats.</p>
     <p id="signin-next" hidden></p>
-    <button type="button" class="primary" id="auth-passport" hidden>
+    <button type="button" class="btn primary" id="auth-passport" hidden>
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6.5 19a5 5 0 0 1-.9-9.9A6.5 6.5 0 0 1 18.4 10a4.5 4.5 0 0 1-.9 9Z"/><circle cx="12" cy="12" r="9" stroke-dasharray="42 15"/></svg>
       Continue with kaikoh.io
     </button>
-    <a class="primary" id="workspace-login" href="/#signin-workspace">Sign in to your workspace <i data-icon="arrow"></i></a>
+    <a class="btn primary" id="workspace-login" href="/#signin-workspace">Sign in to your workspace <i data-icon="arrow"></i></a>
     <a id="workspace-signup" href="/#signup-workspace" hidden>Create an account</a>
     <p id="auth-error" role="alert" hidden></p>
     <p id="auth-privacy">Pair a computer to run tasks on it. <a href="/privacy">Privacy policy</a></p>
   </main>
   <section id="connect" aria-labelledby="connect-title" hidden>
     <div class="setup-page">
-      <button type="button" class="quiet" id="back-desk" hidden><i data-icon="back"></i>Back to workspace</button>
+      <button type="button" class="btn quiet" id="back-desk" hidden><i data-icon="back"></i>Back to workspace</button>
       <div class="intro">
         <div class="connect-mark"><img src="/orb.webp" alt="" width="64" height="64"><i data-icon="layers"></i></div>
         <h1 id="connect-title" tabindex="-1">Connect your computer</h1>
@@ -127,23 +127,23 @@
       <article class="setup-step">
         <div>
           <form id="join">
-            <label for="link">Code from your computer</label>
-            <div class="row"><input id="link" type="text" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" required autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="1024" aria-describedby="join-care"><button>Connect</button></div>
+            <label class="field" for="link">Code from your computer</label>
+            <div class="row"><div class="field grow"><input id="link" type="text" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" required autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="1024" aria-describedby="join-care"></div><button class="btn primary">Connect</button></div>
           </form>
           <p id="join-care">Only enter a code shown on your own computer.</p>
         </div>
       </article>
       <details class="setup-step">
         <summary>Other ways</summary>
-        <button id="show-computers" class="minor" type="button" aria-haspopup="dialog"><i data-icon="monitor"></i>Signed-in computers</button>
-        <label class="browser-lock"><input id="link-private" type="checkbox" checked><span><b>Require a browser key</b><small>Save the key file from <b>Settings</b>. Another browser needs your sign-in and this file.</small></span></label>
+        <button id="show-computers" class="btn" type="button" aria-haspopup="dialog"><i data-icon="monitor"></i>Signed-in computers</button>
+        <label class="check browser-lock"><input id="link-private" type="checkbox" checked><span><b>Require a browser key</b><small>Save the key file from <b>Settings</b>. Another browser needs your sign-in and this file.</small></span></label>
         <h2>Set up a coordinator</h2>
         <p>Open <a href="/install">Luma for desktop</a> and sign in. For manual setup, create a coordinator code here and paste it in Luma.</p>
         <div class="row">
-          <button id="issue" class="minor"><i data-icon="monitor"></i>Connect coordinator</button>
-          <button id="copy" hidden><i data-icon="copy"></i>Copy private code</button>
+          <button id="issue" class="btn"><i data-icon="monitor"></i>Connect coordinator</button>
+          <button id="copy" class="btn primary" hidden><i data-icon="copy"></i>Copy private code</button>
         </div>
-        <input id="ticket" type="password" readonly hidden aria-label="One-time code" autocomplete="off">
+        <div class="field"><input id="ticket" type="password" readonly hidden aria-label="One-time code" autocomplete="off"></div>
         <small id="expires"></small>
         <p class="note"><i data-icon="shield"></i><span>Use a portal you trust. It supplies the code your browser runs. For standard links, the portal operator can decrypt access details and web chats. The owner decides which machines and actions you can use. <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></span></p>
       </details>
@@ -160,14 +160,14 @@
     <p id="computer-description"></p>
     <strong id="device-code" hidden></strong>
     <p id="computer-help"></p>
-    <label class="browser-lock" id="pair-lock" hidden><input id="pair-private" type="checkbox" checked><span><b>Require a browser key</b><small>Save the encrypted file for other browsers or after clearing site data. Turn this off for a standard link that the portal operator can decrypt.</small></span></label>
+    <label class="check browser-lock" id="pair-lock" hidden><input id="pair-private" type="checkbox" checked><span><b>Require a browser key</b><small>Save the encrypted file for other browsers or after clearing site data. Turn this off for a standard link that the portal operator can decrypt.</small></span></label>
     <ul id="computer-list" aria-label="Signed-in computers" hidden></ul>
     <p id="computer-reply" role="status" aria-atomic="true"></p>
     </div>
     <footer class="luma-modal-foot">
-      <button id="computer-refresh" class="minor" hidden><i data-icon="refresh"></i>Refresh computers</button>
-      <button id="computer-close" class="minor">Cancel</button>
-      <button id="computer-confirm" aria-describedby="computer-description computer-help" hidden></button>
+      <button id="computer-refresh" class="luma-modal-action" hidden><i data-icon="refresh"></i>Refresh computers</button>
+      <button id="computer-close" class="luma-modal-action">Cancel</button>
+      <button id="computer-confirm" class="luma-modal-action primary" aria-describedby="computer-description computer-help" hidden></button>
     </footer>
   </dialog>
   <dialog id="backup-browser" class="luma-modal luma-sheet" data-size="small" aria-labelledby="backup-title">
@@ -176,9 +176,9 @@
     <p>Keep this encrypted file somewhere private. To open this Constellation in another browser, sign in with this account and choose the file there.</p>
     <p>Without a trusted browser or backup, you’ll need to pair again. A new link won’t reopen this link’s protected chat history.</p>
     </div>
-    <footer class="luma-modal-foot"><button class="minor" id="backup-close">Later</button><button id="backup-save">Save key file</button></footer>
+    <footer class="luma-modal-foot"><button class="luma-modal-action" id="backup-close">Later</button><button class="luma-modal-action primary" id="backup-save">Save key file</button></footer>
   </dialog>
-  <section id="computer-state" role="status" hidden><div class="setup-page"><div class="intro"><div class="connect-mark"><img src="/orb.webp" alt="" width="64" height="64"><i data-icon="layers"></i></div><p></p><a class="primary" hidden>Download Luma</a></div></div></section>
+  <section id="computer-state" role="status" hidden><div class="setup-page"><div class="intro"><div class="connect-mark"><img src="/orb.webp" alt="" width="64" height="64"><i data-icon="layers"></i></div><p></p><a class="btn primary" hidden>Download Luma</a></div></div></section>
   <main id="desk" hidden>
     <button class="veil" aria-label="Close sidebar" tabindex="-1"></button>
     <aside id="rail" aria-label="Workspace sidebar">
@@ -253,19 +253,19 @@
                 <button id="handoff-view" type="button" aria-controls="chat-remote-dialog" aria-haspopup="dialog" hidden>View screen</button>
                 <button id="handoff-stop" type="button" aria-describedby="handoff-screen-note" hidden>Stop sharing</button>
               </div>
-              <div id="handoff-response" hidden>
+              <div id="handoff-response" class="field" hidden>
                 <label for="handoff-answer">Your answer</label>
                 <textarea id="handoff-answer" rows="3" maxlength="1000" dir="auto" autocomplete="off"
                   autocorrect="off" spellcheck="false" aria-describedby="handoff-message handoff-help"></textarea>
               </div>
               <div class="row">
-                <button id="handoff-confirm" type="button" aria-describedby="handoff-message handoff-facts handoff-help"></button>
-                <button id="handoff-takeover" type="button" class="minor" aria-describedby="handoff-message handoff-facts handoff-help" hidden>Take over tab</button>
-                <button id="handoff-decline" type="button" class="minor">Decline</button>
+                <button id="handoff-confirm" class="btn primary" type="button" aria-describedby="handoff-message handoff-facts handoff-help"></button>
+                <button id="handoff-takeover" type="button" class="btn" aria-describedby="handoff-message handoff-facts handoff-help" hidden>Take over tab</button>
+                <button id="handoff-decline" type="button" class="btn">Decline</button>
               </div>
             </div>
             <p id="handoff-status" tabindex="-1" role="status" aria-atomic="true"></p>
-            <button id="handoff-check" type="button" class="minor" hidden>Check again</button>
+            <button id="handoff-check" type="button" class="btn" hidden>Check again</button>
           </section>
         </div>
         <section id="work-preview" aria-label="Preview in chat" hidden></section>
@@ -277,12 +277,12 @@
       </section>
 
       <section class="page" data-page="machines" hidden>
-        <div class="page-title"><h1>Constellation</h1><span id="machine-summary"></span><button id="accounts-pair" type="button" aria-haspopup="dialog" hidden><i data-icon="plus"></i>Add a computer</button></div>
+        <div class="page-title"><h1>Constellation</h1><span id="machine-summary"></span><button id="accounts-pair" class="btn primary" type="button" aria-haspopup="dialog" hidden><i data-icon="plus"></i>Add a computer</button></div>
         <div data-constellation="remote"></div>
         <p>Choose a paired computer for chat. Signing in alone doesn’t grant access.</p>
         <div id="machines"></div>
         <div id="accounts"><div id="account-details"></div></div>
-        <button type="button" class="minor" id="move-coordinator" aria-haspopup="dialog" aria-controls="move-dialog" hidden>Change coordinator</button>
+        <button type="button" class="btn" id="move-coordinator" aria-haspopup="dialog" aria-controls="move-dialog" hidden>Change coordinator</button>
       </section>
       <section class="page" data-page="overview" id="overview" aria-label="Workspace" hidden></section>
       <section class="page" data-page="chats" id="chat-library" hidden></section>
@@ -294,15 +294,15 @@
       <section class="page" data-page="advanced" id="advanced" aria-labelledby="advanced-title" hidden>
         <div class="library-head"><h1 id="advanced-title" tabindex="-1">Advanced</h1></div>
         <div class="advanced-picker">
-          <label for="advanced-machine">Machine</label>
+          <label class="field" for="advanced-machine">Machine</label>
           <select id="advanced-machine" aria-describedby="advanced-status" disabled></select>
           <span id="advanced-status" role="status">Checking your machines…</span>
         </div>
         <div class="desktop-card" id="advanced-sharing" hidden>
           <div class="screen-info"><h2>Screen sharing</h2><p id="advanced-guide" class="meta" role="status"></p></div>
           <div class="screen-actions">
-            <button id="advanced-screen" type="button" class="minor" hidden>Request control</button>
-            <button id="advanced-stop" type="button" class="minor" hidden>Stop sharing</button>
+            <button id="advanced-screen" type="button" class="btn" hidden>Request control</button>
+            <button id="advanced-stop" type="button" class="btn" hidden>Stop sharing</button>
           </div>
           <div class="screen-help" id="advanced-help"></div>
         </div>
@@ -396,7 +396,7 @@
             <h2 id="headline">Your Constellation</h2>
             <p id="pool-duration" hidden></p>
             <p>Keep your coordinator online for chat. Switch Constellations in the account menu.</p>
-            <button class="minor" id="link-pool"><i data-icon="plus"></i>Link another Constellation</button>
+            <button class="btn" id="link-pool"><i data-icon="plus"></i>Link another Constellation</button>
           </div>
         </article>
         <article class="setting">
@@ -413,7 +413,7 @@
           <div>
             <h2>Remove this Constellation</h2>
             <p>This revokes access across your signed-in browsers. Files and activity records can remain on your machines.</p>
-            <button id="disconnect" class="destructive">Remove Constellation access for this account</button>
+            <button id="disconnect" class="btn danger">Remove Constellation access for this account</button>
           </div>
         </article>
         </details>
@@ -434,7 +434,7 @@
           <div>
             <div class="row">
               <h2 id="run-alert-title" class="grow">Agent task alerts</h2>
-              <button type="button" class="minor" id="run-alert-toggle" role="switch" aria-checked="false"
+              <button type="button" class="btn" id="run-alert-toggle" role="switch" aria-checked="false"
                 aria-labelledby="run-alert-title" aria-describedby="run-alert-help run-alert-state">Off</button>
             </div>
             <p id="run-alert-help">Keep this tab open. While it’s hidden, Luma alerts you when a task in a chat you opened here finishes, needs review or awaits your input. Alerts hide task details. No push service or service worker is used.</p>

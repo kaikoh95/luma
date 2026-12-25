@@ -7,18 +7,17 @@
 .wa-linked{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;width:100%;background:var(--paper);border-radius:12px;padding:12px}
 .wa-linked svg{color:var(--teal)}
 .wa-linked small{margin-top:5px}
-#accounts a.minor{display:inline-flex;align-items:center;justify-content:center;padding:11px 16px;border-radius:12px;font-weight:550;min-height:44px;font-size:13px}
+#accounts a.btn{min-height:44px}
 #wa-dialog .luma-modal-body{display:block;padding-bottom:max(18px,env(safe-area-inset-bottom))}
-#wa-dialog :is(label,select,input,small,p,.row){margin-top:12px;display:block}
-#wa-dialog :is(select,input){font-size:16px;color:inherit;background:var(--paper);border:1px solid var(--line);padding:10px;border-radius:12px;width:100%;text-overflow:ellipsis}
+#wa-dialog :is(.field,small,p,.row){margin-top:12px}
 #wa-dialog .row{display:flex;gap:10px;margin-top:20px}
 #wa-dialog button,#accounts-pair,#accounts button{min-height:44px}
 #wa-dialog .wa-choice{
   display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;
   border:1px solid var(--line);width:100%;margin-top:12px;padding:16px 14px;text-align:left;
-  color:var(--ink);font-size:15px
+  color:var(--ink);font-size:15px;background:var(--paper)
 }
-#wa-dialog .wa-choice:not(.minor){background:var(--paper)}
+#wa-dialog #wa-create{background:var(--mint)}
 #wa-dialog .wa-choice:hover{border-color:var(--teal)}
 #wa-dialog .wa-choice small{margin-top:4px;font-weight:420;color:var(--copy)}
 #wa-dialog .wa-choice svg:first-child{width:22px;height:22px}
