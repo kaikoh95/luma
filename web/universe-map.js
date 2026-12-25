@@ -48,6 +48,8 @@ const THEMES=4
 const CELL={width:112,height:96}
 const DOTS=.5
 const LEAST=.1
+// How long a finger rests on an entry before it takes it along.
+const HOLD=350
 // Where the stars stand on the lower half of the layer, in degrees from the right. The lowest point stays free.
 function starAngles(count){
   const left=Math.ceil(count/2)
@@ -1588,6 +1590,9 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
     inner.board.setAttribute('aria-busy','false')
     gestures=createGestures({element:parts.viewport,hit,view,begin,move,commit,cancel,pan,pinch:true,
       // The point under the two fingers stays where it stands on the screen.
+      // A finger moves the map at once. An entry or a theme goes with it only after it has rested there; on a map
+      // that cannot be edited, never.
+      wait:(session,type)=>type!=='touch'?0:!session?Infinity:session.type==='node'?HOLD:0,
       zoom({scale,at}){
         const before=paged(at)
         parts.zoomTo(scale)
