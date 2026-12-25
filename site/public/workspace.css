@@ -189,6 +189,10 @@ label{font-size:13px;font-weight:540}
 #chat:has(.expanded){overflow:visible;isolation:auto}
 
 .page{width:var(--workspace-width);margin:clamp(12px,5vh,56px) auto 56px}
+/* A list that draws only the rows in sight needs a height. These pages take the rest of the window, and keep enough for
+   a few rows on a low one, where the page scrolls. */
+.page:has(>div>:is(.storage-page,.clip-page,.note-page-root)){display:flex;flex:1 0 auto;flex-direction:column;min-height:480px}
+.page>div>:is(.storage-page,.clip-page,.note-page-root){flex:1 1 0}
 .page-title{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px}
 .page-title span{font-size:13px;color:var(--dim)}
 .page>p{font-size:15px;margin-bottom:24px}

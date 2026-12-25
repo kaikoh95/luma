@@ -124,3 +124,16 @@ test('with agents in the state the People page mounts connected-agents and parks
   const portal = assets()
   assert.ok(portal.pages.has('/workspace-products.js'))
 })
+
+test('the portal gives the pages that draw only the rows in sight a height', () => {
+  const css = read('site/public/workspace.css')
+  const rule = start => css.split('\n').find(line => line.startsWith(start)) ?? ''
+  const page = rule('.page:has(>div>:is(.storage-page')
+  const root = rule('.page>div>:is(.storage-page')
+  for (const name of ['storage-page', 'clip-page', 'note-page-root']) {
+    assert.ok(page.includes('.' + name), name + ' stands in a page that fills the window')
+    assert.ok(root.includes('.' + name), name + ' fills that page')
+  }
+  assert.match(page, /min-height:\d+px/)
+  assert.match(root, /flex:1 1 0/)
+})
