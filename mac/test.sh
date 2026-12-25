@@ -50,6 +50,8 @@ trap 'rm -rf "$tmp"' EXIT
 compiler=(xcrun swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -parse-as-library)
 "${compiler[@]}" Action/Catalog.swift Action/Request.swift Action/Assist.swift Action/AssistButton.swift Launcher/ShareDisplay.swift Tests/AssistButtonTests.swift -o "$tmp/assist-button-tests"
 "$tmp/assist-button-tests"
+"${compiler[@]}" Action/Unlock.swift Launcher/ShareDisplay.swift Tests/UnlockTests.swift -o "$tmp/unlock-tests"
+"$tmp/unlock-tests"
 if [[ -f VirtualMonitor.m ]]; then
     xcrun clang -target "$(uname -m)-apple-macos14.0" -fobjc-arc -c VirtualMonitor.m -o "$tmp/VirtualMonitor.o"
     "${compiler[@]}" -D LUMA_VIRTUAL_DISPLAY -import-objc-header VirtualMonitor.h Launcher/VirtualMonitor.swift \

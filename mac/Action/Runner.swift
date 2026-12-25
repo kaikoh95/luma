@@ -144,6 +144,10 @@ struct LumaAction {
         let response: Response
         do {
             let arguments = Array(CommandLine.arguments.dropFirst())
+            if arguments == ["--unlock"] {
+                UnlockHelper.serve()
+                return
+            }
             if arguments == ["--frames"] {
                 try? await readFrames()
                 return
