@@ -359,7 +359,8 @@ test('each entry of part 5h loads its file once and gets the seed of its contrac
   const shortcuts = sidebar.split('const shortcutPages=')[1].split('\n')[0]
   assert.equal(count(shortcuts, 'storage'), 0)
   assert.equal(count(sidebar, "item(['storage','Storage','Archive'])"), 1)
-  assert.equal(count(text(web('index.html')), 'storage'), 0)
+  // The one other way there is the Backups row of Settings, which stands where the sidebar's row does.
+  assert.equal(count(text(web('index.html')), 'data-do="storage"'), 1)
   assert.equal(count(page, 'data-nav="storage"'), 0)
   assert.equal(count(app, "sidebarStorage(!!engineShell?.on('storage'))"), 1)
   assert.equal(count(workspace, "sidebarStorage(!!(latest?.engine && engineShell?.on('storage')))"), 1)

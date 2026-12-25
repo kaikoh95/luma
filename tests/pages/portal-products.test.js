@@ -87,12 +87,15 @@ test('a sign-out drops what was held', async () => {
   assert.deepEqual(calls, ['load', 'mount', 'dispose'])
 })
 
-test('each setting has one entry: the chat dialog holds help, alerts, destinations and history. The portal types no key', () => {
-  const dialog = html.split('<dialog id="workspace-preferences"')[1].split('</dialog>')[0]
-  for (const heading of ['How chat works', 'Agent task alerts', 'Action destinations', 'Chat history'])
-    assert.equal(count(dialog, heading), 1, heading)
-  for (const other of ['agent-setup', 'agent-provider', 'type="password"', '<input'])
-    assert.equal(count(dialog, other), 0, other)
+test('each setting has one entry: the one Settings page has the five sections of the app. The portal types no key', () => {
+  const page = html
+    .split('data-page="settings" id="workspace-account"')[1]
+    .split('<footer class="workspace-resources"')[0]
+  const headings = [...page.matchAll(/<h2(?![^>]*methods)[^>]*>([^<]+)<\/h2>/g)].map(found => found[1])
+  assert.deepEqual(headings, ['You', 'AI', 'Devices', 'Clipboard', 'Data'])
+  for (const held of ['Agent task alerts', 'Saved destinations', 'Remove Constellation access for this account'])
+    assert.equal(count(page, held), 1, held)
+  for (const other of ['agent-provider', 'type="password"', '<input']) assert.equal(count(page, other), 0, other)
   assert.equal(count(html, 'id="agent-setup"'), 1)
   assert.equal(count(html, 'data-nav="usage"'), 1)
   // The page of Luma intelligence gets no form for keys here.
@@ -136,4 +139,13 @@ test('the portal gives the pages that draw only the rows in sight a height', () 
   }
   assert.match(page, /min-height:\d+px/)
   assert.match(root, /flex:1 1 0/)
+})
+
+test('the app and the portal call the sections of Settings the same', () => {
+  const heads = text => [...text.matchAll(/<h2(?![^>]*methods)[^>]*>([^<]+)<\/h2>/g)].map(found => found[1])
+  const app = read('web/index.html').split('id="settings-index"')[1].split('</footer>')[0]
+  const portal = html
+    .split('data-page="settings" id="workspace-account"')[1]
+    .split('<footer class="workspace-resources"')[0]
+  assert.deepEqual(heads(portal), heads(app))
 })

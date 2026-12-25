@@ -147,7 +147,7 @@ export function universeRuntime(hub,cloud,{fetcher=fetch,keychain}={}){
   const local={...own,connection:()=>own.connection().then(value=>({...value,store:noticed(value.store,()=>changed('local'))}))}
   const tasks=new WeakMap(),requests=new Map()
   let revision=0
-  const owner=self=>cloud.signedIn && (self===baseId || cloud.pairingOwner(self))
+  const owner=self=>cloud.signedIn && (self===baseId || cloud.engineOwner(self))
   const allowed=self=>owner(self) && !!hub.data.cloud?.universeAccount
   const account=()=>(cloud.signedIn && hub.data.cloud?.universeAccount) || null
   let bound=account()

@@ -391,7 +391,7 @@ let methodsVersion=0
 async function renderAccountMethods(){
   const panel=$('#passport-settings')
   const cloud=state.cloud
-  const visible=view==='account' && cloud?.signedIn===true && ownerRow({})
+  const visible=(view==='settings' || view==='account') && cloud?.signedIn===true && ownerRow({})
   if(!panel || !changed('account-methods',[visible,cloud?.machineId,cloud?.email,cloud?.methods,cloud?.profileUpdated])) return
   const version=++methodsVersion
   panel.hidden=!visible
@@ -427,10 +427,11 @@ function renderRail(waiting,attention){
     $('#local-badge').hidden=$('#account-signin').hidden=!hasSync || signedIn
     $('#signout').hidden=$('#desktop-signout-note').hidden=!hasSync || !signedIn || !state.cloud.machineId
     entry.hidden=!hasSync
-    entry.querySelector('span').textContent=signedIn?'Manage Luma sync':'Pair'
+    entry.querySelector('.settings-value').textContent=signedIn?(state.cloud.paired?'Paired':'Signed in'):'Off'
     entry.dataset.do=signedIn?'cloud-info':'cloud-sign-in'
   }
   renderAccountMethods()
+  renderSettings()
   pairing.found($('#found-devices'))
   $('#found-devices').hidden=!['home','pool'].includes(view)
   if(changed('devices',[state.devices,state.linkedMac?.accountName,state.linkedMac?.online])){
@@ -447,13 +448,11 @@ function renderRail(waiting,attention){
   if(changed('nav',view)){
     const child=['activity','install'].includes(view)
     selectSidebarPage(view)
-    $('#settings-index').hidden=view!=='settings'
+    $('#settings-index').hidden=view!=='settings' && view!=='account'
     $('#settings-permissions').hidden=!handlers?.lumaPermissions
-    $('#workspace-account').hidden=view!=='account'
-    if(view==='account') $('#workspace-account').scrollTop=0
     content.hidden=view==='settings'||view==='account'
     $('#workspace>.settings-back').hidden=!child
-    if(view==='settings') $('#settings-index').scrollTop=0
+    if(view==='settings'||view==='account') $('#settings-index').scrollTop=0
   }
 }
 function renderControls(){
@@ -1009,6 +1008,8 @@ function clipPlace(){
     content.innerHTML=state.clipPaste===undefined?media.render():'<div id="clip-results"></div>'
     clipDrawn=content.firstChild
     content.querySelector('.filter-bar')?.remove()
+    // The page of v1 draws its own search field.
+    content.querySelector('#search')?.remove()
     $('#clip-summary')?.replaceChildren()
     const more=$('#clip-more')
     if(more) more.hidden=true
@@ -1049,7 +1050,7 @@ $('#preview-open').onclick=async()=>{
   }catch{toast('Could not open the preview. Try reopening Luma.')}
 }
 const lumaError='That is not available now.'
-const assistant=mountConductor({chatFrame:()=>chats,navigate:navigateLuma,screen:()=>assist.appTask(),settings:requestAgentSetup})
+const assistant=mountConductor({chatFrame:()=>chats,navigate:navigateLuma,screen:()=>assist.appTask()})
 async function navigateLuma({page}){
   const dest=({organizer:'notes',machines:'pool',clips:'clipboard'})[page]||page
   if(!online || !ownerRow({}) || !ownerScreens.includes(dest) || overlays.includes(dest) || dialog.open) return
@@ -1480,43 +1481,6 @@ function close(sync=true){
 function confirmModal(title,description,action,label,id){
   modal(title,`<p>${description}</p><div class="row">${button(action,label,'danger',id)}${button('close','Cancel')}</div>`)
 }
-function preferences(){
-  const ai=withAI()?state.intelligence?.name||providerBadge(state.intelligence):'Set up Chat'
-  modal('Chat and profile',`<button data-do="agent-setup" class="agent-settings">${icon('Layers3')}<span>Luma intelligence<small>Models by feature · ${esc(ai)}</small></span>${icon('ChevronRight')}</button>
-    <section class="model-settings" aria-label="AI settings"></section>
-    <div class="profile-fields">
-    <label for="name">Your first name</label><input id="name" maxlength="80" autocomplete="name" value="${esc(state.profile?.name||'')}"></div>
-    <label class="check"><input type="checkbox" id="character" ${localStorage.getItem('plain')==='true'?'':'checked'}>Animated character</label>
-    <div class="row" data-actions>${button('save-settings','Save settings','primary')}${button('clip-settings','Clipboard sync')}</div>
-    <details class="local-history"><summary>Local history</summary>
-      <p class="meta">Clearing history removes this browser’s chats and the coordinator’s finished requests. Goals, notes, timers, shared clips and separate web workspace chats stay.</p>
-      ${button('clear-history','Clear history','danger')}</details>`)
-  $('#modal .modal-body').append($('#settings-help').content.cloneNode(true))
-  picker=modelPicker({root:$('#modal .model-settings'),api,dialog,icon,state:()=>state,refresh})
-  // Folded here, under the name it had: the keys are one part of this dialog.
-  const manual=$('#modal #model-manual')
-  manual.open=false
-  manual.querySelector('summary').textContent='Manual AI provider · '+providerBadge(state.intelligence)
-  const scope=$('#modal #model-scope')
-  if(state.engine) api('engine',{entry:'providers.list',input:{}}).then(({value})=>{
-    if(!scope.isConnected) return
-    scope.insertAdjacentHTML('beforebegin','<label class="check"><input type="checkbox" id="ai">Luma intelligence is on</label>')
-    const box=$('#modal #ai')
-    box.checked=box.defaultChecked=value.on
-  }).catch(()=>{}) // Only the owner may read or turn it.
-}
-async function saveSettings(){
-  const active=picker,name=$('#name').value.trim()
-  const plain=String(!$('#character').checked)
-  if(/[\p{C}]/u.test(name)) throw Error('Your name has a character that cannot be used.')
-  if(!await active?.save()) return
-  const on=$('#modal #ai')
-  if(on && on.checked!==on.defaultChecked) await api('engine',{entry:'providers.choose',input:{name:'providers.on',value:on.checked}})
-  await api('edit',{kind:'profile',name})
-  localStorage.setItem('plain',plain)
-  await refresh(true)
-  if(active===picker && dialog.open) close()
-}
 // The one form that takes a key: under today's dialog of Luma intelligence, or alone where that one is refused.
 function connectionsForm(alone){
   if(alone) modal('Luma intelligence','','medium')
@@ -1535,19 +1499,38 @@ async function saveKeys(){
   await refresh(true)
   if(active===picker && dialog.open) close()
 }
-function clipSettings(){
-  modal('Clipboard sync',`<p>Share text, images and files across linked devices and web workspaces on your account.</p>
-    <p class="meta">Desktop apps need a direct connection with sync turned on. Your linked web workspaces can view, copy and download shared clips, including automatic captures.</p>
-    <label class="check"><input type="checkbox" id="enabled" ${state.clipSync?'checked':''}>Enable shared clipboard</label>
-    <div id="clip-policy"></div>
-    ${handlers?.lumaClipboard?`<label class="check"><input type="checkbox" id="automatic" ${state.profile.autoClip?'checked':''} ${state.clipSync?'':'disabled'}>Automatically share new text copies</label>
-    <p class="meta">Includes new text delivered by Apple Universal Clipboard while Luma is running. Filters can miss sensitive text.</p>
-    <label class="check"><input type="checkbox" id="automatic-media" ${state.profile.autoMedia?'checked':''} ${state.clipSync?'':'disabled'}>Automatically share copied images and files</label>
-    <p class="meta">Includes incoming clipboard images and entire local files, up to 32 MiB each. This can include confidential documents. Leave off to choose each file.</p>`:
-    '<p class="meta">Paste to share manually here. Luma.app on Mac also supports optional automatic capture.</p>'}
-    <p class="meta">Turning off sync hides this device’s clips from the web workspace. Existing clips stay on the coordinator until deleted or expired.</p>
-    <div class="row">${button('save-clips','Save','primary')}${state.clipSync?button('clear-clips','Clear shared clips','danger'):''}</div>`)
+// The rows of the Settings page save themselves. The clipboard's own are drawn here, again only when a saved value
+// changes, so that a question that is open stays open.
+// The Constellation's name of its owner, and else the name the greeting uses.
+function shownName(){
+  const owner=state.accounts?.find(a=>a.id===state.account.id)
+  return (ownerRow({}) && owner?.name) || state.profile.name || state.account.name || ''
+}
+function renderSettings(){
+  if(view!=='settings' && view!=='account') return
+  $('#name-value').textContent=shownName()
+  $('#plain-set').hidden=localStorage.getItem('plain')!=='true'
+  $('#settings-backups').hidden=!engineShell?.on('storage')
+  const form=$('#clip-form'),copies=!!handlers?.lumaClipboard
+  if(!changed('clip-form',[copies,state.clipSync,state.clipRetentionDays,state.profile.autoClip,state.profile.autoMedia]) &&
+    form.childElementCount) return
+  const tick=(id,name,words,on,off)=>'<label class="settings-row">'+icon(name)+'<span class="settings-label">'+words+
+    '</span><span class="settings-value"></span><input type="checkbox" id="'+id+'"'+(on?' checked':'')+(off?' disabled':'')+'></label>'
+  form.innerHTML=tick('enabled','Clipboard','Share clipboard',state.clipSync)+
+    (copies?tick('automatic','AlignLeft','Share copied text by itself',state.profile.autoClip,!state.clipSync)+
+      tick('automatic-media','Image','Share copied images and files by itself',state.profile.autoMedia,!state.clipSync):'')+
+    '<div id="clip-policy"></div><button type="button" data-do="save-clips" hidden>Save</button>'
   media.settings($('#enabled'),true)
+}
+async function saveName(){
+  const name=$('#your-name').value.trim()
+  if(!name || /[\p{C}]/u.test(name)) throw Error('Enter a name.')
+  await api('edit',{kind:'profile',name})
+  const owner=state.accounts?.find(a=>a.id===state.account.id)
+  if(ownerRow({}) && owner && owner.name!==name) await post('accounts',{op:'rename',accountId:owner.id,name})
+  close()
+  await refresh(true)
+  toast('Name saved')
 }
 const workspaceURL='https://luma.kaikoh.io/workspace'
 const workspaceLink=(label,fragment='')=>`<a id="workspace-signin" href="${esc(workspaceURL+fragment)}" target="_blank" rel="noopener noreferrer" class="btn">${label}${icon('ArrowUpRight')}</a>`
@@ -1899,12 +1882,16 @@ async function command(action,id='',pointer=false){
     case 'mac-permissions':
       if(handlers?.lumaPermissions){close();handlers.lumaPermissions.postMessage(action==='mac-full-control'?'fullControl':'open')}
       break
-    case 'preferences':
-      preferences();break
+    case 'preferences':return openSetupEntry()
+    case 'edit-name':
+      modal('Your name','<label class="field">Name<input id="your-name" maxlength="60" autocomplete="name" value="'+
+        esc(shownName())+'"></label><div class="row">'+button('save-name','Save','primary')+button('close','Cancel')+'</div>')
+      break
+    case 'save-name':await saveName();break
+    case 'show-character':localStorage.removeItem('plain');$('#plain-set').hidden=true;render();break
     case 'save-keys':await saveKeys();break
     case 'settings':navigate('settings');break
     case 'account-page':navigate('account');break
-    case 'save-settings':await saveSettings();break
     case 'clear-history':confirmModal('Clear local history?','This removes local messages, their Agent files and finished receipts. Portal messages stay in the portal. Active tasks keep running and remain available to stop.','erase','Clear history');break
     case 'erase':
       await post('edit',{kind:'history'})
@@ -1916,7 +1903,7 @@ async function command(action,id='',pointer=false){
       break
     }
     case 'stop-timer':await post('edit',{kind:'timers',id});break
-    case 'clip-settings':clipSettings();break
+    case 'clip-settings':navigate('settings');$('#clip-form').scrollIntoView({block:'center'});break
     case 'save-clips': {
       const source=$('#clip-policy')
       const body=media.changes(),auto=$('#automatic')?.checked,autoMedia=$('#automatic-media')?.checked
@@ -1959,6 +1946,8 @@ document.addEventListener('input',e=>{
   if(e.target.id==='enabled') for(const field of $$('#automatic, #automatic-media')) field.disabled=!e.target.checked
 })
 document.addEventListener('change',e=>{
+  if(e.target.closest?.('#clip-form') && !$('#clip-form [data-do=save-clips]').disabled)
+    void command('save-clips').catch(error=>toast(error.message))
   if(view==='advanced' && e.target.id==='advanced-machine'){
     advancedMachine=e.target.value
     render()

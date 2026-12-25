@@ -54,8 +54,6 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
           ${me?'':`<div class="row">${button('people-pair','Pair','',a.id)}${data.webOrigin?button('link-browser','Link browser','',a.id):''}${button('people-grant','Manage access','',a.id)}</div>`}
         </article>`
       }).join('')+listTitle('Connections')+connections.render()+
-      '<div class="row">'+button('cloud-info',icon('Globe')+(data.cloud?.enabled?'Manage sync':'Set up Luma sync'))+
-      button('dest-edit',icon('Settings')+'Saved destinations')+'</div>'+
       // Connected agents draws itself into this element, only where the engine offers it.
       (data.engine?.agents?'<div id="connected-agents"></div>':'')
   }

@@ -87,7 +87,6 @@
             <label class="field" for="pool-picker">Constellation</label>
             <div class="picker"><i data-icon="layers"></i><select id="pool-picker"></select><i data-icon="down"></i></div>
           </div>
-          <button class="linked" data-nav="account"><i data-icon="user"></i>Account</button>
           <button class="linked" data-nav="usage"><i data-icon="Sparkles"></i>Usage</button>
           <button class="linked" data-nav="settings"><i data-icon="Settings"></i>Settings</button>
           <button class="linked" data-nav="advanced"><i data-icon="SlidersHorizontal"></i>Advanced</button>
@@ -332,108 +331,56 @@
         <button type="button" class="settings-back" data-nav="settings"><i data-icon="ChevronLeft"></i>Settings</button>
         <div id="install-page"></div>
       </section>
-      <section class="page" data-page="account" id="workspace-account" hidden>
-        <button type="button" class="settings-back" data-nav="settings"><i data-icon="ChevronLeft"></i>Settings</button>
-        <div class="library-head"><h1>Account</h1></div>
-          <div class="workspace-profile">
-            <span class="account-avatar" aria-hidden="true"></span>
-            <div><strong></strong><small></small></div>
-          </div>
+      <section class="page" data-page="settings" id="workspace-account" hidden>
+        <div class="library-head"><h1>Settings</h1></div>
+        <h2>You</h2>
+        <div class="settings-list">
+          <div class="settings-row"><i data-icon="UsersRound"></i><span class="settings-label">Name</span><span class="settings-value">On your Mac</span></div>
           <section id="passport-settings" class="signin-methods" aria-labelledby="methods-title" hidden>
             <div class="method-heading"><h2 id="methods-title">Sign-in methods</h2><small>Manage on kaikoh.io</small></div>
             <ul aria-live="polite" aria-busy="true"></ul>
           </section>
-          <div class="settings-links" id="account-actions">
-          <a id="account-passport" data-setup-only href="/account" target="_blank" rel="noopener noreferrer" hidden><i data-icon="shield"></i>Sign-in methods<span class="sr-only"> (opens in a new tab)</span></a>
-          <a href="/"><i data-icon="home"></i>Luma home</a>
-          <button id="save-pool-key" hidden><i data-icon="shield"></i>Save browser key</button>
+          <div id="account-actions">
+            <a class="settings-row" id="account-passport" data-setup-only href="/account" target="_blank" rel="noopener noreferrer" hidden><i data-icon="shield"></i>Sign-in methods<span class="sr-only"> (opens in a new tab)</span></a>
+            <a class="settings-row" href="/"><i data-icon="home"></i>Luma home</a>
+            <button class="settings-row" id="save-pool-key" hidden><i data-icon="shield"></i>Save browser key</button>
+          </div>
+          <div class="settings-row" id="run-alert-settings" hidden><i data-icon="Bell"></i><span class="settings-label" id="run-alert-title">Agent task alerts</span><small class="settings-value" id="run-alert-state" role="status"></small><button type="button" class="btn" id="run-alert-toggle" role="switch" aria-checked="false"
+                aria-labelledby="run-alert-title" aria-describedby="run-alert-help run-alert-state">Off</button><span class="sr-only" id="run-alert-help">Keep this tab open. While it’s hidden, Luma alerts you when a task in a chat you opened here finishes, needs review or awaits your input. Alerts hide task details. No push service or service worker is used.</span></div>
+        </div>
+        <h2>AI</h2>
+        <div id="agent-management" class="settings-list" hidden>
+          <button id="agent-setup" type="button" class="settings-row" aria-haspopup="dialog"><i data-icon="Sparkles"></i><span class="settings-label">Luma intelligence</span><small class="settings-value" id="agent-summary"></small><i data-icon="ChevronRight"></i></button>
+        </div>
+        <h2>Devices</h2>
+        <div id="settings-links" class="settings-list">
+          <div class="settings-row"><i data-icon="layers"></i><span class="settings-label" id="headline">Your Constellation</span><span class="settings-value" id="pool-duration" hidden></span></div>
+          <button type="button" class="settings-row" id="link-pool" aria-haspopup="dialog"><i data-icon="plus"></i><span class="settings-label">Pair</span><span class="settings-value"></span><i data-icon="ChevronRight"></i></button>
+          <button type="button" class="settings-row" data-nav="machines"><i data-icon="UsersRound"></i><span class="settings-label">Constellation</span><span class="settings-value"></span><i data-icon="ChevronRight"></i></button>
+          <button type="button" class="settings-row" data-nav="install"><i data-icon="Download"></i><span class="settings-label">Install Luma</span><span class="settings-value"></span><i data-icon="ChevronRight"></i></button>
+          <details class="settings-more"><summary class="settings-row"><i data-icon="Settings"></i><span class="settings-label">More</span><span class="settings-value"></span><i data-icon="ChevronRight"></i></summary>
+            <div class="settings-inner">
+              <h3>Saved destinations</h3>
+              <p class="meta">Pin an action to one machine for this Constellation. A pin overrides the chat selector, even if the machine goes offline. Changing it cancels conflicting pending requests.</p>
+              <div id="destinations"></div>
+            </div>
+          </details>
         </div>
         <div id="account-connections"></div>
-      </section>
-      <section class="page" data-page="settings" hidden>
-        <div class="library-head"><h1>Settings</h1></div>
-        <div id="settings-links" class="settings-links">
-          <button type="button" data-nav="account"><i data-icon="UsersRound"></i><span>Account<small>Profile and sign-in details</small></span><i data-icon="ChevronRight"></i></button>
-          <button data-nav="activity"><i data-icon="History"></i><span>History<small>Requests, approvals and results</small></span><span id="pending-count" class="badge"></span><i data-icon="ChevronRight"></i></button>
-          <button data-nav="install"><i data-icon="Download"></i><span>Install Luma<small>Computer and phone setup</small></span><i data-icon="ChevronRight"></i></button>
+        <h2>Clipboard</h2>
+        <div class="settings-list">
+          <div class="settings-row"><i data-icon="Clipboard"></i><span class="settings-label">Share clipboard</span><span class="settings-value">On your Mac</span></div>
         </div>
-        <section id="settings-preferences">
-          <h2>Preferences</h2>
-          <div class="settings-links">
-            <div id="agent-management" hidden><button id="agent-setup" type="button" aria-haspopup="dialog"><i data-icon="Sparkles"></i><span>Luma intelligence<small id="agent-summary"></small></span><i data-icon="ChevronRight"></i></button></div>
-            <button type="button" id="workspace-chat-profile" aria-haspopup="dialog" aria-controls="workspace-preferences"><i data-icon="Settings"></i><span>Chat and profile<small>Agent alerts, destinations and chat history</small></span><i data-icon="ChevronRight"></i></button>
-          </div>
-        </section>
-        <details id="workspace-connection" class="settings-section">
-        <summary>Workspace connection and privacy</summary>
-        <article class="setting">
-          <i data-icon="layers"></i>
-          <div>
-            <h2 id="headline">Your Constellation</h2>
-            <p id="pool-duration" hidden></p>
-            <p>Keep your coordinator online for chat. Switch Constellations in the account menu.</p>
-            <button class="btn" id="link-pool" aria-haspopup="dialog"><i data-icon="plus"></i>Pair</button>
-          </div>
-        </article>
-        <article class="setting">
-          <i data-icon="shield"></i>
-          <div>
-            <h2>Access &amp; privacy</h2>
-            <p>The coordinator reads requests and checks your permissions. The portal keeps account and routing records, delivers encrypted tasks and sees timing, transfer sizes and network addresses.</p>
-            <p>Each browser you pair gets a browser key of its own. Existing links keep their settings. The portal’s records alone cannot unlock protected chats. For standard links, the portal operator can decrypt access details and web chats. Use a portal you trust because it supplies the workspace code. <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
-            <p>Clipboard shows synced items from your own devices. The portal never watches your browser clipboard. Screen control starts off. The owner can approve individual sessions or trust a paired workspace on the Mac. That permission applies to every signed-in browser that can open the Constellation.</p>
-          </div>
-        </article>
-        <article class="setting">
-          <i data-icon="unlink"></i>
-          <div>
-            <h2>Remove this Constellation</h2>
-            <p>This removes this browser’s pairing; other browsers keep theirs. A link without a browser key is removed for all of them. Files and activity records can remain on your machines.</p>
-            <button id="disconnect" class="btn danger">Remove Constellation access for this account</button>
-          </div>
-        </article>
-        </details>
-        <dialog id="workspace-preferences" class="org-dialog luma-modal luma-sheet" data-size="medium" aria-labelledby="workspace-preferences-title">
-          <header class="luma-modal-head"><h2 id="workspace-preferences-title">Chat and profile</h2><form method="dialog"><button type="submit" class="luma-dismiss" aria-label="Close"><i data-icon="close"></i></button></form></header>
-          <div class="luma-modal-body">
-        <article class="setting">
-          <i data-icon="sparkles"></i>
-          <div>
-            <h2>How chat works</h2>
-            <p id="ai-description"></p>
-            <p id="agent-settings" hidden></p>
-            <p>Choose a machine in chat. Direct requests on your own devices can run immediately. Shared machines and sensitive actions may need approval.</p>
-          </div>
-        </article>
-        <article class="setting" id="run-alert-settings" hidden>
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 6-3 6-3 8h18c0-2-3-2-3-8M10 20a2.5 2.5 0 0 0 4 0"/></svg>
-          <div>
-            <div class="row">
-              <h2 id="run-alert-title" class="grow">Agent task alerts</h2>
-              <button type="button" class="btn" id="run-alert-toggle" role="switch" aria-checked="false"
-                aria-labelledby="run-alert-title" aria-describedby="run-alert-help run-alert-state">Off</button>
-            </div>
-            <p id="run-alert-help">Keep this tab open. While it’s hidden, Luma alerts you when a task in a chat you opened here finishes, needs review or awaits your input. Alerts hide task details. No push service or service worker is used.</p>
-            <small id="run-alert-state" role="status"></small>
-          </div>
-        </article>
-        <article class="setting">
-          <i data-icon="layers"></i>
-          <div>
-            <h2>Action destinations</h2>
-            <p>Pin an action to one machine for this Constellation. A pin overrides the chat selector, even if the machine goes offline. Changing it cancels conflicting pending requests.</p>
-            <div id="destinations"></div>
-          </div>
-        </article>
-        <article class="setting">
-          <i data-icon="chat"></i>
-          <div>
-            <h2>Chat history</h2>
-            <p>Your coordinator stores new web chats and Constellation access details in encrypted form. Older encrypted copies stay on the portal until the coordinator confirms the transfer or the link expires or is removed.</p>
-          </div>
-        </article>
-          </div>
-        </dialog>
+        <h2>Data</h2>
+        <div class="settings-list">
+          <div class="settings-row"><i data-icon="Archive"></i><span class="settings-label">Backups</span><span class="settings-value">On your Mac</span></div>
+          <button type="button" class="settings-row" data-nav="activity"><i data-icon="History"></i><span class="settings-label">History</span><span class="settings-value"><span id="pending-count" class="badge"></span></span><i data-icon="ChevronRight"></i></button>
+          <div class="settings-row"><i data-icon="Trash2"></i><span class="settings-label">Clear chat history</span><span class="settings-value">On your Mac</span></div>
+          <a class="settings-row" href="/privacy" target="_blank" rel="noopener noreferrer"><i data-icon="shield"></i><span class="settings-label">Privacy policy</span><span class="settings-value"></span><i data-icon="ArrowUpRight"></i></a>
+          <button type="button" id="disconnect" class="settings-row danger" aria-describedby="disconnect-help"><i data-icon="unlink"></i><span class="settings-label">Remove Constellation access for this account</span><span class="settings-value"></span></button>
+        </div>
+        <p class="meta">Your coordinator reads requests and checks permissions; the portal relays them encrypted and keeps account records.</p>
+        <p class="sr-only" id="disconnect-help">This removes this browser’s pairing; other browsers keep theirs. A link without a browser key is removed for all of them. Files and activity records can remain on your machines.</p>
         <footer class="workspace-resources">
           <div>
             <h2>Run Luma yourself</h2>

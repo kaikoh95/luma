@@ -169,8 +169,6 @@ function dropEngine(){
   productHost.remove()
 }
 const discover=(data,signal)=>task('agent',data,undefined,signal)
-$('workspace-chat-profile').onclick=()=>$('workspace-preferences').showModal()
-const settings=()=>$('agent-setup').click()
 let accountUniverse,coordinatorUniverse
 const universeRuntime={
   status:()=>task('universeEnrollment',{op:'status'}),
@@ -240,10 +238,8 @@ function workspaceScope(){
     JSON.stringify([generation,peer.pool,peer.id,latest.account?.id,latest.account?.role]):''
 }
 // The call of Luma shows the chat of v1 in its frame. Nothing of a turn of before reaches it.
-const assistant=mountConductor({discover,settings,references,
-  submit:async()=>{throw Error('Open the chat to continue.')},
-  stop:async()=>{},open:id=>showChat(id),navigate:({page}={})=>{if(page) view.go(page)},
-  popupChat:()=>{},chatFrame:()=>newChats?.on()?newChats:null,screen:()=>screen?.appTask()})
+const assistant=mountConductor({chatFrame:()=>newChats?.on()?newChats:null,navigate:({page}={})=>{if(page) view.go(page)},
+  screen:()=>screen?.appTask()})
 function syncLuma(){
   const scope=latest?.engine && !computerNotice({state:latest,release:releaseTag})?workspaceScope():''
   assistant.sync({scope,agent:latest?.agent,devices:latest?.devices,available:!!scope,sessions:[],
@@ -443,14 +439,15 @@ function updatePageLoading(){
 }
 document.querySelector('.workspace').addEventListener('workspacepage',({detail})=>{
   initialPage=detail
-  if(detail==='account') void unsent.ask()
+  // Account is a part of Settings; its old address still leads there.
+  if(detail==='account') return void queueMicrotask(()=>view.go('settings'))
+  if(detail==='settings') void unsent.ask()
   // A member has no page of the owner.
   if(latest?.engine?.role==='member' && MEMBER_HIDDEN.includes(detail)) return void queueMicrotask(()=>view.go('overview'))
   // A page that a product draws is no page of today's: none of its code runs below.
   if(syncProduct(detail)) detail=''
   syncRemotes()
   syncPeople()
-  if(detail!=='settings') $('workspace-preferences').close()
   if(!peer && account){
     $('desk').hidden=true
     $('connect').hidden=false
@@ -459,7 +456,7 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
   updatePageLoading()
   if(detail==='desktops') showDesktops()
   else closeDesktops()
-  if(detail==='account') showConnections()
+  if(detail==='settings') showConnections()
   else closeConnections()
   screen?.status()
   paintChip()
@@ -662,8 +659,6 @@ function cancelRead(){
   clearTimeout(timer)
 }
 function reset(){
-  $('workspace-preferences').close()
-  $('workspace-connection').open=false
   coordinatorUniverse?.lock()
   coordinatorUniverse=undefined
   accountView.reset()
@@ -1297,7 +1292,7 @@ function button(parent,label,action,minor=true){
 }
 const requestLog=workspaceHistory({host:$('jobs'),state:()=>latest,send:(op,data,id)=>task(op,data,id),run,say:status})
 const alerts=agentAlerts({card:$('run-alert-settings'),toggle:$('run-alert-toggle'),info:$('run-alert-state'),
-  open:id=>{$('workspace-preferences').close();showChat(id)}})
+  open:id=>showChat(id)})
 // The saved destinations of this link, and the dialog of the app that changes them.
 const destinationCommand=destinations({state:()=>latest,api:(op,data)=>task(op,data),refresh:async()=>{},
   button:screenButton,esc,icon:()=>'',modal,$:selector=>document.querySelector(selector),toast:status,close:closeDialog})
@@ -1689,7 +1684,7 @@ function render(state){
   const agent=state.account.id==='owner' && state.account.role==='owner' && state.agent?.canConfigure===true?state.agent:null
   $('agent-management').hidden=!agent
   const summary=!agent?'':(agent.enabled && [agent.name,agent.external?'External':''].filter(Boolean).join(' · ')) ||
-    'Choose an AI account, API connection or local model on your coordinator.'
+    'Not set'
   if($('agent-summary').textContent!==summary) $('agent-summary').textContent=summary
   accountView.render(state,account.email,generation,online && peer.expires>Date.now())
   syncMove()

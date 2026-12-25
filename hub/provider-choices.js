@@ -75,7 +75,6 @@ function parse(name) {
   if (head !== 'providers' || !['consent', 'program'].includes(group) || rest.length !== 2) return null
   const [machine, provider] = rest
   if (!machineId(machine).ok || !typeOf(provider)) return null
-  if (group === 'program' && typeOf(provider) !== 'cli') return null
   return {kind: group, machine, provider}
 }
 

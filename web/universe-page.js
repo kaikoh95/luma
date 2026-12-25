@@ -148,7 +148,7 @@ function universeView(host,given,{universe,mode='edit',entry,SHELL,tools,picker,
     if(!drawing){
       const mapHost=el('div')
       surface.append(mapHost)
-      drawing=tools.map({host:mapHost,client,universe,mode,devices,open:openItem,say,ask,changed,stand,builtin})
+      drawing=tools.map({host:mapHost,client,universe,mode,devices,open:openItem,say,ask,changed,stand,builtin,SHELL})
     }
     drawing.draw(graph)
     if(picker && surface.firstChild!==picker) surface.prepend(picker)

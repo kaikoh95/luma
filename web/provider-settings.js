@@ -5,7 +5,6 @@ import {aiChoice} from './ai-choice.js'
 import {styles as listStyles} from './list-window.js'
 import {loadingRows, sheets, veil} from './loading-shell.js'
 import {linkStyle} from './request-card.js'
-import {searchField} from './search-field.js'
 
 const PLANNER = 'route.role.reasoning-only',
   AGENTS = 'route.role.machine-run'
@@ -13,6 +12,7 @@ const SKILLS =
   "This decides what Luma's own reasoning may name. A run on a machine uses everything the program has there."
 const CHANGED = 'This connection has changed. Agree again.'
 const SCAN_WAITS = [2000, 8000]
+const SEARCH_WAIT = 300
 const PLATFORMS = {macos: 'macOS', windows: 'Windows', linux: 'Linux'}
 
 // The labels of today (hub/cli-preferences.js:34-50), by provider and mode ID.
@@ -141,7 +141,7 @@ function editor(document, shell, {clock}, draw, local = null) {
     built = new Map()
   /** @type {string | null} */
   let wanted = null
-  // One page of models for each picker and provider, and one search field for each picker.
+  // One page of models for each picker and provider, and one Model field for each.
   const pages = new Map(),
     fields = new Map()
 
@@ -273,7 +273,33 @@ function editor(document, shell, {clock}, draw, local = null) {
     return [[PLANNER, pin], ...(follows ? [[AGENTS, runs(pin) ? pin : null]] : [])]
   }
   async function write(writes) {
-    for (const [name, pin] of writes) if (!(await choose(name, pin))) return
+    for (const [name, pin] of writes) if (!(await choose(name, pin))) return false
+    return true
+  }
+
+  // The model and effort that an AI had as the default are kept as that AI's own, and come back with it.
+  const remembered = (pin, p) => [
+    'providers.program.' + pin.machine + '.' + pin.provider,
+    {...withModes({modes: {}, ...p.program}, p.program?.modes ?? {}, false), model: pin.model, effort: pin.effort}
+  ]
+  // Another AI as the default, with the model and effort that it had. The one that goes keeps its own.
+  async function chooseAi(machine, p) {
+    const was = choiceOf(PLANNER)?.pin ?? null
+    const old = was && providerOf(was.machine, was.provider)
+    const pin = {
+      machine,
+      provider: p.provider,
+      mode: null,
+      model: p.program?.model ?? null,
+      effort: p.program?.effort ?? null
+    }
+    const keeps = old && (was.model || was.effort) ? [remembered(was, old)] : []
+    const done = await choosePin('planner', PLANNER, pin, [...both(pin), ...keeps])
+    // A model that is offered no more would keep the AI from being chosen at all.
+    if (done === false && (pin.model || pin.effort)) {
+      const plain = {...pin, model: null, effort: null}
+      await choosePin('planner', PLANNER, plain, both(plain))
+    }
   }
 
   // A pin on an outside provider waits for the yes that names it and where the text goes.
@@ -350,53 +376,55 @@ function editor(document, shell, {clock}, draw, local = null) {
     render()
   }
 
-  // The model select of one provider. The model that stands is shown, offered or not.
-  function modelSelect(key, machine, provider, model, gone, change) {
-    const entry = pages.get(key + '|' + machine + '/' + provider.provider)
-    /** @type {any[][]} */
-    const options = [['', provider.type === 'cli' ? 'Agent default' : 'Default model']]
-    for (const item of entry?.items ?? []) {
-      if (item.model === 'undisclosed') continue
-      const label = item.available ? item.label : `${item.label}. ${item.reason ?? 'Not available'}`
-      options.push([item.model, label, !item.available])
-    }
-    if (model && !options.some(([id]) => id === model)) options.push([model, gone ? model + ' (not available)' : model])
-    return select(key + ':model', 'Model', options, model ?? '', value => change(value || null))
-  }
-  // A name that the list has not: the program says whether it knows it.
-  function otherModel(key, change) {
-    const wrap = node('label', 'field')
-    const made = keyed(node('input'), key + ':other')
-    made.type = 'text'
-    made.maxLength = 120
-    made.addEventListener('change', () => made.value.trim() && change(made.value.trim()))
-    wrap.append(node('span', '', 'Other model'), made)
-    return wrap
-  }
-  function moreModels(key, machine, provider, label = 'More models') {
-    const entry = pages.get(key + '|' + machine + '/' + provider)
-    if (entry && (entry.loading || !entry.next)) return null
-    return button(key + ':more', label, () =>
-      loadModels(key, machine, provider, {query: entry?.query, cursor: entry?.next ?? null})
-    )
-  }
-  function searchFor(key, machine, provider) {
-    const id = key + '|' + machine + '/' + provider
-    const entry = pages.get(id)
-    if (!entry || (!entry.next && !entry.query && !fields.has(id))) return null
+  // The one Model field of a provider: it lists the models, searches as one types and takes a typed name. The field is
+  // kept over a new draw, so what is typed stays.
+  function modelField(key, machine, provider, model, gone, change) {
+    const id = key + '|' + machine + '/' + provider.provider
+    if (!pages.has(id)) loadModels(key, machine, provider.provider)
     let field = fields.get(id)
     if (!field) {
-      field = searchField({
-        label: 'Search models',
-        clock,
-        document,
-        search: query => loadModels(key, machine, provider, {query}),
-        show: () => {}
+      const wrap = node('label', 'field')
+      const input = node('input'),
+        list = node('datalist')
+      list.id = 'models-' + id.replace(/[^\w-]/g, '-')
+      input.type = 'text'
+      input.maxLength = 120
+      input.setAttribute('list', list.id)
+      input.setAttribute('autocomplete', 'off')
+      field = {wrap, input, list, change, typed: false, waiting: 0}
+      const made = field
+      input.addEventListener('input', () => {
+        made.typed = true
+        const turn = ++made.waiting
+        const query = input.value.trim()
+        clock.sleep(SEARCH_WAIT).then(() => {
+          if (!disposed && turn === made.waiting) loadModels(key, machine, provider.provider, {query})
+        })
       })
+      input.addEventListener('change', () => {
+        made.typed = false
+        made.waiting++
+        made.change(input.value.trim() || null)
+      })
+      wrap.append(node('span', '', 'Model'), input, list)
       fields.set(id, field)
     }
-    keyed(field.element.querySelector('input'), key + ':search')
-    return field.element
+    field.change = change
+    keyed(field.input, key + ':model')
+    field.input.placeholder = provider.type === 'cli' ? 'Agent default' : 'Default model'
+    if (!field.typed) field.input.value = model ?? ''
+    const options = []
+    for (const item of pages.get(id)?.items ?? []) {
+      if (item.model === 'undisclosed' || !item.available) continue
+      const option = node('option', '', item.label)
+      option.value = item.model
+      options.push(option)
+    }
+    field.list.replaceChildren(...options)
+    if (!gone || !model) return field.wrap
+    const box = node('div', '')
+    box.append(field.wrap, node('p', 'ls-problem', model + ' (not available)'))
+    return box
   }
 
   const effortSelect = (key, efforts, value, change) => {
@@ -544,6 +572,7 @@ function editor(document, shell, {clock}, draw, local = null) {
           return pick(same && runs(same) ? {...same} : null)
         }
         const [machine, provider] = next.split('/')
+        if (main) return chooseAi(machine, providerOf(machine, provider))
         pick({machine, provider, model: null, effort: null, mode: null})
       })
     )
@@ -553,16 +582,18 @@ function editor(document, shell, {clock}, draw, local = null) {
     else if (p) {
       const entry = pages.get(key + '|' + value)
       if (!entry) loadModels(key, pin.machine, pin.provider)
-      const set = change => pick({...pin, ...change})
+      const set = change => {
+        const next = {...pin, ...change}
+        if (!main) return pick(next)
+        return choosePin(key, name, next, [...both(next), remembered(next, p)])
+      }
       const gone = choice.explained?.available === false
       const item = entry?.items.find(found => found.model === (pin.model ?? 'undisclosed'))
       const efforts = item?.efforts?.length ? item.efforts : p.efforts
       box.append(
         ...[
-          searchFor(key, pin.machine, pin.provider),
-          modelSelect(key, pin.machine, p, pin.model, gone, model => set({model})),
-          moreModels(key, pin.machine, pin.provider),
-          p.type === 'cli' ? otherModel(key, model => set({model})) : null,
+          modelField(key, pin.machine, p, pin.model, gone, model => set({model})),
+          p.asks === false ? keyed(node('p', 'meta', 'This version cannot ask you'), key + ':asks') : null,
           effortSelect(key + ':effort', efforts, pin.effort, effort => set({effort})),
           pinMode(key + ':mode', name, main, pin, p, pick)
         ].filter(Boolean)
@@ -586,9 +617,7 @@ function editor(document, shell, {clock}, draw, local = null) {
     picker,
     choosePin,
     both,
-    modelSelect,
-    moreModels,
-    otherModel,
+    chooseAi,
     effortSelect,
     modeSelect,
     say,
@@ -608,7 +637,7 @@ function editor(document, shell, {clock}, draw, local = null) {
     },
     dispose() {
       disposed = true
-      for (const field of fields.values()) field.dispose()
+      fields.clear()
       root.remove()
     }
   }
@@ -661,7 +690,14 @@ function mount(host, shell, ports) {
       {once: true}
     )
     ui.render()
-    ui.refresh()
+    void ui.refresh().then(look)
+  }
+  async function look() {
+    const machines = ui.data?.machines.filter(m => m.hosts) ?? []
+    if (disposed || parked || !machines.length) return
+    await Promise.all(machines.map(m => ui.call('providers.refresh', {machine: m.id}).catch(() => {})))
+    await ports.clock.sleep(SCAN_WAITS[0])
+    if (!disposed && !parked) await ui.refresh()
   }
   function shut() {
     closeKeys()
@@ -893,7 +929,7 @@ function mount(host, shell, ports) {
             )
           ]
         : [node('p', 'ls-hint', `Add one in Luma on ${machine?.name ?? 'the coordinator'}`)]
-    return [node('h3', '', 'AI tools'), ...rows, ...form]
+    return group('tools', 'Other AI tools', '', ...rows, ...form)
   }
 
   // ------------------------------------------------------------ the sections
@@ -924,53 +960,6 @@ function mount(host, shell, ports) {
     head.append(node('strong', '', title), node('bdi', '', aside))
     made.append(head, ...children.filter(Boolean))
     return made
-  }
-
-  function programDefaults(machine, p) {
-    const key = `program:${machine.id}:${p.provider}`,
-      name = `providers.program.${machine.id}.${p.provider}`
-    const value = {model: null, effort: null, modes: {}, ...p.program}
-    const set = change => ui.choose(name, {...value, ...change})
-    const mode = (which, label) =>
-      ui.modeSelect(
-        `${key}:mode:${which}`,
-        label,
-        p,
-        value.modes[which] ?? null,
-        next => {
-          const modes = {...value.modes}
-          if (next) modes[which] = next
-          else delete modes[which]
-          ui.choose(name, withModes(value, modes, FULL.includes(next)))
-        },
-        {
-          computer: machine.name,
-          follows:
-            which === 'default' || (FULL.includes(value.modes.default) && !value.confirmed)
-              ? null
-              : (value.modes.default ?? null),
-          unconfirmed: value.confirmed ? null : DEFAULT_WAITS
-        }
-      )
-    const box = node('div', 'ls-picker')
-    box.append(
-      ...[
-        node('h4', '', `${p.label} on ${machine.name}`),
-        ui.modelSelect(key, machine.id, p, value.model, false, model => set({model})),
-        ui.moreModels(key, machine.id, p.provider, 'List models'),
-        ui.otherModel(key, model => set({model})),
-        ui.effortSelect(key + ':effort', p.efforts, value.effort, effort => set({effort})),
-        mode('default', 'Permission mode'),
-        ...ui.data.features.map(f => mode(f.feature, 'Permission mode for ' + f.label))
-      ].filter(Boolean)
-    )
-    // Said before any run: a held step of this program cannot reach the person (Contract 5.10).
-    if (p.asks === false) {
-      const said = node('p', 'meta', 'This version cannot ask you')
-      said.dataset.key = key + ':asks'
-      box.append(said)
-    }
-    return box
   }
 
   function skills() {
@@ -1073,51 +1062,14 @@ function mount(host, shell, ports) {
     const form = []
     if (shell.surface !== 'app') form.push(node('p', 'ls-hint', `Add keys in Luma on ${own}`))
     else if (keys) form.push(keys.root, button('keys:save', 'Save', saveKeys, 'primary'))
-    else if (data.canConnect && ports.keyForm) form.push(button('keys', 'Add or change keys', openKeys))
-    return group('connections', 'Manage AI connections', '', list, ...form)
+    else if (data.canConnect && ports.keyForm) form.push(button('keys', 'Add a key', openKeys))
+    return [list, ...form]
   }
 
   const word = (count, one) => `${count} ${one}${count === 1 ? '' : 's'}`
   const mainPin = () => ui.data.choices.find(c => c.name === PLANNER)?.pin ?? null
   const usable = p => p.state.found === 'yes' && p.state.ready !== 'no' && p.state.available !== 'no'
-  // Every AI that could answer a chat, the one chosen aside.
-  function others() {
-    const pin = mainPin()
-    return ui.data.machines.flatMap(machine =>
-      machine.providers
-        .filter(p => p.provider !== 'phone' && (p.holds.includes('reasoning-only') || !p.holds.length))
-        .filter(p => !(pin && pin.machine === machine.id && pin.provider === p.provider))
-        .map(p => ({machine, p}))
-    )
-  }
-  const chooseAi = (machine, p) => {
-    const pin = {machine: machine.id, provider: p.provider, model: null, effort: null, mode: null}
-    return ui.choosePin('planner', PLANNER, pin, ui.both(pin))
-  }
   const needsYes = p => (p.type === 'api' || p.type === 'cli') && p.state.allowed !== 'yes'
-  const named = (machine, p) => p.label + (ui.data.machines.length > 1 ? ' on ' + machine.name : '')
-
-  function alternatives() {
-    const all = others()
-    if (!all.length) return null
-    const box = node('div', 'ls-others')
-    const row = node('div', '')
-    row.append(node('span', '', 'Also available'))
-    for (const {machine, p} of all.filter(one => usable(one.p))) {
-      const text = named(machine, p) + (p.models ? ' · ' + word(p.models, 'model') : '')
-      row.append(
-        button(`alt:${machine.id}/${p.provider}`, needsYes(p) ? 'Allow ' + text : text, () => chooseAi(machine, p))
-      )
-    }
-    box.append(row)
-    for (const {machine, p} of all.filter(one => !usable(one.p))) {
-      const more = node('details', '')
-      more.append(node('summary', '', named(machine, p) + ' · Needs setup'), node('p', '', p.reason ?? 'Not available'))
-      box.append(more)
-    }
-    return box
-  }
-
   // What the chosen AI is now and what goes to it.
   function standing() {
     // With no choice of the person's, the one that answers now.
@@ -1155,40 +1107,42 @@ function mount(host, shell, ports) {
     if (!disposed) ui.render()
   }
 
-  function connectionCheck() {
+  // Ask again what is on the computers, and ask the chosen AI for one short answer.
+  async function again() {
+    await scan()
     const pin = mainPin()
     const live = shell.state()?.intelligence
     const name = pin?.provider ?? (live?.enabled ? live.provider : null)
     const machine = ui.data.machines.find(m => m.id === (pin?.machine ?? ui.data.own))
     const p = machine?.providers.find(one => one.provider === name)
-    if (!ui.data.on || !p || !usable(p) || p.state.allowed !== 'yes') return []
-    const of = JSON.stringify([machine.id, name, pin?.model ?? null])
+    if (disposed || parked || !ui.data.on || !p || !usable(p) || p.state.allowed !== 'yes') return
+    await checkConnection(JSON.stringify([machine.id, name, pin?.model ?? null]))
+  }
+  function checkRow() {
     const row = node('div', 'ls-checking')
-    const press = button('check', 'Check connection', () => checkConnection(of))
+    const press = button('check', 'Check again', again)
     press.disabled = checked?.busy === true
-    row.append(
-      node(
-        'small',
-        'ls-hint',
-        'Sends one synthetic prompt to the saved provider. Uses no chats, files or Luma tools. Allow up to 20 seconds. External charges may apply.'
-      ),
-      press
-    )
-    const result = node('p', checked?.problem ? 'ls-problem' : 'ls-hint', checked?.of === of ? checked.text : '')
+    row.append(node('small', 'ls-hint', 'Sends one short test message. Your provider may charge for it.'), press)
+    const result = node('p', checked?.problem ? 'ls-problem' : 'ls-hint', checked?.text ?? '')
     result.setAttribute('role', 'status')
-    return [row, result]
+    return checked ? [row, result] : [row]
   }
 
-  // What was found on the coordinator, and the AI tools that the owner can add to it.
-  function found() {
+  // Every AI that was found on the computers, each with its one press.
+  function onComputers() {
     const data = ui.data
-    const own = data.machines.find(m => m.id === data.own)
-    const providers = own?.providers ?? []
-    const list = (title, rows) => {
-      if (!rows.length) return []
+    const out = [node('h3', '', 'AI on your computers')]
+    for (const machine of [...data.machines].sort((a, b) => Number(b.id === data.own) - Number(a.id === data.own))) {
+      const providers = machine.providers.filter(p => p.provider !== 'phone')
+      if (!providers.length) continue
+      const seen = Math.max(0, ...providers.map(p => p.seenAt || 0))
+      const when = seen
+        ? `Last checked ${new Date(seen).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})}.`
+        : 'Not checked yet.'
+      if (data.machines.length > 1) out.push(node('h4', '', machine.name))
       const made = node('ul', 'ls-found')
-      for (const p of rows) {
-        const chosen = mainPin()?.machine === own.id && mainPin()?.provider === p.provider
+      for (const p of providers) {
+        const chosen = mainPin()?.machine === machine.id && mainPin()?.provider === p.provider
         const item = node('li', '')
         const dot = node('span', 'ls-dot' + (usable(p) ? (needsYes(p) ? ' present' : ' ready') : ''))
         const text = node('div', '')
@@ -1200,68 +1154,59 @@ function mount(host, shell, ports) {
         )
         item.append(dot, text)
         if (usable(p) && (p.holds.includes('reasoning-only') || !p.holds.length)) {
-          const word = chosen ? 'Selected' : needsYes(p) ? 'Allow' : 'Choose'
-          const press = button('found:' + p.provider, word, () => chooseAi(own, p))
+          const at = machine.id === data.own ? p.provider : machine.id + '/' + p.provider
+          const press = button('found:' + at, chosen ? 'Selected' : needsYes(p) ? 'Allow' : 'Choose', () =>
+            ui.chooseAi(machine.id, p)
+          )
           press.className = 'ls-link'
           press.disabled = chosen
           item.append(press)
         }
         made.append(item)
       }
-      return [node('h3', '', title), made]
+      out.push(made, node('p', 'ls-hint', when))
     }
-    const local = providers.filter(p => p.type === 'local'),
-      clis = providers.filter(p => p.type === 'cli')
-    const seen = Math.max(0, ...providers.map(p => p.seenAt || 0))
-    const when = seen
-      ? `Last checked ${new Date(seen).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})}.`
-      : 'Not checked yet.'
-    const models = local.reduce((sum, p) => sum + p.models, 0)
-    return group(
-      'computer',
-      'On this computer',
-      `${word(clis.length, 'CLI')} · ${word(models, 'model')}`,
-      node('p', 'ls-hint', when),
-      ...list('Models on this computer', local),
-      ...list('Command-line tools', clis),
-      ...aiTools()
-    )
+    return out
   }
 
-  // Who answers now, in the words of the card that stood at the top.
-  function primary() {
+  // What was set in controls that are gone and still counts, each with the press that takes it back.
+  function earlier() {
     const data = ui.data
-    const pin = mainPin()
-    const machine = data.machines.find(m => m.id === (pin?.machine ?? data.own))
-    const chosen = pin && machine?.providers.find(p => p.provider === pin.provider)
-    const live = shell.state()?.intelligence
-    const some = data.machines.some(m => m.providers.some(p => usable(p) && p.state.allowed === 'yes'))
-    const name = pin
-      ? [chosen?.label ?? pin.provider, pin.model].filter(Boolean).join(' · ')
-      : (live?.enabled && live.name) || (some ? 'Luma decides' : 'Not set')
-    const card = node('section', 'ls-card')
-    const said = node('p', '')
-    said.append(
-      node('span', '', `Use your own AI on ${machine?.name ?? 'this computer'}. `),
-      node('strong', '', 'Luma is free. No extra subscription.'),
-      node('span', '', ' Your provider’s rates and limits still apply.')
-    )
-    card.append(node('b', '', data.on ? 'Primary provider · ' + name : 'Luma intelligence is off'), said)
-    if (!data.on && shell.surface === 'app') card.append(node('p', '', 'Turn it on in Chat and profile.'))
-    return card
+    const rows = []
+    const row = (key, text, reset) => {
+      const made = node('div', 'ls-checking')
+      made.append(node('small', 'ls-hint', 'Set earlier: ' + text), button('reset:' + key, 'Reset', reset))
+      rows.push(made)
+    }
+    for (const {name, pin} of data.choices) {
+      if (!pin || !name.startsWith('route.machine.')) continue
+      const machine = data.machines.find(m => m.id === name.slice('route.machine.'.length))
+      const p = data.machines.find(m => m.id === pin.machine)?.providers.find(one => one.provider === pin.provider)
+      const what = (p?.label ?? pin.provider) + ' for tasks on ' + (machine?.name ?? 'another computer')
+      row(name, what, () => ui.choose(name, null))
+    }
+    for (const machine of data.machines)
+      for (const p of machine.providers) {
+        if (!p.program) continue
+        const {default: whole, ...features} = p.program.modes ?? {}
+        const current = mainPin()?.machine === machine.id && mainPin()?.provider === p.provider
+        const said = Object.entries(features).map(
+          ([feature, mode]) =>
+            (data.features.find(f => f.feature === feature)?.label ?? feature) +
+            ': ' +
+            (MODES[p.provider]?.[mode] ?? mode)
+        )
+        if (!current && FULL.includes(whole)) said.unshift(MODES[p.provider]?.[whole] ?? whole)
+        if (!said.length) continue
+        const name = 'providers.program.' + machine.id + '.' + p.provider
+        const kept = current && whole ? {default: whole} : {}
+        row(name, p.label + ', ' + said.join(', '), () => ui.choose(name, withModes(p.program, kept, false)))
+      }
+    return rows
   }
 
   function draw() {
     const data = ui.data
-    const app = shell.surface === 'app'
-    const own = data.machines.find(m => m.id === data.own)
-    const line = node('div', 'ls-line')
-    line.append(node('b', '', 'AI provider'))
-    if (app) {
-      const again = button('scan', 'Scan this computer', scan)
-      again.className = 'ls-link ls-scan'
-      line.append(again)
-    }
     const main = ui.picker({
       key: 'planner',
       name: PLANNER,
@@ -1271,55 +1216,46 @@ function mount(host, shell, ports) {
       main: true
     })
     main.className += ' ls-main'
+    const own = data.machines.find(m => m.id === data.own)
     return [
-      primary(),
-      // The app has this switch in Chat and profile. The portal has no other place for it.
-      !app && checkbox('on', 'Luma intelligence is on', data.on, on => ui.choose('providers.on', on)),
-      line,
+      checkbox('on', 'Luma intelligence is on', data.on, on => ui.choose('providers.on', on)),
+      node('b', 'ls-line', 'AI provider'),
       main,
-      alternatives(),
       ...standing(),
-      connections(),
-      ...connectionCheck(),
+      ...earlier(),
+      ...onComputers(),
+      ...connections(),
+      ...checkRow(),
       group(
-        'routing',
-        'Models by feature',
-        own ? [own.name, PLATFORMS[own.platform]].filter(Boolean).join(' · ') : '',
-        ui.picker({
-          key: 'agents',
-          name: AGENTS,
-          title: 'Approved Agent tasks',
-          purpose: 'machine-run',
-          empty: 'Use AI provider settings',
-          follows: true
-        }),
-        ...data.features.map(f =>
+        'more',
+        'More',
+        '',
+        group(
+          'routing',
+          'Models by feature',
+          own ? [own.name, PLATFORMS[own.platform]].filter(Boolean).join(' · ') : '',
           ui.picker({
-            key: 'feature:' + f.action,
-            name: 'route.feature.' + f.action,
-            title: f.label,
-            purpose: null,
-            empty: 'Follow the default'
-          })
-        ),
-        node('h3', '', 'For each machine'),
-        ...data.machines.map(m =>
-          ui.picker({
-            key: 'machine:' + m.id,
-            name: 'route.machine.' + m.id,
-            title: m.name,
+            key: 'agents',
+            name: AGENTS,
+            title: 'Agent tasks',
             purpose: 'machine-run',
-            empty: 'Use Approved Agent tasks',
-            planner: true
-          })
+            empty: 'Use AI provider settings',
+            follows: true
+          }),
+          ...data.features.map(f =>
+            ui.picker({
+              key: 'feature:' + f.action,
+              name: 'route.feature.' + f.action,
+              title: f.label,
+              purpose: null,
+              empty: 'Follow the default'
+            })
+          )
         ),
-        node('h3', '', 'Defaults of each program'),
-        ...data.machines.flatMap(m => m.providers.filter(p => p.type === 'cli').map(p => programDefaults(m, p))),
-        !app && button('scan', 'Scan coordinator', scan)
-      ),
-      skills(),
-      found(),
-      servers()
+        skills(),
+        servers(),
+        aiTools()
+      )
     ].filter(Boolean)
   }
 

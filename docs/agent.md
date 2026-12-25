@@ -69,7 +69,7 @@ The model chooses among the tools that are available for this task and machine. 
 
 Both options are off by default and work independently.
 
-- In the **Luma** menu on the Mac, turn on **Keep Mac awake during Agent work**. This can use extra power. It does not wake a sleeping Mac for a future schedule.
+- In the **Luma** menu on the Mac, turn on **Keep Mac awake while in use**. This can use extra power. It does not wake a sleeping Mac for a future schedule.
 - In **Workspace settings** in the portal, turn on **Agent task alerts** and give the browser permission. Keep the tab open. Notifications omit chat titles, machine names and task details.
 
 A dot on the portal’s account menu means a newer web workspace is ready. Choose **Open latest workspace** to start it in a new tab. Unsent drafts stay in the old tab.

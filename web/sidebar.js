@@ -820,7 +820,7 @@ export function profileName(name,email='',status=''){
   const initials=[parts[0],parts.length>1?parts.at(-1):''].filter(Boolean).map(part=>Array.from(part)[0]).join('')
   const avatar=initials.toLocaleUpperCase()||'L'
   document.getElementById('profile-avatar').dataset.initials=avatar
-  const card=document.querySelector('#workspace-account .workspace-profile')
+  const card=document.querySelector('#workspace-account .workspace-profile,#settings-index .workspace-profile')
   if(!card) return
   card.querySelector('.account-avatar').textContent=avatar
   card.querySelector('strong').textContent=text

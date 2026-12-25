@@ -303,6 +303,18 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
     const beside = el('div', '', {class: 'universe-dialog-beside'})
     for (const related of graph.entries.filter((/** @type {any} */ row) => entry.related.includes(row.id)))
       beside.append(button(related.title, 'link', () => void draw('entry', related.id)))
+    // What the map draws as lines, in words.
+    const linked = el('div', '', {class: 'universe-dialog-linked'})
+    beside.append(linked)
+    void Promise.resolve(SHELL?.engine?.call('knowledge.lines', {ids: [entry.id]}))
+      .then(found => {
+        const lines = found?.items[0]?.lines ?? []
+        if (!lines.length) return
+        const list = el('ul')
+        for (const line of lines) list.append(el('li', line.title + (line.sure ? '' : ' · likely')))
+        linked.append(el('h3', 'Linked to'), list)
+      })
+      .catch(() => {})
     for (const original of [entry.original, ...(entry.files || [])].filter(Boolean)) {
       const native = !!(/** @type {any} */ (window).webkit?.messageHandlers?.lumaClipboard)
       const download = button(

@@ -10,7 +10,7 @@ Open your profile at the bottom of the sidebar for **Settings** and **Sign out**
 
 To revoke access across browsers, open **Constellation → People** on the main computer and disconnect the portal for that person. Each portal link represents an account. Browsers do not count as computers.
 
-**Sign-in methods.** On hosted Luma, open **Settings → Account** to check your passkey, email and password, and Google sign-in. Choose a method to set it up or manage it on kaikoh.io. Web pages check the current browser session. The desktop app shows the status from the last confirmed sign-in on this computer. Choose **Refresh status** and confirm the matching code in your browser to update it. Signing out clears the local account details.
+**Sign-in methods.** On hosted Luma, open **Settings → You** to check your passkey, email and password, and Google sign-in. Choose a method to set it up or manage it on kaikoh.io. Web pages check the current browser session. The desktop app shows the status from the last confirmed sign-in on this computer. Choose **Refresh status** and confirm the matching code in your browser to update it. Signing out clears the local account details.
 
 **Your computer.** Press **Pair** in Luma on your computer and **Pair** in your signed-in portal. Both show a code of 24 characters. Type either code on the other side. It works once, for five minutes. A computer that had no account asks once whether the account of the code is yours, with its email address. Only type a code that you can see on your own device.
 
@@ -46,7 +46,7 @@ Sign-out ends the current login. **Remove Constellation access for this account*
 
 ## The browser key
 
-1. Pairing makes a key for that browser. To keep a copy, choose **Settings → Account → Save browser key** and keep the encrypted `.lumakey` file private.
+1. Pairing makes a key for that browser. To keep a copy, choose **Settings → Save browser key** and keep the encrypted `.lumakey` file private.
 2. In another trusted browser, the simple way is **Pair this browser** on the locked Constellation: it pairs by a code and gets its own key.
 3. Or select **Choose key file** there, with the coordinator online. The browser checks the file locally and remembers an encrypted copy.
 
@@ -106,7 +106,7 @@ For a portal using a shared Kai Koh account, register Luma as a **public** clien
 
 Add the public client UUID as `passportClientId` in the private portal configuration above and reinstall the portal. Never put a client secret in this file.
 
-With Passport enabled, **Sign in with kaikoh.io** is the only sign-in option. Users create accounts and recover passwords on kaikoh.io. The workspace **Settings → Account** page opens **Sign-in methods** in a separate tab so drafts stay in place. Luma shows passkey, password and Google status and links to [kaikoh.io/account](https://kaikoh.io/account) for changes.
+With Passport enabled, **Sign in with kaikoh.io** is the only sign-in option. Users create accounts and recover passwords on kaikoh.io. The workspace **Settings → You** page opens **Sign-in methods** in a separate tab so drafts stay in place. Luma shows passkey, password and Google status and links to [kaikoh.io/account](https://kaikoh.io/account) for changes.
 
 With `acl` enabled, the portal calls the optional `public.kaikoh_sign_in_methods()` RPC using the verified user session. It expects boolean fields `passkey`, `password` and `google`. If the session has no ACL proof or the RPC is unavailable, the links still work and statuses read **Unavailable**.
 

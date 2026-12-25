@@ -3,10 +3,9 @@
 .clip-page [hidden]{display:none}
 .clip-page h1,.clip-page p{margin:0}
 .clip-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:4px 12px}
-.clip-summary,.clip-status,.clip-keep,.clip-body small{color:var(--dim,#6d746f);font-size:13px;line-height:1.5}
+.clip-summary,.clip-status,.clip-body small{color:var(--dim,#6d746f);font-size:13px;line-height:1.5}
 .clip-tools,.clip-line,.clip-filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
 .clip-tools .luma-search{flex:1 1 180px;min-width:0}
-.clip-keep select{max-width:100%;min-height:36px;margin-left:4px;border:1px solid var(--line,#8884);border-radius:10px;background:transparent;color:inherit;font:inherit}
 .clip-status{flex:1 1 auto;min-height:20px}
 .clip-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:0 0 6px;padding:10px 14px;border:1px solid var(--line,#8884);border-radius:14px;background:var(--surface,transparent)}
 .clip-body{display:grid;flex:1 1 180px;gap:2px;min-width:0}
@@ -17,7 +16,7 @@
 .clip-filters button[aria-pressed=true]{border-color:var(--teal,#087e71);background:var(--mint,transparent);color:var(--teal,#087e71);font-weight:600}
 .clip-stage img,.clip-stage video,.clip-stage audio{display:block;max-width:100%;max-height:70vh;margin:0 auto}
 .clip-page button:focus-visible,.clip-page select:focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
-@media(pointer:coarse){.clip-page button,.clip-keep select{min-height:44px}}
+@media(pointer:coarse){.clip-page button{min-height:44px}}
 @media(forced-colors:active){
   .clip-filters button[aria-pressed=true]{border-color:Highlight}
   .clip-page button:focus-visible,.clip-page select:focus-visible{outline-color:Highlight}

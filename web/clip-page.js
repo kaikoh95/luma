@@ -137,7 +137,6 @@ export function mount(host, shell, seed, parts = {}) {
   function summarize() {
     const kept = DAYS.has(days) && !app ? ' · ' + (days ? 'Kept for ' + DAYS.get(days) : 'No time limit') : ''
     summary.textContent = total + (total === 1 ? ' clip' : ' clips') + kept
-    if (select) select.value = String(days)
   }
   function named(state) {
     names = new Map((state?.devices ?? []).map(device => [device.id, device.name]))
@@ -366,26 +365,6 @@ export function mount(host, shell, seed, parts = {}) {
       await shell.today('clipboard', {clear: true})
       if (!disposed) await list.search(field.value())
     })
-  function keep(select) {
-    const next = Number(select.value)
-    if (!DAYS.has(next) || next === days) return
-    const send = async () => {
-      await shell.today('clipboard', {retentionDays: next})
-      days = next
-      if (!disposed) await refresh()
-    }
-    const back = () => {
-      select.value = String(days)
-    }
-    // A shorter time deletes what is older, so it is confirmed first.
-    if (next && (!days || next < days))
-      confirm('Delete clips older than ' + next + ' days from every device?', 'Keep ' + DAYS.get(next), send, back)
-    else
-      send().catch(() => {
-        back()
-        if (!disposed) say('That did not work. Try again.')
-      })
-  }
 
   function row(clip) {
     const plain = clip.kind === 'text'
@@ -439,20 +418,9 @@ export function mount(host, shell, seed, parts = {}) {
     clock,
     document
   })
-  /** @type {HTMLSelectElement|null} */
-  let select = null
   tools.append(field.element)
   if (app) {
-    const kept = make('label', 'clip-keep', 'Keep clips for ')
-    const choice = (select = /** @type {HTMLSelectElement} */ (make('select')))
-    for (const [value, word] of DAYS) {
-      const option = /** @type {HTMLOptionElement} */ (make('option', '', word))
-      option.value = String(value)
-      choice.append(option)
-    }
-    choice.addEventListener('change', () => keep(choice))
-    kept.append(choice)
-    tools.append(kept, button('clip-clear', 'Clear', clear))
+    tools.append(button('clip-clear', 'Clear', clear))
   }
   const line = make('div', 'clip-line')
   line.append(status, stop)

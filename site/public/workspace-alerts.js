@@ -1,6 +1,6 @@
 // @ts-check
 // Agent task alerts: a notification when a turn of a chat of this tab ends or needs the person while the tab is
-// hidden. The choice lives in this page alone. A notification holds no title, no machine name and no detail.
+// hidden. The choice is kept in this browser. A notification holds no title, no machine name and no detail.
 
 const ENDED = ['done', 'reported']
 const FAILED = ['failed', 'blocked', 'denied', 'unavailable', 'unknown']
@@ -23,6 +23,7 @@ const wording = state =>
  * @param {any} [given.page] the document
  * @param {any} [given.Notice] the Notification of the browser
  * @param {() => void} [given.focus]
+ * @param {any} [given.store] where the choice is kept
  */
 export function agentAlerts({
   card,
@@ -31,7 +32,8 @@ export function agentAlerts({
   open,
   page = globalThis.document,
   Notice = globalThis.Notification,
-  focus = () => globalThis.focus()
+  focus = () => globalThis.focus(),
+  store = globalThis.localStorage
 }) {
   // The state of every turn that this page has heard of, by its ID.
   const states = new Map()
@@ -44,14 +46,31 @@ export function agentAlerts({
 
   function paint(message = '') {
     const blocked = !Notice
-      ? 'This browser cannot show notifications.'
+      ? 'Not supported'
       : Notice.permission === 'denied'
-        ? 'Notifications are blocked. Allow them in the browser settings.'
+        ? 'Blocked'
         : ''
     toggle.disabled = !!blocked
     toggle.setAttribute('aria-checked', String(on))
     toggle.textContent = on ? 'On' : 'Off'
     info.textContent = blocked || message
+  }
+
+  const KEPT = 'luma.task-alerts'
+  const remember = choice => {
+    try {
+      if (choice) store.setItem(KEPT, 'on')
+      else store.removeItem(KEPT)
+    } catch {
+      // A browser that keeps nothing keeps the choice for this page only.
+    }
+  }
+  const kept = () => {
+    try {
+      return store.getItem(KEPT) === 'on'
+    } catch {
+      return false
+    }
   }
 
   function reset() {
@@ -78,19 +97,23 @@ export function agentAlerts({
       }
     } catch {
       reset()
-      paint('This browser could not show a notification.')
+      paint('Did not work')
     }
   }
 
   toggle.onclick = async event => {
-    if (on) return reset()
+    if (on) {
+      remember(false)
+      return reset()
+    }
     if (!event.isTrusted || !Notice) return
     const asked = ++round
     // Asked from the press itself, never on a load.
     const answer = Notice.permission === 'default' ? await Notice.requestPermission() : Notice.permission
     if (asked !== round) return
     on = answer === 'granted'
-    paint(on ? 'On for this tab.' : '')
+    if (on) remember(true)
+    paint('')
   }
 
   return {
@@ -113,6 +136,10 @@ export function agentAlerts({
       card.hidden = !eligible
       if (!eligible && on) reset()
       else if (on && !allowed()) reset()
+      else if (eligible && !on && kept() && allowed()) {
+        on = true
+        paint('')
+      }
     },
     reset
   }

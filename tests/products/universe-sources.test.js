@@ -92,7 +92,9 @@ function world(t, {adapters = null} = {}) {
   const sent = []
   const cloud = {
     signedIn: true,
-    pairingOwner: self => self === 'web',
+    // 'web' is a browser of the owner that was proved; 'unproved' is a paired one that never was.
+    pairingOwner: self => self === 'web' || self === 'unproved',
+    engineOwner: self => self === 'web',
     send: async message => (sent.push(message), {ok: true})
   }
   const runtime = universeRuntime(hub, cloud, {fetcher: net.fetcher})
@@ -452,4 +454,11 @@ test('credentialIn agrees with hub/agent-handoffs.js and hub/engine-workflow.js 
     assert.equal(looksLikeCredential(text), is, 'workflow, ' + text.length + ' characters')
     assert.equal(handoffRule(text), is, 'handoffs, ' + text.length + ' characters')
   }
+})
+
+test('a paired browser that was never proved reads nothing of the Universe and enrols nothing', async t => {
+  const w = world(t)
+  await assert.rejects(w.runtime.enrollment('unproved', {op: 'status'}), refusal(403))
+  await assert.rejects(w.runtime.enrollment('unproved', {op: 'start'}), refusal(403))
+  assert.deepEqual(await w.runtime.enrollment('web', {op: 'status'}), {})
 })

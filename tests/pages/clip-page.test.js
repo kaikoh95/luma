@@ -177,7 +177,7 @@ test('5,000 clips: bounded rows, 50 in the first request, and a search finds one
   assert.match(page.row(4321).textContent, /Studio Mac/)
 })
 
-test("Copy, Download, Delete, Clear and the choice of days each send today's operation once", async () => {
+test("Copy, Download, Delete and Clear each send today's operation once", async () => {
   const app = await mounted({clips: [clip(0), clip(1), picture(2)]})
   await app.press(app.row(1), 'Delete')
   assert.deepEqual(app.sent, [])
@@ -185,34 +185,19 @@ test("Copy, Download, Delete, Clear and the choice of days each send today's ope
   assert.equal(app.row(1), undefined)
   await app.press(app.one('clip-page'), 'Clear')
   await app.press(app.question(), 'Clear for everyone')
-  const select = app
-    .one('clip-page')
-    .all()
-    .find(node => node.tag === 'select')
-  select.value = '30'
-  select.dispatch('change')
-  await app.press(app.question(), 'Keep 1 month')
   assert.deepEqual(app.sent, [
     ['clipboard', {delete: idOf(1)}],
-    ['clipboard', {clear: true}],
-    ['clipboard', {retentionDays: 30}]
+    ['clipboard', {clear: true}]
   ])
   // The app copies a text with no request, as today.
   await app.press(app.row(0), 'Copy')
   assert.deepEqual(app.copied, ['Clip 0'])
-  assert.equal(app.sent.length, 3)
+  assert.equal(app.sent.length, 2)
 
   // The portal reads clips and deletes none.
   const portal = await mounted({clips: [clip(0), picture(2)], surface: 'portal'})
   assert.equal(portal.button(portal.one('clip-page'), 'Clear'), undefined)
   assert.equal(portal.button(portal.row(0), 'Delete'), undefined)
-  assert.equal(
-    portal
-      .one('clip-page')
-      .all()
-      .find(node => node.tag === 'select'),
-    undefined
-  )
   await portal.press(portal.row(0), 'Copy')
   assert.deepEqual(portal.copied, ['Clip 0'])
   await portal.press(portal.row(2), 'Download')

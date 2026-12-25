@@ -4,7 +4,7 @@
 
 1. Pick one computer to run Luma. This **coordinator** manages your machines, permissions and results.
 2. [Download its package](#choose-your-package) and [verify the checksum](#verify-the-download) before opening it.
-3. [Start Luma](#start-your-coordinator). Open **Constellation** to see connected computers, people and resource use. Choose **Resource settings** to rename the main computer or adjust reserves.
+3. [Start Luma](#start-your-coordinator). Open **Constellation** to see connected computers, people and resource use. Choose **Resource settings** to rename the main computer. Luma keeps 15% of CPU, 15% of memory and 10% of storage free; amounts set in an earlier version still count and can be reset there.
 4. [Find the AI tools already on your computer](#discover-ai-on-this-computer) and choose a provider.
 5. To work from another computer or phone, [connect it](#connect-another-device). Keep the coordinator awake with Luma running for remote and scheduled work.
 

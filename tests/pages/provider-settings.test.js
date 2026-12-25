@@ -142,6 +142,8 @@ async function page({data = listed(), surface = 'app', refuse = null, models, ke
     sent: () => calls.filter(call => call[0] === 'providers.choose').map(call => call[1]),
     asked: entry => calls.filter(call => call[0] === entry).map(call => call[1]),
     options: key => find(key).childNodes.map(option => [option.value, option.textContent, option.disabled]),
+    // What the Model field offers beside what is typed.
+    models: key => find(key).parentNode.childNodes[2].childNodes.map(option => option.value),
     async pick(key, value) {
       const node = find(key)
       node.value = value
@@ -180,42 +182,48 @@ test('each choice sends one providers.choose with its whole name and form. A ref
   assert.match(at.text(), /That choice is not offered/)
 })
 
-test("The AI of tasks is set apart under Models by feature. A machine can use its own default, the planner's route or a pin with model, effort and mode", async () => {
+test('the AI of tasks is set apart under Models by feature, and no AI is chosen for a machine', async () => {
+  const at = await page()
+  assert.match(at.text(), /Agent tasks/)
+  assert.doesNotMatch(at.text(), /For each machine|Defaults of each program/)
+  await at.pick('agents:provider', 'm1/claude')
+  assert.deepEqual(at.sent(), [{name: 'route.role.machine-run', value: pin('m1', 'claude')}])
+})
+
+test('a mode per feature and an AI for a machine set earlier stand with Reset, and Reset takes them away', async () => {
+  const data = listed({choices: [choice('route.machine.m1', pin('m1', 'claude'))]})
+  data.machines[0].providers[1].program = {model: 'b', effort: null, modes: {chat: 'plan'}}
+  const at = await page({data})
+  assert.match(at.text(), /Set earlier: Claude Code for tasks on Desk Mac/)
+  assert.match(at.text(), /Set earlier: Claude Code, Chat: Plan only/)
+  await at.press('reset:route.machine.m1')
+  await at.press('reset:providers.program.m1.claude')
+  assert.deepEqual(at.sent(), [
+    {name: 'route.machine.m1', value: null},
+    {name: 'providers.program.m1.claude', value: {model: 'b', effort: null, modes: {}}}
+  ])
+})
+
+test('another default comes with the model and effort that it had, and the one that goes keeps its own', async () => {
   const data = listed({
     choices: [choice('route.role.reasoning-only', pin('m1', 'ollama', {model: 'a'})), choice('route.role.machine-run')]
   })
+  data.machines[0].providers[1].program = {model: 'b', effort: 'high', modes: {}}
   const at = await page({data})
-  assert.match(at.text(), /Approved Agent tasks/)
-  assert.doesNotMatch(at.text(), /Planner|Machine agents/)
-  await at.pick('agents:provider', 'm1/claude')
-  await at.pick('machine:m1:provider', 'planner')
-  await at.pick('machine:m1:provider', 'm1/claude')
+  await at.press('found:claude')
+  const kept = {model: 'b', effort: 'high'}
   assert.deepEqual(at.sent(), [
-    {name: 'route.role.machine-run', value: pin('m1', 'claude')},
-    {name: 'route.machine.m1', value: pin('m1', 'ollama', {model: 'a'})},
-    {name: 'route.machine.m1', value: pin('m1', 'claude')}
-  ])
-  at.state.data = listed({choices: [choice('route.machine.m1', pin('m1', 'claude'))]})
-  await at.press('scan')
-  await at.clock.advance(10_000)
-  await flush()
-  await at.pick('machine:m1:model', 'b')
-  await at.pick('machine:m1:effort', 'low')
-  await at.pick('machine:m1:mode', 'plan')
-  assert.deepEqual(at.sent().slice(3), [
-    {name: 'route.machine.m1', value: pin('m1', 'claude', {model: 'b'})},
-    {name: 'route.machine.m1', value: pin('m1', 'claude', {effort: 'low'})},
-    {name: 'route.machine.m1', value: pin('m1', 'claude', {mode: 'plan'})}
+    {name: 'route.role.reasoning-only', value: pin('m1', 'claude', kept)},
+    {name: 'route.role.machine-run', value: pin('m1', 'claude', kept)},
+    {name: 'providers.program.m1.ollama', value: {model: 'a', effort: null, modes: {}}}
   ])
 })
 
 test('an undisclosed model reads Agent default and is not offered as an exact model. An unavailable route is listed with its reason', async () => {
   const data = listed({choices: [choice('route.role.machine-run', pin('m1', 'claude'))]})
   const at = await page({data, models: () => ({items: [item('undisclosed'), item('opus')], next: null})})
-  assert.deepEqual(at.options('agents:model'), [
-    ['', 'Agent default', false],
-    ['opus', 'opus', false]
-  ])
+  assert.equal(at.find('agents:model').placeholder, 'Agent default')
+  assert.deepEqual(at.models('agents:model'), ['opus'])
   const off = at.options('planner:provider').find(option => option[0] === 'm2/lmstudio')
   assert.deepEqual(off, ['m2/lmstudio', 'LM Studio on Studio Mac. LM Studio is not running.', true])
 })
@@ -261,7 +269,7 @@ test('the skills switches keep their values, with the sentence about machine run
   )
 })
 
-test('1,000 models: a page at a time. A choice that is gone is shown and not replaced', async () => {
+test('1,000 models: a page, and a search as one types. A choice that is gone is shown and not replaced', async () => {
   const all = Array.from({length: 1000}, (_, i) => item('model-' + i))
   const data = listed({
     choices: [
@@ -283,24 +291,17 @@ test('1,000 models: a page at a time. A choice that is gone is shown and not rep
     }
   })
   assert.deepEqual(at.asked('providers.models'), [{machine: 'm1', provider: 'ollama', cursor: null, query: null}])
-  assert.equal(at.options('planner:model').length, 27)
+  assert.equal(at.models('planner:model').length, 25)
   assert.equal(at.find('planner:model').value, 'old-one')
   assert.match(at.text(), /no longer offered on Desk Mac/)
-  await at.press('planner:more')
-  assert.equal(at.asked('providers.models').at(-1).cursor, '25')
-  assert.equal(at.options('planner:model').length, 52)
-  const search = at.nodes().find(node => node.attributes.role === 'searchbox')
-  search.value = '999'
-  search.dispatch('input')
-  await at.clock.advance(250)
+  const field = at.find('planner:model')
+  field.value = '999'
+  field.dispatch('input')
+  await at.clock.advance(300)
   await flush()
-  assert.deepEqual(at.asked('providers.models').at(-1), {
-    machine: 'm1',
-    provider: 'ollama',
-    cursor: null,
-    query: '999'
-  })
-  assert.equal(at.find('planner:model').value, 'old-one')
+  assert.deepEqual(at.asked('providers.models').at(-1), {machine: 'm1', provider: 'ollama', cursor: null, query: '999'})
+  assert.deepEqual(at.models('planner:model'), ['model-999'])
+  assert.equal(at.find('planner:model').value, '999')
   assert.deepEqual(at.sent(), [])
 })
 
@@ -310,13 +311,13 @@ test('keyboard alone, 320 px, dark, focus back on close. scoped() links to this 
   const acting = at.nodes().filter(node => node.listeners.click || node.listeners.change)
   assert.ok(acting.length > 3)
   for (const node of acting) assert.match(node.tag, /^(button|select|input)$/)
-  at.find('scan').focus()
+  at.find('check').focus()
   at.mounted.park()
   assert.equal(at.gone.length, 1)
   assert.equal(at.document.activeElement, at.opener)
   at.mounted.update({})
   await flush()
-  at.find('scan').focus()
+  at.find('check').focus()
   at.nodes()
     .find(node => node.tag === 'dialog')
     .dispatch('close')
@@ -386,7 +387,8 @@ test('a changed connection asks for the yes again before the next choice', async
   assert.deepEqual(at.sent(), [
     {name: 'providers.consent.m1.openai', value: {name: 'OpenAI', to: 'to_openai'}},
     {name: 'route.role.reasoning-only', value: pin('m1', 'openai', {model: 'a'})},
-    {name: 'route.role.machine-run', value: null}
+    {name: 'route.role.machine-run', value: null},
+    {name: 'providers.program.m1.openai', value: {model: 'a', effort: null, modes: {}}}
   ])
 })
 
@@ -413,23 +415,19 @@ test('each mode that hub/cli-preferences.js can give shows its name, automatic a
     claude: ['dontAsk', 'auto', 'plan', 'acceptEdits', 'bypassPermissions', 'manual', 'brandNew'],
     'gemini-cli': ['auto_edit', 'plan', 'default', 'yolo']
   }
-  const data = listed({
-    machines: [
-      machine(
-        'm1',
-        'Desk Mac',
-        Object.entries(modes).map(([name, ids]) => provider(name, name, 'cli', {modes: ids}))
-      )
-    ]
-  })
-  const at = await page({data})
-  const labels = name =>
-    at
-      .options(`program:m1:${name}:mode:default`)
+  const labels = async name => {
+    const data = listed({
+      machines: [machine('m1', 'Desk Mac', [provider(name, name, 'cli', {modes: modes[name]})])],
+      choices: [choice('route.role.reasoning-only', pin('m1', name))]
+    })
+    const at = await page({data})
+    return at
+      .options('planner:mode')
       .slice(1)
       .map(option => option[1])
-  assert.deepEqual(labels('codex'), ['Automatic, asks rarely', 'Read only', 'Workspace write'])
-  assert.deepEqual(labels('claude'), [
+  }
+  assert.deepEqual(await labels('codex'), ['Automatic, asks rarely', 'Read only', 'Workspace write'])
+  assert.deepEqual(await labels('claude'), [
     'Automatic, asks rarely',
     'Full access',
     'Refuse what is not allowed yet',
@@ -438,11 +436,7 @@ test('each mode that hub/cli-preferences.js can give shows its name, automatic a
     'Ask each time',
     'brandNew'
   ])
-  assert.deepEqual(labels('gemini-cli'), ['Full access', 'Automatic edits', 'Plan only', 'Standard review'])
-  await at.pick('program:m1:claude:mode:chat', 'plan')
-  assert.deepEqual(at.sent(), [
-    {name: 'providers.program.m1.claude', value: {model: null, effort: null, modes: {chat: 'plan'}}}
-  ])
+  assert.deepEqual(await labels('gemini-cli'), ['Full access', 'Automatic edits', 'Plan only', 'Standard review'])
 })
 
 test('Installed skills and connectors lists the custom rows and the detected ones that no custom row stands for, by name. With detected null it says that Luma has not looked yet and offers Scan again, and a change of one switch sends every other enabled ID as it stood', async () => {
@@ -481,7 +475,11 @@ test('Installed skills and connectors lists the custom rows and the detected one
   const before = await page({data: listed({detected: null})})
   assert.match(before.text(), /Luma has not looked yet/)
   await before.press('skills:scan')
-  assert.deepEqual(before.asked('providers.refresh'), [{machine: 'm1'}, {machine: 'm2'}])
+  // Once by itself on opening, and once for the press.
+  assert.deepEqual(
+    before.asked('providers.refresh').map(one => one.machine),
+    ['m1', 'm2', 'm1', 'm2']
+  )
 })
 
 test('a dialog that the person closed opens again at the next mount, and not at a change of state', async () => {
@@ -513,31 +511,19 @@ test('the status line stays in the page while the rest is drawn again', async ()
   assert.equal(removed, 0)
 })
 
-test('a program with asks false: This version cannot ask you stands beside its default before any run, and with null nothing stands', async () => {
-  const data = listed({
-    machines: [
-      machine('m1', 'Desk Mac', [
-        provider('codex', 'Codex', 'cli', {asks: false}),
-        provider('claude', 'Claude Code', 'cli', {asks: null}),
-        provider('gemini-cli', 'Gemini', 'cli', {asks: true}),
-        provider('ollama', 'Ollama', 'local', {asks: false})
-      ]),
-      machine('m2', 'Studio Mac', [provider('codex', 'Codex', 'cli')])
-    ]
-  })
-  const at = await page({data})
-  const said = at.nodes().filter(node => node.textContent === 'This version cannot ask you')
-  assert.deepEqual(
-    said.map(node => node.dataset.key),
-    ['program:m1:codex:asks']
-  )
-  // It stands in the box of that program's defaults, and no run was started for it.
-  assert.equal(said[0].parentNode.className, 'ls-picker')
-  assert.equal(said[0].parentNode.childNodes[0].textContent, 'Codex on Desk Mac')
-  assert.deepEqual(
-    at.calls.map(call => call[0]),
-    ['providers.list']
-  )
+test('a program with asks false: This version cannot ask you stands under it, and with null nothing stands', async () => {
+  for (const [asks, times] of [
+    [false, 1],
+    [null, 0],
+    [true, 0]
+  ]) {
+    const data = listed({
+      machines: [machine('m1', 'Desk Mac', [provider('codex', 'Codex', 'cli', {asks})])],
+      choices: [choice('route.role.reasoning-only', pin('m1', 'codex'))]
+    })
+    const at = await page({data})
+    assert.equal(at.nodes().filter(node => node.textContent === 'This version cannot ask you').length, times)
+  }
 })
 
 test('the choice of a step goes back to the step and is kept as no setting', async () => {
@@ -560,7 +546,7 @@ test('choosing an AI sets the AI that answers and the AI of tasks, and grants no
   const data = listed()
   data.machines[0].providers[1].state.allowed = 'no'
   const at = await page({data})
-  await at.press('alt:m1/claude')
+  await at.press('found:claude')
   assert.deepEqual(at.sent(), [])
   await at.press('consent:no')
   assert.deepEqual(at.sent(), [])

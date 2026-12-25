@@ -1,6 +1,8 @@
 import {phoneSummary} from '/sidebar.js'
 
 const fields={cpu:'CPU',memory:'Memory',disk:'Storage'}
+// The share of each that Luma keeps free.
+const normal={cpu:15,memory:15,disk:10}
 const labels={ready:'Available',limited:'Busy',stale:'Reading expired',unknown:'Load unknown',offline:'Offline'}
 const diskOnly=row=>row.pressure?.length===1 && row.pressure[0]==='disk'
 function workload(row){
@@ -256,20 +258,18 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
     const p=state().pool
     modal('Resource settings',`<label for="pool-name">Coordinator name</label>
       <input id="pool-name" maxlength="48" value="${esc(device(p.coordinatorId).name)}" autocomplete="off">
-      <p>When CPU or memory reaches its reserve, Luma looks for an authorized machine with another five percentage points to spare. Low storage shows a warning only.</p>
-      <div class="pool-inputs">${Object.entries(fields).map(([k,name])=>`<div><label for="pool-${k}">${name} %</label><input type="number" id="pool-${k}" min="5" max="50" step="1" value="${p.reserve[k]}"></div>`).join('')}</div>
-      <p class="meta">Choose 5–50% for each resource. These thresholds apply to your Constellation.</p>
+      ${Object.keys(fields).some(k=>p.reserve[k]!==normal[k])?`<p class="meta">Set earlier: keep ${Object.entries(fields).map(([k,name])=>p.reserve[k]+'% '+name).join(', ')} free. ${button('pool-reset','Reset')}</p>`:''}
       <div class="row">${button('pool-save','Save settings','primary')}${button('close','Cancel')}</div>`)
   }
   const sending=new Set()
   async function command(action,id){
     if(action==='pool-config' && owner) return settings()
-    if(action==='pool-save' && owner){
-      const reserve=Object.fromEntries(Object.keys(fields).map(k=>[k,Number($('#pool-'+k).value)]))
+    if((action==='pool-save' || action==='pool-reset') && owner){
+      const reserve=action==='pool-reset'?{...normal}:state().pool.reserve
       await api('pool',{name:$('#pool-name').value,reserve})
       $('#dialog').close()
       await refresh(true)
-      toast('Resource settings saved')
+      toast('Saved')
     }
     if(action==='pool-send'||action==='pool-run'){
       const [offerId,target]=id.split('/')

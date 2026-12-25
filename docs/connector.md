@@ -90,7 +90,7 @@ A standing grant never applies to scheduled or delegated work. After a move or a
 
 ## Pause, change or disconnect
 
-**Pause**, **Pause all**, **Disconnect** and removing access act at once and need no confirmation. Adding access needs the confirmations again. **Turn Connections off** stops every program. Luma announces new or changed access for a day, with **Disconnect** and **Keep**.
+**Pause**, **Turn Connections off**, **Disconnect** and removing access act at once and need no confirmation. Adding access needs the confirmations again. **Turn Connections off** stops every program. Luma announces new or changed access for a day, with **Disconnect** and **Keep**.
 
 A connection pauses by itself after 90 days without use. You can also choose **Stop without the portal**, so that a connection pauses when your computer has had no contact with the portal for 15 minutes, 1 hour or 24 hours. It is off at first.
 
