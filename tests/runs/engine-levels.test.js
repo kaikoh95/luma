@@ -1,7 +1,7 @@
 // The choice that each level holds for one call (Contract E, levels). The settings are synthetic.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {levels} from '../../hub/engine-levels.js'
+import {levels, ownMode} from '../../hub/engine-levels.js'
 
 const pin = id => ({route: id, revision: 'r1', effort: null, mode: null})
 const view = settings => ({setting: name => settings[name]})
@@ -52,4 +52,23 @@ test('A stored choice of another form counts as no choice', () => {
     'route.machine.m-1': {...pin('a'), effort: 3}
   })
   assert.deepEqual(levels(settings, call()), {saved: null, feature: null, role: null, machineOverride: null})
+})
+
+test("ownMode takes this program's first chosen mode, then its default on the computer, and 'default' ends it", () => {
+  const of = (provider, mode, machine = 'm-1') => ({machine, provider, model: null, effort: null, mode})
+  const program = {'providers.program.m-1.claude': {model: null, effort: null, modes: {default: 'auto', chat: 'plan'}}}
+  const ask = settings =>
+    ownMode(view(settings), {machine: 'm-1', provider: 'claude', chat: 'chat_1', action: 'luma.ask'})
+  // A pin of another program or with no mode is passed over.
+  const passed = {'route.chat.chat_1': of('claude', null), 'route.role.machine-run': of('codex', 'automatic')}
+  assert.equal(ask({...passed, ...program}), 'plan')
+  assert.equal(ask(passed), null)
+  assert.equal(ask({...passed, ...program, 'route.role.reasoning-only': of('claude', 'acceptEdits')}), 'acceptEdits')
+  // A pin of this computer goes before an earlier one of another computer.
+  const two = {
+    'route.chat.chat_1': of('claude', 'bypassPermissions', 'm-2'),
+    'route.role.machine-run': of('claude', 'plan')
+  }
+  assert.equal(ask(two), 'plan')
+  assert.equal(ask({'route.chat.chat_1': of('claude', 'default'), ...program}), 'default')
 })

@@ -546,3 +546,16 @@ test('a queued follow-up with a reference of the page is sent with the three fie
   await queue.start()
   assert.deepEqual(w.starts()[0].input.input.references, [{kind: 'file', id: 'f1', revision: 1}])
 })
+
+test('a change of the default mode of the program holds a message whose own choice names none', () => {
+  const pin = {machine: 'm-1', provider: 'claude', model: null, effort: null, mode: null}
+  const settings = {'route.role.reasoning-only': pin}
+  const view = {setting: name => settings[name], epoch: () => 1}
+  const queue = createQueue(/** @type {any} */ ({levels}))
+  const scope = () => queue.scopeOf(view, {chat: 'chat_1', machine: undefined})
+  const before = scope()
+  settings['providers.program.m-1.claude'] = {model: null, effort: null, modes: {default: 'bypassPermissions'}}
+  const after = scope()
+  assert.notEqual(after.permission, before.permission)
+  assert.deepEqual([after.machine, after.route], [before.machine, before.route])
+})
