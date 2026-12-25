@@ -46,11 +46,13 @@ On a self-hosted portal that uses direct Google sign-in, approving while you are
 
 A connection can always ask for its own status, check a run and stop it. Everything else needs a grant, or your **Allow** of all.
 
+Unpairing only takes access away: with **Allow** of all it goes without a card. No tool makes a pairing code, gives full control, undoes a stop or changes a role.
+
 | Grant | What the program can do | Tools |
 | --- | --- | --- |
 | Ask Luma | Send a request to Luma, steer, pause and continue its own runs, work with the chats it started and their files, calculate and query data | `luma_ask`, `luma_steer`, `luma_pause`, `luma_continue`, `chats_*`, `files_*`, `math_calculate`, `data_query` |
-| See machines | Look at the machines you name, their apps and Shortcuts | `machines_inspect`, `apps_search`, `shortcuts_list` |
-| Device actions | Propose a supported action on the machines you name | `devices_run` |
+| See machines | Look at the machines you name, their apps and Shortcuts, and list your paired browsers, phones and computers | `machines_inspect`, `apps_search`, `shortcuts_list`, `devices_list` |
+| Device actions | Propose a supported action on the machines you name, or unpair devices | `devices_run`, `devices_unpair` |
 | Tasks | Run a task with the providers you name | `tasks_run` |
 | Read notes | Read notes and diagrams | `notes_search`, `notes_read`, `diagrams_query` |
 | Draft notes | Write drafts. Your notes stay as they are | `notes_draft` |

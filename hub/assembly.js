@@ -1,6 +1,7 @@
 // Contract 6.3: the one place that puts the engine together. engineOf hands the host every kind, door, adapter, port
 // and attach of the products, in one fixed order, with the workspace and the account of the first start.
 // No ts-check: hub/engine-parts.js and hub/universe-learning.js, which this file imports, hold model instructions.
+import {devicesKind} from './products-devices.js'
 import {existsSync} from 'node:fs'
 import {readFile} from 'node:fs/promises'
 import {join} from 'node:path'
@@ -219,7 +220,12 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
       // Row 25: a schedule or a goal may start a drawn workflow that asks no person, pinned to its revision.
       automationsKind({clock, offered, drawn: drawnStart, index}),
       ...machines.kinds,
-      universesKind({clock, index})
+      universesKind({clock, index}),
+      devicesKind({
+        hub,
+        clock,
+        ended: run => !['running', 'waiting'].includes(at?.view.run(run)?.state)
+      })
     ]
   })
 

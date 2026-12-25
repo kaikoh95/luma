@@ -24,7 +24,7 @@ test('everything Luma can do today has a row, and every row stands in that list,
   )
   assert.deepEqual(
     [...ids].filter(id => !listed.has(id)),
-    ['goals.list', 'schedules.list', 'goals.change', 'notes.undo', 'workflows.choose']
+    ['devices.list', 'devices.unpair', 'goals.list', 'schedules.list', 'goals.change', 'notes.undo', 'workflows.choose']
   )
 })
 
@@ -33,10 +33,10 @@ test('the tool rows and the rows of today together have no fault and no ID twice
   assert.equal(new Set(rows.map(row => row.id)).size, rows.length)
 })
 
-test('adding the rows of today leaves the 38 published tools as they were', () => {
+test('adding the rows of today leaves the 40 published tools as they were', () => {
   const before = registry.toolsFor(everything, 'local')
   const after = full.toolsFor(everything, 'local')
-  assert.equal(after.length, 38)
+  assert.equal(after.length, 40)
   assert.equal(hash(after), hash(before), 'the published tools changed')
 })
 

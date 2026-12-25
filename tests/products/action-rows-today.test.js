@@ -203,8 +203,8 @@ test('browser.read refuses a cursor as invalid_input', () => {
 })
 
 const sha = text => createHash('sha256').update(text).digest('hex')
-test('hub/connector-tools.js is what the rows give, with 38 tools', () => {
+test('hub/connector-tools.js is what the rows give, with 40 tools', () => {
   const shipped = readFileSync(new URL('../../hub/connector-tools.js', import.meta.url), 'utf8')
   assert.equal(sha(render()), sha(shipped))
-  assert.equal(shipped.split('\n').filter(line => line.startsWith('{"name":')).length, 38)
+  assert.equal(shipped.split('\n').filter(line => line.startsWith('{"name":')).length, 40)
 })

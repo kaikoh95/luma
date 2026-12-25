@@ -216,12 +216,12 @@ test('workflows.save has fields and freeText and is out of the list of open rows
   assert.equal(registry.validate(row, {drawn: 'x'.repeat(60001)}).at, 'drawn')
 })
 
-test('the tool list has the same 38 names', () => {
+test('the tool list has the same 40 names', () => {
   const everything = {
     actions: new Set(registry.actions.map(row => row.id)),
     scopes: new Set(registry.actions.flatMap(row => [row.scope, row.second]))
   }
-  assert.equal(registry.toolsFor(everything, 'local').length, 38)
+  assert.equal(registry.toolsFor(everything, 'local').length, 40)
 })
 
 test('automations.draft with a step that no drawing holds is invalid_input with the sentence of the drawing and at the step, and no draft is written', () => {

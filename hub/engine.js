@@ -1245,6 +1245,8 @@ export function createEngine({ports, parts}) {
       refuse(at, w, operation, made.code, held.raise)
       return false
     }
+    // What an effect says of itself is kept with the step, as a read's data is.
+    if (made.data?.length) held.data = made.data
     const staged = row.effect === 'draft'
     w.add(
       [
@@ -1498,6 +1500,12 @@ export function createEngine({ports, parts}) {
         const receipt = receiptOf(at, operation)
         if (!receipt) throw new Error('not_stored')
         w.add([{type: 'effect.settled', receipt}], {run: stored.run, step: stored.step, operation})
+        if (held.data) {
+          const kept = sealed(canonical(held.data), by.author)
+          w.changes.push(kept.change)
+          const read = {type: 'read', receipt, data: kept.id, ...restrictedBy(held.data)}
+          w.add([read], {run: stored.run, step: stored.step, operation})
+        }
         return conclude(at, w, operation)
       })
     let next

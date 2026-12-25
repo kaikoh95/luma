@@ -6,6 +6,9 @@ import {
   references,
   PRESS,
   ALL,
+  ASKED,
+  LOCAL,
+  list,
   typed,
   row,
   keyed,
@@ -27,6 +30,26 @@ const control = (name, title, line, over) =>
     ...over
   })
 export const rows = [
+  // The owner's paired browsers, phones and computers. Unpairing only takes access away.
+  row(
+    'devices.list',
+    'List paired devices',
+    'List the paired browsers, phones and computers.',
+    {text: chars(200)},
+    [],
+    {
+      scope: 'machines:read',
+      door: LOCAL
+    }
+  ),
+  keyed(
+    'devices.unpair',
+    'Unpair devices',
+    'Unpair one, several or all of the paired devices, only when the person asks.',
+    {devices: list(id, 20), all: bool},
+    [],
+    {scope: 'devices:propose', effect: 'commit', review: ASKED, door: LOCAL}
+  ),
   row(
     'luma.status',
     'Status',

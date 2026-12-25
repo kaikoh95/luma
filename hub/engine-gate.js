@@ -317,6 +317,13 @@ export function createGate(parts) {
   }
 
   // ---------------------------------------------------------------- check 4
+  // Unpairing is asked for by the person in the moment: no schedule, goal or workflow step does it.
+  function attended4(view, row, requester, runId) {
+    if (row.id !== 'devices.unpair') return
+    const unwatched = runId && (ofSchedule(view, runId) || view.run(runId)?.kind === 'workflow')
+    if (requester.kind === 'schedule' || unwatched) no('unsupported', '4')
+  }
+
   function offered4(row, requester, asStep, all) {
     // A step of an allowed program's own turn is offered what the owner's turn is. What the program itself calls
     // stays what a tool offers.
@@ -1211,6 +1218,7 @@ export function createGate(parts) {
     if (row.id === 'automations.draft') admission.review = true
     const rights = access.rights(view, requester)
     offered4(row, requester, asStep, rights.all)
+    attended4(view, row, requester, call.run)
     scope4(row, rights)
     const input = isObject(call.input) ? call.input : {}
     target4(view, row, rights, requester, input, targetFrom(row, input))

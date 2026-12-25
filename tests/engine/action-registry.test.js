@@ -81,6 +81,8 @@ const TOOLS = [
   'automations_run',
   'goals_list',
   'schedules_list',
+  'devices_list',
+  'devices_unpair',
   'universe_search',
   'universe_read'
 ]
@@ -245,11 +247,11 @@ test('a row or a schema that is not there is reported and does not throw', () =>
   assert.deepEqual(problems(good({result: undefined})), one('result', 'missing'))
 })
 
-test('a grant that holds everything is offered the 38 tools in their fixed order', () => {
+test('a grant that holds everything is offered the 40 tools in their fixed order', () => {
   assert.deepEqual(names(tools), TOOLS)
 })
 
-// Contract R, THE 38 TOOLS AND THEIR FIELDS. A bare word is a type of which the table states no limit.
+// Contract R, THE 40 TOOLS AND THEIR FIELDS. A bare word is a type of which the table states no limit.
 const chars = max => ['chars', max]
 const bytes = max => ['bytes', max]
 const int = (min, max) => ['int', min, max]
@@ -369,6 +371,8 @@ const TABLE = {
   automations_run: {'automation!': 'id', 'revision!': revision, input: list(16, ['name', 'value']), references, ...k},
   goals_list: {goal: 'id', text: chars(200), cursor: 'string'},
   schedules_list: {schedule: 'id', text: chars(200), cursor: 'string'},
+  devices_list: {text: chars(200)},
+  devices_unpair: {devices: list(20), all: 'bool', ...k},
   universe_search: {universe: 'id', 'text!': chars(200), kind: 'string', limit: int(1, 20), cursor: 'string'},
   universe_read: {'universe!': 'id', 'entry!': 'id', revision}
 }
@@ -400,7 +404,7 @@ function holds(spec, schema) {
   )
 }
 
-test("each of the 38 tools has exactly the fields, required fields and limits of the contract's table", () => {
+test("each of the 40 tools has exactly the fields, required fields and limits of the contract's table", () => {
   assert.deepEqual(Object.keys(TABLE), TOOLS)
   const wrong = []
   for (const {name, inputSchema} of tools) {
@@ -422,10 +426,10 @@ test('a connection with the scope status alone is offered three tools', () => {
   assert.deepEqual(names(offered), ['luma_status', 'luma_check', 'luma_stop'])
 })
 
-test('a connection that may see status, ask Luma and look at machines is offered 20 tools', () => {
+test('a connection that may see status, ask Luma and look at machines is offered 21 tools', () => {
   const offered = registry.toolsFor(grant(everything.actions, ['status', 'ask', 'machines:read']), 'local')
-  assert.equal(offered.length, 20)
-  assert.deepEqual(names(offered), [...TOOLS.slice(0, 20)])
+  assert.equal(offered.length, 21)
+  assert.deepEqual(names(offered), [...TOOLS.slice(0, 20), 'devices_list'])
 })
 
 test('a tool is offered only where the grant holds its action, its scope and its second scope', () => {
@@ -513,7 +517,8 @@ const KEYED = [
   'notes_save',
   'web_read',
   'automations_draft',
-  'automations_run'
+  'automations_run',
+  'devices_unpair'
 ]
 
 test('a tool whose action needs a key offers it with separate_from, and no tool requires a key', () => {
@@ -663,12 +668,13 @@ test('for a connection, asking, tasks, workflows, saves and web pages wait for a
   // connection/owner
   const reviewed = {
     'press/none': ['luma.ask', 'notes.save', 'web.read'],
-    'press/when-asked': ['tasks.run', 'automations.run'],
+    'press/when-asked': ['tasks.run', 'automations.run', 'devices.unpair'],
     'press/today': DEVICES.map(type => 'devices.run.' + type),
     'person/today': ['devices.run.note'],
     'person/none': ['notes.undo', 'goals.change'],
     'none/when-asked': ['notes.draft.new', 'notes.draft.change'],
     'none/none': [
+      'devices.list',
       'luma.status',
       'luma.check',
       'luma.stop',
