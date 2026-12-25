@@ -121,37 +121,107 @@ const make = (document, tag, className, text) => {
   return el
 }
 
-/** Builds the floating bar and the ⋯ menu around the viewer's own controls. */
-export function desktopViewer({host, surface, send, hands, clipboard, mac, lockable = mac, say}) {
+const words = {live: 'Live', slower: 'Slower', reconnecting: 'Reconnecting', stopped: 'Stopped'}
+const corners = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></svg>'
+
+/**
+ * Builds the floating bar and its two menus around the viewer's own controls. `screens()` lists what can be looked at
+ * and `choose(view)` looks at it.
+ */
+export function desktopViewer({
+  host,
+  surface,
+  name,
+  icon,
+  send,
+  hands,
+  clipboard,
+  mac,
+  lockable = mac,
+  screens,
+  choose,
+  say
+}) {
   const document = host.ownerDocument
   const view = document.defaultView
   const bar = host.querySelector('.live-bar')
   const stage = host.querySelector('.live-stage')
   const picture = host.querySelector('.live-picture')
-  const tools = host.querySelector('.live-tools')
-  const feedback = host.querySelector('#live-feedback')
   const terminal = host.querySelector('#live-terminal')
+  const feedback = host.querySelector('#live-feedback')
   const deck = host.querySelector('#live-keyboard')
   const toggle = host.querySelector('#live-key')
   const coarse = !!view.matchMedia?.('(pointer: coarse)').matches
   const stop = bar.querySelector('[data-do="assist-stop"]')
-  const state = make(document, 'span', 'desk-state', 'Live')
+
+  const who = make(document, 'span', 'desk-who')
+  const state = make(document, 'span', 'desk-state', words.live)
   state.setAttribute('role', 'status')
-  const button = (label, run) => {
-    const el = make(document, 'button', 'btn', label)
-    el.onclick = run
+  who.append(make(document, 'span', 'desk-name', name), state)
+  const tools = make(document, 'span', 'desk-controls')
+  // What is said about the picture stands inside it, and takes no press from it.
+  const frame = make(document, 'div', 'desk-frame')
+  picture.insertBefore(frame, surface)
+  frame.append(surface, feedback)
+
+  let timer
+  let passing
+  let opener
+  const menu = make(document, 'div', 'desk-menu')
+  menu.hidden = true
+  menu.setAttribute('role', 'menu')
+  function close() {
+    menu.hidden = true
+    opener?.setAttribute('aria-expanded', 'false')
+    opener = undefined
+  }
+  // The menu hangs under its button, or over it where the bar is at the bottom, with their right edges in line.
+  function place() {
+    if (!opener) return
+    const at = opener.getBoundingClientRect()
+    const room = host.getBoundingClientRect()
+    const low = at.top - room.top > room.height / 2
+    menu.style.top = low ? '' : `${at.bottom - room.top + 6}px`
+    menu.style.bottom = low ? `${room.bottom - at.top + 6}px` : ''
+    const right = Math.min(room.right - at.right, room.width - menu.offsetWidth - 8)
+    menu.style.right = `${Math.max(8, right)}px`
+  }
+  function open(from, groups) {
+    close()
+    opener = from
+    from.setAttribute('aria-expanded', 'true')
+    menu.replaceChildren(
+      ...groups
+        .filter(group => group.length)
+        .map(group => {
+          const box = make(document, 'div', 'desk-group')
+          box.append(...group)
+          return box
+        })
+    )
+    menu.hidden = false
+    place()
+    menu.querySelector('button')?.focus({preventScroll: true})
+    show()
+  }
+  const item = (label, run, detail) => {
+    const el = make(document, 'button', 'desk-item')
+    el.setAttribute('role', 'menuitem')
+    el.append(make(document, 'span', '', label))
+    if (detail) el.append(make(document, 'small', '', detail))
+    el.onclick = () => {
+      close()
+      run()
+    }
     return el
   }
-  let timer
-  const menu = make(document, 'div', 'desk-more')
-  menu.hidden = true
-  const more = button('⋯', () => open(menu.hidden))
-  more.setAttribute('aria-label', 'More')
-  more.setAttribute('aria-expanded', 'false')
-  function open(wanted) {
-    menu.hidden = !wanted
-    more.setAttribute('aria-expanded', String(wanted))
-    show()
+  const button = (label, glyph, run) => {
+    const el = make(document, 'button', 'btn')
+    if (glyph) el.innerHTML = glyph
+    el.append(make(document, 'span', 'desk-label', label))
+    el.setAttribute('aria-label', label)
+    el.onclick = run
+    return el
   }
   function show() {
     bar.classList.remove('gone')
@@ -162,27 +232,19 @@ export function desktopViewer({host, surface, send, hands, clipboard, mac, locka
       if (menu.hidden && !bar.contains(document.activeElement)) bar.classList.add('gone')
     }, resting)
   }
-  let passing
-  const handle = button('⌃', () => show())
-  handle.className = 'desk-handle'
-  handle.setAttribute('aria-label', 'Show the controls')
+  const handle = button('Show the controls', '', () => show())
+  handle.className = 'btn desk-handle'
   handle.hidden = true
 
-  const full = button('Full view', () => {
+  const full = button('Full view', corners, () => {
+    close()
     if (document.fullscreenElement) return void document.exitFullscreen()
     if (!host.requestFullscreen) return void host.classList.toggle('desk-full')
     void host.requestFullscreen({navigationUI: 'hide'}).then(() => {
       // Where the browser can give Esc to the page, the Mac gets it and a held Esc leaves.
       void view.navigator.keyboard?.lock?.(['Escape'])
       say('Hold Esc to leave full view.')
-      view.setTimeout(() => say(''), 3000)
     })
-  })
-  const size = button('Actual size', () => {
-    const actual = !host.classList.contains('desk-actual')
-    host.classList.toggle('desk-actual', actual)
-    size.textContent = actual ? 'Fit' : 'Actual size'
-    zoom({scale: 1, x: 0, y: 0})
   })
   let zoomed = {scale: 1, x: 0, y: 0}
   function zoom(next) {
@@ -190,26 +252,69 @@ export function desktopViewer({host, surface, send, hands, clipboard, mac, locka
     zoomed = next
     surface.style.transform = next.scale > 1 ? `translate(${next.x}px, ${next.y}px) scale(${next.scale})` : ''
   }
-  const copy = button('Copy', () => void clipboard.copy())
-  const paste = button('Paste', () => void clipboard.paste())
-  const lock = button('Lock Mac', () => {
-    open(false)
-    send({op: 'key', key: 'q', mods: ['ctrl', 'cmd']})
+  function actual() {
+    host.classList.toggle('desk-actual')
+    zoom({scale: 1, x: 0, y: 0})
+  }
+
+  let chosen = {}
+  const screen = button('Screen', icon?.('Monitor'), async () => {
+    if (opener === screen) return close()
+    let found
+    try {
+      found = await screens()
+    } catch (error) {
+      return say(error.message)
+    }
+    const pick = next => () => {
+      chosen = next
+      choose(next).catch(error => say(error.message))
+    }
+    const current = (el, on) => {
+      if (on) el.setAttribute('aria-current', 'true')
+      return el
+    }
+    const one = found.displays.length === 1
+    open(screen, [
+      found.displays.map(d => {
+        const el = item(one ? 'Whole screen' : d.name, pick(one ? {} : {display: d.display}))
+        const small = make(document, 'img', 'desk-thumb')
+        small.alt = ''
+        if (/^data:image\/jpeg;base64,/.test(d.image)) small.src = d.image
+        el.prepend(small)
+        return current(el, !chosen.window && (one || (chosen.display ?? found.displays[0].display) === d.display))
+      }),
+      found.windows.map(w => current(item(w.app, pick({window: w.window}), w.title), chosen.window === w.window))
+    ])
   })
-  bar.insertBefore(state, stop)
-  if (mac) bar.insertBefore(copy, stop)
-  if (mac) bar.insertBefore(paste, stop)
-  bar.insertBefore(full, stop)
-  bar.insertBefore(more, stop)
-  menu.append(size, ...(lockable ? [lock] : []))
-  if (tools) menu.append(tools)
-  if (terminal) menu.append(terminal)
-  stage.append(menu, handle)
+  const more = button('More', icon?.('Ellipsis') || '', () => {
+    if (opener === more) return close()
+    const key = toggle && item('Keyboard', () => toggle.onclick?.())
+    open(more, [
+      coarse && choose ? [item('Screen', () => screen.onclick())] : [],
+      [item(host.classList.contains('desk-actual') ? 'Fit' : 'Actual size', actual)],
+      key ? [key] : [],
+      terminal && !terminal.hidden ? [terminal] : [],
+      lockable ? [item('Lock Mac', () => send({op: 'key', key: 'q', mods: ['ctrl', 'cmd']}))] : []
+    ])
+  })
+  more.classList.add('desk-icon')
+  for (const el of [screen, more]) el.setAttribute('aria-haspopup', 'menu')
+  if (choose && !coarse) tools.append(screen)
+  if (mac)
+    tools.append(
+      button('Copy', icon?.('Copy'), () => void clipboard.copy()),
+      button('Paste', icon?.('Clipboard'), () => void clipboard.paste())
+    )
+  tools.append(full, more)
+  if (stop) tools.append(stop)
+  bar.append(who, tools)
+  stage.append(handle)
+  host.append(menu)
 
   if (coarse && deck && toggle) {
     const keys = phoneKeys(deck, send, document)
     toggle.onclick = () => {
-      open(false)
       keys.show(!keys.open)
       toggle.setAttribute('aria-expanded', String(keys.open))
     }
@@ -228,8 +333,10 @@ export function desktopViewer({host, surface, send, hands, clipboard, mac, locka
     const push = (at, from, to) => (at < from + 48 ? -24 : at > to - 48 ? 24 : 0)
     picture.scrollBy(push(e.clientX, room.left, room.right), push(e.clientY, room.top, room.bottom))
   })
+  for (const type of ['pointerdown', 'pointerup', 'click', 'contextmenu', 'wheel'])
+    feedback.addEventListener(type, e => e.stopPropagation())
   surface.addEventListener('pointerdown', e => {
-    if (!menu.hidden) open(false)
+    close()
     // On a phone the bar goes with the first touch of the picture, and the handle brings it back.
     if (coarse && e.pointerType === 'touch') {
       bar.classList.add('gone')
@@ -241,8 +348,9 @@ export function desktopViewer({host, surface, send, hands, clipboard, mac, locka
     if (e.key === 'Tab') show()
     if (e.key === 'Escape' && !menu.hidden) {
       e.stopPropagation()
-      open(false)
-      more.focus()
+      const from = opener
+      close()
+      from?.focus()
     }
   })
 
@@ -282,11 +390,18 @@ export function desktopViewer({host, surface, send, hands, clipboard, mac, locka
   return {
     zoom,
     box,
-    /** Green while the picture is live, amber while it arrives more slowly. */
-    state(live) {
-      const words = live ? 'Live' : 'Slower connection.'
-      if (state.textContent !== words) state.textContent = words
-      state.classList.toggle('slow', !live)
+    /** One dot with one word: live, slower, reconnecting or stopped. */
+    state(word) {
+      if (state.textContent !== words[word]) state.textContent = words[word]
+      state.dataset.state = word
+    },
+    /** The picture's shape, so that it fills the room it has. */
+    fit(width, height) {
+      if (width && height) frame.style.setProperty('--ratio', String(width / height))
+    },
+    /** The chosen window closed: the whole screen is looked at. */
+    whole() {
+      chosen = {}
     },
     /** A problem brings the bar back. What only informs goes again after a few seconds. */
     problem() {

@@ -53,7 +53,7 @@ enum ShareDisplay: Error {
     static func verify(_ id:CGDirectDisplayID, bounds:CGRect) throws {
         let status = state(id), console = consoleIssue
         if let issue = blocked(display: status, console: console), issue == .locked || status != .ready { throw issue }
-        guard id == CGMainDisplayID(), bounds == CGDisplayBounds(id) else { throw Self.inactive }
+        guard bounds == CGDisplayBounds(id) else { throw Self.inactive }
         if let console { throw console }
     }
 

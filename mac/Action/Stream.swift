@@ -28,8 +28,13 @@ final class LiveStream: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked S
     private var quiet: DispatchSourceTimer?
     private var sentAt = Date.distantPast
 
-    init(id: CGDirectDisplayID) {
-        self.id = id
+    private let view: ScreenView
+    private let area: CGRect
+
+    init(view: ScreenView = ScreenView(), place: Screens.Place) {
+        self.view = view
+        id = place.display
+        area = place.area
         bounds = CGDisplayBounds(id)
     }
 
@@ -50,6 +55,11 @@ final class LiveStream: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked S
 
     /// Ends the helper where the screen may no longer be shown.
     private func verify() {
+        // A window that closed, or moved and so shows other places, ends this stream; the hub starts the next one.
+        if view.window != nil {
+            guard let place = try? Screens.place(view) else { exit(6) }
+            guard place.display == id, place.area == area else { exit(5) }
+        }
         do {
             try ShareDisplay.verify(id, bounds: bounds)
             guard CGPreflightScreenCaptureAccess() else { throw ShareDisplay.capture }
@@ -64,7 +74,7 @@ final class LiveStream: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked S
         guard let display = all.displays.first(where: { $0.displayID == id }) else { throw ShareDisplay.inactive }
         let mode = CGDisplayCopyDisplayMode(id)
         let scale = mode.map { CGFloat($0.pixelWidth) / max(1, CGFloat($0.width)) } ?? 1
-        let size = Self.size(points: bounds.size, scale: scale)
+        let size = Self.size(points: area.size, scale: scale)
         let configuration = SCStreamConfiguration()
         configuration.width = size.width
         configuration.height = size.height
@@ -72,6 +82,7 @@ final class LiveStream: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked S
         configuration.queueDepth = 5
         configuration.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         configuration.showsCursor = true
+        if area != bounds { configuration.sourceRect = Screens.source(area, in: bounds) }
         try queue.sync { try makeEncoder(width: size.width, height: size.height) }
         let made = SCStream(filter: SCContentFilter(display: display, excludingWindows: []), configuration: configuration,
                             delegate: self)
@@ -194,8 +205,8 @@ final class LiveStream: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked S
         }
     }
 
-    static func run() async throws {
-        let live = LiveStream(id: CGMainDisplayID())
+    static func run(_ view: ScreenView) async throws {
+        let live = LiveStream(view: view, place: try Screens.place(view))
         try await live.start()
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             Thread.detachNewThread {

@@ -1384,7 +1384,7 @@ function renderScreen(next){
 const taskControls=['goal','takeover','resumeGoal','stopGoal']
 const unlockOps=['unlockStart','unlock']
 const directOps=['direct','directEnd']
-const operations=new Set([...unlockOps,...directOps,'clipboard','request','frame','heartbeat','input','plan','run','discard','stop',...terminalOps,...taskControls])
+const operations=new Set([...unlockOps,...directOps,'clipboard','screens','view','request','frame','heartbeat','input','plan','run','discard','stop',...terminalOps,...taskControls])
 async function screenAPI(path,data,guard,signal){
   const current=peer, identity=binding, email=account?.email, live=assistance?.session
   const id=live?.id, op=data.op
@@ -1417,7 +1417,7 @@ async function screenAPI(path,data,guard,signal){
     }
     const result=await task('assist',data,undefined,signal)
     // A relay round trip can outlast the website session. Recheck before showing sensitive content.
-    if(op==='frame' || op==='heartbeat' || op==='plan' || op==='direct' || taskControls.includes(op) || terminalOps.includes(op)) await session(false,signal)
+    if(op==='frame' || op==='heartbeat' || op==='plan' || op==='direct' || op==='screens' || taskControls.includes(op) || terminalOps.includes(op)) await session(false,signal)
     if(op!=='stop' && !valid()) throw new Error(screenError)
     if(op==='frame'){
       const unchanged=result.unchanged===true && !result.image && typeof data.frameTag==='string' &&

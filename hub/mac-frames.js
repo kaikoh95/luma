@@ -10,7 +10,7 @@ const dimension=n=>Number.isInteger(n) && n>0 && n<=1280
 export function macFrames(executable,{launch=spawn,timeoutMs=6000,idleMs=15000,onIdleExit}={}){
   const used=new WeakSet()
   let live
-  return async signal=>{
+  return async (signal,view)=>{
     if(!signal || signal.aborted || (live && live.signal!==signal)) return unavailable
     if(!live){
       if(used.has(signal)) return unavailable
@@ -24,12 +24,12 @@ export function macFrames(executable,{launch=spawn,timeoutMs=6000,idleMs=15000,o
         },timeoutMs,idleMs)
       } catch {return unavailable}
     }
-    return live.read()
+    return live.read(view)
   }
 }
 
 function worker(child,signal,release,timeoutMs,idleMs){
-  let sequence=0,pending,closed=false,timer,width,height
+  let sequence=0,pending,closed=false,timer,width,height,looked=''
   function stop(result=unavailable){
     if(closed) return
     closed=true
@@ -63,6 +63,12 @@ function worker(child,signal,release,timeoutMs,idleMs){
     try {frame=JSON.parse(Buffer.concat(pending.chunks,pending.bytes).toString())}
     catch {return fail()}
     if(frame?.frameSequence!==sequence) return fail()
+    // The window that was looked at has closed: the helper stays, and the hub asks again for the whole screen.
+    if(frame.ok===false && frame.code==='window_gone'){
+      pending.resolve({ok:false,code:'window_gone'})
+      pending=undefined
+      return
+    }
     if(frame.ok===false && screenIssue(frame.screenReason))
       return stop({ok:false,screenReason:frame.screenReason})
     if(frame.ok!==true || !dimension(frame.width) || !dimension(frame.height) ||
@@ -76,14 +82,18 @@ function worker(child,signal,release,timeoutMs,idleMs){
     pending.resolve({ok:true,image:frame.image,width,height})
     pending=undefined
   })
-  return {signal,read(){
+  return {signal,read(view){
+    // Another part of the screen has another size. A window can be resized at any time.
+    const key=view?(view.display??0)+' '+(view.window??0):''
+    if(key!==looked || view?.window) width=height=undefined
+    looked=key
     if(pending || closed || signal.aborted) {fail();return unavailable}
     return new Promise(resolve=>{
       pending={resolve,chunks:[],bytes:0}
       clearTimeout(timer)
       timer=setTimeout(fail,timeoutMs)
       try {
-        if(!child.stdin.write('frame '+(++sequence)+'\n')) fail()
+        if(!child.stdin.write('frame '+(++sequence)+(key?' '+key:'')+'\n')) fail()
       } catch {fail()}
     })
   }}

@@ -354,15 +354,15 @@ export class Assistance {
     return {id:e.id,target:e.target,reason:e.reason}
   }
   // The direct line is for the owner's own verified pairing on a link with its own key, and for no other viewer.
-  // The clipboard is for the owner's own verified pairing on this Mac, and moves on a press or a key alone.
-  clipboardReady(s,self){
+  // The clipboard and the list of windows are for the owner's own verified pairing on this Mac alone.
+  ownViewer(s,self){
     return this.hub.hostPlatform==='macos' && s.sender===self && s.active && !s.manual && !s.remote && !s.upstream &&
       this.ownSession(s)
   }
   // With a text the Mac's clipboard gets it and it is pasted; without one, what is copied there is answered. The text
   // stands in no status, error or log.
   async clipboard(s,self,{text},recheck){
-    requireThat(this.clipboardReady(s,self),403,'The clipboard is for your own browser alone.')
+    requireThat(this.ownViewer(s,self),403,'The clipboard is for your own browser alone.')
     requireThat(s.frameAt && this.now()-s.frameAt<6000,409,'The screen is not current. Try again.')
     requireThat(text===undefined || typeof text==='string' && text.length>0 && text.length<=20000 && !text.includes('\0'),
       400,'That is too much to paste at once.')
@@ -375,6 +375,41 @@ export class Assistance {
       requireThat(result?.ok,409,text===undefined?'The Mac did not copy.':'The Mac did not paste.')
       return text===undefined?{ok:true,text:typeof result.text==='string'?result.text.slice(0,20000):''}:{ok:true}
     }finally{this.busy=false}
+  }
+  // Which display or window of this Mac is looked at. Only what the last list named can be chosen.
+  async choose(s,self,data,recheck){
+    requireThat(this.ownViewer(s,self),403,'Choosing a window is for your own browser alone.')
+    if(data.op==='screens'){
+      const result=await this.dispatch(s,{op:'screens'})
+      recheck()
+      requireThat(result?.ok && Array.isArray(result.screens) && Array.isArray(result.windows),409,'The Mac did not list its windows.')
+      s.listed={displays:new Set(result.screens.map(x=>x.display)),windows:new Set(result.windows.map(x=>x.window))}
+      return {ok:true,screens:result.screens,windows:result.windows}
+    }
+    const {display,window}=data
+    requireThat(window===undefined || s.listed?.windows.has(window),409,'That window closed.')
+    requireThat(display===undefined || s.listed?.displays.has(display),409,'That display is gone.')
+    if(window!==undefined){
+      const result=await this.dispatch(s,{op:'front',view:{window}})
+      recheck()
+      requireThat(result?.ok,409,'That window closed.')
+    }
+    this.look(s,window!==undefined?{window}:display!==undefined?{display}:undefined)
+    return {ok:true}
+  }
+  // A new part of the screen: no press is taken until a picture of it has been sent.
+  look(s,view){
+    s.view=view
+    s.fingerprint=undefined
+    s.frameTag=undefined
+    s.frameAt=0
+    this.direct.restream(s)
+  }
+  viewClosed(s){
+    s.view=undefined
+    s.fingerprint=undefined
+    s.frameTag=undefined
+    s.frameAt=0
   }
   directReady(s,self){
     return !!s && this.session===s && s.active && !s.manual && !s.remote && !s.upstream && !s.nativeTask &&
@@ -522,7 +557,7 @@ export class Assistance {
       session:visible?{id:s.id,sender:s.sender,name:s.name,account:s.account,until:s.until,active:s.active,agent:s.agent,
         ...(s.active?{started:s.started}:{}),
         ...(this.direct.stream && this.directReady(s,self)?{direct:true}:{}),
-        ...(this.clipboardReady(s,self)?{clipboard:true}:{}),...(s.permissionRequired?{permissionRequired:true}:{}),
+        ...(this.ownViewer(s,self)?{clipboard:true,choose:true}:{}),...(s.permissionRequired?{permissionRequired:true}:{}),
         ...(hosting && visible && this.pendingPairing()?{canRemember:true}:{}),
         ...(s.permissionRequired && (s.trusted || s.resumeAfterPermissions)?{resumesAfterPermissions:true}:{}),
         ...(!s.active && !s.permissionRequired && (s.trusted || s.connecting)?{connecting:true}:{}),
@@ -542,6 +577,8 @@ export class Assistance {
   }
   async dispatch(s,command,signal=s.cancel.signal){
     requireThat(!signal.aborted && s===this.session && s.active,409,'Screen session ended.')
+    if(s.view && !s.remote && !command.view && (command.op==='frame' || command.op==='copied' || command.op==='paste' || inputOps.has(command.op)))
+      command={...command,view:s.view}
     if(s.nativeTask) requireThat(command.op==='inspect' || command.op==='activate' && command.scope===s.preview?.scope,
       403,'Choose a visible app control.')
     if(s.remote) return this.relay.forward(s,command,signal)
@@ -852,7 +889,6 @@ export class Assistance {
       return {ok:true}
     }
     if(op==='direct') return this.direct.handle(s,self,data)
-    if(op==='clipboard') return this.clipboard(s,self,data,recheck)
     if(terminalOp(op)) return this.terminal(s,self,data)
     if(s.terminalBusy && op==='input') throw new Problem(409,'Wait for the terminal to update.')
     if((s.terminalBusy || this.attached(s)) && ['plan','run','goal','resumeGoal'].includes(op))
@@ -874,6 +910,8 @@ export class Assistance {
       this.expire()
       requireThat(this.session===s,403,'Screen session ended.')
     }
+    if(op==='clipboard') return this.clipboard(s,self,data,recheck)
+    if(op==='screens' || op==='view') return this.choose(s,self,data,recheck)
     if(op==='discard'){
       if(s.plan?.id===data.plan && s.plan?.chatId===data.chatId) s.review=s.plan=null
       return {ok:true}
@@ -1011,8 +1049,15 @@ export class Assistance {
         const known=s.remote && s.frameTag && data.frameTag===s.frameTag && s.receivedTag
         command={op:'frame',...(known?{known}:{})}
       }
-      const result=await this.dispatch(s,command)
+      let result=await this.dispatch(s,command)
       recheck()
+      // The chosen window closed: the whole screen is shown, and the viewer is told once.
+      const closed=!s.remote && result?.code==='window_gone' && !!s.view
+      if(closed){
+        this.viewClosed(s)
+        result=await this.dispatch(s,command)
+        recheck()
+      }
       requireThat(result?.ok,409,(!s.remote && result?.error)||'Check screen access on the sharing computer.')
       if(checkOnly) return {ok:true}
       if(s.remote && command.known && result.unchanged===true && result.tag===command.known){
@@ -1024,7 +1069,7 @@ export class Assistance {
       s.frameAt=this.now()
       // Keep a private fingerprint for one live session only. Return a
       // random tag so viewers cannot compare screens across sessions.
-      const work=s.task?{work:s.task.status()}:{}
+      const work={...(s.task?{work:s.task.status()}:{}),...(closed?{viewClosed:true}:{})}
       if(data.frameTag!==undefined){
         const fingerprint=createHash('sha256').update(result.image).digest('hex')
         const same=fingerprint===s.fingerprint

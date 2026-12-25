@@ -90,7 +90,7 @@ export function screenDecoder(canvas, {arrived, lost: broken, drawn}) {
  * One direct line. `signal(data)` sends a set-up message the sealed way; `picture()` is called for each drawn picture
  * and each word that it still stands; `ended()` once, however the line ends after it was live.
  */
-export function directLine({canvas, signal, picture, ended}) {
+export function directLine({canvas, signal, picture, ended, closed: gone = () => {}}) {
   let peer
   let channel
   let decoder
@@ -123,7 +123,8 @@ export function directLine({canvas, signal, picture, ended}) {
     heard = performance.now()
     if (typeof data !== 'string') return decoder.piece(new Uint8Array(data))
     const said = JSON.parse(data)
-    if (said.t === 'still') {
+    if (said.t === 'closed') gone()
+    else if (said.t === 'still') {
       if (live && said.n === shown) picture(false)
     } else if (pending && said.seq === pending.seq) {
       const {resolve, reject} = pending

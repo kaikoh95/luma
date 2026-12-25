@@ -114,16 +114,24 @@ struct LumaAction {
         defer { alarm(0) }
         for sequence in 1...Int.max {
             alarm(20)
-            let expected = "frame \(sequence)\n".utf8
             var bytes = [UInt8](repeating: 0, count: 64)
             let count = bytes.withUnsafeMutableBytes { Darwin.read(STDIN_FILENO, $0.baseAddress, $0.count) }
-            guard count == expected.count, bytes.prefix(count).elementsEqual(expected) else { return }
+            // "frame 3", or with what is looked at: "frame 3 display window", 0 for none.
+            guard count > 0, bytes[count - 1] == 10 else { return }
+            let words = String(decoding: bytes.prefix(count - 1), as: UTF8.self).split(separator: " ")
+            guard words.count == 2 || words.count == 4, words[0] == "frame", words[1] == "\(sequence)" else { return }
+            let named = words.count == 4 ? words.suffix(2).map { UInt32($0) ?? 0 } : [0, 0]
+            let view = ScreenView(display: named[0] == 0 ? nil : named[0], window: named[1] == 0 ? nil : named[1])
             alarm(8)
-            let display = source ?? AssistCommand.FrameSource()
-            source = display
             var reply: AssistCommand.Reply
             do {
-                reply = try await display.capture()
+                let place = try Screens.place(view)
+                if source?.id != place.display || source?.area != place.area {
+                    source = AssistCommand.FrameSource(id: place.display, area: place.area)
+                }
+                reply = try await source!.capture()
+            } catch is WindowGone {
+                reply = .init(ok: false, code: "window_gone")
             } catch let error as ShareDisplay {
                 reply = .init(ok: false, screenReason: error.reason)
             } catch {
@@ -136,7 +144,7 @@ struct LumaAction {
                 line.append(10)
                 try FileHandle.standardOutput.write(contentsOf: line)
             }
-            if !reply.ok { return }
+            if !reply.ok && reply.code != "window_gone" { return }
         }
     }
 
@@ -166,7 +174,11 @@ struct LumaAction {
                 default: return .init(ok: false, error: "Only an input is taken here.")
                 }
             }
-            return check ? .init(ok: true) : try await request.run()
+            if check { return .init(ok: true) }
+            struct Looked: Decodable { let view: ScreenView? }
+            return try await request.run(view: (try? JSONDecoder().decode(Looked.self, from: data))?.view ?? ScreenView())
+        } catch is WindowGone {
+            return .init(ok: false, error: "That window closed.", code: "window_gone")
         } catch let display as ShareDisplay {
             return .init(ok: false, error: display.message, screenReason: display.reason)
         } catch let field as AssistCommand.PasswordField {
@@ -204,8 +216,11 @@ struct LumaAction {
                 FileHandle.standardOutput.write(data + Data([10]))
                 return
             }
-            if arguments == ["--stream"] {
-                try? await LiveStream.run()
+            if arguments.first == "--stream", arguments.count == 1 || arguments.count == 3 {
+                let named = arguments.dropFirst().map { UInt32($0) ?? 0 }
+                let view = arguments.count == 1 ? ScreenView() :
+                    ScreenView(display: named[0] == 0 ? nil : named[0], window: named[1] == 0 ? nil : named[1])
+                do { try await LiveStream.run(view) } catch is WindowGone { exit(6) } catch { exit(4) }
                 return
             }
             if arguments == ["--inputs"] {

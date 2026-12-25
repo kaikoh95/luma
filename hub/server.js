@@ -206,7 +206,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
         })
         const inputs=nativeMac && useInstalledAction && macInput(nativePath('action'))
         assistAdapter=Object.assign((command,args,signal)=>
-          frames && command.op==='frame' ? frames(signal) :
+          frames && command.op==='frame' ? frames(signal,command.view) :
             inputs && inputOps.has(command.op) ? inputs(command,signal) : execute(command,args,signal),
           {automation:hostPlatform==='macos'})
         if(nativeMac){
@@ -232,7 +232,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if((nativeMac || hostPlatform==='linux' && discoverOnLaunch) && availableTerminal(hostPlatform))
       hub.terminal=new TerminalSessions(hostPlatform)
     assistance=hub.assistance=new Assistance(hub,assistAdapter)
-    if(nativeMac && useInstalledAction) assistance.direct.stream=()=>screenStream(nativePath('action'))
+    if(nativeMac && useInstalledAction) assistance.direct.stream=view=>screenStream(nativePath('action'),{view})
     packages=downloads(releaseDir|| (existsSync(join(root,'releases'))?join(root,'releases'):join(dir,'Installers')))
     linked=new LinkedMac(dir,hub)
     await linked.link.load({key:linkKey})

@@ -95,13 +95,35 @@ export class DirectLine {
     line.timer = setInterval(() => {
       if (this.holds(line) && this.assist.now() - line.heard > silent) this.close()
     }, 500)
-    line.stream = this.stream()
-    line.stream.start(
-      (flags, data) => this.picture(line, flags, data),
-      () => {
-        if (this.line === line) this.close()
+    this.run(line)
+  }
+  // The helper of what is looked at now. One that moved or closed its window makes way for the next.
+  run(line) {
+    const stream = (line.stream = this.stream(line.s.view))
+    line.needWhole = true
+    line.asked = false
+    stream.start(
+      (flags, data) => {
+        if (line.stream === stream) this.picture(line, flags, data)
+      },
+      code => {
+        if (this.line !== line || line.stream !== stream) return
+        if (code === 6 && line.s.view?.window) {
+          this.assist.viewClosed(line.s)
+          this.say(line, {t: 'closed'})
+        } else if (code !== 5) return this.close()
+        if (this.holds(line)) this.run(line)
       }
     )
+  }
+  /** Another display or window was chosen. */
+  restream(s) {
+    const line = this.line
+    if (!line || line.s !== s || !line.stream) return
+    const old = line.stream
+    line.stream = undefined
+    old.close()
+    this.run(line)
   }
   say(line, value) {
     if (line.channel.isOpen()) line.channel.sendMessage(JSON.stringify(value))

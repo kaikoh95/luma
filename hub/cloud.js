@@ -87,7 +87,7 @@ export const errorCode=e=>typeof e?.code==='string' && /^[a-z][a-z0-9_]{0,39}$/.
 export const coded=(status,code)=>Object.assign(new Problem(status,code),{code})
 // The door of the engine refuses with a plain error that has a status.
 export const doorProblem=e=>!(e instanceof Problem) && Number.isInteger(e?.status)?coded(e.status,e.code):e
-const typed=['state','portalId','pair','clipboard','ask','sessions','agent','resources','shares','placement','unpair','destinations','goals','schedules','resolve','assist','connector']
+const typed=['state','portalId','pair','clipboard','screens','view','ask','sessions','agent','resources','shares','placement','unpair','destinations','goals','schedules','resolve','assist','connector']
 export async function cloudExchange(peer,path,body,send=service){
   const job=/^jobs\/([0-9a-f-]{36})\/resolve$/.exec(path)
   const op=job?'resolve':path
@@ -795,7 +795,7 @@ export class CloudTasks {
       case 'assist': {
         const status=data.op!=='host' && assistance.status(self)
         requireThat(data.op==='host'?hub.clipOwner(self)?.platform!=='web':
-          (status.available && ['request','frame','heartbeat','input','plan','run','discard','stop','direct','directEnd','clipboard','unlockStart','unlock','untrust','grantStart','grant','goal','takeover','stopGoal','moveGoal','resumeGoal','terminalAttach','terminalDetach','terminalFrame','terminalInput'].includes(data.op)),403,'Screen assistance is unavailable.')
+          (status.available && ['request','frame','heartbeat','input','plan','run','discard','stop','direct','directEnd','clipboard','screens','view','unlockStart','unlock','untrust','grantStart','grant','goal','takeover','stopGoal','moveGoal','resumeGoal','terminalAttach','terminalDetach','terminalFrame','terminalInput'].includes(data.op)),403,'Screen assistance is unavailable.')
         return assistance.handle(self,data)
       }
       case 'engine': {

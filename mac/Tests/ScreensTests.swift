@@ -1,0 +1,20 @@
+// Where a window lies, also on a display left of the main one. Made-up places; nothing of this Mac is read.
+import CoreGraphics
+import Foundation
+
+@main struct ScreensTests {
+    static func main() {
+        let displays: [(id: CGDirectDisplayID, bounds: CGRect)] = [
+            (1, CGRect(x: 0, y: 0, width: 1440, height: 900)),
+            (2, CGRect(x: -1920, y: -100, width: 1920, height: 1080)),
+        ]
+        let left = Screens.cut(CGRect(x: -1000, y: 50, width: 800, height: 600), displays: displays)
+        precondition(left == Screens.Place(display: 2, area: CGRect(x: -1000, y: 50, width: 800, height: 600)))
+        precondition(Screens.source(left!.area, in: displays[1].bounds) == CGRect(x: 920, y: 150, width: 800, height: 600))
+        // Most of it shows on the main display; the rest is cut away.
+        let across = Screens.cut(CGRect(x: -100, y: 0, width: 600, height: 400), displays: displays)
+        precondition(across == Screens.Place(display: 1, area: CGRect(x: 0, y: 0, width: 500, height: 400)))
+        precondition(Screens.cut(CGRect(x: 5000, y: 0, width: 100, height: 100), displays: displays) == nil)
+        print("ScreensTests passed")
+    }
+}

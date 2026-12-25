@@ -276,6 +276,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     const current=()=>line===made && connected(version)
     const made=directLine({canvas,
       signal:data=>send('direct',data),
+      closed:()=>{viewer3?.whole();feedback('That window closed.')},
       picture:()=>{
         if(!current()) return
         surface.classList.add('live')
@@ -283,7 +284,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       },
       ended:wasLive=>{
         surface.classList.remove('live')
-        viewer3?.state(!relay)
+        viewer3?.state(relay?'slower':'live')
         lineTries=wasLive?0:lineTries+1
         lineAfter=performance.now()+10000
         if(line!==made) return
@@ -298,7 +299,8 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   function alive(version,s,started=Date.now()){
     const picture=$('#live-frame')
     latest=started
-    viewer3?.state(!relay || !!line?.live)
+    viewer3?.state(!relay || line?.live?'live':'slower')
+    viewer3?.fit(line?.live?screenSurface.canvas.width:picture?.naturalWidth,line?.live?screenSurface.canvas.height:picture?.naturalHeight)
     picture?.classList?.remove('stale')
     screenSurface?.canvas?.classList.remove('stale')
     if(checkLast){
@@ -316,6 +318,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       frameTag=''
       picture?.classList?.add('stale')
       screenSurface?.canvas?.classList.add('stale')
+      viewer3?.state('reconnecting')
       updateTaskButtons()
       feedback('Reconnecting…')
     },Math.min(5000+started,s.until)-Date.now())
@@ -635,14 +638,15 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     resize.observe(image.parentElement)
     screenSurface={surface:image,canvas}
     resize.observe(deck)
-    viewer3=canvas?desktopViewer({host,surface:image,send:step=>input(step),hands:()=>hands,say:feedback,
+    viewer3=canvas?desktopViewer({host,surface:image,name:machineName(),icon,send:step=>input(step),
+      ...(session()?.choose===true?{screens:()=>send('screens'),choose:view=>send('view',view)}:{}),hands:()=>hands,say:feedback,
       // Copy and Paste stand only where the computer offers them: the owner's own pairing with a Mac.
       mac:session()?.clipboard===true,lockable:target()?.platform==='macos',
       clipboard:deskClipboard({clipboard:navigator.clipboard,Item:globalThis.ClipboardItem,say:feedback,
         send:text=>send('clipboard',text===undefined?{}:{text})})}):undefined
     // The picture takes the page, unless this share's viewer was made small.
     if(canvas && shrunk!==active) expand(true)
-    viewer3?.state(!relay)
+    viewer3?.state(relay?'slower':'live')
     hands=desktopHands({image,layer:canvas?image:undefined,
       ...(viewer3?{zoom:viewer3.zoom,box:viewer3.box}:{}),
       size:()=>line?.live?canvas.width+'×'+canvas.height:picture.naturalWidth+'×'+picture.naturalHeight,
@@ -981,7 +985,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       next.src=frame.image
       await next.decode()
       if(!watching(version) || !picture.isConnected) return
-      if(!latest) feedback(s.agent?'Click to control. Keep passwords private.':'Click to control. Agent steps are off.')
+      if(!latest) feedback('Click to control.')
       pictureVersion++
       picture.src=frame.image
     }
@@ -998,6 +1002,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       const frame=await send('frame',{frameTag:seen})
       if(!watching(version) || !picture?.isConnected) return
       if(frame.work && !workBusy && taskVersion===workVersion) setWork(frame.work)
+      if(frame.viewClosed===true){viewer3?.whole();feedback('That window closed.')}
       await showPicture(s,version,picture,frame,seen,started)
     }catch(e){
       if(!watching(version)) return
@@ -1005,7 +1010,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       // review stays disabled until a fresh frame arrives after the throttle.
       // A throttle says nothing about the picture: it stays until the stale timer.
       // A relay that did not answer says nothing about the sign-in: the picture stays, dims and is not clicked on.
-      if(e.status>=500) feedback('Reconnecting…')
+      if(e.status>=500){viewer3?.state('reconnecting');feedback('Reconnecting…')}
       else if(e.status!==429) clearFrame()
       else{
         minimum=450 // Compatible with older coordinators.
@@ -1106,6 +1111,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     if(action==='assist-stop' && s && (!id || id===s.id)){
       had=lost=undefined
       reconnect.stop()
+      viewer3?.state('stopped')
       stopping=s.id
       epoch++
       clearTimeout(timer)

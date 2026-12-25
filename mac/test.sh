@@ -48,8 +48,9 @@ if ! test_app_is_current; then ./build.sh; fi
 tmp="$(mktemp -d "$PWD/bin/LumaTests.XXXXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 compiler=(xcrun swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -parse-as-library)
-"${compiler[@]}" Action/Catalog.swift Action/Request.swift Action/Assist.swift Action/AssistButton.swift Launcher/ShareDisplay.swift Tests/AssistButtonTests.swift -o "$tmp/assist-button-tests"
+"${compiler[@]}" Action/Catalog.swift Action/Request.swift Action/Assist.swift Action/Screens.swift Action/AssistButton.swift Launcher/ShareDisplay.swift Tests/AssistButtonTests.swift -o "$tmp/assist-button-tests"
 "$tmp/assist-button-tests"
+"${compiler[@]}" Action/Screens.swift Tests/ScreensTests.swift -o "$tmp/screens-tests"; "$tmp/screens-tests"
 "${compiler[@]}" Action/Unlock.swift Launcher/ShareDisplay.swift Tests/UnlockTests.swift -o "$tmp/unlock-tests"
 "$tmp/unlock-tests"
 if [[ -f VirtualMonitor.m ]]; then

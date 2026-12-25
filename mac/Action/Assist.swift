@@ -13,10 +13,11 @@ enum AssistCommand {
     case key(String, [String])
     case button(label: String, signature: String?)
     case controls(scope: String?, signature: String?)
-    case copied, paste(String)
+    case copied, paste(String), screens, front(UInt32)
 
     private struct Input: Decodable {
         let op: String
+        let view: ScreenView?
         let x, y, endX, endY: Double?
         let dy: Int?
         let text, key: String?
@@ -66,6 +67,10 @@ enum AssistCommand {
             }
             self = .scroll(raw.x == nil && raw.y == nil ? nil : try point(), Int32(dy))
         case "copied": self = .copied
+        case "screens": self = .screens
+        case "front":
+            guard let window = raw.view?.window else { throw Failure("No window was named.") }
+            self = .front(window)
         case "paste":
             guard let text = raw.text, (1...20_000).contains(text.utf16.count), !text.contains("\0")
             else { throw Failure("Nothing to paste.") }
@@ -163,6 +168,8 @@ enum AssistCommand {
         var frameSequence: Int?
         var note, code: String?
         var text: String? = nil
+        var screens: [Screens.Display]? = nil
+        var windows: [Screens.Window]? = nil
     }
 
     static func encodeFrame(_ image: CGImage) throws -> Reply {
@@ -184,9 +191,13 @@ enum AssistCommand {
         let bounds: CGRect
         private var filter: SCContentFilter?
 
-        init(id: CGDirectDisplayID = CGMainDisplayID()) {
+        /// The part of the display that is looked at, where it is one window of it.
+        let area: CGRect
+
+        init(id: CGDirectDisplayID = CGMainDisplayID(), area: CGRect? = nil) {
             self.id = id
             bounds = CGDisplayBounds(id)
+            self.area = area ?? bounds
         }
 
         private func verify() throws {
@@ -206,7 +217,8 @@ enum AssistCommand {
                 }
                 guard let filter else { throw ShareDisplay.inactive }
                 let config = SCStreamConfiguration()
-                let size = frameSize(bounds.size)
+                let size = frameSize(area.size)
+                if area != bounds { config.sourceRect = Screens.source(area, in: bounds) }
                 config.width = Int(size.width)
                 config.height = Int(size.height)
                 config.showsCursor = true
@@ -300,12 +312,20 @@ enum AssistCommand {
         return result
     }
 
-    @MainActor func run() async throws -> Reply {
-        let id = CGMainDisplayID()
+    @MainActor func run(view: ScreenView = ScreenView()) async throws -> Reply {
+        if case .screens = self {
+            try ShareDisplay.verify(CGMainDisplayID(), bounds: CGDisplayBounds(CGMainDisplayID()))
+            let found = try await Screens.list()
+            var reply = Reply(ok: true)
+            (reply.screens, reply.windows) = (found.displays, found.windows)
+            return reply
+        }
+        let place = try Screens.place(view)
+        let id = place.display
         let bounds = CGDisplayBounds(id)
         try ShareDisplay.verify(id,bounds:bounds)
         guard CGPreflightScreenCaptureAccess() else { throw ShareDisplay.capture }
-        if case .frame = self { return try await FrameSource(id: id).capture() }
+        if case .frame = self { return try await FrameSource(id: id, area: place.area).capture() }
         if case .copied = self { return Self.copied() }
 
         guard AXIsProcessTrusted(), CGPreflightPostEventAccess() else {
@@ -343,7 +363,8 @@ enum AssistCommand {
             try send(down, up, flags: flags)
         }
         switch self {
-        case .frame, .button, .controls, .copied: throw unavailable
+        case .frame, .button, .controls, .copied, .screens: throw unavailable
+        case .front(let window): try Screens.front(window)
         case .paste(let text):
             try Self.keyboardTarget(in: bounds)
             // Marked as passing and private, so that no clipboard history keeps it, Luma's own included.
@@ -354,7 +375,7 @@ enum AssistCommand {
             guard board.setString(text, forType: .string), let code = Self.keyCode("v") else { throw unavailable }
             try key(code, flags: .maskCommand)
         case .pointer(let action, let point, let end):
-            let location = Self.location(point, in: bounds)
+            let location = Self.location(point, in: place.area)
             let button: CGMouseButton = action == "rightClick" ? .right : action == "middleClick" ? .center : .left
             let kinds: (down: CGEventType, up: CGEventType, drag: CGEventType) = button == .right
                 ? (.rightMouseDown, .rightMouseUp, .rightMouseDragged) : button == .center
@@ -403,7 +424,7 @@ enum AssistCommand {
             }
             return Reply(ok: true, note: note)
         case .scroll(let point, let dy):
-            guard let location = point.map({ Self.location($0, in: bounds) }) ?? CGEvent(source: nil)?.location,
+            guard let location = point.map({ Self.location($0, in: place.area) }) ?? CGEvent(source: nil)?.location,
                   bounds.contains(location) else { throw Failure("Move the pointer to the main display first.") }
             let event = CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 1, wheel1: -dy, wheel2: 0, wheel3: 0)
             event?.location = location

@@ -82,17 +82,19 @@ export function pieces(n, at, whole, data) {
 }
 
 /** The stream helper of this Mac: records in, short commands out. It ends by itself when it may show no more. */
-export function screenStream(executable, {launch = spawn, args = ['--stream']} = {}) {
+/** @param {string} executable @param {{launch?: typeof spawn, view?: {display?: number, window?: number}, args?: string[]}} [options] */
+export function screenStream(executable, {launch = spawn, view, args} = {}) {
+  args ??= ['--stream', ...(view ? [String(view.display ?? 0), String(view.window ?? 0)] : [])]
   let child
   let ended = false
   let held = Buffer.alloc(0)
-  let over = () => {}
-  function end() {
+  let over = _code => {}
+  function end(code) {
     if (ended) return
     ended = true
     child?.stdin.end()
     if (child && child.exitCode == null) child.kill('SIGTERM')
-    over()
+    over(code)
   }
   return {
     start(record, done) {
@@ -101,10 +103,11 @@ export function screenStream(executable, {launch = spawn, args = ['--stream']} =
         stdio: ['pipe', 'pipe', 'ignore'],
         env: {HOME: homedir(), PATH: '/usr/bin:/bin', LANG: 'en_US.UTF-8'}
       })
-      child.on('error', end)
+      // Why it ended is the exit code; a broken pipe alone says nothing.
+      child.on('error', () => end())
       child.once('exit', end)
-      child.stdin.on('error', end)
-      child.stdout.on('error', end)
+      child.stdin.on('error', () => {})
+      child.stdout.on('error', () => end())
       child.stdout.on('data', data => {
         held = held.length ? Buffer.concat([held, data]) : data
         while (!ended && held.length >= 4) {
