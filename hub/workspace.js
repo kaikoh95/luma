@@ -881,10 +881,10 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
   // the marks of a schedule in one append. command.operation names it, so that the same call again is answered from
   // its row of edits.
   async function keep({account: of, self = null, command}) {
-    const {operation, action, input, base = null, withheld = false} = command
+    const {operation, action, input, base = null, withheld = false, universe} = command
     if (!isName(operation)) return no('invalid_input')
     // The time and the new IDs of a repeat are others, so they do not count.
-    const digest = sha(JSON.parse(JSON.stringify({of, action, input, base})))
+    const digest = sha(JSON.parse(JSON.stringify({of, action, input, base, universe})))
     return transact(view => {
       if (of !== account || command.account !== account) return {value: no('not_found')}
       const known = view.row('edits', operation)
@@ -893,7 +893,11 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
         if (known.digest !== digest) return {value: no('key_reused')}
         return {value: {ok: true, outcome: 'already', id: known.item, revision: known.revision}}
       }
-      const made = commandOf(view, {...command, base, newId: command.newId ?? newId})
+      // What it makes is in the Universe that the command names, else the first. A member has none.
+      if (universe !== undefined && (member || (universe !== 'none' && !isThere(view, universe))))
+        return {value: no('invalid_input')}
+      const home = universe === undefined ? {} : {universe: storedName(view, universe)}
+      const made = commandOf(view, {...command, ...home, base, newId: command.newId ?? newId})
       if (!made.ok) return {value: no(made.code)}
       const {was} = made
       const row = withheld ? {...made.row, withheld: true} : made.row

@@ -147,7 +147,8 @@ export function mount(host, SHELL, seed, parts = {}) {
       cursor = got.cursor
     } while (cursor && found.length < 500 && !disposed)
     for (const item of found) if (item.state === 'open') openOrigins.add(item.origin)
-    items = found
+    // What names a Universe that is deleted is no Universe to open.
+    items = found.filter(one => one.state !== 'away')
     // The own Universe of this computer is there from the start, listed or not: opening its graph makes it, as
     // today, and writes into nothing that a person has.
     if (!items.some(one => one.origin === 'local')) {

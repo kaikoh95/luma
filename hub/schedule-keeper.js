@@ -9,6 +9,8 @@ import {grantOf} from './automation-holds.js'
 import {emptyMarks, holdOf} from './automation-rows.js'
 import {canonical, sha} from './engine-identity.js'
 import {due, occurrenceOf, slotAfter} from './schedule-times.js'
+import {homeOf} from './universe-home.js'
+import {isAway} from './universe-lists.js'
 
 // Their file says nothing of the types of now and offered.
 /** @type {any} */
@@ -148,7 +150,8 @@ export function createKeeper({host, clock, today = () => null, drawn = null, tic
     const view = host.view
     const {id, body} = row
     const who = caller(row)
-    if (!who) return null
+    // A schedule whose Universe is deleted is passed over and spends no slot: after Restore it catches up.
+    if (!who || isAway(view, homeOf(view, row))) return null
     const classic = body.template.action === 'classic'
     const active = body.status === 'active'
     const hold = active ? firstHold(view, row, {now, offered: list}) : null

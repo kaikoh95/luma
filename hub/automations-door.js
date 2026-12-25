@@ -10,6 +10,8 @@ import {bodyAt} from './engine-products.js'
 import {startGoal, stateOf} from './goal-runs.js'
 import {flowsOf} from './beam-flows.js'
 import {createKeeper, removedOf} from './schedule-keeper.js'
+import {homeOf} from './universe-home.js'
+import {askedUniverse, isAway, ownsUniverses, takes, toldWith} from './universe-lists.js'
 import {nextOf, slots} from './schedule-times.js'
 
 const PAGE = 25,
@@ -133,6 +135,12 @@ function runsOf(view, id) {
     }))
 }
 
+// What the owner is told of the Universe of a row. away: it names one that is not there, so it does not start.
+const homeTold = ({view, requester}, row) => ({
+  ...toldWith(view, requester, row),
+  ...(ownsUniverses(requester) && isAway(view, homeOf(view, row)) && {away: true})
+})
+
 // The chat of the run of an operation, of the asker's own account alone: whoever shows a run takes its chat from it
 // (Contract 5.18).
 function chatOfRun(view, requester, operation) {
@@ -243,24 +251,32 @@ function clockChanges(timing, list) {
 export function createAutomationDoors({drawn = null, clock = realClock()} = {}) {
   const list = reading(call => {
     const {view, input} = call
-    const {query = '', cursor, limit} = fields(input, ['query?', 'cursor?', 'limit?'])
+    const {query = '', cursor, limit, universe: chosen} = fields(input, ['query?', 'cursor?', 'limit?', 'universe?'])
+    const universe = askedUniverse(call.requester, chosen)
+    const here = row => universe === null || takes(view, universe, homeOf(view, row))
     if (typeof query !== 'string' || query.length > 200) throw invalid()
     const words = query.normalize('NFKC').toLowerCase().split(/\s+/).filter(Boolean)
     const found = view
       .rows('automations')
-      .filter(row => live(row) && sees(call, row))
+      .filter(row => live(row) && sees(call, row) && here(row))
       .filter(row => words.every(word => row.title.normalize('NFKC').toLowerCase().includes(word)))
       .sort(byTitle)
     const listed = page(found, {cursor, limit}, row => ({
       ...head(row),
+      ...homeTold(call, row),
       mode: row.body.mode,
       steps: row.body.nodes.filter(node => node.kind === 'step' || node.kind === 'human').length
     }))
     // What Luma proposes stands beside the list, on its first page: a draft that runs nowhere.
     const suggested = view
       .rows('drafts')
-      .filter(row => row.body?.suggested && row.body.expires > clock.now() && sees(call, row))
-      .map(row => ({id: row.id, title: row.title, change: row.body.automation !== 'new'}))
+      .filter(row => row.body?.suggested && row.body.expires > clock.now() && sees(call, row) && here(row))
+      .map(row => ({
+        id: row.id,
+        title: row.title,
+        change: row.body.automation !== 'new',
+        ...toldWith(view, call.requester, row)
+      }))
     return cursor || query || !suggested.length ? listed : {...listed, suggested}
   })
 
@@ -278,7 +294,12 @@ export function createAutomationDoors({drawn = null, clock = realClock()} = {}) 
       ? products.read(view, {action: 'automations.check', input: {automation}, allowed: () => true})
       : null
     return {
-      row: {...head({...row, revision: old.revision}), body: old.body, byItself: row.byItself !== false},
+      row: {
+        ...head({...row, revision: old.revision}),
+        ...homeTold(call, row),
+        body: old.body,
+        byItself: row.byItself !== false
+      },
       check: checked?.ok ? checked.data[0].value : null,
       runs: runsOf(view, row.id).slice(-RUNS)
     }
@@ -299,11 +320,14 @@ export function createAutomationDoors({drawn = null, clock = realClock()} = {}) 
 
   // The rows of one of the two kinds, and with kept those of a removed device too.
   const rowsOf = (call, table) => {
-    const {cursor, limit, kept = false} = fields(call.input, ['cursor?', 'limit?', 'kept?'])
+    const names = ['cursor?', 'limit?', 'kept?', 'universe?']
+    const {cursor, limit, kept = false, universe: chosen} = fields(call.input, names)
     if (typeof kept !== 'boolean') throw invalid()
+    const universe = askedUniverse(call.requester, chosen)
     const found = call.view
       .rows(table)
       .filter(row => (live(row) || (kept && !!row.body.removed)) && sees(call, row))
+      .filter(row => universe === null || takes(call.view, universe, homeOf(call.view, row)))
       .sort(byTitle)
     return {found, cursor, limit}
   }
@@ -323,6 +347,9 @@ export function createAutomationDoors({drawn = null, clock = realClock()} = {}) 
       const {consent} = row.body
       return {
         ...head(row, holdOf(view, row, {offered}), nextOf(row, marks)),
+        ...homeTold(call, row),
+        // Nothing of a schedule whose Universe is deleted starts, so no next time is told.
+        ...(isAway(view, homeOf(view, row)) && {next: null}),
         // What the schedule could use when the owner said yes is compared here, and is no part of the answer.
         body: {...row.body, consent: consent && {by: consent.by, at: consent.at}},
         marks: {
@@ -348,7 +375,8 @@ export function createAutomationDoors({drawn = null, clock = realClock()} = {}) 
     const listed = page(found, {cursor, limit}, row => {
       const state = stateOf(view, row)
       const attempts = state.attempts.map(one => ({...one, chat: chatOfRun(view, requester, one.operation)}))
-      return {...head(row, state.hold), body: row.body, state: {...state, attempts}, kept: !live(row)}
+      const shown = {...head(row, state.hold), ...homeTold(call, row), body: row.body}
+      return {...shown, state: {...state, attempts}, kept: !live(row)}
     })
     return {...listed, restored: restoredOf(view)}
   }, true)
@@ -399,7 +427,7 @@ export function createAutomationDoors({drawn = null, clock = realClock()} = {}) 
       const {template, automation} = row.body
       // A classic one is run from its page of today.
       if (template.action === 'classic') return refusal('unsupported')
-      if (removedOf(view, row.body)) return refusal('unsupported')
+      if (removedOf(view, row.body) || isAway(view, homeOf(view, row))) return refusal('unsupported')
       if (template.action === 'automations.run' && view.row('automations', automation.id)?.body.mode === 'drawn') {
         const {id, revision, digest} = automation
         const may = drawn ? drawn(view, {automation: id, revision, digest}) : {ok: false, code: 'unsupported'}

@@ -155,5 +155,5 @@ export function chatParts({clock = realClock(), hub = null, words = {}, kinds = 
     return {close}
   }
 
-  return Object.freeze({kinds: all, doors, today: Object.freeze({chat: chatToday}), names, attach})
+  return Object.freeze({kinds: all, doors, history: reader, today: Object.freeze({chat: chatToday}), names, attach})
 }

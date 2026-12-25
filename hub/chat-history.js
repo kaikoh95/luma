@@ -163,7 +163,8 @@ export function createHistory({local, machine, words = {}, cards}) {
     return ask ? oneLine(ask) : 'Chat'
   }
 
-  function headOf(view, found, index) {
+  // tell is what the door adds for this reader: the Universe of the chat, for the owner alone.
+  function headOf(view, found, index, {tell} = {}) {
     const newest = newestRun(view, found),
       old = found.olds.at(-1)
     const last = newest?.state ?? old?.state
@@ -185,7 +186,8 @@ export function createHistory({local, machine, words = {}, cards}) {
       local: Boolean(withheld(found.id, found.row)),
       label: found.opener ? (view.connection(found.opener)?.label ?? null) : null,
       machine: newest ? otherMachine(view.steps(newest.id)) : (old?.machine ?? null),
-      turns: found.olds.length + found.runs.length
+      turns: found.olds.length + found.runs.length,
+      ...tell?.(found.id)
     }
   }
   // Which AI gave the newest answer of the chat, as "Ollama · model", or null where none has answered.
@@ -376,7 +378,7 @@ export function createHistory({local, machine, words = {}, cards}) {
     throw notFound()
   }
 
-  function page(view, requester, {chat, before, after, around, limit = PAGE_TURNS}) {
+  function page(view, requester, {chat, before, after, around, limit = PAGE_TURNS}, options) {
     const found = need(view, requester, chat)
     const most = Number.isInteger(limit) && limit > 0 ? Math.min(limit, PAGE_TURNS) : PAGE_TURNS
     const units = unitsOf(found)
@@ -429,7 +431,7 @@ export function createHistory({local, machine, words = {}, cards}) {
     const open = () => view.waiting({}).some(handoff => found.runs.includes(handoff.run))
     const queued = view.text('chatqueue_' + chat)?.text
     return {
-      head: headOf(view, found, index),
+      head: headOf(view, found, index, options),
       turns,
       before: places.length && places[0] > 0 ? encode(units[places[0]].key) : null,
       after: newer && places.length ? encode(units[places.at(-1)].key) : null,
@@ -450,7 +452,8 @@ export function createHistory({local, machine, words = {}, cards}) {
     return all.flatMap(({ask, answer}) => [ask?.text, answer?.text]).filter(Boolean)
   }
 
-  function list(view, requester, {cursor, limit = LIST, query, filter = 'open'} = {}) {
+  // within leaves out the chats of other Universes, from the items and from every count.
+  function list(view, requester, {cursor, limit = LIST, query, filter = 'open'} = {}, options = {}) {
     if (!FILTERS.includes(filter)) throw invalid()
     const most = Number.isInteger(limit) && limit > 0 ? Math.min(limit, LIST_MOST) : LIST
     const terms = typeof query === 'string' ? fold(query).split(/\s+/).filter(Boolean) : []
@@ -459,7 +462,7 @@ export function createHistory({local, machine, words = {}, cards}) {
     for (const {id, at} of indexed.values()) times.set(id, at)
     let order = [...times].map(([id, at]) => ({id, at})).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1))
     // The counts of the tabs come with the first page, over the chats that this reader may see.
-    const counts = cursor == null ? countsOf(view, requester, order, indexed, terms) : null
+    const counts = cursor == null ? countsOf(view, requester, order, indexed, terms, options.within) : null
     if (cursor != null) {
       const [at, id] = decode(cursor)
       order = order.filter(entry => entry.at < at || (entry.at === at && entry.id > id))
@@ -474,7 +477,7 @@ export function createHistory({local, machine, words = {}, cards}) {
       if (readMark(view, id).archived !== (filter === 'archived') && ['open', 'archived'].includes(filter)) continue
       if (['waiting', 'running'].includes(filter) && index?.state !== filter) continue
       const found = seen(view, requester, id)
-      if (!found) continue
+      if (!found || options.within?.(id) === false) continue
       if (
         ['waiting', 'running', 'paused'].includes(filter) &&
         isPaused(newestRun(view, found)) !== (filter === 'paused')
@@ -492,7 +495,7 @@ export function createHistory({local, machine, words = {}, cards}) {
           200
         )
       }
-      items.push({...headOf(view, found, index), ...(line !== undefined && {line})})
+      items.push({...headOf(view, found, index, options), ...(line !== undefined && {line})})
       if (items.length === most) {
         if (i < order.length - 1) next = encode([order[i].at, id])
         break
@@ -509,11 +512,11 @@ export function createHistory({local, machine, words = {}, cards}) {
   }
 
   // open, running, waiting, paused and archived count what a search finds. total counts every chat, open and archived.
-  function countsOf(view, requester, order, indexed, terms) {
+  function countsOf(view, requester, order, indexed, terms, within) {
     const counts = {open: 0, running: 0, waiting: 0, paused: 0, archived: 0, total: {open: 0, archived: 0}}
     for (const {id} of order) {
       const found = seen(view, requester, id)
-      if (!found) continue
+      if (!found || within?.(id) === false) continue
       const group = found.mark.archived ? 'archived' : 'open'
       counts.total[group]++
       if (terms.length && !hits(view, found, terms)) continue
@@ -573,8 +576,8 @@ export function createHistory({local, machine, words = {}, cards}) {
     list,
     page,
     text,
-    head(view, requester, chat) {
-      return headOf(view, need(view, requester, chat), indexOf(view, chat))
+    head(view, requester, chat, options) {
+      return headOf(view, need(view, requester, chat), indexOf(view, chat), options)
     },
     sees: (view, requester, chat) => seen(view, requester, chat) !== null,
     // The runs that are turns of the conversation. The caller judges who may read them.

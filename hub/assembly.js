@@ -358,7 +358,7 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
       diagramDoors({more: [universeRows]}),
       chats.doors,
       createAutomationDoors({clock, drawn: drawnStart}),
-      universeDoors(),
+      universeDoors({history: chats.history}),
       storageDoors({catalogue: storage}),
       beforeDoors(start.folder ?? null),
       clipDoors(),
