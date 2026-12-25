@@ -1,8 +1,7 @@
 // @ts-check
 // The direct line of one viewer (WebRTC, from Mac to browser). What it takes to trust it, the certificate's
 // fingerprint, travels in the offer and the answer, and those only inside the pairing's end-to-end encryption. The
-// owner of the screen session is asked again for every picture and every message. The shape of the line is adapted
-// from Pact's direct.ts. From Pact, Apache-2.0.
+// owner of the screen session is asked again for every picture and every message.
 import {Problem, requireThat} from './core.js'
 import {directLibrary} from './direct-library.js'
 import {Pace, most, pieces} from './screen-stream.js'

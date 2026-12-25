@@ -2,7 +2,6 @@
 // The viewer's end of the direct line. The computer offers it through the pairing's own sealed messages, so nobody
 // between can put a certificate of their own there. Pictures come as H.264 and are drawn on a canvas; inputs go the
 // same way and are answered one by one. Where it does not open, or falls silent, the still pictures stay.
-// The decoder and the set-up are adapted from Pact (screen.ts, direct.ts). From Pact, Apache-2.0.
 
 const stun = 'stun:stun.cloudflare.com:3478'
 const silence = 1500

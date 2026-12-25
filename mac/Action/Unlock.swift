@@ -10,8 +10,6 @@ import OpenDirectory
 // argument, file or log, and no answer says anything of it.
 // `--grant` asks for the same password as the proof for full control: Open Directory says yes or no, and only a
 // right one is typed where the screen is locked.
-// The order of the typing and the look into the keyboard layout follow Pact (mac/Sources/Hand/Lock.swift,
-// Apache License 2.0).
 enum UnlockHelper {
     struct Sealed: Decodable { let attempt, device, key, iv, box: String }
     struct Reply: Encodable, Equatable {

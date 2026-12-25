@@ -48,7 +48,7 @@ svg {display:block;width:1.25em;height:1.25em;fill:none;stroke:currentColor;stro
 .skip {position:fixed;top:12px;left:12px;z-index:10;padding:12px 18px;background:#fff;transform:translateY(-175%)}
 .skip:focus {transform:none}
 header {position:relative;z-index:2}
-/* The page's header stays in reach, as on kaikoh.io: it slides away on the way down and returns on the way up. */
+/* The page's header stays in reach: it slides away on the way down and returns on the way up. */
 @media screen {
   body>header {position:sticky;top:0;z-index:5;background:var(--paper);box-shadow:0 1px transparent}
   body>header:not(.raised) {background:none}

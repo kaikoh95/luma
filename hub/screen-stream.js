@@ -1,6 +1,6 @@
 // @ts-check
 // The pictures of the direct line: the records of the stream helper, the pieces they go in, and how much picture the
-// line can take. Pace and the shape of a piece are adapted from Pact (pace.ts). From Pact, Apache-2.0.
+// line can take.
 import {spawn} from 'node:child_process'
 import {homedir} from 'node:os'
 

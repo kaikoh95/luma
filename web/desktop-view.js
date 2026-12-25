@@ -37,7 +37,7 @@ export function deskClipboard({clipboard, Item, send, say}) {
       })
       let written
       try {
-        // Safari writes only inside the press: it is handed the text that is still to come. From Pact, Apache-2.0.
+        // Safari writes only inside the press: it is handed the text that is still to come.
         if (Item && clipboard?.write) {
           const blob = text.then(words => new globalThis.Blob([words], {type: 'text/plain'}))
           // A write that is refused at once never takes the text: its failure is said below, not thrown twice.

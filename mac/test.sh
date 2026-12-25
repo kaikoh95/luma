@@ -33,7 +33,7 @@ test_app_is_current() {
     if [[ -x "$resource/node" ]]; then
         [[ ! ../package.json -nt "$app/MacOS/Luma" && ! ../package-lock.json -nt "$app/MacOS/Luma" ]] || return 1
         for src in ../hub/*.js ../web/*.js ../web/*.css ../web/*.html ../web/favicon.png ../web/orb.png \
-            ../web/inter.woff2 ../web/inter-LICENSE.txt ../web/lucide-LICENSE.txt ../web/pact-LICENSE.txt; do
+            ../web/inter.woff2 ../web/inter-LICENSE.txt ../web/lucide-LICENSE.txt; do
             cmp -s "$src" "$resource/${src#../}" || return 1
         done
         for src in "$resource"/hub/*.js "$resource"/web/*.js "$resource"/web/*.css "$resource"/web/*.html; do

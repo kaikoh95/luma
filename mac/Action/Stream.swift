@@ -1,6 +1,5 @@
 // The live picture of the screen: H.264 from this Mac's own encoder, only when something changed, for the hub to send
-// over the direct line. The capture configuration and the encoder are adapted from Pact's WindowStream.swift and
-// Live.swift. From Pact, Apache-2.0.
+// over the direct line.
 //
 // stdin takes one command on each line: {"op":"key"}, {"op":"rate","bits":n}. When it closes, the helper ends.
 // stdout carries records: four bytes of length, one byte of flags, the payload. 1: a whole picture. 0: a change to the

@@ -2,7 +2,6 @@
 // Fingers on the live picture: one tap clicks, two taps double-click, a hold right-clicks, a hold and a move drags,
 // two fingers scroll, a pinch zooms up to six times and then one finger moves the picture. Every gesture ends as one
 // command, so a broken one leaves nothing pressed. And the phone's own keyboard, with the keys it lacks.
-// The idea of one finger's gestures is Pact's (the live view). From Pact, Apache-2.0.
 
 const holding = 500
 const slop = 9

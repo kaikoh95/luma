@@ -125,7 +125,7 @@ enum AssistCommand {
         return windows.contains { ["SecurityAgent", "coreautha"].contains($0[kCGWindowOwnerName as String] as? String) }
     }
 
-    /// The processes that draw the Mac's own prompts (the list is from Pact, Apache-2.0).
+    /// The processes that draw the Mac's own prompts.
     static let promptOwners: Set<String> = ["coreautha", "SecurityAgent", "AuthenticationServicesAgent",
                                             "UserNotificationCenter", "CoreServicesUIAgent"]
 

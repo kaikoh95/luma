@@ -1,10 +1,5 @@
 Luma includes work of others.
 
-Pact (https://github.com/kaikoh95/pact), Apache-2.0. Parts of mac/Action/Stream.swift, mac/Action/Assist.swift,
-hub/screen-direct.js, hub/screen-stream.js, web/desktop-stream.js, web/desktop-touch.js and web/desktop-view.js
-are adapted from it, and each of those files says
-so. The licence text ships as web/pact-LICENSE.txt.
-
 node-datachannel 0.33.7 (https://github.com/murat-dogan/node-datachannel), MPL-2.0, with libdatachannel 0.24.6
 (https://github.com/paullouisageneau/libdatachannel), MPL-2.0. The Mac app contains the library unchanged, as npm
 publishes it in @node-datachannel/darwin-arm64 or darwin-x64. Its source is at the addresses above.
