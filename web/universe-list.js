@@ -82,6 +82,8 @@ export function mount(host, SHELL, seed, parts = {}) {
     turn = 0
   /** @type {any[]} the Universes that there are */
   let items = []
+  // false for a computer of before, which does not say which Universe is the first: nothing names one to it.
+  let workspaces = true
   /** @type {Record<string, any>} what each deleted Universe still holds, by its ID */
   let putAway = {}
   /** @type {any} */
@@ -123,6 +125,7 @@ export function mount(host, SHELL, seed, parts = {}) {
     for (const item of found) if (item.state === 'open') openOrigins.add(item.origin)
     // What names a Universe that is deleted is no Universe to open.
     items = found.filter(one => one.state !== 'away')
+    workspaces = !items.length || items.some(one => typeof one.first === 'boolean')
     putAway = found.find(one => one.state === 'away')?.of ?? {}
     // The own Universe of this computer is there from the start, listed or not: opening its graph makes it, as
     // today, and writes into nothing that a person has.
@@ -185,7 +188,10 @@ export function mount(host, SHELL, seed, parts = {}) {
         closed: () => {
           if (sheet === asked) sheet = null
         },
-        made: async (id, shown) => {
+        made: async (id, shown, one) => {
+          if (disposed) return
+          // It is the one that the window works in from now on, once the hub lists it.
+          await SHELL.universe?.enter?.(one ?? {id})
           if (disposed) return
           // Closed while it was written: the list shows it, and nothing is opened over what the person does now.
           if (!shown) return void reload().catch(nothing)
@@ -236,6 +242,7 @@ export function mount(host, SHELL, seed, parts = {}) {
       current.view = mounted.mountUniverse(stage, {
         opened,
         universe: item.id,
+        workspaces,
         // A graph that cannot be written now is shown and not changed.
         mode: ['open', 'locked'].includes(item.state ?? 'open') ? 'edit' : 'view',
         entry,
@@ -568,7 +575,7 @@ export function mount(host, SHELL, seed, parts = {}) {
     const universe = current?.item.id ?? null
     let got
     try {
-      got = await client.call('knowledge.lessons', {universe, cursor: null})
+      got = await client.call('knowledge.lessons', {...(workspaces && {universe}), cursor: null})
     } catch {
       return
     }

@@ -295,6 +295,9 @@ const namedBy = ({op, fields}) =>
 const given = found => Object.fromEntries(Object.entries(found).filter(([, value]) => value != null))
 const same = (one, other) => vault.canonical(one ?? null) === vault.canonical(other ?? null)
 
+/** A change that only moves a note to another Universe. Of two such moves the last wins, and nobody is asked. */
+export const onlyMoved = change => change?.op === 'edit' && Object.keys(change.fields ?? {}).join() === 'universe'
+
 // The whole row, as the on of a delete and of a resolve holds it.
 function wholeOf(row) {
   const {createdAt, updatedAt, was, ...body} = row.body ?? {}
@@ -546,19 +549,28 @@ export function createReplica({store, link, device, account, workspace, newId}) 
       state.outbox = state.outbox.map(entry => (entry.operation === operation ? {...entry, refused: code} : entry))
     })
 
-  // A Universe that was deleted, or that the coordinator does not know, takes no note. The note and its words stay:
-  // it goes to the first Universe.
+  // A Universe that was deleted, or that the coordinator does not know, takes no note. A new note goes to the first
+  // Universe with its words, and a move leaves the note where it was. A coordinator that refuses 'none' too knows no
+  // Universes, so then the field goes.
   const rehome = operation =>
     transact(state => {
       const entry = state.outbox.find(other => other.operation === operation)
       if (!entry) return false
-      const change = {...entry.change, fields: {...entry.change.fields, universe: 'none'}}
-      state.outbox = state.outbox.map(other => (other === entry ? {...entry, change} : other))
-      state.rows = state.rows.map(record =>
-        record.table === 'notes' && record.id === entry.id
-          ? {...record, row: {...record.row, universe: 'none'}}
-          : record
+      const {universe: named, ...fields} = entry.change.fields
+      const created = entry.change.op === 'create'
+      const next = created && named !== 'none' ? 'none' : undefined
+      const was = created ? next : entry.on?.universe
+      const change = {...entry.change, fields: {...fields, ...(next && {universe: next})}}
+      const on = entry.on && Object.fromEntries(Object.entries(entry.on).filter(([name]) => name !== 'universe'))
+      const gone = entry.change.op === 'edit' && !Object.keys(fields).length
+      state.outbox = state.outbox.flatMap(other =>
+        other !== entry ? [other] : gone ? [] : [{...entry, change, on: created ? entry.on : on}]
       )
+      state.rows = state.rows.map(record => {
+        if (record.table !== 'notes' || record.id !== entry.id) return record
+        const {universe, ...row} = record.row
+        return {...record, row: {...row, ...(was !== undefined && {universe: was})}}
+      })
     })
 
   // Sends the outbox in its order. false where this device is not connected or the coordinator is not reached: the
@@ -578,8 +590,7 @@ export function createReplica({store, link, device, account, workspace, newId}) 
       if (!answer || answer.code === 'not_connected' || answer.code === 'coordinator_offline') return false
       // What follows an entry that is refused waits, for the same item alone.
       if (!answer.ok) {
-        const named = entry.change.fields?.universe
-        if (answer.code === 'invalid_input' && named && named !== 'none') {
+        if (answer.code === 'invalid_input' && entry.change.fields?.universe !== undefined) {
           await rehome(operation)
           continue
         }
@@ -798,11 +809,28 @@ export function createReplica({store, link, device, account, workspace, newId}) 
     }
   }
 
+  // Two moves of one note to two Universes: the one held is the later one, and it is taken.
+  async function lastMoveWins() {
+    const answering = new Set(view.outbox.map(entry => entry.change.held))
+    let queued = false
+    for (const {table, id, early, row} of view.rows) {
+      if (table !== 'held' || early || row.closed || answering.has(id) || !onlyMoved(row.change)) continue
+      const note = view.rows.find(record => record.table === 'notes' && record.id === row.item)
+      if (!note || view.outbox.some(entry => entry.id === row.item)) continue
+      // The coordinator takes it over the row as it stands, so the on names the Universe that stands there.
+      const on = {...wholeOf(note.row), universe: note.row.universe ?? 'none'}
+      await edit({kind: 'note', id: row.item, change: {op: 'resolve', held: id, choice: 'restore'}, on})
+      queued = true
+    }
+    return queued
+  }
+
   async function sync() {
     const tally = {sent: 0, received: 0, held: 0},
       begun = {again: false}
     if (!(await send(tally))) return tally
-    if ((await pull(tally, begun)) && (await send(tally))) await pull(tally, begun)
+    const again = await pull(tally, begun)
+    if (((await lastMoveWins()) || again) && (await send(tally))) await pull(tally, begun)
     return tally
   }
 
@@ -810,7 +838,10 @@ export function createReplica({store, link, device, account, workspace, newId}) 
     if (view.outbox.some(entry => entry.id === id && entry.refused)) return 'refused'
     const answering = new Set(view.outbox.map(entry => entry.change.held))
     if (
-      view.rows.some(row => row.table === 'held' && row.row.item === id && !row.row.closed && !answering.has(row.id))
+      view.rows.some(
+        ({table, id: held, row}) =>
+          table === 'held' && row.item === id && !row.closed && !answering.has(held) && !onlyMoved(row.change)
+      )
     ) {
       return 'needs a choice'
     }

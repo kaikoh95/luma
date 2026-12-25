@@ -2,7 +2,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {universeLabel, universeLabelName, universeStatus} from '../../web/universe-label.js'
-import {createUniverseNow} from '../../web/universe-now.js'
+import {createUniverseNow, sendable} from '../../web/universe-now.js'
 import {fakeDocument, flush} from './dom.js'
 
 const one = (id, more = {}) => ({id, name: id, colour: 'sea', first: false, default: false, state: 'open', ...more})
@@ -83,4 +83,66 @@ test('a row with something new goes to its chat, and another one is chosen', asy
   }
   assert.deepEqual(went, [['chat', 'chat1']])
   assert.deepEqual(chosen, ['b', 'c'])
+})
+
+test('a new Universe has the label and new things at once, while the computer has yet to write it', async () => {
+  const document = fakeDocument({markup: true})
+  const personal = one('a', {name: 'Personal', first: true, default: true})
+  let items = [personal],
+    pauses = 0,
+    made
+  const now = createUniverseNow({
+    call: async () => ({items, cursor: null}),
+    ready: () => true,
+    member: () => false,
+    key: () => 'one',
+    clock: {now: () => 0, sleep: () => new Promise(() => {})},
+    document: {hidden: false},
+    session: null,
+    local: null,
+    kept: {read: async () => null, write: async () => {}}
+  })
+  const held = new Map()
+  const storage = {getItem: name => held.get(name) ?? null, setItem: (name, value) => held.set(name, value)}
+  const own = createUniverseNow({
+    call: async () => ({items, cursor: null}),
+    ready: () => true,
+    member: () => false,
+    key: () => 'one',
+    clock: {now: () => 0, sleep: () => new Promise(() => {})},
+    document: {hidden: false},
+    session: storage,
+    local: storage,
+    kept: {read: async () => null, write: async () => {}}
+  })
+  const button = document.createElement('button')
+  let sheet
+  const modal = {
+    open: ({closed}) => {
+      sheet = {dialog: document.createElement('dialog'), body: document.createElement('div')}
+      return Object.assign(sheet, {footer: document.createElement('footer'), close: closed})
+    }
+  }
+  const text = () => button.childNodes.map(node => node.textContent).join('')
+  const wait = async () => {
+    assert.deepEqual([text(), own.api.id(), sendable({universe: own.api}, 'n')], ['Work', 'n', 'n'])
+    if (++pauses === 2) items = [personal, one('n', {name: 'Work'})]
+  }
+  universeLabel(button, {
+    now: own,
+    shell: {},
+    graphs: {},
+    document,
+    modal,
+    wait,
+    openNew: async ports => (made = ports.made)
+  })
+  await own.start()
+  button.onclick()
+  const nodes = [sheet.footer, sheet.body].flatMap(node => node.all())
+  nodes.find(node => node.tag === 'button' && node.textContent.includes('New Universe')).click()
+  await flush()
+  await made('n', true, {id: 'n', name: 'Work'})
+  assert.deepEqual([pauses, own.api.id(), own.api.all().length, text()], [2, 'n', 2, 'Work'])
+  assert.equal(now.api.id(), null)
 })

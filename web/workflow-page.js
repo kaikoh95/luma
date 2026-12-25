@@ -9,7 +9,7 @@ import {diagramDevices} from './references.js'
 import {authorName, requestCard} from './request-card.js'
 import {searchField} from './search-field.js'
 import {libraryBlank, libraryHeader, rowMenu} from './sidebar.js'
-import {followUniverse, sendable} from './universe-now.js'
+import {firstOf, followUniverse, sendable} from './universe-now.js'
 import {moveItem, openTransfer, why, words} from './universe-move.js'
 import {workflowCanvas} from './workflow-canvas.js'
 import {workflowPlan, workflowTarget} from './workflow-plan.js'
@@ -131,6 +131,8 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
     told = universe
     shell.universe?.show(universe)
   }
+  // The dialog of a workflow names its Universe. One that names none is the first one's.
+  const homeOf = view => ('universe' in view ? (view.universe ?? firstOf(shell)) : null)
   // The list of the chosen Universe. On its first page, what names a deleted Universe follows, so that it stays.
   async function listOf(input, signal) {
     const universe = chosen()
@@ -207,7 +209,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
       }
     })
     next.sheet = made
-    tell(next.universe ?? null)
+    tell(homeOf(next))
     made.dialog.addEventListener('keydown', event => event.stopPropagation())
     for (const one of next.side) one.dataset.side = ''
     made.footer.append(...next.side, ...next.actions)
@@ -1344,6 +1346,9 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
   }
 
   const offUniverse = followUniverse(shell, () => void library?.renew().catch(() => {}))
+  const offName = shell.universe?.on?.(() => {
+    if (modal && !hidden && told === null) tell(homeOf(modal))
+  })
   if (wanted) void openOne(wanted)
   void showLibrary()
 
@@ -1381,6 +1386,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
       if (disposed) return
       disposed = true
       offUniverse()
+      offName?.()
       tell(null)
       closing.abort()
       drop()

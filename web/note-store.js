@@ -5,6 +5,7 @@
 import {noteRows, noteSearch, noteTags} from './note-lines.js'
 import {noteName} from './references.js'
 import {otherName, sendable} from './universe-now.js'
+import {onlyMoved} from './workspace-replica.js'
 
 // The sentences of today's organizer for the same refusals.
 const say = {
@@ -635,8 +636,14 @@ export function createNoteStore({
       }
     }
     const answering = new Set(now.outbox.map(entry => entry.change.held))
+    // A move that met another move is settled by the next sync (web/workspace-replica.js) and asks nothing.
     const open = now.rows.filter(
-      record => record.table === 'held' && !record.row.closed && items.has(record.row.item) && !answering.has(record.id)
+      record =>
+        record.table === 'held' &&
+        !record.row.closed &&
+        items.has(record.row.item) &&
+        !answering.has(record.id) &&
+        !onlyMoved(record.row.change)
     )
     const found = open.find(record => record.row.item === id) ?? open[0]
     if (!found) return null

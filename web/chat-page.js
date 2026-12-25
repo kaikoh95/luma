@@ -279,7 +279,7 @@ export function chatView(host, {store, shell, chat, frame = 'full', turn = null,
     const running = snap.turns.findLast(live => live.turn.state === 'running' && !live.turn.paused)
     sayUsed(running ? usedWords(running.turn.sources ?? []) : null)
     const last = snap.turns.findLast(live => ['turn', 'child', 'workflow'].includes(live.turn.kind ?? 'turn'))
-    if (document.hidden || shell.state?.()?.engine?.role === 'member') return
+    if (document.hidden || shell.state?.()?.engine?.role === 'member' || shell.universe.old?.()) return
     if (!last || !['done', 'failed'].includes(last.turn.state) || last.turn.id === seenTurn) return
     seenTurn = last.turn.id
     Promise.resolve(shell.engine?.call('knowledge.seen', {chat})).then(
