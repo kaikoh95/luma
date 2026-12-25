@@ -1,7 +1,5 @@
 // @ts-check
-// Contract 5.15, 3: a line or a bar chart of a PRESENTATION, in SVG. It reads the value and draws: no listener, no
-// request. Every mark names its row and column and says its value in words, so the chart and the table can be held
-// against each other. A value that is not known is a question mark and never a point at zero.
+// A value that is not known is a question mark and never a point at zero.
 const SVG = 'http://www.w3.org/2000/svg'
 const WIDTH = 640
 const HEIGHT = 240

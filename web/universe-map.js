@@ -995,10 +995,7 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
 
 export const styles=['/universe-map.css']
 
-// Contract 5.21, THE PAGE: the map of one Universe under the one rule for a drag (web/canvas-gestures.js). It is
-// today's board without today's pointer code. A press, a drag and a tap come through createGestures alone, and what
-// a drop means is asked of web/universe-lines.js at the release. What that refuses goes back to where it was.
-// stand(view, tools), where the page gives it, stands the view and line controls in the page's own toolbar.
+// A press, a drag and a tap come through createGestures alone, and what a drop refuses goes back to where it was.
 export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,changed,stand,builtin,SHELL}){
   const relations=SHELL?.engine?createRelations({SHELL,say}):null
   const edit=mode!=='view'

@@ -1,8 +1,5 @@
 // @ts-check
-// Contract 5.18, 8: classic goals, Apple Shortcuts and classic schedules on today's jobs, over the new rows. Today's
-// code changes a row in place and saves after. Here each place gets a copy and hands back a whole row, so a write
-// that is refused leaves nothing in memory. launch and open are the two functions of the ADAPTER of
-// hub/automations-today.js that come from here.
+// Today's code changes a row in place, so each place here works on a copy and a refused write leaves nothing in memory.
 import {isDeepStrictEqual} from 'node:util'
 import {notesRefused, Problem} from './core.js'
 import {inFlight} from './run-history.js'

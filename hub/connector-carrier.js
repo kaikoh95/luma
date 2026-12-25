@@ -1,7 +1,5 @@
 // @ts-check
-// Contract 5.24, the carrying end: the app of a paired machine hands the messages of an agent's name with a tag on to
-// the coordinator of its link, or to none. It judges the home and the budget, and nothing else: it holds no grant, no
-// list of rights and no content after its answer.
+// It holds no grant and no list of rights, and keeps no content after its answer.
 import {closeSync, fchmodSync, fsyncSync, openSync, readFileSync, renameSync, writeSync} from 'node:fs'
 import {join} from 'node:path'
 import {carried} from './connector-carried.js'

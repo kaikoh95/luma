@@ -1,6 +1,3 @@
-// The ADAPTER of codex (Contract 5.19): no process, no clock and no file. It turns lines into events and lines.
-// Where the program can ask, it is spoken to as `app-server` over JSON-RPC. Else it runs one way, as today.
-//
 // The helpers at the top serve the adapters of claude and gemini-cli too.
 
 const UNKNOWN = 'It asked for something that Luma cannot show. Luma said no.'

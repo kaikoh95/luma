@@ -1,5 +1,3 @@
-// Contract 6.7: a small model call outside a chat, over the real journal, limits, activity and routes, with a
-// scripted model port and a catalogue in memory.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {helperAttach, helperCall} from '../../hub/helper-calls.js'

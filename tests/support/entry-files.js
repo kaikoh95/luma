@@ -1,5 +1,4 @@
-// Contract 6.3, THE LISTS: what a person or a program starts. Every other file of hub/, web/ and site/ is reached
-// from one of these, or stands in one of the three waiting lists.
+// Every other file of hub/, web/ and site/ is reached from one of these or stands in a waiting list.
 export const entryFiles = Object.freeze([
   // The hub, as the apps and `npm start` start it.
   'hub/server.js',

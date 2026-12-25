@@ -1,6 +1,4 @@
-// Contract 4G: the copy of a workspace on a device, and its outbox. An edit and its outbox entry are committed
-// together before edit() resolves. Every row and entry is sealed before it reaches a store, under a key of the copy
-// that cannot be exported.
+// An edit and its outbox entry are committed together before edit() resolves. Every row and entry is sealed before it reaches a store.
 import * as vault from './workspace-crypto.js'
 
 const encoder = new TextEncoder(),
@@ -199,8 +197,7 @@ export function indexedStore(name) {
   }
 }
 
-// The other end of the pages of a feed (Contract 4G, PAGES). add(page) gives the rows of the whole answer at its last
-// page, and null before that and where the pages do not join. It answers as join of hub/workspace-pages.js does.
+// add(page) gives the rows of the whole answer at its last page, and null before that or where the pages do not join, as join of hub/workspace-pages.js does.
 const compare = (one, other) => (one < other ? -1 : one > other ? 1 : 0)
 const order = (one, other) => compare(one.table, other.table) || compare(one.id, other.id)
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)

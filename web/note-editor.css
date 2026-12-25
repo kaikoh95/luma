@@ -521,7 +521,6 @@ dialog:has(.note-editor)>div{padding:22px}
 
 .note-editor .ne-rich:not([data-empty])::before,.note-editor .ne-rich::after{content:'';display:block;height:var(--ne-before,0px);pointer-events:none}
 .note-editor .ne-rich::after{height:var(--ne-after,0px)}
-/* Contract 5.11, 6: what the options store and blocks add to the note. */
 .note-editor .ne-inline-media .nf-row[data-ne-loose]{position:static}
 .note-editor .note-audio[role=group]:focus-visible,.note-editor .nf-row[role=group]:focus-visible{outline:2px solid var(--ne-focus);outline-offset:-2px;border-radius:13px}
 .note-editor .ne-byline{font-size:12px;color:var(--ne-copy);overflow-wrap:anywhere}

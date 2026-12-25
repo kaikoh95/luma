@@ -1,7 +1,5 @@
 // @ts-check
-// Contract 5.27, part 3: the portal port of Contract 4C over the send of the connector, which puts the coordinator's key
-// into the body. An answer that this file does not understand is portal_offline, so that it is never taken for a move.
-// A portal that does not know the record (400, 404, 405, 501) is offline like any other that cannot be asked.
+// An answer that this file does not understand is portal_offline, so that it is never taken for a move.
 
 const wait = 8000
 const states = ['ended', 'paused', 'suspended']

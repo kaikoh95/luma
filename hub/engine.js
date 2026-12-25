@@ -1,5 +1,4 @@
-// The run owner (Contract O): the one place that calls the parts. It imports no part, only the words of the engine
-// and its identities. Everything it must remember goes through the journal, so a restart reads it back.
+// Everything it must remember goes through the journal, so that a restart reads it back.
 import {
   asks,
   actorKey,
@@ -80,7 +79,7 @@ const routeOf = via =>
         ? 'none'
         : 'relay'
 const draftIdOf = operation => 'draft_' + operation.slice(3)
-// A read on a machine is judged and driven like web.read, whatever its retry says (Contract O).
+// A read on a machine is judged and driven like web.read, whatever its retry says.
 const onMachine = row => row?.effect === 'read' && row.executors?.[0] === 'machine'
 const isTypedRead = row => row?.effect === 'read' && row.retry !== 'keyed' && !onMachine(row)
 // A schedule that starts words runs a turn under its own kind.
@@ -88,7 +87,7 @@ const isTurn = run => run.kind === 'turn' || run.kind === 'schedule'
 // A result that nothing goes on from by itself. A blocked run with no problem is a paused one.
 const ownerSurface = r =>
   (r.kind === 'coordinator' || r.kind === 'web') && r.account.standing === 'owner' && r.origin === 'none'
-// What a driver may still write once a stop or a hold stands (Contract O, THE RUN HANDLE).
+// What a driver may still write once a stop or a hold stands.
 const CLAIMED = ['stop.confirmed', 'withdrawn', 'launch.settled', 'call.settled', 'handoff.closed']
 const claimable = (entry, entries) =>
   CLAIMED.includes(entry.type) ||
@@ -108,7 +107,7 @@ const stepOpened = (index, row, target, input, required = true) => ({
   inputRevision: target.revision ?? null
 })
 
-// The bound that is handed to the gate, filled as if no press were needed (Contract N).
+// The bound for the gate is filled as if no press were needed.
 function askFor(row, input, flow) {
   // A workflow is sized by its machine steps, however it was started.
   if (flow) {
@@ -186,9 +185,7 @@ export function createEngine({ports, parts}) {
     origin: 'none'
   }
 
-  // ------------------------------------------------------------------ one append
-  // The entries of a part carry their type and body. The head is filled here (Contract J, WHO FILLS AN ENTRY),
-  // and the states that this append moves are followed, so that the run's state comes out of whole(steps).
+  // States that this append moves are followed, so that the run's state comes out of whole(steps).
   function writer(at, by) {
     const entries = [],
       changes = [],
@@ -217,8 +214,7 @@ export function createEngine({ports, parts}) {
       if (!stepsBy.has(id)) stepsBy.set(id, at.stepRows(id))
       return stepsBy.get(id)
     }
-    // Contract O, A STEP THAT A LATER ONE REPLACED (engine-contract.js, replacedBy). The digest of an operation that
-    // this append reserves is not in the view yet.
+    // The digest of an operation that this append reserves is not in the view yet.
     const digest = operation => digests.get(operation) ?? at.operation(operation)?.digest
     const counted = id => countedSteps(at, at.run(id), stepsOf(id), digest)
     const replaced = (id, step) => replacedBy(at, at.run(id), stepsOf(id), step, digest)
@@ -343,8 +339,7 @@ export function createEngine({ports, parts}) {
     return writing
   }
 
-  // The run that a workflow as a step of an ask opened: its head names the step's operation (Contract O, A WORKFLOW
-  // AS A STEP OF AN ASK).
+  // The head of a run that a step of an ask opened names that step's operation.
   const childRun = (at, operation) =>
     at
       .run(at.operation(operation)?.run)
@@ -486,7 +481,7 @@ export function createEngine({ports, parts}) {
     try {
       host = new URL(address).hostname
     } catch {}
-    // Contract L: an IP literal stands whole, one of version 6 in its brackets.
+    // An IP literal stands whole, one of version 6 in its brackets.
     const literal = host.startsWith('[') || /^\d+(\.\d+){3}$/.test(host)
     return {
       domain: literal ? host : host.replace(/\.$/, '').split('.').slice(-2).join('.'),
@@ -560,7 +555,7 @@ export function createEngine({ports, parts}) {
           localMs
         })
       )
-  // What was used of each open reservation of the run (Contract L). One that holds only a place used nothing.
+  // A reservation that holds only a place used nothing.
   function settle(at, w, run, operationIds, lost = false, extra = {}) {
     // The log of the run is read only where it is asked for, and once: the unknown run that gets its figure after
     // all, and the reservation of a later attempt. A command of a long run asks for neither.
@@ -609,14 +604,11 @@ export function createEngine({ports, parts}) {
       }
     }
   }
-  // Contract O, 6: an unknown run holds no place, so the append that makes it unknown settles what it holds. A run
-  // that goes on beside its unknown step keeps it. A later reconcile still settles the step.
+  // An unknown run holds no place, so the append that makes it unknown settles what it holds.
   function unheld(at, w, run) {
     if (w.runOf(run).state === 'unknown') settle(at, w, run, at.run(run).operations, true)
   }
-  // Contract L: the bytes of the replies and reports of an operation, those of this append with them, and whether a
-  // call of it was cancelled or lost, so that no figure of it is known.
-  // from(): the seq of the reservation that counts, asked only where the operation has a launch.
+  // A cancelled or lost call means that no figure of the operation is known.
   function came(at, w, run, operation, from) {
     const calls = (at.run(run)?.calls ?? []).map(id => at.call(id)).filter(call => call.operation === operation)
     const launches = (at.run(run)?.launches ?? [])
@@ -713,9 +705,7 @@ export function createEngine({ports, parts}) {
     )
     return true
   }
-  // WHAT A RECONCILE DOES WITH A TURN (Contract O). Its own step has no effect: where it stands at unknown behind the
-  // step that the turn ended on, the append that settles that step settles it too. A lost model call stays unknown,
-  // since only a new request pays again. Answers whether it was that case.
+  // A lost model call stays unknown, since only a new request pays again.
   function turnSettled(at, w, operation) {
     const {run, step} = at.operation(operation),
       running = at.run(run)
@@ -753,8 +743,7 @@ export function createEngine({ports, parts}) {
   // A required step that ended blocked for a reason, or unavailable: its run shows that, whatever pause stands.
   const holdsReason = step =>
     step.required && (step.state === 'unavailable' || (step.state === 'blocked' && !!step.reason))
-  // The turn's own step stood still behind a hand-over that was blocked, and the owner's continue took both up again.
-  // The append that ends the dispatch settles the own step with it, with no model call (Contract O, 6).
+  // The append that ends the dispatch settles the turn's own step too, with no model call.
   function ownFollows(at, w, operation) {
     const {run, step} = at.operation(operation),
       running = at.run(run)
@@ -835,7 +824,7 @@ export function createEngine({ports, parts}) {
       // What still waits in a workflow is a provider's prompt: the run waits for it, as a command does.
     } else if (ended.origin === 'bridge' && !turn) w.roll(run)
   }
-  // A BRIDGE CALL's card stands beside a provider that goes on: answered, expired or closed, it ends or resumes
+  // A bridge call's card stands beside a provider that goes on: answered, expired or closed, it ends or resumes
   // its own step alone, and the run follows whole(steps).
   const ofBridge = (at, handoff) =>
     handoff.class !== 'save' &&
@@ -866,7 +855,7 @@ export function createEngine({ports, parts}) {
       endCard(at, w, handoff, 'stopped', null)
     }
   }
-  // A NOTES_SAVE OVER THE BRIDGE waits on its draft's card, which names the draft's step. The Save step is the
+  // A notes_save over the bridge waits on its draft's card, which names the draft's step. The Save step is the
   // provider's own call, or in the owner's run the one the engine opened, which carries the draft's operation.
   const bridgeSaves = (at, w, run) =>
     w
@@ -1026,7 +1015,7 @@ export function createEngine({ports, parts}) {
         : record.holds.some(h => h.by === 'sign-out')
           ? 'signed_out'
           : 'paused'
-  // A HOLD ON A CONNECTION: the append that ends, pauses or suspends one also closes its cards.
+  // The append that ends, pauses or suspends one also closes its cards.
   function holds(at, w) {
     const answered = new Set(w.entries.filter(e => e.type === 'handoff.answered').map(e => e.handoff))
     for (const entry of w.entries.filter(e => e.type === 'connection')) {
@@ -1154,9 +1143,6 @@ export function createEngine({ports, parts}) {
   }
   const reply = (operation, by, options) => append(by, (at, w) => send(at, w, operation, by, options), {flush: false})
 
-  // ------------------------------------------------------------------ one change: its effect, then its read-back
-  // The person who pressed, or the standing grant that the gate's answer names in the place of a press
-  // (Contract 5.25).
   function approverOf(at, operation, {standing = null} = {}) {
     if (standing)
       return {
@@ -1661,7 +1647,7 @@ export function createEngine({ports, parts}) {
       : ports.link.send(launch.machine, message('acknowledge', {operation: launch.operation})).catch(() => {})
 
   const promptsOf = (at, operation) => at.waiting({operation}).filter(h => h.class === 'provider-prompt')
-  // Contract O, RECOVER: an open prompt is closed first, and its step runs again before it goes anywhere else.
+  // An open prompt is closed first, and its step runs again before it goes anywhere else.
   function closePrompts(at, w, operation) {
     const prompts = promptsOf(at, operation)
     if (!prompts.length) return
@@ -1853,7 +1839,7 @@ export function createEngine({ports, parts}) {
     }
     return null
   }
-  // The question of a machine before each input (Contract O). It reads, writes nothing and never throws.
+  // It writes nothing and never throws.
   function may(operation) {
     const no = (state, code) => ({ok: false, state, code})
     try {
@@ -1922,7 +1908,7 @@ export function createEngine({ports, parts}) {
           },
           {flush: false}
         ).catch(() => {}),
-      // Contract 6.8: a command in words is no step. The one typed action that it becomes is.
+      // A command in words is no step; the typed action that it becomes is.
       step: use =>
         use.action === 'machines.command'
           ? ports
@@ -1942,7 +1928,7 @@ export function createEngine({ports, parts}) {
   // Who drafted the automation or the schedule, as the journal keeps an author: with no label.
   const drafter = author => (author ? {...author, label: 'none'} : null)
 
-  // WHAT A WORKFLOW IS OPENED WITH: the append that leaves nothing to ask opens its run, under the step's operation.
+  // The append that leaves nothing to ask opens its run, under the step's operation.
   function openChild(at, w, {operation, run, input, deadline, by}) {
     const of = {scheduled: by.kind === 'schedule' || ofSchedule(at, run), drafted: ofDraft(at, run), runId: run}
     const flow = compiled(at, input, by, of)
@@ -1995,7 +1981,7 @@ export function createEngine({ports, parts}) {
     return {operation, waits: true}
   }
 
-  // Steps 2 to 6 for a step of a run: admit, then do it, unless it has to wait for a person.
+  // Admits a step of a run, then does it, unless it has to wait for a person.
   async function runStep(
     owner,
     {action, input, callId = null, place = 0, review: outside = false, index: given, run: under}
@@ -2050,7 +2036,7 @@ export function createEngine({ports, parts}) {
         if (flow && !flow.steps) {
           return {answer: refusalOf({code: 'invalid_input', at: flow.at?.join(',') ?? 'automation'})}
         }
-        // NO REPLAY WITHIN A TURN: the gate answers an earlier use of this turn, and the step says so.
+        // No replay within a turn: the gate answers an earlier use of this turn, and the step says so.
         if (checked.repeat)
           return {operation: checked.repeat, waits: true, asked: isTurn(at.run(run)) ? checked.at : null}
         if (isTypedRead(row) && checked.needs === 'none')
@@ -2096,10 +2082,7 @@ export function createEngine({ports, parts}) {
     operation: id => (id === operation ? {...view.operation(id), run, origin: 'client'} : view.operation(id))
   })
 
-  // ------------------------------------------------------------------ the end of a turn
-  // Contract L: what one row cost, never a bill. A cost that the provider reported goes before every estimate. An
-  // estimate is at the row's price: input holds what was read from and written to a cache, so only the rest of it costs
-  // the input price, and reasoning is part of output.
+  // A cost that the provider reported goes before any estimate. input includes cached tokens, and output includes reasoning.
   function costOf(price, {input, cacheRead, cacheWrite, output, source, cost}, settledAt) {
     if (cost)
       return {currency: cost.currency, amount: cost.amount, source: 'provider', at: settledAt, basis: 'reported'}
@@ -2190,9 +2173,7 @@ export function createEngine({ports, parts}) {
       at: clock.now()
     }
   }
-  // Contract O, the run handle: a driver never leaves its run at running. A step beside this one that stands at running
-  // with no intent and no driver in flight has nobody left to drive it, and nothing of it ran: it fails with busy. A
-  // step that was just pressed has a driver that waits for the turn's, and no intent yet.
+  // A step at running with no intent and no driver has nobody left to drive it, so it fails with busy. A step just pressed has a driver waiting.
   function strays(at, w, run, step) {
     for (const s of w
       .stepsOf(run)
@@ -2278,7 +2259,7 @@ export function createEngine({ports, parts}) {
         halt(at, stored.run, stored, null, by)
       } catch (error) {
         if (!(error instanceof Halted)) throw error
-        // PAUSE OF A RUN: a driver that ended by itself ends as usual, and its settled launch leaves nothing to go on.
+        // In a pause of a run a driver that ended by itself ends as usual, and its settled launch leaves nothing to go on.
         if (error.state === 'blocked' && !error.code && lastLaunch(at, operation)?.settled) return end
         return {...end, state: error.state, code: error.code}
       }
@@ -2421,9 +2402,7 @@ export function createEngine({ports, parts}) {
   }
   const message = (op, body) => ({id: newId('msg_'), op, body})
 
-  // An append that the store did not take before anything was sent ends the step as blocked with busy, as line 6
-  // does for a change. The owner can continue a page, a dispatch or a person's step from there. For a turn a continue
-  // answers blocked with busy and does nothing, and the owner asks anew (Contract O, 6).
+  // An append that the store did not take before anything was sent ends the step as blocked with busy. A turn has to be asked anew.
   const unstored = error => {
     if (error.message !== 'not_stored') throw error
   }
@@ -2652,8 +2631,7 @@ export function createEngine({ports, parts}) {
     await settleOpen(operation).catch(unstored)
   }
 
-  // ------------------------------------------------------------------ a read on a machine
-  // Sent as a command but for effect.intended, since nothing of it can have an effect (Contract U, look).
+  // Sent as a command but with no effect.intended, since nothing of it can have an effect.
   async function look(operation) {
     const stored = view.operation(operation),
       {run, step} = stored,
@@ -2843,9 +2821,7 @@ export function createEngine({ports, parts}) {
     provider: null,
     inputRevision: null
   })
-  // The append that would have opened a step was not stored, and nothing was sent: this one opens it and blocks it
-  // with busy (Contract O, 6). It reserves nothing, as the owner's continue does. Answers the gate's code if it
-  // refuses now.
+  // The step was never stored and nothing was sent, so this opens it blocked with busy and reserves nothing.
   function openBlocked(operation, {index, action, input}, run) {
     const stored = view.operation(operation),
       by = requesterFor(stored)
@@ -3023,9 +2999,7 @@ export function createEngine({ports, parts}) {
     return going
   }
 
-  // ------------------------------------------------------------------ a typed read
-  // Contract M, MACHINES: the machines a grant names are read from the machine part, every other row from the products.
-  // step: the run that a model or a program works in, or null for what the person asked by themselves.
+  // step is the run that a model or a program works in, or null for what the person asked by themselves.
   function readItems(at, checked, row, input, by, step = null) {
     if (row.family === 'machines_inspect')
       return parts.machine.inspect(at, {
@@ -3215,11 +3189,7 @@ export function createEngine({ports, parts}) {
     })
   }
 
-  // WHAT A WORKFLOW IS OPENED WITH (Contract O): 'mac' is this coordinator, a phone only shows the step there while
-  // the coordinator reasons for it, and a step without a provider takes the saved choice of its machine.
-  // The mode is the person's choice too, and only their own run takes it: never a connection's or another account's,
-  // and never one of words that a connected program drafted.
-  // The computer that a step runs on: a phone's is run by this one.
+  // The mode is the person's choice, so only their own run takes it: never a connection's, another account's or words that a connected program drafted.
   const hostOf = machine =>
     !machine || machine === 'mac' || ports.catalogue.machine(machine)?.class === 'phone' ? ports.machineId : machine
 
@@ -3301,7 +3271,7 @@ export function createEngine({ports, parts}) {
       data: []
     })
 
-  // A BRIDGE CALL is a step of the run its provider is inside (Contract M). The run is judged by arrival.
+  // A bridge call is a step of the run that its provider is inside.
   async function bridged({channel, requester: by, input: request, signal}) {
     const {
       action,
@@ -3572,8 +3542,6 @@ export function createEngine({ports, parts}) {
     const saver = at.operation(operation)
     return w.stepsOf(saver.run).find(s => s.index === saver.step)
   }
-  // Where the commit of a Save stands: with the notes_save that waits on the card while its connection is active,
-  // else in step 1 of the owner's own run, else in a run of the owner who pressed.
   const commitOfDraft = draft =>
     operations.commitOf({
       draft: draft.draft,
@@ -3739,8 +3707,7 @@ export function createEngine({ports, parts}) {
     const no = decision === 'decline' || decision === 'discard'
     const prompt = handoff.class === 'provider-prompt'
     const person = handoff.control === 'answer' && !prompt
-    // Contract O: a choice replaces the card, but for a draft's, a provider's prompt and that of a person's step.
-    // The provider is told its prompt's choice. A person's card takes text and never a choice.
+    // A choice replaces the card, except a draft's, a provider's prompt and that of a person's step.
     if (!no && !prompt && handoff.control === 'choose' && !checked.raise) {
       const made = handoffs.withdraw(at, id, 'replaced')
       w.add([...checked.entries, ...made.entries], where)
@@ -3872,11 +3839,9 @@ export function createEngine({ports, parts}) {
     }
   }
 
-  // ------------------------------------------------------------------ the other entries
-  // Each is one flushed transaction: the gate, then what the entry does, then the states it asks for.
-  // Contract H: a withdraw or a stop that names the commit of a Save in the owner's own run is one of that run.
+  // Each entry is one flushed transaction. A withdraw or a stop that names the commit of a Save in the owner's own run belongs to that run.
   const ENDS = ['withdraw', 'stop']
-  // Contract C: a withdraw that names the commit of a bridge Save which a pause holds is one of the bridge call.
+  // A withdraw that names the commit of a paused bridge Save belongs to the bridge call.
   function heldCall(at, w, stored) {
     if (stored.origin !== 'commit') return null
     const step = w.stepsOf(stored.run).find(s => s.index === stored.step)
@@ -3914,7 +3879,7 @@ export function createEngine({ports, parts}) {
     // Only what is stored ends a signal.
     for (const id of [made.abort ?? []].flat()) signals.get(id)?.abort()
     if (made.after) await made.after()
-    // Contract W, THE ENTRIES THAT START NOTHING: they call the gate once, at 'admit'.
+    // These call the gate once, at 'admit'.
     return reply(operation, by, {judged: true})
   }
   const controlled = (entry, name, args, apply) =>
@@ -3976,10 +3941,7 @@ export function createEngine({ports, parts}) {
         })
         if (change.ok) w.add(change.entries)
       }
-      // AFTER A BLOCKED DISPATCH: a new attempt starts only by the owner, with a new reservation.
-      // Paused or not: the continued of this append ends the pause. While a step stands at unknown nothing is opened.
-      // Contract W, the same step as the gate: a workflow takes the one at which its run ended, a turn that has ended its
-      // newest, a turn that has not ended none, and every other run the step of the operation that is named.
+      // Only the owner starts a new attempt, with a new reservation. While a step stands at unknown nothing is opened.
       const counted = w.counted(run)
       const failed =
         ownerSurface(by) &&
@@ -4149,7 +4111,6 @@ export function createEngine({ports, parts}) {
         stopCommit(at, w, step.operation)
     }
   }
-  // Every run below one, not yet final (Contract O, RACES).
   const below = (at, run) =>
     at.run(run).children.flatMap(id => {
       const {state, reason} = at.run(id)
@@ -4200,7 +4161,7 @@ export function createEngine({ports, parts}) {
       w.add([{type: 'handoff.closed', handoff: handoff.id, how: 'stopped'}], {...mine, step: handoff.step})
       endCard(at, w, handoff, 'stopped', null)
     }
-    // A connection's draft keeps its card. The owner's own goes with the run, its card and all (Contract H).
+    // A connection's draft keeps its card, while the owner's own goes with the run.
     const gone = new Set()
     for (const step of bridgeSaves(at, w, run)) {
       if (!fromConnection(at.operation(step.operation).requester))
@@ -4299,7 +4260,7 @@ export function createEngine({ports, parts}) {
     return reply(operation, by, options)
   }
 
-  // A tool that maps to an entry passes what it was given. It is judged before anything else (Contract C).
+  // What a tool was given is judged before anything else.
   const TOOL = {
     steer: 'luma.steer',
     answer: 'luma.steer',
@@ -4336,9 +4297,7 @@ export function createEngine({ports, parts}) {
       w.add(access.applying(at).entries)
       return given
     })
-  // Contract O: the owner's change of a connection, with a setting beside it where one is given. holds() ends the
-  // cards, runs and bridges of a hold in this same append. It judges no proof, and a refusal writes nothing.
-  // 'host' is a change that Luma makes by itself.
+  // It judges no proof, and a refusal writes nothing. 'host' is a change that Luma makes by itself.
   const changeConnection = ({requester: by, change: given = null, setting = null}) =>
     append(
       by === 'host' ? luma : by,

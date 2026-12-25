@@ -1,5 +1,3 @@
-// Contract 5.11, 6, THE EDITOR: today's editor with the options store, blocks, take and player, over a scripted
-// store. The page is the real one. The recorder, the transcript pane and the drawing are doubles.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
@@ -86,7 +84,6 @@ const noteId = '11111111-1111-4111-8111-111111111111'
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const fence = ['```luma-diagram', 'canvas 960 600', 'A box 0 0 132 64 "a"', '```'].join('\n')
 
-// A STORE of Contract 5.11, 6 that answers from a map and says what the test sets.
 function scriptedStore(rows = []) {
   const notes = new Map(rows.map(row => [row.id, row]))
   const listeners = new Set()

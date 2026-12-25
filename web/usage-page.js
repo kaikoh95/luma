@@ -1,4 +1,3 @@
-// The Usage page of the new shell (Contract 5.10, THE PAGE). The same file runs in the app and in the portal.
 import icons from './icons.js'
 import {currentUsage, conversationUsage} from './metrics.js'
 import {styles as listStyles} from './list-window.js'

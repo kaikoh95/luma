@@ -1,6 +1,4 @@
 // @ts-check
-// The page of goals and schedules of the new shell (Contract 5.18). The same file runs in the app and in the portal,
-// once for each of the two routes. It reads through the door of Contract 5.18, 7 and saves with start and the action.
 import icons from './icons.js'
 import {loadingShell, sheets} from './loading-shell.js'
 import {firstOf, followUniverse, inUniverse, otherName, sendable} from './universe-now.js'
@@ -83,9 +81,9 @@ const slim = ({kind, id, revision}) => (Number.isSafeInteger(revision) ? {kind, 
 
 /**
  * @param {{route?: 'goals' | 'schedules', drawn?: boolean, uuid?: () => string, backup?: () => string | null,
- *   locale?: string | string[], zone?: string, clock?: any}} [options] drawn is the switch DRAWN (Contract 5.18,
- *   9). backup gives the date of the backup where the door has told none. zone is the time zone for a date that
- *   belongs to no schedule, the person's own where it is left out.
+ *   locale?: string | string[], zone?: string, clock?: any}} [options] drawn switches drawn workflows on. backup
+ *   gives the date of the backup where the door has told none. zone is the time zone for a date that belongs to no
+ *   schedule, the person's own where it is left out.
  */
 export async function load(options = {}) {
   return {mount: (host, shell, seed) => mount(host, shell, options, seed), styles}

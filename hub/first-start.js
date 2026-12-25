@@ -1,21 +1,6 @@
 // @ts-check
-// Contract 6.1: the first start of v1 over a folder. It is the only code that converts a person's data, and it runs
-// before anything else opens the folder. What it converts is kept first, in one dated folder of before, as it stood.
-//
-// NOT COVERED: a folder on a disk that gives no atomic rename, such as a network drive. Every step here ends in a
-// rename, and a stop in the middle of one that is not atomic can leave neither name.
-//
-// ONE CALL IN A PROCESS for a folder: hostSecrets keeps one port for a real path and holds its rows in memory
-// (Contract 4B), so a second import into the same <dir>/engine.part in one process would meet the rows of the first.
-//
-// The folder of before:
-//   keys.json            {v:1, keys:{<key>:<value>}, parts:{<key>:{<field>:<value>}}}, as they stood in luma.json
-//   <folders>            those that the importers name: local-universe copied, every other one moved at the end
-//   report.json          {v:1, at, counts, left, waiting, bytes}
-//   later-<date>.json    the form of keys.json, for keys that stood in luma.json again after cleaned
-//   replaced-<date>/     what putBack found in the place of a copied folder, where it differed
-// onStep hears first.1 to first.6, and between them first.5.report, first.5.filled, first.6.mark, first.6.keys and
-// first.6.folders.
+// The only code that converts a person's data: what it converts is first kept as it stood, in a dated folder.
+// Call it once per process for a folder, because hostSecrets holds its rows in memory. A disk without atomic rename is not covered.
 import {createHash, randomBytes} from 'node:crypto'
 import {constants, createReadStream, existsSync, realpathSync} from 'node:fs'
 import {chmod, copyFile, cp, lstat, mkdir, open, readFile, readdir, rename, rm, statfs} from 'node:fs/promises'
@@ -29,7 +14,6 @@ import {importWorkspace, importers as classes, readToday} from './workspace-impo
 import {releaseTag} from '../web/release.js'
 
 const reserve = 512 * 1024 * 1024
-// The version, the nonce and the tag that a sealed piece has beside its bytes (Contract 4F).
 const sealedMore = 32
 // v1 goes on reading and writing these, so they are copied. Every other folder that an importer names is moved.
 const copied = ['local-universe', 'web-workspaces']
@@ -189,7 +173,7 @@ function realDisk(dir) {
   }
 }
 
-// Step 3. A folder of before that a cut try left whole, with nothing in it but what this step writes and equal to
+// A folder of before that a cut try left whole, with nothing in it but what this step writes and equal to
 // what stands now, is taken as it is: so a stop makes no second one, and no folder of before is ever deleted.
 async function keep({dir, data, clock, disk, needed}) {
   const text = JSON.stringify(taken(data))
@@ -229,7 +213,6 @@ async function keep({dir, data, clock, disk, needed}) {
   return name
 }
 
-// Steps 2 to 5, up to the field at filled.
 async function bring({dir, data, clock, random, wrapKey, importer, disk, onStep, program, step}) {
   const today = await readToday({dir})
   const needed =
@@ -287,7 +270,7 @@ async function bring({dir, data, clock, random, wrapKey, importer, disk, onStep,
   return {workspace, account, state: 'filled', folder: name}
 }
 
-// Step 6. Each part is done only where it is still to do, so a stop in the middle is taken up.
+// Each part is done only where it is still to do, so a stop in the middle is taken up.
 async function clean({dir, data, field, step}) {
   const before = join(dir, field.folder)
   if ((await readFile(join(dir, 'coordinator-move.json'), 'utf8').catch(() => null)) !== moveMark)
@@ -401,7 +384,7 @@ export async function firstStart({
     await write(at('luma.json'), JSON.stringify(data))
   }
   const answer = async state => {
-    // engine.part/ and engine/ are two folders for hostSecrets, so the key is handed in for each (Contract 6.2).
+    // engine.part/ and engine/ are two folders for hostSecrets, so the key is handed in for each.
     if (existsSync(at('engine'))) hostSecrets({dir: at('engine'), wrapKey: /** @type {any} */ (wrapKey)})
     const report = field.folder ? JSON.parse(await readFile(join(at(field.folder), 'report.json'), 'utf8')) : null
     const {workspace, account} = field

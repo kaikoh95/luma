@@ -1,5 +1,4 @@
-// Contract 4D: what a restart, a move, a restore and a removal leave behind. Each function writes one flushed
-// transaction in lane 'owner', and running it again writes nothing.
+// Each function writes one flushed transaction, and running it again writes nothing.
 import {createAccess} from './connections.js'
 import {chatApprovalsEnded} from './engine-contract.js'
 
@@ -94,8 +93,7 @@ function move(access, over, {tombstones, fence, from}) {
   }
 }
 
-// The line of the backup and its highest n stand behind what was there, so that a device that is only behind is not
-// asked about what this history held (Contract 4G).
+// The backup's line and highest n stand behind what was there, so that a device that is only behind is not asked about it.
 function ancestry(view, prior, line) {
   const before = prior?.ancestry ?? []
   if (line === null) return before
@@ -179,8 +177,7 @@ export async function endConnection({id, ...ports}) {
   return known ? {ok: true} : {ok: false, code: 'not_connected'}
 }
 
-// Goals and schedules that name a removed machine are held by the setting machine_removed.<machine> (Contract 5.18).
-// A removal sent twice leaves the mark, so that it does not undo a review. One that ends a connection writes it anew.
+// A removal sent twice leaves the mark alone, so that it does not undo a review.
 export async function removeMachine({machine, clock = Date, ...ports}) {
   const connected = view =>
     view

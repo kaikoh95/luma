@@ -1,5 +1,4 @@
-// Contract 4G: the coordinator takes edits from devices. An edit is no engine run. Everything is written through
-// journal.transact, so there is one writer, and each rule is judged inside the transaction that writes its answer.
+// Everything is written through journal.transact, so there is one writer, and each rule is judged inside the transaction that writes its answer.
 import {command as commandOf, marksChange} from './automation-rows.js'
 import {findSource, sourceSha} from './diagram-source.js'
 import {sha} from './engine-identity.js'
@@ -48,7 +47,6 @@ const fits = value => typeof value !== 'string' || fitsNoteDocument(value)
 const words = value => value === undefined || value === null || (typeof value === 'string' && fits(value))
 const get = (row, name) => (onRow.has(name) ? row[name] : row.body[name]) ?? null
 
-// ---------------------------------------------------------------- the form of a submit
 const plainName = value =>
   typeof value === 'string' &&
   !!value.trim() &&
@@ -1016,7 +1014,6 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
     })
   }
 
-  // ---------------------------------------------------------------- the feed
   const ancestryOf = view => restored(view)?.ancestry ?? []
 
   // What one row of edits brings, as [table, id].
@@ -1243,7 +1240,6 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
     )
   }
 
-  // ---------------------------------------------------------------- devices
   async function enrol({device, publicKey, via}) {
     if (!isName(device) || !['relay', 'direct'].includes(via)) return no('invalid_input')
     if (leaving.has(device)) return no('not_connected')
@@ -1352,7 +1348,7 @@ export function createWorkspace({journal, clock, newId, workspace, account, keys
           }
           if (table !== 'notes') continue
           const before = view.row('notes', value.id)
-          // The products of step 2 name the kept text without the prefix of the operation.
+          // The products name the kept text without the prefix of the operation.
           const prev = command.operation.replace(/^op_/, '')
           if (before && !changes.some(change => change.table === 'texts' && change.id === 'prev_' + prev))
             changes.push(keptText(prev, before.author, JSON.stringify(before.body)))

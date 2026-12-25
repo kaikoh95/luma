@@ -5,7 +5,7 @@ import {clock as scripted} from '../support/clock.js'
 import {fakeDocument, flush} from './dom.js'
 import {loadModal} from './modal.js'
 
-// STORAGE ITEM of Contract 5.22, as plain data. The newest item has the lowest number.
+// The newest item has the lowest number.
 const KINDS = ['draft', 'recording', 'attachment', 'diagram', 'workflow', 'clip', 'chat file']
 const idOf = n => KINDS[n % KINDS.length] + ':item-' + String(n).padStart(4, '0')
 const HERE = {machine: 'mac-1', name: 'Studio Mac', online: true}
@@ -99,10 +99,9 @@ const originals = [
 const ROW = 64,
   VIEW = 600,
   OVERSCAN = 8
-// Never more than in view + 2 * overscan + 2 (Contract 5.2).
+// Never more than in view + 2 * overscan + 2.
 const BOUND = Math.ceil(VIEW / ROW) + 1 + 2 * OVERSCAN + 2
 
-// The page in a document, over a stand-in of storage.list that answers as Contract 5.22 says.
 async function mounted({items = many(30), surface = 'portal', self = 'device-1', takes = null, refuse, parts} = {}) {
   const document = fakeDocument()
   globalThis.window = {}
@@ -485,7 +484,7 @@ test('usage: the total of what fits, the size of each item, what is measured on 
   assert.match(page.row(idOf(0)).textContent, /Studio Mac/)
 })
 
-test('the page takes no numbered shortcut and draws nothing outside its host: its place in the navigation is open in the plan, a request to 5i', async () => {
+test('the page takes no numbered shortcut and draws nothing outside its host: its place in the navigation is not decided yet', async () => {
   const page = await mounted()
   assert.deepEqual(
     page.document.body.childNodes.filter(node => node !== page.host),

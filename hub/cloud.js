@@ -82,7 +82,6 @@ export async function service(payload,{signal,timeout=50000}={}){
     throw error
   }
 }
-// Contract 5.1, ERRORS: the code goes with the message where the error has one of this form.
 export const errorCode=e=>typeof e?.code==='string' && /^[a-z][a-z0-9_]{0,39}$/.test(e.code)?{code:e.code}:{}
 export const coded=(status,code)=>Object.assign(new Problem(status,code),{code})
 // The door of the engine refuses with a plain error that has a status.
@@ -112,8 +111,6 @@ export async function cloudExchange(peer,path,body,send=service){
   }
 }
 
-// Contract 5.24: the switch lines of the carried call and of the work of a second machine, for the direct listener
-// and the relay alike. outward is ENGINEHOST.outward, account the owner's account as the engine names it.
 const desktops=['macos','windows','linux']
 // The one no, as createPaired gives it: before input is read, and with no other field.
 const carriedNo=message=>({v:1,re:typeof message?.id==='string' && uuid.test(message.id)?message.id:null,code:'not_connected'})
@@ -164,7 +161,7 @@ export function carriedLines({hub,outward,account,now=()=>Date.now()}){
     wake:()=>outward.wake()
   }
 }
-// Contract 5.1: the send of the door for agents. With open true it puts no key in and needs none.
+// With open true no key is put in and none is needed.
 export const openSend=(cloud,send)=>async(body,options={})=>{
   if(options.open!==true) return send(body,options)
   try{return await cloud.send(body,{signal:options.signal,timeout:8000})}
@@ -217,7 +214,7 @@ export class CloudTasks {
     this.empty=0
     // One way to pair, hub/pairing.js, set by hub/server.js.
     this.own=null
-    // The lines of Contract 5.24, set by hub/server.js. null: the word connector is refused as an unknown operation.
+    // Set by hub/server.js. While null, the word connector is refused as an unknown operation.
     this.carried=null
   }
   get busy(){return !!this.receiving}
@@ -467,7 +464,6 @@ export class CloudTasks {
   engineOwner(self){
     return this.pairingOwner(self) && this.ownLink(this.hub.clipOwner(self))
   }
-  // Contract 6.5, THE DOOR: the account of a member whose web workspace is bound by its pairing, else null.
   engineMember(self){
     const d=this.hub.clipOwner(self)
     if(!this.active || d?.platform!=='web' || d.accountId==='owner' || !this.workspace.bound(d)) return null
@@ -655,7 +651,7 @@ export class CloudTasks {
       requireThat(Number.isSafeInteger(msg.at) && Math.abs(Date.now()-msg.at)<60000,409,'Request expired. Check your clock.')
       const webOwner=peer?.platform==='web' && peer.accountId==='owner'
       let traits
-      // Contract 5.24, 3: the class is the relay op. With the op of the box it is a carried call, and alone neither is.
+      // Only the relay op and the op in the box together make a carried call.
       const classed=!!this.carried && !!peer && (task.class==='connector' || msg.op==='connector')
       const carriedCall=classed && task.class==='connector' && msg.op==='connector'
       if(msg.op==='engine' && peer){
@@ -692,13 +688,7 @@ export class CloudTasks {
         requireThat(typeof msg.token==='string' && credential.test(msg.token) && hash(msg.token)===peer.hash,401,'Unpaired device.')
         const self=hub.authenticate(msg.token,peer.platform==='web',pin)
         requireThat(self===peer.id,403,'Device mismatch.')
-        // Persist mutation IDs before execution. A delayed duplicate across a
-        // process restart can only retrieve a conflict, never repeat an action.
-        // Uploads are bound to a live staging file and offset.
-        // Reject pre-start packets and duplicates without persisting a new
-        // history row for every chunk. Only the final chunk commits an attachment.
-        // A read of the engine keeps no mutation ID. A write of a file does, as every other write of the engine.
-        // Contract 5.24, 4: the class is judged before the row of a change ID and before the queue of the sender, and takes neither.
+        // Mutation IDs are stored before execution, so a duplicate after a restart gets a conflict and never repeats an action.
         if(!classed && (traits?!traits.read:!shortRead(msg) && !upload)){
           peer.history=(peer.history||[]).filter(r=>r.until>Date.now())
           requireThat(peer.history.length<120 && !peer.history.some(r=>r.id===request),409,'Duplicate or too many requests. Check History.')
@@ -748,7 +738,7 @@ export class CloudTasks {
       }
     }
   }
-  // Contract 5.24, 3: a task of the class with another op, and the op in a task of no class, do nothing.
+  // A mismatch between the relay class and the op in the box does nothing.
   carry(peer,whole,msg,signal){
     if(!whole) return carriedNo(msg.data)
     return this.carried.call({device:peer,route:'relay',message:msg.data,bytes:Buffer.byteLength(JSON.stringify(msg.data)),signal})
@@ -789,7 +779,7 @@ export class CloudTasks {
         const native=['windows','macos','linux'].includes(hub.clipOwner(self)?.platform)
         const phone=['ios','android'].includes(hub.clipOwner(self)?.platform)
         const clips=phone?phoneClips(hub,self,state):native?{clipSyncV1:true}:{clipSync:false,clipRevision:undefined,clipRetentionDays:undefined}
-        // Contract 6.4, THE OPPOSITE ORDER: a computer linked through the portal reads here that this coordinator has v1.
+        // A computer linked through the portal reads here that this coordinator has v1.
         return workspaceSnapshot({...state,v1:true,...this.engineState(self),intelligence:hub.intelligence(self),clips:[],...clips,clipCursor:undefined,jobs,metrics:hub.providerLink?.usage(self),pool:hub.pool.state(self),assistance:assistance.status(self)},data)
       }
       case 'assist': {
@@ -931,7 +921,6 @@ export class CloudTasks {
       if(signal.aborted || !this.current(key)) return
       requireThat(Array.isArray(tasks) && tasks.length<=batchSize,502,'Malformed task data.')
       this.last=Date.now()
-      // Contract 5.27, THE WAKE: the record of this computer has a new row.
       if(record===true && this.carried) void Promise.try(()=>this.carried.wake()).catch(()=>{})
       if(migrate===true && !this.migrating && !(this.migrateAfter>this.last)){
         this.migrateAfter=this.last+30000

@@ -1,6 +1,5 @@
 // @ts-check
-// Contract F: a saved workflow as one straight run. compile reads the drawn graph and never writes it. next reads
-// the steps that were sealed when the run was opened, and the journal's steps, receipts and states.
+// compile reads the drawn graph and never writes it.
 import {asks, childOf, limits, requesterOf, whole} from './engine-contract.js'
 import {canonical, sha} from './engine-identity.js'
 import {removedSteps} from './workflow-definition.js'
@@ -74,8 +73,7 @@ function compile(definition) {
   }
   if (missing.length) return refused('missing-input', missing)
 
-  // next reads the sealed steps alone. What a definition says once stands on the first one, and a field that the
-  // definition does not give stands nowhere, so that a definition of step 2 compiles as before.
+  // A field that the definition does not give is left out, so that an older definition compiles as before.
   const given = fields => Object.fromEntries(Object.entries(fields).filter(([, value]) => value != null))
   const drawn = definition.route
   return {
@@ -137,8 +135,7 @@ function runInput(view, run) {
     : null
 }
 
-// How the run ends, judged over every required step (Contract S): those behind the definition's own too, which a
-// bridge call opens. A card that is open or a step that runs is waited for. stop is a reason not to hand over.
+// Judged over every required step, those that a bridge call opened too.
 function ending(view, id, rows, /** @type {string | null} */ stop = null) {
   const all = [...rows.values()].filter(row => row.required)
   if (stop) all.push({required: true, state: 'blocked', reason: stop})

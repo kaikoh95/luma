@@ -1,6 +1,5 @@
 // @ts-check
-// Contract 5.21, IDS and THE ROWS: the small rows that are made from a sealed graph, one for each Universe and entry.
-// Pure: no store, no clock and no key. The caller hands in was, credential and digest.
+// Pure: no store, no clock and no key.
 import {createHash} from 'node:crypto'
 import {parse} from '../web/references.js'
 import {colourOf} from '../web/universe-colours.js'

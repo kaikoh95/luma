@@ -1,7 +1,5 @@
 // @ts-check
-// A route on a paired machine (Contract 5.9). One reasoning call goes to that machine, which answers with its own
-// provider. The coordinator keeps the run, its usage and its stop. Both ends of the link are here: the queue of the
-// coordinator, which the machine polls over its own authenticated link, and the poll of the machine.
+// The coordinator keeps the run, its usage and its stop.
 import {randomUUID} from 'node:crypto'
 import {baseId} from './coordinator.js'
 import {requireThat} from './core.js'

@@ -1,7 +1,6 @@
 // @ts-check
-// Contract 5.11, 6: what the page of notes asks and what it may claim. Today's requests are answered from the copy of
-// the device (Contract 4G) in today's form, so that the editor of today works offline, and a label says Saved only
-// when the coordinator has answered and nothing younger waits.
+// Today's requests are answered from the copy of the device, so that today's editor works offline. A label says
+// Saved only when the coordinator has answered and nothing younger waits.
 import {noteRows, noteSearch, noteTags} from './note-lines.js'
 import {noteName} from './references.js'
 import {otherName, sendable} from './universe-now.js'
@@ -17,7 +16,6 @@ const say = {
   checked: 'This task is already in that state. Refresh your notes.',
   pinned: 'This pin is already in that state. Refresh your notes.'
 }
-// Why an edit is refused for good (Contract 4G), in one sentence.
 const reasons = {
   invalid_input: 'This change is too large or is not in a form that a note can hold, so it was not accepted.',
   not_found: 'The note that this change was made on is no longer there, so it was not accepted.',
@@ -274,9 +272,7 @@ export function createNoteStore({
     return record ? homeIn(record.row, shell.universe?.all() ?? []) : null
   }
 
-  // ---------------------------------------------------------------- the list without the coordinator
-  // The HEADs of notes.heads (Contract 5.11, 3) from the copy, in its order and in one page. What the copy does not
-  // hold is null: the public shares, and what the text says where a deleted note came without it.
+  // ---------------------------------------------------------------- the list without the coordinator: what the copy does not hold is null
   function headsOfCopy(query, filter, elsewhere = false) {
     const now = copy()
     const media = new Map(now.rows.filter(record => record.table === 'media').map(record => [record.id, record.row]))

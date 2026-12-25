@@ -1,4 +1,3 @@
-/* Connected agents (Contract 5.6). One column that fits 360 px and grows with the page. */
 .luma-agents,.luma-agents-band{box-sizing:border-box;min-width:0;max-width:100%;color:var(--ink,#222724);overflow-wrap:anywhere;font-size:13px;line-height:1.5}
 .luma-agents{margin:12px 0 0}
 .luma-agents>h2{margin:0 0 14px}

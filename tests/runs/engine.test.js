@@ -1,4 +1,3 @@
-// Contract O: the run owner, shown over the shipped parts joined in one small world (tests/support/world.js).
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {limits} from '../../hub/engine-contract.js'
@@ -33,7 +32,6 @@ function writes(w) {
   w.store.append = batch => (list.push(batch), append(batch))
   return list
 }
-// What the store holds now, as a count of appends and flushes.
 const counted = w => w.store.counts()
 const since = (w, from) => {
   const now = w.store.counts()

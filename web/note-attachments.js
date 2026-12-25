@@ -19,7 +19,6 @@ const maxExcerpt=64000
 const playable=mime=>media(mime) && /^(audio|video)\//.test(mime)
 // A press on one of these is for the control, and selects nothing.
 const controls='button,a,input,select,textarea,summary,audio,video,.nf-transcript,.luma-player'
-// The words for the state of a transcript (Contract 5.12). A text that is there needs none.
 const heard={queued:'Waiting to transcribe',running:'Transcribing…',none:'No speech was heard',
   unsupported:'Transcription is not available',failed:'Transcription failed',cancelled:'Transcription cancelled'}
 const plain=file=>file.mime.startsWith('text/') ||
@@ -374,7 +373,7 @@ export function noteAttachments(host,{list,request,limits,checkpoint,lock,blocke
     const file=list().find(item=>item.id===picked)
     if(file) return {key:picked,read:()=>excerpt(file)}
   }
-  // A time link of Contract 5.12: a REFERENCE of kind media with sub t=<milliseconds>. It seeks and never plays.
+  // A time link is a reference of kind media with sub t=<milliseconds>; it seeks and never plays.
   async function open(reference){
     const at=/^t=(\d{1,12})$/.exec(reference?.sub??'')
     const state=reference?.kind==='media' && blocks.get(reference.id)

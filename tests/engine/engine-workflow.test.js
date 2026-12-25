@@ -6,7 +6,6 @@ import {workflowPlan} from '../../web/workflow-plan.js'
 
 const scheduler = linearScheduler()
 
-// The definition of Contract F and 5.18 as plain data. All of it is synthetic.
 const node = (id, kind, extra = {}) => ({
   id,
   kind,
@@ -99,7 +98,7 @@ test('STEP INPUT of a step holds its own instructions, the shared text, its mach
     assert.equal(JSON.stringify(first.do).includes(word), false, word)
 })
 
-test('a definition of step 2 without the new fields compiles as before', () => {
+test('a definition without the new fields compiles as before', () => {
   const definition = line([step('n1'), node('n2', 'human', {instructions: 'Go on?'})])
   const {steps} = scheduler.compile(definition)
   assert.deepEqual(steps, [

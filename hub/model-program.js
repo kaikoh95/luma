@@ -1,6 +1,4 @@
-// The owner's own programs under the model port (Contract 5.9, PROGRAMS). A call
-// runs under the owner's profile and sign-in, with the program's own flags
-// keeping its tools, hooks, plugins, memory and MCP servers off. No sandbox.
+// A call runs under the owner's profile and sign-in with no sandbox, so the program's own flags keep its tools, hooks, plugins, memory and MCP servers off.
 import {spawn} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {mkdtemp, rm, writeFile} from 'node:fs/promises'

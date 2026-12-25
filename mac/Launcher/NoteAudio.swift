@@ -388,8 +388,7 @@ final class NoteAudio: NSObject, WKDownloadDelegate, WKScriptMessageHandler, NSO
         openMeeting?()
     }
 
-    /// What a message of the gesture script asks for: nothing, the setup of today, or the setup with the note and
-    /// the block of the take (Contract 5.12, WHICH NOTE). A frame that is not the editor gets nothing.
+    /// A frame that is not the editor gets nothing.
     static func setup(_ body: Any, accepted: Bool) -> (open: Bool, target: NoteTake.Target?) {
         let target = NoteTake.Target(message: body)
         guard accepted, body as? String == "setup" || target != nil else { return (false, nil) }

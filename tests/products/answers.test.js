@@ -1,6 +1,3 @@
-// Contract 6.7, ONE ANSWER WHERE TWO WERE BUILT. Row 18 here: a take at the upload has no bound. Row 14 stands in
-// tests/products/notes-aside.test.js, row 25 in tests/products/drawn-schedule.test.js and row 27 in
-// tests/products/universe-learning.test.js.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {openJournal} from '../../hub/engine-journal.js'

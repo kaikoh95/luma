@@ -1,8 +1,6 @@
 // @ts-check
-// Contract 5.15, part 4: the chip of a cited source, and the one modal that shows what stands behind a citation or
-// a file card. It asks chats.source or chats.artefact by the opaque id and shows the answer in the viewer of its
-// type. A path or a name that only a text holds is no source: it gets no chip and nothing is asked for it. Every
-// text of a value is written with textContent.
+// A path or a name that only a text holds is no source: nothing is asked for it.
+// Every text of a value is written with textContent.
 import {drawHtml, plainText, readHtml} from './html-reader.js'
 import {loadingShell} from './loading-shell.js'
 import {button, element, linkStyle} from './request-card.js'

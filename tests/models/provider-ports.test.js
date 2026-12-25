@@ -1,4 +1,4 @@
-// Contract 5.10, PUT TOGETHER. The provider is a function in memory: no network, no program, no account.
+// The provider is a function in memory: no network, no program, no account.
 import assert from 'node:assert/strict'
 import {EventEmitter} from 'node:events'
 import {existsSync} from 'node:fs'
@@ -25,8 +25,6 @@ const START = 1_800_000_000_000
 const keychain = async () => ({key: Buffer.alloc(32, 7).toString('base64')})
 const KEY = 'sk-test-' + 'a'.repeat(24)
 const never = () => new Promise(() => {})
-
-// ---------------------------------------------------------------- the provider in memory
 
 const sse = event => 'data: ' + JSON.stringify(event) + '\n\n'
 const delta = text => sse({type: 'response.output_text.delta', delta: text})
@@ -62,8 +60,6 @@ function server(answer = () => [delta('Hi'), completed]) {
   }
   return {seen, fetcher}
 }
-
-// ---------------------------------------------------------------- today's hub, and a host over it
 
 async function save(dir, provider, row, apiKey = KEY) {
   const store = providerStore(dir, keychain, 'ai')
@@ -172,8 +168,6 @@ async function waited(h, promise, ms = 30_000) {
   assert.ok(done, 'the door answered')
   return value
 }
-
-// ---------------------------------------------------------------- turns
 
 test('openEngine with these ports over a made-up profile and the fake server: a greeting ends done, after one call, and its first delta is read at the door before the last', async t => {
   let release
@@ -298,9 +292,6 @@ test('a stop after the fake server has sent the usage of the start of an answer:
   assert.equal(h.engine.host.view.run(started.ids.run).state, 'stopped')
 })
 
-// ---------------------------------------------------------------- the usage answer
-
-// What the earlier version counted for the owner: five calls, three of them in one chat that the phone sent.
 const counted = {
   owner: {
     total: {requests: 4, calls: 5, input: 50, output: 10, cost: 0.5, measured: 5},
@@ -399,8 +390,6 @@ test('the usage answer has the fields that the iPhone, Android and Windows sourc
   await closing.close()
 })
 
-// ---------------------------------------------------------------- closing and the link
-
 const counting = () => {
   const base = clock({at: START})
   let timers = 0
@@ -455,8 +444,6 @@ test("attach gives hub.providerLink, its think calls the host's own model once, 
   assert.equal(h.made.hub.providerLink, null)
 })
 
-// ---------------------------------------------------------------- scan and today
-
 const states = names =>
   Object.fromEntries(['codex', 'claude', 'gemini-cli'].map(name => [name, {state: async () => ({name, ...names})}]))
 
@@ -501,7 +488,7 @@ test("the scan gives a model of Ollama's own list that discoverServers leaves ou
   catalogue.close()
 })
 
-test("the real scan and today have the forms of Contract 5.8: the row of Apple's model only where it can be used, the own device under the machine ID of the host, and no token, digest, key or address in either", async () => {
+test("the real scan and today have the right forms: the row of Apple's model only where it can be used, the own device under the machine ID of the host, and no token, digest, key or address in either", async () => {
   const scanned = available =>
     machineScan({
       states: states(),
@@ -538,8 +525,6 @@ test("machine of the limits readers: the host's machine is own, online and host,
   assert.equal(machine('other').own, false)
   assert.equal(machine('gone'), null)
 })
-
-// ---------------------------------------------------------------- programs
 
 // What run() of hub/agent-cli.js needs of a child, with no process behind it.
 function child() {
@@ -612,8 +597,6 @@ test("every path given to find and start lies below the test's own folder, and n
   assert.ok(fake.seen.every(({url}) => /^(http:\/\/127\.0\.0\.1:|https:\/\/api\.openai\.com\/)/.test(url)))
 })
 
-// ---------------------------------------------------------------- what was found on the coordinator
-
 test('detected is null until a look for installed skills and connectors has ended well, gives id, kind, name and via alone, and a look that fails leaves the rows of before', async t => {
   let fail = true
   const look = async () => {
@@ -636,8 +619,6 @@ test('detected is null until a look for installed skills and connectors has ende
   fail = true
   assert.deepEqual(await rescan(), found)
 })
-
-// ---------------------------------------------------------------- after a choice
 
 test('after a choice through the door that names a route that is missing, the machine is scanned again', async t => {
   let scans = 0

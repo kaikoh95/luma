@@ -1,5 +1,4 @@
-// Contract 4E: one function starts the whole coordinator over a folder, in the one safe order. The handle of the store
-// is the lock, so a second one over the same folder ends in writer_held. Nothing that the started hub loads imports it.
+// The handle of the store is the lock, so a second host over the same folder ends in writer_held.
 import {AsyncLocalStorage} from 'node:async_hooks'
 import {randomBytes} from 'node:crypto'
 import {statSync} from 'node:fs'
@@ -74,10 +73,9 @@ export async function startHost({
   const clock = ports.clock ?? realClock(),
     random = ports.random ?? randomBytes
   const step = name => onStep?.('start.' + name)
-  // Contract 6.3: the fence is on wherever there is a portal. Without one the host works alone and shows no statement.
+  // The fence is on wherever there is a portal.
   const fence = Boolean(portal)
 
-  // 1
   const record = await openRecord({dir, secrets, program})
   if (record.phase !== 'active') throw new Error('host_' + record.phase)
   const tombstones = openTombstones({file: join(dir, 'tombstones')})
@@ -143,7 +141,6 @@ export async function startHost({
     }
     await step(3)
 
-    // 4
     const newId = prefix => identityId(prefix, random)
     const shared = {journal, clock, workspace, account, keys: record.keys}
     const replicas = createWorkspace({...shared, newId, limits})

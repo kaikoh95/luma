@@ -1,4 +1,3 @@
-// Contract 5.25, WHERE THE FACTS COME FROM: noteFacts over the rows of a real workspace in a temporary folder.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {noteFacts} from '../../hub/products-notes.js'

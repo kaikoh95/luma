@@ -1,4 +1,4 @@
-// The rows of machines, apps, Shortcuts, devices, machine tasks, math and data. A change of a row raises its version (Contract R).
+// A change of a row raises its version.
 import {
   object,
   chars,
@@ -21,7 +21,7 @@ import {
 } from './action-row-forms.js'
 
 const machines = {scope: 'machines:read', limit: 'cached'}
-// One row for each action type (hub/planner.js:5-19, and the empty tmux session of plan 12).
+// One row for each action type of hub/planner.js, and one for the empty tmux session.
 function device(type, title, properties, required, over = {}) {
   return keyed(
     'devices.run.' + type,

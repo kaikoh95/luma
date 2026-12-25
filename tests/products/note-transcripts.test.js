@@ -1,4 +1,3 @@
-// Contract 5.12, TRANSCRIPT: one queue over the recordings of a host, over a real host in a temporary folder.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createTranscripts, speechDoors, transcriptsOf} from '../../hub/note-transcripts.js'
@@ -240,7 +239,7 @@ test('an engine that is not local is refused without an answered card, and the f
   assert.equal(far.calls.length, 0)
 })
 
-test('both entries of speechDoors through the door of 5a with a made-up host and engine', async t => {
+test('both entries of speechDoors through the door with a made-up host and engine', async t => {
   const world = await notesWorld(t, {doors: speechDoors})
   await world.addNote('n1')
   const fake = engine()

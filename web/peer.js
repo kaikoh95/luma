@@ -253,7 +253,7 @@ async function api(path,body,signal,again) {
     lost()
     throw new Error('Open the dashboard again.')
   }
-  // Contract 6.4: the main computer has no v1 yet. The link stays, and the page says so.
+  // A main computer without v1 keeps the link, and the page says so.
   if(linked && response.status===409){
     const refused=await response.clone().json().catch(()=>null)
     if(refused?.code==='update_needed') throw Object.assign(new Error(refused.error),{status:409})

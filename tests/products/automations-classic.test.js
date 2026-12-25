@@ -1,5 +1,4 @@
-// Contract 5.18, 8: classic goals, Apple Shortcuts and classic schedules run on today's jobs from the new rows. The
-// ADAPTER is a stand-in over three lists of frozen rows, so a change in place would throw.
+// The adapter's rows are frozen, so a change in place throws.
 import assert from 'node:assert/strict'
 import {readFileSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'

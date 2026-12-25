@@ -1,6 +1,5 @@
 // @ts-check
-// Contract 5.18, 1: what the engine runs, made from a drawing. Pure. The drawing is the truth:
-// every other field is made from it at each save, and never the other way.
+// The drawing is the truth: every other field is made from it at each save, never the other way.
 import {removedUse, workflowPlan, workflowStep} from '../web/workflow-plan.js'
 
 const HUMAN_CHARS = 1000

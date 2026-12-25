@@ -1,5 +1,3 @@
-/* One turn, one grid (Contract 5.14, 6): the avatar in a fixed gutter and one column, the width of the page. What
-   the person wrote stands over both columns, and the avatar begins where Luma writes. */
 .luma-turn{display:grid;grid-template-columns:38px minmax(0,1fr);column-gap:12px;row-gap:10px;box-sizing:border-box;width:100%;margin-inline:auto;min-width:0;padding:13px 0;color:var(--ink,#222724);font-size:14px;line-height:1.5}
 .luma-turn-mascot{grid-column:1;grid-row:1;width:38px;height:38px;align-self:start}
 .luma-turn:has(.luma-turn-question:not([hidden])) .luma-turn-mascot{grid-row:2}

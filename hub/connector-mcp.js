@@ -1,5 +1,4 @@
-// The Model Context Protocol, tools only. The one file that names it (Contract X). The launcher frames the
-// lines and owns the channel; this turns one message into its reply, or into null where none is due.
+// The only file that knows the Model Context Protocol: one message in, its reply out, or null where none is due.
 import {asText, contractVersion} from './engine-contract.js'
 
 const STATELESS = '2026-07-28'

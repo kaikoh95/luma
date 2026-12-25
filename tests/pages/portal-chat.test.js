@@ -200,7 +200,7 @@ test("no engine field in the state: today's chat, and none of these files is ask
   assert.equal(count(own, "from '"), 0)
   for (const name of ['chat-page', 'chat-popup', 'chat-handover', 'chat-outbox', 'note-link'])
     assert.equal(count(own, "import('/" + name + ".js')"), 1, name)
-  // A linked computer gets a state without the field (Contract 5.1), so it is the same path.
+  // A linked computer gets a state without the field, so it is the same path.
   assert.equal(count(script, 'if(state.engine) engineLoading??=loadEngine()'), 1)
 })
 
@@ -520,7 +520,7 @@ test('the place of the sign-out in the workspace says how many edits were not se
   assert.equal(count(script, "setAttribute('aria-describedby','logout-scope')"), 0)
 })
 
-test('the entries workflows, goals and schedules of class workflows open the pages of part 5f. At today none of these files is asked for', () => {
+test('the entries workflows, goals and schedules of class workflows open their own pages. At today none of these files is asked for', () => {
   const pages = productPages()
   for (const [name, file] of [
     ['workflows', '/workflow-page.js'],
@@ -535,7 +535,7 @@ test('the entries workflows, goals and schedules of class workflows open the pag
   assert.equal(count(script, 'Object.assign(pages,products.productPages(),chatPages())'), 1)
 })
 
-test('a running turn shows its session block once, in its turn, and the place that part 5g gave it under the turn is gone', () => {
+test('a running turn shows its session block once, in its turn, and its old place under the turn is gone', () => {
   // The portal adds the kind to the shell and draws no block of its own: web/chat-results.js does, in the turn.
   assert.equal(count(script, 'sessionBlocks(engineShell)'), 1)
   assert.equal(count(script, 'blocks.draw'), 0)

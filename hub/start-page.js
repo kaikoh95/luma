@@ -1,5 +1,4 @@
 // @ts-check
-// Contract 6.2: what the loopback listener answers from the moment the port stands until the hub is ready.
 // A phone that hears 401 forgets its pairing, so everything that is not named here gets 503 and a retry time.
 import {readFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'

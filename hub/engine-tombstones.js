@@ -1,6 +1,4 @@
-// Contract 4B: every ended connection, outside the store, its copies and its backups. One JSON line each. A
-// tombstone is written before the journal says ended. An absent file is made here: only openRecord knows whether a
-// host has had one, and it raises tombstones_missing.
+// A tombstone is written before the journal says ended. It is kept outside the store and its backups.
 import {closeSync, fstatSync, fsyncSync, openSync, readFileSync, truncateSync, writeFileSync} from 'node:fs'
 import {dirname} from 'node:path'
 

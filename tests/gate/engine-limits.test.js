@@ -1,5 +1,3 @@
-// Contract L: what a connected agent may spend, wait for and ask for at once (hub/engine-limits.js), with the counters
-// read from the real journal on the store in memory.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {contractVersion, limits, moves} from '../../hub/engine-contract.js'

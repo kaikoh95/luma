@@ -1,11 +1,9 @@
 // @ts-check
-// The one catalogue of what is kept, and its door (Contract 5.22, STORAGE). It owns no data: each item is made from
-// its own row, at each call, and never from what names it. Nothing here writes.
+// Each item is made from its own row at each call, never from what names it.
 import {fromConnection} from './engine-contract.js'
 import {noteName} from '../web/references.js'
 
 const most = 50
-// Contract 4G: a piece has 384 KiB.
 const pieceBytes = 384 * 1024
 
 export const kinds = Object.freeze([
@@ -137,8 +135,7 @@ export function createStorageCatalogue({index, universes = [], clips = null, iso
       })
     }
 
-    // An upload that was cut is its own item. It is judged by its note, and one whose note has no row counts as
-    // withheld, because nothing says that it is not (Contract 4G).
+    // An upload that was cut and whose note has no row counts as withheld, because nothing says that it is not.
     for (const row of table('uploads').values()) {
       // A file of a chat that was cut goes on from the message box, and goes with its chat.
       if (row.account !== account || row.chat || (row.state !== 'open' && row.state !== 'paused')) continue
@@ -330,7 +327,6 @@ export function createStorageCatalogue({index, universes = [], clips = null, iso
   return Object.freeze({page})
 }
 
-// ---- the door
 const isText = (value, size) => typeof value === 'string' && value.length > 0 && value.length <= size
 const fields = ['kinds', 'state', 'query', 'cursor', 'limit']
 
@@ -349,8 +345,7 @@ export function storageDoors({catalogue}) {
         const {kinds: wanted = null, state = null, query = null, cursor = null, limit} = input
         if (query !== null && query !== '' && !isText(query, 200)) invalid()
         if (cursor !== null && !isText(cursor, 2000)) invalid()
-        // The answer is read on this machine, so this machine is its one reader. What is withheld is not there
-        // for a relay (Contract 5.11): the portal's channel is the relay.
+        // The portal's channel is the relay, so the answer is read on this machine alone and what is withheld is not there for a relay.
         const relay = channel.via === 'portal'
         const isolation = {
           mayRead: (seen, who, row) =>

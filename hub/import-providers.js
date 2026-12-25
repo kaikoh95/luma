@@ -1,4 +1,3 @@
-// Contract 5.8, THE IMPORTED CHOICES: today's choices of provider and model become the one row text_choices.
 // No key, rate or address is read: the sealed connection file is never opened.
 
 import {workerNames} from './agent-workers.js'

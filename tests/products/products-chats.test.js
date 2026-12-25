@@ -1,5 +1,3 @@
-// Contract 5.13, part 6: chats behind the product port. The shipped engine, gate, connections and isolation over the
-// scripted store, with hub/products-chats.js in the place of the scripted chats. A connection asks through its tools.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {registry} from '../../hub/action-registry.js'
@@ -131,7 +129,6 @@ test('chats_list and chats_read through the whole gate: a connection with ask se
   )
   assert.deepEqual(texts(await call(agent, 'chats_read', {chat: ofAgent})), ['agent question', 'answer to the agent'])
 
-  // The list by cursor.
   const first = await call(agent, 'chats_list', {limit: 2})
   assert.deepEqual([listed(first), first.ids.omitted], [[ofAgent, two], 3])
   const second = await call(agent, 'chats_list', {limit: 2, cursor: first.ids.cursor})

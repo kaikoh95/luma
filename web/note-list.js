@@ -1,7 +1,5 @@
 // @ts-check
-// The list of notes (Contract 5.11, 6), over the bounded list and the search field of Contract 5.2 and the HEADs of
-// the store. Every search and every filter asks the store: the loaded rows are never filtered. A HEAD has no text,
-// so a card shows the name, and the text is read when the preview opens.
+// Every search and every filter asks the store: the loaded rows are never filtered.
 import {createList} from './list-window.js'
 import {searchField} from './search-field.js'
 import {viewNoteButton, noteCards, noteEmpty} from './note-library.js'

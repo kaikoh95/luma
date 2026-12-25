@@ -1,5 +1,3 @@
-// The portal's side of THE RELAY (Contract 5.2): exchange() of workspace-pools.js, driven without a browser. The relay
-// here opens each sealed request, answers it sealed and keeps the relay op and the size of the box.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {createClient} from '../web/engine-client.js'

@@ -1,6 +1,5 @@
 // @ts-check
-// Contract K: operation identity and repeats. Every function is synchronous over a view with the
-// functions of Contract J, so lookup and reservation stand in one transaction.
+// Every function is synchronous, so lookup and reservation stand in one transaction.
 /** @import {Clock} from '../types/engine.js' */
 import {canonical, sha, keyed, operationId, operationDigest, checkKey} from './engine-identity.js'
 
@@ -36,7 +35,7 @@ export function createOperations({clock, secret, limits}) {
     return found(operationId(secret, origin), keyed(secret, 'key', key))
   }
 
-  // FINAL of Contract S: nothing goes on by itself. A blocked state with no reason is a paused run
+  // A blocked run with no reason is paused and not final.
   function settled(view, stored) {
     const at = ownStep.includes(stored.origin)
       ? view.steps(stored.run).find(step => step.index === stored.step)
@@ -110,7 +109,7 @@ export function createOperations({clock, secret, limits}) {
           digest,
           input: id,
           chat: chat ?? null,
-          // The first word only: a list of Contract I ends in the key
+          // Only the first word: the list ends in the key.
           origin: (Array.isArray(origin) ? origin[0] : origin) ?? 'none',
           keySha: keySha ?? null,
           minted: !!minted,

@@ -1,7 +1,5 @@
 // @ts-check
-// What stands behind a citation or a file card (Contract 5.15, part 4): chats.source and chats.artefact. The id is
-// made anew from the turn by history.origin, which asks sees first. A row is then judged again, and read at the
-// revision that the run read. No model call and no card.
+// A row is judged again and read at the revision that the run read.
 const TEXT_MOST = 64_000,
   BYTES_MOST = 262_144
 

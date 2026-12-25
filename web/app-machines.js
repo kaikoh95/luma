@@ -1,5 +1,4 @@
 // @ts-check
-// What the app's page does for work on a machine, where the class browser stands at v1 (Contracts 3D and 5.20).
 
 export const words = Object.freeze({
   ready: 'This Mac is ready. You are at it.',
@@ -22,8 +21,7 @@ export async function sessionBlocks(shell, on, load = () => import('./run-previe
   return true
 }
 
-/** Open desktop on the card of this Mac: one screens.control for the machine of the host, and its outcome in words.
- * No session and no picture is made for it (Contract 3D, THIS MAC FROM ITS OWN APP).
+/** Open desktop on the card of this Mac. No session and no picture is made for it.
  * @param {{engine: any}} shell
  * @returns {Promise<{ready: boolean, text: string}>} */
 export async function openDesktop(shell) {

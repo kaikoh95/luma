@@ -1,6 +1,4 @@
-// The pages 'chats' and 'chat' and the popup (Contract 5.14, 9), put together from the real parts: the shell, the
-// client, the outbox over a database in memory, the reader, the store, the transcript, the turn and the composer,
-// over a scripted door, a scripted clock and the document double. Widths, themes and a real pointer need a browser.
+// Widths, themes and a real pointer need a browser.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {test} from 'node:test'
@@ -533,7 +531,7 @@ const drawnParts = (page, within) =>
       ...turn
         .all()
         .filter(node => page.seen(node) && node.dataset.part && node.className.startsWith('luma-turn-'))
-        // One card for one handoff in a document (Contract 5.2): the second frame holds a link to it.
+        // One card for one handoff in a document: the second frame holds a link to it.
         .map(
           node => node.dataset.part + ':' + (node.dataset.part === 'waiting' ? node.dataset.cards : node.textContent)
         )

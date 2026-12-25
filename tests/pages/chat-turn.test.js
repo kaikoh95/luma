@@ -1,5 +1,4 @@
-// Contract 5.14, part 6: one turn, drawn from plain values into the document double. The store, the shell and the
-// client only record what they are asked. Widths and edges need a browser and are not shown here.
+// Widths and edges need a browser and are not shown here.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {test} from 'node:test'
@@ -149,7 +148,6 @@ const file = {
 }
 const citation = (id, title) => ({id, kind: 'note', title, machine: null, revision: 2, sha: null, at: null})
 
-// The seven states of the plan (09:381).
 const STATES = {
   live: () =>
     live(
@@ -266,7 +264,7 @@ test('one seeded turn in each state (live, waiting, stopped, failed, done, histo
     assert.equal(full.root.dataset.frame, 'full', name)
     assert.equal(popup.root.dataset.frame, 'popup', name)
     assert.deepEqual(full.tree(), popup.tree(), name)
-    // One grid: the mascot in its gutter and one column, and in the column the parts in the order of the contract.
+    // One grid: the mascot in its gutter and one column, and in the column the parts in a fixed order.
     assert.deepEqual(
       full.root.children.map(node => node.className),
       ['luma-turn-mascot', 'luma-turn-column'],

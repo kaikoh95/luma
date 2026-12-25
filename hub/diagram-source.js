@@ -1,11 +1,9 @@
-// Contract 5.16, 3: where a drawing came from, found by its source. Never add // @ts-check: the file it takes the
-// picture of a workflow from holds model instructions.
+// No type check here, ever: the file that the picture of a workflow comes from holds model instructions.
 import {createHash} from 'node:crypto'
 import {diagrams, open} from '../web/note-blocks.js'
 import {workflowPlan} from '../web/workflow-plan.js'
 import {workflowPreview} from './workflow-drawing.js'
 
-// The sha of a source, in the form of Contract 5.11, 2.
 export const sourceSha = source => createHash('sha256').update(JSON.stringify(source)).digest('hex')
 
 // The picture of a drawn workflow, as it is looked at and copied into a note. It is never read back into a workflow.

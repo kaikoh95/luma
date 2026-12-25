@@ -5,7 +5,7 @@ import {loadModal} from './modal.js'
 import {clock as scripted} from '../support/clock.js'
 import {fakeDocument, flush} from './dom.js'
 
-// HEAD of Contract 5.13, as plain data. The newest chat has the lowest number.
+// The newest chat has the lowest number.
 const idOf = n => 'chat-' + String(n).padStart(4, '0')
 const head = (n, more = {}) => ({
   id: idOf(n),
@@ -25,10 +25,9 @@ const refusal = code => Object.assign(Error(code), {code, status: code === 'not_
 const ROW = 56,
   VIEW = 600,
   OVERSCAN = 8
-// Never more than in view + 2 * overscan + 2 (Contract 5.2).
+// Never more than in view + 2 * overscan + 2.
 const BOUND = Math.ceil(VIEW / ROW) + 1 + 2 * OVERSCAN + 2
 
-// The list in a document, over a door that answers chats.list as Contract 5.13 says and records what it is asked.
 async function mounted({chats = many(30), said = {}, boxes, gone, refuse = {}, list, place} = {}) {
   const document = fakeDocument(),
     clock = scripted({at: 0}),

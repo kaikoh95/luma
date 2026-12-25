@@ -1,7 +1,5 @@
 // @ts-check
-// The choice that each level holds for one call (Contract E). The gate, turns.first and the launch all ask this, so
-// that the card, the call and the launch name one route. Pure: it reads settings through the view and writes nothing.
-// Contract 5.8 owns who writes them.
+// The gate, turns.first and the launch all ask this, so that the card, the call and the launch name one route.
 
 import {fromConnection} from './engine-contract.js'
 import {features, fullModeOf, silences} from './provider-choices.js'
@@ -21,8 +19,7 @@ const chosen = value => {
   return named && optional(effort) && optional(mode) ? value : null
 }
 
-// Contract O, AN ASK THAT NAMES 'mac': whoever reads the input of an ask reads the own machine in place of the word.
-// What is stored, and its digest, keep the word.
+// 'mac' in an ask means this machine. What is stored, and its digest, keep the word.
 export const askOn = (action, input, own) =>
   action === 'luma.ask' && input?.machine === 'mac' ? {...input, machine: own} : input
 

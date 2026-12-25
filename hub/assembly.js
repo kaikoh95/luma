@@ -1,6 +1,4 @@
-// Contract 6.3: the one place that puts the engine together. engineOf hands the host every kind, door, adapter, port
-// and attach of the products, in one fixed order, with the workspace and the account of the first start.
-// No ts-check: hub/engine-parts.js and hub/universe-learning.js, which this file imports, hold model instructions.
+// The one place that puts the engine together. No type check, because two files it imports hold model instructions.
 import {devicesKind} from './products-devices.js'
 import {existsSync} from 'node:fs'
 import {readFile} from 'node:fs/promises'
@@ -67,9 +65,7 @@ function joined(tables) {
   return Object.freeze(all)
 }
 
-// What came across at the first start (Contract 6.1, report.json). folder is the folder of before, or null on a new
-// computer. The owner is answered, in the app and in the owner's own web workspace, and the place of the folder goes
-// to the app alone. The file is read at each call and nothing of it is kept.
+// Only the owner is answered, and the path of the old folder goes to the app alone.
 export function beforeDoors(folder) {
   return Object.freeze({
     'storage.before': Object.freeze({
@@ -125,8 +121,7 @@ function lateDoors(made) {
   )
 }
 
-// The devices that a move or a backup brought by name (Contract 6.6, HOUSEHOLD). A device gets its rights back only
-// by the owner's match, over today's hub, which saves it.
+// A device that was brought over gets its rights back only when the owner matches it.
 export function waitingDevices(hub) {
   const named = ({id, name, accountId}) => ({id, name, accountId})
   return {
@@ -142,10 +137,7 @@ export function waitingDevices(hub) {
   }
 }
 
-// What the start page answers to 'Choose which computer stays' (Contract 6.6). answer is 'this' or 'other'. For the
-// mark of an old move 'this' removes it and 'other' changes nothing. For a move of v1 'this' calls it off and 'other'
-// retires this computer, once the record of the portal names the new one. accept says that the owner takes it that
-// what stays locked cannot be read on the new computer. send is that of openSend of hub/cloud.js, or null.
+// 'other' retires this computer only once the portal's record names the new one. accept says that the owner takes it that what stays locked cannot be read there.
 export async function stays({dir, wrapKey = null, send, answer, accept = false}) {
   if (answer !== 'this' && answer !== 'other') return {ok: false, code: 'invalid_input'}
   try {
@@ -173,10 +165,7 @@ export async function stays({dir, wrapKey = null, send, answer, accept = false})
 }
 
 /**
- * hub is today's hub and dir its folder. start is what firstStart answered: the workspace and the account are its
- * own, and folder is the folder of before. ports are those of Contract 4E that the caller has, such as clock, random and presence. Beside them a test
- * hands in open, in place of what this machine has: fetcher, scan and programs for the providers, find and sources,
- * and what open of hub/machine-ports.js takes. wrapKey is the wrapping key of the host's secrets.
+ * A test hands in open, in place of what this machine has.
  *
  * @param {{hub: any, dir: string, start: {workspace: string, account: string, folder?: string|null}, ports?: any, made?: any,
  *   wrapKey?: any}} given
@@ -218,7 +207,7 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
     kinds: [
       notesKind({clock, diagram: noteDiagram, index}),
       diagramKind({clock}),
-      // Row 25: a schedule or a goal may start a drawn workflow that asks no person, pinned to its revision.
+      // A schedule or a goal may start a drawn workflow that asks no person, pinned to its revision.
       automationsKind({clock, offered, drawn: drawnStart, index}),
       ...machines.kinds,
       universesKind({clock, index}),
@@ -243,7 +232,6 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
       )
   })
 
-  // Contract 6.7: the small model calls outside a chat get the model port and the catalogue with the providers.
   const helpers = helperAttach({models: providers.models, catalogue: machines.catalogue, clock})
   const steps = {
     providers: async given => {
@@ -266,7 +254,6 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
     learning: learningAttach({clock})
   }
   const all = attachAll(order.map(name => steps[name]))
-  // Contract 6.6: the backups of this host and the doors of a move. The HOUSEHOLD of a bundle is read from the hub.
   let kept = null
   function transfer({host, made}) {
     host.household = () => householdOf(made.hub.data)
@@ -335,7 +322,6 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null}) {
       products: createProducts({kinds: chats.kinds}),
       models: providers.models,
       catalogue: machines.catalogue,
-      // Contract 6.8: the command in words, with the small model call of this host and the planner's rules.
       command: commandStep({
         helper: call => helperCall({host: at, ...call}),
         allows: machines.catalogue.allows

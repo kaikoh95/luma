@@ -1,6 +1,5 @@
 // @ts-check
-// Contract 5.25: whether an owner's standing grant covers a call. Pure, and covers() is the only place that decides.
-// canonical and sha are written in engine-identity.js alone (Contract I), so the digest takes them from there.
+// covers() is the only place that decides whether a standing grant covers a call.
 import {sha} from './engine-identity.js'
 
 const DAY = 86_400_000
@@ -241,8 +240,7 @@ export function covers(call) {
   return no(why)
 }
 
-// The words of a grant, for its row and for the lines of its job. machines is [{id, name}] and titles is that of
-// grantLines (Contract 5.6); what has no name shows its ID.
+// What has no name shows its ID.
 /**
  * @param {string} name
  * @param {any} what

@@ -1,5 +1,3 @@
-// Contract 5.19, PUT TOGETHER: what hub/machine-ports.js makes of today's hub for the engine, and the way live of
-// Contract 5.1. Today's hub and the device actions are doubles in memory.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
@@ -19,8 +17,6 @@ const ACCOUNT = '11111111-1111-4111-8111-111111111111',
   WORKSPACE = '22222222-2222-4222-8222-222222222222'
 const START = 1_800_000_000_000
 const OWN = 'machine_own'
-
-// ---------------------------------------------------------------- doubles
 
 // What providerPorts would give, with the machines of the test in its catalogue.
 function base(machines = {}) {
@@ -151,8 +147,6 @@ async function hosted(t, engine) {
   return {dir, tick, opened, call}
 }
 
-// ---------------------------------------------------------------- the way live
-
 test('browser.control through live writes nothing: the store has the bytes of before. An entry of another name with live is refused at the start', async t => {
   let ids = 0,
     taken = 0
@@ -210,12 +204,6 @@ test('browser.control through live writes nothing: the store has the bytes of be
     {code: 'invalid_input'}
   )
 })
-
-// ---------------------------------------------------------------- references
-
-// ---------------------------------------------------------------- the recordings of Beam
-
-// ---------------------------------------------------------------- today's rules, asked by the catalogue
 
 // Each action with the words that today's planner reads as exactly that input.
 const said = [
@@ -350,10 +338,6 @@ test("allows gives today's answer of eligible with direct for each action on an 
   )
 })
 
-// ---------------------------------------------------------------- what is open
-
-// ---------------------------------------------------------------- the machine of a turn's device action
-
 const timer = sender => ({
   sender,
   machine: OWN,
@@ -397,8 +381,6 @@ test('the gate refuses a step of a turn with the machines named, and leaves a wo
   assert.deepEqual(refused.candidates[0].value, {machine: 'other', name: 'Other'})
   assert.equal(step('devices.run.timer', input, {fields: {kind: 'workflow'}}).ok, true)
 })
-
-// ---------------------------------------------------------------- a device action on another device
 
 // Today's jobs, as far as act reads them. What the device does with a job is the test's to say.
 function jobsHub() {

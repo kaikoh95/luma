@@ -1,4 +1,4 @@
-// Timers stay in luma.json (Contract 5.18, WHO USES WHAT). Today has no named test for them: this is the one.
+// Timers stay in luma.json.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import test from 'node:test'

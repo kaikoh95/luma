@@ -1,6 +1,5 @@
 // @ts-check
-// Contract 5.9, APPLE: Apple's own model over the helper of today, as a plain written answer. The helper takes one
-// text and no tools, so no tool and no schema is sent. No word of an error of the helper leaves this file.
+// The helper takes one text and no tools, so no tool and no schema is sent. No word of its errors leaves this file.
 import {prompt} from './model-wire.js'
 import {count} from './model-anthropic.js'
 

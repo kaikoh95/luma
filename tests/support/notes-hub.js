@@ -1,5 +1,3 @@
-// A hub that holds only what previews, references and local work read, and an ADAPTER of Contract 5.11, 4 over a
-// list and a map.
 import {join} from 'node:path'
 import {baseId} from '../../hub/coordinator.js'
 

@@ -1,5 +1,3 @@
-// Whole, valid journal entries, receipts, connections and rows (Contracts J, Q, S and U). Each maker takes the
-// fields to replace. The values are synthetic.
 import {createHash} from 'node:crypto'
 
 export const actorRef = {

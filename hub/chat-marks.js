@@ -1,6 +1,4 @@
-// What a person says about a chat (Contract 5.13, part 3): its title, archive, delete, its queued follow-up and its
-// files. Pure: each function reads the view and answers the entries and rows of one append, which its caller makes.
-// Nothing here goes by time or by number: no chat is dropped to make room.
+// Pure: each function answers the entries and rows of one append. No chat is dropped to make room.
 import {fromConnection} from './engine-contract.js'
 import {canonical, sha} from './engine-identity.js'
 import {tableNames} from './engine-journal.js'

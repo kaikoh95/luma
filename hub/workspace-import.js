@@ -1,11 +1,6 @@
 // @ts-check
-// Contract 4F, IMPORT, and Contract 6.1: the data folder of before v1 becomes rows and files, which go straight into
-// the new store and its folder and are proved by reading them back. No bundle and no second whole copy is written.
-// It reads the folder it is given and writes none of it. What it does for a class stands in hub/import-<class>.js
-// (Contract 5.4).
-// The rows of a folder are held in memory, all at once, and each file piece by piece. The largest import that was
-// tried is the made-up profile of tests/storage/workspace-import.test.js: fewer than a hundred rows and files of up to
-// three pieces. Nothing larger was tried.
+// Nothing is written into the folder that is read. Its rows are held in memory all at once, and nothing larger than the
+// made-up profile of tests/storage/workspace-import.test.js was tried.
 import {createHash} from 'node:crypto'
 import {existsSync} from 'node:fs'
 import {lstat, mkdir, open, readFile, readdir, rename, rm, rmdir} from 'node:fs/promises'
@@ -46,7 +41,6 @@ export const kept = {
     terminalLink: 'link records',
     linkAttempts: 'link records',
     jobs: 'jobs',
-    // THE FIELD of Contract 6.1.
     v1: 'the field of the first start'
   },
   places: {
@@ -59,12 +53,12 @@ export const kept = {
     'coordinator-move.json': 'move mark',
     '.move-source': 'move mark',
     engine: 'the folder of the host',
-    // The places of the first start (Contract 6.1). A launch puts its start marks into .launcher and .launcher-v1.
+    // A launch puts its start marks into .launcher and .launcher-v1.
     'before-v1-*': 'the folder of before',
     'engine.part': 'an import that has not ended',
     'engine-aside-*': 'an engine that was put aside',
     '.launcher*': 'the launch channel and its start marks',
-    // Every edit of a graph goes on into this folder, and its key travels by Contract 5.21.
+    // Every edit of a graph goes on into this folder.
     'local-universe': 'the sealed graph, as it stands',
     'universe-system-guidance.txt': "the owner's own guidance",
     'secrets/universe-*': 'keys of a Universe',
@@ -72,10 +66,9 @@ export const kept = {
   }
 }
 
-// A piece of a file (Contract 4G).
 export const chunkSize = 384 * 1024
 export const sha = bytes => createHash('sha256').update(bytes).digest('hex')
-// The sha of Contract I for a text: of its UTF-8 bytes.
+// A text's sha is over its UTF-8 bytes.
 export const textSha = text => 'sha256:' + sha(Buffer.from(text))
 const uuidForm = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 export const isObject = value => !!value && typeof value === 'object' && !Array.isArray(value)

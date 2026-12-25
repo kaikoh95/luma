@@ -1,5 +1,4 @@
-/* The page of goals and schedules (Contract 5.18). Its cards, fields and dialog are the parts of v0, which
-   theme.css, app.css and panels.css style. Here stands what those have no rule for. */
+/* Only what theme.css, app.css and panels.css have no rule for. */
 .plan-page{display:flex;flex-direction:column;height:100%;min-height:0;min-width:0;overflow-wrap:anywhere}
 .plan-page>.pp-list{flex:1;min-height:0}
 .plan-page h2.pp-kept{padding-top:20px;font-size:17px}

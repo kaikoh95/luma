@@ -1,4 +1,3 @@
-// Contract 5.27, part 1: the portal's own record, over node:sqlite and over the one file. Every value is made up.
 import assert from 'node:assert/strict'
 import {readFileSync, statSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'

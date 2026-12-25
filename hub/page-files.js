@@ -1,5 +1,5 @@
 // @ts-check
-// The closed list of page files that a paired browser may ask (Contract 6.4). hub/server.js serves no other file there.
+// hub/server.js serves a paired browser no page file outside this list.
 export const pageFiles = Object.freeze([
   'account-methods.js',
   'constellation.js',

@@ -1,5 +1,4 @@
-// Contract 5.10, THE PROVIDER'S OWN READING. Nothing is read before the owner
-// says yes: on stays false in the product.
+// Nothing of a provider's own reading is read before the owner says yes: on stays false in the product.
 import {createHmac, randomBytes} from 'node:crypto'
 import {run} from './agent-cli.js'
 

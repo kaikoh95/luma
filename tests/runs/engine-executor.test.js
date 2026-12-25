@@ -1,4 +1,3 @@
-// The executing machine's side (Contract U), over the scripted store and clock and a provider written here.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {limits} from '../../hub/engine-contract.js'
@@ -220,7 +219,6 @@ test('A command that needs an approver and has none is refused with needs_person
   assert.equal((await it.executor.do(command({needsApprover: true, approver: approver()}))).ok, true)
 })
 
-// Contract 5.25, RECEIPT.approver: what the gate makes of a standing grant.
 const standing = x => ({
   kind: 'standing',
   id: 'stand_AAAAAAAAAAAAAAAAAAAAAA',

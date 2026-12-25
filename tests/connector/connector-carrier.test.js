@@ -1,5 +1,3 @@
-// Contract 5.24, the carrying end: hub/connector-carrier.js on a paired machine. The link is a function in memory,
-// and the coordinator behind it is the real createPaired in the first test and a scripted one in the others.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync, statSync} from 'node:fs'

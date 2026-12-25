@@ -1,4 +1,3 @@
-// Contract 3D: the shipped app task over a scripted adapter and the shipped surfaces.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createAppTask} from '../../hub/engine-app.js'

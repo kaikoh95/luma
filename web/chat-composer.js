@@ -1,7 +1,6 @@
 // @ts-check
-// Contract 5.14, part 7: the composer of one chat. Writing, sending, queueing, steering and taking back happen here.
-// What a send does is the store's. The draft is kept on the device at every change, and a recovered message never
-// takes the place of other text without a question. Every text of a person is written with textContent alone.
+// A recovered message never takes the place of other text without a question.
+// Every text of a person is written with textContent alone.
 import {composerMenu} from './agent-files.js'
 import {chatFiles, fileSize, uploadFile} from './chat-files.js'
 import icons from './icons.js'
@@ -19,8 +18,6 @@ const QUEUE_FULL = 'One follow-up waits already. Edit or discard it first.'
 const TEXTS = /^[\p{L}\p{N}][\p{L}\p{N}\p{M} ._-]*\.(?:txt|md|csv|json)$/iu
 const TEXT_MOST = 500_000
 
-// One sentence for each reason of a held follow-up (Contract 5.13, 4, REASONS): its own, then the codes of Contract N.
-// The chip of the model stands in the composer from the start.
 export const styles = settingsStyles
 
 export const REASONS = Object.freeze({

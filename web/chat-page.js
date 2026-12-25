@@ -1,8 +1,4 @@
 // @ts-check
-// Contract 5.14, part 9: the pages 'chats' and 'chat'. Chats, a chat and the popup are one thing in three frames:
-// one store for a shell, one view of a chat (chatView) that the page and the popup both draw, and one place for
-// each chat that a reload, a move between popup and page and a park hand back as it came. The parts are those of
-// the other files: this one puts them together and draws no turn of its own.
 import {reasonText, styles as turnStyles} from './chat-activity.js'
 import {createCall, createDictate} from './chat-call.js'
 import {composer, iconed, ownNames, styles as composerStyles, waved} from './chat-composer.js'
@@ -56,7 +52,7 @@ const PHASES = {
 const source = {chip, openSource}
 const present = {viewer, choose, draw, saveToNote}
 
-// What the list, a chat and its composer need at first. Each whole address stays one string (Contract 5.2).
+// Each address stays one whole string.
 export const styles = ['/chat-page.css', ...turnStyles, ...listStyles, ...cardStyles, ...composerStyles]
 
 // What the views of one store share: the place of each chat, the views that stand, the one call, and what the
@@ -90,7 +86,7 @@ function storageOf(parts) {
 const sessions = new WeakMap()
 
 /**
- * @param {any} shell @param {{scope:string, scopes?:string[]|null}} outbox from the shell (Contract 5.14, 1)
+ * @param {any} shell @param {{scope:string, scopes?:string[]|null}} outbox from the shell
  * @param {any} [parts] for a test: clock, storage, uuid, hidden, outbox {store, crypto} and readers {locks, uuid}
  * @returns {any} {store, newChat(), retain(), release()}
  */

@@ -1,4 +1,3 @@
-// Contracts 6.2 and 6.3: the order in which the hub starts, and an engine that does not open.
 import assert from 'node:assert/strict'
 import {cpSync, readdirSync, readFileSync} from 'node:fs'
 import {join} from 'node:path'

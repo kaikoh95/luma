@@ -1,5 +1,4 @@
-// Contract 5.3, in the page: the picker, the chip and the preview of a reference. Nothing is kept between two
-// openings, and what one opening holds goes when the element it was opened from leaves the document.
+// Nothing is kept between openings: what one holds goes when the element it was opened from leaves the document.
 import {authorName, button, element, linkStyle, sizeText} from './request-card.js'
 import {searchField} from './search-field.js'
 import {createList} from './list-window.js'

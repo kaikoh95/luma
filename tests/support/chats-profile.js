@@ -1,6 +1,3 @@
-// One made-up profile of chats in its three sources (Contract 5.13, part 9): the coordinator's folder in today's form,
-// the list of the app's browser and a sealed box of the portal. Beside it a real host with the entries of chats,
-// and a page's client over its door. Nothing here is of a person.
 import assert from 'node:assert/strict'
 import {createHash, webcrypto} from 'node:crypto'
 import {mkdir, writeFile} from 'node:fs/promises'

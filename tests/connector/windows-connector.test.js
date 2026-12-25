@@ -1,6 +1,4 @@
-// Contract 5.28, the door and the press on Windows. No run: nothing here compiles or starts windows/Connector.cs or
-// windows/PressPrompt.cs. The tests read the two files as text and find what guards the pipe and the prompt. The
-// checks that run them are windows/tests/ConnectorChecks.cs, on Windows.
+// These tests read the two C# files as text; windows/tests/ConnectorChecks.cs runs the checks on Windows.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'

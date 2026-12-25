@@ -1,5 +1,3 @@
-// Contract 6.5, ROWS: a chat is its account's alone, at every entry of the chat door and behind the product port.
-// A real host in a temporary folder. All of it is made up.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {canonical} from '../../hub/engine-identity.js'

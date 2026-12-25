@@ -1,6 +1,5 @@
 // @ts-check
-// Contract 5.9, THE PORT: the model port of Contract E over the adapters. Whatever an adapter does, a call ends with
-// exactly one terminal event, or with none once the caller's signal has ended it.
+// Whatever an adapter does, a call ends with exactly one terminal event, or with none once the caller's signal ended it.
 const KEPT = 64,
   KEPT_MS = 600000
 // The refusals that say something about the route itself, and which of its values they put in doubt.
@@ -79,7 +78,7 @@ export function createModels({adapters, own, clock, failed, files}) {
           ? adapters[route.provider]
           : undefined
 
-  // A PART WITH file: the copy of SPEC that the adapter gets, with a text file as quoted text and any other with
+  // For a part with a file, the copy of SPEC that the adapter gets, with a text file as quoted text and any other with
   // data, its base64. null where a file is not there, is not the one of its row, is no text, or is of a kind that
   // this route does not take. The SPEC of the caller is never changed, so no byte reaches a journal.
   async function withFiles(spec, signal) {

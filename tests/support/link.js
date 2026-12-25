@@ -1,6 +1,3 @@
-// A coordinator over today's relay code and a made-up portal between it and a carrying computer, for the switch
-// lines of Contract 5.24. Nothing leaves the process: the portal is a function, and time is the scripted clock of
-// the test runner.
 import {createHash} from 'node:crypto'
 import {writeFileSync} from 'node:fs'
 import {join} from 'node:path'

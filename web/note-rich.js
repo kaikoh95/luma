@@ -760,8 +760,7 @@ export function noteRich(draft,{releaseDraft,announce,blocked,insertChecklist,wo
       diagramModule??=await import('/diagram.js')
       if(unavailable() || draft.value!==text) return
       if(block){
-        // Contract 5.16, THE EDITOR: the mark of the diagram's row, each change of the drawing from elsewhere, and
-        // a copy as a new diagram beside the old one. The block is followed by its ID in the index of this page.
+        // The block is followed by its ID in the index of this page.
         held=currentIndex().blocks.find(b=>b.start===start)?.id
         const found=()=>currentIndex().blocks.find(b=>b.id===held)
         const row=drawing?await drawing({start,end,source:block}).catch(()=>null):null

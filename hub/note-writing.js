@@ -64,7 +64,7 @@ export function noteWriter(hub,self){
 
 const label=choice=>choice.model?choice.name+' · '+choice.model:choice.name
 
-// Contract 6.7: one call through the engine's port, on the route that the person was shown and on no other.
+// The call goes on the route that the person was shown and on no other.
 async function write(hub,self,text,signal,media,route){
   requireThat(!media.length,415,'Choose a connected multimodal model for these attachments.')
   const native=false

@@ -1,5 +1,4 @@
-// Contract 5.14, part 1: what the person sent is on the device before it leaves, and is sent once however often it is
-// tried. Text, references and files are sealed with a key that cannot be exported and stands beside them.
+// What the person sent is on the device before it leaves and is sent once, sealed under a key that cannot be exported.
 
 const DATABASE = 'luma-chat-outbox'
 // A browser that answers so has no database for this page.
@@ -153,7 +152,6 @@ function unpack(block) {
   return content
 }
 
-// Contract 5.13, 5: the ID that chats.files takes for a file.
 const fileId = crypto =>
   'file_' +
   btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(24))))

@@ -1,5 +1,4 @@
-// The one resolver of a reference (Contract 5.3). Pure over the view it is given. Whether a requester may read an item is
-// isolation's to say, and everything it may not read, or that is not there, gets one and the same answer.
+// Everything that a requester may not read, or that is not there, gets one and the same answer.
 import {canonical} from './engine-identity.js'
 import {item as todayItem} from './note-item.js'
 import {homeOf} from './universe-home.js'
@@ -26,7 +25,7 @@ const pageSize = 25
 const missing = () => ({state: 'not_found', item: null, candidates: []})
 const refused = () => Object.assign(Error('invalid_input'), {code: 'invalid_input', status: 400})
 
-// SEARCH of Contract M: a word has three letters or more and counts also inside a longer word.
+// A word has three letters or more and counts also inside a longer word.
 const wordsOf = text => [...new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu))].filter(word => [...word].length >= 3)
 
 // At most 160 characters around the first match, from that one line alone, cut at word ends where the match allows.
@@ -302,7 +301,7 @@ const only = (input, names) =>
   Object.keys(input).every(name => names.includes(name))
 const textList = value => value === undefined || (Array.isArray(value) && value.every(one => typeof one === 'string'))
 
-// The two entries of the door (Contract 5.1). Nothing of the host is taken before a call brings it.
+// Nothing of the host is taken before a call brings it.
 export function doorEntries({more = {}} = {}) {
   const over = ({host, products}) =>
     createReferences({

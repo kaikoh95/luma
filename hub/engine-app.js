@@ -1,7 +1,5 @@
 // @ts-check
-// The performer of a task in a desktop app (Contract 3D), a thin layer around the adapter of hub/assist.js. It imports
-// nothing: the adapter, the surfaces and the sessions are handed in. The native helper stays the authority over
-// windows. With sessions (Contract 5.20) a step that cannot be made holds, and a Continue looks again with no model.
+// The native helper stays the authority over windows.
 const sliceMs = 500,
   pauseMs = 100
 const systemClock = {

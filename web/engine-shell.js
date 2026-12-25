@@ -1,5 +1,4 @@
 // @ts-check
-// What a product gets from the shell it is mounted in, the same in the app and in the portal (Contract 5.2).
 import {createClient, pageClock} from './engine-client.js'
 import {kindOf, loadingShell, sheets} from './loading-shell.js'
 import {createUniverseNow} from './universe-now.js'
@@ -107,7 +106,7 @@ export function createShell({
   function release(record) {
     if (wanted.get(record.host) === record) wanted.delete(record.host)
   }
-  // Another name takes the host. A MOUNT is parked and keeps its state. What never mounted is forgotten.
+  // Another name takes the host. A mount is parked and keeps its state. What never mounted is forgotten.
   function leave(record) {
     if (!record.mount) return drop(record)
     release(record)
@@ -148,7 +147,6 @@ export function createShell({
     return true
   }
 
-  // News of connected agents (Contract 5.2), each item once for a page.
   function ask(asking) {
     if (!requests && !asking.length) return
     const account = seen
@@ -274,7 +272,7 @@ export function createShell({
   return {
     shell,
     universe,
-    // Does this state have an engine? Every class runs on it, so the name decides nothing (Contract 6.3).
+    // Every class runs on the engine, so the name decides nothing.
     on: () => engineOf() !== null,
     mount,
     // For a page of today that follows: no other name is then mounted in the host.
@@ -298,13 +296,7 @@ export function createShell({
   }
 }
 
-/**
- * The seed that a shell mounts a page with (Contract 5.18): the page of workflows and that of notes get the ID that
- * go was given. The pages of goals and schedules get the {draft} that go was given, which opens their form, or the
- * {open} of one row, which opens that row.
- * A shell calls went in its go and seed where it mounts. arrived says that the page was not the mounted one before.
- * The ID stays while the page stays, and is gone once the page was left and is reached again without a go.
- */
+/** Pages of workflows and notes get the ID that go was given, those of goals and schedules its {draft} or {open}. The ID is gone once the page is left and reached again without a go. */
 export function pageSeeds() {
   /** @type {{page: string, id: any} | null} */
   let wanted = null

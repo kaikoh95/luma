@@ -1,5 +1,3 @@
-// Contract 5.19, PUT TOGETHER, through the one door: machinePorts over providerPorts under openEngine. The programs,
-// the native helper and the reader's server are doubles in memory.
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {EventEmitter} from 'node:events'

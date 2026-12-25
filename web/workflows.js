@@ -75,9 +75,7 @@ async function showDrawings(node){
 markerTools({workflowPlan,showDrawings})
 export {referenceMarker,universeReference,universeReferences,noteRevisions,referenceLabel,universeReferenceHref,referencePrompt,requestText,promptLimit,bindReferenceNavigation,referenceSource,referenceReceipt,expandReferences,markReferences,inspectReference}
 
-// Contract 5.16, 4: the drawings of the index by pages, and one of them opened by its identity. A row holds the
-// title and the place of a drawing, so no note is read for the list. What open gives is the source as it stands,
-// and the note that takes it gets a new diagram, whose origin the coordinator finds by that source.
+// A row holds a drawing's title and place, so that no note is read for the list. The coordinator finds the origin of a new diagram by the source that open gave.
 export function drawingRows(engine){
   let query='',cursor=null
   const rows=page=>{
@@ -442,7 +440,6 @@ export function mentionField(field,{references,machine,buttonHost,enabled=()=>tr
     option.scrollIntoView({block:'nearest'})
     if(index>=items.length-1) void turn()
   }
-  // Contract 5.16, 4: the next page of the index, asked for when the last row that is held comes into reach.
   async function turn(){
     const held=drawings
     if(!held?.more() || turning) return

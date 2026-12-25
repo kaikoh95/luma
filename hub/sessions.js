@@ -34,11 +34,11 @@ const busy=state=>state==='queued'||state==='running'
 const current=state=>busy(state)||state==='waiting'
 const stopped='Stopped. Actions already running on a machine may still finish.'
 const paused='Paused by you. Review the verified work before continuing.'
-// What today says to a client, by name: hub/chat-today.js answers in the same words (Contract 5.13, 7).
+// hub/chat-today.js answers in these same words.
 const sentences=Object.freeze({stopped,paused,request:'Choose a chat and enter a message.',retired:'This turn has left chat history. Check History before sending a new request.',resume:'This checkpoint changed. Reopen the original chat and check its machine.',steer:'The task changed. Check its result before steering.',busy:'This chat is working. Steer it or stop the current turn.',forget:'Stop active work in this chat before deleting it.',pause:'Pause is available between verified steps. Check the latest progress or use Stop.',control:'Choose the exact turn to stop or pause.',watch:'Choose a turn and progress cursor.'})
 // A class at v1 whose adapter is not there cannot be reached, and today's code never runs in its place.
 const engineOffline=()=>Object.assign(new Problem(503,'coordinator_offline'),{code:'coordinator_offline'})
-// An operation that v1 has no more. A paired computer keeps its link at this, unlike at 401 or 403 (Contract 6.4).
+// A paired computer keeps its link at this answer, unlike at 401 or 403.
 const gone=()=>Object.assign(new Problem(409,'Update Luma on that computer'),{code:'update_needed'})
 // A device supplies its own receipt text. Only these coordinator labels can
 // enter a later model request, never that text or the device action payload.

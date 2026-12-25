@@ -1,9 +1,6 @@
 // @ts-check
-// The executing machine's side of Contract U. It imports no Luma file.
-//
-// Its store holds one row for each operation it reserved or withdrew, and one for each kept event of a
-// launch. A reservation is flushed before the effect or the launch, so a machine that stops in between
-// answers 'unknown' and never runs the operation again.
+// A reservation is flushed before the effect, so a machine that stops in between answers 'unknown' and never runs the operation again.
+// It imports no Luma file.
 
 const commandFields = [
   'v',
@@ -88,8 +85,7 @@ const fieldsOf = (from, type) =>
   pick(from, [...eventFields[type], ...(optionalFields[type] ?? []).filter(field => from[field] !== undefined)])
 const refusal = code => ({ok: false, code})
 const named = value => typeof value === 'string' && value !== ''
-// A standing grant in place of a person (Contract 5.25) counts only where an approver was needed and the grant is
-// named whole.
+// A standing grant counts only where an approver was needed and the grant is named whole.
 const standingWhole = ({needsApprover, approver}) =>
   needsApprover === true && named(approver.id) && named(approver.digest)
 

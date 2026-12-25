@@ -135,7 +135,6 @@ function flushFolder(path){
   try {fsyncSync(folder)} finally {closeSync(folder)}
 }
 
-// Contract 6.4, THE OPPOSITE ORDER: the answer while the main computer has no v1.
 export const mainOld=()=>Object.assign(new Problem(409,'Update Luma on your main computer'),{code:'update_needed'})
 
 export class MacLink {
@@ -198,7 +197,7 @@ export class MacLink {
   }
   get locked(){return !!this.#locked}
   get connected(){return !!this.#peer}
-  // LINKINFO of Contract 5.24. No token is in it. Canonical JSON of these four values is their JSON.
+  // No token is in it.
   get pairing(){
     if(!this.#peer) return null
     const {id,host,port,pin}=this.#peer

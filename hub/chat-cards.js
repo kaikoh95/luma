@@ -1,6 +1,5 @@
 // @ts-check
-// What stands under a turn, by value (Contract 5.15, part 5). Pure over the view: the same journal gives the same
-// values and the same IDs. A turn is a run ID, or an OLD turn that an import wrote.
+// Pure over the view: the same journal gives the same values and the same IDs.
 import {personTitle, goneWhole} from './engine-contract.js'
 import {sha} from './engine-identity.js'
 import {noteName, parse} from '../web/references.js'

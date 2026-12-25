@@ -1,5 +1,3 @@
-// Contract 5.4, IMPORT of the notes, the members' notes and their recordings and files (Contract 4F), and the note in
-// the form that the phone and Windows apps read (todayNote, publishedCopy).
 import {randomBytes} from 'node:crypto'
 import {join} from 'node:path'
 import {item} from './note-item.js'
@@ -34,7 +32,6 @@ const validNote = note =>
   optional(note.draft, 'boolean') &&
   (note.published === undefined || validRevision(note.published))
 const noteFields = ['id', 'text', 'createdAt', 'updatedAt', 'pinned', 'draft', 'published', 'attachments']
-// The texts that hold what today's luma.json has beside the notes (Contract 5.11, 4).
 const previewsOf = 'previews_',
   retired = 'previews_retired',
   shared = 'shared_notes'

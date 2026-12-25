@@ -1,7 +1,4 @@
-// The closed list of what Luma can do today, each with the registry row that holds it (Contract R, TODAY ACTIONS).
-// An ID in the group 'tool' is one that the build's reading tool prints with --ids. A device ID is the word of the
-// action type in hub/planner.js:5-19, and an operation of a screen is the word of its op behind
-// the group's name. The other IDs name what plan 12, Inventory, lists in words.
+// A device ID is the action type of hub/planner.js, and a screen ID is the group name followed by the op.
 const group = (name, map) => Object.entries(map).map(([id, registry]) => ({id, group: name, registry}))
 const same = ids => Object.fromEntries(ids.map(id => [id, id]))
 // The operations of one dispatcher, by the row that holds them.
@@ -224,7 +221,6 @@ export const actions = Object.freeze(
         'sessions.control': ['kill']
       })
     ),
-    // What the app and the portal let the owner do (plan 12, Inventory).
     ...group('ui-command', {
       'chat.ask': 'luma.ask',
       'chat.steer': 'luma.steer',
@@ -280,7 +276,7 @@ export const actions = Object.freeze(
     }),
     // hub/feature-routes.js:90-122 and hub/agent-connectors.js:86-139
     ...group('connector', {route: 'skills.use', 'connectors.call': 'connectors.call'}),
-    // hub/server.js:385-582, hub/cloud.js:577-644 and hub/universe-transfer.js:23 (plan 12, Inventory)
+    // hub/server.js, hub/cloud.js and hub/universe-transfer.js
     ...group('internal', {'internal.relay': 'internal.relay'})
   ].map(Object.freeze)
 )

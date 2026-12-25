@@ -1,5 +1,3 @@
-// Contract O, AN ASK THAT NAMES 'mac': the word is the coordinator for the gate, the route and step.opened, and the
-// stored input keeps it. Over the small world, on the owner's channel and on a schedule's.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {Temporal} from '@js-temporal/polyfill'

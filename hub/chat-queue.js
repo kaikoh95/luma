@@ -1,7 +1,5 @@
 // @ts-check
-// The queued follow-up (Contract 5.13, part 4): one for one chat, kept by the coordinator. It goes once, when the run
-// it stands behind has ended, and otherwise it is held with its reason and its text. The key of the send is the ID of
-// the item, so a send that a crash cut off gives the same run and never a second one. It answers no card.
+// The send key is the item's ID, so a send that a crash cut off gives the same run and never a second one.
 import {queue as writeQueue} from './chat-marks.js'
 import {ownMode} from './engine-levels.js'
 import {createHandoffs} from './engine-handoffs.js'
@@ -37,8 +35,7 @@ const moved = (kept, now) => {
   return kept.permission !== now.permission ? 'permission_changed' : null
 }
 
-// A page holds a REFERENCE and a run takes {kind, id, revision} (Contract 5.3). One that a run does not take stays as
-// it is, so that the start refuses it and nothing is left out in silence.
+// A reference that a run does not take stays as it is, so that the start refuses it and nothing is silently left out.
 export const inputReferences = (view, references) =>
   references.map(reference => {
     if (!reference?.v) return reference

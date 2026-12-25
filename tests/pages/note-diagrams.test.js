@@ -1,6 +1,3 @@
-// Contract 5.16 in the note editor: Ask AI on a drawing asks in words with a review, shows the change of the card,
-// and Replace answers the card. The editor is the real one over a scripted store and a scripted client. The
-// drawing module is a double that keeps what it was asked to draw and to edit.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'

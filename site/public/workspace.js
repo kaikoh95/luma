@@ -35,11 +35,10 @@ let stateAfter=0
 let chipFor=()=>null, chipID, endingChip=''
 const revoked='Your access to this Constellation expired or was removed.'
 let initiatedScreen,initiatedTarget,wantedTarget='mac'
-// Where a product of v1 takes the place of a page of today (Contract 5.2): <page>:{class,load}.
+// Each entry is <page>:{class,load}.
 const pages={}
 resumeLink(window.sessionStorage)
 let engineShell,engineLoading,enginePage,seeds,products,entries,universeAsk=null,newChats,universeShown
-// The sentence of unsent edits stands beside the button of the sign-out (Contract 5.11, 6).
 const unsent=unsentNote($('signout'),{scope:$('logout-scope')})
 // The shell draws Luma intelligence in a dialog, so its host is no part of the page.
 const setupHost=document.createElement('div')
@@ -59,7 +58,6 @@ function syncProduct(page=view.route()){
   const name=portalNames[page]||page
   const product=latest?.engine && engineShell && {...pages,...window.lumaPages}[name]
   const panels=sections(page)
-  // The page chat is a product only with a chat of v1 (Contract 5.14, 9).
   const mounts=!!product && panels.length>0 && engineShell.on(product.class) && (page!=='chat' || !!newChats?.open())
   if(enginePage && (!mounts || enginePage!==page)){
     // A product reads its place while its nodes still stand in the page, so it is parked before they leave.
@@ -90,7 +88,7 @@ async function loadEngine(){
     if(version!==generation) return
     products=loaded
     entries=listed
-    // Universes, Clipboard and Storage of v1 (Contracts 5.21 and 5.22). The portal knows Clipboard as clips.
+    // The portal knows Clipboard as clips.
     Object.assign(pages,products.productPages(),chatPages())
     Object.assign(pages,entries.entryPages())
     seeds=pageSeeds()
@@ -118,7 +116,7 @@ async function loadEngine(){
       doors:chatDoors,
       // The choice of a Universe outlives a reload, which the scope of this page does not.
       keep:()=>latest?.account?.id?JSON.stringify([latest.self,latest.account.id]):null})
-    // The outbox has a scope only once the list of links has come and one of them is open (Contract 5.14, 1).
+    // The outbox has a scope only once the list of links has come and one of them is open.
     const chatsNow=portalChats({engine:made,alerts,
       link:()=>peer && pools.some(p=>p.pool===peer.pool)?{pool:peer.pool,pools:pools.map(p=>p.pool)}:null})
     await chatsNow.restore().catch(console.error)
@@ -153,11 +151,9 @@ function syncPeople(){
   sessionBlocks(engineShell)
   products.peopleAgents(engineShell,{element:$('connected-agents'),record:agentRecord})
 }
-// The connections of the record at the portal (Contract 5.27), sent as the ops of computers are.
 const agentRecord={state:()=>sender()({op:'recordState',workspace:null}),
   disconnect:(workspace,connection)=>sender()({op:'recordDisconnect',workspace,connection})}
-// Nothing of one account or computer is seen by the next, and no held answer of it is kept.
-// The chats that only this browser can read go to the coordinator, and only after a clear yes (Contract 6.9).
+// Nothing of one account or computer is seen by the next. The chats that only this browser can read go to the coordinator only after a clear yes.
 function handOver(){
   if(!newChats.on() || !peer || computerNotice({state:latest,release:releaseTag})) return
   const link=peer,version=generation,send=sender()
@@ -221,8 +217,7 @@ const references=referenceSource(()=>latest,(query,signal)=>task('organizer',que
     available.push({label:'Linked workspace'+(local?.linkedId?' · '+local.linkedId:''),client:accountUniverse})
   return searchUniverses(available,query,signal)
 })
-// OPENED of Contract 5.21 for the page of Universes of v1: what universePage gets today, the clients of today
-// among them, so that a graph that is open for a mention is not unlocked twice.
+// A graph that is open for a mention is not unlocked twice.
 const graphs={async open(choice){
   const target=peer,scope=generation,local=choice==='local'
   const send=coordinatorUniverseSender(target,scope)
@@ -1647,7 +1642,7 @@ async function changeFullControl(deviceId){
 }
 let homeNotice
 const computerState=$('computer-state')
-// Contract 6.9: a computer without v1 gets one sentence and no product page, and the page sends no write.
+// A computer without v1 gets one sentence and no product page, and the page sends no write.
 function showComputerState(said){
   computerState.hidden=!said
   computerState.querySelector('p').textContent=said?.text||''
@@ -2264,8 +2259,7 @@ window.addEventListener('hashchange',()=>{
   if(document.querySelector('body > [data-luma-pending]')) startupRequest=request
   else showComputer(request)
 })
-// Contract 5.6: the owner ends a connection here also while no computer answers. recordList draws nothing where
-// the portal refuses, so nobody else sees a row.
+// The owner ends a connection here even while no computer answers. recordList draws nothing where the portal refuses, so nobody else sees a row.
 function showConnections(){
   const place=$('account-connections')
   if(!account || recordShown) return

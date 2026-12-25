@@ -1,4 +1,3 @@
-// Contract Q: who may do what (hub/connections.js), over the real journal on the store in memory.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {registry} from '../../hub/action-registry.js'
@@ -443,7 +442,7 @@ test('a record with an unknown press switch keeps its reads and loses every acti
   for (const action of ['tasks.run', 'luma.ask']) assert.equal(rights.actions.has(action), false)
 })
 
-test('the owner holds every right, a member the rights of Contract 6.5 with no device, and a guest none', async () => {
+test('the owner holds every right, a member the member rights with no device, and a guest none', async () => {
   const w = await world()
   const of = standing => w.rightsOf(channel('app', {account: {id: ACCOUNT, standing}}))
   const owner = of('owner')
@@ -711,7 +710,6 @@ test('a change of a connection records a waiting revocation with it and does not
   assert.equal(w.view.setting('revocation.rev_1').at, 500)
 })
 
-// ---- standing grants and the time without the portal (Contract 5.25)
 const NAMES = ['reasoning_start', 'task_and_workflow_start', 'device_action', 'own_note_save', 'web_address']
 const pressed = () => ({version: 2, ...Object.fromEntries(NAMES.map(name => [name, 'press']))})
 const stand = (name, what, {id = 'stand_' + 'g'.repeat(22), connection = 'conn_a', at = 500} = {}) => {
@@ -724,7 +722,6 @@ const without = (value, name) => Object.fromEntries(Object.entries(value).filter
 const many = n =>
   Array.from({length: n}, (_, at) => noteGrant({id: 'stand_' + String(at).padStart(22, '0'), at: 400 + at}))
 
-// Every form that read of Contract 5.25 refuses, each with one thing wrong.
 const badForms = () => [
   ['another version', {...pressed(), version: 3}],
   ['a missing name', without(pressed(), 'own_note_save')],
@@ -759,7 +756,7 @@ const everyStep = (w, switches) =>
     ['regrant', record({switches})]
   ].map(([op, value]) => [op, w.access.change(w.view, {op, id: value.id, record: value, confirmed: yes})])
 
-test('a record of version 1 with five times press is good and is written as version 2 at the next change. Each bad form of Contract 5.25 is refused by change and by the journal', async () => {
+test('a record of version 1 with five times press is good and is written as version 2 at the next change. Each bad form is refused by change and by the journal', async () => {
   const w = await world()
   await w.put(record())
   assert.equal(w.stored().switches.version, 1)
@@ -794,8 +791,6 @@ test('a record of version 1 with five times press is good and is written as vers
   assert.deepEqual(w.stored(), before)
 })
 
-// The switches that step 2 named in its check no-standing-grant: a standing with no grant under each name, three
-// other values, a name outside the table and a missing one.
 const bareSwitches = switches => [
   ...NAMES.map(name => [name + ' standing', {...switches, [name]: 'standing'}]),
   ...[

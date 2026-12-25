@@ -1,5 +1,4 @@
-// Contract X: the small program that an agent's app or a run's provider starts. It holds no key, writes nothing and
-// starts nothing.
+// It holds no key, writes nothing and starts nothing.
 import {readFileSync, realpathSync, unlinkSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
 import {connect as connectHub} from './connector-channel.js'
@@ -10,7 +9,7 @@ import {limits, refusal, result} from './engine-contract.js'
 import {sha} from './engine-identity.js'
 import * as shipped from './connector-tools.js'
 
-// '--as <label>', or '--as <label>.<tag>' on a paired machine (Contract 5.24): the name goes to the hub as it stands.
+// --as takes <label>, or <label>.<tag> on a paired machine, and the name goes to the hub unchanged.
 const asked = argv => {
   if (argv.length === 1 && argv[0] === '--run') return {run: true}
   if (argv.length === 2 && argv[0] === '--as' && splitName(argv[1])) return {label: argv[1]}

@@ -1,5 +1,4 @@
-// Contract E, CONTEXT, THE TRANSCRIPTS OF A NOTE. No assertion here reads a part other than references and history:
-// the others hold text that is written for a model.
+// No assertion here reads a part other than references and history: the others hold text that is written for a model.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createProducts} from '../../hub/engine-products.js'

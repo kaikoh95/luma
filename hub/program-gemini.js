@@ -1,6 +1,5 @@
 // @ts-check
-// The ADAPTER of gemini-cli (Contract 5.19): its agent protocol (ACP, JSON-RPC over stdio). Where the help lists
-// no flag for it, the program runs one way, as today. The runner puts the program's script before these arguments.
+// The runner puts the program's script before these arguments.
 import {agentProtocol} from './program-acp.js'
 import {chosen, named, parsed, progress, reportEvent, textLines, usageEvent} from './program-codex.js'
 

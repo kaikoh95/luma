@@ -1,7 +1,5 @@
 // @ts-check
-// Contract 5.18, 7: the entries of workflows, goals and schedules at the door of Contract 5.1, and the keeper that
-// starts with the host and ends with it. The reads ask the view alone. The two entries that start a run go through
-// host.contract, so the gate judges each start, and nothing here writes a row.
+// Nothing here writes a row: runs start through host.contract, so the gate judges each start.
 import {Temporal} from '@js-temporal/polyfill'
 import {emptyMarks, holdOf} from './automation-rows.js'
 import {realClock} from './engine-clock.js'
@@ -17,8 +15,7 @@ import {nextOf, slots} from './schedule-times.js'
 const PAGE = 25,
   MOST = 50,
   RUNS = 10
-// What a reply shows of a report that is over its bound, and what all replies of one answer may hold whole, so that
-// the answer fits a sealed box of the relay (Contract 5.1).
+// A reply is bounded so that the whole answer fits a sealed box of the relay.
 const PART = 8000,
   WHOLE = 400_000
 const cadences = ['once', 'interval', 'daily', 'weekdays', 'weekly']
@@ -54,8 +51,7 @@ function fields(input, names) {
   return input
 }
 
-// The owner's two surfaces alone: the app as the coordinator, the portal as the web. members: a member reads the
-// entry too, and sees the rows of the own account (Contract 6.5).
+// For the owner's own surfaces. With members, a member reads too and sees only the rows of their own account.
 /** @param {(call: any) => unknown} run */
 const owned =
   (run, members = false) =>
@@ -149,8 +145,7 @@ function waitsOf({view, requester}, row) {
   return null
 }
 
-// The chat of the run of an operation, of the asker's own account alone: whoever shows a run takes its chat from it
-// (Contract 5.18).
+// Only of the asker's own account.
 function chatOfRun(view, requester, operation) {
   const op = operation ? view.operation(operation) : null
   const run = op ? view.run(op.run) : null
@@ -255,7 +250,7 @@ function clockChanges(timing, list) {
 
 /** @typedef {(view: any, automation: {automation: string, revision: number, digest: string}) => any} Drawn */
 
-/** @param {{drawn?: Drawn | null, clock?: {now(): number}}} [options] drawn is the switch DRAWN (Contract 5.18, 9). */
+/** @param {{drawn?: Drawn | null, clock?: {now(): number}}} [options] */
 export function createAutomationDoors({drawn = null, clock = realClock()} = {}) {
   const list = reading(call => {
     const {view, input} = call

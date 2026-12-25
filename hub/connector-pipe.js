@@ -1,7 +1,5 @@
 // @ts-check
-// Contract 5.28, the hub's side of the door on Windows. Node cannot give a pipe an owner or see who connects, so
-// Luma.exe holds the pipes and hands each agent on as one connection: first the secret of the start line, then one
-// line that says who the agent is, then the agent's own bytes.
+// Node cannot give a pipe an owner or see who connects, so Luma.exe holds the pipes and hands each agent on.
 import {createHash, timingSafeEqual} from 'node:crypto'
 import {streamOf} from './connector-route.js'
 import {limits} from './engine-contract.js'
@@ -16,8 +14,7 @@ const same = (one, other) => timingSafeEqual(digest(one), digest(other))
 
 const id = value => Number.isSafeInteger(value) && value > 0
 
-// The PEER of Contract X out of the line of Luma.exe, where uid is the SID of the user and whole says that the chain
-// was followed to its end, which stands where PID 1 does on the other systems. null for any other line.
+// uid is the user's SID, and whole says that the process chain was followed to its end.
 function peerOf(line) {
   try {
     const found = JSON.parse(line.toString('utf8'))

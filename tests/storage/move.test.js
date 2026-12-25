@@ -1,4 +1,3 @@
-// Contract 6.6, MOVE: what guards a person's data and access. Two Lumas of made-up data over one portal record.
 import assert from 'node:assert/strict'
 import {cpSync, existsSync, readFileSync} from 'node:fs'
 import {join} from 'node:path'

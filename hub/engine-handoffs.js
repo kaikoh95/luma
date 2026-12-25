@@ -1,5 +1,4 @@
-// The durable record of a run that needs a person, and its rules (Contract H). Every function is synchronous
-// over a view of Contract J and writes nothing: its caller appends the entries and changes it returns.
+// Every function is synchronous and writes nothing: the caller appends the entries and changes it returns.
 import {
   classes,
   doors,
@@ -108,7 +107,6 @@ export function createHandoffs({clock, access, presence, newId}) {
     return by.kind === 'device' && by.id === id && !fromConnection(by) && !fromConnection(asked.requester)
   }
 
-  // Contract 6.5: a member answers from the own web workspace a card of the own account.
   const memberSurface = r => r.kind === 'web' && r.account.standing === 'member' && r.origin === 'none'
 
   // Who may answer this record: needs_person or not_found, else null.
@@ -155,9 +153,7 @@ export function createHandoffs({clock, access, presence, newId}) {
       if (typeof choice !== 'string' || !listed.includes(choice)) return refuse('invalid_input', 'choice')
     }
     if (decision === 'answer' && !(typeof text === 'string' && text)) return refuse('invalid_input', 'text')
-    // Contract 6.8: Approve for this chat is the Save or the Approve of the card with the choice 'chat'. Only the
-    // owner gives it, and only on a card of the owner's own turn that names an action it can cover. A card with a
-    // connection behind it, which needs the proof of presence, is never one.
+    // Only the owner gives Approve for this chat, on a card of their own turn, and never on one with a connection behind it.
     const forChat = decision !== 'choose' && choice === 'chat'
     const allows = forChat && lets.includes(decision) ? chatApprovalOf(view, asked) : null
     if (forChat && !(allows && requester.account.standing === 'owner' && card?.forChat === allows))

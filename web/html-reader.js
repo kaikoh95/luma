@@ -1,7 +1,6 @@
 // @ts-check
-// Contract 5.15, part 4: an HTML document as an inert reader. The text is parsed into a document that is never
-// attached, its words and their structure are taken as plain values, and the page draws nodes of its own from
-// those. No script, style, form, frame, event, image or address is taken over, and nothing is fetched.
+// The text is parsed into a document that is never attached. No script, style, form, frame, event, image or address
+// is taken over, and nothing is fetched.
 //
 // BLOCK is one of
 //   {kind:'heading', level, runs}      {kind:'paragraph', runs}      {kind:'code', text}

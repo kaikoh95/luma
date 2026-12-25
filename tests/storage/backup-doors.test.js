@@ -1,5 +1,3 @@
-// Contract 6.6, BACKUP: the entries of the Storage page over a real host in a temporary folder, and a backup that is
-// opened on an empty one. The day's backup takes its time from the scripted clock.
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from 'node:fs'

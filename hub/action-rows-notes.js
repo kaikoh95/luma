@@ -1,4 +1,4 @@
-// The rows of notes, diagrams and media. A change of a row raises its version (Contract R).
+// A change of a row raises its version.
 import {
   object,
   chars,

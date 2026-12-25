@@ -1,21 +1,6 @@
 // @ts-check
-// Contract 5.27, part 1: the portal's own record of a workspace. It keeps which host is the coordinator and which
-// agent connections were ended, so that an end made at the portal stands while the computer, the portal or both are off.
-// Kept: IDs, an epoch, a host key, a statement, transfers and handles. No label, name, address, token, right or content.
-//
-// RECORDS, what createRecords answers. Every function is a Promise and one transaction. It rejects with an Error whose
-// status is 503 where the storage could not be read. owner is the opaque account ID and computer the opaque hash of the
-// computer's key: the caller has proved both before it calls.
-//   read({owner, workspace})                                                      PORTAL PORT of Contract 4C, with ok and root
-//   open({owner, computer, workspace, transfer, kind, from, destination})
-//   promote({owner, computer, workspace, transfer, from, to, destination})
-//   abort({owner, workspace, transfer})      end({owner, workspace, connection})
-//   applied({owner, workspace, ids, epoch})  tell({owner, workspace, epoch, live, route})
-//   state({owner, workspace|null}) -> {workspaces}     at of an applied row is the time it was applied
-//   disconnect({owner, workspace, connection}) -> {ok:true, id, computer}     computer is whose waiting receive ends
-//   pend({workspace, connection, to, reason}) -> {ok:true, id, computer}
-//   unlink({owner, computer, link|null}) -> {ok:true, rows}     an account link that ends. A link ID counts once
-//   current({route, epoch, handle|null}) -> {ok}                the question of the hosted door (Contract 5.26, 3)
+// Only IDs, an epoch, a host key, a statement, transfers and handles are kept, never a label, name, address, token,
+// right or content. The caller has proved the opaque owner and computer before it calls.
 import {createHmac, createPrivateKey, createPublicKey} from 'node:crypto'
 import {closeSync, fsyncSync, openSync, readFileSync, renameSync, writeSync} from 'node:fs'
 import {canonical} from '../../hub/engine-identity.js'

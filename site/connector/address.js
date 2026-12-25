@@ -1,6 +1,6 @@
 // @ts-check
-// Addresses the hosted Worker will not fetch (Contract 5.26). A Worker cannot see the address that a name
-// resolved to: the list of hosts that Kai sets is therefore the real bound, and isPrivate is the second.
+// A Worker cannot see the address that a name resolved to, so the configured list of hosts is the real bound and
+// isPrivate is the second.
 
 // Version 4 blocks that are loopback, private, link-local, shared or reserved: first address and prefix length.
 const BLOCKS = [

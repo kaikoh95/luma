@@ -1,6 +1,4 @@
-// The one registry (Contract R). Every tool a model or a connected agent sees is made from a row here.
-// The rows are data in hub/action-rows-*.js, which import only hub/action-row-forms.js. Words of Contract N
-// are written as they stand there, because a wave 1 part imports no Luma file outside its own piece.
+// Every tool that a model or a connected agent sees is made from a row here.
 import {createHash} from 'node:crypto'
 import {BYTES, object} from './action-row-forms.js'
 import {rows as control} from './action-rows-control.js'
@@ -36,7 +34,7 @@ const FIELDS = [
   'family',
   'freeText'
 ]
-// Plan 12, "The 36 tools". The list keeps this order. Rows with no tool name here follow in their own order.
+// Tools keep the order of this list. Rows with no tool name here follow in their own order.
 const ORDER = [
   'luma_status',
   'luma_check',
@@ -85,12 +83,11 @@ const products = [control, chats, files, machines, notes, web, automations, know
 const last = row => row.id === 'notes.undo'
 export const toolRows = deepFreeze([...products.filter(row => !last(row)), ...products.filter(last)])
 
-// Rows without input fields (Contract 5.4). Every action that a model is offered takes an input.
+// Every action that a model is offered takes an input.
 export const openRows = rows =>
   rows.filter(row => row.exposure.models !== 'none' && !Object.keys(row.input.properties).length).map(row => row.id)
 
-// Contract R: "a field rule that a flat schema cannot say". The fields of an action have no place for
-// the name, so it stands beside them. Each answers the field at fault, or null.
+// Field rules that a flat schema cannot express. Each answers the field at fault, or null.
 const given = (input, name) => input[name] !== undefined
 const exactlyOne = (first, second) => input =>
   given(input, first) === given(input, second) ? (given(input, first) ? second : first) : null
@@ -464,7 +461,6 @@ export function rowProblems(rows, words) {
     if (row.family && row.family !== 'none') {
       const first = families.get(row.family)
       if (!first) families.set(row.family, row)
-      // chats_list and chats_read hold one entry under ask and one under owner_chats:read (plan 12).
       else if (
         first.effect !== row.effect ||
         (first.scope !== row.scope && !['chats_list', 'chats_read'].includes(row.family))

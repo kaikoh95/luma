@@ -1,4 +1,3 @@
-// Contract 6.3, THE LISTS: no file of hub/, web/ and site/ without a user, and no import of a file that is gone.
 import assert from 'node:assert/strict'
 import {existsSync, readdirSync, readFileSync} from 'node:fs'
 import {dirname, join, relative, resolve} from 'node:path'

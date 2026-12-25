@@ -1,6 +1,4 @@
 // @ts-check
-// Contract 5.6, part 5: the proofs of one confirmation, as far as a page takes part. The caller draws the STATE, its
-// code and its link. The same file runs in the app and in the portal.
 import {pageClock, shown, unless} from './engine-client.js'
 
 /** @typedef {{on?: (state: any) => void, signal?: AbortSignal}} Hooks */

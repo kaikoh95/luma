@@ -1,7 +1,5 @@
 // @ts-check
-// What the portal's shell does for the chats of v1 (Contracts 5.11, 5.13 and 5.14): the two pages, which chat is
-// open in a link, the hand-over of the box that only this browser can read, and what leaves the device at a
-// sign-out. Nothing here draws a chat: the shared files of web/ do, and each is asked for only when it is needed.
+// Nothing here draws a chat: the shared files of web/ do, and each is asked for only when it is needed.
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/
 const KEPT = 'luma-portal-chat'
@@ -25,7 +23,7 @@ export function chatPages(load = pageFile) {
   return {chat: page, chats: page}
 }
 
-/** The ID of the page chat: '<chat>' or '<chat>/<turn>' (Contract 5.14, 9). null for anything else. */
+/** The ID of the page chat: '<chat>' or '<chat>/<turn>', null for anything else. */
 export function placeOf(id) {
   const [chat, turn = null, ...more] = String(id).split('/')
   return ID.test(chat) && !more.length && (turn === null || ID.test(turn)) ? {chat, turn} : null
@@ -68,7 +66,7 @@ export function portalChats({engine, link, alerts, storage = tabStorage(), load 
     held.clear()
   }
 
-  // The outbox is made only once its scope is known (Contract 5.14, 1).
+  // The outbox is made only once its scope is known.
   const outbox = () => {
     const now = link()
     return now ? {scope: now.pool, scopes: now.pools} : null
@@ -172,8 +170,7 @@ export function portalChats({engine, link, alerts, storage = tabStorage(), load 
     /** What popup hid comes back, before today's code of the panel draws. */
     release,
     /**
-     * The popup of the conductor (Contract 5.14, 9, chatFrame): the chat of the page, from the same store, in frame.
-     * Every other part of the panel but keep is hidden. It answers whether the frame took the panel.
+     * It answers whether the frame took the panel.
      * @param {{panel: any, frame: any, keep: any[], open: boolean}} given
      */
     popup({panel, frame, keep: stay, open: shown}) {
@@ -226,8 +223,7 @@ export function portalChats({engine, link, alerts, storage = tabStorage(), load 
   }
 }
 
-// ---------------------------------------------------------------- a computer without v1 (Contract 6.9)
-// The pages of the owner that a member's menu does not have (Contract 6.5).
+// The pages of the owner that a member's menu does not have.
 export const MEMBER_HIDDEN = Object.freeze([
   'universes',
   'storage',
@@ -258,7 +254,6 @@ export function computerNotice({state, error, release, kept = false}) {
     : said('The new version for your computer is on its way. Your data is safe on your computer.')
 }
 
-// ---------------------------------------------------------------- the hand-over of the box (Contract 5.13, 9)
 async function hex(text) {
   const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
   return [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('')
@@ -333,8 +328,7 @@ export function boxHandover({
   }
 }
 
-// ---------------------------------------------------------------- what leaves the device (Contracts 5.11, 6 and 5.14, 1)
-// A browser that never held a copy or an outbox is asked for no file. One that cannot say is taken to hold them.
+// A browser that cannot say whether it holds a copy or an outbox is taken to hold them.
 async function holds(indexedDB) {
   if (!indexedDB) return false
   try {
@@ -394,7 +388,6 @@ export const unsentText = count =>
       : ''
 
 /**
- * The sentence beside the button of the sign-out (Contract 5.11, 6, WHERE THE OWNER SIGNS OUT).
  * @param {any} button @param {any} [parts] scope: the element that says what else the sign-out ends
  */
 export function unsentNote(button, {scope = null, files = FILES, indexedDB = globalThis.indexedDB, log = console.error} = {}) {

@@ -1,4 +1,3 @@
-// Contract F: the shipped linear scheduler over definitions and journal views made of plain data.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {linearScheduler} from '../../hub/engine-workflow.js'

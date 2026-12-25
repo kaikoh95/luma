@@ -1,5 +1,4 @@
-// Contract 5.1: what hub/cutover.js loads and writes without the connector, and what it hands the door from today's
-// hub. This file imports nothing of the door, so that a load of one of its modules shows.
+// This file imports nothing of the door, so that a load of one of its modules shows.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readdirSync} from 'node:fs'

@@ -1,4 +1,3 @@
-// Contract E, the reasoning turn: first() makes the one call of a plain request, run() drives the turn.
 import {asks, asText, codes, fromConnection, pageData, ran, taken} from './engine-contract.js'
 import {roomOf} from './engine-context.js'
 import {canonical} from './engine-identity.js'
@@ -14,7 +13,7 @@ const PURPOSE = 'reasoning-only'
 const SHORTEST_WAIT = 1000,
   LONGEST_TIMER = 2 ** 31 - 1
 const UNTIMED_WAITS = [15_000, 30_000, 60_000]
-// JOINED TEXT: how long a piece is held at most, and how much.
+// How long a piece is held at most, and how much.
 const JOIN_MS = 150,
   JOIN_LENGTH = 4096
 const LUMA = {kind: 'luma', id: 'none', label: 'none'}
@@ -134,7 +133,7 @@ const validReply = (reply, loaded) =>
   Array.isArray(reply.use) &&
   (reply.use.length ? reply.use.every(use => validUse(use, loaded)) : reply.text.length > 0)
 
-// Contract E: written before the RESULT of a use that was already asked for in this turn.
+// Written before the result of a use that was already asked for in this turn.
 export const repeatSentence = 'This was already asked for. Luma did not run it again. This is how it stands.'
 // A tool server's answer goes to the model whole, up to the room that the model has.
 const within = (result, route) => {
@@ -280,7 +279,7 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
       ...(references?.length && {references})
     }
   }
-  // A TURN THAT GOES WHOLE: no model is called. The run on the computer is the turn, and its report is the answer.
+  // For a turn that goes whole no model is called. The run on the computer is the turn, and its report is the answer.
   async function whole(RUN, input) {
     const end = (state, code = null) => ({state, code, reply: null, entries: [], changes: []})
     let release = null

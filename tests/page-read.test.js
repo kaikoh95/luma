@@ -1,4 +1,4 @@
-// Contract 5.19, READING A PAGE: the reader alone, over a made-up server and a made-up resolver. No network.
+// No network: the server and the resolver are made up.
 import assert from 'node:assert/strict'
 import {EventEmitter} from 'node:events'
 import {test} from 'node:test'

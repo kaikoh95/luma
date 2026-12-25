@@ -1,5 +1,4 @@
-// What the portal's page does for work on a machine (piece s5g-portal). The shared files of web/ are the real ones,
-// so a fixture gives here what it gives in the app. Failures give counts and names, and print no source.
+// Failures give counts and names, and print no source.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {registerHooks} from 'node:module'

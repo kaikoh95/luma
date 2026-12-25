@@ -1,4 +1,3 @@
-// Contract L, OVER THE RATE, through a real host in a temporary folder: what an agent that does not stop stores.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createContract, createOver} from '../../hub/connector.js'

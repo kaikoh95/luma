@@ -39,7 +39,7 @@ const fields = {
   pools: [], link: ['pin', 'receipt', 'box'], leave: ['id'],
   transcript: ['id'], saveTranscript: ['id', 'revision', 'box']
 }
-// The ops of the portal's own record (Contract 5.27). The record judges every value but the key.
+// The record judges every value but the key.
 const recordFields = {
   recordRead: ['key','workspace'], recordOpen: ['key','workspace','transfer','kind','from','destination'],
   recordPromote: ['key','workspace','transfer','from','to','destination'], recordAbort: ['key','workspace','transfer'],
@@ -321,23 +321,22 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
   const history=persistence?.history
   const routes = history ? registry(persistence,changed,key=>{migrationUntil.delete(key); receivers.get(key)?.finish(null,403)}) : null
   if (routes) history.prune(new Set(routes.linked().filter(([,g])=>g.link.box).map(([,g]) => g.link.id)))
-  // Contract 5.27: the portal's own record of a workspace, over the storage that the caller opened.
   const signed = record && root.length === 32 ? signer({secret}) : null
   const records = signed && createRecords({storage:record, sign:signed, clock:{now:()=>Date.now()}, random:randomBytes})
-  // THE WAKE. A pending row was added: the receive of that record's computer ends, or its next one answers at once.
+  // A pending row was added: the receive of that record's computer ends, or its next one answers at once.
   const woken = new Set()
   function wake(computer) {
     woken.add(computer)
     receivers.get(computer)?.finish(true)
   }
-  // AN ACCOUNT LINK THAT ENDS, where no other link of that account to that computer is left. It never fails the op
+  // An account link that ends, where no other link of that account to that computer is left. It never fails the op
   // of today that ended the link: a record that cannot be read gets no row, and its host suspends by itself.
   async function unlinked(owner, computer, link, left = () => true) {
     if (!records || routes.linked().some(([,g]) =>
       g.key === computer && g.link.account === owner && g.link.id !== link && left(g.link.id))) return
     try { if ((await records.unlink({owner, computer, link})).rows) wake(computer) } catch { /* Nothing is written. */ }
   }
-  // A GRANT ROW THAT WAS REVOKED ELSEWHERE: a good membership answer lacks a link of this account. Once for a link,
+  // A grant row was revoked elsewhere when a good membership answer lacks a link of this account. Once for a link,
   // and one link for a computer, the first by its ID, so that two lacking links never take turns.
   async function revoked(user, ids) {
     const lost = routes.linked().map(([,g]) => g).filter(g => g.link.account === user.account && !ids.has(g.link.id))
@@ -704,7 +703,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
     return {key:Buffer.from(wrapped).toString('base64url'),box:Buffer.concat([iv,Buffer.from(encrypted)]).toString('base64url')}
   }
 
-  // THE OPS of the record. The owner and the computer come from the key or the session that asked, never from
+  // The ops of the record. The owner and the computer come from the key or the session that asked, never from
   // the body, and the record makes every answer: a yes and a no are both 200.
   async function recordOp(req, {op, key, ...values}) {
     requireThat(records && record.ok, 503)
@@ -785,7 +784,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
         requireThat(![...pending.values()].some(item=>item.pin===pin && item.nativeUpload),429)
         limit(op+':'+pin,op==='clipFile'?100:90)
       }
-      // THE CLASS AT THE PORTAL (Contract 5.24, 3): buckets and places of its own, apart from those of send.
+      // Buckets and places of its own, apart from those of send.
       if (connector) {
         requireThat(grant.active)
         try {
@@ -951,8 +950,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
       return reply(error instanceof Failure || error instanceof Refused ? error.status : 503)
     }
   }
-  // The question of the hosted door (Contract 5.26, 3). It is no op: only the entrypoint HostedDoor of the Worker
-  // calls it. An error, another form and a record that cannot be read are a no.
+  // An error, another form and a record that cannot be read are a no.
   handler.current = async question => {
     try {
       const {route, epoch, handle = null} = question

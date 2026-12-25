@@ -1,4 +1,4 @@
-// Contract 6.3: the old jobs and usage are gone, and a hub writes none of their keys into luma.json again.
+// The old keys of jobs and usage must never be written into luma.json again.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import test from 'node:test'

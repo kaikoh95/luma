@@ -1,6 +1,4 @@
-// Contract 5.27, part 1, sentence 8: the record's tables are new, and no table, key or file that the portal holds is
-// altered. With it the refusal of site/cloud/deploy.js and the words of the privacy page. Every value is made up
-// and written by hand: no program of an earlier version runs here.
+// Stored data of the portal must not be altered: the record's tables are new ones.
 import assert from 'node:assert/strict'
 import {createHmac} from 'node:crypto'
 import {mkdirSync, readdirSync, readFileSync, writeFileSync} from 'node:fs'

@@ -1,6 +1,5 @@
 // @ts-check
-// The grant challenge of Contract 5.5: the portal proves to the coordinator that its owner, signed in at most
-// five minutes ago, approved one exact grant. It stores and sees digests, a kind, an ID and a number.
+// The portal stores and sees only digests, a kind, an ID and a number.
 import {freshSignIn} from './auth.js'
 
 const lifetime = 5 * 60000,

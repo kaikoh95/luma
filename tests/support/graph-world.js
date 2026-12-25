@@ -4,9 +4,9 @@
 //
 //   await graphWorld(t, {dir, at, lines, drawn, attach, hub})
 //     dir and at open a host again over the folder of an earlier one that was closed, at a later time.
-//     lines: model script (models.js). drawn: the switch DRAWN (Contract 5.18, 9). attach: false for no keeper, or a
+//     lines: model script (models.js). drawn: whether drawn workflows are on. attach: false for no keeper, or a
 //     function in place of the world's own, which gets clock and drawn beside host, made and channelOf. hub: the stand-in of today's hub, whose adapters a test sets.
-//   world.inApp(entry, input) / world.inPortal(entry, input)   the door of Contract 5.1: what the entry gave
+//   world.inApp(entry, input) / world.inPortal(entry, input)   the door: what the entry gave
 //   world.owner            {channel, requester}: the app, with the proof of a press
 //   world.start(action, input, more) / world.call(entry, input) / world.answer(card, decision, more)   the contract
 //   world.keep(action, input, base)   a change of a row of the three kinds, as the owner

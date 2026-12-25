@@ -234,7 +234,6 @@ export class Goals {
           revise:'Produce the final deliverable only. Use the review to improve the draft and follow the original brief.\n'+context+request+'Draft:\n'+draft.detail?.slice(0,2500)+'\nReview:\n'+check.detail?.slice(0,1200)
         }
         const correction=step.correction?'\nRequired correction: '+step.correction:''
-        // Contract 6.7: one call through the engine's port. The instruction is that of hub/intelligence.js:98.
         const prompt=requestFor({text:prompts[step.kind]+correction,context:'',capabilities:[]},'--write')
         const result=await hub.withModel(async()=>{
           const made=await hubHelper(hub,{self:goal.owner||baseId,purpose:'goal',

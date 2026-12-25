@@ -69,7 +69,6 @@ export function requireThat(condition,status,message) {
 }
 // Notes live on the new rows and these cannot be reached.
 export const notesRefused=()=>Object.assign(new Problem(503,'coordinator_offline'),{code:'coordinator_offline'})
-// The clips on the rows (Contract 5.22): with no store, or a host in fault, every call is refused.
 export const clipWay=hub=>{
   const way=hub.adapters?.clipboard
   if(!way || way.offline) throw notesRefused()
@@ -99,7 +98,7 @@ const plainName = v => {
   return value
 }
 
-// An operation that v1 has no more. A paired computer keeps its link at this, unlike at 401 or 403 (Contract 6.4).
+// A paired computer keeps its link at this answer, unlike at 401 or 403.
 export const updateNeeded=()=>Object.assign(new Problem(409,'Update Luma on that computer'),{code:'update_needed'})
 
 export class Hub {
@@ -163,7 +162,6 @@ export class Hub {
         console.error('Notes: '+(error.code||'local_work_failed'))
       })
     }
-    // The same for the rows of saved workflows, goals and schedules (Contract 5.18, 8).
     const way=this.adapters?.workflows
     const work=this.data.cloud?.localWork
     const heldPlans=way && JSON.stringify([work?.workflowIds??[],work?.goalIds??[],work?.scheduleIds??[]])
@@ -227,7 +225,6 @@ export class Hub {
       ...(route?{name:route.name,external:route.external}:{}),
       runRevision:hex.replace(/^(.{8})(.{4})(.{4})(.{4})/,'$1-$2-$3-$4-')}
   }
-  // /v1/agent: a paired computer polls its work here. Every other operation is gone (Contract 6.4).
   agentRequest(self,data,{signal}={}){
     requireThat(this.ownerDevice(self),403,'Agent access is limited to the owner account.')
     if(data.op==='machinePoll') return this.pairedMachines.poll(self,data)
@@ -465,7 +462,7 @@ export class Hub {
     this.assistance?.unpaired(id)
     // Those that it paired stay paired, without full control.
     if(!ranOut) this.assistance?.stopPaired?.(id)
-    // Contract 5.18, 8: its goals and schedules are kept as tombstones, and nothing starts them.
+    // Its goals and schedules are kept as tombstones, and nothing starts them.
     if(way) told.push(way.forget(this,id))
     for (const job of this.data.jobs) {
       if (involved(job,id) && job.status==='pending') Object.assign(job,{status:'cancelled',result:'Device unpaired.'})

@@ -34,7 +34,7 @@ function parts(document) {
 }
 
 /**
- * Opens the dialog over the local graph. Hand in graphs of Contract 5.21, or the OPENED of the local one.
+ * Opens the dialog over the local graph. Hand in graphs, or the OPENED of the local one.
  * Throws where that graph cannot be opened.
  * @param {{graphs?: any, opened?: any, from?: any, made?: (id: string, shown: boolean, one: {id: string, name: string, colour: string}) => unknown, closed?: () => void, still?: () => boolean, document?: any}} ports
  * made gets the ID of the new Universe, itself, and shown false where the dialog was closed while it was written.

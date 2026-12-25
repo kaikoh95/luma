@@ -1,4 +1,3 @@
-// An Ed25519 key pair in the forms of hostKeys() (Contract 4C), made from 32 bytes of random(seed).
 import {createPrivateKey, createPublicKey} from 'node:crypto'
 
 // The fixed PKCS8 head of an Ed25519 private key: the 32 bytes follow it.

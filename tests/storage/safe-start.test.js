@@ -1,5 +1,3 @@
-// Contract 6.3, NO CLEAN-UP AT START, and the mark of a move (Contract 6.1, THE OLD APP, and 6.6, THE OLD MARK).
-// Every folder is made up and lies in a temporary folder of the test.
 import assert from 'node:assert/strict'
 import {mkdirSync, readFileSync, readdirSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
@@ -85,7 +83,6 @@ test('the classic goals and schedules of the owner stand after a start', t => {
   const dir = folder(t, {goals, schedules, jobs})
   const before = readFileSync(join(dir, 'luma.json'), 'utf8')
   const hub = start(t, dir)
-  // hub/server.js calls it at each start, until s6-switch takes the call out.
   retireOwnerPlans(hub)
   assert.deepEqual(hub.data.goals, goals)
   assert.deepEqual(hub.data.schedules, schedules)

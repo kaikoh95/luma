@@ -1,6 +1,6 @@
-// Contract Q: who may do what. Pure over the view it is given. What must be written comes back as entries.
+// Pure over the view it is given: what must be written comes back as entries.
 import {requester, requesterOf, bridgeOf, scopes as allScopes} from './engine-contract.js'
-// What a press switch may hold is judged in connector-standing.js alone (Contract 5.25).
+// What a press switch may hold is judged in connector-standing.js alone.
 import {covers, digestOf, lasting, nameOf, read, shownBy} from './connector-standing.js'
 
 // The times without the portal after which a connection may stop by itself.
@@ -49,8 +49,7 @@ const SETTINGS = ['connections', 'hosted']
 export const NO_ACCOUNT = 'local'
 const LABEL = /^[a-z0-9][a-z0-9-]{0,31}$/
 const RIGHTS_OF_A_RECORD = ['scopes', 'actions', 'targets', 'providers', 'universes', 'automations']
-// Contract 6.5, RIGHTS: what a member holds beside the device actions of the People grant. Each row is judged by its
-// account (Contract Q, DATA RULE 1), so no single item is named.
+// Each row is judged by its account, so no single item is named.
 const MEMBER = {
   ask: ['luma.ask'],
   'notes:read': ['notes.search', 'notes.read'],
@@ -219,8 +218,7 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
     grants = source
   }
 
-  // Contract 6.5, RIGHTS. devices says which action is granted on which device, and models where a member's turn may
-  // go: a local model on this machine.
+  // A member's turn may go only to a local model on this machine.
   const memberRights = (view, account) => {
     const rights = nothing(registry.revision)
     for (const [scope, actions] of Object.entries(MEMBER)) {
@@ -412,7 +410,6 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
     return anyWider(stored ?? {scopes: []}, record)
   }
 
-  // Contract 5.25, THE GATE: covers with the switches, the connection and the union of its machine filled in.
   function standing(view, ask) {
     const record = typeof ask.connection === 'string' ? current(view, ask.connection) : null
     if (!record) return {ok: false, why: 'connection'}

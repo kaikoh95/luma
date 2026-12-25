@@ -13,7 +13,6 @@ const app = readFileSync(new URL('../../web/app.js', import.meta.url), 'utf8')
 const count = (text, part) => text.split(part).length - 1
 const body = start => app.split(start)[1].split('\n}\n')[0]
 
-// The card of this Mac as desktopCards makes it for the fixture of plan 04: its trust line and two management actions.
 const fixture = () => ({
   id: 'mac',
   name: 'This Mac',

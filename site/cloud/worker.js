@@ -121,8 +121,7 @@ async function respond(request,req,handler){
   return new Response(res.data,{status:res.statusCode,headers})
 }
 
-// Contract 5.26, part 3: the question of the hosted door, asked over a service binding that names this entrypoint.
-// It has no fetch, so it is no route and nothing on the internet reaches it. The answer comes from the record.
+// It has no fetch, so it is no route and nothing on the internet reaches it.
 export class HostedDoor extends WorkerEntrypoint{
   current(question){return this.env.PORTAL.getByName('luma-inbox-v1').current(question)}
 }
@@ -140,7 +139,7 @@ export class Portal extends DurableObject{
     }
     this.auth=identity(settings)
     this.publicNotes=sqlitePublicNotes(ctx.storage.sql)
-    // The portal's own record (Contract 5.27) has new tables in the same storage. No table of today is altered.
+    // The portal's own record has new tables in the same storage, and no table of today is altered.
     this.inbox=tasks({...settings,store,publicNotes:this.publicNotes,
       record:sqliteStorage(ctx.storage.sql,fn=>ctx.storage.transactionSync(fn))})
     this.env=env

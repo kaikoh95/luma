@@ -1,7 +1,5 @@
 // @ts-check
-// The workflow page of the new shell (Contract 5.18, 4 and 7, over Contract 5.2). The same file runs in the app and
-// in the portal: the library, the canvas, the check, who drafted a revision with every instruction, and the steps
-// of a run with their results. Save, Run and Schedule are three buttons, and none does the work of another.
+// Save, Run and Schedule are three buttons, and none does the work of another.
 import {createList, styles as listStyles} from './list-window.js'
 import {exportControls} from './diagram-export.js'
 import {loadingShell, sheets} from './loading-shell.js'
@@ -93,7 +91,7 @@ function drawnOf(steps) {
 
 /**
  * @param {any} host
- * @param {any} shell SHELL of Contract 5.2
+ * @param {any} shell
  * @param {{id?: string} | null} [seed] the workflow or the draft to open
  * @param {{uuid?: () => string, clock?: any, picker?: (options: any) => Promise<any>}} [options] picker is the
  *   dialog of AI settings for one step, that of

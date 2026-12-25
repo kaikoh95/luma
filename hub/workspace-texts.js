@@ -1,10 +1,4 @@
-// Contract 5.11, 2 and Contract 4G, EARLIER TEXTS. Pure functions over strings, rows and a view.
-//
-// The text of a texts row prev_<operation> is the whole body before that edit. A row with a span has none: its span
-// makes it from the body that the edit made. start and end are places in body.text of that body, and span.text is the
-// JSON of [the text that stood there, the other fields of the earlier body, its block index as [head, tail, middle]
-// over that of the later one, or null where either has none]. Nothing else of the later body is used: the finish of an
-// upload changes its files and its time and keeps no text, and must not break the walk back.
+// A finished upload changes a note's files and time and keeps no text, so the walk back must use nothing else of the later body.
 import {createHash} from 'node:crypto'
 import {sha} from './engine-identity.js'
 import {canonical} from '../web/workspace-crypto.js'
@@ -37,7 +31,6 @@ export function fromSpan(before, span) {
   return span.sha === textSha(after) ? after : null
 }
 
-// ---------------------------------------------------------------- the block index as a difference
 function blocksOf(from, to) {
   const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b)
   const most = Math.min(from.length, to.length)

@@ -1,5 +1,5 @@
 // @ts-check
-// Contract 4C: the fence that keeps an old host out. `fence` is handed in at the start and read from nowhere.
+// The fence keeps an old host out. It is handed in at the start and read from nowhere.
 import {
   createPrivateKey,
   createPublicKey,

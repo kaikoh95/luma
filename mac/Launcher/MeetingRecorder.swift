@@ -104,7 +104,6 @@ final class MeetingRecorder: NSObject, ObservableObject, MeetingControl, NSWindo
     private var quitting = false
     private var interrupted = false
     private var recordedFile: LocalRecording?
-    // Contract 5.12, THE MAC'S RECORDER: where the take of this setup goes, and the take itself.
     private var target: NoteTake.Target?
     @Published private(set) var take: NoteTake.Take?
     var closeTitle: String { take?.state == .failed ? "Keep on This Mac" : saved ? "Done" : "Cancel" }

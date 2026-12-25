@@ -8,8 +8,7 @@ import {colourOf} from './universe-colours.js'
 
 export const styles=['/universe.css','/universe-dialog.css','/note-editor.css','/constellation.css']
 
-// The page of one graph. given is an OPENED of Contract 5.21, tools the map and the dialogs it is drawn with.
-// below is what stands under the map, and it is the list's (web/universe-list.js).
+// below is what stands under the map, and it belongs to web/universe-list.js.
 function universeView(host,given,{universe,workspaces=true,mode='edit',entry,SHELL,tools,below,onCreate,onDelete,onDisconnect}){
   let {client}=given
   const {runtime,recordingKey,devices=()=>[],deviceScope=()=>'',references=()=>[],mentionReferences,classify,destination}=given
@@ -331,7 +330,6 @@ function universeView(host,given,{universe,workspaces=true,mode='edit',entry,SHE
   return {show,dispose,update,park,dirty:()=>!!dialog?.touched || !!fresh.dirty()}
 }
 
-// The list of Contract 5.21 opens one Universe of a graph that was opened by View or Edit.
 export function mountUniverse(host,{opened,...options}){
   const view=universeView(host,opened,options)
   return {update:view.update,park:view.park,dispose:view.dispose,dirty:view.dirty}

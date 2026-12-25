@@ -1,7 +1,4 @@
-// Contract 5.6: the door for agents, put together over a host that has started. openEngine of hub/cutover.js imports
-// this file only with ENGINE.connector. It logs codes alone. No type check: it imports the list of tools.
-// From part 5i on it holds both doors, the local one and the hosted one, the coordinator's end of the carried call
-// and, on a computer that is linked to a coordinator, the carrying end (Contracts 5.24 and 5.26).
+// It logs codes alone. No type check, because it imports the list of tools.
 import {randomBytes} from 'node:crypto'
 import {hostname} from 'node:os'
 import {join} from 'node:path'
@@ -45,9 +42,6 @@ const postTo =
     return {status: answer.status, body: await answer.json().catch(() => null)}
   }
 
-// socket is openSocket, or openPipeDoor on Windows, or what a test puts in its place. link is made.link of Contract
-// 5.24, 6, or null. devices() are those of today's hub, with the owner's account as the engine names it. portalRoot
-// asks the portal for its public key, or is null.
 export async function openConnector({
   host,
   dir,
@@ -103,7 +97,7 @@ export async function openConnector({
     return registry.toolsFor(rights, record.door).map(tool => tool.name)
   }
 
-  // SOCKET OF THE CARRYING COMPUTER: the door stays on for a name with a tag while the last good HOME said open.
+  // The door stays on for a name with a tag while the last good HOME said open.
   const forAll = () => access.settings(view).connections === true || carrier?.open() === true
   // An unknown program may ask until the owner turns Connections off.
   const mayAsk = () => view.setting('connections') !== false
@@ -194,7 +188,7 @@ export async function openConnector({
     for (const handle of [...open]) handle.close()
   }
 
-  // THE COORDINATOR'S END of the carried call. No session: each message is stamped anew, after the watch.
+  // The coordinator's end of the carried call. No session: each message is stamped anew, after the watch.
   const tag = homeTag(engine.constellation)
   const paired = createPaired({
     host,
@@ -215,7 +209,7 @@ export async function openConnector({
     constellation: engine.constellation
   })
 
-  // THE CARRYING END, on a computer that has a link. It judges the home and the budget and holds no grant.
+  // The carrying end, on a computer that has a link. It judges the home and the budget and holds no grant.
   const home = homeFile(dir)
   const carrier = link
     ? createCarrier({
@@ -266,7 +260,7 @@ export async function openConnector({
     })
   })
 
-  // THE ROUTE AND THE NAMES FILE. Written where they differ from what was last written, and at each change of setup.
+  // The route and names files are written where they differ from what was last written, and at each change of setup.
   let written = null
   async function sync({force = true} = {}) {
     // Also with Connections off while a run of Luma goes on that may come back to it, this computer's or a lent one.
@@ -286,7 +280,7 @@ export async function openConnector({
     written = next
   }
 
-  // THE HOSTED DOOR, only with its own option: without it the file is not loaded, no key is made and nothing is
+  // The hosted door, only with its own option: without it the file is not loaded, no key is made and nothing is
   // polled. A fault of it leaves the local door as it is.
   let hosted = null
   if (hostedOption)

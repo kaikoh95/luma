@@ -1,5 +1,3 @@
-// Contract 5.22, web/clip-page.js: the clipboard history over a stand-in of clipboard.page. The list, the search
-// field and the page are the real ones. The stand-in answers as page of the clip store does, with plain data.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {resolveObjectURL} from 'node:buffer'
@@ -8,7 +6,7 @@ import {fakeDocument, flush} from './dom.js'
 import {loadModal} from './modal.js'
 import {mount} from '../../web/clip-page.js'
 
-// CLIP of Contract 5.22 as the door gives it, without fingerprint and raw. The newest clip has the lowest number.
+// The newest clip has the lowest number.
 const idOf = n => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
 const clip = (n, more = {}) => ({
   form: 'clip',
@@ -41,7 +39,7 @@ const picture = n =>
 const ROW = 64,
   VIEW = 600,
   OVERSCAN = 8
-// Never more than in view + 2 * overscan + 2 (Contract 5.2).
+// Never more than in view + 2 * overscan + 2.
 const BOUND = Math.ceil(VIEW / ROW) + 1 + 2 * OVERSCAN + 2
 
 async function mounted({clips = many(30), surface = 'app', online = true, off = false, seed = null} = {}) {

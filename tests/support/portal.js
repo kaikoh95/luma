@@ -1,6 +1,4 @@
-// The portal's record of Contract 4C, in memory: one conditional update lets one host through. With fence it signs a
-// statement at each promotion, else a promotion carries none. missing says what a read answers before the first
-// promotion: 'epoch 0' or 'record_missing'.
+// With fence each promotion is signed. missing says what a read answers before the first promotion: 'epoch 0' or 'record_missing'.
 import {generateKeyPairSync} from 'node:crypto'
 import {sign} from '../../hub/engine-fence.js'
 

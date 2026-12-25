@@ -1,5 +1,3 @@
-// Contract 5.16, 4, in the page: the Existing diagram rows of web/workflows.js over diagrams.list and diagrams.open.
-// The two doors and the kind of notes are the real ones, over a view of plain maps.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {diagramDoors} from '../../hub/diagram-index.js'
@@ -21,7 +19,7 @@ const isolation = createIsolation({access: {rights: () => ({universes: 'all'})}}
 const requester = {kind: 'coordinator', account: {id: account, standing: 'owner'}, origin: 'none'}
 const boxed = label => drawing(`A box 40 40 132 64 "${label}"`)
 
-// A CLIENT whose call goes through the two doors, and that keeps what was asked and what came back.
+// A client whose call goes through the two doors, and that keeps what was asked and what came back.
 function opened(notes) {
   const clock = scripted({at: 1_800_000_000_000})
   const w = world(notesKind({clock, diagram: noteDiagram}), clock)

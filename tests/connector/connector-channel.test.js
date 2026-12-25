@@ -1,4 +1,3 @@
-// Contract X with change 23 of part 5i: what serve does with a name that has a tag.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {homeTag} from '../../hub/connector-carried.js'

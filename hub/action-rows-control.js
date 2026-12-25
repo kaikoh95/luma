@@ -1,4 +1,4 @@
-// The rows of luma.*. A change of a row raises its version (Contract R).
+// A change of a row raises its version.
 import {
   chars,
   bool,

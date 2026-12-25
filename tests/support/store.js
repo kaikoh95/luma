@@ -1,4 +1,3 @@
-// The simulated store of Contract J: the store port over an in-memory log, with its faults.
 import assert from 'node:assert/strict'
 import {tableNames} from '../../hub/engine-journal.js'
 

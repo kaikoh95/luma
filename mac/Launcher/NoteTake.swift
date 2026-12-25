@@ -1,14 +1,10 @@
 import CryptoKit
 import Foundation
 
-/// Contract 5.12, THE MAC'S RECORDER. A take of the Mac app goes into its note by itself: the block is reserved when
-/// the capture starts, and Stop sends the file. The IDs lie in a manifest beside the file that is being written, so
-/// the same take goes on after the app or the coordinator ended. The file on disk stays until the coordinator has
-/// finished it and it was read back.
+/// The file on disk stays until the coordinator has finished it and it was read back, so a take goes on after either one ended.
 @MainActor
 final class NoteTake {
     static let shared = NoteTake()
-    /// Contract 4G: a piece has 384 KiB, and a file at most 32 MiB.
     nonisolated static let pieceBytes = 384 * 1024, limit = 32 * 1024 * 1024
     private static let suffix = ".take.json", stage = "In progress "
 

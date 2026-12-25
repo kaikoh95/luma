@@ -1,9 +1,6 @@
 // @ts-check
-// Contract 5.14, part 8: the call of one chat, and dictation beside it. A call is on until hangUp. Each utterance
-// is one send of the store, or one queue while a turn runs, and the draft of the composer is never read or
-// written. Dictation is another session: its words go to insert, and nothing is sent. Neither draws anything.
-//
-// voice is handed in by the page: voice(handlers) -> the session of web/voice-session.js for this window.
+// The draft of the composer is never read or written by a call.
+// voice(handlers) is handed in by the page and returns the session of web/voice-session.js for this window.
 import {speakable} from './chat-results.js'
 
 const ENDED = 'Call ended.'

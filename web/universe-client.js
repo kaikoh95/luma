@@ -85,7 +85,6 @@ export function universeRelay(send){
   }
 }
 
-// Contract 5.21, THE PAGE: what a line between two ends means, by the Relationship contract of plan 11.
 const endKind=id=>typeof id!=='string'?'':BUILTINS.includes(id)?'builtin':id==='intelligence' || id==='system'?id:
   id.startsWith('theme:')?(universeId.test(id.slice(6))?'theme':''):id.startsWith('machine:')?(id.length>8?'machine':''):
   universeId.test(id)?'entry':''
@@ -140,7 +139,7 @@ function keepNarrow(root,before){
   }
 }
 const originalsOf=graph=>[...(graph.garbage||[]),...(graph.entries||[]).flatMap(entry=>[entry.original?.id,...(entry.files||[]).map(file=>file.id)])].filter(Boolean)
-// The ID of the first graph of a document, which has none of its own (Contract 5.21, IDS).
+// The ID of the first graph of a document, which has none of its own.
 async function firstUniverseId(scope){
   if(scope.startsWith('luma-local:')) return scope.slice(11)
   const hex=[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(scope)))].map(byte=>byte.toString(16).padStart(2,'0')).join('')

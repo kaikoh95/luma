@@ -1,6 +1,4 @@
-// Contract 6.1, the first start. Every folder is made up and lies in a temporary folder of the test.
-// A start "in a new process" is a start over the same folder under a new path: hostSecrets keeps one port for a real
-// path in a process (Contract 4B), and a new process has none.
+// A start in a new process is modelled by a new path to the same folder, because hostSecrets keeps one port for each real path in a process.
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {
@@ -112,7 +110,6 @@ const LEFT = [
   {class: 'usage', id: null, place: 'luma.json/usage', code: 'invalid_input'},
   {class: 'chats', id: 'a', place: 'agent-workspaces/a/run.txt', code: 'unsupported'}
 ]
-// The merged importWorkspace behind the arguments and the answer of Contract 6.1.
 const transport = await deviceKeys()
 const importer = async args => {
   const got = await importWorkspace({...args, transport, scratch: join(args.folder, 'scratch')})
@@ -208,7 +205,7 @@ test('keys.json has the value of every imported key and part, and the copied fol
   assert.equal(seen, 1)
 })
 
-test('a stop after each step, and in the middle of step 6: the next start ends with the same rows, nothing twice, and each file of before exactly once', async t => {
+test('a stop after each step, and in the middle of the step that works part by part: the next start ends with the same rows, nothing twice, and each file of before exactly once', async t => {
   const whole = await profile(t)
   const first = await start(whole)
   assert.equal(first.state, 'imported')
@@ -378,7 +375,7 @@ test('a key leaves luma.json only in the state imported and only where its hash 
   )
   assert.deepEqual([...new Set(seen)], [undefined, 'filled', 'imported'])
 
-  // One key and one part change before step 6, as if something had written them.
+  // One key and one part change before the move, as if something had written them.
   const now = json(join(dir, 'luma.json'))
   now.usage = {days: {later: 1}}
   now.profile.aiModel = 'another'

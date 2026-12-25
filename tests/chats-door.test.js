@@ -1,5 +1,3 @@
-// Contract 5.13, part 5: the entries of chats at the door, over a real host in a temporary folder, and the way
-// 'history' of Contract 5.1.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {chatDoors} from '../hub/chat-doors.js'
@@ -214,7 +212,6 @@ test('each entry over the app and over the portal against a real host in a tempo
   }
   const device = {kind: 'device', account: {id: account, standing: 'owner'}}
   const member = {kind: 'web', account: {id: account, standing: 'member'}}
-  // A member is let through at the nine entries of the closed list (Contract 6.5) and refused at the other five.
   const closed = ['chats.send', 'chats.steer', 'chats.source', 'chats.artefact', 'chats.handover']
   const asked = async (entry, requester) => {
     try {

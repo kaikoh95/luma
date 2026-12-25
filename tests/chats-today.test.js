@@ -1,5 +1,3 @@
-// Contract 5.13, part 7: the way of today. The clients of before ask today's hub, and what they do stands in the
-// journal of the engine. A real host and a real hub, each in a temporary folder.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
@@ -77,7 +75,7 @@ test('one turnId sent three times: one run. The session, status and the list bea
   assert.deepEqual(await op(baseId, 'forget', input), {ok: true})
   await assert.rejects(sessions.ask(baseId, turn(uuid(1))), retired)
   await assert.rejects(sessions.ask(baseId, input), retired)
-  // A pair whose time has passed refuses too (Contract 6.5, IMPORT).
+  // A pair whose time has passed refuses too.
   await assert.rejects(sessions.ask(baseId, past), retired)
   past.turnId = uuid(998)
   assert.equal((await world.asked(baseId, past)).session.turnId, past.turnId)

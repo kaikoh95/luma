@@ -1,5 +1,3 @@
-// Contract 5.21, WHAT A DROP MEANS: createMapLines over the real client and a storage in memory. Every change of a
-// line or a membership is one write with its effect said first, and one that means nothing is refused in words.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {newUniverse, universeClient} from '../../web/universe-client.js'

@@ -1,5 +1,4 @@
-// Contract 5.9, THE ADAPTERS OVER HTTP, compatible(name): OpenAI by its responses form, and xAI, LM Studio and
-// llama.cpp by chat completions. No word of an error that a provider sends leaves this file.
+// No word of an error that a provider sends leaves this file.
 import {post, events, names, use, prompt} from './model-wire.js'
 
 // Commercial origins are fixed. A loopback server has the base that open() gives.
@@ -229,7 +228,7 @@ export function createCompatible(name, {fetcher, open}) {
           done = true
           break
         }
-        // STILL WORKING: a record that gave nothing else still tells the port that the answer goes on. It carries no
+        // A record that gave nothing else still tells the port that the answer goes on. It carries no
         // word of what the model wrote there.
         if (!gave) yield {type: 'working'}
       }

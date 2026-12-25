@@ -1,5 +1,4 @@
 // @ts-check
-// Contract 4E: the real time behind the clock port, with the behaviour of realClock in tests/simulator/clock.js.
 /** @import {Clock} from '../types/engine.js' */
 /** @returns {Clock} */
 export function realClock() {

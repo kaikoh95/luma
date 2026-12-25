@@ -1,4 +1,3 @@
-// Contract 5.11, 3: the entries of notes at the door of Contract 5.1, over a real host in a temporary folder.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {openEngine} from '../../hub/cutover.js'
@@ -149,7 +148,7 @@ const withFiles = (row, ...files) => ({...row, value: {...row.value, body: {...r
 
 const rejects = (promise, code) => assert.rejects(promise, error => error.code === code)
 
-test('each entry through the door of 5a with a real host in a temporary folder, and each that writes names the way notes', async t => {
+test('each entry through the door with a real host in a temporary folder, and each that writes names the way notes', async t => {
   const w = await world(t)
   const writes = ['enrol', 'submit', 'part', 'acknowledge', 'begin', 'piece', 'finish', 'choose']
   const reads = ['feed', 'status', 'heads', 'open', 'file', 'manifest']

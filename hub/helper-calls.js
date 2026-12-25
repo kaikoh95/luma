@@ -1,8 +1,5 @@
 // @ts-check
-// Contract 6.7: a small model call outside a chat. One call of the model port, one usage row under the account that
-// asked, no tool and no memory of a chat. The route is chosen as for a turn: the owner's choice for the feature, its
-// consent, local only. No call falls to another provider. The instructions stay with the caller, which hands them in
-// as input.system: this file holds none.
+// No call falls to another provider, and this file holds no model instructions.
 import {randomUUID} from 'node:crypto'
 import {realClock} from './engine-clock.js'
 import {levels} from './engine-levels.js'
@@ -55,7 +52,7 @@ function choose(at, {host, account, purpose, input, bytes}) {
   return host.parts.routes.choose({
     purpose: PURPOSE,
     ...(input.route ? {explicit: {...input.route, mode: null}} : saved),
-    // Contract 6.5, MODELS: a member's call goes to a local model of this computer alone.
+    // A member's call goes to a local model of this computer alone.
     rights: {providers: 'all', ...(owner ? {} : {models: {host: host.machine}})},
     dataClass: local ? 'local-only' : 'usual',
     size: {bytes, images: 0, audio: 0},

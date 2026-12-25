@@ -45,7 +45,6 @@ export type Code =
 export type Who = 'agent' | 'owner' | 'luma' | 'nobody'
 export type Retry = 'same-key' | 'new-key' | 'no'
 
-// Contract Q
 export interface Author {
   kind: 'owner' | 'member' | 'connection' | 'provider' | 'external' | 'luma'
   id: string
@@ -76,7 +75,6 @@ export interface RequesterRef {
   origin: Origin | None
 }
 
-// Contract S
 export interface Source {
   kind: string
   id: string
@@ -159,7 +157,6 @@ export interface Receipt {
   at: number
 }
 
-// Contract J
 export interface Entry {
   v: number
   seq: number
@@ -186,7 +183,6 @@ export interface Store {
   copy(): Store
 }
 
-// Contract P
 export interface Clock {
   now(): number
   sleep(ms: number, signal?: AbortSignal): Promise<void>

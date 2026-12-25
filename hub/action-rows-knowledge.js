@@ -1,4 +1,4 @@
-// The rows of Universes. A change of a row raises its version (Contract R).
+// A change of a row raises its version.
 import {chars, int, id, LOCAL, row, cursor, revision} from './action-row-forms.js'
 
 export const rows = [

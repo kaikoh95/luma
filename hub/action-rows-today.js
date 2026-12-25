@@ -1,5 +1,4 @@
-// The rows of today's actions that are no tool (Contract R). createRegistry takes them after the tool rows.
-// Every one stands against tests/simulator/today-actions.js, the closed list. The rows import nothing.
+// Each row is checked against the closed list in tests/simulator/today-actions.js.
 
 // 'owner' is the scope of what stays with a person and of Luma's own steps. No grant holds it.
 const NO_DOOR = {local: 'no', paired: 'no', hosted: 'no'}
@@ -62,7 +61,7 @@ const asked = (id, title, line, effect, over = {}) =>
 const onMachine = {executors: ['machine']}
 const long = {timeoutMs: 600000, cancel: 'relay-stop', limit: 'model'}
 
-// The fields of the actions on a machine (Contract R). The rows of today without one are named and not runnable.
+// A row without fields is named but cannot run.
 const chars = maxLength => ({type: 'string', maxLength})
 const word = values => ({type: 'string', enum: values, maxLength: Math.max(...values.map(value => value.length))})
 const int = (minimum, maximum) => ({type: 'integer', minimum, maximum})
@@ -105,7 +104,7 @@ const QUERY = {
   group_by: column
 }
 
-// The pages of luma.navigate: the names that SHELL.go of the app takes (Contract 5.2), without the overlays.
+// The page names that SHELL.go of the app takes, without the overlays.
 const PAGES = [
   'home',
   'pool',
@@ -145,7 +144,6 @@ const APP_TASK = typed(
   {target: 'machine', timeoutMs: 600000}
 )
 
-// The fields of the three rows of workflows and schedules (Contract 5.18, 4).
 const flag = {type: 'boolean'}
 const changed = (properties, required, over) => ({
   version: 2,
@@ -258,8 +256,7 @@ export const todayRows = deepFreeze([
     'execute',
     'An agent gets typed commands only (plan 03, Device action).',
     'owner-turns',
-    // Contract 6.8: the words go to Luma's own model and never to a machine. The typed action that they become is a
-    // step of its own, and that step is what a machine gets.
+    // The words go to Luma's own model, never to a machine. A machine gets only the typed action made from them.
     {
       version: 3,
       input: object({machine: id, text: chars(500), ...keys}, ['machine', 'text', 'key']),

@@ -1,5 +1,3 @@
-// A run on another computer of the owner (Contract 5.24 and M): the launcher there, the door there, the link and the
-// coordinator's end, with a real bridge. Both channels are in memory.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {createCarried, createLent, homeTag} from '../../hub/connector-carried.js'

@@ -111,8 +111,7 @@ function run({plan,guard,row},active,keep){
   })
 }
 
-// Over the rows (Contract 5.11, 4): the previews of a note are one row of texts, the retired IDs another, both in
-// today's JSON. hub.data keeps neither. The limit is for each note: no row lists the notes that have previews.
+// The limit is for each note, because no row lists the notes that have previews.
 const generating=new WeakMap(),turns=new WeakMap()
 async function overRows(hub,self,data,metrics,project,sender){
   const {op,id,requestId}=data,adapter=hub.adapters?.notes

@@ -5,7 +5,6 @@ import {load, scoped, stepChoice, chosenMode} from '../../web/provider-settings.
 import {clock as scripted} from '../support/clock.js'
 import {fakeDocument, flush} from './dom.js'
 
-// Plain data in the form of providers.list (Contract 5.10).
 const provider = (name, label, type, more = {}) => ({
   provider: name,
   label,

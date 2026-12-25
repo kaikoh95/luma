@@ -1,5 +1,3 @@
-// Contract 6.5: a member's notes, goals, schedules and phone on the engine. Over a real host in a temporary folder,
-// today's hub and the real gate. All of it is made up.
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {test} from 'node:test'

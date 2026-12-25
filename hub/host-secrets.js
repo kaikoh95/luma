@@ -1,6 +1,5 @@
 // @ts-check
-// Contract 4B: the secrets port of a host, in its file form. Each value is sealed under a wrapping key: the one the
-// start line hands over, or else one that lies beside it with mode 0600. A file keeps the method it was made with.
+// Values are sealed under the key from the start line, or else one kept beside them with mode 0600. A file keeps the method it was made with.
 import {realpathSync} from 'node:fs'
 import {basename, dirname, join, resolve} from 'node:path'
 import {flushFolder} from './engine-tombstones.js'
@@ -18,7 +17,7 @@ function realPath(path) {
   }
 }
 
-// ONE PORT FOR A FOLDER: the store holds its rows in memory, so a second one would write the first one's rows away
+// One port for a folder: the store holds its rows in memory, so a second one would write the first one's rows away
 export function hostSecrets({dir, wrapKey = null}) {
   const real = realPath(resolve(dir))
   if (!ports.has(real)) ports.set(real, port(real, wrapKey))

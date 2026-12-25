@@ -1,4 +1,4 @@
-// Which model a call may use (Contract E). Pure and synchronous: it reads what it is given and writes nothing.
+// Pure and synchronous: it writes nothing.
 import {fromConnection} from './engine-contract.js'
 import {canonical} from './engine-identity.js'
 import {withNamed} from './provider-catalogue.js'
@@ -28,7 +28,7 @@ const FILTERS = [
     'own-choice',
     (route, {ofChat, saved}) => route.provider !== 'phone' || (ofChat === true && matches(route, saved ?? {}))
   ],
-  // For a machine run the run itself judges ready and available, with codes of its own (Contract M).
+  // A machine run judges ready and available itself, with its own codes.
   [
     'policy',
     (route, {purpose}) =>
@@ -39,7 +39,7 @@ const FILTERS = [
     (route, {purpose, rights}) =>
       purpose !== 'machine-run' || rights.providers === 'all' || rights.providers.has(route.host + '/' + route.provider)
   ],
-  // Contract 6.5, MODELS: a member's turn goes to a local model of this computer alone.
+  // A member's turn goes to a local model of this computer alone.
   ['member', (route, {rights}) => !rights.models || (route.host === rights.models.host && route.type === 'local')],
   ['data-class', (route, {dataClass}) => dataClass !== 'local-only' || route.type === 'local'],
   ['picked', (route, request) => !request.size.over || wholly(route, request)],
@@ -70,8 +70,7 @@ const matches = (route, pin) =>
 
 const refused = (reason, code = 'unsupported') => ({ok: false, code, reason})
 
-// THE PICKED FILES of Contract E. How a file of this type can go: as a picture, as sound (a video and a PDF count
-// with it, because the same providers take the three), as quoted text, or not at all (null).
+// A video or a PDF goes as sound does, because the same providers take the three. null means it cannot go.
 const PICTURES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
 const HEARD = /^(?:audio\/(?:mpeg|mp4|wav|webm|ogg|aac)|video\/(?:mp4|webm|quicktime))$/
 // Packed and office files, which no model reads as words: only a program that takes the message whole.

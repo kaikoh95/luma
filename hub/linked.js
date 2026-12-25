@@ -32,7 +32,7 @@ export class LinkedMac {
       state=await this.link.call('state')
       const peer=this.link.info
       requireThat(peer && state?.self===peer.id && Array.isArray(state.jobs),502,'The linked hub sent an unexpected response.')
-      // Contract 6.4, THE OPPOSITE ORDER: a main computer without v1 is told. The link stays and no write leaves.
+      // While the main computer has no v1 the link stays and no write leaves.
       this.link.old=state.v1!==true
       if(this.link.old) throw mainOld()
     }catch(error){this.link.stopCapture?.();throw error}
@@ -68,7 +68,7 @@ export class LinkedMac {
     if((job.accountRun!==true || job.capacityRun) && !['note','timer'].includes(job.action)) return false
     return eligible(this.hub.device(baseId),job,true)
   }
-  // Contract 5.24, 6: the engine hears that the link was made, moved or lost. hub/server.js sets outward.
+  // The engine hears when the link is made, moved or lost. hub/server.js sets outward.
   linkChanged(){
     try{this.outward?.linkChanged()}catch{}
   }
@@ -79,7 +79,7 @@ export class LinkedMac {
     if(this.peerId) this.lost?.('linked:'+this.peerId)
     this.linkChanged()
   }
-  // made.link of Contract 5.24, 6. It reads the link at each call. No page reaches it: handle() never takes the word.
+  // No page reaches it: handle() never takes the word.
   get madeLink(){
     const fail=(status,code)=>Object.assign(new Error('link_failed'),{status},code==='update_needed'?{code}:{})
     const call=async(path,data,signal)=>{

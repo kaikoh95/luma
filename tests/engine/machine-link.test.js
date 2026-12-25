@@ -1,5 +1,3 @@
-// The link of this machine, its executor over a real store in a folder of the test's own, and the table of work
-// (Contract 5.19). The performers and the programs are doubles.
 import assert from 'node:assert/strict'
 import {existsSync, rmSync} from 'node:fs'
 import {join} from 'node:path'

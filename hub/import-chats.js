@@ -1,6 +1,5 @@
 // @ts-check
-// Contract 5.13, part 9: the chats of today, their marks and files, and the boxes that only a browser can read.
-// Each chat comes to its own account, the owner's and a member's alike (Contract 6.5, IMPORT).
+// Each chat comes to its own account, the owner's and a member's alike.
 import {join as path} from 'node:path'
 import {execution} from '../web/usage-report.js'
 import {retiredProof} from './chat-history.js'
@@ -38,7 +37,7 @@ const textRow = (rows, id, value) => {
   })
 }
 
-// A turn in the form of Contract 5.13, but for its source, which join sets.
+// join sets the source.
 function turnOf(row, machine, delegates) {
   const state = Object.hasOwn(STATES, row.state) ? STATES[row.state] : 'unknown'
   const target = row.target === baseId ? machine : row.target
@@ -166,7 +165,7 @@ export async function read({dir, data, machine, take, account, workspace}) {
   for (const [chat, list] of chats) {
     const of = accounts.get(chat),
       withheld = held.has(chat)
-    // A REF of a phone or of the portal keeps the chat from a connection (Contract Q, 4).
+    // A REF of a phone or of the portal keeps the chat from a connection.
     /** @type {any} join's own default types this as 'none' alone. */
     const refOf = ({self}) =>
       own(self)

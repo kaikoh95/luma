@@ -1,5 +1,3 @@
-// Contract 5.21, THE KEY IN A MOVE AND A BACKUP, and its changes to Contract 4F: real hosts, records, stores and
-// bundles over temporary folders. A profile folder holds local-universe and secrets, and the host lies in its engine.
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync} from 'node:fs'

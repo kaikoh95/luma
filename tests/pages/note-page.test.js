@@ -1,6 +1,3 @@
-// Contract 5.11, 6, and Contract 5.2: the page of notes, mounted by the real shell of both surfaces as app.js and
-// workspace.js mount an entry of window.lumaPages. The store is the real one over a scripted copy and a scripted
-// door. The list and the editor are doubles that draw what they were given.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
@@ -25,7 +22,7 @@ const {productPages} = await import('../../site/public/workspace-products.js')
 
 const one = '11111111-1111-4111-8111-111111111111',
   two = '22222222-2222-4222-8222-222222222222'
-// Two blocks: a text block ends at the first blank line after 200 characters (Contract 5.11, 1).
+// A text block ends at the first blank line after 200 characters, so these are two blocks.
 const text = ['# Plan', '', 'First paragraph. ' + 'word '.repeat(50), '', 'Second paragraph.', ''].join('\n')
 
 // A promise that a test ends when it chooses.
@@ -102,7 +99,6 @@ function world({surface = 'app', path = null, notes = [head(one, 1), head(two, 2
     throw refused('not_found', 404)
   }
 
-  // The copy of a device (Contract 4G) as far as the store reads and writes it.
   function copy() {
     const rows = [],
       outbox = []

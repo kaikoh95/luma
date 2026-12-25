@@ -13,7 +13,6 @@ const served = {
   '/host-plan.js': web('host-plan.js').href,
   './local-key.js': 'data:text/javascript,export const go=()=>{}'
 }
-// The three pages of part 5h are built by other pieces. Each stand-in says that it was loaded and what it was given.
 for (const name of ['universe-list', 'clip-page', 'storage'])
   served[`./${name}.js`] =
     `data:text/javascript,globalThis.loadedPages.push('${name}');` +
@@ -254,7 +253,7 @@ test('a sign-out on the start page clears the copy of the notes and the chat out
   assert.equal(over, true)
 })
 
-test('each entry of part 5h loads its file once and gets the seed of its contract', async () => {
+test('each entry loads its file once and gets the seed of its contract', async () => {
   Object.assign(globalThis, {loadedPages: [], mountedPages: []})
   const entries = entryPages()
   assert.deepEqual(

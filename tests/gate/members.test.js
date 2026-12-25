@@ -1,5 +1,3 @@
-// Contract 6.5: a member at the one door. The closed list, the People grant and where a member's turn may go.
-// A real host in a temporary folder and the real gate over the real journal. All of it is made up.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {openEngine} from '../../hub/cutover.js'

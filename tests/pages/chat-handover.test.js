@@ -1,5 +1,3 @@
-// Contract 5.13, part 9, HAND-OVER BY THE PAGE: web/chat-handover.js over the client of a page, the door of a real
-// host in a temporary folder and the made-up profile of tests/support/chats-profile.js.
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import test from 'node:test'

@@ -1,5 +1,3 @@
-// Contract 5.21, THE PAGE: Universes opens on the map. The dialogs and the loading state are the real files. The
-// door, the shell, the graphs and the page of one graph are doubles that record what they are asked.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
@@ -42,7 +40,6 @@ const many = count => Array.from({length: count}, (_, n) => universe(n))
 const linkedOne = (n, more = {}) =>
   universe(n, {origin: 'linked', place: 'Synced', can: {...ALL, disconnect: true}, ...more})
 
-// The page in a document, over a door that answers knowledge.list as Contract 5.21 says.
 async function mounted({
   universes = many(3),
   linked = {state: 'none', until: null},

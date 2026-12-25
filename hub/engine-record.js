@@ -1,5 +1,4 @@
-// Contract 4B: the record of a host, <dir>/host.json. It holds nothing secret. The secrets, the machine ID among
-// them, stay in the secrets port.
+// host.json holds nothing secret: the secrets, the machine ID among them, stay in the secrets port.
 import {createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, randomUUID} from 'node:crypto'
 import {existsSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'

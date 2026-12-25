@@ -1,6 +1,4 @@
-// Contract W: the one gate. Every effect, launch, model call, held read and sent result passes check().
-// It reads the channel, performs no effect and never waits. It writes nothing: what must be kept comes back
-// as entries and changes, and the caller appends them.
+// Every effect, launch, model call, held read and sent result passes check(), which performs no effect, never waits and writes nothing.
 import {allowed as allowedFull, fullMode, hasUnproven, unallowedFull} from './step-marks.js'
 import {isSystem} from './universe-walk.js'
 import {mayGoWhole} from './engine-routes.js'
@@ -145,8 +143,7 @@ const textsIn = value =>
 const draftOf = operation => 'draft_' + operation.slice(3)
 const onMachine = row => row.effect === 'read' && row.executors?.[0] === 'machine'
 const final = run => !['running', 'waiting'].includes(run.state) && !(run.state === 'blocked' && !run.reason)
-// A step of a workflow hands its result to the next, which carries what was read (Contract W, NEEDS A PRESS).
-// The only actions that ask also in the owner's own run in full.
+// These ask even in the owner's own run in full, because a workflow step hands what was read to the next.
 const ALWAYS_ASKS = ['devices.unpair', 'items.delete', 'trust.manage', 'handoffs.standing_approval']
 const restrictedStep = (view, runId, row, input) => {
   if (row.id !== 'tasks.run' || !runId) return false
@@ -342,7 +339,6 @@ export function createGate(parts) {
     no('needs_person', '4', {say: registry.pointer?.(row.id) ?? null})
   }
 
-  // 4b and 4c.
   function scope4(row, rights) {
     if (!rights.actions.has(row.id) || !rights.scopes.has(row.scope)) no('scope_needed', '4')
     if (row.second !== 'none' && !rights.scopes.has(row.second)) no('scope_needed', '4')
@@ -358,12 +354,11 @@ export function createGate(parts) {
     return only !== 'none' && !only.includes(machine)
   }
 
-  // 4d: a named machine or provider, then any other target.
   function target4(view, row, rights, requester, input, target, runId = null, opening = null) {
     const {machine, provider, universe} = askOn(row.id, input, machineId)
     if (typeof machine === 'string') {
       const known = catalogue.machine(machine)
-      // Contract 6.5: a member acts on a device of another account only as the People grant says, action by action.
+      // A member acts on a device of another account only as the People grant says, action by action.
       const lent = rights.devices?.get(machine)
       if (!known || (known.account !== requester.account.id && !lent)) no('not_found', '4')
       if (rights.devices && !lent?.has(row.id)) no(lent ? 'scope_needed' : 'not_found', '4')
@@ -389,7 +384,7 @@ export function createGate(parts) {
       const item = products.item(view, {kind: target.kind, id: target.id})
       if (!item || !rights.automations.get(row.scope)?.has(sha(item.body))) no('not_found', '4')
     } else if (target.kind === 'draft') {
-      // A draft is judged by its note. The draft of a new note is left to 5a.
+      // A draft is judged by its note.
       const note = view.draft(target.id)?.target.id
       if (note && note !== 'new' && outside(note)) no('not_found', '4')
     } else if (
@@ -400,7 +395,6 @@ export function createGate(parts) {
     }
   }
 
-  // 4e to 4g
   function ceiling4(view, row, input, door, runId, asStep) {
     if (door && row.door[door] === 'no') no('unsupported', '4')
     if (row.id === 'tasks.run' && door === 'paired' && input.machine === machineId) no('unsupported', '4')
@@ -420,7 +414,7 @@ export function createGate(parts) {
     if (run.restrictedTo !== 'none' && !run.restrictedTo.includes(input.machine)) no('not_found', '5')
   }
 
-  // 4j: a schedule that was imported may use no more than it could before. The later points ask it again.
+  // A schedule that was imported may use no more than it could before. The later points ask it again.
   const within4j = (view, runId, row, input) => {
     if (!withinCeiling(view, runId, {action: row.id, input, machine: machineId})) no('unsupported', '4')
   }
@@ -438,7 +432,6 @@ export function createGate(parts) {
     return item
   }
 
-  // 4i: a start by a schedule, and a start that the owner makes about a schedule or a goal.
   function start4i(ctx, about) {
     const {view, call} = ctx
     const {requester, channel} = call
@@ -515,7 +508,6 @@ export function createGate(parts) {
       return [...new Set((open.length ? open : made.slice(-1)).map(launch => launch.launch.machine))]
     }
     if (!run.calls.length) return []
-    // A step of a turn: the host of its newest call and the machine that the request names (Contract 5.21).
     const asked = view.operation(run.operation)
     return turnReaders({
       host: view.call(run.calls.at(-1)).route.host,
@@ -555,8 +547,7 @@ export function createGate(parts) {
     }
   }
 
-  // 5c. A query that two items fit is no refusal: its candidates become a choice.
-  // A reference behind its row would make a card that can only be refused later.
+  // A query that two items fit is not refused: its candidates become a choice.
   function fresh5(view, input) {
     for (const [index, {kind, id, revision}] of (input.references ?? []).entries()) {
       if (revision === undefined || revision === null) continue
@@ -775,10 +766,7 @@ export function createGate(parts) {
     return all.find(step => fullMode(step.mode)) ?? all[0] ?? null
   }
 
-  // ---------------------------------------------------------------- Approve for this chat (Contract 6.8)
-  // The owner's press on one card allowed this action for the rest of the chat: for a step of the owner's own turn in
-  // that chat and for nobody else. It has ended with a null setting (Stop, taken back, a move, a sign-out), with the
-  // chat, and with a restore of a backup that held it.
+  // An approval for the chat covers only a step of the owner's own turn in that chat.
   function chatApproved(view, row, requester, runId, origin, machine = null, input = null) {
     if (origin !== 'step' || requester.account.standing !== 'owner') return false
     const action = chatApprovalOf(view, {action: row.id, requester, run: runId, origin})
@@ -821,7 +809,7 @@ export function createGate(parts) {
       ?.operations.map(id => view.operation(id))
       .some(earlier => earlier?.origin === 'step' && earlier.action === action)
 
-  // THE EXACT INSTRUCTION: what exactCall gives, where the catalogue says that the words are this command.
+  // What exactCall gives, where the catalogue says that the words are this command.
   const exactly = (view, runId, row, input) =>
     exactCall(view, runId, {action: row.id, input, origin: 'step', machine: machineId})
 
@@ -835,7 +823,7 @@ export function createGate(parts) {
     )
   }
 
-  // THE OWNER'S OWN COMMAND. step says that a run asked for it, and else the owner typed it. flagged is CALL.review,
+  // Step says that a run asked for it, and else the owner typed it. flagged is CALL.review,
   // and reviewed that of the admission of the run. first says that no operation of the action may stand in the run.
   function ownCommand(view, {row, input, requester, runId, step, flagged, reviewed, first}) {
     if (!row.id.startsWith(DEVICE_RUN) || ALWAYS_PRESSED.includes(row.id) || !ownersHand(requester)) return false
@@ -878,8 +866,7 @@ export function createGate(parts) {
     )
   }
 
-  // Contract 5.25, THE GATE: the facts of one call, as covers of connector-standing.js is asked them. It decides,
-  // and this hands over what the view says. Answers the grant, or null where the press stays.
+  // Answers the standing grant, or null where the press stays.
   function standingOf(view, {row, input, target, requester, rights, origin, runId, chat, staged}) {
     const connection = connectionOf(requester)
     const name = nameOf({row, input, target})
@@ -938,7 +925,7 @@ export function createGate(parts) {
     return item ? {kind, id, revision: revision ?? item.revision, sha: shaOf(item)} : null
   }
 
-  // What a call weighs for its route. Only an ask sends a file (THE PICKED FILES), and size alone counts them.
+  // What a call weighs for its route. Only an ask sends a file, and size alone counts them.
   function sizeOf(view, row, input, requester) {
     if (row.id !== 'luma.ask') return {bytes: Buffer.byteLength(canonical(input)), images: 0, audio: 0}
     const size = routes.size(view, {input, requester})
@@ -994,10 +981,7 @@ export function createGate(parts) {
     return chosen.route
   }
 
-  // Contract H, limited: the machines that alone may read what the owner's run had read when it drafted a note, else
-  // null. A saved note carries no restriction, so the owner is told before the Save. A card that is made again says
-  // what the first card of the draft said, however much more the run has read since.
-  // A step of a workflow that is outside what its run may hand on says so on its card too.
+  // A saved note carries no restriction, so the card tells the owner before the Save which machines alone may read what the run had read.
   function limitedOf(view, row, input, requester, review, runId, operation) {
     if (restrictedStep(view, runId, row, input)) return [...view.run(runId).restrictedTo]
     if (!NOTE_DRAFTS.includes(row.id) || fromConnection(requester)) return null
@@ -1263,14 +1247,14 @@ export function createGate(parts) {
     const row = registry.action(call.action)
     if (!row) no('invalid_input', '4', {at: 'action'})
     if (about && fromConnection(requester)) no('invalid_input', '4', {at: 'about'})
-    // What a restricted source gave becomes a note only by the owner's Save (Contract W, 7).
+    // What a restricted source gave becomes a note only by the owner's Save.
     if (
       NOTE_DRAFTS.includes(row.id) &&
       !fromConnection(requester) &&
       (view.run(call.run)?.restrictedTo ?? 'none') !== 'none'
     )
       admission.review = true
-    // A workflow's draft is always shown (Contract 5.18, 4).
+    // A workflow's draft is always shown.
     if (row.id === 'automations.draft') admission.review = true
     const rights = access.rights(view, requester)
     offered4(row, requester, asStep, rights.all)
@@ -1279,7 +1263,7 @@ export function createGate(parts) {
     const input = isObject(call.input) ? call.input : {}
     target4(view, row, rights, requester, input, targetFrom(row, input), call.run, call.universe)
     ceiling4(view, row, input, doorOf(view, admission, requester), call.run, asStep)
-    // 4h: of all steps only one of an ask opens a child run.
+    // Of all steps only a step of an ask opens a child run.
     const opener = view.operation(view.run(call.run)?.operation)?.action
     if (row.id === 'automations.run' && asStep && !(origin[0] === 'step' && opener === 'luma.ask'))
       no('unsupported', '4')
@@ -1438,7 +1422,7 @@ export function createGate(parts) {
             pressNeeded(view, row, requester, input, admission.review, call.run, flagged, rights.all))
         ? 'press'
         : 'none'
-    // NEEDS A PRESS: asked here, once, and nowhere else at this point.
+    // A need for a press is asked here, once, and nowhere else at this point.
     const standing =
       needs === 'press' && fromConnection(requester)
         ? standingOf(view, {
@@ -1643,7 +1627,7 @@ export function createGate(parts) {
       if (back) return yes(ctx, {...answer, ...back})
       if (ownerSurface(requester)) return yes(ctx, {...answer, ...attempt(view, stored)})
     }
-    // Contract 6.8: the owner's Stop of a run ends the approval of its chat.
+    // The owner's Stop of a run also ends the approval of its chat.
     if (['stop', 'withdraw'].includes(entry) && stored && ownersHand(requester))
       return yes(ctx, {...answer, entries: chatApprovalEnd(view, stored.run)})
     return yes(ctx, answer)
@@ -2172,7 +2156,7 @@ export function createGate(parts) {
     const hidden = ['paired', 'hosted'].includes(channel?.via) && ['0', '1', '2'].includes(error.check)
     const code = hidden ? 'not_connected' : error.code
     const connection = kinds.includes(requester.kind) ? (connectionOf(requester) ?? 'none') : 'none'
-    // A count of 0 is a refusal over the rate that has no row of its own (Contract L, OVER THE RATE).
+    // A count of 0 is a refusal over the rate, which has no row of its own.
     const row =
       error.count === 0
         ? {entries: []}

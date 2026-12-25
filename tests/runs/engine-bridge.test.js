@@ -1,4 +1,3 @@
-// The way back from a provider in a run (Contract M, BRIDGE).
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {createBridge} from '../../hub/engine-bridge.js'

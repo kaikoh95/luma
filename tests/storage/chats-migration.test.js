@@ -1,5 +1,4 @@
-// The class chat alone moves into the new store (Contract 5.4, PROOF, and Contract 5.13, part 9): the made-up profile
-// of tests/support/chats-profile.js from its three sources. The hand-over goes one way, so there is no way back.
+// The hand-over of chats goes one way, so there is no way back.
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {join as path} from 'node:path'
@@ -98,7 +97,7 @@ test("the synthetic profile: turns, archives and the retired list from the coord
   assert.deepEqual((await app.client.call('chats.list', {})).boxes, [{box: BOX, state: 'done'}])
 })
 
-test('proof 1 of Contract 5.4 holds for the profile with import-chats.js, and there is no way back', async t => {
+test('the read-back proof holds for the profile with import-chats.js, and there is no way back', async t => {
   const {dir} = await profileFolder(t)
   const got = await importProof(t, {from: dir})
   assert.deepEqual(got.places, [])

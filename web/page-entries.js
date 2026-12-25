@@ -1,9 +1,6 @@
 // @ts-check
-// The pages of Universes, Clipboard and Storage in both shells (Contracts 5.21 and 5.22). Each file exports mount
-// itself, and a shell mounts an entry only while its class stands at v1, so nothing of them loads before.
 
-// The three files are built by part 5h and may be merged after this one. Each address is cast to a string, so that
-// the checker does not look for a file that is not there yet. It stays one quoted address, as the portal stamps it.
+// Each address is cast to a string, so the type checker does not follow it, and stays one quoted address, as the portal stamps it.
 export function entryPages() {
   return {
     universes: {class: 'knowledge', load: () => import(/** @type {string} */ ('./universe-list.js'))},
@@ -28,8 +25,8 @@ export function universeGo(id) {
 }
 
 /**
- * The takes of this device for Storage, from the journal of Contract 5.12. Null where the surface has no journal:
- * the class media stands at today.
+ * The takes of this device for Storage, from the journal. Null where the surface has no journal: the class media
+ * stands at today.
  * @param {{state: () => any, scope: () => string, load?: () => Promise<any>, clock?: {now(): number}, newId?: () => string}} parts
  * @returns {(() => Promise<{id: string, title: string, size: number, at: number, state: string}[]>) | null}
  */

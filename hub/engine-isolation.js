@@ -1,6 +1,5 @@
 // @ts-check
-// What stays apart: the data rule of Contract Q over the item rows of Contract J. A pure part: it reads the view it
-// is given and writes nothing. Who has which right is access's to say.
+// Who has which right is for access to say: this part only keeps data apart.
 import {fromConnection} from './engine-contract.js'
 import {sha} from './engine-identity.js'
 import {computersOf} from './universe-home.js'
@@ -21,8 +20,7 @@ export const restriction = rows =>
     'none'
   )
 
-// Contract 5.21, IN A TURN: the machines that read an owner's turn. The host of the route and the target machine, which
-// is the coordinator's own where the request names none. Each stands once. Nobody else writes this rule down.
+// The host of the route and the target machine, which is the coordinator's own where the request names none, each once.
 export const turnReaders = ({host, target, coordinator}) =>
   [...new Set([host, target ?? coordinator])].filter(machine => machine !== null && machine !== undefined)
 

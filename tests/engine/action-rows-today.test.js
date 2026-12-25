@@ -48,7 +48,6 @@ test("each action of today is offered to every turn, to the owner's turns or to 
     'connectors.call',
     'workflows.save',
     'screens.control',
-    // Contract 6.8: the command in words, for the owner's own turns.
     'machines.command'
   ]
   const none = [

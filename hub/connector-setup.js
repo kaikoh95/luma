@@ -1,9 +1,5 @@
 // @ts-check
-// Contract 5.6, part 3: the commands of the owner's two surfaces for connections. A change that needs proofs becomes a
-// job of hub/connector-proof.js, which calls commit once every proof is there. A pause, a disconnect, a narrowing and
-// turning Connections off need nothing. It writes through the host alone and logs nothing.
-// Contracts 5.25 and 5.26: a standing grant is given singly by the grant steps and taken back at once, a connection
-// may stop by itself after a time without the portal, and the hosted door is an argument that is null without it.
+// A pause, a disconnect, a narrowing and turning Connections off need no proof.
 import {NO_ACCOUNT} from './connections.js'
 import {createInstaller, INSTALLABLE} from './connector-install.js'
 import {addLines, agentRows, allowWords, grantLines, programName, reportOf} from './connector-rows.js'
@@ -26,7 +22,6 @@ const PRESS_SWITCHES = {
 }
 const GRANT_STEPS = ['idle', 'machine', 'account-link', 'backup']
 const PLAIN_HOLDS = ['owner', 'declines', 'portal-away']
-// The five press switches in the order of Contract 5.25, each with its words as an offer.
 const STANDINGS = {
   reasoning_start: 'Ask a provider on one machine',
   task_and_workflow_start: 'Start one workflow or goal as it stands now',
@@ -83,7 +78,6 @@ function exactly(input, names, at = null) {
   if (missing !== undefined) refuse('invalid_input', missing)
 }
 
-// The caps of Contract N, by name: any part of them, each a number or a group of numbers.
 function limitsOf(given) {
   if (given === null) return null
   const within = (value, usual) =>
@@ -172,7 +166,6 @@ export function createSetup({
     return {universes: told(universes), automations: told(automations)}
   }
 
-  // AGENTS of Contract 5.6, with what the door knows of each connection.
   function agents(view) {
     const served = {},
       seen = {},
@@ -185,7 +178,6 @@ export function createSetup({
     const standings = Object.entries(STANDINGS).map(([name, words]) => ({name, words}))
     // The check of the system closes nothing: what it found stands as words beside the switches.
     const check = gates.result('press-needs-presence') === 'passed' ? null : NO_GATE
-    // contact and tells are for the rows of part 5i: the time without the portal, and whether the portal is told.
     /** @type {any} */
     const facts = {
       view,
@@ -660,7 +652,7 @@ export function createSetup({
     return {report}
   }
 
-  // ONE CLICK, from the Mac app alone: the program gets its entry through its own command and then all that the owner
+  // One click, from the Mac app alone: the program gets its entry through its own command and then all that the owner
   // has. Nothing runs before the press, and only the app's own pipe can give it.
   async function install({requester, input}) {
     exactly(input, ['program'])
@@ -858,7 +850,6 @@ export function createSetup({
     return {switches, bound}
   }
 
-  // Contract 5.25, GIVING: one grant.
   async function stand({view, products, requester, input}) {
     exactly(input, ['connection', 'revision', 'name', 'covers'])
     const {connection: id, revision, name} = input
@@ -888,7 +879,7 @@ export function createSetup({
     })
   }
 
-  // TAKING BACK.
+  // Taking back.
   async function unstand({requester, input}) {
     exactly(input, ['connection', 'revision', 'grant'])
     const {connection: id, revision, grant} = input
@@ -898,7 +889,7 @@ export function createSetup({
     return atOnce(requester, id, moved, {switches})
   }
 
-  // WITHOUT THE PORTAL: a shorter time only takes away, a longer one and none are given by the grant steps.
+  // Without the portal a shorter time only takes away, a longer one and none are given by the grant steps.
   async function awayEntry({view, requester, input}) {
     exactly(input, ['connection', 'revision', 'after'])
     const {connection: id, revision, after} = input
@@ -919,7 +910,7 @@ export function createSetup({
     })
   }
 
-  // Contract 5.26, COMMANDS. Without the hosted side each of the three answers unsupported.
+  // Without the hosted side each of these three answers unsupported.
   /** @returns {any} */
   const hostedSide = () => hosted ?? refuse('unsupported')
   async function hostedEntry({requester, input}) {

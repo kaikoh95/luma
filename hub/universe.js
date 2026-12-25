@@ -127,7 +127,7 @@ function linkedStore(input,fetcher){
     scope!==claims.iss+'/'+claims.sub || !Number.isSafeInteger(expires) || expires>claims.exp*1000) throw Error()
   return universeSupabase({jwt,subject:claims.sub,project},fetcher)
 }
-// Contract 5.21: the keeper hears of a commit and of each change of access. Nothing waits for it.
+// The keeper hears of a commit and of each change of access, and nothing waits for it.
 const teller=hub=>origin=>{
   try{Promise.resolve(hub.adapters?.knowledge?.changed(origin)).catch(()=>{})}catch{}
 }
@@ -543,8 +543,6 @@ export function universeSources({dir,hub,keychain,fetcher=fetch}){
   }
 }
 
-// Contract 6.7: Suggest theme asks through the engine's one port. Its instruction stands where it stood, at the
-// call in classify.
 async function suggestTheme(hub,self,prompt){
   const made=await hubHelper(hub,{self,purpose:'theme',
     input:{system:prompt.system||null,user:prompt.user,schema:prompt.format??null}})

@@ -1,6 +1,3 @@
-// The programs that an owner installed, run as the owner's own (Contract 5.19). createPrograms answers the
-// port provider of Contract U. It imports no adapter and no find: a caller hands both in.
-//
 // Each program runs in a process group of its own, and 'stopped' is said only when that group is empty.
 import {spawn as nodeSpawn} from 'node:child_process'
 import {randomBytes} from 'node:crypto'

@@ -1,4 +1,4 @@
-// Contract 6.3: notes, clips and Universes have one store, and no old one is written when it cannot be reached.
+// No old store is ever written when the new one cannot be reached.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'

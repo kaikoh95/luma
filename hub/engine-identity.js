@@ -1,5 +1,5 @@
 // @ts-check
-// Contract I: canonical form, digests, operation IDs and keys. Pure, and it imports no Luma file.
+// Pure, and it imports no Luma file.
 import {createHash, createHmac} from 'node:crypto'
 
 const depthLimit = 12

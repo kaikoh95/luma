@@ -1,6 +1,5 @@
 // @ts-check
-// Contract 5.4, IMPORT of the local Universe.
-// It stays sealed: its ciphertext is carried and its key is not read.
+// The local Universe stays sealed: its ciphertext is carried and its key is not read.
 import {join} from 'node:path'
 import {addItem, bundleFile, derived, isId, names} from './workspace-import.js'
 

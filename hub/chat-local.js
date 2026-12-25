@@ -1,6 +1,5 @@
 // @ts-check
-// Contract 5.13, LOCAL: which chats stay on this machine. cloud.localWork of today's store stays the one record of the
-// owner's choice (hub/local-work.js), so this is a port over it and holds nothing of its own.
+// cloud.localWork stays the one record of the owner's choice, so this holds nothing of its own.
 import {baseId} from './coordinator.js'
 import {markLocalChat} from './local-work.js'
 

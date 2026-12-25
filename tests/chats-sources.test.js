@@ -1,4 +1,3 @@
-// Contract 5.15, chats.source and chats.artefact: the bytes and text behind a citation or a file card.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createSources} from '../hub/chat-sources.js'

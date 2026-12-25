@@ -1,6 +1,5 @@
 // @ts-check
-// Contract 5.4, IMPORT of what the earlier version counted, and Contract 5.10, THE IMPORTED BLOCK. The key usage comes
-// in whole as one row that nothing of the engine writes again.
+// The usage key comes in whole as one row that the engine never writes again.
 import {addRow, isObject, textSha, unread} from './workspace-import.js'
 import {canonical} from '../web/workspace-crypto.js'
 

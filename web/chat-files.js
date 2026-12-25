@@ -2,7 +2,7 @@
 // A file of a chat in the page. It goes up in pieces, as a file of a note does, and comes back the same way. A sent
 // message shows a picture as a picture and every other file as a row with its preview.
 
-// The piece of Contract 4G (hub/workspace-uploads.js chunkSize).
+// Same as chunkSize of hub/workspace-uploads.js.
 const PIECE = 384 * 1024
 const PICTURE = /^image\/(?:png|jpeg|gif|webp)$/
 

@@ -1,4 +1,4 @@
-// The clock and random ports of Contract P. A scripted clock moves only in advance().
+// A scripted clock moves only in advance().
 import {createHash} from 'node:crypto'
 
 // Lets what a timer woke run to its next wait, so that a sleep started there is seen before the next one is picked.

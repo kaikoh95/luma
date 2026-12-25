@@ -1,4 +1,3 @@
-// Contract 5.22, CLIPS and THE HOME OF THE STORE, and put, drop and strays of Contract 4G. All data is made up.
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {existsSync, mkdirSync, rmSync, writeFileSync} from 'node:fs'

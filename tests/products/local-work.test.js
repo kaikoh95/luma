@@ -1,4 +1,3 @@
-// Contract 5.11, 4: local work over the rows of notes.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {baseId} from '../../hub/coordinator.js'

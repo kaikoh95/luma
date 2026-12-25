@@ -1,8 +1,6 @@
 // @ts-check
-// The page while Luma prepares, and when it cannot open (Contract 6.2). It asks /v1/start once a second, says
-// what happens and how far it is, and goes to Home by itself when the hub is ready.
 
-// The words of Contract 6.2. `next` is the one next step.
+// next is the one next step.
 const FAULTS = {
   space: {says: 'Luma needs {n} more free on this disk.', next: 'Make room, then open Luma again'},
   copy: {says: 'The copy of your data could not be made. Nothing was changed.', next: 'Try again'},
@@ -64,7 +62,6 @@ function draw(document, choose) {
   safe.textContent = 'You can close Luma at any time. Nothing is lost, and it goes on where it stopped.'
   fault.append(says, next, more)
   fault.hidden = bar.hidden = true
-  // Contract 6.6, THE OLD MARK: the two answers, and what the owner has to know before either.
   const stays = make('div', 'start-stays')
   const warning = make('p', 'stays-warning')
   const told = make('p', 'stays-told', 'status')

@@ -1,6 +1,4 @@
 // @ts-check
-// Sign-in at the hosted Worker (Contract 5.26, part 2): the pure checks. OAuth 2.1 with PKCE S256, clients known
-// by their Client ID Metadata Document alone. The routes, the object and the poll are site/connector/worker.js.
 // A refusal carries the code of OAuth and nothing that the client sent.
 import {isPrivate} from './address.js'
 

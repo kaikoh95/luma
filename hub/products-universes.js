@@ -1,7 +1,5 @@
 // @ts-check
-// The Universe rows behind the product port (Contract M, Contract 5.21, ELIGIBLE and THE KIND). It reads alone: a graph
-// is edited by today's client, and the rows are made from it. Who may read is told by allowed (Contract Q). The text of
-// an entry is data: nothing here reads an instruction out of it.
+// The text of an entry is data: nothing here reads an instruction out of it.
 import {limits} from './engine-contract.js'
 import {sha} from './engine-identity.js'
 import {restriction} from './engine-isolation.js'
@@ -43,7 +41,7 @@ export function universesKind({clock, index = createIndex()}) {
     return Boolean(row) && allowed(row)
   }
 
-  // An ITEM of an entry. It is restricted by its own row and by that of its Universe (Contract M).
+  // An entry is restricted by its own row and by that of its Universe.
   const given = (view, row, value, omitted = 0) => ({
     kind: row.kind,
     author: row.draftedBy ?? row.author,
@@ -56,7 +54,6 @@ export function universesKind({clock, index = createIndex()}) {
     sources: []
   })
 
-  // ---- search (Contract M, SEARCH)
   const wordsOf = wanted =>
     [...new Set(wanted.toLowerCase().match(/[\p{L}\p{N}]+/gu))].filter(word => [...word].length >= 3)
 
@@ -88,8 +85,7 @@ export function universesKind({clock, index = createIndex()}) {
     return null
   }
 
-  // An entry with foundOn is found only where each reader is in it. Asking for the same row held to foundOn asks each
-  // reader without naming one (Contract 5.21).
+  // An entry with foundOn is found only where each reader is in it. Asking for the row held to foundOn asks each reader without naming one.
   const found = (allowed, row) =>
     allowed(row) && (!row.body.foundOn || allowed({...row, restrictedTo: row.body.foundOn}))
 

@@ -1,6 +1,5 @@
 // @ts-check
-// Contract 5.6, part 1: the coordinator's side of the grant challenge of Contract 5.5. The verifier of a challenge stands
-// in the closure of its own open() alone, so that no answer, error or log can carry it. This file logs nothing.
+// The verifier stays in the closure of its own open(), so no answer, error or log can carry it. This file logs nothing.
 import {createHash} from 'node:crypto'
 import {canonical} from './engine-identity.js'
 
@@ -12,7 +11,7 @@ const compared = ['kind', 'grant', 'connection', 'revision', 'shown']
 const hex = value => createHash('sha256').update(value).digest('hex')
 const failure = code => Object.assign(new Error('The challenge did not finish.'), {code})
 
-// THE CUT. The text for the portal fits in 8,000 bytes: the longest lines are cut first, and then lines at the end are
+// The text for the portal fits in 8,000 bytes: the longest lines are cut first, and then lines at the end are
 // folded into one. What is left out is named by size or number and by the digest of the whole. face.lines are in NFC.
 function shownText(face) {
   const text = lines => canonical({...face, lines})
@@ -86,7 +85,7 @@ export function createChallenges({send, site, clock, random}) {
         label,
         lines: lines.map(line => ({label: line.label, text: line.text.normalize('NFC')}))
       })
-      // The portal takes the 64 characters alone, without the name of the hash that Contract I puts before them.
+      // The portal takes the 64 characters alone, without the hash name before them.
       const mine = {kind, grant: grant.replace(/^sha256:/, ''), connection, revision, shown: hex(text)}
       const expires = clock.now() + lifetime,
         over = new AbortController()

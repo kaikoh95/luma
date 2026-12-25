@@ -1,4 +1,3 @@
-// The coordinator's side of a machine run (Contract M), over the run handle, the world and its scripted machines.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {limits} from '../../hub/engine-contract.js'

@@ -1,5 +1,4 @@
-// Contract 5.21, the strict rule of localUniverse: never a fresh graph where one may have been. The folder is
-// made up and holds nothing of a person.
+// localUniverse never lays a fresh graph where one may have been.
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {existsSync, readFileSync, readdirSync, rmSync, statSync} from 'node:fs'

@@ -1,6 +1,4 @@
-// Contract 4F, BACKUP, RESTORE, MOVE: a workspace goes to another host or comes back on an empty one. Nothing is
-// promoted before the destination holds all of it, and the portal's one conditional update lets one host through.
-// A run that was cut off uses the values that stand in the record, so the same calls give the same answers.
+// Nothing is promoted before the destination holds all of it, and a run that was cut off repeats the same calls from the values in the record.
 import {randomUUID} from 'node:crypto'
 import {existsSync, readFileSync} from 'node:fs'
 import {mkdir, open, readdir, readFile, rename, rm, writeFile} from 'node:fs/promises'
@@ -22,7 +20,6 @@ const listed = row => row.body?.files ?? []
 
 // ---------------------------------------------------------------- what a bundle of a host holds
 
-// The row of the document of the local Universe, by the ID that the import gives it (Contract 5.21, IDS).
 const documentId = derived('local-universe')
 const hostRow = (id, value) => ({table: 'host', id, revision: 0, text: JSON.stringify(value)})
 
@@ -32,7 +29,6 @@ const rowsOf = ({log, items}, secret, tombstones, pack, household) => [
   hostRow('operation', secret.toString('base64')),
   ...(pack ? [hostRow('universe', pack.envelopes)] : []),
   ...(tombstones ? [hostRow('tombstones', tombstones)] : []),
-  // Contract 6.6, HOUSEHOLD: what hub/portable.js householdOf names, and nothing of WHAT IT NEVER HOLDS.
   ...(household ? [hostRow('household', household)] : [])
 ]
 
@@ -43,7 +39,7 @@ function linkedOf(rows) {
   return linked
 }
 
-// LINKED ROWS NEVER GO INTO A BUNDLE: neither they nor the uprev texts of their entries.
+// Linked rows never go into a bundle: neither they nor the uprev texts of their entries.
 function withoutLinked(items) {
   const linked = linkedOf(items.filter(item => item.table === 'universes').map(item => JSON.parse(item.text)))
   if (!linked.size) return items
@@ -87,7 +83,7 @@ function filesOf({items}, pack) {
   for (const row of rows('media')) if (row.body?.pieces) files.set(row.id, null)
   for (const row of rows('universes'))
     if (!pack || row.id !== documentId) for (const file of listed(row)) files.set(file.id, null)
-  // A clip lists one file (Contract 5.22).
+  // A clip lists one file.
   for (const row of rows('clips')) if (row.file) files.set(row.file.id, null)
   for (const row of rows('uploads')) if (row.state === 'open' || row.state === 'paused') files.set(row.file, row)
   return files
@@ -144,7 +140,6 @@ async function write({out, bundle, purpose, record, snapshot, uploads, recipient
   })
 }
 
-// household is the HOUSEHOLD of Contract 6.6. A host that the assembly made gives its own.
 export async function backup({host, out, recipients, universe = null, household = host.household?.() ?? null}) {
   const {record, store} = host.inside
   if (existsSync(out)) throw new Error('bundle_exists')
@@ -298,7 +293,7 @@ const lockedOf = bundle =>
     .filter(row => row.table === 'universes')
     .map(row => row.id)
 
-// The PACK of a bundle (Contract 5.21), or null where its host handed in no CARRY or had no local Universe.
+// null where the host handed in no CARRY or had no local Universe.
 function packOf(bundle) {
   const rows = bundle.rows()
   const envelopes = rows.find(row => row.table === 'host' && row.id === 'universe')
@@ -354,7 +349,6 @@ export async function restore({dir, from, recovery, secrets, portal = null, fenc
   let bundle = stands ? await read() : null
   if (stands) judgeBlank(dir, bundle.head.bundle)
   await step(1)
-  // 2
   bundle ??= await read()
   await step(2)
   // With a CARRY and an envelope for this recipient the key of the local Universe comes.
@@ -363,7 +357,6 @@ export async function restore({dir, from, recovery, secrets, portal = null, fenc
   const backupAt = bundle.inventory.madeAt
   const answer = epoch => ({epoch, backupAt, lost: lostBy(backupAt, locked), locked})
 
-  // 3
   await mkdir(dir, {recursive: true, mode: 0o700})
   const record = await openRecord({dir, secrets, program, incoming: true})
   if (record.phase === 'active') return answer(record.epoch)
@@ -753,11 +746,7 @@ async function movedTo(folder) {
   return join(folder, newest)
 }
 
-/**
- * The doors of a move (Contract 6.6, MOVE), for the owner in the app alone. incoming is the folder beside the engine
- * that runs, which the next start puts in its place. portal answers null where there is no portal account. backups
- * are those of hub/backup-doors.js, and open is its openBackup.
- */
+/** For the owner in the app alone. The next start puts the incoming folder in the engine's place. */
 export function createMoveDoors({
   host,
   dir,

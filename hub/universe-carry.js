@@ -1,6 +1,5 @@
 // @ts-check
-// Contract 5.21, THE KEY IN A MOVE AND A BACKUP: the local Universe of a profile as a PACK for a bundle, and a PACK
-// written into the profile of a new host. The key goes only into envelopes. It stands in no log, no error and no row.
+// The key goes only into envelopes: it stands in no log, no error and no row.
 import {createHash, randomUUID} from 'node:crypto'
 import {mkdir, open, readFile, readdir, rename, rm} from 'node:fs/promises'
 import {join} from 'node:path'

@@ -1,4 +1,4 @@
-// Contract PIPE, the one reader of standard input. Nothing here logs: a line holds secrets.
+// Nothing here logs: a line holds secrets.
 import {PassThrough} from 'node:stream'
 
 const LIMIT = 65536
@@ -6,7 +6,7 @@ const KEPT = 16
 const SECRET = /^[A-Za-z0-9_-]{32,128}$/
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const FIELDS = ['type', 'token', 'proof', 'instance', 'linkKey']
-// wrapKey may be left out: a writer of step 4 does not send it.
+// wrapKey may be left out, because an older writer does not send it.
 const OPTIONAL = ['wrapKey']
 const utf8 = new TextDecoder('utf-8', {fatal: true})
 const failed = () => new Error('no_start_line')

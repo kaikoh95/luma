@@ -1,4 +1,3 @@
-// Contract 5.16, 5: the kind of diagrams and the rebase, compare and read-back of a note's draft.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createProducts} from '../../hub/engine-products.js'

@@ -1,5 +1,4 @@
-// The choices of provider and model (Contract 5.8): their names and forms, the order in which they are read, and
-// the one writer. Pure and synchronous: it reads the view it is given and answers what to append.
+// Pure and synchronous: it reads the view it is given and answers what to append.
 
 import {sensitive} from './agent-handoffs.js'
 import {canonical, machineId, sha} from './engine-identity.js'
@@ -54,8 +53,6 @@ const isPin = value =>
   textOrNull(value.mode)
 const hex24 = value => sha(value).slice('sha256:'.length, 'sha256:'.length + 24)
 
-// ---------------------------------------------------------------- names
-
 const subject = value => /^[A-Za-z0-9_.:-]{1,128}$/.test(value)
 const ROUTES = {
   chat: subject,
@@ -79,8 +76,6 @@ function parse(name) {
   if (!machineId(machine).ok || !typeOf(provider)) return null
   return {kind: group, machine, provider}
 }
-
-// ---------------------------------------------------------------- the row of all choices
 
 const empty = machine => ({v: 1, machine, settings: {}, taken: {}, ids: {}, old: null})
 const read = view => {
@@ -109,8 +104,6 @@ const entry = (name, value) => ({
   value: name === 'providers.shown' && value !== null ? {sha: sha(value)} : value
 })
 
-// ---------------------------------------------------------------- routes
-
 const fits = (route, pin) =>
   route.host === pin.machine &&
   route.provider === pin.provider &&
@@ -120,8 +113,6 @@ const offers = (route, {effort, mode}) =>
   // A program takes what it takes: it alone says that it does not know an effort.
   (effort === null || route.type === 'cli' || route.efforts?.includes(effort) === true) &&
   (mode === null || route.permissions.includes(mode))
-
-// ---------------------------------------------------------------- providers.shown
 
 // The rules of hub/feature-routes.js for a row that the owner wrote.
 const label = value =>
@@ -168,8 +159,6 @@ const shown = value =>
   unique(value.custom.map(row => JSON.stringify([row.kind, normalize(row.name), normalize(row.via)]))) &&
   value.custom.filter(row => row.enabled).length + value.enabled.length <= 24
 
-// ---------------------------------------------------------------- reading
-
 export function choiceOf(view, {feature, chat, automation, machine, purpose}) {
   const action = features.find(f => f.feature === feature)?.action ?? feature
   const at = name => {
@@ -209,8 +198,6 @@ export function explain(view, pin, routes, nameOf) {
     first
   )
 }
-
-// ---------------------------------------------------------------- writing
 
 const NONE = {model: null, effort: null, modes: {}}
 const modeOf = (program, feature) => program.modes[feature] ?? program.modes.default ?? null
@@ -296,8 +283,6 @@ export function choose(view, {name, value}, {routes, bound, now}) {
   }
   return {ok: true, entries: writes.map(([each, next]) => entry(each, next)), changes: [change(choices)], value: stored}
 }
-
-// ---------------------------------------------------------------- taking over what was imported
 
 // The import knows the coordinator only as 'mac', and an old ID of a saved connection only as {old:<ID>}.
 export function takeOver(view, {machine, connections, now}) {

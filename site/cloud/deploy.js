@@ -33,8 +33,7 @@ if(pub.email && pub.signup!==false){
     throw Error('Enable public email registration and email confirmation at your provider first.')
 }
 if(action==='migrate' || action==='check'){
-  // Contract 5.27: the cloud portal would start with no record of a workspace, so a move would lose which host is
-  // the coordinator and which agents were ended. One that cannot be read is never taken for an empty one.
+  // A portal that started with no record would lose which host is the coordinator and which agents were ended, so an unreadable one is never taken for empty.
   let held
   try{held=JSON.parse(read('state/workspaces.json')).record?.length!==0}
   catch(error){held=error.code!=='ENOENT'}

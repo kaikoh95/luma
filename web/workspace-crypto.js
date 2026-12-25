@@ -1,5 +1,4 @@
-// Contract 4F, CRYPTO: sealed boxes, envelopes and recovery keys of a workspace. WebCrypto alone, so that the
-// browser and Node share this file. It imports nothing.
+// WebCrypto alone and no imports, so that the browser and Node share this file.
 const encoder = new TextEncoder()
 const curve = {name: 'ECDH', namedCurve: 'P-256'}
 

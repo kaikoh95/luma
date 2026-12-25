@@ -1,4 +1,3 @@
-// What came across (Contract 6.1, the report; 6.6, WHERE THE KEY LIES; 6.9, row 19), over stand-ins of the entries.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {askHandover, cameOverNotice, cameOverPanel} from '../../web/came-over.js'

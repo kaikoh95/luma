@@ -1,7 +1,5 @@
 // @ts-check
-// Contract 5.19, PUT TOGETHER: the one place where the programs, the app, the device actions, the files of a chat
-// and the reader of a page become ports of the engine on this machine. The caller of start() loads this file and
-// hands its answer in: nothing that the started hub loads imports it.
+// Nothing that the started hub loads may import this file: the caller of start() hands it in.
 import {spawn as nodeSpawn} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 import {homedir} from 'node:os'
@@ -40,7 +38,7 @@ const DEVICE = 'devices.run.'
 const LOOK_MS = 250
 
 /**
- * find of Contract 5.19 over the checks of hub/model-program.js. Nothing is kept from one call to the next.
+ * Nothing is kept from one call to the next.
  * @param {string} id
  */
 async function findReal(id) {
@@ -84,7 +82,6 @@ function proposed(type, input, device) {
 
 const trimmed = value => (typeof value === 'string' ? value.trim() : null)
 
-// A reference of a kind that has no row (Contract 5.3).
 const hit = (kind, workspace, id, name, at) => ({
   reference: {
     v: 1,
@@ -164,8 +161,6 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
   const assistance = () => (at ? (hub().assistance ?? null) : null)
   const helper = () => (at ? (open.helper ?? assistance()?.adapter ?? null) : null)
 
-  // ------------------------------------------------------------------ today's own way of a device action
-
   const refusedSay = say => ({state: 'refused', say})
 
   // The receipt of another device, waited for until the time of the command is over or the run is stopped. A job
@@ -223,8 +218,6 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
     throw new Error('no_answer')
   }
 
-  // ------------------------------------------------------------------ what the catalogue says of today's rules
-
   // The device of today, with its apps and browsers, or null.
   function deviceOf(machine) {
     const today = hub()
@@ -274,8 +267,6 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
       return false
     }
   }
-
-  // ------------------------------------------------------------------ the machine of a turn's device action
 
   // What was offered already, by sender, chat and action: an offer comes once.
   const offered = new Set()
@@ -332,8 +323,6 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
     }
   }
 
-  // ------------------------------------------------------------------ what this machine has told
-
   function inventory(machine) {
     const today = hub()
     if (!today) return null
@@ -346,8 +335,6 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
     }
   }
 
-  // ------------------------------------------------------------------ the skills and the connectors
-
   // That of the providers, which looks. A base without one has not looked.
   const installed = base.installed ?? createInstalled({hub, fetcher: open.fetcher})
   const connectorWork = createConnectorWork({
@@ -357,8 +344,6 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
     machine: own,
     clock
   })
-
-  // ------------------------------------------------------------------ the table of work
 
   // A part of today's hub that is made at the first use that finds it. Until then ready says unsupported.
   function lazy(actions, make) {
@@ -373,8 +358,6 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
       perform: (command, tools) => part().perform(command, tools)
     }
   }
-
-  // ------------------------------------------------------------------ the link, made by the host in its step 4
 
   /** @param {any} given */
   async function link({machine, program, secret, epoch, made, may, other = null, carries}) {
@@ -465,13 +448,8 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
     }
   }
 
-  // ------------------------------------------------------------------ the executor of a far coordinator
-
   /**
-   * Contract 5.24, 6: the executor for the work that the coordinator of this machine's link sends, over far.db and
-   * with the provider and the works of this computer. machine is the device of the link, may and epoch are those of
-   * the far end, and open and closed are its two around each perform, so that the first input finds a word. lent holds
-   * the capability of each run for as long as its program goes on.
+   * open and closed go around each perform, so that the first input finds a word.
    *
    * @param {{machine: string, may: (command: any) => any, epoch: () => number,
    *   open: (operation: string) => Promise<void>, closed: (operation: string) => void,
@@ -516,9 +494,7 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
     })
   }
 
-  // ------------------------------------------------------------------ the doors, the kinds and the references
-
-  // asks is told for a program of the own machine, before any start (Contract 5.10).
+  // asks is told for a program of this machine before any start.
   const lists = base.doors['providers.list']
   // A yes changes no record of the catalogue, so the page's next read of the list is when a tool is first asked.
   let learnNow = () => {}
@@ -553,8 +529,6 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
         : []
     )
   }
-
-  // ------------------------------------------------------------------ attach: the host, and what today's hub made
 
   /** @param {any} given */
   async function attach(given) {

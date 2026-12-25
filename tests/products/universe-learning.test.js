@@ -1,5 +1,3 @@
-// Contract 5.23, THE LEARNER: at most one lesson from a chat that rests. A journal over the simulated store, the real
-// keeper, the scripted clock, a model call that the test answers and a made-up source. Every value is made up.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {moves} from '../../hub/engine-contract.js'
@@ -32,7 +30,7 @@ const lesson = more => ({
   ...more
 })
 
-// A SOURCE over one document in memory, written under the version that was read.
+// A source over one document in memory, written under the version that was read.
 function source(scope, graph) {
   const s = {state: graph ? 'open' : 'none', version: graph ? 1 : null, graph, reads: 0, writes: 0}
   s.port = {

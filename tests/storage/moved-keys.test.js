@@ -1,4 +1,4 @@
-// Contract 6.1: the first start takes the keys of the importers out of luma.json, so nothing live may read them there.
+// The first start takes the importers' keys out of luma.json, so nothing live may read them there.
 import assert from 'node:assert/strict'
 import {readdirSync, readFileSync} from 'node:fs'
 import test from 'node:test'

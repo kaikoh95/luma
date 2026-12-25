@@ -1,4 +1,3 @@
-// Contract 5.16, 4: the one index of authored drawings and its two doors, over a view of plain maps.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createDiagramIndex, diagramDoors} from '../../hub/diagram-index.js'
@@ -156,7 +155,7 @@ test('diagrams.open of a workflow gives the source that findSource finds again a
   assert.deepEqual(rows.find(row => row.kind === 'note').from, from)
 })
 
-test('search finds each word in title or place, the order is that of the contract, and a row that comes in between two pages moves none twice', () => {
+test('search finds each word in title or place, the order is fixed, and a row that comes in between two pages moves none twice', () => {
   const at = (row, updatedAt) => ({...row, body: {...row.body, updatedAt}})
   const old = at(noteRow('n-old', 'Release plan\n\n' + one + '\n\n' + two + '\n'), '2026-01-01T00:00:00.000Z')
   const fresh = at(noteRow('n-new', 'Rollout\n\n' + one + '\n'), '2026-03-01T00:00:00.000Z')

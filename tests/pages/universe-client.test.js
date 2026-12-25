@@ -1,5 +1,3 @@
-// Contract 5.21, THE PAGE: what s5h-client adds to universeClient. Lines, scope and the removal of a whole Universe
-// are single writes that never widen who may read an entry without being asked.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {Temporal} from '@js-temporal/polyfill'
@@ -409,7 +407,6 @@ test('the first Universe is removed and restored while it is empty: it is back u
   assert.deepEqual(await document(), {...first, garbage: [ids.file, ids.upstream]})
 })
 
-// Main, 24 December 2026: one written example of a graph from before v1 takes the place of the client of main.
 test('a written example of a graph from before v1 is read, edited and written by the new client: every field, kind, label and direction is there, also for hub/universe.js', async () => {
   const older = {
     schema: 1,

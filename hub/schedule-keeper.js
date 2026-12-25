@@ -1,7 +1,5 @@
 // @ts-check
-// Contract 5.18, 5: the one clock that starts schedules. A due slot starts one run, whatever stops, moves or repeats,
-// because the key of the start is the occurrence, which the schedule and the slot alone make. The marks say what is
-// under way: pending before the start, and last with a line of history after it.
+// The key of a start is the occurrence, so a due slot starts one run, whatever stops, moves or repeats.
 import {removedUse} from '../web/workflow-plan.js'
 import {removedSteps} from './workflow-definition.js'
 import {createHash} from 'node:crypto'
@@ -28,7 +26,6 @@ export function removedOf(view, {template, automation}) {
   const held = view.row('automations', automation.id)?.body
   return (held && removedSteps(held)?.say) || null
 }
-// NOT FINAL of Contract 5.18, 3.
 const goesOn = run => !!run && (['running', 'waiting'].includes(run.state) || (run.state === 'blocked' && !run.reason))
 
 /** @param {any} view @param {string} id */
@@ -182,7 +179,7 @@ export function createKeeper({host, clock, today = () => null, drawn = null, tic
     if (!found) {
       if (unstarted) return void (await settle(row, unstarted, 'missed'))
       if (slotAfter(timing, now) !== null) return null
-      // THE END. What the policy skip let go is told as missed.
+      // What the policy skip let go is told as missed.
       const let_ = due(timing, from, now, 'latest', id)
       if (let_) return void (await settle(row, let_, 'missed', {missed: let_.missed}))
       return void (await keep(row, who, {op: 'done'}))

@@ -1,5 +1,3 @@
-// Contract 6.1 and Contract 5.4: the import of a folder of before v1, straight into the new store. Every folder here
-// is made up and holds nothing of a person.
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {existsSync, readFileSync, writeFileSync} from 'node:fs'
@@ -31,7 +29,7 @@ const data = {
 const hashOf = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const NEW = ['text_choices', 'text_usage']
 
-test('the four classes of 5a import to the same hash as before the two new ones, and the five keys and usage no longer read no_class', async t => {
+test('the four earlier classes import to the same hash as before the two new ones, and the five keys and usage no longer read no_class', async t => {
   const dir = tempFolder(t)
   await writeFile(join(dir, 'luma.json'), JSON.stringify(data))
   const before = await readToday({dir, importers: [notes, chats, automations, universes]})

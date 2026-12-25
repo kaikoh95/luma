@@ -1,5 +1,4 @@
-// Contract 5.13, part 7: what a client of before gets back has the fields and types that it reads. The shapes are
-// written here, as today's hub answers them (hub/sessions.js, hub/run-events.js, hub/linked-history.js).
+// The shapes are written out here, as hub/sessions.js, hub/run-events.js and hub/linked-history.js answer them.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {baseId} from '../hub/coordinator.js'

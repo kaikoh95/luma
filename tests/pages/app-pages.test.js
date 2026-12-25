@@ -8,7 +8,6 @@ import {entryPages} from '../../web/page-entries.js'
 import {enginePages, overlays, ownerScreens, pageOf} from '../../web/routes.js'
 import {sources} from '../../scripts/configure-portal.js'
 
-// s6-old-web: the app opens the v1 pages alone.
 const file = path => new URL('../../' + path, import.meta.url)
 const source = path => readFileSync(file(path), 'utf8')
 const app = source('web/app.js')

@@ -1,6 +1,5 @@
 // @ts-check
-// The per-OS proof gates of the connector (Contract 5.7). A result never opens or
-// closes anything but the door on Windows: it changes what Luma says.
+// A gate result never opens or closes anything but the door on Windows: it changes what Luma says.
 import {results as shipped} from './connector-gate-results.js'
 
 const gate = (claim, weaker) => Object.freeze({claim, weaker})
