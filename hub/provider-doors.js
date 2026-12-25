@@ -117,7 +117,7 @@ export function providerDoors({
       // The state of a provider is that of its best route.
       const best = routes.find(usable) ?? routes[0]
       const {label, type} = providerNames[provider]
-      const program = type === 'cli' ? view.setting(`providers.program.${id}.${provider}`) : null
+      const program = view.setting(`providers.program.${id}.${provider}`)
       const given = view.setting(`providers.consent.${id}.${provider}`)
       const to = catalogue.bound(id, provider),
         note = type === 'cli' ? noteOf(provider, to) : null

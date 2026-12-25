@@ -25,20 +25,19 @@ Several notices stack under one button with their count. Dismiss one with **×**
 
 Check what ran before you retry a step whose result is unknown.
 
-## Models by feature
+## Choose your AI
 
-Open **Settings → Luma intelligence**. **Scan again** after you install software or start a model server. Discovery checks availability. It does not submit a test prompt or prove that a provider account can run a task.
+Open **Settings → Luma intelligence**. Pick one default under **AI provider**, then its **Model**, **Effort** and **Permission mode**. Type in **Model** to search, or enter a name the list does not have. Choosing another default shows that one's own three, and yours are kept for when you come back. **AI on your computers** lists what was found; press **Allow** or **Choose**, and **Check again** after you install software or start a model server. Discovery does not prove that a provider account can run a task.
 
-- **Planner** thinks and plans. **Machine agents** run machine tasks.
-- **Models by feature** can set **Chat**, **Notes**, **Goals**, **Schedules** and **[Desktop](control.md#run-an-app-task)** apart. Otherwise each follows the default.
-- **For each machine** sets a choice for one computer, and **Defaults of each program** sets the model, effort and permission mode of an installed program.
+**More → Models by feature** can set **Agent tasks**, **Chat**, **Notes**, **Goals**, **Schedules** and **[Desktop](control.md#run-an-app-task)** apart. Otherwise each follows the default. Skills, MCP servers and other AI tools are under **More** too.
+A choice made in an earlier version, such as an AI for one computer or a permission mode for one feature, still counts. The page shows it as **Set earlier**, with **Reset**.
 - Desktop tasks can send screenshots to the chosen model only when you allow it, and the model needs image support.
 
 A paired machine can receive Luma actions without running a model.
 
 ## Manual AI provider
 
-On the computer hosting the Constellation, open **Settings → Luma intelligence** and choose **Add or change keys** under **Connections**. Only the local app can change credentials, endpoints and rates. This form lists, adds and removes API connections. Which model answers, and whether Luma intelligence is on, are set in Luma intelligence itself.
+On the computer hosting the Constellation, open **Settings → Luma intelligence** and choose **Add a key**. Only the local app can change credentials, endpoints and rates. This form lists, adds and removes API connections. Which model answers, and whether Luma intelligence is on, are set in Luma intelligence itself.
 
 | Choice | Setup |
 | --- | --- |
