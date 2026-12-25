@@ -551,3 +551,20 @@ dialog:has(.note-editor)>div{padding:22px}
 .note-editor .ne-plan .ne-choices{display:flex;flex-wrap:wrap;gap:6px}
 .note-editor .ne-plan .ne-choices label{flex:1 1 0;justify-content:center;white-space:nowrap}
 @media(max-width:700px){.note-editor .ne-plan .ne-choices label{flex:1 1 30%}}
+/* Ask Luma at the selected words. It stands in the top layer, placed by the page. */
+.note-editor .ne-ask{position:fixed;inset:auto;z-index:60;margin:0;box-sizing:border-box;width:min(400px,calc(100vw - 16px));height:max-content;align-content:start;max-height:min(70dvh,460px);overflow:auto;padding:10px;display:grid;gap:9px;border:1px solid var(--ne-line);border-radius:14px;background:var(--panel,Canvas);color:var(--ink,CanvasText);box-shadow:0 14px 40px #0006;font-size:13px}
+.note-editor .ne-ask[hidden]{display:none}
+.note-editor .ne-ask[data-state=button]{width:max-content;height:max-content;padding:0;border-radius:999px}
+.note-editor .ne-ask p{margin:0}
+.note-editor .ne-ask-open{font:inherit;font-weight:600;min-height:36px;padding:0 14px;border:0;border-radius:999px;background:transparent;color:var(--ne-accent);cursor:pointer}
+.note-editor .ne-ask-form{display:flex;gap:6px}
+.note-editor .ne-ask-input{flex:1;min-width:0;font:inherit;font-size:16px;padding:8px 11px;border:1px solid var(--ne-line);border-radius:11px;background:var(--ne-soft);color:inherit}
+.note-editor .ne-ask-chips,.note-editor .ne-ask-actions{display:flex;flex-wrap:wrap;gap:6px}
+.note-editor .ne-ask-chip{font:inherit;min-height:32px;padding:0 11px;border:1px solid var(--ne-line);border-radius:999px;background:transparent;color:inherit;cursor:pointer}
+.note-editor .ne-ask-chip:hover:enabled{background:var(--ne-tint);color:var(--ne-accent)}
+.note-editor .ne-ask :is(button,input,.ne-ask-answer):focus-visible{outline:2px solid var(--ne-focus);outline-offset:1px}
+.note-editor .ne-ask-answer{max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;font-size:14px;padding:9px 11px;border-radius:11px;background:var(--ne-soft)}
+.note-editor .ne-ask-error{color:var(--ne-error)}
+.note-editor .ne-ask-who{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;justify-content:space-between;font-size:12px;opacity:.8}
+.note-editor .ne-ask-link{font:inherit;padding:2px 0;border:0;background:none;color:var(--ne-accent);text-decoration:underline;cursor:pointer}
+@media(pointer:coarse){.note-editor .ne-ask :is(button,input){min-height:44px}}

@@ -5,6 +5,7 @@ import {bufferDraft,keptNote,noteRich,notePreview} from '/note-rich.js'
 import {noteSource} from '/note-source.js'
 import {noteRecorder} from '/note-recorder.js'
 import {fitsNoteDocument,noteDocumentBytes,noteDocumentMessage,noteRows,longNoteSource,moveNoteAnchor} from '/note-lines.js'
+import {selectionAsk} from './note-ask.js'
 import {mentionField,promptLimit} from '/workflows.js'
 
 const editors=new WeakMap()
@@ -783,11 +784,14 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
   function eligible(){
     return draft.selectionStart<draft.selectionEnd && draft.value.slice(draft.selectionStart,draft.selectionEnd).trim()
   }
+  // The button under the note is for a file, a recording or a drawing. Highlighted words have their own, at
+  // the words.
+  const drawn=()=>!!(eligible() && wholeDrawing(draft.value,draft.selectionStart,draft.selectionEnd))
   function highlight(){
     const field=find('highlight')
     media?.highlight()
     if(aiming) aim()
-    field.hidden=tools.hidden || (!eligible() && !media?.selected())
+    field.hidden=tools.hidden || (eligible()?!drawn():!media?.selected())
     field.disabled=reading || generating || !find('result').hidden || field.hidden
   }
   function reviewSelection(value,event,workflow=false){
@@ -976,6 +980,58 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
     return selectNote({text:draft.value,start:draft.selectionStart,end:draft.selectionEnd},event,workflow)
   }
   find('highlight').onclick=useSelection
+  // The same route as the writing tools: its provider, machine, effort and limits, and the history of previews.
+  async function askSelection(range,words,signal){
+    if(words.length>promptLimit(words)) throw Error('That is too long. Say it more briefly.')
+    const options={mode:'custom',text:range.text,revision,consent:true,provider,instructions:words,...overrides,
+      ...(remote()?{target:machine.id}:{})}
+    if(!historyView) return (await generate(options))?.text
+    await saver.flush()
+    if(signal.aborted) return
+    const requestId=crypto.randomUUID()
+    let {preview:job}=await runs.start({...options,selection:{kind:'text',start:range.start,end:range.end},requestId})
+    for(let wait=500;job?.state==='running';wait=Math.min(3000,wait*1.5)){
+      await new Promise(done=>setTimeout(done,wait))
+      if(signal.aborted || !current()) return
+      job=(await runs.request({op:'previewHistory'})).previews.find(item=>item.requestId===requestId)
+    }
+    void historyView.refresh()
+    if(job?.state!=='complete') throw Error(job?.error||'No answer came back. Try again.')
+    return job.text||(await runs.request({op:'previewRead',requestId})).preview.text
+  }
+  // One change of the note that Undo takes back.
+  function write(start,end,value,at){
+    if(blocked()) return false
+    const before=draft.value,after=before.slice(0,start)+value+before.slice(end)
+    if(!fitsNoteDocument(after)){announce(noteDocumentMessage,true);return false}
+    draft.value=after
+    draft.setSelectionRange(at,start+value.length)
+    addition={before,start,end,after,direction:'forward'}
+    changed()
+    rich.focus()
+    return true
+  }
+  const asking=selectionAsk({root,draft,surfaceOf:()=>root.querySelector('.ne-rich'),announce,ask:askSelection,
+    available:()=>!tools.hidden && custom && !blocked() && !drawn(),
+    model:()=>name?find('model').textContent:'',
+    replace(range,value){
+      const done=write(range.start,range.end,value,range.start)
+      if(done) announce('Replaced. Choose Undo to take it back.')
+      return done
+    },
+    // After the line that the selection ends in, as its own paragraph.
+    insert(range,value){
+      let at=draft.value.indexOf('\n',Math.min(range.end,draft.value.length))
+      if(at<0) at=draft.value.length
+      const done=write(at,at,'\n\n'+value.trim(),at+2)
+      if(done) announce('Inserted below. Choose Undo to take it back.')
+      return done
+    },
+    settings(){
+      tools.open=true
+      tools.scrollIntoView({block:'start'})
+      picker.focus()
+    }})
   // Attachments are separate from the Markdown. A range may cross their
   // anchors, but reading an excerpt always requires a separate choice.
   function offerMedia(note){
@@ -1381,6 +1437,7 @@ export function noteEditor(host,{attachFiles,addFiles,recordingKey,onActivity,te
     sharing?.close()
     historyView?.dispose()
     saver?.dispose()
+    asking?.dispose()
     closeCard?.()
     attachments?.dispose()
     keyTarget.removeEventListener('keydown',escape)
