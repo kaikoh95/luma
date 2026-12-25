@@ -54,7 +54,13 @@ function tools(document) {
     link.setAttribute('href', '/backup.css')
     document.head.append(link)
   }
-  return {make, button, field, when}
+  /** @param {any} input */
+  const boxed = input => {
+    const box = make('label', 'field')
+    box.append(input)
+    return box
+  }
+  return {make, button, field, boxed, when}
 }
 
 /**
@@ -64,7 +70,7 @@ function tools(document) {
  */
 export function backupPanel(shell, parts = {}) {
   const document = parts.document ?? globalThis.document
-  const {make, button, field, when} = tools(document)
+  const {make, button, field, boxed, when} = tools(document)
   const root = make('section', 'backup')
   root.setAttribute('aria-label', 'Backups')
   root.hidden = true
@@ -78,6 +84,8 @@ export function backupPanel(shell, parts = {}) {
   const acts = make('div', 'backup-acts')
   const folder = field('Folder for backups, as a full path', 'backup-folder')
   const secret = field('Recovery key', 'backup-secret')
+  const folderBox = boxed(folder),
+    secretBox = boxed(secret)
   root.append(make('h2', '', 'Backups'), says, facts, fault, keyBox, acts, told)
 
   /** @type {any} */
@@ -191,7 +199,7 @@ export function backupPanel(shell, parts = {}) {
     }
     const check = checking
       ? [
-          secret,
+          secretBox,
           button('Open it as a check', () => {
             const key = secret.value.trim()
             secret.value = ''
@@ -204,8 +212,8 @@ export function backupPanel(shell, parts = {}) {
           })
         ]
       : []
-    acts.replaceChildren(folder, use, ...made, ...check)
-    for (const node of acts.childNodes) if (node !== folder && node !== secret) node.disabled = busy
+    acts.replaceChildren(folderBox, use, ...made, ...check)
+    for (const node of acts.childNodes) if (node !== folderBox && node !== secretBox) node.disabled = busy
   }
 
   async function refresh() {
@@ -238,7 +246,7 @@ export function backupPanel(shell, parts = {}) {
  *   done?: () => void}} parts open calls openBackup of hub/backup-doors.js. done goes on into Luma.
  */
 export function openBackupForm({document = globalThis.document, open, done}) {
-  const {make, button, field, when} = tools(document)
+  const {make, button, field, boxed, when} = tools(document)
   const root = make('section', 'backup backup-open')
   root.setAttribute('aria-label', 'Open a backup')
   const from = field('Folder of the backup, as a full path', 'backup-folder')
@@ -269,8 +277,8 @@ export function openBackupForm({document = globalThis.document, open, done}) {
   root.append(
     make('h2', '', 'Open a backup'),
     make('p', '', 'A backup and its recovery key open your data on this computer.'),
-    from,
-    secret,
+    boxed(from),
+    boxed(secret),
     go,
     told
   )

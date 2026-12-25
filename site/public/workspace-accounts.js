@@ -8,9 +8,9 @@ export function workspaceAccounts({host,send,link,computers,report}){
   host.innerHTML=`<section class="wa-members"><h2>People</h2><ul id="wa-list"></ul><div id="grants"></div><p id="wa-guide"></p></section>
     <section class="wa-profile">
       <h2>Connections</h2>
-      <div class="row"><button id="wa-computers" type="button" class="minor" aria-haspopup="dialog">Signed-in computers</button>
-        <button id="wa-pool" type="button" class="minor">Link another Constellation</button>
-        <a class="minor" href="/workspace/install">Install on another device</a></div>
+      <div class="row"><button id="wa-computers" type="button" class="btn" aria-haspopup="dialog">Signed-in computers</button>
+        <button id="wa-pool" type="button" class="btn">Link another Constellation</button>
+        <a class="btn" href="/workspace/install">Install on another device</a></div>
     </section>`
   const dialog=document.createElement('dialog')
   dialog.id='wa-dialog'
@@ -18,7 +18,7 @@ export function workspaceAccounts({host,send,link,computers,report}){
   dialog.innerHTML=`<h2 id="wa-title">Add a computer</h2>
     <div id="wa-choose">
       <p>Whose computer is it?</p>
-      <button type="button" class="wa-choice minor" id="wa-create">
+      <button type="button" class="wa-choice" id="wa-create">
         ${icon('Laptop')}<span><b>My computer</b><small>Give it owner access, including my shared clipboard.</small></span>${icon('ChevronRight')}
       </button>
       <button type="button" class="wa-choice" id="wa-other">
@@ -26,18 +26,18 @@ export function workspaceAccounts({host,send,link,computers,report}){
       </button>
     </div>
     <div id="wa-invite" hidden>
-      <label for="wa-member">Who owns this computer?</label>
+      <label class="field" for="wa-member">Who owns this computer?</label>
       <select id="wa-member" aria-describedby="wa-member-info"></select>
       <p id="wa-member-info"></p>
     </div>
     <div id="wa-ready" hidden>
       <p id="wa-access"></p>
       <div id="wa-code-card" hidden>
-        <label for="wa-code">Pairing code</label>
+        <label class="field" for="wa-code">Pairing code</label>
         <input readonly autocomplete="off" autocorrect="off" spellcheck="false" dir="ltr" id="wa-code">
       </div>
       <div id="wa-link-card">
-        <label for="wa-link">Private one-time link</label>
+        <label class="field" for="wa-link">Private one-time link</label>
         <input type="password" readonly autocomplete="off" id="wa-link" spellcheck="false">
       </div>
       <p>In Luma on the new computer, select <b>+</b> beside <b>Machines</b>, then <b>I have a code</b>. <span id="wa-next"></span></p>
@@ -45,11 +45,11 @@ export function workspaceAccounts({host,send,link,computers,report}){
       <small id="wa-expiry"></small>
     </div>
     <p role="status" id="wa-response"></p>
-    <div class="row"><button type="button" id="wa-send" hidden>Create invitation</button>
-      <button type="button" id="wa-copy" hidden>${icon('Copy')}<span></span></button>
-      <button type="button" class="minor" id="wa-copy-link" hidden>Copy link</button>
-      <button type="button" class="minor" id="wa-back" hidden>Back</button>
-      <button type="button" class="quiet" id="wa-close">Cancel</button></div>`
+    <div class="row"><button type="button" id="wa-send" hidden class="btn primary">Create invitation</button>
+      <button type="button" id="wa-copy" hidden class="btn primary">${icon('Copy')}<span></span></button>
+      <button type="button" class="btn" id="wa-copy-link" hidden>Copy link</button>
+      <button type="button" class="btn" id="wa-back" hidden>Back</button>
+      <button type="button" class="btn quiet" id="wa-close">Cancel</button></div>`
   // The head, body and size of every Luma dialog, around what is written above.
   dialog.className='luma-modal luma-sheet'
   dialog.dataset.size='small'

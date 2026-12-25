@@ -6,12 +6,8 @@
 .beam-card,.beam-viewer:not(:empty){padding:clamp(14px,2vw,22px);background:var(--surface,#fff);border:1px solid var(--line);border-radius:18px}
 .beam-viewer:not(:empty){margin-top:12px}
 .beam-card h2,.beam-viewer h2{margin:0 0 8px;font-size:17px}
-.beam-card form,.beam-card label{display:grid;gap:6px}
-.beam-card :is(input,select,textarea),.beam-viewer input{max-width:100%;font:inherit;padding:6px}
-.beam-card :is(input,select,textarea){margin:4px;max-width:calc(100% - 8px);min-width:0}
+.beam-card form{display:grid;gap:6px}
 .beam-setup-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:12px;margin:12px 0}
-.beam-setup-fields label{min-width:0;font-weight:550}
-.beam-setup-fields select{width:100%;margin:0}
 .beam-card code{overflow-wrap:anywhere}
 .beam-enrollment ol{display:grid;gap:16px;margin:12px 0 0;padding-inline-start:24px}
 .beam-enrollment li{padding-inline-start:4px}

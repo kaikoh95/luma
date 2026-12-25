@@ -401,7 +401,7 @@ export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start
   const root=element('section',null,'browser-library chat-library')
   const dialog=host.closest('dialog')
   const header=libraryHeader('browsers',dialog?create:null),add=header.querySelector('.library-create')
-  const blank=dialog?libraryBlank('browsers'):element('div',null,'library-blank bl-launcher')
+  const blank=dialog?libraryBlank('browsers'):element('div',null,'bl-launcher')
   if(dialog) blank.querySelector('h2').textContent='Start a browser'
   else blank.append(element('h2','Open a browser'))
   const form=element('form',null,'bl-start'),prefix='bl-'+(++descriptionId)
@@ -411,7 +411,7 @@ export function browserLibrary(host,{machines=[],rows=[],disabledReason='',start
   add?.removeAttribute('aria-haspopup')
   add?.setAttribute('aria-controls',prefix)
   function field(name,input,id){
-    const label=element('label',name)
+    const label=element('label',name,'field')
     label.htmlFor=input.id=prefix+id
     label.append(input)
     return label

@@ -105,7 +105,7 @@ export function agentRequests(shell, {document = globalThis.document, choose}) {
             })
           ),
         !app && button('Close', done),
-        app && Object.assign(button('Allow', allow), {className: 'primary'})
+        app && Object.assign(button('Allow', allow), {className: 'btn primary'})
       )
     )
     open = {id, sheet, cancel}

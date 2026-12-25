@@ -6,11 +6,8 @@
 .luma-session-step,.luma-session-note{color:var(--dim,#6d746f)}
 .luma-session-note{margin:8px 0 0}
 .luma-session-controls,.luma-session form{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-.luma-session-button{min-height:36px;max-width:100%;padding:6px 14px;font:inherit;font-weight:570;color:inherit;background:var(--paper,#f7f8f6);border:1px solid var(--line,#e6e9e5);border-radius:24px;cursor:pointer}
-.luma-session>.luma-session-button{margin-top:10px}
-.luma-session-button:disabled{opacity:.5;cursor:default}
-.luma-session input{flex:1 1 180px;min-width:0;min-height:36px;padding:6px 10px;font:inherit;color:inherit;background:var(--surface,#fff);border:1px solid var(--line,#e6e9e5);border-radius:10px}
+.luma-session>.btn{margin-top:10px}
+.luma-session form .field{flex:1 1 180px}
 .luma-session-view{box-sizing:border-box;position:relative;width:100%;margin-top:10px;aspect-ratio:16/10;max-height:70dvh;overflow:hidden;background:var(--paper,#f7f8f6);border:1px solid var(--line,#e6e9e5);border-radius:10px}
 .luma-session-view img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .luma-session :focus-visible{outline:2px solid var(--teal,#087e71);outline-offset:2px}
-@media (pointer:coarse){.luma-session-button,.luma-session input{min-height:44px}}

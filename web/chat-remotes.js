@@ -86,10 +86,11 @@ function openPageForm({openPage,openPages,closePage},use){
   status.setAttribute('role','status')
   list.setAttribute('aria-label','Open pages')
   const fields=document.createElement('div'),label=document.createElement('label')
-  element.className='library-blank bl-launcher'
+  element.className='bl-launcher'
   heading.textContent='Open a browser'
   form.className='bl-start'
   fields.className='bl-fields'
+  label.className='field'
   label.append('Website',field)
   send.className='btn primary library-create'
   send.textContent='Open browser'

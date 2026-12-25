@@ -189,7 +189,7 @@ export function browserSurface({host,ref,details,read,valid,busy,onPrivate}){
     const cancel=button('Cancel',closeChoice)
     const name=make('b','','“'+c.label+'”')
     name.dir='auto'
-    const label=make('label','bs-field')
+    const label=make('label','bs-field field')
     let value
     label.append(name)
     const submit=()=>{

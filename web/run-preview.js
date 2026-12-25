@@ -122,7 +122,7 @@ export function drawSession(host, item, shell, {clock = pageClock} = {}) {
     return made
   }
   const button = (word, press) => {
-    const made = element('button', 'luma-session-button', word)
+    const made = element('button', 'btn', word)
     made.type = 'button'
     made.addEventListener('click', press)
     return made
@@ -175,9 +175,11 @@ export function drawSession(host, item, shell, {clock = pageClock} = {}) {
     field.maxLength = MOST_TEXT
     field.setAttribute('aria-label', label)
     field.setAttribute('placeholder', label)
-    const submit = element('button', 'luma-session-button', 'Send')
+    const submit = element('button', 'btn', 'Send')
     submit.type = 'submit'
-    made.append(field, submit)
+    const box = element('label', 'field')
+    box.append(field)
+    made.append(box, submit)
     made.addEventListener('submit', event => {
       event.preventDefault()
       const text = field.value
