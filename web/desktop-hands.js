@@ -14,7 +14,8 @@ const again = 450
 const near = 0.014
 const presses = new Set(['click', 'secondClick', 'rightClick', 'middleClick', 'doubleClick', 'drag'])
 export const notes = {
-  prompt: 'macOS blocks remote clicks on this pop-up. Answer it at the Mac.',
+  prompt:
+    'Your Mac opened its own password or passkey window. macOS does not let it be shown or clicked from here. Choose another way to log in, or answer it at the Mac.',
   hidden: 'Something here cannot be shown.'
 }
 
