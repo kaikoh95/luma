@@ -108,7 +108,10 @@ test("the owner's own coordinator has screen and terminals once it is linked her
   own = true
   // What the other computer says of itself opens nothing: only this Mac's own yes for that link does.
   assert.deepEqual([link.enabled, link.terminal.enabled], [false, false])
+  // Requests that are on, as for anybody's computer, give no terminals either.
   data.screenLink = 'peer'
+  assert.deepEqual([link.enabled, link.terminal.enabled], [true, false])
+  data.ownLink = 'peer'
   assert.deepEqual([link.enabled, link.terminal.enabled], [true, true])
   data.screenLinkStopped = 'peer'
   assert.equal(link.terminal.enabled, false)

@@ -170,7 +170,7 @@ export class Assistance {
   linkedPairing(){
     const peer=this.link?.link.info
     if(!this.trustEligible || !peer?.id || !this.link.isOwnerLink?.(peer.id)) return
-    const trusted=this.link.enabled && this.hub.data.screenLinkStopped!==peer.id
+    const trusted=this.link.enabled && this.hub.data.ownLink===peer.id && this.hub.data.screenLinkStopped!==peer.id
     return {id:'linked:'+peer.id,name:peer.accountName||'Linked account',platform:'coordinator',
       trusted,agent:trusted}
   }
@@ -474,7 +474,7 @@ export class Assistance {
       namedButtons:visible && s.remote?s.remote.namedButtons:namedButtons,targets,
       automation:!!(hostAvailable && this.adapter.automation && (!s || hosting && s.canAutomate)),
       ...(owner && this.link?.link.info && (hostAvailable || this.link.terminal.available)?{upstream:{enabled:this.link.enabled,
-        ...(this.linkedPairing() && this.link.enabled?{own:true}:{}),
+        ...(this.linkedPairing()?.trusted?{own:true}:{}),
         ...(this.linkedPairing()?.trusted?{trusted:true}:{}),
         ...(this.link.terminal.available?{terminalAvailable:true,terminalDirect:this.link.terminal.enabled}:{})}}:{}),
       ...(owner && this.hub.terminal?{sessionManage:true,terminalV1:true,terminalInline:true,...this.hub.terminal.status(this.hub)}:{}),

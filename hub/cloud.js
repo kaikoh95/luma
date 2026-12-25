@@ -249,7 +249,7 @@ export class CloudTasks {
   get active(){return this.samePortal && this.hub.data.cloud?.expires>Date.now()}
   get signedIn(){return this.active && !!this.hub.data.cloud.machineId && !this.hub.data.cloud.signedOut}
   async publicNote(self,op,note,text){
-    requireThat(this.signedIn && (self===baseId || this.pairingOwner(self)),403,'Sign in on the coordinator to share a note.')
+    requireThat(this.signedIn && (self===baseId || this.engineOwner(self)),403,'Sign in on the coordinator to share a note.')
     const {key}=this.hub.data.cloud
     let result
     try{

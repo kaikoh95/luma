@@ -240,15 +240,21 @@ export class LinkedScreen {
     const id=this.link.info?.id
     return !!id && this.service.hub.data.screenLink===id
   }
-  // The act of linking as the person's own computer is that yes. A link to somebody else's computer has none.
+  // That the link is the person's own computer is a yes of its own: given by linking it as such, or by Turn on at
+  // this Mac. Requests that are on, or a later answer of the other computer, never make one.
+  get own(){
+    const id=this.link.info?.id
+    return !!id && this.service.hub.data.ownLink===id
+  }
   adopt(own){
     const {hub}=this.service
     if(own){
       if(!this.listening) this.instance=randomUUID()
-      hub.data.screenLink=this.link.info.id
+      hub.data.screenLink=hub.data.ownLink=this.link.info.id
     }else{
       delete hub.data.screenLink
       delete hub.data.terminalLink
+      delete hub.data.ownLink
     }
     hub.save()
     this.poll()
@@ -263,12 +269,13 @@ export class LinkedScreen {
   // The linked computer can revoke screen access independently of tmux.
   setTrust(enabled){
     const {hub}=this.service
-    const wasEnabled=this.enabled
+    const wasEnabled=this.enabled,wasOwn=this.own
     if(enabled){
       if(!this.listening) this.instance=randomUUID()
-      hub.data.screenLink=this.link.info.id
+      hub.data.screenLink=hub.data.ownLink=this.link.info.id
       delete hub.data.screenLinkStopped
     }else{
+      delete hub.data.ownLink
       delete hub.data.screenLinkTrust
       // The stop of full control, kept until it is given again.
       hub.data.screenLinkStopped=this.link.info.id
@@ -281,6 +288,7 @@ export class LinkedScreen {
     try{hub.save()}catch(error){
       delete hub.data.screenLinkTrust
       if(!wasEnabled) delete hub.data.screenLink
+      if(!wasOwn) delete hub.data.ownLink
       throw error
     }
     if(!this.current) this.poll()
@@ -290,8 +298,11 @@ export class LinkedScreen {
     requireThat(this.terminal.available && typeof allow==='boolean',409,'Connect a desktop with tmux first.')
     if(allow===this.terminal.enabled) return
     if(allow){
+      // The switch for the terminals alone is a yes for them: it lifts a stop and gives nothing else back.
+      const stopped=hub.data.screenLinkStopped
+      delete hub.data.screenLinkStopped
       hub.data.terminalLink=this.link.info.id
-      try{hub.save()}catch(error){delete hub.data.terminalLink;throw error}
+      try{hub.save()}catch(error){delete hub.data.terminalLink;hub.data.screenLinkStopped=stopped;throw error}
     }else{
       if(!this.enabled) return this.disconnect()
       delete hub.data.terminalLink
@@ -306,14 +317,13 @@ export class LinkedScreen {
     if(!allow){
       if(this.current) this.service.stop()
       const {data}=this.service.hub,id=this.link.info.id
-      // A stop that holds. On the owner's own link it takes the terminals and what the link paired with it.
+      // A stop that holds: it takes the terminals and what the link paired, also while the other computer is away.
       data.screenLinkStopped=id
-      if(this.isOwnerLink?.(id)){
-        delete data.terminalLink
-        this.terminal.clear()
-        this.directReply=null
-        this.service.stopPaired('linked:'+id)
-      }
+      delete data.ownLink
+      delete data.terminalLink
+      this.terminal.clear()
+      this.directReply=null
+      this.service.stopPaired('linked:'+id)
       delete data.screenLink
       delete data.screenLinkTrust
       if(!this.terminal.enabled) this.disconnect()
@@ -335,7 +345,9 @@ export class LinkedScreen {
     this.directReply=null
     this.instance=randomUUID()
     clearTimeout(this.timer)
-    if(this.service.hub.data.screenLink || this.service.hub.data.terminalLink || this.service.hub.data.screenLinkTrust){
+    const {data}=this.service.hub
+    if(data.screenLink || data.ownLink || data.terminalLink || data.screenLinkTrust){
+      delete data.ownLink
       delete this.service.hub.data.terminalLink
       delete this.service.hub.data.screenLink
       delete this.service.hub.data.screenLinkTrust

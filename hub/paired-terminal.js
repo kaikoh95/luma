@@ -119,8 +119,8 @@ export class PairedTerminal {
   get enabled(){
     if(!this.available) return false
     const {data}=this.link.service.hub, {id}=this.link.link.info
-    return data.terminalLink===id ||
-      data.screenLink===id && !!this.link.isOwnerLink?.(id) && data.screenLinkStopped!==id
+    return data.screenLinkStopped!==id &&
+      (data.terminalLink===id || this.link.own && !!this.link.isOwnerLink?.(id))
   }
   get localRefs(){return this.link.service.hub.terminal?.currentRefs(this.scopes.get(baseId))}
   clear(){

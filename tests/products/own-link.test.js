@@ -26,23 +26,31 @@ function linkedScreen(data = {}) {
 }
 const on = (/** @type {LinkedScreen} */ link) => [link.enabled, link.terminal.enabled]
 
-test('a linked computer that says it is the owner opens nothing without the yes of this Mac', () => {
+test('a linked computer that says it is the owner gets terminals only where this Mac took it as its own', () => {
   assert.deepEqual(on(linkedScreen().link), [false, false])
-  // 1.0.3 had the switch on for this link: it stays on. Another link's yes counts for nothing.
-  assert.deepEqual(on(linkedScreen({screenLink: 'peer'}).link), [true, true])
-  assert.deepEqual(on(linkedScreen({screenLink: 'another'}).link), [false, false])
+  // 1.0.3, or a member's link, with requests on: they still ask, and nothing more comes with them.
+  assert.deepEqual(on(linkedScreen({screenLink: 'peer'}).link), [true, false])
+  assert.deepEqual(on(linkedScreen({screenLink: 'peer', ownLink: 'peer'}).link), [true, true])
+  assert.deepEqual(on(linkedScreen({screenLink: 'peer', ownLink: 'another'}).link), [true, false])
+  // A stop wins over a grant of the terminals that 1.0.3 left.
+  assert.equal(linkedScreen({terminalLink: 'peer', screenLinkStopped: 'peer'}).link.terminal.enabled, false)
 })
 
-test('linking as the own computer is the yes, and a link with somebody else as owner has none', async () => {
-  for (const own of [true, false]) {
-    const {hub, link} = linkedScreen({screenLink: 'old', terminalLink: 'old'})
+test("linking as one's own computer is the yes: unticked, or with somebody else's code, there is none", async () => {
+  for (const [ownPaired, mine] of [
+    [true, true],
+    [true, false],
+    [false, true]
+  ]) {
+    const {hub, link} = linkedScreen({screenLink: 'old', ownLink: 'old', terminalLink: 'old'})
     const mac = Object.assign(Object.create(LinkedMac.prototype), {
       hub: {...hub, catalog: {}, device: () => ({}), assistance: {link}},
-      link: {info: {id: 'peer'}, ownPaired: own, pair: async () => ({id: 'peer'})},
+      link: {info: {id: 'peer'}, ownPaired, pair: async () => ({id: 'peer'})},
       linkChanged() {}
     })
-    await mac.handle('pair', {link: 'code', name: 'Studio'})
-    assert.equal(hub.data.screenLink, own ? 'peer' : undefined)
+    await mac.handle('pair', {link: 'code', name: 'Studio', mine})
+    assert.equal(hub.data.ownLink, ownPaired && mine ? 'peer' : undefined)
+    assert.equal(hub.data.terminalLink === 'old' && !(ownPaired && mine), false)
   }
 })
 
@@ -51,12 +59,15 @@ test('Stop control and the switch turned off end the terminals too, and both hol
     (/** @type {LinkedScreen} */ link) => link.setTrust(false),
     (/** @type {LinkedScreen} */ link) => link.set(false)
   ]) {
-    const {hub, link, stopped} = linkedScreen({screenLink: 'peer', terminalLink: 'peer'})
-    Object.assign(link, {send: async () => ({})})
+    const {hub, link, stopped} = linkedScreen({screenLink: 'peer', ownLink: 'peer', terminalLink: 'peer'})
+    // The other computer has not answered yet, as after a restart with it away.
+    Object.assign(link, {send: async () => ({}), isOwnerLink: () => false})
     stop(link)
+    Object.assign(link, {isOwnerLink: () => true})
     clearTimeout(link.timer)
     assert.equal(link.terminal.enabled, false)
     assert.equal(hub.data.terminalLink, undefined)
+    assert.equal(hub.data.ownLink, undefined)
     assert.equal(hub.data.screenLinkStopped, 'peer')
     assert.deepEqual(stopped, ['linked:peer'])
   }

@@ -94,7 +94,7 @@ test('pairing stores the date it was made', () => {
 async function linked(offer = {}) {
   const world = desktop(Assistance, {trusted: false})
   const state = {arrived: false}
-  world.hub.data.screenLinkTrust = {id: 'peer', agent: false}
+  world.hub.data.ownLink = 'peer'
   world.assist.link = {
     enabled: true,
     link: {info: {id: 'peer'}},

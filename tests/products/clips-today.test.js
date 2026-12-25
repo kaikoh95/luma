@@ -609,7 +609,17 @@ test('what a developer copies all day is shared, and a real secret is not', () =
     'Release2025x',
     '123456',
     'set the api key first',
-    'The password: please ask Sam'
+    'The password: please ask Sam',
+    'password: string',
+    'const token = getToken()',
+    'const secret = process.env.SECRET',
+    'max_tokens: 4096',
+    'tokens: 1200',
+    'Design token: spacing',
+    'secretary: Anna',
+    'The secret: patience',
+    'passwordField = findViewById(1)',
+    'sk-loading-spinner-large'
   ])
     assert.equal(looksPrivate(plain), false, plain)
   for (const secret of [
@@ -623,7 +633,20 @@ test('what a developer copies all day is shared, and a real secret is not', () =
     'postgres://user:' + 'made-up@host/db',
     'DB_SECRET=' + 'abcd1234efgh',
     'password: ' + 'made-up-Pass1',
-    'eyJ' + 'hbGciOiJI.eyJzdWIiOiIx.c2lnbmF0dXJl'
+    'eyJ' + 'hbGciOiJI.eyJzdWIiOiIx.c2lnbmF0dXJl',
+    'pwd: ' + 'hunter22',
+    'passcode: ' + '123456',
+    'PIN: ' + '4821',
+    'DB_PASS=' + 'hunter22x',
+    'PRIVATE_KEY=' + 'abcd1234efgh',
+    'credentials: ' + 'hunter22',
+    'access_token=' + 'abcd1234efgh',
+    '{"password": ' + '"hunter22"}',
+    'Authorization: ' + 'Basic dXNlcjpwYXNzd29yZA==',
+    'hf_' + 'a1B2'.repeat(8),
+    'npm_' + 'a1B2'.repeat(9),
+    'whsec_' + 'a1B2'.repeat(8),
+    'SG.' + 'a1B2'.repeat(5) + '.' + 'a1B2'.repeat(10)
   ])
     assert.equal(looksPrivate(secret), true, secret)
 })

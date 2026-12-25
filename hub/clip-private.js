@@ -23,16 +23,46 @@ const marks = [
   // Keys that say what they are by how they begin: GitHub, AWS, OpenAI and Anthropic, Slack, Google, GitLab.
   /\b(?:gh[pousr]_|github_pat_|glpat-)[A-Za-z0-9_-]{16,}/,
   /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/,
-  /\b(?:sk-|sk_live_|rk_live_)[A-Za-z0-9_-]{16,}/,
+  /\b(?:sk-(?=[A-Za-z_-]*\d)|sk_live_|rk_live_)[A-Za-z0-9_-]{16,}/,
+  // Hugging Face, npm, a signed webhook, SendGrid.
+  /\bhf_[A-Za-z0-9]{20,}|\bnpm_[A-Za-z0-9]{30,}|\bwhsec_[A-Za-z0-9+/=]{16,}|\bSG\.[\w-]{16,}\.[\w-]{16,}/,
   /\bxox[abposr]-[A-Za-z0-9-]{10,}/,
   /\bAIza[0-9A-Za-z_-]{30,}/,
   // A signed web token.
   /\beyJ[\w-]{4,}\.[\w-]{4,}\.[\w-]{4,}/,
-  // A name of a secret with its value: one with a digit or a sign in it, or the last thing on the line. A sentence
-  // that only mentions the word goes through.
-  /(?:password|passwd|secret|token|api[ _-]?key)[\w-]*["']?[ \t]*[:=][ \t]*["']?(?=\S{4})(?:\S*[\d_+/=$@#%^&*!]|\S+[ \t]*$)/im,
   // A login inside an address.
   /\b[a-z][a-z0-9+.-]*:\/\/[^\s/?#:@]+:[^\s/?#@]+@/i
 ]
 
-export const looksPrivate = (/** @type {string} */ text) => marks.some(mark => mark.test(text)) || card(text)
+// A label with its value, as in a settings file or a note: the whole label says what it is by its last words.
+const labelled = /(?<![A-Za-z0-9_])((?:api |private )?[A-Za-z][\w-]*)["']?[ \t]*[:=][ \t]*(?=([^\n]*))/gi
+const secretWords =
+  /(?:^| )(?:password|passwd|pwd|passcode|secret|token|credentials?|authorization|apikey|(?:api|private|secret|access) key|[a-z0-9]+ pass)$/
+// A type name, an environment or a variable that is named, and a call hold no secret.
+const code =
+  /^(?:(?:string|number|boolean|str|int|bool|null|undefined|none|true|false|any)(?![\w-])|process\.env|os\.environ|[$<]|(?:await |new )?[A-Za-z_][\w.]*\()/i
+
+function named(/** @type {string} */ text) {
+  for (const found of text.matchAll(labelled)) {
+    const label = found[1]
+      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+      .replace(/[_-]+/g, ' ')
+      .trim()
+      .toLowerCase()
+    const rest = found[2].trim()
+    if (/(?:^| )pin$/.test(label) && /^["']?\d{3}/.test(rest)) return true
+    if (!secretWords.test(label) || code.test(rest)) continue
+    const quoted = /^(["'])(.*?)\1/.exec(rest)
+    const value = quoted ? quoted[2] : (rest.split(/\s/)[0] ?? '').replace(/[,;)}]+$/, '')
+    if (label === 'authorization' && /^(?:basic|bearer|token|digest|apikey) \S{8}/i.test(rest)) return true
+    if (value.length < 4 || code.test(value)) continue
+    if (/[^A-Za-z.,!?:"']/.test(value)) return true
+    // A plain word counts where the line is the label and that word, not inside a sentence.
+    const before = text.slice(text.lastIndexOf('\n', found.index) + 1, found.index)
+    if (/^\s*[{,]?\s*["']?(?:export |--)?$/.test(before) && value === rest.replace(/^["']|["',;]+$/g, '')) return true
+  }
+  return false
+}
+
+export const looksPrivate = (/** @type {string} */ text) =>
+  marks.some(mark => mark.test(text)) || named(text) || card(text)

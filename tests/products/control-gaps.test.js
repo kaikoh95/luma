@@ -151,6 +151,7 @@ test('who watches is the owner only where that device or link has full control',
   Object.assign(world.assist, {link: peer})
   assert.equal(world.assist.ownSession({upstream: 'peer', ownerRequest: true}), false)
   peer.isOwnerLink = () => true
+  world.hub.data.ownLink = 'peer'
   Object.assign(world.assist, {trustEligible: () => true})
   assert.equal(world.assist.ownSession({upstream: 'peer', ownerRequest: true}), true)
 })
