@@ -13,3 +13,52 @@
 .desk-screen.live img{display:none!important}
 #live-feedback .btn{margin-left:8px;padding:4px 10px;font-size:12px;vertical-align:middle}
 @media(prefers-reduced-motion:reduce){.desk-mark.sent{transition:none;transform:none}}
+
+/* The calm viewer: the picture takes the page and one small bar floats over it. */
+.desk-screen{touch-action:none;transform-origin:0 0;border-radius:12px;outline:2px solid transparent;outline-offset:2px}
+.desk-screen:focus{outline-color:var(--teal,#0d705c)}
+.desk-screen img{display:block;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.desk-state{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.desk-state::before{content:"";width:8px;height:8px;border-radius:50%;background:#1f9d63}
+.desk-state.slow::before{background:#c4832e}
+.desk-more{position:absolute;top:56px;right:12px;z-index:3;display:grid;gap:4px;min-width:190px;max-height:70%;overflow:auto;padding:8px;background:var(--surface,#fff);border:1px solid var(--line);border-radius:16px;box-shadow:0 8px 28px #0003}
+.desk-more[hidden],.desk-handle[hidden]{display:none}
+.desk-more .live-tools{display:grid;gap:4px;padding:0;border:0;background:none}
+.desk-more .btn{width:100%;justify-content:center}
+.expanded #live-feedback.gone{opacity:0;pointer-events:none}
+.desk-screen img:not([src]){color:transparent;width:100cqw;height:100cqh}
+.desk-more #live-terminal{margin:0}
+.desk-handle{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);z-index:3;min-width:64px;min-height:44px}
+.desk-row{display:flex;gap:4px;overflow-x:auto;padding:6px}
+.desk-row button{flex:1 0 44px;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--surface,#fff);color:inherit}
+.desk-row button[aria-pressed=true]{background:var(--mint)}
+.desk-field{position:absolute;width:1px;height:1px;opacity:0;font-size:16px}
+
+#live-assist.expanded:has(.desk-screen){inset:0;display:flex;flex-direction:column;max-height:100%;overflow:hidden;border:0;border-radius:0;background:var(--paper);box-shadow:none}
+.expanded:has(.desk-screen) .live-bar{position:absolute;top:8px;left:50%;z-index:3;transform:translateX(-50%);max-width:calc(100% - 16px);padding:6px 10px;background:var(--surface,#fff);color:inherit;border:1px solid var(--line);border-radius:999px;box-shadow:0 4px 18px #0002;white-space:nowrap;transition:opacity .2s,transform .2s}
+.expanded:has(.desk-screen) .live-bar.gone{opacity:0;pointer-events:none;transform:translate(-50%,-8px)}
+.expanded:has(.desk-screen) .live-bar .cut{max-width:22ch}
+.expanded .live-stage{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
+.expanded:has(.desk-screen) .live-picture{flex:1;min-height:0;display:flex;container-type:size}
+.expanded:has(.desk-screen) .desk-screen{margin:auto;flex:none}
+.expanded:has(.desk-screen) .desk-screen :is(img,canvas){max-width:100cqw;max-height:100cqh;border-radius:12px}
+.expanded.desk-actual .live-picture{overflow:hidden}
+.expanded.desk-actual .desk-screen{max-width:none}
+.expanded.desk-actual .desk-screen :is(img,canvas){max-width:none;max-height:none}
+.expanded:has(.desk-screen) .live-keys{display:none}
+.expanded:has(.desk-screen) #live-work:not([hidden]){position:absolute;bottom:8px;left:50%;transform:translateX(-50%);z-index:2;max-width:calc(100% - 16px);margin:0;background:var(--surface,#fff);border-radius:16px;box-shadow:0 4px 18px #0002}
+.expanded:has(.desk-screen) #live-feedback{position:absolute;bottom:64px;left:50%;transform:translateX(-50%);z-index:2;width:max-content;max-width:calc(100% - 16px);margin:0;padding:5px 12px;background:#10231dd9;color:#fff;border-radius:999px}
+.expanded:has(.desk-screen) #live-feedback:empty{display:none}
+#live-assist.desk-full:has(.desk-screen),#live-assist:fullscreen{position:fixed;inset:0;z-index:1000;background:var(--paper)}
+
+@media(pointer:coarse),(max-width:600px){
+  .expanded:has(.desk-screen) .live-bar{top:auto;bottom:8px;border-radius:18px;flex-wrap:wrap;justify-content:center;white-space:normal;width:calc(100% - 16px)}
+  .expanded:has(.desk-screen) .live-bar :is(.cut,time,svg){display:none}
+  .expanded:has(.desk-screen) .live-bar .btn{min-height:44px;min-width:44px}
+  .expanded:has(.desk-screen) #live-feedback{bottom:auto;top:8px}
+  .expanded:has(.desk-screen) #live-work:not([hidden]){bottom:auto;top:44px}
+  .desk-more{top:auto;bottom:72px;left:8px;right:8px}
+  .desk-more .btn{min-height:44px}
+  .expanded:has(.desk-screen) .live-bar .desk-state{margin-right:auto}
+}
+@media(prefers-reduced-motion:reduce){.expanded .live-bar{transition:none}}

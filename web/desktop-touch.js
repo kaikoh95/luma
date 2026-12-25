@@ -1,0 +1,190 @@
+// @ts-check
+// Fingers on the live picture: one tap clicks, two taps double-click, a hold right-clicks, a hold and a move drags,
+// two fingers scroll, a pinch zooms up to six times and then one finger moves the picture. Every gesture ends as one
+// command, so a broken one leaves nothing pressed. And the phone's own keyboard, with the keys it lacks.
+// The idea of one finger's gestures is Pact's (the live view). From Pact, Apache-2.0.
+
+const holding = 500
+const slop = 9
+const pinching = 24
+export const most = 6
+
+/** Keeps a zoomed picture over its whole place. */
+export function clamp({scale, x, y}, width, height) {
+  const s = Math.min(most, Math.max(1, scale))
+  return {scale: s, x: Math.min(0, Math.max(width * (1 - s), x)), y: Math.min(0, Math.max(height * (1 - s), y))}
+}
+
+/**
+ * @param {{point: (e: any) => any, press: (at: any) => void, send: (command: any) => void, box: () => any,
+ *   zoom: (next?: any) => any}} to
+ */
+export function fingers(to) {
+  const down = new Map()
+  /** @type {any} */
+  let one = null
+  /** @type {any} */
+  let two = null
+  let timer
+  function reset() {
+    clearTimeout(timer)
+    one = two = null
+  }
+  function pair() {
+    const [a, b] = [...down.values()]
+    return {d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2}
+  }
+  return {
+    down(e) {
+      down.set(e.pointerId, {x: e.clientX, y: e.clientY})
+      if (down.size === 1) {
+        const at = to.point(e)
+        one = {x: e.clientX, y: e.clientY, at, held: false, moved: false}
+        timer = setTimeout(() => {
+          if (one && !one.moved) one.held = true
+        }, holding)
+        return
+      }
+      reset()
+      if (down.size === 2) {
+        const start = pair()
+        two = {start, last: start, kind: '', at: to.point({clientX: start.x, clientY: start.y}), zoom: to.zoom()}
+      }
+    },
+    move(e) {
+      const was = down.get(e.pointerId)
+      if (!was) return
+      down.set(e.pointerId, {x: e.clientX, y: e.clientY})
+      if (two) {
+        const now = pair()
+        const box = to.box()
+        if (!two.kind) {
+          if (Math.abs(now.d - two.start.d) > pinching) two.kind = 'pinch'
+          else if (Math.abs(now.y - two.start.y) > slop) two.kind = 'scroll'
+          else return
+        }
+        if (two.kind === 'pinch') {
+          const scale = Math.min(most, Math.max(1, (two.zoom.scale * now.d) / Math.max(1, two.start.d)))
+          // The spot under the two fingers stays under them.
+          const px = (two.start.x - box.left - two.zoom.x) / two.zoom.scale
+          const py = (two.start.y - box.top - two.zoom.y) / two.zoom.scale
+          to.zoom(
+            clamp({scale, x: now.x - box.left - px * scale, y: now.y - box.top - py * scale}, box.width, box.height)
+          )
+        } else {
+          const dy = Math.round(two.last.y - now.y)
+          if (dy && two.at) to.send({op: 'scroll', ...two.at, dy: Math.max(-1200, Math.min(1200, dy * 2))})
+        }
+        two.last = now
+        return
+      }
+      if (!one) return
+      if (Math.hypot(e.clientX - one.x, e.clientY - one.y) >= slop) one.moved = true
+      const zoom = to.zoom()
+      // Zoomed in, one finger moves the picture. At normal size it does nothing, so it never clicks by accident.
+      if (one.moved && !one.held && zoom.scale > 1) {
+        const box = to.box()
+        to.zoom(
+          clamp(
+            {scale: zoom.scale, x: zoom.x + e.clientX - was.x, y: zoom.y + e.clientY - was.y},
+            box.width,
+            box.height
+          )
+        )
+      }
+    },
+    up(e) {
+      if (!down.delete(e.pointerId)) return
+      const made = one
+      reset()
+      if (!made?.at) return
+      if (!made.held) {
+        if (!made.moved) to.press(made.at)
+        return
+      }
+      const end = to.point(e)
+      if (!made.moved) to.send({op: 'rightClick', ...made.at})
+      else if (end) to.send({op: 'drag', ...made.at, endX: end.x, endY: end.y})
+    },
+    cancel(e) {
+      down.delete(e.pointerId)
+      reset()
+    }
+  }
+}
+
+const named = [
+  ['escape', 'esc'],
+  ['tab', 'tab'],
+  ['ctrl', '⌃'],
+  ['alt', '⌥'],
+  ['cmd', '⌘'],
+  ['left', '←'],
+  ['up', '↑'],
+  ['down', '↓'],
+  ['right', '→']
+]
+
+/** The phone's own keyboard, with one row above it. What is typed is sent on and kept nowhere. */
+export function phoneKeys(deck, send, document) {
+  const held = new Set()
+  const field = document.createElement('textarea')
+  field.className = 'desk-field'
+  field.setAttribute('aria-label', 'Type on the Mac')
+  field.setAttribute('autocapitalize', 'off')
+  field.setAttribute('autocorrect', 'off')
+  field.setAttribute('spellcheck', 'false')
+  const row = document.createElement('div')
+  row.className = 'desk-row'
+  const lift = () => {
+    held.clear()
+    for (const button of row.children) button.removeAttribute('aria-pressed')
+  }
+  const key = name => {
+    send({op: 'key', key: name, ...(held.size ? {mods: [...held]} : {})})
+    lift()
+  }
+  const text = words => {
+    if (held.size && [...words].length === 1) return key(words.toLowerCase())
+    if (words) send({op: 'type', text: words.slice(0, 500)})
+  }
+  for (const [name, label] of named) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = label
+    button.setAttribute('aria-label', name)
+    // The field keeps the keyboard open while a button is pressed.
+    button.onpointerdown = e => e.preventDefault()
+    button.onclick = () => {
+      if (!['ctrl', 'alt', 'cmd'].includes(name)) return key(name)
+      if (held.delete(name)) button.removeAttribute('aria-pressed')
+      else {
+        held.add(name)
+        button.setAttribute('aria-pressed', 'true')
+      }
+    }
+    row.append(button)
+  }
+  field.addEventListener('beforeinput', e => {
+    if (e.inputType === 'insertCompositionText') return
+    e.preventDefault()
+    if (e.inputType === 'deleteContentBackward') key('backspace')
+    else if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') key('return')
+    else if (e.data) text(e.data)
+  })
+  field.addEventListener('compositionend', e => {
+    text(e.data || '')
+    field.value = ''
+  })
+  return {
+    get open() {
+      return !deck.hidden
+    },
+    show(open) {
+      lift()
+      deck.hidden = !open
+      deck.replaceChildren(...(open ? [row, field] : []))
+      if (open) field.focus({preventScroll: true})
+    }
+  }
+}

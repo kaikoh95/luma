@@ -1384,7 +1384,7 @@ function renderScreen(next){
 const taskControls=['goal','takeover','resumeGoal','stopGoal']
 const unlockOps=['unlockStart','unlock']
 const directOps=['direct','directEnd']
-const operations=new Set([...unlockOps,...directOps,'request','frame','heartbeat','input','plan','run','discard','stop',...terminalOps,...taskControls])
+const operations=new Set([...unlockOps,...directOps,'clipboard','request','frame','heartbeat','input','plan','run','discard','stop',...terminalOps,...taskControls])
 async function screenAPI(path,data,guard,signal){
   const current=peer, identity=binding, email=account?.email, live=assistance?.session
   const id=live?.id, op=data.op

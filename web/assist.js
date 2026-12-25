@@ -1,6 +1,6 @@
 import {sealPassword,unlockForm} from './screen-unlock.js'
 import {desktopHands} from './desktop-hands.js'
-import {desktopSurface} from './desktop-view.js'
+import {desktopSurface,desktopViewer,deskClipboard,reconnector} from './desktop-view.js'
 import {canStream,directLine} from './desktop-stream.js'
 // The active screen is kept outside render() so polling never recreates
 // a pointer surface under the user's hand. No screen or keystroke is stored.
@@ -252,7 +252,16 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   // A share that ended on an unanswered input says so once it is back.
   let checkLast=false,hands
   // The direct line of this share, and when it may next be tried.
-  let screenSurface
+  let screenSurface,viewer3,shrunk=''
+  // The share that was lost, while it is brought back, and whether that was given up.
+  let lost,gaveUp=''
+  function comeBack(){
+    if(document.hidden || session() || !lost || !selected() || destination()!==lost.target ||
+      target()?.trusted!==true || !target()?.canRequest || target()?.blocked) return false
+    if(lost.check) checkLast=true
+    void send('request',{trustedOnly:true}).then(()=>refresh(true)).catch(()=>{})
+  }
+  const reconnect=reconnector({attempt:comeBack,gaveUp:()=>{gaveUp=lost?.id??'';lost=undefined;void refresh(true)}})
   let line,lineFor='',lineTries=0,lineAfter=0,nextCheck=0
   function dropLine(){
     const old=line
@@ -274,6 +283,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       },
       ended:wasLive=>{
         surface.classList.remove('live')
+        viewer3?.state(!relay)
         lineTries=wasLive?0:lineTries+1
         lineAfter=performance.now()+10000
         if(line!==made) return
@@ -288,6 +298,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
   function alive(version,s,started=Date.now()){
     const picture=$('#live-frame')
     latest=started
+    viewer3?.state(!relay || !!line?.live)
     picture?.classList?.remove('stale')
     screenSurface?.canvas?.classList.remove('stale')
     if(checkLast){
@@ -366,7 +377,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     const row=document.createElement('div'),message=document.createElement('p'),done=document.createElement('button')
     row.className='share-ended'
     message.setAttribute('role','status')
-    message.textContent=!shown?block:'Sharing stopped. '+endedText.get(ended.reason)+' Background browsers and independently authorized tmux can continue while the machine is awake.'
+    message.textContent=!shown?block:reconnect.running?'Reconnecting…':gaveUp===ended.id?'Lost the connection.':'Sharing stopped. '+endedText.get(ended.reason)+' Background browsers and independently authorized tmux can continue while the machine is awake.'
     done.textContent='Dismiss'
     done.type='button'
     done.onclick=()=>{dismissed=ended.id;row.remove()}
@@ -374,7 +385,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     if(reconnectable(ended)){
       const retry=document.createElement('button')
       retry.type='button'
-      retry.textContent='Reconnect'
+      retry.textContent=gaveUp===ended.id?'Try again':'Reconnect'
       retry.dataset.do='assist-reconnect'
       retry.dataset.id=ended.id
       row.append(retry)
@@ -539,16 +550,22 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     const ended=!s && access()?.ended
     if(id && !local) had={id,target:assigned(s)}
     // A share that was lost to a silence or to sleep comes back by itself, under full control alone.
-    if(ended && had && ended.id===had.id && ['lost','asleep','uncertain'].includes(ended.reason) && !document.hidden &&
-      had.target===destination() && selected() && target()?.trusted===true && target()?.canRequest && !target()?.blocked){
+    const silent=['lost','asleep','uncertain']
+    if(s || lost && (destination()!==lost.target || ended && ended.id!==lost.id && !silent.includes(ended.reason))){
+      reconnect.stop()
+      lost=undefined
+      if(s) gaveUp=''
+    }
+    if(ended && had && ended.id===had.id && silent.includes(ended.reason)){
+      lost={id:ended.id,target:had.target,check:ended.reason==='uncertain'}
       had=null
-      if(ended.reason==='uncertain') checkLast=true
-      void send('request',{trustedOnly:true}).then(()=>refresh(true)).catch(()=>{})
+      reconnect.start()
+      comeBack()
     }
     if(!target()?.blocked) unlockClosed=false
     // The form stays as it is while the Mac is locked: a redraw would take the typed password with it.
     const signatureNext=JSON.stringify(!s && target()?.unlock===true && !unlockClosed?['unlock',destination()]:
-      !s && (ended || target()?.blocked)?[ended?.id,ended?.target,ended?.reason,reconnectable(ended),target()?.blocked,target()?.unlock]:s && [scope,s.id,s.target,s.active,s.agent,s.automation,s.name,s.account,local,!!visible,id,...(s.active?[]:[s.connecting,s.permissionRequired,s.resumesAfterPermissions])])
+      !s && (ended || target()?.blocked)?[ended?.id,ended?.target,ended?.reason,reconnectable(ended),reconnect.running,gaveUp,target()?.blocked,target()?.unlock]:s && [scope,s.id,s.target,s.active,s.agent,s.automation,s.name,s.account,local,!!visible,id,...(s.active?[]:[s.connecting,s.permissionRequired,s.resumesAfterPermissions])])
     if(signatureNext===signature){
       syncWork(s)
       if(syncSurface()) schedule()
@@ -618,7 +635,16 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     resize.observe(image.parentElement)
     screenSurface={surface:image,canvas}
     resize.observe(deck)
+    viewer3=canvas?desktopViewer({host,surface:image,send:step=>input(step),hands:()=>hands,say:feedback,
+      // Copy and Paste stand only where the computer offers them: the owner's own pairing with a Mac.
+      mac:session()?.clipboard===true,lockable:target()?.platform==='macos',
+      clipboard:deskClipboard({clipboard:navigator.clipboard,Item:globalThis.ClipboardItem,say:feedback,
+        send:text=>send('clipboard',text===undefined?{}:{text})})}):undefined
+    // The picture takes the page, unless this share's viewer was made small.
+    if(canvas && shrunk!==active) expand(true)
+    viewer3?.state(!relay)
     hands=desktopHands({image,layer:canvas?image:undefined,
+      ...(viewer3?{zoom:viewer3.zoom,box:viewer3.box}:{}),
       size:()=>line?.live?canvas.width+'×'+canvas.height:picture.naturalWidth+'×'+picture.naturalHeight,
       view:()=>[epoch,chatId(),session()?.terminalRef].join(),
       fresh:()=>fresh() && watching(epoch),
@@ -639,6 +665,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     const line=$('#live-feedback')
     if(!line) return
     line.textContent=text
+    if(text) viewer3?.problem()
     if(!action) return
     const press=document.createElement('button')
     press.type='button'
@@ -977,7 +1004,9 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
       // On reopen there is no picture to invalidate yet. A newly requested
       // review stays disabled until a fresh frame arrives after the throttle.
       // A throttle says nothing about the picture: it stays until the stale timer.
-      if(e.status!==429) clearFrame()
+      // A relay that did not answer says nothing about the sign-in: the picture stays, dims and is not clicked on.
+      if(e.status>=500) feedback('Reconnecting…')
+      else if(e.status!==429) clearFrame()
       else{
         minimum=450 // Compatible with older coordinators.
         throttled=Math.min(throttled+1,4)
@@ -1075,7 +1104,8 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     }
     if(owner && (action==='assist-revoke'||action==='assist-allow')) return notify('access',{accountId:id,allow:action==='assist-allow'})
     if(action==='assist-stop' && s && (!id || id===s.id)){
-      had=null
+      had=lost=undefined
+      reconnect.stop()
       stopping=s.id
       epoch++
       clearTimeout(timer)
@@ -1145,6 +1175,7 @@ export function assistancePanel({owner=false,relay=false,state,api,refresh,butto
     }
     if(locked() && action!=='assist-zoom') return feedback('Take over the app task before sending input.')
     if(action==='assist-zoom'){
+      shrunk=host.classList.contains('expanded')?active:''
       expand(!host.classList.contains('expanded'))
       schedule()
     }

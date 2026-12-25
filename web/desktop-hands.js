@@ -3,6 +3,9 @@
 // when the computer confirms it; what is not sent turns to a cross and says why. Inputs wait in order, never for a
 // picture. Nothing typed or pressed is stored.
 
+import {fingers} from './desktop-touch.js'
+
+const changed = 'The view changed. Click again.'
 const waiting = 8
 const typed = 16
 const age = 4000
@@ -28,7 +31,9 @@ export function desktopHands({
   say,
   idle,
   size = () => `${image.naturalWidth}×${image.naturalHeight}`,
-  layer = image.parentElement
+  layer = image.parentElement,
+  zoom = () => ({scale: 1, x: 0, y: 0}),
+  box = () => image.getBoundingClientRect()
 }) {
   const queue = []
   let running = false
@@ -36,7 +41,6 @@ export function desktopHands({
   let gesture = null
   /** @type {any} */
   let last = null
-  let swiped = false
   let hoverTimer
   let changeTimer
   let nextMove = 0
@@ -101,8 +105,7 @@ export function desktopHands({
     void pump()
   }
   function why(item) {
-    if (item.key !== view() || (item.pointer && item.geometry !== geometry()) || locked())
-      return 'The view changed. Click again.'
+    if (item.key !== view() || (item.pointer && item.geometry !== geometry()) || locked()) return changed
     if (!fresh()) return 'Reconnecting…'
     if (performance.now() - item.when >= age) return 'That took too long. Click again.'
   }
@@ -148,7 +151,12 @@ export function desktopHands({
     // The first press has gone already: a Mac is told that this one is the second of the two.
     step({op: second && mac() ? 'secondClick' : 'click', ...at}, {pointer: true})
   }
+  const touch = fingers({point, press, send: command => step(command, {pointer: true}), zoom, box})
+  let fingered = false
+  // The view as it was when the first finger came down.
+  let touched
   image.addEventListener('pointermove', e => {
+    if (e.pointerType === 'touch') return touch.move(e)
     if (!hover() || !e.isTrusted || e.pointerType !== 'mouse' || e.buttons || gesture) return
     const at = point(e)
     if (!at) return
@@ -166,6 +174,12 @@ export function desktopHands({
   image.addEventListener('pointerleave', () => clearTimeout(hoverTimer))
   image.addEventListener('pointerdown', e => {
     clearTimeout(hoverTimer)
+    fingered = e.pointerType === 'touch'
+    if (fingered) {
+      image.setPointerCapture?.(e.pointerId)
+      if (e.isPrimary) touched = {key: view(), geometry: geometry()}
+      return touch.down(e)
+    }
     if (!e.isPrimary || e.button > 1) return
     const at = point(e)
     if (locked()) return busyWith(mark(at))
@@ -185,27 +199,26 @@ export function desktopHands({
       image.setPointerCapture(e.pointerId)
     }
   })
-  image.addEventListener('pointercancel', () => {
+  image.addEventListener('pointercancel', e => {
+    if (e?.pointerType === 'touch') return touch.cancel(e)
     gesture = null
     clearTimeout(hoverTimer)
   })
   image.addEventListener('pointerup', e => {
+    if (e.pointerType === 'touch') {
+      if (touched && (touched.key !== view() || touched.geometry !== geometry())) {
+        touch.cancel(e)
+        return say(changed)
+      }
+      return touch.up(e)
+    }
     const made = gesture
     if (!made || made.id !== e.pointerId) return
     gesture = null
-    if (made.key !== view() || made.geometry !== geometry()) return say('The view changed. Click again.')
+    if (made.key !== view() || made.geometry !== geometry()) return say(changed)
     if (!made.at) return
     const dx = e.clientX - made.left
     const dy = Math.round(made.top - e.clientY)
-    if (e.pointerType === 'touch' && Math.max(Math.abs(dx), Math.abs(dy)) >= 9) {
-      swiped = true
-      queueMicrotask(() => {
-        swiped = false
-      })
-      if (Math.abs(dy) >= Math.abs(dx))
-        step({op: 'scroll', ...made.at, dy: Math.max(-1200, Math.min(1200, dy))}, {pointer: true})
-      return
-    }
     const dragged = e.pointerType === 'mouse' && made.button === 0 && Math.hypot(dx, dy) >= 7
     // A drag ends at the edge of the picture. A click that is let go outside it is dropped.
     const end = point(e, dragged)
@@ -222,7 +235,8 @@ export function desktopHands({
   })
   image.addEventListener('contextmenu', e => {
     e.preventDefault()
-    if (!e.isTrusted || e.ctrlKey) return
+    // A long press of a finger is the fingers' own.
+    if (!e.isTrusted || e.ctrlKey || fingered) return
     clearTimeout(hoverTimer)
     gesture = last = null
     const at = point(e)
@@ -232,7 +246,7 @@ export function desktopHands({
   })
   // Activation from the keyboard, apart from the pointer above.
   image.addEventListener('click', e => {
-    if (!swiped && e.detail === 0 && image.isConnected) step({op: 'click', x: 0.5, y: 0.5})
+    if (e.detail === 0 && image.isConnected) step({op: 'click', x: 0.5, y: 0.5})
   })
   image.addEventListener(
     'wheel',

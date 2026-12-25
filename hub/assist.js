@@ -354,6 +354,28 @@ export class Assistance {
     return {id:e.id,target:e.target,reason:e.reason}
   }
   // The direct line is for the owner's own verified pairing on a link with its own key, and for no other viewer.
+  // The clipboard is for the owner's own verified pairing on this Mac, and moves on a press or a key alone.
+  clipboardReady(s,self){
+    return this.hub.hostPlatform==='macos' && s.sender===self && s.active && !s.manual && !s.remote && !s.upstream &&
+      this.ownSession(s)
+  }
+  // With a text the Mac's clipboard gets it and it is pasted; without one, what is copied there is answered. The text
+  // stands in no status, error or log.
+  async clipboard(s,self,{text},recheck){
+    requireThat(this.clipboardReady(s,self),403,'The clipboard is for your own browser alone.')
+    requireThat(s.frameAt && this.now()-s.frameAt<6000,409,'The screen is not current. Try again.')
+    requireThat(text===undefined || typeof text==='string' && text.length>0 && text.length<=20000 && !text.includes('\0'),
+      400,'That is too much to paste at once.')
+    requireThat(!this.busy,409,'The Mac is busy. Try again.')
+    this.busy=true
+    try{
+      recheck()
+      const result=await this.dispatch(s,text===undefined?{op:'copied'}:{op:'paste',text})
+      recheck()
+      requireThat(result?.ok,409,text===undefined?'The Mac did not copy.':'The Mac did not paste.')
+      return text===undefined?{ok:true,text:typeof result.text==='string'?result.text.slice(0,20000):''}:{ok:true}
+    }finally{this.busy=false}
+  }
   directReady(s,self){
     return !!s && this.session===s && s.active && !s.manual && !s.remote && !s.upstream && !s.nativeTask &&
       s.sender===self && s.target===baseId && s.hiddenSince===undefined && this.hub.directViewer?.(self)===true &&
@@ -499,7 +521,8 @@ export class Assistance {
       ...(owner?{accounts:this.accounts()}:{canRequest:this.allowed(self)}),
       session:visible?{id:s.id,sender:s.sender,name:s.name,account:s.account,until:s.until,active:s.active,agent:s.agent,
         ...(s.active?{started:s.started}:{}),
-        ...(this.direct.stream && this.directReady(s,self)?{direct:true}:{}),...(s.permissionRequired?{permissionRequired:true}:{}),
+        ...(this.direct.stream && this.directReady(s,self)?{direct:true}:{}),
+        ...(this.clipboardReady(s,self)?{clipboard:true}:{}),...(s.permissionRequired?{permissionRequired:true}:{}),
         ...(hosting && visible && this.pendingPairing()?{canRemember:true}:{}),
         ...(s.permissionRequired && (s.trusted || s.resumeAfterPermissions)?{resumesAfterPermissions:true}:{}),
         ...(!s.active && !s.permissionRequired && (s.trusted || s.connecting)?{connecting:true}:{}),
@@ -829,6 +852,7 @@ export class Assistance {
       return {ok:true}
     }
     if(op==='direct') return this.direct.handle(s,self,data)
+    if(op==='clipboard') return this.clipboard(s,self,data,recheck)
     if(terminalOp(op)) return this.terminal(s,self,data)
     if(s.terminalBusy && op==='input') throw new Problem(409,'Wait for the terminal to update.')
     if((s.terminalBusy || this.attached(s)) && ['plan','run','goal','resumeGoal'].includes(op))
