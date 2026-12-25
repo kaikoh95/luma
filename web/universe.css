@@ -272,3 +272,7 @@
   .universe-graph .universe-viewport{max-height:70dvh;min-height:min(70dvh,620px)}
   .universe-surface .universe-tools .universe-map-controls button{min-height:44px}
 }
+.universe-said{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;margin:0}
+@container (max-width:600px){
+  .universe-graph .universe-canvas{padding-inline:24px}
+}

@@ -72,7 +72,8 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
   for(const button of [zoomOut,reset,zoomIn]) button.type='button'
   controls.append(zoomOut,reset,zoomIn)
   viewport.append(canvas)
-  board.append(viewport)
+  const said=element('p','universe-said','Luma reaches Notes, Goals and Schedules through Workflows.')
+  board.append(said,viewport)
 
   const positions=new Map([['intelligence',sun],['system',hole],['workflows',ring]])
   for(const [key,{summary}] of frames) positions.set(key,summary)
@@ -505,6 +506,52 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
     return {from,to,kind,edge,line,hit,label}
   })
   lines.prepend(def)
+  // The path: what leaves Luma goes through the layer to Notes, Goals and Schedules. It is part of the map and no
+  // line of a person, so it is not in the graph and nothing on it can be chosen.
+  const built=FRAMES.map(key=>{
+    const line=svg('path',{'data-edge':'guidance','data-built':key,'aria-hidden':'true','marker-end':'url(#'+marker+')'})
+    lines.append(line)
+    return {key,line}
+  })
+  // Side by side the frames hang from one branch below the layer. One below another, from a trunk down their side.
+  function lead(bounds){
+    const box=el=>{
+      const r=el.getBoundingClientRect()
+      return {left:r.left-bounds.left,top:r.top-bounds.top,width:r.width,height:r.height}
+    }
+    const layer=box(ring)
+    if(!layer.width) return
+    const rx=layer.width/2,ry=layer.height/2,cx=layer.left+rx,cy=layer.top+ry
+    const ends=built.map(({key,line})=>{
+      const at=box(frames.get(key).frame),[x,y]=offsets.get(body(key))||[0,0]
+      return {line,at,home:{left:at.left-x*zoom,top:at.top-y*zoom}}
+    })
+    const [first,second]=ends
+    const stacked=Math.abs(first.home.left-second.home.left)<2 && second.home.top>first.home.top+2
+    // What stands on the lowest point of the layer, the path starts below.
+    let bottom=cy+ry
+    for(const el of [name,retry]){
+      const r=box(el)
+      if(r.width && r.left<cx && r.left+r.width>cx) bottom=Math.max(bottom,r.top+r.height)
+    }
+    const bus=(bottom+Math.min(...ends.map(end=>end.home.top)))/2
+    const rail=Math.min(...ends.map(end=>end.home.left))-12*zoom
+    const side=10*Math.PI/180
+    for(const {line,at} of ends){
+      const tx=at.left+at.width/2,ty=at.top+Math.min(30*zoom,at.height/2)
+      let path
+      if(stacked && at.left>=rail+6*zoom)
+        path='M '+(cx-rx*Math.cos(side))+' '+(cy-ry*Math.sin(side))+' H '+rail+' V '+ty+' H '+(at.left-3)
+      else if(!stacked && at.top>=bus+6) path='M '+cx+' '+(bottom+2)+' V '+bus+' H '+tx+' V '+(at.top-3)
+      else{
+        // Moved out of its place: straight from the edge of the layer to the edge of the frame.
+        const dx=tx-cx,dy=at.top+at.height/2-cy,d=Math.hypot(dx,dy)||1,u=dx/d,v=dy/d
+        const from=1/Math.hypot(u/rx,v/ry)+3,to=Math.min(at.width/2/Math.abs(u),at.height/2/Math.abs(v))+3
+        path=d>from+to?'M '+(cx+u*from)+' '+(cy+v*from)+' L '+(cx+u*(d-to))+' '+(cy+v*(d-to)):''
+      }
+      if(line.getAttribute('d')!==path) line.setAttribute('d',path)
+    }
+  }
   function draw(){
     frame=0
     if(!canvas.isConnected) return
@@ -521,6 +568,7 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
         left:label.left-bounds.left,right:label.right-bounds.left,top:label.top-bounds.top,bottom:label.bottom-bounds.top})
     }
     const out=rule?.cull(points,bounds)
+    lead(bounds)
     const narrow=bounds.width<480
     for(const {from,to,kind,edge,line,hit,label} of paths){
       const a=points.get(from),b=points.get(to)
@@ -607,9 +655,12 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
       name.replaceChildren(glyphOf(key),element('span','',title+(count?' · '+count:'')))
       name.setAttribute('aria-label','Open '+spoken)
       retry.hidden=!failed
-      // The stars stand on the lower half, from left to right. The name stands above it.
+      // The stars stand on the lower half, from left to right, and leave its lowest point to the path below.
+      const left=Math.ceil(items.length/2)
       orbits.replaceChildren(...items.map((item,index)=>{
-        const angle=(items.length>1?166-index*152/(items.length-1):90)*Math.PI/180
+        const side=index<left?0:1,at=side?index-left:index,of=side?items.length-left:left
+        const degrees=14+(of>1?(side?of-1-at:at)*62/(of-1):31)
+        const angle=(side?degrees:180-degrees)*Math.PI/180
         const made=star(key,item,'universe-star universe-orbiting')
         made.style.left=(50+49.5*Math.cos(angle))+'%'
         made.style.top=(50+49*Math.sin(angle))+'%'

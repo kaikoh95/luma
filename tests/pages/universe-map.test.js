@@ -822,3 +822,28 @@ test('two fingers zoom about the point between them, and out as far as the whole
   pinch(20, 150)
   assert.equal(Number(canvas.style.scale), 1.75)
 })
+
+test('three arrows of the path lead from the layer to the frames, follow a moved one, and cannot be deleted', async () => {
+  const places = new Map([
+    ...placesOf(),
+    ['workflows', [100, 0, 120, 80]],
+    ['notes', [0, 140, 90, 80]],
+    ['goals', [110, 140, 90, 80]],
+    ['schedules', [220, 140, 90, 80]]
+  ])
+  const on = await mount({...graphOf(), layout: {}}, {places})
+  const board = on.host.querySelector('.universe-graph')
+  const arrows = () => on.host.all().filter(node => node.dataset.built)
+  const ends = () => arrows().map(node => numbers(node.attributes.d).slice(-2))
+  assert.equal(arrows().length, 3)
+  for (const arrow of arrows()) assert.ok(arrow.attributes['marker-end'] && !arrow.dataset.connection)
+  const before = ends()
+  for (const arrow of arrows()) for (const run of board.listeners.keydown) run({key: 'Delete', target: arrow})
+  on.map.draw({...graphOf(), layout: {goals: [20, 60]}})
+  on.frame()
+  assert.equal(arrows().length, 3)
+  const after = ends()
+  assert.deepEqual([after[0], after[2]], [before[0], before[2]])
+  assert.notDeepEqual(after[1], before[1])
+  assert.equal(on.count('write begins'), 0)
+})
