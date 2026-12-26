@@ -12,7 +12,7 @@ Rerun just the Python command after a web or hub update. The script takes the Wi
 
 A Linux archive carries `luma-peer`, the helper behind the local door for agents, when its build is present. Run `linux/build.sh` on a Linux machine of each architecture and copy the result to `linux/bin/luma-peer-x64` and `linux/bin/luma-peer-arm64` in this checkout. Without a file that archive still builds, and Luma on that computer has no door for agents.
 
-The first run downloads the [Node.js 26.13.0 archives](https://nodejs.org/en/download/archive/v26.13.0) to `tmp/pool-node`. The script checks every archive against pinned SHA-256 values on each run. When updating Node, verify its [signed release checksums](https://nodejs.org/dist/v26.13.0/SHASUMS256.txt.asc) and update the version and all three pins together.
+The first run downloads the [Node.js 26.15.1 archives](https://nodejs.org/en/download/archive/v26.15.1) to `tmp/pool-node`. The script checks every archive against pinned SHA-256 values on each run. When updating Node, verify its [signed release checksums](https://nodejs.org/dist/v26.15.1/SHASUMS256.txt.asc) and update the version and all three pins together.
 
 The following files appear in `tmp/pool-builds` after all three packages are ready. The command prints SHA-256 values and leaves publishing to the release workflow.
 

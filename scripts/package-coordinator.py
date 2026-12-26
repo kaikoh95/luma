@@ -17,12 +17,12 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "tmp" / "pool-builds"
 CACHE = ROOT / "tmp" / "pool-node"
-NODE = "v26.13.0"
-# From https://nodejs.org/dist/v26.13.0/SHASUMS256.txt
+NODE = "v26.15.1"
+# From https://nodejs.org/dist/v26.15.1/SHASUMS256.txt
 DIGESTS = {
-    "win-x64": "dcc60d59a0746999f99064a01c020445d54d84228c691cdbf25b49ac3b59150a",
-    "linux-x64": "d28a96af6c38596f6d9d97c0ee531c13d238d757742387d1928de822d959e997",
-    "linux-arm64": "406fe3fbde1c054adff8b297c16fdb5af6659db327c1ac8acd46b56ef1af9a92",
+    "win-x64": "d2547f11d5f9b9d227c73ae32ce7c47ea9acfdf1fe77421268909c5e0c37de1e",
+    "linux-x64": "382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae",
+    "linux-arm64": "47740c479c839dec174bfffccda8207540211c4d33031759fa168472f2fa6420",
 }
 # Where hub/connector-peer.js looks for the helper on Linux.
 PEER = "coordinator/linux/bin/luma-peer"
