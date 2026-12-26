@@ -445,13 +445,14 @@ export function providerPorts({
     }
     // The route that an action gets by the owner's choices, chosen as a turn chooses it. A member's has the rights of
     // a member's turn (hub/connections.js). null where no route is left for it.
-    function routed(action, member = false) {
+    /** @param {string} action @param {string | null} [member] an account of a member */
+    function routed(action, member = null) {
       const chosen = host.parts.routes.choose({
         purpose: 'reasoning-only',
         ...levels(host.view, {action, chat: null, automation: null, machine: null, purpose: 'reasoning-only'}),
         rights: {
           providers: 'all',
-          ...(member && {models: {host: machine}})
+          ...(member && {models: host.parts.access.models(member)})
         },
         dataClass: 'usual',
         size: {bytes: 0, images: 0, audio: 0},

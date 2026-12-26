@@ -76,6 +76,7 @@ function offline() {
     clear: refused,
     forget: refused,
     forgetMember: refused,
+    stopMember: refused,
     localChats: () => null,
     gone: () => false
   })
@@ -792,6 +793,16 @@ export function chatToday({host}) {
     }
   }
 
+  // What a member has under way is stopped, and their chats are kept.
+  /** @param {any} hub @param {string} member */
+  async function stopMember(hub, member) {
+    const theirs = caller(hub, baseId, member)
+    for (const id of chatIds()) {
+      if ((view.row('chats', id)?.account ?? view.run(view.chat(id)?.runs[0])?.account) !== member) continue
+      for (const run of (view.chat(id)?.runs ?? []).map(run => view.run(run))) await stop(theirs, run)
+    }
+  }
+
   // The chats with a turn that the app's dashboard asked for and no goal, schedule, workflow or parent behind it.
   function localChats() {
     try {
@@ -822,5 +833,18 @@ export function chatToday({host}) {
     }
   }
 
-  return Object.freeze({handles, ask, handle, list, watch, clear, forget, forgetMember, localChats, gone, phoneTurn})
+  return Object.freeze({
+    handles,
+    ask,
+    handle,
+    list,
+    watch,
+    clear,
+    forget,
+    forgetMember,
+    stopMember,
+    localChats,
+    gone,
+    phoneTurn
+  })
 }

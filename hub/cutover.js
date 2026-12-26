@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto'
 import {chmod, mkdir} from 'node:fs/promises'
 import {join} from 'node:path'
 import {PassThrough} from 'node:stream'
+import {rights as peopleRights} from './people.js'
 
 export const classes = Object.freeze([
   'references',
@@ -249,10 +250,10 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
       shares: (data.shares ?? []).filter(share => share.deviceId === device.id).length
     }))
   }
-  // The machines that are linked here and may take work: native, the owner's and without a share row.
+  // The machines that are linked here and may take work: native and the owner's. One that is ticked for a person stays.
   const linked = () =>
     devices()
-      .filter(device => device.native && device.accountId === account && device.shares === 0)
+      .filter(device => device.native && device.accountId === account)
       .map(device => device.id)
   const link = made?.link ?? null
 
@@ -415,11 +416,7 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
       }
     })
     // Read anew at each call.
-    host.parts.access.people(member =>
-      (made?.hub?.data?.shares ?? [])
-        .filter(share => share.accountId === member)
-        .map(share => ({device: share.deviceId, actions: share.capabilities.map(name => 'devices.run.' + name)}))
-    )
+    host.parts.access.people(member => (made?.hub?.data ? peopleRights(made.hub, member, host.machine, account) : null))
     // A door for agents that cannot open leaves the rest as it is.
     if (door)
       try {

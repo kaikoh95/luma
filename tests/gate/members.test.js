@@ -18,10 +18,11 @@ test('every door entry outside the closed list is refused to a member with not_o
     lane: () => null,
     run: async ({requester}) => ({name, account: requester.account})
   })
-  const shares = [{deviceId: machine, accountId: MEMBER, capabilities: ['timer']}]
+  // The hub names this computer 'mac' in a share, and the gate knows it by the engine's own ID.
+  const shares = [{deviceId: 'mac', accountId: MEMBER, capabilities: ['timer']}]
   const opened = await openEngine({
     dir,
-    made: {hub: {data: {devices: [], shares}}},
+    made: {hub: {data: {accounts: [{id: MEMBER, role: 'member'}], devices: [], shares}}},
     engine: {
       classes: {},
       account,
@@ -64,7 +65,7 @@ test('every door entry outside the closed list is refused to a member with not_o
       account: {id: MEMBER, standing: 'member'},
       origin: 'none'
     })
-  assert.deepEqual([...rights().devices.get(machine)], ['devices.run.timer'])
+  assert.deepEqual([...rights().devices.get(opened.host.machine)], ['devices.run.timer'])
   shares.length = 0
   assert.equal(rights().devices.size, 0)
 })
@@ -79,7 +80,7 @@ async function memberWorld() {
   })
   const member = w.access.stamp(w.view, via).requester
   w.grants = []
-  w.access.people(of => (of === MEMBER ? w.grants : []))
+  w.access.people(of => (of === MEMBER ? {on: true, level: 'off', legacy: true, grants: w.grants, hosts: []} : null))
   const check = over => w.check(w.call({requester: member, channel: via, ...over}))
   return {w, member, check}
 }

@@ -17,6 +17,10 @@ export const runsWhole = route => route.type === 'cli' && route.holds.includes('
 // What the program takes, the program takes: no size or kind of Luma's stands before it.
 const wholly = (route, {whole}) => whole === true && runsWhole(route)
 
+/** @param {any} route @param {{hosts: Set<string>, local: string | null}} models */
+const lentRoute = (route, models) =>
+  models.hosts.has(route.host) || (route.host === models.local && route.type === 'local')
+
 const priced = price => price !== null && price !== undefined && price !== 'unpriced' && price !== 'unknown'
 
 // The filters, in their order. The name is the reason of a refusal.
@@ -39,8 +43,8 @@ const FILTERS = [
     (route, {purpose, rights}) =>
       purpose !== 'machine-run' || rights.providers === 'all' || rights.providers.has(route.host + '/' + route.provider)
   ],
-  // A member's turn goes to a local model of this computer alone.
-  ['member', (route, {rights}) => !rights.models || (route.host === rights.models.host && route.type === 'local')],
+  // A member's turn goes to the machines that are ticked for them, and from before invitations to a local model here.
+  ['member', (route, {rights}) => !rights.models || lentRoute(route, rights.models)],
   ['data-class', (route, {dataClass}) => dataClass !== 'local-only' || route.type === 'local'],
   ['picked', (route, request) => !request.size.over || wholly(route, request)],
   [

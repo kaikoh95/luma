@@ -243,7 +243,14 @@ test('a member answers the own card and not one of another account, and reaches 
     deviceClass: 'web'
   })
   const member = w.access.stamp(w.view, via).requester
-  w.access.people(of => (of === MEMBER ? [{device: machine, actions: ['devices.run.timer']}] : []))
+  const held = {
+    on: true,
+    level: 'off',
+    legacy: true,
+    grants: [{device: machine, actions: ['devices.run.timer']}],
+    hosts: []
+  }
+  w.access.people(of => (of === MEMBER ? held : null))
   const start = async (action, on, key, requester = member, from = via) => {
     const made = w.engine.start({
       channel: from,

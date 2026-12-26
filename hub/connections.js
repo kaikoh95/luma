@@ -211,16 +211,17 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
     revision: registry.revision
   })
 
-  // The People grants of an account, as the hub holds them at this moment: [{device, actions:[actionId]}]. The door
-  // hands the source in (hub/cutover.js). Without one a member holds no device.
-  let grants = () => []
+  // What the hub holds of an account at this moment: {on, level, legacy, owner, grants: [{device, actions}], hosts}
+  // (hub/people.js). The door hands the source in (hub/cutover.js). Without one a member holds no device.
+  let grants = () => null
   const people = source => {
     grants = source
   }
 
-  // A member's turn may go only to a local model on this machine.
   const memberRights = (view, account) => {
     const rights = nothing(registry.revision)
+    const held = grants(account)
+    if (held && !held.on) return rights
     for (const [scope, actions] of Object.entries(MEMBER)) {
       rights.scopes.add(scope)
       rights.targets.set(scope, 'all')
@@ -228,16 +229,20 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
     }
     rights.scopes.add(LENT)
     rights.devices = new Map()
-    for (const {device, actions} of grants(account)) {
-      const held = actions.filter(action => registry.action(action)?.scope === LENT)
-      if (!held.length) continue
-      rights.devices.set(device, new Set(held))
-      for (const action of held) rights.actions.add(action)
+    for (const {device, actions} of held?.grants ?? []) {
+      const lent = actions.filter(action => registry.action(action)?.scope === LENT)
+      if (!lent.length) continue
+      rights.devices.set(device, new Set(lent))
+      for (const action of lent) rights.actions.add(action)
     }
     rights.targets.set(LENT, new Set(rights.devices.keys()))
-    rights.models = {host: machineId}
+    // A member from before invitations keeps a local model of this computer. A tick gives every AI of that machine.
+    rights.models = {hosts: new Set(), local: !held || held.legacy ? machineId : null}
     return rights
   }
+
+  /** Which AI a member's calls may reach. */
+  const models = account => memberRights(null, account).models ?? {hosts: new Set(), local: null}
 
   // A door finds by its own key: local the label, paired the device and label, hosted the handle.
   function find(view, channel) {
@@ -618,6 +623,7 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
     wider,
     standing,
     always,
-    people
+    people,
+    models
   })
 }

@@ -354,7 +354,8 @@ const rowsOf=(list,names)=>(Array.isArray(list)?list:[]).map(row=>pick(row,names
 // holds beside them.
 export function householdOf(data){
   return {v:1,
-    accounts:rowsOf(data.accounts,['id','role','name']),
+    // A waiting invitation stays behind: its link names this computer.
+    accounts:rowsOf(data.accounts?.filter(row=>!row.invite || row.joined),['id','role','name','email','access','joined']),
     devices:rowsOf(data.devices,['id','accountId','name','platform','capabilities']),
     shares:rowsOf(data.shares,['deviceId','accountId','capabilities']),
     destinations:rowsOf(data.destinations,['sender','action','target']),

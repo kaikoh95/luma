@@ -12,6 +12,7 @@ import { privatePairing } from './pairing-code.js'
 import { destinations, setDestination, checkTarget, routing } from './destinations.js'
 import { desktop, windowsActions, phoneActions, phoneAI, windowsApps } from './planner.js'
 import { sha } from './engine-identity.js'
+import { accountsFor, named, of as personOf, withdraw } from './people.js'
 
 // One enrolled coordinator and its bound owner workspace see each other's goals and schedules by title.
 const enrolled=id=>typeof id==='string' && /^[0-9a-f]{32}$/.test(id)
@@ -246,6 +247,7 @@ export class Hub {
       if(!adapter || adapter.offline || plansOffline(this)) throw notesRefused()
       const clips=clipWay(this)
       if(this.invite?.accountId===accountId) this.invite=null
+      withdraw(this,member)
       for(const device of this.data.devices.filter(d=>d.accountId===accountId))
         this.unpair(device.id,false)
       this.data.accounts=accounts.filter(a=>a.id!==accountId)
@@ -349,8 +351,8 @@ export class Hub {
       profile.autoMedia??=true
     }
   }
-  pair({name,platform,capabilities,code,catalog,clipSync,mobileAI,phoneScreen,browserId},browser=false) {
-    const i=this.invite
+  pair({name,platform,capabilities,code,catalog,clipSync,mobileAI,phoneScreen,browserId},browser=false,invitation=undefined) {
+    const i=invitation??this.invite
     if(i?.code===code) this.refuseWatched(i.accountId)
     requireThat(i && i.expires>Date.now() && i.code===code,403,'This invite is invalid or has expired. Create a fresh code on the coordinator.')
     const supported=browser?platform==='web' && i.browser===true && []:
@@ -392,10 +394,10 @@ export class Hub {
       if(stopped) device.screenStopped=true
     }
     this.data.devices.push(device)
-    this.invite=null
+    if(i===this.invite) this.invite=null
     this.seen.set(id,Date.now())
     this.save()
-    return {token,deviceId:id,account:this.account(i.accountId),...(extra.clipSync!==undefined?{clipSync:extra.clipSync}:{})}
+    return {token,deviceId:id,account:named(this.account(i.accountId)),...(extra.clipSync!==undefined?{clipSync:extra.clipSync}:{})}
   }
   // Only the paired endpoint can update its own discovered actions. Changes
   // never extend an existing share or resurrect a withdrawn request.
@@ -431,6 +433,7 @@ export class Hub {
   authenticate(token,browser=false,pin=undefined) {
     const d=this.data.devices.find(d=>d.hash===digest(token))
     requireThat(d && d.cloudPin===pin && (d.platform==='web')===browser && (!browser||Date.parse(d.expiresAt)>Date.now()),401,'Your device is no longer paired.')
+    if(d.accountId!=='owner' && !personOf(this,d.accountId).on) throw Object.assign(new Problem(403,'access_off'),{code:'access_off'})
     this.seen.set(d.id,Date.now())
     return d.id
   }
@@ -464,6 +467,8 @@ export class Hub {
     if(!ranOut) this.assistance?.stopPaired?.(id)
     // Its goals and schedules are kept as tombstones, and nothing starts them.
     if(way) told.push(way.forget(this,id))
+    // What this browser kept of the owner's notes goes with it.
+    if(device.accountId!=='owner') told.push(this.adapters?.notes?.drop(this,[id+':owner']))
     for (const job of this.data.jobs) {
       if (involved(job,id) && job.status==='pending') Object.assign(job,{status:'cancelled',result:'Device unpaired.'})
     }
@@ -493,7 +498,7 @@ export class Hub {
     const workflows=workflowsFor(this,self)
     const localWorkflowCount=self!==baseId && workflows?Math.max(0,plans(this,'workflows').length-workflows.length):0
     const phoneScreen=this.sessions?.phonePreviews?.status(self)
-    return {self,account,accounts:this.data.accounts,devices,...(phoneScreen?{phoneScreen}:{}),destinations:destinations(this,self),
+    return {self,account:account.id==='owner'?account:named(account),accounts:accountsFor(this,account.id),devices,...(phoneScreen?{phoneScreen}:{}),destinations:destinations(this,self),
       ...(this.sessions?{chatSessions:this.sessions.list(self),browserSessions:this.sessions.browsers(self)}:{}),
       ...(work?{linkedWork:work}:{}),
       agent:this.agentState(self),
@@ -635,7 +640,7 @@ export class Hub {
   // Whether Luma intelligence is on and which route luma.ask gets for the one who asks, as the pages and apps read it.
   intelligence(self){
     const link=this.providerLink
-    const route=link?.state().on===true?link.routed('luma.ask',this.identity(self).id!=='owner'):null
+    const route=link?.state().on===true?link.routed('luma.ask',this.identity(self).id==='owner'?null:this.identity(self).id):null
     if(!route) return {enabled:false,provider:'commands',name:'No model selected',local:true}
     return {enabled:true,provider:route.provider,...(route.model?{model:route.model}:{}),name:route.name,local:!route.external}
   }
