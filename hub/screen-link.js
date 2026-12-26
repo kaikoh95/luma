@@ -6,6 +6,7 @@ import {terminalOp,terminalRef,terminalState,terminalInput} from './terminal.js'
 // ever a durable job. An ambiguous delivery ends the session.
 import {randomUUID} from 'node:crypto'
 import {baseId} from './coordinator.js'
+import {screenOn,terminalMay} from './people.js'
 import {Problem,requireThat} from './core.js'
 import {inventoryOwner,localInventory} from './session-inventory.js'
 
@@ -31,7 +32,10 @@ export class ScreenRelay {
     const sender=hub.clipOwner(viewer)
     if(!sender || (sender.platform==='web' && !(Date.parse(sender.expiresAt)>now())) ||
       !host || viewer===target || host.device!==hub.clipOwner(target) ||
-      now()-host.at>=recent || hub.identity(viewer).id!==host.device.accountId) return
+      now()-host.at>=recent) return
+    // A person with screen on reaches a machine that is ticked for them.
+    const who=hub.identity(viewer).id
+    if(who!==host.device.accountId && !(host.device.accountId==='owner' && screenOn(hub,who,target))) return
     return host
   }
   direct(self,target,command,signal){return directTerminal(this,self,target,command,signal)}
@@ -150,7 +154,7 @@ export class ScreenRelay {
     if(!host.screenRequests){service.stop();return {session:null}}
     // Offer the scope before local approval. A client upgrade or re-enable
     // during an existing screen session cannot add permission retrospectively.
-    if(!host.inventoryV1 || s.manual || !inventoryOwner(hub,s.sender)) s.inventoryV1=false
+    if(!host.inventoryV1 || s.manual || !terminalMay(hub,s.sender,s.target)) s.inventoryV1=false
     else if(!s.active && data.id!==s.id) s.inventoryV1??=true
     if(!host.terminalInline || !s.inventoryV1) s.terminalOffer=false
     if(data.stop===true){

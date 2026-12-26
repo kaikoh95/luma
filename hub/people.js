@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto'
 import {baseId} from './coordinator.js'
 import {Problem} from './core.js'
 import {appInvitation} from './pairing-code.js'
+import {inventoryOwner} from './session-inventory.js'
 
 const desktops = ['macos', 'windows', 'linux']
 // What a ticked machine gives. No note or clipboard (they write into the owner's), no shortcut (it runs anything) and
@@ -125,6 +126,10 @@ export const screenOn = (hub, id, machine) => {
   const held = of(hub, id)
   return id !== 'owner' && held.on && held.screen && (held.legacy ? machine === baseId : held.machines.has(machine))
 }
+
+/** Who may open a terminal inside a screen session on that machine: the owner as before, or screenOn. */
+export const terminalMay = (hub, self, target) =>
+  inventoryOwner(hub, self) || screenOn(hub, hub.identity(self).id, target)
 
 /**
  * The rights of a member as the engine names them: own is the engine's ID of this computer, which the hub calls 'mac',

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {createIsolation} from '../../hub/engine-isolation.js'
-import {allows, borrowed} from '../../hub/people.js'
+import {allows, borrowed, screenOn} from '../../hub/people.js'
 
 const hubOf = access => ({
   data: {accounts: [{id: 'sam', role: 'member', access}], shares: [], devices: [], assistAccounts: []}
@@ -99,4 +99,18 @@ test('an answer about the owner’s things names no chat and holds no text of on
     now: {},
     sources: [{kind: 'note', id: 'n'}]
   })
+})
+
+test('screen and terminal are for a person who has them, on a ticked machine alone', () => {
+  const hub = hubOf({on: true, level: 'off'})
+  hub.data.devices = [{id: 'desk', accountId: 'owner', platform: 'macos'}]
+  hub.data.shares = [{deviceId: 'desk', accountId: 'sam', capabilities: []}]
+  assert.equal(screenOn(hub, 'sam', 'desk'), false)
+  hub.data.assistAccounts = ['sam', 'owner']
+  assert.deepEqual(
+    [screenOn(hub, 'sam', 'desk'), screenOn(hub, 'sam', 'mac'), screenOn(hub, 'owner', 'desk')],
+    [true, false, false]
+  )
+  hub.data.accounts[0].access.on = false
+  assert.equal(screenOn(hub, 'sam', 'desk'), false)
 })
