@@ -16,6 +16,7 @@ test('the owner’s things open level by level, by a closed table', () => {
     ['notes.open', {}],
     ['workflows.run', {}],
     ['knowledge.list', {}],
+    ['knowledge.map', {}],
     ['start', start('universe.read')],
     ['notes.submit', {edit: {change: {op: 'edit'}}}],
     ['start', start('workflows.save')],
@@ -44,8 +45,8 @@ test('the owner’s things open level by level, by a closed table', () => {
   }
   const only = count => tried.map((_, index) => index < count)
   assert.deepEqual(opens('off'), only(0))
-  assert.deepEqual(opens('view'), only(4))
-  assert.deepEqual(opens('edit'), only(7))
+  assert.deepEqual(opens('view'), only(5))
+  assert.deepEqual(opens('edit'), only(8))
   assert.equal(allows(hubOf({on: false, level: 'edit'}), 'sam', 'notes.open', {}), false)
   assert.equal(allows(hubOf({on: true, level: 'edit'}), 'someone', 'notes.open', {}), false)
   assert.equal(allows(hubOf(undefined), 'sam', 'notes.open', {}), false)

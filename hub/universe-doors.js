@@ -311,6 +311,48 @@ function list({view, host, channel, requester, input, history}) {
   }
 }
 
+// The page of one Universe as a map, for reading: what the rows hold of each entry, and no source, file or chat.
+const PAGE = 200000
+function map({view, host, channel, requester, input}) {
+  const held = hosts.get(host)
+  if (!owners(requester) || !held) throw missing()
+  if (!exactly(input, ['universe', 'cursor']) || !isKey(input.universe)) throw invalid()
+  const form = input.cursor == null ? null : /^p1\.(\d{1,9})$/.exec(String(input.cursor))
+  if (input.cursor != null && !form) throw invalid()
+  const from = Number(form?.[1] ?? 0)
+  const {keeper} = held
+  const found = shown(view, requester.account.id, origin => keeper.state(origin).state).find(
+    one => one.row.id === input.universe
+  )
+  const may = row =>
+    row?.account === requester.account.id &&
+    row.status === 'known' &&
+    row.author?.kind !== 'member' &&
+    !(channel.via === 'portal' && row.withheld !== false) &&
+    (host.parts.isolation?.mayRead(view, requester, row, [host.machine]) ?? true) === true
+  // A locked document has no rows to tell. A closed one tells what is held of it.
+  if (!found?.known || !may(found.row)) throw missing()
+  const rows = found.row.body.entries.map(id => view.row('universes', id)).filter(may)
+  const seen = new Set(rows.map(row => row.id))
+  const entries = []
+  let size = 0
+  for (const {id, title, body} of rows.slice(from)) {
+    const next = body.next.filter(one => seen.has(one))
+    const one = {id, title, text: body.text, type: body.kind, tags: body.tags, themes: body.themes, next}
+    size += JSON.stringify(one).length
+    if (entries.length && size > PAGE) break
+    entries.push(one)
+  }
+  const to = from + entries.length
+  return {
+    id: found.row.id,
+    name: found.name,
+    colour: found.row.body.colour ?? 'sea',
+    entries,
+    cursor: to < rows.length ? 'p1.' + to : null
+  }
+}
+
 const LONGEST = 20000
 
 // The answer is an ID or nothing: no title and no text of another Universe leaves here.
@@ -417,6 +459,7 @@ export const universeDoors = ({history = null, index = null} = {}) => {
     Object.freeze({read, long: false, through, lane, run: async call => run({...call, history})})
   return Object.freeze({
     'knowledge.list': entry(list, {read: true}),
+    'knowledge.map': entry(map, {read: true}),
     'knowledge.move': entry(move, {through: 'notes', lane: input => input?.kind + ':' + input?.id}),
     'knowledge.seen': entry(seen, {through: 'history', lane: input => 'chat:' + input?.chat}),
     'knowledge.fits': entry(call => fitsElsewhere({...call, index}), {read: true})

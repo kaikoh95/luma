@@ -95,6 +95,10 @@ test('nobody is told a pin or a key, and a member nothing of the others', async 
   await w.people.handle(invitation(KIM))
   const owner = w.hub.state('mac').accounts
   assert.deepEqual(
+    owner.map(one => one.screen),
+    [undefined, false, false]
+  )
+  assert.deepEqual(
     owner.map(one => [one.email, one.access?.level, !!one.invited, 'invite' in one]),
     [
       [undefined, undefined, false, false],

@@ -25,7 +25,7 @@ const READS = new Set(
   [
     ['notes', 'enrol feed acknowledge heads open file manifest'],
     ['workflows', 'list read run schedules goals slots'],
-    ['knowledge', 'list']
+    ['knowledge', 'list map']
   ].flatMap(([area, names]) => names.split(' ').map(name => area + '.' + name))
 )
 const READ_STARTS = new Set(['universe.search', 'universe.read'])
@@ -91,6 +91,7 @@ export function accountsFor(hub, viewer) {
     ...named(one),
     ...(one.email && {email: one.email}),
     ...(one.access && !one.access.legacy && {access: one.access}),
+    ...(one.role === 'member' && {screen: !!hub.data.assistAccounts?.includes(one.id)}),
     ...(one.invite && {invited: {expires: one.invite.expires}}),
     ...(one.role === 'member' && {
       linked: (hub.data.devices ?? []).some(device => device.accountId === one.id && device.platform === 'web')
