@@ -82,7 +82,7 @@ fi
 "$tmp/note-transcriber-tests"
 "${compiler[@]}" Launcher/NoteTranscriber.swift Launcher/MeetingCapture.swift Launcher/NoteTake.swift Launcher/MeetingRecorder.swift Tests/MeetingTests.swift -o "$tmp/meeting-tests"
 (cd "$tmp" && ./meeting-tests)
-"${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Launcher/TimerBridge.swift Launcher/Permissions.swift Launcher/ShareDisplay.swift Tests/PermissionsTests.swift -o "$tmp/permission-tests"
+"${compiler[@]}" Launcher/Hub.swift Launcher/Navigation.swift Launcher/TimerBridge.swift Launcher/Permissions.swift Launcher/LoginItem.swift Launcher/ShareDisplay.swift Tests/PermissionsTests.swift -o "$tmp/permission-tests"
 "$tmp/permission-tests"
 "${compiler[@]}" Launcher/Hub.swift Launcher/ShareDisplay.swift Launcher/PressPrompt.swift Tests/PressPromptTests.swift -o "$tmp/press-prompt-tests"
 "$tmp/press-prompt-tests"

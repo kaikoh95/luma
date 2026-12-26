@@ -7,6 +7,14 @@ const APPROVE = 'Allow Luma in System Settings → General → Login Items.'
 const HELPER = 'The login helper opens Luma.'
 const LABEL = 'Open Luma at login'
 
+// Whether the page is the own app of the Mac that this machine stands for.
+function thisMac(id, local) {
+  const at = globalThis.location
+  return (
+    !!local && id === 'mac' && ['127.0.0.1', 'localhost'].includes(at?.hostname) && !at.pathname.startsWith('/linked')
+  )
+}
+
 /** @typedef {{call: (entry: string, input: object) => Promise<any>, refresh: () => unknown}} Doors */
 
 /**
@@ -21,10 +29,14 @@ export function loginPart(document, device, {call, refresh, local}) {
   let word, wanted, timer
 
   const set = on => call('login.set', {machine: device.id, on})
+  // macOS opens its settings for a press on that Mac alone, so the press goes to the app and not to the hub.
+  const native = () =>
+    thisMac(device.id, local) ? /** @type {any} */ (globalThis).webkit?.messageHandlers?.lumaLogin : undefined
   const toggle = flip(document, LABEL, false, on => {
     // One press at a time: another one while waiting changes nothing.
     if (wanted !== undefined) return toggle.set(wanted)
     wanted = on
+    if (on && word === 'approve') native()?.postMessage('settings')
     node.classList.add('waiting')
     toggle.node.setAttribute('aria-busy', 'true')
     timer = setTimeout(settle, 15_000)
@@ -47,11 +59,10 @@ export function loginPart(document, device, {call, refresh, local}) {
     if (word === 'helper') parts.push(make('p', 'people-note', HELPER))
     if (word === 'approve') {
       parts.push(make('p', 'people-note', APPROVE))
-      // macOS opens its settings on that Mac alone.
-      if (local && device.id === 'mac') {
+      if (native()) {
         const open = make('button', 'btn', 'Open System Settings')
         open.type = 'button'
-        open.onclick = () => void set(true).catch(() => {})
+        open.onclick = () => native()?.postMessage('settings')
         parts.push(open)
       }
     }
@@ -64,9 +75,15 @@ let offering = false
 
 /**
  * Asks once whether Luma should open at login. The coordinator says whether it was ever answered.
- * @param {Doors & {state: () => any, wait?: () => Promise<unknown>}} given
+ * @param {Doors & {state: () => any, local?: boolean, wait?: () => Promise<unknown>}} given
  */
-export async function offerLogin({state, call, refresh, wait = () => new Promise(done => setTimeout(done, 2000))}) {
+export async function offerLogin({
+  state,
+  call,
+  refresh,
+  local,
+  wait = () => new Promise(done => setTimeout(done, 2000))
+}) {
   if (offering) return
   offering = true
   try {
@@ -84,8 +101,9 @@ export async function offerLogin({state, call, refresh, wait = () => new Promise
     }
     if (!row?.luma?.loginAsk || state().account?.role !== 'owner') return
     const set = on => call('login.set', {machine: row.id, on})
+    const name = thisMac(row.id, local) ? 'this Mac' : state().devices?.find(one => one.id === row.id)?.name
     const yes = await /** @type {any} */ (window).LumaModal.confirm({
-      title: 'Open Luma when you log in to this Mac?',
+      title: `Open Luma when you log in to ${name || 'your Mac'}?`,
       intro: 'Your other devices and people need it running.',
       action: 'Turn on',
       cancel: 'Not now',

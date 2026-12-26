@@ -546,6 +546,7 @@ final class PermissionGuide: NSObject {
     }
 
     func open(alertsFirst: Bool = false, fullControl: Bool = false, device: String? = nil) {
+        LoginItem.shared.refresh()
         guard !state.trustBusy else { window?.makeKeyAndOrderFront(nil); return }
         state.prepareControl(fullControl, device: device)
         checkedAtLaunch = true
@@ -611,6 +612,7 @@ private struct PermissionPanel: View {
     @ObservedObject var state: PermissionGuideState
     var navigate: (DashboardNavigation.Destination) -> Void
     var close: () -> Void
+    @ObservedObject private var login = LoginItem.shared
 
     var body: some View {
         if let device = state.configuring {
@@ -644,6 +646,7 @@ private struct PermissionPanel: View {
                     supervised
                     if !state.fullControlFirst { trustedControls }
                     if !state.alertsFirst { alerts }
+                    openAtLogin
                     Text(state.settingsHint ?? "If macOS asks you to restart Luma, quit and reopen the app.")
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }.frame(maxWidth: .infinity, alignment: .leading)
@@ -654,7 +657,7 @@ private struct PermissionPanel: View {
             .id(state.alertsFirst ? "alerts" : state.fullControlFirst ? "control" : "screen")
             Divider()
             HStack {
-                Button("Check again", systemImage: "arrow.clockwise") { Task { await state.refresh() } }
+                Button("Check again", systemImage: "arrow.clockwise") { login.refresh(); Task { await state.refresh() } }
                     .disabled(state.requesting != nil)
                 Spacer()
                 Button("Done", action: close).keyboardShortcut(.defaultAction)
@@ -663,6 +666,32 @@ private struct PermissionPanel: View {
     }
 
     private var alerts: some View { permission(.notifications).cardStyle() }
+
+    private var openAtLogin: some View {
+        Group {
+            if let word = login.word {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Image(systemName: "power").foregroundStyle(.teal).accessibilityHidden(true)
+                        Text("Open Luma at login").font(.headline).accessibilityAddTraits(.isHeader)
+                        Spacer()
+                        if word != "helper" {
+                            Toggle("Open Luma at login", isOn: Binding(get: { word == "on" }, set: { on in
+                                login.set(on)
+                                if on && login.word == "approve" { login.openSettings() }
+                            })).labelsHidden().toggleStyle(.switch).tint(.teal)
+                        }
+                    }
+                    if word == "helper" { Text("The login helper opens Luma.") }
+                    if word == "approve" {
+                        Text("Allow Luma in System Settings → General → Login Items.")
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button("Open Settings…") { login.openSettings() }
+                    }
+                }.cardStyle()
+            }
+        }
+    }
 
     private var supervised: some View {
         VStack(alignment: .leading, spacing: 12) {

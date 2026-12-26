@@ -51,6 +51,7 @@ import { Goals } from './goals.js'
 import {localModels} from './intelligence.js'
 import {createUpdater} from './self-update.js'
 import {createMachineUpdates} from './machine-updates.js'
+import {createLoginItem} from './login-item.js'
 import {universeRuntime} from './universe.js'
 import {universeGraphLimit,universeOriginalLimit} from '../web/universe-crypto.js'
 import { Hub, Problem, requireThat, secret } from './core.js'
@@ -186,6 +187,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   }
   // No request reaches a route before the last part of the start has ended.
   let hub,pool,ai,nativeMac,assistance,packages,linked,goals,sessions,schedules,cloud,ENGINEHOST,lines,browsers
+  const loginItem=createLoginItem()
   let capture,updater
   const timers=[]
   // (5) new Hub, and what stands on it. Nothing here is opened to a device.
@@ -532,6 +534,13 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       // Which of its own copies the Mac app watches for.
       if(native) status.clipboard=capture.wanted()
       if(native){ updater?.recording(req.headers['x-luma-recording']==='1'); status.quit=updater?.quit()===true }
+      // Only the look that carries the word takes the wish: the app's other looks would drop it.
+      const login=native?req.headers['x-luma-login']:undefined
+      if(login!==undefined){
+        loginItem.heard(login)
+        const wish=loginItem.take()
+        if(wish!==undefined) status.login=wish
+      }
       // The programs that ask to use Luma, so that the app steps forward for them.
       if(native) status.asking=ENGINEHOST.door?.info()?.agents?.asking??[]
       if(native){
@@ -728,7 +737,8 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     const ports=connectorPorts({cloud,data:()=>hub.data.cloud,site})
     updater=createUpdater({hub,dir,port,busy:()=>linked.machine.busy()})
     linked.updater=updater
-    pool.updates=createMachineUpdates({hub,updater})
+    linked.login=loginItem
+    pool.updates=createMachineUpdates({hub,updater,login:loginItem})
     const made={dir,hub,think,keychain:providerKey,fetcher:providerFetch,link:linked.madeLink,updater,updates:pool.updates}
     const engine=engineOf({hub,dir,start:first,made,wrapKey})
     ENGINEHOST=await openEngine({dir,engine:{...engine,...(press && {press}),connector:{...ports,send:openSend(cloud,ports.send)}},made,

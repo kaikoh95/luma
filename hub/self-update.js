@@ -313,6 +313,19 @@ export function updateDoors(updater, updates) {
         if (!updates) throw refused('update_not_offered')
         return updates.ask(machine, {version, stop})
       }
+    }),
+    'login.set': Object.freeze({
+      read: false,
+      long: false,
+      through: 'live',
+      lane: () => 'login',
+      run: async call => {
+        owner(call)
+        const {machine, on} = call.input ?? {}
+        if (typeof machine !== 'string' || typeof on !== 'boolean') throw refused('invalid_input', 400)
+        if (!updates) throw refused('login_not_offered')
+        return updates.loginSet(machine, on)
+      }
     })
   })
 }

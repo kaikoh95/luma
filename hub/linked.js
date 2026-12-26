@@ -23,6 +23,7 @@ export class LinkedMac {
     this.lost=null
     // Set by hub/server.js.
     this.updater=undefined
+    this.login=undefined
     this.peerId=undefined
   }
   get info() {
@@ -118,7 +119,8 @@ export class LinkedMac {
       const own=current.account?.id==='owner' && current.account.role==='owner' &&
         mine && !mine.shared && mine.accountId==='owner'
       const ownerMac=own && mine.platform==='macos'
-      const luma=own && this.updater?this.updater.told():undefined
+      const word=ownerMac?this.login?.word():undefined
+      const luma=own && this.updater?{...this.updater.told(),...(word && {login:word})}:undefined
       const told=luma && JSON.stringify(luma)
       const display=ownerMac ? this.hub.pool?.localDisplay : undefined
       const review=ownerMac ? this.hub.pool?.localMacPermissionReview : undefined
@@ -131,6 +133,7 @@ export class LinkedMac {
         // Legacy coordinators use this capability to offer Approve & run.
         const answer=await this.link.call('resources',{...row.metrics,autoRun:true,...(display && {virtualDisplay:display}),
           ...(review && {macPermissionReview:review}),...(luma && {luma})}).catch(()=>{})
+        if(ownerMac && typeof answer?.login==='boolean') this.login?.want(answer.login)
         if(ownerMac && answer?.update && this.updater){
           await this.updater.asked(answer.update).catch(()=>{})
           // The next report tells the outcome.

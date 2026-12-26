@@ -1,12 +1,30 @@
 import Foundation
+import ServiceManagement
 
 // Use simulated grants, clocks and delivery. These tests never contact the OS
 // permission services, change preferences or schedule a real notification.
 @main
 @MainActor
 struct PermissionTests {
+    // The word alone: nothing here asks macOS.
+    static func loginWord() {
+        func word(_ status: SMAppService.Status, bundle: String = "/Applications/Luma.app",
+                  lumaHome: String? = nil, helper: Bool = false) -> String? {
+            LoginItem.word(bundle: bundle, home: "/Users/someone", lumaHome: lumaHome, helper: helper,
+                           status: { status })
+        }
+        precondition(word(.enabled) == "on" && word(.requiresApproval) == "approve")
+        precondition(word(.notRegistered) == "off" && word(.notFound) == "off")
+        precondition(word(.enabled, helper: true) == "helper")
+        precondition(word(.enabled, bundle: "/Users/someone/Applications/Luma.app") == "on")
+        precondition(word(.enabled, bundle: "/Users/someone/Downloads/Luma.app") == nil)
+        precondition(word(.enabled, lumaHome: "/tmp/made-up") == nil)
+        precondition(!LoginItem.launchedAtLogin(nil))
+    }
+
     static func main() async {
         windowPlacement()
+        loginWord()
         await updateReminders()
         await dashboardReview()
         displaySetup()

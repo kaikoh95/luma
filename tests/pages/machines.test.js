@@ -95,7 +95,11 @@ test('the switch Open Luma at login, by the word of the Mac', t => {
   const node = host()
   // The part of the update uses the page's global document.
   globalThis.document = node.ownerDocument
-  t.after(() => delete globalThis.document)
+  // As the Mac's own app: its address, and the handler that opens System Settings.
+  const posted = []
+  globalThis.location = {hostname: '127.0.0.1', pathname: '/'}
+  globalThis.webkit = {messageHandlers: {lumaLogin: {postMessage: word => posted.push(word)}}}
+  t.after(() => ['document', 'location', 'webkit'].forEach(name => delete globalThis[name]))
   const pressed = []
   const update = {local: true, refresh: () => {}, call: async (entry, input) => pressed.push([entry, input])}
   const draw = login => {
@@ -119,6 +123,9 @@ test('the switch Open Luma at login, by the word of the Mac', t => {
   assert.equal(flip().getAttribute('aria-checked'), 'false')
   assert.match(says(), /Allow Luma in System Settings → General → Login Items\./)
   assert.match(says(), /Open System Settings/)
+  node.querySelector('.machine-login > .btn').click()
+  assert.deepEqual(posted, ['settings'])
+  assert.equal(pressed.length, 1, 'the hub is not asked to open anything')
   draw('helper')
   assert.equal(flip(), null)
   assert.match(says(), /The login helper opens Luma\./)

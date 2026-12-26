@@ -110,7 +110,8 @@ const live = [
   ...['browser.control', 'browser.input'],
   ...['providers.connector.add', 'providers.connector.remove', 'providers.connector.allow'],
   ...['providers.tool.add', 'providers.tool.remove'],
-  'update.start'
+  'update.start',
+  'login.set'
 ]
 function table(entries, taken, given, added) {
   for (const name of Object.keys(given))

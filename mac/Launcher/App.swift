@@ -23,6 +23,8 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     private var spinner: NSProgressIndicator!
     private var hub: Hub?
     private var retrying = false
+    // Set by a start at login, and until then no window shows itself.
+    private var quietSince: ContinuousClock.Instant?
     private var checkingReload = false
     private var badgeTask: Task<Void, Never>?
     // The wait between two looks at the hub, which a lock or an unlock of the Mac ends early.
@@ -69,6 +71,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if LoginItem.launchedAtLogin(NSAppleEventManager.shared().currentAppleEvent) { quietSince = .now }
         UNUserNotificationCenter.current().delegate = bridge
         bridge.openAsk = { [weak self] in self?.show() }
         configureWindow()
@@ -105,7 +108,9 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
 
     func applicationDidBecomeActive(_ notification: Notification) {
         // Command-Tab can activate an app that has no visible windows.
-        if let window, (!window.isVisible || window.isMiniaturized),
+        // The activation that comes with a start at login is nobody opening Luma.
+        if quietSince.map({ ContinuousClock.now - $0 > .seconds(10) }) ?? true,
+           let window, (!window.isVisible || window.isMiniaturized),
            !permissions.isVisible, NSApp.modalWindow == nil { show() }
         bridge.refresh()
         if let window, hub?.ready == true, let web, !web.isLoading, DashboardNavigation.isDashboard(web.url) {
@@ -331,6 +336,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
             self.permissions.open(fullControl: fullControl, device: device)
         }
         web.configuration.userContentController.add(entry, name: "lumaPermissions")
+        web.configuration.userContentController.add(LoginSettingsEntry(), name: "lumaLogin")
         let displays = DisplaySetupEntry { [weak self] action in
             guard let self, hub?.ready == true else { return }
             openDisplaySetup(action, on: window)
@@ -622,6 +628,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         if let destination { routes.request(destination) }
         // Launch Services may deliver the first request before applicationDidFinishLaunching.
         guard let window else { return }
+        quietSince = nil
         if NSApp.isHidden { NSApp.unhide(nil) }
         if window.isMiniaturized { window.deminiaturize(nil) }
         if !window.styleMask.contains(.fullScreen),
@@ -683,13 +690,15 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
                 let requestedAt = ContinuousClock.now
                 let latest = try? await hub.status(virtualDisplay: permissions.virtualDisplayReport,
                                                    permissionReview: permissions.permissionReviewReport,
-                                                   recording: audio.active || voice.active || meeting?.clock.active == true)
+                                                   recording: audio.active || voice.active || meeting?.clock.active == true,
+                                                   login: LoginItem.shared.current())
                 guard !Task.isCancelled, self.hub === hub, hub.ready else { return }
                 if latest?.setup.quit == true {
                     // Not from this task: a Quit that waits for a recording would hold the main queue it needs.
                     NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
                     return
                 }
+                if let on = latest?.setup.login { LoginItem.shared.set(on) }
                 activity.observe(latest, requestedAt: requestedAt)
                 permissions.updateSetup(latest?.setup)
                 if let latest { clipboard.follow(latest.setup.clipboard) }
@@ -720,7 +729,7 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
         guard !retrying else { return }
         stopWatching()
         retrying = true
-        show()
+        if quietSince == nil { show() }
         spinner.startAnimation(nil)
         let next = Hub(linkKey: { LinkKey.read(profile: Luma.profile) },
                        wrapKey: { LinkKey.read(profile: Luma.profile, service: LinkKey.host) })

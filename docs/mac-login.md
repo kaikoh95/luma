@@ -1,5 +1,11 @@
 # Open Luma at Mac login
 
+Turn on **Open Luma at login** on the Mac’s page under **Machines**, or in **Luma → Mac permissions…**. Luma then opens in the menu bar, without a window, when you log in to macOS. You still log in to the Mac yourself. **Quit Luma** keeps it closed until the next login. The switch does not reopen Luma after a crash. It is there for Luma installed in an Applications folder.
+
+## The Terminal helper, for recovery
+
+Choose the helper in place of the switch if Luma should also come back after a crash. With it installed, the switch gives way to it.
+
 The optional login helper starts **/Applications/Luma.app** when you sign in to your macOS desktop, including the first sign-in after a restart. The Mac must be awake with your user session running. FileVault unlock and macOS login still happen normally. Once you are logged in, a browser with full control can [unlock a locked Mac](control.md#unlock-a-locked-mac). Nothing in Luma can log in after a restart.
 
 Use the bundled app on macOS 14 or later. Launch it once yourself and resolve any macOS security prompts before enabling the helper. Installation needs the Swift compiler from Xcode or its Command Line Tools. Run the commands from the repository as your normal user, without `sudo`.
@@ -9,7 +15,7 @@ Use the bundled app on macOS 14 or later. Launch it once yourself and resolve an
 ./scripts/luma-login-macos.sh status
 ```
 
-Wait a few seconds for the first health check. If Luma is already open, the helper watches that instance. The helper checks the installed app’s identifier and signature before installation. Avoid adding a second copy of Luma to **System Settings → General → Login Items & Extensions**.
+Wait a few seconds for the first health check. If Luma is already open, the helper watches that instance. The helper checks the installed app’s identifier and signature before installation. Turn the switch off before you enable the helper, and avoid adding Luma to **System Settings → General → Login Items & Extensions** as well.
 
 ## Update or move Luma
 
