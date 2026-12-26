@@ -9,11 +9,12 @@ import {liveSessions,ownerRow as belongsToOwner,waitingChats} from './live-sessi
 import {readChats,localConversation,screenTaskTurn,recordScreenTask} from './chat-history.js'
 import {localReader} from './local-snapshot.js'
 import {poolPanel} from './pool.js'
+import {machineList,machinePage} from './machines.js'
 import {loadSessionView} from './tmux-card.js'
-import {ownerScreens,overlays,screenPath,parsePage,writeRoute,notePathId,universeNodePathId,itemPathId,itemTail,pageOf,stoppedSentence} from './routes.js'
+import {ownerScreens,overlays,screenPath,parsePage,writeRoute,notePathId,universeNodePathId,itemPathId,machinePathId,itemTail,pageOf,stoppedSentence} from './routes.js'
 import {destinations,machines} from './destinations.js'
 import {assistancePanel,screenFor,desktopGuide,desktopBlocked,refreshDisplaySettings} from './assist.js'
-import {remoteDesktops,desktopControl,workspaceHome,chartView,mountSidebar,sidebarStorage,inputQueue,bannerStack,sidebarMachine,chatMachine,selectSidebarPage,titles,bindAccountMenu,profileName,libraryHeader,blankMarkup} from './sidebar.js'
+import {remoteDesktops,desktopControl,workspaceHome,chartView,mountSidebar,sidebarStorage,inputQueue,bannerStack,sidebarMachine,selectSidebarPage,titles,bindAccountMenu,profileName,libraryHeader,blankMarkup} from './sidebar.js'
 import {usageChart} from './usage-chart.js'
 import icons from './icons.js'
 import { accountsPanel } from './accounts.js'
@@ -47,6 +48,7 @@ if(location.hash){
 }
 let state={profile:{},devices:[],jobs:[],timers:[],notes:[],goals:[],clips:[],addresses:[]}
 let view='home',target='mac',toastTimer,online=false,invite=null
+let poolMachine=null
 const drafts=new Map()
 const homeDraft=Symbol('unsent first message')
 const screenDraft=Symbol('unsent screen message')
@@ -687,8 +689,7 @@ async function shareScreen(){
 }
 async function openScreenControls(id,trustedOnly=false){
   const fromChat=remotes.showing('desktops')
-  const chosen=fromChat || view==='desktops'?id!==state.self && advancedAccess(id).screen:view==='pool'?online && id!==state.self && id!=='mac' && targetDevice(id)?.online &&
-    screenFor(state.assistance,id)?.canRequest && !state.assistance.session:false
+  const chosen=(fromChat || view==='desktops') && id!==state.self && advancedAccess(id).screen
   if(!chosen) return toast('Review the selected machine and screen access first.')
   if(assist.taskActive) return toast('Finish the screen task first.')
   // Preserve the draft. Never redirect it to another machine.
@@ -698,10 +699,7 @@ async function openScreenControls(id,trustedOnly=false){
   }else startBlankChat(screenDraft)
   target=id
   renderControls()
-  const fromPool=view==='pool',thread=screenChatID
   await assist.command(trustedOnly?'assist-connect-trusted':'assist-request')
-  if(fromPool && view==='pool' && screenChatID===thread && target===id &&
-     state.assistance?.session?.target===id && !state.assistance.session.hosting) navigate('home')
 }
 function activityPage(){
   return libraryHeader('activity').outerHTML+`
@@ -934,7 +932,7 @@ function pagePatch(){
     case 'activity': data=scopeOf(state);break
     case 'overview':case 'desktops': data=scopeOf(state);break
     case 'advanced': data=advanced();break
-    case 'pool': data=[state.pool,state.devices,state.assistance?.targets,!!state.assistance?.session,online,scopeOf(state)];break
+    case 'pool': data=[state.pool,state.devices,state.assistance?.targets,!!state.assistance?.session,online,scopeOf(state),poolMachine,!!state.engine?.agents];break
   }
   const replace=changed('page',[view,data])
   if(view==='install' && replace) return ()=>{
@@ -948,28 +946,23 @@ function pagePatch(){
   }
   if(view==='pool'){
     // Capacity updates should leave focused member controls in place.
-    const mount=!content.querySelector('#pool-members')
+    const mount=!content.querySelector(poolMachine?'#machine-page':'#pool-members')
     const accessChanged=changed('members',[state.account,state.accounts,names,state.managedDevices,state.shares,state.addresses,
       state.webOrigin,state.linkedMac,state.cloud?.enabled,state.cloud?.signedIn,state.cloud?.paired,state.cloud?.email,
       state.assistance?.available,state.assistance?.hostAvailable,
       state.assistance?.upstream,state.assistance?.accounts,state.assistance?.trustedCount])
-    if(!replace && !mount && !accessChanged) return
+    if(!replace && !mount && (poolMachine || !accessChanged)) return
     return ()=>{
-      if(mount) content.innerHTML='<div id="pool-machines"></div><section id="pool-members" aria-label="People"></section>'
-      if(mount || replace){
-        const board=$('#pool-machines')
-        const template=document.createElement('template')
-        template.innerHTML=pool.render(connections.moveEntry())
-        const current=board.querySelector('[data-constellation]')
-        const next=template.content.querySelector('[data-constellation]')
-        if(current && next){
-          // Keep keyboard focus and selection through capacity updates.
-          while(current.nextSibling) current.nextSibling.remove()
-          while(next.nextSibling) current.parentElement.append(next.nextSibling)
-        }else board.replaceChildren(template.content)
+      if(poolMachine){
+        if(mount) content.innerHTML='<div class="pool-board"><div id="machine-page"></div></div>'
+        drawMachine()
+      }else{
+        if(mount) content.innerHTML='<div class="pool-board"><div id="pool-machines"><div class="list-title"><h2>Constellation</h2>'+
+          button('pair',icon('Plus')+'Pair','primary')+'</div><div data-constellation="local"></div><div id="machine-list"></div></div><div id="pool-members"></div></div>'
+        machineList($('#machine-list'),{state,open:id=>navigate('pool',id),extra:coordinatorExtra})
+        chartView($('#pool-machines [data-constellation]'),state)
+        if(mount || accessChanged) $('#pool-members').innerHTML=people.render()
       }
-      chartView($('#pool-machines [data-constellation]'),state)
-      if(mount || accessChanged) $('#pool-members').innerHTML=people.render()
       if(mount) media.prune()
     }
   }
@@ -1005,6 +998,19 @@ function pagePatch(){
     content.innerHTML=view==='advanced'?data:''
     media.prune()
   }
+}
+// The buttons of the pages of today, as nodes.
+function nodesOf(markup){
+  const template=document.createElement('template')
+  template.innerHTML=markup
+  return [...template.content.children]
+}
+const coordinatorExtra=(device,row)=>row?.coordinator?nodesOf(connections.moveEntry()):null
+function drawMachine(){
+  const device=state.devices.find(d=>d.id===poolMachine)
+  machinePage($('#machine-page'),{state,id:poolMachine,back:()=>navigate('pool'),extra:coordinatorExtra,
+    settings:nodesOf(button('pool-config',icon('SlidersHorizontal')+'Resource settings')),
+    access:device && !device.shared?nodesOf(button('people-grant','Manage access','','/'+device.id)):null})
 }
 // Today's sender and device switches stay, and only the list is replaced. Null where sharing is off, so that today's page says so.
 let clipDrawn
@@ -1187,12 +1193,12 @@ function render(scroll=false) {
   if(patch){
     const details=new Map(sameActivity?$$('#content details[data-key]').map(n=>[n.dataset.key,n.open]):[])
     const checked=new Set($$('.approve-steps input:checked').map(n=>n.id))
-    if(view!=='pool') engineShell?.park('connected-agents')
+    if(view!=='pool' || !poolMachine) engineShell?.park('connected-agents')
     patch()
     for(const checkbox of $$('.approve-steps input')) checkbox.checked=checked.has(checkbox.id)
     for(const d of $$('#content details[data-key]')) if(details.has(d.dataset.key)) d.open=details.get(d.dataset.key)
   }
-  if(engineShell) products.peopleAgents(engineShell,{view,engine:state.engine,element:$('#connected-agents')})
+  if(engineShell) products.peopleAgents(engineShell,{view,engine:state.engine,element:$('#connected-agents'),machine:poolMachine})
   if(view==='advanced'){
     $('#advanced-tmux').ontoggle=syncAdvancedSessions
     syncAdvancedSessions()
@@ -1222,7 +1228,7 @@ async function restoreRoute(){
     navigate('pool',null,false)
     return command(pairSheets.get(screen))
   }
-  const id=screen==='universes'?universeNodePathId(location.pathname):screen==='notes'?linkedNote():null
+  const id=screen==='universes'?universeNodePathId(location.pathname):screen==='notes'?linkedNote():screen==='pool'?machinePathId(location.pathname):null
   if(screen==='notes' && id) seeds?.went('notes',id)
   navigate(screen,id,false)
   if(screen==='desktops') writeRoute(screenPath(view),true)
@@ -1321,6 +1327,7 @@ function navigate(next,id,push=true) {
     const session=state.assistance?.session
     advancedMachine=id && desktopMachines().some(d=>d.id===id)?id:session?.active && session.hosting===false && session.target===target?target:'mac'
   }
+  poolMachine=next==='pool' && typeof id==='string' && machinePathId('/pool/'+id)?id:null
   view=next
   const tail=itemTail(next,id)
   if(push) writeRoute(screenPath(next==='chat'?'home':next)+tail,false,next==='chat'?chats.route():null)
@@ -1437,7 +1444,7 @@ async function openHostMove(){
     call:async(entry,input)=>(await api('engine',{entry,input})).value,
     recordings:async()=>(await (await import('./page-entries.js')).deviceTakes({state:()=>state,scope:()=>scope})?.())||[]})
   // The focus goes back to the entry.
-  dialog.addEventListener('close',()=>{panel.dispose();$('#pool-machines [data-do=link-move]')?.focus({preventScroll:true})},{once:true})
+  dialog.addEventListener('close',()=>{panel.dispose();$('#content [data-do=link-move]')?.focus({preventScroll:true})},{once:true})
   $('#host-move [aria-selected=true]').focus({preventScroll:true})
 }
 // Every sheet of the app is drawn in #dialog, which the modules hold on to.
@@ -1853,11 +1860,10 @@ async function command(action,id='',pointer=false){
       $('#app').classList.toggle(compactRail.matches?'nav-open':'folded');break
     case 'close':close();break
     case 'target': machinePicker.toggle(pointer);break
-    case 'device':
+    case 'device': navigate('pool',id);break
     case 'select': {
       const machine=targetDevice(id)
       if(!machine) throw new Error('Machine no longer available.')
-      if(action==='device' && !chatMachine(machine)) return navigate('pool')
       if(state.assistance?.session?.hosting===false && state.assistance.session.target!==id) return toast('Stop screen control before switching machines.')
       // Restore the unsent composer before applying an explicit destination.
       if(view!=='home'){
@@ -2110,12 +2116,13 @@ const destinationCommand=destinations({...ui,api})
 const connections=connectionControls({...ui,api,copy,createInvite,canMove:movable,move:openHostMove,pair:()=>openPair()})
 // What the Pair sheet offers beside the code.
 const pairing=macPairing({api,post,state:()=>state,close:()=>{if(dialog.open) close()},report:toast,more:()=>[
+  ...(state.linkedMac?[{label:'Linked coordinator',run:()=>void command('link-mac').catch(e=>toast(e.message))}]:[]),
   {label:'Someone else',run:()=>pairForm('')},
   {label:'Phone app',run:()=>pairForm(state.account?.id,true)},
   {label:'Private network',run:()=>void command('link-private').catch(e=>toast(e.message))}
 ]})
 const openPair=()=>pairing.open()
-const people=accountsPanel({...ui,connections}),schedules=schedulesPanel({...ui,api,references,ownerRow,
+const people=accountsPanel(ui),schedules=schedulesPanel({...ui,api,references,ownerRow,
   openScheduled:chatId=>navigate('chat',chatId),
   scope:()=>scopeOf(state),online:()=>online}),media=mediaPanel({...ui,api,token:key})
 const clipFiles=(native=>{

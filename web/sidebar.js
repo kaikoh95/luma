@@ -606,16 +606,14 @@ export function phoneSummary(device){
     model?model+' available in Chat settings.':device.shared?'Shared actions only.':'Luma uses the coordinator for reasoning.'
   return [device.capabilities.map(action=>names[action]).filter(Boolean).join(' · '),hint].filter(Boolean).join(' — ')
 }
-export const chatMachine=device=>!!(device?.online && device.capabilities?.length)
 export function sidebarMachine(device){
   const button=document.createElement('button')
   const name=(device.shared?device.accountName+' · ':'')+device.name
   const status=device.online?'Online':'Offline'
-  const action=chatMachine(device)?'Use in chat':'View in Constellation'
   button.type='button'
   button.className='machine-choice'
   button.dataset.id=device.id
-  button.title=name+' · '+status+' · '+action
+  button.title=name+' · '+status
   button.setAttribute('aria-label',button.title)
   button.innerHTML=icon(['ios','android'].includes(device.platform)?'Smartphone':device.platform==='macos'?'Laptop':'Monitor')
   const label=document.createElement('bdi'),dot=document.createElement('span')

@@ -27,7 +27,7 @@ export function workspacePath(page,id){
   const note=page==='organizer' && typeof id==='string' && validNote.test(id)
   const universe=page==='universes' && typeof id==='string' && validUniverse.test(id)
   const key=id?.open??id
-  const item=items.includes(page) && typeof key==='string' && validItem.test(key)
+  const item=(items.includes(page) || page==='machines') && typeof key==='string' && validItem.test(key)
   return '/workspace/'+slug+(note||universe?'/'+id:item?'/'+key:'')
 }
 function parse(name){
@@ -37,8 +37,11 @@ function parse(name){
   if(universe && validUniverse.test(universe)) return {page:'universes',id:universe,path:workspacePath('universes',universe)}
   const id=/^(?:notes|organizer\/note)\/(.+)$/.exec(name)?.[1]
   if(id && validNote.test(id)) return {page:'organizer',id,path:workspacePath('organizer',id)}
-  const [,kind,item]=/^(goals|schedules|workflows)\/(.+)$/.exec(name)||[]
-  if(item && validItem.test(item)) return {page:kind,id:item,path:workspacePath(kind,item)}
+  const [,kind,item]=/^(goals|schedules|workflows|constellation)\/(.+)$/.exec(name)||[]
+  if(item && validItem.test(item)){
+    const to=kind==='constellation'?'machines':kind
+    return {page:to,id:item,path:workspacePath(to,item)}
+  }
 }
 export function workspaceRoute(path){
   if(path==='/workspace') return parse('')

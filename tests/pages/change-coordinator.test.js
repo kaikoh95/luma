@@ -93,8 +93,8 @@ test('reviewLines(plan), a pure export of web/host-move.js, gives one line for e
   assert.deepEqual(reviewLines({agents: true}), withAgents)
 })
 
-test("one entry in the whole page of each surface, by its role and name, the app's beside Resource settings", () => {
-  // The app: connectionControls draws the entry, and the overview of the pool stands it beside Resource settings.
+test("one entry in the whole page of each surface, by its role and name, on the coordinator's row and page", () => {
+  // The app: connectionControls draws the entry, and the list and the page of the coordinator carry it.
   const document = fakeDocument({markup: true})
   const controls = connectionControls({canMove: () => true, state: () => ({})})
   const host = document.createElement('div')
@@ -104,7 +104,8 @@ test("one entry in the whole page of each surface, by its role and name, the app
   assert.equal(buttons[0].textContent.trim(), 'Change coordinator')
   assert.equal(buttons[0].dataset.do, 'link-move')
   assert.equal(buttons[0].getAttribute('aria-haspopup'), 'dialog')
-  assert.equal(count(app, 'pool.render(connections.moveEntry())'), 1)
+  assert.equal(count(app, 'row?.coordinator?nodesOf(connections.moveEntry()):null'), 1)
+  assert.equal(count(app, 'extra:coordinatorExtra'), 2)
   assert.equal(count(app, 'moveEntry('), 1)
   // No other way: no markup of the app names it.
   for (const file of ['pool.js', 'index.html', 'accounts.js', 'constellation.js'])
@@ -113,13 +114,12 @@ test("one entry in the whole page of each surface, by its role and name, the app
   assert.equal(count(app, 'pool-move'), 0)
   assert.equal(count(text(web('links.js')), '>Change coordinator</button>'), 1)
 
-  // The portal: one button, the last thing of the page Constellation, after the accounts and their Connections.
-  assert.equal(count(page, 'Change coordinator'), 1)
-  assert.equal(count(page, 'id="move-coordinator"'), 1)
-  const machines = page.split('data-page="machines"')[1].split('</section>')[0]
-  assert.ok(machines.indexOf('id="accounts"') > 0)
-  assert.ok(machines.indexOf('id="move-coordinator"') > machines.indexOf('id="account-details"'))
-  assert.equal(count(machines.split('id="move-coordinator"')[1], '<button'), 0)
+  // The portal: one button, made for the coordinator alone, and none in the markup.
+  assert.equal(count(page, 'Change coordinator'), 0)
+  assert.equal(count(page, 'move-coordinator'), 0)
+  assert.equal(count(workspace, "'Change coordinator'"), 1)
+  assert.equal(count(body(workspace, 'function coordinatorExtra(device,row){'), '!row?.coordinator'), 1)
+  assert.equal(count(workspace, 'extra:coordinatorExtra'), 2)
   assert.equal(count(page, 'move-portal'), 0)
   assert.equal(count(page, 'Move self-hosted portal'), 0)
   assert.equal(count(workspace, 'move-portal'), 0)
@@ -183,8 +183,8 @@ test('the last button is red, is not the one with focus, and names the destinati
   assert.equal(count(style, '\n.host-move button.hm-confirm{background:'), 1)
   assert.equal(count(text(web('host-move.js')), '.style.'), 0)
   // The focus goes back to the entry when the dialog closes, on both surfaces.
-  assert.equal(count(body(app, 'async function openHostMove(){'), "$('#pool-machines [data-do=link-move]')?.focus("), 1)
-  assert.equal(count(body(workspace, 'function closeMove(){'), 'old.trigger.focus('), 1)
+  assert.equal(count(body(app, 'async function openHostMove(){'), "$('#content [data-do=link-move]')?.focus("), 1)
+  assert.equal(count(body(workspace, 'function closeMove(){'), '[data-do="link-move"]'), 1)
 })
 
 test('a member sees no entry', () => {
@@ -195,12 +195,12 @@ test('a member sees no entry', () => {
   const movable = app.split('const movable=')[1].split('\n')[0]
   for (const part of ["state.self==='mac'", "state.account?.id==='owner'", "state.account.role==='owner'"])
     assert.equal(count(movable, part), 1, part)
-  // The portal's button is hidden in the markup and shown only by what moveOptions answers the owner.
-  assert.equal(count(page, 'id="move-coordinator" aria-haspopup="dialog" aria-controls="move-dialog" hidden>'), 1)
+  // The portal's button is made only where moveOptions answers the owner.
+  assert.equal(count(body(workspace, 'function coordinatorExtra(device,row){'), '!moveOptions()'), 1)
   const options = body(workspace, 'function moveOptions(){')
   assert.equal(count(options, "latest.account?.id!=='owner'"), 1)
   assert.equal(count(options, "latest.account.role!=='owner'"), 1)
-  assert.equal(count(body(workspace, 'function syncMove(){'), "$('move-coordinator').hidden!==!options"), 1)
+  assert.equal(count(body(workspace, 'function syncMove(){'), 'closeMove()'), 1)
 })
 
 test('a sign-out on the start page clears the copy of the notes and the chat outbox as the one in the workspace does, says the same sentence before it, and still signs out where the clear fails or takes longer than 2 s', async () => {

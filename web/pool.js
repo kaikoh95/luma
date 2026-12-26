@@ -1,11 +1,11 @@
-import {phoneSummary} from '/sidebar.js'
+import {phoneSummary} from './sidebar.js'
 
 const fields={cpu:'CPU',memory:'Memory',disk:'Storage'}
 // The share of each that Luma keeps free.
 const normal={cpu:15,memory:15,disk:10}
 const labels={ready:'Available',limited:'Busy',stale:'Reading expired',unknown:'Load unknown',offline:'Offline'}
 const diskOnly=row=>row.pressure?.length===1 && row.pressure[0]==='disk'
-function workload(row){
+export function workload(row){
   const cpu=row.pressure?.includes('cpu'),memory=row.pressure?.includes('memory')
   if(row.status==='limited'){
     if(cpu && memory) return 'CPU & memory busy'
@@ -22,6 +22,23 @@ function trend(series=[]){
   if(series.filter(Number.isFinite).length<2) return ''
   const points=series.map((x,i)=>[i*6+2,29-0.27*(Number.isFinite(x)?x:0)])
   return `<svg aria-hidden="true" class="cpu-trend" viewBox="0 0 94 32"><polyline points="${points.map(a=>a.join(',')).join(' ')}"/></svg>`
+}
+export function meter(key,row,reserves){
+  const {metrics:m,usage}=row
+  const n=usage[key],reserve=reserves[key]
+  const available=m[key+'AvailableBytes'],total=m[key+'TotalBytes']
+  const detail=key==='cpu'?(m.cores?m.cores+' logical cores':'System load'):
+    available!=null?bytes(available)+' free of '+bytes(total):total?bytes(total)+' total':''
+  const limited=row.pressure?.includes(key)
+  return `<div class="resource${limited?' stressed':''}">
+      <div><span>${fields[key]}</span><b>${n==null?'—':Math.round(n)+'%'}</b></div>
+      <svg role="img" aria-label="${fields[key]} ${n==null?'unavailable':Math.round(n)+'% used'}. ${key==='disk'?'Warning at '+reserve+'% free':reserve+'% reserved'}" viewBox="0 0 100 5" preserveAspectRatio="none">
+        <rect width="100" height="5" rx="1.5" class="track"/>
+        ${n==null?'':`<rect width="${n}" height="5" rx="1.5" class="fill"/>`}
+        <rect x="${100-reserve}" width="${reserve}" height="5" class="reserve"/>
+        <path d="M${100-reserve} 0 v5" stroke="currentColor" stroke-width=".85"/>
+      </svg>
+      <small>${key==='disk' && limited?'Low storage · ':''}${detail||'Unavailable'}</small></div>`
 }
 export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,toast,$,resolved,loadSessionView,inventoryScope,inventoryTarget=()=>'mac'}){
   const device=id=>state().devices.find(d=>d.id===id)
@@ -195,23 +212,6 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
       title+' '+(Number.isFinite(machine.usage[k])?Math.round(machine.usage[k])+'%':'—')).join(' · '):''
     return `<div class="alert pool-warning">${icon('LineChart')}<div class="flex"><div class="cut">${label(id)} · ${text}</div>${readings?`<small>${readings}</small>`:''}</div><button data-do="pool">Constellation ${icon('ChevronRight')}</button></div>`
   }
-  function meter(key,row){
-    const {metrics:m,usage}=row
-    const n=usage[key],reserve=state().pool.reserve[key]
-    const available=m[key+'AvailableBytes'],total=m[key+'TotalBytes']
-    const detail=key==='cpu'?(m.cores?m.cores+' logical cores':'System load'):
-      available!=null?bytes(available)+' free of '+bytes(total):total?bytes(total)+' total':''
-    const limited=row.pressure?.includes(key)
-    return `<div class="resource${limited?' stressed':''}">
-      <div><span>${fields[key]}</span><b>${n==null?'—':Math.round(n)+'%'}</b></div>
-      <svg role="img" aria-label="${fields[key]} ${n==null?'unavailable':Math.round(n)+'% used'}. ${key==='disk'?'Warning at '+reserve+'% free':reserve+'% reserved'}" viewBox="0 0 100 5" preserveAspectRatio="none">
-        <rect width="100" height="5" rx="1.5" class="track"/>
-        ${n==null?'':`<rect width="${n}" height="5" rx="1.5" class="fill"/>`}
-        <rect x="${100-reserve}" width="${reserve}" height="5" class="reserve"/>
-        <path d="M${100-reserve} 0 v5" stroke="currentColor" stroke-width=".85"/>
-      </svg>
-      <small>${key==='disk' && limited?'Low storage · ':''}${detail||'Unavailable'}</small></div>`
-  }
   function card(row){
     const d=device(row.id)
     if(!d) return ''
@@ -223,7 +223,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
       <div class="machine-head"><span class="machine-icon">${icon(phone?'Smartphone':'Laptop')}</span>
         <div class="flex cut"><h3 class="cut">${esc(d.name)}</h3><p class="meta cut">${esc(tag)}</p></div>
         ${trend(row.series)}<span class="pool-status">${workload(row)}</span></div>
-      ${row.metrics?`<div class="resources">${Object.keys(fields).map(k=>meter(k,row)).join('')}</div>`:''}
+      ${row.metrics?`<div class="resources">${Object.keys(fields).map(k=>meter(k,row,state().pool.reserve)).join('')}</div>`:''}
       ${phone?'<p class="meta">'+esc(phone)+'</p>':!own?'<p class="meta">Only shared actions are available. Resource details stay with the owner.</p>':
         !row.metrics?'<p class="meta">Open the latest Luma app on this machine to refresh its readings.</p>':''}
       <footer><span class="meta">${row.sampledAt && row.metrics?'Updated '+esc(new Date(row.sampledAt).toLocaleTimeString()):''}</span>
@@ -234,7 +234,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
       ${d.capabilities.length && d.online?button(owner?'select':'device','Use machine '+icon('ArrowUpRight'),'',d.id):''}</div></footer>
     </article>`
   }
-  function render(move=''){
+  function render(){
     const p=state().pool
     if(!p) return '<p>Update Luma on your coordinator to see device capacity.</p>'
     const online=p.machines.filter(m=>m.status!=='offline').length
@@ -247,7 +247,7 @@ export function poolPanel({state,owner,linked,button,icon,esc,modal,api,refresh,
         <div class="row"><b>${online} of ${p.machines.length} online</b>${limited?`<span class="pool-status">${limited} busy</span>`:''}${storage?`<span class="pool-status">${storage} low on storage</span>`:''}</div>
         <p>${storage?'Low storage alone doesn’t stop tasks. Check free space before saving large files.':owner&&!p.configured?'This is your coordinator. Add another computer to run tasks there or invite someone under People.':'When CPU or memory use is high, Luma can suggest another authorized machine. You choose where to send it.'}</p>
         <div class="pool-reserve">Reserves · CPU ${p.reserve.cpu}% · Memory ${p.reserve.memory}% · Storage warning at ${p.reserve.disk}% free</div>
-        ${owner?`<div class="row">${button('pool-config',icon('SlidersHorizontal')+'Resource settings')}${move}</div>`:''}
+        ${owner?`<div class="row">${button('pool-config',icon('SlidersHorizontal')+'Resource settings')}</div>`:''}
       </section>
       ${p.offers.map(o=>choice(o.id)).join('')}
       ${p.machines.map(card).join('')||'<p>No shared machines yet. Ask an owner to allow specific actions.</p>'}

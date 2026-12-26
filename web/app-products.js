@@ -41,9 +41,12 @@ export function openSetup(shell, page, {host, document = globalThis.document}) {
   return true
 }
 
-// The People page draws the element of connected agents only where the state offers them.
-export function peopleAgents(shell, {view, engine, element}) {
+// A machine's page draws the element of connected agents only where the state offers them.
+export function peopleAgents(shell, {view, engine, element, machine}) {
   if (view === 'pool' && engine?.agents && element)
-    void shell.mount('connected-agents', element, () => import('./connected-agents.js'), null)
+    void shell.mount('connected-agents', element, () => import('./connected-agents.js'), {
+      machine,
+      main: machine === 'mac'
+    })
   else shell.park('connected-agents')
 }

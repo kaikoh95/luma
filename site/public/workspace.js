@@ -3,9 +3,10 @@ import {chatRemotes} from '/chat-remotes.js'
 import {bindReferenceNavigation,referenceSource,universeReferences} from '/workflows.js'
 import {mountConductor,wakeLuma} from '/conductor.js'
 import {workspaceAccounts} from '/workspace-accounts.js'
-import {sidebarStorage,phoneSummary,remoteDesktops,desktopControl,bannerStack,profileName} from '/sidebar.js'
+import {sidebarStorage,remoteDesktops,desktopControl,bannerStack,profileName} from '/sidebar.js'
 import {loadSessionView} from '/tmux-card.js'
 import {view} from '/workspace-view.js'
+import {machineList,machinePage} from '/machines.js'
 import {currentWorkspace,keepLink,resumeLink} from '/workspace-routes.js'
 import * as poolAPI from '/workspace-pools.js'
 import {paced,sessionBlocks,terminalAccess} from '/workspace-machines.js'
@@ -150,7 +151,8 @@ async function loadEngine(){
 function syncPeople(){
   if(!engineShell) return
   sessionBlocks(engineShell)
-  products.peopleAgents(engineShell,{element:$('connected-agents'),record:agentRecord})
+  const at=currentWorkspace().id
+  products.peopleAgents(engineShell,{element:$('connected-agents'),record:agentRecord,machine:at,main:at==='mac'})
 }
 const agentRecord={state:()=>sender()({op:'recordState',workspace:null}),
   disconnect:(workspace,connection)=>sender()({op:'recordDisconnect',workspace,connection})}
@@ -475,7 +477,7 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
   if(detail!=='advanced') $('advanced-tmux').open=false
   if(inventory && !inventory.active() && !inventory.kept()) clearInventory()
   if(!peer || !latest) return
-  if(detail==='machines') view.showMap(latest)
+  if(detail==='machines') drawMachines()
   if(detail==='advanced'){
     renderAdvanced()
     $('advanced-title').focus({preventScroll:true})
@@ -711,7 +713,7 @@ function reset(){
   $('offline-pools')?.remove()
   $('backup-browser').close()
   $('save-pool-key').hidden=true
-  for(const id of ['machines','pool-picker','destinations']) $(id).replaceChildren()
+  for(const id of ['machines','machine-page','pool-picker','destinations']) $(id).replaceChildren()
   requestLog.reset()
   $('desk').hidden=true
   $('connect').hidden=!account || !available
@@ -965,7 +967,6 @@ function canRequestAccess(target,source){
   return screenReady() && !working && !!screen &&
     (source==='chat'?!!remotes.showing('desktops'):
       source==='desktops'?view.route()==='desktops' && !$('desktops').hidden:
-      source==='pool'?!$('machines').closest('[data-page]').hidden:
       !advancedPage.hidden && target===advancedTarget && $('advanced-machine').value===target) &&
     latest.devices.find(d=>d.id===target)?.online!==false &&
     screenTarget(latest.assistance,target)?.canRequest===true && !desktopBlocked(screenTarget(latest.assistance,target)?.blocked) &&
@@ -1090,7 +1091,6 @@ async function requestControl(target,source='advanced',trustedOnly=false){
   try{
     await screenAPI('assist',{op:'request',target,...(trustedOnly?{trustedOnly:true}:{})},current)
     if(scope!==generation) return
-    if(source==='pool' && assistance?.session?.target===target && !$('machines').closest('[data-page]').hidden) viewScreen()
     await refreshState()
   }catch(error){
     if(scope===generation){
@@ -1260,13 +1260,11 @@ function closeMove(){
   old.trigger.removeAttribute('aria-busy')
   old.panel?.dispose()
   if(moveDialog.open) moveDialog.close()
-  // The focus goes back to the entry.
-  if(!old.trigger.hidden) old.trigger.focus({preventScroll:true})
+  // The focus goes back to the entry that stands now.
+  document.querySelector('.workspace [data-page="machines"] [data-do="link-move"]')?.focus({preventScroll:true})
 }
 function syncMove(){
   const options=moveOptions()
-  // Change coordinator has this one entry, and only the owner sees it.
-  if($('move-coordinator').hidden!==!options) $('move-coordinator').hidden=!options
   if(move && (!options || !move.valid(options))) closeMove()
 }
 async function openMove(trigger){
@@ -1292,7 +1290,39 @@ async function openMove(trigger){
     status('Couldn’t load the move guide. Refresh and try again.',true)
   }
 }
-$('move-coordinator').onclick=event=>openMove(event.currentTarget)
+// Change coordinator has this one entry, and only the owner sees it.
+function coordinatorExtra(device,row){
+  if(!row?.coordinator || !moveOptions()) return null
+  const entry=node('button','Change coordinator')
+  entry.type='button'
+  entry.className='btn'
+  entry.dataset.do='link-move'
+  entry.setAttribute('aria-haspopup','dialog')
+  entry.setAttribute('aria-controls','move-dialog')
+  entry.onclick=()=>openMove(entry)
+  return [entry]
+}
+function openMachine(id){
+  document.querySelector('.workspace .stage').scrollTop=0
+  view.go('machines',true,id)
+}
+function drawMachines(){
+  if(!latest) return
+  const at=currentWorkspace()
+  const id=at.page==='machines'?at.id:undefined
+  $('machine-overview').hidden=!!id
+  $('machine-page').hidden=!id
+  // Only one of the two holds nodes, so that nothing stands twice.
+  if(id){
+    $('machines').replaceChildren()
+    machinePage($('machine-page'),{state:latest,id,back:()=>view.go('machines'),extra:coordinatorExtra})
+  }else{
+    $('machine-page').replaceChildren()
+    machineList($('machines'),{state:latest,open:openMachine,extra:coordinatorExtra})
+    view.showMap(latest)
+  }
+  syncPeople()
+}
 $('move-dismiss').onclick=closeMove
 moveDialog.oncancel=event=>{event.preventDefault();closeMove()}
 moveDialog.onclose=()=>{if(!moveDialog.open) closeMove()}
@@ -1334,35 +1364,9 @@ const screenName=()=>{
   return latest?.devices.find(d=>d.id===item?.id)?.name||item?.name||'Coordinator Mac'
 }
 const screenSelected=()=>!!screenTarget() && (!assistance?.session || (assistance.session.target||'mac')===screenDestination())
-function labelScreenControl(button,target,live){
-  const trusted=target?.canRequest && target.trusted===true
-  button.textContent=live?'View screen':trusted?'Connect':'Request control'
-  button.title=desktopBlocked(target?.blocked) || (live?'View screen':trusted?'Full control · Connect without another approval.':
-    target?.canRequest?'Request screen control. Either person can stop sharing.':
-    'The owner can allow screen requests in Constellation on this machine.')
-}
 function screenChoice(){
   showDesktops()
-  for(const button of $('machines').querySelectorAll('[data-screen-target]')){
-    const id=button.dataset.screenTarget
-    const live=assistance?.session?.target===id && assistance.session.id===initiatedScreen
-    const target=screenTarget(assistance,id)
-    labelScreenControl(button,target,live)
-    button.disabled=!screen || !!accessRequest || !target?.canRequest || !!desktopBlocked(target?.blocked) ||
-      !live && !!(assistance?.session || latest?.assistance?.session)
-  }
   syncRemotes()
-}
-function addScreenControl(card,id,access){
-  const target=screenTarget(access,id)
-  if(!target) return
-  const control=node('button')
-  control.className='btn'
-  control.dataset.screenTarget=id
-  control.disabled=true
-  labelScreenControl(control,target)
-  control.onclick=()=>{if(control.isConnected && !control.disabled) void requestControl(id,'pool',screenTarget(assistance,id)?.trusted===true)}
-  card.append(control)
 }
 function renderScreen(next){
   if(!screen || !available || (!screenOptions(next).length && !next?.ended) || document.hidden) return clearScreen()
@@ -1542,17 +1546,6 @@ import('/assist.js').then(({assistancePanel,desktopBlocked:block,sharedChip})=>{
 }).catch(()=>{clearScreen()})
 
 
-function machinePressure(row){
-  const high=row?.pressure||[]
-  const busy=high.includes('cpu') && high.includes('memory')?'High CPU and memory use':
-    high.includes('cpu')?'High CPU':high.includes('memory')?'High memory use':
-    row?.status==='limited' && !high.includes('disk')?'Busy':''
-  return [busy,high.includes('disk')?'Low storage':''].filter(Boolean).join(' · ')
-}
-function machineReadings(usage){
-  return Object.entries(usage||{}).map(([k,n])=>({cpu:'CPU',memory:'Memory',disk:'Storage'})[k]+' '+
-    (Number.isFinite(n)?Math.round(n)+'%':'—')).join(' · ')
-}
 const macHints=new Map([
   ['both','Allow Accessibility and Screen Recording to share and control this Mac.'],
   ['screenRecording','Allow Screen Recording to share this Mac’s display.'],
@@ -1671,11 +1664,6 @@ function render(state){
     invalidate('The Constellation identity changed. Check your account.')
     throw new Error('The Constellation identity changed. Check your account.')
   }
-  const focused=document.activeElement
-  const section=focused?.closest('#machines')
-  const focusLabel=section && (focused.getAttribute('aria-label')||focused.textContent)
-  const focusKey=el=>el?.closest('article')?.dataset.machine
-  const row=focusKey(focused)
   $('headline').textContent=state.account.role==='owner'?state.account.name+'’s Constellation':'Shared Constellation'
   const duration=$('pool-duration'),linkLabel=poolDuration(peer)
   if(duration.textContent!==linkLabel) duration.textContent=linkLabel
@@ -1710,42 +1698,6 @@ function render(state){
   engineShell?.update(state)
   syncProduct()
   syncPeople()
-  const machineNodes=[]
-  for(const d of devices){
-    const card=node('article')
-    const row=state.pool.machines.find(r=>r.id===d.id)
-    card.dataset.state=row?.status
-    card.dataset.machine=d.id
-    const platform=({ios:'iOS',android:'Android',windows:'Windows',macos:'macOS',linux:'Linux'})[d.platform]||d.platform
-    card.append(node('strong',name(d.id)),node('small',[row?.coordinator?'Coordinator':platform,d.online?'Online':'Offline',
-      machinePressure(row)].filter(Boolean).join(' · ')))
-    if(row?.usage) card.append(node('p',machineReadings(row.usage)))
-    card.append(node('small',d.shared?'Shared machine · Requests need owner review':
-      state.canAutoRun?'Your machine · Direct actions run without another prompt':'Review on the destination'))
-    const phone=phoneSummary(d)
-    if(phone) card.append(node('small',phone))
-    if(d.online && d.capabilities.length){
-      const chat=node('button','Chat on '+d.name)
-      chat.className='btn'
-      // The computer that answers has another ID in the list of the chat.
-      chat.onclick=async()=>{
-        const listed=d.id==='mac' && await engineShell?.shell.engine?.call('providers.list',{}).catch(()=>null)
-        showChat(undefined,'chat',undefined,d.id==='mac'?listed?.own:d.id)
-      }
-      card.append(chat)
-    }
-    if(d.online) addScreenControl(card,d.id,state.assistance)
-    machineNodes.push(card)
-  }
-  for(const d of screenOptions(state.assistance)){
-    if(d.canRequest && !devices.some(device=>device.id===d.id)){
-      const card=node('article')
-      card.dataset.machine=d.id
-      card.append(node('strong',d.name||'Coordinator'),node('small','Screen only'))
-      addScreenControl(card,d.id,state.assistance)
-      machineNodes.push(card)
-    }
-  }
   const grants=[]
   const own=(state.shares||[]).filter(s=>devices.some(d=>d.id===s.deviceId && !d.shared))
   for(const s of own){
@@ -1757,7 +1709,6 @@ function render(state){
   requestLog.render(state)
   renderDestinations(state)
   alerts.sync(!!newChats?.on() && state.account.role==='owner')
-  $('machines').replaceChildren(...(machineNodes.length?machineNodes:[node('p','Ask the Constellation owner to share a computer with you.')]))
   renderMacWarnings()
   renderControlNotice()
   banners.sync(workspaceScope())
@@ -1765,13 +1716,9 @@ function render(state){
   else latestAccess=state.assistance
   renderAdvanced()
   view.render(state,{name:account.name||state.account.name})
+  drawMachines()
   if(engineShell && !homeNotice) homeNotice=cameOverNotice(engineShell.shell)
   if(homeNotice && $('overview').firstElementChild!==homeNotice.element) $('overview').prepend(homeNotice.element)
-  if(section && focusLabel && !focused.isConnected){
-    const same=[...section.querySelectorAll('button')].find(el=>
-      focusKey(el)===row && (el.getAttribute('aria-label')||el.textContent)===focusLabel)
-    same?.focus({preventScroll:true})
-  }
   status('')
   health()
   void revealWorkspace()
@@ -2317,7 +2264,8 @@ pairing=portalPairing({
       {label:'Someone else',run:()=>accountView.someone()},
       {label:'Phone app',run:()=>accountView.phone()}]:[]),
     ...(peer && poolAPI.privateChatKey?.(peer)?[{label:'Key file',run:()=>$('save-pool-key').onclick()}]:[]),
-    {label:'Private network',run:()=>window.open('/install','_blank','noopener,noreferrer')}
+    {label:'Private network',run:()=>window.open('/install','_blank','noopener,noreferrer')},
+    {label:'Install Luma',run:()=>view.go('install')}
   ],
   places:()=>[$('found-devices'),$('found-overview'),$('found-connect')]
 })

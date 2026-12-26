@@ -146,15 +146,16 @@ test('an owner and a member each see the entries they had', () => {
   ])
 })
 
-test('with agents in the state the People page mounts connected-agents and parks it when it is left, and with notes at v1 the page of notes loads note-page.js. Without them neither file is requested', () => {
+test('with agents in the state a machine page mounts connected-agents and parks it when it is left, and with notes at v1 the page of notes loads note-page.js. Without them neither file is requested', () => {
   const calls = []
   const shell = {
-    mount: (name, host, load) => calls.push(['mount', name, host, String(load)]),
+    mount: (name, host, load, seed) => calls.push(['mount', name, host, String(load), seed]),
     park: name => calls.push(['park', name])
   }
   const element = {}
   const engine = {agents: {}}
-  peopleAgents(shell, {view: 'pool', engine, element})
+  peopleAgents(shell, {view: 'pool', engine, element, machine: 'mac'})
+  assert.deepEqual(calls[0][4], {machine: 'mac', main: true})
   assert.equal(calls[0][0], 'mount')
   assert.deepEqual(calls[0].slice(1, 3), ['connected-agents', element])
   assert.ok(calls[0][3].includes("import('./connected-agents.js')"))

@@ -261,10 +261,6 @@ article>button.btn{margin:10px 5px 0 0}
 #run-alert-toggle:enabled:hover{box-shadow:inset 0 0 0 1px currentColor}
 #run-alert-state{color:var(--copy)}
 #offers article{margin:14px 0;background:#fffaf1;border-color:#efe3cb}
-#machines article[data-state=limited]{background:#fffaf1}
-#machines article[data-state=ready]{border-color:#c6e6d9}
-.capacity{margin:16px 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
-.capacity label{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 8px;font-size:12px;color:var(--copy)}
 progress{border:0;display:block;width:100%;height:6px;border-radius:6px;overflow:hidden;margin-top:5px;background:#ecf1ee;color:var(--teal);appearance:none}
 progress::-webkit-progress-bar{background:#ecf1ee}
 progress::-webkit-progress-value{background:var(--fill,#28aa8a);border-radius:6px}
@@ -507,7 +503,6 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   .setting>svg,.setup-step .step{width:28px;height:28px;padding:5px}
   .stats{gap:7px}
   .stat{font-size:12px;padding:13px;border-radius:14px}
-  .capacity{gap:9px}
   .usage-log{padding:0 13px}
   #usage .usage-log summary{font-size:13px}
   .usage-log small{font-size:11.5px}
@@ -539,7 +534,6 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   .stats{grid-template-columns:1fr}
   .stat{flex-direction:row;align-items:center;justify-content:space-between}
   .stat strong{order:2}
-  .capacity{grid-template-columns:1fr}
   .usage-log summary{gap:5px}
   .setup-step .step{display:none}
   :is(#chat,.luma-chat) .art{height:95px;transform:scale(.88);margin-bottom:10px}
@@ -566,7 +560,6 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
 
 #destinations{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px 18px;margin-block:16px 8px}
 #destinations label{display:grid;min-width:0;gap:6px;font-size:13px;font-weight:500}
-#move-coordinator{margin-top:16px}
 #move-title{font-size:20px}
 #jobs article button{margin-right:8px;margin-top:8px}
 #external-model{font-size:12px;line-height:1.45;color:#6e441d;text-align:center;overflow-wrap:anywhere;margin:0 12px 9px}
@@ -827,8 +820,7 @@ input:focus-visible,textarea:focus-visible{outline:2px solid var(--teal);outline
   & .tag{background:var(--raised);color:var(--dim)}
   & .usage-search{background:var(--paper);color:var(--ink);border-color:var(--edge)}
   & .usage-search:focus-within{border-color:var(--teal)}
-  & #offers article,& #machines article[data-state=limited]{background:var(--amber-bg);border-color:#604929}
-  & #machines article[data-state=ready]{border-color:#345e53}
+  & #offers article{background:var(--amber-bg);border-color:#604929}
   & progress,& progress::-webkit-progress-bar{background:var(--hover)}
   & .progress-panel button:hover,& .progress-panel details summary:hover{background:var(--hover)}
   & .progress-panel button>span:nth-child(2){background:var(--hover);color:var(--copy)}

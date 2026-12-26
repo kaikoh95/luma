@@ -23,6 +23,18 @@ test('every address of the map resolves to its page', () => {
     assert.equal(itemTail(screen, id), path.slice(screen.length + 1))
   }
   assert.equal(parsePage('/goals/a title'), null)
+  // A machine's page, which the portal calls by another name.
+  assert.equal(parsePage('/pool/mac').screen, 'pool')
+  assert.equal(itemTail('pool', 'mac'), '/mac')
+  assert.equal(parsePage('/pool/a b'), null)
+  assert.equal(parsePage('/linked/pool/mac'), null)
+  assert.deepEqual(workspaceRoute('/workspace/constellation/m-1_A'), {
+    page: 'machines',
+    id: 'm-1_A',
+    path: '/workspace/constellation/m-1_A'
+  })
+  assert.equal(workspacePath('machines', 'm-1_A'), '/workspace/constellation/m-1_A')
+  assert.equal(workspaceRoute('/workspace/constellation/a b'), undefined)
 })
 
 test('an address opens its item once, also where the page is mounted late', () => {

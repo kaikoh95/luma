@@ -1,7 +1,7 @@
 // The local admin manages membership. Permissions to actually send actions are separate.
 import {ownerRow} from './live-sessions.js'
 
-export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,close,post,toast,$,actions,listTitle,deviceIcon,pairForm,connections}) {
+export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,close,post,toast,$,actions,listTitle,deviceIcon,pairForm}) {
   const byId=id=>state().accounts.find(a=>a.id===id)
   const own=()=>state().devices.filter(d=>!d.shared && d.platform!=='web')
   const peers=()=>state().accounts.filter(a=>a.id!==state().account.id)
@@ -53,9 +53,7 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
           ${host?`<button class="account-device screen-access" data-do="assist-access" data-id="${a.id}">${icon('Monitor')}<span>This machine · Screen control</span><span class="flex"></span><b>${me && directCount?'Full control · '+directCount:screen?'Ask each time':'Off'}</b>${icon('ChevronRight')}</button>`:''}
           ${me?'':`<div class="row">${button('people-pair','Pair','',a.id)}${data.webOrigin?button('link-browser','Link browser','',a.id):''}${button('people-grant','Manage access','',a.id)}</div>`}
         </article>`
-      }).join('')+listTitle('Connections')+connections.render()+
-      // Connected agents draws itself into this element, only where the engine offers it.
-      (data.engine?.agents?'<div id="connected-agents"></div>':'')
+      }).join('')
   }
   function grant(a,d){
     const existing=state().shares.find(s=>s.accountId===a.id && s.deviceId===d.id)

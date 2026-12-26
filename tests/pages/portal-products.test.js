@@ -103,15 +103,15 @@ test('each setting has one entry: the one Settings page has the five sections of
   assert.equal(count(read('site/public/workspace-products.js'), 'keyForm'), 0)
 })
 
-test('with agents in the state the People page mounts connected-agents and parks it when it is left. Without them the file is not requested. Each name in site/server.js has its file', async () => {
+test('with agents in the state a machine page mounts connected-agents and parks it when it is left. Without them the file is not requested. Each name in site/server.js has its file', async () => {
   const calls = []
   const shell = {
-    mount: (name, host, load) => calls.push(['mount', name, load]),
+    mount: (name, host, load, seed) => calls.push(['mount', name, load, seed]),
     park: name => calls.push(['park', name])
   }
   const panel = {hidden: false}
   const element = {closest: () => panel}
-  peopleAgents(shell, {engine: {agents: {}}, element})
+  peopleAgents(shell, {engine: {agents: {}}, element, machine: 'm1', main: false})
   panel.hidden = true
   peopleAgents(shell, {engine: {agents: {}}, element})
   panel.hidden = false
@@ -122,6 +122,7 @@ test('with agents in the state the People page mounts connected-agents and parks
     ['mount connected-agents', 'park connected-agents', 'mount connected-agents', 'park connected-agents']
   )
   assert.ok(String(calls[0][2]).includes('/connected-agents.js'))
+  assert.deepEqual(calls[0][3], {machine: 'm1', main: false})
 
   // assets() reads every listed file, so a name without its file throws here.
   const portal = assets()

@@ -5,11 +5,7 @@ import icons from '/icons.js'
 const icon=name=>`<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]}</svg>`
 const pairingCode=/^[0-9ABCDEFGHJKMNPQRSTVWXYZ]{4}(?:-[0-9ABCDEFGHJKMNPQRSTVWXYZ]{4}){5}$/
 export function workspaceAccounts({host,send,pair,report}){
-  host.innerHTML=`<section class="wa-members"><h2>People</h2><ul id="wa-list"></ul><div id="grants"></div><p id="wa-guide"></p></section>
-    <section class="wa-profile">
-      <h2>Connections</h2>
-      <div class="row">        <a class="btn" href="/workspace/install">Install on another device</a></div>
-    </section>`
+  host.innerHTML=`<section class="wa-members"><h2>People</h2><ul id="wa-list"></ul><div id="grants"></div><p id="wa-guide"></p></section>`
   const dialog=document.createElement('dialog')
   dialog.id='wa-dialog'
   dialog.setAttribute('aria-labelledby','wa-title')
@@ -206,7 +202,6 @@ export function workspaceAccounts({host,send,pair,report}){
     reset(){
       clear()
       context=stamp=null
-      $('connected-agents')?.remove()
       for(const id of ['wa-list','wa-guide','grants']) $(id).replaceChildren()
       for(const b of triggers) b.hidden=true
     },
@@ -228,14 +223,6 @@ export function workspaceAccounts({host,send,pair,report}){
             report(added?added.name+' is now in Machines.':'Pairing closed. Check your Constellation for shared computers.')
           }
         }
-      }
-      // Connected agents draws itself into this element, only where the engine offers it.
-      const agents=$('connected-agents')
-      if(!state.engine?.agents) agents?.remove()
-      else if(!agents){
-        const place=document.createElement('div')
-        place.id='connected-agents'
-        host.append(place)
       }
       if(stamp===key) return
       stamp=key

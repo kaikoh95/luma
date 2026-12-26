@@ -4,7 +4,7 @@
 
 1. Pick one computer to run Luma. This **coordinator** manages your machines, permissions and results.
 2. [Download its package](#choose-your-package) and [verify the checksum](#verify-the-download) before opening it.
-3. [Start Luma](#start-your-coordinator). Open **Constellation** to see connected computers, people and resource use. Choose **Resource settings** to rename the main computer. Luma keeps 15% of CPU, 15% of memory and 10% of storage free; amounts set in an earlier version still count and can be reset there.
+3. [Start Luma](#start-your-coordinator). Open **Constellation** to see connected computers, people and resource use. On the coordinator's page, choose **Resource settings** to rename the main computer. Luma keeps 15% of CPU, 15% of memory and 10% of storage free; amounts set in an earlier version still count and can be reset there.
 4. [Find the AI tools already on your computer](#discover-ai-on-this-computer) and choose a provider.
 5. To work from another computer or phone, [connect it](#connect-another-device). Keep the coordinator awake with Luma running for remote and scheduled work.
 
@@ -94,7 +94,7 @@ A backup holds your Luma data, files, local Universe and household settings. It 
 Only an empty Luma, with no notes, chats, workflows, goals, schedules or Universes of its own, can open a backup.
 
 1. If the Luma you have cannot open, quit it and rename its [Luma folder](#update-to-luma-100). Do not delete it. Then open Luma, which starts empty.
-2. Open **Constellation → Change coordinator** and choose **Open a backup here**.
+2. Open **Constellation**, choose **Change coordinator** on the coordinator's row and choose **Open a backup here**.
 3. Enter the full path of the backup, or of the folder that holds your backups, and the recovery key. Choose **Open the backup**.
 4. Quit Luma and open it again. It uses the backup from this start.
 
@@ -141,7 +141,7 @@ Keep the owner dashboard URL private. It authorizes local access. To test a devi
 
 ## Connect another device
 
-Select an online computer under **Machines** to chat on it. Selecting an offline computer opens **Constellation**. To manage access or disconnect a computer, open **Constellation** in the sidebar. Solid lines connect accounts to their computers. Dashed lines show shared access. Select a person or computer to highlight its connections. Drag a node or focus it and use the arrow keys. Pinch or use **+** and **−** to zoom, select the percentage to fit, or drag the bottom handle to resize. **Reset** restores the layout. Moving a node never changes access.
+Select a machine under **Machines** to open its page. To chat on it, choose it under **Run on** in the message box. To manage access or disconnect a computer, open **Constellation** in the sidebar. Solid lines connect accounts to their computers. Dashed lines show shared access. Select a person or computer to highlight its connections. Drag a node or focus it and use the arrow keys. Pinch or use **+** and **−** to zoom, select the percentage to fit, or drag the bottom handle to resize. **Reset** restores the layout. Moving a node never changes access.
 
 | Where you want to use Luma | Choose |
 | --- | --- |

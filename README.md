@@ -25,7 +25,7 @@ Choose a device below or open [Install Luma](https://luma.kaikoh.io/install). De
 1. Choose your main computer (the coordinator). Keep it awake and online for remote work and schedules.
 2. [Scan for AI tools](docs/install.md#discover-ai-on-this-computer), choose a provider and review permissions.
 3. Start a chat. Try *Calculate 18% of 120 and save the result in tip.md.* Check the file in the reply.
-4. Choose an online computer or phone under **Machines**. Each machine offers the actions it supports. Open **Constellation** to check ownership and sharing. For access from the portal, [link your workspace](docs/install.md#encrypted-luma-sync-across-networks).
+4. Choose an online computer or phone under **Run on** in the message box. Each machine offers the actions it supports, and a press on it under **Machines** opens its page. Open **Constellation** to check ownership and sharing. For access from the portal, [link your workspace](docs/install.md#encrypted-luma-sync-across-networks).
 5. To add your own computer with Luma sync, press **Pair** on it and on a device that already works with your Mac, then type one code. [Windows and direct Wi-Fi setup](docs/install.md#connect-another-device)
 
 **Inviting someone else?** On your main computer, use **Constellation → People → Add member**. Keep **My computer** codes private. They grant owner access, including shared clipboard history. [Invite a member and manage access](docs/sharing.md#pair-then-grant-access)

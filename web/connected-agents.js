@@ -141,12 +141,21 @@ export function choose(connection) {
   for (const page of pages) page()
 }
 
+// The page a connection stands on. What no other machine holds is the coordinator's, so each stands on exactly one.
+export function rowsOn(data, {machine, main}) {
+  const others = new Set(data.machines.filter(one => !one.here).map(one => one.id))
+  return data.rows.filter(row => (main ? !others.has(row.machine.id) : row.machine.id === machine))
+}
+
 // seed.record lets the portal end an agent while the computer is off. It is null in the app, and clock is for tests.
 export function mount(host, SHELL, seed) {
   const document = host.ownerDocument,
     view = document.defaultView
   const clock = seed?.clock ?? pageClock
   const record = seed?.record ?? null
+  // No seed means the coordinator's page.
+  let machine = seed?.machine ?? null,
+    main = seed?.main ?? true
   const h = maker(document)
   style(document)
 
@@ -332,6 +341,7 @@ export function mount(host, SHELL, seed) {
   const pendingOff = () => offEntries().filter(entry => entry.pending)
 
   function drawOff() {
+    offRoot.hidden = !main
     const entries = offEntries()
     offWords.textContent = entries.length ? 'Names are known only to your computer.' : ONLY_ON
     keyed(
@@ -400,22 +410,26 @@ export function mount(host, SHELL, seed) {
 
   function draw() {
     // A request that waits or was refused is no connection yet.
-    const live = data.rows.filter(row => row.state !== 'ended' && !row.asked)
+    const mine = rowsOn(data, {machine, main})
+    const open = row => row.state !== 'ended' && !row.asked
+    const live = mine.filter(open)
+    // Connections is one setting for every machine.
+    const any = data.rows.some(open)
     // The app connects a program on this computer with nobody signed in. The portal does not.
     const canConnect = data.signedIn || SHELL.surface === 'app'
     status.textContent = !canConnect
       ? 'Sign in to your portal account to connect a program.'
       : !data.setting && live.length
         ? 'Connections is off. Turn it on to let these programs reach Luma.'
-        : data.rows.length
+        : mine.length
           ? ''
           : 'No program is connected yet.'
 
     const buttons = []
     if (canConnect) buttons.push(action('connect', 'Connect an agent', () => openForm(null)))
-    if (data.setting)
+    if (main && data.setting)
       buttons.push(action('off', 'Turn Connections off', () => act(null, 'agents.setting', {on: false})))
-    else if (live.length)
+    else if (main && any)
       buttons.push(action('on', 'Turn Connections on', () => act(null, 'agents.setting', {on: true})))
     swap(toolbar, buttons)
 
@@ -424,7 +438,7 @@ export function mount(host, SHELL, seed) {
     keyed(
       list,
       rows,
-      data.rows,
+      mine,
       row => row.connection,
       row => rowContent(row, machineOf(row)),
       row => JSON.stringify([row, machineOf(row)?.union, data.sentences, data.setting])
@@ -439,19 +453,27 @@ export function mount(host, SHELL, seed) {
     const row = chosen && data?.rows.find(one => one.connection === chosen)
     if (!row) return
     chosen = null
-    openForm(null, row.label)
+    openForm(null, row.label, row.machine.id)
   }
 
   // The one block of lines to copy: one program chosen, one button, one block of code. It is shut until opened.
   const add = {program: 'claude', target: '', open: false, note: ''}
   function drawAdd() {
-    if (!data.add) return addBox.replaceChildren()
+    if (!data.add) {
+      addBox.signature = null
+      return addBox.replaceChildren()
+    }
     // A connection with a line of its own, such as one of another computer, is named beside the program.
-    const named = data.rows.filter(
+    const named = rowsOn(data, {machine, main}).filter(
       row => row.state !== 'ended' && row.lines && !(row.door === 'local' && AGENT_NAMES.includes(row.label))
     )
-    if (!named.some(row => row.connection === add.target)) add.target = ''
-    const signature = JSON.stringify([data.add, named.map(row => [row.connection, row.machine.name, row.lines]), add])
+    if (!named.some(row => row.connection === add.target)) add.target = main ? '' : (named[0]?.connection ?? '')
+    const signature = JSON.stringify([
+      data.add,
+      named.map(row => [row.connection, row.machine.name, row.lines]),
+      add,
+      main
+    ])
     if (addBox.signature === signature) return
     addBox.signature = signature
     const lines = named.find(row => row.connection === add.target)?.lines ?? data.add
@@ -479,20 +501,24 @@ export function mount(host, SHELL, seed) {
         say('Select the line and copy it.')
       }
     })
+    // A paired machine's line carries the name of its connection, so there is none before the first.
+    const none = !main && !named.length
     const node = h(
       'details',
       {'data-part': 'add', open: add.open, className: 'luma-agents-add'},
       h('summary', {text: 'Add Luma to a program'}),
       add.note && h('p', {role: 'alert', text: add.note}),
-      named.length > 0 &&
+      none && h('p', {text: 'Connect an agent first. Its command then stands here.'}),
+      !none &&
+        named.length > 0 &&
         choose('target', 'For', 'add-target', [
-          ['', 'This computer'],
+          ...(main ? [['', 'This computer']] : []),
           ...named.map(row => [row.connection, `${row.label} on ${row.machine.name}`])
         ]),
-      choose('program', 'Program', 'add-program', Object.entries(LINE_NAMES)),
-      lines.note && h('p', {text: lines.note}),
-      code,
-      h('div', {className: 'luma-agents-actions'}, copy)
+      !none && choose('program', 'Program', 'add-program', Object.entries(LINE_NAMES)),
+      !none && lines.note && h('p', {text: lines.note}),
+      !none && code,
+      !none && h('div', {className: 'luma-agents-actions'}, copy)
     )
     node.addEventListener('toggle', () => {
       add.open = node.open
@@ -507,7 +533,7 @@ export function mount(host, SHELL, seed) {
     const native = view.webkit?.messageHandlers?.lumaPress
     const held = name =>
       data.rows.some(row => row.state !== 'ended' && row.door === 'local' && SAME_PROGRAM[name].includes(row.label))
-    const missing = SHELL.surface === 'app' && native ? (data.installed ?? []).filter(name => !held(name)) : []
+    const missing = main && SHELL.surface === 'app' && native ? (data.installed ?? []).filter(name => !held(name)) : []
     const signature = JSON.stringify(missing)
     if (easyBox.signature === signature) return
     easyBox.signature = signature
@@ -549,7 +575,7 @@ export function mount(host, SHELL, seed) {
 
   // The hosted door is off until the owner turns it on.
   function drawHosted() {
-    if (!data.hosted) {
+    if (!main || !data.hosted) {
       hostedBox.signature = null
       return hostedBox.replaceChildren()
     }
@@ -1141,13 +1167,19 @@ export function mount(host, SHELL, seed) {
     })
   }
 
-  function openForm(row, label = '') {
+  function openForm(row, label = '', onto = null) {
     say()
     const prefix = `luma-agents-${++ids}`
     const machineBox = h(
       'select',
       {id: `${prefix}-machine`},
-      ...data.machines.map(one => h('option', {value: one.id, text: one.name, selected: one.here}))
+      ...data.machines.map(one =>
+        h('option', {
+          value: one.id,
+          text: one.name,
+          selected: onto ? one.id === onto : main ? one.here : one.id === machine
+        })
+      )
     )
     const labelBox = h('input', {
       id: `${prefix}-label`,
@@ -1487,8 +1519,17 @@ export function mount(host, SHELL, seed) {
   refresh()
 
   return {
-    update() {
+    update(_state, next) {
       parked = false
+      if (next?.machine !== undefined && next.machine !== machine) {
+        machine = next.machine
+        main = next.main ?? true
+        form = null
+        formBox.replaceChildren()
+        say()
+        if (off) drawOff()
+        else if (data) draw()
+      }
       refocus()
       if (clock.now() - lastRead > FRESH_MS) refresh()
       else schedule()

@@ -157,7 +157,7 @@ export function createShell({
           document,
           choose: connection => {
             product.choose(connection)
-            go('pool')
+            go('pool', 'mac')
           }
         })
       }

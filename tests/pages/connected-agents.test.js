@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {mount} from '../../web/connected-agents.js'
+import {mount, rowsOn} from '../../web/connected-agents.js'
 import {clock as scripted} from '../support/clock.js'
 import {fakeDocument, flush} from './dom.js'
 
@@ -61,7 +61,7 @@ const report = {
 }
 
 // A page over a hub that answers each entry from `answers`, a value or a function of the input.
-async function world({surface = 'app', answers = {}, record = null} = {}) {
+async function world({surface = 'app', answers = {}, record = null, seed = {}} = {}) {
   const document = fakeDocument({markup: true})
   const host = document.createElement('div')
   document.body.append(host)
@@ -78,7 +78,7 @@ async function world({surface = 'app', answers = {}, record = null} = {}) {
   }
   const time = scripted({at: 1_000_000})
   const SHELL = {surface, engine, scope: () => 'one', online: () => true}
-  const page = mount(host, SHELL, {clock: time, record})
+  const page = mount(host, SHELL, {clock: time, record, ...seed})
   await flush()
   const press = async name => {
     host.querySelector(`[data-action="${name}"]`).click()
@@ -86,6 +86,33 @@ async function world({surface = 'app', answers = {}, record = null} = {}) {
   }
   return {host, calls, page, press, time, sent: entry => calls.filter(call => call[0] === entry).map(call => call[1])}
 }
+
+test('each connection stands on exactly one page: local, hosted and those of a machine that is gone on the coordinator', () => {
+  const on = (connection, id, door) => row({connection, door, machine: {id, name: id}})
+  const data = agents({
+    machines: [
+      {id: 'm1', name: 'Desk Mac', here: true, union: []},
+      {id: 'm2', name: 'Studio', here: false, union: []}
+    ],
+    rows: [
+      on('local', 'kais-desk.local', 'local'),
+      on('paired', 'm2', 'paired'),
+      on('hosted', null, 'hosted'),
+      on('orphan', 'gone', 'paired')
+    ]
+  })
+  const ids = page => rowsOn(data, page).map(one => one.connection)
+  assert.deepEqual(ids({machine: 'mac', main: true}), ['local', 'hosted', 'orphan'])
+  assert.deepEqual(ids({machine: 'm2', main: false}), ['paired'])
+})
+
+test('the page of another machine without connections says how its command comes', async t => {
+  const list = agents({add: {claude: 'x', codex: 'y'}, rows: []})
+  const w = await world({answers: {'agents.list': list}, seed: {machine: 'm2', main: false}})
+  t.after(() => w.page.dispose())
+  assert.match(w.host.textContent, /Connect an agent first\. Its command then stands here\./)
+  assert.equal(w.host.querySelector('[data-action="off"]'), null)
+})
 
 test('a standing grant is given singly by its own button, and asking a provider has a sentence and no button', async t => {
   const done = {id: 'press_1', kind: 'change', state: 'done', waits: [], code: null, approve: null, value: {}}

@@ -31,11 +31,15 @@ export function itemPathId(path){
   const [,page,id]=/^\/(goals|schedules|workflows)\/([A-Za-z0-9_-]{1,64})$/.exec(path)||[]
   return page?{page,id}:undefined
 }
+export function machinePathId(path){
+  return /^\/pool\/([A-Za-z0-9_-]{1,64})$/.exec(path)?.[1]
+}
 // What a page's address carries after its name for what go() was given: an ID, or the {open} of a row.
 export function itemTail(page,id){
   const key=id?.open??id
   if(typeof key!=='string') return ''
   if(page==='universes') return '/'+key
+  if(page==='pool') return machinePathId('/pool/'+key)?'/'+key:''
   return (page==='notes'?notePathId('/notes/'+key):itemPathId('/'+page+'/'+key))?'/'+key:''
 }
 export function universeNodePathId(path){
@@ -51,6 +55,7 @@ export function parsePage(path,privateBrowser=false){
     if(phone) return {page:'install',platform:phone,guide:false}
     if(universeNodePathId(path)) return {page:'index',screen:'universes',linked:false}
     if(notePathId(path)) return {page:'index',screen:'notes',linked:false}
+    if(machinePathId(path)) return {page:'index',screen:'pool',linked:false}
     const item=itemPathId(path)
     if(item) return {page:'index',screen:item.page,linked:false}
     // The addresses of the pages that Desktops took the place of.

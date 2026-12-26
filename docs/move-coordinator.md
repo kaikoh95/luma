@@ -15,8 +15,8 @@ To move the website instead, see [Move portal hosts](self-hosting.md#move-hosts)
 
 ## Move
 
-1. **New computer:** open **Constellation → Change coordinator**, choose **Bring Luma to this computer**, then **Show this computer’s code**.
-2. **Old computer:** open **Constellation → Change coordinator**, choose **Continue** and confirm. Enter the new computer’s code and a folder, then choose **Move now**. If backups are on, Luma makes one first. It then writes a folder whose name starts with `luma-move-`, and the old computer stops.
+1. **New computer:** open **Constellation → the coordinator's row → Change coordinator**, choose **Bring Luma to this computer**, then **Show this computer’s code**.
+2. **Old computer:** open **Constellation → the coordinator's row → Change coordinator**, choose **Continue** and confirm. Enter the new computer’s code and a folder, then choose **Move now**. If backups are on, Luma makes one first. It then writes a folder whose name starts with `luma-move-`, and the old computer stops.
 3. Copy that folder to the new computer. It is sealed for that computer.
 4. **New computer:** enter the folder and choose **Bring it here**. Quit Luma and open it again.
 5. **Old computer:** when it asks which computer stays, choose **The other computer stays**. Open Luma again there if the question does not show. If Luma says that the new computer cannot open some items, read the message before you accept.
@@ -31,7 +31,7 @@ Before the new computer has brought the data in, choose **This computer stays** 
 ## Move without a portal account
 
 1. On the old computer, [switch backups on](install.md#back-up-luma) and keep the recovery key.
-2. Open **Constellation → Change coordinator**, choose **Continue**, confirm, and use the button below **Move now** that retires this computer. It makes a last backup and the old computer stops writing. Do this **before** you open the backup on the new computer.
+2. Open **Constellation → the coordinator's row → Change coordinator**, choose **Continue**, confirm, and use the button below **Move now** that retires this computer. It makes a last backup and the old computer stops writing. Do this **before** you open the backup on the new computer.
 3. Copy the backup to the new computer and [open it](install.md#open-a-backup).
 4. Pair your devices again. Do not choose **This computer stays** on the old computer.
 

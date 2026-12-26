@@ -226,42 +226,14 @@ function resources(state){
   const online=devices.filter(d=>d.online).length
   $('machine-summary').textContent=online+' of '+devices.length+' online'
   $('pending-count').textContent=state.jobs?.filter(job=>job.status==='pending').length || ''
-  const cards=$('machines').querySelectorAll('article')
-  const key=JSON.stringify(devices.map(d=>[d.id,d.name,d.shared,d.accountName,d.platform,d.online,d.capabilities]))
-  const list=[]
-  devices.forEach((device,index)=>{
-    const row=state.pool?.machines?.find(m=>m.id===device.id)
-    const summary=cards[index]?.querySelector('p')
-    if(summary && row?.usage){
-      const meters=el('div',null,'capacity')
-      for(const [key,title] of Object.entries({cpu:'CPU',memory:'Memory',disk:'Storage'})){
-        const value=row.usage[key]
-        const label=el('label',title)
-        if(!Number.isFinite(value)){
-          label.append(el('strong','—'))
-          label.setAttribute('aria-label',title+' unavailable')
-          meters.append(label)
-          continue
-        }
-        const bar=el('progress')
-        bar.max=100
-        bar.value=value
-        bar.setAttribute('aria-label',title+' used')
-        if(row.pressure?.includes(key)) bar.className='high'
-        label.append(el('strong',Math.round(value)+'%'),bar)
-        meters.append(label)
-      }
-      if(meters.childElementCount) summary.replaceWith(meters)
-    }
-    if(deviceKey===key) return
+  const key=JSON.stringify(devices.map(d=>[d.id,d.name,d.shared,d.accountName,d.platform,d.online]))
+  if(deviceKey===key) return
+  deviceKey=key
+  $('device-list').replaceChildren(...devices.map(device=>{
     const button=sidebarMachine(device)
-    button.onclick=()=>go('machines')
-    list.push(button)
-  })
-  if(deviceKey!==key){
-    deviceKey=key
-    $('device-list').replaceChildren(...list)
-  }
+    button.onclick=()=>go('machines',true,device.id)
+    return button
+  }))
 }
 
 function render(state,{name}={}){

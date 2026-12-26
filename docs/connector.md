@@ -16,7 +16,7 @@ An AI app or command-line agent such as Claude Code, Codex or Gemini CLI can use
 
 On your Mac, this is all of it:
 
-1. Open **Constellation**, find **Connected agents** and open **Add Luma to…**. Copy the line for Claude Code, Codex, Gemini CLI or another program.
+1. Open the machine in **Constellation**, find **Connected agents** and open **Add Luma to…**. Copy the line for Claude Code, Codex, Gemini CLI or another program.
 2. Add it to the program and start the program.
 3. Luma comes to the front and asks **Allow Claude Code to use Luma?** Press **Allow** and confirm on the Mac, once. Where the Luma window is closed, macOS shows a notice: press it.
 
@@ -30,7 +30,7 @@ The program's first call waits for your answer. A program that does not wait hea
 
 Use this for a program on another computer of yours, or to choose what a program may do before you add it.
 
-1. Open **Constellation** and find **Connected agents**, in the app or in your portal. Choose **Connect an agent**.
+1. Open the machine in **Constellation** and find **Connected agents**, in the app or in your portal. Choose **Connect an agent**.
 2. Choose the machine and give the program a short label. Use lowercase letters, digits and hyphens, up to 32. A label that looks like one already in use is refused.
 3. Tick what it may do, and name the machines, providers, workflows or Universes where asked. Nothing is ticked for you.
 4. Confirm. For a program on your main computer, confirm on the computer in the app: that is all. For a program on another computer, confirm on the computer and then approve in your browser. From the portal, approve in your browser. The approval page shows a code that matches the one in Luma and asks for a sign-in from the last five minutes. On Windows and Linux, connect from the portal.

@@ -8,13 +8,6 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
   // Change coordinator has this one entry, beside Resource settings, and only the owner on the coordinator sees it.
   const moveEntry=()=>canMove?.()?
     '<button class="btn" data-do="link-move" aria-haspopup="dialog">Change coordinator</button>':''
-  function render() {
-    const {linkedMac:mac,webOrigin}=state()
-    return `<section class="machines">
-      
-      <button data-do="link-mac"><span class="tile blue">${icon('Laptop')}</span><span class="flex"><b>${mac?'Manage connection · '+esc(mac.accountName):'Pair'}</b><span class="meta">${mac?esc(mac.name)+' · '+(mac.online?'Online':'Offline'):'Connect this computer with a code or private link'}</span></span>${icon('ChevronRight')}</button>
-    </section>`
-  }
   async function access(){
     modal('Private network options','<div class="meta" id="private-check">Checking private access…</div>')
     const check=$('#private-check')
@@ -132,5 +125,5 @@ export function connectionControls({state,button,esc,icon,modal,confirmModal,clo
       close();toast('Machine disconnected')
     }
   }
-  return {render,moveEntry,command}
+  return {moveEntry,command}
 }

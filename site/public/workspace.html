@@ -27,6 +27,7 @@
   <link rel="stylesheet" href="/note-recorder.css">
 <script type="module" src="/workspace.js"></script>
 <link rel="stylesheet" href="/theme.css">
+  <link rel="stylesheet" href="/machines.css">
 <script src="/theme.js"></script>
 <script type="module" src="/sidebar.js"></script>
   <link rel="stylesheet" href="/conductor.css">
@@ -262,13 +263,14 @@
       </section>
 
       <section class="page" data-page="machines" hidden>
-        <div class="page-title"><h1>Constellation</h1><span id="machine-summary"></span><button id="accounts-pair" class="btn primary" type="button" aria-haspopup="dialog" hidden><i data-icon="plus"></i>Pair</button></div>
-        <div id="found-devices" class="pair-founds"></div>
-        <div data-constellation="remote"></div>
-        <p>Choose a paired computer for chat. Signing in alone doesn’t grant access. All pairings are listed under People.</p>
-        <div id="machines"></div>
-        <div id="accounts"><div id="account-details"></div></div>
-        <button type="button" class="btn" id="move-coordinator" aria-haspopup="dialog" aria-controls="move-dialog" hidden>Change coordinator</button>
+        <div id="machine-overview">
+          <div class="page-title"><h1>Constellation</h1><span id="machine-summary"></span><button id="accounts-pair" class="btn primary" type="button" aria-haspopup="dialog" hidden><i data-icon="plus"></i>Pair</button></div>
+          <div id="found-devices" class="pair-founds"></div>
+          <div data-constellation="remote"></div>
+          <div id="machines"></div>
+          <div id="accounts"><div id="account-details"></div></div>
+        </div>
+        <div id="machine-page" hidden></div>
       </section>
       <section class="page" data-page="overview" id="found-home" aria-label="Found devices" hidden><div id="found-overview" class="pair-founds"></div></section>
       <section class="page" data-page="overview" id="overview" aria-label="Workspace" hidden></section>
